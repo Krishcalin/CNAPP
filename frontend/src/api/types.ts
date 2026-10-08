@@ -548,6 +548,33 @@ export interface FindingCatalogEntry {
 }
 
 // ── external-vuln ingest plane (SARIF/CycloneDX/SPDX) ────────────────────────
+export interface SastFinding {
+  account?: string
+  node_id: string
+  node_kind: string
+  weakness_id: string
+  rule_id: string
+  rule_name: string
+  message: string
+  severity: string
+  cvss_base: number | null
+  cwe: string | null
+  location: string
+  start_line: number | null
+  source_tool: string
+  sources: string[]
+  suppressed: boolean
+  reachable_from_internet: boolean
+  on_attack_path: boolean
+  reaches_crown: boolean
+  priority_score: number
+  priority_band: string
+  mapping_status: string
+  first_ingested_epoch: number
+  last_seen_epoch: number
+  doc_id: string
+}
+
 export interface IngestedVuln {
   account?: string
   node_id: string

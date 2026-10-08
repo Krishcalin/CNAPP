@@ -50,6 +50,7 @@
   - [Compliance breadth: 30+ frameworks](#compliance-breadth-30-frameworks)
   - [Connectors](#connectors)
   - [External vulnerability ingest](#external-vulnerability-ingest)
+  - [Static-analysis (SAST) ingest: CodeQL / Semgrep](#static-analysis-sast-ingest-codeql--semgrep)
   - [Supply-chain ingest: SBOM diff, license, VEX](#supply-chain-ingest-sbom-diff-license-vex)
   - [Shared Postgres state](#shared-postgres-state)
   - [Web console](#web-console)
@@ -679,7 +680,9 @@ structurally miss the path a newly-reported KEV reveals — so an ingested KEV o
 internet-exposed, path-to-crown host earns the identical CRITICAL as a native one, while a
 high-CVSS but **unreachable** CVE ranks as noise. VEX `not_affected` / `false_positive` is
 **suppress-but-track** (owner VEX outranks a scanner's "exploitable"; the row is retained and
-counted, never a silent hole); CodeQL SARIF (SAST, no CVE) is excluded. Reachable survivors
+counted, never a silent hole); a **SAST** SARIF run (CodeQL / Semgrep) carries no CVE, so it
+is routed to the dedicated SAST lane (below) rather than the CVE lane — never dropped, never
+mixed in. Reachable survivors
 flow into the existing connectors as two check-level aggregates (`VULN-ING-KEV` / `VULN-ING`)
 and a newly-reachable KEV rides the drift-digest `newly_on_path` signal. Read-only on scanned
 accounts — it works purely off the uploaded doc + the stored graph. Routes: `POST
@@ -689,6 +692,24 @@ source / band), `GET /accounts/{id}/vulns/{cve}`, `GET /accounts/{id}/ingest/doc
 **Vulnerabilities** screen — a reachability-anchored inventory (the reachability chip, not
 CVSS, is the visual weight) with a SARIF/CycloneDX/SPDX upload affordance and an Overview
 roll-up (*N external CVEs · M reachable · K reachable-KEV*).
+
+### Static-analysis (SAST) ingest: CodeQL / Semgrep
+
+Rank code-level weaknesses by reachability, the same way CVEs are ranked. A SAST SARIF run
+names a `ruleId` and a source location, not a CVE or a package, so it never belonged in the
+CVE lane — it is routed to a dedicated **SAST lane** and **bound to the cloud resource the
+code is deployed to** (the same `resolve_owner` path a container finding uses: an explicit
+`target_resource` ARN, or the SARIF's own subject). Each weakness lands on the attack-path
+graph as a `HAS_WEAKNESS` edge to a `CodeWeakness` annotation node — deliberately **not** a
+traversable escalation edge (a static weakness is not a capability an attacker holds), so it
+**never fabricates an attack path**; it is applied as a read-time overlay, so the pristine
+`graph_full` seed is untouched. A finding is ranked by its severity (or `security-severity`
+CVSS) **amplified by the reachability of the resource it sits on** — a SQL-injection sink on
+an internet-exposed, path-to-crown host ranks high, the same rule on an isolated function
+ranks noise. CWE is recovered from the rule's tags/properties. Read-only on scanned accounts.
+Routes: `POST /accounts/{id}/ingest` (the same upload; SAST is auto-detected), `GET
+/accounts/{id}/sast` (ranked, faceted by CWE / on-path / tool / band). Visible in the Graph
+Explorer as `CodeWeakness` nodes on their owning resources.
 
 ### Supply-chain ingest: SBOM diff, license, VEX
 

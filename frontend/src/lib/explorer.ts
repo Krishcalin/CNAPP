@@ -46,7 +46,7 @@ const BAND_ORDER = [
   'ECRImage', 'ECRRepository', 'SageMakerNotebook', 'BedrockAgent',
   'InstanceProfile', 'KubeServiceAccount', 'ServicePrincipal',
   'IAMUser', 'IAMRole', 'IAMPrincipal',
-  'Vulnerability', 'ThreatFinding', 'CdrDetection', 'ToxicFlow',
+  'Vulnerability', 'CodeWeakness', 'ThreatFinding', 'CdrDetection', 'ToxicFlow',
   'AdminCapability', 'KubeAdminCapability',
   'KMSKey', 'SecretsManagerSecret', 'Secret',
   'S3Bucket', 'RDSInstance', 'RDSCluster', 'DynamoDBTable', 'RedshiftCluster',

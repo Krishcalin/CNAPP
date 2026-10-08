@@ -5,7 +5,7 @@ import {
   BadgeCheck, UserCheck, Users, Package, Box, Cloud, Unlink, Network,
   Waypoints, Cog, Building2, BrainCircuit, Bot, Notebook,
   Siren, HardDrive, FolderTree, Fingerprint, Waves, MemoryStick, Search,
-  Layers, Warehouse, Clock,
+  Layers, Warehouse, Clock, FileCode,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -24,6 +24,9 @@ const META: Record<string, NodeMeta> = {
   ECRImage: { icon: Container, label: 'Container image', tone: 'var(--info)' },
   ECSTaskDefinition: { icon: Boxes, label: 'ECS task', tone: 'var(--info)' },
   Vulnerability: { icon: Bug, label: 'CVE', tone: 'var(--crit)' },
+  // A static-analysis (SAST) weakness in source code, bound to the resource the code
+  // deploys to. Toned like a finding (not estate) — it is an annotation, not a resource.
+  CodeWeakness: { icon: FileCode, label: 'Code weakness', tone: 'var(--high)' },
   ThreatFinding: { icon: Radar, label: 'Threat', tone: 'var(--high)' },
   CdrDetection: { icon: Siren, label: 'Runtime detection', tone: 'var(--high)' },
 
@@ -120,7 +123,7 @@ const REL: Record<string, string> = {
   EXPOSED_TO: 'exposed to', TARGETS: 'targets', HAS_INSTANCE_PROFILE: 'has profile',
   HAS_ROLE: 'assumes role', HAS_VULN: 'has CVE', CAN_READ_DATA: 'can read',
   CAN_PRIVESC_TO: 'can escalate', CAN_ASSUME: 'can assume', RUNS_IMAGE: 'runs',
-  THREAT_ON: 'threat on', ATTACHED_TO: 'attached to',
+  THREAT_ON: 'threat on', ATTACHED_TO: 'attached to', HAS_WEAKNESS: 'has weakness',
   // An annotation, like HAS_VULN and THREAT_ON — deliberately NOT in E_PATH.
   // A probe the operator ran is not a capability an attacker holds.
   PROBED: 'probed',

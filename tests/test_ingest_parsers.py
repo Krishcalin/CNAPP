@@ -161,7 +161,10 @@ def test_sarif_snyk_regexes_cve_and_keeps_snyk_id():
     assert f.cvss_base == 8.8
 
 
-def test_sarif_codeql_excluded():
+def test_sarif_codeql_routed_to_sast_lane_not_the_cve_lane():
+    # CodeQL is SAST, so it must NEVER pollute the CVE findings lane. Previously it was
+    # dropped with a note; it is now routed to the dedicated SAST lane (not dropped) so a
+    # code-level weakness still reaches the graph as an annotation on its owning resource.
     doc = {
         "version": "2.1.0", "runs": [{
             "tool": {"driver": {"name": "CodeQL", "rules": [
@@ -172,7 +175,9 @@ def test_sarif_codeql_excluded():
         }],
     }
     pd = parse_document(doc)
-    assert pd.findings == [] and any("CodeQL" in n for n in pd.notes)
+    assert pd.findings == []           # the CVE lane stays clean
+    assert pd.lane == "sast"
+    assert len(pd.sast) == 1 and pd.sast[0].rule_id == "py/sql-injection"
 
 
 # ── CycloneDX with vulnerabilities[] (Trivy: bom-ref==purl) ──────────────────

@@ -22,8 +22,12 @@ Design (grounded in the ingest-reachability spec):
     (``_purl``/``_lang_purl``/``_ECO``/``_pep503``) so an ingested package keys
     byte-identically against the same OSV feed a native side-scan uses.
 
-CodeQL SARIF is SAST (ruleId = a query id, no CVE, no package) and is EXCLUDED
-from the CVE pipeline (spec D7 / invariant I14).
+A SAST SARIF run (CodeQL / Semgrep) names a ``ruleId`` and a source location, not
+a CVE or a package, so it never belonged in the CVE FINDINGS lane. It is NOT dropped:
+it is routed to a third **SAST lane** (``ParsedDoc.lane == "sast"``) whose findings
+bind to the cloud resource the code is DEPLOYED to (the same ``resolve_owner`` path a
+container finding uses), so a code-level weakness lands on the attack-path graph as an
+annotation on the real estate node rather than as a free-floating report row.
 """
 from __future__ import annotations
 
@@ -59,6 +63,27 @@ class IngestedFinding:
     cvss_base: Optional[float]              # doc-supplied score (fallback only)
     vex_state: Optional[str] = None         # CycloneDX analysis.state, else None
     raw_locator: str = ""                   # image ref / lockfile path
+    doc_id: str = ""
+
+
+@dataclass(frozen=True)
+class SastFinding:
+    """One raw static-analysis (SAST) result, pre-attribution (SAST lane).
+
+    A SAST result identifies a weakness in SOURCE CODE (CodeQL/Semgrep), keyed by a
+    rule id and a file location, with no CVE and no package. It carries a CWE when the
+    tool supplies one, which is how it maps to a weakness class rather than a specific
+    advisory."""
+    rule_id: str                            # the query/rule id (e.g. py/sql-injection)
+    rule_name: str                          # human rule name, else the id
+    message: str                            # the finding message (truncated)
+    severity: str                           # normalized band CRITICAL/HIGH/MEDIUM/LOW
+    cvss_base: Optional[float]              # security-severity if the tool gave one
+    location: str                           # file path (artifactLocation uri)
+    start_line: Optional[int]               # 1-based start line, when present
+    cwe: Optional[str]                      # "CWE-89" when derivable, else None
+    source_tool: str                        # codeql | semgrep | <driver name>
+    source_format: str = "sarif"
     doc_id: str = ""
 
 
@@ -109,12 +134,13 @@ class Component:
 @dataclass
 class ParsedDoc:
     """The pure output of a parser: exactly one lane is populated."""
-    lane: str                               # "findings" | "inventory" | "vex"
+    lane: str                               # "findings" | "inventory" | "vex" | "sast"
     findings: List[IngestedFinding] = field(default_factory=list)
     packages: List[Package] = field(default_factory=list)
     components: List[Component] = field(default_factory=list)   # full SBOM set (inventory lane)
     vex_statements: List[VexStatement] = field(default_factory=list)   # vex lane
-    subject_locator: Optional[str] = None   # image ref / bom subject
+    sast: List[SastFinding] = field(default_factory=list)       # SAST lane (CodeQL/Semgrep)
+    subject_locator: Optional[str] = None   # image ref / bom subject / repo uri
     source_tool: str = ""
     source_format: str = ""                 # sarif | cyclonedx | spdx | openvex | csaf
     notes: List[str] = field(default_factory=list)
@@ -461,11 +487,73 @@ def _sarif_adapter(tool: str, res: dict, rule: dict, doc_id: str,
         raw_locator=locator, doc_id=doc_id)]
 
 
+# ── SARIF 2.1.0 (SAST lane — CodeQL / Semgrep) ───────────────────────────────
+# A SAST tool reports a source-code weakness, not an advisory. Recognized by driver
+# name; any tool whose results carry neither a CVE nor a package is treated as SAST.
+_SAST_TOOLS = ("codeql", "semgrep", "bandit", "gosec", "brakeman", "sonar")
+_CWE_RE = re.compile(r"CWE[-_ ]?(\d{1,5})", re.IGNORECASE)
+
+
+def _is_sast_tool(tool: str) -> bool:
+    t = (tool or "").lower()
+    return any(t.startswith(s) or s in t for s in _SAST_TOOLS)
+
+
+def _sast_cwe(res: dict, rule: dict) -> Optional[str]:
+    """Recover a CWE id from the rule's tags/properties or the result text.
+    CodeQL puts ``external/cwe/cwe-089`` in rule.properties.tags; Semgrep puts
+    ``cwe`` in result/rule properties. Free-text ``CWE-89`` is the last resort."""
+    props = (rule or {}).get("properties") or {}
+    for tag in (props.get("tags") or []):
+        m = _CWE_RE.search(str(tag))
+        if m:
+            return f"CWE-{int(m.group(1))}"
+    for key in ("cwe", "cwe_id"):
+        v = props.get(key)
+        for item in (v if isinstance(v, list) else [v]):
+            m = _CWE_RE.search(str(item or ""))
+            if m:
+                return f"CWE-{int(m.group(1))}"
+    rprops = res.get("properties") or {}
+    for key in ("cwe", "cwe_id"):
+        m = _CWE_RE.search(str(rprops.get(key) or ""))
+        if m:
+            return f"CWE-{int(m.group(1))}"
+    blob = "\n".join((_text(res.get("message")), _text((rule or {}).get("shortDescription")),
+                      _text((rule or {}).get("fullDescription"))))
+    m = _CWE_RE.search(blob)
+    return f"CWE-{int(m.group(1))}" if m else None
+
+
+def _sast_startline(res: dict) -> Optional[int]:
+    for loc in res.get("locations", []) or []:
+        region = ((loc.get("physicalLocation") or {}).get("region")) or {}
+        sl = region.get("startLine")
+        if isinstance(sl, int):
+            return sl
+    return None
+
+
+def _sast_adapter(tool: str, res: dict, rule: dict, doc_id: str) -> Optional[SastFinding]:
+    rid = res.get("ruleId") or (rule or {}).get("id") or ""
+    rname = (_text((rule or {}).get("name"))
+             or _text((rule or {}).get("shortDescription")) or rid)
+    band, cvss = _sarif_severity(res, rule)
+    msg = _text(res.get("message")) or rname
+    return SastFinding(
+        rule_id=str(rid), rule_name=rname[:200], message=msg[:500],
+        severity=band, cvss_base=cvss, location=(_sarif_locator(res) or ""),
+        start_line=_sast_startline(res), cwe=_sast_cwe(res, rule),
+        source_tool=(tool or "sast"), source_format="sarif", doc_id=doc_id)
+
+
 def parse_sarif(doc: dict, doc_id: str = "") -> ParsedDoc:
     findings: List[IngestedFinding] = []
+    sast: List[SastFinding] = []
     notes: List[str] = []
     subject: Optional[str] = None
     tools: List[str] = []
+    sast_tools: List[str] = []
     for run in doc.get("runs", []) or []:
         if not isinstance(run, dict):
             notes.append("sarif: skipped malformed run (not an object)")
@@ -478,9 +566,9 @@ def parse_sarif(doc: dict, doc_id: str = "") -> ParsedDoc:
         for r in rules:
             if isinstance(r, dict) and r.get("id") is not None:
                 rule_by_id.setdefault(r["id"], r)
-        if tool.startswith("codeql"):
-            notes.append("sarif: CodeQL run excluded (SAST, no CVE) — spec D7")
-            continue
+        is_sast = _is_sast_tool(tool)
+        if is_sast:
+            sast_tools.append(tool)
         for res in run.get("results", []) or []:
             if not isinstance(res, dict):
                 notes.append("sarif: skipped malformed result (not an object)")
@@ -490,10 +578,24 @@ def parse_sarif(doc: dict, doc_id: str = "") -> ParsedDoc:
             if subject is None and loc:
                 subject = loc
             try:
-                findings.extend(_sarif_adapter(tool, res, rule, doc_id, notes))
+                if is_sast:
+                    sf = _sast_adapter(tool, res, rule, doc_id)
+                    if sf:
+                        sast.append(sf)
+                else:
+                    findings.extend(_sarif_adapter(tool, res, rule, doc_id, notes))
             except Exception as e:                        # never let one bad row kill the doc
                 notes.append(f"sarif: skipped malformed result: {e}")
-    return ParsedDoc(lane="findings", findings=findings, subject_locator=subject,
+
+    # Lane selection: a doc that produced ONLY SAST results is a SAST doc. A doc that
+    # produced CVE findings (possibly alongside SAST) stays in the findings lane, with
+    # any SAST results carried on the side so the hub can persist both from one upload.
+    if sast and not findings:
+        return ParsedDoc(lane="sast", sast=sast, subject_locator=subject,
+                         source_tool=(sast_tools[0] if sast_tools else "sast"),
+                         source_format="sarif", notes=notes)
+    return ParsedDoc(lane="findings", findings=findings, sast=sast,
+                     subject_locator=subject,
                      source_tool=(tools[0] if tools else "sarif"),
                      source_format="sarif", notes=notes)
 
@@ -959,6 +1061,68 @@ def emit_ingested_edges(graph, node_id: str, node_kind: str,
                                 scan_source=f"ingest:{tool}")
 
 
+# ── SAST lane: own + emit ─────────────────────────────────────────────────────
+_SAST_BAND_SCORE = {"CRITICAL": 90, "HIGH": 70, "MEDIUM": 40, "LOW": 15}
+
+
+def sast_weakness_id(f: "SastFinding") -> str:
+    """Stable, idempotent id for a code-weakness annotation node. Keyed by tool + rule
+    + location + line so re-ingesting the same scan converges rather than duplicates,
+    and two findings of the same rule at different lines stay distinct."""
+    raw = "|".join((f.source_tool, f.rule_id, f.location, str(f.start_line or "")))
+    return f"sast:{f.source_tool}:{f.rule_id}:{_short_hash(raw)}"
+
+
+def _short_hash(s: str) -> str:
+    return hashlib.sha256(s.encode("utf-8")).hexdigest()[:12]
+
+
+def sast_priority(f: "SastFinding", *, on_attack_path: bool, reaches_crown: bool,
+                  reachable_from_internet: bool) -> int:
+    """Rank a SAST finding by severity AMPLIFIED by the reachability of the resource it
+    sits on — the same philosophy as the CVE lane (CVSS alone is noise; a weakness on a
+    node an attacker can actually reach is what matters). Deterministic, 0..100."""
+    base = _SAST_BAND_SCORE.get((f.severity or "").upper(), 20)
+    if f.cvss_base is not None:
+        base = max(base, min(90, int(f.cvss_base * 9)))
+    mult = 1.0
+    if on_attack_path:
+        mult += 0.4
+    if reaches_crown:
+        mult += 0.3
+    if reachable_from_internet:
+        mult += 0.2
+    return max(0, min(100, int(round(base * mult))))
+
+
+def apply_sast_overlay(graph, rows: List[dict]) -> int:
+    """READ-TIME overlay: materialize persisted SAST rows as ``CodeWeakness`` nodes +
+    ``HAS_WEAKNESS`` edges on an already-rehydrated graph, WITHOUT mutating the stored
+    ``graph_full`` (the pristine native seed). Mirrors aws_dspm.apply_dspm / aws_edr.
+    Each row is ``StateStore._sast_row`` output. Returns the edge count. Suppressed rows
+    and rows whose owning node is absent from the graph are skipped."""
+    n = 0
+    for r in rows:
+        if r.get("suppressed"):
+            continue
+        node_id = r.get("node_id")
+        if not node_id or graph.node(node_id) is None:
+            continue
+        wid = r.get("weakness_id") or ""
+        graph.add_node(wid, "CodeWeakness", rule_id=r.get("rule_id") or "",
+                       rule_name=r.get("rule_name") or "", severity=r.get("severity") or "",
+                       cwe=(r.get("cwe") or ""), location=r.get("location") or "",
+                       start_line=int(r.get("start_line") or 0),
+                       source_tool=r.get("source_tool") or "",
+                       on_attack_path=bool(r.get("on_attack_path")),
+                       priority_band=(r.get("priority_band") or ""))
+        graph.add_edge(node_id, wid, "HAS_WEAKNESS", severity=r.get("severity") or "",
+                       cwe=(r.get("cwe") or ""), rule_id=r.get("rule_id") or "",
+                       scan_source=f"ingest:{r.get('source_tool') or ''}")
+        n += 1
+    return n
+
+
 # ═════════════════════════════════════════════════════════════════════════════
 # B5 — REACHABILITY RE-RUN (rank by ACTUAL attack-path reachability, not CVSS)
 #   Rebuild the graph from stored graph_full, emit the ingested HAS_VULN edges,
@@ -1070,6 +1234,64 @@ def compute_reachability_verdicts(graph_dict: Optional[dict], owned: List[dict]
             "suppressed": bool(o.get("suppressed")),
         }
     return verdicts, g
+
+
+def compute_sast_verdicts(graph_dict: Optional[dict], owned_sast: List[dict]
+                          ) -> Dict[Tuple[str, str], dict]:
+    """Rank owned SAST findings by severity amplified by the OWNING NODE's reachability.
+
+    ``owned_sast`` items: ``{"node_id","weakness_id","finding":SastFinding}``. A SAST
+    weakness is a graph ANNOTATION (HAS_WEAKNESS, never in E_PATH), so it adds no edge
+    and invents no path. Unlike a CVE it carries no CVSS-vs-exploit question; the weakness
+    IS the exploit on the node it sits on. So reachability is read as plain graph
+    REACHABILITY (not enumerate_paths, which needs a pre-existing exploit edge to traverse
+    a workload): a node is internet-reachable if it sits downstream of ``internet`` over
+    E_PATH edges, and reaches crown if a crown datastore sits downstream of IT.
+    ``on_attack_path`` means both — the weakness would complete an internet-to-crown chain.
+    Returns ``{(node_id, weakness_id): verdict}``."""
+    g = SecurityGraph.from_dict(graph_dict or {})
+    reach_internet: set = set()
+    crown_ids: set = set()
+    if g.node("internet") is not None:
+        reach_internet = set(g.reachable("internet", aws_correlate.E_PATH, max_hops=64).keys())
+    for n in g.nodes():
+        props = n.get("props") or {}
+        if n["kind"] in aws_correlate.CROWN_DATASTORE_KINDS or props.get("crown_jewel"):
+            crown_ids.add(n["id"])
+
+    # An ECRImage is never a path hop; the workload that RUNS_IMAGE it carries the
+    # signal. So a weakness owned BY an image inherits the reachability of any runner.
+    from collections import defaultdict
+    img_runners: Dict[str, list] = defaultdict(list)
+    for e in g.edges("RUNS_IMAGE"):
+        img_runners[e["dst"]].append(e["src"])
+
+    # Memoize forward "reaches a crown datastore" per node (bounded BFS over E_PATH).
+    crown_cache: Dict[str, bool] = {}
+
+    def _reaches_crown(nid: str) -> bool:
+        if nid not in crown_cache:
+            fwd = g.reachable(nid, aws_correlate.E_PATH, max_hops=64)
+            crown_cache[nid] = any(c in fwd for c in crown_ids)
+        return crown_cache[nid]
+
+    out: Dict[Tuple[str, str], dict] = {}
+    for o in owned_sast:
+        f = o["finding"]
+        attribution = [o["node_id"]] + img_runners.get(o["node_id"], [])
+        from_internet = any(n in reach_internet for n in attribution)
+        reaches_crown = any(_reaches_crown(n) for n in attribution)
+        on_path = from_internet and reaches_crown
+        score = sast_priority(f, on_attack_path=on_path, reaches_crown=reaches_crown,
+                              reachable_from_internet=from_internet)
+        out[(o["node_id"], o["weakness_id"])] = {
+            "on_attack_path": on_path,
+            "reaches_crown": reaches_crown,
+            "reachable_from_internet": from_internet,
+            "priority_score": score,
+            "priority_band": aws_correlate._severity(score),
+        }
+    return out
 
 
 def diff_reachability(old_rows: List[dict], verdicts: Dict[Tuple[str, str], dict]

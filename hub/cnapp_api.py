@@ -710,6 +710,13 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
     def ingest_docs(account_id: str, limit: int = 200):
         return service.list_ingest_docs(account_id, limit)
 
+    @app.get("/accounts/{account_id}/sast", dependencies=[Depends(account_gate("auditor"))])
+    def sast_findings(account_id: str, min_band: Optional[str] = None,
+                      on_path: Optional[bool] = None, cwe: Optional[str] = None,
+                      tool: Optional[str] = None):
+        return service.get_sast_findings(account_id, min_band=min_band, on_path=on_path,
+                                         cwe=cwe, tool=tool)
+
     # ── supply chain: SBOM subjects / snapshots / diff / components / license ────
     @app.get("/accounts/{account_id}/sbom/subjects", dependencies=[Depends(account_gate("auditor"))])
     def sbom_subjects(account_id: str):

@@ -35,7 +35,7 @@ from collections import namedtuple
 from datetime import datetime, timezone
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
-SCHEMA_VERSION = 17  # v17: applications (the FR-2 registry ownership attribution needs)
+SCHEMA_VERSION = 18  # v18: sast_findings (SAST/CodeQL/Semgrep ingest lane)
 KEY_VERSION = 1
 
 # Caller-injected scan timestamp (one per run). epoch = arithmetic column,
@@ -311,6 +311,27 @@ CREATE TABLE IF NOT EXISTS ingested_vulns(
   PRIMARY KEY(account, node_id, cve));
 CREATE INDEX IF NOT EXISTS ix_ingv_rank    ON ingested_vulns(account, priority_score);
 CREATE INDEX IF NOT EXISTS ix_ingv_kevpath ON ingested_vulns(account, kev, on_attack_path);
+
+-- ── SAST ingest (CodeQL / Semgrep SARIF). A code-level weakness, not an advisory:
+-- keyed by (account, node_id, weakness_id) where weakness_id is tool+rule+location.
+-- Bound to the resource the code DEPLOYS to via the same resolve_owner path the CVE
+-- lane uses. Verdict columns (on_attack_path/reaches_crown/...) are written AFTER the
+-- reachability re-run, exactly like ingested_vulns. BIGINT twins in POSTGRES_DDL.
+CREATE TABLE IF NOT EXISTS sast_findings(
+  account TEXT NOT NULL, node_id TEXT NOT NULL, weakness_id TEXT NOT NULL,
+  node_kind TEXT, rule_id TEXT NOT NULL, rule_name TEXT, message TEXT,
+  severity TEXT, cvss_base REAL, cwe TEXT, location TEXT, start_line INTEGER,
+  source_tool TEXT NOT NULL, sources_json TEXT NOT NULL DEFAULT '[]',
+  suppressed INTEGER NOT NULL DEFAULT 0,
+  reachable_from_internet INTEGER NOT NULL DEFAULT 0,
+  on_attack_path INTEGER NOT NULL DEFAULT 0,
+  reaches_crown INTEGER NOT NULL DEFAULT 0,
+  priority_score INTEGER NOT NULL DEFAULT 0, priority_band TEXT,
+  mapping_status TEXT NOT NULL DEFAULT 'resolved',
+  first_ingested_epoch INTEGER NOT NULL, last_seen_epoch INTEGER NOT NULL, doc_id TEXT,
+  PRIMARY KEY(account, node_id, weakness_id));
+CREATE INDEX IF NOT EXISTS ix_sast_rank ON sast_findings(account, priority_score);
+CREATE INDEX IF NOT EXISTS ix_sast_cwe  ON sast_findings(account, cwe);
 
 -- ── CDR-lite detection ingest (GuardDuty / Security Hub ASFF / CloudTrail anomaly) ──
 -- Durable, dedup-by-id store of live detection events folded onto the account's stored
@@ -1148,6 +1169,85 @@ class StateStore:
         r["terminal_kinds"] = _load_json_list(r.get("terminal_kinds_json"))
         for f in ("kev", "suppressed", "reachable_from_internet",
                   "on_attack_path", "reaches_crown"):
+            r[f] = bool(r.get(f))
+        return r
+
+    # ── SAST findings (CodeQL / Semgrep ingest lane, v18) ────────────────────────
+    _SAST_OWNED_COLS = ["account", "node_id", "weakness_id", "node_kind", "rule_id",
+                        "rule_name", "message", "severity", "cvss_base", "cwe",
+                        "location", "start_line", "source_tool", "sources_json",
+                        "suppressed", "mapping_status", "first_ingested_epoch",
+                        "last_seen_epoch", "doc_id"]
+
+    def upsert_sast_finding(self, row: Dict) -> None:
+        """Upsert the OWNED facts for one (account, node_id, weakness_id). N reporting
+        tools = a ``sources`` set-union; ``first_ingested_epoch`` keeps the MIN. Verdict
+        (reachability) columns are written by ``write_sast_verdict`` AFTER the re-run, so
+        they are never reset to 0 mid-flight — identical discipline to ingested_vulns."""
+        acct, node, wid = row["account"], row["node_id"], row["weakness_id"]
+        sources = set(row.get("sources") or [])
+        first = int(row["last_seen_epoch"])
+        existing = self._be.query_one(
+            "SELECT sources_json, first_ingested_epoch FROM sast_findings "
+            "WHERE account=? AND node_id=? AND weakness_id=?", (acct, node, wid))
+        if existing:
+            e = dict(existing)
+            sources |= set(_load_json_list(e.get("sources_json")))
+            if e.get("first_ingested_epoch") is not None:
+                first = min(first, int(e["first_ingested_epoch"]))
+        self._be.upsert(
+            "sast_findings", self._SAST_OWNED_COLS, ["account", "node_id", "weakness_id"],
+            self._SAST_OWNED_COLS[3:],
+            (acct, node, wid, row.get("node_kind"), row.get("rule_id"),
+             row.get("rule_name"), row.get("message"), row.get("severity"),
+             row.get("cvss_base"), row.get("cwe"), row.get("location"),
+             row.get("start_line"), row.get("source_tool"), json.dumps(sorted(sources)),
+             int(bool(row.get("suppressed"))), row.get("mapping_status", "resolved"),
+             first, int(row["last_seen_epoch"]), row.get("doc_id")))
+
+    def write_sast_verdict(self, account: str, node_id: str, weakness_id: str, v: Dict) -> None:
+        self._be.execute(
+            "UPDATE sast_findings SET reachable_from_internet=?, on_attack_path=?, "
+            "reaches_crown=?, priority_score=?, priority_band=? "
+            "WHERE account=? AND node_id=? AND weakness_id=?",
+            (int(bool(v.get("reachable_from_internet"))), int(bool(v.get("on_attack_path"))),
+             int(bool(v.get("reaches_crown"))), int(v.get("priority_score") or 0),
+             v.get("priority_band"), account, node_id, weakness_id))
+
+    def account_sast_rows(self, account: str) -> List[Dict]:
+        """Every owned SAST row for an account — the verdict recompute reads these to
+        rebuild reachability against the latest graph."""
+        return [self._sast_row(dict(r)) for r in self._be.query_all(
+            "SELECT * FROM sast_findings WHERE account=?", (account,))]
+
+    def list_sast_findings(self, account: str, *, min_band: Optional[str] = None,
+                           on_path: Optional[bool] = None, cwe: Optional[str] = None,
+                           node: Optional[str] = None, tool: Optional[str] = None,
+                           include_suppressed: bool = True, limit: int = 2000) -> List[Dict]:
+        sql = ["SELECT * FROM sast_findings WHERE account=?"]
+        params: List = [account]
+        if on_path is not None:
+            sql.append("AND on_attack_path=?"); params.append(int(bool(on_path)))
+        if cwe:
+            sql.append("AND cwe=?"); params.append(cwe)
+        if node:
+            sql.append("AND node_id=?"); params.append(node)
+        if tool:
+            sql.append("AND source_tool=?"); params.append(tool)
+        if not include_suppressed:
+            sql.append("AND suppressed=0")
+        sql.append("ORDER BY priority_score DESC, weakness_id")
+        rows = [self._sast_row(dict(r)) for r in self._be.query_all(" ".join(sql), tuple(params))]
+        if min_band:
+            floor = _BAND_ORDER.get(min_band.upper(), 0)
+            rows = [r for r in rows
+                    if _BAND_ORDER.get((r.get("priority_band") or "").upper(), 0) >= floor]
+        return rows[:int(limit)]
+
+    @staticmethod
+    def _sast_row(r: Dict) -> Dict:
+        r["sources"] = _load_json_list(r.get("sources_json"))
+        for f in ("suppressed", "reachable_from_internet", "on_attack_path", "reaches_crown"):
             r[f] = bool(r.get(f))
         return r
 

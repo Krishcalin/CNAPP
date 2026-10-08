@@ -744,6 +744,9 @@ class PlatformService:
         g = aws_graph.SecurityGraph.from_dict(graph_dict)
         if self.state is not None:
             aws_edr.apply_runtime_monitored(g, self._edr_sensor_records(account_id), account=account_id)
+            # SAST overlay — CodeWeakness annotations from ingested CodeQL/Semgrep, so the
+            # Explorer and WQL see them without mutating the pristine graph_full seed.
+            aws_ingest.apply_sast_overlay(g, self.state.list_sast_findings(account_id))
         aws_dspm.apply_dspm(g)                                # data_types / sensitivity_tier (pure)
         return g
 
@@ -776,6 +779,15 @@ class PlatformService:
                 continue
             out.append(r)
         return out
+
+    def get_sast_findings(self, account_id: str, *, min_band: Optional[str] = None,
+                          on_path: Optional[bool] = None, cwe: Optional[str] = None,
+                          tool: Optional[str] = None) -> List[dict]:
+        """Owned SAST findings (CodeQL/Semgrep) for an account, ranked by severity
+        amplified by the owning resource's reachability. Read-only off the state store."""
+        state = self._require_state()
+        return state.list_sast_findings(account_id, min_band=min_band, on_path=on_path,
+                                        cwe=cwe, tool=tool)
 
     def get_finding_catalog(self, account_id: str) -> List[dict]:
         """The deduped, severity-ranked finding_catalog (risk / business impact /
@@ -1322,13 +1334,49 @@ class PlatformService:
             if parsed.lane == "inventory":                      # an SBOM → durable snapshot
                 self._persist_sbom_snapshot(state, account_id, node_id, node_kind,
                                             parsed, owned, doc_id, tool, now)
+            # SAST lane — either the whole doc (lane == "sast") or results carried on the
+            # side of a findings-lane doc. Owned onto the SAME resolved resource.
+            sast_count = 0
+            if parsed.sast:
+                for sf in parsed.sast:
+                    state.upsert_sast_finding({
+                        "account": account_id, "node_id": node_id,
+                        "weakness_id": aws_ingest.sast_weakness_id(sf),
+                        "node_kind": node_kind, "rule_id": sf.rule_id,
+                        "rule_name": sf.rule_name, "message": sf.message,
+                        "severity": sf.severity, "cvss_base": sf.cvss_base, "cwe": sf.cwe,
+                        "location": sf.location, "start_line": sf.start_line,
+                        "source_tool": sf.source_tool, "sources": [f"ingest:{sf.source_tool}"],
+                        "suppressed": False, "mapping_status": mapping_status,
+                        "last_seen_epoch": now, "doc_id": doc_id})
+                    sast_count += 1
             became, _ = self._recompute_account_verdicts(account_id, graph_dict)
+            if parsed.sast:
+                self._recompute_sast_verdicts(account_id, graph_dict)
 
         return {"doc_id": doc_id, "resolved_node": node_id, "node_kind": node_kind,
                 "mapping_status": mapping_status, "lane": parsed.lane,
-                "finding_count": len(owned), "notes": parsed.notes,
+                "finding_count": len(owned), "sast_count": sast_count,
+                "notes": parsed.notes,
                 "newly_reachable_kev": [x for x in became if x.get("kev")],
                 "top": state.list_ingested_vulns(account_id, limit=10)}
+
+    def _recompute_sast_verdicts(self, account_id: str, graph_dict) -> None:
+        """Re-rank every owned SAST finding of an account against the latest graph_full.
+        Read-only; derives each finding's rank from its owning node's reachability."""
+        state = self.state
+        rows = state.account_sast_rows(account_id)
+        owned = [{"node_id": r["node_id"], "weakness_id": r["weakness_id"],
+                  "finding": aws_ingest.SastFinding(
+                      rule_id=r.get("rule_id") or "", rule_name=r.get("rule_name") or "",
+                      message=r.get("message") or "", severity=r.get("severity") or "",
+                      cvss_base=r.get("cvss_base"), location=r.get("location") or "",
+                      start_line=r.get("start_line"), cwe=r.get("cwe"),
+                      source_tool=r.get("source_tool") or "")}
+                 for r in rows]
+        verdicts = aws_ingest.compute_sast_verdicts(graph_dict, owned)
+        for (node, wid), v in verdicts.items():
+            state.write_sast_verdict(account_id, node, wid, v)
 
     # ── supply chain: SBOM snapshot persistence + license verdicts (Phase 4 S4) ──
     @property

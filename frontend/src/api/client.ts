@@ -8,7 +8,7 @@ import type {
   Connector, ConnectorRule, TestResult, Delivery, PreviewHit,
   CrosswalkData, CrosswalkEdge, AccountCompliance, ComplianceFrameworkMeta,
   TrendRow, DriftDigest, DigestDelivery, MttrStat,
-  IngestedVuln, IngestDoc, IngestResult,
+  IngestedVuln, IngestDoc, IngestResult, SastFinding,
   SbomSubject, SbomSnapshot, SbomComponent, SbomDiffData, LicenseFinding, VexStatementRow,
   RegistryRepo, RegistryImage, RegistryConnectorRow, OciImageRow,
   CopilotAnswer, BlastRadius, Project, ProjectDetail, ControlRow,
@@ -399,6 +399,47 @@ const vulnApi = {
   listIngestDocs: async (id: string): Promise<IngestDoc[]> => {
     if (!SAMPLE) return get<IngestDoc[]>(`${API_BASE}/accounts/${id}/ingest/docs`)
     return []
+  },
+  // SAST findings (CodeQL/Semgrep). Live reads the hub; sample derives them from the
+  // CodeWeakness nodes the graph fixture carries (HAS_WEAKNESS edge gives the owner),
+  // so the console shows the same shape offline without a separate fixture file.
+  listSast: async (id: string, q: { min_band?: string; on_path?: boolean; cwe?: string; tool?: string } = {}): Promise<SastFinding[]> => {
+    if (!SAMPLE) {
+      const p = new URLSearchParams()
+      if (q.min_band) p.set('min_band', q.min_band)
+      if (q.on_path !== undefined) p.set('on_path', String(q.on_path))
+      if (q.cwe) p.set('cwe', q.cwe)
+      if (q.tool) p.set('tool', q.tool)
+      const qs = p.toString()
+      return get<SastFinding[]>(`${API_BASE}/accounts/${id}/sast${qs ? `?${qs}` : ''}`)
+    }
+    const g = await get<GraphFull>(`/sample/account_${id}_graph.json`).catch(() => null)
+    if (!g) return []
+    const owner = new Map<string, string>()  // weakness node id -> owning resource id
+    for (const e of g.edges) if (e.kind === 'HAS_WEAKNESS') owner.set(e.target, e.source)
+    const rows: SastFinding[] = []
+    for (const n of g.nodes) {
+      if (n.kind !== 'CodeWeakness') continue
+      rows.push({
+        account: id, node_id: owner.get(n.id) ?? '', node_kind: '',
+        weakness_id: n.id, rule_id: String(n.rule_id ?? ''), rule_name: String(n.rule_name ?? ''),
+        message: String(n.message ?? ''), severity: String(n.severity ?? 'MEDIUM'),
+        cvss_base: typeof n.cvss_base === 'number' ? n.cvss_base : null,
+        cwe: n.cwe ? String(n.cwe) : null, location: String(n.location ?? ''),
+        start_line: typeof n.start_line === 'number' ? n.start_line : null,
+        source_tool: String(n.source_tool ?? 'sast'), sources: [], suppressed: false,
+        reachable_from_internet: !!n.reachable_from_internet, on_attack_path: !!n.on_attack_path,
+        reaches_crown: !!n.reaches_crown,
+        priority_score: typeof n.priority_score === 'number' ? n.priority_score : 0,
+        priority_band: String(n.priority_band ?? n.severity ?? 'MEDIUM'),
+        mapping_status: 'resolved', first_ingested_epoch: 0, last_seen_epoch: 0, doc_id: '',
+      })
+    }
+    let out = rows
+    if (q.on_path !== undefined) out = out.filter((r) => r.on_attack_path === q.on_path)
+    if (q.cwe) out = out.filter((r) => r.cwe === q.cwe)
+    if (q.tool) out = out.filter((r) => r.source_tool === q.tool)
+    return out.sort((a, b) => b.priority_score - a.priority_score)
   },
   ingest: async (id: string, doc: unknown, target_resource?: string): Promise<IngestResult> => {
     if (!SAMPLE) return post<IngestResult>(`/accounts/${id}/ingest`, { doc, target_resource })

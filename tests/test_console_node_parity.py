@@ -65,6 +65,9 @@ KNOWN_KINDS = frozenset({
     "ToxicFlow",
     # Phase 3 slice 3.5: a result the OPERATOR produced, annotating the graph.
     "PentestResult",
+    # SAST ingest (CodeQL/Semgrep): a source-code weakness bound to the resource the
+    # code deploys to. An annotation like Vulnerability/ThreatFinding, never a path hop.
+    "CodeWeakness",
 })
 
 
