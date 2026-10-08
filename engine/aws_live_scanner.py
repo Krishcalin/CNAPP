@@ -2869,6 +2869,15 @@ class AWSLiveScanner:
         self._rcp_context: Optional[List] = None    # ordered RCP levels root->acct
         self._rcp_fetched = False                   # None is a valid result -> sentinel
         self._rcp_evaluated = False                 # RCP layer was evaluated
+        # ── Resource-based policy union (the resource SIDE of a data edge) ────
+        # A CAN_READ_DATA edge survives only if the resource's own policy (bucket/
+        # key/queue/topic/function/secret policy) does not deny the role (same account)
+        # AND grants it (cross account). Policies are fetched once and cached by ARN;
+        # None in the cache means "unreadable/absent" -> fail open.
+        self._rbp_cache: Dict[str, Optional[List[Dict]]] = {}
+        self._rbp_evaluated = False                 # resource-policy union was evaluated
+        self._org_id: Optional[str] = None          # this org's id, for PrincipalOrgID match
+        self._org_id_fetched = False
         self._boundary_evaluated = False            # a boundary doc was resolved
         self._scp_evaluated = False                 # SCP layer was evaluated
         self._pruned_edges: List[Dict] = []         # edges dropped by the ceiling
@@ -16220,6 +16229,150 @@ class AWSLiveScanner:
                 "reason": aws_effperm.rcp_drop_reason(read_action, rcp)})
         return v
 
+    def _get_org_id(self) -> Optional[str]:
+        """This account's AWS Organizations id (``o-xxxx``) for resolving a resource
+        policy's ``aws:PrincipalOrgID`` condition against the caller. Cached; fail-open
+        to None (then an org-scoped grant stays CONDITIONED, never dropped)."""
+        if self._org_id_fetched:
+            return self._org_id
+        self._org_id_fetched = True
+        try:
+            org = self._client("organizations", region="us-east-1")
+            meta = org.describe_organization().get("Organization") or {}
+            self._org_id = meta.get("Id") or None
+        except Exception:
+            self._org_id = None
+        return self._org_id
+
+    @staticmethod
+    def _resource_policy_principals(doc) -> Optional[List[Dict]]:
+        """Normalize a resource-based policy document into the statement shape
+        ``aws_effperm.resource_policy_effective`` expects:
+        ``{effect, actions, not_actions, aws:[...], wildcard, has_condition, condition}``.
+        Returns None for an empty/unparseable doc (treated as unreadable -> fail open)."""
+        if isinstance(doc, str):
+            try:
+                doc = json.loads(doc)
+            except Exception:
+                return None
+        if not isinstance(doc, dict):
+            return None
+        stmts = doc.get("Statement")
+        if stmts is None:
+            return None
+        if isinstance(stmts, dict):
+            stmts = [stmts]
+        out: List[Dict] = []
+        for st in stmts:
+            if not isinstance(st, dict):
+                continue
+            effect = st.get("Effect")
+            if effect not in ("Allow", "Deny"):
+                continue
+            actions = st.get("Action")
+            not_actions = st.get("NotAction")
+            principal = st.get("Principal")
+            not_principal = st.get("NotPrincipal")
+            cond = st.get("Condition")
+
+            wildcard = False
+            aws_principals: List[str] = []
+            if principal == "*":
+                wildcard = True
+            elif isinstance(principal, dict):
+                aws_p = principal.get("AWS")
+                if aws_p is not None:
+                    for v in (aws_p if isinstance(aws_p, list) else [aws_p]):
+                        if v == "*":
+                            wildcard = True
+                        else:
+                            aws_principals.append(str(v))
+            # Allow/Deny with NotPrincipal and no Principal == "everyone except X".
+            if not_principal is not None and principal is None:
+                wildcard = True
+
+            def _lc(xs):
+                if xs is None:
+                    return set()
+                return {str(x).lower() for x in (xs if isinstance(xs, list) else [xs])}
+
+            out.append({
+                "effect": effect,
+                "actions": _lc(actions),
+                "not_actions": _lc(not_actions),
+                "aws": aws_principals + (["*"] if wildcard else []),
+                "wildcard": wildcard,
+                "has_condition": bool(cond),
+                "condition": cond if isinstance(cond, dict) else None,
+            })
+        return out or None
+
+    def _resource_policy_doc(self, target_arn: str) -> Optional[List[Dict]]:
+        """Fetch (once, cached) and normalize the resource-based policy for a crown
+        target, dispatching on the ARN's service. None means unreadable/absent (fail
+        open). Every underlying read is already in the scanner's granted role."""
+        if target_arn in self._rbp_cache:
+            return self._rbp_cache[target_arn]
+        svc = target_arn.split(":", 3)[2].lower() if target_arn.count(":") >= 3 else ""
+        doc = None
+        try:
+            if svc == "s3":
+                bucket = target_arn.split(":::", 1)[-1].split("/", 1)[0]
+                raw = self._client("s3").get_bucket_policy(Bucket=bucket).get("Policy")
+                doc = self._resource_policy_principals(raw)
+            elif svc == "secretsmanager":
+                raw = self._client("secretsmanager").get_resource_policy(
+                    SecretId=target_arn).get("ResourcePolicy")
+                doc = self._resource_policy_principals(raw)
+            elif svc == "kms":
+                key_id = target_arn.split("/", 1)[-1]
+                raw = self._client("kms").get_key_policy(
+                    KeyId=key_id, PolicyName="default").get("Policy")
+                doc = self._resource_policy_principals(raw)
+            elif svc == "sqs":
+                pol = self._client("sqs").get_queue_attributes(
+                    QueueUrl=target_arn, AttributeNames=["Policy"]
+                ).get("Attributes", {}).get("Policy")
+                doc = self._resource_policy_principals(pol)
+            elif svc == "sns":
+                pol = self._client("sns").get_topic_attributes(
+                    TopicArn=target_arn).get("Attributes", {}).get("Policy")
+                doc = self._resource_policy_principals(pol)
+            elif svc == "lambda":
+                pol = self._client("lambda").get_policy(
+                    FunctionName=target_arn).get("Policy")
+                doc = self._resource_policy_principals(pol)
+        except Exception:
+            doc = None                     # unreadable / no policy -> fail open (None)
+        self._rbp_cache[target_arn] = doc
+        return doc
+
+    def _resource_policy_verdict(self, principal_arn: str, principal_account: str,
+                                 target_arn: str, resource_account: str,
+                                 read_action: str) -> str:
+        """Resource-based-policy union verdict for a CAN_READ_DATA edge. Returns
+        ``aws_effperm.KEEP`` / ``CONDITIONED`` / ``DROP``. On DROP records the pruning
+        evidence in ``self._pruned_edges``. Fail-open: KEEP when the action's service is
+        not governed, or the resource policy is unreadable/absent."""
+        if not read_action:
+            return aws_effperm.KEEP
+        if aws_effperm.service_of(read_action) not in aws_effperm.RBP_SUPPORTED_SERVICES:
+            return aws_effperm.KEEP
+        self._rbp_evaluated = True
+        policy = self._resource_policy_doc(target_arn)
+        org_id = self._get_org_id()
+        v = aws_effperm.resource_policy_effective(
+            read_action, principal_arn, principal_account, resource_account, policy,
+            caller_org_id=org_id)
+        if v == aws_effperm.DROP:
+            self._pruned_edges.append({
+                "principal": principal_arn, "edge": "CAN_READ_DATA",
+                "target": target_arn, "pivot": read_action,
+                "reason": aws_effperm.resource_policy_drop_reason(
+                    read_action, principal_arn, principal_account, resource_account,
+                    policy, caller_org_id=org_id)})
+        return v
+
     def _get_iam_principals(self) -> List[Dict]:
         """Enumerate IAM users and roles with their effective policy statements
         (attached managed + inline + group policies) via a single paginated
@@ -18554,10 +18707,20 @@ class AWSLiveScanner:
                 v = self._rcp_data_verdict(p["arn"], barn, "s3:getobject")
                 if v == aws_effperm.DROP:
                     continue
-                cond = r["conditioned"] or v == aws_effperm.CONDITIONED
+                # Resource-based-policy union: the bucket's OWN policy. Same-account here,
+                # so this prunes only on an explicit bucket-policy Deny against the role
+                # (a data-perimeter deny) and downgrades on a conditioned one.
+                pa = _account_of(p["arn"]) or (self.account or "")
+                rv = self._resource_policy_verdict(
+                    p["arn"], pa, barn, self.account or "", "s3:getobject")
+                if rv == aws_effperm.DROP:
+                    continue
+                cond = (r["conditioned"] or v == aws_effperm.CONDITIONED
+                        or rv == aws_effperm.CONDITIONED)
                 g.add_edge(p["arn"], barn, "CAN_READ_DATA", basis="identity-policy",
                            confidence="paths-to-verify", conditioned=cond)
-                if v == aws_effperm.CONDITIONED and not r["conditioned"]:
+                if (v == aws_effperm.CONDITIONED or rv == aws_effperm.CONDITIONED) \
+                        and not r["conditioned"]:
                     self._downgraded_edges.append(
                         {"principal": p["arn"], "edge": "CAN_READ_DATA", "target": barn})
                 bname = barn.split(":::")[-1]
@@ -20503,8 +20666,20 @@ class AWSLiveScanner:
             v = self._rcp_data_verdict(p["arn"], arn, rcp_action)
             if v == aws_effperm.DROP:
                 continue
-            cond = r["conditioned"] or v == aws_effperm.CONDITIONED
-            readers.append((p, cond, v == aws_effperm.CONDITIONED and not r["conditioned"]))
+            # Resource-based-policy union: a Secrets Manager secret's own resource policy
+            # (SSM Parameter Store has none, and rcp_action is "" there -> the verdict
+            # fails open to KEEP). A matching explicit Deny prunes the reader; cross-
+            # account requires the secret policy to grant the role.
+            pa = _account_of(p["arn"]) or (self.account or "")
+            ra = _account_of(arn) or (self.account or "")
+            rv = self._resource_policy_verdict(p["arn"], pa, arn, ra, rcp_action)
+            if rv == aws_effperm.DROP:
+                continue
+            cond = (r["conditioned"] or v == aws_effperm.CONDITIONED
+                    or rv == aws_effperm.CONDITIONED)
+            readers.append((p, cond,
+                            (v == aws_effperm.CONDITIONED or rv == aws_effperm.CONDITIONED)
+                            and not r["conditioned"]))
         if not readers:
             return
         g.add_node(arn, "Secret", name=label, DataStore=True, crown_jewel=True, secret=True)
@@ -21150,6 +21325,7 @@ class AWSLiveScanner:
                 "boundary_evaluated": self._boundary_evaluated,
                 "scp_evaluated": self._scp_evaluated,
                 "rcp_evaluated": self._rcp_evaluated,
+                "rbp_evaluated": self._rbp_evaluated,
                 "pruned_edges": self._pruned_edges,
                 "downgraded_edges": self._downgraded_edges,
             },

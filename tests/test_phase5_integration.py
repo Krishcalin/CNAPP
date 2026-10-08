@@ -186,7 +186,7 @@ class TestSaveJsonAudit(unittest.TestCase):
         assert "effective_permissions" in data
         ep = data["effective_permissions"]
         assert set(ep) == {"boundary_evaluated", "scp_evaluated", "rcp_evaluated",
-                           "pruned_edges", "downgraded_edges"}
+                           "rbp_evaluated", "pruned_edges", "downgraded_edges"}
         # No state store ran -> no lifecycle keys leak into the base report
         assert "drift" not in data and "unused_access" not in data
 

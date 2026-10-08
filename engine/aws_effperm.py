@@ -307,3 +307,209 @@ def rcp_drop_reason(
         if s == IMPLICIT_DENY:
             return "rcp_no_allow"
     return None
+
+
+# ── Resource-based policy union (cross-account) ───────────────────────────────
+# A cross-account access edge (a role in account A reading a resource in account B)
+# is real only when BOTH sides allow it: A's identity policy AND B's resource-based
+# policy (bucket/key/queue/topic/function policy) must grant the caller. The identity
+# side is decided by the emitter (aws_deepplane.role_can_read_*); THIS helper weighs
+# the resource side.
+#
+# Unlike an RCP ceiling (which bounds what MAY be granted), a resource-based policy is
+# the actual grant: for cross-account access it is REQUIRED, so a successfully-read
+# policy with no matching Allow is a DROP, not a fail-open KEEP. Same-account access
+# does not need a resource policy (the owning account's identity policy suffices), so
+# the caller only invokes this for a cross-account target, and this helper fails open
+# to KEEP whenever the caller and resource share an account or the policy is unreadable.
+#
+# A statement's Principal must COVER the caller for its Allow/Deny to count. Matching
+# (see principal_matches): exact principal ARN; the caller's account root
+# (arn:aws:iam::<acct>:root); a bare account id; a wildcard principal gated by an
+# org/account Condition the caller provably satisfies; and aws:PrincipalOrgID /
+# aws:PrincipalAccount conditions resolved against the caller when the value is given.
+
+# Services whose resource-based policy gates cross-account data access. S3/KMS/SQS/
+# Secrets overlap the RCP set; SNS and Lambda carry a resource policy but are not
+# RCP-governed. Extend as coverage grows.
+RBP_SUPPORTED_SERVICES = frozenset({
+    "s3", "kms", "sqs", "sns", "lambda", "secretsmanager",
+})
+
+
+def _account_of_arn(arn: str) -> Optional[str]:
+    """The 12-digit account id in an ARN, or None (arn:aws:iam::123..:role/x)."""
+    parts = (arn or "").split(":")
+    return parts[4] if len(parts) >= 5 and parts[4].isdigit() else None
+
+
+_ORG_COND_KEYS = ("aws:principalorgid",)
+_ACCT_COND_KEYS = ("aws:principalaccount", "aws:sourceaccount", "kms:calleraccount")
+
+
+def _condition_scope_value(condition: Optional[Dict]) -> Optional[tuple]:
+    """Extract a single ('org'|'account', value) scope from a Condition, or None.
+    Only equality operators with a scalar value are resolved; anything else returns
+    None (undecidable offline)."""
+    if not condition or not isinstance(condition, dict):
+        return None
+    for op, kv in condition.items():
+        if not isinstance(kv, dict) or "equals" not in str(op).lower():
+            continue
+        for key, val in kv.items():
+            k = str(key).lower()
+            value = val[0] if isinstance(val, (list, tuple)) and val else val
+            if not isinstance(value, str):
+                continue
+            if k in _ORG_COND_KEYS:
+                return ("org", value)
+            if k in _ACCT_COND_KEYS:
+                return ("account", value)
+    return None
+
+
+def principal_matches(
+    princ: Dict,
+    caller_arn: str,
+    caller_account: Optional[str],
+    *,
+    caller_org_id: Optional[str] = None,
+) -> Optional[bool]:
+    """Does a normalized resource-policy statement's principal + condition COVER the
+    caller? Returns True (covers), False (does not), or None (cannot decide offline: a
+    wildcard principal gated by a Condition we cannot resolve -> treat as conditional).
+
+    ``princ`` carries ``aws`` (principal ARNs / account roots / ids, or ``"*"``),
+    ``wildcard`` (bool), ``has_condition`` (bool) and ``condition`` (the raw dict).
+    """
+    arns = {str(a).lower() for a in (princ.get("aws") or [])}
+    acct = (caller_account or _account_of_arn(caller_arn) or "").strip()
+    caller = (caller_arn or "").lower()
+    root = f"arn:aws:iam::{acct}:root" if acct else None
+
+    # 1. Explicit principal match (exact ARN, the caller's account root, or bare id).
+    if caller and caller in arns:
+        return True
+    if root and root in arns:
+        return True
+    if acct and acct in arns:
+        return True
+
+    # 2. Wildcard principal: a public grant. If gated by an org/account Condition it
+    #    covers the caller only when the caller provably satisfies it.
+    if princ.get("wildcard") or "*" in arns:
+        scope = _condition_scope_value(princ.get("condition"))
+        if scope is None:
+            return True if not princ.get("has_condition") else None
+        kind, value = scope
+        if kind == "org" and caller_org_id is not None:
+            return caller_org_id == value
+        if kind == "account":
+            return acct == value
+        return None                        # condition we cannot resolve offline
+
+    # 3. A specific principal set that does not list the caller.
+    return False
+
+
+def resource_policy_effective(
+    action: str,
+    caller_arn: str,
+    caller_account: Optional[str],
+    resource_account: Optional[str],
+    policy_principals: Optional[List[Dict]],
+    *,
+    caller_org_id: Optional[str] = None,
+) -> str:
+    """Decide a data edge under the RESOURCE's own resource-based policy.
+
+    Returns ``KEEP`` | ``CONDITIONED`` | ``DROP``.
+
+    ``policy_principals`` is the normalized resource policy: a list of statements, each
+    ``{"effect","actions"/"not_actions","aws":[...],"wildcard","has_condition",
+    "condition"}``. ``None`` means the policy was unreadable/absent.
+
+    AWS evaluation, modeled honestly:
+      * **Same account** (or either account unknown) — the owning account's identity
+        policy already grants access; the resource policy can only SUBTRACT via an
+        explicit Deny. So a matching unconditional Deny -> DROP, a conditioned Deny ->
+        CONDITIONED, nothing -> KEEP. An Allow is irrelevant here.
+      * **Cross account** — access requires BOTH sides to allow, so a resource-policy
+        Allow covering the caller is REQUIRED: no matching Allow -> DROP.
+
+    Fail-open rules (graph byte-identical to the identity-only decision): service not
+    governed -> KEEP; policy unreadable (``None``) -> KEEP. Only a PROVABLE
+    unconditional Deny, or a cross-account read with a successfully-read policy that
+    grants the caller nothing, ever prunes.
+    """
+    if service_of(action) not in RBP_SUPPORTED_SERVICES:
+        return KEEP
+    if policy_principals is None:
+        return KEEP                        # unreadable -> fail open
+    same_account = (not caller_account or not resource_account
+                    or caller_account == resource_account)
+
+    a = (action or "").lower()
+    allow_uncond = allow_cond = deny_cond = False
+    for st in policy_principals:
+        if not _action_matches(st, a):
+            continue
+        match = principal_matches(st, caller_arn, caller_account,
+                                  caller_org_id=caller_org_id)
+        if match is False:
+            continue
+        conditioned = bool(st.get("has_condition")) or match is None
+        if st.get("effect") == "Deny":
+            if not conditioned:
+                return DROP                # unconditional deny covering the caller wins
+            deny_cond = True
+        elif st.get("effect") == "Allow":
+            if conditioned:
+                allow_cond = True
+            else:
+                allow_uncond = True
+
+    if same_account:
+        # Identity policy already grants it; the resource policy only subtracts.
+        return CONDITIONED if deny_cond else KEEP
+    # Cross account: a resource-policy Allow for the caller is required.
+    if allow_uncond:
+        return CONDITIONED if deny_cond else KEEP
+    if allow_cond or deny_cond:
+        return CONDITIONED
+    return DROP                            # cross-account read with no grant -> no edge
+
+
+def resource_policy_drop_reason(
+    action: str,
+    caller_arn: str,
+    caller_account: Optional[str],
+    resource_account: Optional[str],
+    policy_principals: Optional[List[Dict]],
+    *,
+    caller_org_id: Optional[str] = None,
+) -> Optional[str]:
+    """If :func:`resource_policy_effective` would DROP, return WHY; else ``None``.
+    Same-account can only drop via an explicit Deny; cross-account also drops on the
+    absence of any matching Allow (``resource_policy_no_grant``)."""
+    if service_of(action) not in RBP_SUPPORTED_SERVICES or policy_principals is None:
+        return None
+    same_account = (not caller_account or not resource_account
+                    or caller_account == resource_account)
+    a = (action or "").lower()
+    saw_allow = False
+    for st in policy_principals:
+        if not _action_matches(st, a):
+            continue
+        match = principal_matches(st, caller_arn, caller_account,
+                                  caller_org_id=caller_org_id)
+        if match is False:
+            continue
+        conditioned = bool(st.get("has_condition")) or match is None
+        if st.get("effect") == "Deny" and not conditioned:
+            return "resource_policy_explicit_deny"
+        if st.get("effect") == "Allow":
+            saw_allow = True
+    if same_account:
+        return None                        # identity grants it; only a Deny could prune
+    return None if saw_allow else "resource_policy_no_grant"

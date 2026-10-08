@@ -287,3 +287,138 @@ def test_rcp_conditioned_allow_only_downgrades():
 def test_rcp_deny_at_any_level_drops():
     levels = [[[stmt("Allow", ["*"]), stmt("Deny", ["s3:*"])]], [_rcp_full()]]
     assert ep.rcp_resource_effective("s3:getobject", levels) == ep.DROP
+
+
+# ════════════════════════════════════════════════════════════════════════════
+# Resource-based policy union (cross-account) — the resource SIDE of access.
+# Same-account: the policy can only SUBTRACT via explicit Deny. Cross-account: a
+# resource-policy Allow for the caller is REQUIRED. Fail-open when unreadable.
+# ════════════════════════════════════════════════════════════════════════════
+ROLE_A = "arn:aws:iam::111111111111:role/reader"
+ACCT_A = "111111111111"
+ACCT_B = "222222222222"
+
+
+def rp_stmt(effect, actions, aws=None, wildcard=False, condition=None):
+    return {
+        "effect": effect,
+        "actions": set(a.lower() for a in actions),
+        "not_actions": set(),
+        "aws": list(aws or []),
+        "wildcard": wildcard,
+        "has_condition": bool(condition),
+        "condition": condition,
+    }
+
+
+def _rp(action, policy, *, caller=ROLE_A, ca=ACCT_A, ra=ACCT_B, org=None):
+    return ep.resource_policy_effective(action, caller, ca, ra, policy, caller_org_id=org)
+
+
+def test_rbp_service_gate_unsupported_keeps():
+    # DynamoDB is not in RBP_SUPPORTED_SERVICES -> never pruned here.
+    pol = [rp_stmt("Deny", ["dynamodb:GetItem"], aws=["*"], wildcard=True)]
+    assert _rp("dynamodb:getitem", pol) == ep.KEEP
+    assert "dynamodb" not in ep.RBP_SUPPORTED_SERVICES
+
+
+def test_rbp_unreadable_policy_fails_open():
+    assert _rp("s3:getobject", None) == ep.KEEP
+    assert ep.resource_policy_drop_reason(
+        "s3:getobject", ROLE_A, ACCT_A, ACCT_B, None) is None
+
+
+def test_rbp_same_account_no_match_keeps():
+    # Identity policy already grants a same-account read; an empty/irrelevant resource
+    # policy leaves the edge untouched.
+    assert _rp("s3:getobject", [], ra=ACCT_A) == ep.KEEP
+
+
+def test_rbp_same_account_explicit_deny_drops():
+    pol = [rp_stmt("Deny", ["s3:GetObject"], aws=[f"arn:aws:iam::{ACCT_A}:root"])]
+    assert _rp("s3:getobject", pol, ra=ACCT_A) == ep.DROP
+    assert ep.resource_policy_drop_reason(
+        "s3:getobject", ROLE_A, ACCT_A, ACCT_A, pol) == "resource_policy_explicit_deny"
+
+
+def test_rbp_same_account_conditioned_deny_downgrades():
+    pol = [rp_stmt("Deny", ["s3:GetObject"], aws=["*"], wildcard=True,
+                   condition={"StringNotEquals": {"aws:SourceVpce": "vpce-1"}})]
+    assert _rp("s3:getobject", pol, ra=ACCT_A) == ep.CONDITIONED
+
+
+def test_rbp_cross_account_no_grant_drops():
+    # The bucket policy grants only a THIRD account -> the caller has no resource grant.
+    pol = [rp_stmt("Allow", ["s3:GetObject"], aws=["arn:aws:iam::999999999999:root"])]
+    assert _rp("s3:getobject", pol) == ep.DROP
+    assert ep.resource_policy_drop_reason(
+        "s3:getobject", ROLE_A, ACCT_A, ACCT_B, pol) == "resource_policy_no_grant"
+
+
+def test_rbp_cross_account_allow_root_keeps():
+    pol = [rp_stmt("Allow", ["s3:GetObject"], aws=[f"arn:aws:iam::{ACCT_A}:root"])]
+    assert _rp("s3:getobject", pol) == ep.KEEP
+
+
+def test_rbp_cross_account_allow_exact_arn_keeps():
+    pol = [rp_stmt("Allow", ["s3:*"], aws=[ROLE_A])]
+    assert _rp("s3:getobject", pol) == ep.KEEP
+
+
+def test_rbp_cross_account_public_unconditional_keeps():
+    pol = [rp_stmt("Allow", ["s3:GetObject"], aws=["*"], wildcard=True)]
+    assert _rp("s3:getobject", pol) == ep.KEEP
+
+
+def test_rbp_cross_account_org_condition_match_keeps_or_conditions():
+    # A wildcard Allow gated by aws:PrincipalOrgID the caller satisfies: the grant
+    # exists but is condition-gated -> CONDITIONED (honest; we weigh it as WARN).
+    pol = [rp_stmt("Allow", ["s3:GetObject"], aws=["*"], wildcard=True,
+                   condition={"StringEquals": {"aws:PrincipalOrgID": "o-abc"}})]
+    assert _rp("s3:getobject", pol, org="o-abc") == ep.CONDITIONED
+
+
+def test_rbp_cross_account_org_condition_mismatch_drops():
+    # The caller's org provably does not satisfy the only Allow -> no grant -> DROP.
+    pol = [rp_stmt("Allow", ["s3:GetObject"], aws=["*"], wildcard=True,
+                   condition={"StringEquals": {"aws:PrincipalOrgID": "o-abc"}})]
+    assert _rp("s3:getobject", pol, org="o-xyz") == ep.DROP
+
+
+def test_rbp_cross_account_org_condition_unknown_org_conditions():
+    # Org unknown -> cannot disprove the condition -> CONDITIONED, never DROP.
+    pol = [rp_stmt("Allow", ["s3:GetObject"], aws=["*"], wildcard=True,
+                   condition={"StringEquals": {"aws:PrincipalOrgID": "o-abc"}})]
+    assert _rp("s3:getobject", pol, org=None) == ep.CONDITIONED
+
+
+def test_rbp_cross_account_unconditional_deny_wins():
+    pol = [rp_stmt("Allow", ["s3:*"], aws=[f"arn:aws:iam::{ACCT_A}:root"]),
+           rp_stmt("Deny", ["s3:GetObject"], aws=[f"arn:aws:iam::{ACCT_A}:root"])]
+    assert _rp("s3:getobject", pol) == ep.DROP
+
+
+def test_rbp_cross_account_allow_with_conditioned_deny_downgrades():
+    pol = [rp_stmt("Allow", ["s3:*"], aws=[f"arn:aws:iam::{ACCT_A}:root"]),
+           rp_stmt("Deny", ["s3:GetObject"], aws=["*"], wildcard=True,
+                   condition={"Bool": {"aws:SecureTransport": "false"}})]
+    assert _rp("s3:getobject", pol) == ep.CONDITIONED
+
+
+def test_rbp_principal_matches_variants():
+    pm = ep.principal_matches
+    exact = {"aws": [ROLE_A], "wildcard": False, "has_condition": False, "condition": None}
+    root = {"aws": [f"arn:aws:iam::{ACCT_A}:root"], "wildcard": False,
+            "has_condition": False, "condition": None}
+    other = {"aws": ["arn:aws:iam::999999999999:root"], "wildcard": False,
+             "has_condition": False, "condition": None}
+    assert pm(exact, ROLE_A, ACCT_A) is True
+    assert pm(root, ROLE_A, ACCT_A) is True
+    assert pm(other, ROLE_A, ACCT_A) is False
+
+
+def test_rbp_sns_and_lambda_are_governed():
+    assert "sns" in ep.RBP_SUPPORTED_SERVICES
+    assert "lambda" in ep.RBP_SUPPORTED_SERVICES
+    pol = [rp_stmt("Allow", ["sns:Subscribe"], aws=["arn:aws:iam::999999999999:root"])]
+    assert _rp("sns:subscribe", pol) == ep.DROP
