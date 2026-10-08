@@ -13,11 +13,12 @@ import { pathLinks } from '../lib/deeplink'
 import type { PathLink } from '../lib/deeplink'
 import type { FindingCatalogEntry, OrgOverview, AccountSummary } from '../api/types'
 
-type Source = 'all' | 'misconfig' | 'vuln' | 'data'
+type Source = 'all' | 'misconfig' | 'vuln' | 'data' | 'code'
 
 function sourceOf(e: FindingCatalogEntry): Exclude<Source, 'all'> {
   const s = (e.section || '').toUpperCase()
   const c = (e.check_id || '').toUpperCase()
+  if (s === 'CODE' || /^SAST/.test(c)) return 'code'
   if (['VULN', 'WINVULN', 'CWPP', 'THREAT'].includes(s) || /^(VULN|CWPP|WINVULN|CNT-02)/.test(c)) return 'vuln'
   if (s === 'DATA' || /^(DSPM|EXTACCESS)/.test(c)) return 'data'
   return 'misconfig'
@@ -28,6 +29,7 @@ const TABS: { key: Source; label: string }[] = [
   { key: 'misconfig', label: 'Misconfigurations' },
   { key: 'vuln', label: 'Vulnerabilities' },
   { key: 'data', label: 'Data' },
+  { key: 'code', label: 'Code' },
 ]
 
 const firstSentence = (s: string) => { const m = (s || '').match(/^.*?[.](?:\s|$)/); return m ? m[0].trim() : s }
@@ -135,7 +137,7 @@ export function Findings() {
   const pathBy = paths.data ?? {}
   const linkFor = (e: FindingCatalogEntry): PathLink | null => pathBy[e.check_id] ?? null
   const isOnPath = (e: FindingCatalogEntry) => linkFor(e) !== null
-  const counts: Record<Source, number> = { all: data.length, misconfig: 0, vuln: 0, data: 0 }
+  const counts: Record<Source, number> = { all: data.length, misconfig: 0, vuln: 0, data: 0, code: 0 }
   data.forEach((e) => { counts[sourceOf(e)]++ })
 
   const ql = q.trim().toLowerCase()

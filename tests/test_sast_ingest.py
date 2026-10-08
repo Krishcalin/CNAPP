@@ -204,3 +204,32 @@ def test_cross_account_target_rejected():
     with pytest.raises(ValueError):
         svc.ingest_document(ACCT, doc=_codeql_sarif(),
                             target_resource="arn:aws:ec2:us-east-1:999988887777:instance/i-9")
+
+
+# ── surfacing: finding catalog + console ─────────────────────────────────────
+def test_sast_folds_into_the_finding_catalog_grouped_by_cwe():
+    svc = _svc()
+    svc.ingest_document(ACCT, doc=_codeql_sarif(), target_resource=INST)
+    svc.ingest_document(ACCT, doc=_codeql_sarif(), target_resource=ISOLATED)
+    cat = svc.get_finding_catalog(ACCT)
+    sast = [e for e in cat if e["section"] == "Code"]
+    assert len(sast) == 1                       # one row per CWE, not per hit
+    e = sast[0]
+    assert e["check_id"] == "SAST-CWE-89"
+    assert e["count"] == 2                       # both nodes under the one CWE
+    assert e["on_attack_path"] is True           # the INST member is on a path
+    assert e["status"] == "WARN"                 # display-only, never FAIL
+
+
+def test_distinct_cwes_are_distinct_catalog_rows():
+    svc = _svc()
+    svc.ingest_document(ACCT, doc=_codeql_sarif(cwe="089"), target_resource=INST)
+    svc.ingest_document(ACCT, doc=_codeql_sarif(rule="py/path-injection", cwe="022"),
+                        target_resource=INST)
+    sast = [e for e in svc.get_finding_catalog(ACCT) if e["section"] == "Code"]
+    assert {e["check_id"] for e in sast} == {"SAST-CWE-89", "SAST-CWE-22"}
+
+
+def test_no_sast_means_no_code_findings():
+    svc = _svc()
+    assert [e for e in svc.get_finding_catalog(ACCT) if e["section"] == "Code"] == []

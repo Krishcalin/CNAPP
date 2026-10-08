@@ -321,7 +321,7 @@ FLOORS = {
     "test_riskscore.py": 59,
     "test_sagemaker_depth.py": 38,
     "test_sagemaker_wiring.py": 29,
-    "test_sast_ingest.py": 10,
+    "test_sast_ingest.py": 13,
     "test_sbom_diff.py": 8,
     "test_scorecard.py": 31,
     "test_scorecards_api.py": 13,

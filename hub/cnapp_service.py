@@ -789,6 +789,55 @@ class PlatformService:
         return state.list_sast_findings(account_id, min_band=min_band, on_path=on_path,
                                         cwe=cwe, tool=tool)
 
+    def _sast_findings_catalog(self, account_id: str) -> List[dict]:
+        """Fold ingested SAST findings into the finding_catalog, GROUPED BY CWE so the
+        workspace shows one row per weakness class rather than hundreds of raw hits.
+        DISPLAY-ONLY (ingested, never touches the FAIL-only posture score), exactly like
+        the EDR/DSPM coverage findings. A group's severity is the worst member band, and
+        it is marked on_attack_path when ANY member sits on an internet-to-crown chain,
+        so the Findings screen's path marker lights up. Empty when nothing was ingested."""
+        if self.state is None:
+            return []
+        rows = self.state.list_sast_findings(account_id, include_suppressed=False)
+        if not rows:
+            return []
+        from collections import defaultdict
+        groups: dict = defaultdict(list)
+        for r in rows:
+            groups[r.get("cwe") or "uncategorized"].append(r)
+        out = []
+        for cwe, members in sorted(groups.items()):
+            worst = max(members, key=lambda m: int(m.get("priority_score") or 0))
+            on_path = any(m.get("on_attack_path") for m in members)
+            exposed = sum(1 for m in members if m.get("on_attack_path"))
+            tools = sorted({m.get("source_tool") or "sast" for m in members})
+            nodes = sorted({m.get("node_id") for m in members if m.get("node_id")})
+            label = cwe if cwe != "uncategorized" else "uncategorized weakness"
+            out.append({
+                "check_id": f"SAST-{cwe}" if cwe != "uncategorized" else "SAST",
+                "section": "Code",
+                "severity": (worst.get("priority_band") or worst.get("severity") or "MEDIUM"),
+                "status": "WARN",
+                "on_attack_path": on_path,
+                "compliance": {"NIST 800-53": "SA-11"},   # developer security testing
+                "remediation_cmd": ("Fix the flagged source locations and re-run the scanner, or "
+                                    "triage false positives in the tool and re-upload the SARIF."),
+                "risk": (f"{len(members)} static-analysis finding(s) of {label} from "
+                         f"{', '.join(tools)} on deployed code ({exposed} on an internet-to-crown "
+                         f"path) — a code-level weakness on a reachable resource is an exploitable "
+                         f"entry point, not just a lint."),
+                "impact": ("A weakness like this on an internet-reachable, crown-bound resource is "
+                           "the source-code half of an attack path the graph already scores."),
+                "steps": [f"Open /accounts/{account_id}/sast?cwe={cwe} for the ranked findings."
+                          if cwe != "uncategorized" else
+                          f"Open /accounts/{account_id}/sast for the ranked findings.",
+                          "Fix the on-path resources first (they carry real reachability).",
+                          "Re-upload the SARIF to confirm the weakness is resolved."],
+                **capped(nodes, 500, "affected"),
+                "count": len(members), "distinct": len(nodes), "account": account_id,
+            })
+        return out
+
     def get_finding_catalog(self, account_id: str) -> List[dict]:
         """The deduped, severity-ranked finding_catalog (risk / business impact /
         step-by-step remediation / compliance / affected resources) for an account's
@@ -797,6 +846,7 @@ class PlatformService:
         base = list((self.results.get_latest(account_id) or {}).get("finding_catalog", []))
         return (base + self._controls_for_account(account_id)
                 + self._edr_coverage_findings(account_id) + self._dspm_coverage_findings(account_id)
+                + self._sast_findings_catalog(account_id)
                 + self._policies_for_account(account_id))
 
     # ── grounded copilot (Slice 2) ────────────────────────────────────────────
