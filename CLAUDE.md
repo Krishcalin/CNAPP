@@ -142,7 +142,7 @@ observation of a corpus rather than as a compromise.
 AWS-Security-Scanner/
 ├── engine/            # the scanning engine — collection, checks, correlation, scoring
 │   ├── aws_offline_scanner.py      # IaC scanner v1.1.0 (static analysis, no credentials)
-│   ├── aws_live_scanner.py         # Live audit scanner v3.0.0 (boto3, graph, exposure+L7, deep-plane, correlate, effperm, state, ciem+least-priv, sidescan, KSPM/KIEM, flow-logs, backends, remediate, codetocloud, finding-detail, engine-EOL, winvuln, DSPM, secrets, AI-SPM, CDR, forensics, copilot, vuln-ingest, supply-chain, ecr-registry)
+│   ├── aws_live_scanner.py         # Live audit scanner v4.0.0 (boto3, graph, exposure+L7, deep-plane, correlate, effperm, state, ciem+least-priv, sidescan, KSPM/KIEM, flow-logs, backends, remediate, codetocloud, finding-detail, engine-EOL, winvuln, DSPM, secrets, AI-SPM, CDR, forensics, copilot, vuln-ingest, supply-chain, ecr-registry)
 │   ├── aws_registry_sbom.py        # Registry side-scan — select/pull/scan images → own SBOM + CVEs; scan_pulled_layers shared by ECR + non-AWS OCI (Slice-5 Tier B), pure
 │   ├── aws_layer_fetch.py          # The hardened registry egress seam — ECR layer-blob GET (HTTPS + *.amazonaws.com) + non-AWS OCI registry_request/registry_blob_get (per-call host allowlist, SSRF-guarded redirect); the SOLE registry egress file, allowlisted
 │   ├── aws_registry_oci.py         # Non-AWS OCI registry pull adapter — Docker Registry v2 Bearer dance + manifest + tag enum + layer pull (GHCR/DockerHub/Harbor/ACR), fail-closed on partial rootfs, pure (injected http seams)
@@ -264,7 +264,7 @@ Rule ID format: `AWS-{SERVICE}-{NNN}` (e.g. AWS-IAM-001, AWS-S3-001)
 python -m engine.aws_offline_scanner <target> [--severity SEV] [--json FILE] [--html FILE] [-v] [--version]
 ```
 
-## Live Audit Scanner (`engine/aws_live_scanner.py` v3.0.0)
+## Live Audit Scanner (`engine/aws_live_scanner.py` v4.0.0)
 
 - **Type**: Live AWS account audit via boto3 (a full CNAPP)
 - **Lines**: ~12,300
@@ -1102,7 +1102,7 @@ python -m engine.aws_live_scanner [--region REGION] [--json FILE] [--html FILE] 
 ## Tests
 
 ```bash
-python -m pytest tests/ -v         # 5745 tests, no AWS credentials needed
+python -m pytest tests/ -v         # 7055 tests, no AWS credentials needed
 ```
 
 Tests use `unittest.mock` to simulate boto3 responses. Coverage includes:

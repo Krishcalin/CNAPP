@@ -6,6 +6,27 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [4.0.0] — 2026-10-08
+
+**A major version because two things downstream of a finding change meaning, not
+because the engine was rebuilt.** Forty-six checks were re-graded to render the
+severity they declare: twenty-one now `FAIL` where they had only ever `WARN`ed, so
+risk scores and failed-check counts rise on an estate that did not change, and
+anything gating CI on a count needs re-baselining. And the `CIS` key now cites AWS
+Foundations Benchmark **v7.0.0**, which renumbers every section by no constant
+offset and drops thirty citations that were wrong even against v3.0 — an estate
+audited against the current document can finally reconcile every finding. Both break
+anyone who automated against the old counts, scores or citations, so the number says
+so.
+
+The rest of the release is reach, held to the same no-unreached-code discipline.
+Five more CIS benchmarks are mapped as data — Storage, Compute, Database, Amazon
+Linux 2 and End User Compute — the CSA CCM matrices are held as data rather than
+recalled, the shipped IAM role now grants every call the engine makes (caught by a
+call-surface ratchet before it could reach a customer as a silent `AccessDenied`),
+and the unreached-module debt list is empty. 529 checks proven-firing, 587
+registered, across 102 sections.
+
 ### Added — CIS AWS End User Compute Services v1.2.0, and one thing we refuse to read
 
 All 34 recommendations mapped, **15 new checks** across two new sections, and a
