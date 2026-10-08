@@ -221,3 +221,69 @@ def test_wildcard_pivot_kept_when_boundary_admin():
     ident = [stmt("Allow", ["*"])]
     boundary = [stmt("Allow", ["*"])]
     assert ep.pivot_effective("*", ident, boundary, None) == ep.KEEP
+
+
+# ════════════════════════════════════════════════════════════════════════════
+# Resource Control Policies (RCP) — the resource-side ceiling on CAN_READ_DATA.
+# Same level structure as SCP, plus a service gate and a fail-open guarantee.
+# ════════════════════════════════════════════════════════════════════════════
+def _rcp_full():
+    return [stmt("Allow", ["*"])]          # AWS-managed RCPFullAWSAccess (allow *)
+
+
+def test_rcp_service_of():
+    assert ep.service_of("s3:GetObject") == "s3"
+    assert ep.service_of("secretsmanager:GetSecretValue") == "secretsmanager"
+    assert ep.service_of("") == ""
+
+
+def test_rcp_fail_open_when_no_levels():
+    # No RCP layer evaluated (None / empty) -> KEEP, never DROP (byte-identical graph).
+    assert ep.rcp_resource_effective("s3:getobject", None) == ep.KEEP
+    assert ep.rcp_resource_effective("s3:getobject", []) == ep.KEEP
+
+
+def test_rcp_service_gate_unsupported_service_keeps():
+    # DynamoDB is NOT RCP-governed: even a level that denies everything has no effect.
+    deny_all = [[[stmt("Deny", ["*"])]]]
+    assert ep.rcp_resource_effective("dynamodb:getitem", deny_all) == ep.KEEP
+    assert ep.rcp_drop_reason("dynamodb:getitem", deny_all) is None
+
+
+def test_rcp_full_access_only_keeps():
+    levels = [[_rcp_full()], [_rcp_full()]]
+    assert ep.rcp_resource_effective("s3:getobject", levels) == ep.KEEP
+
+
+def test_rcp_unconditional_deny_drops():
+    # A provable, global, unconditional RCP deny on the read action prunes the path.
+    levels = [[_rcp_full()], [[stmt("Allow", ["*"]), stmt("Deny", ["s3:GetObject"])]]]
+    assert ep.rcp_resource_effective("s3:getobject", levels) == ep.DROP
+    assert ep.rcp_drop_reason("s3:getobject", levels) == "rcp_explicit_deny"
+
+
+def test_rcp_narrowed_full_access_implicit_deny_drops():
+    # RCPFullAWSAccess replaced by a narrow allow that does not cover the read -> DROP.
+    levels = [[[stmt("Allow", ["sqs:*"])]]]
+    assert ep.rcp_resource_effective("s3:getobject", levels) == ep.DROP
+    assert ep.rcp_drop_reason("s3:getobject", levels) == "rcp_no_allow"
+
+
+def test_rcp_conditioned_deny_downgrades_not_drops():
+    # The common data-perimeter RCP ("deny unless aws:PrincipalOrgID") is a CONDITIONED
+    # deny; alongside RCPFullAWSAccess the level still ALLOWS -> KEEP (the condition is
+    # satisfied for an in-org principal). It must never DROP.
+    cond_deny = stmt("Deny", ["s3:GetObject"],
+                     condition={"StringNotEquals": {"aws:PrincipalOrgID": "o-abc"}})
+    levels = [[[stmt("Allow", ["*"]), cond_deny]]]
+    assert ep.rcp_resource_effective("s3:getobject", levels) == ep.KEEP
+
+
+def test_rcp_conditioned_allow_only_downgrades():
+    levels = [[[stmt("Allow", ["s3:GetObject"], condition={"Bool": {"x": "true"}})]]]
+    assert ep.rcp_resource_effective("s3:getobject", levels) == ep.CONDITIONED
+
+
+def test_rcp_deny_at_any_level_drops():
+    levels = [[[stmt("Allow", ["*"]), stmt("Deny", ["s3:*"])]], [_rcp_full()]]
+    assert ep.rcp_resource_effective("s3:getobject", levels) == ep.DROP

@@ -33,8 +33,15 @@ governs a control-plane pivot; session/resource policies are Phase 6):
        ALLOWED there; an EXPLICIT_DENY or IMPLICIT_DENY in the boundary -> DROP
     3. SCP path root -> OU.. -> account (AND-across-levels, OR-within-level): any
        level that does not allow the action (EXPLICIT_DENY / IMPLICIT_DENY) -> DROP
-    4. session policy  -> DEFERRED (Phase 6)
-    5. resource-based policy union -> out of scope for identity pivots
+    4. session policy  -> DEFERRED
+    5. resource-based policy union -> out of scope for identity pivots (an identity
+       pivot is a control-plane action, not a resource read)
+
+The RESOURCE-side ceiling — AWS Resource Control Policies (RCPs) — is handled
+separately by :func:`rcp_resource_effective`, which weighs a DATA-access edge (a
+role reading crown-jewel data) against the RCP path on the RESOURCE's org account.
+An RCP bounds what may be done TO a resource, not what a principal may pivot to, so
+it is deliberately not part of the pivot chain above.
 
 A CONDITIONAL verdict anywhere in the surviving chain propagates upward: the
 final edge is CONDITIONED (never dropped) if any scope allowed/denied only under
@@ -219,4 +226,84 @@ def drop_reason(
                 return "scp_explicit_deny"
             if s == IMPLICIT_DENY:
                 return "scp_no_allow"
+    return None
+
+
+# ── Resource Control Policies (RCP) — the resource-side ceiling ───────────────
+# RCPs are the AWS Organizations counterpart to SCPs for RESOURCES: a maximum-
+# permission ceiling on what a resource-based policy (or any caller) can be granted
+# against a resource, evaluated on the RESOURCE account's org path (root -> OU ->
+# account), deny-wins, AND-across-levels. That shape is identical to the SCP layer,
+# so :func:`eval_scp_level` is reused verbatim. Two properties keep RCP from ever
+# false-pruning a real path:
+#
+#   1. RCPs govern only a LIMITED service set that AWS publishes and expands over
+#      time. For an action OUTSIDE it an RCP has NO effect whatsoever, so the service
+#      gate returns KEEP before any level is weighed. A DynamoDB or RDS read is never
+#      pruned by an RCP because RCPs do not apply there.
+#   2. The common data-perimeter RCP denies CONDITIONALLY ("unless aws:PrincipalOrgID")
+#      or is scoped to specific principals/resources. Such a deny does not provably
+#      block an in-org principal reaching this resource when evaluated offline, so it
+#      must DOWNGRADE the edge to conditional, never DROP it. The caller normalizes any
+#      conditioned / principal-scoped / resource-scoped Deny into a CONDITIONED verdict
+#      before it reaches here, so only a global unconditional Deny prunes.
+#
+# Launch service set (Nov 2024 GA); extend as AWS adds services — adding one here
+# lights up that service's data edges with no other change.
+RCP_SUPPORTED_SERVICES = frozenset({
+    "s3", "sts", "kms", "sqs", "secretsmanager",
+})
+
+
+def service_of(action: str) -> str:
+    """The AWS service prefix of an action (``'s3:GetObject' -> 's3'``), lowercased."""
+    return (action or "").split(":", 1)[0].strip().lower()
+
+
+def rcp_resource_effective(
+    action: str,
+    rcp_levels: Optional[List[List[List[Dict]]]] = None,
+) -> str:
+    """Decide the fate of a DATA-access edge (``CAN_READ_DATA``) whose read action is
+    ``action``, under the RCP ceiling on the resource account's org path.
+
+    Returns ``KEEP`` | ``CONDITIONED`` | ``DROP``.
+
+    * ``rcp_levels`` — ordered Organizations levels (root -> account), same structure
+      as ``scp_levels``, each a list of that node's RCP statement-lists. ``None`` /
+      empty means the RCP layer is not evaluated (RCP not enabled, management account,
+      non-org, or unreadable) -> fail open.
+
+    Fail-open guarantee: with ``rcp_levels`` empty/None OR the action's service not in
+    :data:`RCP_SUPPORTED_SERVICES`, this returns ``KEEP`` and can never return ``DROP``
+    — the data edge is byte-for-byte what the identity-policy read decided.
+    """
+    if service_of(action) not in RCP_SUPPORTED_SERVICES:
+        return KEEP                        # RCP does not govern this service -> no effect
+    if not rcp_levels:
+        return KEEP                        # layer not evaluated -> fail open
+    conditioned = False
+    for level in rcp_levels:
+        s = eval_scp_level(action, level)
+        if s in (EXPLICIT_DENY, IMPLICIT_DENY):
+            return DROP                    # a provable RCP ceiling blocks the read
+        if s == ALLOWED_COND:
+            conditioned = True
+    return CONDITIONED if conditioned else KEEP
+
+
+def rcp_drop_reason(
+    action: str,
+    rcp_levels: Optional[List[List[List[Dict]]]] = None,
+) -> Optional[str]:
+    """If :func:`rcp_resource_effective` would DROP, return WHY (for audit / drift
+    evidence); otherwise ``None``. Mirrors its precedence and the service gate."""
+    if service_of(action) not in RCP_SUPPORTED_SERVICES or not rcp_levels:
+        return None
+    for level in rcp_levels:
+        s = eval_scp_level(action, level)
+        if s == EXPLICIT_DENY:
+            return "rcp_explicit_deny"
+        if s == IMPLICIT_DENY:
+            return "rcp_no_allow"
     return None

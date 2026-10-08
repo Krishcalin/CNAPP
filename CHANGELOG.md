@@ -6,6 +6,49 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added — Resource Control Policies refine the crown-jewel data hop
+
+The attack-path graph's final link — a role that can read crown-jewel data — was
+decided by the role's identity policy alone. It now also weighs the **AWS Resource
+Control Policy (RCP)** on the resource account's organization path, the resource-side
+counterpart to the SCP ceiling that already refines privilege-escalation and
+assume-role pivots. A path to crown data is **pruned** when an RCP provably blocks the
+read, and **downgraded to conditional** when an RCP governs it only under a condition.
+This closes a named gap against Wiz's cross-policy effective-access evaluation and
+deepens the one pillar the product is measured on, using data it already collected.
+
+- **New resource-side ceiling in `engine/aws_effperm.py`.** `rcp_resource_effective`
+  and `rcp_drop_reason` reuse the SCP level evaluator (root → OU → account, deny-wins,
+  AND-across-levels) and add the two things that make an RCP different from an SCP.
+- **A service gate that is load-bearing for correctness.** RCPs govern only a limited,
+  AWS-published service set (S3, STS, KMS, SQS, Secrets Manager at launch). An action
+  outside it is never pruned — a DynamoDB or RDS data edge is untouched, because RCPs
+  do not apply there. Extending `RCP_SUPPORTED_SERVICES` lights up a service's edges
+  with no other change.
+- **Never a false prune.** Only a global, unconditional, principal- and
+  resource-unscoped RCP deny drops a path. The common data-perimeter RCP
+  ("deny unless `aws:PrincipalOrgID`") is conditioned, and any principal- or
+  resource-scoped deny cannot be proved offline to block the in-org caller, so both
+  downgrade the edge to conditional rather than remove it (`_rcp_policy_to_statements`).
+- **Fail-open, like the SCP layer.** When the RCP policy type is not enabled, in the
+  management account, outside an all-features organization, or when any level is
+  unreadable, the RCP layer is not evaluated and the graph is byte-identical to before
+  (`_get_rcp_context`).
+- **Wired at scan time** into the `CAN_READ_DATA` hops for the two RCP-governed data
+  targets — S3 crown buckets and Secrets Manager secrets — so the refinement reaches
+  the stored ranked attack paths and choke points. The secrets emitter serves both
+  Secrets Manager and SSM Parameter Store, so it derives the probe action from the
+  target's own ARN: an SSM parameter (SSM is not RCP-governed) is never weighed against
+  a Secrets Manager RCP. The DSPM datastore kinds (DynamoDB, RDS, Redshift, …) are not
+  RCP-governed either and are deliberately left untouched. Dropped and downgraded edges
+  are recorded as pruning evidence alongside the SCP ones, and the scan report now
+  carries an `rcp_evaluated` flag beside `scp_evaluated`. `engine/aws_correlate.py` is
+  untouched and stays byte-frozen — it simply sees fewer or condition-flagged edges,
+  exactly as SCP pruning already works.
+- **No new permission.** RCP documents are read with the same Organizations calls
+  (`list_policies_for_target` / `describe_policy`) already used for SCPs; only the
+  policy-type filter differs, so the shipped role and call surface are unchanged.
+
 ## [4.0.0] — 2026-10-08
 
 **A major version because two things downstream of a finding change meaning, not

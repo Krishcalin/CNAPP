@@ -2865,6 +2865,10 @@ class AWSLiveScanner:
         # ── Phase 5: effective-permissions ceiling refinement ────────────────
         self._scp_context: Optional[List] = None    # ordered SCP levels root->acct
         self._scp_fetched = False                   # None is a valid result -> sentinel
+        # ── RCP (resource-side ceiling) for the CAN_READ_DATA / crown hop ─────
+        self._rcp_context: Optional[List] = None    # ordered RCP levels root->acct
+        self._rcp_fetched = False                   # None is a valid result -> sentinel
+        self._rcp_evaluated = False                 # RCP layer was evaluated
         self._boundary_evaluated = False            # a boundary doc was resolved
         self._scp_evaluated = False                 # SCP layer was evaluated
         self._pruned_edges: List[Dict] = []         # edges dropped by the ceiling
@@ -16052,6 +16056,170 @@ class AWSLiveScanner:
         self._scp_evaluated = True
         return levels
 
+    @staticmethod
+    def _rcp_policy_to_statements(doc) -> List[Dict]:
+        """Normalize an RCP document into solver statements like
+        ``_policy_to_statements``, but force any DENY that is CONDITIONED,
+        PRINCIPAL-scoped, or RESOURCE-scoped to carry a condition so the solver reads
+        it as a conditioned deny (downgrade, never hard-drop).
+
+        Rationale: only a GLOBAL unconditional deny (all principals, all resources, no
+        Condition) PROVABLY blocks the in-org principal reaching this resource when
+        evaluated offline. The common data-perimeter RCP ("Deny unless
+        aws:PrincipalOrgID") is conditioned, and a principal/resource-scoped deny
+        cannot be proven to apply — treating either as a hard block would false-prune a
+        real attack path, the one thing OverWatch must never do. Allow statements pass
+        through unchanged: a broad allow can only KEEP, never prune."""
+        base = AWSLiveScanner._policy_to_statements(doc)
+        if not base:
+            return base
+        raw = doc
+        if isinstance(raw, str):
+            try:
+                raw = json.loads(unquote(raw))
+            except Exception:
+                return base
+        if not isinstance(raw, dict):
+            return base
+        raw_stmts = raw.get("Statement", [])
+        if isinstance(raw_stmts, dict):
+            raw_stmts = [raw_stmts]
+        # Re-apply _policy_to_statements' own skip filter so the raw statements line up
+        # 1:1 with `base` (it drops non-dict, bad-Effect, and no-Action/NotAction stmts).
+        aligned = [s for s in raw_stmts
+                   if isinstance(s, dict) and s.get("Effect") in ("Allow", "Deny")
+                   and ("Action" in s or "NotAction" in s)]
+        if len(aligned) != len(base):
+            # Alignment broke on a malformed doc -> be conservative: treat every deny
+            # as conditioned so nothing hard-drops on an unverifiable parse.
+            for st in base:
+                if st["effect"] == "Deny" and not st.get("condition"):
+                    st["condition"] = {"_rcp_unaligned": True}
+            return base
+        for st, raw_st in zip(base, aligned):
+            if st["effect"] != "Deny" or st.get("condition"):
+                continue
+            principal = raw_st.get("Principal")
+            scoped = (
+                "NotPrincipal" in raw_st
+                or (principal not in (None, "*", {"AWS": "*"}))
+                or (bool(st.get("resources")) and st["resources"] != {"*"})
+                or bool(st.get("not_resources"))
+            )
+            if scoped:
+                st["condition"] = {"_rcp_scoped": True}
+        return base
+
+    def _get_rcp_context(self) -> Optional[List]:
+        """Build the ordered RCP levels (root -> ... -> account) governing RESOURCES in
+        THIS account — the resource-side ceiling the ``CAN_READ_DATA`` edges are weighed
+        against. Mirrors ``_get_scp_context`` (same org walk, same fail-open discipline,
+        same management-account exemption — RCPs, like SCPs, do not affect the management
+        account) but resolves RESOURCE_CONTROL_POLICY and normalizes with the RCP-aware
+        parser.
+
+        Read-only, cached, fail-open: returns None (RCP layer NOT evaluated => data edges
+        byte-identical to today) when the RCP policy type is not enabled in the org, for
+        the management account, a non-ALL-features org, an org not in use, any API /
+        permission error, or ANY level whose policies could not be read."""
+        if self._rcp_fetched:
+            return self._rcp_context
+        self._rcp_fetched = True
+        self._rcp_context = None
+        try:
+            org = self._client("organizations")
+        except Exception:
+            return None
+        try:
+            info = org.describe_organization().get("Organization", {})
+            master = info.get("MasterAccountId")
+            if info.get("FeatureSet") != "ALL":
+                self._log("RCP layer not evaluated (org FeatureSet != ALL)")
+                return None
+            if master and self.account and master == self.account:
+                self._log("RCP layer not evaluated (management account is exempt)")
+                return None
+        except Exception:
+            self._log("RCP layer not evaluated (Organizations not in use or access denied)")
+            return None
+
+        nodes: List[str] = [self.account]
+        child = self.account
+        guard = 0
+        try:
+            while guard < 20:
+                guard += 1
+                parents = org.list_parents(ChildId=child).get("Parents", [])
+                if not parents:
+                    break
+                pid = parents[0].get("Id")
+                ptype = parents[0].get("Type")
+                if not pid:
+                    break
+                nodes.append(pid)
+                if ptype == "ROOT":
+                    break
+                child = pid
+        except Exception:
+            return None
+
+        levels: List[List[List[Dict]]] = []
+        try:
+            for node in reversed(nodes):        # root -> ... -> account
+                pols = self._paginate_all(
+                    org, "list_policies_for_target", "Policies",
+                    TargetId=node, Filter="RESOURCE_CONTROL_POLICY")
+                level_docs: List[List[Dict]] = []
+                for pol in pols:
+                    pid = pol.get("Id")
+                    if not pid:
+                        continue
+                    try:
+                        content = org.describe_policy(PolicyId=pid)["Policy"]["Content"]
+                        level_docs.append(
+                            self._rcp_policy_to_statements(json.loads(content)))
+                    except Exception:
+                        # A partially-read node could hide RCPFullAWSAccess and leave a
+                        # narrow allow that reads as IMPLICIT_DENY -> a false DROP on a
+                        # DATA edge (the worst outcome here). Fail the whole layer open
+                        # rather than prune on half the ceiling.
+                        self._log("RCP layer not evaluated (a policy at a node was unreadable)")
+                        return None
+                if not level_docs:
+                    # With RCP enabled every node carries at least the AWS-managed
+                    # RCPFullAWSAccess, so an empty readable level can only mean
+                    # UNREADABLE -> fail the layer open (never treat it as deny-all).
+                    self._log("RCP layer not evaluated (a node's policies were unreadable)")
+                    return None
+                levels.append(level_docs)
+        except Exception:
+            # Includes PolicyTypeNotEnabledException when RCP is not enabled in the org.
+            self._log("RCP layer not evaluated (RCP type not enabled or access denied)")
+            return None
+
+        self._rcp_context = levels
+        self._rcp_evaluated = True
+        return levels
+
+    def _rcp_data_verdict(self, principal_arn: str, target_arn: str,
+                          read_action: str) -> str:
+        """RCP ceiling verdict for a CAN_READ_DATA edge from ``principal_arn`` to
+        ``target_arn`` whose representative read action is ``read_action``. Returns
+        ``aws_effperm.KEEP`` / ``CONDITIONED`` / ``DROP``. On DROP it records the pruning
+        evidence in ``self._pruned_edges`` (the caller then skips the edge); the caller
+        records a CONDITIONED downgrade when it emits the edge. Fail-open: KEEP when the
+        RCP layer is not evaluated or the action's service is not RCP-governed."""
+        if not read_action:
+            return aws_effperm.KEEP
+        rcp = self._get_rcp_context()
+        v = aws_effperm.rcp_resource_effective(read_action, rcp)
+        if v == aws_effperm.DROP:
+            self._pruned_edges.append({
+                "principal": principal_arn, "edge": "CAN_READ_DATA",
+                "target": target_arn, "pivot": read_action,
+                "reason": aws_effperm.rcp_drop_reason(read_action, rcp)})
+        return v
+
     def _get_iam_principals(self) -> List[Dict]:
         """Enumerate IAM users and roles with their effective policy statements
         (attached managed + inline + group policies) via a single paginated
@@ -18381,14 +18549,23 @@ class AWSLiveScanner:
                 r = aws_deepplane.role_can_read_bucket(p["statements"], barn)
                 if r is None:
                     continue
+                # Resource-side ceiling: an RCP on this account that provably blocks the
+                # object read removes the hop; a conditioned/scoped RCP downgrades it.
+                v = self._rcp_data_verdict(p["arn"], barn, "s3:getobject")
+                if v == aws_effperm.DROP:
+                    continue
+                cond = r["conditioned"] or v == aws_effperm.CONDITIONED
                 g.add_edge(p["arn"], barn, "CAN_READ_DATA", basis="identity-policy",
-                           confidence="paths-to-verify", conditioned=r["conditioned"])
+                           confidence="paths-to-verify", conditioned=cond)
+                if v == aws_effperm.CONDITIONED and not r["conditioned"]:
+                    self._downgraded_edges.append(
+                        {"principal": p["arn"], "edge": "CAN_READ_DATA", "target": barn})
                 bname = barn.split(":::")[-1]
-                self._add("WARN" if r["conditioned"] else "FAIL", "EXTACCESS-03", "DATA",
+                self._add("WARN" if cond else "FAIL", "EXTACCESS-03", "DATA",
                           f"role:{p['name']}",
                           f"Role {p['name']} can read crown-jewel data in {bname} "
                           f"(identity policy, paths-to-verify)"
-                          f"{' [conditioned]' if r['conditioned'] else ''} | {p['name']}")
+                          f"{' [conditioned]' if cond else ''} | {p['name']}")
 
     def _correlate_flagship(self, g):
         """ATTACK-02 — the full flagship toxic combination: Internet → exposed EC2 →
@@ -19916,6 +20093,11 @@ class AWSLiveScanner:
             self._add("FAIL", "DSPM-02", "DATA", name,
                       f"Crown-jewel {kind} {name} is publicly reachable | {name}")
         probe = read_probe or arn
+        # No RCP ceiling here on purpose: not one DSPM datastore kind uses an RCP-governed
+        # service (RCPs cover s3/sts/kms/sqs/secretsmanager — see
+        # aws_effperm.RCP_SUPPORTED_SERVICES), so an RCP can never bound these reads. If
+        # AWS extends RCP to a datastore service (e.g. DynamoDB), add the ceiling here and
+        # DROP only when EVERY RCP-governed read action for the kind is blocked.
         for p in roles:
             r = aws_deepplane.role_can_read_store(p["statements"], probe, read_actions)
             if r is None:
@@ -20301,22 +20483,41 @@ class AWSLiveScanner:
         an internet -> workload -> role -> Secret path surfaces via the existing flagship."""
         if not arn:
             return
+        # _secret_node serves BOTH Secrets Manager secrets AND SSM parameters. RCP
+        # governs Secrets Manager but NOT SSM, so derive the probe action from the ARN's
+        # OWN service — an SSM parameter must never be weighed against a Secrets Manager
+        # RCP (that would drop a real SSM read path). An ssm:* action hits the service
+        # gate and leaves SSM reads untouched.
+        svc = arn.split(":", 3)[2].lower() if arn.count(":") >= 3 else ""
+        rcp_action = next((a for a in aws_secrets.SECRET_READ_ACTIONS
+                           if aws_effperm.service_of(a) == svc), "")
         readers = []
         for p in roles:
             r = aws_deepplane.role_can_read_store(p["statements"], arn,
                                                   aws_secrets.SECRET_READ_ACTIONS)
-            if r is not None:
-                readers.append((p, r))
+            if r is None:
+                continue
+            # Resource-side ceiling: a provable RCP deny removes this reader (so the
+            # Secret node is not materialized if RCP blocks every reader); a
+            # conditioned/scoped RCP downgrades the edge to conditional.
+            v = self._rcp_data_verdict(p["arn"], arn, rcp_action)
+            if v == aws_effperm.DROP:
+                continue
+            cond = r["conditioned"] or v == aws_effperm.CONDITIONED
+            readers.append((p, cond, v == aws_effperm.CONDITIONED and not r["conditioned"]))
         if not readers:
             return
         g.add_node(arn, "Secret", name=label, DataStore=True, crown_jewel=True, secret=True)
-        for p, r in readers:
+        for p, cond, downgraded in readers:
             g.add_edge(p["arn"], arn, "CAN_READ_DATA", basis="identity-policy",
-                       confidence="paths-to-verify", conditioned=r["conditioned"])
-            self._add("WARN" if r["conditioned"] else "FAIL", "SECRET-05", "DATA",
+                       confidence="paths-to-verify", conditioned=cond)
+            if downgraded:
+                self._downgraded_edges.append(
+                    {"principal": p["arn"], "edge": "CAN_READ_DATA", "target": arn})
+            self._add("WARN" if cond else "FAIL", "SECRET-05", "DATA",
                       f"role:{p['name']}",
                       f"Role {p['name']} can read {label} (identity policy, paths-to-verify)"
-                      f"{' [conditioned]' if r['conditioned'] else ''} | {p['name']}")
+                      f"{' [conditioned]' if cond else ''} | {p['name']}")
 
     # ══════════════════════════════════════════════════════════════════════════
     # SECTION 40: ATTACK-PATH CORRELATION & CHOKE POINTS (Phase 4)
@@ -20948,6 +21149,7 @@ class AWSLiveScanner:
             "effective_permissions": {
                 "boundary_evaluated": self._boundary_evaluated,
                 "scp_evaluated": self._scp_evaluated,
+                "rcp_evaluated": self._rcp_evaluated,
                 "pruned_edges": self._pruned_edges,
                 "downgraded_edges": self._downgraded_edges,
             },
