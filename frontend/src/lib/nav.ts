@@ -3,7 +3,7 @@ import {
   LayoutDashboard, Waypoints, CircleAlert, ShieldAlert, Boxes, KeyRound,
   ShieldCheck, Wrench, FileText, Cloud, Settings2, PackageCheck,
   Globe, Database, Container, BrainCircuit, UserRoundMinus, FolderKanban, Terminal, Radar,
-  Server, ShieldUser, LayoutGrid, ClipboardCheck, AppWindow,
+  Server, ShieldUser, LayoutGrid, ClipboardCheck, AppWindow, Share2,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -18,6 +18,9 @@ export interface NavItem {
 export const NAV_MAIN: NavItem[] = [
   { to: '/', label: 'Overview', icon: LayoutDashboard },
   { to: '/attack-paths', label: 'Attack Paths', icon: Waypoints, hero: true },
+  // Sits beside Attack Paths: both read the same estate graph, one as the ranked
+  // handful of paths, the other as the whole browsable graph behind them.
+  { to: '/explorer', label: 'Graph Explorer', icon: Share2 },
   { to: '/projects', label: 'Projects', icon: FolderKanban },
   // Scorecards sits beside Projects: both answer "whose is this".
   { to: '/scorecards', label: 'Scorecards', icon: ClipboardCheck },

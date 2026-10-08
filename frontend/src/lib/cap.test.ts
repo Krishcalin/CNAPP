@@ -127,6 +127,7 @@ const DECLARED = new Set([
   'routes/AttackPaths.tsx',
   'routes/Vulnerabilities.tsx',
   'routes/Query.tsx',
+  'routes/Explorer.tsx',
 ])
 
 function walk(dir: string, out: string[] = []): string[] {

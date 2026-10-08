@@ -22,6 +22,7 @@ import { Placeholder } from './routes/Placeholder'
 import { CategoryDashboard } from './routes/CategoryDashboard'
 import { Projects, ProjectView } from './routes/Projects'
 import { Query } from './routes/Query'
+import { Explorer } from './routes/Explorer'
 import { Runtime } from './routes/Runtime'
 import { Data } from './routes/Data'
 import { Registries } from './routes/Registries'
@@ -64,6 +65,7 @@ export default function App() {
               <Route path="/projects" element={<Projects />} />
               <Route path="/projects/:id" element={<ProjectView />} />
               <Route path="/query" element={<Query />} />
+              <Route path="/explorer" element={<Explorer />} />
               <Route path="/runtime" element={<Runtime />} />
               <Route path="/data" element={<Data />} />
               <Route path="/top-risks" element={<TopRisks />} />
