@@ -489,6 +489,11 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
     def org_findings(scope: Scope = Depends(require("auditor"))):
         return service.org_findings(workspace_id=scope.workspace_id)
 
+    @app.get("/org/attack-paths")
+    def org_attack_paths(scope: Scope = Depends(require("auditor"))):
+        # cross-account attack paths over the unioned estate graph (read-only).
+        return service.org_attack_paths(workspace_id=scope.workspace_id)
+
     # ── Projects (LBI/MBI/HBI business-impact grouping; read-only roll-up) ──────
     @app.get("/projects")
     def projects(scope: Scope = Depends(require("auditor"))):

@@ -11,7 +11,7 @@ import type {
   IngestedVuln, IngestDoc, IngestResult, SastFinding,
   SbomSubject, SbomSnapshot, SbomComponent, SbomDiffData, LicenseFinding, VexStatementRow,
   RegistryRepo, RegistryImage, RegistryConnectorRow, OciImageRow,
-  CopilotAnswer, BlastRadius, Project, ProjectDetail, ControlRow,
+  CopilotAnswer, BlastRadius, Project, ProjectDetail, ControlRow, OrgAttackPaths,
   EdrCoverage, OrgEdrCoverage, RuntimeIncident, DataInventory, OrgDataInventory, PolicyRow,
   Application, ApplicationInput, ScorecardPack,
 } from './types'
@@ -797,6 +797,15 @@ export const api = {
     const ORD: Record<string, number> = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3, '': 4 }
     return [...base, ...overlays].sort((a, b) =>
       ((ORD[a.severity] ?? 4) - (ORD[b.severity] ?? 4)) || cmpId(a.check_id, b.check_id))
+  },
+
+  // cross-account attack paths over the unioned estate graph. Live hits the read-only hub
+  // route; sample mode has no cross-account trust in its single-account fixtures, so it
+  // returns an honest empty result with the same note the hub gives for <2 accounts.
+  orgAttackPaths: async (): Promise<OrgAttackPaths> => {
+    if (!SAMPLE) return get<OrgAttackPaths>(`${API_BASE}/org/attack-paths`)
+    return { accounts: [...SAMPLE_ACCOUNTS], cross_account_hops: [], paths: [],
+             note: 'sample mode: the demo fixtures are single-account, so there is no cross-account trust to traverse' }
   },
 
   // write flow (admin) — mocked in sample mode, real POSTs in live mode

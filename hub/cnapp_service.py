@@ -27,6 +27,8 @@ from typing import Callable, Dict, List, Optional, Protocol
 
 from engine import aws_copilot
 from engine import aws_correlate
+from engine import aws_crossaccount
+from engine import aws_deepplane
 from engine import aws_graph
 from engine import aws_ingest
 from engine import aws_cdr
@@ -932,6 +934,54 @@ class PlatformService:
                 out.extend(self._policies_for_account(a["account_id"]))    # POLICY-xx policy-as-code (WARN)
         out.sort(key=lambda e: (order.get(e.get("severity", ""), 4), e.get("check_id", "")))
         return out
+
+    def org_attack_paths(self, *, workspace_id: Optional[str] = None) -> dict:
+        """Cross-account attack paths across the onboarded estate.
+
+        Unions every active account's latest graph into ONE estate graph, stitches the
+        cross-account assume-role hops the per-account scans recorded as dead-end stubs,
+        and re-runs the SAME path engine — so a path can run from a foothold in one account,
+        across a trust, to crown-jewel data in another. Read-only; derived purely from the
+        stored per-account graphs (no new scan, no AWS call). Returns the CROSS-ACCOUNT paths
+        (those spanning more than one account — single-account paths are already on each
+        account's own screen), ranked, plus the stitched-hop evidence and the account set."""
+        accts = self.registry.list_accounts(onboarding_status="active",
+                                             workspace_id=self._scoped_ws(workspace_id))
+        graphs = {}
+        for a in accts:
+            p = self.results.get_latest(a["account_id"])
+            gd = (p or {}).get("graph_full")
+            if gd:
+                graphs[a["account_id"]] = gd
+        if len(graphs) < 2:
+            # a cross-account picture needs at least two scanned accounts; say so honestly.
+            return {"accounts": sorted(graphs), "cross_account_hops": [],
+                    "paths": [], "note": "need at least two scanned accounts for a "
+                    "cross-account picture" if len(graphs) < 2 else ""}
+        g, hops = aws_crossaccount.build_estate_graph(graphs)
+        admin_id = next((n["id"] for n in g.nodes("AdminCapability")), None)
+        crown_ids = aws_correlate.crown_nodes(g)
+        threatened = {e["dst"] for e in g.edges("THREAT_ON")}
+        is_uncond = (lambda e: not e["props"].get("conditioned")
+                     and not e["props"].get("has_condition"))
+        paths = aws_correlate.enumerate_paths(
+            g, {"internet"}, admin_id, crown_ids, is_uncond,
+            aws_deepplane.is_exploitable, lambda nid: nid in threatened)
+
+        def _spans_accounts(p) -> bool:
+            accts_on_path = {aws_crossaccount._account_of(n) for n in p.nodes}
+            return len({a for a in accts_on_path if a}) > 1
+
+        cross = [p.to_dict() for p in paths if _spans_accounts(p)]
+        return {
+            "accounts": sorted(graphs),
+            "cross_account_hops": [
+                {"src_account": h.src_account, "dst_account": h.dst_account,
+                 "grantor": h.grantor, "target_role": h.target_role,
+                 "conditioned": h.conditioned} for h in hops],
+            "paths": cross,
+            "note": "",
+        }
 
     # ── Scorecards (FR-2) ────────────────────────────────────────────────────
     def scorecards(self, *, workspace_id: Optional[str] = None,

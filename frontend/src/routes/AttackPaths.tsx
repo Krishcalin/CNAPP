@@ -13,7 +13,7 @@ import { sevColor } from '../lib/format'
 import { shortLabel } from '../lib/nodes'
 import { useDeepLinkPanel, pathId, matchPath } from '../lib/deeplink'
 import { capNote } from '../lib/cap'
-import type { OrgOverview, AccountSummary, AttackPath, ChokePoint, GraphFull, FindingCatalogEntry } from '../api/types'
+import type { OrgOverview, AccountSummary, AttackPath, ChokePoint, GraphFull, FindingCatalogEntry, OrgAttackPaths } from '../api/types'
 
 // ── filter pill ───────────────────────────────────────────────────────────────
 function Toggle({ active, onClick, children, tone }: { active: boolean; onClick: () => void; children: ReactNode; tone?: string }) {
@@ -216,6 +216,10 @@ export function AttackPaths() {
   const isOrg = scope === 'org'
   const { data, loading, error } = useFetch<OrgOverview | AccountSummary>(
     () => (isOrg ? api.orgOverview() : api.accountSummary(scope)), [scope])
+  // Cross-account paths are an org-only picture (a path that spans accounts). Fetched
+  // separately so the account-scoped view is unaffected; failure degrades to nothing.
+  const xacct = useFetch<OrgAttackPaths | null>(
+    () => (isOrg ? api.orgAttackPaths().catch(() => null) : Promise.resolve(null)), [scope])
 
   const [canvas, setCanvas] = useState<AttackPath | null>(null)
   const [sev, setSev] = useState<Set<string>>(new Set())
@@ -277,6 +281,27 @@ export function AttackPaths() {
       <div className="grid grid-cols-1 lg:grid-cols-[1.7fr_1fr] gap-4">
         {/* worklist */}
         <div className="flex flex-col gap-3">
+          {isOrg && xacct.data && xacct.data.paths.length > 0 && (
+            <Card className="p-0 border-accent/40">
+              <div className="px-5 pt-4 pb-3 border-b border-line flex items-center gap-2">
+                <Waypoints size={15} className="text-accent" />
+                <span className="text-sm font-bold text-ink">Cross-account paths</span>
+                <span className="text-xs text-ink3">
+                  {xacct.data.paths.length} span{xacct.data.paths.length === 1 ? 's' : ''} more than one account
+                  {' · '}{xacct.data.cross_account_hops.length} trust hop{xacct.data.cross_account_hops.length === 1 ? '' : 's'}
+                </span>
+              </div>
+              <div className="p-3 flex flex-col gap-3">
+                <p className="text-xs text-ink2 px-1">
+                  A foothold in one account assumes a role into another and reaches crown data there —
+                  the toxic combination no single-account scan can see.
+                </p>
+                {xacct.data.paths.map((p, i) => (
+                  <PathCard key={`xa${i}`} p={p} onOpen={() => setOpenId(pathId(p))} />
+                ))}
+              </div>
+            </Card>
+          )}
           {filtered.length === 0 ? (
             <Card><Empty icon={<Waypoints size={28} />}>{paths.length === 0 ? 'No attack paths — clean across this scope.' : 'No paths match the current filters.'}</Empty></Card>
           ) : (

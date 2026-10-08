@@ -114,6 +114,20 @@ export interface GraphStats {
 }
 
 // networkx node-link graph (SecurityGraph.to_dict) — the /graph endpoint
+export interface CrossAccountHop {
+  src_account: string
+  dst_account: string
+  grantor: string
+  target_role: string
+  conditioned: boolean
+}
+export interface OrgAttackPaths {
+  accounts: string[]
+  cross_account_hops: CrossAccountHop[]
+  paths: AttackPath[]
+  note: string
+}
+
 export interface GNode { id: string; kind: string; [k: string]: unknown }
 export interface GEdge { source: string; target: string; kind: string; [k: string]: unknown }
 export interface GraphFull { directed: boolean; multigraph: boolean; nodes: GNode[]; edges: GEdge[] }

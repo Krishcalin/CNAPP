@@ -163,6 +163,7 @@ FLOORS = {
     "test_cost_findings.py": 11,
     "test_cra_crosswalk.py": 11,
     "test_credential_report_timing.py": 10,
+    "test_crossaccount.py": 8,
     "test_custom_controls.py": 24,
     "test_data_paths.py": 4,
     "test_db_engine_routing.py": 43,
