@@ -29,6 +29,7 @@ from engine import aws_copilot
 from engine import aws_correlate
 from engine import aws_crossaccount
 from engine import aws_deepplane
+from engine import aws_mitre
 from engine import aws_graph
 from engine import aws_ingest
 from engine import aws_cdr
@@ -790,6 +791,25 @@ class PlatformService:
         state = self._require_state()
         return state.list_sast_findings(account_id, min_band=min_band, on_path=on_path,
                                         cwe=cwe, tool=tool)
+
+    def attack_coverage(self, account_id: str) -> dict:
+        """Align the account's findings to MITRE ATT&CK — the offence lens. A failing
+        control marks its technique(s) exposed. Matrix + node-link graph + per-technique
+        findings. Read-only off the finding catalog."""
+        return aws_mitre.attack_rollup(self.get_finding_catalog(account_id))
+
+    def d3fend_coverage(self, account_id: str) -> dict:
+        """Align the account's findings to MITRE D3FEND — the defence lens. A failing
+        control marks its countermeasure(s) a gap. Same shape as ATT&CK."""
+        return aws_mitre.d3fend_rollup(self.get_finding_catalog(account_id))
+
+    def org_attack_coverage(self, *, workspace_id: Optional[str] = None) -> dict:
+        """ATT&CK alignment across every active account's findings (the org offence lens)."""
+        return aws_mitre.attack_rollup(self.org_findings(workspace_id=workspace_id))
+
+    def org_d3fend_coverage(self, *, workspace_id: Optional[str] = None) -> dict:
+        """D3FEND alignment across every active account's findings (the org defence lens)."""
+        return aws_mitre.d3fend_rollup(self.org_findings(workspace_id=workspace_id))
 
     def _sast_findings_catalog(self, account_id: str) -> List[dict]:
         """Fold ingested SAST findings into the finding_catalog, GROUPED BY CWE so the

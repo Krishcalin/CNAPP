@@ -11,13 +11,14 @@ import type {
   IngestedVuln, IngestDoc, IngestResult, SastFinding,
   SbomSubject, SbomSnapshot, SbomComponent, SbomDiffData, LicenseFinding, VexStatementRow,
   RegistryRepo, RegistryImage, RegistryConnectorRow, OciImageRow,
-  CopilotAnswer, BlastRadius, Project, ProjectDetail, ControlRow, OrgAttackPaths,
+  CopilotAnswer, BlastRadius, Project, ProjectDetail, ControlRow, OrgAttackPaths, MitreCoverage,
   EdrCoverage, OrgEdrCoverage, RuntimeIncident, DataInventory, OrgDataInventory, PolicyRow,
   Application, ApplicationInput, ScorecardPack,
 } from './types'
 import { deriveCrosswalk } from '../lib/crosswalk'
 import { computeBlastRadius, cmpId } from '../lib/blast'
 import { evaluate as evalWql, type WqlResult } from '../lib/wql'
+import { rollup as mitreRollup, type AttackMap as MitreAttackMap } from '../lib/mitre'
 import { applyDspm } from '../lib/dspm'
 import { controlsForAccount, rollupControls, type ControlDef } from '../lib/controls'
 import { policiesForAccount, rollupPolicies, type PolicyDef } from '../lib/policy'
@@ -726,6 +727,21 @@ const fr2Api = {
       : get<ScorecardPack>(`${API_BASE}/scorecards`),
 }
 
+// MITRE coverage: live hits the hub; sample runs mitre.ts over the findings fixture(s) + the
+// bundled map, so the offline console shows the SAME alignment the hub computes.
+async function fetchMitreCoverage(scope: string, lens: 'attack' | 'd3fend'): Promise<MitreCoverage> {
+  if (!SAMPLE) {
+    const path = scope === 'org' ? `/org/${lens}` : `/accounts/${scope}/${lens}`
+    return get<MitreCoverage>(`${API_BASE}${path}`)
+  }
+  const map = await get<MitreAttackMap>(`/sample/${lens === 'attack' ? 'attack_map' : 'd3fend_map'}.json`)
+  const findings = scope === 'org'
+    ? (await Promise.all(SAMPLE_ACCOUNTS.map((a) =>
+        get<FindingCatalogEntry[]>(`/sample/account_${a}_findings.json`).catch(() => [] as FindingCatalogEntry[])))).flat()
+    : await get<FindingCatalogEntry[]>(`/sample/account_${scope}_findings.json`).catch(() => [] as FindingCatalogEntry[])
+  return mitreRollup(findings, map)
+}
+
 export const api = {
   ...connectorApi,
   ...complianceApi,
@@ -807,6 +823,11 @@ export const api = {
     return { accounts: [...SAMPLE_ACCOUNTS], cross_account_hops: [], paths: [],
              note: 'sample mode: the demo fixtures are single-account, so there is no cross-account trust to traverse' }
   },
+
+  // MITRE ATT&CK / D3FEND alignment. Live hits the read-only hub route; sample runs the
+  // byte-identical mitre.ts mirror over the findings fixture + the bundled maps.
+  attackCoverage: (scope: string): Promise<MitreCoverage> => fetchMitreCoverage(scope, 'attack'),
+  d3fendCoverage: (scope: string): Promise<MitreCoverage> => fetchMitreCoverage(scope, 'd3fend'),
 
   // write flow (admin) — mocked in sample mode, real POSTs in live mode
   onboard: (req: OnboardRequest) =>

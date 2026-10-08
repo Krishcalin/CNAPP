@@ -128,6 +128,28 @@ export interface OrgAttackPaths {
   note: string
 }
 
+// ── MITRE ATT&CK / D3FEND alignment ──────────────────────────────────────────
+export interface MitreFindingRef { check_id: string; severity: string; section: string; control: string }
+export interface MitreTechnique {
+  id: string
+  name: string
+  severity: string
+  count: number
+  confidence: string
+  controls: string[]
+  findings: MitreFindingRef[]
+}
+export interface MitreTactic { id: string; name: string; short: string }
+export interface MitreMatrixColumn { tactic: MitreTactic; techniques: MitreTechnique[] }
+export interface MitreGraphNode { id: string; kind: string; label: string; severity?: string; count?: number; section?: string; tech_id?: string; tactic_id?: string }
+export interface MitreGraphEdge { source: string; target: string; kind: string }
+export interface MitreCoverage {
+  techniques: MitreTechnique[]
+  matrix: MitreMatrixColumn[]
+  graph: { nodes: MitreGraphNode[]; edges: MitreGraphEdge[] }
+  stats: { techniques_hit: number; tactics_hit: number; findings_aligned: number }
+}
+
 export interface GNode { id: string; kind: string; [k: string]: unknown }
 export interface GEdge { source: string; target: string; kind: string; [k: string]: unknown }
 export interface GraphFull { directed: boolean; multigraph: boolean; nodes: GNode[]; edges: GEdge[] }

@@ -113,6 +113,19 @@ def test_the_crosswalk_loads_through_its_default_path():
     assert compliance_crosswalk.get_crosswalk(), "crosswalk loaded but is empty"
 
 
+def test_the_mitre_maps_load_through_their_default_paths():
+    """engine/aws_mitre.py locates mitre/*.json from its own __file__ (two dirname
+    climbs out of engine/). A package move would silently break both the ATT&CK and
+    D3FEND screens, so pin the end-to-end load here alongside the crosswalk."""
+    from engine import aws_mitre
+
+    for path in (aws_mitre._ATTACK_PATH, aws_mitre._D3FEND_PATH):
+        assert os.path.isfile(path), f"{path} missing — the mitre/ maps moved or were not shipped"
+    assert aws_mitre.load_attack_map()["techniques"]
+    assert aws_mitre.load_d3fend_map()["techniques"]
+    assert os.path.isdir(os.path.join(ROOT, "mitre"))
+
+
 def test_the_report_logo_is_readable():
     """aws_live_scanner swallows this read, so assert the file is reachable at
     the path the module computes rather than trusting the module not to raise."""

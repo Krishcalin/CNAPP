@@ -4,6 +4,7 @@ import {
   ShieldCheck, Wrench, FileText, Cloud, Settings2, PackageCheck,
   Globe, Database, Container, BrainCircuit, UserRoundMinus, FolderKanban, Terminal, Radar,
   Server, ShieldUser, LayoutGrid, ClipboardCheck, AppWindow, Share2,
+  Swords, ShieldHalf,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -27,6 +28,11 @@ export const NAV_MAIN: NavItem[] = [
   { to: '/findings', label: 'Findings', icon: CircleAlert },
   { to: '/vulnerabilities', label: 'Vulnerabilities', icon: ShieldAlert },
   { to: '/runtime', label: 'Runtime', icon: Radar },
+  // The two threat-model lenses over the same findings: ATT&CK (offence) and D3FEND
+  // (defence). They sit together, after Runtime, as the "how does this map to the
+  // frameworks" pair.
+  { to: '/attack', label: 'MITRE ATT&CK', icon: Swords },
+  { to: '/d3fend', label: 'MITRE D3FEND', icon: ShieldHalf },
   { to: '/data', label: 'Data Security', icon: Database },
   { to: '/supply-chain', label: 'Supply Chain', icon: PackageCheck },
   { to: '/registries', label: 'Registries', icon: Server },

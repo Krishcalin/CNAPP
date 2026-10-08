@@ -494,6 +494,14 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
         # cross-account attack paths over the unioned estate graph (read-only).
         return service.org_attack_paths(workspace_id=scope.workspace_id)
 
+    @app.get("/org/attack")
+    def org_attack(scope: Scope = Depends(require("auditor"))):
+        return service.org_attack_coverage(workspace_id=scope.workspace_id)
+
+    @app.get("/org/d3fend")
+    def org_d3fend(scope: Scope = Depends(require("auditor"))):
+        return service.org_d3fend_coverage(workspace_id=scope.workspace_id)
+
     # ── Projects (LBI/MBI/HBI business-impact grouping; read-only roll-up) ──────
     @app.get("/projects")
     def projects(scope: Scope = Depends(require("auditor"))):
@@ -721,6 +729,16 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
                       tool: Optional[str] = None):
         return service.get_sast_findings(account_id, min_band=min_band, on_path=on_path,
                                          cwe=cwe, tool=tool)
+
+    @app.get("/accounts/{account_id}/attack", dependencies=[Depends(account_gate("auditor"))])
+    def attack_coverage(account_id: str):
+        # MITRE ATT&CK alignment (offence lens): findings -> exposed techniques.
+        return service.attack_coverage(account_id)
+
+    @app.get("/accounts/{account_id}/d3fend", dependencies=[Depends(account_gate("auditor"))])
+    def d3fend_coverage(account_id: str):
+        # MITRE D3FEND alignment (defence lens): findings -> countermeasure gaps.
+        return service.d3fend_coverage(account_id)
 
     # ── supply chain: SBOM subjects / snapshots / diff / components / license ────
     @app.get("/accounts/{account_id}/sbom/subjects", dependencies=[Depends(account_gate("auditor"))])

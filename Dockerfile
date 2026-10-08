@@ -34,6 +34,9 @@ COPY engine/ ./engine/
 COPY hub/ ./hub/
 COPY store/ ./store/
 COPY compliance/ ./compliance/
+# MITRE ATT&CK / D3FEND crosswalk maps (engine/aws_mitre.py loads these at runtime;
+# bundled, never fetched — the air-gap wedge).
+COPY mitre/ ./mitre/
 # The prebuilt SPA. It MUST have been built with VITE_DATA_SOURCE=live:
 # frontend/src/api/client.ts defaults to 'sample', and a sample bundle has the
 # sign-in, user-menu and logout code tree-shaken out entirely — the image would
