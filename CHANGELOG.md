@@ -4,7 +4,12 @@ All notable changes to the **AWS Live Security Scanner** (`aws_live_scanner.py`)
 are documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and the project aims to follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [4.1.0] — 2026-10-08
+
+Six additive features, no breaking consumer contract (hence MINOR): the cross-policy
+effective-access picture is now complete on both sides of the crown-jewel data hop, the
+estate graph is a browsable product rather than one path at a time, and a whole new
+Code/ASPM pillar lands — static-analysis findings ingested, surfaced, and delivered from CI.
 
 ### Added — Resource Control Policies refine the crown-jewel data hop
 
@@ -48,6 +53,64 @@ deepens the one pillar the product is measured on, using data it already collect
 - **No new permission.** RCP documents are read with the same Organizations calls
   (`list_policies_for_target` / `describe_policy`) already used for SCPs; only the
   policy-type filter differs, so the shipped role and call surface are unchanged.
+
+### Added — the resource's own policy refines the crown-jewel data hop
+
+With the RCP ceiling in place, the `CAN_READ_DATA` hop now also weighs the resource's
+**own resource-based policy** — the S3 bucket, KMS key, SQS queue, SNS topic, Lambda
+function, or Secrets Manager policy — the second half of AWS's real cross-policy access
+decision. This completes the cross-policy effective-access picture (identity ∩ boundary ∩
+SCP ∩ RCP ∩ resource policy) and closes the matching Wiz P2 gap.
+
+- **`resource_policy_effective` / `resource_policy_drop_reason` in `aws_effperm.py`.**
+  Same-account, the identity policy already grants the read, so the resource policy can
+  only subtract: a matching unconditional Deny **prunes** the hop, a conditioned Deny
+  **downgrades** it. Cross-account, access needs both sides, so a resource-policy Allow for
+  the caller is **required** — no matching Allow drops the hop. `principal_matches` resolves
+  account-root, exact-ARN, service, wildcard, and `aws:PrincipalOrgID`-style principals.
+- **Per-service fetch, fail-open.** `_resource_policy_doc` dispatches on the ARN's service
+  (bucket policy / key policy / queue + topic attributes / function policy / secret policy),
+  caches per target, and reads with the role the scanner already holds. An ungoverned
+  service or an unreadable policy leaves the edge byte-identical to the identity-only
+  decision — only a provable deny, or a cross-account read a readable policy grants nothing,
+  ever prunes. `engine/aws_correlate.py` stays byte-frozen.
+
+### Added — interactive Graph Explorer
+
+The console could rank attack paths and answer a typed query as rows, but not let an analyst
+**browse** the whole estate security graph. The Explorer screen (`/explorer`) does, turning
+the graph the scanner already builds into a product — the "behind-as-queryable-product" Wiz
+verdict.
+
+- **A deterministic, kind-banded canvas** (`frontend/src/lib/explorer.ts` + `routes/Explorer.tsx`)
+  over the `@xyflow/react` library already in the tree. Filter by resource kind or a saved
+  question (run through the same WQL path as the Query screen), click any node to inspect its
+  properties and connections, and focus a node to pivot onto just its neighbourhood. Selection
+  and focus live in the URL, so a view is shareable. Never renders a dangling half-edge.
+
+### Added — a new Code/ASPM pillar: SAST ingest, surfaced and delivered from CI
+
+A SAST SARIF run (CodeQL / Semgrep) names a rule and a source location, not a CVE or a
+package, so it was previously dropped from the CVE pipeline. It is now a first-class pillar.
+
+- **Ingest lane (`engine/aws_ingest.py`).** A third `sast` lane parses CodeQL/Semgrep SARIF
+  and binds each finding to the cloud resource the code **deploys to** (the same
+  `resolve_owner` path a container finding uses). CWE is recovered from the rule's
+  tags/properties. A mixed SARIF keeps CVEs in the findings lane and carries SAST alongside.
+- **An annotation, never a path.** Findings land as `HAS_WEAKNESS` edges to `CodeWeakness`
+  nodes, deliberately **absent from the path-traversal allowlist**, so a static weakness can
+  never fabricate an attack path — it only amplifies the ranking of one that already exists.
+  Ranked by severity amplified by the owning resource's reachability. Applied as a read-time
+  overlay, so the native `graph_full` seed is untouched. New `sast_findings` table (SQLite +
+  Postgres, `SCHEMA_VERSION` 18); route `GET /accounts/{id}/sast`.
+- **Surfaced** in the console Findings screen under a new **Code** tab (folded into the
+  `finding_catalog` grouped by CWE, display-only) and in the Graph Explorer as `CodeWeakness`
+  nodes on their owning resources.
+- **Delivered from CI.** A shell-only GitHub Action
+  (`.github/actions/overwatch-sast-scan/`) runs Semgrep (or posts a pre-produced CodeQL
+  SARIF) and pushes it to the ingest endpoint in one step, with the same read-only,
+  zero-telemetry, SSRF-safe, fail-closed contract as the image-scan and IaC-gate actions and
+  the same below-admin `ingest` token tier.
 
 ## [4.0.0] — 2026-10-08
 

@@ -122,7 +122,7 @@ from engine import aws_winvuln
 from engine import aws_finding_detail
 from engine import aws_graph_neptune
 
-VERSION = "4.0.0"
+VERSION = "4.1.0"
 
 
 def _report_logo() -> str:
