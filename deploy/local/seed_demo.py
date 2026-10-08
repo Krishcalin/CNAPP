@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""Seed the LOCAL stack with demo data so the new feature screens have something to show
+WITHOUT a real AWS account.
+
+    # from the repo root, with the stack up:
+    docker compose -f deploy/local/docker-compose.yml exec app python /app/deploy/local/seed_demo.py
+    # or against a local DB directly:
+    CNAPP_DB_URL=postgresql://overwatch:overwatch-local-only@127.0.0.1:5432/overwatch \
+        python deploy/local/seed_demo.py
+
+It onboards two demo accounts (a dev and a prod) and writes a realistic scan payload for
+each — a NIST-tagged finding catalog (so MITRE ATT&CK / D3FEND populate), an attack-path
+graph, and, in prod, the crown data a dev foothold can reach across an assume-role trust
+(so the Cross-account Paths band appears). It then ingests a CodeQL SARIF so the Findings
+"Code" tab and the SAST view fill. Idempotent: re-running upserts the same two accounts.
+
+DEV ONLY. The data is synthetic; nothing here calls AWS. Delete it by dropping the two
+demo account ids from Cloud Accounts, or by recreating the overwatch-pgdata volume.
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+
+sys.path.insert(0, "/app")
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+
+from engine import aws_correlate, aws_deepplane
+from engine.aws_graph import SecurityGraph
+
+DEV = "111111111111"
+PROD = "222222222222"
+NOW = 1_760_000_000
+
+# A small NIST-tagged finding catalog — the controls span the ATT&CK/D3FEND maps so both
+# framework matrices light up. status FAIL/WARN = an open finding (what the lenses read).
+def _catalog(account: str) -> list:
+    rows = [
+        ("S3-10", "EXPOSURE", "CRITICAL", "SC-7", "An S3 bucket policy grants a cross-account principal read access."),
+        ("SEC-05", "SECRETS", "CRITICAL", "IA-5", "A Secrets Manager secret is readable by an over-broad principal."),
+        ("IAMPE-07", "IDENTITY", "HIGH", "AC-6", "A role can escalate its own privileges via iam:PutRolePolicy."),
+        ("RDS-02", "DATA", "HIGH", "SC-28", "An RDS instance is unencrypted at rest."),
+        ("CW-03", "LOGGING", "MEDIUM", "AU-2", "CloudTrail is not logging management events in this region."),
+        ("EC2-11", "EXPOSURE", "HIGH", "SC-8", "An instance accepts cleartext traffic on an internet-facing port."),
+        ("VEC-04", "VULN", "CRITICAL", "RA-5", "A running workload carries a KEV-listed CVE."),
+        ("CM-09", "CONFIG", "MEDIUM", "CM-6", "A security group allows all egress to 0.0.0.0/0."),
+        ("BCK-02", "IMPACT", "HIGH", "CP-9", "A backup vault has no compliance-mode Vault Lock."),
+        ("IAM-02", "IDENTITY", "HIGH", "IA-2", "An IAM user has console access without MFA."),
+    ]
+    out = []
+    for cid, section, sev, nist, risk in rows:
+        out.append({
+            "check_id": cid, "section": section, "severity": sev, "status": "FAIL",
+            "compliance": {"NIST": nist}, "risk": risk, "impact": risk,
+            "remediation_cmd": "See the finding detail for the exact remediation.",
+            "steps": ["Open the finding detail.", "Apply the remediation.", "Re-scan."],
+            "affected": [f"arn:aws:resource:us-east-1:{account}:demo/{cid.lower()}"],
+            "affected_total": 1, "affected_truncated": False,
+            "count": 1, "distinct": 1, "account": account,
+        })
+    return out
+
+
+def _dev_graph() -> SecurityGraph:
+    g = SecurityGraph()
+    g.add_node("internet", "InternetSource")
+    eni = f"arn:aws:ec2:us-east-1:{DEV}:network-interface/eni-1"
+    inst = f"arn:aws:ec2:us-east-1:{DEV}:instance/i-dev"
+    prof = f"arn:aws:iam::{DEV}:instance-profile/p-dev"
+    role = f"arn:aws:iam::{DEV}:role/app"
+    cve = "CVE-2021-44228"
+    g.add_node(eni, "NetworkInterface")
+    g.add_node(inst, "EC2Instance", instance_id="i-dev", name="dev-web")
+    g.add_edge("internet", eni, "EXPOSED_TO", ports="tcp/443")
+    g.add_edge(eni, inst, "ATTACHED_TO")
+    g.add_node(prof, "InstanceProfile")
+    g.add_edge(inst, prof, "HAS_INSTANCE_PROFILE")
+    g.add_node(role, "IAMRole", name="app")
+    g.add_edge(prof, role, "HAS_ROLE")
+    g.add_node(cve, "Vulnerability", severity="CRITICAL", epss=0.95, kev=True,
+               exploit_available="yes", fix_available="yes")
+    g.add_edge(inst, cve, "HAS_VULN", severity="CRITICAL", epss=0.95, kev=True,
+               exploit_available="yes", reachable_service="tcp/443")
+    # a dev-local crown bucket the app role can read, so the per-account Attack Paths
+    # screen shows a self-contained internet->crown path too (not only the cross-account one).
+    dev_bucket = "arn:aws:s3:::dev-analytics-data"
+    g.add_node(dev_bucket, "S3Bucket", crown_jewel=True, name="dev-analytics-data")
+    g.add_edge(role, dev_bucket, "CAN_READ_DATA", conditioned=False)
+    return g
+
+
+def _prod_graph() -> SecurityGraph:
+    g = SecurityGraph()
+    role = f"arn:aws:iam::{PROD}:role/data-reader"
+    bucket = "arn:aws:s3:::prod-crown-data"
+    dev_role = f"arn:aws:iam::{DEV}:role/app"
+    g.add_node(role, "IAMRole", name="data-reader")
+    g.add_node(bucket, "S3Bucket", crown_jewel=True, name="prod-crown-data")
+    g.add_edge(role, bucket, "CAN_READ_DATA", conditioned=False)
+    # the external-principal stub a real scan emits for a cross-account trust: the DEV
+    # app role is admitted by this prod role's trust policy, dead-ending into the role.
+    g.add_node(dev_role, "IAMPrincipalRef", account=DEV, external=True)
+    g.add_edge(dev_role, role, "CAN_ASSUME", has_condition=False, external=True)
+    return g
+
+
+def _paths(g: SecurityGraph) -> list:
+    admin = next((n["id"] for n in g.nodes("AdminCapability")), None)
+    crown = aws_correlate.crown_nodes(g)
+    threatened = {e["dst"] for e in g.edges("THREAT_ON")}
+    return aws_correlate.enumerate_paths(
+        g, {"internet"}, admin, crown,
+        lambda e: not e["props"].get("conditioned") and not e["props"].get("has_condition"),
+        aws_deepplane.is_exploitable, lambda nid: nid in threatened)
+
+
+def _payload(account: str, g: SecurityGraph) -> dict:
+    paths = _paths(g)
+    return {
+        "account": account,
+        "scan_id": f"demo-{account}",
+        "graph_full": g.to_dict(),
+        "attack_paths": [p.to_dict() for p in paths],
+        "choke_points": [],
+        "finding_catalog": _catalog(account),
+        "results": [{"check_id": e["check_id"], "severity": e["severity"],
+                     "status": "FAIL"} for e in _catalog(account)],
+    }
+
+
+def _codeql_sarif() -> dict:
+    return {
+        "version": "2.1.0", "runs": [{
+            "tool": {"driver": {"name": "CodeQL", "rules": [
+                {"id": "py/sql-injection", "name": "SQL injection",
+                 "properties": {"tags": ["security", "external/cwe/cwe-089"],
+                                "security-severity": "8.8"}},
+                {"id": "js/command-injection", "name": "Command injection",
+                 "properties": {"tags": ["security", "external/cwe/cwe-078"],
+                                "security-severity": "9.1"}}]}},
+            "results": [
+                {"ruleId": "py/sql-injection", "level": "error",
+                 "message": {"text": "User input reaches a SQL sink"},
+                 "locations": [{"physicalLocation": {"artifactLocation": {"uri": "app/db.py"},
+                                                     "region": {"startLine": 42}}}]},
+                {"ruleId": "js/command-injection", "level": "error",
+                 "message": {"text": "User input reaches child_process.exec"},
+                 "locations": [{"physicalLocation": {"artifactLocation": {"uri": "web/run.js"},
+                                                     "region": {"startLine": 17}}}]}],
+        }],
+    }
+
+
+def main() -> int:
+    os.environ.setdefault("CNAPP_DB_URL",
+                          "postgresql://overwatch:overwatch-local-only@127.0.0.1:5432/overwatch")
+    from hub.cnapp_server import build_service
+    svc = build_service()
+    reg = svc.registry
+
+    graphs = {DEV: _dev_graph(), PROD: _prod_graph()}
+    for acct, g in graphs.items():
+        reg.upsert_account(acct, now_epoch=NOW, role_arn=f"arn:aws:iam::{acct}:role/CnappScannerRole",
+                           external_id_ref="demo")
+        reg.set_onboarding_status(acct, "active", NOW)
+        svc.results.put(acct, _payload(acct, g))
+        print(f"seeded account {acct}: {len(_catalog(acct))} findings, "
+              f"{len(_payload(acct, g)['attack_paths'])} attack path(s)")
+
+    # SAST: ingest a CodeQL SARIF against the prod data-reader role (the deployed resource).
+    res = svc.ingest_document(PROD, doc=_codeql_sarif(),
+                              target_resource=f"arn:aws:iam::{PROD}:role/data-reader")
+    print(f"ingested SAST: lane={res['lane']} sast_count={res.get('sast_count')}")
+
+    xa = svc.org_attack_paths()
+    print(f"cross-account: {len(xa['paths'])} path(s), {len(xa['cross_account_hops'])} trust hop(s)")
+    atk = svc.org_attack_coverage()
+    d3f = svc.org_d3fend_coverage()
+    print(f"ATT&CK: {atk['stats']['techniques_hit']} techniques / {atk['stats']['tactics_hit']} tactics")
+    print(f"D3FEND: {d3f['stats']['techniques_hit']} countermeasures / {d3f['stats']['tactics_hit']} tactics")
+    print("\nseed complete — open http://127.0.0.1:8080 and switch scope to an account or Organization.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

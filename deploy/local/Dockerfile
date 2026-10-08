@@ -34,6 +34,9 @@ COPY engine/ ./engine/
 COPY hub/ ./hub/
 COPY store/ ./store/
 COPY compliance/ ./compliance/
+# MITRE ATT&CK / D3FEND crosswalk maps — engine/aws_mitre.py loads these at runtime;
+# without them the /attack and /d3fend endpoints 500. Bundled, never fetched.
+COPY mitre/ ./mitre/
 # The PREBUILT SPA. It must have been built with VITE_DATA_SOURCE=live, or the
 # console silently runs on static fixtures: no sign-in, no user menu, no logout —
 # client.ts defaults to 'sample'. scripts/build_offline_bundle.sh does this; if you
@@ -41,6 +44,9 @@ COPY compliance/ ./compliance/
 #     cd frontend && VITE_DATA_SOURCE=live npm run build
 COPY frontend/dist/ ./frontend/dist/
 COPY deploy/local/local_server.py ./local_server.py
+# Demo-data seeder (dev convenience): `docker compose ... exec app python
+# /app/deploy/local/seed_demo.py` fills the new feature screens without a real AWS account.
+COPY deploy/local/seed_demo.py ./deploy/local/seed_demo.py
 # Non-root, matching the production image. /data is unused on the Postgres path but
 # is kept so switching CNAPP_DB_URL back to sqlite:// still works for a quick test.
 RUN useradd -r -u 10001 overwatch && mkdir -p /data && chown -R overwatch:overwatch /data /app
