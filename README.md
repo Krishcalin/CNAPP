@@ -708,8 +708,14 @@ CVSS) **amplified by the reachability of the resource it sits on** — a SQL-inj
 an internet-exposed, path-to-crown host ranks high, the same rule on an isolated function
 ranks noise. CWE is recovered from the rule's tags/properties. Read-only on scanned accounts.
 Routes: `POST /accounts/{id}/ingest` (the same upload; SAST is auto-detected), `GET
-/accounts/{id}/sast` (ranked, faceted by CWE / on-path / tool / band). Visible in the Graph
-Explorer as `CodeWeakness` nodes on their owning resources.
+/accounts/{id}/sast` (ranked, faceted by CWE / on-path / tool / band). Surfaced in the console
+**Findings** screen under a **Code** tab (folded into the `finding_catalog` grouped by CWE,
+display-only) and in the Graph Explorer as `CodeWeakness` nodes on their owning resources. A
+**shell-only GitHub Action**
+([`.github/actions/overwatch-sast-scan/`](.github/actions/overwatch-sast-scan/)) runs Semgrep
+(or posts a pre-produced CodeQL SARIF) in one CI step and pushes it to the ingest endpoint with
+the same below-admin `ingest` token the image-scan action uses — read-only, zero-telemetry,
+one HTTPS POST with no redirects.
 
 ### Supply-chain ingest: SBOM diff, license, VEX
 

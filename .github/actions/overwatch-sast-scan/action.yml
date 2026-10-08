@@ -1,0 +1,66 @@
+name: "OverWatch SAST Scan"
+description: >-
+  Run a SAST scanner (Semgrep by default) over your source tree in CI and post its SARIF to
+  your self-hosted OverWatch hub's ingest endpoint, where it is bound to the cloud resource the
+  code deploys to and ranked by that resource's reachability. Read-only + zero-telemetry: it
+  scans source already checked out, calls no cloud API, and posts once to the operator's own hub
+  over HTTPS with no redirects. The hub auto-detects the SAST lane from the SARIF — the same
+  endpoint that takes CVE SARIF/SBOMs.
+branding:
+  icon: shield
+  color: blue
+inputs:
+  path:
+    description: "File or directory of source to scan (default: the whole checkout)."
+    required: false
+    default: "."
+  account-id:
+    description: "The 12-digit AWS account id the code deploys into."
+    required: true
+  hub-url:
+    description: "Base URL of your OverWatch hub (e.g. https://overwatch.acme.internal). Pass from `vars`, never hardcode."
+    required: true
+  token:
+    description: "An OverWatch ingest-scoped bearer token (the below-admin `ingest` RBAC tier). Pass from `secrets`."
+    required: true
+  target-resource:
+    description: "Owner resource (Lambda / ECR image ARN) to bind the findings to — the resource THIS repo deploys to. Strongly recommended: without it the findings bind to a synthetic unmapped node and earn no reachability."
+    required: false
+    default: ""
+  workspace-id:
+    description: "Optional workspace id sent as X-Workspace-Id (MSSP / multi-tenant hubs)."
+    required: false
+    default: ""
+  scanner:
+    description: "SAST scanner to run: semgrep (default) or codeql (expects an already-produced SARIF at sarif-file)."
+    required: false
+    default: "semgrep"
+  sarif-file:
+    description: "Path to a pre-produced SARIF file to post instead of running a scanner (e.g. a CodeQL upload). When set, `scanner` and `path` are ignored."
+    required: false
+    default: ""
+  semgrep-config:
+    description: "Semgrep ruleset config (default: the curated security audit rules)."
+    required: false
+    default: "p/security-audit"
+  semgrep-version:
+    description: "Semgrep version to install when not already on PATH."
+    required: false
+    default: "1.95.0"
+runs:
+  using: composite
+  steps:
+    - name: OverWatch SAST scan → hub ingest
+      shell: bash
+      env:
+        OW_PATH: ${{ inputs.path }}
+        OW_ACCOUNT: ${{ inputs.account-id }}
+        OW_HUB_URL: ${{ inputs.hub-url }}
+        OW_TOKEN: ${{ inputs.token }}
+        OW_TARGET: ${{ inputs.target-resource }}
+        OW_WORKSPACE: ${{ inputs.workspace-id }}
+        OW_SCANNER: ${{ inputs.scanner }}
+        OW_SARIF_FILE: ${{ inputs.sarif-file }}
+        OW_SEMGREP_CONFIG: ${{ inputs.semgrep-config }}
+        OW_SEMGREP_VERSION: ${{ inputs.semgrep-version }}
+      run: bash "${{ github.action_path }}/entrypoint.sh"
