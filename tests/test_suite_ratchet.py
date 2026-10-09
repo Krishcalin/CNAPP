@@ -159,6 +159,7 @@ FLOORS = {
     "test_console_output_is_reachable.py": 10,
     "test_controls.py": 15,
     "test_copilot.py": 18,
+    "test_copilot_agent.py": 14,
     "test_copilot_ai_vocabulary.py": 6,
     "test_copilot_api.py": 9,
     "test_correlate.py": 31,

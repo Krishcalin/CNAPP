@@ -20,6 +20,7 @@ import { computeBlastRadius, cmpId } from '../lib/blast'
 import { computeExternalSurface, surfaceCounts } from '../lib/easm'
 import { computeImageAssurance, DEFAULT_POLICY as IMAGE_GATE_DEFAULT } from '../lib/imageassurance'
 import { computeThreatIntel } from '../lib/threatintel'
+import { agenticAnswer } from '../lib/copilotAgent'
 import { evaluate as evalWql, type WqlResult } from '../lib/wql'
 import { rollup as mitreRollup, type AttackMap as MitreAttackMap } from '../lib/mitre'
 import { applyDspm } from '../lib/dspm'
@@ -544,6 +545,23 @@ async function sampleCopilot(question: string): Promise<CopilotAnswer> {
   return hit ? hit.answer : _copilotFx.abstain
 }
 
+// Agentic sample copilot: plan the question to a read-only tool, call the SAME
+// fixture-backed api.* method the live hub would call, and compose (via copilotAgent.ts,
+// the mirror of aws_copilot_agent). No tool fits → the canned RAG-style answer. Mirrors
+// the hub, which runs the Python agent then falls back to aws_copilot.answer.
+async function sampleAgenticCopilot(scope: string, question: string): Promise<CopilotAnswer> {
+  const org = scope === 'org'
+  const tools: Record<string, () => Promise<unknown>> = {
+    external_surface: () => (org ? api.orgExternalSurface() : api.externalSurface(scope)),
+    image_assurance: () => (org ? api.orgImageAssurance() : api.imageAssurance(scope)),
+    threat_intel: () => (org ? api.orgThreatIntel() : api.threatIntel(scope)),
+    attack_paths: () => (org ? api.orgAttackPaths().then((r) => r.paths) : api.paths(scope)),
+    findings: () => (org ? api.orgFindings() : api.findings(scope)),
+  }
+  const agentic = await agenticAnswer(question, tools)
+  return agentic ?? sampleCopilot(question)
+}
+
 // ── Projects (LBI/MBI/HBI business-impact grouping; read-only roll-up) ─────────
 const SAMPLE_ACCOUNTS = ['123456789012', '234567890123', '345678901234']
 async function sampleProjectFindings(match: ProjectMatch): Promise<FindingCatalogEntry[]> {
@@ -790,7 +808,7 @@ export const api = {
   ...fr2Api,
   ...patchApi,
   copilot: (scope: string, question: string): Promise<CopilotAnswer> =>
-    SAMPLE ? sampleCopilot(question)
+    SAMPLE ? sampleAgenticCopilot(scope, question)
       : post<CopilotAnswer>(scope === 'org' ? '/org/copilot' : `/accounts/${scope}/copilot`, { question }),
   orgOverview: () => get<OrgOverview>(endpoint('/org/overview', 'org_overview.json')),
   listAccounts: () => get<Account[]>(endpoint('/accounts', 'accounts.json')),

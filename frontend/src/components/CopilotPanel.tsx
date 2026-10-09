@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Sparkles, X, ArrowUp, ShieldCheck, Info } from 'lucide-react'
+import { Sparkles, X, ArrowUp, ShieldCheck, Info, Wrench } from 'lucide-react'
 import { useScope } from '../state/scope'
 import { useDeepLinkPanel } from '../lib/deeplink'
 import { api } from '../api/client'
@@ -8,10 +8,10 @@ import { Loader, ErrorNote, Chip } from './ui'
 import type { CopilotAnswer } from '../api/types'
 
 const SUGGESTIONS = [
-  'What are my top risks?',
+  'What is internet-facing?',
+  'Which images would the gate block?',
+  'Who exploits our CVEs?',
   'Show me the attack paths',
-  'What should I fix first?',
-  'How do I fix ATTACK-01?',
 ]
 
 type Msg =
@@ -65,6 +65,17 @@ function AssistantMsg({ answer }: { answer: CopilotAnswer }) {
         <AnswerBody lines={lines} />
       )}
 
+      {answer.tool_calls && answer.tool_calls.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-line2">
+          <span className="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-ink3 mr-0.5">
+            <Wrench size={11} /> Ran {answer.tool_calls.length} tool{answer.tool_calls.length === 1 ? '' : 's'}
+          </span>
+          {answer.tool_calls.map((t, i) => (
+            <Chip key={i} fg="var(--accent)" bg="var(--accentdim)">{t.label}</Chip>
+          ))}
+        </div>
+      )}
+
       {answer.citations.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-line2">
           <span className="text-[11px] font-semibold uppercase tracking-wide text-ink3 mr-0.5">Sources</span>
@@ -74,10 +85,12 @@ function AssistantMsg({ answer }: { answer: CopilotAnswer }) {
         </div>
       )}
 
-      {!answer.abstained && answer.mode === 'extractive' && (
+      {!answer.abstained && (answer.mode === 'extractive' || answer.mode === 'agentic') && (
         <div className="flex items-center gap-1.5 text-[11px] text-ink3">
           <ShieldCheck size={12} style={{ color: 'var(--low)' }} />
-          <span>Grounded · retrieval-only · answered from this scan, nothing left your boundary</span>
+          <span>{answer.mode === 'agentic'
+            ? 'Agentic · read-only tools · answered from live scan data, nothing left your boundary'
+            : 'Grounded · retrieval-only · answered from this scan, nothing left your boundary'}</span>
         </div>
       )}
     </div>

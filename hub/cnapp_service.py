@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Protocol
 
 from engine import aws_copilot
+from engine import aws_copilot_agent
 from engine import aws_correlate
 from engine import aws_crossaccount
 from engine import aws_deepplane
@@ -922,21 +923,54 @@ class PlatformService:
                 + self._policies_for_account(account_id))
 
     # ── grounded copilot (Slice 2) ────────────────────────────────────────────
+    def _account_copilot_tools(self, account_id: str) -> dict:
+        """The read-only capabilities the agentic copilot may call for one account, each
+        bound + scoped. All are pure reads over the persisted scan — zero AWS calls."""
+        return {
+            "external_surface": lambda: self.get_external_surface(account_id),
+            "image_assurance": lambda: self.image_assurance(account_id),
+            "threat_intel": lambda: self.threat_intel(account_id),
+            "attack_paths": lambda: self.get_paths(account_id),
+            "vulns": lambda **f: self.list_vulns(account_id, **f),
+            "findings": lambda: self.get_finding_catalog(account_id),
+            "summary": lambda: self.get_account_summary(account_id),
+            "blast_radius": lambda node, max_hops=8: self.get_blast_radius(
+                account_id, node, max_hops=max_hops),
+        }
+
+    def _org_copilot_tools(self, workspace_id: Optional[str]) -> dict:
+        """The org-level capability set (no per-node blast-radius / single-account
+        posture — those need an account)."""
+        return {
+            "external_surface": lambda: self.org_external_surface(workspace_id=workspace_id),
+            "image_assurance": lambda: self.org_image_assurance(workspace_id=workspace_id),
+            "threat_intel": lambda: self.org_threat_intel(workspace_id=workspace_id),
+            "attack_paths": lambda: self.org_attack_paths(workspace_id=workspace_id),
+            "vulns": lambda **f: self.org_vulns(workspace_id=workspace_id, **f),
+            "findings": lambda: self.org_findings(workspace_id=workspace_id),
+        }
+
     def copilot_answer(self, account_id: str, question: str) -> Optional[dict]:
-        """Answer a natural-language question grounded STRICTLY in this account's latest
-        scan (finding_catalog + attack_paths + choke_points). None if the account has no
-        scan. Offline-safe (extractive) unless a copilot LLM seam was injected."""
+        """Answer a natural-language question about this account's latest scan. The
+        AGENTIC copilot first tries to route the question to a read-only platform tool
+        (attack paths, blast radius, EASM, image assurance, threat intel, vulns,
+        findings, posture) and answers from the LIVE result; else it falls back to the
+        grounded RAG answerer over the scan corpus. None if the account has no scan.
+        Offline-safe unless a copilot LLM seam was injected (RAG fallback only)."""
         p = self.results.get_latest(account_id)
         if not p:
             return None
         corpus = aws_copilot.build_corpus(findings=p.get("finding_catalog", []),
                                           paths=p.get("attack_paths", []),
                                           chokes=p.get("choke_points", []))
-        return aws_copilot.answer(question, corpus, llm=self._copilot_llm)
+        return aws_copilot_agent.answer(
+            question, tools=self._account_copilot_tools(account_id),
+            corpus=corpus, llm=self._copilot_llm)
 
     def org_copilot_answer(self, question: str, *, workspace_id: Optional[str] = None) -> dict:
-        """Copilot grounded in the merged corpus across ACTIVE accounts (portfolio view).
-        Scoped to ``workspace_id`` (a tenant); None => every workspace (superadmin/single-tenant)."""
+        """Agentic copilot over the portfolio: org-level tools + the merged RAG corpus
+        across ACTIVE accounts. Scoped to ``workspace_id`` (a tenant); None => every
+        workspace (superadmin/single-tenant)."""
         findings, paths, chokes = [], [], []
         for a in self.registry.list_accounts(onboarding_status="active", workspace_id=self._scoped_ws(workspace_id)):
             p = self.results.get_latest(a["account_id"])
@@ -946,7 +980,9 @@ class PlatformService:
             paths += p.get("attack_paths", [])
             chokes += p.get("choke_points", [])
         corpus = aws_copilot.build_corpus(findings=findings, paths=paths, chokes=chokes)
-        return aws_copilot.answer(question, corpus, llm=self._copilot_llm)
+        return aws_copilot_agent.answer(
+            question, tools=self._org_copilot_tools(workspace_id),
+            corpus=corpus, llm=self._copilot_llm)
 
     def get_account_summary(self, account_id: str) -> Optional[dict]:
         """Dashboard-shaped slice of an account's latest scan — posture + compliance

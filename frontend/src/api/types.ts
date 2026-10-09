@@ -157,13 +157,21 @@ export interface ImageAssurance {
 // Mirror of aws_copilot.answer()'s return dict (cnapp_service.copilot_answer /
 // org_copilot_answer). `mode` is 'extractive' offline (grounded, no hallucination);
 // `abstained` is true when nothing relevant was retrieved.
+export interface CopilotToolCall {
+  tool: string
+  label: string
+  args: Record<string, unknown>
+  reason: string
+  summary: string
+}
 export interface CopilotAnswer {
   answer: string
   citations: string[]
   retrieved: { id: string; score: number }[]
   abstained: boolean
-  mode: 'extractive' | 'llm'
+  mode: 'extractive' | 'llm' | 'agentic'
   intent: string
+  tool_calls?: CopilotToolCall[]   // agentic: the read-only tools the copilot called (P1 #7)
 }
 
 export interface ControlProvenance {
