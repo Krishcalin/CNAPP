@@ -217,6 +217,18 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
         source_tool: Optional[str] = None            # override the sniffed producer
         target_resource: Optional[str] = None        # explicit owner (EC2/Lambda ARN / image ref)
 
+    class ImageGateReq(BaseModel):
+        """An image-assurance CI gate request: an SBOM to ingest + the gate policy to
+        decide against. ``break_glass`` is an attributed, justified, time-boxed
+        override; it only applies when the gate could not evaluate (never to wave a
+        real finding through)."""
+        doc: dict
+        source_tool: Optional[str] = None
+        target_resource: Optional[str] = None
+        policy: Optional[dict] = None                # None → the configured/default gate
+        environment: str = "production"
+        break_glass: Optional[dict] = None           # {actor, justification, expires_epoch, ticket}
+
     class CopilotReq(BaseModel):
         question: str = Field(min_length=1, max_length=2000)
 
@@ -514,6 +526,11 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
         # fleet EASM: internet-facing assets + validated exploit paths, every account.
         return service.org_external_surface(workspace_id=scope.workspace_id)
 
+    @app.get("/org/image-assurance")
+    def org_image_assurance(scope: Scope = Depends(require("auditor"))):
+        # fleet image-assurance posture: every account's registry images + gate verdict.
+        return service.org_image_assurance(workspace_id=scope.workspace_id)
+
     @app.get("/org/attack")
     def org_attack(scope: Scope = Depends(require("auditor"))):
         return service.org_attack_coverage(workspace_id=scope.workspace_id)
@@ -722,6 +739,30 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
             raise HTTPException(status_code=400, detail=str(e))
         except RuntimeError as e:                   # ingest requires a state store
             raise HTTPException(status_code=503, detail=str(e))
+
+    @app.post("/accounts/{account_id}/ingest/gate",
+              dependencies=[Depends(account_gate("ingest"))])
+    def ingest_gate(account_id: str, body: ImageGateReq):
+        # Image-assurance CI gate: ingest the SBOM then return a pass/fail verdict the
+        # pipeline exits on. The HTTP call always succeeds (200); the gate decision is
+        # in the body's `exit_code` (0 pass / 1 blocked / 2 unverified).
+        try:
+            return service.gate_image(
+                account_id, doc=body.doc, source_tool=body.source_tool,
+                target_resource=body.target_resource, policy=body.policy,
+                environment=body.environment, break_glass=body.break_glass)
+        except ValueError as e:                     # bad doc / policy / override
+            raise HTTPException(status_code=400, detail=str(e))
+        except RuntimeError as e:
+            raise HTTPException(status_code=503, detail=str(e))
+
+    @app.get("/accounts/{account_id}/image-assurance",
+             dependencies=[Depends(account_gate("auditor"))])
+    def image_assurance(account_id: str):
+        r = service.image_assurance(account_id)
+        if r is None:
+            raise HTTPException(status_code=404, detail="no scan results for account")
+        return r
 
     @app.get("/accounts/{account_id}/vulns", dependencies=[Depends(account_gate("auditor"))])
     def vulns(account_id: str, min_band: Optional[str] = None, kev: Optional[bool] = None,

@@ -32,6 +32,8 @@ from engine import aws_deepplane
 from engine import aws_mitre
 from engine import aws_graph
 from engine import aws_easm
+from engine import aws_guardrail
+from engine import aws_image_assurance
 from engine import aws_ingest
 from engine import aws_cdr
 from engine import aws_cdr_incident
@@ -1546,6 +1548,96 @@ class PlatformService:
                 "notes": parsed.notes,
                 "newly_reachable_kev": [x for x in became if x.get("kev")],
                 "top": state.list_ingested_vulns(account_id, limit=10)}
+
+    # ── image-assurance CI gate (P1 #5) ─────────────────────────────────────────
+    @property
+    def image_policy(self) -> dict:
+        """The image-assurance gate policy. Defaults to the shipped strict-but-
+        shift-left default; an operator may override via ``service._image_policy``
+        (settings.yaml). Evaluated on read, like the license policy."""
+        return aws_image_assurance.normalize_policy(getattr(self, "_image_policy", None))
+
+    def _license_denies(self, account_id: str) -> List[dict]:
+        return [lf for lf in self.list_license_findings(account_id)
+                if lf.get("verdict") == "deny"]
+
+    @staticmethod
+    def _break_glass_from(bg: Optional[dict]) -> Optional["aws_guardrail.BreakGlass"]:
+        """Build a BreakGlass from a request body, all-or-nothing. A malformed or
+        partial override raises ValueError (→ 400) rather than silently not applying
+        — an override the operator thinks is in effect but isn't is the worst case."""
+        if not bg:
+            return None
+        return aws_guardrail.BreakGlass(
+            actor=bg.get("actor") or "", justification=bg.get("justification") or "",
+            expires_epoch=int(bg.get("expires_epoch") or 0), ticket=bg.get("ticket") or "")
+
+    def gate_image(self, account_id: str, *, doc: dict, source_tool: Optional[str] = None,
+                   target_resource: Optional[str] = None, policy: Optional[dict] = None,
+                   environment: str = "production",
+                   break_glass: Optional[dict] = None) -> dict:
+        """The CI image-assurance gate: ingest the image's SBOM (binds it to the
+        ECRImage node, enriches CVEs, applies VEX + license), then decide a pass/fail
+        verdict the pipeline can exit on. Reuses ingest_document + aws_guardrail; the
+        returned ``exit_code`` is the shell's (0 pass / 1 blocked / 2 unverified).
+        Raises ValueError (→400) on a bad doc/policy/override."""
+        pol = aws_image_assurance.normalize_policy(policy if policy is not None
+                                                   else getattr(self, "_image_policy", None))
+        bg = self._break_glass_from(break_glass)
+        res = self.ingest_document(account_id, doc=doc, source_tool=source_tool,
+                                   target_resource=target_resource)
+        node = res.get("resolved_node")
+        vulns = (self.state.list_ingested_vulns(account_id, node=node)
+                 if (self.state is not None and node) else [])
+        denies = self._license_denies(account_id) if pol["block_license_deny"] else []
+        image_ref = target_resource or node or res.get("doc_id") or "image"
+        verdict = aws_image_assurance.gate(
+            pol, environment or "production", image_ref=image_ref, vulns=vulns,
+            license_denies=denies, break_glass=bg, now_epoch=int(self.clock()))
+        return {"verdict": verdict.audit_record(), "exit_code": verdict.exit_code,
+                "image": image_ref, "policy": pol, "ingest": res}
+
+    def image_assurance(self, account_id: str, *, policy: Optional[dict] = None) -> Optional[dict]:
+        """Per-image pass/fail posture for the Image Assurance screen: evaluate the
+        gate policy over each registry image's CURRENT ingested CVEs (read-only, no
+        ingest). None (→404) when the account has no scan."""
+        p = self.results.get_latest(account_id)
+        if not p:
+            return None
+        pol = aws_image_assurance.normalize_policy(policy) if policy is not None else self.image_policy
+        images = self.list_registry_images(account_id)
+        out = []
+        for img in images:
+            node = img.get("node_id")
+            vulns = (self.state.list_ingested_vulns(account_id, node=node)
+                     if (self.state is not None and node) else [])
+            s = aws_image_assurance.summarize(pol, image_ref=img.get("image_uri") or node or "image",
+                                              vulns=vulns)
+            out.append({**s, "node_id": node, "repository": img.get("repository"),
+                        "digest": img.get("digest"), "deployed": img.get("deployed"),
+                        "scan_sources": img.get("scan_sources"),
+                        "vuln_count": img.get("vuln_count"), "critical": img.get("critical"),
+                        "high": img.get("high")})
+        passed = sum(1 for x in out if x["passed"])
+        return {"policy": pol, "images": out,
+                "counts": {"total": len(out), "passed": passed, "failed": len(out) - passed}}
+
+    def org_image_assurance(self, *, workspace_id: Optional[str] = None) -> dict:
+        """Fleet image-assurance posture: every active account's registry images,
+        each tagged with its account. Default policy across the estate."""
+        pol = self.image_policy
+        images: List[dict] = []
+        for a in self.registry.list_accounts(onboarding_status="active",
+                                              workspace_id=self._scoped_ws(workspace_id)):
+            r = self.image_assurance(a["account_id"])
+            if not r:
+                continue
+            for img in r["images"]:
+                images.append({**img, "account": a["account_id"]})
+        passed = sum(1 for x in images if x["passed"])
+        return {"policy": pol, "images": images,
+                "counts": {"total": len(images), "passed": passed,
+                           "failed": len(images) - passed}}
 
     def _recompute_sast_verdicts(self, account_id: str, graph_dict) -> None:
         """Re-rank every owned SAST finding of an account against the latest graph_full.

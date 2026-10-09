@@ -25,8 +25,22 @@ def test_entrypoint_is_ssrf_safe_and_fail_closed():
     assert "--proto '=https'" in ENTRY and "--max-redirs 0" in ENTRY   # https-only, no redirect
     assert ':?' in ENTRY and "OW_TOKEN" in ENTRY                       # fail closed on empty token
     assert 'case "$OW_HUB_URL" in' in ENTRY and "https://*)" in ENTRY  # hub must be https
-    assert "/api/accounts/${OW_ACCOUNT}/ingest" in ENTRY               # the ingest endpoint
+    assert "/api/accounts/${OW_ACCOUNT}/${ROUTE}" in ENTRY             # ingest OR ingest/gate
+    assert 'ROUTE="ingest"' in ENTRY and 'ROUTE="ingest/gate"' in ENTRY
     assert "set -euo pipefail" in ENTRY
+
+
+def test_gate_mode_exits_on_the_hub_verdict():
+    # fail-on turns the scan into a GATE: it POSTs to /ingest/gate and exits on the
+    # verdict's exit_code (0 pass / 1 blocked / 2 unverified), the same 0/1/2 contract
+    # the IaC gate ships. Empty fail-on stays fire-and-forget ingest.
+    assert "fail-on:" in YML and "OW_FAIL_ON: ${{ inputs.fail-on }}" in YML
+    assert 'GATE=false; [ -n "$OW_FAIL_ON" ] && GATE=true' in ENTRY
+    assert ".exit_code" in ENTRY                                       # reads the verdict
+    for code in ("exit 0", "exit 1", "exit 2"):
+        assert code in ENTRY
+    # the gate POST reuses the same SSRF-safe single curl (no second network primitive)
+    assert ENTRY.count("curl -sS --proto '=https' --max-redirs 0") == 1
 
 
 def test_action_yml_is_composite_and_takes_hub_from_input():

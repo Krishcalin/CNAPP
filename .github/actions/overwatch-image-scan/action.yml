@@ -3,7 +3,9 @@ description: >-
   Scan an already-built container image with Trivy and post its CycloneDX SBOM (components
   + CVEs) to your self-hosted OverWatch hub's ingest endpoint. Read-only + zero-telemetry:
   it never builds/pushes/mutates the image, calls no cloud API, and posts once to the
-  operator's own hub over HTTPS with no redirects.
+  operator's own hub over HTTPS with no redirects. Set `fail-on` to turn it into an
+  image-assurance GATE: the hub decides a pass/fail verdict and the step exits nonzero
+  (1 = blocked, 2 = unverified) so the pipeline stops a non-compliant image.
 branding:
   icon: shield
   color: blue
@@ -36,10 +38,43 @@ inputs:
     description: "Air-gapped mode: skip Trivy's vuln-DB refresh (use a pre-cached DB)."
     required: false
     default: "false"
+  fail-on:
+    description: >-
+      Turn the scan into an image-assurance GATE. One of CRITICAL|HIGH|MEDIUM|LOW — the
+      minimum CVE severity that fails the build. Empty (default) = ingest only, no gate.
+    required: false
+    default: ""
+  environment:
+    description: "Deployment environment the gate decides for (selects the per-env enforcement mode)."
+    required: false
+    default: "production"
+  policy:
+    description: >-
+      Optional full image-assurance policy as a JSON object (overrides fail-on and the hub
+      default). Keys: fail_on, block_kev, block_reachable, require_fix, block_license_deny,
+      ignore_suppressed, enforcement.
+    required: false
+    default: ""
+  break-glass-actor:
+    description: "Attributed override: who is overriding a gate that could not evaluate (never waves a real finding through)."
+    required: false
+    default: ""
+  break-glass-reason:
+    description: "Override justification (>= 20 chars)."
+    required: false
+    default: ""
+  break-glass-hours:
+    description: "Override validity in hours (time-boxed)."
+    required: false
+    default: ""
+  break-glass-ticket:
+    description: "Change/incident ticket for the override."
+    required: false
+    default: ""
 runs:
   using: composite
   steps:
-    - name: OverWatch image scan → hub ingest
+    - name: OverWatch image scan → hub ingest / gate
       shell: bash
       env:
         OW_IMAGE: ${{ inputs.image }}
@@ -50,4 +85,11 @@ runs:
         OW_WORKSPACE: ${{ inputs.workspace-id }}
         OW_TRIVY_VERSION: ${{ inputs.trivy-version }}
         OW_OFFLINE: ${{ inputs.offline }}
+        OW_FAIL_ON: ${{ inputs.fail-on }}
+        OW_ENVIRONMENT: ${{ inputs.environment }}
+        OW_POLICY: ${{ inputs.policy }}
+        OW_BG_ACTOR: ${{ inputs.break-glass-actor }}
+        OW_BG_REASON: ${{ inputs.break-glass-reason }}
+        OW_BG_HOURS: ${{ inputs.break-glass-hours }}
+        OW_BG_TICKET: ${{ inputs.break-glass-ticket }}
       run: bash "${{ github.action_path }}/entrypoint.sh"

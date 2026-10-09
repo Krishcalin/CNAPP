@@ -90,6 +90,38 @@ export interface ExternalSurface {
   counts: ExternalSurfaceCounts
 }
 
+// Image-assurance CI gate (P1 #5). Mirror of aws_image_assurance + the hub's
+// image_assurance / org_image_assurance; re-derived client-side by lib/imageassurance.ts.
+export interface ImageGatePolicy {
+  fail_on: string
+  block_kev: boolean
+  block_reachable: boolean
+  require_fix: boolean
+  block_license_deny: boolean
+  ignore_suppressed: boolean
+  enforcement: string | Record<string, string>
+}
+export interface ImageAssuranceRow {
+  image: string
+  passed: boolean
+  violation_count: number
+  violations: string[]
+  node_id: string | null
+  repository: string | null
+  digest: string | null
+  deployed: boolean
+  scan_sources?: string[]
+  vuln_count?: number
+  critical?: number
+  high?: number
+  account?: string
+}
+export interface ImageAssurance {
+  policy: ImageGatePolicy
+  images: ImageAssuranceRow[]
+  counts: { total: number; passed: number; failed: number }
+}
+
 // Mirror of aws_copilot.answer()'s return dict (cnapp_service.copilot_answer /
 // org_copilot_answer). `mode` is 'extractive' offline (grounded, no hallucination);
 // `abstained` is true when nothing relevant was retrieved.

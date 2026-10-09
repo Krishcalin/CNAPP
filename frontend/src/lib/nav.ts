@@ -4,7 +4,7 @@ import {
   ShieldCheck, Wrench, FileText, Cloud, Settings2, PackageCheck,
   Globe, Database, Container, BrainCircuit, UserRoundMinus, FolderKanban, Terminal, Radar,
   Server, ShieldUser, LayoutGrid, ClipboardCheck, AppWindow, Share2,
-  Swords, ShieldHalf, ShieldPlus, Target,
+  Swords, ShieldHalf, ShieldPlus, Target, BadgeCheck,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -64,6 +64,9 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/findings', label: 'Findings', icon: CircleAlert },
       { to: '/vulnerabilities', label: 'Vulnerabilities', icon: ShieldAlert },
       { to: '/registries', label: 'Registries', icon: Server },
+      // The shift-left image-assurance gate's live posture: each registry image's
+      // pass/fail against the policy the CI pipeline exits on.
+      { to: '/image-assurance', label: 'Image Assurance', icon: BadgeCheck },
       { to: '/query', label: 'Query', icon: Terminal },
     ],
   },

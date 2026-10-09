@@ -8,6 +8,7 @@ import { AppShell } from './components/AppShell'
 import { Overview } from './routes/Overview'
 import { AttackPaths } from './routes/AttackPaths'
 import { AttackSurface } from './routes/AttackSurface'
+import { ImageAssurance } from './routes/ImageAssurance'
 import { Findings } from './routes/Findings'
 import { Vulnerabilities } from './routes/Vulnerabilities'
 import { SupplyChain } from './routes/SupplyChain'
@@ -53,6 +54,7 @@ export default function App() {
               <Route path="/" element={<Overview />} />
               <Route path="/attack-paths" element={<AttackPaths />} />
               <Route path="/attack-surface" element={<AttackSurface />} />
+              <Route path="/image-assurance" element={<ImageAssurance />} />
               <Route path="/findings" element={<Findings />} />
               <Route path="/vulnerabilities" element={<Vulnerabilities />} />
             <Route path="/supply-chain" element={<SupplyChain />} />

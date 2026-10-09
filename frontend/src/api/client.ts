@@ -13,11 +13,12 @@ import type {
   RegistryRepo, RegistryImage, RegistryConnectorRow, OciImageRow,
   CopilotAnswer, BlastRadius, Project, ProjectDetail, ControlRow, OrgAttackPaths, MitreCoverage,
   EdrCoverage, OrgEdrCoverage, RuntimeIncident, IncidentDetail, DataInventory, OrgDataInventory, PolicyRow,
-  Application, ApplicationInput, ScorecardPack, ExternalSurface,
+  Application, ApplicationInput, ScorecardPack, ExternalSurface, ImageAssurance,
 } from './types'
 import { deriveCrosswalk } from '../lib/crosswalk'
 import { computeBlastRadius, cmpId } from '../lib/blast'
 import { computeExternalSurface, surfaceCounts } from '../lib/easm'
+import { computeImageAssurance, DEFAULT_POLICY as IMAGE_GATE_DEFAULT } from '../lib/imageassurance'
 import { evaluate as evalWql, type WqlResult } from '../lib/wql'
 import { rollup as mitreRollup, type AttackMap as MitreAttackMap } from '../lib/mitre'
 import { applyDspm } from '../lib/dspm'
@@ -877,6 +878,24 @@ export const api = {
     }))
     const assets = per.flat().sort((a, b) => b.max_path_score - a.max_path_score)
     return { assets, counts: surfaceCounts(assets) }
+  },
+
+  // Image-assurance CI gate (P1 #5). Live hits the read-only hub route; sample re-derives
+  // each registry image's pass/fail from the registry-image + vulns fixtures via the
+  // parity-mirrored imageassurance.ts (same shape as cnapp_service.image_assurance).
+  imageAssurance: async (id: string): Promise<ImageAssurance> => {
+    if (!SAMPLE) return get<ImageAssurance>(`${API_BASE}/accounts/${id}/image-assurance`)
+    const [imgs, vulns] = await Promise.all([
+      get<RegistryImage[]>(`/sample/registry_images.json`).catch(() => [] as RegistryImage[]),
+      get<IngestedVuln[]>(`/sample/vulns.json`).catch(() => [] as IngestedVuln[])])
+    return computeImageAssurance(imgs, vulns, IMAGE_GATE_DEFAULT)
+  },
+  orgImageAssurance: async (): Promise<ImageAssurance> => {
+    if (!SAMPLE) return get<ImageAssurance>(`${API_BASE}/org/image-assurance`)
+    const [imgs, vulns] = await Promise.all([
+      get<RegistryImage[]>(`/sample/registry_images.json`).catch(() => [] as RegistryImage[]),
+      get<IngestedVuln[]>(`/sample/vulns.json`).catch(() => [] as IngestedVuln[])])
+    return computeImageAssurance(imgs, vulns, IMAGE_GATE_DEFAULT)
   },
 
   // MITRE ATT&CK / D3FEND alignment. Live hits the read-only hub route; sample runs the

@@ -32,6 +32,7 @@ from engine.aws_graph import SecurityGraph
 DEV = "111111111111"
 PROD = "222222222222"
 NOW = 1_760_000_000
+DEV_IMAGE = f"{DEV}.dkr.ecr.us-east-1.amazonaws.com/demo-api@sha256:f00dcafef00dcafef00dcafef00dcafef00dcafef00dcafef00dcafef00dcafe"
 
 # A small NIST-tagged finding catalog — the controls span the ATT&CK/D3FEND maps so both
 # framework matrices light up. status FAIL/WARN = an open finding (what the lenses read).
@@ -157,6 +158,12 @@ def _dev_graph() -> SecurityGraph:
                authless=True, auth_posture="unauthenticated", open_routes=["GET /orders"])
     g.add_edge("internet", apigw, "EXPOSED_TO", basis="l7-apigateway", conditioned=False)
     g.add_edge(apigw, inst, "TARGETS", basis="l7-apigateway-demo", target_type="instance")
+    # The container image dev-web runs — the Image Assurance gate's subject. RUNS_IMAGE
+    # makes it "deployed" and puts its CVEs on the internet->crown path. An ingested KEV
+    # row (seeded in main) makes the gate BLOCK it on the Image Assurance screen.
+    g.add_node(DEV_IMAGE, "ECRImage", repository="demo-api", image_uri=DEV_IMAGE,
+               digest="sha256:f00dcafef00dcafef00dcafef00dcafef00dcafef00dcafef00dcafef00dcafe")
+    g.add_edge(inst, DEV_IMAGE, "RUNS_IMAGE", scan_source="demo")
     return g
 
 
@@ -318,6 +325,17 @@ def main() -> int:
     res = svc.ingest_document(PROD, doc=_codeql_sarif(),
                               target_resource=f"arn:aws:iam::{PROD}:role/data-reader")
     print(f"ingested SAST: lane={res['lane']} sast_count={res.get('sast_count')}")
+
+    # Image Assurance: own a KEV CVE onto the dev container image so the gate BLOCKS it.
+    svc.state.upsert_ingested_vuln({
+        "account": DEV, "node_id": DEV_IMAGE, "cve": "CVE-2021-44228", "node_kind": "ECRImage",
+        "package": "log4j-core", "installed_version": "2.14.1", "fixed_version": "2.17.1",
+        "severity": "CRITICAL", "cvss_base": 10.0, "epss": 0.95, "kev": True,
+        "exploit_available": "YES", "sources": ["ingest:trivy"], "suppressed": False,
+        "mapping_status": "resolved", "last_seen_epoch": NOW, "doc_id": "demo-image-sbom"})
+    svc._recompute_account_verdicts(DEV, svc.get_graph(DEV))   # rank it against the graph
+    ia = svc.image_assurance(DEV)
+    print(f"image assurance (dev): {ia['counts']['failed']} blocked / {ia['counts']['total']} image(s)")
 
     _seed_detections(svc, graphs)
     _seed_behavior(svc)
