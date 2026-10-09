@@ -9,7 +9,8 @@ product:
     Agentless, read-only Cloud-Native Application Protection Platform for AWS. Collapses a
     whole estate into the ranked handful of internet -> exposed workload -> exploitable CVE
     -> over-privileged role -> crown-jewel-data attack paths, and names the choke point that
-    severs the most. No agents, no access keys, no telemetry.
+    severs the most. Agentless by default (an owned eBPF runtime sensor is a separate
+    opt-in SKU that pushes inbound to your own hub), no access keys, no telemetry.
   type: container            # self-hosted; AMI is an acceptable alternative packaging
   categories:
     - Security

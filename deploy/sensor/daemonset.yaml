@@ -1,0 +1,48 @@
+# OverWatch owned eBPF runtime sensor — EKS DaemonSet (opt-in SKU).
+# Runs one sensor per node. Privileged + hostPID are required for eBPF; nothing here
+# calls out except an inbound push to YOUR hub (OW_HUB_URL). Enable the SKU on the
+# workspace first (PUT /workspaces/<ws>/entitlements/owned-sensor {"enabled": true}),
+# else enroll/telemetry return 403. The image is a separate signed artifact.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: overwatch-sensor
+  namespace: overwatch
+  labels: { app.kubernetes.io/name: overwatch-sensor, app.kubernetes.io/part-of: overwatch }
+spec:
+  selector:
+    matchLabels: { app.kubernetes.io/name: overwatch-sensor }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: overwatch-sensor }
+    spec:
+      serviceAccountName: overwatch-sensor
+      hostPID: true                      # eBPF needs the host PID namespace
+      tolerations:
+        - operator: Exists               # run on every node, including tainted ones
+      containers:
+        - name: sensor
+          image: REPLACE_ME/overwatch-ebpf-sensor:1.4.2   # separate signed artifact
+          securityContext:
+            privileged: true             # required to load eBPF programs
+            readOnlyRootFilesystem: true
+          env:
+            - name: OW_HUB_URL           # YOUR hub — inbound push only (zero-telemetry)
+              valueFrom: { configMapKeyRef: { name: overwatch-sensor, key: hub_url } }
+            - name: OW_ACCOUNT
+              valueFrom: { configMapKeyRef: { name: overwatch-sensor, key: account_id } }
+            - name: OW_WORKSPACE
+              valueFrom: { configMapKeyRef: { name: overwatch-sensor, key: workspace_id } }
+            - name: OW_TOKEN             # ingest-scoped bearer; hashed hub-side, never stored
+              valueFrom: { secretKeyRef: { name: overwatch-sensor-token, key: token } }
+            - name: OW_NODE
+              valueFrom: { fieldRef: { fieldPath: spec.nodeName } }
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 512Mi }
+          volumeMounts:
+            - { name: sys, mountPath: /sys, readOnly: true }
+            - { name: debugfs, mountPath: /sys/kernel/debug }
+      volumes:
+        - { name: sys, hostPath: { path: /sys } }
+        - { name: debugfs, hostPath: { path: /sys/kernel/debug } }

@@ -90,6 +90,32 @@ export interface ExternalSurface {
   counts: ExternalSurfaceCounts
 }
 
+// Owned eBPF runtime sensor SKU (P2 #1). Mirror of the hub's list_sensors / org_sensors.
+export interface OwnedSensor {
+  sensor_id: string
+  account?: string
+  hostname: string | null
+  platform: string | null
+  version: string | null
+  status: string | null
+  node_key: string | null
+  token_fingerprint: string | null
+  enrolled_epoch: number
+  first_seen_epoch: number
+  last_seen_epoch: number
+  health: 'healthy' | 'stale' | 'unhealthy'
+  last_seen_ago_seconds: number
+}
+export interface SensorFleet {
+  sensors: OwnedSensor[]
+  summary: {
+    total: number
+    by_health: { healthy: number; stale: number; unhealthy: number }
+    by_platform: Record<string, number>
+    fresh_seconds: number
+  }
+}
+
 // Threat-intel enrichment (P1 #6). Mirror of aws_threatintel + the hub's threat_intel /
 // org_threat_intel; re-derived client-side by lib/threatintel.ts in sample mode.
 export interface CveThreatIntel {

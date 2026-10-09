@@ -41,6 +41,7 @@ from engine import aws_cdr
 from engine import aws_cdr_incident
 from engine import aws_dspm
 from engine import aws_edr
+from engine import aws_sensor
 from engine import aws_forensics
 from engine import aws_malware
 from engine import aws_policy
@@ -2163,7 +2164,8 @@ class PlatformService:
     _CDR_NORMALIZERS = {"guardduty": aws_cdr.normalize_guardduty,
                         "securityhub": aws_cdr.normalize_asff,
                         "cloudtrail": aws_cdr.normalize_cloudtrail_anomaly,
-                        **aws_edr.NORMALIZERS, **aws_malware.NORMALIZERS}
+                        **aws_edr.NORMALIZERS, **aws_malware.NORMALIZERS,
+                        **aws_sensor.NORMALIZERS}
 
     def ingest_detection(self, account_id: str, *, events, source: str) -> dict:
         """Fold live detection events onto the account's stored ``graph_full`` as
@@ -2464,6 +2466,82 @@ class PlatformService:
         return {"vendor": vendor, "sensors_upserted": upserted,
                 "detections": {k: det.get(k) for k in ("accepted", "normalized", "mapped", "incident_count")},
                 "coverage": cov.get("overall")}
+
+    # ── owned eBPF runtime sensor (opt-in SKU, v20) ─────────────────────────────
+    def owned_sensor_entitled(self, workspace_id: Optional[str]) -> bool:
+        """True only when the workspace has the owned-sensor SKU enabled (off by default).
+        Fail-closed: no workspace store, or an un-enabled workspace, reads False."""
+        return bool(self.workspaces and self.workspaces.owned_sensor_enabled(workspace_id))
+
+    def set_owned_sensor_entitlement(self, workspace_id: str, enabled: bool) -> dict:
+        """Admin: turn the owned-sensor SKU on/off for a workspace."""
+        if self.workspaces is None:
+            raise RuntimeError("workspace store not configured")
+        ws = self.workspaces.set_owned_sensor_enabled(workspace_id, enabled, now_epoch=self.clock())
+        return {"workspace_id": workspace_id, "owned_sensor_enabled": bool(ws and ws.get("owned_sensor_enabled"))}
+
+    def _ensure_owned_sensor(self, workspace_id: Optional[str]) -> None:
+        if not self.owned_sensor_entitled(workspace_id):
+            raise PermissionError(
+                "the owned eBPF runtime-sensor SKU is not enabled for this workspace; "
+                "a workspace admin must enable it (it is opt-in and off by default)")
+
+    def enroll_sensor(self, account_id: str, *, workspace_id: Optional[str], enroll: dict) -> dict:
+        """Enroll an owned sensor against an account (SKU-gated). Returns the sensor's
+        durable identity; the raw enrollment token is hashed to a fingerprint and never
+        stored. Idempotent on sensor_id."""
+        self._ensure_owned_sensor(workspace_id)
+        state = self._require_state()
+        now = self.clock()
+        sid = str(enroll.get("sensor_id") or ("sensor-" + secrets.token_hex(8)))
+        fields = aws_sensor.enrollment_fields(enroll, workspace_id=workspace_id, epoch=now)
+        state.upsert_owned_sensor(account_id, sid, fields, now)
+        return {"sensor_id": sid, "account": account_id, "enrolled_epoch": now,
+                "platform": fields["platform"], "status": fields["status"],
+                "node_key": fields["node_key"], "token_fingerprint": fields["token_fingerprint"]}
+
+    def ingest_owned_sensor(self, account_id: str, *, workspace_id: Optional[str],
+                            sensors=None, detections=None) -> dict:
+        """Owned-sensor telemetry push (SKU-gated): ``sensors`` (heartbeat/inventory →
+        the owned_sensors fleet) and/or ``detections`` (runtime events → THREAT_ON →
+        ranked incidents, via the SHARED CDR path, source 'owned-sensor'). PUSH-only,
+        read-only on the scanned account."""
+        self._ensure_owned_sensor(workspace_id)
+        state = self._require_state()
+        now = self.clock()
+        upserted = 0
+        with state._be.transaction():
+            for s in (sensors or []):
+                if not isinstance(s, dict) or not s.get("sensor_id"):
+                    continue
+                fields = aws_sensor.enrollment_fields(s, workspace_id=workspace_id, epoch=now)
+                state.upsert_owned_sensor(account_id, str(s["sensor_id"]), fields, now)
+                upserted += 1
+        det = (self.ingest_detection(account_id, events=detections,
+                                     source=aws_sensor.OWNED_SENSOR_SOURCE)
+               if detections else {"accepted": 0, "normalized": 0, "mapped": 0, "incident_count": 0})
+        return {"sensors_upserted": upserted,
+                "detections": {k: det.get(k) for k in ("accepted", "normalized", "mapped", "incident_count")}}
+
+    def list_sensors(self, account_id: str) -> dict:
+        """Enrolled owned sensors for an account + a health roll-up (read-only; auditor).
+        Not SKU-gated on read — an account that never enabled it simply shows an empty
+        fleet, which is the honest state."""
+        now = self.clock()
+        rows = self.state.list_owned_sensors(account_id) if self.state is not None else []
+        return {"sensors": aws_sensor.decorate(rows, now_epoch=now),
+                "summary": aws_sensor.summarize(rows, now_epoch=now)}
+
+    def org_sensors(self, *, workspace_id: Optional[str] = None) -> dict:
+        now = self.clock()
+        rows: List[dict] = []
+        if self.state is not None:
+            for a in self.registry.list_accounts(onboarding_status="active",
+                                                 workspace_id=self._scoped_ws(workspace_id)):
+                for r in self.state.list_owned_sensors(a["account_id"]):
+                    rows.append({**r, "account": a["account_id"]})
+        return {"sensors": aws_sensor.decorate(rows, now_epoch=now),
+                "summary": aws_sensor.summarize(rows, now_epoch=now)}
 
     def _edr_coverage_findings(self, account_id: str) -> List[dict]:
         """A synthetic WARN finding (EDR-01) for the expected-runtime workloads with no sensor

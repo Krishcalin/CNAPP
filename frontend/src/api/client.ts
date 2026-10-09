@@ -14,6 +14,7 @@ import type {
   CopilotAnswer, BlastRadius, Project, ProjectDetail, ControlRow, OrgAttackPaths, MitreCoverage,
   EdrCoverage, OrgEdrCoverage, RuntimeIncident, IncidentDetail, DataInventory, OrgDataInventory, PolicyRow,
   Application, ApplicationInput, ScorecardPack, ExternalSurface, ImageAssurance, ThreatIntelView,
+  SensorFleet,
 } from './types'
 import { deriveCrosswalk } from '../lib/crosswalk'
 import { computeBlastRadius, cmpId } from '../lib/blast'
@@ -717,6 +718,23 @@ const edrApi = {
   },
 }
 
+// Owned eBPF runtime sensor SKU (P2 #1). Enrolled sensors + heartbeat health. Live hits
+// the read-only hub route; sample reads a static fixture (enrollment is pushed, so there
+// is no scan-derived base to compute from — the fixture is what the hub would emit).
+const EMPTY_FLEET: SensorFleet = {
+  sensors: [], summary: { total: 0, by_health: { healthy: 0, stale: 0, unhealthy: 0 }, by_platform: {}, fresh_seconds: 86400 },
+}
+const sensorsApi = {
+  sensors: async (id: string): Promise<SensorFleet> => {
+    if (!SAMPLE) return get<SensorFleet>(`${API_BASE}/accounts/${id}/sensors`)
+    return get<SensorFleet>(`/sample/account_${id}_sensors.json`).catch(() => EMPTY_FLEET)
+  },
+  orgSensors: async (): Promise<SensorFleet> => {
+    if (!SAMPLE) return get<SensorFleet>(`${API_BASE}/org/sensors`)
+    return get<SensorFleet>('/sample/sensors_org.json').catch(() => EMPTY_FLEET)
+  },
+}
+
 // ── DSPM: sensitive-data inventory (read-only over the stored graph) ───────────
 const dataApi = {
   dataInventory: async (id: string): Promise<DataInventory> => {
@@ -804,6 +822,7 @@ export const api = {
   ...controlsApi,
   ...policiesApi,
   ...edrApi,
+  ...sensorsApi,
   ...dataApi,
   ...fr2Api,
   ...patchApi,

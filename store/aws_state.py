@@ -35,7 +35,7 @@ from collections import namedtuple
 from datetime import datetime, timezone
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
-SCHEMA_VERSION = 19  # v19: sast_findings.code_reachable (code-reachability rank)
+SCHEMA_VERSION = 20  # v20: owned_sensors (opt-in eBPF sensor SKU) + workspaces.owned_sensor_enabled
 KEY_VERSION = 1
 
 # Caller-injected scan timestamp (one per run). epoch = arithmetic column,
@@ -373,6 +373,8 @@ CREATE TABLE IF NOT EXISTS workspaces(
   slug TEXT,
   status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','suspended','archived')),
   plan TEXT,
+  -- v20: opt-in entitlement for the owned eBPF runtime-sensor SKU (0=off, the default).
+  owned_sensor_enabled INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 CREATE UNIQUE INDEX IF NOT EXISTS ix_ws_slug ON workspaces(slug);
 
@@ -529,6 +531,18 @@ CREATE TABLE IF NOT EXISTS edr_sensors(
   first_seen_epoch INTEGER NOT NULL, last_seen_epoch INTEGER NOT NULL,
   PRIMARY KEY(account, vendor, sensor_key));
 CREATE INDEX IF NOT EXISTS ix_edr_fresh ON edr_sensors(account, last_seen_epoch);
+
+-- v20: enrolled OWNED eBPF runtime sensors (the opt-in agent SKU). Distinct from
+-- edr_sensors (which models a THIRD-PARTY sensor's coverage); this is OverWatch's own
+-- enrolled agent identity + heartbeat. token_fingerprint is a hash, never the token.
+CREATE TABLE IF NOT EXISTS owned_sensors(
+  account TEXT NOT NULL, sensor_id TEXT NOT NULL, workspace_id TEXT,
+  hostname TEXT, platform TEXT, version TEXT, status TEXT,
+  node_key TEXT, token_fingerprint TEXT,
+  enrolled_epoch INTEGER NOT NULL, first_seen_epoch INTEGER NOT NULL,
+  last_seen_epoch INTEGER NOT NULL,
+  PRIMARY KEY(account, sensor_id));
+CREATE INDEX IF NOT EXISTS ix_owned_sensor_fresh ON owned_sensors(account, last_seen_epoch);
 
 -- v13: the LATEST scan payload per account.
 --
@@ -1469,6 +1483,46 @@ class StateStore:
         ``fresh_since_epoch`` (the freshness window — a sensor not re-reported within the
         window is treated as gone, so coverage reflects the LIVE fleet)."""
         sql = ["SELECT * FROM edr_sensors WHERE account=?"]
+        params: List = [account]
+        if fresh_since_epoch is not None:
+            sql.append("AND last_seen_epoch>=?"); params.append(int(fresh_since_epoch))
+        sql.append("ORDER BY last_seen_epoch DESC LIMIT ?")
+        params.append(int(limit))
+        return [dict(r) for r in self._be.query_all(" ".join(sql), tuple(params))]
+
+    # ── owned eBPF runtime sensors (opt-in SKU, v20) ─────────────────────────────
+    _OWNED_SENSOR_COLS = ["account", "sensor_id", "workspace_id", "hostname", "platform",
+                          "version", "status", "node_key", "token_fingerprint",
+                          "enrolled_epoch", "first_seen_epoch", "last_seen_epoch"]
+
+    def upsert_owned_sensor(self, account: str, sensor_id: str, fields: Dict, epoch: int) -> None:
+        """Enroll or heartbeat one owned sensor (PK = account + sensor_id). ``enrolled_epoch``
+        and ``first_seen_epoch`` keep their MIN across re-reports; ``last_seen_epoch`` bumps,
+        so a sensor that stops reporting ages out of the live fleet like an EDR sensor."""
+        first = int(epoch)
+        enrolled = int(fields.get("enrolled_epoch") or epoch)
+        existing = self._be.query_one(
+            "SELECT first_seen_epoch, enrolled_epoch FROM owned_sensors "
+            "WHERE account=? AND sensor_id=?", (account, sensor_id))
+        if existing:
+            e = dict(existing)
+            if e.get("first_seen_epoch") is not None:
+                first = min(first, int(e["first_seen_epoch"]))
+            if e.get("enrolled_epoch") is not None:
+                enrolled = min(enrolled, int(e["enrolled_epoch"]))
+        self._be.upsert(
+            "owned_sensors", self._OWNED_SENSOR_COLS, ["account", "sensor_id"],
+            self._OWNED_SENSOR_COLS[2:],
+            (account, sensor_id, fields.get("workspace_id"), fields.get("hostname"),
+             fields.get("platform"), fields.get("version"), fields.get("status"),
+             fields.get("node_key"), fields.get("token_fingerprint"),
+             enrolled, first, int(epoch)))
+
+    def list_owned_sensors(self, account: str, *, fresh_since_epoch: Optional[int] = None,
+                           limit: int = 100000) -> List[Dict]:
+        """Enrolled owned sensors for an account, newest-heartbeat first. ``fresh_since_epoch``
+        limits to sensors that reported within the freshness window."""
+        sql = ["SELECT * FROM owned_sensors WHERE account=?"]
         params: List = [account]
         if fresh_since_epoch is not None:
             sql.append("AND last_seen_epoch>=?"); params.append(int(fresh_since_epoch))

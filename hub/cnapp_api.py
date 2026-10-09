@@ -295,6 +295,28 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
         source: str = Field(min_length=1)            # guardduty-malware | clamav | yara
         events: Union[dict, List[dict]]              # one malware finding or a batch
 
+    class SensorEnrollReq(BaseModel):
+        """Owned eBPF runtime sensor enrollment (opt-in SKU). The raw token is hashed to
+        a fingerprint and never stored; identity (instance/host/pod) binds detections to
+        the same workload node."""
+        sensor_id: Optional[str] = None              # omit → the hub assigns one
+        hostname: Optional[str] = None
+        instance_id: Optional[str] = None
+        resource_arn: Optional[str] = None
+        pod_name: Optional[str] = None
+        pod_namespace: Optional[str] = None
+        platform: Optional[str] = None               # linux-ebpf | kubernetes | ecs | ...
+        version: Optional[str] = None
+        token: Optional[str] = None                  # hashed to a fingerprint, not stored
+
+    class SensorTelemetryReq(BaseModel):
+        """Owned-sensor push: heartbeat/inventory (``sensors``) + runtime detections."""
+        sensors: Optional[List[dict]] = None         # heartbeat rows (each carries sensor_id)
+        detections: Optional[Union[dict, List[dict]]] = None   # runtime events -> incidents
+
+    class OwnedSensorEntitlementReq(BaseModel):
+        enabled: bool
+
     class BehaviorIngestReq(BaseModel):
         cloudtrail: Optional[List[dict]] = None      # CloudTrail management-event window (UEBA baseline+recent)
         flow: Optional[List[dict]] = None            # VPC flow-log rows (new-peer / fan-out)
@@ -926,6 +948,52 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
     @app.get("/org/edr/coverage")
     def org_edr_coverage(scope: Scope = Depends(require("auditor"))):
         return service.org_edr_coverage(workspace_id=scope.workspace_id)
+
+    # ── owned eBPF runtime sensor (opt-in SKU; enroll/telemetry at the 'ingest' tier) ──
+    @app.post("/accounts/{account_id}/sensor/enroll")
+    def sensor_enroll(account_id: str, body: SensorEnrollReq,
+                      scope: Scope = Depends(account_gate("ingest"))):
+        # SKU-gated: the service raises PermissionError (→403) unless the workspace has
+        # the owned-sensor entitlement enabled (off by default).
+        try:
+            return service.enroll_sensor(account_id, workspace_id=scope.workspace_id,
+                                         enroll=body.model_dump())
+        except PermissionError as e:
+            raise HTTPException(status_code=403, detail=str(e))
+        except RuntimeError as e:
+            raise HTTPException(status_code=503, detail=str(e))
+
+    @app.post("/accounts/{account_id}/sensor/telemetry")
+    def sensor_telemetry(account_id: str, body: SensorTelemetryReq,
+                         scope: Scope = Depends(account_gate("ingest"))):
+        try:
+            return service.ingest_owned_sensor(account_id, workspace_id=scope.workspace_id,
+                                               sensors=body.sensors, detections=body.detections)
+        except PermissionError as e:
+            raise HTTPException(status_code=403, detail=str(e))
+        except ValueError as e:                     # cross-account detection ARN
+            raise HTTPException(status_code=400, detail=str(e))
+        except RuntimeError as e:
+            raise HTTPException(status_code=503, detail=str(e))
+
+    @app.get("/accounts/{account_id}/sensors", dependencies=[Depends(account_gate("auditor"))])
+    def sensors(account_id: str):
+        return service.list_sensors(account_id)
+
+    @app.get("/org/sensors")
+    def org_sensors(scope: Scope = Depends(require("auditor"))):
+        return service.org_sensors(workspace_id=scope.workspace_id)
+
+    @app.put("/workspaces/{workspace_id}/entitlements/owned-sensor")
+    def set_owned_sensor_entitlement(workspace_id: str, body: OwnedSensorEntitlementReq,
+                                     scope: Scope = Depends(require("admin"))):
+        # Admin opt-in toggle for the owned-sensor SKU on a workspace the caller administers.
+        if scope.workspace_id != workspace_id and not scope.principal.is_superadmin:
+            raise HTTPException(status_code=403, detail="admin of another workspace")
+        try:
+            return service.set_owned_sensor_entitlement(workspace_id, body.enabled)
+        except RuntimeError as e:
+            raise HTTPException(status_code=503, detail=str(e))
 
     # ── malware-finding ingest (GuardDuty Malware Protection / ClamAV / YARA; ingest tier) ──
     @app.post("/accounts/{account_id}/malware/ingest", dependencies=[Depends(account_gate("ingest"))])

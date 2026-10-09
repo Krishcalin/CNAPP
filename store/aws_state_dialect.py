@@ -372,7 +372,8 @@ POSTGRES_DDL: List[str] = [
     """CREATE TABLE IF NOT EXISTS workspaces(
        workspace_id TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', slug TEXT,
        status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','suspended','archived')),
-       plan TEXT, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL)""",
+       plan TEXT, owned_sensor_enabled INTEGER NOT NULL DEFAULT 0,
+       created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL)""",
     "CREATE UNIQUE INDEX IF NOT EXISTS ix_ws_slug ON workspaces(slug)",
     """CREATE TABLE IF NOT EXISTS workspace_members(
        workspace_id TEXT NOT NULL REFERENCES workspaces(workspace_id),
@@ -474,6 +475,15 @@ POSTGRES_DDL: List[str] = [
        first_seen_epoch BIGINT NOT NULL, last_seen_epoch BIGINT NOT NULL,
        PRIMARY KEY(account, vendor, sensor_key))""",
     "CREATE INDEX IF NOT EXISTS ix_edr_fresh ON edr_sensors(account, last_seen_epoch)",
+    # v20: enrolled OWNED eBPF runtime sensors (opt-in SKU). BIGINT epoch twins.
+    """CREATE TABLE IF NOT EXISTS owned_sensors(
+       account TEXT NOT NULL, sensor_id TEXT NOT NULL, workspace_id TEXT,
+       hostname TEXT, platform TEXT, version TEXT, status TEXT,
+       node_key TEXT, token_fingerprint TEXT,
+       enrolled_epoch BIGINT NOT NULL, first_seen_epoch BIGINT NOT NULL,
+       last_seen_epoch BIGINT NOT NULL,
+       PRIMARY KEY(account, sensor_id))""",
+    "CREATE INDEX IF NOT EXISTS ix_owned_sensor_fresh ON owned_sensors(account, last_seen_epoch)",
     # v13: the latest scan payload per account. Twin of the sqlite DDL — see
     # aws_state.py for why this is one row per account rather than per scan.
     """CREATE TABLE IF NOT EXISTS scan_results(
@@ -494,6 +504,8 @@ POSTGRES_DDL: List[str] = [
 POSTGRES_ALTERS: List[str] = [
     # v19: code reachability on SAST findings (NULL=unknown, 0=not reachable, 1=reachable).
     "ALTER TABLE sast_findings ADD COLUMN IF NOT EXISTS code_reachable INTEGER",
+    # v20: opt-in owned-sensor SKU entitlement on an existing workspaces table.
+    "ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS owned_sensor_enabled INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE workspace_members DROP CONSTRAINT IF EXISTS "
     "workspace_members_role_check",
     "ALTER TABLE workspace_members ADD CONSTRAINT workspace_members_role_check "
@@ -600,6 +612,18 @@ def sqlite_needs_sast_code_reachable(conn) -> bool:
         return False                       # table not created yet; DDL covers it
     cols = {r[1] for r in conn.execute("PRAGMA table_info(sast_findings)").fetchall()}
     return "code_reachable" not in cols
+
+
+def sqlite_needs_owned_sensor_entitlement(conn) -> bool:
+    """True when workspaces exists but lacks the v20 owned_sensor_enabled column — an ADD
+    COLUMN that CREATE TABLE IF NOT EXISTS cannot reach on an existing table. Same
+    stored-schema (PRAGMA) discipline as the other guarded ALTERs."""
+    row = conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='workspaces'").fetchone()
+    if not row:
+        return False                       # table not created yet; DDL covers it
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(workspaces)").fetchall()}
+    return "owned_sensor_enabled" not in cols
 
 
 # Per-account advisory lock replacing sqlite's whole-DB BEGIN IMMEDIATE (different

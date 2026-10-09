@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """aws_edr.py — runtime-sensor (EDR / CWPP) ingest + coverage correlator.
 
-The IN-CHARTER substitute for a runtime sensor: OverWatch never deploys an agent or
-eBPF sensor (that would break agentless + zero-telemetry and fail test_zero_telemetry);
-instead it INGESTS the customer's EXISTING runtime sensor output and correlates it onto
-the byte-frozen attack-path graph. Two feeds:
+The agentless runtime lane: OverWatch is agentless BY DEFAULT, so this module INGESTS the
+customer's EXISTING third-party runtime sensor output (CrowdStrike/Falco/GuardDuty/OCSF)
+and correlates it onto the byte-frozen attack-path graph — no agent deployed. (Teams that
+want OverWatch's OWN kernel sensor opt into the separate ``aws_sensor`` SKU, which pushes
+INBOUND to the same hub, so zero-telemetry still holds — the hub only ever receives.)
+Two feeds:
 
   * DETECTIONS (CrowdStrike Falcon, Falco, GuardDuty Runtime Monitoring, generic OCSF
     2004) — normalized to aws_cdr.NormalizedDetection, resolved to a workload node, and
@@ -38,7 +40,8 @@ from engine import aws_deepplane
 # LambdaFunction is excluded by default (serverless; most EDR/CWPP agents don't run there).
 EXPECTED_RUNTIME_KINDS = frozenset({"EC2Instance", "ECSFargateTask", "KubePod"})
 
-RUNTIME_SOURCES = frozenset({"crowdstrike", "falco", "guardduty-runtime", "ocsf", "ueba"})
+RUNTIME_SOURCES = frozenset({"crowdstrike", "falco", "guardduty-runtime", "ocsf", "ueba",
+                             "owned-sensor"})
 
 # Anti-storm gate: EDR/Falco are far higher volume than GuardDuty, so only Medium+ runtime
 # detections are ingested/folded (an Info/Low runtime alert would 1.5x-boost many paths and

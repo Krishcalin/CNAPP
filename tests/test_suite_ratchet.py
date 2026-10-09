@@ -257,6 +257,7 @@ FLOORS = {
     "test_nitro.py": 23,
     "test_nitro_wiring.py": 16,
     "test_offline_gate.py": 31,
+    "test_owned_sensor.py": 10,
     "test_ownership.py": 27,
     "test_packaging_server.py": 7,
     "test_patch_api.py": 5,

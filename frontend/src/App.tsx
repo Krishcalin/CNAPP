@@ -10,6 +10,7 @@ import { AttackPaths } from './routes/AttackPaths'
 import { AttackSurface } from './routes/AttackSurface'
 import { ImageAssurance } from './routes/ImageAssurance'
 import { ThreatIntel } from './routes/ThreatIntel'
+import { Sensors } from './routes/Sensors'
 import { Findings } from './routes/Findings'
 import { Vulnerabilities } from './routes/Vulnerabilities'
 import { SupplyChain } from './routes/SupplyChain'
@@ -57,6 +58,7 @@ export default function App() {
               <Route path="/attack-surface" element={<AttackSurface />} />
               <Route path="/image-assurance" element={<ImageAssurance />} />
               <Route path="/threat-intel" element={<ThreatIntel />} />
+              <Route path="/sensors" element={<Sensors />} />
               <Route path="/findings" element={<Findings />} />
               <Route path="/vulnerabilities" element={<Vulnerabilities />} />
             <Route path="/supply-chain" element={<SupplyChain />} />

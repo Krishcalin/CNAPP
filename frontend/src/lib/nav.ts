@@ -4,7 +4,7 @@ import {
   ShieldCheck, Wrench, FileText, Cloud, Settings2, PackageCheck,
   Globe, Database, Container, BrainCircuit, UserRoundMinus, FolderKanban, Terminal, Radar,
   Server, ShieldUser, LayoutGrid, ClipboardCheck, AppWindow, Share2,
-  Swords, ShieldHalf, ShieldPlus, Target, BadgeCheck, Crosshair,
+  Swords, ShieldHalf, ShieldPlus, Target, BadgeCheck, Crosshair, Cpu,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -90,6 +90,9 @@ export const NAV_GROUPS: NavGroup[] = [
     color: 'var(--csf-detect)',
     items: [
       { to: '/runtime', label: 'Runtime', icon: Radar },
+      // The owned eBPF runtime-sensor fleet (opt-in SKU) — enrolled sensors + heartbeat
+      // health; their detections feed the same incidents as Runtime.
+      { to: '/sensors', label: 'Sensors', icon: Cpu },
       // Adversary context: which actors/campaigns/ransomware exploit the estate's CVEs
       // + IOC matches, from a bundled offline feed.
       { to: '/threat-intel', label: 'Threat Intel', icon: Crosshair },

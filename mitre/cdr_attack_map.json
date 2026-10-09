@@ -99,7 +99,8 @@
     "crowdstrike": "execution",
     "falco": "execution",
     "guardduty-runtime": "execution",
-    "ocsf": "execution"
+    "ocsf": "execution",
+    "owned-sensor": "execution"
   },
   "title_keyword": {
     "ransom": "impact",

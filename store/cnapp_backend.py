@@ -269,6 +269,11 @@ class SqliteBackend(Backend):
         if aws_state_dialect.sqlite_needs_sast_code_reachable(self.raw):
             self.raw.execute("ALTER TABLE sast_findings ADD COLUMN code_reachable INTEGER")
             self.raw.commit()
+        # v20: opt-in owned-sensor SKU entitlement on an existing workspaces table.
+        if aws_state_dialect.sqlite_needs_owned_sensor_entitlement(self.raw):
+            self.raw.execute(
+                "ALTER TABLE workspaces ADD COLUMN owned_sensor_enabled INTEGER NOT NULL DEFAULT 0")
+            self.raw.commit()
         # Widen the connectors type CHECK for ServiceDesk Plus. Same
         # stored-schema test as the role upgrade, and for the same reason.
         if aws_state_dialect.sqlite_needs_connector_type_upgrade(self.raw):

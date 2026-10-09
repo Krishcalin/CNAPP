@@ -133,6 +133,24 @@ class WorkspaceStore:
         self._be.execute(f"UPDATE workspaces SET {', '.join(sets)} WHERE workspace_id=?", params)
         return self.get_workspace(workspace_id)
 
+    # ── per-workspace SKU entitlement (v20): opt-in owned eBPF sensor ────────────
+    def set_owned_sensor_enabled(self, workspace_id: str, enabled: bool, *,
+                                 now_epoch: int) -> Optional[Dict]:
+        """Turn the owned-sensor SKU on/off for a workspace. Off (0) is the default, so
+        the agent stays dormant until a workspace admin deliberately enables it."""
+        self._be.execute(
+            "UPDATE workspaces SET owned_sensor_enabled=?, updated_at=? WHERE workspace_id=?",
+            (1 if enabled else 0, int(now_epoch), workspace_id))
+        return self.get_workspace(workspace_id)
+
+    def owned_sensor_enabled(self, workspace_id: Optional[str]) -> bool:
+        """True only when this workspace has the owned-sensor SKU enabled. A missing
+        workspace or column reads False (fail-closed — the SKU is off unless proven on)."""
+        if not workspace_id:
+            return False
+        ws = self.get_workspace(workspace_id)
+        return bool(ws and ws.get("owned_sensor_enabled"))
+
     def delete_workspace(self, workspace_id: str) -> None:
         """Refuse to delete a workspace that still owns accounts (isolation integrity —
         an orphaned account would be unreachable). Reassign/offboard its accounts first."""
