@@ -1,0 +1,1470 @@
+{
+  "as_of_epoch": 1791417600,
+  "instances": [
+    {
+      "id": "i-00a1b3d4e0007",
+      "name": "prod-web-01",
+      "account": "123456789012",
+      "environment": "Production",
+      "os_family": "Amazon Linux 2",
+      "patch_group": "al2-prod",
+      "state": "NON_COMPLIANT",
+      "last_scan_epoch": 1791345600,
+      "reboot_pending": true,
+      "note": null,
+      "missing": [
+        {
+          "id": "ALAS2-2026-2001",
+          "title": "Amazon update — local information leak",
+          "severity": "LOW",
+          "classification": "Bugfix",
+          "released_epoch": 1783382400,
+          "cve": null
+        },
+        {
+          "id": "ALAS2-2026-2002",
+          "title": "Amazon security update — sandbox escape",
+          "severity": "HIGH",
+          "classification": "Security",
+          "released_epoch": 1776556800,
+          "cve": "CVE-2026-23126"
+        },
+        {
+          "id": "ALAS2-2026-2003",
+          "title": "Amazon update — denial of service via crafted packet",
+          "severity": "MEDIUM",
+          "classification": "Security",
+          "released_epoch": 1753747200,
+          "cve": "CVE-2026-32286"
+        },
+        {
+          "id": "ALAS2-2026-2004",
+          "title": "Amazon security update — out-of-bounds write",
+          "severity": "HIGH",
+          "classification": "Security",
+          "released_epoch": 1774828800,
+          "cve": "CVE-2026-39761"
+        },
+        {
+          "id": "ALAS2-2026-2005",
+          "title": "Amazon update — denial of service via crafted packet",
+          "severity": "MEDIUM",
+          "classification": "Security",
+          "released_epoch": 1777420800,
+          "cve": "CVE-2026-31453"
+        },
+        {
+          "id": "ALAS2-2026-2006",
+          "title": "Amazon security update — authentication bypass",
+          "severity": "HIGH",
+          "classification": "Security",
+          "released_epoch": 1779840000,
+          "cve": "CVE-2026-17641"
+        },
+        {
+          "id": "ALAS2-2026-2007",
+          "title": "Amazon update — XML external entity processing",
+          "severity": "MEDIUM",
+          "classification": "Security",
+          "released_epoch": 1767484800,
+          "cve": "CVE-2026-38566"
+        },
+        {
+          "id": "ALAS2-2026-2008",
+          "title": "Amazon security update — use-after-free in the kernel netfilter path",
+          "severity": "HIGH",
+          "classification": "Security",
+          "released_epoch": 1717977600,
+          "cve": "CVE-2026-42625"
+        },
+        {
+          "id": "ALAS2-2026-2009",
+          "title": "Amazon security update — authentication bypass",
+          "severity": "HIGH",
+          "classification": "Security",
+          "released_epoch": 1786406400,
+          "cve": "CVE-2026-38845"
+        },
+        {
+          "id": "ALAS2-2026-2010",
+          "title": "Amazon security update — use-after-free in the kernel netfilter path",
+          "severity": "HIGH",
+          "classification": "Bugfix",
+          "released_epoch": 1737331200,
+          "cve": "CVE-2026-44300"
+        },
+        {
+          "id": "ALAS2-2026-2011",
+          "title": "Amazon update — verbose error disclosure",
+          "severity": "LOW",
+          "classification": "Security",
+          "released_epoch": 1780704000,
+          "cve": "CVE-2026-21687"
+        },
+        {
+          "id": "ALAS2-2026-2012",
+          "title": "Amazon update — verbose error disclosure",
+          "severity": "LOW",
+          "classification": "Security",
+          "released_epoch": 1777507200,
+          "cve": "CVE-2026-31656"
+        },
+        {
+          "id": "ALAS2-2026-2013",
+          "title": "Amazon security update — privilege escalation to root/SYSTEM",
+          "severity": "CRITICAL",
+          "classification": "Security",
+          "released_epoch": 1770163200,
+          "cve": "CVE-2026-29252"
+        },
+        {
+          "id": "ALAS2-2026-2014",
+          "title": "Amazon update — local information leak",
+          "severity": "LOW",
+          "classification": "Bugfix",
+          "released_epoch": 1780531200,
+          "cve": null
+        },
+        {
+          "id": "ALAS2-2026-2015",
+          "title": "Amazon update — local information leak",
+          "severity": "LOW",
+          "classification": "Security",
+          "released_epoch": 1737417600,
+          "cve": null
+        },
+        {
+          "id": "ALAS2-2026-2016",
+          "title": "Amazon security update — authentication bypass",
+          "severity": "HIGH",
+          "classification": "Security",
+          "released_epoch": 1782691200,
+          "cve": "CVE-2026-20374"
+        },
+        {
+          "id": "ALAS2-2026-2017",
+          "title": "Amazon security update — privilege escalation to root/SYSTEM",
+          "severity": "CRITICAL",
+          "classification": "Security",
+          "released_epoch": 1783036800,
+          "cve": "CVE-2026-33747"
+        },
+        {
+          "id": "ALAS2-2026-2018",
+          "title": "Amazon security update — authentication bypass",
+          "severity": "HIGH",
+          "classification": "Security",
+          "released_epoch": 1786233600,
+          "cve": "CVE-2026-22998"
+        },
+        {
+          "id": "ALAS2-2026-2019",
+          "title": "Amazon update — denial of service via crafted packet",
+          "severity": "MEDIUM",
+          "classification": "Bugfix",
+          "released_epoch": 1766966400,
+          "cve": "CVE-2026-39651"
+        },
+        {
+          "id": "ALAS2-2026-2020",
+          "title": "Amazon update — verbose error disclosure",
+          "severity": "LOW",
+          "classification": "Security",
+          "released_epoch": 1762732800,
+          "cve": null
+        },
+        {
+          "id": "ALAS2-2026-2021",
+          "title": "Amazon security update — unauthenticated RCE in the management agent",
+          "severity": "CRITICAL",
+          "classification": "Security",
+          "released_epoch": 1776556800,
+          "cve": "CVE-2026-22901"
+        },
+        {
+          "id": "ALAS2-2026-2022",
+          "title": "Amazon update — verbose error disclosure",
+          "severity": "LOW",
+          "classification": "Bugfix",
+          "released_epoch": 1776211200,
+          "cve": "CVE-2026-19908"
+        },
+        {
+          "id": "ALAS2-2026-2023",
+          "title": "Amazon update — weak default permissions",
+          "severity": "LOW",
+          "classification": "Bugfix",
+          "released_epoch": 1767225600,
+          "cve": null
+        },
+        {
+          "id": "ALAS2-2026-2024",
+          "title": "Amazon security update — sandbox escape",
+          "severity": "HIGH",
+          "classification": "Security",
+          "released_epoch": 1760832000,
+          "cve": "CVE-2026-27650"
+        },
+        {
+          "id": "ALAS2-2026-2025",
+          "title": "Amazon security update — heap overflow in TLS record parsing",
+          "severity": "CRITICAL",
+          "classification": "Bugfix",
+          "released_epoch": 1789603200,
+          "cve": "CVE-2026-43843"
+        },
+        {
+          "id": "ALAS2-2026-2026",
+          "title": "Amazon update — XML external entity processing",
+          "severity": "MEDIUM",
+          "classification": "Security",
+          "released_epoch": 1775520000,
+          "cve": "CVE-2026-22796"
+        }
+      ]
+    },
+    {
+      "id": "i-00a1b4e5f000e",
+      "name": "prod-web-02",
+      "account": "123456789012",
+      "environment": "Production",
+      "os_family": "Amazon Linux 2",
+      "patch_group": "al2-prod",
+      "state": "NON_COMPLIANT",
+      "last_scan_epoch": 1791349200,
+      "reboot_pending": false,
+      "note": null,
+      "missing": [
+        {
+          "id": "ALAS2-2026-2027",
+          "title": "Amazon update — improper certificate validation",
+          "severity": "MEDIUM",
+          "classification": "Security",
+          "released_epoch": 1787270400,
+          "cve": "CVE-2026-14900"
+        },
+        {
+          "id": "ALAS2-2026-2028",
+          "title": "Amazon security update — unauthenticated RCE in the management agent",
+          "severity": "CRITICAL",
+          "classification": "Security",
+          "released_epoch": 1784246400,
+          "cve": "CVE-2026-16917"
+        },
+        {
+          "id": "ALAS2-2026-2029",
+          "title": "Amazon security update — sandbox escape",
+          "severity": "HIGH",
+          "classification": "Security",
+          "released_epoch": 1777507200,
+          "cve": "CVE-2026-43602"
+        },
+        {
+          "id": "ALAS2-2026-2030",
+          "title": "Amazon security update — out-of-bounds write",
+          "severity": "HIGH",
+          "classification": "Bugfix",
+          "released_epoch": 1764288000,
+          "cve": "CVE-2026-25220"
+        },
+        {
+          "id": "ALAS2-2026-2031",
+          "title": "Amazon update — denial of service via crafted packet",
+          "severity": "MEDIUM",
+          "classification": "Security",
+          "released_epoch": 1756771200,
+          "cve": "CVE-2026-15843"
+        },
+        {
+          "id": "ALAS2-2026-2032",
+          "title": "Amazon update — improper certificate validation",
+          "severity": "MEDIUM",
+          "classification": "Security",
+          "released_epoch": 1766188800,
+          "cve": "CVE-2026-22007"
+        },
+        {
+          "id": "ALAS2-2026-2033",
+          "title": "Amazon update — information disclosure",
+          "severity": "MEDIUM",
+          "classification": "Security",
+          "released_epoch": 1779062400,
+          "cve": "CVE-2026-43076"
+        },
+        {
+          "id": "ALAS2-2026-2034",
+          "title": "Amazon security update — unauthenticated RCE in the management agent",
+          "severity": "CRITICAL",
+          "classification": "Security",
+          "released_epoch": 1726531200,
+          "cve": "CVE-2026-26117"
+        },
+        {
+          "id": "ALAS2-2026-2035",
+          "title": "Amazon update — improper certificate validation",
+          "severity": "MEDIUM",
+          "classification": "Bugfix",
+          "released_epoch": 1780272000,
+          "cve": "CVE-2026-18567"
+        },
+        {
+          "id": "ALAS2-2026-2036",
+          "title": "Amazon security update — sandbox escape",
+          "severity": "HIGH",
+          "classification": "Security",
+          "released_epoch": 1785369600,
+          "cve": "CVE-2026-22700"
+        },
+        {
+          "id": "ALAS2-2026-2037",
+          "title": "Amazon security update — sandbox escape",
+          "severity": "HIGH",
+          "classification": "Bugfix",
+          "released_epoch": 1783728000,
+          "cve": "CVE-2026-41924"
+        },
+        {
+          "id": "ALAS2-2026-2038",
+          "title": "Amazon security update — use-after-free in the kernel netfilter path",
+          "severity": "HIGH",
+          "classification": "Security",
+          "released_epoch": 1771027200,
+          "cve": "CVE-2026-16568"
+        },
+        {
+          "id": "ALAS2-2026-2039",
+          "title": "Amazon security update — authentication bypass",
+          "severity": "HIGH",
+          "classification": "Security",
+          "released_epoch": 1760572800,
+          "cve": "CVE-2026-10763"
+        },
+        {
+          "id": "ALAS2-2026-2040",
+          "title": "Amazon update — improper certificate validation",
+          "severity": "MEDIUM",
+          "classification": "Security",
+          "released_epoch": 1787702400,
+          "cve": "CVE-2026-13863"
+        },
+        {
+          "id": "ALAS2-2026-2041",
+          "title": "Amazon security update — out-of-bounds write",
+          "severity": "HIGH",
+          "classification": "Bugfix",
+          "released_epoch": 1786752000,
+          "cve": "CVE-2026-29156"
+        },
+        {
+          "id": "ALAS2-2026-2042",
+          "title": "Amazon update — XML external entity processing",
+          "severity": "MEDIUM",
+          "classification": "Bugfix",
+          "released_epoch": 1781308800,
+          "cve": "CVE-2026-16441"
+        },
+        {
+          "id": "ALAS2-2026-2043",
+          "title": "Amazon update — XML external entity processing",
+          "severity": "MEDIUM",
+          "classification": "Bugfix",
+          "released_epoch": 1784764800,
+          "cve": "CVE-2026-16861"
+        },
+        {
+          "id": "ALAS2-2026-2044",
+          "title": "Amazon update — improper certificate validation",
+          "severity": "MEDIUM",
+          "classification": "Bugfix",
+          "released_epoch": 1784851200,
+          "cve": "CVE-2026-40565"
+        },
+        {
+          "id": "ALAS2-2026-2045",
+          "title": "Amazon security update — out-of-bounds write",
+          "severity": "HIGH",
+          "classification": "Security",
+          "released_epoch": 1783468800,
+          "cve": "CVE-2026-12226"
+        },
+        {
+          "id": "ALAS2-2026-2046",
+          "title": "Amazon update — verbose error disclosure",
+          "severity": "LOW",
+          "classification": "Bugfix",
+          "released_epoch": 1758844800,
+          "cve": null
+        },
+        {
+          "id": "ALAS2-2026-2047",
+          "title": "Amazon security update — remote code execution",
+          "severity": "CRITICAL",
+          "classification": "Security",
+          "released_epoch": 1765670400,
+          "cve": "CVE-2026-31326"
+        }
+      ]
+    },
+    {
+      "id": "i-00a1b5f700015",
+      "name": "prod-db-01",
+      "account": "123456789012",
+      "environment": "Production",
+      "os_family": "RHEL 9",
+      "patch_group": "rhel-prod",
+      "state": "NON_COMPLIANT",
+      "last_scan_epoch": 1791367200,
+      "reboot_pending": true,
+      "note": null,
+      "missing": [
+        {
+          "id": "RHSA-2026:7148",
+          "title": "RHEL security update — privilege escalation to root/SYSTEM",
+          "severity": "CRITICAL",
+          "classification": "Security",
+          "released_epoch": 1791244800,
+          "cve": "CVE-2026-18959"
+        },
+        {
+          "id": "RHSA-2026:7149",
+          "title": "RHEL security update — use-after-free in the kernel netfilter path",
+          "severity": "HIGH",
+          "classification": "Security",
+          "released_epoch": 1739923200,
+          "cve": "CVE-2026-39326"
+        },
+        {
+          "id": "RHSA-2026:7150",
+          "title": "RHEL update — XML external entity processing",
+          "severity": "MEDIUM",
+          "classification": "Security",
+          "released_epoch": 1768262400,
+          "cve": "CVE-2026-21807"
+        },
+        {
+          "id": "RHSA-2026:7151",
+          "title": "RHEL update — information disclosure",
+          "severity": "MEDIUM",
+          "classification": "Security",
+          "released_epoch": 1763164800,
+          "cve": "CVE-2026-18846"
+        },
+        {
+          "id": "RHSA-2026:7152",
+          "title": "RHEL update — improper certificate validation",
+          "severity": "MEDIUM",
+          "classification": "Security",
+          "released_epoch": 1788048000,
+          "cve": "CVE-2026-20251"
+        },
+        {
+          "id": "RHSA-2026:7153",
+          "title": "RHEL security update — unauthenticated RCE in the management agent",
+          "severity": "CRITICAL",
+          "classification": "Bugfix",
+          "released_epoch": 1770940800,
+          "cve": "CVE-2026-14333"
+        },
+        {
+          "id": "RHSA-2026:7154",
+          "title": "RHEL security update — sandbox escape",
+          "severity": "HIGH",
+          "classification": "Security",
+          "released_epoch": 1789689600,
+          "cve": "CVE-2026-25750"
+        },
+        {
+          "id": "RHSA-2026:7155",
+          "title": "RHEL security update — authentication bypass",
+          "severity": "HIGH",
+          "classification": "Security",
+          "released_epoch": 1757721600,
+          "cve": "CVE-2026-27569"
+        },
+        {
+          "id": "RHSA-2026:7156",
+          "title": "RHEL security update — unauthenticated RCE in the management agent",
+          "severity": "CRITICAL",
+          "classification": "Security",
+          "released_epoch": 1787702400,
+          "cve": "CVE-2026-10627"
+        },
+        {
+          "id": "RHSA-2026:7157",
+          "title": "RHEL security update — sandbox escape",
+          "severity": "HIGH",
+          "classification": "Security",
+          "released_epoch": 1763078400,
+          "cve": "CVE-2026-41275"
+        },
+        {
+          "id": "RHSA-2026:7158",
+          "title": "RHEL update — denial of service via crafted packet",
+          "severity": "MEDIUM",
+          "classification": "Security",
+          "released_epoch": 1789603200,
+          "cve": "CVE-2026-39134"
+        },
+        {
+          "id": "RHSA-2026:7159",
+          "title": "RHEL security update — privilege escalation to root/SYSTEM",
+          "severity": "CRITICAL",
+          "classification": "Bugfix",
+          "released_epoch": 1770336000,
+          "cve": "CVE-2026-44825"
+        },
+        {
+          "id": "RHSA-2026:7160",
+          "title": "RHEL update — denial of service via crafted packet",
+          "severity": "MEDIUM",
+          "classification": "Bugfix",
+          "released_epoch": 1778025600,
+          "cve": "CVE-2026-24300"
+        },
+        {
+          "id": "RHSA-2026:7161",
+          "title": "RHEL update — XML external entity processing",
+          "severity": "MEDIUM",
+          "classification": "Security",
+          "released_epoch": 1738195200,
+          "cve": "CVE-2026-30208"
+        },
+        {
+          "id": "RHSA-2026:7162",
+          "title": "RHEL security update — authentication bypass",
+          "severity": "HIGH",
+          "classification": "Security",
+          "released_epoch": 1773705600,
+          "cve": "CVE-2026-15668"
+        },
+        {
+          "id": "RHSA-2026:7163",
+          "title": "RHEL update — denial of service via crafted packet",
+          "severity": "MEDIUM",
+          "classification": "Bugfix",
+          "released_epoch": 1777075200,
+          "cve": "CVE-2026-37586"
+        },
+        {
+          "id": "RHSA-2026:7164",
+          "title": "RHEL security update — heap overflow in TLS record parsing",
+          "severity": "CRITICAL",
+          "classification": "Bugfix",
+          "released_epoch": 1761177600,
+          "cve": "CVE-2026-24628"
+        },
+        {
+          "id": "RHSA-2026:7165",
+          "title": "RHEL security update — sandbox escape",
+          "severity": "HIGH",
+          "classification": "Bugfix",
+          "released_epoch": 1776902400,
+          "cve": "CVE-2026-40431"
+        }
+      ]
+    },
+    {
+      "id": "i-00a1b7081001c",
+      "name": "prod-dc-01",
+      "account": "123456789012",
+      "environment": "Production",
+      "os_family": "Windows Server 2022",
+      "patch_group": "win-prod",
+      "state": "NON_COMPLIANT",
+      "last_scan_epoch": 1791392400,
+      "reboot_pending": true,
+      "note": null,
+      "missing": [
+        {
+          "id": "KB5034066",
+          "title": "Windows security update — remote code execution",
+          "severity": "CRITICAL",
+          "classification": "CriticalUpdates",
+          "released_epoch": 1768348800,
+          "cve": "CVE-2026-39642"
+        },
+        {
+          "id": "KB5034067",
+          "title": "Windows security update — use-after-free in the kernel netfilter path",
+          "severity": "HIGH",
+          "classification": "Updates",
+          "released_epoch": 1780790400,
+          "cve": "CVE-2026-19447"
+        },
+        {
+          "id": "KB5034068",
+          "title": "Windows security update — remote code execution",
+          "severity": "CRITICAL",
+          "classification": "SecurityUpdates",
+          "released_epoch": 1743638400,
+          "cve": "CVE-2026-34514"
+        },
+        {
+          "id": "KB5034069",
+          "title": "Windows security update — sandbox escape",
+          "severity": "HIGH",
+          "classification": "SecurityUpdates",
+          "released_epoch": 1785628800,
+          "cve": "CVE-2026-26117"
+        },
+        {
+          "id": "KB5034070",
+          "title": "Windows security update — remote code execution",
+          "severity": "CRITICAL",
+          "classification": "Updates",
+          "released_epoch": 1762473600,
+          "cve": "CVE-2026-17045"
+        },
+        {
+          "id": "KB5034071",
+          "title": "Windows security update — use-after-free in the kernel netfilter path",
+          "severity": "HIGH",
+          "classification": "SecurityUpdates",
+          "released_epoch": 1787529600,
+          "cve": "CVE-2026-34154"
+        },
+        {
+          "id": "KB5034072",
+          "title": "Windows security update — remote code execution",
+          "severity": "CRITICAL",
+          "classification": "CriticalUpdates",
+          "released_epoch": 1771027200,
+          "cve": "CVE-2026-32185"
+        },
+        {
+          "id": "KB5034073",
+          "title": "Windows security update — sandbox escape",
+          "severity": "HIGH",
+          "classification": "SecurityUpdates",
+          "released_epoch": 1779494400,
+          "cve": "CVE-2026-21247"
+        },
+        {
+          "id": "KB5034074",
+          "title": "Windows security update — out-of-bounds write",
+          "severity": "HIGH",
+          "classification": "CriticalUpdates",
+          "released_epoch": 1771545600,
+          "cve": "CVE-2026-19511"
+        },
+        {
+          "id": "KB5034075",
+          "title": "Windows update — denial of service via crafted packet",
+          "severity": "MEDIUM",
+          "classification": "CriticalUpdates",
+          "released_epoch": 1784332800,
+          "cve": "CVE-2026-11295"
+        },
+        {
+          "id": "KB5034076",
+          "title": "Windows update — improper certificate validation",
+          "severity": "MEDIUM",
+          "classification": "SecurityUpdates",
+          "released_epoch": 1788480000,
+          "cve": "CVE-2026-25998"
+        },
+        {
+          "id": "KB5034077",
+          "title": "Windows security update — out-of-bounds write",
+          "severity": "HIGH",
+          "classification": "SecurityUpdates",
+          "released_epoch": 1773532800,
+          "cve": "CVE-2026-45640"
+        },
+        {
+          "id": "KB5034078",
+          "title": "Windows update — timing side-channel",
+          "severity": "LOW",
+          "classification": "SecurityUpdates",
+          "released_epoch": 1783987200,
+          "cve": null
+        },
+        {
+          "id": "KB5034079",
+          "title": "Windows security update — heap overflow in TLS record parsing",
+          "severity": "CRITICAL",
+          "classification": "Updates",
+          "released_epoch": 1785542400,
+          "cve": "CVE-2026-40882"
+        },
+        {
+          "id": "KB5034080",
+          "title": "Windows update — improper certificate validation",
+          "severity": "MEDIUM",
+          "classification": "SecurityUpdates",
+          "released_epoch": 1777593600,
+          "cve": "CVE-2026-20379"
+        },
+        {
+          "id": "KB5034081",
+          "title": "Windows security update — authentication bypass",
+          "severity": "HIGH",
+          "classification": "Updates",
+          "released_epoch": 1779840000,
+          "cve": "CVE-2026-24824"
+        },
+        {
+          "id": "KB5034082",
+          "title": "Windows update — XML external entity processing",
+          "severity": "MEDIUM",
+          "classification": "CriticalUpdates",
+          "released_epoch": 1785110400,
+          "cve": "CVE-2026-35774"
+        },
+        {
+          "id": "KB5034083",
+          "title": "Windows security update — use-after-free in the kernel netfilter path",
+          "severity": "HIGH",
+          "classification": "SecurityUpdates",
+          "released_epoch": 1762300800,
+          "cve": "CVE-2026-32550"
+        },
+        {
+          "id": "KB5034084",
+          "title": "Windows update — improper certificate validation",
+          "severity": "MEDIUM",
+          "classification": "Updates",
+          "released_epoch": 1761091200,
+          "cve": "CVE-2026-45679"
+        },
+        {
+          "id": "KB5034085",
+          "title": "Windows security update — heap overflow in TLS record parsing",
+          "severity": "CRITICAL",
+          "classification": "SecurityUpdates",
+          "released_epoch": 1725840000,
+          "cve": "CVE-2026-46497"
+        },
+        {
+          "id": "KB5034086",
+          "title": "Windows security update — heap overflow in TLS record parsing",
+          "severity": "CRITICAL",
+          "classification": "SecurityUpdates",
+          "released_epoch": 1762041600,
+          "cve": "CVE-2026-27652"
+        },
+        {
+          "id": "KB5034087",
+          "title": "Windows security update — remote code execution",
+          "severity": "CRITICAL",
+          "classification": "SecurityUpdates",
+          "released_epoch": 1789430400,
+          "cve": "CVE-2026-45991"
+        },
+        {
+          "id": "KB5034088",
+          "title": "Windows update — verbose error disclosure",
+          "severity": "LOW",
+          "classification": "SecurityUpdates",
+          "released_epoch": 1784160000,
+          "cve": "CVE-2026-11115"
+        }
+      ]
+    },
+    {
+      "id": "i-00a1b81920023",
+      "name": "prod-cache-01",
+      "account": "123456789012",
+      "environment": "Production",
+      "os_family": "Amazon Linux 2",
+      "patch_group": "al2-prod",
+      "state": "COMPLIANT",
+      "last_scan_epoch": 1791363600,
+      "reboot_pending": false,
+      "note": null,
+      "missing": []
+    },
+    {
+      "id": "i-00a1b92a3002a",
+      "name": "stg-app-01",
+      "account": "234567890123",
+      "environment": "Staging",
+      "os_family": "Ubuntu 22.04",
+      "patch_group": "ubuntu-stg",
+      "state": "NON_COMPLIANT",
+      "last_scan_epoch": 1791396000,
+      "reboot_pending": false,
+      "note": null,
+      "missing": [
+        {
+          "id": "USN-6589-1",
+          "title": "Ubuntu update — local information leak",
+          "severity": "LOW",
+          "classification": "Security",
+          "released_epoch": 1739059200,
+          "cve": null
+        },
+        {
+          "id": "USN-6590-1",
+          "title": "Ubuntu security update — use-after-free in the kernel netfilter path",
+          "severity": "HIGH",
+          "classification": "Bugfix",
+          "released_epoch": 1774483200,
+          "cve": "CVE-2026-20556"
+        },
+        {
+          "id": "USN-6591-1",
+          "title": "Ubuntu update — XML external entity processing",
+          "severity": "MEDIUM",
+          "classification": "Bugfix",
+          "released_epoch": 1761436800,
+          "cve": "CVE-2026-13114"
+        },
+        {
+          "id": "USN-6592-1",
+          "title": "Ubuntu security update — use-after-free in the kernel netfilter path",
+          "severity": "HIGH",
+          "classification": "Bugfix",
+          "released_epoch": 1782432000,
+          "cve": "CVE-2026-44490"
+        },
+        {
+          "id": "USN-6593-1",
+          "title": "Ubuntu update — denial of service via crafted packet",
+          "severity": "MEDIUM",
+          "classification": "Bugfix",
+          "released_epoch": 1787097600,
+          "cve": "CVE-2026-43975"
+        },
+        {
+          "id": "USN-6594-1",
+          "title": "Ubuntu update — improper certificate validation",
+          "severity": "MEDIUM",
+          "classification": "Bugfix",
+          "released_epoch": 1764979200,
+          "cve": "CVE-2026-23544"
+        },
+        {
+          "id": "USN-6595-1",
+          "title": "Ubuntu security update — authentication bypass",
+          "severity": "HIGH",
+          "classification": "Security",
+          "released_epoch": 1783814400,
+          "cve": "CVE-2026-21783"
+        },
+        {
+          "id": "USN-6596-1",
+          "title": "Ubuntu security update — privilege escalation to root/SYSTEM",
+          "severity": "CRITICAL",
+          "classification": "Security",
+          "released_epoch": 1754697600,
+          "cve": "CVE-2026-10339"
+        },
+        {
+          "id": "USN-6597-1",
+          "title": "Ubuntu update — denial of service via crafted packet",
+          "severity": "MEDIUM",
+          "classification": "Security",
+          "released_epoch": 1790121600,
+          "cve": "CVE-2026-26945"
+        },
+        {
+          "id": "USN-6598-1",
+          "title": "Ubuntu update — XML external entity processing",
+          "severity": "MEDIUM",
+          "classification": "Security",
+          "released_epoch": 1777161600,
+          "cve": "CVE-2026-37757"
+        },
+        {
+          "id": "USN-6599-1",
+          "title": "Ubuntu update — information disclosure",
+          "severity": "MEDIUM",
+          "classification": "Bugfix",
+          "released_epoch": 1777334400,
+          "cve": "CVE-2026-37008"
+        },
+        {
+          "id": "USN-6600-1",
+          "title": "Ubuntu update — improper certificate validation",
+          "severity": "MEDIUM",
+          "classification": "Security",
+          "released_epoch": 1788220800,
+          "cve": "CVE-2026-20522"
+        },
+        {
+          "id": "USN-6601-1",
+          "title": "Ubuntu update — weak default permissions",
+          "severity": "LOW",
+          "classification": "Security",
+          "released_epoch": 1776211200,
+          "cve": null
+        },
+        {
+          "id": "USN-6602-1",
+          "title": "Ubuntu update — improper certificate validation",
+          "severity": "MEDIUM",
+          "classification": "Security",
+          "released_epoch": 1783555200,
+          "cve": "CVE-2026-30110"
+        }
+      ]
+    },
+    {
+      "id": "i-00a1ba3b40031",
+      "name": "stg-app-02",
+      "account": "234567890123",
+      "environment": "Staging",
+      "os_family": "Ubuntu 22.04",
+      "patch_group": "ubuntu-stg",
+      "state": "NON_COMPLIANT",
+      "last_scan_epoch": 1791406800,
+      "reboot_pending": true,
+      "note": null,
+      "missing": [
+        {
+          "id": "USN-6603-1",
+          "title": "Ubuntu update — denial of service via crafted packet",
+          "severity": "MEDIUM",
+          "classification": "Security",
+          "released_epoch": 1781395200,
+          "cve": "CVE-2026-12072"
+        },
+        {
+          "id": "USN-6604-1",
+          "title": "Ubuntu update — improper certificate validation",
+          "severity": "MEDIUM",
+          "classification": "Security",
+          "released_epoch": 1776643200,
+          "cve": "CVE-2026-11976"
+        },
+        {
+          "id": "USN-6605-1",
+          "title": "Ubuntu security update — unauthenticated RCE in the management agent",
+          "severity": "CRITICAL",
+          "classification": "Bugfix",
+          "released_epoch": 1788825600,
+          "cve": "CVE-2026-11774"
+        },
+        {
+          "id": "USN-6606-1",
+          "title": "Ubuntu update — timing side-channel",
+          "severity": "LOW",
+          "classification": "Security",
+          "released_epoch": 1790899200,
+          "cve": "CVE-2026-45370"
+        },
+        {
+          "id": "USN-6607-1",
+          "title": "Ubuntu security update — out-of-bounds write",
+          "severity": "HIGH",
+          "classification": "Security",
+          "released_epoch": 1786665600,
+          "cve": "CVE-2026-27671"
+        },
+        {
+          "id": "USN-6608-1",
+          "title": "Ubuntu update — denial of service via crafted packet",
+          "severity": "MEDIUM",
+          "classification": "Security",
+          "released_epoch": 1790380800,
+          "cve": "CVE-2026-45880"
+        },
+        {
+          "id": "USN-6609-1",
+          "title": "Ubuntu security update — sandbox escape",
+          "severity": "HIGH",
+          "classification": "Security",
+          "released_epoch": 1786060800,
+          "cve": "CVE-2026-30727"
+        },
+        {
+          "id": "USN-6610-1",
+          "title": "Ubuntu security update — privilege escalation to root/SYSTEM",
+          "severity": "CRITICAL",
+          "classification": "Security",
+          "released_epoch": 1790035200,
+          "cve": "CVE-2026-48105"
+        },
+        {
+          "id": "USN-6611-1",
+          "title": "Ubuntu update — information disclosure",
+          "severity": "MEDIUM",
+          "classification": "Bugfix",
+          "released_epoch": 1729900800,
+          "cve": "CVE-2026-13303"
+        },
+        {
+          "id": "USN-6612-1",
+          "title": "Ubuntu update — denial of service via crafted packet",
+          "severity": "MEDIUM",
+          "classification": "Bugfix",
+          "released_epoch": 1776988800,
+          "cve": "CVE-2026-21295"
+        },
+        {
+          "id": "USN-6613-1",
+          "title": "Ubuntu update — denial of service via crafted packet",
+          "severity": "MEDIUM",
+          "classification": "Security",
+          "released_epoch": 1758672000,
+          "cve": "CVE-2026-28245"
+        }
+      ]
+    },
+    {
+      "id": "i-00a1bb4c50038",
+      "name": "qa-batch-01",
+      "account": "234567890123",
+      "environment": "QA",
+      "os_family": "SUSE 15",
+      "patch_group": "suse-qa",
+      "state": "NON_COMPLIANT",
+      "last_scan_epoch": 1791403200,
+      "reboot_pending": false,
+      "note": null,
+      "missing": [
+        {
+          "id": "SUSE-SU-2026:3414",
+          "title": "SUSE update — local information leak",
+          "severity": "LOW",
+          "classification": "recommended",
+          "released_epoch": 1773619200,
+          "cve": "CVE-2026-28639"
+        },
+        {
+          "id": "SUSE-SU-2026:3415",
+          "title": "SUSE update — improper certificate validation",
+          "severity": "MEDIUM",
+          "classification": "recommended",
+          "released_epoch": 1759708800,
+          "cve": "CVE-2026-13199"
+        },
+        {
+          "id": "SUSE-SU-2026:3416",
+          "title": "SUSE update — verbose error disclosure",
+          "severity": "LOW",
+          "classification": "recommended",
+          "released_epoch": 1787961600,
+          "cve": null
+        },
+        {
+          "id": "SUSE-SU-2026:3417",
+          "title": "SUSE update — XML external entity processing",
+          "severity": "MEDIUM",
+          "classification": "recommended",
+          "released_epoch": 1768089600,
+          "cve": "CVE-2026-46401"
+        },
+        {
+          "id": "SUSE-SU-2026:3418",
+          "title": "SUSE update — information disclosure",
+          "severity": "MEDIUM",
+          "classification": "recommended",
+          "released_epoch": 1788912000,
+          "cve": "CVE-2026-30380"
+        },
+        {
+          "id": "SUSE-SU-2026:3419",
+          "title": "SUSE security update — out-of-bounds write",
+          "severity": "HIGH",
+          "classification": "security",
+          "released_epoch": 1780185600,
+          "cve": "CVE-2026-10623"
+        },
+        {
+          "id": "SUSE-SU-2026:3420",
+          "title": "SUSE update — XML external entity processing",
+          "severity": "MEDIUM",
+          "classification": "recommended",
+          "released_epoch": 1791331200,
+          "cve": "CVE-2026-10927"
+        },
+        {
+          "id": "SUSE-SU-2026:3421",
+          "title": "SUSE update — XML external entity processing",
+          "severity": "MEDIUM",
+          "classification": "recommended",
+          "released_epoch": 1785974400,
+          "cve": "CVE-2026-12587"
+        },
+        {
+          "id": "SUSE-SU-2026:3422",
+          "title": "SUSE update — timing side-channel",
+          "severity": "LOW",
+          "classification": "security",
+          "released_epoch": 1785888000,
+          "cve": "CVE-2026-31817"
+        }
+      ]
+    },
+    {
+      "id": "i-00a1bc5d6003f",
+      "name": "stg-rdp-01",
+      "account": "234567890123",
+      "environment": "Staging",
+      "os_family": "Windows Server 2022",
+      "patch_group": "win-stg",
+      "state": "SCAN_FAILED",
+      "last_scan_epoch": 1791349200,
+      "reboot_pending": false,
+      "note": "SSM agent unreachable — last scan errored (AccessDenied on ssm:GetDeployablePatchSnapshotForInstance)",
+      "missing": []
+    },
+    {
+      "id": "i-00a1bd6e70046",
+      "name": "dev-ci-runner",
+      "account": "345678901234",
+      "environment": "Development",
+      "os_family": "Amazon Linux 2",
+      "patch_group": "al2-dev",
+      "state": "NON_COMPLIANT",
+      "last_scan_epoch": 1791399600,
+      "reboot_pending": false,
+      "note": null,
+      "missing": [
+        {
+          "id": "ALAS2-2026-2123",
+          "title": "Amazon update — local information leak",
+          "severity": "LOW",
+          "classification": "Security",
+          "released_epoch": 1787097600,
+          "cve": "CVE-2026-19044"
+        },
+        {
+          "id": "ALAS2-2026-2124",
+          "title": "Amazon security update — out-of-bounds write",
+          "severity": "HIGH",
+          "classification": "Security",
+          "released_epoch": 1783900800,
+          "cve": "CVE-2026-35313"
+        },
+        {
+          "id": "ALAS2-2026-2125",
+          "title": "Amazon security update — use-after-free in the kernel netfilter path",
+          "severity": "HIGH",
+          "classification": "Bugfix",
+          "released_epoch": 1786233600,
+          "cve": "CVE-2026-18322"
+        },
+        {
+          "id": "ALAS2-2026-2126",
+          "title": "Amazon update — weak default permissions",
+          "severity": "LOW",
+          "classification": "Security",
+          "released_epoch": 1777248000,
+          "cve": null
+        },
+        {
+          "id": "ALAS2-2026-2127",
+          "title": "Amazon update — verbose error disclosure",
+          "severity": "LOW",
+          "classification": "Security",
+          "released_epoch": 1787184000,
+          "cve": "CVE-2026-35934"
+        },
+        {
+          "id": "ALAS2-2026-2128",
+          "title": "Amazon update — local information leak",
+          "severity": "LOW",
+          "classification": "Security",
+          "released_epoch": 1791072000,
+          "cve": null
+        },
+        {
+          "id": "ALAS2-2026-2129",
+          "title": "Amazon update — improper certificate validation",
+          "severity": "MEDIUM",
+          "classification": "Security",
+          "released_epoch": 1789689600,
+          "cve": "CVE-2026-34500"
+        },
+        {
+          "id": "ALAS2-2026-2130",
+          "title": "Amazon update — XML external entity processing",
+          "severity": "MEDIUM",
+          "classification": "Security",
+          "released_epoch": 1772323200,
+          "cve": "CVE-2026-46808"
+        },
+        {
+          "id": "ALAS2-2026-2131",
+          "title": "Amazon update — XML external entity processing",
+          "severity": "MEDIUM",
+          "classification": "Security",
+          "released_epoch": 1790208000,
+          "cve": "CVE-2026-34459"
+        },
+        {
+          "id": "ALAS2-2026-2132",
+          "title": "Amazon security update — privilege escalation to root/SYSTEM",
+          "severity": "CRITICAL",
+          "classification": "Security",
+          "released_epoch": 1791331200,
+          "cve": "CVE-2026-20960"
+        },
+        {
+          "id": "ALAS2-2026-2133",
+          "title": "Amazon security update — authentication bypass",
+          "severity": "HIGH",
+          "classification": "Security",
+          "released_epoch": 1790208000,
+          "cve": "CVE-2026-47752"
+        },
+        {
+          "id": "ALAS2-2026-2134",
+          "title": "Amazon update — verbose error disclosure",
+          "severity": "LOW",
+          "classification": "Bugfix",
+          "released_epoch": 1790899200,
+          "cve": null
+        }
+      ]
+    },
+    {
+      "id": "i-00a1be7f8004d",
+      "name": "dev-build-win",
+      "account": "345678901234",
+      "environment": "Development",
+      "os_family": "Windows Server 2022",
+      "patch_group": "win-dev",
+      "state": "NON_COMPLIANT",
+      "last_scan_epoch": 1791410400,
+      "reboot_pending": true,
+      "note": null,
+      "missing": [
+        {
+          "id": "KB5034135",
+          "title": "Windows update — XML external entity processing",
+          "severity": "MEDIUM",
+          "classification": "SecurityUpdates",
+          "released_epoch": 1783814400,
+          "cve": "CVE-2026-25259"
+        },
+        {
+          "id": "KB5034136",
+          "title": "Windows update — XML external entity processing",
+          "severity": "MEDIUM",
+          "classification": "SecurityUpdates",
+          "released_epoch": 1789084800,
+          "cve": "CVE-2026-40460"
+        },
+        {
+          "id": "KB5034137",
+          "title": "Windows update — information disclosure",
+          "severity": "MEDIUM",
+          "classification": "SecurityUpdates",
+          "released_epoch": 1790035200,
+          "cve": "CVE-2026-32833"
+        },
+        {
+          "id": "KB5034138",
+          "title": "Windows update — weak default permissions",
+          "severity": "LOW",
+          "classification": "CriticalUpdates",
+          "released_epoch": 1789516800,
+          "cve": null
+        },
+        {
+          "id": "KB5034139",
+          "title": "Windows update — denial of service via crafted packet",
+          "severity": "MEDIUM",
+          "classification": "CriticalUpdates",
+          "released_epoch": 1790380800,
+          "cve": "CVE-2026-44932"
+        },
+        {
+          "id": "KB5034140",
+          "title": "Windows security update — use-after-free in the kernel netfilter path",
+          "severity": "HIGH",
+          "classification": "CriticalUpdates",
+          "released_epoch": 1789084800,
+          "cve": "CVE-2026-27435"
+        },
+        {
+          "id": "KB5034141",
+          "title": "Windows security update — unauthenticated RCE in the management agent",
+          "severity": "CRITICAL",
+          "classification": "Updates",
+          "released_epoch": 1784332800,
+          "cve": "CVE-2026-37219"
+        },
+        {
+          "id": "KB5034142",
+          "title": "Windows update — improper certificate validation",
+          "severity": "MEDIUM",
+          "classification": "SecurityUpdates",
+          "released_epoch": 1789689600,
+          "cve": "CVE-2026-30125"
+        },
+        {
+          "id": "KB5034143",
+          "title": "Windows update — improper certificate validation",
+          "severity": "MEDIUM",
+          "classification": "SecurityUpdates",
+          "released_epoch": 1783987200,
+          "cve": "CVE-2026-10214"
+        },
+        {
+          "id": "KB5034144",
+          "title": "Windows update — denial of service via crafted packet",
+          "severity": "MEDIUM",
+          "classification": "Updates",
+          "released_epoch": 1786924800,
+          "cve": "CVE-2026-29374"
+        }
+      ]
+    },
+    {
+      "id": "i-00a1bf9090054",
+      "name": "dev-ml-01",
+      "account": "345678901234",
+      "environment": "Development",
+      "os_family": "RHEL 9",
+      "patch_group": "rhel-dev",
+      "state": "NON_COMPLIANT",
+      "last_scan_epoch": 1791345600,
+      "reboot_pending": false,
+      "note": null,
+      "missing": [
+        {
+          "id": "RHSA-2026:7245",
+          "title": "RHEL security update — remote code execution",
+          "severity": "CRITICAL",
+          "classification": "Bugfix",
+          "released_epoch": 1785974400,
+          "cve": "CVE-2026-41407"
+        },
+        {
+          "id": "RHSA-2026:7246",
+          "title": "RHEL update — local information leak",
+          "severity": "LOW",
+          "classification": "Bugfix",
+          "released_epoch": 1786492800,
+          "cve": "CVE-2026-41161"
+        },
+        {
+          "id": "RHSA-2026:7247",
+          "title": "RHEL update — XML external entity processing",
+          "severity": "MEDIUM",
+          "classification": "Security",
+          "released_epoch": 1787961600,
+          "cve": "CVE-2026-23390"
+        },
+        {
+          "id": "RHSA-2026:7248",
+          "title": "RHEL security update — out-of-bounds write",
+          "severity": "HIGH",
+          "classification": "Bugfix",
+          "released_epoch": 1788998400,
+          "cve": "CVE-2026-20284"
+        },
+        {
+          "id": "RHSA-2026:7249",
+          "title": "RHEL security update — use-after-free in the kernel netfilter path",
+          "severity": "HIGH",
+          "classification": "Bugfix",
+          "released_epoch": 1780099200,
+          "cve": "CVE-2026-35218"
+        },
+        {
+          "id": "RHSA-2026:7250",
+          "title": "RHEL update — improper certificate validation",
+          "severity": "MEDIUM",
+          "classification": "Bugfix",
+          "released_epoch": 1766793600,
+          "cve": "CVE-2026-28849"
+        },
+        {
+          "id": "RHSA-2026:7251",
+          "title": "RHEL security update — use-after-free in the kernel netfilter path",
+          "severity": "HIGH",
+          "classification": "Security",
+          "released_epoch": 1784332800,
+          "cve": "CVE-2026-15562"
+        },
+        {
+          "id": "RHSA-2026:7252",
+          "title": "RHEL update — denial of service via crafted packet",
+          "severity": "MEDIUM",
+          "classification": "Bugfix",
+          "released_epoch": 1790553600,
+          "cve": "CVE-2026-14278"
+        }
+      ]
+    },
+    {
+      "id": "i-00a1c0a1a005b",
+      "name": "sbx-scratch-01",
+      "account": "345678901234",
+      "environment": "Sandbox",
+      "os_family": "Ubuntu 22.04",
+      "patch_group": "ubuntu-sbx",
+      "state": "NON_COMPLIANT",
+      "last_scan_epoch": 1791414000,
+      "reboot_pending": false,
+      "note": null,
+      "missing": [
+        {
+          "id": "USN-6653-1",
+          "title": "Ubuntu update — improper certificate validation",
+          "severity": "MEDIUM",
+          "classification": "Security",
+          "released_epoch": 1789689600,
+          "cve": "CVE-2026-43342"
+        },
+        {
+          "id": "USN-6654-1",
+          "title": "Ubuntu update — improper certificate validation",
+          "severity": "MEDIUM",
+          "classification": "Bugfix",
+          "released_epoch": 1763596800,
+          "cve": "CVE-2026-31140"
+        },
+        {
+          "id": "USN-6655-1",
+          "title": "Ubuntu security update — authentication bypass",
+          "severity": "HIGH",
+          "classification": "Bugfix",
+          "released_epoch": 1786060800,
+          "cve": "CVE-2026-26358"
+        },
+        {
+          "id": "USN-6656-1",
+          "title": "Ubuntu update — XML external entity processing",
+          "severity": "MEDIUM",
+          "classification": "Security",
+          "released_epoch": 1786147200,
+          "cve": "CVE-2026-11748"
+        },
+        {
+          "id": "USN-6657-1",
+          "title": "Ubuntu security update — unauthenticated RCE in the management agent",
+          "severity": "CRITICAL",
+          "classification": "Security",
+          "released_epoch": 1766188800,
+          "cve": "CVE-2026-33587"
+        },
+        {
+          "id": "USN-6658-1",
+          "title": "Ubuntu update — timing side-channel",
+          "severity": "LOW",
+          "classification": "Security",
+          "released_epoch": 1776384000,
+          "cve": "CVE-2026-21781"
+        },
+        {
+          "id": "USN-6659-1",
+          "title": "Ubuntu security update — sandbox escape",
+          "severity": "HIGH",
+          "classification": "Bugfix",
+          "released_epoch": 1785283200,
+          "cve": "CVE-2026-39234"
+        }
+      ]
+    },
+    {
+      "id": "i-00a1c1b2b0062",
+      "name": "sbx-legacy-01",
+      "account": "345678901234",
+      "environment": "Sandbox",
+      "os_family": "Ubuntu 22.04",
+      "patch_group": "default",
+      "state": "UNMANAGED",
+      "last_scan_epoch": null,
+      "reboot_pending": false,
+      "note": "No SSM agent registered — not a managed node, patch state unknown",
+      "missing": []
+    }
+  ]
+}

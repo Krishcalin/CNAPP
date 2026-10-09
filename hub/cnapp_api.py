@@ -866,6 +866,18 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
     def org_data_inventory(scope: Scope = Depends(require("auditor"))):
         return service.org_data_inventory(workspace_id=scope.workspace_id)
 
+    # ── Patch Management: SSM Patch Manager compliance (read-only) ───────────────
+    @app.get("/accounts/{account_id}/patch", dependencies=[Depends(account_gate("auditor"))])
+    def patch_overview(account_id: str):
+        pv = service.patch_overview(account_id)
+        if pv is None:
+            raise HTTPException(status_code=404, detail="no scan results for account")
+        return pv
+
+    @app.get("/org/patch")
+    def org_patch(scope: Scope = Depends(require("auditor"))):
+        return service.org_patch(workspace_id=scope.workspace_id)
+
     # ── cloud-forensics timeline (viewer; read-only CloudTrail, correlated) ─────
     @app.get("/accounts/{account_id}/forensics/timeline",
              dependencies=[Depends(account_gate("auditor"))])

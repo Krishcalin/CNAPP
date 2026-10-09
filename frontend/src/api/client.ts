@@ -24,6 +24,7 @@ import { controlsForAccount, rollupControls, type ControlDef } from '../lib/cont
 import { policiesForAccount, rollupPolicies, type PolicyDef } from '../lib/policy'
 import { pickCopilotAnswer } from '../lib/copilot'
 import { findingInProject, severityCounts, type ProjectMatch } from '../lib/projects'
+import type { PatchDataset } from '../lib/patch'
 
 const MODE = (import.meta.env.VITE_DATA_SOURCE as string) ?? 'sample'
 const API_BASE = (import.meta.env.VITE_API_BASE as string) ?? '/api'
@@ -742,6 +743,19 @@ async function fetchMitreCoverage(scope: string, lens: 'attack' | 'd3fend'): Pro
   return mitreRollup(findings, map)
 }
 
+// ── Patch Management (SSM Patch Manager compliance; read-only) ────────────────
+// One org-wide fixture of managed instances + their missing patches. The screen
+// derives every KPI / heatmap / bar from it (lib/patch.summarize), so sample == live.
+// Account scope filters the same base set — the hub serves the account-scoped slice.
+const patchApi = {
+  patchOverview: async (scope: string): Promise<PatchDataset> => {
+    if (!SAMPLE)
+      return get<PatchDataset>(scope === 'org' ? `${API_BASE}/org/patch` : `${API_BASE}/accounts/${scope}/patch`)
+    const ds = await get<PatchDataset>('/sample/patch_org.json').catch(() => ({ as_of_epoch: 0, instances: [] }))
+    return scope === 'org' ? ds : { ...ds, instances: ds.instances.filter((i) => i.account === scope) }
+  },
+}
+
 export const api = {
   ...connectorApi,
   ...complianceApi,
@@ -754,6 +768,7 @@ export const api = {
   ...edrApi,
   ...dataApi,
   ...fr2Api,
+  ...patchApi,
   copilot: (scope: string, question: string): Promise<CopilotAnswer> =>
     SAMPLE ? sampleCopilot(question)
       : post<CopilotAnswer>(scope === 'org' ? '/org/copilot' : `/accounts/${scope}/copilot`, { question }),

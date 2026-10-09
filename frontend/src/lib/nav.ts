@@ -4,7 +4,7 @@ import {
   ShieldCheck, Wrench, FileText, Cloud, Settings2, PackageCheck,
   Globe, Database, Container, BrainCircuit, UserRoundMinus, FolderKanban, Terminal, Radar,
   Server, ShieldUser, LayoutGrid, ClipboardCheck, AppWindow, Share2,
-  Swords, ShieldHalf,
+  Swords, ShieldHalf, ShieldPlus,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -65,13 +65,15 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    // Preventive safeguards: who may do what (identity), data protection, and the
-    // D3FEND defensive-countermeasure lens.
+    // Preventive safeguards: who may do what (identity), data protection, keeping
+    // software patched, and the D3FEND defensive-countermeasure lens.
     fn: 'Protect',
     color: 'var(--csf-protect)',
     items: [
       { to: '/identity', label: 'Identity', icon: KeyRound },
       { to: '/data', label: 'Data Security', icon: Database },
+      // SSM Patch Manager compliance — CSF PR.PS-02 (software maintained commensurate with risk).
+      { to: '/patch-management', label: 'Patch Management', icon: ShieldPlus },
       { to: '/d3fend', label: 'MITRE D3FEND', icon: ShieldHalf },
     ],
   },

@@ -924,6 +924,33 @@ class PlatformService:
             "permission_ledger": p.get("permission_ledger"),
         }
 
+    def patch_overview(self, account_id: str) -> Optional[dict]:
+        """The SSM Patch Manager compliance slice of an account's latest scan — managed
+        instances and the patches missing on each. Feeds the per-account Patch Management
+        screen. None (→404) if the account has no scan; an empty {instances: []} if the
+        scan carried no patch data (the screen then renders an honest empty dashboard)."""
+        p = self.results.get_latest(account_id)
+        if not p:
+            return None
+        pc = p.get("patch_compliance") or {}
+        return {"as_of_epoch": int(pc.get("as_of_epoch") or 0),
+                "instances": list(pc.get("instances", []))}
+
+    def org_patch(self, *, workspace_id: Optional[str] = None) -> dict:
+        """Patch compliance merged across all active accounts — the fleet Patch Management
+        view. ``as_of`` is the most recent account scan's reference time. Scoped to
+        ``workspace_id`` (a tenant); None => every workspace (superadmin/single-tenant)."""
+        as_of = 0
+        instances: List[dict] = []
+        for a in self.registry.list_accounts(onboarding_status="active", workspace_id=self._scoped_ws(workspace_id)):
+            p = self.results.get_latest(a["account_id"])
+            if not p:
+                continue
+            pc = p.get("patch_compliance") or {}
+            as_of = max(as_of, int(pc.get("as_of_epoch") or 0))
+            instances += list(pc.get("instances", []))
+        return {"as_of_epoch": as_of, "instances": instances}
+
     def org_overview(self, *, workspace_id: Optional[str] = None) -> dict:
         """Roll every active account's latest scan into an org posture summary.
         (Metadata aggregation across per-account results; cross-account graph-union

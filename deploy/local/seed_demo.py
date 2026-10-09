@@ -62,6 +62,66 @@ def _catalog(account: str) -> list:
     return out
 
 
+# SSM Patch Manager compliance slice — managed instances + the patches missing on each.
+# Synthetic and deterministic (no randomness) so the demo is stable; prod skews older.
+# (name, os_family, environment, patch_group, state, reboot, [(sev, classification, age_days, count)…])
+_PATCH_SPECS = {
+    PROD: [
+        ("prod-web-01", "Amazon Linux 2", "Production", "al2-prod", "NON_COMPLIANT", True,
+         [("CRITICAL", "Security", 420, 3), ("HIGH", "Security", 210, 5), ("MEDIUM", "Bugfix", 95, 6), ("LOW", "Bugfix", 40, 3)]),
+        ("prod-db-01", "RHEL 9", "Production", "rhel-prod", "NON_COMPLIANT", True,
+         [("CRITICAL", "Security", 300, 2), ("HIGH", "Security", 150, 4), ("MEDIUM", "Bugfix", 70, 4)]),
+        ("prod-dc-01", "Windows Server 2022", "Production", "win-prod", "NON_COMPLIANT", True,
+         [("CRITICAL", "CriticalUpdates", 500, 2), ("HIGH", "SecurityUpdates", 190, 6), ("MEDIUM", "Updates", 55, 5)]),
+        ("prod-cache-01", "Amazon Linux 2", "Production", "al2-prod", "COMPLIANT", False, []),
+    ],
+    DEV: [
+        ("dev-ci-runner", "Amazon Linux 2", "Development", "al2-dev", "NON_COMPLIANT", False,
+         [("HIGH", "Security", 25, 3), ("MEDIUM", "Bugfix", 15, 5), ("LOW", "Bugfix", 8, 4)]),
+        ("dev-build-win", "Windows Server 2022", "Development", "win-dev", "NON_COMPLIANT", True,
+         [("CRITICAL", "CriticalUpdates", 40, 1), ("HIGH", "SecurityUpdates", 20, 4), ("MEDIUM", "Updates", 12, 3)]),
+        ("sbx-scratch-01", "Ubuntu 22.04", "Sandbox", "ubuntu-sbx", "NON_COMPLIANT", False,
+         [("MEDIUM", "Security", 30, 4), ("LOW", "Bugfix", 10, 3)]),
+        ("dev-ml-01", "RHEL 9", "Development", "rhel-dev", "COMPLIANT", False, []),
+    ],
+}
+
+
+def _patch_id(os_family: str, n: int) -> str:
+    if os_family.startswith("Amazon"):
+        return f"ALAS2-2026-{2000 + n}"
+    if os_family.startswith("Ubuntu"):
+        return f"USN-{6500 + n}-1"
+    if os_family.startswith("Windows"):
+        return f"KB{5034000 + n}"
+    if os_family.startswith("RHEL"):
+        return f"RHSA-2026:{7100 + n}"
+    return f"patch-{n}"
+
+
+def _patch_compliance(account: str) -> dict:
+    specs = _PATCH_SPECS.get(account, [])
+    instances, n = [], 0
+    for idx, (name, osf, env, pg, state, reboot, groups) in enumerate(specs, 1):
+        missing = []
+        for sev, cls, age, count in groups:
+            for _ in range(count):
+                n += 1
+                missing.append({
+                    "id": _patch_id(osf, n),
+                    "title": f"{osf.split()[0]} {'security update' if sev in ('CRITICAL', 'HIGH') else 'update'}",
+                    "severity": sev, "classification": cls,
+                    "released_epoch": NOW - age * 86400, "cve": None,
+                })
+        instances.append({
+            "id": f"i-0{account[:6]}{idx:02d}", "name": name, "account": account,
+            "environment": env, "os_family": osf, "patch_group": pg, "state": state,
+            "last_scan_epoch": NOW - 3600, "reboot_pending": reboot, "note": None,
+            "missing": missing,
+        })
+    return {"as_of_epoch": NOW, "instances": instances}
+
+
 def _dev_graph() -> SecurityGraph:
     g = SecurityGraph()
     g.add_node("internet", "InternetSource")
@@ -126,6 +186,7 @@ def _payload(account: str, g: SecurityGraph) -> dict:
         "finding_catalog": _catalog(account),
         "results": [{"check_id": e["check_id"], "severity": e["severity"],
                      "status": "FAIL"} for e in _catalog(account)],
+        "patch_compliance": _patch_compliance(account),
     }
 
 
