@@ -3,9 +3,17 @@ import { NavLink } from 'react-router'
 import { NAV_OVERVIEW, NAV_GROUPS, NAV_ADMIN, NAV_DASHBOARDS, type NavItem } from '../lib/nav'
 import { DATA_MODE } from '../api/client'
 
-function SectionHeader({ children }: { children: ReactNode }) {
+function SectionHeader({ children, color }: { children: ReactNode; color?: string }) {
+  // A colour makes a header vivid (the CSF functions, each its own hue) and a touch
+  // bolder; without one the header keeps the muted ink3 treatment (Risk Dashboards,
+  // Manage). The colour is a --csf-* theme token, so it follows light/dark mode.
   return (
-    <div className="mt-4 mb-1 px-3 text-[10px] font-semibold uppercase tracking-wider text-ink3">
+    <div
+      className={`mt-4 mb-1 px-3 text-[10px] uppercase tracking-wider ${
+        color ? 'font-bold' : 'font-semibold text-ink3'
+      }`}
+      style={color ? { color } : undefined}
+    >
       {children}
     </div>
   )
@@ -56,7 +64,7 @@ export function Sidebar() {
             surface yet). The function name is the section header. */}
         {NAV_GROUPS.map((g) => (
           <Fragment key={g.fn}>
-            <SectionHeader>{g.fn}</SectionHeader>
+            <SectionHeader color={g.color}>{g.fn}</SectionHeader>
             {g.items.map((i) => <Row key={i.to} item={i} />)}
           </Fragment>
         ))}

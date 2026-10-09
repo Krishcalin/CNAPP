@@ -10,6 +10,10 @@
   --gold:#e0a021; --goldbg:#fdf6e3;
   --crit:#d92d20; --high:#e8590c; --med:#c47d04; --low:#0f9d58; --info:#1570ef;
   --critbg:#fef3f2; --highbg:#fff4ed; --medbg:#fdf6e3; --lowbg:#ecfdf3; --infobg:#eff6ff;
+  /* NIST CSF 2.0 function hues — vivid sidebar section headers, canonical palette
+     (IDENTIFY blue, PROTECT purple, DETECT amber, RESPOND red, + GOVERN indigo).
+     Light-mode shades are darkened so they stay legible on the white panel. */
+  --csf-govern:#4f46e5; --csf-identify:#0284c7; --csf-protect:#9333ea; --csf-detect:#c47d04; --csf-respond:#d92d20;
 }
 .dark {
   --canvas:#0a1120; --canvas2:#0d1526; --panel:#111c30; --panel2:#16243b;
@@ -19,6 +23,8 @@
   --gold:#f5b53d; --goldbg:#2a2313;
   --crit:#f0776b; --high:#f39152; --med:#d9a84a; --low:#3fc07f; --info:#4a9bff;
   --critbg:#2a1512; --highbg:#2a1c10; --medbg:#241f10; --lowbg:#0f2418; --infobg:#0f1f36;
+  /* Brighter CSF hues for the dark panel (#111c30) — same mapping as above. */
+  --csf-govern:#8f9bff; --csf-identify:#38bdf8; --csf-protect:#c084fc; --csf-detect:#f5b53d; --csf-respond:#f0776b;
 }
 
 /* Map tokens to Tailwind utilities via `inline` so they follow the runtime theme */

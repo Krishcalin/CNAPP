@@ -21,6 +21,7 @@ export interface NavItem {
 // way: the posture screens are grouped under the function whose outcome they serve.
 export interface NavGroup {
   fn: string          // CSF function header, rendered uppercase (e.g. "Identify")
+  color: string       // the function's vivid CSF hue (a --csf-* theme token)
   items: NavItem[]
 }
 
@@ -36,6 +37,7 @@ export const NAV_GROUPS: NavGroup[] = [
     // scores, which frameworks it must satisfy, and the software supply chain
     // (CSF 2.0 moved supply-chain risk management into GOVERN, GV.SC).
     fn: 'Govern',
+    color: 'var(--csf-govern)',
     items: [
       { to: '/projects', label: 'Projects', icon: FolderKanban },
       // Scorecards sits beside Projects: both answer "whose is this".
@@ -49,6 +51,7 @@ export const NAV_GROUPS: NavGroup[] = [
     // Know the estate and its risk: the attack-path differentiator leads, then the
     // graph behind it, the inventory, and the catalogues of findings and vulns.
     fn: 'Identify',
+    color: 'var(--csf-identify)',
     items: [
       { to: '/attack-paths', label: 'Attack Paths', icon: Waypoints, hero: true },
       // Sits beside Attack Paths: both read the same estate graph, one as the ranked
@@ -65,6 +68,7 @@ export const NAV_GROUPS: NavGroup[] = [
     // Preventive safeguards: who may do what (identity), data protection, and the
     // D3FEND defensive-countermeasure lens.
     fn: 'Protect',
+    color: 'var(--csf-protect)',
     items: [
       { to: '/identity', label: 'Identity', icon: KeyRound },
       { to: '/data', label: 'Data Security', icon: Database },
@@ -75,6 +79,7 @@ export const NAV_GROUPS: NavGroup[] = [
     // Continuous monitoring and adversary-behaviour analysis: runtime signals and
     // the ATT&CK (offence) lens over the same findings.
     fn: 'Detect',
+    color: 'var(--csf-detect)',
     items: [
       { to: '/runtime', label: 'Runtime', icon: Radar },
       { to: '/attack', label: 'MITRE ATT&CK', icon: Swords },
@@ -83,6 +88,7 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     // Act on what was found: drive fixes and report out.
     fn: 'Respond',
+    color: 'var(--csf-respond)',
     items: [
       { to: '/remediation', label: 'Remediation', icon: Wrench },
       { to: '/reports', label: 'Reports', icon: FileText },
