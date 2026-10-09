@@ -38,6 +38,8 @@ from dataclasses import dataclass, field, replace
 from typing import Dict, List, Optional, Tuple
 from urllib.parse import unquote
 
+from engine import aws_reachability
+
 from engine.aws_sidescan import (
     Package, EnrichedMatch, _ECO, _pep503, _lang_pkg, _OSV_ECO, prefer_cve, _band,
     _cvss3_base_from_vector, enrich_match, emit_node_vuln_edges,
@@ -85,6 +87,10 @@ class SastFinding:
     source_tool: str                        # codeql | semgrep | <driver name>
     source_format: str = "sarif"
     doc_id: str = ""
+    # code reachability (aws_reachability): True = the tool proved an invoked data-flow
+    # (SARIF codeFlows) to the sink; None = unknown (no flow emitted). Never False here —
+    # a proven-not-reachable verdict only comes from the SCA call-graph lane.
+    code_reachable: Optional[bool] = None
 
 
 @dataclass(frozen=True)
@@ -544,7 +550,8 @@ def _sast_adapter(tool: str, res: dict, rule: dict, doc_id: str) -> Optional[Sas
         rule_id=str(rid), rule_name=rname[:200], message=msg[:500],
         severity=band, cvss_base=cvss, location=(_sarif_locator(res) or ""),
         start_line=_sast_startline(res), cwe=_sast_cwe(res, rule),
-        source_tool=(tool or "sast"), source_format="sarif", doc_id=doc_id)
+        source_tool=(tool or "sast"), source_format="sarif", doc_id=doc_id,
+        code_reachable=aws_reachability.is_dataflow_reachable(res))
 
 
 def parse_sarif(doc: dict, doc_id: str = "") -> ParsedDoc:
@@ -1078,10 +1085,13 @@ def _short_hash(s: str) -> str:
 
 
 def sast_priority(f: "SastFinding", *, on_attack_path: bool, reaches_crown: bool,
-                  reachable_from_internet: bool) -> int:
-    """Rank a SAST finding by severity AMPLIFIED by the reachability of the resource it
-    sits on — the same philosophy as the CVE lane (CVSS alone is noise; a weakness on a
-    node an attacker can actually reach is what matters). Deterministic, 0..100."""
+                  reachable_from_internet: bool, code_reachable: Optional[bool] = None) -> int:
+    """Rank a SAST finding on TWO reachability axes: the owning resource's reachability
+    (is the host attacker-reachable) AND code reachability (did the tool prove the
+    vulnerable code is actually invoked — ``code_reachable``). CVSS alone is noise; a
+    weakness on a reachable node whose vulnerable path the app actually runs is what
+    matters, and a proven-unreachable one is demoted below the band. Deterministic,
+    0..100."""
     base = _SAST_BAND_SCORE.get((f.severity or "").upper(), 20)
     if f.cvss_base is not None:
         base = max(base, min(90, int(f.cvss_base * 9)))
@@ -1092,6 +1102,7 @@ def sast_priority(f: "SastFinding", *, on_attack_path: bool, reaches_crown: bool
         mult += 0.3
     if reachable_from_internet:
         mult += 0.2
+    mult *= aws_reachability.code_reach_multiplier(code_reachable)
     return max(0, min(100, int(round(base * mult))))
 
 
@@ -1109,12 +1120,14 @@ def apply_sast_overlay(graph, rows: List[dict]) -> int:
         if not node_id or graph.node(node_id) is None:
             continue
         wid = r.get("weakness_id") or ""
+        cr = r.get("code_reachable")
         graph.add_node(wid, "CodeWeakness", rule_id=r.get("rule_id") or "",
                        rule_name=r.get("rule_name") or "", severity=r.get("severity") or "",
                        cwe=(r.get("cwe") or ""), location=r.get("location") or "",
                        start_line=int(r.get("start_line") or 0),
                        source_tool=r.get("source_tool") or "",
                        on_attack_path=bool(r.get("on_attack_path")),
+                       code_reachable=(None if cr is None else bool(cr)),
                        priority_band=(r.get("priority_band") or ""))
         graph.add_edge(node_id, wid, "HAS_WEAKNESS", severity=r.get("severity") or "",
                        cwe=(r.get("cwe") or ""), rule_id=r.get("rule_id") or "",
@@ -1283,7 +1296,8 @@ def compute_sast_verdicts(graph_dict: Optional[dict], owned_sast: List[dict]
         reaches_crown = any(_reaches_crown(n) for n in attribution)
         on_path = from_internet and reaches_crown
         score = sast_priority(f, on_attack_path=on_path, reaches_crown=reaches_crown,
-                              reachable_from_internet=from_internet)
+                              reachable_from_internet=from_internet,
+                              code_reachable=f.code_reachable)
         out[(o["node_id"], o["weakness_id"])] = {
             "on_attack_path": on_path,
             "reaches_crown": reaches_crown,

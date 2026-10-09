@@ -432,6 +432,7 @@ const vulnApi = {
         source_tool: String(n.source_tool ?? 'sast'), sources: [], suppressed: false,
         reachable_from_internet: !!n.reachable_from_internet, on_attack_path: !!n.on_attack_path,
         reaches_crown: !!n.reaches_crown,
+        code_reachable: typeof n.code_reachable === 'boolean' ? n.code_reachable : null,
         priority_score: typeof n.priority_score === 'number' ? n.priority_score : 0,
         priority_band: String(n.priority_band ?? n.severity ?? 'MEDIUM'),
         mapping_status: 'resolved', first_ingested_epoch: 0, last_seen_epoch: 0, doc_id: '',

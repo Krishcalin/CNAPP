@@ -35,7 +35,7 @@ from collections import namedtuple
 from datetime import datetime, timezone
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
-SCHEMA_VERSION = 18  # v18: sast_findings (SAST/CodeQL/Semgrep ingest lane)
+SCHEMA_VERSION = 19  # v19: sast_findings.code_reachable (code-reachability rank)
 KEY_VERSION = 1
 
 # Caller-injected scan timestamp (one per run). epoch = arithmetic column,
@@ -329,6 +329,7 @@ CREATE TABLE IF NOT EXISTS sast_findings(
   priority_score INTEGER NOT NULL DEFAULT 0, priority_band TEXT,
   mapping_status TEXT NOT NULL DEFAULT 'resolved',
   first_ingested_epoch INTEGER NOT NULL, last_seen_epoch INTEGER NOT NULL, doc_id TEXT,
+  code_reachable INTEGER,
   PRIMARY KEY(account, node_id, weakness_id));
 CREATE INDEX IF NOT EXISTS ix_sast_rank ON sast_findings(account, priority_score);
 CREATE INDEX IF NOT EXISTS ix_sast_cwe  ON sast_findings(account, cwe);
@@ -1177,7 +1178,7 @@ class StateStore:
                         "rule_name", "message", "severity", "cvss_base", "cwe",
                         "location", "start_line", "source_tool", "sources_json",
                         "suppressed", "mapping_status", "first_ingested_epoch",
-                        "last_seen_epoch", "doc_id"]
+                        "last_seen_epoch", "doc_id", "code_reachable"]
 
     def upsert_sast_finding(self, row: Dict) -> None:
         """Upsert the OWNED facts for one (account, node_id, weakness_id). N reporting
@@ -1203,7 +1204,8 @@ class StateStore:
              row.get("cvss_base"), row.get("cwe"), row.get("location"),
              row.get("start_line"), row.get("source_tool"), json.dumps(sorted(sources)),
              int(bool(row.get("suppressed"))), row.get("mapping_status", "resolved"),
-             first, int(row["last_seen_epoch"]), row.get("doc_id")))
+             first, int(row["last_seen_epoch"]), row.get("doc_id"),
+             (None if row.get("code_reachable") is None else int(bool(row.get("code_reachable"))))))
 
     def write_sast_verdict(self, account: str, node_id: str, weakness_id: str, v: Dict) -> None:
         self._be.execute(
@@ -1249,6 +1251,8 @@ class StateStore:
         r["sources"] = _load_json_list(r.get("sources_json"))
         for f in ("suppressed", "reachable_from_internet", "on_attack_path", "reaches_crown"):
             r[f] = bool(r.get(f))
+        cr = r.get("code_reachable")
+        r["code_reachable"] = None if cr is None else bool(cr)   # tri-state: unknown/False/True
         return r
 
     # ── supply-chain: SBOM snapshots + components + immutable CVE set + VEX (v8) ──

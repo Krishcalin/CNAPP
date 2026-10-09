@@ -347,6 +347,7 @@ POSTGRES_DDL: List[str] = [
        priority_score INTEGER NOT NULL DEFAULT 0, priority_band TEXT,
        mapping_status TEXT NOT NULL DEFAULT 'resolved',
        first_ingested_epoch BIGINT NOT NULL, last_seen_epoch BIGINT NOT NULL, doc_id TEXT,
+       code_reachable INTEGER,
        PRIMARY KEY(account, node_id, weakness_id))""",
     "CREATE INDEX IF NOT EXISTS ix_sast_rank ON sast_findings(account, priority_score)",
     "CREATE INDEX IF NOT EXISTS ix_sast_cwe  ON sast_findings(account, cwe)",
@@ -491,6 +492,8 @@ POSTGRES_DDL: List[str] = [
 # So widening a CHECK needs a real statement, and it must be idempotent because
 # `migrate()` runs on every open.
 POSTGRES_ALTERS: List[str] = [
+    # v19: code reachability on SAST findings (NULL=unknown, 0=not reachable, 1=reachable).
+    "ALTER TABLE sast_findings ADD COLUMN IF NOT EXISTS code_reachable INTEGER",
     "ALTER TABLE workspace_members DROP CONSTRAINT IF EXISTS "
     "workspace_members_role_check",
     "ALTER TABLE workspace_members ADD CONSTRAINT workspace_members_role_check "
@@ -584,6 +587,19 @@ def sqlite_needs_role_upgrade(conn) -> bool:
     if not row or not row[0]:
         return False                       # table not created yet; DDL covers it
     return "'analyst'" not in row[0]
+
+
+def sqlite_needs_sast_code_reachable(conn) -> bool:
+    """True when sast_findings exists but lacks the v19 code_reachable column — an ADD
+    COLUMN that CREATE TABLE IF NOT EXISTS cannot reach on an existing table. Read from
+    the stored schema (PRAGMA) rather than a version stamp, same discipline as the role
+    upgrade, so a partially-stamped DB is still fixed."""
+    row = conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='sast_findings'").fetchone()
+    if not row:
+        return False                       # table not created yet; DDL covers it
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(sast_findings)").fetchall()}
+    return "code_reachable" not in cols
 
 
 # Per-account advisory lock replacing sqlite's whole-DB BEGIN IMMEDIATE (different

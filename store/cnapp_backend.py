@@ -264,6 +264,11 @@ class SqliteBackend(Backend):
             for stmt in aws_state_dialect.SQLITE_ROLE_REBUILD:
                 self.raw.execute(stmt)
             self.raw.commit()
+        # v19: add sast_findings.code_reachable to a pre-v19 database (ADD COLUMN cannot
+        # be reached by CREATE TABLE IF NOT EXISTS). Guarded on the stored schema.
+        if aws_state_dialect.sqlite_needs_sast_code_reachable(self.raw):
+            self.raw.execute("ALTER TABLE sast_findings ADD COLUMN code_reachable INTEGER")
+            self.raw.commit()
         # Widen the connectors type CHECK for ServiceDesk Plus. Same
         # stored-schema test as the role upgrade, and for the same reason.
         if aws_state_dialect.sqlite_needs_connector_type_upgrade(self.raw):

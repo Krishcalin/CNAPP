@@ -202,10 +202,20 @@ def _codeql_sarif() -> dict:
                  "properties": {"tags": ["security", "external/cwe/cwe-078"],
                                 "security-severity": "9.1"}}]}},
             "results": [
+                # carries a codeFlows data-flow → code-reachable (invoked) → ranks ABOVE the
+                # command-injection finding, which has no flow (reachability unknown).
                 {"ruleId": "py/sql-injection", "level": "error",
                  "message": {"text": "User input reaches a SQL sink"},
                  "locations": [{"physicalLocation": {"artifactLocation": {"uri": "app/db.py"},
-                                                     "region": {"startLine": 42}}}]},
+                                                     "region": {"startLine": 42}}}],
+                 "codeFlows": [{"threadFlows": [{"locations": [
+                     {"location": {"physicalLocation": {"artifactLocation": {"uri": "app/views.py"},
+                                                        "region": {"startLine": 11}},
+                                   "message": {"text": "source: request.args['q']"}}},
+                     {"location": {"physicalLocation": {"artifactLocation": {"uri": "app/db.py"},
+                                                        "region": {"startLine": 42}},
+                                   "message": {"text": "sink: cursor.execute(sql)"}}},
+                 ]}]}]},
                 {"ruleId": "js/command-injection", "level": "error",
                  "message": {"text": "User input reaches child_process.exec"},
                  "locations": [{"physicalLocation": {"artifactLocation": {"uri": "web/run.js"},

@@ -653,6 +653,9 @@ export interface SastFinding {
   reachable_from_internet: boolean
   on_attack_path: boolean
   reaches_crown: boolean
+  // code reachability: true = the tool proved the vulnerable code is invoked (SARIF
+  // data-flow); false = a call-graph proved it is NOT; null/undefined = unknown.
+  code_reachable?: boolean | null
   priority_score: number
   priority_band: string
   mapping_status: string

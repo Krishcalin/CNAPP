@@ -1496,6 +1496,7 @@ class PlatformService:
                         "location": sf.location, "start_line": sf.start_line,
                         "source_tool": sf.source_tool, "sources": [f"ingest:{sf.source_tool}"],
                         "suppressed": False, "mapping_status": mapping_status,
+                        "code_reachable": sf.code_reachable,
                         "last_seen_epoch": now, "doc_id": doc_id})
                     sast_count += 1
             became, _ = self._recompute_account_verdicts(account_id, graph_dict)
@@ -1520,7 +1521,8 @@ class PlatformService:
                       message=r.get("message") or "", severity=r.get("severity") or "",
                       cvss_base=r.get("cvss_base"), location=r.get("location") or "",
                       start_line=r.get("start_line"), cwe=r.get("cwe"),
-                      source_tool=r.get("source_tool") or "")}
+                      source_tool=r.get("source_tool") or "",
+                      code_reachable=r.get("code_reachable"))}
                  for r in rows]
         verdicts = aws_ingest.compute_sast_verdicts(graph_dict, owned)
         for (node, wid), v in verdicts.items():
