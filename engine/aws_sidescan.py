@@ -336,12 +336,24 @@ class SecretFinding:
     severity: str
 
 
+@dataclass(frozen=True)
+class MalwareFinding:
+    path: str
+    rule: str            # the signature / YARA rule that matched
+    kind: str            # webshell | miner | reverse-shell | elf-dropzone | known-bad-hash | yara | eicar-test
+    severity: str        # CRITICAL | HIGH | MEDIUM | LOW
+    sha256: str
+    evidence: str        # short, non-sensitive note on what matched
+    is_test: bool = False  # EICAR / test signatures — detected but never escalated to an incident
+
+
 @dataclass
 class SideScanResult:
     os: Optional[OSRelease]
     packages: List[Package]
     vulns: List[EnrichedMatch]
     secrets: List[SecretFinding]
+    malware: List[MalwareFinding] = field(default_factory=list)
     notes: List[str] = field(default_factory=list)
 
 
@@ -1974,7 +1986,8 @@ def emit_vuln_edges(graph, instance_arn: str, instance_id: str,
 def sidescan_filesystem(ext: FilesystemExtractor, feed: Optional[OSVFeed],
                         epss: Mapping[str, float], kev: AbstractSet[str],
                         exploits: AbstractSet[str] = frozenset(), *,
-                        instance_id: str = "", do_secrets: bool = True) -> SideScanResult:
+                        instance_id: str = "", do_secrets: bool = True,
+                        do_malware: bool = True) -> SideScanResult:
     """End-to-end pure side-scan of an extracted filesystem. Fail-open at every
     step: each degradation is a `notes` entry, never a crash or phantom finding."""
     notes: List[str] = []
@@ -2027,4 +2040,9 @@ def sidescan_filesystem(ext: FilesystemExtractor, feed: Optional[OSVFeed],
     elif packages:
         vulns = match_vulns(packages, feed, epss, kev, exploits, instance_id=instance_id)
     secrets = scan_secrets(ext) if do_secrets else []
-    return SideScanResult(os=osr, packages=packages, vulns=vulns, secrets=secrets, notes=notes)
+    malware: List["MalwareFinding"] = []
+    if do_malware:
+        from engine import aws_sidescan_malware         # near use; avoids an import cycle
+        malware = aws_sidescan_malware.scan_malware(ext, notes=notes)
+    return SideScanResult(os=osr, packages=packages, vulns=vulns, secrets=secrets,
+                          malware=malware, notes=notes)

@@ -47,6 +47,7 @@ def _catalog(account: str) -> list:
         ("CM-09", "CONFIG", "MEDIUM", "CM-6", "A security group allows all egress to 0.0.0.0/0."),
         ("BCK-02", "IMPACT", "HIGH", "CP-9", "A backup vault has no compliance-mode Vault Lock."),
         ("IAM-02", "IDENTITY", "HIGH", "IA-2", "An IAM user has console access without MFA."),
+        ("CWPP-07", "SIDESCAN", "CRITICAL", "SI-3", "The agentless EBS side-scan found a webshell on this internet-facing instance's disk — native on-disk malware detection, no agent."),
     ]
     out = []
     for cid, section, sev, nist, risk in rows:

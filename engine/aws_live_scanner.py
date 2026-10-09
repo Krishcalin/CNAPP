@@ -514,6 +514,8 @@ CHECK_SEVERITY = {
     "CWPP-01": "HIGH", "CWPP-02": "CRITICAL", "CWPP-03": "HIGH",
     # Phase 4 Slice-5: agentless ECR registry image side-scan (own SBOM, Tier B)
     "CWPP-05": "HIGH", "CWPP-06": "CRITICAL",
+    # Native on-disk malware found by the agentless EBS filesystem side-scan
+    "CWPP-07": "CRITICAL",
     # Phase 8: Windows agentless OS-vuln (SSM patch compliance) — WINVULN-03 is the
     # interim explicit-WARN that removes the silent false-clean on Windows hosts.
     "WINVULN-01": "HIGH", "WINVULN-02": "CRITICAL", "WINVULN-03": "LOW", "WINVULN-04": "LOW",
@@ -938,6 +940,7 @@ COMPLIANCE_MAP = {
     "CWPP-01": {"NIST": "RA-5", "PCI-DSS": "6.3.1", "SOC2": "CC7.1"},
     "CWPP-02": {"NIST": "SI-2", "PCI-DSS": "11.3.1", "SOC2": "CC7.1"},
     "CWPP-03": {"NIST": "IA-5", "PCI-DSS": "8.3.1", "SOC2": "CC6.1"},
+    "CWPP-07": {"NIST": "SI-3", "PCI-DSS": "5.2", "SOC2": "CC6.8"},
     "CWPP-05": {"NIST": "RA-5", "PCI-DSS": "6.3.1", "SOC2": "CC7.1"},
     "CWPP-06": {"NIST": "SI-2", "PCI-DSS": "11.3.1", "SOC2": "CC7.1"},
     # Phase 8 Windows OS-vuln (CIS omitted — no in-guest OS-patch control in CIS AWS
@@ -1555,6 +1558,7 @@ REMEDIATION_MAP = {
     "CWPP-01": "Patch the vulnerable package (CVE reachable on an internet-exposed host — prioritize): aws ssm send-command --document-name AWS-RunPatchBaseline --targets Key=instanceids,Values=<INSTANCE_ID> --parameters Operation=Install, then rebuild the AMI from the patched instance.",
     "CWPP-02": "KEV/exploited CVE on a reachable host — patch immediately or isolate: aws ssm send-command --document-name AWS-RunPatchBaseline --targets Key=instanceids,Values=<INSTANCE_ID> --parameters Operation=Install ; consider aws ec2 stop-instances --instance-ids <INSTANCE_ID> until patched.",
     "CWPP-03": "Rotate/revoke the exposed credential and move it off disk: aws secretsmanager rotate-secret --secret-id <SECRET_ARN> (or aws iam update-access-key / delete-access-key), attach an instance role, and reference AWS Secrets Manager instead of the on-disk file.",
+    "CWPP-07": "Treat the host as compromised: isolate it (move <INSTANCE_ID> to a quarantine security group), snapshot the volume for forensics (aws ec2 create-snapshot --volume-id <VOL_ID>), then terminate and rebuild from a known-good AMI rather than cleaning in place. Remove the malicious file at the reported path, hunt for persistence (cron, systemd units, /tmp and /dev/shm droppers), and rotate any credentials the workload could reach. The side-scan reads bytes read-only; it never executes or quarantines.",
     "CWPP-05": "Rebuild the container image on a patched base and push a new digest: bump the base image / vulnerable package in the Dockerfile, rebuild, and push; then retire the vulnerable image with aws ecr batch-delete-image --repository-name <REPO> --image-ids imageDigest=<DIGEST> once nothing runs it, and add a lifecycle policy so old images do not linger.",
     "CWPP-06": "KEV/exploited CVE in a registry image — rebuild on a patched base and block the digest immediately: patch the Dockerfile base/package, rebuild and push, then aws ecr batch-delete-image --repository-name <REPO> --image-ids imageDigest=<DIGEST>; enable aws ecr put-image-scanning-configuration / registry scanning and a pull-through-cache policy so the exploited image is not redeployed.",
     # Phase 8 Windows OS-vuln — AWS-RunPatchBaseline is OPERATOR-run text only; the scanner
@@ -6432,6 +6436,10 @@ class AWSLiveScanner:
                 self._add("FAIL", "CWPP-03", "ECR", f"{rname}{tag_s}",
                           f"{s.kind} in image layer at {s.path}:{s.line} ({s.match_preview}) "
                           f"| {rname}@{r.digest[:19]}")
+            for mal in r.result.malware:
+                self._add("FAIL", "CWPP-07", "ECR", f"{rname}{tag_s}",
+                          f"malware ({mal.kind}) in image layer at {mal.path} — rule {mal.rule} "
+                          f"[sha256 {mal.sha256[:12]}] | {rname}@{r.digest[:19]}")
             # stash the FULL SBOM (all components, not just the sev-filtered CVEs) so the hosted
             # worker persists it as a durable snapshot (diff / license / VEX), best-effort.
             if r.components:
@@ -20981,12 +20989,17 @@ class AWSLiveScanner:
             for s in res.secrets:
                 self._add("FAIL", "CWPP-03", "SIDESCAN", iid,
                           f"{s.kind} on disk at {s.path}:{s.line} ({s.match_preview}) | {iid}")
+            for mal in res.malware:
+                self._add("FAIL", "CWPP-07", "SIDESCAN", iid,
+                          f"malware ({mal.kind}) on disk at {mal.path} — rule {mal.rule} "
+                          f"[sha256 {mal.sha256[:12]}] | {iid}")
             for note in res.notes:
                 self._add("INFO", "CWPP-04", "SIDESCAN", iid, f"{note} | {iid}")
             per_instance.append({
                 "instance_id": iid, "os": res.os.ecosystem if res.os else None,
                 "packages": len(res.packages), "vulns": len(res.vulns),
-                "secrets": len(res.secrets), "edges_added": n_edges, "notes": res.notes})
+                "secrets": len(res.secrets), "malware": len(res.malware),
+                "edges_added": n_edges, "notes": res.notes})
         self._side_scan_report = {
             "enabled": True, "target_mode": self.side_scan_targets,
             "targets_selected": len(targets), "targets_scanned": scanned,

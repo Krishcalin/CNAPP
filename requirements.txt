@@ -15,8 +15,11 @@ pydantic==2.12.5
 uvicorn==0.49.0
 psycopg[binary]==3.3.4
 psycopg-pool==3.3.1
-# OPTIONAL (agentless EBS side-scan userspace fs parse — the DissectExtractor follow-on).
-# Pure-Python (ext4/xfs/LVM/NTFS), wheelhouse-friendly. Absent => the flagship EC2 VM scan
-# stays a clean CWPP-04 INFO (aws_sidescan_fs.DissectExtractor fails safe, never false-clean).
-# Uncomment + pin when the parse is validated on the Linux CI job:
-#   dissect.target==<pin>
+# OPTIONAL (agentless EBS side-scan userspace fs parse). aws_sidescan_fs.DissectExtractor is
+# WIRED to these pure-Python readers; when present (+ a readable ext/xfs root), the flagship
+# EC2 VM side-scan reads real files for package/vuln/secret/malware scanning. Absent => it
+# fails safe to a clean CWPP-04 INFO, never a false-clean. Pure-Python, wheelhouse-friendly.
+# Uncomment + pin into the offline wheelhouse once the golden-image round-trip passes on the
+# Linux CI job (no mkfs on the dev host):
+#   dissect.extfs==<pin>
+#   dissect.xfs==<pin>

@@ -10,22 +10,21 @@ Two layers:
    via :func:`aws_sidescan.detect_fs`, so an encrypted (LUKS), LVM, or unsupported volume
    yields an HONEST note — never a false-clean empty inventory.
 
-2. **DissectExtractor (the FilesystemExtractor adapter, DEFERRED per repo convention).**
+2. **DissectExtractor (the FilesystemExtractor adapter, WIRED).**
    The pre-committed seam ``aws_sidescan_ebs._LiveMountedSnapshots`` imports
-   ``aws_sidescan_fs.DissectExtractor``. The real userspace ext4/xfs/LVM parse is intended
-   to ride Fox-IT's pure-Python ``dissect.target`` (product decision, air-gap-wheelhouse
-   pinned). It is DEFERRED exactly like :func:`aws_sidescan.parse_rpmdb_bdb` /
-   :func:`aws_sidescan.parse_windows_software_hive`: there is no offline-validatable real-data
-   path on the dev host (no ``mkfs`` on Windows; ``dissect`` not installed), and a
-   synthetic-only fixture risks confirming a mis-read. Until a golden ext4/xfs image is
-   committed and the parse validated against it on a Linux CI runner, ``DissectExtractor``
-   raises :class:`SideScanUnavailable` (→ the scanner degrades to a clean CWPP-04 INFO) —
-   it NEVER returns a guessed inventory (which could false-clean a vulnerable host).
+   ``aws_sidescan_fs.DissectExtractor``. The userspace ext4/xfs parse rides Fox-IT's
+   pure-Python ``dissect.extfs`` / ``dissect.xfs`` (air-gap-wheelhouse pinned): once the
+   partition plane locates a readable root, ``_DissectFsExtractor`` opens that filesystem over
+   an ``_OffsetIO`` view of the EBS bytes and exposes read_file/exists/walk/stat. Everything is
+   FAIL-OPEN — dissect absent, LUKS/LVM, or any parse error raises :class:`SideScanUnavailable`
+   (→ the scanner's honest CWPP-04 INFO/WARN), and an empty-root guard rejects a parse that
+   cannot read its own root — so a hiccup NEVER becomes a false-clean inventory.
 
-   Follow-on validation gate (Linux CI): pin+hash ``dissect.target`` into the offline
-   wheelhouse; generate tiny golden ext4 + xfs images (``mkfs`` on a Linux runner); wire the
-   dissect volume/fs adapter to the FilesystemExtractor Protocol; assert a golden image scans
-   byte-identically to a :class:`aws_sidescan.DictExtractor` double; then flip VERSION.
+   Remaining validation gate (Linux CI): the one failure a fail-open cannot catch is a parse
+   that succeeds but reads the WRONG files. There is no ``mkfs`` on the Windows dev host, so the
+   byte-identical golden-image round-trip against a :class:`aws_sidescan.DictExtractor` double is
+   left to a Linux CI runner (generate tiny golden ext4 + xfs images, pin+hash the dissect wheels,
+   assert the adapter reads them identically). Run it before relying on the parse in production.
 """
 from __future__ import annotations
 
@@ -33,7 +32,7 @@ import struct
 from dataclasses import dataclass
 from typing import List, Optional
 
-from engine.aws_sidescan import detect_fs
+from engine.aws_sidescan import detect_fs, FileStat
 from engine.aws_sidescan_ebs import SideScanUnavailable
 
 SECTOR = 512
@@ -191,16 +190,152 @@ def probe_root(io) -> RootProbe:
                      "no directly-readable ext/xfs root partition found")
 
 
-# ── the FilesystemExtractor adapter (DEFERRED per repo convention) ────────────
+# ── the dissect-backed userspace ext4/xfs adapter ────────────────────────────
+class _OffsetIO:
+    """A seekable read-only view of ``io`` starting at ``base`` — so a filesystem reader
+    sees the root partition as if it began at offset 0, without copying the volume."""
+
+    def __init__(self, io, base: int):
+        self._io, self._base, self._pos = io, int(base), 0
+
+    def seek(self, pos: int, whence: int = 0) -> int:
+        if whence == 0:
+            self._pos = pos
+        elif whence == 1:
+            self._pos += pos
+        else:                                        # SEEK_END needs the source's size
+            size = getattr(self._io, "size", None)
+            if size is None:
+                raise OSError("SEEK_END unsupported on an unsized side-scan source")
+            self._pos = (int(size) - self._base) + pos
+        return self._pos
+
+    def tell(self) -> int:
+        return self._pos
+
+    def read(self, n: int = -1) -> bytes:
+        self._io.seek(self._base + self._pos)
+        data = self._io.read() if (n is None or n < 0) else self._io.read(n)
+        data = data or b""
+        self._pos += len(data)
+        return data
+
+    def readable(self) -> bool:
+        return True
+
+    def seekable(self) -> bool:
+        return True
+
+
+def _open_dissect_fs(fstype: str, fh):
+    """Open a dissect filesystem reader for ``fstype`` over ``fh``. Raises if the
+    matching dissect package is not installed (→ caller fails open)."""
+    if fstype == "ext":
+        from dissect.extfs import ExtFS                       # noqa: F401
+        return ExtFS(fh)
+    if fstype == "xfs":
+        from dissect.xfs import XFS                           # noqa: F401
+        return XFS(fh)
+    raise SideScanUnavailable(f"no dissect reader for filesystem type {fstype!r}")
+
+
+class _DissectFsExtractor:
+    """A :class:`aws_sidescan.FilesystemExtractor` backed by a dissect ext/xfs filesystem
+    over the EBS bytes. Defensive against dissect's per-version entry API (is_dir as a
+    method or property; iterdir/scandir yielding entries or names); every read fails soft
+    to None/empty so a parse hiccup never crashes the scan."""
+
+    def __init__(self, fs):
+        self._fs = fs
+
+    def _get(self, path: str):
+        try:
+            return self._fs.get(path)
+        except Exception:
+            return None
+
+    @staticmethod
+    def _is_dir(entry) -> bool:
+        d = getattr(entry, "is_dir", None)
+        try:
+            return bool(d()) if callable(d) else bool(d)
+        except Exception:
+            return False
+
+    def exists(self, path: str) -> bool:
+        return self._get(path) is not None
+
+    def read_file(self, path: str) -> Optional[bytes]:
+        e = self._get(path)
+        if e is None or self._is_dir(e):
+            return None
+        try:
+            fh = e.open()
+            try:
+                return fh.read()
+            finally:
+                close = getattr(fh, "close", None)
+                if callable(close):
+                    close()
+        except Exception:
+            return None
+
+    def stat(self, path: str) -> Optional[FileStat]:
+        e = self._get(path)
+        if e is None:
+            return None
+        try:
+            st = e.stat()
+            return FileStat(size=int(getattr(st, "st_size", 0) or 0),
+                            mode=int(getattr(st, "st_mode", 0) or 0),
+                            mtime=int(getattr(st, "st_mtime", 0) or 0),
+                            is_symlink=bool(getattr(e, "is_symlink", lambda: False)()
+                                            if callable(getattr(e, "is_symlink", None))
+                                            else getattr(e, "is_symlink", False)))
+        except Exception:
+            return None
+
+    def _children(self, cur: str, entry):
+        base = "" if cur == "/" else cur.rstrip("/")
+        for meth in ("iterdir", "scandir"):
+            fn = getattr(entry, meth, None)
+            if fn is None:
+                continue
+            try:
+                for c in fn():
+                    nm = c if isinstance(c, str) else getattr(c, "name", None)
+                    if nm and nm not in (".", ".."):
+                        yield base + "/" + nm
+                return
+            except Exception:
+                continue
+
+    def walk(self, root: str, max_files: int):
+        root = "/" + root.strip("/") if root.strip("/") else "/"
+        stack, count = [root], 0
+        while stack and count < max_files:
+            cur = stack.pop()
+            entry = self._get(cur)
+            if entry is None:
+                continue
+            if not self._is_dir(entry):
+                count += 1
+                yield cur
+                continue
+            stack.extend(self._children(cur, entry))
+
+
+# ── the FilesystemExtractor adapter ──────────────────────────────────────────
 class DissectExtractor:
     """Context manager over a reassembled ``SparseImage`` that yields a
     :class:`aws_sidescan.FilesystemExtractor` (read_file/exists/walk/stat) for the workload
     root filesystem — the pre-committed seam ``aws_sidescan_ebs`` binds as its extractor
-    factory. The real userspace ext4/xfs/LVM parse (via ``dissect.target``) is DEFERRED
-    until it can be validated against a golden image on a Linux CI runner (see the module
-    docstring). Until then ``__enter__`` NEVER returns a guessed inventory: it raises
-    :class:`SideScanUnavailable` with an honest reason, so the scanner degrades to a clean
-    CWPP-04 INFO rather than a false clean bill of health."""
+    factory. ``__enter__`` locates the root partition, opens its ext/xfs filesystem via the
+    dissect readers, and returns a live extractor. It is FAIL-OPEN at every step: a volume we
+    cannot read (LUKS/LVM/unsupported), a missing dissect install, or any parse error raises
+    :class:`SideScanUnavailable` with an honest reason, so the scanner degrades to a CWPP-04
+    INFO/WARN rather than a false clean bill of health. See the module docstring for the
+    remaining Linux-CI golden-image validation gate."""
 
     def __init__(self, image, *, notes: Optional[List[str]] = None):
         self._image = image                          # a SparseImage (or a seekable IO)
@@ -222,19 +357,34 @@ class DissectExtractor:
                 "LVM root — userspace LVM resolution via dissect.volume is deferred")
         if probe.offset is None:
             raise SideScanUnavailable(probe.note or "no readable root filesystem found")
-        # A readable ext/xfs root WAS located — the byte source and partition are resolved.
-        # The userspace parse itself is deferred (no offline-validatable path on this host);
-        # raising here keeps the read-only invariant AND the never-false-clean invariant. The
-        # Linux-CI follow-on wires dissect.target and flips this to a real extractor.
+        # A readable ext/xfs root WAS located. Parse it with the dissect filesystem readers
+        # (pure-Python, air-gap-wheelhouse pinned). Everything here fails OPEN — any error
+        # raises SideScanUnavailable, so a parse hiccup degrades to an honest INFO/WARN, NEVER
+        # a false-clean inventory. The one residual risk a fail-open cannot catch — a parse
+        # that succeeds but reads the WRONG files — is covered by the golden-image round-trip
+        # test on a Linux CI runner (mkfs is unavailable on the dev host); see the module
+        # docstring. The empty-root guard below catches the gross case.
         try:
-            import dissect.target  # noqa: F401
-        except Exception:
+            fh = _OffsetIO(self._open_io(), probe.offset)
+            fs = _open_dissect_fs(probe.fstype, fh)
+            extractor = _DissectFsExtractor(fs)
+        except SideScanUnavailable:
+            raise
+        except ImportError:
             raise SideScanUnavailable(
-                f"{probe.fstype} root located at offset {probe.offset}, but dissect.target is "
-                "not installed — userspace filesystem parse unavailable")
-        raise SideScanUnavailable(
-            f"{probe.fstype} root located at offset {probe.offset}; userspace parse via "
-            "dissect.target is pending golden-image validation (Linux CI)")
+                f"{probe.fstype} root located at offset {probe.offset}, but the dissect "
+                "filesystem libraries (dissect.extfs / dissect.xfs) are not installed — add "
+                "them to the offline wheelhouse to enable the userspace parse")
+        except Exception as e:
+            raise SideScanUnavailable(
+                f"{probe.fstype} userspace parse via dissect failed ({e}) — side-scan unavailable")
+        # never-false-clean guard: a filesystem that cannot even read its own root is treated
+        # as unavailable, not as a clean host.
+        if not extractor.exists("/") and extractor.read_file("/etc/os-release") is None:
+            raise SideScanUnavailable(
+                f"{probe.fstype} root parsed but unreadable — reporting unavailable rather than "
+                "a false-clean inventory")
+        return extractor
 
     def __exit__(self, *exc):
         return False

@@ -1301,6 +1301,18 @@ FINDING_DETAIL: Dict[str, Dict[str, object]] = {
             "Prevent recurrence: add a pre-commit/CI secret scanner and an SCP that denies creation of long-lived IAM access keys, favoring short-lived role credentials",
         ],
     },
+    "CWPP-07": {
+        "risk": "OverWatch's agentless EBS side-scan read this instance's filesystem out-of-band and matched a file against its native malware signatures (a webshell, cryptominer, reverse shell, an ELF executable staged in a world-writable directory, or a known-bad hash) -- without an agent, without executing anything, and without the bytes leaving the account boundary. A confirmed malicious file on a running workload means the host is already compromised: the attacker has code on the box and, from here, whatever that workload's role and network reach allow. Unlike the posture checks, this is not a latent weakness -- it is an active intrusion.",
+        "impact": "Malware on a reachable instance commonly means live attacker control: cryptomining burns spend, a webshell gives remote command execution over the workload's role, and a reverse shell is an interactive foothold for lateral movement to crown-jewel data. Left in place it persists across reboots and re-seeds the fleet.",
+        "steps": [
+            "Treat the host as compromised. Isolate it first: move <INSTANCE_ID> to a quarantine security group that denies all ingress and egress so it cannot talk to the attacker or spread",
+            "Preserve evidence before changing anything: snapshot each volume (aws ec2 create-snapshot --volume-id <VOL_ID> --description \"forensic <INSTANCE_ID>\")",
+            "Remove the malicious file at the reported path and hunt for persistence it may have planted -- cron (/etc/cron.*, /var/spool/cron), systemd units, shell rc files, and other droppers in /tmp and /dev/shm",
+            "Revoke the instance role session and rotate any credentials the workload could reach, assuming they are compromised",
+            "Rebuild from a known-good AMI rather than cleaning in place (aws ec2 terminate-instances --instance-ids <INSTANCE_ID>), then re-scan to confirm the replacement is clean",
+            "Prevent recurrence: patch the entry vector the attacker used (the side-scan's own CVE/exposure findings on this host point to it), and keep a runtime sensor on reachable workloads",
+        ],
+    },
     "CWPP-05": {
         "risk": "OverWatch pulled this ECR image's layers, reconstructed its filesystem, and found a HIGH/CRITICAL OS- or application-package CVE by running its own SBOM against the OSV/EPSS/KEV feed -- coverage that does NOT depend on Amazon Inspector or basic scanning being enabled on the registry. A vulnerable image in the registry is a supply-chain liability the moment it is deployed: every task, pod, or function that runs this digest inherits the flaw. Catching it at the registry is shift-left -- you fix the image once, before it ever reaches a reachable workload.",
         "impact": "A vulnerable image that reaches production gives an attacker on any workload running it a code-execution or privilege-escalation foothold; left in the registry it will be redeployed and re-introduce the flaw across the fleet.",
