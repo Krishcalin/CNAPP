@@ -344,6 +344,71 @@ def test_apigwv2_lambda_target():
     assert any(e["dst"] == larn and e["kind"] == "TARGETS" for e in g.out_edges("apigwv2/b1"))
 
 
+# ── API auth posture (unauthenticated = open door; authenticated = conditional entry) ──
+def _rest_client(auth_type, api_key=False):
+    c = MagicMock()
+    c.get_paginator.return_value = _pager(
+        "items", [{"id": "a1", "name": "api", "endpointConfiguration": {"types": ["REGIONAL"]}}])
+    c.get_resources.return_value = {"items": [
+        {"path": "/pets", "resourceMethods": {"GET": {"authorizationType": auth_type,
+                                                      "apiKeyRequired": api_key}}}]}
+    c.get_authorizers.return_value = {"items": []}
+    return c
+
+
+def _edge(g, src, dst):
+    return next(e for e in g.out_edges(src) if e["dst"] == dst and e["kind"] == "EXPOSED_TO")
+
+
+def test_apigw_rest_unauthenticated_is_open_door():
+    s, g = _l7_scanner()
+    s._clients["apigateway:us-east-1"] = _rest_client("NONE")
+    s._l7_apigateway(g, "internet")
+    node = g.node("apigw/a1")
+    assert node["props"]["authless"] is True and node["props"]["auth_posture"] == "unauthenticated"
+    assert not _edge(g, "internet", "apigw/a1")["props"].get("conditioned")   # open door, unconditioned
+    assert "FAIL" in _status(s, "APIGW-05")
+
+
+def test_apigw_rest_authenticated_is_conditional_entry():
+    s, g = _l7_scanner()
+    s._clients["apigateway:us-east-1"] = _rest_client("AWS_IAM")
+    s._l7_apigateway(g, "internet")
+    node = g.node("apigw/a1")
+    assert node["props"]["authless"] is False and node["props"]["auth_posture"] == "authenticated"
+    assert _edge(g, "internet", "apigw/a1")["props"].get("conditioned") is True   # creds required
+    assert "FAIL" not in _status(s, "APIGW-05")
+
+
+def test_apigw_auth_unreadable_fails_open_no_phantom_finding():
+    # get_resources denied → posture unknown → unconditioned entry (current behaviour), no APIGW-05
+    s, g = _l7_scanner()
+    c = MagicMock()
+    c.get_paginator.return_value = _pager(
+        "items", [{"id": "a1", "name": "api", "endpointConfiguration": {"types": ["REGIONAL"]}}])
+    c.get_resources.side_effect = Exception("AccessDenied")
+    s._clients["apigateway:us-east-1"] = c
+    s._l7_apigateway(g, "internet")
+    assert g.node("apigw/a1") is not None
+    assert "FAIL" not in _status(s, "APIGW-05")
+    assert not _edge(g, "internet", "apigw/a1")["props"].get("conditioned")
+
+
+def test_apigwv2_http_route_posture_conditions_the_edge():
+    s, g = _l7_scanner()
+    c = MagicMock()
+    c.get_paginator.return_value = _pager(
+        "Items", [{"ApiId": "b1", "Name": "http", "ProtocolType": "HTTP"}])
+    c.get_integrations.return_value = {"Items": []}
+    c.get_routes.return_value = {"Items": [{"RouteKey": "GET /x", "AuthorizationType": "JWT"}]}
+    c.get_authorizers.return_value = {"Items": []}
+    s._clients["apigatewayv2:us-east-1"] = c
+    s._l7_apigatewayv2(g, "internet")
+    node = g.node("apigwv2/b1")
+    assert node["props"]["auth_posture"] == "authenticated"
+    assert _edge(g, "internet", "apigwv2/b1")["props"].get("conditioned") is True
+
+
 # ── reachable_service consumer (component-level exploitability) ────────────────
 def _inspector(finding):
     insp = MagicMock()

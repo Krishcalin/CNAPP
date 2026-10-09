@@ -706,6 +706,17 @@ FINDING_DETAIL: Dict[str, Dict[str, object]] = {
             "Prevent recurrence by requiring an authorizer in the API's IaC and adding a custom rule that flags any route with AuthorizationType NONE not on an approved public allowlist",
         ],
     },
+    "APIGW-05": {
+        "risk": "This internet-facing REST API has one or more methods with authorizationType NONE and no API key required, meaning anyone on the internet can invoke them with no credentials. REST APIs have no per-route auth summary like HTTP APIs, so an open method is easy to ship unnoticed. OverWatch places the API on the attack-path graph as an internet entry to its backend integrations (Lambda / HTTP / VPC link), so an unauthenticated method is a direct, pre-auth path from the internet to whatever that integration can reach and whatever role it carries.",
+        "impact": "Unauthenticated callers can trigger backend logic and read or write data through the integration, and use the API as a pre-auth foothold into backend services and their IAM roles (NIST AC-3, SOC2 CC6.3).",
+        "steps": [
+            "List the open methods: aws apigateway get-resources --rest-api-id <API_ID> --embed methods --query \"items[].{path:path,methods:resourceMethods}\" and find methods whose authorizationType is NONE with apiKeyRequired false",
+            "Choose an authorizer: IAM (authorizationType=AWS_IAM), a Lambda/custom authorizer, or Cognito. Create one if needed: aws apigateway create-authorizer --rest-api-id <API_ID> --name <NAME> --type TOKEN --authorizer-uri <LAMBDA_INVOKE_ARN> --identity-source method.request.header.Authorization",
+            "Require it on each method that should be protected: aws apigateway update-method --rest-api-id <API_ID> --resource-id <RES_ID> --http-method <METHOD> --patch-operations op=replace,path=/authorizationType,value=AWS_IAM (or op=replace,path=/authorizerId,value=<AUTHORIZER_ID>)",
+            "Redeploy the stage so the change takes effect: aws apigateway create-deployment --rest-api-id <API_ID> --stage-name <STAGE>, then confirm an unauthenticated call returns 401/403",
+            "For a route that is intentionally public (health check, webhook), confirm its integration reaches nothing sensitive, and front the API with WAF (APIGW-02) and stage throttling so the open method cannot be abused",
+        ],
+    },
     "AMI-01": {
         "risk": "A self-owned AMI is shared publicly (launch permission Group=all, or Public=true) or with specific external accounts/organizations. An AMI carries the full root-volume snapshot, so anyone with access can launch it and read every file baked into the image -- which frequently includes embedded credentials, private keys, source code, configuration, and connection strings. Public AMIs are enumerable by any AWS account, and attackers actively hunt for accidentally-public images to mine them for secrets and for intelligence about your environment.",
         "impact": "A publicly or externally shared AMI leaks the entire disk contents -- often including secrets and proprietary code -- to unauthorized parties, enabling credential theft and detailed reconnaissance of your infrastructure.",

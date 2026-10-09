@@ -65,6 +65,7 @@ except ImportError:
 
 from engine.aws_graph import SecurityGraph
 from engine import aws_exposure
+from engine import aws_apisec
 from engine import aws_deepplane
 from engine import aws_correlate
 from engine import aws_kube
@@ -615,6 +616,7 @@ CHECK_SEVERITY = {
     "DDB-05": "CRITICAL",
     "SFN-01": "MEDIUM", "SFN-02": "LOW", "SFN-03": "LOW",
     "APIGW-01": "MEDIUM", "APIGW-02": "MEDIUM", "APIGW-03": "HIGH", "APIGW-04": "LOW",
+    "APIGW-05": "HIGH",   # internet-facing REST API with an unauthenticated route
     "ELB-01": "MEDIUM", "ELB-02": "HIGH", "ELB-03": "MEDIUM",
     "ELB-04": "LOW", "ELB-05": "MEDIUM", "ELB-07": "MEDIUM",
     "CLB-01": "HIGH", "CLB-02": "MEDIUM",
@@ -1104,6 +1106,7 @@ COMPLIANCE_MAP = {
     "APIGW-01": {"CIS": "4.10", "PCI-DSS": "10.2", "HIPAA": "164.312(b)", "SOC2": "CC7.2", "NIST": "AU-2"},
     "APIGW-02": {"PCI-DSS": "6.6", "HIPAA": "164.312(e)(1)", "SOC2": "CC6.6", "NIST": "SC-7(8)"},
     "APIGW-03": {"PCI-DSS": "4.1", "HIPAA": "164.312(a)(2)(iv)", "SOC2": "CC6.1", "NIST": "SC-28"},
+    "APIGW-05": {"PCI-DSS": "7.2.1", "HIPAA": "164.312(a)(1)", "SOC2": "CC6.3", "NIST": "AC-3"},
     # Elastic Load Balancing
     "ELB-01": {"CIS": "4.10", "PCI-DSS": "10.2", "HIPAA": "164.312(b)", "SOC2": "CC7.2", "NIST": "AU-2"},
     "ELB-02": {"PCI-DSS": "4.1", "HIPAA": "164.312(e)(1)", "SOC2": "CC6.7", "NIST": "SC-8"},
@@ -1700,6 +1703,7 @@ REMEDIATION_MAP = {
     "WAF-05": "Add an AWS managed rule group (OWASP baseline): aws wafv2 update-web-acl --name <ACL_NAME> --scope <REGIONAL|CLOUDFRONT> --id <ACL_ID> --lock-token <TOKEN> --rules '[{\"Name\":\"AWS-Common\",\"Priority\":0,\"Statement\":{\"ManagedRuleGroupStatement\":{\"VendorName\":\"AWS\",\"Name\":\"AWSManagedRulesCommonRuleSet\"}},\"OverrideAction\":{\"None\":{}},\"VisibilityConfig\":{\"SampledRequestsEnabled\":true,\"CloudWatchMetricsEnabled\":true,\"MetricName\":\"AWS-Common\"}}]'",
     "SFN-01": "Enable logging: aws stepfunctions update-state-machine --state-machine-arn <ARN> --logging-configuration '{\"level\":\"ALL\",\"includeExecutionData\":true,\"destinations\":[{\"cloudWatchLogsLogGroup\":{\"logGroupArn\":\"<LOG_ARN>\"}}]}'",
     "APIGW-01": "Enable stage logging: aws apigateway update-stage --rest-api-id <API_ID> --stage-name <STAGE> --patch-operations op=replace,path=/accessLogSettings/destinationArn,value=<LOG_GROUP_ARN> op=replace,path=/*/*/logging/loglevel,value=INFO",
+    "APIGW-05": "Require authorization on the exposed method(s): set an authorizer (IAM, a Lambda/custom authorizer, or Cognito) instead of authorizationType=NONE. Per method: aws apigateway update-method --rest-api-id <API_ID> --resource-id <RES_ID> --http-method <METHOD> --patch-operations op=replace,path=/authorizationType,value=AWS_IAM (or NONE->CUSTOM with op=replace,path=/authorizerId,value=<AUTHORIZER_ID>), then redeploy the stage. If a route is intentionally public (health check, webhook), confirm it reaches nothing sensitive and front it with WAF + throttling.",
     "APIGW-02": "Associate WAF: aws wafv2 associate-web-acl --web-acl-arn <ACL_ARN> --resource-arn arn:aws:apigateway:<REGION>::/restapis/<API_ID>/stages/<STAGE>",
     "APIGW-03": "Encrypt cache: aws apigateway update-stage --rest-api-id <API_ID> --stage-name <STAGE> --patch-operations op=replace,path=/*/*/caching/dataEncrypted,value=true",
     "ELB-01": "Enable access logs: aws elbv2 modify-load-balancer-attributes --load-balancer-arn <LB_ARN> --attributes Key=access_logs.s3.enabled,Value=true Key=access_logs.s3.bucket,Value=<BUCKET>",
@@ -17908,14 +17912,38 @@ class AWSLiveScanner:
             aid = it.get("id", "")
             name = it.get("name", aid)
             node = f"apigw/{aid}"
+            posture = self._apigw_posture_rest(api, aid)        # auth posture (None if unread)
             g.add_node(node, "ApiGateway", name=name, protocol="REST",
-                       endpoint=("/".join(types) or None))
-            g.add_edge(internet, node, "EXPOSED_TO", basis="l7-apigateway")
+                       endpoint=("/".join(types) or None),
+                       **(aws_apisec.node_props(posture) if posture else {}))
+            # authenticated API => conditional internet entry (creds required); open/unknown => open door
+            cond = bool(posture and aws_apisec.internet_edge_conditioned(posture))
+            g.add_edge(internet, node, "EXPOSED_TO", basis="l7-apigateway", conditioned=cond)
             found = True
-            self._add("INFO", "EXPOSURE-03", "EXPOSURE", name,
-                      f"Internet-facing REST API {name} ({aid}, {'/'.join(types)}) — "
-                      f"internet entry; backend integrations not correlated | {name}")
+            if posture and posture["authless"]:
+                self._add("FAIL", "APIGW-05", "APIGATEWAY", name,
+                          f"Internet-facing REST API {name} ({aid}) exposes {len(posture['open_methods'])} "
+                          f"method(s) with NO authorization (authorizationType=NONE, no API key) — "
+                          f"unauthenticated internet access to its backend | {name}")
+            else:
+                pl = posture["posture"] if posture else "auth posture unread"
+                self._add("INFO", "EXPOSURE-03", "EXPOSURE", name,
+                          f"Internet-facing REST API {name} ({aid}, {'/'.join(types)}) — "
+                          f"internet entry ({pl}) | {name}")
         return found
+
+    def _apigw_posture_rest(self, api, aid: str):
+        """Read a REST API's method auth config read-only and return its posture, or None if
+        the read is denied / shapes are unexpected (fail-open: never a phantom unauthenticated)."""
+        try:
+            resources = api.get_resources(restApiId=aid, embed=["methods"]).get("items", [])
+            authorizers = api.get_authorizers(restApiId=aid).get("items", [])
+        except Exception:
+            return None
+        if not isinstance(resources, list):
+            return None
+        return aws_apisec.rest_auth_posture(
+            resources, authorizers if isinstance(authorizers, list) else [])
 
     def _l7_apigatewayv2(self, g, internet) -> bool:
         try:
@@ -17934,12 +17962,14 @@ class AWSLiveScanner:
             name = it.get("Name", aid)
             proto = it.get("ProtocolType", "HTTP")
             node = f"apigwv2/{aid}"
+            posture = self._apigw_posture_http(api, aid)
             g.add_node(node, "ApiGateway", name=name, protocol=proto,
-                       endpoint=(it.get("ApiEndpoint") or None))
-            g.add_edge(internet, node, "EXPOSED_TO", basis="l7-apigatewayv2")
+                       endpoint=(it.get("ApiEndpoint") or None),
+                       **(aws_apisec.node_props(posture) if posture else {}))
+            cond = bool(posture and aws_apisec.internet_edge_conditioned(posture))
+            g.add_edge(internet, node, "EXPOSED_TO", basis="l7-apigatewayv2", conditioned=cond)
             found = True
-            # Best-effort Lambda integration target (front surface only — no attack path
-            # since the Lambda->role subgraph was clobbered by IAMPRIVESC).
+            # Best-effort Lambda integration target.
             try:
                 for integ in api.get_integrations(ApiId=aid).get("Items", []):
                     uri = integ.get("IntegrationUri", "") or ""
@@ -17951,9 +17981,26 @@ class AWSLiveScanner:
                                    target_type="lambda")
             except Exception:
                 pass
+            # The open-route FINDING is AGW2-02 (the config-check lane); here we add the
+            # exposure/attack-path context: posture on the node + a conditioned entry edge.
+            pl = posture["posture"] if posture else "auth posture unread"
+            unauth = " — UNAUTHENTICATED internet access to its backend" if (posture and posture["authless"]) else ""
             self._add("INFO", "EXPOSURE-03", "EXPOSURE", name,
-                      f"Internet-facing {proto} API {name} ({aid}) — internet entry | {name}")
+                      f"Internet-facing {proto} API {name} ({aid}) — internet entry ({pl}){unauth} | {name}")
         return found
+
+    def _apigw_posture_http(self, api, aid: str):
+        """Read an HTTP/WebSocket API's route auth config read-only and return its posture, or
+        None if denied / unexpected shape (fail-open: never a phantom unauthenticated)."""
+        try:
+            routes = api.get_routes(ApiId=aid).get("Items", [])
+            authorizers = api.get_authorizers(ApiId=aid).get("Items", [])
+        except Exception:
+            return None
+        if not isinstance(routes, list):
+            return None
+        return aws_apisec.http_auth_posture(
+            routes, authorizers if isinstance(authorizers, list) else [])
 
     # ── Phase 7 — identity fusion (stale admin key = pre-auth account takeover) ────
     def _build_identity_fusion(self, g, admin) -> bool:

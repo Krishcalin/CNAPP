@@ -48,6 +48,7 @@ def _catalog(account: str) -> list:
         ("BCK-02", "IMPACT", "HIGH", "CP-9", "A backup vault has no compliance-mode Vault Lock."),
         ("IAM-02", "IDENTITY", "HIGH", "IA-2", "An IAM user has console access without MFA."),
         ("CWPP-07", "SIDESCAN", "CRITICAL", "SI-3", "The agentless EBS side-scan found a webshell on this internet-facing instance's disk — native on-disk malware detection, no agent."),
+        ("APIGW-05", "APIGATEWAY", "HIGH", "AC-3", "An internet-facing REST API exposes a method with no authorization (authorizationType=NONE) — unauthenticated internet access to its backend."),
     ]
     out = []
     for cid, section, sev, nist, risk in rows:
@@ -148,6 +149,13 @@ def _dev_graph() -> SecurityGraph:
     dev_bucket = "arn:aws:s3:::dev-analytics-data"
     g.add_node(dev_bucket, "S3Bucket", crown_jewel=True, name="dev-analytics-data")
     g.add_edge(role, dev_bucket, "CAN_READ_DATA", conditioned=False)
+    # An internet-facing REST API with an UNAUTHENTICATED route is a second open front door
+    # onto dev-web (internet -> API -> instance -> role -> crown). authless => unconditioned.
+    apigw = "apigw/demo-public-api"
+    g.add_node(apigw, "ApiGateway", name="demo-public-api", protocol="REST",
+               authless=True, auth_posture="unauthenticated", open_routes=["GET /orders"])
+    g.add_edge("internet", apigw, "EXPOSED_TO", basis="l7-apigateway", conditioned=False)
+    g.add_edge(apigw, inst, "TARGETS", basis="l7-apigateway-demo", target_type="instance")
     return g
 
 
