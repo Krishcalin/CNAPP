@@ -13,12 +13,13 @@ import type {
   RegistryRepo, RegistryImage, RegistryConnectorRow, OciImageRow,
   CopilotAnswer, BlastRadius, Project, ProjectDetail, ControlRow, OrgAttackPaths, MitreCoverage,
   EdrCoverage, OrgEdrCoverage, RuntimeIncident, IncidentDetail, DataInventory, OrgDataInventory, PolicyRow,
-  Application, ApplicationInput, ScorecardPack, ExternalSurface, ImageAssurance,
+  Application, ApplicationInput, ScorecardPack, ExternalSurface, ImageAssurance, ThreatIntelView,
 } from './types'
 import { deriveCrosswalk } from '../lib/crosswalk'
 import { computeBlastRadius, cmpId } from '../lib/blast'
 import { computeExternalSurface, surfaceCounts } from '../lib/easm'
 import { computeImageAssurance, DEFAULT_POLICY as IMAGE_GATE_DEFAULT } from '../lib/imageassurance'
+import { computeThreatIntel } from '../lib/threatintel'
 import { evaluate as evalWql, type WqlResult } from '../lib/wql'
 import { rollup as mitreRollup, type AttackMap as MitreAttackMap } from '../lib/mitre'
 import { applyDspm } from '../lib/dspm'
@@ -896,6 +897,32 @@ export const api = {
       get<RegistryImage[]>(`/sample/registry_images.json`).catch(() => [] as RegistryImage[]),
       get<IngestedVuln[]>(`/sample/vulns.json`).catch(() => [] as IngestedVuln[])])
     return computeImageAssurance(imgs, vulns, IMAGE_GATE_DEFAULT)
+  },
+
+  // Threat-intel enrichment (P1 #6). Live hits the read-only hub route; sample
+  // re-derives the view from the curated pack + vulns + graph fixtures via the
+  // parity-mirrored threatintel.ts (same shape as cnapp_service.threat_intel).
+  threatIntel: async (id: string): Promise<ThreatIntelView> => {
+    if (!SAMPLE) return get<ThreatIntelView>(`${API_BASE}/accounts/${id}/threat-intel`)
+    const [feed, allVulns, graph] = await Promise.all([
+      get<unknown>('/sample/threat_intel.json').catch(() => ({})),
+      get<IngestedVuln[]>('/sample/vulns.json').catch(() => [] as IngestedVuln[]),
+      get<GraphFull>(`/sample/account_${id}_graph.json`).catch(() => null)])
+    const vulns = allVulns.filter((v) => !v.account || v.account === id)
+    return computeThreatIntel(feed, vulns, graph)
+  },
+  orgThreatIntel: async (): Promise<ThreatIntelView> => {
+    if (!SAMPLE) return get<ThreatIntelView>(`${API_BASE}/org/threat-intel`)
+    const [feed, allVulns, graphs] = await Promise.all([
+      get<unknown>('/sample/threat_intel.json').catch(() => ({})),
+      get<IngestedVuln[]>('/sample/vulns.json').catch(() => [] as IngestedVuln[]),
+      Promise.all(SAMPLE_ACCOUNTS.map((a) =>
+        get<GraphFull>(`/sample/account_${a}_graph.json`).catch(() => null)))])
+    const merged: GraphFull | null = graphs.some(Boolean)
+      ? { directed: true, multigraph: false,
+          nodes: graphs.flatMap((g) => g?.nodes ?? []), edges: [] }
+      : null
+    return computeThreatIntel(feed, allVulns, merged)
   },
 
   // MITRE ATT&CK / D3FEND alignment. Live hits the read-only hub route; sample runs the

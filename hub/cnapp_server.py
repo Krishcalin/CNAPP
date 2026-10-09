@@ -16,6 +16,9 @@ Environment:
   CNAPP_HUB_ROLE_ARN     hub role ARN stamped into onboarding launch URLs.
   CNAPP_CFN_TEMPLATE_URL scanner-role CFN template URL for the quick-create link.
   CNAPP_VULN_DB          OSV/EPSS/KEV bundle path (mounted read-only; optional).
+  CNAPP_THREAT_INTEL     Threat-intel feed path (CVE->actor/campaign/ransomware + IOC;
+                         mounted read-only; optional; Ed25519 via CNAPP_THREAT_INTEL_PUBKEY).
+                         Unset uses the curated default pack in engine/.
   CNAPP_PROJECTS         Projects (LBI/MBI/HBI business-impact groupings) as a JSON list, or a
                          path to a JSON file — read-only, config-driven, optional. Shape:
                          [{id,name,tier,match:{accounts,resource_globs}}]. Fail-safe (bad → none).
@@ -208,6 +211,11 @@ def build_service():
             region=(os.environ.get("AWS_REGION")
                     or os.environ.get("AWS_DEFAULT_REGION") or "us-east-1")),
         state=aws_state.StateStore(be),
+        # Threat-intel feed: CNAPP_THREAT_INTEL points at an operator feed (optionally
+        # Ed25519-signed via CNAPP_THREAT_INTEL_PUBKEY, mounted read-only); unset uses
+        # the curated default pack shipped in engine/. No egress either way.
+        threat_intel=os.environ.get("CNAPP_THREAT_INTEL") or None,
+        threat_intel_pubkey=os.environ.get("CNAPP_THREAT_INTEL_PUBKEY") or None,
         workspaces=cnapp_workspace.WorkspaceStore(be),
         metering=cnapp_metering.MeteringStore(be),
         connectors=cnapp_connectors.ConnectorStore(be),

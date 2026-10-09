@@ -531,6 +531,11 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
         # fleet image-assurance posture: every account's registry images + gate verdict.
         return service.org_image_assurance(workspace_id=scope.workspace_id)
 
+    @app.get("/org/threat-intel")
+    def org_threat_intel(scope: Scope = Depends(require("auditor"))):
+        # fleet adversary-context roll-up: enriched CVEs + IOC matches, every account.
+        return service.org_threat_intel(workspace_id=scope.workspace_id)
+
     @app.get("/org/attack")
     def org_attack(scope: Scope = Depends(require("auditor"))):
         return service.org_attack_coverage(workspace_id=scope.workspace_id)
@@ -760,6 +765,15 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
              dependencies=[Depends(account_gate("auditor"))])
     def image_assurance(account_id: str):
         r = service.image_assurance(account_id)
+        if r is None:
+            raise HTTPException(status_code=404, detail="no scan results for account")
+        return r
+
+    @app.get("/accounts/{account_id}/threat-intel",
+             dependencies=[Depends(account_gate("auditor"))])
+    def threat_intel(account_id: str):
+        # adversary context: CVEs with actor/campaign/ransomware intel + IOC matches.
+        r = service.threat_intel(account_id)
         if r is None:
             raise HTTPException(status_code=404, detail="no scan results for account")
         return r

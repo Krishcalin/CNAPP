@@ -90,6 +90,38 @@ export interface ExternalSurface {
   counts: ExternalSurfaceCounts
 }
 
+// Threat-intel enrichment (P1 #6). Mirror of aws_threatintel + the hub's threat_intel /
+// org_threat_intel; re-derived client-side by lib/threatintel.ts in sample mode.
+export interface CveThreatIntel {
+  name: string
+  actors: string[]
+  campaigns: string[]
+  ransomware: string[]
+  actively_exploited: boolean
+}
+export interface IocHit {
+  kind: string            // 'domain' | 'hash'
+  indicator: string
+  node: string
+  node_kind: string
+  account?: string
+}
+export interface ThreatIntelSummary {
+  enriched: number
+  actively_exploited: number
+  top_actors: { name: string; count: number }[]
+  top_ransomware: { name: string; count: number }[]
+  top_campaigns: { name: string; count: number }[]
+  curated_through: string | null
+  ioc_matches: number
+}
+export interface ThreatIntelView {
+  summary: ThreatIntelSummary
+  cves: IngestedVuln[]    // rows carrying threat_intel (+ ti_actively_exploited)
+  ioc_hits: IocHit[]
+  counts: { enriched: number; actively_exploited: number; ioc_matches: number }
+}
+
 // Image-assurance CI gate (P1 #5). Mirror of aws_image_assurance + the hub's
 // image_assurance / org_image_assurance; re-derived client-side by lib/imageassurance.ts.
 export interface ImageGatePolicy {
@@ -775,6 +807,8 @@ export interface IngestedVuln {
   first_ingested_epoch: number
   last_seen_epoch: number
   doc_id: string
+  threat_intel?: CveThreatIntel | null   // read-time overlay (P1 #6)
+  ti_actively_exploited?: boolean
 }
 
 export interface IngestDoc {

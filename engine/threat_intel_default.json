@@ -1,0 +1,30 @@
+{
+  "format_version": 1,
+  "curated_through": "2026-10",
+  "note": "Curated default threat-intel pack: public attribution for well-known, widely-reported actively-exploited CVEs, plus documentation-range IOC samples. Operators override with their own feed (optionally Ed25519-signed) via CNAPP_THREAT_INTEL.",
+  "cve": {
+    "CVE-2021-44228": {"name": "Log4Shell", "actors": ["Aquatic Panda", "Hafnium", "multiple nation-state and criminal"], "campaigns": ["mass internet exploitation 2021-2022"], "ransomware": ["Conti", "Khonsari", "TellYouThePass"], "actively_exploited": true},
+    "CVE-2021-45046": {"name": "Log4j follow-on", "actors": ["multiple"], "campaigns": ["Log4Shell follow-on"], "ransomware": [], "actively_exploited": true},
+    "CVE-2021-34527": {"name": "PrintNightmare", "actors": ["Vice Society"], "campaigns": [], "ransomware": ["Vice Society", "Magniber"], "actively_exploited": true},
+    "CVE-2021-26855": {"name": "ProxyLogon", "actors": ["Hafnium"], "campaigns": ["Exchange mass exploitation 2021"], "ransomware": ["DearCry"], "actively_exploited": true},
+    "CVE-2021-34473": {"name": "ProxyShell", "actors": ["multiple"], "campaigns": ["Exchange ProxyShell 2021"], "ransomware": ["LockFile", "Conti", "BlackByte"], "actively_exploited": true},
+    "CVE-2020-1472": {"name": "Zerologon", "actors": ["multiple"], "campaigns": [], "ransomware": ["Ryuk"], "actively_exploited": true},
+    "CVE-2019-19781": {"name": "Citrix ADC path traversal", "actors": ["APT41", "multiple"], "campaigns": ["Citrix NetScaler 2019-2020"], "ransomware": ["REvil", "Ragnarok"], "actively_exploited": true},
+    "CVE-2018-13379": {"name": "Fortinet FortiOS path traversal", "actors": ["APT29", "multiple"], "campaigns": ["VPN credential harvesting"], "ransomware": ["Cring"], "actively_exploited": true},
+    "CVE-2017-0144": {"name": "EternalBlue (MS17-010)", "actors": ["Lazarus Group"], "campaigns": ["WannaCry 2017", "NotPetya 2017"], "ransomware": ["WannaCry", "NotPetya", "Ryuk"], "actively_exploited": true},
+    "CVE-2014-0160": {"name": "Heartbleed", "actors": ["multiple"], "campaigns": ["OpenSSL memory disclosure"], "ransomware": [], "actively_exploited": true},
+    "CVE-2022-1388": {"name": "F5 BIG-IP iControl REST auth bypass", "actors": ["multiple"], "campaigns": [], "ransomware": [], "actively_exploited": true},
+    "CVE-2022-30190": {"name": "Follina (MSDT)", "actors": ["TA413", "multiple"], "campaigns": ["phishing document delivery"], "ransomware": [], "actively_exploited": true},
+    "CVE-2023-34362": {"name": "MOVEit Transfer SQLi", "actors": ["Cl0p (TA505)"], "campaigns": ["MOVEit mass data theft 2023"], "ransomware": ["Cl0p"], "actively_exploited": true},
+    "CVE-2023-4966": {"name": "Citrix Bleed", "actors": ["multiple"], "campaigns": ["Citrix NetScaler session hijack 2023"], "ransomware": ["LockBit", "Medusa"], "actively_exploited": true},
+    "CVE-2023-20198": {"name": "Cisco IOS XE Web UI privilege escalation", "actors": ["multiple"], "campaigns": ["IOS XE implant campaign 2023"], "ransomware": [], "actively_exploited": true},
+    "CVE-2021-22005": {"name": "VMware vCenter file upload RCE", "actors": ["multiple"], "campaigns": [], "ransomware": [], "actively_exploited": true},
+    "CVE-2024-3400": {"name": "Palo Alto PAN-OS GlobalProtect command injection", "actors": ["UTA0218"], "campaigns": ["Operation MidnightEclipse"], "ransomware": [], "actively_exploited": true},
+    "CVE-2023-2868": {"name": "Barracuda ESG remote command injection", "actors": ["UNC4841"], "campaigns": ["ESG espionage 2023"], "ransomware": [], "actively_exploited": true}
+  },
+  "ioc": {
+    "domains": ["malicious-c2.example.com", "evil-exfil.example.net"],
+    "cidrs": ["198.51.100.0/24", "203.0.113.0/24"],
+    "hashes": ["275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f"]
+  }
+}

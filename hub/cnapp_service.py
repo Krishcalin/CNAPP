@@ -34,6 +34,7 @@ from engine import aws_graph
 from engine import aws_easm
 from engine import aws_guardrail
 from engine import aws_image_assurance
+from engine import aws_threatintel
 from engine import aws_ingest
 from engine import aws_cdr
 from engine import aws_cdr_incident
@@ -256,6 +257,7 @@ class PlatformService:
                  connectors=None, http_post: Optional[Callable] = None, hub_base: str = "",
                  connector_id_gen: Callable[[], str] = lambda: "conn-" + secrets.token_hex(6),
                  crosswalk=None, state=None, vuln_bundle=None, workspaces=None, metering=None,
+                 threat_intel=None, threat_intel_pubkey=None,
                  copilot_llm: Optional[Callable] = None,
                  trail_reader: Optional[Callable] = None,
                  projects: Optional[List[dict]] = None,
@@ -318,6 +320,14 @@ class PlatformService:
         # CVEs are owned but enrichment is empty (reachability surfaced honestly).
         self._vuln_bundle_data = vuln_bundle
         self._osv_feed_cache = None
+        # ── threat-intel enrichment (P1 #6) ───────────────────────────────────
+        # A bundled, offline CVE->actor/campaign/ransomware + IOC feed. A dict is used
+        # as-is; a str is a feed path (optionally Ed25519-verified with the pubkey);
+        # None → the curated default pack shipped in engine/. Loaded once, cached;
+        # enrichment is a read-time overlay (no schema change).
+        self._threat_intel_data = threat_intel
+        self._threat_intel_pubkey = threat_intel_pubkey
+        self._threat_intel_cache = None
         self._http_post = http_post             # None -> lazy urllib default (see http_post)
         # ── Projects (LBI/MBI/HBI business-impact grouping) ───────────────────
         # Read-only, config-driven resource groupings ({id,name,tier,match:{accounts,resource_globs}}).
@@ -1989,12 +1999,36 @@ class PlatformService:
     def list_vex_statements(self, account_id: str) -> List[dict]:
         return [] if self.state is None else self.state.list_vex_statements(account_id)
 
+    def _threat_feed(self) -> dict:
+        """The loaded, normalized threat-intel feed (cached). A dict is normalized; a
+        path is loaded (optionally Ed25519-verified); None → the curated default pack."""
+        if self._threat_intel_cache is None:
+            src = self._threat_intel_data
+            if callable(src):
+                src = src()
+            if isinstance(src, dict):
+                self._threat_intel_cache = aws_threatintel.normalize_feed(src)
+            else:
+                self._threat_intel_cache = aws_threatintel.load_feed(
+                    src, self._threat_intel_pubkey)
+        return self._threat_intel_cache
+
     def list_vulns(self, account_id: str, **filters) -> List[dict]:
         # Reads fail OPEN: no state store yet = nothing ingested (empty), never a 500.
-        return [] if self.state is None else self.state.list_ingested_vulns(account_id, **filters)
+        # Threat-intel is stamped as a read-time overlay (actor/campaign/ransomware +
+        # actively_exploited), mirroring the license-verdict overlay — no re-ingest.
+        if self.state is None:
+            return []
+        feed = self._threat_feed()
+        return [aws_threatintel.enrich_vuln(feed, r)
+                for r in self.state.list_ingested_vulns(account_id, **filters)]
 
     def get_vuln(self, account_id: str, cve: str) -> List[dict]:
-        return [] if self.state is None else self.state.get_ingested_cve(account_id, cve)
+        if self.state is None:
+            return []
+        feed = self._threat_feed()
+        return [aws_threatintel.enrich_vuln(feed, r)
+                for r in self.state.get_ingested_cve(account_id, cve)]
 
     def list_ingest_docs(self, account_id: str, limit: int = 200) -> List[dict]:
         return [] if self.state is None else self.state.list_ingest_docs(account_id, limit)
@@ -2012,13 +2046,80 @@ class PlatformService:
         """Org-wide ranked owned inventory, each row account-tagged."""
         if self.state is None:
             return []
+        feed = self._threat_feed()
         out: List[dict] = []
         for a in self.registry.list_accounts(onboarding_status="active", workspace_id=self._scoped_ws(workspace_id)):
             for r in self.state.list_ingested_vulns(a["account_id"], **filters):
+                r = aws_threatintel.enrich_vuln(feed, r)
                 r["account"] = a["account_id"]
                 out.append(r)
         out.sort(key=lambda r: -(r.get("priority_score") or 0))
         return out
+
+    # ── threat-intel screen (P1 #6) ─────────────────────────────────────────────
+    def threat_intel(self, account_id: str) -> Optional[dict]:
+        """The adversary-context view for one account: the estate's CVEs that carry
+        threat intel (actor/campaign/ransomware/actively-exploited), the IOC matches
+        over the stored graph (flagged domains / image digests), and a roll-up of the
+        most-named actors and ransomware. Read-only overlay; None (→404) when the
+        account has no scan."""
+        p = self.results.get_latest(account_id)
+        if not p:
+            return None
+        feed = self._threat_feed()
+        rows = self.list_vulns(account_id)
+        cves = sorted(
+            [r for r in rows if r.get("threat_intel")],
+            key=lambda r: (not r.get("ti_actively_exploited"), -(r.get("priority_score") or 0),
+                           r.get("cve") or ""))
+        ioc = self._ioc_hits(feed, p.get("graph_full") or {})
+        summ = aws_threatintel.summarize(feed, rows)
+        summ["ioc_matches"] = len(ioc)
+        return {"summary": summ, "cves": cves, "ioc_hits": ioc,
+                "counts": {"enriched": summ["enriched"],
+                           "actively_exploited": summ["actively_exploited"],
+                           "ioc_matches": len(ioc)}}
+
+    @staticmethod
+    def _ioc_hits(feed: dict, graph_dict: dict) -> List[dict]:
+        """Match the feed's IOC domains / hashes against identifiers already in the
+        graph (a CloudFront/ELB domain, a Route53 record, an ECRImage digest). No new
+        data is collected — this reads node props the scan already stored."""
+        hits: List[dict] = []
+        for n in (graph_dict.get("nodes") or []):
+            nid, kind = n.get("id"), n.get("kind")
+            for key in ("domain", "dns", "DomainName", "name", "fqdn"):
+                dm = aws_threatintel.match_domain(feed, n.get(key))
+                if dm:
+                    hits.append({"kind": "domain", "indicator": dm, "node": nid, "node_kind": kind})
+                    break
+            dg = n.get("digest") or n.get("sha256")
+            if dg:
+                h = str(dg).split(":")[-1]
+                if aws_threatintel.match_hash(feed, h):
+                    hits.append({"kind": "hash", "indicator": h, "node": nid, "node_kind": kind})
+        return hits
+
+    def org_threat_intel(self, *, workspace_id: Optional[str] = None) -> dict:
+        """Fleet adversary-context roll-up across every active account."""
+        feed = self._threat_feed()
+        cves: List[dict] = []
+        ioc: List[dict] = []
+        for a in self.registry.list_accounts(onboarding_status="active",
+                                              workspace_id=self._scoped_ws(workspace_id)):
+            r = self.threat_intel(a["account_id"])
+            if not r:
+                continue
+            for c in r["cves"]:
+                cves.append({**c, "account": a["account_id"]})
+            for h in r["ioc_hits"]:
+                ioc.append({**h, "account": a["account_id"]})
+        summ = aws_threatintel.summarize(feed, cves)
+        summ["ioc_matches"] = len(ioc)
+        return {"summary": summ, "cves": cves, "ioc_hits": ioc,
+                "counts": {"enriched": summ["enriched"],
+                           "actively_exploited": summ["actively_exploited"],
+                           "ioc_matches": len(ioc)}}
 
     # ── CDR-lite: streaming detection ingest (GuardDuty / ASFF / CloudTrail) ─────
     # The runtime-sensor (EDR/CWPP) normalizers register alongside the cloud ones, so a

@@ -356,6 +356,7 @@ FLOORS = {
     "test_supplychain_parsers.py": 9,
     "test_supplychain_state.py": 11,
     "test_terraform_parity.py": 10,
+    "test_threatintel.py": 20,
     "test_toolpoison.py": 31,
     "test_toprisks_categories.py": 7,
     "test_totp.py": 18,

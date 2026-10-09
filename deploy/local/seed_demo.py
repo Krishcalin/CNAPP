@@ -164,6 +164,10 @@ def _dev_graph() -> SecurityGraph:
     g.add_node(DEV_IMAGE, "ECRImage", repository="demo-api", image_uri=DEV_IMAGE,
                digest="sha256:f00dcafef00dcafef00dcafef00dcafef00dcafef00dcafef00dcafef00dcafe")
     g.add_edge(inst, DEV_IMAGE, "RUNS_IMAGE", scan_source="demo")
+    # A Route53 record resolving to a domain on the threat-intel blocklist — surfaces as
+    # an IOC match on the Threat Intel screen (the default pack flags this domain).
+    g.add_node("route53/dev-cname", "Route53Record", name="legacy.dev.example.com",
+               dns="malicious-c2.example.com")
     return g
 
 
