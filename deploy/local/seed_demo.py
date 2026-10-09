@@ -248,6 +248,30 @@ def _detections() -> dict:
     }
 
 
+def _seed_behavior(svc) -> int:
+    """UEBA-lite demo: a baseline of us-east-1 activity for the dev app role, then one
+    eu-west-1 call → a 'new-region' behavioural anomaly that folds onto the app role (which
+    sits on the internet→crown path) as a reachability-ranked incident."""
+    if getattr(svc, "state", None) is None:
+        return 0
+    import calendar
+    import time as _t
+    role = f"arn:aws:iam::{DEV}:role/app"
+    window = [{"userIdentity": {"type": "AssumedRole", "arn": role}, "eventName": f"Describe{i}",
+               "eventSource": "ec2.amazonaws.com", "awsRegion": "us-east-1",
+               "sourceIPAddress": "203.0.113.10", "eventTime": f"2026-01-0{i + 1}T14:00:00Z"}
+              for i in range(6)]
+    window.append({"userIdentity": {"type": "AssumedRole", "arn": role},
+                   "eventName": "RunInstances", "eventSource": "ec2.amazonaws.com",
+                   "awsRegion": "eu-west-1", "sourceIPAddress": "203.0.113.10",
+                   "eventTime": "2026-02-01T09:00:00Z"})
+    split = calendar.timegm(_t.strptime("2026-01-15T00:00:00", "%Y-%m-%dT%H:%M:%S"))
+    res = svc.ingest_behavior(DEV, cloudtrail=window, split_epoch=split)
+    print(f"seeded behavior (UEBA): {res['anomalies']} anomaly(ies) {res['anomaly_types']}, "
+          f"{res['incident_count']} incident(s)")
+    return res["incident_count"]
+
+
 def _seed_detections(svc, graphs) -> int:
     if getattr(svc, "state", None) is None:
         return 0
@@ -287,6 +311,7 @@ def main() -> int:
     print(f"ingested SAST: lane={res['lane']} sast_count={res.get('sast_count')}")
 
     _seed_detections(svc, graphs)
+    _seed_behavior(svc)
 
     xa = svc.org_attack_paths()
     print(f"cross-account: {len(xa['paths'])} path(s), {len(xa['cross_account_hops'])} trust hop(s)")

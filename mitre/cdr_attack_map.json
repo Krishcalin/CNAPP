@@ -82,6 +82,16 @@
     "credential-creation": "persistence",
     "unauthorized-denied": "discovery"
   },
+  "ueba_type": {
+    "new-region": "discovery",
+    "new-service": "discovery",
+    "new-source-ip": "initial-access",
+    "off-hours": "discovery",
+    "access-denied-spike": "discovery",
+    "new-principal": "initial-access",
+    "new-peer": "command-and-control",
+    "fan-out": "discovery"
+  },
   "source_default": {
     "guardduty-malware": "malware",
     "clamav": "malware",

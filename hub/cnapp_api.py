@@ -283,6 +283,11 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
         source: str = Field(min_length=1)            # guardduty-malware | clamav | yara
         events: Union[dict, List[dict]]              # one malware finding or a batch
 
+    class BehaviorIngestReq(BaseModel):
+        cloudtrail: Optional[List[dict]] = None      # CloudTrail management-event window (UEBA baseline+recent)
+        flow: Optional[List[dict]] = None            # VPC flow-log rows (new-peer / fan-out)
+        split_epoch: Optional[int] = None            # events at/after this epoch are the "recent" window
+
     class WorkspaceReq(BaseModel):
         workspace_id: str = Field(min_length=1, max_length=64)
         name: str = ""
@@ -858,6 +863,17 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
         try:
             return service.ingest_malware(account_id, source=body.source, events=body.events)
         except ValueError as e:                     # unknown source / cross-account ARN
+            raise HTTPException(status_code=400, detail=str(e))
+        except RuntimeError as e:                   # requires a state store
+            raise HTTPException(status_code=503, detail=str(e))
+
+    # ── UEBA-lite: behavioural anomaly over a CloudTrail + flow-log window (ingest tier) ──
+    @app.post("/accounts/{account_id}/behavior/ingest", dependencies=[Depends(account_gate("ingest"))])
+    def behavior_ingest(account_id: str, body: BehaviorIngestReq):
+        try:
+            return service.ingest_behavior(account_id, cloudtrail=body.cloudtrail,
+                                           flow=body.flow, split_epoch=body.split_epoch)
+        except ValueError as e:                     # cross-account ARN in a detection
             raise HTTPException(status_code=400, detail=str(e))
         except RuntimeError as e:                   # requires a state store
             raise HTTPException(status_code=503, detail=str(e))

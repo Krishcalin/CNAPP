@@ -634,7 +634,7 @@ const policiesApi = {
 // coverage / incident / EDR-01 fixtures (parity by construction — they ARE the service output),
 // and stamps runtime_monitored onto the graph fixture (from the coverage's monitored list) so
 // the WQL endpoint-security query is correct offline too. ────────────────────────────────────
-const RUNTIME_SOURCES = new Set(['crowdstrike', 'falco', 'guardduty-runtime', 'ocsf'])  // mirror aws_edr.RUNTIME_SOURCES
+const RUNTIME_SOURCES = new Set(['crowdstrike', 'falco', 'guardduty-runtime', 'ocsf', 'ueba'])  // mirror aws_edr.RUNTIME_SOURCES
 const MALWARE_SOURCES = new Set(['guardduty-malware', 'clamav', 'yara'])                // mirror aws_malware.MALWARE_SOURCES
 const _covCache: Record<string, EdrCoverage | null> = {}
 async function sampleCoverage(id: string): Promise<EdrCoverage | null> {

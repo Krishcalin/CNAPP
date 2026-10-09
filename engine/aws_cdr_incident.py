@@ -55,7 +55,7 @@ def load_map(path: Optional[str] = None) -> dict:
         for tid in spec.get("techniques", []):
             if tid not in techs:
                 raise CdrMapError(f"category {cat} references unknown technique {tid}")
-    for classifier in ("guardduty_threatpurpose", "cloudtrail_signal", "source_default", "title_keyword"):
+    for classifier in ("guardduty_threatpurpose", "cloudtrail_signal", "ueba_type", "source_default", "title_keyword"):
         for key, cat in (m.get(classifier) or {}).items():
             if cat not in cats:
                 raise CdrMapError(f"{classifier}[{key}] references unknown category {cat}")
@@ -78,6 +78,11 @@ def classify_detection(*, type_: str = "", source: str = "", title: str = "",
 
     if src == "guardduty" and ":" in t:
         cat = m["guardduty_threatpurpose"].get(t.split(":", 1)[0])
+        if cat:
+            return cat
+
+    if src == "ueba" and t.startswith("ueba:"):
+        cat = (m.get("ueba_type") or {}).get(t[len("ueba:"):])
         if cat:
             return cat
 

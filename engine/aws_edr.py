@@ -38,7 +38,7 @@ from engine import aws_deepplane
 # LambdaFunction is excluded by default (serverless; most EDR/CWPP agents don't run there).
 EXPECTED_RUNTIME_KINDS = frozenset({"EC2Instance", "ECSFargateTask", "KubePod"})
 
-RUNTIME_SOURCES = frozenset({"crowdstrike", "falco", "guardduty-runtime", "ocsf"})
+RUNTIME_SOURCES = frozenset({"crowdstrike", "falco", "guardduty-runtime", "ocsf", "ueba"})
 
 # Anti-storm gate: EDR/Falco are far higher volume than GuardDuty, so only Medium+ runtime
 # detections are ingested/folded (an Info/Low runtime alert would 1.5x-boost many paths and

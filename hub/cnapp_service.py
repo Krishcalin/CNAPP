@@ -1946,6 +1946,32 @@ class PlatformService:
                              f"(known: {sorted(aws_malware.MALWARE_SOURCES)})")
         return self.ingest_detection(account_id, events=events, source=source)
 
+    def ingest_behavior(self, account_id: str, *, cloudtrail=None, flow=None,
+                        split_epoch: Optional[int] = None) -> dict:
+        """UEBA-lite: baseline the supplied CloudTrail + VPC flow-log window, flag behavioural
+        deviations (new region/service/source-IP, off-hours, access-denied enumeration, new
+        external peer / fan-out), and fold each as a ``ueba`` detection onto the stored graph —
+        reachability-ranked into an incident exactly like a GuardDuty/runtime detection, with
+        ATT&CK + timeline + containment for free. PUSH-only + read-only; requires a state store."""
+        if self.state is None:
+            raise RuntimeError("behavioral analysis requires a state store")
+        from engine import aws_ueba
+        anomalies = aws_ueba.analyze(cloudtrail or [], flow or [], split_epoch=split_epoch)
+        detections = [aws_ueba.normalize(a) for a in anomalies]
+        now = self.clock()
+        graph_dict = self.get_graph(account_id)
+        verdicts, incidents, _ = aws_cdr.compute_detection_verdicts(
+            graph_dict, detections, account=account_id)
+        state = self.state
+        with state._be.transaction():
+            for v in verdicts.values():
+                state.upsert_cdr_detection(account_id, v, now)
+        return {"analyzed": {"cloudtrail": len(cloudtrail or []), "flow": len(flow or [])},
+                "anomalies": len(anomalies),
+                "anomaly_types": sorted({a.anomaly_type for a in anomalies}),
+                "incident_count": len(incidents),
+                **capped(incidents, 20, "incidents")}
+
     def list_detections(self, account_id: str, **filters) -> List[dict]:
         # Reads fail OPEN: no state store yet = nothing streamed (empty), never a 500.
         return [] if self.state is None else self.state.list_cdr_detections(account_id, **filters)
