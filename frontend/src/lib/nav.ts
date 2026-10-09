@@ -15,35 +15,85 @@ export interface NavItem {
   hero?: boolean
 }
 
-// Ordered to LEAD with the differentiator (Attack Paths), per the UX blueprint.
-export const NAV_MAIN: NavItem[] = [
-  { to: '/', label: 'Overview', icon: LayoutDashboard },
-  { to: '/attack-paths', label: 'Attack Paths', icon: Waypoints, hero: true },
-  // Sits beside Attack Paths: both read the same estate graph, one as the ranked
-  // handful of paths, the other as the whole browsable graph behind them.
-  { to: '/explorer', label: 'Graph Explorer', icon: Share2 },
-  { to: '/projects', label: 'Projects', icon: FolderKanban },
-  // Scorecards sits beside Projects: both answer "whose is this".
-  { to: '/scorecards', label: 'Scorecards', icon: ClipboardCheck },
-  { to: '/findings', label: 'Findings', icon: CircleAlert },
-  { to: '/vulnerabilities', label: 'Vulnerabilities', icon: ShieldAlert },
-  { to: '/runtime', label: 'Runtime', icon: Radar },
-  // The two threat-model lenses over the same findings: ATT&CK (offence) and D3FEND
-  // (defence). They sit together, after Runtime, as the "how does this map to the
-  // frameworks" pair.
-  { to: '/attack', label: 'MITRE ATT&CK', icon: Swords },
-  { to: '/d3fend', label: 'MITRE D3FEND', icon: ShieldHalf },
-  { to: '/data', label: 'Data Security', icon: Database },
-  { to: '/supply-chain', label: 'Supply Chain', icon: PackageCheck },
-  { to: '/registries', label: 'Registries', icon: Server },
-  { to: '/inventory', label: 'Inventory', icon: Boxes },
-  { to: '/query', label: 'Query', icon: Terminal },
-  { to: '/identity', label: 'Identity', icon: KeyRound },
-  { to: '/compliance', label: 'Compliance', icon: ShieldCheck },
-  { to: '/remediation', label: 'Remediation', icon: Wrench },
-  { to: '/reports', label: 'Reports', icon: FileText },
-  { to: '/coverage', label: 'Coverage', icon: ScanSearch },
+// A labelled run of the main screens, headed by one NIST Cybersecurity Framework
+// 2.0 function. The product already speaks CSF 2.0 (compliance/crosswalk.json maps
+// findings to GV./ID./PR./DE./RS. subcategories), so the sidebar now reads the same
+// way: the posture screens are grouped under the function whose outcome they serve.
+export interface NavGroup {
+  fn: string          // CSF function header, rendered uppercase (e.g. "Identify")
+  items: NavItem[]
+}
+
+// Overview is the cross-function landing page and sits above the grouped list.
+export const NAV_OVERVIEW: NavItem = { to: '/', label: 'Overview', icon: LayoutDashboard }
+
+// The six CSF 2.0 functions in canonical order. RECOVER (backup / disaster-recovery
+// orchestration) has no OverWatch surface today, so it is omitted rather than shown
+// empty; add a group here if one ever ships.
+export const NAV_GROUPS: NavGroup[] = [
+  {
+    // Organisational context, oversight and accountability: who owns what, how it
+    // scores, which frameworks it must satisfy, and the software supply chain
+    // (CSF 2.0 moved supply-chain risk management into GOVERN, GV.SC).
+    fn: 'Govern',
+    items: [
+      { to: '/projects', label: 'Projects', icon: FolderKanban },
+      // Scorecards sits beside Projects: both answer "whose is this".
+      { to: '/scorecards', label: 'Scorecards', icon: ClipboardCheck },
+      { to: '/compliance', label: 'Compliance', icon: ShieldCheck },
+      { to: '/supply-chain', label: 'Supply Chain', icon: PackageCheck },
+      { to: '/coverage', label: 'Coverage', icon: ScanSearch },
+    ],
+  },
+  {
+    // Know the estate and its risk: the attack-path differentiator leads, then the
+    // graph behind it, the inventory, and the catalogues of findings and vulns.
+    fn: 'Identify',
+    items: [
+      { to: '/attack-paths', label: 'Attack Paths', icon: Waypoints, hero: true },
+      // Sits beside Attack Paths: both read the same estate graph, one as the ranked
+      // handful of paths, the other as the whole browsable graph behind them.
+      { to: '/explorer', label: 'Graph Explorer', icon: Share2 },
+      { to: '/inventory', label: 'Inventory', icon: Boxes },
+      { to: '/findings', label: 'Findings', icon: CircleAlert },
+      { to: '/vulnerabilities', label: 'Vulnerabilities', icon: ShieldAlert },
+      { to: '/registries', label: 'Registries', icon: Server },
+      { to: '/query', label: 'Query', icon: Terminal },
+    ],
+  },
+  {
+    // Preventive safeguards: who may do what (identity), data protection, and the
+    // D3FEND defensive-countermeasure lens.
+    fn: 'Protect',
+    items: [
+      { to: '/identity', label: 'Identity', icon: KeyRound },
+      { to: '/data', label: 'Data Security', icon: Database },
+      { to: '/d3fend', label: 'MITRE D3FEND', icon: ShieldHalf },
+    ],
+  },
+  {
+    // Continuous monitoring and adversary-behaviour analysis: runtime signals and
+    // the ATT&CK (offence) lens over the same findings.
+    fn: 'Detect',
+    items: [
+      { to: '/runtime', label: 'Runtime', icon: Radar },
+      { to: '/attack', label: 'MITRE ATT&CK', icon: Swords },
+    ],
+  },
+  {
+    // Act on what was found: drive fixes and report out.
+    fn: 'Respond',
+    items: [
+      { to: '/remediation', label: 'Remediation', icon: Wrench },
+      { to: '/reports', label: 'Reports', icon: FileText },
+    ],
+  },
 ]
+
+// Flat list of the main screens, derived from Overview + the CSF groups. Kept as the
+// single lookup used elsewhere (e.g. the Placeholder route resolves its title by
+// path), so the groups remain the one source of truth for order and membership.
+export const NAV_MAIN: NavItem[] = [NAV_OVERVIEW, ...NAV_GROUPS.flatMap((g) => g.items)]
 
 export const NAV_ADMIN: NavItem[] = [
   { to: '/accounts', label: 'Cloud Accounts', icon: Cloud },

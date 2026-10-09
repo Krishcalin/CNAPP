@@ -1,6 +1,15 @@
+import { Fragment, type ReactNode } from 'react'
 import { NavLink } from 'react-router'
-import { NAV_MAIN, NAV_ADMIN, NAV_DASHBOARDS, type NavItem } from '../lib/nav'
+import { NAV_OVERVIEW, NAV_GROUPS, NAV_ADMIN, NAV_DASHBOARDS, type NavItem } from '../lib/nav'
 import { DATA_MODE } from '../api/client'
+
+function SectionHeader({ children }: { children: ReactNode }) {
+  return (
+    <div className="mt-4 mb-1 px-3 text-[10px] font-semibold uppercase tracking-wider text-ink3">
+      {children}
+    </div>
+  )
+}
 
 function Row({ item }: { item: NavItem }) {
   const Icon = item.icon
@@ -40,10 +49,20 @@ export function Sidebar() {
       </div>
 
       <nav className="flex-1 overflow-y-auto py-3 px-3 flex flex-col gap-0.5">
-        {NAV_MAIN.map((i) => <Row key={i.to} item={i} />)}
-        <div className="mt-4 mb-1 px-3 text-[10px] font-semibold uppercase tracking-wider text-ink3">Risk Dashboards</div>
+        {/* Overview is the cross-function landing and sits above the CSF groups. */}
+        <Row item={NAV_OVERVIEW} />
+        {/* The main posture screens, grouped under the six NIST CSF 2.0 functions
+            (GOVERN -> IDENTIFY -> PROTECT -> DETECT -> RESPOND; RECOVER has no
+            surface yet). The function name is the section header. */}
+        {NAV_GROUPS.map((g) => (
+          <Fragment key={g.fn}>
+            <SectionHeader>{g.fn}</SectionHeader>
+            {g.items.map((i) => <Row key={i.to} item={i} />)}
+          </Fragment>
+        ))}
+        <SectionHeader>Risk Dashboards</SectionHeader>
         {NAV_DASHBOARDS.map((i) => <Row key={i.to} item={i} />)}
-        <div className="mt-4 mb-1 px-3 text-[10px] font-semibold uppercase tracking-wider text-ink3">Manage</div>
+        <SectionHeader>Manage</SectionHeader>
         {/* "My Security" is a SESSION screen: in sample mode there is no session, so
             it would offer 2FA enrolment for a user who does not exist — and it does
             call /api/auth/*, which an offline demo must never do. Filtered here
