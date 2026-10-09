@@ -13,10 +13,11 @@ import type {
   RegistryRepo, RegistryImage, RegistryConnectorRow, OciImageRow,
   CopilotAnswer, BlastRadius, Project, ProjectDetail, ControlRow, OrgAttackPaths, MitreCoverage,
   EdrCoverage, OrgEdrCoverage, RuntimeIncident, IncidentDetail, DataInventory, OrgDataInventory, PolicyRow,
-  Application, ApplicationInput, ScorecardPack,
+  Application, ApplicationInput, ScorecardPack, ExternalSurface,
 } from './types'
 import { deriveCrosswalk } from '../lib/crosswalk'
 import { computeBlastRadius, cmpId } from '../lib/blast'
+import { computeExternalSurface, surfaceCounts } from '../lib/easm'
 import { evaluate as evalWql, type WqlResult } from '../lib/wql'
 import { rollup as mitreRollup, type AttackMap as MitreAttackMap } from '../lib/mitre'
 import { applyDspm } from '../lib/dspm'
@@ -854,6 +855,28 @@ export const api = {
     if (!SAMPLE) return get<OrgAttackPaths>(`${API_BASE}/org/attack-paths`)
     return { accounts: [...SAMPLE_ACCOUNTS], cross_account_hops: [], paths: [],
              note: 'sample mode: the demo fixtures are single-account, so there is no cross-account trust to traverse' }
+  },
+
+  // EASM — external attack surface + validated exploit paths. Live hits the read-only
+  // hub route; sample re-derives it from the account's graph + paths fixtures via the
+  // parity-mirrored easm.ts (same shape as cnapp_service.get_external_surface).
+  externalSurface: async (id: string): Promise<ExternalSurface> => {
+    if (!SAMPLE) return get<ExternalSurface>(`${API_BASE}/accounts/${id}/external-surface`)
+    const [g, p] = await Promise.all([
+      get<GraphFull>(`/sample/account_${id}_graph.json`).catch(() => null),
+      get<AttackPath[]>(`/sample/account_${id}_paths.json`).catch(() => [] as AttackPath[])])
+    return computeExternalSurface(g, p)
+  },
+  orgExternalSurface: async (): Promise<ExternalSurface> => {
+    if (!SAMPLE) return get<ExternalSurface>(`${API_BASE}/org/external-surface`)
+    const per = await Promise.all(SAMPLE_ACCOUNTS.map(async (a) => {
+      const [g, p] = await Promise.all([
+        get<GraphFull>(`/sample/account_${a}_graph.json`).catch(() => null),
+        get<AttackPath[]>(`/sample/account_${a}_paths.json`).catch(() => [] as AttackPath[])])
+      return computeExternalSurface(g, p).assets.map((x) => ({ ...x, account: a }))
+    }))
+    const assets = per.flat().sort((a, b) => b.max_path_score - a.max_path_score)
+    return { assets, counts: surfaceCounts(assets) }
   },
 
   // MITRE ATT&CK / D3FEND alignment. Live hits the read-only hub route; sample runs the

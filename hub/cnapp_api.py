@@ -452,6 +452,16 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
     def graph(account_id: str):
         return service.get_graph(account_id)
 
+    @app.get("/accounts/{account_id}/external-surface",
+             dependencies=[Depends(account_gate("auditor"))])
+    def external_surface(account_id: str):
+        # EASM: internet-facing assets + validated exploit paths (read-only). No scan
+        # for the account -> 404; a scan with no internet surface -> empty inventory.
+        r = service.get_external_surface(account_id)
+        if r is None:
+            raise HTTPException(status_code=404, detail="no scan results for account")
+        return r
+
     @app.post("/accounts/{account_id}/graph/query",
               dependencies=[Depends(account_gate("auditor"))])
     def graph_query(account_id: str, body: WqlReq):
@@ -498,6 +508,11 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
     def org_attack_paths(scope: Scope = Depends(require("auditor"))):
         # cross-account attack paths over the unioned estate graph (read-only).
         return service.org_attack_paths(workspace_id=scope.workspace_id)
+
+    @app.get("/org/external-surface")
+    def org_external_surface(scope: Scope = Depends(require("auditor"))):
+        # fleet EASM: internet-facing assets + validated exploit paths, every account.
+        return service.org_external_surface(workspace_id=scope.workspace_id)
 
     @app.get("/org/attack")
     def org_attack(scope: Scope = Depends(require("auditor"))):

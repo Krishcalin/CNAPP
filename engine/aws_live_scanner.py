@@ -66,6 +66,7 @@ except ImportError:
 from engine.aws_graph import SecurityGraph
 from engine import aws_exposure
 from engine import aws_apisec
+from engine import aws_easm
 from engine import aws_deepplane
 from engine import aws_correlate
 from engine import aws_kube
@@ -894,6 +895,9 @@ CHECK_SEVERITY = {
     # Phase 4: correlation & choke points (HIGH — the toxic combos already carry
     # CRITICAL via ATTACK-01/02; CHOKEPOINT avoids double-weighting the same risk)
     "CHOKEPOINT-01": "HIGH",
+    # EASM: an internet-facing asset that anchors a config-VALIDATED exploit path
+    # to a crown jewel or admin capability (the outside-in toxic combination)
+    "EASM-01": "CRITICAL",
     # Backfilled service checks (previously severity-less on FAIL)
     "CNT-01": "MEDIUM", "BCK-01": "MEDIUM",
     "SNS-01": "LOW", "SNS-02": "HIGH", "SNS-03": "HIGH", "SNS-04": "MEDIUM",
@@ -942,7 +946,7 @@ COMPLIANCE_MAP = {
     "CWPP-01": {"NIST": "RA-5", "PCI-DSS": "6.3.1", "SOC2": "CC7.1"},
     "CWPP-02": {"NIST": "SI-2", "PCI-DSS": "11.3.1", "SOC2": "CC7.1"},
     "CWPP-03": {"NIST": "IA-5", "PCI-DSS": "8.3.1", "SOC2": "CC6.1"},
-    "CWPP-07": {"NIST": "SI-3", "PCI-DSS": "5.2", "SOC2": "CC6.8"},
+    "CWPP-07": {"NIST": "SI-4", "PCI-DSS": "5.2", "SOC2": "CC6.8"},
     "CWPP-05": {"NIST": "RA-5", "PCI-DSS": "6.3.1", "SOC2": "CC7.1"},
     "CWPP-06": {"NIST": "SI-2", "PCI-DSS": "11.3.1", "SOC2": "CC7.1"},
     # Phase 8 Windows OS-vuln (CIS omitted — no in-guest OS-patch control in CIS AWS
@@ -1404,6 +1408,7 @@ COMPLIANCE_MAP = {
     "THREAT-01": {"PCI-DSS": "11.4", "HIPAA": "164.312(b)", "SOC2": "CC7.3", "NIST": "SI-4"},
     "ATTACK-02": {"PCI-DSS": "1.3.1", "HIPAA": "164.312(a)(1)", "SOC2": "CC6.6", "NIST": "SC-7"},
     "CHOKEPOINT-01": {"PCI-DSS": "1.3.1", "HIPAA": "164.312(a)(1)", "SOC2": "CC6.6", "NIST": "CA-8"},
+    "EASM-01": {"PCI-DSS": "1.3.1", "HIPAA": "164.312(e)(1)", "SOC2": "CC6.6", "NIST": "SC-7"},
     # ── Backfill: FAIL-capable checks previously missing a compliance mapping ──
     "CNT-01": {"PCI-DSS": "6.3.2", "HIPAA": "164.308(a)(1)(ii)(A)", "SOC2": "CC7.1", "NIST": "RA-5"},
     "CNT-02": {"PCI-DSS": "6.3.3", "HIPAA": "164.308(a)(1)(ii)(A)", "SOC2": "CC7.1", "NIST": "RA-5"},
@@ -1965,6 +1970,7 @@ REMEDIATION_MAP = {
     "EXTACCESS-03": "Scope the role's S3 permissions to specific buckets/prefixes instead of s3:GetObject on '*' or 'bucket/*', and bound the role: aws iam put-role-permissions-boundary --role-name <ROLE> --permissions-boundary <BOUNDARY_ARN> (identity-policy only — also verify the bucket policy / SCP).",
     "THREAT-01": "Triage the GuardDuty finding, then isolate/rotate as needed: aws guardduty get-findings --detector-id <DETECTOR_ID> --finding-ids <FINDING_ID>; if confirmed, quarantine the resource and rotate exposed credentials. Do not archive without triage.",
     "ATTACK-02": "Sever the flagship chain at ANY hop: patch the exploitable CVE, remove the public ingress (aws ec2 revoke-security-group-ingress --group-id <SG> --protocol tcp --port <PORT> --cidr 0.0.0.0/0), and scope the instance-profile role's data access (aws iam put-role-permissions-boundary --role-name <ROLE> --permissions-boundary <BOUNDARY_ARN>). Fixing the choke-point node breaks the whole path.",
+    "EASM-01": "Shrink the external attack surface at this asset: remove the internet entry (aws ec2 revoke-security-group-ingress --group-id <SG> --protocol tcp --port <PORT> --cidr 0.0.0.0/0, or set the load balancer scheme to internal / require API authorization), then break the chain's privilege or exploit hop with a permissions boundary (aws iam put-role-permissions-boundary --role-name <ROLE> --permissions-boundary <BOUNDARY_ARN>). Either cut invalidates the path.",
     "CHOKEPOINT-01": "Remediate this single node to sever multiple attack paths at once: for an over-privileged role, aws iam put-role-permissions-boundary --role-name <ROLE> --permissions-boundary <BOUNDARY_ARN>; for an exposed host, patch the exploitable CVE or aws ec2 revoke-security-group-ingress ...; see the finding for the node kind and the count of paths/crown-jewels it severs.",
 }
 
@@ -20786,6 +20792,30 @@ class AWSLiveScanner:
             paths, node_kind=node_kind,
             label_of=lambda nid: aws_correlate._label(g, nid), dominates=_dominates)
         self.attack_paths, self.choke_points = paths, chokes
+
+        # ── EASM: outside-in external attack surface + validated exploit paths ──
+        # Join every internet-facing asset to the config-validated chains that begin
+        # at it. An asset that anchors an UNCONDITIONED path to a crown jewel/admin
+        # is a proven toxic combination — EASM-01. The surface itself (every exposed
+        # asset, validated or not) is recomputed on demand by the hub service for the
+        # External Attack Surface screen; this pass exists to fire the finding.
+        self.external_surface = aws_easm.build_surface(g, [p.to_dict() for p in paths])
+        for a in aws_easm.validated_anchors(self.external_surface):
+            pz = a["paths"]
+            terminal = ("admin takeover" if pz["reaches_admin"]
+                        else "a crown-jewel datastore")
+            tags = []
+            if pz["kev"]:
+                tags.append("KEV")
+            if pz["active_threat"]:
+                tags.append("active threat")
+            tagstr = f" [{', '.join(tags)}]" if tags else ""
+            self._add("FAIL", "EASM-01", "CORRELATE", a["label"],
+                      f"VALIDATED EXTERNAL EXPLOIT PATH: internet-facing "
+                      f"{a['kind']} {a['label']} ({a['exposure']['basis']}) anchors "
+                      f"{pz['count']} config-validated path(s) reaching {terminal} "
+                      f"(top score {pz['max_score']}){tagstr}. Every hop is proven by "
+                      f"effective configuration, not assumed. | {a['id']}")
 
         if not paths:
             self._add("PASS", "PATHS-01", "CORRELATE", "all",

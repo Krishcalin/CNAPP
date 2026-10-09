@@ -1,0 +1,248 @@
+"""External Attack Surface Management (EASM) + validated exploit paths.
+
+The outside-in view OverWatch did not have: every internet-facing asset the
+correlation graph already proved reachable (the ``internet`` node's out-edges),
+joined to the config-validated attack paths that begin at it.
+
+"Validated" here is precise and charter-honest. OverWatch is agentless and
+read-only, so it never sends a packet at a target — "validated" does NOT mean
+actively exploited. It means proven end-to-end by EFFECTIVE CONFIGURATION: the
+four-gate internet-reachability oracle (``aws_exposure`` — public entry AND an
+active IGW default route AND a security group opening the port AND a stateless
+NACL permitting both directions) for the entry, and the exploitability gate in
+``aws_correlate.enumerate_paths`` (an exploitable/KEV workload on the chain, or a
+directly authoritative public crown) for the rest. An asset is a *validated
+exploit-path anchor* when at least one UNCONDITIONED path from it reaches a crown
+jewel or an admin capability — a toxic combination, not a theoretical edge.
+
+Pure and boto3-free. It consumes the serialized graph + attack-path dicts that
+already live in every scan payload; it issues no AWS calls. The scanner computes
+it at scan time to fire EASM-01; the hub service recomputes it on demand for the
+API, exactly like ``get_blast_radius`` — the logic is single-sourced here, and the
+frontend mirror (``lib/easm.ts``) re-derives the same shape from the same base
+fixtures in sample mode.
+"""
+from __future__ import annotations
+
+from typing import Dict, List, Optional
+
+from engine.aws_exposure import SENSITIVE_PORTS
+
+# Internet-origin edge kinds that make up the external attack surface. EXPOSED_TO
+# is the path-relevant one (it is in aws_correlate.E_PATH, so enumerate_paths
+# traverses it); the rest are real exposure the graph records but does NOT walk as
+# a path hop, so they can never anchor a validated exploit path and are surfaced as
+# context (a dangling-DNS takeover, a publicly shared image/secret, an
+# internet-assumable role).
+_SURFACE_EDGES = ("EXPOSED_TO", "CAN_TAKEOVER", "SHARED_IMAGE", "SHARED_SECRET",
+                  "CAN_ASSUME")
+_PATH_EDGE = "EXPOSED_TO"
+
+_SEV_RANK = {"CRITICAL": 4, "HIGH": 3, "MEDIUM": 2, "LOW": 1, "INFO": 0, "": 0}
+
+_BASIS_DEFAULT = {
+    "EXPOSED_TO": "4-gate-reachable",
+    "CAN_TAKEOVER": "dangling-dns",
+    "SHARED_IMAGE": "public-image",
+    "SHARED_SECRET": "public-secret",
+    "CAN_ASSUME": "internet-assumable-role",
+}
+
+
+def _label(g, nid: str) -> str:
+    nd = g.node(nid) or {}
+    nm = (nd.get("props") or {}).get("name")
+    return nm or nid.split("/")[-1].split(":::")[-1]
+
+
+def _region_from_arn(nid: str) -> Optional[str]:
+    # arn:aws:<svc>:<region>:<account>:...  — region is the 4th colon field
+    if isinstance(nid, str) and nid.startswith("arn:"):
+        parts = nid.split(":")
+        if len(parts) > 3 and parts[3]:
+            return parts[3]
+    return None
+
+
+def _sensitive_services(ports_summary) -> List[str]:
+    """Service names (SSH/RDP/MySQL/...) whose port falls inside the exposed ranges.
+
+    ``ports_summary`` is the compact string the EXPOSED_TO edge carries from
+    ``aws_exposure.iter_exposed_ports`` — e.g. ``"tcp/22, tcp/443, tcp/3306-3310"``.
+    Parsing is defensive: a malformed token is skipped, never raised on."""
+    if not isinstance(ports_summary, str) or not ports_summary.strip():
+        return []
+    found = set()
+    for tok in ports_summary.split(","):
+        tok = tok.strip()
+        if "/" not in tok:
+            continue
+        rng = tok.split("/", 1)[1].strip()
+        try:
+            if "-" in rng:
+                lo_s, hi_s = rng.split("-", 1)
+                lo, hi = int(lo_s), int(hi_s)
+            else:
+                lo = hi = int(rng)
+        except ValueError:
+            continue
+        if lo > hi:
+            lo, hi = hi, lo
+        for port, name in SENSITIVE_PORTS.items():
+            if lo <= port <= hi:
+                found.add(name)
+    return sorted(found)
+
+
+def _paths_from(asset_id: str, paths: List[dict]) -> List[dict]:
+    """Attack paths whose first hop out of ``internet`` lands on ``asset_id``.
+
+    Every path produced by enumerate_paths starts at the ``internet`` source, so
+    ``edges[0]`` is ``[internet, <asset>, "EXPOSED_TO"]`` — the reliable join key
+    from a surface asset to the validated chains it anchors."""
+    out = []
+    for p in paths:
+        edges = p.get("edges") or []
+        if edges and len(edges[0]) >= 2 and edges[0][1] == asset_id:
+            out.append(p)
+    return out
+
+
+def _asset_severity(worst_path_sev: str, has_paths: bool, sensitive: bool,
+                    edge_kind: str) -> str:
+    """Severity of a surface entry.
+
+    When the asset anchors ranked paths, the gated-multiplicative path scoring has
+    already decided the band (CRITICAL..LOW) — defer to it. Otherwise it is
+    exposed but no validated path to anything of value was found: a dangling-DNS
+    takeover or an internet-reachable sensitive port is still HIGH; a plain
+    internet-reachable workload is MEDIUM; shared-image/secret/assumable context is
+    LOW."""
+    if has_paths and worst_path_sev:
+        return worst_path_sev
+    if edge_kind == "CAN_TAKEOVER":
+        return "HIGH"
+    if sensitive:
+        return "HIGH"
+    if edge_kind == _PATH_EDGE:
+        return "MEDIUM"
+    return "LOW"
+
+
+def _asset(g, e: dict, paths: List[dict]) -> dict:
+    nid = e["dst"]
+    nd = g.node(nid) or {}
+    props = nd.get("props") or {}
+    # SecurityGraph stores edge attributes under a nested "props" key
+    # ({"src","dst","kind","props":{...}}), so read from there, not off the edge.
+    ep = e.get("props") or {}
+    conditioned = bool(ep.get("conditioned") or ep.get("has_condition"))
+
+    # Only EXPOSED_TO entries are traversed by enumerate_paths, so only they can
+    # carry validated paths; the rest report zero and are pure surface context.
+    mine = _paths_from(nid, paths) if e["kind"] == _PATH_EDGE else []
+    uncond = [p for p in mine if not p.get("conditioned")]
+    validated = bool(uncond)
+    max_score = max((int(p.get("score") or 0) for p in mine), default=0)
+    worst_sev = ""
+    for p in mine:
+        if _SEV_RANK.get(p.get("severity", ""), 0) > _SEV_RANK.get(worst_sev, 0):
+            worst_sev = p.get("severity", "")
+
+    ports = ep.get("ports")
+    sensitive = _sensitive_services(ports)
+
+    return {
+        "id": nid,
+        "kind": nd.get("kind") or "Unknown",
+        "label": _label(g, nid),
+        "region": props.get("region") or _region_from_arn(nid),
+        "exposure": {
+            "edge_kind": e["kind"],
+            "basis": ep.get("basis") or _BASIS_DEFAULT.get(e["kind"], e["kind"]),
+            "family": ep.get("family"),
+            "ports": ports,
+            "ip_kind": ep.get("ip_kind"),
+            "stable": bool(ep.get("stable")),
+            "authoritative": bool(ep.get("authoritative")),
+            "scheme": props.get("scheme"),
+            "auth_posture": props.get("auth_posture"),
+            "sensitive_services": sensitive,
+        },
+        "reachability": "conditioned" if conditioned else "unconditional",
+        "validated_exploit_path": validated,
+        "paths": {
+            "count": len(mine),
+            "max_score": max_score,
+            "worst_severity": worst_sev,
+            "reaches_admin": any(p.get("terminal_kind") == "admin" for p in mine),
+            "reaches_crown": any(p.get("terminal_kind") == "data" for p in mine),
+            "kev": any(p.get("kev") for p in mine),
+            "active_threat": any(p.get("active_threat") for p in mine),
+        },
+        "max_path_score": max_score,
+        "severity": _asset_severity(worst_sev, bool(mine), bool(sensitive), e["kind"]),
+    }
+
+
+def _empty_counts() -> dict:
+    return {"total": 0, "unconditional": 0, "conditioned": 0, "validated_paths": 0,
+            "sensitive_ports": 0, "reaches_crown": 0, "reaches_admin": 0,
+            "by_kind": {}, "by_severity": {}}
+
+
+def _counts(assets: List[dict]) -> dict:
+    c = _empty_counts()
+    c["total"] = len(assets)
+    for a in assets:
+        c["unconditional" if a["reachability"] == "unconditional" else "conditioned"] += 1
+        if a["validated_exploit_path"]:
+            c["validated_paths"] += 1
+        if a["exposure"]["sensitive_services"]:
+            c["sensitive_ports"] += 1
+        if a["paths"]["reaches_crown"]:
+            c["reaches_crown"] += 1
+        if a["paths"]["reaches_admin"]:
+            c["reaches_admin"] += 1
+        c["by_kind"][a["kind"]] = c["by_kind"].get(a["kind"], 0) + 1
+        c["by_severity"][a["severity"]] = c["by_severity"].get(a["severity"], 0) + 1
+    return c
+
+
+def build_surface(g, paths: Optional[List[dict]] = None) -> dict:
+    """Build the external attack-surface inventory from a graph + its ranked paths.
+
+    ``g`` is a rehydrated ``aws_graph.SecurityGraph``; ``paths`` is the list of
+    ``AttackPath.to_dict()`` already stored on the scan. Returns
+    ``{"assets": [...], "counts": {...}}``, assets ranked worst-first (severity,
+    then max path score, then id — deterministic). An account with no internet node
+    returns an empty, well-formed surface."""
+    if g is None or g.node("internet") is None:
+        return {"assets": [], "counts": _empty_counts()}
+    paths = paths or []
+
+    by_id: Dict[str, dict] = {}
+    for kind in _SURFACE_EDGES:
+        for e in g.out_edges("internet", {kind}):
+            a = _asset(g, e, paths)
+            cur = by_id.get(a["id"])
+            # An asset reachable by more than one edge kind keeps the most severe
+            # record, but a path-anchoring EXPOSED_TO always wins over context.
+            if cur is None:
+                by_id[a["id"]] = a
+            elif a["validated_exploit_path"] and not cur["validated_exploit_path"]:
+                by_id[a["id"]] = a
+            elif a["validated_exploit_path"] == cur["validated_exploit_path"] and \
+                    _SEV_RANK[a["severity"]] > _SEV_RANK[cur["severity"]]:
+                by_id[a["id"]] = a
+
+    merged = sorted(
+        by_id.values(),
+        key=lambda a: (-_SEV_RANK[a["severity"]], -a["max_path_score"], a["id"]))
+    return {"assets": merged, "counts": _counts(merged)}
+
+
+def validated_anchors(surface: dict) -> List[dict]:
+    """The subset of surface assets that anchor a validated exploit path — the
+    toxic combinations EASM-01 fires on."""
+    return [a for a in surface.get("assets", []) if a.get("validated_exploit_path")]

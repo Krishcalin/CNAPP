@@ -31,6 +31,7 @@ from engine import aws_crossaccount
 from engine import aws_deepplane
 from engine import aws_mitre
 from engine import aws_graph
+from engine import aws_easm
 from engine import aws_ingest
 from engine import aws_cdr
 from engine import aws_cdr_incident
@@ -684,6 +685,42 @@ class PlatformService:
     def get_graph(self, account_id: str) -> Optional[dict]:
         p = self.results.get_latest(account_id)
         return (p or {}).get("graph_full")
+
+    def get_external_surface(self, account_id: str) -> Optional[dict]:
+        """External Attack Surface Management view: every internet-facing asset in
+        this account's persisted graph joined to the config-validated exploit paths
+        that begin at it (read-only, zero AWS calls). Recomputed on demand from the
+        stored ``graph_full`` + ``attack_paths`` via the byte-pure ``aws_easm`` —
+        single-sourced with the scan-time pass that fires EASM-01, mirrored by the
+        frontend's lib/easm.ts in sample mode. None (→404) when the account has no
+        scan; a well-formed empty surface when a scan exists but nothing is
+        internet-facing."""
+        p = self.results.get_latest(account_id)
+        if not p:
+            return None
+        gd = p.get("graph_full")
+        if gd is None:
+            return {"assets": [], "counts": aws_easm._empty_counts()}
+        g = aws_graph.SecurityGraph.from_dict(gd)
+        return aws_easm.build_surface(g, p.get("attack_paths") or [])
+
+    def org_external_surface(self, *, workspace_id: Optional[str] = None) -> dict:
+        """The external attack surface merged across every active account — the fleet
+        EASM view. Each asset is tagged with the account it belongs to; counts are
+        re-aggregated over the union. Scoped to ``workspace_id`` (a tenant); None =>
+        every workspace (superadmin / single-tenant)."""
+        assets: List[dict] = []
+        for a in self.registry.list_accounts(onboarding_status="active",
+                                              workspace_id=self._scoped_ws(workspace_id)):
+            acct = a["account_id"]
+            surf = self.get_external_surface(acct)
+            if not surf:
+                continue
+            for asset in surf.get("assets", []):
+                assets.append({**asset, "account": acct})
+        assets.sort(key=lambda a: (-aws_easm._SEV_RANK.get(a.get("severity", ""), 0),
+                                   -a.get("max_path_score", 0), a.get("id", "")))
+        return {"assets": assets, "counts": aws_easm._counts(assets)}
 
     def get_blast_radius(self, account_id: str, node: str,
                          *, max_hops: int = 8) -> Optional[dict]:

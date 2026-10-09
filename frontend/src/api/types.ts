@@ -37,6 +37,59 @@ export interface ChokePoint {
   account?: string
 }
 
+// EASM — external attack surface + validated exploit paths. Mirror of
+// aws_easm.build_surface (cnapp_service.get_external_surface / org_external_surface),
+// re-derived client-side by lib/easm.ts in sample mode.
+export interface SurfaceExposure {
+  edge_kind: string
+  basis: string
+  family: string | null
+  ports: string | null
+  ip_kind: string | null
+  stable: boolean
+  authoritative: boolean
+  scheme: string | null
+  auth_posture: string | null
+  sensitive_services: string[]
+}
+export interface SurfaceAssetPaths {
+  count: number
+  max_score: number
+  worst_severity: string
+  reaches_admin: boolean
+  reaches_crown: boolean
+  kev: boolean
+  active_threat: boolean
+}
+export interface SurfaceAsset {
+  id: string
+  kind: string
+  label: string
+  region: string | null
+  exposure: SurfaceExposure
+  reachability: 'unconditional' | 'conditioned'
+  validated_exploit_path: boolean
+  paths: SurfaceAssetPaths
+  max_path_score: number
+  severity: string
+  account?: string
+}
+export interface ExternalSurfaceCounts {
+  total: number
+  unconditional: number
+  conditioned: number
+  validated_paths: number
+  sensitive_ports: number
+  reaches_crown: number
+  reaches_admin: number
+  by_kind: Record<string, number>
+  by_severity: Record<string, number>
+}
+export interface ExternalSurface {
+  assets: SurfaceAsset[]
+  counts: ExternalSurfaceCounts
+}
+
 // Mirror of aws_copilot.answer()'s return dict (cnapp_service.copilot_answer /
 // org_copilot_answer). `mode` is 'extractive' offline (grounded, no hallucination);
 // `abstained` is true when nothing relevant was retrieved.

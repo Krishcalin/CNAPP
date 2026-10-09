@@ -4,7 +4,7 @@ import {
   ShieldCheck, Wrench, FileText, Cloud, Settings2, PackageCheck,
   Globe, Database, Container, BrainCircuit, UserRoundMinus, FolderKanban, Terminal, Radar,
   Server, ShieldUser, LayoutGrid, ClipboardCheck, AppWindow, Share2,
-  Swords, ShieldHalf, ShieldPlus,
+  Swords, ShieldHalf, ShieldPlus, Target,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -54,6 +54,9 @@ export const NAV_GROUPS: NavGroup[] = [
     color: 'var(--csf-identify)',
     items: [
       { to: '/attack-paths', label: 'Attack Paths', icon: Waypoints, hero: true },
+      // The outside-in companion to Attack Paths: every internet-facing asset and
+      // which of them anchor a config-validated exploit path (EASM).
+      { to: '/attack-surface', label: 'Attack Surface', icon: Target },
       // Sits beside Attack Paths: both read the same estate graph, one as the ranked
       // handful of paths, the other as the whole browsable graph behind them.
       { to: '/explorer', label: 'Graph Explorer', icon: Share2 },

@@ -481,7 +481,9 @@ Resources:
                   - acm:DescribeCertificate
                   - acm:ListCertificates
                   - apigateway:GetApis
+                  - apigateway:GetAuthorizers
                   - apigateway:GetIntegrations
+                  - apigateway:GetResources
                   - apigateway:GetRestApis
                   - apigateway:GetRoutes
                   - apigateway:GetStages

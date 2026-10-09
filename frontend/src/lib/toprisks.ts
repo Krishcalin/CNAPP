@@ -52,7 +52,10 @@ export const RISK_CATEGORIES: RiskCategory[] = [
   },
   {
     slug: 'attack-paths', title: 'Attack Paths', icon: Waypoints,
-    prefixes: ['ATTACK-', 'CHOKEPOINT-', 'AIPATH-', 'TFLOW-'],
+    // EASM- is the outside-in toxic combination: an internet-facing asset that
+    // anchors a config-validated path to a crown jewel/admin. It is an attack-path
+    // finding by nature, so it cards here beside ATTACK-/CHOKEPOINT-.
+    prefixes: ['ATTACK-', 'CHOKEPOINT-', 'EASM-', 'AIPATH-', 'TFLOW-'],
     seeAll: '/attack-paths',
   },
   {

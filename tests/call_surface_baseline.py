@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from typing import Dict, Tuple
 
-#: 358 IAM actions, each mapped to the engine modules that can issue it.
+#: 360 IAM actions, each mapped to the engine modules that can issue it.
 CALL_SURFACE: Dict[str, Tuple[str, ...]] = {
     "access-analyzer:GetFindingV2": ("aws_live_scanner.py",),
     "access-analyzer:ListAnalyzers": ("aws_live_scanner.py",),
@@ -33,7 +33,9 @@ CALL_SURFACE: Dict[str, Tuple[str, ...]] = {
     "acm:ListCertificates": ("aws_live_scanner.py",),
     "aoss:BatchGetCollection": ("aws_live_scanner.py",),
     "apigateway:GetApis": ("aws_live_scanner.py",),
+    "apigateway:GetAuthorizers": ("aws_live_scanner.py",),
     "apigateway:GetIntegrations": ("aws_live_scanner.py",),
+    "apigateway:GetResources": ("aws_live_scanner.py",),
     "apigateway:GetRestApis": ("aws_live_scanner.py",),
     "apigateway:GetRoutes": ("aws_live_scanner.py",),
     "apigateway:GetStages": ("aws_live_scanner.py",),

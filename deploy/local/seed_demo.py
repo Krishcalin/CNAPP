@@ -47,8 +47,9 @@ def _catalog(account: str) -> list:
         ("CM-09", "CONFIG", "MEDIUM", "CM-6", "A security group allows all egress to 0.0.0.0/0."),
         ("BCK-02", "IMPACT", "HIGH", "CP-9", "A backup vault has no compliance-mode Vault Lock."),
         ("IAM-02", "IDENTITY", "HIGH", "IA-2", "An IAM user has console access without MFA."),
-        ("CWPP-07", "SIDESCAN", "CRITICAL", "SI-3", "The agentless EBS side-scan found a webshell on this internet-facing instance's disk — native on-disk malware detection, no agent."),
+        ("CWPP-07", "SIDESCAN", "CRITICAL", "SI-4", "The agentless EBS side-scan found a webshell on this internet-facing instance's disk — native on-disk malware detection, no agent."),
         ("APIGW-05", "APIGATEWAY", "HIGH", "AC-3", "An internet-facing REST API exposes a method with no authorization (authorizationType=NONE) — unauthenticated internet access to its backend."),
+        ("EASM-01", "CORRELATE", "CRITICAL", "SC-7", "An internet-facing asset anchors a config-validated exploit path to a crown jewel or admin capability — every hop proven by effective configuration (outside-in EASM toxic combination)."),
     ]
     out = []
     for cid, section, sev, nist, risk in rows:

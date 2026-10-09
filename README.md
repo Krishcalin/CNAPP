@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/OverWatch-CNAPP%20v4.1.0-38bdf8?style=flat-square" alt="OverWatch CNAPP v4.1.0"/>
   <img src="https://img.shields.io/badge/pillars-CSPM%20%7C%20CIEM%20%7C%20CWPP%20%7C%20DSPM%20%7C%20AI--SPM%20%7C%20CDR-6366f1?style=flat-square" alt="CNAPP pillars"/>
   <img src="https://img.shields.io/badge/compliance-CIS%20%7C%20PCI--DSS%20%7C%20HIPAA%20%7C%20SOC2%20%7C%20NIST-purple?style=flat-square" alt="5 Compliance Frameworks"/>
-  <img src="https://img.shields.io/badge/checks-587%20severity--mapped-red?style=flat-square" alt="587 severity-mapped checks"/>
+  <img src="https://img.shields.io/badge/checks-590%20severity--mapped-red?style=flat-square" alt="590 severity-mapped checks"/>
   <img src="https://img.shields.io/badge/tests-7122%20passing-brightgreen?style=flat-square" alt="7122 Tests"/>
 </p>
 
@@ -35,7 +35,7 @@
   - [Prerequisites (Live Scanner)](#prerequisites-live-scanner)
   - [Quick Start (Live Scanner)](#quick-start-live-scanner)
   - [CLI Reference (Live Scanner)](#cli-reference-live-scanner)
-  - [Security Checks Coverage (587 severity-mapped checks across 102 sections)](#security-checks-coverage-587-severity-mapped-checks-across-102-sections)
+  - [Security Checks Coverage (590 severity-mapped checks across 102 sections)](#security-checks-coverage-590-severity-mapped-checks-across-102-sections)
   - [Compliance Framework Mapping](#compliance-framework-mapping)
   - [Risk Scoring](#risk-scoring)
   - [CI/CD & AWS Security Hub Integration](#cicd--aws-security-hub-integration)
@@ -78,7 +78,7 @@ This repository contains **two complementary AWS security scanners**:
 
 | Scanner | File | Type | Input | Checks |
 |---------|------|------|-------|--------|
-| **OverWatch** (Live CNAPP) | `aws_live_scanner.py` | Live AWS API audit + security graph + attack-path CNAPP | Running AWS account (multi-account via AssumeRole) | 587 severity-mapped across 102 sections |
+| **OverWatch** (Live CNAPP) | `aws_live_scanner.py` | Live AWS API audit + security graph + attack-path CNAPP | Running AWS account (multi-account via AssumeRole) | 590 severity-mapped across 102 sections |
 | **IaC Security Scanner** | `aws_offline_scanner.py` | Static analysis | CloudFormation + Terraform files | 100+ (60+ TF regex + 42 CF structural) |
 
 Use **OverWatch** to audit a running AWS estate — CIS/compliance posture, effective-permissions CIEM, agentless
@@ -255,7 +255,7 @@ options:
 The live scanner connects to a running AWS account via **boto3**, performing **read-only** security checks aligned to multiple compliance frameworks. It produces colour-coded terminal output with PASS/FAIL/WARN verdicts, posture scoring, JSON/HTML reports, and saves evidence artefacts to a timestamped output directory.
 
 - **Read-only by design** -- never modifies AWS resources
-- **587 severity-mapped checks** across 102 audit sections (all 587 actionable, each with a detailed remediation write-up)
+- **590 severity-mapped checks** across 102 audit sections (all 590 actionable, each with a detailed remediation write-up)
 - **Effective internet-exposure engine** (CNAPP Phase 2) -- computes *true* reachability (`aws_exposure.py`): a workload is flagged internet-exposed only when a public IP/EIP/IPv6 **and** an active IGW route **and** open security-group ingress **and** a permissive stateless NACL (inbound + ephemeral return) all line up — killing the "SG allows 0.0.0.0/0" false positive. sg-references, NAT routes, private subnets and blocked-return NACLs are correctly *not* exposed
 - **First attack path** -- `ATTACK-01` chains it end-to-end: `Internet → exposed EC2 → instance-profile role → privilege escalation to admin` (CRITICAL)
 - **Network micro-segmentation** (Phase-3) -- **Layer A** (`SEG-01..06`, always-on, config-only, zero new grant) flags over-permissive security groups (world-open sensitive ports, wide ranges, unused SGs, SG-chains to a world-open group, unrestricted egress) as a distinct lens from the 4-gate reachability oracle — a config-level SG hole is caught even when the host is not currently reachable. **Layer B** (`FLOW-01..03`, opt-in `--flow-logs`) reads VPC Flow-Log *observed traffic* via CloudWatch Logs Insights to recommend evidence-based scope-downs ("only these /24s ever connected"), flag allowed-but-never-used ports, and surface top reject/recon talkers — annotating the graph's `EXPOSED_TO` edges with observed evidence (kept **out** of the traversable attack-path set so the low-FP reachability guarantee is preserved), and failing open to a `FLOW-00` note when the optional resource-scoped `logs:StartQuery` grant is absent
@@ -300,7 +300,7 @@ The live scanner connects to a running AWS account via **boto3**, performing **r
 ### Quick Start (Live Scanner)
 
 ```bash
-# Run full audit (all 102 sections, 587 severity-mapped checks)
+# Run full audit (all 102 sections, 590 severity-mapped checks)
 python -m engine.aws_live_scanner
 
 # Target a specific region
@@ -384,7 +384,7 @@ options:
   --version             Show scanner version
 ```
 
-### Security Checks Coverage (587 severity-mapped checks across 102 sections)
+### Security Checks Coverage (590 severity-mapped checks across 102 sections)
 
 | Section | Check IDs | Description |
 |---------|-----------|-------------|
