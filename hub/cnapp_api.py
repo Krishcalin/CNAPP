@@ -813,6 +813,14 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
     def incidents_list(account_id: str, limit: int = 200):
         return service.list_incidents(account_id, limit=limit)
 
+    @app.get("/accounts/{account_id}/incidents/{incident_id:path}",
+             dependencies=[Depends(account_gate("auditor"))])
+    def incident_detail(account_id: str, incident_id: str):
+        d = service.incident_detail(account_id, incident_id)
+        if d is None:
+            raise HTTPException(status_code=404, detail="no such incident")
+        return d
+
     @app.post("/accounts/{account_id}/detections/refresh",
               dependencies=[Depends(account_gate("analyst"))])
     def detections_refresh(account_id: str):

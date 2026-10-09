@@ -447,6 +447,56 @@ export interface RuntimeIncident {
   priority_band: string | null
   driving_path: string | null
   first_seen_epoch: number | null
+  // CDR parity enrichment (aws_cdr_incident). The list carries category + attack;
+  // the full timeline + containment arrive on the incident-detail read (baked into
+  // the sample fixture, fetched from the hub in live mode).
+  category?: string
+  category_label?: string
+  attack?: IncidentAttack[]
+  timeline?: IncidentTimeline
+  containment?: ContainmentRunbook
+}
+
+export interface IncidentAttack {
+  technique_id: string
+  technique_name: string
+  tactic_id: string | null
+  tactic_name: string | null
+}
+export interface TimelineHop { node: string; label: string }
+export interface TimelineActivity {
+  event_id?: string | null
+  time?: string | null
+  event_name?: string | null
+  event_source?: string | null
+  actor?: string | null
+  source_ip?: string | null
+  error_code?: string | null
+  anomaly_signals?: string[]
+}
+export interface IncidentTimeline {
+  path: TimelineHop[]
+  detection: { time: string | number | null; title: string; source: string; band: string; node: string | null; node_label: string }
+  activity: TimelineActivity[]
+  findings: string[]
+  reaches_crown: boolean
+  from_internet: boolean
+}
+export interface RunbookStep { action: string; detail: string; cli: string | null }
+export interface RunbookPhase { phase: string; goal: string; steps: RunbookStep[] }
+export interface ContainmentRunbook {
+  category: string
+  node: string | null
+  node_kind: string
+  phases: RunbookPhase[]
+  note: string
+}
+export interface IncidentDetail extends RuntimeIncident {
+  category: string
+  category_label: string
+  attack: IncidentAttack[]
+  timeline: IncidentTimeline
+  containment: ContainmentRunbook
 }
 
 // DSPM — sensitive-data inventory (GET /accounts/{id}/data/inventory). Each crown-jewel data

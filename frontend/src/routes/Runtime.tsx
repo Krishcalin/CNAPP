@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import {
   Radar, ShieldCheck, Globe, Gem, AlertTriangle, ArrowRight, Bug,
-  Search, RotateCcw, Server,
+  Search, RotateCcw, Server, Swords, X,
 } from 'lucide-react'
 import { useScope, isOrgScope } from '../state/scope'
 import { useFetch } from '../lib/useFetch'
@@ -10,7 +10,16 @@ import { api } from '../api/client'
 import { Card, Loader, ErrorNote, Empty, SevDot, Chip, StackBar } from '../components/ui'
 import { nodeMeta } from '../lib/nodes'
 import { sevColor } from '../lib/format'
-import type { EdrCoverage, OrgEdrCoverage, RuntimeIncident, CoverageGap, CoverageCount } from '../api/types'
+import type {
+  EdrCoverage, OrgEdrCoverage, RuntimeIncident, CoverageGap, CoverageCount,
+  IncidentDetail, IncidentAttack,
+} from '../api/types'
+
+function fmtTime(t: string | number | null | undefined): string {
+  if (t === null || t === undefined || t === '') return '—'
+  const d = typeof t === 'number' ? new Date(t * 1000) : new Date(t)
+  return isNaN(d.getTime()) ? String(t) : d.toISOString().replace('T', ' ').slice(0, 19) + 'Z'
+}
 
 // exposure rank (0..3) -> label + severity tone + icon (mirrors aws_edr.compute_coverage).
 const EXPOSURE = [
@@ -238,27 +247,161 @@ function GapCard({ g }: { g: CoverageGap }) {
   )
 }
 
-function IncidentCard({ i }: { i: RuntimeIncident }) {
+function AttackChips({ attack, max = 3 }: { attack?: IncidentAttack[]; max?: number }) {
+  if (!attack || attack.length === 0) return null
+  return (
+    <div className="flex flex-wrap items-center gap-1">
+      {attack.slice(0, max).map((a) => (
+        <span key={a.technique_id} className="font-mono text-[10px] font-semibold rounded px-1.5 py-0.5"
+          style={{ background: 'var(--accentdim)', color: 'var(--accent)' }}
+          title={`${a.technique_name}${a.tactic_name ? ` · ${a.tactic_name}` : ''}`}>
+          {a.technique_id}
+        </span>
+      ))}
+      {attack.length > max && <span className="text-[10px] text-ink3">+{attack.length - max}</span>}
+    </div>
+  )
+}
+
+function IncidentCard({ i, onOpen }: { i: RuntimeIncident; onOpen: (id: string) => void }) {
   const band = (i.priority_band || i.band || 'LOW').toUpperCase()
   return (
-    <Card className="p-4 flex flex-col gap-3">
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <div className="text-sm font-bold text-ink truncate">{i.title || i.type}</div>
-          <div className="font-mono text-[11px] text-ink3 truncate">{i.source}{i.node_id ? ` · ${String(i.node_id).split('/').pop()}` : ''}</div>
+    <button type="button" onClick={() => onOpen(i.detection_id)} className="text-left w-full">
+      <Card className="p-4 flex flex-col gap-3 hover:bg-panel2 transition-colors">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <div className="text-sm font-bold text-ink truncate">{i.title || i.type}</div>
+            <div className="font-mono text-[11px] text-ink3 truncate">{i.source}{i.node_id ? ` · ${String(i.node_id).split('/').pop()}` : ''}</div>
+          </div>
+          <span className="shrink-0 inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ color: sevColor(band), background: 'var(--panel2)' }}>
+            <SevDot sev={band} /> {band}
+          </span>
         </div>
-        <span className="shrink-0 inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ color: sevColor(band), background: 'var(--panel2)' }}>
-          <SevDot sev={band} /> {band}
-        </span>
-      </div>
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          {i.reachable_from_internet && <Globe size={13} style={{ color: 'var(--gold)' }} aria-label="internet-reachable" />}
-          {i.reaches_crown && <Gem size={13} style={{ color: 'var(--crit)' }} aria-label="reaches crown" />}
+        <AttackChips attack={i.attack} />
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2 min-w-0">
+            {i.reachable_from_internet && <Globe size={13} style={{ color: 'var(--gold)' }} aria-label="internet-reachable" />}
+            {i.reaches_crown && <Gem size={13} style={{ color: 'var(--crit)' }} aria-label="reaches crown" />}
+            {i.category_label && <span className="text-[11px] text-ink3 truncate">{i.category_label}</span>}
+          </div>
+          <span className="text-xs font-mono tabular-nums font-bold shrink-0" style={{ color: sevColor(band) }}>score {i.priority_score}</span>
         </div>
-        <span className="text-xs font-mono tabular-nums font-bold" style={{ color: sevColor(band) }}>score {i.priority_score}</span>
+      </Card>
+    </button>
+  )
+}
+
+// ── incident detail drawer (ATT&CK + timeline + containment runbook) ───────────
+function IncidentBody({ d }: { d: IncidentDetail }) {
+  const band = (d.priority_band || d.band || 'LOW').toUpperCase()
+  const tl = d.timeline
+  return (
+    <div className="flex flex-col gap-5">
+      <div>
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ color: sevColor(band), background: 'var(--panel2)' }}><SevDot sev={band} /> {band}</span>
+          <span className="text-[11px] text-ink3">{d.category_label}</span>
+          <span className="font-mono text-[11px] text-ink3">score {d.priority_score}</span>
+        </div>
+        <h3 className="text-lg font-bold text-ink mt-2">{d.title || d.type}</h3>
+        <div className="font-mono text-[11px] text-ink3 mt-1 break-all">{d.source} · {d.node_id}</div>
       </div>
-    </Card>
+
+      <div>
+        <div className="text-xs font-bold uppercase tracking-wide text-ink3 mb-2 flex items-center gap-1.5"><Swords size={13} /> MITRE ATT&amp;CK</div>
+        <div className="flex flex-wrap gap-1.5">
+          {d.attack.length === 0
+            ? <span className="text-xs text-ink3">No technique mapping for this detection.</span>
+            : d.attack.map((a) => (
+              <span key={a.technique_id} className="inline-flex items-center gap-1.5 rounded-lg border border-line px-2 py-1 text-xs">
+                <span className="font-mono font-semibold" style={{ color: 'var(--accent)' }}>{a.technique_id}</span>
+                <span className="text-ink2">{a.technique_name}</span>
+                {a.tactic_name && <span className="text-[10px] text-ink3">· {a.tactic_name}</span>}
+              </span>
+            ))}
+        </div>
+      </div>
+
+      <div>
+        <div className="text-xs font-bold uppercase tracking-wide text-ink3 mb-2 flex items-center gap-1.5"><Radar size={13} /> Incident timeline</div>
+        {tl.path.length > 0 && (
+          <div className="mb-3">
+            <div className="text-[11px] text-ink3 mb-1">Route in{tl.from_internet ? ' · internet-reachable' : ''}{tl.reaches_crown ? ' · reaches crown data' : ''}</div>
+            <div className="flex flex-wrap items-center gap-1">
+              {tl.path.map((h, idx) => (
+                <span key={idx} className="inline-flex items-center gap-1">
+                  <span className="font-mono text-[11px] rounded px-1.5 py-0.5" style={{ background: 'var(--panel2)', color: 'var(--ink2)' }}>{h.label}</span>
+                  {idx < tl.path.length - 1 && <ArrowRight size={11} className="text-ink3" />}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+        <div className="rounded-lg border border-line p-3 mb-2" style={{ background: 'var(--panel2)' }}>
+          <div className="flex items-center gap-2"><SevDot sev={band} /><span className="text-sm font-semibold text-ink">{tl.detection.title}</span></div>
+          <div className="font-mono text-[11px] text-ink3 mt-1">{tl.detection.source} · {fmtTime(tl.detection.time)}</div>
+        </div>
+        {tl.activity.length > 0
+          ? (
+            <div className="flex flex-col">
+              <div className="text-[11px] text-ink3 mb-0.5">Control-plane activity on this resource</div>
+              {tl.activity.map((a, idx) => (
+                <div key={idx} className="flex items-center gap-2 text-[11px] font-mono py-1 border-t border-line/60">
+                  <span className="text-ink3 w-36 shrink-0 truncate">{fmtTime(a.time)}</span>
+                  <span className="text-ink2 flex-1 truncate">{a.event_name}</span>
+                  {a.anomaly_signals && a.anomaly_signals.length > 0 && <AlertTriangle size={11} style={{ color: 'var(--high)' }} />}
+                </div>
+              ))}
+            </div>
+          )
+          : <div className="text-[11px] text-ink3">No correlated CloudTrail activity — grant cloudtrail:LookupEvents to populate this lane.</div>}
+        {tl.findings.length > 0 && (
+          <div className="mt-3">
+            <div className="text-[11px] text-ink3 mb-1">Related posture findings</div>
+            <div className="flex flex-wrap gap-1">{tl.findings.map((f) => <Chip key={f} mono>{f}</Chip>)}</div>
+          </div>
+        )}
+      </div>
+
+      <div>
+        <div className="text-xs font-bold uppercase tracking-wide text-ink3 mb-2 flex items-center gap-1.5"><ShieldCheck size={13} /> Containment runbook</div>
+        <div className="flex flex-col gap-3">
+          {d.containment.phases.map((ph) => (
+            <div key={ph.phase} className="rounded-lg border border-line p-3">
+              <div className="flex items-baseline gap-2 flex-wrap"><span className="text-sm font-bold text-ink">{ph.phase}</span><span className="text-[11px] text-ink3">{ph.goal}</span></div>
+              <ol className="mt-2 flex flex-col gap-2">
+                {ph.steps.map((s, idx) => (
+                  <li key={idx}>
+                    <div className="text-[13px] font-semibold text-ink2">{s.action}</div>
+                    <div className="text-[12px] text-ink3">{s.detail}</div>
+                    {s.cli && <code className="block mt-1 font-mono text-[11px] rounded px-2 py-1 overflow-x-auto whitespace-pre" style={{ background: 'var(--panel2)', color: 'var(--ink2)' }}>{s.cli}</code>}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          ))}
+        </div>
+        <div className="text-[11px] text-ink3 mt-2 italic">{d.containment.note}</div>
+      </div>
+    </div>
+  )
+}
+
+function IncidentDrawer({ scope, id, onClose }: { scope: string; id: string; onClose: () => void }) {
+  const { data, loading, error } = useFetch<IncidentDetail>(() => api.incidentDetail(scope, id), [scope, id])
+  return (
+    <div className="fixed inset-0 z-40 flex" role="dialog" aria-modal="true">
+      <div className="flex-1 bg-black/40" onClick={onClose} />
+      <div className="w-full max-w-xl h-full overflow-y-auto border-l border-line shadow-xl" style={{ background: 'var(--panel)' }}>
+        <div className="sticky top-0 z-10 px-5 py-3 flex items-center justify-between border-b border-line" style={{ background: 'var(--panel)' }}>
+          <div className="text-sm font-bold text-ink">Incident detail</div>
+          <button onClick={onClose} className="h-7 w-7 grid place-items-center rounded-md hover:bg-panel2 text-ink3" aria-label="Close"><X size={16} /></button>
+        </div>
+        <div className="p-5">
+          {loading ? <Loader /> : error ? <ErrorNote msg={error} /> : data ? <IncidentBody d={data} /> : null}
+        </div>
+      </div>
+    </div>
   )
 }
 
@@ -342,12 +485,13 @@ function OrgRuntime({ data }: { data: OrgEdrCoverage }) {
 // ── per-account ───────────────────────────────────────────────────────────────
 type Lane = 'gaps' | 'detections' | 'malware'
 
-function AccountRuntime({ cov, incidents, malware }: { cov: EdrCoverage; incidents: RuntimeIncident[]; malware: RuntimeIncident[] }) {
+function AccountRuntime({ scope, cov, incidents, malware }: { scope: string; cov: EdrCoverage; incidents: RuntimeIncident[]; malware: RuntimeIncident[] }) {
   const o = cov.overall
   const blind = o.total - o.monitored
   const [lane, setLane] = useState<Lane>('gaps')
   const [q, setQ] = useState('')
   const [exp, setExp] = useState('ALL')
+  const [openId, setOpenId] = useState<string | null>(null)
 
   const kindRows: BarRow[] = Object.entries(cov.per_kind)
     .filter(([, v]) => v.total > 0)
@@ -432,11 +576,13 @@ function AccountRuntime({ cov, incidents, malware }: { cov: EdrCoverage; inciden
 
       {lane === 'detections' && (finc.length === 0
         ? <Card className="p-4"><Empty icon={<Radar size={22} />}>{incidents.length ? 'No detections match these filters.' : 'No runtime incidents on reachable workloads.'}</Empty></Card>
-        : <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">{finc.map((i) => <IncidentCard key={i.detection_id} i={i} />)}</div>)}
+        : <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">{finc.map((i) => <IncidentCard key={i.detection_id} i={i} onOpen={setOpenId} />)}</div>)}
 
       {lane === 'malware' && (fmal.length === 0
         ? <Card className="p-4"><Empty icon={<Bug size={22} />}>{malware.length ? 'No malware matches these filters.' : 'No malware on reachable resources.'}</Empty></Card>
-        : <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">{fmal.map((i) => <IncidentCard key={i.detection_id} i={i} />)}</div>)}
+        : <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">{fmal.map((i) => <IncidentCard key={i.detection_id} i={i} onOpen={setOpenId} />)}</div>)}
+
+      {openId && <IncidentDrawer scope={scope} id={openId} onClose={() => setOpenId(null)} />}
     </div>
   )
 }
@@ -467,7 +613,7 @@ export function Runtime() {
       </div>
       {data.org
         ? <OrgRuntime data={data.org} />
-        : data.cov && <AccountRuntime cov={data.cov} incidents={data.inc} malware={data.mal} />}
+        : data.cov && <AccountRuntime scope={scope} cov={data.cov} incidents={data.inc} malware={data.mal} />}
     </div>
   )
 }

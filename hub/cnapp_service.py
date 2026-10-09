@@ -33,6 +33,7 @@ from engine import aws_mitre
 from engine import aws_graph
 from engine import aws_ingest
 from engine import aws_cdr
+from engine import aws_cdr_incident
 from engine import aws_dspm
 from engine import aws_edr
 from engine import aws_forensics
@@ -1948,11 +1949,14 @@ class PlatformService:
         return [] if self.state is None else self.state.list_cdr_detections(account_id, **filters)
 
     def list_incidents(self, account_id: str, limit: int = 200) -> List[dict]:
-        return ([] if self.state is None
-                else self.state.list_cdr_detections(account_id, incidents_only=True, limit=limit))
+        if self.state is None:
+            return []
+        # Label each row with its ATT&CK technique(s) (cheap; no timeline/runbook).
+        return aws_cdr_incident.attach_attack(
+            self.state.list_cdr_detections(account_id, incidents_only=True, limit=limit))
 
     def org_incidents(self, limit: int = 200, *, workspace_id: Optional[str] = None) -> List[dict]:
-        """Org-wide ranked incidents, each row account-tagged (portfolio SOC view)."""
+        """Org-wide ranked incidents, each row account-tagged + ATT&CK-labelled (SOC view)."""
         if self.state is None:
             return []
         out: List[dict] = []
@@ -1962,7 +1966,31 @@ class PlatformService:
                 r["account"] = a["account_id"]
                 out.append(r)
         out.sort(key=lambda r: -(r.get("priority_score") or 0))
-        return out[:limit]
+        return aws_cdr_incident.attach_attack(out[:limit])
+
+    def incident_detail(self, account_id: str, incident_id: str) -> Optional[dict]:
+        """One incident, enriched to detection-and-response parity: ATT&CK technique(s),
+        an incident timeline (route in + detection + correlated CloudTrail activity +
+        related findings), and an advise-only Contain/Eradicate/Recover runbook. The
+        CloudTrail activity uses the same read-only ``_trail_reader`` seam as the
+        forensics view (fail-open: no seam/no node ARN → the narrative is still complete
+        from path + detection + findings). None (→404) if the detection is not stored."""
+        if self.state is None:
+            return None
+        row = next((r for r in self.state.list_cdr_detections(account_id, limit=100000)
+                    if r.get("detection_id") == incident_id or r.get("id") == incident_id), None)
+        if row is None:
+            return None
+        events = None
+        node = row.get("node_id")
+        if self._trail_reader is not None and str(node or "").startswith("arn:"):
+            try:
+                events = self._trail_reader(account_id, node, None, None, 200)
+            except Exception:
+                events = None
+        return aws_cdr_incident.enrich_incident(
+            row, graph_dict=self.get_graph(account_id),
+            catalog=self.get_finding_catalog(account_id), trail_events=events)
 
     def refresh_detection_escalation(self, account_id: str) -> dict:
         """Re-run detection reachability against the latest ``graph_full`` (after a

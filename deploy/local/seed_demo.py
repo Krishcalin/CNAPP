@@ -26,7 +26,7 @@ import sys
 sys.path.insert(0, "/app")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
-from engine import aws_correlate, aws_deepplane
+from engine import aws_cdr, aws_correlate, aws_deepplane
 from engine.aws_graph import SecurityGraph
 
 DEV = "111111111111"
@@ -213,6 +213,47 @@ def _codeql_sarif() -> dict:
     }
 
 
+# A few live runtime detections, folded onto each account's seeded graph so the Runtime
+# "Detections" lane has reachability-ranked incidents to open (ATT&CK + timeline + runbook).
+# Runtime sources (falco / guardduty-runtime / ocsf), titles carry a classifier keyword.
+def _detections() -> dict:
+    return {
+        DEV: [
+            aws_cdr.NormalizedDetection(
+                id="gd-dev-crypto", source="guardduty-runtime", type="CryptoCurrency:EC2/BitcoinTool.B!DNS",
+                title="dev-web is beaconing to a known crypto-mining pool", severity=8.0, band="High",
+                node_kind="EC2Instance", node_key="i-dev", first_seen="2026-01-14T09:12:00Z"),
+            aws_cdr.NormalizedDetection(
+                id="fal-dev-shell", source="falco", type="Backdoor:EC2/C&CActivity.B",
+                title="Reverse shell spawned on dev-web (unexpected child of nginx)", severity=7.5, band="High",
+                node_kind="EC2Instance", node_key="i-dev", first_seen="2026-01-14T09:20:00Z"),
+        ],
+        PROD: [
+            aws_cdr.NormalizedDetection(
+                id="ocsf-prod-exfil", source="ocsf", type="Exfiltration:S3/ObjectRead.Unusual",
+                title="Possible data exfiltration — unusual bulk read from prod-crown-data", severity=9.0,
+                band="Critical", node_kind="S3Bucket", node_key="prod-crown-data", first_seen="2026-01-14T10:02:00Z"),
+        ],
+    }
+
+
+def _seed_detections(svc, graphs) -> int:
+    if getattr(svc, "state", None) is None:
+        return 0
+    dets, incidents_total = _detections(), 0
+    for acct, g in graphs.items():
+        ds = dets.get(acct, [])
+        if not ds:
+            continue
+        verdicts, incidents, _ = aws_cdr.compute_detection_verdicts(g.to_dict(), ds, account=acct)
+        with svc.state._be.transaction():
+            for v in verdicts.values():
+                svc.state.upsert_cdr_detection(acct, v, NOW)
+        incidents_total += len(incidents)
+        print(f"seeded detections for {acct}: {len(verdicts)} detection(s), {len(incidents)} incident(s)")
+    return incidents_total
+
+
 def main() -> int:
     os.environ.setdefault("CNAPP_DB_URL",
                           "postgresql://overwatch:overwatch-local-only@127.0.0.1:5432/overwatch")
@@ -233,6 +274,8 @@ def main() -> int:
     res = svc.ingest_document(PROD, doc=_codeql_sarif(),
                               target_resource=f"arn:aws:iam::{PROD}:role/data-reader")
     print(f"ingested SAST: lane={res['lane']} sast_count={res.get('sast_count')}")
+
+    _seed_detections(svc, graphs)
 
     xa = svc.org_attack_paths()
     print(f"cross-account: {len(xa['paths'])} path(s), {len(xa['cross_account_hops'])} trust hop(s)")

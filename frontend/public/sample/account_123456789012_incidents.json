@@ -21,6 +21,139 @@
     "driving_path": "internet -> lb/arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/prod-api-alb/6d0e12 -> arn:aws:ec2:us-east-1:123456789012:instance/i-0app01server -> arn:aws:iam::123456789012:instance-profile/prod-app-profile -> arn:aws:iam::123456789012:role/prod-app-server-role -> arn:aws:rds:us-east-1:123456789012:db:customers-db",
     "archived": false,
     "first_seen_epoch": 1700000000,
-    "last_seen_epoch": 1700000000
+    "last_seen_epoch": 1700000000,
+    "category": "credential-access",
+    "category_label": "Credential access",
+    "attack": [
+      {
+        "technique_id": "T1552",
+        "technique_name": "Unsecured Credentials",
+        "tactic_id": "TA0006",
+        "tactic_name": "Credential Access"
+      },
+      {
+        "technique_id": "T1528",
+        "technique_name": "Steal Application Access Token",
+        "tactic_id": "TA0006",
+        "tactic_name": "Credential Access"
+      },
+      {
+        "technique_id": "T1078",
+        "technique_name": "Valid Accounts",
+        "tactic_id": "TA0001",
+        "tactic_name": "Initial Access"
+      }
+    ],
+    "timeline": {
+      "path": [
+        {
+          "node": "internet",
+          "label": "internet"
+        },
+        {
+          "node": "lb/arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/prod-api-alb/6d0e12",
+          "label": "6d0e12"
+        },
+        {
+          "node": "arn:aws:ec2:us-east-1:123456789012:instance/i-0app01server",
+          "label": "i-0app01server"
+        },
+        {
+          "node": "arn:aws:iam::123456789012:instance-profile/prod-app-profile",
+          "label": "prod-app-profile"
+        },
+        {
+          "node": "arn:aws:iam::123456789012:role/prod-app-server-role",
+          "label": "prod-app-server-role"
+        },
+        {
+          "node": "arn:aws:rds:us-east-1:123456789012:db:customers-db",
+          "label": "customers-db"
+        }
+      ],
+      "detection": {
+        "time": 1700000000,
+        "title": "Credential theft via LSASS access",
+        "source": "crowdstrike",
+        "band": "CRITICAL",
+        "node": "arn:aws:ec2:us-east-1:123456789012:instance/i-0app01server",
+        "node_label": "i-0app01server"
+      },
+      "activity": [],
+      "findings": [
+        "ATTACK-01",
+        "ATTACK-02",
+        "THREAT-01",
+        "VULN-02"
+      ],
+      "reaches_crown": true,
+      "from_internet": true
+    },
+    "containment": {
+      "category": "credential-access",
+      "node": "arn:aws:ec2:us-east-1:123456789012:instance/i-0app01server",
+      "node_kind": "EC2Instance",
+      "phases": [
+        {
+          "phase": "Contain",
+          "goal": "Cut the attacker's access and stop the activity.",
+          "steps": [
+            {
+              "action": "Isolate the instance",
+              "detail": "Move i-0app01server to a quarantine security group that denies all ingress and egress, so it can be investigated without talking to the attacker or spreading.",
+              "cli": "aws ec2 modify-instance-attribute --instance-id i-0app01server --groups <quarantine-sg-id>"
+            },
+            {
+              "action": "Deregister from load balancers",
+              "detail": "Remove i-0app01server from any target groups and load balancers so live traffic stops reaching it.",
+              "cli": null
+            }
+          ]
+        },
+        {
+          "phase": "Eradicate",
+          "goal": "Remove the foothold and its cause.",
+          "steps": [
+            {
+              "action": "Snapshot for forensics",
+              "detail": "Snapshot each EBS volume on i-0app01server before changing anything, to preserve evidence.",
+              "cli": "aws ec2 create-snapshot --volume-id <vol-id> --description \"forensic i-0app01server\""
+            },
+            {
+              "action": "Revoke the instance role session",
+              "detail": "If i-0app01server has an instance profile, freeze that role or rotate it so stolen temporary credentials stop working.",
+              "cli": null
+            },
+            {
+              "action": "Terminate and replace",
+              "detail": "Terminate the compromised instance rather than cleaning it in place.",
+              "cli": "aws ec2 terminate-instances --instance-ids i-0app01server"
+            },
+            {
+              "action": "Rotate everything the principal could reach",
+              "detail": "Assume the exposed credentials were used; rotate secrets the principal could read and review their recent actions.",
+              "cli": null
+            }
+          ]
+        },
+        {
+          "phase": "Recover",
+          "goal": "Restore a known-good state and watch for recurrence.",
+          "steps": [
+            {
+              "action": "Redeploy from source",
+              "detail": "Bring the workload back from your pipeline or a known-good image, never from the compromised disk.",
+              "cli": null
+            },
+            {
+              "action": "Re-scan",
+              "detail": "Run an OverWatch scan to confirm the replacement is clean and no longer on an attack path.",
+              "cli": null
+            }
+          ]
+        }
+      ],
+      "note": "OverWatch generates this runbook as guidance. It is read-only and executes nothing \u2014 run each step after confirming it fits your environment."
+    }
   }
 ]

@@ -110,6 +110,7 @@ const DISPLAY_ONLY: Record<string, string> = {
   'components/TopBar.tsx': 'label.slice(0,1) takes the first character of a name for an avatar initial. A character, not a list.',
   'lib/nodes.ts': 'truncates a long ARN tail and appends an ellipsis, which IS the declaration.',
   'routes/Registries.tsx': 'digest.slice(0,19) shortens a sha256 for display; the tag or full digest is the fallback.',
+  'routes/Runtime.tsx': 'fmtTime slices an ISO datetime to its "YYYY-MM-DD HH:MM:SS" prefix for a timeline row. A timestamp format, not a list — nothing is hidden.',
   'routes/SupplyChain.tsx': 'digest.slice(0,16) shortens a sha256 and carries the full value in title=.',
   'routes/TopRisks.tsx': 'severity.slice(0,4) abbreviates a severity label.',
   'routes/Settings.tsx': 'the line directly above states the true count ("would fire N time(s)"), so the 12-chip cap is already declared.',

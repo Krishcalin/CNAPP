@@ -12,7 +12,7 @@ import type {
   SbomSubject, SbomSnapshot, SbomComponent, SbomDiffData, LicenseFinding, VexStatementRow,
   RegistryRepo, RegistryImage, RegistryConnectorRow, OciImageRow,
   CopilotAnswer, BlastRadius, Project, ProjectDetail, ControlRow, OrgAttackPaths, MitreCoverage,
-  EdrCoverage, OrgEdrCoverage, RuntimeIncident, DataInventory, OrgDataInventory, PolicyRow,
+  EdrCoverage, OrgEdrCoverage, RuntimeIncident, IncidentDetail, DataInventory, OrgDataInventory, PolicyRow,
   Application, ApplicationInput, ScorecardPack,
 } from './types'
 import { deriveCrosswalk } from '../lib/crosswalk'
@@ -676,6 +676,22 @@ const edrApi = {
       return rows.filter((r) => MALWARE_SOURCES.has(r.source))
     }
     return get<RuntimeIncident[]>(`/sample/account_${id}_malware_incidents.json`).catch(() => [])
+  },
+  // One incident enriched to CDR parity (ATT&CK + timeline + containment runbook). Live
+  // hits the read-only hub route; sample resolves the already-enriched fixture row (the
+  // SAME engine produced both — aws_cdr_incident.enrich_incident — so sample == live).
+  incidentDetail: async (id: string, incidentId: string): Promise<IncidentDetail> => {
+    if (!SAMPLE) {
+      const seg = incidentId.split('/').map(encodeURIComponent).join('/')  // keep ARN slashes for the :path route
+      return get<IncidentDetail>(`${API_BASE}/accounts/${id}/incidents/${seg}`)
+    }
+    const all = [
+      ...await get<RuntimeIncident[]>(`/sample/account_${id}_incidents.json`).catch(() => []),
+      ...await get<RuntimeIncident[]>(`/sample/account_${id}_malware_incidents.json`).catch(() => []),
+    ]
+    const row = all.find((r) => r.detection_id === incidentId)
+    if (!row || !row.timeline) throw new Error('404 no such incident')
+    return row as IncidentDetail
   },
 }
 
