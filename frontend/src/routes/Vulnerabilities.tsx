@@ -190,6 +190,10 @@ export function Vulnerabilities() {
           <input type="checkbox" checked={showSuppressed} onChange={(e) => setShowSuppressed(e.target.checked)} />
           Show VEX-suppressed
         </label>
+        {(facet !== 'reachable' || showSuppressed) && (
+          <button onClick={() => { setFacet('reachable'); setShowSuppressed(false) }} className="text-xs text-ink3 hover:text-ink2">Reset</button>
+        )}
+        <span className="text-xs text-ink3 tabular-nums">{rows.length} of {all.length}</span>
       </div>
 
       {rows.length === 0 ? (
