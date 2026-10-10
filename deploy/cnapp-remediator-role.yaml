@@ -1,0 +1,70 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  OverWatch Remediator role (OPT-IN WRITE-MODE). SEPARATE from the read-only scanner role:
+  this is the ONLY role that can make changes, and it grants ONLY the narrow, reversible
+  remediation actions the write-mode allow-list supports — nothing else. Deploy this ONLY
+  if you have enabled remediation write-mode for a workspace and wired a remediation
+  executor on the hub. The agentless, read-only default product never assumes this role.
+
+Parameters:
+  HubRoleArn:
+    Type: String
+    Description: The OverWatch hub role ARN that may assume this remediator role.
+  ExternalId:
+    Type: String
+    NoEcho: true
+    Description: The server-generated ExternalId (confused-deputy guard); distinct from the scanner role's.
+
+Resources:
+  CnappRemediatorRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: CnappRemediatorRole
+      Description: >-
+        Narrowly-scoped WRITE role for OverWatch opt-in remediation. Only the reversible
+        allow-list actions; no data reads, no broad mutate. Assumed by the hub under an
+        ExternalId condition, only when write-mode is enabled + an executor is wired.
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { AWS: !Ref HubRoleArn }
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: { "sts:ExternalId": !Ref ExternalId }
+      Policies:
+        - PolicyName: CnappRemediatorWriteAllowList
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # The reversible allow-list only. Each maps to a write-mode fix_key:
+              #   sg_scope_ingress / disable_public_access -> EC2 + RDS network scoping
+              #   s3_block_public / encrypt_at_rest        -> S3 public-access-block + default encryption
+              #   iam_boundary / iam_scope_data            -> attach a permissions boundary
+              - Sid: NetworkScoping
+                Effect: Allow
+                Action:
+                  - ec2:RevokeSecurityGroupIngress     # sg_scope_ingress (revert = AuthorizeSecurityGroupIngress)
+                  - ec2:AuthorizeSecurityGroupIngress  # the scoped re-add + the revert path
+                  - rds:ModifyDBInstance               # disable_public_access
+                Resource: "*"
+              - Sid: DataProtection
+                Effect: Allow
+                Action:
+                  - s3:PutBucketPublicAccessBlock      # s3_block_public (revert = restore prior config)
+                  - s3:GetBucketPublicAccessBlock      # read pre-state so the apply can be reverted
+                  - s3:PutEncryptionConfiguration      # encrypt_at_rest
+                  - s3:GetEncryptionConfiguration
+                Resource: "*"
+              - Sid: PrivilegeBoundary
+                Effect: Allow
+                Action:
+                  - iam:PutRolePermissionsBoundary     # iam_boundary / iam_scope_data (revert = DeleteRolePermissionsBoundary)
+                  - iam:DeleteRolePermissionsBoundary
+                  - iam:GetRole                        # read pre-state for revert
+                Resource: "*"
+
+Outputs:
+  RemediatorRoleArn:
+    Value: !GetAtt CnappRemediatorRole.Arn
+    Description: Wire this as the role the hub's remediation executor assumes (never CnappScannerRole).

@@ -35,7 +35,7 @@ from collections import namedtuple
 from datetime import datetime, timezone
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
-SCHEMA_VERSION = 20  # v20: owned_sensors (opt-in eBPF sensor SKU) + workspaces.owned_sensor_enabled
+SCHEMA_VERSION = 21  # v21: remediations ledger (opt-in write-mode) + workspaces.remediation_write_enabled
 KEY_VERSION = 1
 
 # Caller-injected scan timestamp (one per run). epoch = arithmetic column,
@@ -375,6 +375,9 @@ CREATE TABLE IF NOT EXISTS workspaces(
   plan TEXT,
   -- v20: opt-in entitlement for the owned eBPF runtime-sensor SKU (0=off, the default).
   owned_sensor_enabled INTEGER NOT NULL DEFAULT 0,
+  -- v21: opt-in entitlement for remediation WRITE-MODE (0=off, the default). Crosses the
+  -- read-only charter, so it is off unless a workspace admin deliberately enables it.
+  remediation_write_enabled INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 CREATE UNIQUE INDEX IF NOT EXISTS ix_ws_slug ON workspaces(slug);
 
@@ -543,6 +546,22 @@ CREATE TABLE IF NOT EXISTS owned_sensors(
   last_seen_epoch INTEGER NOT NULL,
   PRIMARY KEY(account, sensor_id));
 CREATE INDEX IF NOT EXISTS ix_owned_sensor_fresh ON owned_sensors(account, last_seen_epoch);
+
+-- v21: remediation WRITE-MODE ledger (opt-in). The durable audit of every proposed /
+-- approved / applied / reverted fix: who approved (approver + justification), when
+-- (epochs), the plan, the dry-run, the result, and the revert spec. The real boto3 write
+-- happens in the injected executor; this table is the system of record for it.
+CREATE TABLE IF NOT EXISTS remediations(
+  account TEXT NOT NULL, remediation_id TEXT NOT NULL, workspace_id TEXT,
+  check_id TEXT, resource TEXT, action_type TEXT, fix_key TEXT, severity TEXT,
+  status TEXT NOT NULL DEFAULT 'proposed'
+    CHECK(status IN ('proposed','approved','applied','failed','reverted','skipped')),
+  plan_json TEXT, dry_run_json TEXT, result_json TEXT, revert_json TEXT,
+  approver TEXT, justification TEXT,
+  proposed_epoch INTEGER NOT NULL, approved_epoch INTEGER,
+  applied_epoch INTEGER, reverted_epoch INTEGER,
+  PRIMARY KEY(account, remediation_id));
+CREATE INDEX IF NOT EXISTS ix_remed_status ON remediations(account, status);
 
 -- v13: the LATEST scan payload per account.
 --
@@ -1527,6 +1546,64 @@ class StateStore:
         if fresh_since_epoch is not None:
             sql.append("AND last_seen_epoch>=?"); params.append(int(fresh_since_epoch))
         sql.append("ORDER BY last_seen_epoch DESC LIMIT ?")
+        params.append(int(limit))
+        return [dict(r) for r in self._be.query_all(" ".join(sql), tuple(params))]
+
+    # ── remediation write-mode ledger (opt-in, v21) ─────────────────────────────
+    _REMED_COLS = ["account", "remediation_id", "workspace_id", "check_id", "resource",
+                   "action_type", "fix_key", "severity", "status", "plan_json",
+                   "dry_run_json", "result_json", "revert_json", "approver", "justification",
+                   "proposed_epoch", "approved_epoch", "applied_epoch", "reverted_epoch"]
+
+    def insert_remediation(self, account: str, remediation_id: str, fields: Dict,
+                           epoch: int) -> bool:
+        """Record a PROPOSED remediation. Create-once: ON CONFLICT DO NOTHING, so
+        re-proposing the same (account, remediation_id) never clobbers one already
+        approved/applied. Returns True if a new row was written."""
+        existing = self._be.query_one(
+            "SELECT 1 FROM remediations WHERE account=? AND remediation_id=?",
+            (account, remediation_id))
+        if existing:
+            return False
+        self._be.upsert(
+            "remediations", self._REMED_COLS, ["account", "remediation_id"], [],
+            (account, remediation_id, fields.get("workspace_id"), fields.get("check_id"),
+             fields.get("resource"), fields.get("action_type"), fields.get("fix_key"),
+             fields.get("severity"), "proposed", fields.get("plan_json"),
+             fields.get("dry_run_json"), None, None, None, None,
+             int(epoch), None, None, None))
+        return True
+
+    def update_remediation(self, account: str, remediation_id: str, **fields) -> None:
+        """Transition/annotate a remediation (status + approver/justification + the
+        result/revert JSON + the transition epoch). Only the named columns change."""
+        allowed = {"status", "plan_json", "dry_run_json", "result_json", "revert_json",
+                   "approver", "justification", "approved_epoch", "applied_epoch",
+                   "reverted_epoch"}
+        sets, params = [], []
+        for k, v in fields.items():
+            if k in allowed:
+                sets.append(f"{k}=?"); params.append(v)
+        if not sets:
+            return
+        params += [account, remediation_id]
+        self._be.execute(
+            f"UPDATE remediations SET {', '.join(sets)} WHERE account=? AND remediation_id=?",
+            tuple(params))
+
+    def get_remediation(self, account: str, remediation_id: str) -> Optional[Dict]:
+        r = self._be.query_one(
+            "SELECT * FROM remediations WHERE account=? AND remediation_id=?",
+            (account, remediation_id))
+        return dict(r) if r else None
+
+    def list_remediations(self, account: str, *, status: Optional[str] = None,
+                          limit: int = 2000) -> List[Dict]:
+        sql = ["SELECT * FROM remediations WHERE account=?"]
+        params: List = [account]
+        if status:
+            sql.append("AND status=?"); params.append(status)
+        sql.append("ORDER BY proposed_epoch DESC, remediation_id LIMIT ?")
         params.append(int(limit))
         return [dict(r) for r in self._be.query_all(" ".join(sql), tuple(params))]
 

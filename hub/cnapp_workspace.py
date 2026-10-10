@@ -151,6 +151,23 @@ class WorkspaceStore:
         ws = self.get_workspace(workspace_id)
         return bool(ws and ws.get("owned_sensor_enabled"))
 
+    def set_remediation_write_enabled(self, workspace_id: str, enabled: bool, *,
+                                      now_epoch: int) -> Optional[Dict]:
+        """Turn remediation WRITE-MODE on/off for a workspace. Off (0) is the default —
+        write-mode crosses the read-only charter, so it stays off until a workspace admin
+        deliberately enables it."""
+        self._be.execute(
+            "UPDATE workspaces SET remediation_write_enabled=?, updated_at=? WHERE workspace_id=?",
+            (1 if enabled else 0, int(now_epoch), workspace_id))
+        return self.get_workspace(workspace_id)
+
+    def remediation_write_enabled(self, workspace_id: Optional[str]) -> bool:
+        """True only when this workspace has remediation write-mode enabled (fail-closed)."""
+        if not workspace_id:
+            return False
+        ws = self.get_workspace(workspace_id)
+        return bool(ws and ws.get("remediation_write_enabled"))
+
     def delete_workspace(self, workspace_id: str) -> None:
         """Refuse to delete a workspace that still owns accounts (isolation integrity —
         an orphaned account would be unreachable). Reassign/offboard its accounts first."""

@@ -14,7 +14,7 @@ import type {
   CopilotAnswer, BlastRadius, Project, ProjectDetail, ControlRow, OrgAttackPaths, MitreCoverage,
   EdrCoverage, OrgEdrCoverage, RuntimeIncident, IncidentDetail, DataInventory, OrgDataInventory, PolicyRow,
   Application, ApplicationInput, ScorecardPack, ExternalSurface, ImageAssurance, ThreatIntelView,
-  SensorFleet,
+  SensorFleet, RemediationLedger, Remediation, BreakGlass,
 } from './types'
 import { deriveCrosswalk } from '../lib/crosswalk'
 import { computeBlastRadius, cmpId } from '../lib/blast'
@@ -735,6 +735,29 @@ const sensorsApi = {
   },
 }
 
+// Remediation write-mode (P2 #2). The LEDGER reads sample-or-live; the write transitions
+// (plan/approve/apply/revert, entitlement) run on the hub and are rejected in sample mode
+// with a clear message — write-mode is a live-only, opt-in capability, not a static demo.
+const WRITE_ONLY = (what: string) => Promise.reject(new Error(
+  `${what} runs on the hub (opt-in write-mode); sample mode is read-only.`))
+const remediationApi = {
+  remediations: async (id: string): Promise<RemediationLedger> => {
+    if (!SAMPLE) return get<RemediationLedger>(`${API_BASE}/accounts/${id}/remediations`)
+    return get<RemediationLedger>(`/sample/account_${id}_remediations.json`)
+      .catch(() => ({ remediations: [], write_executor_wired: false }))
+  },
+  remediationPlan: (id: string): Promise<unknown> =>
+    SAMPLE ? WRITE_ONLY('Remediation planning') : post(`/accounts/${id}/remediation/plan`, {}),
+  approveRemediation: (id: string, rid: string, bg: BreakGlass): Promise<Remediation> =>
+    SAMPLE ? WRITE_ONLY('Approval') : post(`/accounts/${id}/remediation/${rid}/approve`, { break_glass: bg }),
+  applyRemediation: (id: string, rid: string): Promise<Remediation> =>
+    SAMPLE ? WRITE_ONLY('Apply') : post(`/accounts/${id}/remediation/${rid}/apply`, {}),
+  revertRemediation: (id: string, rid: string): Promise<Remediation> =>
+    SAMPLE ? WRITE_ONLY('Revert') : post(`/accounts/${id}/remediation/${rid}/revert`, {}),
+  setRemediationWrite: (ws: string, enabled: boolean): Promise<unknown> =>
+    SAMPLE ? WRITE_ONLY('Entitlement change') : put(`/workspaces/${ws}/entitlements/remediation-write`, { enabled }),
+}
+
 // ── DSPM: sensitive-data inventory (read-only over the stored graph) ───────────
 const dataApi = {
   dataInventory: async (id: string): Promise<DataInventory> => {
@@ -823,6 +846,7 @@ export const api = {
   ...policiesApi,
   ...edrApi,
   ...sensorsApi,
+  ...remediationApi,
   ...dataApi,
   ...fr2Api,
   ...patchApi,

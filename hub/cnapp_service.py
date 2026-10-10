@@ -42,6 +42,7 @@ from engine import aws_cdr_incident
 from engine import aws_dspm
 from engine import aws_edr
 from engine import aws_sensor
+from engine import aws_remediate_apply
 from engine import aws_forensics
 from engine import aws_malware
 from engine import aws_policy
@@ -272,6 +273,7 @@ class PlatformService:
                  registry_blob_get: Optional[Callable] = None,
                  marketplace_product_code: str = "",
                  marketplace_client: Optional[Callable] = None,
+                 remediation_executor: Optional[Callable] = None,
                  clock: Callable[[], int] = None):
         import time
         # Optional grounded-copilot LLM seam (system, question, context) -> str. None (default)
@@ -316,6 +318,14 @@ class PlatformService:
         # connection — the same seam discipline as session_factory.
         self.marketplace_product_code = marketplace_product_code or ""
         self.marketplace_client = marketplace_client
+        # ── remediation WRITE-MODE executor seam (P2 #2) ──────────────────────
+        # OverWatch is read-only by default, so this is None unless a deployment wires a
+        # scoped executor behind a SEPARATE role (CnappRemediatorRole) — the FACTORY-not-
+        # client discipline, so constructing the service imports no boto3 and holds no
+        # write capability. apply() raises when it is None (an approved action waits for
+        # an executor rather than silently reporting success). Signature:
+        #   executor(spec: dict, *, dry_run: bool) -> {ok, detail, revert, error}
+        self.remediation_executor = remediation_executor
         # ── external-vuln ingest plane (Phase-2 capstone) ─────────────────────
         # The SAME {records/osv, epss, kev, exploits} bundle the native side-scan
         # uses, so an ingested CVE gets byte-identical KEV/EPSS. Fail-open: None →
@@ -2542,6 +2552,134 @@ class PlatformService:
                     rows.append({**r, "account": a["account_id"]})
         return {"sensors": aws_sensor.decorate(rows, now_epoch=now),
                 "summary": aws_sensor.summarize(rows, now_epoch=now)}
+
+    # ── remediation WRITE-MODE (opt-in, dry-run-first, approval-gated, audited; P2 #2) ──
+    def remediation_write_entitled(self, workspace_id: Optional[str]) -> bool:
+        return bool(self.workspaces and self.workspaces.remediation_write_enabled(workspace_id))
+
+    def set_remediation_write_entitlement(self, workspace_id: str, enabled: bool) -> dict:
+        if self.workspaces is None:
+            raise RuntimeError("workspace store not configured")
+        ws = self.workspaces.set_remediation_write_enabled(workspace_id, enabled, now_epoch=self.clock())
+        return {"workspace_id": workspace_id,
+                "remediation_write_enabled": bool(ws and ws.get("remediation_write_enabled"))}
+
+    def _ensure_remediation_write(self, workspace_id: Optional[str]) -> None:
+        if not self.remediation_write_entitled(workspace_id):
+            raise PermissionError(
+                "remediation write-mode is not enabled for this workspace; it crosses the "
+                "read-only charter and is opt-in + off by default (a workspace admin enables it)")
+
+    def propose_remediations(self, account_id: str, *, workspace_id: Optional[str] = None) -> Optional[dict]:
+        """Dry-run: build the applyable, REVERSIBLE remediation candidates from the account's
+        latest finding catalog and record each as 'proposed' in the ledger. Read-only — no
+        cloud write. None (→404) when the account has no scan. Proposing is advisory (not
+        entitlement-gated); approve/apply are."""
+        p = self.results.get_latest(account_id)
+        if not p:
+            return None
+        state = self._require_state()
+        now = self.clock()
+        cands = aws_remediate_apply.propose(self.get_finding_catalog(account_id))
+        created = 0
+        for c in cands:
+            rid = aws_remediate_apply.remediation_id(account_id, c["check_id"], c["resource"])
+            dry = {"would_run": c["cli"], "reversible": c["reversible"],
+                   "blast_radius": c["blast_radius"]}
+            if state.insert_remediation(account_id, rid, {
+                    "workspace_id": workspace_id, "check_id": c["check_id"],
+                    "resource": c["resource"], "action_type": c["action_type"],
+                    "fix_key": c["fix_key"], "severity": c["severity"],
+                    "plan_json": json.dumps(c), "dry_run_json": json.dumps(dry)}, now):
+                created += 1
+        return {"proposed": created, "total_candidates": len(cands),
+                "remediations": state.list_remediations(account_id)}
+
+    def approve_remediation(self, account_id: str, remediation_id: str, *,
+                            workspace_id: Optional[str] = None,
+                            break_glass: Optional[dict] = None) -> dict:
+        """Attributed, justified, time-boxed approval (proposed → approved), audited into
+        the ledger. Requires the write-mode entitlement. Modeled on aws_guardrail.BreakGlass."""
+        self._ensure_remediation_write(workspace_id)
+        state = self._require_state()
+        rem = state.get_remediation(account_id, remediation_id)
+        if not rem:
+            raise KeyError("no such remediation")
+        if rem["status"] != "proposed":
+            raise ValueError(f"remediation is '{rem['status']}', not 'proposed'")
+        bg = self._break_glass_from(break_glass)
+        if bg is None:
+            raise ValueError("approval requires an attributed, justified (>=20 chars), "
+                             "time-boxed sign-off: {actor, justification, expires_epoch, ticket}")
+        now = self.clock()
+        audit = {"approved_by": bg.actor, "justification": bg.justification,
+                 "expires_epoch": bg.expires_epoch, "ticket": bg.ticket, "approved_epoch": now}
+        state.update_remediation(account_id, remediation_id, status="approved",
+                                 approver=bg.actor, justification=bg.justification,
+                                 approved_epoch=now, result_json=json.dumps({"approval": audit}))
+        return state.get_remediation(account_id, remediation_id)
+
+    def apply_remediation(self, account_id: str, remediation_id: str, *,
+                          workspace_id: Optional[str] = None) -> dict:
+        """Apply an APPROVED remediation via the injected executor (approved → applied|failed).
+        Requires the entitlement, an 'approved' status, and a wired executor (else 503 — an
+        approved action is HELD, never silently reported as applied). The executor dry-runs
+        then writes via the SEPARATE scoped role and returns a revert spec, all audited."""
+        self._ensure_remediation_write(workspace_id)
+        state = self._require_state()
+        rem = state.get_remediation(account_id, remediation_id)
+        if not rem:
+            raise KeyError("no such remediation")
+        if rem["status"] != "approved":
+            raise ValueError(f"remediation is '{rem['status']}', not 'approved'")
+        if self.remediation_executor is None:
+            raise RuntimeError("remediation write-mode is entitled + approved, but NO executor "
+                               "is wired on this hub — the action is held, not applied")
+        spec = aws_remediate_apply.apply_spec(json.loads(rem.get("plan_json") or "{}"))
+        spec["account"] = account_id
+        now = self.clock()
+        try:
+            dr = self.remediation_executor(spec, dry_run=True) or {}
+            if not dr.get("ok", False):
+                state.update_remediation(account_id, remediation_id, status="failed",
+                                         applied_epoch=now, result_json=json.dumps({"dry_run": dr}))
+                return state.get_remediation(account_id, remediation_id)
+            res = self.remediation_executor(spec, dry_run=False) or {}
+        except Exception as e:                           # executor blew up -> failed, audited
+            state.update_remediation(account_id, remediation_id, status="failed",
+                                     applied_epoch=now, result_json=json.dumps({"error": str(e)}))
+            return state.get_remediation(account_id, remediation_id)
+        ok = bool(res.get("ok"))
+        state.update_remediation(
+            account_id, remediation_id, status=("applied" if ok else "failed"),
+            applied_epoch=now, result_json=json.dumps({"dry_run": dr, "apply": res}),
+            revert_json=(json.dumps(res.get("revert")) if ok and res.get("revert") else None))
+        return state.get_remediation(account_id, remediation_id)
+
+    def revert_remediation(self, account_id: str, remediation_id: str, *,
+                           workspace_id: Optional[str] = None) -> dict:
+        """Undo an applied remediation via the executor (applied → reverted), using the
+        revert spec captured at apply time."""
+        self._ensure_remediation_write(workspace_id)
+        state = self._require_state()
+        rem = state.get_remediation(account_id, remediation_id)
+        if not rem:
+            raise KeyError("no such remediation")
+        if rem["status"] != "applied":
+            raise ValueError(f"remediation is '{rem['status']}', not 'applied'")
+        if self.remediation_executor is None:
+            raise RuntimeError("no executor wired to revert")
+        now = self.clock()
+        res = self.remediation_executor(
+            {"revert": json.loads(rem.get("revert_json") or "null"), "account": account_id,
+             "fix_key": rem.get("fix_key"), "resource": rem.get("resource")}, dry_run=False) or {}
+        state.update_remediation(account_id, remediation_id, status="reverted",
+                                 reverted_epoch=now, result_json=json.dumps({"revert_result": res}))
+        return state.get_remediation(account_id, remediation_id)
+
+    def list_remediations(self, account_id: str, *, status: Optional[str] = None) -> dict:
+        rows = self.state.list_remediations(account_id, status=status) if self.state is not None else []
+        return {"remediations": rows, "write_executor_wired": self.remediation_executor is not None}
 
     def _edr_coverage_findings(self, account_id: str) -> List[dict]:
         """A synthetic WARN finding (EDR-01) for the expected-runtime workloads with no sensor

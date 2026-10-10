@@ -317,6 +317,13 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
     class OwnedSensorEntitlementReq(BaseModel):
         enabled: bool
 
+    class RemediationWriteEntitlementReq(BaseModel):
+        enabled: bool
+
+    class RemediationApproveReq(BaseModel):
+        """Attributed, justified, time-boxed approval for a cloud write (break-glass shape)."""
+        break_glass: dict                            # {actor, justification>=20, expires_epoch, ticket}
+
     class BehaviorIngestReq(BaseModel):
         cloudtrail: Optional[List[dict]] = None      # CloudTrail management-event window (UEBA baseline+recent)
         flow: Optional[List[dict]] = None            # VPC flow-log rows (new-peer / fan-out)
@@ -992,6 +999,63 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
             raise HTTPException(status_code=403, detail="admin of another workspace")
         try:
             return service.set_owned_sensor_entitlement(workspace_id, body.enabled)
+        except RuntimeError as e:
+            raise HTTPException(status_code=503, detail=str(e))
+
+    # ── remediation WRITE-MODE (opt-in, dry-run → approve → apply → revert; P2 #2) ──
+    @app.post("/accounts/{account_id}/remediation/plan")
+    def remediation_plan(account_id: str, scope: Scope = Depends(account_gate("analyst"))):
+        # Dry-run: compute applyable reversible remediations and record them 'proposed'.
+        # Read-only; proposing is advisory (not entitlement-gated).
+        r = service.propose_remediations(account_id, workspace_id=scope.workspace_id)
+        if r is None:
+            raise HTTPException(status_code=404, detail="no scan results for account")
+        return r
+
+    @app.get("/accounts/{account_id}/remediations",
+             dependencies=[Depends(account_gate("auditor"))])
+    def remediations(account_id: str, status: Optional[str] = None):
+        return service.list_remediations(account_id, status=status)
+
+    def _remediation_write(fn):
+        # shared error mapping for the write transitions
+        try:
+            return fn()
+        except PermissionError as e:                 # not entitled (opt-in off)
+            raise HTTPException(status_code=403, detail=str(e))
+        except KeyError as e:                        # no such remediation
+            raise HTTPException(status_code=404, detail=str(e))
+        except ValueError as e:                      # wrong state / bad approval
+            raise HTTPException(status_code=400, detail=str(e))
+        except RuntimeError as e:                    # executor dormant / no state store
+            raise HTTPException(status_code=503, detail=str(e))
+
+    @app.post("/accounts/{account_id}/remediation/{remediation_id}/approve")
+    def remediation_approve(account_id: str, remediation_id: str, body: RemediationApproveReq,
+                            scope: Scope = Depends(account_gate("admin"))):
+        return _remediation_write(lambda: service.approve_remediation(
+            account_id, remediation_id, workspace_id=scope.workspace_id,
+            break_glass=body.break_glass))
+
+    @app.post("/accounts/{account_id}/remediation/{remediation_id}/apply")
+    def remediation_apply(account_id: str, remediation_id: str,
+                          scope: Scope = Depends(account_gate("admin"))):
+        return _remediation_write(lambda: service.apply_remediation(
+            account_id, remediation_id, workspace_id=scope.workspace_id))
+
+    @app.post("/accounts/{account_id}/remediation/{remediation_id}/revert")
+    def remediation_revert(account_id: str, remediation_id: str,
+                           scope: Scope = Depends(account_gate("admin"))):
+        return _remediation_write(lambda: service.revert_remediation(
+            account_id, remediation_id, workspace_id=scope.workspace_id))
+
+    @app.put("/workspaces/{workspace_id}/entitlements/remediation-write")
+    def set_remediation_write_entitlement(workspace_id: str, body: RemediationWriteEntitlementReq,
+                                          scope: Scope = Depends(require("admin"))):
+        if scope.workspace_id != workspace_id and not scope.principal.is_superadmin:
+            raise HTTPException(status_code=403, detail="admin of another workspace")
+        try:
+            return service.set_remediation_write_entitlement(workspace_id, body.enabled)
         except RuntimeError as e:
             raise HTTPException(status_code=503, detail=str(e))
 

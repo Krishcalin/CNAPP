@@ -373,6 +373,7 @@ POSTGRES_DDL: List[str] = [
        workspace_id TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', slug TEXT,
        status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','suspended','archived')),
        plan TEXT, owned_sensor_enabled INTEGER NOT NULL DEFAULT 0,
+       remediation_write_enabled INTEGER NOT NULL DEFAULT 0,
        created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL)""",
     "CREATE UNIQUE INDEX IF NOT EXISTS ix_ws_slug ON workspaces(slug)",
     """CREATE TABLE IF NOT EXISTS workspace_members(
@@ -484,6 +485,18 @@ POSTGRES_DDL: List[str] = [
        last_seen_epoch BIGINT NOT NULL,
        PRIMARY KEY(account, sensor_id))""",
     "CREATE INDEX IF NOT EXISTS ix_owned_sensor_fresh ON owned_sensors(account, last_seen_epoch)",
+    # v21: remediation write-mode ledger (opt-in). BIGINT epoch twins.
+    """CREATE TABLE IF NOT EXISTS remediations(
+       account TEXT NOT NULL, remediation_id TEXT NOT NULL, workspace_id TEXT,
+       check_id TEXT, resource TEXT, action_type TEXT, fix_key TEXT, severity TEXT,
+       status TEXT NOT NULL DEFAULT 'proposed'
+         CHECK(status IN ('proposed','approved','applied','failed','reverted','skipped')),
+       plan_json TEXT, dry_run_json TEXT, result_json TEXT, revert_json TEXT,
+       approver TEXT, justification TEXT,
+       proposed_epoch BIGINT NOT NULL, approved_epoch BIGINT,
+       applied_epoch BIGINT, reverted_epoch BIGINT,
+       PRIMARY KEY(account, remediation_id))""",
+    "CREATE INDEX IF NOT EXISTS ix_remed_status ON remediations(account, status)",
     # v13: the latest scan payload per account. Twin of the sqlite DDL — see
     # aws_state.py for why this is one row per account rather than per scan.
     """CREATE TABLE IF NOT EXISTS scan_results(
@@ -506,6 +519,8 @@ POSTGRES_ALTERS: List[str] = [
     "ALTER TABLE sast_findings ADD COLUMN IF NOT EXISTS code_reachable INTEGER",
     # v20: opt-in owned-sensor SKU entitlement on an existing workspaces table.
     "ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS owned_sensor_enabled INTEGER NOT NULL DEFAULT 0",
+    # v21: opt-in remediation write-mode entitlement on an existing workspaces table.
+    "ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS remediation_write_enabled INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE workspace_members DROP CONSTRAINT IF EXISTS "
     "workspace_members_role_check",
     "ALTER TABLE workspace_members ADD CONSTRAINT workspace_members_role_check "
@@ -624,6 +639,16 @@ def sqlite_needs_owned_sensor_entitlement(conn) -> bool:
         return False                       # table not created yet; DDL covers it
     cols = {r[1] for r in conn.execute("PRAGMA table_info(workspaces)").fetchall()}
     return "owned_sensor_enabled" not in cols
+
+
+def sqlite_needs_remediation_write_entitlement(conn) -> bool:
+    """True when workspaces exists but lacks the v21 remediation_write_enabled column."""
+    row = conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='workspaces'").fetchone()
+    if not row:
+        return False
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(workspaces)").fetchall()}
+    return "remediation_write_enabled" not in cols
 
 
 # Per-account advisory lock replacing sqlite's whole-DB BEGIN IMMEDIATE (different

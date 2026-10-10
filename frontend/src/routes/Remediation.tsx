@@ -1,4 +1,5 @@
-import { Wrench, Scissors, Star } from 'lucide-react'
+import { useState } from 'react'
+import { Wrench, Scissors, Star, ShieldCheck, Play, Undo2, PlusCircle, Lock } from 'lucide-react'
 import { useScope } from '../state/scope'
 import { useFetch } from '../lib/useFetch'
 import { api } from '../api/client'
@@ -6,9 +7,128 @@ import { Card, Loader, ErrorNote, Empty, Chip, CopyField } from '../components/u
 import { SeverityChip } from '../components/paths'
 import { FindingDetail } from '../components/FindingDetail'
 import { useDeepLinkPanel } from '../lib/deeplink'
-import type { ChokePoint, FindingCatalogEntry } from '../api/types'
+import type { ChokePoint, FindingCatalogEntry, Remediation as Remed } from '../api/types'
 
 const firstSentence = (s: string) => { const m = (s || '').match(/^.*?[.](?:\s|$)/); return m ? m[0].trim() : s }
+
+const REM_STATUS: Record<string, { fg: string; bg: string }> = {
+  proposed: { fg: 'var(--ink2)', bg: 'var(--panel2)' },
+  approved: { fg: 'var(--info)', bg: 'var(--panel2)' },
+  applied: { fg: 'var(--low)', bg: 'var(--lowbg)' },
+  failed: { fg: 'var(--crit)', bg: 'var(--critbg)' },
+  reverted: { fg: 'var(--med)', bg: 'var(--medbg)' },
+  skipped: { fg: 'var(--ink3)', bg: 'var(--panel2)' },
+}
+
+// Opt-in, dry-run → approve → apply → revert, over the reversible-action allow-list.
+function WriteModeLedger({ scope }: { scope: string }) {
+  const [tick, setTick] = useState(0)
+  const { data, loading, error } = useFetch(() => api.remediations(scope), [scope, tick])
+  const [busy, setBusy] = useState<string | null>(null)
+  const [msg, setMsg] = useState<string | null>(null)
+  const [form, setForm] = useState<{ rid: string; actor: string; justification: string; ticket: string } | null>(null)
+  const refresh = () => setTick((t) => t + 1)
+
+  async function run(label: string, p: Promise<unknown>) {
+    setBusy(label); setMsg(null)
+    try { await p; refresh() } catch (e) { setMsg(e instanceof Error ? e.message : String(e)) }
+    finally { setBusy(null) }
+  }
+
+  if (loading) return <Loader />
+  if (error) return <ErrorNote msg={error} />
+  const rows = data?.remediations ?? []
+  const wired = data?.write_executor_wired
+
+  return (
+    <div className="mt-8">
+      <h2 className="text-sm font-bold text-ink mb-1 flex items-center gap-1.5">
+        <ShieldCheck size={15} /> Write-mode remediation ledger
+        <span className="ml-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide"
+              style={{ color: 'var(--med)', background: 'var(--medbg)' }}>opt-in</span>
+      </h2>
+      <p className="text-ink2 text-xs mb-3 max-w-3xl">
+        Apply a scoped set of <b>reversible</b> fixes directly. Off by default and crosses the read-only
+        charter, so every action is dry-run first, needs an attributed, justified, time-boxed approval,
+        and runs through a separate scoped role — never the read-only scanner role.
+        {wired === false && <span className="text-ink3"> No write executor is wired on this hub, so approved actions are held, not applied.</span>}
+      </p>
+
+      <div className="flex items-center gap-2 mb-3">
+        <button onClick={() => run('plan', api.remediationPlan(scope))}
+          disabled={busy === 'plan'}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-sm font-semibold text-ink2 hover:bg-panel2 disabled:opacity-50">
+          <PlusCircle size={14} /> Plan remediations
+        </button>
+        {msg && <span className="text-xs" style={{ color: 'var(--crit)' }}>{msg}</span>}
+      </div>
+
+      {rows.length === 0 ? (
+        <Card><Empty icon={<Wrench size={22} />}>No proposed remediations yet. Plan remediations to populate the ledger from the current findings.</Empty></Card>
+      ) : (
+        <div className="flex flex-col gap-2">
+          {rows.map((r: Remed) => {
+            const s = REM_STATUS[r.status] ?? REM_STATUS.proposed
+            return (
+              <Card key={r.remediation_id} className="p-4 flex flex-col gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide" style={{ color: s.fg, background: s.bg }}>{r.status}</span>
+                  {r.severity && <SeverityChip sev={r.severity} />}
+                  <span className="font-mono text-sm font-bold text-ink">{r.check_id}</span>
+                  <Chip mono>{r.fix_key}</Chip>
+                  <span className="font-mono text-[11px] text-ink3 truncate flex-1 min-w-0">{r.resource}</span>
+                </div>
+                {r.approver && (
+                  <div className="text-[11px] text-ink3">approved by <b className="text-ink2">{r.approver}</b>{r.justification ? ` — ${r.justification}` : ''}</div>
+                )}
+                <div className="flex items-center gap-2">
+                  {r.status === 'proposed' && (
+                    <button onClick={() => setForm({ rid: r.remediation_id, actor: '', justification: '', ticket: '' })}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1 text-xs font-semibold text-ink2 hover:bg-panel2">
+                      <Lock size={12} /> Approve…
+                    </button>
+                  )}
+                  {r.status === 'approved' && (
+                    <button onClick={() => run(r.remediation_id, api.applyRemediation(scope, r.remediation_id))}
+                      disabled={busy === r.remediation_id}
+                      className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold disabled:opacity-50"
+                      style={{ color: 'var(--crit)', background: 'var(--critbg)' }}>
+                      <Play size={12} /> Apply
+                    </button>
+                  )}
+                  {r.status === 'applied' && (
+                    <button onClick={() => run(r.remediation_id, api.revertRemediation(scope, r.remediation_id))}
+                      disabled={busy === r.remediation_id}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1 text-xs font-semibold text-ink2 hover:bg-panel2 disabled:opacity-50">
+                      <Undo2 size={12} /> Revert
+                    </button>
+                  )}
+                </div>
+                {form && form.rid === r.remediation_id && (
+                  <div className="rounded-lg bg-panel2 p-3 flex flex-col gap-2">
+                    <div className="text-[11px] text-ink3">An approval is attributed, justified (≥20 chars) and time-boxed — it is audited in the ledger.</div>
+                    <input value={form.actor} onChange={(e) => setForm({ ...form, actor: e.target.value })} placeholder="your identity (e.g. alice@corp)"
+                      className="rounded-lg border border-line bg-panel px-2.5 py-1 text-xs text-ink focus:outline-none focus:border-accent" />
+                    <input value={form.justification} onChange={(e) => setForm({ ...form, justification: e.target.value })} placeholder="justification (≥20 chars)"
+                      className="rounded-lg border border-line bg-panel px-2.5 py-1 text-xs text-ink focus:outline-none focus:border-accent" />
+                    <input value={form.ticket} onChange={(e) => setForm({ ...form, ticket: e.target.value })} placeholder="change ticket (optional)"
+                      className="rounded-lg border border-line bg-panel px-2.5 py-1 text-xs text-ink focus:outline-none focus:border-accent" />
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={() => { const f = form; setForm(null); run(f.rid, api.approveRemediation(scope, f.rid, { actor: f.actor, justification: f.justification, expires_epoch: Math.floor(Date.now() / 1000) + 3600, ticket: f.ticket })) }}
+                        className="rounded-lg px-2.5 py-1 text-xs font-semibold" style={{ color: 'var(--accent)', background: 'var(--accentdim)' }}>Approve</button>
+                      <button onClick={() => setForm(null)} className="rounded-lg border border-line px-2.5 py-1 text-xs text-ink2 hover:bg-panel">Cancel</button>
+                    </div>
+                  </div>
+                )}
+              </Card>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
+}
 
 function ChokeCard({ c, dataTour }: { c: ChokePoint; dataTour?: string }) {
   return (
@@ -99,6 +219,8 @@ export function Remediation() {
           ))}
         </div>
       )}
+
+      <WriteModeLedger scope={scope} />
 
       {open && <FindingDetail e={open} onPath={false} onClose={() => setOpenId(null)} />}
     </div>

@@ -1,0 +1,8 @@
+{
+  "remediations": [
+    {"remediation_id": "rem-9f2c8a1e3b7d6540", "check_id": "EXPOSURE-02", "resource": "sg-0abc1234", "action_type": "sg_scope_ingress", "fix_key": "sg_scope_ingress", "severity": "HIGH", "status": "applied", "approver": "alice@corp", "justification": "approved per change CR-1021 to close SSH exposure from 0.0.0.0/0", "proposed_epoch": 1759900000, "approved_epoch": 1759901000, "applied_epoch": 1759902000, "reverted_epoch": null, "plan_json": null, "dry_run_json": null, "result_json": null, "revert_json": "{\"undo\": \"sg_scope_ingress\"}"},
+    {"remediation_id": "rem-3b7d6540a9c2e1f8", "check_id": "S3-01", "resource": "arn:aws:s3:::dev-analytics-data", "action_type": "s3_block_public", "fix_key": "s3_block_public", "severity": "CRITICAL", "status": "approved", "approver": "bob@corp", "justification": "public analytics bucket must be locked down per CR-1044", "proposed_epoch": 1759900000, "approved_epoch": 1759903000, "applied_epoch": null, "reverted_epoch": null, "plan_json": null, "dry_run_json": null, "result_json": null, "revert_json": null},
+    {"remediation_id": "rem-a9c2e1f8b4d7063a", "check_id": "RDS-02", "resource": "prod-db-01", "action_type": "disable_public_access", "fix_key": "disable_public_access", "severity": "HIGH", "status": "proposed", "approver": null, "justification": null, "proposed_epoch": 1759900000, "approved_epoch": null, "applied_epoch": null, "reverted_epoch": null, "plan_json": null, "dry_run_json": null, "result_json": null, "revert_json": null}
+  ],
+  "write_executor_wired": false
+}

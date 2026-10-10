@@ -90,6 +90,38 @@ export interface ExternalSurface {
   counts: ExternalSurfaceCounts
 }
 
+// Remediation write-mode (P2 #2). Mirror of the hub's remediations ledger row.
+export interface Remediation {
+  remediation_id: string
+  account?: string
+  check_id: string | null
+  resource: string | null
+  action_type: string | null
+  fix_key: string | null
+  severity: string | null
+  status: 'proposed' | 'approved' | 'applied' | 'failed' | 'reverted' | 'skipped'
+  plan_json: string | null
+  dry_run_json: string | null
+  result_json: string | null
+  revert_json: string | null
+  approver: string | null
+  justification: string | null
+  proposed_epoch: number
+  approved_epoch: number | null
+  applied_epoch: number | null
+  reverted_epoch: number | null
+}
+export interface RemediationLedger {
+  remediations: Remediation[]
+  write_executor_wired: boolean
+}
+export interface BreakGlass {
+  actor: string
+  justification: string
+  expires_epoch: number
+  ticket?: string
+}
+
 // Owned eBPF runtime sensor SKU (P2 #1). Mirror of the hub's list_sensors / org_sensors.
 export interface OwnedSensor {
   sensor_id: string
