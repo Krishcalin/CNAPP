@@ -35,7 +35,7 @@ from collections import namedtuple
 from datetime import datetime, timezone
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
-SCHEMA_VERSION = 24  # v24: aidr_decisions ledger (opt-in AI-runtime-detection verdict lane) + workspaces.aidr_ingest_enabled
+SCHEMA_VERSION = 25  # v25: custom_frameworks table (per-workspace custom-compliance builder)
 KEY_VERSION = 1
 
 # Caller-injected scan timestamp (one per run). epoch = arithmetic column,
@@ -164,6 +164,24 @@ CREATE TABLE IF NOT EXISTS custom_controls(
 -- control called "Public buckets" and neither should block the other.
 CREATE UNIQUE INDEX IF NOT EXISTS ix_cc_ws_name ON custom_controls(workspace_id, name);
 CREATE INDEX IF NOT EXISTS ix_cc_ws ON custom_controls(workspace_id);
+
+-- v25: user-authored custom compliance FRAMEWORKS (per-workspace). A framework is a named
+-- set of controls; each control references existing checks (native check_ids) and/or saved
+-- custom controls (control_ids). Evaluated at READ TIME against the account's findings — it
+-- never enters COMPLIANCE_MAP / crosswalk.json / the frozen NIST universe, and never moves a
+-- native/derived framework number. controls_json holds the control list.
+CREATE TABLE IF NOT EXISTS custom_frameworks(
+  framework_id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  version TEXT NOT NULL DEFAULT '',
+  controls_json TEXT NOT NULL DEFAULT '[]',
+  created_by TEXT,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+-- Name uniqueness is PER WORKSPACE (two tenants may each ship an "ACME Baseline").
+CREATE UNIQUE INDEX IF NOT EXISTS ix_cf_ws_name ON custom_frameworks(workspace_id, name);
+CREATE INDEX IF NOT EXISTS ix_cf_ws ON custom_frameworks(workspace_id);
 
 CREATE TABLE IF NOT EXISTS mcp_surface(
   account TEXT NOT NULL, gateway_arn TEXT NOT NULL, gateway_name TEXT,

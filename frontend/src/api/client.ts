@@ -15,7 +15,7 @@ import type {
   EdrCoverage, OrgEdrCoverage, RuntimeIncident, IncidentDetail, DataInventory, OrgDataInventory, PolicyRow,
   Application, ApplicationInput, ScorecardPack, ExternalSurface, ImageAssurance, ThreatIntelView,
   SensorFleet, RemediationLedger, Remediation, BreakGlass, AdmissionLedger,
-  AidrView, OrgAidr,
+  AidrView, OrgAidr, CustomFramework, CustomFrameworkCompliance,
 } from './types'
 import { deriveCrosswalk } from '../lib/crosswalk'
 import { computeBlastRadius, cmpId } from '../lib/blast'
@@ -622,6 +622,25 @@ const controlsApi = {
   },
 }
 
+// Custom compliance-framework builder (P2 #4c). Reads are live-or-empty (the builder is a
+// live-hub feature, like Controls/Applications — sample mode invents nothing); writes are a
+// live-only admin action and reject in sample mode.
+const customFrameworksApi = {
+  listCustomFrameworks: async (): Promise<CustomFramework[]> =>
+    SAMPLE ? [] : get<CustomFramework[]>(`${API_BASE}/compliance/custom-frameworks`),
+  accountCustomCompliance: async (id: string): Promise<CustomFrameworkCompliance> =>
+    SAMPLE ? { account: id, frameworks: [] }
+      : get<CustomFrameworkCompliance>(`${API_BASE}/accounts/${id}/compliance/custom`),
+  orgCustomCompliance: async (): Promise<CustomFrameworkCompliance> =>
+    SAMPLE ? { frameworks: [] } : get<CustomFrameworkCompliance>(`${API_BASE}/org/compliance/custom`),
+  createCustomFramework: (body: Partial<CustomFramework>): Promise<CustomFramework> =>
+    SAMPLE ? WRITE_ONLY('Framework authoring') : post(`/compliance/custom-frameworks`, body),
+  updateCustomFramework: (id: string, body: Partial<CustomFramework>): Promise<CustomFramework> =>
+    SAMPLE ? WRITE_ONLY('Framework edit') : put(`/compliance/custom-frameworks/${id}`, body),
+  deleteCustomFramework: (id: string): Promise<void> =>
+    SAMPLE ? WRITE_ONLY('Framework delete') : send<void>('DELETE', `/compliance/custom-frameworks/${id}`),
+}
+
 // ── Policies (policy-as-code; read-only). Same SAMPLE discipline as Controls, but a policy
 // evaluates over each account's graph AND its REAL finding catalog, via the parity-mirrored
 // policy.ts engine. ───────────────────────────────────────────────────────────────────────────
@@ -881,6 +900,7 @@ export const api = {
   ...sbomApi,
   ...projectsApi,
   ...controlsApi,
+  ...customFrameworksApi,
   ...policiesApi,
   ...edrApi,
   ...sensorsApi,

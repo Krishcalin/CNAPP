@@ -347,6 +347,40 @@ export interface AccountCompliance {
   min_confidence?: string | null
 }
 
+// Custom compliance-framework builder (P2 #4c). A user-authored framework = a named set of
+// controls, each pointing at existing checks (check_ids) and/or saved custom controls
+// (control_ids). Evaluated at read-time; never touches the frozen native/derived frameworks.
+export interface CustomFrameworkControl {
+  id: string
+  title: string
+  requirement?: string
+  check_ids: string[]
+  control_ids: string[]
+}
+export interface CustomFramework {
+  id: string
+  workspace_id?: string
+  name: string
+  description: string
+  version: string
+  controls: CustomFrameworkControl[]
+  warnings?: string[]       // non-fatal authoring problems surfaced with the saved object
+  created_by?: string
+  created_at?: number
+  updated_at?: number
+  source?: string
+}
+// The scorecard reuses the ComplianceFramework shape so the existing FrameworkCard renders it.
+export interface CustomFrameworkScorecard extends ComplianceFramework {
+  framework_id: string
+  name: string
+  version: string
+  failed_detail: { id: string; title: string; failing: string[] }[]
+  unmapped_controls: number
+  custom: boolean
+}
+export interface CustomFrameworkCompliance { account?: string; frameworks: CustomFrameworkScorecard[] }
+
 export interface GraphStats {
   nodes: number
   edges: number

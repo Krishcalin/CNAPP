@@ -20,6 +20,7 @@ import { CloudAccounts } from './routes/CloudAccounts'
 import { Inventory } from './routes/Inventory'
 import { Identity } from './routes/Identity'
 import { Compliance } from './routes/Compliance'
+import { CustomFrameworks } from './routes/CustomFrameworks'
 import { Remediation } from './routes/Remediation'
 import { Reports } from './routes/Reports'
 import { Settings } from './routes/Settings'
@@ -70,6 +71,7 @@ export default function App() {
               <Route path="/inventory" element={<Inventory />} />
               <Route path="/identity" element={<Identity />} />
               <Route path="/compliance" element={<Compliance />} />
+              <Route path="/frameworks" element={<CustomFrameworks />} />
               <Route path="/remediation" element={<Remediation />} />
               <Route path="/reports" element={<Reports />} />
               <Route path="/accounts" element={<CloudAccounts />} />

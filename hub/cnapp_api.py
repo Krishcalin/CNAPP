@@ -255,6 +255,22 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
         compliance: Optional[dict] = None
         enabled: Optional[bool] = None
 
+    class CustomFrameworkReq(BaseModel):
+        """A user-authored compliance framework. Each control references existing checks
+        (check_ids) and/or saved custom controls (control_ids); cnapp_customframework.validate
+        bounds + normalizes the shape at WRITE time. Evaluated at read-time only — it never
+        enters COMPLIANCE_MAP / crosswalk.json / the frozen NIST universe."""
+        name: str
+        description: str = ""
+        version: str = ""
+        controls: List[dict] = Field(default_factory=list)  # [{id?,title,requirement?,check_ids[],control_ids[]}]
+
+    class CustomFrameworkUpdateReq(BaseModel):
+        name: Optional[str] = None
+        description: Optional[str] = None
+        version: Optional[str] = None
+        controls: Optional[List[dict]] = None
+
     class ApplicationReq(BaseModel):
         """An Application (FR-2 / AD-02). Validation runs in cnapp_application at WRITE
         time against the aws_ownership.Application dataclass, so a selector that could
@@ -1286,6 +1302,75 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
                        scope: Scope = Depends(require("auditor"))):
         return service.org_compliance(min_confidence=min_confidence,
                                       workspace_id=scope.workspace_id)
+
+    # ── custom compliance frameworks (per-workspace builder; P2 #4c) ────────────
+    # A user-authored framework = a named set of controls pointing at existing checks /
+    # saved controls, scored at read-time. Reads are auditor; authoring is admin (a
+    # framework grades every account in the workspace). It never touches the frozen
+    # native/derived compliance figures.
+    def _fw_store():
+        store = getattr(service, "custom_frameworks", None)
+        if store is None:
+            raise HTTPException(status_code=501,
+                                detail="the custom-framework builder is not enabled on this deployment")
+        return store
+
+    def _fw_ws(scope) -> str:
+        if not scope.workspace_id:
+            raise HTTPException(status_code=400,
+                                detail="select a workspace before defining a framework")
+        return scope.workspace_id
+
+    @app.get("/compliance/custom-frameworks")
+    def list_custom_frameworks(scope: Scope = Depends(require("auditor"))):
+        _fw_store()
+        return service.list_custom_frameworks(workspace_id=scope.workspace_id)
+
+    @app.get("/compliance/custom-frameworks/{framework_id}")
+    def get_custom_framework(framework_id: str, scope: Scope = Depends(require("auditor"))):
+        _fw_store()
+        out = service.get_custom_framework(scope.workspace_id, framework_id)
+        if out is None:
+            raise HTTPException(status_code=404, detail="framework not found")
+        return out
+
+    @app.post("/compliance/custom-frameworks", status_code=201)
+    def create_custom_framework(body: CustomFrameworkReq, scope: Scope = Depends(require("admin"))):
+        from hub import cnapp_customframework
+        _fw_store()
+        try:
+            return service.create_custom_framework(_fw_ws(scope), body.model_dump(),
+                                                   created_by=scope.principal.subject)
+        except cnapp_customframework.FrameworkError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+    @app.put("/compliance/custom-frameworks/{framework_id}")
+    def update_custom_framework(framework_id: str, body: CustomFrameworkUpdateReq,
+                                scope: Scope = Depends(require("admin"))):
+        from hub import cnapp_customframework
+        _fw_store()
+        try:
+            out = service.update_custom_framework(_fw_ws(scope), framework_id,
+                                                  body.model_dump(exclude_none=True))
+        except cnapp_customframework.FrameworkError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        if out is None:
+            raise HTTPException(status_code=404, detail="framework not found")
+        return out
+
+    @app.delete("/compliance/custom-frameworks/{framework_id}", status_code=204)
+    def delete_custom_framework(framework_id: str, scope: Scope = Depends(require("admin"))):
+        _fw_store()
+        if not service.delete_custom_framework(_fw_ws(scope), framework_id):
+            raise HTTPException(status_code=404, detail="framework not found")
+
+    @app.get("/accounts/{account_id}/compliance/custom")
+    def account_custom_compliance(account_id: str, scope: Scope = Depends(account_gate("auditor"))):
+        return service.custom_framework_compliance(account_id, workspace_id=scope.workspace_id)
+
+    @app.get("/org/compliance/custom")
+    def org_custom_compliance(scope: Scope = Depends(require("auditor"))):
+        return service.org_custom_framework_compliance(workspace_id=scope.workspace_id)
 
     # ── connectors (admin mutate, viewer read) ────────────────────────────────
     # The connector control plane wields outbound HTTP + operator secrets, so every

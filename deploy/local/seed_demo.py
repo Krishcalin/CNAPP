@@ -462,6 +462,23 @@ def main() -> int:
     except Exception as e:
         print(f"skipped AI-detection seed: {e}")
 
+    # P2 #4c: custom-compliance builder. Author a demo framework on ws-default from real
+    # check ids, so the Frameworks screen shows a scorecard graded against live findings.
+    # Read-time only — it never touches the native/derived compliance figures.
+    try:
+        fw = svc.create_custom_framework("ws-default", {
+            "name": "ACME Baseline", "version": "1.0",
+            "description": "Example customer framework mapped to OverWatch checks.",
+            "controls": [
+                {"id": "ACME-1", "title": "No public object storage", "check_ids": ["S3-01", "S3-03"]},
+                {"id": "ACME-2", "title": "Databases encrypted + private", "check_ids": ["RDS-01", "RDS-02"]},
+                {"id": "ACME-3", "title": "No over-privileged IAM", "check_ids": ["IAM-01", "IAM-02"]},
+                {"id": "ACME-4", "title": "Compute hardened", "check_ids": ["EC2-04", "EC2-05"]}]},
+            created_by="seed")
+        print(f"seeded custom framework: {fw['name']} ({len(fw['controls'])} controls)")
+    except Exception as e:
+        print(f"skipped custom-framework seed: {e}")
+
     _seed_detections(svc, graphs)
     _seed_behavior(svc)
 

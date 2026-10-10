@@ -43,6 +43,7 @@ from engine import aws_dspm
 from engine import aws_dspm_content
 from engine import aws_aidr_lane
 from engine import aws_ingest_aidr
+from engine import aws_customframework
 from engine import aws_edr
 from engine import aws_sensor
 from engine import aws_remediate_apply
@@ -270,6 +271,7 @@ class PlatformService:
                  projects: Optional[List[dict]] = None,
                  controls: Optional[List[dict]] = None,
                  custom_controls=None,
+                 custom_frameworks=None,
                  applications=None,
                  policies: Optional[List[dict]] = None,
                  registry_connectors: Optional[List[dict]] = None,
@@ -365,6 +367,7 @@ class PlatformService:
         # Authored controls keep the SAME display-only discipline: WARN, never FAIL, so a
         # customer's own query can never move the posture score it is being compared on.
         self.custom_controls = custom_controls
+        self.custom_frameworks = custom_frameworks
         # The FR-2 application registry (schema v17). Optional for the same
         # reason custom_controls is: an offline or single-account deployment has
         # no workspace store to scope it to, and the routes 501 rather than
@@ -1390,6 +1393,86 @@ class PlatformService:
                         "match_count": slot["count"], "accounts_matched": slot["accounts"],
                         "status": "WARN" if slot["count"] else "PASS"})
         return out
+
+    # ── custom compliance frameworks (per-workspace builder; P2 #4c) ────────────
+    # A user-authored framework is a NEW, read-time artifact: its controls reference
+    # existing checks / saved controls, and it is scored against the account's findings.
+    # It never enters COMPLIANCE_MAP / crosswalk.json / the frozen NIST universe, so no
+    # native or derived framework number moves.
+    def _failing_check_ids(self, account_id: str) -> set:
+        """check_ids of the account's findings that are currently FAIL or WARN (including the
+        read-time control / EDR / DSPM / SAST / policy overlays). A custom-framework control
+        that references any of these is failing."""
+        cat = self.get_finding_catalog(account_id)
+        return {str(e.get("check_id")) for e in cat
+                if e.get("check_id") and str(e.get("status") or "").upper() in ("FAIL", "WARN")}
+
+    def _known_check_ids(self) -> set:
+        try:
+            from engine.aws_live_scanner import CHECK_SEVERITY
+            return set(CHECK_SEVERITY)
+        except Exception:
+            return set()
+
+    def _framework_warnings(self, fw: dict, workspace_id: Optional[str]) -> List[str]:
+        known_controls = {str(c.get("id")) for c in self._all_controls(workspace_id)}
+        return aws_customframework.warnings(fw, self._known_check_ids(), known_controls)
+
+    def list_custom_frameworks(self, *, workspace_id: Optional[str]) -> List[dict]:
+        """The workspace's authored framework definitions, each with non-fatal authoring
+        warnings (controls that reference an unknown check/control). Read-only."""
+        if self.custom_frameworks is None:
+            return []
+        return [{**fw, "warnings": self._framework_warnings(fw, workspace_id)}
+                for fw in self.custom_frameworks.list(workspace_id)]
+
+    def get_custom_framework(self, workspace_id: Optional[str], framework_id: str) -> Optional[dict]:
+        if self.custom_frameworks is None:
+            return None
+        fw = self.custom_frameworks.get(workspace_id, framework_id)
+        return {**fw, "warnings": self._framework_warnings(fw, workspace_id)} if fw else None
+
+    def create_custom_framework(self, workspace_id: str, body: dict, *, created_by: str = "") -> dict:
+        if self.custom_frameworks is None:
+            raise RuntimeError("the custom-framework builder is not enabled on this deployment")
+        fw = self.custom_frameworks.create(workspace_id, body, created_by=created_by)
+        return {**fw, "warnings": self._framework_warnings(fw, workspace_id)}
+
+    def update_custom_framework(self, workspace_id: str, framework_id: str, body: dict) -> Optional[dict]:
+        if self.custom_frameworks is None:
+            raise RuntimeError("the custom-framework builder is not enabled on this deployment")
+        fw = self.custom_frameworks.update(workspace_id, framework_id, body)
+        return {**fw, "warnings": self._framework_warnings(fw, workspace_id)} if fw else None
+
+    def delete_custom_framework(self, workspace_id: str, framework_id: str) -> bool:
+        return bool(self.custom_frameworks and self.custom_frameworks.delete(workspace_id, framework_id))
+
+    def custom_framework_compliance(self, account_id: str, *, workspace_id: Optional[str] = None) -> dict:
+        """Score every custom framework in the account's workspace against the account's
+        current findings. Read-time + fail-safe; emitted under its own key (never merged into
+        the native/derived compliance payload)."""
+        ws = workspace_id
+        if ws is None and getattr(self, "workspaces", None) is not None:
+            try:
+                ws = self.workspaces.workspace_of_account(account_id)
+            except Exception:
+                ws = None
+        frameworks = self.custom_frameworks.list(ws) if self.custom_frameworks is not None else []
+        failing = self._failing_check_ids(account_id) if frameworks else set()
+        return {"account": account_id,
+                "frameworks": [aws_customframework.evaluate(fw, failing) for fw in frameworks]}
+
+    def org_custom_framework_compliance(self, *, workspace_id: Optional[str] = None) -> dict:
+        """Org roll-up: each custom framework scored against the UNION of failing checks over
+        the workspace's active accounts (a control fails for the org if it fails anywhere)."""
+        frameworks = self.custom_frameworks.list(workspace_id) if self.custom_frameworks is not None else []
+        if not frameworks:
+            return {"frameworks": []}
+        failing: set = set()
+        for a in self.registry.list_accounts(onboarding_status="active",
+                                             workspace_id=self._scoped_ws(workspace_id)):
+            failing |= self._failing_check_ids(a["account_id"])
+        return {"frameworks": [aws_customframework.evaluate(fw, failing) for fw in frameworks]}
 
     # ── Policies (policy-as-code; read-only, display-only) ──────────────────────
     def _policies_for_account(self, account_id: str) -> List[dict]:

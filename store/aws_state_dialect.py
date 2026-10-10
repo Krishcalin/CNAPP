@@ -212,6 +212,19 @@ POSTGRES_DDL: List[str] = [
        created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL)""",
     """CREATE UNIQUE INDEX IF NOT EXISTS ix_cc_ws_name ON custom_controls(workspace_id, name)""",
     """CREATE INDEX IF NOT EXISTS ix_cc_ws ON custom_controls(workspace_id)""",
+    # v25: user-authored custom compliance frameworks (per-workspace). sqlite twin in
+    # aws_state._DDL. Evaluated at read-time; never enters COMPLIANCE_MAP / crosswalk.
+    """CREATE TABLE IF NOT EXISTS custom_frameworks(
+       framework_id TEXT PRIMARY KEY,
+       workspace_id TEXT NOT NULL,
+       name TEXT NOT NULL,
+       description TEXT NOT NULL DEFAULT '',
+       version TEXT NOT NULL DEFAULT '',
+       controls_json TEXT NOT NULL DEFAULT '[]',
+       created_by TEXT,
+       created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL)""",
+    """CREATE UNIQUE INDEX IF NOT EXISTS ix_cf_ws_name ON custom_frameworks(workspace_id, name)""",
+    """CREATE INDEX IF NOT EXISTS ix_cf_ws ON custom_frameworks(workspace_id)""",
     # sqlite twin in aws_state._DDL. Only diff: the *_epoch columns are BIGINT.
     """CREATE TABLE IF NOT EXISTS mcp_surface(
        account TEXT NOT NULL, gateway_arn TEXT NOT NULL, gateway_name TEXT,

@@ -4,7 +4,7 @@ import {
   ShieldCheck, Wrench, FileText, Cloud, Settings2, PackageCheck,
   Globe, Database, Container, BrainCircuit, UserRoundMinus, FolderKanban, Terminal, Radar,
   Server, ShieldUser, LayoutGrid, ClipboardCheck, AppWindow, Share2,
-  Swords, ShieldHalf, ShieldPlus, Target, BadgeCheck, Crosshair, Cpu, Webhook,
+  Swords, ShieldHalf, ShieldPlus, Target, BadgeCheck, Crosshair, Cpu, Webhook, ListChecks,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -43,6 +43,9 @@ export const NAV_GROUPS: NavGroup[] = [
       // Scorecards sits beside Projects: both answer "whose is this".
       { to: '/scorecards', label: 'Scorecards', icon: ClipboardCheck },
       { to: '/compliance', label: 'Compliance', icon: ShieldCheck },
+      // Build your own framework from existing checks/controls (per-workspace) and grade
+      // against it — alongside Compliance, which shows the shipped native/derived frameworks.
+      { to: '/frameworks', label: 'Frameworks', icon: ListChecks },
       { to: '/supply-chain', label: 'Supply Chain', icon: PackageCheck },
       { to: '/coverage', label: 'Coverage', icon: ScanSearch },
     ],
