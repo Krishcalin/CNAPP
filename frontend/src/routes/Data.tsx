@@ -1,5 +1,5 @@
 import { Link } from 'react-router'
-import { Database, Lock, LockOpen, Globe, Users, ShieldAlert, ArrowRight } from 'lucide-react'
+import { Database, Lock, LockOpen, Globe, Users, ShieldAlert, ArrowRight, FileSearch } from 'lucide-react'
 import { useScope, isOrgScope } from '../state/scope'
 import { useFetch } from '../lib/useFetch'
 import { api } from '../api/client'
@@ -29,9 +29,24 @@ function Stat({ label, value, tone }: { label: string; value: string | number; t
   )
 }
 
+// content-verified badge: the opt-in deep-content sampler read object bytes and CONFIRMED
+// these data classes (vs. merely tag/Macie-inferred). Carries the sample size + confidence.
+function ContentBadge({ s }: { s: DataStore }) {
+  if (!s.content_confirmed) return null
+  const c = s.content
+  const title = c ? `content-verified — ${c.sampled} object(s) sampled, ${c.confidence} confidence` : 'content-verified'
+  return (
+    <span className="rounded px-1.5 py-0.5 text-[11px] font-bold inline-flex items-center gap-1"
+      style={{ color: 'var(--ok)', background: 'var(--panel2)' }} title={title}>
+      <FileSearch size={11} /> verified
+    </span>
+  )
+}
+
 function StoreRow({ s }: { s: DataStore }) {
   const M = nodeMeta(s.kind)
   const Icon = M.icon
+  const hits = s.content?.hits ?? []
   return (
     <div className="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-panel2 transition-colors">
       <span className="h-7 w-7 rounded-lg grid place-items-center shrink-0" style={{ background: 'var(--panel2)', color: M.tone }}><Icon size={14} /></span>
@@ -40,8 +55,20 @@ function StoreRow({ s }: { s: DataStore }) {
           {s.label}
           {s.data_types.map((t) => <TypeChip key={t} t={t} />)}
           {!s.data_types.length && <span className="text-[11px] text-ink3 italic">unclassified type</span>}
+          <ContentBadge s={s} />
         </div>
         <div className="font-mono text-[11px] text-ink3 truncate">{s.node_id}</div>
+        {hits.length > 0 && (
+          <div className="flex flex-wrap gap-1 mt-1">
+            {hits.map((h) => (
+              <span key={h.data_class} className="rounded px-1.5 py-0.5 text-[10px] font-semibold text-ink3"
+                style={{ background: 'var(--panel2)' }}
+                title={h.example ? `e.g. ${h.example} (redacted)` : undefined}>
+                {h.data_class} · {h.count}
+              </span>
+            ))}
+          </div>
+        )}
       </div>
       <span className="text-ink3" title={s.encrypted ? 'encrypted at rest' : 'NOT encrypted'}>
         {s.encrypted ? <Lock size={13} /> : <LockOpen size={13} style={{ color: 'var(--crit)' }} />}
@@ -97,11 +124,12 @@ function OrgData({ data }: { data: OrgDataInventory }) {
 function AccountData({ inv }: { inv: DataInventory }) {
   return (
     <div className="flex flex-col gap-4">
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      <div className={`grid grid-cols-2 gap-3 ${inv.content_sampled ? 'sm:grid-cols-5' : 'sm:grid-cols-4'}`}>
         <Stat label="Sensitive stores" value={inv.total} tone="var(--gold)" />
         <Stat label="Exposed" value={inv.exposed} tone={inv.exposed ? 'var(--crit)' : 'var(--ok)'} />
         <Stat label="Unencrypted" value={inv.unencrypted} tone={inv.unencrypted ? 'var(--high)' : 'var(--ok)'} />
         <Stat label="Classification gaps" value={inv.classification_gaps.length} tone={inv.classification_gaps.length ? 'var(--gold)' : 'var(--ok)'} />
+        {inv.content_sampled ? <Stat label="Content-verified" value={inv.content_sampled} tone="var(--ok)" /> : null}
       </div>
 
       {Object.keys(inv.by_type).length > 0 && (
@@ -125,7 +153,7 @@ function AccountData({ inv }: { inv: DataInventory }) {
       {inv.classification_gaps.length > 0 && (
         <Card className="p-4">
           <div className="text-xs font-bold uppercase tracking-wide text-ink3 mb-2 flex items-center gap-1.5"><ShieldAlert size={13} /> Classification gaps — sensitive stores with unknown data type</div>
-          <p className="text-xs text-ink3 mb-2">Enable Amazon Macie sensitive-data discovery (or tag the store) so its regulated-data type is known. A byte-level content scan is deferred to the EBS filesystem parse.</p>
+          <p className="text-xs text-ink3 mb-2">Enable Amazon Macie sensitive-data discovery (or tag the store) so its regulated-data type is known — or run the opt-in deep-content DSPM sampler to confirm the data classes from object content.</p>
           <div className="flex flex-col divide-y divide-line/60">{inv.classification_gaps.map((s) => <StoreRow key={s.node_id} s={s} />)}</div>
         </Card>
       )}
@@ -154,7 +182,7 @@ export function Data() {
         <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2">
           <Database size={22} className="text-accent" /> Data Security
         </h1>
-        <p className="text-ink2 text-sm mt-1 max-w-3xl">Your sensitive-data inventory (DSPM) — which stores hold regulated data (PII / PCI / PHI), which are exposed or unencrypted, and who can read them — classified agentlessly from Amazon Macie + data-classification tags. <Link to="/query" className="text-accent font-semibold inline-flex items-center gap-0.5">Query it <ArrowRight size={12} /></Link></p>
+        <p className="text-ink2 text-sm mt-1 max-w-3xl">Your sensitive-data inventory (DSPM) — which stores hold regulated data (PII / PCI / PHI), which are exposed or unencrypted, and who can read them — classified agentlessly from Amazon Macie + data-classification tags, with stores the opt-in deep-content sampler has confirmed from object bytes marked <span className="font-semibold text-ok">verified</span>. <Link to="/query" className="text-accent font-semibold inline-flex items-center gap-0.5">Query it <ArrowRight size={12} /></Link></p>
       </div>
       {data.org ? <OrgData data={data.org} /> : data.inv && <AccountData inv={data.inv} />}
     </div>

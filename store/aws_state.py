@@ -35,7 +35,7 @@ from collections import namedtuple
 from datetime import datetime, timezone
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
-SCHEMA_VERSION = 22  # v22: admission_decisions ledger (opt-in webhook) + workspaces.admission_webhook_enabled
+SCHEMA_VERSION = 23  # v23: dspm_content ledger (opt-in deep-content DSPM) + workspaces.deep_dspm_enabled
 KEY_VERSION = 1
 
 # Caller-injected scan timestamp (one per run). epoch = arithmetic column,
@@ -380,6 +380,9 @@ CREATE TABLE IF NOT EXISTS workspaces(
   remediation_write_enabled INTEGER NOT NULL DEFAULT 0,
   -- v22: opt-in entitlement for the K8s admission webhook (in-cluster component; 0=off).
   admission_webhook_enabled INTEGER NOT NULL DEFAULT 0,
+  -- v23: opt-in entitlement for DEEP-CONTENT DSPM (a scoped sampler reads object bytes;
+  -- crosses the read-only charter, so 0=off unless a workspace admin enables it).
+  deep_dspm_enabled INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 CREATE UNIQUE INDEX IF NOT EXISTS ix_ws_slug ON workspaces(slug);
 
@@ -573,6 +576,19 @@ CREATE TABLE IF NOT EXISTS admission_decisions(
   namespace TEXT, kind TEXT, name TEXT, decision TEXT NOT NULL, policy_mode TEXT,
   reasons_json TEXT NOT NULL DEFAULT '[]', decided_epoch INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS ix_admission_recent ON admission_decisions(cluster, decided_epoch);
+
+-- v23: deep-content DSPM classifications (opt-in). One row per sampled datastore. The
+-- scoped sampler reads object bytes, classifies them LOCALLY (engine.aws_dspm_content),
+-- and pushes only the RESULT here — data types, per-class hit counts, and a REDACTED
+-- example. Raw object content never reaches the hub. Overlays the tag/Macie inventory so
+-- a bucket shows CONFIRMED (content-sampled) data classes, not merely tagged ones.
+CREATE TABLE IF NOT EXISTS dspm_content(
+  account TEXT NOT NULL, resource TEXT NOT NULL, workspace_id TEXT, node_id TEXT,
+  sampled INTEGER NOT NULL DEFAULT 0, confidence TEXT,
+  data_types_json TEXT NOT NULL DEFAULT '[]', hits_json TEXT NOT NULL DEFAULT '[]',
+  first_seen_epoch INTEGER NOT NULL, last_seen_epoch INTEGER NOT NULL,
+  PRIMARY KEY(account, resource));
+CREATE INDEX IF NOT EXISTS ix_dspm_content_fresh ON dspm_content(account, last_seen_epoch);
 
 -- v13: the LATEST scan payload per account.
 --
@@ -1630,6 +1646,43 @@ class StateStore:
         for r in self._be.query_all(" ".join(sql), tuple(params)):
             d = dict(r)
             d["reasons"] = _load_json_list(d.pop("reasons_json", None))
+            rows.append(d)
+        return rows
+
+    # ── deep-content DSPM classifications (opt-in, v23) ──────────────────────────
+    _DSPM_CONTENT_COLS = ["account", "resource", "workspace_id", "node_id", "sampled",
+                          "confidence", "data_types_json", "hits_json",
+                          "first_seen_epoch", "last_seen_epoch"]
+
+    def upsert_dspm_content(self, account: str, resource: str, fields: Dict,
+                            epoch: int) -> None:
+        """Record one datastore's content classification (PK = account + resource). A
+        re-sample overwrites the classification and bumps ``last_seen_epoch`` while
+        ``first_seen_epoch`` keeps its MIN, so the asset ages like the owned-sensor fleet."""
+        first = int(epoch)
+        existing = self._be.query_one(
+            "SELECT first_seen_epoch FROM dspm_content WHERE account=? AND resource=?",
+            (account, resource))
+        if existing and dict(existing).get("first_seen_epoch") is not None:
+            first = min(first, int(dict(existing)["first_seen_epoch"]))
+        self._be.upsert(
+            "dspm_content", self._DSPM_CONTENT_COLS, ["account", "resource"],
+            self._DSPM_CONTENT_COLS[2:],
+            (account, resource, fields.get("workspace_id"), fields.get("node_id"),
+             int(fields.get("sampled") or 0), fields.get("confidence"),
+             json.dumps(fields.get("data_types") or []),
+             json.dumps(fields.get("hits") or []), first, int(epoch)))
+
+    def list_dspm_content(self, account: str, *, limit: int = 100000) -> List[Dict]:
+        """Content classifications for an account, newest-sample first. The JSON columns
+        are decoded back to ``data_types`` (list) and ``hits`` (list of dicts)."""
+        rows = []
+        for r in self._be.query_all(
+                "SELECT * FROM dspm_content WHERE account=? "
+                "ORDER BY last_seen_epoch DESC LIMIT ?", (account, int(limit))):
+            d = dict(r)
+            d["data_types"] = _load_json_list(d.pop("data_types_json", None))
+            d["hits"] = _load_json_list(d.pop("hits_json", None))
             rows.append(d)
         return rows
 

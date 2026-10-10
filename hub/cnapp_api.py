@@ -332,6 +332,14 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
         review: dict                                 # the raw AdmissionReview (request.object is the pod/workload)
         policy: Optional[dict] = None                # optional per-call policy override
 
+    class DeepDspmEntitlementReq(BaseModel):
+        enabled: bool
+
+    class DspmContentReq(BaseModel):
+        """Deep-content DSPM push: per-datastore CLASSIFICATIONS the scoped sampler produced
+        LOCALLY (data classes + counts + a redacted example). Raw content never appears here."""
+        classifications: List[dict]                  # [{resource, node_id?, data_types, hits, confidence, sampled}]
+
     class BehaviorIngestReq(BaseModel):
         cloudtrail: Optional[List[dict]] = None      # CloudTrail management-event window (UEBA baseline+recent)
         flow: Optional[List[dict]] = None            # VPC flow-log rows (new-peer / fan-out)
@@ -1128,6 +1136,35 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
     @app.get("/org/data/inventory")
     def org_data_inventory(scope: Scope = Depends(require("auditor"))):
         return service.org_data_inventory(workspace_id=scope.workspace_id)
+
+    # ── deep-content DSPM (opt-in scoped sampler; P2 #4a) ────────────────────────
+    @app.post("/accounts/{account_id}/dspm/content")
+    def dspm_content_ingest(account_id: str, body: DspmContentReq,
+                            scope: Scope = Depends(account_gate("ingest"))):
+        # The scoped sampler (machine 'ingest' tier) read object bytes, classified them
+        # LOCALLY, and pushes the sanitized per-datastore classifications. SKU-gated (403 if
+        # off). The hub stores the result only — never raw content.
+        try:
+            return service.ingest_dspm_content(account_id, workspace_id=scope.workspace_id,
+                                                classifications=body.classifications)
+        except PermissionError as e:
+            raise HTTPException(status_code=403, detail=str(e))
+        except RuntimeError as e:
+            raise HTTPException(status_code=503, detail=str(e))
+
+    @app.get("/accounts/{account_id}/dspm/content", dependencies=[Depends(account_gate("auditor"))])
+    def dspm_content_list(account_id: str):
+        return service.list_dspm_content(account_id)
+
+    @app.put("/workspaces/{workspace_id}/entitlements/deep-dspm")
+    def set_deep_dspm_entitlement(workspace_id: str, body: DeepDspmEntitlementReq,
+                                  scope: Scope = Depends(require("admin"))):
+        if scope.workspace_id != workspace_id and not scope.principal.is_superadmin:
+            raise HTTPException(status_code=403, detail="admin of another workspace")
+        try:
+            return service.set_deep_dspm_entitlement(workspace_id, body.enabled)
+        except RuntimeError as e:
+            raise HTTPException(status_code=503, detail=str(e))
 
     # ── Patch Management: SSM Patch Manager compliance (read-only) ───────────────
     @app.get("/accounts/{account_id}/patch", dependencies=[Depends(account_gate("auditor"))])

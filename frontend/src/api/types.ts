@@ -709,12 +709,29 @@ export interface DataStore {
   label: string
   data_types: string[]      // PII | PCI | PHI | FINANCIAL | SECRET | AI
   sensitivity_tier: string  // restricted | confidential | internal | ''
-  classifier: string        // macie-auto | tag | secret | unclassified
+  classifier: string        // macie-auto | tag | secret | unclassified | content-sample
   public: boolean
   encrypted: boolean
   reachable_from_internet: boolean
   reader_count: number
   exposure_rank: number
+  // deep-content DSPM overlay (opt-in sampler): present only on content-sampled stores
+  content_confirmed?: boolean
+  content?: DataContentClassification
+}
+// one datastore's deep-content classification (the sampler read bytes, classified LOCALLY,
+// pushed only this result — data classes + counts + a REDACTED example, never raw content).
+export interface DataContentHit {
+  data_class: string        // us-ssn | credit-card | email | aws-access-key | ...
+  data_type: string | null  // PII | PCI | PHI | FINANCIAL | SECRET
+  count: number
+  example: string | null    // redacted token (last 4 / masked local-part), never the raw value
+}
+export interface DataContentClassification {
+  sampled: number
+  confidence: string        // none | medium | high
+  data_types: string[]
+  hits: DataContentHit[]
 }
 export interface DataInventory {
   total: number
@@ -724,6 +741,7 @@ export interface DataInventory {
   by_tier: Record<string, number>
   stores: DataStore[]
   classification_gaps: DataStore[]
+  content_sampled?: number  // how many stores carry a deep-content overlay (opt-in)
 }
 export interface OrgDataInventory {
   overall: { total: number; exposed: number; unencrypted: number }

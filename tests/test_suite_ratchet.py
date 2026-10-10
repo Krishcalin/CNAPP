@@ -177,6 +177,7 @@ FLOORS = {
     "test_declared_truncation.py": 12,
     "test_deepplane.py": 44,
     "test_dspm.py": 12,
+    "test_dspm_content.py": 16,
     "test_dspm_surfaces.py": 5,
     "test_easm.py": 19,
     "test_ed25519.py": 8,

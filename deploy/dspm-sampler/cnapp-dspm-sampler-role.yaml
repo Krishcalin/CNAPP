@@ -1,0 +1,76 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  OverWatch Deep-content DSPM Sampler role (OPT-IN). SEPARATE from the read-only scanner
+  role: this is the ONLY role that reads OBJECT CONTENT, and it grants ONLY sampled
+  s3:GetObject (+ the ListBucket needed to pick a sample) — no config reads, no writes,
+  nothing else. Reading object bytes crosses the product's read-only charter, so deploy this
+  ONLY if you have enabled deep-content DSPM for a workspace. The agentless default product
+  never assumes this role. The sampler classifies bytes LOCALLY and pushes only the
+  CLASSIFICATION (data classes + counts + a redacted example) to the hub — never raw content.
+
+Parameters:
+  SamplerPrincipalArn:
+    Type: String
+    Description: >-
+      The principal that runs the sampler and may assume this role (e.g. the sampler's
+      ECS task role or EC2 instance role). Distinct from the OverWatch hub role.
+  ExternalId:
+    Type: String
+    NoEcho: true
+    Description: The server-generated ExternalId (confused-deputy guard); distinct from the scanner role's.
+  SampledBucketTagKey:
+    Type: String
+    Default: "dspm:sample"
+    Description: >-
+      Only buckets tagged with this key = 'true' are in scope for content sampling. Tag the
+      specific stores you want byte-level confirmation on; everything else stays metadata-only.
+
+Resources:
+  CnappDspmSamplerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: CnappDspmSamplerRole
+      Description: >-
+        Narrowly-scoped CONTENT-READ role for OverWatch opt-in deep-content DSPM. Sampled
+        object reads only — no config reads, no writes. Assumed under an ExternalId condition,
+        only when deep-content DSPM is enabled and the store is tagged in scope.
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { AWS: !Ref SamplerPrincipalArn }
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: { "sts:ExternalId": !Ref ExternalId }
+      Policies:
+        - PolicyName: CnappDspmSamplerReadAllowList
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # Enumerate objects to build a representative sample. Scoped to buckets the
+              # operator tagged in-scope; an untagged bucket is never listed or read.
+              - Sid: ListSampledBuckets
+                Effect: Allow
+                Action:
+                  - s3:ListBucket
+                  - s3:GetBucketLocation
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    aws:ResourceTag/${SampledBucketTagKey}: "true"
+              # Read object BYTES — the one action that crosses the charter. Sampled only:
+              # the sampler reads a bounded number of objects, classifies LOCALLY, and
+              # discards the bytes. Scoped to the tagged, in-scope buckets.
+              - Sid: ReadSampledObjects
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    s3:ExistingObjectTag/${SampledBucketTagKey}: "true"
+
+Outputs:
+  DspmSamplerRoleArn:
+    Value: !GetAtt CnappDspmSamplerRole.Arn
+    Description: Wire this as the role the deep-content sampler assumes (never CnappScannerRole).

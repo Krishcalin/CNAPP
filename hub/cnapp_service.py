@@ -40,6 +40,7 @@ from engine import aws_ingest
 from engine import aws_cdr
 from engine import aws_cdr_incident
 from engine import aws_dspm
+from engine import aws_dspm_content
 from engine import aws_edr
 from engine import aws_sensor
 from engine import aws_remediate_apply
@@ -2798,7 +2799,14 @@ class PlatformService:
         if gd is None:
             return None
         g = aws_graph.SecurityGraph.from_dict(gd)
-        return aws_dspm.compute_inventory(g, account=account_id)
+        inv = aws_dspm.compute_inventory(g, account=account_id)
+        # Opt-in deep-content DSPM: overlay any stored content classifications (the scoped
+        # sampler's byte-level result, pushed inbound). No rows → the tag/Macie inventory is
+        # returned unchanged, so the default agentless view is untouched.
+        rows = self.state.list_dspm_content(account_id) if self.state is not None else []
+        if rows:
+            inv = aws_dspm_content.overlay_inventory(inv, rows)
+        return inv
 
     def org_data_inventory(self, *, workspace_id: Optional[str] = None) -> dict:
         """Org-wide sensitive-data roll-up, each account tagged."""
@@ -2818,6 +2826,53 @@ class PlatformService:
         return {"overall": {"total": tot, "exposed": exposed, "unencrypted": unenc},
                 "by_type": by_type, "accounts": accounts}
 
+    # ── deep-content DSPM (opt-in scoped sampler, P2 #4a) ────────────────────────
+    def deep_dspm_entitled(self, workspace_id: Optional[str]) -> bool:
+        """True only when the workspace has deep-content DSPM enabled (off by default).
+        Fail-closed: no workspace store, or an un-enabled workspace, reads False."""
+        return bool(self.workspaces and self.workspaces.deep_dspm_enabled(workspace_id))
+
+    def set_deep_dspm_entitlement(self, workspace_id: str, enabled: bool) -> dict:
+        """Admin: turn deep-content DSPM on/off for a workspace."""
+        if self.workspaces is None:
+            raise RuntimeError("workspace store not configured")
+        ws = self.workspaces.set_deep_dspm_enabled(workspace_id, enabled, now_epoch=self.clock())
+        return {"workspace_id": workspace_id, "deep_dspm_enabled": bool(ws and ws.get("deep_dspm_enabled"))}
+
+    def _ensure_deep_dspm(self, workspace_id: Optional[str]) -> None:
+        if not self.deep_dspm_entitled(workspace_id):
+            raise PermissionError(
+                "deep-content DSPM is not enabled for this workspace; a scoped sampler reads "
+                "object bytes, which crosses the read-only charter, so it is opt-in and off by "
+                "default (a workspace admin must enable it)")
+
+    def ingest_dspm_content(self, account_id: str, *, workspace_id: Optional[str],
+                            classifications=None) -> dict:
+        """Deep-content DSPM push (SKU-gated): the scoped sampler read object bytes, classified
+        them LOCALLY, and pushes per-datastore CLASSIFICATIONS here — never raw content. Each
+        item is sanitized (data types filtered to the known vocabulary, examples re-redacted)
+        before storage, so the hub can never retain a matched value. PUSH-only, read-only on
+        the scanned account; the classifications overlay the tag/Macie inventory."""
+        self._ensure_deep_dspm(workspace_id)
+        state = self._require_state()
+        now = self.clock()
+        stored = 0
+        with state._be.transaction():
+            for item in (classifications or []):
+                clean = aws_dspm_content.sanitize_push(item)
+                if clean is None:
+                    continue
+                state.upsert_dspm_content(account_id, clean["resource"],
+                                          {"workspace_id": workspace_id, **clean}, now)
+                stored += 1
+        return {"classified": stored}
+
+    def list_dspm_content(self, account_id: str) -> dict:
+        """Stored content classifications for an account (read-only; auditor). Not SKU-gated on
+        read — an account that never enabled it simply shows an empty list."""
+        rows = self.state.list_dspm_content(account_id) if self.state is not None else []
+        return {"content": rows, "count": len(rows)}
+
     def _dspm_coverage_findings(self, account_id: str) -> List[dict]:
         """A synthetic WARN finding (DSPM-GAP) for crown-jewel stores whose data TYPE is unknown
         (Macie-scored-but-untyped, or unclassified) — the honest 'enable Macie sensitive-data
@@ -2835,8 +2890,9 @@ class PlatformService:
             "check_id": "DSPM-GAP", "section": "Data", "severity": "MEDIUM", "status": "WARN",
             "compliance": {"NIST 800-53": "RA-2"},
             "remediation_cmd": ("Enable Amazon Macie sensitive-data discovery on these stores (or "
-                                "apply a data-classification tag) so their data type is known — a "
-                                "byte-level content scan is deferred to the EBS filesystem parse."),
+                                "apply a data-classification tag) so their data type is known — or "
+                                "run the opt-in deep-content DSPM sampler to confirm the data "
+                                "classes from object content."),
             "risk": (f"{len(gaps)} crown-jewel data store(s) hold sensitive data but their data "
                      f"TYPE is unclassified ({exposed} of them public or internet-reachable) — you "
                      f"can't prioritize protection for data you haven't categorized."),

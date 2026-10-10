@@ -1,0 +1,56 @@
+# OverWatch deep-content DSPM sampler — the opt-in content-classification job (off by
+# default). A scheduled job that assumes the scoped CnappDspmSamplerRole, reads a BOUNDED
+# sample of objects from the in-scope (tagged) stores, classifies the bytes LOCALLY, and
+# pushes only the CLASSIFICATION (data classes + counts + a redacted example) to the hub
+# (POST /accounts/$OW_ACCOUNT/dspm/content) with an ingest-scoped token. Raw object content
+# never leaves the job. The image is a separate signed artifact; this holds no policy and
+# writes nothing to the account. Enable the SKU on the workspace first.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: overwatch-dspm-sampler
+  namespace: overwatch
+  labels: { app.kubernetes.io/name: overwatch-dspm-sampler, app.kubernetes.io/part-of: overwatch }
+spec:
+  schedule: "0 3 * * *"                 # nightly; sampling is bounded, not a full content scan
+  concurrencyPolicy: Forbid            # never overlap runs
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        metadata:
+          labels: { app.kubernetes.io/name: overwatch-dspm-sampler }
+        spec:
+          restartPolicy: Never
+          serviceAccountName: overwatch-dspm-sampler   # IRSA-bound to CnappDspmSamplerRole
+          containers:
+            - name: sampler
+              image: REPLACE_ME/overwatch-dspm-sampler:1.0.0   # separate signed artifact
+              args:
+                - "--role-arn"
+                - "$(OW_SAMPLER_ROLE_ARN)"      # the scoped content-read role (never the scanner role)
+                - "--max-objects-per-store"
+                - "200"                          # bounded sample — not a full-bucket read
+                - "--max-bytes-per-object"
+                - "1048576"                      # read at most 1 MiB/object, then classify + discard
+              securityContext:
+                runAsNonRoot: true
+                readOnlyRootFilesystem: true
+                allowPrivilegeEscalation: false
+                capabilities: { drop: ["ALL"] }
+              env:
+                - name: OW_HUB_URL          # the hub — pushed to, never called back (zero-telemetry)
+                  valueFrom: { configMapKeyRef: { name: overwatch-dspm-sampler, key: hub_url } }
+                - name: OW_ACCOUNT
+                  valueFrom: { configMapKeyRef: { name: overwatch-dspm-sampler, key: account_id } }
+                - name: OW_SAMPLER_ROLE_ARN
+                  valueFrom: { configMapKeyRef: { name: overwatch-dspm-sampler, key: sampler_role_arn } }
+                - name: OW_EXTERNAL_ID      # the confused-deputy guard for the role assumption
+                  valueFrom: { secretKeyRef: { name: overwatch-dspm-sampler-secret, key: external_id } }
+                - name: OW_TOKEN            # ingest-scoped bearer for POST /accounts/{id}/dspm/content
+                  valueFrom: { secretKeyRef: { name: overwatch-dspm-sampler-secret, key: token } }
+              resources:
+                requests: { cpu: 100m, memory: 128Mi }
+                limits: { cpu: "1", memory: 512Mi }

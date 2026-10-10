@@ -284,6 +284,11 @@ class SqliteBackend(Backend):
             self.raw.execute(
                 "ALTER TABLE workspaces ADD COLUMN admission_webhook_enabled INTEGER NOT NULL DEFAULT 0")
             self.raw.commit()
+        # v23: opt-in deep-content DSPM entitlement on an existing workspaces table.
+        if aws_state_dialect.sqlite_needs_deep_dspm_entitlement(self.raw):
+            self.raw.execute(
+                "ALTER TABLE workspaces ADD COLUMN deep_dspm_enabled INTEGER NOT NULL DEFAULT 0")
+            self.raw.commit()
         # Widen the connectors type CHECK for ServiceDesk Plus. Same
         # stored-schema test as the role upgrade, and for the same reason.
         if aws_state_dialect.sqlite_needs_connector_type_upgrade(self.raw):

@@ -419,6 +419,23 @@ def main() -> int:
             "name": name, "decision": decision, "policy_mode": "enforce", "reasons": reasons}, NOW)
     print("seeded admission decisions: 3 (2 deny, 1 warn)")
 
+    # P2 #4a: deep-content DSPM (opt-in). Enable on ws-default + push a content classification
+    # for the dev crown bucket (a tag/Macie classification GAP) via the store, so the Data
+    # screen shows it CONTENT-VERIFIED (PII+PCI confirmed from object bytes) and out of the
+    # gap list. Redacted examples only — the demo never stores a raw value.
+    try:
+        svc.set_deep_dspm_entitlement("ws-default", True)
+    except Exception:
+        pass
+    dev_bucket = "arn:aws:s3:::dev-analytics-data"
+    svc.state.upsert_dspm_content(DEV, dev_bucket, {
+        "workspace_id": "ws-default", "node_id": dev_bucket,
+        "data_types": ["PCI", "PII"], "confidence": "high", "sampled": 200,
+        "hits": [{"data_class": "credit-card", "data_type": "PCI", "count": 7, "example": "************1111"},
+                 {"data_class": "us-ssn", "data_type": "PII", "count": 12, "example": "*****6789"},
+                 {"data_class": "email", "data_type": "PII", "count": 44, "example": "j***@acme.com"}]}, NOW)
+    print("seeded deep-content DSPM: 1 content-verified store (dev-analytics-data)")
+
     _seed_detections(svc, graphs)
     _seed_behavior(svc)
 
