@@ -4,8 +4,43 @@ import {
 } from 'lucide-react'
 import { useFetch } from '../lib/useFetch'
 import { api } from '../api/client'
-import { Card, Loader, ErrorNote, Empty, Chip } from '../components/ui'
+import { Card, Loader, ErrorNote, Empty, Chip, StackBar } from '../components/ui'
 import type { RegistryConnectorRow, OciImageRow } from '../api/types'
+
+function RegistriesSummary({ rows }: { rows: RegistryConnectorRow[] }) {
+  const connectors = rows.length
+  const images = rows.reduce((n, c) => n + (c.last_scan?.images ?? c.images.length), 0)
+  const okImgs = rows.reduce((n, c) => n + (c.last_scan?.ok ?? 0), 0)
+  const crit = rows.reduce((n, c) => n + (c.last_scan?.critical ?? 0), 0)
+  const high = rows.reduce((n, c) => n + (c.last_scan?.high ?? 0), 0)
+  const notOk = Math.max(0, images - okImgs)
+  const tiles: [number, string, string][] = [
+    [connectors, 'Connectors', 'var(--ink)'],
+    [images, 'Images', 'var(--ink)'],
+    [crit, 'Critical', crit ? 'var(--crit)' : 'var(--ok)'],
+    [high, 'High', high ? 'var(--high)' : 'var(--ok)'],
+  ]
+  return (
+    <Card className="p-4 mb-4">
+      <div className="text-xs font-bold uppercase tracking-wide text-ink3 mb-3">Image posture</div>
+      <div className="flex flex-wrap gap-2 mb-3">
+        {tiles.map(([n, l, tone]) => (
+          <div key={l} className="rounded-xl border border-line bg-panel px-3.5 py-2.5 min-w-[96px]">
+            <div className="text-2xl font-extrabold tabular-nums leading-none" style={{ color: tone }}>{n}</div>
+            <div className="text-[11px] font-semibold uppercase tracking-wide mt-1.5 text-ink3">{l}</div>
+          </div>
+        ))}
+      </div>
+      <StackBar height={10} parts={images > 0
+        ? [{ value: notOk, color: 'var(--high)' }, { value: okImgs, color: 'var(--ok)' }]
+        : [{ value: 1, color: 'var(--line)' }]} />
+      <div className="flex flex-wrap gap-x-3.5 gap-y-1 text-[11px] text-ink3 mt-2">
+        <span className="inline-flex items-center gap-1"><i className="h-2 w-2 rounded-sm inline-block" style={{ background: 'var(--ok)' }} /><b className="text-ink2">{okImgs}</b> scanned clean</span>
+        <span className="inline-flex items-center gap-1"><i className="h-2 w-2 rounded-sm inline-block" style={{ background: 'var(--high)' }} /><b className="text-ink2">{notOk}</b> with findings / unscanned</span>
+      </div>
+    </Card>
+  )
+}
 
 // registry-type → tone (a provenance accent, distinct from the severity palette)
 const TYPE_TONE: Record<string, { fg: string; bg: string; label: string }> = {
@@ -33,7 +68,7 @@ function sevChips(im: { critical: number; high: number; vuln_count: number }) {
 
 function ImageRow({ im }: { im: OciImageRow }) {
   return (
-    <div className="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-panel2 transition-colors text-sm">
+    <div className="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-panel2 transition-colors text-sm flex-wrap">
       <PackageCheck size={14} className="text-ink3 shrink-0" />
       <span className="font-semibold text-ink truncate max-w-[220px]">{im.repository}</span>
       <span className="font-mono text-[11px] text-ink3">{(im.tags[0] || im.digest.slice(0, 19))}</span>
@@ -150,9 +185,12 @@ export function Registries() {
         </Empty>
       )}
       {data && data.length > 0 && (
-        <div className="grid grid-cols-1 gap-4">
-          {data.map((c) => <ConnectorCard key={c.connector_id} c={c} />)}
-        </div>
+        <>
+          <RegistriesSummary rows={data} />
+          <div className="grid grid-cols-1 gap-4">
+            {data.map((c) => <ConnectorCard key={c.connector_id} c={c} />)}
+          </div>
+        </>
       )}
     </div>
   )
