@@ -4,9 +4,13 @@ import { useFetch } from '../lib/useFetch'
 import { api } from '../api/client'
 import { Card, Loader, ErrorNote, Empty } from '../components/ui'
 import { FindingRow } from './Findings'
+import { FindingDetail } from '../components/FindingDetail'
+import { useDeepLinkPanel } from '../lib/deeplink'
 import { TIER_META } from '../lib/projects'
 import { sevColor } from '../lib/format'
-import type { Project, ProjectDetail } from '../api/types'
+import type { Project, ProjectDetail, FindingCatalogEntry } from '../api/types'
+
+const keyOf = (e: FindingCatalogEntry) => `${e.account ?? ''}:${e.check_id}`
 
 const SEVS = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'] as const
 
@@ -76,9 +80,11 @@ export function Projects() {
 export function ProjectView() {
   const { id = '' } = useParams()
   const { data, loading, error } = useFetch<ProjectDetail>(() => api.projectSummary(id), [id])
+  const [openId, setOpenId] = useDeepLinkPanel('detail')
   if (loading) return <Loader />
   if (error) return <ErrorNote msg={error} />
   if (!data) return null
+  const open = openId ? (data.findings.find((e) => keyOf(e) === openId) ?? null) : null
 
   return (
     <div className="p-6 md:p-8 max-w-[1440px] mx-auto">
@@ -105,10 +111,12 @@ export function ProjectView() {
       ) : (
         <div className="flex flex-col gap-2">
           {data.findings.map((e, i) => (
-            <FindingRow key={`${e.account ?? ''}${e.check_id}${i}`} e={e} onPath={null} onOpen={() => { /* detail is read-only here */ }} />
+            <FindingRow key={`${e.account ?? ''}${e.check_id}${i}`} e={e} onPath={null} onOpen={() => setOpenId(keyOf(e))} />
           ))}
         </div>
       )}
+
+      {open && <FindingDetail e={open} onPath={false} onClose={() => setOpenId(null)} />}
     </div>
   )
 }
