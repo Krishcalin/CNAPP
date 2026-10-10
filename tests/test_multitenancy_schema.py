@@ -90,3 +90,43 @@ def test_postgres_ddl_twins_present_and_house_rules():
     # no BOOLEAN anywhere in the multi-tenancy twin blocks
     mt = [s for s in dia.POSTGRES_DDL if "workspace" in s or "usage_events" in s or "platform_admins" in s]
     assert "BOOLEAN" not in "\n".join(mt)
+
+
+# ── P2 schema has Postgres twins (CI has no live PG, so parity is a string artifact) ──
+# Without this, dropping a P2 table's Postgres twin, using INTEGER instead of BIGINT for a
+# P2 epoch, or omitting an entitlement ALTER keeps the whole sqlite suite green while
+# breaking every Postgres deployment. This is the regression guard for that gap.
+P2_TABLES = ("owned_sensors", "remediations", "admission_decisions", "dspm_content",
+             "aidr_decisions", "custom_frameworks", "correlation_rules")
+P2_ENTITLEMENTS = ("owned_sensor_enabled", "remediation_write_enabled",
+                   "admission_webhook_enabled", "deep_dspm_enabled", "aidr_ingest_enabled")
+
+
+def test_p2_tables_have_postgres_twins_with_bigint_epochs():
+    import re
+    ddl = "\n".join(dia.POSTGRES_DDL)
+    for t in P2_TABLES:
+        assert f"CREATE TABLE IF NOT EXISTS {t}(" in ddl, f"{t} missing a Postgres twin"
+    # every P2 epoch column must be BIGINT on Postgres, never INTEGER (which overflows in 2038)
+    for stmt in dia.POSTGRES_DDL:
+        if any(f"CREATE TABLE IF NOT EXISTS {t}(" in stmt for t in P2_TABLES):
+            assert not re.search(r"_epoch\s+INTEGER", stmt), f"INTEGER epoch in: {stmt[:60]}"
+
+
+def test_p2_entitlements_reach_both_dialects():
+    from store import aws_state
+    alters = "\n".join(dia.POSTGRES_ALTERS)
+    pg = "\n".join(dia.POSTGRES_DDL) + "\n" + alters
+    for col in P2_ENTITLEMENTS:
+        # sqlite: in the workspaces _DDL (reached on upgrade via the version-gated DDL re-run)
+        # AND an idempotent Postgres ALTER (reached on every open, fresh or existing).
+        assert col in aws_state._DDL, f"{col} missing from sqlite workspaces _DDL"
+        assert f"ADD COLUMN IF NOT EXISTS {col}" in alters, f"{col} has no Postgres ALTER"
+        assert col in pg, f"{col} not reachable on Postgres"
+
+
+def test_p2_tables_exist_after_sqlite_migration():
+    r = _reg()
+    have = _tables(r._be)
+    for t in P2_TABLES:
+        assert t in have, f"{t} not created by sqlite migration"

@@ -2777,6 +2777,11 @@ class PlatformService:
             raise ValueError("approval requires an attributed, justified (>=20 chars), "
                              "time-boxed sign-off: {actor, justification, expires_epoch, ticket}")
         now = self.clock()
+        # Enforce the time-box, not just record it: an approval whose window is already in the
+        # past must be rejected so "time-boxed" is a real control, not a cosmetic field.
+        if not bg.valid_at(now):
+            raise ValueError("the approval window (expires_epoch) is already in the past — "
+                             "set expires_epoch to a future time")
         audit = {"approved_by": bg.actor, "justification": bg.justification,
                  "expires_epoch": bg.expires_epoch, "ticket": bg.ticket, "approved_epoch": now}
         state.update_remediation(account_id, remediation_id, status="approved",
@@ -2797,12 +2802,20 @@ class PlatformService:
             raise KeyError("no such remediation")
         if rem["status"] != "approved":
             raise ValueError(f"remediation is '{rem['status']}', not 'approved'")
+        now = self.clock()
+        # Re-check the approval's time-box at apply: a write must not run after the window
+        # the approver signed off on has elapsed — re-approval is required.
+        try:
+            expires = int(((json.loads(rem.get("result_json") or "{}")).get("approval") or {}).get("expires_epoch") or 0)
+        except (TypeError, ValueError):
+            expires = 0
+        if expires and now >= expires:
+            raise ValueError("the approval window has expired — re-approve before applying")
         if self.remediation_executor is None:
             raise RuntimeError("remediation write-mode is entitled + approved, but NO executor "
                                "is wired on this hub — the action is held, not applied")
         spec = aws_remediate_apply.apply_spec(json.loads(rem.get("plan_json") or "{}"))
         spec["account"] = account_id
-        now = self.clock()
         try:
             dr = self.remediation_executor(spec, dry_run=True) or {}
             if not dr.get("ok", False):
@@ -2885,9 +2898,13 @@ class PlatformService:
                 "reasons": (d.get("denials") or []) + (d.get("warnings") or [])}, self.clock())
         return resp
 
-    def admission_decisions(self, *, cluster: Optional[str] = None) -> dict:
-        """Recent DENY/WARN admission decisions + a roll-up, for the console (auditor)."""
-        rows = self.state.list_admission_decisions(cluster=cluster) if self.state is not None else []
+    def admission_decisions(self, *, cluster: Optional[str] = None,
+                            workspace_id: Optional[str] = None) -> dict:
+        """Recent DENY/WARN admission decisions + a roll-up, for the console (auditor).
+        Scoped to the caller's workspace so one tenant never reads another's clusters."""
+        rows = (self.state.list_admission_decisions(cluster=cluster,
+                                                    workspace_id=self._scoped_ws(workspace_id))
+                if self.state is not None else [])
         summ = {"deny": 0, "warn": 0}
         for r in rows:
             if r["decision"] in summ:

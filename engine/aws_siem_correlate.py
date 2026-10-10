@@ -116,9 +116,16 @@ def _epoch(det: dict) -> int:
     return int(det.get("last_seen_epoch") or det.get("first_seen_epoch") or 0)
 
 
+def _distinct_sources(cluster: List[dict]) -> List[str]:
+    """The distinct non-empty detection sources in a cluster. The gate and the reported
+    case MUST use this same definition — counting an empty/None source toward
+    min_distinct_sources would raise a false 'multi-source' case on a single real source."""
+    return sorted({str(d.get("source")) for d in cluster if d.get("source")})
+
+
 def _case(rule: dict, entity, cluster: List[dict]) -> dict:
     epochs = [_epoch(d) for d in cluster]
-    sources = sorted({str(d.get("source")) for d in cluster if d.get("source")})
+    sources = _distinct_sources(cluster)
     return {
         "rule_id": rule.get("id"),
         "rule_name": rule.get("name"),
@@ -172,11 +179,13 @@ def evaluate(rule: dict, detections: Iterable[dict]) -> List[dict]:
             t0 = _epoch(dets[i])
             cluster = [d for d in dets[i:] if _epoch(d) - t0 <= window]
             if (len(cluster) >= min_count
-                    and len({str(d.get("source")) for d in cluster}) >= min_sources):
+                    and len(_distinct_sources(cluster)) >= min_sources):
                 cases.append(_case(rule, entity, cluster))
                 i += len(cluster)                 # consume the cluster — cases never overlap
             else:
                 i += 1
-    # hottest first: more sources, then more detections, then most-recent
-    cases.sort(key=lambda c: (-c["sources_count"], -c["detection_count"], -c["last_epoch"]))
+    # hottest first: more sources, then more detections, then most-recent — with a stable
+    # (entity, rule_id) tiebreak so the order never depends on input/dict iteration order.
+    cases.sort(key=lambda c: (-c["sources_count"], -c["detection_count"], -c["last_epoch"],
+                              str(c.get("entity")), str(c.get("rule_id"))))
     return cases

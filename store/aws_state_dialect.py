@@ -406,6 +406,8 @@ POSTGRES_DDL: List[str] = [
        plan TEXT, owned_sensor_enabled INTEGER NOT NULL DEFAULT 0,
        remediation_write_enabled INTEGER NOT NULL DEFAULT 0,
        admission_webhook_enabled INTEGER NOT NULL DEFAULT 0,
+       deep_dspm_enabled INTEGER NOT NULL DEFAULT 0,
+       aidr_ingest_enabled INTEGER NOT NULL DEFAULT 0,
        created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL)""",
     "CREATE UNIQUE INDEX IF NOT EXISTS ix_ws_slug ON workspaces(slug)",
     """CREATE TABLE IF NOT EXISTS workspace_members(

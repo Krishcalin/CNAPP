@@ -51,7 +51,10 @@ class TestClassify(unittest.TestCase):
         ex = {h["data_class"]: h["example"] for h in r["hits"]}
         self.assertNotIn("123-45-6789", ex["us-ssn"])   # raw value never surfaces
         self.assertTrue(ex["us-ssn"].endswith("6789"))  # keeps last 4 only
-        self.assertTrue(ex["email"].startswith("j") and "@acme.com" in ex["email"])
+        # email is masked on BOTH sides — the raw domain must not survive (anti-smuggle),
+        # but it still reads as an email ending in the real TLD.
+        self.assertTrue(ex["email"].startswith("j") and ex["email"].endswith(".com"))
+        self.assertNotIn("acme", ex["email"])
 
     def test_empty_and_confidence(self):
         self.assertEqual(dc.classify_content([])["confidence"], "none")
@@ -70,6 +73,19 @@ class TestSanitize(unittest.TestCase):
     def test_requires_resource(self):
         self.assertIsNone(dc.sanitize_push({"data_types": ["PII"]}))
         self.assertIsNone(dc.sanitize_push("not a dict"))
+
+    def test_hostile_sampler_cannot_smuggle_content(self):
+        # A buggy/hostile sampler must not be able to carry raw text through the hub's
+        # re-redaction via the email-shaped example, the data_class, or the resource key.
+        clean = dc.sanitize_push({
+            "resource": "arn:x" + "A" * 4000, "node_id": "n" + "B" * 4000,
+            "hits": [{"data_class": "C" * 4000, "data_type": "PII", "count": 1,
+                      "example": "x@PATIENT JANE DOE HIV POSITIVE 1990"}]})
+        self.assertLessEqual(len(clean["resource"]), 512)
+        self.assertLessEqual(len(clean["node_id"]), 512)
+        self.assertLessEqual(len(clean["hits"][0]["data_class"]), 40)
+        self.assertNotIn("PATIENT", clean["hits"][0]["example"])
+        self.assertNotIn("JANE", clean["hits"][0]["example"])
 
     def test_filters_unknown_types_and_rederacts(self):
         clean = dc.sanitize_push({

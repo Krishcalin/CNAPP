@@ -67,9 +67,14 @@ _DATA_TYPE_ORDER = ["PCI", "PHI", "PII", "FINANCIAL", "SECRET"]
 
 def _redact(s: str) -> str:
     s = str(s)
-    if "@" in s:                                          # email: keep domain, mask local part
+    if "@" in s:                                          # email: mask local AND domain
         local, _, dom = s.partition("@")
-        return (local[:1] + "***@" + dom)
+        # Mask the domain too, keeping only its first char + TLD. Echoing the raw domain
+        # verbatim would let a hostile/buggy sampler smuggle arbitrary text through
+        # example="x@<raw content>"; here that collapses to "x***@<firstchar>***".
+        labels = [l for l in dom.split(".") if l]
+        masked_dom = (labels[0][:1] + "***" + ("." + labels[-1][:8] if len(labels) > 1 else "")) if labels else "***"
+        return local[:1] + "***@" + masked_dom
     digits = [c for c in s if c.isdigit()]
     if len(digits) >= 6:                                  # number: keep last 4, mask the rest
         return "*" * (len(digits) - 4) + "".join(digits[-4:])
@@ -157,7 +162,10 @@ def sanitize_push(item: dict) -> Optional[dict]:
             data_types.append(h["data_type"])
     data_types = sorted(set(data_types),
                         key=lambda t: _DATA_TYPE_ORDER.index(t) if t in _DATA_TYPE_ORDER else 99)
-    return {"resource": str(resource), "node_id": str(item.get("node_id") or resource),
+    # Cap the identifier fields too: a resource/node_id is an ARN or node key, never a place
+    # for a hostile sampler to smuggle bulk text into the store (defense-in-depth — the matched
+    # VALUES already only ever reach the redacted `example`). 512 comfortably holds any ARN.
+    return {"resource": str(resource)[:512], "node_id": str(item.get("node_id") or resource)[:512],
             "data_types": data_types, "hits": hits,
             "confidence": conf if conf in _KNOWN_CONFIDENCE else "none",
             "sampled": sampled}

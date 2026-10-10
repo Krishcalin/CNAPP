@@ -1145,7 +1145,7 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
     @app.get("/admission/decisions")
     def admission_decisions(cluster: Optional[str] = None,
                             scope: Scope = Depends(require("auditor"))):
-        return service.admission_decisions(cluster=cluster)
+        return service.admission_decisions(cluster=cluster, workspace_id=scope.workspace_id)
 
     @app.put("/workspaces/{workspace_id}/entitlements/admission-webhook")
     def set_admission_webhook_entitlement(workspace_id: str, body: AdmissionWebhookEntitlementReq,

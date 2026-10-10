@@ -134,6 +134,19 @@ class TestStore(unittest.TestCase):
         self.assertEqual(rows[0]["reasons"], ["latest"])
         self.assertEqual(len(st.list_admission_decisions(cluster="c1")), 1)
 
+    def test_workspace_isolation(self):
+        # One tenant must never read another's admission decisions (cluster/workload names +
+        # reasons leak topology). The workspace_id filter is the guard.
+        st = self._state()
+        st.record_admission_decision({"workspace_id": "ws-a", "cluster": "ca", "decision": "deny",
+                                      "reasons": ["privileged"]}, 1000)
+        st.record_admission_decision({"workspace_id": "ws-b", "cluster": "cb", "decision": "deny",
+                                      "reasons": ["hostPID"]}, 2000)
+        a = st.list_admission_decisions(workspace_id="ws-a")
+        self.assertEqual([r["cluster"] for r in a], ["ca"])              # only ws-a's
+        self.assertEqual(len(st.list_admission_decisions(workspace_id="ws-b")), 1)
+        self.assertEqual(len(st.list_admission_decisions()), 2)          # None = global (superadmin)
+
 
 # ── hub + API (opt-in gate, decide, audit) ─────────────────────────────────────
 try:

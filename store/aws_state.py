@@ -1589,7 +1589,7 @@ class StateStore:
         params: List = [account]
         if fresh_since_epoch is not None:
             sql.append("AND last_seen_epoch>=?"); params.append(int(fresh_since_epoch))
-        sql.append("ORDER BY last_seen_epoch DESC LIMIT ?")
+        sql.append("ORDER BY last_seen_epoch DESC, sensor_id LIMIT ?")
         params.append(int(limit))
         return [dict(r) for r in self._be.query_all(" ".join(sql), tuple(params))]
 
@@ -1692,11 +1692,20 @@ class StateStore:
              json.dumps(row.get("reasons") or []), int(epoch)))
 
     def list_admission_decisions(self, *, cluster: Optional[str] = None,
+                                 workspace_id: Optional[str] = None,
                                  limit: int = 500) -> List[Dict]:
         sql = ["SELECT * FROM admission_decisions"]
+        where: List[str] = []
         params: List = []
         if cluster:
-            sql.append("WHERE cluster=?"); params.append(cluster)
+            where.append("cluster=?"); params.append(cluster)
+        # Workspace isolation: a tenant must never read another tenant's admission
+        # decisions (cluster/namespace/workload names + reasons leak topology). None
+        # (single-tenant, or superadmin with no workspace) stays global.
+        if workspace_id:
+            where.append("workspace_id=?"); params.append(workspace_id)
+        if where:
+            sql.append("WHERE " + " AND ".join(where))
         sql.append("ORDER BY decided_epoch DESC, id DESC LIMIT ?")
         params.append(int(limit))
         rows = []
@@ -1736,7 +1745,7 @@ class StateStore:
         rows = []
         for r in self._be.query_all(
                 "SELECT * FROM dspm_content WHERE account=? "
-                "ORDER BY last_seen_epoch DESC LIMIT ?", (account, int(limit))):
+                "ORDER BY last_seen_epoch DESC, resource LIMIT ?", (account, int(limit))):
             d = dict(r)
             d["data_types"] = _load_json_list(d.pop("data_types_json", None))
             d["hits"] = _load_json_list(d.pop("hits_json", None))
@@ -1774,7 +1783,7 @@ class StateStore:
         """AI-runtime-detection verdicts for an account, newest first."""
         return [dict(r) for r in self._be.query_all(
             "SELECT * FROM aidr_decisions WHERE account=? "
-            "ORDER BY last_seen_epoch DESC LIMIT ?", (account, int(limit)))]
+            "ORDER BY last_seen_epoch DESC, detection_id LIMIT ?", (account, int(limit)))]
 
     def list_remediations(self, account: str, *, status: Optional[str] = None,
                           limit: int = 2000) -> List[Dict]:
