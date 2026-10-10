@@ -241,6 +241,28 @@ export function CustomFrameworks() {
           onCancel={() => setEditing(undefined)} onSave={save} />
       )}
 
+      {defs.length > 0 && (() => {
+        const cards = defs.map((d) => data?.cards[d.id]).filter(Boolean) as { pass_rate: number | null; controls_failed: number }[]
+        const rated = cards.filter((c) => c.pass_rate != null)
+        const avg = rated.length ? Math.round(rated.reduce((n, c) => n + (c.pass_rate ?? 0), 0) / rated.length) : null
+        const failing = cards.reduce((n, c) => n + (c.controls_failed ?? 0), 0)
+        const tiles: [number | string, string, string][] = [
+          [defs.length, 'Frameworks', 'var(--ink)'],
+          [avg == null ? '—' : `${avg}%`, 'Avg pass rate', 'var(--info)'],
+          [failing, 'Failing controls', failing ? 'var(--crit)' : 'var(--ok)'],
+        ]
+        return (
+          <div className="flex flex-wrap gap-2 mb-4">
+            {tiles.map(([n, l, tone]) => (
+              <div key={l} className="rounded-xl border border-line bg-panel px-3.5 py-2.5 min-w-[96px]">
+                <div className="text-2xl font-extrabold tabular-nums leading-none" style={{ color: tone }}>{n}</div>
+                <div className="text-[11px] font-semibold uppercase tracking-wide mt-1.5 text-ink3">{l}</div>
+              </div>
+            ))}
+          </div>
+        )
+      })()}
+
       {defs.length === 0
         ? <Card className="p-4"><Empty icon={<ListChecks size={22} />}>No custom frameworks yet. Build one from your checks and saved controls — an admin can author it, and everyone in the workspace sees the scorecard.</Empty></Card>
         : (

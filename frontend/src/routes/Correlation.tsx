@@ -225,6 +225,19 @@ export function Correlation() {
         <Builder initial={editing} busy={busy} error={formErr} onCancel={() => setEditing(undefined)} onSave={save} />
       )}
 
+      <div className="flex flex-wrap gap-2 mb-4">
+        {([
+          [cases.length, 'Cases', cases.length ? 'var(--high)' : 'var(--ok)'],
+          [cases.filter((c) => c.sources_count > 1).length, 'Multi-source', cases.some((c) => c.sources_count > 1) ? 'var(--crit)' : 'var(--ink)'],
+          [rules.filter((r) => r.enabled).length, 'Active rules', 'var(--ink)'],
+        ] as [number, string, string][]).map(([n, l, tone]) => (
+          <div key={l} className="rounded-xl border border-line bg-panel px-3.5 py-2.5 min-w-[96px]">
+            <div className="text-2xl font-extrabold tabular-nums leading-none" style={{ color: tone }}>{n}</div>
+            <div className="text-[11px] font-semibold uppercase tracking-wide mt-1.5 text-ink3">{l}</div>
+          </div>
+        ))}
+      </div>
+
       <div className="text-xs font-bold uppercase tracking-wide text-ink3 mb-2">
         Correlated cases {cases.length ? `(${cases.length})` : ''}
       </div>
