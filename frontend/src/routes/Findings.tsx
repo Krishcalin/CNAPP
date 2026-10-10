@@ -118,7 +118,11 @@ export function Findings() {
       .then(pathLinks), [scope])
 
   const [tab, setTab] = useState<Source>('all')
-  const [q, setQ] = useState('')
+  // Seed the search from ?q= so the global command palette can jump straight here with a
+  // query (a check id, section, or resource) already applied.
+  const [q, setQ] = useState(() => {
+    try { return new URLSearchParams(window.location.search).get('q') ?? '' } catch { return '' }
+  })
   const [sev, setSev] = useState<Set<string>>(new Set())
   const [onPathOnly, setOnPathOnly] = useState(false)
   const [group, setGroup] = useState<'none' | 'section' | 'severity'>('none')

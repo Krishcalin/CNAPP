@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import { Search, Sparkles, Sun, Moon, ChevronDown, Building2, Check, Compass,
-         LogOut, ShieldUser } from 'lucide-react'
+import { Sparkles, Sun, Moon, ChevronDown, Building2, Check, Compass,
+         LogOut, ShieldUser, Menu } from 'lucide-react'
 import { Link } from 'react-router'
+import { GlobalSearch } from './GlobalSearch'
 import { useScope } from '../state/scope'
 import { useFetch } from '../lib/useFetch'
 import { api } from '../api/client'
@@ -213,7 +214,7 @@ function UserMenu() {
   )
 }
 
-export function TopBar() {
+export function TopBar({ onMenu }: { onMenu?: () => void }) {
   const [dark, setDark] = useState(isDark())
   const toggleTheme = () => { const d = !dark; applyTheme(d); setDark(d) }
   const { openGallery } = useTour()
@@ -221,16 +222,12 @@ export function TopBar() {
 
   return (
     <header className="h-14 shrink-0 border-b border-line bg-panel/85 backdrop-blur flex items-center gap-3 px-5 sticky top-0 z-10">
+      <button onClick={onMenu} aria-label="Open navigation" className="lg:hidden h-9 w-9 -ml-1 grid place-items-center rounded-lg border border-line bg-panel2 text-ink2 hover:text-ink shrink-0">
+        <Menu size={16} />
+      </button>
       <ScopeSwitcher />
 
-      <div className="flex-1 max-w-md relative hidden md:block">
-        <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink3" />
-        <input
-          type="text"
-          placeholder="Search accounts, ARNs, check IDs…"
-          className="w-full rounded-lg border border-line bg-panel2 pl-9 pr-3 py-1.5 text-sm text-ink placeholder:text-ink3 outline-none focus:border-accent/50"
-        />
-      </div>
+      <GlobalSearch />
 
       <div className="flex-1 md:hidden" />
 
