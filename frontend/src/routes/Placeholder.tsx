@@ -21,7 +21,7 @@ export function Placeholder() {
   const hint = HINTS[pathname]
   return (
     <div className="p-6 md:p-8 max-w-[1440px] mx-auto">
-      <h1 className="text-2xl font-extrabold tracking-tight text-ink">{item?.label ?? 'Screen'}</h1>
+      <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2"><Icon size={22} className="text-accent" /> {item?.label ?? 'Screen'}</h1>
       <p className="text-ink2 text-sm mt-1">Part of the Phase 1 console build.</p>
       <div className="mt-6 rounded-2xl border border-dashed border-line bg-panel p-16 flex flex-col items-center gap-3 text-center">
         <div className="h-14 w-14 rounded-2xl grid place-items-center ow-grad text-white"><Icon size={26} /></div>

@@ -5,7 +5,7 @@ import {
 import type { Node, Edge, NodeProps } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import {
-  Waypoints, X, Crosshair, Filter, RotateCcw, Radar, ArrowRight, ArrowLeft, Target,
+  Waypoints, X, Crosshair, Filter, RotateCcw, Radar, ArrowRight, ArrowLeft, Target, Share2,
 } from 'lucide-react'
 import { useScope } from '../state/scope'
 import { useSearchParams } from 'react-router'
@@ -299,7 +299,7 @@ function ExplorerInner() {
       <div className="mb-4 flex items-start gap-3 flex-wrap">
         <div className="flex-1 min-w-[260px]">
           <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2">
-            <Waypoints size={22} className="text-accent" /> Graph Explorer
+            <Share2 size={22} className="text-accent" /> Graph Explorer
           </h1>
           <p className="text-ink2 text-sm mt-1 max-w-3xl">
             Browse the whole estate security graph. Filter by resource kind or a saved question, click any node to

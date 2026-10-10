@@ -38,7 +38,7 @@ function Page({ title, sub, children }: { title: string; sub: string; children: 
     <div className="p-6 md:p-8 max-w-[1440px] mx-auto">
       <div className="mb-5">
         <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2">
-          <Boxes size={22} className="text-accent" /> {title}
+          <PackageCheck size={22} className="text-accent" /> {title}
         </h1>
         <p className="text-ink2 text-sm mt-1">{sub}</p>
       </div>
