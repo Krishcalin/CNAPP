@@ -1,5 +1,6 @@
+import { useState } from 'react'
 import { Link } from 'react-router'
-import { Database, Lock, LockOpen, Globe, Users, ShieldAlert, ArrowRight, FileSearch } from 'lucide-react'
+import { Database, Lock, LockOpen, Globe, Users, ShieldAlert, ArrowRight, FileSearch, Search } from 'lucide-react'
 import { useScope, isOrgScope } from '../state/scope'
 import { useFetch } from '../lib/useFetch'
 import { api } from '../api/client'
@@ -122,6 +123,14 @@ function OrgData({ data }: { data: OrgDataInventory }) {
 
 // ── per-account ───────────────────────────────────────────────────────────────
 function AccountData({ inv }: { inv: DataInventory }) {
+  const [q, setQ] = useState('')
+  const [typeFilter, setTypeFilter] = useState<string | null>(null)
+  const ql = q.trim().toLowerCase()
+  const shownStores = inv.stores.filter((s) => {
+    if (ql && !`${s.label} ${s.node_id} ${s.kind}`.toLowerCase().includes(ql)) return false
+    if (typeFilter && !s.data_types.includes(typeFilter)) return false
+    return true
+  })
   return (
     <div className="flex flex-col gap-4">
       <div className={`grid grid-cols-2 gap-3 ${inv.content_sampled ? 'sm:grid-cols-5' : 'sm:grid-cols-4'}`}>
@@ -134,20 +143,31 @@ function AccountData({ inv }: { inv: DataInventory }) {
 
       {Object.keys(inv.by_type).length > 0 && (
         <Card className="p-4">
-          <div className="text-xs font-bold uppercase tracking-wide text-ink3 mb-3">Regulated data types</div>
+          <div className="text-xs font-bold uppercase tracking-wide text-ink3 mb-3">Regulated data types <span className="font-normal normal-case text-ink3">— click to filter</span></div>
           <div className="flex flex-wrap gap-2">
             {Object.entries(inv.by_type).sort((a, b) => b[1] - a[1]).map(([t, c]) => (
-              <span key={t} className="rounded-lg px-3 py-1.5 text-sm font-bold" style={{ color: typeTone(t), background: 'var(--panel2)' }}>{t} · {c}</span>
+              <button key={t} onClick={() => setTypeFilter((v) => v === t ? null : t)} aria-pressed={typeFilter === t}
+                className="rounded-lg px-3 py-1.5 text-sm font-bold border transition-colors"
+                style={{ color: typeTone(t), background: 'var(--panel2)', borderColor: typeFilter === t ? typeTone(t) : 'transparent' }}>{t} · {c}</button>
             ))}
           </div>
         </Card>
       )}
 
       <Card className="p-4">
-        <div className="text-xs font-bold uppercase tracking-wide text-ink3 mb-2">Sensitive data stores (ranked by exposure)</div>
+        <div className="flex items-center gap-2 mb-2 flex-wrap">
+          <div className="text-xs font-bold uppercase tracking-wide text-ink3">Sensitive data stores (ranked by exposure)</div>
+          <div className="relative ml-auto">
+            <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-ink3" />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search stores…" className="rounded-lg border border-line bg-panel2 pl-7.5 pr-3 py-1 text-xs text-ink placeholder:text-ink3 outline-none focus:border-accent/50 w-44" style={{ paddingLeft: 28 }} />
+          </div>
+          {(ql || typeFilter) && <span className="text-[11px] text-ink3 tabular-nums">{shownStores.length} of {inv.stores.length}</span>}
+        </div>
         {inv.stores.length === 0
           ? <Empty icon={<Database size={22} />}>No crown-jewel data stores classified in this account.</Empty>
-          : <div className="flex flex-col divide-y divide-line/60">{inv.stores.map((s) => <StoreRow key={s.node_id} s={s} />)}</div>}
+          : shownStores.length === 0
+            ? <Empty icon={<Database size={22} />}>No stores match{typeFilter ? ` ${typeFilter}` : ''}{ql ? ` “${q.trim()}”` : ''}.</Empty>
+            : <div className="flex flex-col divide-y divide-line/60">{shownStores.map((s) => <StoreRow key={s.node_id} s={s} />)}</div>}
       </Card>
 
       {inv.classification_gaps.length > 0 && (
