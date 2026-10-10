@@ -512,6 +512,16 @@ POSTGRES_DDL: List[str] = [
        first_seen_epoch BIGINT NOT NULL, last_seen_epoch BIGINT NOT NULL,
        PRIMARY KEY(account, resource))""",
     "CREATE INDEX IF NOT EXISTS ix_dspm_content_fresh ON dspm_content(account, last_seen_epoch)",
+    # v24: AI-runtime-detection verdict ledger (opt-in, content-blind). BIGINT epoch twins.
+    """CREATE TABLE IF NOT EXISTS aidr_decisions(
+       account TEXT NOT NULL, detection_id TEXT NOT NULL, workspace_id TEXT,
+       detector TEXT, rule TEXT, verdict TEXT NOT NULL, severity TEXT, category TEXT,
+       target TEXT, principal TEXT, reached_model INTEGER NOT NULL DEFAULT 0,
+       control_held INTEGER NOT NULL DEFAULT 0, count INTEGER NOT NULL DEFAULT 1,
+       first_seen TEXT, last_seen TEXT,
+       first_seen_epoch BIGINT NOT NULL, last_seen_epoch BIGINT NOT NULL,
+       PRIMARY KEY(account, detection_id))""",
+    "CREATE INDEX IF NOT EXISTS ix_aidr_fresh ON aidr_decisions(account, last_seen_epoch)",
     # v13: the latest scan payload per account. Twin of the sqlite DDL — see
     # aws_state.py for why this is one row per account rather than per scan.
     """CREATE TABLE IF NOT EXISTS scan_results(
@@ -540,6 +550,8 @@ POSTGRES_ALTERS: List[str] = [
     "ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS admission_webhook_enabled INTEGER NOT NULL DEFAULT 0",
     # v23: opt-in deep-content DSPM entitlement on an existing workspaces table.
     "ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS deep_dspm_enabled INTEGER NOT NULL DEFAULT 0",
+    # v24: opt-in AI-runtime-detection verdict-lane entitlement on an existing workspaces table.
+    "ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS aidr_ingest_enabled INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE workspace_members DROP CONSTRAINT IF EXISTS "
     "workspace_members_role_check",
     "ALTER TABLE workspace_members ADD CONSTRAINT workspace_members_role_check "
@@ -688,6 +700,16 @@ def sqlite_needs_deep_dspm_entitlement(conn) -> bool:
         return False
     cols = {r[1] for r in conn.execute("PRAGMA table_info(workspaces)").fetchall()}
     return "deep_dspm_enabled" not in cols
+
+
+def sqlite_needs_aidr_ingest_entitlement(conn) -> bool:
+    """True when workspaces exists but lacks the v24 aidr_ingest_enabled column."""
+    row = conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='workspaces'").fetchone()
+    if not row:
+        return False
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(workspaces)").fetchall()}
+    return "aidr_ingest_enabled" not in cols
 
 
 # Per-account advisory lock replacing sqlite's whole-DB BEGIN IMMEDIATE (different

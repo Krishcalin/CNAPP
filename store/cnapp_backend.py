@@ -289,6 +289,11 @@ class SqliteBackend(Backend):
             self.raw.execute(
                 "ALTER TABLE workspaces ADD COLUMN deep_dspm_enabled INTEGER NOT NULL DEFAULT 0")
             self.raw.commit()
+        # v24: opt-in AI-runtime-detection verdict-lane entitlement on an existing workspaces table.
+        if aws_state_dialect.sqlite_needs_aidr_ingest_entitlement(self.raw):
+            self.raw.execute(
+                "ALTER TABLE workspaces ADD COLUMN aidr_ingest_enabled INTEGER NOT NULL DEFAULT 0")
+            self.raw.commit()
         # Widen the connectors type CHECK for ServiceDesk Plus. Same
         # stored-schema test as the role upgrade, and for the same reason.
         if aws_state_dialect.sqlite_needs_connector_type_upgrade(self.raw):

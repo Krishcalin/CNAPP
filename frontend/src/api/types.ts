@@ -167,6 +167,45 @@ export interface SensorFleet {
   }
 }
 
+// AI-runtime-detection verdict lane (P2 #4b). OverWatch does not inspect prompts; it
+// CONSUMES a sibling runtime detector's content-blind verdicts. Each row is a verdict
+// (BLOCKED/FLAGGED/ALLOWED) + category — never a prompt or matched string.
+export interface AidrDecision {
+  account?: string
+  detection_id: string
+  detector: string | null
+  rule: string | null
+  verdict: 'BLOCKED' | 'FLAGGED' | 'ALLOWED' | string
+  severity: string | null
+  category: string | null
+  target: string | null
+  principal: string | null
+  reached_model: number        // 1 = the request reached the model (the control let it through)
+  control_held: number         // 1 = BLOCKED (assurance the control worked)
+  count: number
+  first_seen: string | null
+  last_seen: string | null
+  first_seen_epoch: number
+  last_seen_epoch: number
+}
+export interface AidrSummary {
+  total: number
+  by_verdict: { BLOCKED: number; FLAGGED: number; ALLOWED: number }
+  by_category: Record<string, number>
+  reached_model: number
+  blocked: number
+  block_rate: number | null    // blocked / (blocked + reached); null when nothing yet
+  worst_reached_severity: string | null
+}
+export interface AidrView {
+  decisions: AidrDecision[]
+  summary: AidrSummary
+}
+export interface OrgAidr {
+  overall: { total: number; reached_model: number; blocked: number; block_rate: number | null }
+  accounts: { account: string; total: number; reached_model: number; blocked: number; block_rate: number | null }[]
+}
+
 // Threat-intel enrichment (P1 #6). Mirror of aws_threatintel + the hub's threat_intel /
 // org_threat_intel; re-derived client-side by lib/threatintel.ts in sample mode.
 export interface CveThreatIntel {

@@ -15,6 +15,7 @@ import type {
   EdrCoverage, OrgEdrCoverage, RuntimeIncident, IncidentDetail, DataInventory, OrgDataInventory, PolicyRow,
   Application, ApplicationInput, ScorecardPack, ExternalSurface, ImageAssurance, ThreatIntelView,
   SensorFleet, RemediationLedger, Remediation, BreakGlass, AdmissionLedger,
+  AidrView, OrgAidr,
 } from './types'
 import { deriveCrosswalk } from '../lib/crosswalk'
 import { computeBlastRadius, cmpId } from '../lib/blast'
@@ -773,6 +774,28 @@ const admissionApi = {
     SAMPLE ? WRITE_ONLY('Entitlement change') : put(`/workspaces/${ws}/entitlements/admission-webhook`, { enabled }),
 }
 
+// AI-runtime-detection verdict lane (P2 #4b). The verdict stream + roll-up read
+// sample-or-live; the entitlement toggle is a live-only admin action. Content-blind by
+// construction — the hub only ever receives a sibling detector's VERDICT, never a prompt.
+const EMPTY_AIDR: AidrView = {
+  decisions: [],
+  summary: { total: 0, by_verdict: { BLOCKED: 0, FLAGGED: 0, ALLOWED: 0 }, by_category: {},
+    reached_model: 0, blocked: 0, block_rate: null, worst_reached_severity: null },
+}
+const aidrApi = {
+  aiDetections: async (id: string): Promise<AidrView> => {
+    if (!SAMPLE) return get<AidrView>(`${API_BASE}/accounts/${id}/ai-detections`)
+    return get<AidrView>(`/sample/account_${id}_ai_detections.json`).catch(() => EMPTY_AIDR)
+  },
+  orgAiDetections: async (): Promise<OrgAidr> => {
+    if (!SAMPLE) return get<OrgAidr>(`${API_BASE}/org/ai-detections`)
+    return get<OrgAidr>('/sample/ai_detections_org.json')
+      .catch(() => ({ overall: { total: 0, reached_model: 0, blocked: 0, block_rate: null }, accounts: [] }))
+  },
+  setAidrEntitlement: (ws: string, enabled: boolean): Promise<unknown> =>
+    SAMPLE ? WRITE_ONLY('Entitlement change') : put(`/workspaces/${ws}/entitlements/ai-detections`, { enabled }),
+}
+
 // ── DSPM: sensitive-data inventory (read-only over the stored graph) ───────────
 const dataApi = {
   dataInventory: async (id: string): Promise<DataInventory> => {
@@ -863,6 +886,7 @@ export const api = {
   ...sensorsApi,
   ...remediationApi,
   ...admissionApi,
+  ...aidrApi,
   ...dataApi,
   ...fr2Api,
   ...patchApi,

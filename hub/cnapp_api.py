@@ -340,6 +340,18 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
         LOCALLY (data classes + counts + a redacted example). Raw content never appears here."""
         classifications: List[dict]                  # [{resource, node_id?, data_types, hits, confidence, sampled}]
 
+    class AidrEntitlementReq(BaseModel):
+        enabled: bool
+
+    class AidrIngestReq(BaseModel):
+        """AI-runtime-detection verdict push — the vendor-neutral overwatch.ai-detection/v1
+        document. OverWatch reads ONLY the verdict fields; any content field is counted and
+        left unread. Accepts the document fields directly (schema + detections)."""
+        schema_: Optional[str] = Field(default=None, alias="schema")
+        detections: List[dict]
+
+        model_config = {"populate_by_name": True}
+
     class BehaviorIngestReq(BaseModel):
         cloudtrail: Optional[List[dict]] = None      # CloudTrail management-event window (UEBA baseline+recent)
         flow: Optional[List[dict]] = None            # VPC flow-log rows (new-peer / fan-out)
@@ -1163,6 +1175,41 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
             raise HTTPException(status_code=403, detail="admin of another workspace")
         try:
             return service.set_deep_dspm_entitlement(workspace_id, body.enabled)
+        except RuntimeError as e:
+            raise HTTPException(status_code=503, detail=str(e))
+
+    # ── AI-runtime-detection VERDICT lane (opt-in, content-blind; P2 #4b) ────────
+    @app.post("/accounts/{account_id}/ai-detections/ingest")
+    def ai_detections_ingest(account_id: str, body: AidrIngestReq,
+                             scope: Scope = Depends(account_gate("ingest"))):
+        # A sibling AI-runtime detector (machine 'ingest' tier) pushes verdicts; the hub reads
+        # only the verdict fields (content is counted, never read) and records them. SKU-gated.
+        doc = {"schema": body.schema_ or "overwatch.ai-detection/v1", "detections": body.detections}
+        try:
+            return service.ingest_ai_detections(account_id, workspace_id=scope.workspace_id, doc=doc)
+        except PermissionError as e:
+            raise HTTPException(status_code=403, detail=str(e))
+        except ValueError as e:                      # bad schema / malformed document
+            raise HTTPException(status_code=400, detail=str(e))
+        except RuntimeError as e:
+            raise HTTPException(status_code=503, detail=str(e))
+
+    @app.get("/accounts/{account_id}/ai-detections",
+             dependencies=[Depends(account_gate("auditor"))])
+    def ai_detections(account_id: str):
+        return service.ai_detections(account_id)
+
+    @app.get("/org/ai-detections")
+    def org_ai_detections(scope: Scope = Depends(require("auditor"))):
+        return service.org_ai_detections(workspace_id=scope.workspace_id)
+
+    @app.put("/workspaces/{workspace_id}/entitlements/ai-detections")
+    def set_aidr_entitlement(workspace_id: str, body: AidrEntitlementReq,
+                             scope: Scope = Depends(require("admin"))):
+        if scope.workspace_id != workspace_id and not scope.principal.is_superadmin:
+            raise HTTPException(status_code=403, detail="admin of another workspace")
+        try:
+            return service.set_aidr_entitlement(workspace_id, body.enabled)
         except RuntimeError as e:
             raise HTTPException(status_code=503, detail=str(e))
 

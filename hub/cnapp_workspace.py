@@ -201,6 +201,22 @@ class WorkspaceStore:
         ws = self.get_workspace(workspace_id)
         return bool(ws and ws.get("deep_dspm_enabled"))
 
+    def set_aidr_ingest_enabled(self, workspace_id: str, enabled: bool, *,
+                                now_epoch: int) -> Optional[Dict]:
+        """Turn the AI-runtime-detection VERDICT lane on/off for a workspace (off by default —
+        it accepts an inbound feed from a runtime detector, which a team opts into)."""
+        self._be.execute(
+            "UPDATE workspaces SET aidr_ingest_enabled=?, updated_at=? WHERE workspace_id=?",
+            (1 if enabled else 0, int(now_epoch), workspace_id))
+        return self.get_workspace(workspace_id)
+
+    def aidr_ingest_enabled(self, workspace_id: Optional[str]) -> bool:
+        """True only when this workspace has the AI-detection verdict lane enabled (fail-closed)."""
+        if not workspace_id:
+            return False
+        ws = self.get_workspace(workspace_id)
+        return bool(ws and ws.get("aidr_ingest_enabled"))
+
     def delete_workspace(self, workspace_id: str) -> None:
         """Refuse to delete a workspace that still owns accounts (isolation integrity —
         an orphaned account would be unreachable). Reassign/offboard its accounts first."""

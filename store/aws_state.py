@@ -35,7 +35,7 @@ from collections import namedtuple
 from datetime import datetime, timezone
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
-SCHEMA_VERSION = 23  # v23: dspm_content ledger (opt-in deep-content DSPM) + workspaces.deep_dspm_enabled
+SCHEMA_VERSION = 24  # v24: aidr_decisions ledger (opt-in AI-runtime-detection verdict lane) + workspaces.aidr_ingest_enabled
 KEY_VERSION = 1
 
 # Caller-injected scan timestamp (one per run). epoch = arithmetic column,
@@ -383,6 +383,9 @@ CREATE TABLE IF NOT EXISTS workspaces(
   -- v23: opt-in entitlement for DEEP-CONTENT DSPM (a scoped sampler reads object bytes;
   -- crosses the read-only charter, so 0=off unless a workspace admin enables it).
   deep_dspm_enabled INTEGER NOT NULL DEFAULT 0,
+  -- v24: opt-in entitlement for the AI-runtime-detection VERDICT lane (a sibling runtime
+  -- detector pushes content-blind verdicts inbound; 0=off unless a workspace admin enables it).
+  aidr_ingest_enabled INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 CREATE UNIQUE INDEX IF NOT EXISTS ix_ws_slug ON workspaces(slug);
 
@@ -589,6 +592,20 @@ CREATE TABLE IF NOT EXISTS dspm_content(
   first_seen_epoch INTEGER NOT NULL, last_seen_epoch INTEGER NOT NULL,
   PRIMARY KEY(account, resource));
 CREATE INDEX IF NOT EXISTS ix_dspm_content_fresh ON dspm_content(account, last_seen_epoch);
+
+-- v24: AI-runtime-detection VERDICT ledger (opt-in). CONTENT-BLIND by construction: a
+-- sibling runtime detector pushes the verdict (BLOCKED/FLAGGED/ALLOWED) + category + the
+-- content-blind identity it parsed via aws_ingest_aidr — never a prompt or matched string.
+-- One row per (account, detection_id); a re-push of a rolling window updates in place.
+CREATE TABLE IF NOT EXISTS aidr_decisions(
+  account TEXT NOT NULL, detection_id TEXT NOT NULL, workspace_id TEXT,
+  detector TEXT, rule TEXT, verdict TEXT NOT NULL, severity TEXT, category TEXT,
+  target TEXT, principal TEXT, reached_model INTEGER NOT NULL DEFAULT 0,
+  control_held INTEGER NOT NULL DEFAULT 0, count INTEGER NOT NULL DEFAULT 1,
+  first_seen TEXT, last_seen TEXT,
+  first_seen_epoch INTEGER NOT NULL, last_seen_epoch INTEGER NOT NULL,
+  PRIMARY KEY(account, detection_id));
+CREATE INDEX IF NOT EXISTS ix_aidr_fresh ON aidr_decisions(account, last_seen_epoch);
 
 -- v13: the LATEST scan payload per account.
 --
@@ -1685,6 +1702,39 @@ class StateStore:
             d["hits"] = _load_json_list(d.pop("hits_json", None))
             rows.append(d)
         return rows
+
+    # ── AI-runtime-detection verdict ledger (opt-in, v24) ────────────────────────
+    _AIDR_COLS = ["account", "detection_id", "workspace_id", "detector", "rule",
+                  "verdict", "severity", "category", "target", "principal",
+                  "reached_model", "control_held", "count", "first_seen", "last_seen",
+                  "first_seen_epoch", "last_seen_epoch"]
+
+    def upsert_aidr_decision(self, account: str, fields: Dict, epoch: int) -> None:
+        """Record one content-blind AI-runtime-detection verdict (PK = account + detection_id).
+        A re-push overwrites the verdict and bumps ``last_seen_epoch`` while ``first_seen_epoch``
+        keeps its MIN, so the console ages a verdict stream like the other opt-in ledgers."""
+        did = str(fields.get("detection_id"))
+        first = int(epoch)
+        existing = self._be.query_one(
+            "SELECT first_seen_epoch FROM aidr_decisions WHERE account=? AND detection_id=?",
+            (account, did))
+        if existing and dict(existing).get("first_seen_epoch") is not None:
+            first = min(first, int(dict(existing)["first_seen_epoch"]))
+        self._be.upsert(
+            "aidr_decisions", self._AIDR_COLS, ["account", "detection_id"],
+            self._AIDR_COLS[2:],
+            (account, did, fields.get("workspace_id"), fields.get("detector"),
+             fields.get("rule"), fields.get("verdict"), fields.get("severity"),
+             fields.get("category"), fields.get("target"), fields.get("principal"),
+             int(fields.get("reached_model") or 0), int(fields.get("control_held") or 0),
+             int(fields.get("count") or 1), fields.get("first_seen"), fields.get("last_seen"),
+             first, int(epoch)))
+
+    def list_aidr_decisions(self, account: str, *, limit: int = 100000) -> List[Dict]:
+        """AI-runtime-detection verdicts for an account, newest first."""
+        return [dict(r) for r in self._be.query_all(
+            "SELECT * FROM aidr_decisions WHERE account=? "
+            "ORDER BY last_seen_epoch DESC LIMIT ?", (account, int(limit)))]
 
     def list_remediations(self, account: str, *, status: Optional[str] = None,
                           limit: int = 2000) -> List[Dict]:

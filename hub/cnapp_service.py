@@ -41,6 +41,8 @@ from engine import aws_cdr
 from engine import aws_cdr_incident
 from engine import aws_dspm
 from engine import aws_dspm_content
+from engine import aws_aidr_lane
+from engine import aws_ingest_aidr
 from engine import aws_edr
 from engine import aws_sensor
 from engine import aws_remediate_apply
@@ -2872,6 +2874,76 @@ class PlatformService:
         read — an account that never enabled it simply shows an empty list."""
         rows = self.state.list_dspm_content(account_id) if self.state is not None else []
         return {"content": rows, "count": len(rows)}
+
+    # ── AI-runtime-detection VERDICT lane (opt-in, content-blind; P2 #4b) ────────
+    def aidr_entitled(self, workspace_id: Optional[str]) -> bool:
+        """True only when the workspace has the AI-detection verdict lane enabled (off by
+        default). Fail-closed: no workspace store, or an un-enabled workspace, reads False."""
+        return bool(self.workspaces and self.workspaces.aidr_ingest_enabled(workspace_id))
+
+    def set_aidr_entitlement(self, workspace_id: str, enabled: bool) -> dict:
+        """Admin: turn the AI-detection verdict lane on/off for a workspace."""
+        if self.workspaces is None:
+            raise RuntimeError("workspace store not configured")
+        ws = self.workspaces.set_aidr_ingest_enabled(workspace_id, enabled, now_epoch=self.clock())
+        return {"workspace_id": workspace_id,
+                "aidr_ingest_enabled": bool(ws and ws.get("aidr_ingest_enabled"))}
+
+    def _ensure_aidr(self, workspace_id: Optional[str]) -> None:
+        if not self.aidr_entitled(workspace_id):
+            raise PermissionError(
+                "the AI-runtime-detection verdict lane is not enabled for this workspace; it is "
+                "opt-in and off by default (a workspace admin must enable it)")
+
+    def ingest_ai_detections(self, account_id: str, *, workspace_id: Optional[str],
+                             doc: Optional[dict] = None) -> dict:
+        """AI-runtime-detection verdict push (SKU-gated). A sibling runtime detector pushes the
+        vendor-neutral ``overwatch.ai-detection/v1`` document; OverWatch reads ONLY the verdict
+        fields (aws_ingest_aidr, which refuses every content field) and records each verdict to
+        the ledger. CONTENT-BLIND — no prompt or matched string is read or stored, and the count
+        of content fields the emitter sent is returned so the operator sees they were left alone.
+        PUSH-only, read-only on the scanned account."""
+        self._ensure_aidr(workspace_id)
+        state = self._require_state()
+        now = self.clock()
+        parsed = aws_ingest_aidr.parse(doc)
+        if parsed.get("error"):
+            raise ValueError(parsed["error"])
+        stored = 0
+        with state._be.transaction():
+            for det in parsed["detections"]:
+                fields = aws_aidr_lane.project(det)
+                fields["workspace_id"] = workspace_id
+                state.upsert_aidr_decision(account_id, fields, now)
+                stored += 1
+        return {"recorded": stored, "malformed": parsed.get("malformed", 0),
+                "skipped_content_fields": parsed.get("skipped_content_fields", 0),
+                "contents_not_read": aws_ingest_aidr.CONTENTS_NOT_READ}
+
+    def ai_detections(self, account_id: str) -> dict:
+        """The AI-runtime-detection verdict stream + roll-up for an account (read-only; auditor).
+        Not SKU-gated on read — an account that never enabled it shows an empty stream."""
+        rows = self.state.list_aidr_decisions(account_id) if self.state is not None else []
+        return {"decisions": rows, "summary": aws_aidr_lane.summarize(rows)}
+
+    def org_ai_detections(self, *, workspace_id: Optional[str] = None) -> dict:
+        """Org-wide AI-runtime-detection roll-up, each account tagged (portfolio view)."""
+        accounts: List[dict] = []
+        tot = reached = blocked = 0
+        for a in self.registry.list_accounts(onboarding_status="active",
+                                             workspace_id=self._scoped_ws(workspace_id)):
+            rows = self.state.list_aidr_decisions(a["account_id"]) if self.state is not None else []
+            if not rows:
+                continue
+            s = aws_aidr_lane.summarize(rows)
+            tot += s["total"]; reached += s["reached_model"]; blocked += s["blocked"]
+            accounts.append({"account": a["account_id"], "total": s["total"],
+                             "reached_model": s["reached_model"], "blocked": s["blocked"],
+                             "block_rate": s["block_rate"]})
+        denom = blocked + reached
+        return {"overall": {"total": tot, "reached_model": reached, "blocked": blocked,
+                            "block_rate": round(100.0 * blocked / denom, 1) if denom else None},
+                "accounts": accounts}
 
     def _dspm_coverage_findings(self, account_id: str) -> List[dict]:
         """A synthetic WARN finding (DSPM-GAP) for crown-jewel stores whose data TYPE is unknown

@@ -95,6 +95,9 @@ export const NAV_GROUPS: NavGroup[] = [
       // The owned eBPF runtime-sensor fleet (opt-in SKU) — enrolled sensors + heartbeat
       // health; their detections feed the same incidents as Runtime.
       { to: '/sensors', label: 'Sensors', icon: Cpu },
+      // AI-runtime-detection verdicts (opt-in lane) — a sibling runtime detector's
+      // content-blind BLOCKED/FLAGGED/ALLOWED stream; OverWatch consumes, never inspects.
+      { to: '/ai-detections', label: 'AI Detections', icon: BrainCircuit },
       // Adversary context: which actors/campaigns/ransomware exploit the estate's CVEs
       // + IOC matches, from a bundled offline feed.
       { to: '/threat-intel', label: 'Threat Intel', icon: Crosshair },
