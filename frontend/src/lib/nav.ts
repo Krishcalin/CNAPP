@@ -5,6 +5,7 @@ import {
   Globe, Database, Container, BrainCircuit, UserRoundMinus, FolderKanban, Terminal, Radar,
   Server, ShieldUser, LayoutGrid, ClipboardCheck, AppWindow, Share2,
   Swords, ShieldHalf, ShieldPlus, Target, BadgeCheck, Crosshair, Cpu, Webhook, ListChecks,
+  GitMerge,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -101,6 +102,9 @@ export const NAV_GROUPS: NavGroup[] = [
       // AI-runtime-detection verdicts (opt-in lane) — a sibling runtime detector's
       // content-blind BLOCKED/FLAGGED/ALLOWED stream; OverWatch consumes, never inspects.
       { to: '/ai-detections', label: 'AI Detections', icon: BrainCircuit },
+      // SIEM correlation — author rules that stitch multiple detections on one entity within a
+      // window into a single case (cross-source offenses the per-detection incident view misses).
+      { to: '/correlation', label: 'Correlation', icon: GitMerge },
       // Adversary context: which actors/campaigns/ransomware exploit the estate's CVEs
       // + IOC matches, from a bundled offline feed.
       { to: '/threat-intel', label: 'Threat Intel', icon: Crosshair },

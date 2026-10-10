@@ -16,6 +16,7 @@ import type {
   Application, ApplicationInput, ScorecardPack, ExternalSurface, ImageAssurance, ThreatIntelView,
   SensorFleet, RemediationLedger, Remediation, BreakGlass, AdmissionLedger,
   AidrView, OrgAidr, CustomFramework, CustomFrameworkCompliance,
+  CorrelationRule, CorrelatedCases,
 } from './types'
 import { deriveCrosswalk } from '../lib/crosswalk'
 import { computeBlastRadius, cmpId } from '../lib/blast'
@@ -641,6 +642,24 @@ const customFrameworksApi = {
     SAMPLE ? WRITE_ONLY('Framework delete') : send<void>('DELETE', `/compliance/custom-frameworks/${id}`),
 }
 
+// SIEM correlation lane (P2 #4d). Rules + correlated cases read live-or-empty (the lane is a
+// live-hub feature over the detection store); authoring is a live-only admin action.
+const EMPTY_CASES: CorrelatedCases = { cases: [], rules_evaluated: 0, case_count: 0 }
+const correlationApi = {
+  listCorrelationRules: async (): Promise<CorrelationRule[]> =>
+    SAMPLE ? [] : get<CorrelationRule[]>(`${API_BASE}/correlation-rules`),
+  accountCorrelated: async (id: string): Promise<CorrelatedCases> =>
+    SAMPLE ? { ...EMPTY_CASES, account: id } : get<CorrelatedCases>(`${API_BASE}/accounts/${id}/correlated`),
+  orgCorrelated: async (): Promise<CorrelatedCases> =>
+    SAMPLE ? EMPTY_CASES : get<CorrelatedCases>(`${API_BASE}/org/correlated`),
+  createCorrelationRule: (body: Partial<CorrelationRule>): Promise<CorrelationRule> =>
+    SAMPLE ? WRITE_ONLY('Correlation-rule authoring') : post(`/correlation-rules`, body),
+  updateCorrelationRule: (id: string, body: Partial<CorrelationRule>): Promise<CorrelationRule> =>
+    SAMPLE ? WRITE_ONLY('Correlation-rule edit') : put(`/correlation-rules/${id}`, body),
+  deleteCorrelationRule: (id: string): Promise<void> =>
+    SAMPLE ? WRITE_ONLY('Correlation-rule delete') : send<void>('DELETE', `/correlation-rules/${id}`),
+}
+
 // ── Policies (policy-as-code; read-only). Same SAMPLE discipline as Controls, but a policy
 // evaluates over each account's graph AND its REAL finding catalog, via the parity-mirrored
 // policy.ts engine. ───────────────────────────────────────────────────────────────────────────
@@ -901,6 +920,7 @@ export const api = {
   ...projectsApi,
   ...controlsApi,
   ...customFrameworksApi,
+  ...correlationApi,
   ...policiesApi,
   ...edrApi,
   ...sensorsApi,

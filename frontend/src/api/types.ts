@@ -381,6 +381,52 @@ export interface CustomFrameworkScorecard extends ComplianceFramework {
 }
 export interface CustomFrameworkCompliance { account?: string; frameworks: CustomFrameworkScorecard[] }
 
+// SIEM correlation lane (P2 #4d). A rule stitches several detections sharing an entity within
+// a time window into one correlated case. Read-time over the detection store; display-only.
+export interface CorrelationMatchClause { field: string; op: string; value?: string | string[] }
+export interface CorrelationRule {
+  id: string
+  workspace_id?: string
+  name: string
+  description: string
+  severity: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW'
+  window_seconds: number
+  group_by: 'node_key' | 'node_id' | 'account' | 'source'
+  min_count: number
+  min_distinct_sources: number
+  match: { op: 'and' | 'or'; clauses: CorrelationMatchClause[] }
+  enabled: boolean
+  created_by?: string
+  created_at?: number
+  updated_at?: number
+  source?: string
+}
+export interface CorrelatedCaseDetection {
+  id: string; source: string; type: string; title: string; band: string; last_seen_epoch: number
+}
+export interface CorrelatedCase {
+  rule_id: string
+  rule_name: string
+  severity: string
+  group_by: string
+  entity: string
+  node_kind: string | null
+  detection_count: number
+  distinct_sources: string[]
+  sources_count: number
+  first_epoch: number
+  last_epoch: number
+  span_seconds: number
+  detections: CorrelatedCaseDetection[]
+  account?: string          // present in the org roll-up
+}
+export interface CorrelatedCases {
+  account?: string
+  cases: CorrelatedCase[]
+  rules_evaluated: number
+  case_count: number
+}
+
 export interface GraphStats {
   nodes: number
   edges: number

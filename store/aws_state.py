@@ -35,7 +35,7 @@ from collections import namedtuple
 from datetime import datetime, timezone
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
-SCHEMA_VERSION = 25  # v25: custom_frameworks table (per-workspace custom-compliance builder)
+SCHEMA_VERSION = 26  # v26: correlation_rules table (per-workspace SIEM correlation lane)
 KEY_VERSION = 1
 
 # Caller-injected scan timestamp (one per run). epoch = arithmetic column,
@@ -182,6 +182,28 @@ CREATE TABLE IF NOT EXISTS custom_frameworks(
 -- Name uniqueness is PER WORKSPACE (two tenants may each ship an "ACME Baseline").
 CREATE UNIQUE INDEX IF NOT EXISTS ix_cf_ws_name ON custom_frameworks(workspace_id, name);
 CREATE INDEX IF NOT EXISTS ix_cf_ws ON custom_frameworks(workspace_id);
+
+-- v26: user-authored SIEM-style correlation RULES (per-workspace). A rule stitches several
+-- detections sharing an entity (group_by) within a time window (window_seconds) into one
+-- correlated CASE, when the cluster meets min_count + min_distinct_sources and the matcher.
+-- Evaluated at READ TIME over cdr_detections; display-only (surfaces cases, never moves the
+-- FAIL-only posture score), and it never touches the byte-frozen attack-path enumerator.
+CREATE TABLE IF NOT EXISTS correlation_rules(
+  rule_id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  severity TEXT NOT NULL CHECK(severity IN ('CRITICAL','HIGH','MEDIUM','LOW')),
+  window_seconds INTEGER NOT NULL DEFAULT 3600,
+  group_by TEXT NOT NULL DEFAULT 'node_key',
+  min_count INTEGER NOT NULL DEFAULT 2,
+  min_distinct_sources INTEGER NOT NULL DEFAULT 1,
+  match_json TEXT NOT NULL DEFAULT '{}',
+  enabled INTEGER NOT NULL DEFAULT 1,
+  created_by TEXT,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS ix_corr_ws_name ON correlation_rules(workspace_id, name);
+CREATE INDEX IF NOT EXISTS ix_corr_ws ON correlation_rules(workspace_id);
 
 CREATE TABLE IF NOT EXISTS mcp_surface(
   account TEXT NOT NULL, gateway_arn TEXT NOT NULL, gateway_name TEXT,

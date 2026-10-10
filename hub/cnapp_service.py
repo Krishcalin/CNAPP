@@ -44,6 +44,7 @@ from engine import aws_dspm_content
 from engine import aws_aidr_lane
 from engine import aws_ingest_aidr
 from engine import aws_customframework
+from engine import aws_siem_correlate
 from engine import aws_edr
 from engine import aws_sensor
 from engine import aws_remediate_apply
@@ -272,6 +273,7 @@ class PlatformService:
                  controls: Optional[List[dict]] = None,
                  custom_controls=None,
                  custom_frameworks=None,
+                 correlation_rules=None,
                  applications=None,
                  policies: Optional[List[dict]] = None,
                  registry_connectors: Optional[List[dict]] = None,
@@ -368,6 +370,7 @@ class PlatformService:
         # customer's own query can never move the posture score it is being compared on.
         self.custom_controls = custom_controls
         self.custom_frameworks = custom_frameworks
+        self.correlation_rules = correlation_rules
         # The FR-2 application registry (schema v17). Optional for the same
         # reason custom_controls is: an offline or single-account deployment has
         # no workspace store to scope it to, and the routes 501 rather than
@@ -2360,6 +2363,81 @@ class PlatformService:
                 out.append(r)
         out.sort(key=lambda r: -(r.get("priority_score") or 0))
         return aws_cdr_incident.attach_attack(out[:limit])
+
+    # ── SIEM correlation lane (per-workspace rules -> correlated cases; P2 #4d) ──
+    # A correlation rule stitches several detections sharing an entity within a window into
+    # one case. Read-time over list_cdr_detections; display-only (surfaces cases, never moves
+    # the posture score); never touches the byte-frozen attack-path enumerator.
+    def list_correlation_rules(self, *, workspace_id: Optional[str]) -> List[dict]:
+        if self.correlation_rules is None:
+            return []
+        return self.correlation_rules.list(workspace_id)
+
+    def get_correlation_rule(self, workspace_id: Optional[str], rule_id: str) -> Optional[dict]:
+        return self.correlation_rules.get(workspace_id, rule_id) if self.correlation_rules else None
+
+    def create_correlation_rule(self, workspace_id: str, body: dict, *, created_by: str = "") -> dict:
+        if self.correlation_rules is None:
+            raise RuntimeError("the correlation lane is not enabled on this deployment")
+        return self.correlation_rules.create(workspace_id, body, created_by=created_by)
+
+    def update_correlation_rule(self, workspace_id: str, rule_id: str, body: dict) -> Optional[dict]:
+        if self.correlation_rules is None:
+            raise RuntimeError("the correlation lane is not enabled on this deployment")
+        return self.correlation_rules.update(workspace_id, rule_id, body)
+
+    def delete_correlation_rule(self, workspace_id: str, rule_id: str) -> bool:
+        return bool(self.correlation_rules and self.correlation_rules.delete(workspace_id, rule_id))
+
+    def _enabled_correlation_rules(self, workspace_id: Optional[str]) -> List[dict]:
+        if self.correlation_rules is None:
+            return []
+        try:
+            return self.correlation_rules.list(workspace_id, enabled_only=True)
+        except Exception:
+            return []
+
+    def correlated_cases(self, account_id: str, *, workspace_id: Optional[str] = None) -> dict:
+        """Run the workspace's enabled correlation rules over the account's detection store and
+        return the correlated cases (hottest first). Read-time + fail-safe per rule."""
+        ws = workspace_id
+        if ws is None and getattr(self, "workspaces", None) is not None:
+            try:
+                ws = self.workspaces.workspace_of_account(account_id)
+            except Exception:
+                ws = None
+        rules = self._enabled_correlation_rules(ws)
+        dets = self.state.list_cdr_detections(account_id) if self.state is not None else []
+        cases: List[dict] = []
+        for rule in rules:
+            try:
+                cases += aws_siem_correlate.evaluate(rule, dets)
+            except Exception:
+                continue                       # a malformed rule is inert, never fatal
+        cases.sort(key=lambda c: (-c.get("sources_count", 0), -c.get("detection_count", 0),
+                                  -c.get("last_epoch", 0)))
+        return {"account": account_id, "cases": cases,
+                "rules_evaluated": len(rules), "case_count": len(cases)}
+
+    def org_correlated_cases(self, *, workspace_id: Optional[str] = None) -> dict:
+        """Org roll-up: each active account's correlated cases, account-tagged (SOC view)."""
+        rules = self._enabled_correlation_rules(workspace_id)
+        if not rules or self.state is None:
+            return {"cases": [], "rules_evaluated": len(rules), "case_count": 0}
+        cases: List[dict] = []
+        for a in self.registry.list_accounts(onboarding_status="active",
+                                             workspace_id=self._scoped_ws(workspace_id)):
+            dets = self.state.list_cdr_detections(a["account_id"])
+            for rule in rules:
+                try:
+                    for c in aws_siem_correlate.evaluate(rule, dets):
+                        c["account"] = a["account_id"]
+                        cases.append(c)
+                except Exception:
+                    continue
+        cases.sort(key=lambda c: (-c.get("sources_count", 0), -c.get("detection_count", 0),
+                                  -c.get("last_epoch", 0)))
+        return {"cases": cases, "rules_evaluated": len(rules), "case_count": len(cases)}
 
     def incident_detail(self, account_id: str, incident_id: str) -> Optional[dict]:
         """One incident, enriched to detection-and-response parity: ATT&CK technique(s),

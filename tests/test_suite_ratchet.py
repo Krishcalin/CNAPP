@@ -356,6 +356,7 @@ FLOORS = {
     "test_sidescan_fs.py": 13,
     "test_sidescan_fs_adapter.py": 5,
     "test_sidescan_malware.py": 13,
+    "test_siem_correlate.py": 13,
     "test_sla.py": 35,
     "test_spa_build_mode.py": 7,
     "test_state.py": 22,

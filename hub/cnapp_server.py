@@ -172,6 +172,7 @@ def build_service():
     from hub import cnapp_application
     from hub import cnapp_customcontrol
     from hub import cnapp_customframework
+    from hub import cnapp_correlationrule
     from hub import cnapp_metering
     from hub import cnapp_registry
     from hub import cnapp_service
@@ -226,6 +227,7 @@ def build_service():
         # deployment gets one connection pool rather than a second one per feature.
         custom_controls=cnapp_customcontrol.CustomControlStore(be),
         custom_frameworks=cnapp_customframework.CustomFrameworkStore(be),
+        correlation_rules=cnapp_correlationrule.CorrelationRuleStore(be),
         applications=cnapp_application.ApplicationStore(be),
         policies=_load_policies(),
         registry_connectors=_load_registry_connectors(),

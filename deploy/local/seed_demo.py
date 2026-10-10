@@ -479,6 +479,28 @@ def main() -> int:
     except Exception as e:
         print(f"skipped custom-framework seed: {e}")
 
+    # P2 #4d: SIEM correlation lane. Seed two cross-source detections on one workload + a rule
+    # that stitches them into a case, so the Correlation screen shows a correlated offense.
+    try:
+        svc.state.upsert_cdr_detection(DEV, {
+            "id": "corr-gd-1", "source": "guardduty", "node_key": "i-dev", "node_kind": "EC2Instance",
+            "type": "UnauthorizedAccess:EC2/SSHBruteForce", "title": "SSH brute force on dev-web",
+            "band": "High", "priority_score": 7, "on_attack_path": True}, NOW)
+        svc.state.upsert_cdr_detection(DEV, {
+            "id": "corr-sensor-1", "source": "owned-sensor", "node_key": "i-dev", "node_kind": "EC2Instance",
+            "type": "process_exec", "title": "curl | bash on dev-web", "band": "High",
+            "priority_score": 7, "on_attack_path": True}, NOW + 120)
+        cr = svc.create_correlation_rule("ws-default", {
+            "name": "Multi-source attack on one workload", "severity": "CRITICAL",
+            "description": "Two or more different detectors firing on the same workload within an hour.",
+            "group_by": "node_key", "window_seconds": 3600, "min_count": 2, "min_distinct_sources": 2,
+            "match": {"op": "and", "clauses": [{"field": "band", "op": "in", "value": ["Critical", "High"]}]}},
+            created_by="seed")
+        cases = svc.correlated_cases(DEV, workspace_id="ws-default")
+        print(f"seeded correlation rule: {cr['name']} -> {cases['case_count']} case(s)")
+    except Exception as e:
+        print(f"skipped correlation seed: {e}")
+
     _seed_detections(svc, graphs)
     _seed_behavior(svc)
 

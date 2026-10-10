@@ -225,6 +225,24 @@ POSTGRES_DDL: List[str] = [
        created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL)""",
     """CREATE UNIQUE INDEX IF NOT EXISTS ix_cf_ws_name ON custom_frameworks(workspace_id, name)""",
     """CREATE INDEX IF NOT EXISTS ix_cf_ws ON custom_frameworks(workspace_id)""",
+    # v26: user-authored SIEM correlation rules (per-workspace). sqlite twin in aws_state._DDL.
+    # Evaluated at read-time over cdr_detections; never touches the frozen attack-path enumerator.
+    """CREATE TABLE IF NOT EXISTS correlation_rules(
+       rule_id TEXT PRIMARY KEY,
+       workspace_id TEXT NOT NULL,
+       name TEXT NOT NULL,
+       description TEXT NOT NULL DEFAULT '',
+       severity TEXT NOT NULL CHECK(severity IN ('CRITICAL','HIGH','MEDIUM','LOW')),
+       window_seconds INTEGER NOT NULL DEFAULT 3600,
+       group_by TEXT NOT NULL DEFAULT 'node_key',
+       min_count INTEGER NOT NULL DEFAULT 2,
+       min_distinct_sources INTEGER NOT NULL DEFAULT 1,
+       match_json TEXT NOT NULL DEFAULT '{}',
+       enabled INTEGER NOT NULL DEFAULT 1,
+       created_by TEXT,
+       created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL)""",
+    """CREATE UNIQUE INDEX IF NOT EXISTS ix_corr_ws_name ON correlation_rules(workspace_id, name)""",
+    """CREATE INDEX IF NOT EXISTS ix_corr_ws ON correlation_rules(workspace_id)""",
     # sqlite twin in aws_state._DDL. Only diff: the *_epoch columns are BIGINT.
     """CREATE TABLE IF NOT EXISTS mcp_surface(
        account TEXT NOT NULL, gateway_arn TEXT NOT NULL, gateway_name TEXT,

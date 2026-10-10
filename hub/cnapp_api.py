@@ -271,6 +271,31 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
         version: Optional[str] = None
         controls: Optional[List[dict]] = None
 
+    class CorrelationRuleReq(BaseModel):
+        """A SIEM correlation rule: a matcher over detection facets + a time window + an entity
+        grouping key + thresholds. cnapp_correlationrule.validate runs aws_siem_correlate.parse_match
+        at WRITE time, so a malformed matcher is a 400 here. Correlated cases are display-only."""
+        name: str
+        description: str = ""
+        severity: str = Field(default="HIGH", pattern=r"^(CRITICAL|HIGH|MEDIUM|LOW)$")
+        window_seconds: int = 3600
+        group_by: str = Field(default="node_key", pattern=r"^(node_key|node_id|account|source)$")
+        min_count: int = 2
+        min_distinct_sources: int = 1
+        match: dict = Field(default_factory=dict)   # {op:and|or, clauses:[{field,op,value}]}
+        enabled: bool = True
+
+    class CorrelationRuleUpdateReq(BaseModel):
+        name: Optional[str] = None
+        description: Optional[str] = None
+        severity: Optional[str] = Field(default=None, pattern=r"^(CRITICAL|HIGH|MEDIUM|LOW)$")
+        window_seconds: Optional[int] = None
+        group_by: Optional[str] = Field(default=None, pattern=r"^(node_key|node_id|account|source)$")
+        min_count: Optional[int] = None
+        min_distinct_sources: Optional[int] = None
+        match: Optional[dict] = None
+        enabled: Optional[bool] = None
+
     class ApplicationReq(BaseModel):
         """An Application (FR-2 / AD-02). Validation runs in cnapp_application at WRITE
         time against the aws_ownership.Application dataclass, so a selector that could
@@ -1371,6 +1396,73 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
     @app.get("/org/compliance/custom")
     def org_custom_compliance(scope: Scope = Depends(require("auditor"))):
         return service.org_custom_framework_compliance(workspace_id=scope.workspace_id)
+
+    # ── SIEM correlation lane (per-workspace rules -> correlated cases; P2 #4d) ──
+    # Reads are auditor; authoring is admin (a rule raises cases across the workspace). Cases
+    # are computed read-time over the detection store and are display-only.
+    def _corr_store():
+        store = getattr(service, "correlation_rules", None)
+        if store is None:
+            raise HTTPException(status_code=501,
+                                detail="the correlation lane is not enabled on this deployment")
+        return store
+
+    def _corr_ws(scope) -> str:
+        if not scope.workspace_id:
+            raise HTTPException(status_code=400,
+                                detail="select a workspace before defining a correlation rule")
+        return scope.workspace_id
+
+    @app.get("/correlation-rules")
+    def list_correlation_rules(scope: Scope = Depends(require("auditor"))):
+        _corr_store()
+        return service.list_correlation_rules(workspace_id=scope.workspace_id)
+
+    @app.get("/correlation-rules/{rule_id}")
+    def get_correlation_rule(rule_id: str, scope: Scope = Depends(require("auditor"))):
+        _corr_store()
+        out = service.get_correlation_rule(scope.workspace_id, rule_id)
+        if out is None:
+            raise HTTPException(status_code=404, detail="correlation rule not found")
+        return out
+
+    @app.post("/correlation-rules", status_code=201)
+    def create_correlation_rule(body: CorrelationRuleReq, scope: Scope = Depends(require("admin"))):
+        from hub import cnapp_correlationrule
+        _corr_store()
+        try:
+            return service.create_correlation_rule(_corr_ws(scope), body.model_dump(),
+                                                   created_by=scope.principal.subject)
+        except cnapp_correlationrule.CorrelationRuleError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+    @app.put("/correlation-rules/{rule_id}")
+    def update_correlation_rule(rule_id: str, body: CorrelationRuleUpdateReq,
+                                scope: Scope = Depends(require("admin"))):
+        from hub import cnapp_correlationrule
+        _corr_store()
+        try:
+            out = service.update_correlation_rule(_corr_ws(scope), rule_id,
+                                                  body.model_dump(exclude_none=True))
+        except cnapp_correlationrule.CorrelationRuleError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        if out is None:
+            raise HTTPException(status_code=404, detail="correlation rule not found")
+        return out
+
+    @app.delete("/correlation-rules/{rule_id}", status_code=204)
+    def delete_correlation_rule(rule_id: str, scope: Scope = Depends(require("admin"))):
+        _corr_store()
+        if not service.delete_correlation_rule(_corr_ws(scope), rule_id):
+            raise HTTPException(status_code=404, detail="correlation rule not found")
+
+    @app.get("/accounts/{account_id}/correlated")
+    def account_correlated(account_id: str, scope: Scope = Depends(account_gate("auditor"))):
+        return service.correlated_cases(account_id, workspace_id=scope.workspace_id)
+
+    @app.get("/org/correlated")
+    def org_correlated(scope: Scope = Depends(require("auditor"))):
+        return service.org_correlated_cases(workspace_id=scope.workspace_id)
 
     # ── connectors (admin mutate, viewer read) ────────────────────────────────
     # The connector control plane wields outbound HTTP + operator secrets, so every
