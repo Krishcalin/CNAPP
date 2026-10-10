@@ -4,7 +4,7 @@ import {
   ShieldCheck, Wrench, FileText, Cloud, Settings2, PackageCheck,
   Globe, Database, Container, BrainCircuit, UserRoundMinus, FolderKanban, Terminal, Radar,
   Server, ShieldUser, LayoutGrid, ClipboardCheck, AppWindow, Share2,
-  Swords, ShieldHalf, ShieldPlus, Target, BadgeCheck, Crosshair, Cpu,
+  Swords, ShieldHalf, ShieldPlus, Target, BadgeCheck, Crosshair, Cpu, Webhook,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -80,6 +80,8 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/data', label: 'Data Security', icon: Database },
       // SSM Patch Manager compliance — CSF PR.PS-02 (software maintained commensurate with risk).
       { to: '/patch-management', label: 'Patch Management', icon: ShieldPlus },
+      // Opt-in K8s admission webhook — KSPM enforced at admission time (stops bad pods).
+      { to: '/admission', label: 'Admission Control', icon: Webhook },
       { to: '/d3fend', label: 'MITRE D3FEND', icon: ShieldHalf },
     ],
   },

@@ -168,6 +168,22 @@ class WorkspaceStore:
         ws = self.get_workspace(workspace_id)
         return bool(ws and ws.get("remediation_write_enabled"))
 
+    def set_admission_webhook_enabled(self, workspace_id: str, enabled: bool, *,
+                                      now_epoch: int) -> Optional[Dict]:
+        """Turn the K8s admission webhook on/off for a workspace (off by default — it is an
+        in-cluster component a team opts into)."""
+        self._be.execute(
+            "UPDATE workspaces SET admission_webhook_enabled=?, updated_at=? WHERE workspace_id=?",
+            (1 if enabled else 0, int(now_epoch), workspace_id))
+        return self.get_workspace(workspace_id)
+
+    def admission_webhook_enabled(self, workspace_id: Optional[str]) -> bool:
+        """True only when this workspace has the admission webhook enabled (fail-closed)."""
+        if not workspace_id:
+            return False
+        ws = self.get_workspace(workspace_id)
+        return bool(ws and ws.get("admission_webhook_enabled"))
+
     def delete_workspace(self, workspace_id: str) -> None:
         """Refuse to delete a workspace that still owns accounts (isolation integrity —
         an orphaned account would be unreachable). Reassign/offboard its accounts first."""

@@ -1,0 +1,32 @@
+# OverWatch K8s admission webhook — the ValidatingWebhookConfiguration the API server reads
+# (opt-in). It sends pod/workload CREATE+UPDATE to the in-cluster forwarder Service, which
+# relays to the hub for a decision. failurePolicy: Ignore is the safe default — a hub or
+# webhook outage never blocks every pod in the cluster; switch to Fail for strict,
+# fail-closed enforcement once the policy is trusted. Enable the SKU on the workspace first.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingWebhookConfiguration
+metadata:
+  name: overwatch-admission
+  labels: { app.kubernetes.io/part-of: overwatch }
+webhooks:
+  - name: admission.overwatch.internal
+    admissionReviewVersions: ["v1"]
+    sideEffects: None
+    failurePolicy: Ignore              # safe default; set Fail for strict fail-closed enforcement
+    timeoutSeconds: 5
+    matchPolicy: Equivalent
+    namespaceSelector:                 # never gate the control plane / the webhook itself
+      matchExpressions:
+        - { key: kubernetes.io/metadata.name, operator: NotIn, values: [kube-system, overwatch] }
+    rules:
+      - apiGroups: ["", "apps", "batch"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods", "deployments", "statefulsets", "daemonsets", "replicasets", "jobs", "cronjobs"]
+        scope: Namespaced
+    clientConfig:
+      service:
+        namespace: overwatch
+        name: overwatch-admission
+        path: /validate
+      caBundle: REPLACE_ME_BASE64_CA   # the CA that signed the forwarder's serving cert

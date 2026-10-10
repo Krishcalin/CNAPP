@@ -14,7 +14,7 @@ import type {
   CopilotAnswer, BlastRadius, Project, ProjectDetail, ControlRow, OrgAttackPaths, MitreCoverage,
   EdrCoverage, OrgEdrCoverage, RuntimeIncident, IncidentDetail, DataInventory, OrgDataInventory, PolicyRow,
   Application, ApplicationInput, ScorecardPack, ExternalSurface, ImageAssurance, ThreatIntelView,
-  SensorFleet, RemediationLedger, Remediation, BreakGlass,
+  SensorFleet, RemediationLedger, Remediation, BreakGlass, AdmissionLedger,
 } from './types'
 import { deriveCrosswalk } from '../lib/crosswalk'
 import { computeBlastRadius, cmpId } from '../lib/blast'
@@ -758,6 +758,21 @@ const remediationApi = {
     SAMPLE ? WRITE_ONLY('Entitlement change') : put(`/workspaces/${ws}/entitlements/remediation-write`, { enabled }),
 }
 
+// K8s admission webhook (P2 #3). The decisions ledger reads sample-or-live; the
+// entitlement toggle is a live-only admin action.
+const admissionApi = {
+  admissionDecisions: async (): Promise<AdmissionLedger> => {
+    if (!SAMPLE) return get<AdmissionLedger>(`${API_BASE}/admission/decisions`)
+    return get<AdmissionLedger>('/sample/admission_decisions.json').catch(() => ({
+      decisions: [], summary: { total: 0, deny: 0, warn: 0 },
+      policy: { mode: 'enforce', allowed_registries: [], require_resource_limits: true, warn_latest_tag: true, warn_automount_sa: true },
+      clusters: [],
+    }))
+  },
+  setAdmissionWebhook: (ws: string, enabled: boolean): Promise<unknown> =>
+    SAMPLE ? WRITE_ONLY('Entitlement change') : put(`/workspaces/${ws}/entitlements/admission-webhook`, { enabled }),
+}
+
 // ── DSPM: sensitive-data inventory (read-only over the stored graph) ───────────
 const dataApi = {
   dataInventory: async (id: string): Promise<DataInventory> => {
@@ -847,6 +862,7 @@ export const api = {
   ...edrApi,
   ...sensorsApi,
   ...remediationApi,
+  ...admissionApi,
   ...dataApi,
   ...fr2Api,
   ...patchApi,

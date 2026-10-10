@@ -43,6 +43,7 @@ from engine import aws_dspm
 from engine import aws_edr
 from engine import aws_sensor
 from engine import aws_remediate_apply
+from engine import aws_admission
 from engine import aws_forensics
 from engine import aws_malware
 from engine import aws_policy
@@ -2680,6 +2681,56 @@ class PlatformService:
     def list_remediations(self, account_id: str, *, status: Optional[str] = None) -> dict:
         rows = self.state.list_remediations(account_id, status=status) if self.state is not None else []
         return {"remediations": rows, "write_executor_wired": self.remediation_executor is not None}
+
+    # ── K8s admission webhook (opt-in in-cluster component, P2 #3) ───────────────
+    @property
+    def admission_policy(self) -> dict:
+        return aws_admission.normalize_policy(getattr(self, "_admission_policy", None))
+
+    def admission_webhook_entitled(self, workspace_id: Optional[str]) -> bool:
+        return bool(self.workspaces and self.workspaces.admission_webhook_enabled(workspace_id))
+
+    def set_admission_webhook_entitlement(self, workspace_id: str, enabled: bool) -> dict:
+        if self.workspaces is None:
+            raise RuntimeError("workspace store not configured")
+        ws = self.workspaces.set_admission_webhook_enabled(workspace_id, enabled, now_epoch=self.clock())
+        return {"workspace_id": workspace_id,
+                "admission_webhook_enabled": bool(ws and ws.get("admission_webhook_enabled"))}
+
+    def _ensure_admission_webhook(self, workspace_id: Optional[str]) -> None:
+        if not self.admission_webhook_entitled(workspace_id):
+            raise PermissionError(
+                "the K8s admission webhook is not enabled for this workspace; it is an opt-in "
+                "in-cluster component, off by default (a workspace admin enables it)")
+
+    def review_admission(self, cluster: str, review: dict, *,
+                         workspace_id: Optional[str] = None, policy: Optional[dict] = None) -> dict:
+        """Decide a K8s AdmissionReview (SKU-gated) and audit a DENY/WARN to the ledger.
+        Returns the AdmissionReview RESPONSE the webhook returns to the API server. Pure
+        decision (engine) + a durable record; no cluster call."""
+        self._ensure_admission_webhook(workspace_id)
+        pol = aws_admission.normalize_policy(policy) if policy is not None else self.admission_policy
+        resp = aws_admission.admission_response(review, pol)
+        d = resp.pop("_decision", {})
+        decision = "deny" if d.get("denials") else ("warn" if d.get("warnings") else "allow")
+        if decision != "allow" and self.state is not None:
+            self.state.record_admission_decision({
+                "workspace_id": workspace_id, "cluster": cluster, "namespace": d.get("namespace"),
+                "kind": d.get("kind"), "name": d.get("name"), "decision": decision,
+                "policy_mode": d.get("mode"),
+                "reasons": (d.get("denials") or []) + (d.get("warnings") or [])}, self.clock())
+        return resp
+
+    def admission_decisions(self, *, cluster: Optional[str] = None) -> dict:
+        """Recent DENY/WARN admission decisions + a roll-up, for the console (auditor)."""
+        rows = self.state.list_admission_decisions(cluster=cluster) if self.state is not None else []
+        summ = {"deny": 0, "warn": 0}
+        for r in rows:
+            if r["decision"] in summ:
+                summ[r["decision"]] += 1
+        return {"decisions": rows, "summary": {"total": len(rows), **summ},
+                "policy": self.admission_policy,
+                "clusters": sorted({r["cluster"] for r in rows if r.get("cluster")})}
 
     def _edr_coverage_findings(self, account_id: str) -> List[dict]:
         """A synthetic WARN finding (EDR-01) for the expected-runtime workloads with no sensor

@@ -85,6 +85,7 @@ def _modules() -> dict:
 # Generated, never typed by hand: python tests/test_suite_ratchet.py --update
 FLOORS = {
     "test_action_contract.py": 5,
+    "test_admission.py": 19,
     "test_agency.py": 20,
     "test_agency_wiring.py": 18,
     "test_agentcore.py": 23,

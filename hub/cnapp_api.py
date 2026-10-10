@@ -324,6 +324,14 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
         """Attributed, justified, time-boxed approval for a cloud write (break-glass shape)."""
         break_glass: dict                            # {actor, justification>=20, expires_epoch, ticket}
 
+    class AdmissionWebhookEntitlementReq(BaseModel):
+        enabled: bool
+
+    class AdmissionReviewReq(BaseModel):
+        """A K8s AdmissionReview the in-cluster webhook forwards for a decision."""
+        review: dict                                 # the raw AdmissionReview (request.object is the pod/workload)
+        policy: Optional[dict] = None                # optional per-call policy override
+
     class BehaviorIngestReq(BaseModel):
         cloudtrail: Optional[List[dict]] = None      # CloudTrail management-event window (UEBA baseline+recent)
         flow: Optional[List[dict]] = None            # VPC flow-log rows (new-peer / fan-out)
@@ -1056,6 +1064,35 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
             raise HTTPException(status_code=403, detail="admin of another workspace")
         try:
             return service.set_remediation_write_entitlement(workspace_id, body.enabled)
+        except RuntimeError as e:
+            raise HTTPException(status_code=503, detail=str(e))
+
+    # ── K8s admission webhook (opt-in in-cluster component; P2 #3) ──────────────
+    @app.post("/clusters/{cluster}/admission/review")
+    def admission_review(cluster: str, body: AdmissionReviewReq,
+                         scope: Scope = Depends(require("ingest"))):
+        # The in-cluster webhook (machine 'ingest' tier) forwards an AdmissionReview; the hub
+        # decides + audits and returns the AdmissionReview response. SKU-gated (403 if off).
+        try:
+            return service.review_admission(cluster, body.review,
+                                            workspace_id=scope.workspace_id, policy=body.policy)
+        except PermissionError as e:
+            raise HTTPException(status_code=403, detail=str(e))
+        except ValueError as e:                      # bad policy
+            raise HTTPException(status_code=400, detail=str(e))
+
+    @app.get("/admission/decisions")
+    def admission_decisions(cluster: Optional[str] = None,
+                            scope: Scope = Depends(require("auditor"))):
+        return service.admission_decisions(cluster=cluster)
+
+    @app.put("/workspaces/{workspace_id}/entitlements/admission-webhook")
+    def set_admission_webhook_entitlement(workspace_id: str, body: AdmissionWebhookEntitlementReq,
+                                          scope: Scope = Depends(require("admin"))):
+        if scope.workspace_id != workspace_id and not scope.principal.is_superadmin:
+            raise HTTPException(status_code=403, detail="admin of another workspace")
+        try:
+            return service.set_admission_webhook_entitlement(workspace_id, body.enabled)
         except RuntimeError as e:
             raise HTTPException(status_code=503, detail=str(e))
 

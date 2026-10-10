@@ -1,0 +1,11 @@
+{
+  "decisions": [
+    {"id": 7, "cluster": "eks-prod", "namespace": "payments", "kind": "Deployment", "name": "ledger-api", "decision": "deny", "policy_mode": "enforce", "reasons": ["container app is privileged", "hostPID is set — shares the node namespace"], "decided_epoch": 1760000000},
+    {"id": 6, "cluster": "eks-prod", "namespace": "default", "kind": "Pod", "name": "debug-shell", "decision": "deny", "policy_mode": "enforce", "reasons": ["container debug adds dangerous capabilities ['SYS_ADMIN']"], "decided_epoch": 1759998000},
+    {"id": 5, "cluster": "eks-staging", "namespace": "web", "kind": "Deployment", "name": "frontend", "decision": "warn", "policy_mode": "enforce", "reasons": ["container nginx image 'nginx:latest' is not pinned to a digest/tag", "container nginx has no resource limits"], "decided_epoch": 1759995000},
+    {"id": 4, "cluster": "eks-prod", "namespace": "batch", "kind": "CronJob", "name": "nightly-export", "decision": "warn", "policy_mode": "enforce", "reasons": ["container export is not pinned runAsNonRoot", "the service-account token is auto-mounted (set automountServiceAccountToken: false)"], "decided_epoch": 1759990000}
+  ],
+  "summary": {"total": 4, "deny": 2, "warn": 2},
+  "policy": {"mode": "enforce", "allowed_registries": [], "require_resource_limits": true, "warn_latest_tag": true, "warn_automount_sa": true},
+  "clusters": ["eks-prod", "eks-staging"]
+}

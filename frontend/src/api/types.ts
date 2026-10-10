@@ -90,6 +90,25 @@ export interface ExternalSurface {
   counts: ExternalSurfaceCounts
 }
 
+// K8s admission webhook (P2 #3). Mirror of the hub's admission_decisions ledger + summary.
+export interface AdmissionDecision {
+  id?: number
+  cluster: string
+  namespace: string | null
+  kind: string | null
+  name: string | null
+  decision: 'deny' | 'warn'
+  policy_mode: string | null
+  reasons: string[]
+  decided_epoch: number
+}
+export interface AdmissionLedger {
+  decisions: AdmissionDecision[]
+  summary: { total: number; deny: number; warn: number }
+  policy: { mode: string; allowed_registries: string[]; require_resource_limits: boolean; warn_latest_tag: boolean; warn_automount_sa: boolean }
+  clusters: string[]
+}
+
 // Remediation write-mode (P2 #2). Mirror of the hub's remediations ledger row.
 export interface Remediation {
   remediation_id: string

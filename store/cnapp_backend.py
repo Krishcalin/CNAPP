@@ -279,6 +279,11 @@ class SqliteBackend(Backend):
             self.raw.execute(
                 "ALTER TABLE workspaces ADD COLUMN remediation_write_enabled INTEGER NOT NULL DEFAULT 0")
             self.raw.commit()
+        # v22: opt-in admission-webhook entitlement on an existing workspaces table.
+        if aws_state_dialect.sqlite_needs_admission_webhook_entitlement(self.raw):
+            self.raw.execute(
+                "ALTER TABLE workspaces ADD COLUMN admission_webhook_enabled INTEGER NOT NULL DEFAULT 0")
+            self.raw.commit()
         # Widen the connectors type CHECK for ServiceDesk Plus. Same
         # stored-schema test as the role upgrade, and for the same reason.
         if aws_state_dialect.sqlite_needs_connector_type_upgrade(self.raw):

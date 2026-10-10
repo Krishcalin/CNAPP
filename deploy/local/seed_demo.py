@@ -402,6 +402,23 @@ def main() -> int:
                                          revert_json=json.dumps({"undo": cand["fix_key"]}))
     print("seeded remediation write-mode ledger (dev): 3 rows")
 
+    # P2 #3: K8s admission webhook (opt-in). Enable on ws-default + record a few recent
+    # DENY/WARN admission decisions directly via the store, so the console shows blocked pods.
+    try:
+        svc.set_admission_webhook_entitlement("ws-default", True)
+    except Exception:
+        pass
+    _adm = [
+        ("eks-prod", "payments", "Deployment", "ledger-api", "deny", ["container app is privileged", "hostPID is set — shares the node namespace"]),
+        ("eks-prod", "default", "Pod", "debug-shell", "deny", ["container debug adds dangerous capabilities ['SYS_ADMIN']"]),
+        ("eks-staging", "web", "Deployment", "frontend", "warn", ["container nginx image 'nginx:latest' is not pinned to a digest/tag", "container nginx has no resource limits"]),
+    ]
+    for cl, ns, kind, name, decision, reasons in _adm:
+        svc.state.record_admission_decision({
+            "workspace_id": "ws-default", "cluster": cl, "namespace": ns, "kind": kind,
+            "name": name, "decision": decision, "policy_mode": "enforce", "reasons": reasons}, NOW)
+    print("seeded admission decisions: 3 (2 deny, 1 warn)")
+
     _seed_detections(svc, graphs)
     _seed_behavior(svc)
 

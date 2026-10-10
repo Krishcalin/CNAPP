@@ -1,0 +1,54 @@
+# OverWatch admission webhook — the in-cluster forwarder (opt-in). A thin pod the API
+# server calls over mTLS (/validate); it forwards each AdmissionReview to the hub
+# (POST /api/clusters/$OW_CLUSTER/admission/review) with an ingest-scoped token and returns
+# the hub's verdict. The decision logic lives in the hub (aws_admission); this holds no
+# policy and makes no cloud call. The image is a separate signed artifact.
+apiVersion: v1
+kind: Service
+metadata:
+  name: overwatch-admission
+  namespace: overwatch
+spec:
+  selector: { app.kubernetes.io/name: overwatch-admission }
+  ports: [{ port: 443, targetPort: 8443 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: overwatch-admission
+  namespace: overwatch
+  labels: { app.kubernetes.io/name: overwatch-admission, app.kubernetes.io/part-of: overwatch }
+spec:
+  replicas: 2                          # HA so a single pod restart can't stall admission
+  selector:
+    matchLabels: { app.kubernetes.io/name: overwatch-admission }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: overwatch-admission }
+    spec:
+      containers:
+        - name: webhook
+          image: REPLACE_ME/overwatch-admission-webhook:1.0.0   # separate signed artifact
+          args: ["--listen", ":8443", "--tls-cert", "/tls/tls.crt", "--tls-key", "/tls/tls.key"]
+          securityContext:
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          env:
+            - name: OW_HUB_URL         # the hub — relayed to, not called back (zero-telemetry)
+              valueFrom: { configMapKeyRef: { name: overwatch-admission, key: hub_url } }
+            - name: OW_CLUSTER
+              valueFrom: { configMapKeyRef: { name: overwatch-admission, key: cluster_id } }
+            - name: OW_WORKSPACE
+              valueFrom: { configMapKeyRef: { name: overwatch-admission, key: workspace_id } }
+            - name: OW_TOKEN           # ingest-scoped bearer for the hub decision endpoint
+              valueFrom: { secretKeyRef: { name: overwatch-admission-token, key: token } }
+          ports: [{ containerPort: 8443 }]
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: 250m, memory: 256Mi }
+          volumeMounts:
+            - { name: tls, mountPath: /tls, readOnly: true }
+      volumes:
+        - { name: tls, secret: { secretName: overwatch-admission-tls } }

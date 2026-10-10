@@ -35,7 +35,7 @@ from collections import namedtuple
 from datetime import datetime, timezone
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
-SCHEMA_VERSION = 21  # v21: remediations ledger (opt-in write-mode) + workspaces.remediation_write_enabled
+SCHEMA_VERSION = 22  # v22: admission_decisions ledger (opt-in webhook) + workspaces.admission_webhook_enabled
 KEY_VERSION = 1
 
 # Caller-injected scan timestamp (one per run). epoch = arithmetic column,
@@ -378,6 +378,8 @@ CREATE TABLE IF NOT EXISTS workspaces(
   -- v21: opt-in entitlement for remediation WRITE-MODE (0=off, the default). Crosses the
   -- read-only charter, so it is off unless a workspace admin deliberately enables it.
   remediation_write_enabled INTEGER NOT NULL DEFAULT 0,
+  -- v22: opt-in entitlement for the K8s admission webhook (in-cluster component; 0=off).
+  admission_webhook_enabled INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 CREATE UNIQUE INDEX IF NOT EXISTS ix_ws_slug ON workspaces(slug);
 
@@ -562,6 +564,15 @@ CREATE TABLE IF NOT EXISTS remediations(
   applied_epoch INTEGER, reverted_epoch INTEGER,
   PRIMARY KEY(account, remediation_id));
 CREATE INDEX IF NOT EXISTS ix_remed_status ON remediations(account, status);
+
+-- v22: K8s admission-webhook decision ledger (opt-in). Append-only audit of DENY/WARN
+-- admission decisions (ALLOW is the norm and not stored). The in-cluster webhook forwards
+-- the object; the hub decides + records here so the console shows what was blocked.
+CREATE TABLE IF NOT EXISTS admission_decisions(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, workspace_id TEXT, cluster TEXT NOT NULL,
+  namespace TEXT, kind TEXT, name TEXT, decision TEXT NOT NULL, policy_mode TEXT,
+  reasons_json TEXT NOT NULL DEFAULT '[]', decided_epoch INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS ix_admission_recent ON admission_decisions(cluster, decided_epoch);
 
 -- v13: the LATEST scan payload per account.
 --
@@ -1596,6 +1607,31 @@ class StateStore:
             "SELECT * FROM remediations WHERE account=? AND remediation_id=?",
             (account, remediation_id))
         return dict(r) if r else None
+
+    # ── K8s admission decision ledger (opt-in webhook, v22) ──────────────────────
+    def record_admission_decision(self, row: Dict, epoch: int) -> None:
+        """Append one DENY/WARN admission decision. Append-only (id auto-assigned)."""
+        self._be.execute(
+            "INSERT INTO admission_decisions(workspace_id, cluster, namespace, kind, name, "
+            "decision, policy_mode, reasons_json, decided_epoch) VALUES(?,?,?,?,?,?,?,?,?)",
+            (row.get("workspace_id"), row.get("cluster"), row.get("namespace"),
+             row.get("kind"), row.get("name"), row.get("decision"), row.get("policy_mode"),
+             json.dumps(row.get("reasons") or []), int(epoch)))
+
+    def list_admission_decisions(self, *, cluster: Optional[str] = None,
+                                 limit: int = 500) -> List[Dict]:
+        sql = ["SELECT * FROM admission_decisions"]
+        params: List = []
+        if cluster:
+            sql.append("WHERE cluster=?"); params.append(cluster)
+        sql.append("ORDER BY decided_epoch DESC, id DESC LIMIT ?")
+        params.append(int(limit))
+        rows = []
+        for r in self._be.query_all(" ".join(sql), tuple(params)):
+            d = dict(r)
+            d["reasons"] = _load_json_list(d.pop("reasons_json", None))
+            rows.append(d)
+        return rows
 
     def list_remediations(self, account: str, *, status: Optional[str] = None,
                           limit: int = 2000) -> List[Dict]:
