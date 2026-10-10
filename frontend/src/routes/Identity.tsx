@@ -4,7 +4,7 @@ import { KeyRound, ShieldAlert, Gem, Globe, ChevronDown, ChevronRight } from 'lu
 import { useScope } from '../state/scope'
 import { useFetch } from '../lib/useFetch'
 import { loadGraph } from '../lib/orgdata'
-import { Card, Loader, ErrorNote, Empty, Chip } from '../components/ui'
+import { Card, CARD, Loader, ErrorNote, Empty, Chip, StackBar } from '../components/ui'
 import { nodeMeta, shortLabel, prettyRel } from '../lib/nodes'
 import { useDeepLinkPanel } from '../lib/deeplink'
 import type { GNode } from '../api/types'
@@ -16,12 +16,14 @@ interface Principal {
   privesc: boolean; crown: boolean; exposed: boolean; rels: Rel[]
 }
 const risk = (p: Principal) => Number(p.privesc) + Number(p.crown) + Number(p.exposed)
+// Worst-risk tone: internet-exposed is the hottest, then privesc, then crown-read, then clean.
+const riskTone = (p: Principal) => p.exposed ? 'var(--crit)' : p.privesc ? 'var(--high)' : p.crown ? 'var(--gold)' : 'var(--line)'
 
 function PrincipalCard({ p, open, onToggle, dataTour }: { p: Principal; open: boolean; onToggle: () => void; dataTour?: string }) {
   const M = nodeMeta(p.kind)
   const Icon = M.icon
   return (
-    <Card dataTour={dataTour}>
+    <div data-tour={dataTour} className={`${CARD} overflow-hidden`} style={{ borderLeftWidth: 3, borderLeftColor: riskTone(p) }}>
       <div className="flex items-center gap-3 px-4 py-3">
         <span className="h-8 w-8 rounded-lg grid place-items-center shrink-0" style={{ background: 'var(--panel2)', color: M.tone }}><Icon size={15} /></span>
         <div className="min-w-0 flex-1">
@@ -48,7 +50,7 @@ function PrincipalCard({ p, open, onToggle, dataTour }: { p: Principal; open: bo
           <Link to="/attack-paths" className="text-xs font-semibold text-accent mt-1">See attack paths through this principal →</Link>
         </div>
       )}
-    </Card>
+    </div>
   )
 }
 
@@ -99,13 +101,37 @@ export function Identity() {
         <p className="text-ink2 text-sm mt-1">{isOrg ? 'Organization' : `Account ${scope}`} · {principals.length} principals · effective permissions over the graph</p>
       </div>
 
-      <div className="flex gap-2 flex-wrap mb-5">
+      {principals.length > 0 && (() => {
+        const exposed = principals.filter((p) => p.exposed).length
+        const privesc = principals.filter((p) => !p.exposed && p.privesc).length
+        const crown = principals.filter((p) => !p.exposed && !p.privesc && p.crown).length
+        const clean = principals.length - exposed - privesc - crown
+        const parts = [
+          { value: exposed, color: 'var(--crit)' }, { value: privesc, color: 'var(--high)' },
+          { value: crown, color: 'var(--gold)' }, { value: clean, color: 'var(--line)' },
+        ].filter((p) => p.value > 0)
+        return (
+          <Card className="p-4 mb-4">
+            <div className="text-xs font-bold uppercase tracking-wide text-ink3 mb-3">Access risk</div>
+            <StackBar height={10} parts={parts.length ? parts : [{ value: 1, color: 'var(--line)' }]} />
+            <div className="flex flex-wrap gap-x-3.5 gap-y-1 text-[11px] text-ink3 mt-2">
+              <span className="inline-flex items-center gap-1"><i className="h-2 w-2 rounded-sm inline-block" style={{ background: 'var(--crit)' }} /><b className="text-ink2">{exposed}</b> internet-exposed</span>
+              <span className="inline-flex items-center gap-1"><i className="h-2 w-2 rounded-sm inline-block" style={{ background: 'var(--high)' }} /><b className="text-ink2">{privesc}</b> can escalate</span>
+              <span className="inline-flex items-center gap-1"><i className="h-2 w-2 rounded-sm inline-block" style={{ background: 'var(--gold)' }} /><b className="text-ink2">{crown}</b> reads crown</span>
+              <span className="inline-flex items-center gap-1"><i className="h-2 w-2 rounded-sm inline-block" style={{ background: 'var(--line)' }} /><b className="text-ink2">{clean}</b> no flagged access</span>
+            </div>
+          </Card>
+        )
+      })()}
+
+      <div className="flex gap-2 flex-wrap mb-5 items-center">
         {packs.map((p) => (
           <button key={p.k} onClick={() => setPack(p.k)} className="rounded-lg px-3 py-1.5 text-xs font-semibold border transition-colors"
             style={{ borderColor: pack === p.k ? 'var(--accent)' : 'var(--line)', background: pack === p.k ? 'var(--accentdim)' : 'var(--panel)', color: pack === p.k ? 'var(--accent)' : 'var(--ink2)' }}>
             {p.label} <span className="text-ink3">{p.n}</span>
           </button>
         ))}
+        <span className="text-xs text-ink3 ml-auto tabular-nums">{shown.length} of {principals.length}</span>
       </div>
 
       {shown.length === 0 ? (
