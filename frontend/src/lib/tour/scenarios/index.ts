@@ -133,7 +133,7 @@ const complianceCrosswalk: TourScenario = {
     { id: 'soc2', route: '/compliance', scope: VILLAIN, anchor: 'framework-SOC2', waitFor: 'framework-SOC2', placement: 'bottom',
       title: 'SOC 2 on prod-payments',
       body: '33% pass — 3 of 9 controls. Directly tested against the account’s configuration.' },
-    { id: 'control', route: '/compliance', scope: VILLAIN, params: { framework: 'SOC2', controls: '1' },
+    { id: 'control', route: '/compliance/framework/SOC2', scope: VILLAIN,
       anchor: 'ctrl-CC6.6', waitFor: 'ctrl-CC6.6', placement: 'top',
       title: 'The failing control',
       body: 'CC6.6 — logical access controls. The same findings driving the attack path roll up to this control.' },
