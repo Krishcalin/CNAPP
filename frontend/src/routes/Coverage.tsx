@@ -11,11 +11,11 @@
  * distinction rather than burying it in a footnote.
  */
 import { useEffect, useState } from 'react'
-import { ShieldCheck, ShieldAlert, KeyRound, Globe, Info } from 'lucide-react'
+import { ShieldCheck, ShieldAlert, KeyRound, Globe, Info, ScanSearch } from 'lucide-react'
 import { api } from '../api/client'
 import type { AccountSummary } from '../api/types'
 import { useScope } from '../state/scope'
-import { Card, Chip, CopyField, Empty, ErrorNote, Loader, SectionLabel } from '../components/ui'
+import { Card, Chip, CopyField, Empty, ErrorNote, Loader, SectionLabel, StackBar } from '../components/ui'
 
 export function Coverage() {
   const { scope } = useScope()
@@ -34,7 +34,7 @@ export function Coverage() {
 
   if (scope === 'org') {
     return (
-      <div className="flex flex-col gap-4">
+      <div className="p-6 md:p-8 max-w-[1440px] mx-auto flex flex-col gap-4">
         <Header />
         <Card className="p-5">
           <Empty icon={<Info size={16} />}>
@@ -46,9 +46,9 @@ export function Coverage() {
     )
   }
 
-  if (loading) return <div className="flex flex-col gap-4"><Header /><Loader label="Reading coverage…" /></div>
-  if (error) return <div className="flex flex-col gap-4"><Header /><ErrorNote msg={error} /></div>
-  if (!data) return <div className="flex flex-col gap-4"><Header /><Loader /></div>
+  if (loading) return <div className="p-6 md:p-8 max-w-[1440px] mx-auto flex flex-col gap-4"><Header /><Loader label="Reading coverage…" /></div>
+  if (error) return <div className="p-6 md:p-8 max-w-[1440px] mx-auto flex flex-col gap-4"><Header /><ErrorNote msg={error} /></div>
+  if (!data) return <div className="p-6 md:p-8 max-w-[1440px] mx-auto flex flex-col gap-4"><Header /><Loader /></div>
 
   const cov = data.coverage ?? null
   const ledger = data.permission_ledger ?? null
@@ -57,7 +57,7 @@ export function Coverage() {
   // coverage, and saying "complete" would be inventing an assurance we do not have.
   if (!cov) {
     return (
-      <div className="flex flex-col gap-4">
+      <div className="p-6 md:p-8 max-w-[1440px] mx-auto flex flex-col gap-4">
         <Header />
         <Card className="p-5">
           <Empty icon={<Info size={16} />}>
@@ -73,8 +73,14 @@ export function Coverage() {
   const unscanned = cov.unscanned_regions ?? []
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="p-6 md:p-8 max-w-[1440px] mx-auto flex flex-col gap-4">
       <Header />
+
+      <CoverageSummary
+        notEvaluated={notEvaluated.length}
+        scanned={(cov.scanned_regions ?? []).length}
+        unscanned={unscanned.length}
+        free={(ledger?.free ?? []).length} />
 
       {/* The verdict, first and unambiguous. */}
       <Card className="p-5">
@@ -219,12 +225,43 @@ export function Coverage() {
 
 function Header() {
   return (
-    <Card className="p-5">
-      <div className="text-lg font-semibold">Coverage</div>
-      <p className="text-sm text-ink2 mt-1 max-w-[74ch]">
+    <div>
+      <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2"><ScanSearch size={22} className="text-accent" /> Coverage</h1>
+      <p className="text-ink2 text-sm mt-1 max-w-[74ch]">
         What this scan did not establish. Every other screen shows what was found; this one
         shows the boundary of the search, so a grade is read with its denominator.
       </p>
+    </div>
+  )
+}
+
+function CoverageSummary({ notEvaluated, scanned, unscanned, free }: {
+  notEvaluated: number; scanned: number; unscanned: number; free: number
+}) {
+  const tiles: [number, string, string][] = [
+    [notEvaluated, 'Not evaluated', notEvaluated ? 'var(--med)' : 'var(--ok)'],
+    [scanned, 'Regions examined', 'var(--info)'],
+    [unscanned, 'Regions not examined', unscanned ? 'var(--high)' : 'var(--ok)'],
+    [free, 'Free checks', 'var(--ink)'],
+  ]
+  return (
+    <Card className="p-4">
+      <div className="text-xs font-bold uppercase tracking-wide text-ink3 mb-3">Scan boundary</div>
+      <div className="flex flex-wrap gap-2 mb-3">
+        {tiles.map(([n, l, tone]) => (
+          <div key={l} className="rounded-xl border border-line bg-panel px-3.5 py-2.5 min-w-[96px]">
+            <div className="text-2xl font-extrabold tabular-nums leading-none" style={{ color: tone }}>{n}</div>
+            <div className="text-[11px] font-semibold uppercase tracking-wide mt-1.5 text-ink3">{l}</div>
+          </div>
+        ))}
+      </div>
+      <StackBar height={10} parts={(scanned + unscanned) > 0
+        ? [{ value: scanned, color: 'var(--info)' }, { value: unscanned, color: 'var(--high)' }]
+        : [{ value: 1, color: 'var(--line)' }]} />
+      <div className="flex flex-wrap gap-x-3.5 gap-y-1 text-[11px] text-ink3 mt-2">
+        <span className="inline-flex items-center gap-1"><i className="h-2 w-2 rounded-sm inline-block" style={{ background: 'var(--info)' }} /><b className="text-ink2">{scanned}</b> examined</span>
+        <span className="inline-flex items-center gap-1"><i className="h-2 w-2 rounded-sm inline-block" style={{ background: 'var(--high)' }} /><b className="text-ink2">{unscanned}</b> not examined</span>
+      </div>
     </Card>
   )
 }
