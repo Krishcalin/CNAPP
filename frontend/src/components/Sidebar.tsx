@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from 'react'
+import { Fragment, useEffect, type ReactNode } from 'react'
 import { NavLink } from 'react-router'
 import { X } from 'lucide-react'
 import { NAV_OVERVIEW, NAV_GROUPS, NAV_ADMIN, NAV_DASHBOARDS, type NavItem } from '../lib/nav'
@@ -50,6 +50,13 @@ function Row({ item, onNavigate }: { item: NavItem; onNavigate?: () => void }) {
 export function Sidebar({ open = false, onClose }: { open?: boolean; onClose?: () => void }) {
   // Static 240px column on lg+; a slide-in drawer (with a scrim) below it so the console
   // is usable on a phone instead of giving most of the viewport to a sidebar that can't close.
+  // Escape closes the mobile drawer.
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose?.() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open, onClose])
   return (
     <>
       {open && <div className="fixed inset-0 z-30 bg-black/40 lg:hidden" onClick={onClose} aria-hidden />}

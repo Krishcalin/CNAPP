@@ -90,8 +90,8 @@ function FrameworkCard({ def, card, onEdit, onDelete }: {
             <div key={c.id} className="py-1.5">
               <div className="text-ink2"><span className="font-mono text-[11px] text-ink3">{c.id}</span> {c.title}</div>
               <div className="flex flex-wrap gap-1 mt-0.5">
-                {c.check_ids.map((x) => <Chip key={x} mono>{x}</Chip>)}
-                {c.control_ids.map((x) => <Chip key={x} mono>CONTROL-{x}</Chip>)}
+                {c.check_ids.map((x) => <Chip key={`chk:${x}`} mono>{x}</Chip>)}
+                {c.control_ids.map((x) => <Chip key={`ctl:${x}`} mono>CONTROL-{x}</Chip>)}
               </div>
             </div>
           ))}
@@ -102,7 +102,12 @@ function FrameworkCard({ def, card, onEdit, onDelete }: {
 }
 
 // ── create / edit builder form ──────────────────────────────────────────────────
-const emptyControl = (): CustomFrameworkControl => ({ id: '', title: '', requirement: '', check_ids: [], control_ids: [] })
+// stable per-row key (see Correlation.tsx) so a mid-list delete doesn't leave uncontrolled
+// inputs showing the previous control's stale check-ids.
+let _rowKeySeq = 0
+const nextRowKey = () => `r${++_rowKeySeq}`
+type ControlRow = CustomFrameworkControl & { _k: string }
+const emptyControl = (): ControlRow => ({ id: '', title: '', requirement: '', check_ids: [], control_ids: [], _k: nextRowKey() })
 
 function Builder({ initial, onCancel, onSave, busy, error }: {
   initial: CustomFramework | null; onCancel: () => void
@@ -111,8 +116,8 @@ function Builder({ initial, onCancel, onSave, busy, error }: {
   const [name, setName] = useState(initial?.name ?? '')
   const [version, setVersion] = useState(initial?.version ?? '')
   const [description, setDescription] = useState(initial?.description ?? '')
-  const [controls, setControls] = useState<CustomFrameworkControl[]>(
-    initial ? initial.controls.map((c) => ({ ...c })) : [emptyControl()])
+  const [controls, setControls] = useState<ControlRow[]>(
+    initial ? initial.controls.map((c) => ({ ...c, _k: nextRowKey() })) : [emptyControl()])
 
   const setC = (i: number, patch: Partial<CustomFrameworkControl>) =>
     setControls((cs) => cs.map((c, j) => j === i ? { ...c, ...patch } : c))
@@ -141,7 +146,7 @@ function Builder({ initial, onCancel, onSave, busy, error }: {
       <div className="text-[11px] font-bold uppercase tracking-wide text-ink3 mt-1">Controls</div>
       <div className="flex flex-col gap-2">
         {controls.map((c, i) => (
-          <div key={i} className="rounded-lg border border-line p-2.5 flex flex-col gap-2" style={{ background: 'var(--panel2)' }}>
+          <div key={c._k} className="rounded-lg border border-line p-2.5 flex flex-col gap-2" style={{ background: 'var(--panel2)' }}>
             <div className="flex items-center gap-2">
               <input className={field} placeholder="Control title (e.g. No public buckets)" value={c.title} onChange={(e) => setC(i, { title: e.target.value })} />
               <button onClick={() => setControls((cs) => cs.filter((_, j) => j !== i))}
@@ -205,6 +210,7 @@ export function CustomFrameworks() {
   }
 
   const del = async (id: string) => {
+    if (!window.confirm('Delete this framework? This cannot be undone.')) return
     try { await api.deleteCustomFramework(id); reload() } catch { /* surfaced on reload */ }
   }
 

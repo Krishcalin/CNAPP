@@ -141,6 +141,7 @@ export function Applications() {
 
   const rows = data ?? []
   const remove = async (id: string) => {
+    if (!window.confirm('Delete this application? Its findings return to unowned.')) return
     await api.deleteApplication(id)
     setNonce((n) => n + 1)
   }

@@ -127,8 +127,10 @@ function FindingRow({ f }: { f: FindingCatalogEntry }) {
 }
 
 export function FrameworkDetail() {
-  const { id: raw } = useParams()
-  const id = decodeURIComponent(raw ?? '')
+  // react-router already URL-decodes path params, so the raw value IS the framework id.
+  // A second decodeURIComponent here double-decoded ids containing '%' and threw a URIError
+  // on a crafted link like /compliance/framework/%, blanking the whole console (no boundary).
+  const { id = '' } = useParams()
   const { scope } = useScope()
   const isOrg = scope === 'org'
   const { data, loading, error } = useFetch(

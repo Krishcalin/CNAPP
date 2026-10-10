@@ -10,6 +10,11 @@ import { Card, Loader, ErrorNote, Empty, Chip } from '../components/ui'
 import { relTime } from '../lib/format'
 import type { CorrelationRule, CorrelatedCases, CorrelatedCase, CorrelationMatchClause } from '../api/types'
 
+// stable per-row key so a mid-list delete never reuses a DOM node across logical rows
+// (which left uncontrolled defaultValue inputs showing the previous row's stale text).
+let _rowKeySeq = 0
+const nextRowKey = () => `r${++_rowKeySeq}`
+
 const STRING_FIELDS = ['source', 'type', 'band', 'node_kind', 'mapping_status', 'priority_band']
 const BOOL_FIELDS = ['on_attack_path', 'reaches_crown', 'hits_crown', 'reachable_from_internet']
 const STRING_OPS = ['eq', 'neq', 'in', 'glob']
@@ -79,9 +84,9 @@ function Builder({ initial, onCancel, onSave, busy, error }: {
   const [minCount, setMinCount] = useState(String(initial?.min_count ?? 2))
   const [minSources, setMinSources] = useState(String(initial?.min_distinct_sources ?? 1))
   const [op, setOp] = useState<'and' | 'or'>(initial?.match?.op ?? 'and')
-  const [clauses, setClauses] = useState<CorrelationMatchClause[]>(
-    initial?.match?.clauses?.length ? initial.match.clauses.map((c) => ({ ...c }))
-      : [{ field: 'band', op: 'in', value: ['Critical', 'High'] }])
+  const [clauses, setClauses] = useState<(CorrelationMatchClause & { _k: string })[]>(
+    initial?.match?.clauses?.length ? initial.match.clauses.map((c) => ({ ...c, _k: nextRowKey() }))
+      : [{ field: 'band', op: 'in', value: ['Critical', 'High'], _k: nextRowKey() }])
 
   const setCl = (i: number, patch: Partial<CorrelationMatchClause>) =>
     setClauses((cs) => cs.map((c, j) => j === i ? { ...c, ...patch } : c))
@@ -130,7 +135,7 @@ function Builder({ initial, onCancel, onSave, busy, error }: {
       </div>
       <div className="flex flex-col gap-2">
         {clauses.map((c, i) => (
-          <div key={i} className="flex items-center gap-2 flex-wrap">
+          <div key={c._k} className="flex items-center gap-2 flex-wrap">
             <select className={field} value={c.field} onChange={(e) => {
               const f = e.target.value
               setCl(i, { field: f, op: isBool(f) ? 'is_true' : 'eq', value: isBool(f) ? undefined : '' })
@@ -149,7 +154,7 @@ function Builder({ initial, onCancel, onSave, busy, error }: {
               className="h-8 w-8 grid place-items-center rounded-lg border border-line text-ink2 hover:bg-panel2 shrink-0"><Trash2 size={13} /></button>
           </div>
         ))}
-        <button onClick={() => setClauses((cs) => [...cs, { field: 'source', op: 'eq', value: '' }])}
+        <button onClick={() => setClauses((cs) => [...cs, { field: 'source', op: 'eq', value: '', _k: nextRowKey() }])}
           className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-line px-3 py-1.5 text-sm text-ink2 hover:bg-panel2 self-start"><Plus size={14} /> Add condition</button>
       </div>
 
@@ -191,7 +196,10 @@ export function Correlation() {
     } catch (e) { setFormErr(String((e as Error)?.message ?? e)) }
     finally { setBusy(false) }
   }
-  const del = async (id: string) => { try { await api.deleteCorrelationRule(id); reload() } catch { /* surfaced on reload */ } }
+  const del = async (id: string) => {
+    if (!window.confirm('Delete this correlation rule? This cannot be undone.')) return
+    try { await api.deleteCorrelationRule(id); reload() } catch { /* surfaced on reload */ }
+  }
 
   if (loading) return <Loader />
   if (error) return <ErrorNote msg={error} />
