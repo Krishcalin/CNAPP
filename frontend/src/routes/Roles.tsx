@@ -185,10 +185,10 @@ export default function Roles() {
   const roleOptions = catalogue?.roles ?? []
 
   return (
-    <div className="flex flex-col gap-4">
-      <Card className="p-5">
-        <Title icon={<ShieldCheck size={15} className="text-accent" />}>Roles and access</Title>
-        <p className="text-sm text-ink2">
+    <div className="p-6 md:p-8 max-w-[1440px] mx-auto flex flex-col gap-4">
+      <div>
+        <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2"><ShieldCheck size={22} className="text-accent" /> Roles &amp; Access</h1>
+        <p className="text-ink2 text-sm mt-1 max-w-3xl">
           Who belongs to a workspace, and what each of them may do. Only an
           administrator can grant a role — including another administrator.
         </p>
@@ -218,7 +218,7 @@ export default function Roles() {
           )}
         </div>
         )}
-      </Card>
+      </div>
 
       {catalogue && (
         <Card className="p-5">
