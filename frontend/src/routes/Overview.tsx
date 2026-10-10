@@ -1,6 +1,6 @@
-import type { ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
-import { Waypoints, Gem, ShieldCheck, CircleAlert, Cloud, ArrowRight, Scissors, ShieldAlert, Flame, Radar } from 'lucide-react'
+import { Waypoints, Gem, ShieldCheck, CircleAlert, Cloud, ArrowRight, Scissors, ShieldAlert, Flame, Radar, Search, ArrowUpDown } from 'lucide-react'
 import { useScope } from '../state/scope'
 import { useFetch } from '../lib/useFetch'
 import { api } from '../api/client'
@@ -94,6 +94,111 @@ function PanelHead({ title, to, cta }: { title: string; to?: string; cta?: strin
   )
 }
 
+// ── accounts by posture (inventory-style: distribution + filters + score-coded cards) ──
+const GRADES = ['A', 'B', 'C', 'D', 'F'] as const
+type AcctRow = { account: string; region: string; posture_score: number | null; critical_paths: number }
+
+function GradeBadge({ grade }: { grade: string }) {
+  const c = gradeColor(grade)
+  return <span className="h-6 w-6 rounded-md grid place-items-center text-xs font-extrabold shrink-0" style={{ color: c, background: 'var(--panel2)' }}>{grade}</span>
+}
+
+function AccountCard({ a, onOpen }: { a: AcctRow; onOpen: () => void }) {
+  const score = a.posture_score
+  const grade = score == null ? '—' : scoreToGrade(score)
+  const tone = scoreColor(score ?? 100)
+  return (
+    <button onClick={onOpen}
+      className="group text-left rounded-xl border border-line bg-panel hover:bg-panel2 transition-colors p-3 flex flex-col gap-2.5"
+      style={{ borderLeftWidth: 3, borderLeftColor: tone }}>
+      <div className="flex items-center gap-2.5">
+        <GradeBadge grade={grade} />
+        <div className="min-w-0 flex-1">
+          <div className="font-mono text-sm font-bold text-ink truncate">{a.account}</div>
+          <div className="text-[11px] text-ink3">{a.region}</div>
+        </div>
+        <div className="text-2xl font-extrabold tabular-nums leading-none shrink-0" style={{ color: tone }}>{score == null ? '—' : score.toFixed(0)}</div>
+      </div>
+      <StackBar parts={[{ value: score ?? 0, color: tone }, { value: 100 - (score ?? 0), color: 'var(--line)' }]} />
+      <div className="flex items-center gap-2 text-[11px]">
+        <span className="inline-flex items-center gap-1 font-semibold" style={{ color: a.critical_paths ? 'var(--crit)' : 'var(--ink3)' }}>
+          <Waypoints size={11} />{a.critical_paths} crit path{a.critical_paths === 1 ? '' : 's'}
+        </span>
+        <span className="ml-auto inline-flex items-center gap-0.5 text-accent font-semibold opacity-0 group-hover:opacity-100">Open <ArrowRight size={11} /></span>
+      </div>
+    </button>
+  )
+}
+
+function AccountsByPosture({ accounts }: { accounts: AcctRow[] }) {
+  const { setScope } = useScope()
+  const [q, setQ] = useState('')
+  const [atRisk, setAtRisk] = useState(false)
+  const [sortBy, setSortBy] = useState<'score' | 'paths'>('score')
+
+  const atRiskOf = (a: AcctRow) => (a.posture_score != null && a.posture_score < 70) || a.critical_paths > 0
+  const dist = useMemo(() => {
+    const d: Record<string, number> = {}
+    for (const a of accounts) { const g = a.posture_score == null ? '—' : scoreToGrade(a.posture_score); d[g] = (d[g] ?? 0) + 1 }
+    return d
+  }, [accounts])
+  const riskCount = accounts.filter(atRiskOf).length
+  const pathCount = accounts.filter((a) => a.critical_paths > 0).length
+
+  const ql = q.trim().toLowerCase()
+  const shown = accounts
+    .filter((a) => (!ql || `${a.account} ${a.region}`.toLowerCase().includes(ql)) && (!atRisk || atRiskOf(a)))
+    .sort((a, b) => sortBy === 'paths'
+      ? (b.critical_paths - a.critical_paths) || ((a.posture_score ?? 101) - (b.posture_score ?? 101))
+      : ((a.posture_score ?? 101) - (b.posture_score ?? 101)) || (b.critical_paths - a.critical_paths))
+
+  const field = 'rounded-lg border border-line bg-panel pl-8 pr-3 py-1.5 text-sm text-ink placeholder:text-ink3 outline-none focus:border-accent/50 w-44'
+  return (
+    <Card>
+      <div className="flex items-center justify-between px-5 pt-4 pb-3 flex-wrap gap-2">
+        <h2 className="text-[15px] font-bold text-ink">Accounts by posture</h2>
+        <Link to="/accounts" className="text-xs font-semibold text-accent hover:underline flex items-center gap-1">Manage <ArrowRight size={12} /></Link>
+      </div>
+
+      {/* grade distribution */}
+      <div className="px-5 pb-3">
+        <div className="flex items-center gap-4">
+          <div className="flex-1"><StackBar height={9} parts={GRADES.filter((g) => dist[g]).map((g) => ({ value: dist[g], color: gradeColor(g) }))} /></div>
+          <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-ink3">
+            {GRADES.filter((g) => dist[g]).map((g) => (
+              <span key={g} className="inline-flex items-center gap-1"><i className="h-2 w-2 rounded-sm inline-block" style={{ background: gradeColor(g) }} /><b className="text-ink2">{dist[g]}</b> grade {g}</span>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* controls */}
+      <div className="px-5 pb-3 flex items-center gap-2 flex-wrap">
+        <div className="relative">
+          <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-ink3" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search accounts…" className={field} />
+        </div>
+        <button onClick={() => setAtRisk((v) => !v)} aria-pressed={atRisk}
+          className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold border transition-colors"
+          style={atRisk ? { color: 'var(--crit)', background: 'var(--critbg)', borderColor: 'var(--crit)' } : { color: 'var(--ink2)', background: 'var(--panel)', borderColor: 'var(--line)' }}>
+          <ShieldAlert size={11} /> At risk {riskCount > 0 && `(${riskCount})`}
+        </button>
+        <button onClick={() => setSortBy((v) => v === 'score' ? 'paths' : 'score')}
+          className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold border border-line text-ink2 hover:bg-panel2">
+          <ArrowUpDown size={11} /> {sortBy === 'score' ? 'Worst score' : 'Most crit paths'}
+        </button>
+        <span className="text-xs text-ink3 ml-auto tabular-nums">{pathCount} with crit paths</span>
+      </div>
+
+      <div className="px-5 pb-5">
+        {shown.length === 0
+          ? <Empty icon={<Cloud size={24} />}>No accounts match.</Empty>
+          : <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">{shown.map((a) => <AccountCard key={a.account} a={a} onOpen={() => setScope(a.account)} />)}</div>}
+      </div>
+    </Card>
+  )
+}
+
 // ── ORG SCOPE ────────────────────────────────────────────────────────────────
 function OrgView() {
   const { data, loading, error } = useFetch(
@@ -174,21 +279,7 @@ function OrgView() {
       </div>
 
       {/* accounts by posture */}
-      <Card>
-        <PanelHead title="Accounts by posture" to="/accounts" cta="Manage" />
-        <div className="px-3 pb-3">
-          {o.accounts.map((a) => (
-            <div key={a.account} className="flex items-center gap-3 px-2.5 py-2.5 rounded-lg hover:bg-panel2 transition-colors">
-              <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ background: scoreColor(a.posture_score ?? 100) }} />
-              <span className="font-mono text-sm text-ink w-32">{a.account}</span>
-              <span className="text-xs text-ink3 w-24">{a.region}</span>
-              <div className="flex-1 max-w-xs"><StackBar parts={[{ value: a.posture_score ?? 0, color: scoreColor(a.posture_score ?? 100) }, { value: 100 - (a.posture_score ?? 0), color: 'var(--line)' }]} /></div>
-              <span className="font-mono text-sm font-bold tabular-nums w-12 text-right" style={{ color: scoreColor(a.posture_score ?? 100) }}>{(a.posture_score ?? 0).toFixed(0)}</span>
-              <span className="text-xs text-ink3 w-24 text-right">{a.critical_paths} crit path{a.critical_paths === 1 ? '' : 's'}</span>
-            </div>
-          ))}
-        </div>
-      </Card>
+      <AccountsByPosture accounts={o.accounts} />
     </Page>
   )
 }
