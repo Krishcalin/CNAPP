@@ -53,6 +53,12 @@ services:
       # a laptop.
       OVERWATCH_BOOTSTRAP_USER: admin
       OVERWATCH_BOOTSTRAP_PASSWORD: overwatch-local-admin
+      # Opt INTO the live "update signatures" fetch (CISA KEV / FIRST.org EPSS / OSV).
+      # Public-data INGRESS over HTTPS behind the aws_vulnfeed_fetch SSRF/TLS/allowlist
+      # guards; superadmin-gated. Off in the shipped product; enabled here for local use.
+      # The fetched DB lives in-memory only (no CNAPP_VULNDB_OUT), so a container recreate
+      # clears it until the next refresh — fine for a dev laptop.
+      CNAPP_VULNDB_LIVE_FETCH: "1"
     ports:
       - "127.0.0.1:8080:8080"           # host-only; see header
     depends_on:
