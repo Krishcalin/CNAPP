@@ -966,6 +966,23 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
         return service.org_vulns(min_band=min_band, kev=kev, on_path=on_path, limit=limit,
                                  workspace_id=scope.workspace_id)
 
+    # ── vuln signature DB: status (read) + opt-in live refresh (platform action) ────
+    # The signature DB (OSV/EPSS/KEV) is platform-global — a refresh reaches the public
+    # internet and updates matching for EVERY workspace — so the refresh is a superadmin
+    # action, while any authenticated reader may see how current the DB is.
+    @app.get("/org/vulndb/status")
+    def vulndb_status(scope: Scope = Depends(require("auditor"))):
+        return service.vulndb_status()
+
+    @app.post("/org/vulndb/refresh", dependencies=[Depends(require_superadmin())])
+    def vulndb_refresh(principal: Principal = Depends(_effective_principal)):
+        try:
+            return service.vulndb_refresh(triggered_by=principal.subject or "")
+        except RuntimeError as e:                   # live-fetch not enabled on this hub
+            raise HTTPException(status_code=409, detail=str(e))
+        except Exception as e:                      # a total fetch failure (network/TLS)
+            raise HTTPException(status_code=502, detail=f"signature refresh failed: {e}")
+
     # ── CDR-lite: streaming detection ingest + reachability-ranked incidents ────
     @app.post("/accounts/{account_id}/detections", dependencies=[Depends(account_gate("analyst"))])
     def detections_ingest(account_id: str, body: DetectionReq):

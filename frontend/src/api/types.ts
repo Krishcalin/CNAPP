@@ -1033,6 +1033,31 @@ export interface IngestedVuln {
   ti_actively_exploited?: boolean
 }
 
+// ── vuln signature-DB (OSV/EPSS/KEV) freshness + the opt-in "update signatures" refresh ──
+export interface VulnDbSource {
+  name: string            // 'osv' | 'epss' | 'kev' | 'osv:<ecosystem>'
+  ok: boolean
+  detail: string
+  bytes: number
+}
+
+export interface VulnDbStatus {
+  enabled: boolean        // false unless CNAPP_VULNDB_LIVE_FETCH=1 on the hub
+  refreshing: boolean
+  has_signatures: boolean
+  last_error: string | null
+  persist_path?: string | null
+  signed?: boolean
+  fetched_at_epoch: number | null
+  record_count: number
+  epss_count: number
+  kev_count: number
+  feed_sha256: string | null
+  any_source_failed: boolean
+  sources: VulnDbSource[]
+  triggered_by: string
+}
+
 export interface IngestDoc {
   doc_id: string
   account: string

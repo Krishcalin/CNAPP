@@ -1,9 +1,16 @@
 # NETWORK.md — OverWatch egress inventory (zero-telemetry)
 
-**OverWatch makes ZERO telemetry, analytics, phone-home, crash-reporting, or
-update-check calls.** There is no Sentry / PostHog / Mixpanel / Segment / Datadog /
-usage beacon anywhere in the codebase — enforced by `tests/test_zero_telemetry.py`
+**OverWatch makes ZERO telemetry, analytics, phone-home, or crash-reporting calls.**
+Nothing about your estate ever leaves. There is no Sentry / PostHog / Mixpanel / Segment /
+Datadog / usage beacon anywhere in the codebase — enforced by `tests/test_zero_telemetry.py`
 (the tripwire fails CI the moment such a call is added).
+
+There is ONE operator-opt-in, off-by-default INGRESS seam: the "update signatures" button.
+With `CNAPP_VULNDB_LIVE_FETCH=1`, a connected hub may pull PUBLIC vulnerability feeds (CISA
+KEV / FIRST.org EPSS / OSV) over HTTPS to refresh its signature DB -- the same three public
+feeds the build-host script already curls. It is public-data INGRESS, not telemetry (no
+estate data is sent), superadmin-gated, and dormant unless explicitly enabled. Air-gapped /
+offline hubs leave it off and keep the signed-bundle-only path.
 
 Every outbound connection made by OverWatch falls into exactly one of two classes:
 
@@ -28,6 +35,7 @@ Every outbound connection made by OverWatch falls into exactly one of two classe
 | Seam | AWS Marketplace metering (optional) | `cnapp_marketplace_metering` → `marketplacemetering:MeterUsage` | AWS (metering) | **opt-in, off by default** | unused (use a contract/private-offer SKU) |
 | Data | OSV / EPSS / KEV vulnerability bundle | `--vuln-db <path>` / injected `vuln_bundle` (`aws_live_scanner.py`, `cnapp_service.py`) | **local file — NEVER internet-fetched** | `None` → enrichment empty (honest) | mounted read-only from disk; build + sign with `scripts/overwatch_vulndb.py`, verify in-boundary via `--vuln-db-pubkey` |
 | Build-host | vuln-feed fetch (OSV/EPSS/KEV) | `scripts/build_vulndb_bundle.sh` (**bash `curl`**) | osv-vulnerabilities GCS · FIRST.org EPSS · CISA KEV | **build host ONLY — never in the runtime** | run once on a connected host; carry the signed bundle across the air-gap |
+| Seam | **Live vuln-signature fetch** (the "update signatures" button) | `aws_vulnfeed_fetch.http_get` (`aws_vulnfeed_fetch.py`) | `www.cisa.gov` (KEV), `epss.cyentia.com` (EPSS), `osv-vulnerabilities.storage.googleapis.com` (OSV), or operator mirrors | **opt-in** (`CNAPP_VULNDB_LIVE_FETCH=1`, superadmin-gated); public INGRESS only | **leave disabled** (use the signed offline bundle) |
 
 ## Security guarantees (pinned by `tests/test_zero_telemetry.py`)
 

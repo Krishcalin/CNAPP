@@ -4,6 +4,39 @@ All notable changes to the **AWS Live Security Scanner** (`aws_live_scanner.py`)
 are documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and the project aims to follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added — "Update signatures": opt-in live refresh of the vuln signature DB
+
+The Vulnerabilities screen can now update OverWatch's vulnerability signature database
+(CISA KEV · FIRST.org EPSS · OSV) from the public feeds with one click, instead of only
+loading a pre-built offline bundle. This keeps Windows, Linux and software-package CVE
+matching current without a build-host round trip.
+
+- **New hardened egress seam `engine/aws_vulnfeed_fetch.py`** — the fourth (and only new)
+  entry in the zero-telemetry `EGRESS_ALLOWLIST`. It reuses the ECR layer-pull primitive's
+  posture exactly: HTTPS-only, per-call host allowlist re-checked on every redirect,
+  SSRF-guarded, byte-capped, TLS-verified, short-read fail-closed. It is **public-data
+  INGRESS, never telemetry** — nothing about the estate leaves.
+- **Off by default.** The hub builds a refresher only when `CNAPP_VULNDB_LIVE_FETCH=1`;
+  air-gapped/offline deployments leave it unset and keep the signed-bundle-only path
+  (`CNAPP_VULN_DB`) unchanged. Optional mirrors (`CNAPP_VULNDB_OSV_BASE` / `_EPSS_URL` /
+  `_KEV_URL`) and persistence (`CNAPP_VULNDB_OUT`, signed via `CNAPP_VULNDB_SIGN_KEY`).
+- **Pure parsers factored to `engine/aws_vulndb.py`** and shared by the live-fetch seam,
+  the hub refresh orchestrator, and the existing offline `scripts/overwatch_vulndb.py`
+  build tool (which now re-exports them) — one audited implementation, no duplication.
+- **`hub/cnapp_vulndb_refresh.py`** hot-swaps the refreshed feed into the running service
+  via its existing `vuln_bundle` callable + records-identity cache (no restart), and can
+  persist + Ed25519-sign the result so it survives a restart and verifies like a bundle.
+- **API:** `GET /org/vulndb/status` (any authenticated reader) and
+  `POST /org/vulndb/refresh` (**platform superadmin** — it reaches the internet and updates
+  a platform-global DB). A disabled hub returns a clean `409` with guidance, never a no-op.
+- **UI:** an "Update signatures" panel in the Vulnerabilities SPA showing record/KEV/EPSS
+  counts, last-updated time, per-source status, and a superadmin "Fetch latest" action.
+- **Charter:** `tests/test_zero_telemetry.py` and `NETWORK.md` updated deliberately to
+  record the new file and the three public feed hosts; new tests pin the guards, the
+  orchestration, the RBAC, and the off-by-default posture.
+
 ## [4.1.0] — 2026-10-08
 
 Six additive features, no breaking consumer contract (hence MINOR): the cross-policy

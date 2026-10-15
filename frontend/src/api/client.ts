@@ -8,7 +8,7 @@ import type {
   Connector, ConnectorRule, TestResult, Delivery, PreviewHit,
   CrosswalkData, CrosswalkEdge, AccountCompliance, ComplianceFrameworkMeta,
   TrendRow, DriftDigest, DigestDelivery, MttrStat,
-  IngestedVuln, IngestDoc, IngestResult, SastFinding,
+  IngestedVuln, IngestDoc, IngestResult, SastFinding, VulnDbStatus,
   SbomSubject, SbomSnapshot, SbomComponent, SbomDiffData, LicenseFinding, VexStatementRow,
   RegistryRepo, RegistryImage, RegistryConnectorRow, OciImageRow,
   CopilotAnswer, BlastRadius, Project, ProjectDetail, ControlRow, OrgAttackPaths, MitreCoverage,
@@ -462,6 +462,23 @@ const vulnApi = {
   refreshVulns: async (id: string): Promise<{ became_reachable: unknown[]; became_unreachable: unknown[] }> => {
     if (!SAMPLE) return post(`/accounts/${id}/vulns/refresh`, {})
     return { became_reachable: [], became_unreachable: [] }
+  },
+
+  // ── vuln signature DB freshness + the opt-in "update signatures" refresh ──
+  // Status reads for every authenticated user; the refresh is a superadmin action on the
+  // hub (public-feed ingress). Sample mode has no hub, so it reports the capability dormant.
+  vulnDbStatus: async (): Promise<VulnDbStatus> => {
+    if (!SAMPLE) return get<VulnDbStatus>(`${API_BASE}/org/vulndb/status`)
+    return {
+      enabled: false, refreshing: false, has_signatures: false, last_error: null,
+      fetched_at_epoch: null, record_count: 0, epss_count: 0, kev_count: 0,
+      feed_sha256: null, any_source_failed: false, sources: [], triggered_by: '',
+    }
+  },
+  refreshVulnDb: async (): Promise<VulnDbStatus> => {
+    if (SAMPLE) return Promise.reject(new Error(
+      'Signature update runs on the hub (opt-in live fetch); sample mode is read-only.'))
+    return post<VulnDbStatus>('/org/vulndb/refresh', {})
   },
 }
 

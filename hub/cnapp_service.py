@@ -266,6 +266,7 @@ class PlatformService:
                  connectors=None, http_post: Optional[Callable] = None, hub_base: str = "",
                  connector_id_gen: Callable[[], str] = lambda: "conn-" + secrets.token_hex(6),
                  crosswalk=None, state=None, vuln_bundle=None, workspaces=None, metering=None,
+                 vulndb_refresher=None,
                  threat_intel=None, threat_intel_pubkey=None,
                  copilot_llm: Optional[Callable] = None,
                  trail_reader: Optional[Callable] = None,
@@ -338,7 +339,14 @@ class PlatformService:
         # The SAME {records/osv, epss, kev, exploits} bundle the native side-scan
         # uses, so an ingested CVE gets byte-identical KEV/EPSS. Fail-open: None →
         # CVEs are owned but enrichment is empty (reachability surfaced honestly).
-        self._vuln_bundle_data = vuln_bundle
+        # ── vuln signature DB: a static bundle, OR an opt-in live-fetch refresher ──────
+        # When a VulnDbRefresher is wired (CNAPP_VULNDB_LIVE_FETCH=1), its current feed is the
+        # bundle source, so an operator "update signatures" refresh takes effect at the next
+        # read with no restart (the OSV cache re-keys on records identity below). Off by
+        # default: no refresher → the static ``vuln_bundle`` (CNAPP_VULN_DB) path is unchanged.
+        self._vulndb_refresher = vulndb_refresher
+        self._vuln_bundle_data = (vulndb_refresher.bundle_callable
+                                  if vulndb_refresher is not None else vuln_bundle)
         self._osv_feed_cache = None
         # ── threat-intel enrichment (P1 #6) ───────────────────────────────────
         # A bundled, offline CVE->actor/campaign/ransomware + IOC feed. A dict is used
@@ -1545,6 +1553,24 @@ class PlatformService:
         if self.state is None:
             raise RuntimeError("ingest requires a state store; none configured")
         return self.state
+
+    # ── vuln signature-DB refresh (opt-in live fetch of CISA KEV / EPSS / OSV) ──────
+    def vulndb_status(self) -> dict:
+        """Current signature-DB state for the Vulnerabilities screen. A dormant status when
+        live-fetch is not enabled, so the UI can explain how to turn it on."""
+        from hub import cnapp_vulndb_refresh
+        if self._vulndb_refresher is None:
+            return cnapp_vulndb_refresh.dormant_status()
+        return self._vulndb_refresher.status()
+
+    def vulndb_refresh(self, *, triggered_by: str = "") -> dict:
+        """Fetch the latest public feeds and hot-swap the signature DB. Raises RuntimeError
+        when live-fetch is not enabled (the API turns that into a 409 with guidance)."""
+        if self._vulndb_refresher is None:
+            raise RuntimeError(
+                "live vuln-signature fetch is disabled; set CNAPP_VULNDB_LIVE_FETCH=1 to "
+                "enable it, or load a signed offline bundle via CNAPP_VULN_DB")
+        return self._vulndb_refresher.refresh(triggered_by=triggered_by)
 
     def _vuln_bundle(self) -> dict:
         b = self._vuln_bundle_data

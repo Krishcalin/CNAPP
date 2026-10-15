@@ -80,7 +80,14 @@ def test_no_telemetry_sdk_imports():
 # per-call host allowlist) — the allowlist does NOT grow: all registry egress stays in this one file.
 # The pull ADAPTERS (aws_registry_oci / aws_registry_connectors) are PURE — they take injected seams
 # and must NEVER appear here (test_registry_modules_are_pure pins that).
-EGRESS_ALLOWLIST = {"aws_kube.py", "cnapp_connectors.py", "aws_layer_fetch.py"}
+# aws_vulnfeed_fetch.py: the OPT-IN, off-by-default live fetch of PUBLIC vuln feeds (CISA KEV /
+# FIRST.org EPSS / OSV) that backs the "update signatures" button. It is INGRESS of public data,
+# never telemetry — nothing about the estate leaves — but it IS a new egress destination, so it
+# reuses aws_layer_fetch's hardened primitive (https-only, per-call host allowlist re-checked on
+# redirect, SSRF-guarded, byte-capped, TLS-verified) and is dormant unless CNAPP_VULNDB_LIVE_FETCH=1.
+# Its three default hosts are pinned in _ALLOWED_HOSTS below. See test_vulnfeed_fetch.py + NETWORK.md.
+EGRESS_ALLOWLIST = {"aws_kube.py", "cnapp_connectors.py", "aws_layer_fetch.py",
+                    "aws_vulnfeed_fetch.py"}
 # urllib.parse / urllib.error are NOT network I/O (string ops / exception types) and are
 # allowed anywhere; the real egress primitives are these (client + server + mail/ftp/rpc +
 # 3rd-party http + shell-out via subprocess):
@@ -139,6 +146,12 @@ _ALLOWED_HOSTS = {
     "overwatch.local",          # sample/placeholder host
     "json.schemastore.org",     # SARIF $schema IDENTIFIER written into output, never fetched
     "github.com",               # this tool's own repo URL in SARIF helpUri/informationUri
+    # OPT-IN live vuln-signature feeds (aws_vulnfeed_fetch; off unless CNAPP_VULNDB_LIVE_FETCH=1).
+    # PUBLIC data INGRESS only — the same three feeds scripts/build_vulndb_bundle.sh already
+    # curls on a build host — fetched HTTPS-only behind the per-call host allowlist + SSRF guard.
+    "www.cisa.gov",                                     # CISA Known Exploited Vulnerabilities (KEV)
+    "epss.cyentia.com",                                 # FIRST.org EPSS scores
+    "osv-vulnerabilities.storage.googleapis.com",       # OSV bulk per-ecosystem archives
 }
 
 

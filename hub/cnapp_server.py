@@ -5,9 +5,10 @@
 
 serves the JSON API under ``/api`` and (if built) the React SPA at ``/``. The
 ``PlatformService`` is wired from environment variables, so the SAME image runs a
-single-node sqlite hub or a Postgres HA hub with no code change. Air-gap friendly: no
-build-time or run-time internet fetch — AWS via VPC endpoints, the vuln bundle from
-disk, the SPA from the prebuilt ``frontend/dist``.
+single-node sqlite hub or a Postgres HA hub with no code change. Air-gap friendly by
+default: no build-time or run-time internet fetch — AWS via VPC endpoints, the vuln bundle
+from disk, the SPA from the prebuilt ``frontend/dist``. The one opt-in exception is the live
+vuln-signature fetch (CNAPP_VULNDB_LIVE_FETCH, off by default) — public-feed INGRESS only.
 
 Environment:
   CNAPP_DB_URL           state backend URL (default ``sqlite:///data/overwatch.db``;
@@ -16,6 +17,11 @@ Environment:
   CNAPP_HUB_ROLE_ARN     hub role ARN stamped into onboarding launch URLs.
   CNAPP_CFN_TEMPLATE_URL scanner-role CFN template URL for the quick-create link.
   CNAPP_VULN_DB          OSV/EPSS/KEV bundle path (mounted read-only; optional).
+  CNAPP_VULNDB_LIVE_FETCH  "1" opts INTO a live "update signatures" button that fetches CISA
+                         KEV / FIRST.org EPSS / OSV over HTTPS (public INGRESS; off by default;
+                         superadmin-gated). Unset keeps the offline signed-bundle-only path.
+                         Optional mirrors: CNAPP_VULNDB_OSV_BASE / _EPSS_URL / _KEV_URL; persist
+                         the refreshed DB with CNAPP_VULNDB_OUT (+ sign via CNAPP_VULNDB_SIGN_KEY).
   CNAPP_THREAT_INTEL     Threat-intel feed path (CVE->actor/campaign/ransomware + IOC;
                          mounted read-only; optional; Ed25519 via CNAPP_THREAT_INTEL_PUBKEY).
                          Unset uses the curated default pack in engine/.
@@ -176,6 +182,7 @@ def build_service():
     from hub import cnapp_metering
     from hub import cnapp_registry
     from hub import cnapp_service
+    from hub import cnapp_vulndb_refresh
     from hub import cnapp_worker
     from hub import cnapp_workspace
 
@@ -218,6 +225,10 @@ def build_service():
         # the curated default pack shipped in engine/. No egress either way.
         threat_intel=os.environ.get("CNAPP_THREAT_INTEL") or None,
         threat_intel_pubkey=os.environ.get("CNAPP_THREAT_INTEL_PUBKEY") or None,
+        # Opt-in LIVE vuln-signature fetch (CISA KEV / EPSS / OSV). None unless the
+        # deployment sets CNAPP_VULNDB_LIVE_FETCH=1 — air-gapped/offline hubs leave it unset
+        # and keep the signed-bundle-only path (CNAPP_VULN_DB). See engine/aws_vulnfeed_fetch.
+        vulndb_refresher=cnapp_vulndb_refresh.from_env(),
         workspaces=cnapp_workspace.WorkspaceStore(be),
         metering=cnapp_metering.MeteringStore(be),
         connectors=cnapp_connectors.ConnectorStore(be),

@@ -1,16 +1,16 @@
-import { useState } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import {
   ShieldAlert, Upload, ChevronRight, ChevronDown, Flame, Gem, Waypoints,
-  Globe, CircleOff, X, Loader2,
+  Globe, CircleOff, X, Loader2, RefreshCw, Database, CheckCircle2, AlertTriangle,
 } from 'lucide-react'
 import { useScope, isOrgScope } from '../state/scope'
 import { useFetch } from '../lib/useFetch'
 import { api } from '../api/client'
 import { Card, Loader, ErrorNote, Empty } from '../components/ui'
-import { sevColor } from '../lib/format'
+import { sevColor, relTime } from '../lib/format'
 import { useDeepLinkPanel, matchVuln, vulnKey } from '../lib/deeplink'
 import { capNote } from '../lib/cap'
-import type { IngestedVuln } from '../api/types'
+import type { IngestedVuln, VulnDbStatus } from '../api/types'
 
 const RANK: Record<string, number> = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3 }
 
@@ -124,9 +124,11 @@ export function Vulnerabilities() {
     () => (org ? api.orgVulns() : api.listVulns(scope)), [scope])
   const [facet, setFacet] = useState<Facet>('reachable')
   const [showSuppressed, setShowSuppressed] = useState(false)
-  // open row (?vuln=<lossless vulnKey>) + upload modal (?upload=1) live in the URL.
+  // open row (?vuln=<lossless vulnKey>) + upload modal (?upload=1) + signatures
+  // panel (?signatures=1) all live in the URL.
   const [vulnParam, setVulnParam] = useDeepLinkPanel('vuln')
   const [upload, setUpload] = useDeepLinkPanel('upload')
+  const [sigPanel, setSigPanel] = useDeepLinkPanel('signatures')
 
   if (loading) return <Loader />
   if (error) return <ErrorNote msg={error} />
@@ -166,12 +168,19 @@ export function Vulnerabilities() {
             {org ? 'Organization' : `Account ${scope}`} · external scanner CVEs, ranked by <b className="text-ink">actual reachability</b> — not CVSS
           </p>
         </div>
-        {!org && (
-          <button onClick={() => setUpload('1')} data-tour="vuln-upload"
-            className="inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-white ow-grad shadow-sm hover:opacity-90">
-            <Upload size={16} /> Upload scan
+        <div className="flex items-center gap-2">
+          {/* Signature DB governs matching for the whole estate, so it is offered in every scope. */}
+          <button onClick={() => setSigPanel('1')} data-tour="vuln-signatures"
+            className="inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-ink2 border border-line bg-panel shadow-sm hover:bg-panel2">
+            <Database size={16} className="text-accent" /> Update signatures
           </button>
-        )}
+          {!org && (
+            <button onClick={() => setUpload('1')} data-tour="vuln-upload"
+              className="inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-white ow-grad shadow-sm hover:opacity-90">
+              <Upload size={16} /> Upload scan
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-5">
@@ -210,6 +219,125 @@ export function Vulnerabilities() {
       )}
 
       {!org && upload === '1' && <UploadModal account={scope} onClose={() => setUpload(null)} />}
+      {sigPanel === '1' && <SignaturesModal onClose={() => setSigPanel(null)} />}
+    </div>
+  )
+}
+
+// ── "Update signatures": the vuln signature DB (CISA KEV / EPSS / OSV) freshness panel ──
+function SignaturesModal({ onClose }: { onClose: () => void }) {
+  const [status, setStatus] = useState<VulnDbStatus | null>(null)
+  const [loadErr, setLoadErr] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+
+  const load = useCallback(async () => {
+    try { setStatus(await api.vulnDbStatus()); setLoadErr(null) }
+    catch (e) { setLoadErr((e as Error).message) }
+  }, [])
+  useEffect(() => { load() }, [load])
+
+  const refresh = async () => {
+    setBusy(true); setMsg(null)
+    try {
+      const st = await api.refreshVulnDb()
+      setStatus(st)
+      setMsg(st.any_source_failed
+        ? { ok: false, text: 'Updated, but one or more feeds were unreachable — see sources below.' }
+        : { ok: true, text: `Signatures updated: ${st.record_count.toLocaleString()} records, ${st.kev_count.toLocaleString()} KEV, ${st.epss_count.toLocaleString()} EPSS.` })
+    } catch (e) {
+      const text = (e as Error).message
+      setMsg({ ok: false, text: /403/.test(text) ? 'Updating signatures requires a platform-superadmin role.' : `Update failed: ${text}` })
+    } finally { setBusy(false) }
+  }
+
+  const enabled = status?.enabled === true
+
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4" onClick={onClose}>
+      <div className="w-full max-w-2xl rounded-2xl border border-line bg-panel shadow-xl" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between px-5 py-3 border-b border-line">
+          <div className="text-sm font-bold text-ink flex items-center gap-2"><Database size={16} className="text-accent" /> Vulnerability signature database</div>
+          <button onClick={onClose} className="text-ink3 hover:text-ink"><X size={18} /></button>
+        </div>
+        <div className="p-5 flex flex-col gap-4">
+          <p className="text-xs text-ink2">
+            The signature DB is the public <b>CISA KEV</b>, <b>FIRST.org EPSS</b> and <b>OSV</b> feeds OverWatch
+            matches your Windows, Linux and software inventory against. Updating fetches the latest feeds over
+            HTTPS (public data in — nothing about your estate leaves).
+          </p>
+
+          {loadErr ? (
+            <div className="text-xs px-3 py-2 rounded-lg" style={{ color: 'var(--crit)', background: 'var(--critbg)' }}>Could not load status: {loadErr}</div>
+          ) : !status ? (
+            <div className="flex items-center gap-2 text-xs text-ink3"><Loader2 size={14} className="animate-spin" /> Loading status…</div>
+          ) : (
+            <>
+              <div className="grid grid-cols-3 gap-3">
+                <SigStat n={status.record_count} label="OSV records" />
+                <SigStat n={status.kev_count} label="KEV (exploited)" tone="var(--crit)" />
+                <SigStat n={status.epss_count} label="EPSS scores" />
+              </div>
+              <div className="flex items-center gap-2 text-xs">
+                {status.has_signatures ? (
+                  <span className="inline-flex items-center gap-1.5 text-ink2">
+                    <CheckCircle2 size={14} style={{ color: 'var(--low)' }} />
+                    Last updated {relTime(status.fetched_at_epoch)}
+                    {status.signed ? ' · signed' : ''}
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 text-ink3"><AlertTriangle size={14} style={{ color: 'var(--med)' }} /> No signatures loaded yet.</span>
+                )}
+              </div>
+
+              {status.sources.length > 0 && (
+                <div className="rounded-lg border border-line divide-y divide-line">
+                  {status.sources.map((s) => (
+                    <div key={s.name} className="flex items-center justify-between px-3 py-1.5 text-[11px]">
+                      <span className="font-mono text-ink2">{s.name}</span>
+                      <span className="inline-flex items-center gap-1" style={{ color: s.ok ? 'var(--low)' : 'var(--crit)' }}>
+                        {s.ok ? <CheckCircle2 size={12} /> : <AlertTriangle size={12} />} {s.detail || (s.ok ? 'ok' : 'failed')}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {!enabled && (
+                <div className="text-xs px-3 py-2 rounded-lg text-ink2" style={{ background: 'var(--panel2)' }}>
+                  Live updating is <b>off</b> on this hub. Enable it by setting <code className="font-mono text-ink">CNAPP_VULNDB_LIVE_FETCH=1</code>,
+                  or keep the air-gapped path and load a signed offline bundle via <code className="font-mono text-ink">CNAPP_VULN_DB</code>.
+                </div>
+              )}
+              {status.last_error && (
+                <div className="text-[11px] text-ink3">Last error: {status.last_error}</div>
+              )}
+            </>
+          )}
+
+          {msg && (
+            <div className="text-xs px-3 py-2 rounded-lg" style={{ color: msg.ok ? 'var(--low)' : 'var(--crit)', background: msg.ok ? 'var(--lowbg)' : 'var(--critbg)' }}>{msg.text}</div>
+          )}
+
+          <div className="flex justify-end gap-2">
+            <button onClick={onClose} className="px-4 py-2 text-sm font-semibold text-ink2 rounded-lg border border-line hover:bg-panel2">Close</button>
+            <button onClick={refresh} disabled={busy || !enabled}
+              title={enabled ? 'Fetch the latest public feeds' : 'Live updating is disabled on this hub'}
+              className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white ow-grad rounded-lg disabled:opacity-50">
+              {busy ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />} Fetch latest
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function SigStat({ n, label, tone }: { n: number; label: string; tone?: string }) {
+  return (
+    <div className="rounded-xl border border-line bg-panel2 px-4 py-3">
+      <div className="text-xl font-extrabold tabular-nums leading-none" style={{ color: tone ?? 'var(--ink)' }}>{n.toLocaleString()}</div>
+      <div className="text-[11px] text-ink3 mt-1">{label}</div>
     </div>
   )
 }
