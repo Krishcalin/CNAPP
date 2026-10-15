@@ -1090,6 +1090,29 @@ export interface SbomSubject {
   latest_epoch: number
 }
 
+// ── estate-wide SBOM detection coverage (Supply Chain → Detected / Estate tab) ──
+export interface SbomServiceCoverage {
+  service: string
+  category: 'workload' | 'managed' | 'ingested'
+  resources: number | ''        // '' for the ingested bucket (not tied to a scanned kind)
+  with_sbom: number
+  components: number
+  status: 'covered' | 'partial' | 'none' | 'managed' | 'ingested'
+}
+
+export interface SbomEstate {
+  services: SbomServiceCoverage[]
+  managed_gaps: { service: string; resources: number }[]
+  totals: {
+    sbom_subjects: number
+    components: number
+    workloads_total: number
+    workloads_with_sbom: number
+    managed_resources: number
+    coverage_pct: number | null
+  }
+}
+
 export interface SbomSnapshot {
   snapshot_id: string
   account: string

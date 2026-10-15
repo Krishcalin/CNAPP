@@ -35,6 +35,7 @@ from engine import aws_graph
 from engine import aws_easm
 from engine import aws_guardrail
 from engine import aws_image_assurance
+from engine import aws_sbom_coverage
 from engine import aws_threatintel
 from engine import aws_ingest
 from engine import aws_cdr
@@ -1917,6 +1918,34 @@ class PlatformService:
                             license: Optional[str] = None) -> List[dict]:
         return ([] if self.state is None
                 else self.state.list_components(account_id, snapshot_id=snapshot, license_category=license))
+
+    # ── estate-wide SBOM detection coverage (Detected/Estate tab) ────────────────
+    def _account_node_kinds(self, account_id: str) -> dict:
+        """kind -> count from the account's latest stored scan graph summary ({} if none)."""
+        p = self.results.get_latest(account_id) or {}
+        return (p.get("graph") or {}).get("node_kinds") or {}
+
+    def sbom_estate(self, account_id: str) -> dict:
+        """Per-AWS-service SBOM detection coverage for one account: which running workloads
+        OverWatch has detected an SBOM for, and which services are managed gaps (no SBOM
+        possible). Read-only — joins the stored graph node_kinds with persisted snapshots."""
+        if self.state is None:
+            return aws_sbom_coverage.build_estate({}, [])
+        snaps = self.state.list_sbom_snapshots(account_id, limit=100000)
+        return aws_sbom_coverage.build_estate(self._account_node_kinds(account_id), snaps)
+
+    def org_sbom_estate(self, *, workspace_id: Optional[str] = None) -> dict:
+        """Org-wide SBOM detection coverage: node_kinds summed and snapshots unioned across
+        active accounts, then rolled up once (same shape as the per-account view)."""
+        if self.state is None:
+            return aws_sbom_coverage.build_estate({}, [])
+        kinds: List[dict] = []
+        snaps: List[dict] = []
+        for a in self.registry.list_accounts(onboarding_status="active",
+                                              workspace_id=self._scoped_ws(workspace_id)):
+            kinds.append(self._account_node_kinds(a["account_id"]))
+            snaps.extend(self.state.list_sbom_snapshots(a["account_id"], limit=100000))
+        return aws_sbom_coverage.build_estate(aws_sbom_coverage.merge_node_kinds(kinds), snaps)
 
     # ── Slice-5: agentless ECR registry views (derived from the persisted scan) ──
     def list_registry_images(self, account_id: str, repo: Optional[str] = None) -> List[dict]:

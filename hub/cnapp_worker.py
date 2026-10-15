@@ -90,6 +90,21 @@ def _pre_validate(session, account_id: str):
     return None, False
 
 
+def _persist_sidescan_sboms(svc, account_id: str, sc) -> None:
+    """Persist each DETECTED workload SBOM (``sc.sidescan_sboms``) through the same ingest ->
+    snapshot lane the registry path uses. Best-effort per SBOM: a persistence error on one
+    workload never fails the job or stops the others."""
+    for _sbom in getattr(sc, "sidescan_sboms", None) or []:
+        try:
+            svc.ingest_document(account_id, doc=_sbom["doc"],
+                                source_tool=_sbom.get("source") or "sidescan",
+                                target_resource=_sbom["node_id"])
+        except (KeyboardInterrupt, SystemExit):
+            raise
+        except Exception:                             # noqa: BLE001
+            pass
+
+
 def run_scan_job(svc, job: dict, *, spec: ScanSpec = None) -> dict:
     """Execute one scan job end-to-end and persist its outcome. Returns the terminal
     job record. Never raises for an expected AWS/engine failure — those become a
@@ -202,6 +217,12 @@ def run_scan_job(svc, job: dict, *, spec: ScanSpec = None) -> dict:
                 raise
             except Exception:                             # noqa: BLE001
                 pass
+
+    # 4.8 best-effort: persist DETECTED workload SBOMs from the agentless side-scan of
+    #     running EC2/EBS instances + Lambda artifacts (SBOM detection). Same ingest ->
+    #     snapshot lane as the registry path; a persistence error never fails a done job.
+    if getattr(svc, "state", None) is not None and getattr(sc, "sidescan_sboms", None):
+        _persist_sidescan_sboms(svc, account_id, sc)
 
     # 5. best-effort: fire enabled connectors — the per-finding queue AND (if we have a
     #    drift dict) one drift-digest per scan. A dead/slow receiver or any notify error

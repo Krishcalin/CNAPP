@@ -9,7 +9,7 @@ import type {
   CrosswalkData, CrosswalkEdge, AccountCompliance, ComplianceFrameworkMeta,
   TrendRow, DriftDigest, DigestDelivery, MttrStat,
   IngestedVuln, IngestDoc, IngestResult, SastFinding, VulnDbStatus,
-  SbomSubject, SbomSnapshot, SbomComponent, SbomDiffData, LicenseFinding, VexStatementRow,
+  SbomSubject, SbomSnapshot, SbomComponent, SbomDiffData, LicenseFinding, VexStatementRow, SbomEstate,
   RegistryRepo, RegistryImage, RegistryConnectorRow, OciImageRow,
   CopilotAnswer, BlastRadius, Project, ProjectDetail, ControlRow, OrgAttackPaths, MitreCoverage,
   EdrCoverage, OrgEdrCoverage, RuntimeIncident, IncidentDetail, DataInventory, OrgDataInventory, PolicyRow,
@@ -482,7 +482,12 @@ const vulnApi = {
   },
 }
 
-// ── supply chain (SBOM diff · license · VEX) ──────────────────────────────────
+// ── supply chain (SBOM diff · license · VEX · estate detection) ───────────────
+const EMPTY_ESTATE: SbomEstate = {
+  services: [], managed_gaps: [],
+  totals: { sbom_subjects: 0, components: 0, workloads_total: 0, workloads_with_sbom: 0,
+            managed_resources: 0, coverage_pct: null },
+}
 const sbomApi = {
   sbomSubjects: async (id: string): Promise<SbomSubject[]> => {
     if (!SAMPLE) return get<SbomSubject[]>(`${API_BASE}/accounts/${id}/sbom/subjects`)
@@ -522,6 +527,15 @@ const sbomApi = {
   vexStatements: async (id: string): Promise<VexStatementRow[]> => {
     if (!SAMPLE) return get<VexStatementRow[]>(`${API_BASE}/accounts/${id}/vex`)
     return get<VexStatementRow[]>('/sample/vex.json').catch(() => [])
+  },
+  // ── estate-wide SBOM detection coverage (which running workloads have a detected SBOM) ──
+  sbomEstate: async (id: string): Promise<SbomEstate> => {
+    if (!SAMPLE) return get<SbomEstate>(`${API_BASE}/accounts/${id}/sbom/estate`)
+    return get<SbomEstate>('/sample/sbom_estate.json').catch(() => EMPTY_ESTATE)
+  },
+  orgSbomEstate: async (): Promise<SbomEstate> => {
+    if (!SAMPLE) return get<SbomEstate>(`${API_BASE}/org/sbom/estate`)
+    return get<SbomEstate>('/sample/sbom_estate_org.json').catch(() => EMPTY_ESTATE)
   },
   registryRepos: async (id: string): Promise<RegistryRepo[]> => {
     if (!SAMPLE) return get<RegistryRepo[]>(`${API_BASE}/accounts/${id}/registry/repos`)

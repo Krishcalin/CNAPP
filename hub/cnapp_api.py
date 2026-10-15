@@ -914,6 +914,14 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
         return service.d3fend_coverage(account_id)
 
     # ── supply chain: SBOM subjects / snapshots / diff / components / license ────
+    @app.get("/accounts/{account_id}/sbom/estate", dependencies=[Depends(account_gate("auditor"))])
+    def sbom_estate(account_id: str):
+        return service.sbom_estate(account_id)
+
+    @app.get("/org/sbom/estate")
+    def org_sbom_estate(scope: Scope = Depends(require("auditor"))):
+        return service.org_sbom_estate(workspace_id=scope.workspace_id)
+
     @app.get("/accounts/{account_id}/sbom/subjects", dependencies=[Depends(account_gate("auditor"))])
     def sbom_subjects(account_id: str):
         return service.list_sbom_subjects(account_id)

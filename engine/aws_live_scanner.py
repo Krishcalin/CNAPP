@@ -2926,6 +2926,11 @@ class AWSLiveScanner:
         self.side_scan_lambda = False               # --side-scan-lambda opt-in
         self.side_scan_lambda_max = 20              # hard per-region function ceiling
         self.registry_sboms: List[Dict] = []        # pulled-image SBOMs -> hosted snapshot persist
+        # Detected SBOMs from the agentless side-scan of running WORKLOADS (EBS/EC2 + Lambda
+        # artifacts). Same {node_id, doc} shape the worker already persists for registry_sboms,
+        # so a detected workload SBOM flows through the identical ingest -> snapshot lane
+        # (diff/license/VEX for free). Populated only when the relevant side-scan is opted in.
+        self.sidescan_sboms: List[Dict] = []
         # ── Phase 3 Layer B: VPC Flow-Log observed-traffic overlay (--flow-logs) ──
         # Off by default: reading flow-log CONTENT needs an OPTIONAL, resource-scoped
         # logs:StartQuery grant NOT in the default role, and Insights bills per GB
@@ -8914,6 +8919,12 @@ class AWSLiveScanner:
                           f"{m.package} {m.installed_version} (agentless artifact scan)")
             for note in notes:
                 self._add("INFO", "LMB-07", "LAMBDA", fname, f"{note} | {fname}")
+            # Retain the detected dependency set as an SBOM snapshot for this function
+            # (SBOM DETECTION) — the same ingest lane the registry + EBS paths use.
+            if res.packages:
+                self.sidescan_sboms.append({
+                    "node_id": node_id, "node_kind": "LambdaFunction", "source": "lambda-sidescan",
+                    "doc": aws_sidescan.sbom_cyclonedx(res.packages, component_name=fname)})
 
 
     # ══════════════════════════════════════════════════════════════════════════
@@ -21077,6 +21088,12 @@ class AWSLiveScanner:
                 "packages": len(res.packages), "vulns": len(res.vulns),
                 "secrets": len(res.secrets), "malware": len(res.malware),
                 "edges_added": n_edges, "notes": res.notes})
+            # Retain the detected package set as an SBOM so the hub persists a durable,
+            # diffable snapshot for this instance (SBOM DETECTION, not just CVE matching).
+            if res.packages:
+                self.sidescan_sboms.append({
+                    "node_id": arn, "node_kind": "EC2Instance", "source": "ebs-sidescan",
+                    "doc": aws_sidescan.sbom_cyclonedx(res.packages, component_name=iid)})
         self._side_scan_report = {
             "enabled": True, "target_mode": self.side_scan_targets,
             "targets_selected": len(targets), "targets_scanned": scanned,

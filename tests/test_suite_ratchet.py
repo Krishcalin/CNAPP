@@ -340,6 +340,7 @@ FLOORS = {
     "test_sast_action_contract.py": 5,
     "test_sast_ingest.py": 13,
     "test_sbom_diff.py": 8,
+    "test_sbom_estate.py": 13,
     "test_scorecard.py": 31,
     "test_scorecards_api.py": 13,
     "test_sdk_pin.py": 7,

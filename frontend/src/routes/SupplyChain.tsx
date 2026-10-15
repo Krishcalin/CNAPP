@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from 'react'
 import {
   Boxes, GitCompareArrows, Scale, ShieldQuestion, Plus, Minus, ArrowRight,
-  ShieldAlert, ShieldCheck, FileClock, PackageCheck,
+  ShieldAlert, ShieldCheck, FileClock, PackageCheck, PackageSearch,
+  CheckCircle2, AlertTriangle, CircleOff, Server,
 } from 'lucide-react'
 import { useScope, isOrgScope } from '../state/scope'
 import { useFetch } from '../lib/useFetch'
@@ -9,10 +10,10 @@ import { api } from '../api/client'
 import { Card, Loader, ErrorNote, Empty, Chip } from '../components/ui'
 import type {
   SbomSubject, SbomDiffData, SbomComponent, LicenseFinding, VexStatementRow,
-  RegistryRepo, RegistryImage,
+  RegistryRepo, RegistryImage, SbomEstate, SbomServiceCoverage,
 } from '../api/types'
 
-type Tab = 'registry' | 'diff' | 'components' | 'vex'
+type Tab = 'estate' | 'registry' | 'diff' | 'components' | 'vex'
 
 // license category → tone (semantic, separate from the accent): deny-worthy = red,
 // review = amber, allow = green/neutral.
@@ -325,19 +326,110 @@ function RegistryTab({ id }: { id: string }) {
   )
 }
 
+// ── Detected / Estate tab: which running AWS workloads have a detected SBOM ──────
+const STATUS_STYLE: Record<SbomServiceCoverage['status'], { fg: string; bg: string; label: string; Icon: typeof CheckCircle2 }> = {
+  covered: { fg: 'var(--low)', bg: 'var(--lowbg)', label: 'covered', Icon: CheckCircle2 },
+  partial: { fg: 'var(--med)', bg: 'var(--medbg)', label: 'partial', Icon: AlertTriangle },
+  none: { fg: 'var(--high)', bg: 'var(--highbg)', label: 'no SBOM yet', Icon: AlertTriangle },
+  managed: { fg: 'var(--ink3)', bg: 'var(--panel2)', label: 'fully managed — no SBOM', Icon: CircleOff },
+  ingested: { fg: 'var(--accent)', bg: 'var(--panel2)', label: 'uploaded', Icon: PackageCheck },
+}
+
+function EstateStat({ label, value, tone }: { label: string; value: string; tone?: string }) {
+  return (
+    <div className="rounded-xl border border-line bg-panel px-4 py-3 shadow-sm">
+      <div className="text-2xl font-extrabold tabular-nums leading-none" style={{ color: tone ?? 'var(--ink)' }}>{value}</div>
+      <div className="text-xs text-ink3 mt-1">{label}</div>
+    </div>
+  )
+}
+
+function EstateTab({ id, org }: { id: string; org: boolean }) {
+  const { data, loading, error } = useFetch<SbomEstate>(
+    () => (org ? api.orgSbomEstate() : api.sbomEstate(id)), [id, org])
+  if (loading) return <Loader />
+  if (error) return <ErrorNote msg={error} />
+  const est = data ?? { services: [], managed_gaps: [], totals: { sbom_subjects: 0, components: 0, workloads_total: 0, workloads_with_sbom: 0, managed_resources: 0, coverage_pct: null } }
+  const t = est.totals
+  if (est.services.length === 0) {
+    return <Card><Empty icon={<PackageSearch size={26} />}>
+      No resources detected yet. Run a scan (with <b>--side-scan</b> / <b>--side-scan-lambda</b> / <b>--side-scan-images</b> enabled) so OverWatch can build SBOMs for your running workloads.
+    </Empty></Card>
+  }
+  return (
+    <div className="flex flex-col gap-5">
+      <p className="text-sm text-ink2">
+        SBOMs OverWatch <b className="text-ink">detects</b> from its agentless side-scan of running workloads — EC2, Lambda and containers.
+        Fully-managed services run no inspectable software, so they are shown as explicit gaps rather than given a fabricated SBOM.
+      </p>
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <EstateStat label="Workload SBOM coverage" value={t.coverage_pct != null ? `${t.coverage_pct}%` : '—'} tone="var(--accent)" />
+        <EstateStat label="Workloads with an SBOM" value={`${t.workloads_with_sbom} / ${t.workloads_total}`} />
+        <EstateStat label="Components detected" value={t.components.toLocaleString()} />
+        <EstateStat label="Managed (no SBOM)" value={t.managed_resources.toLocaleString()} tone="var(--ink3)" />
+      </div>
+      <Card className="overflow-hidden">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="text-left text-ink3 border-b border-line text-xs uppercase tracking-wide">
+              <th className="px-4 py-2.5 font-semibold">AWS service</th>
+              <th className="px-4 py-2.5 font-semibold text-right">Resources</th>
+              <th className="px-4 py-2.5 font-semibold text-right">With SBOM</th>
+              <th className="px-4 py-2.5 font-semibold text-right hidden md:table-cell">Components</th>
+              <th className="px-4 py-2.5 font-semibold">Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {est.services.map((s) => {
+              const st = STATUS_STYLE[s.status]
+              const managed = s.category === 'managed'
+              return (
+                <tr key={s.service} className="border-b border-line last:border-0">
+                  <td className="px-4 py-2.5">
+                    <span className="flex items-center gap-2 font-semibold text-ink">
+                      {managed ? <Server size={14} className="text-ink3" /> : <Boxes size={14} className="text-accent" />}
+                      {s.service}
+                    </span>
+                  </td>
+                  <td className="px-4 py-2.5 text-right tabular-nums text-ink2">{s.resources === '' ? '—' : s.resources}</td>
+                  <td className="px-4 py-2.5 text-right tabular-nums font-semibold" style={{ color: managed ? 'var(--ink3)' : 'var(--ink)' }}>
+                    {managed ? '—' : s.with_sbom}
+                  </td>
+                  <td className="px-4 py-2.5 text-right tabular-nums text-ink2 hidden md:table-cell">{s.components ? s.components.toLocaleString() : '—'}</td>
+                  <td className="px-4 py-2.5">
+                    <Chip fg={st.fg} bg={st.bg}><st.Icon size={11} /> {st.label}</Chip>
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </Card>
+      <p className="text-xs text-ink3">
+        Detected SBOMs flow into the same diff, license-policy and VEX machinery as uploaded ones — open an account and use the other tabs to drill in.
+      </p>
+    </div>
+  )
+}
+
 export function SupplyChain() {
   const { scope } = useScope()
-  const [tab, setTab] = useState<Tab>('registry')
+  const org = isOrgScope(scope)
+  const [tab, setTab] = useState<Tab>('estate')
 
-  if (isOrgScope(scope)) {
+  // The Estate tab is the one estate-wide view ("all AWS services across the accounts"),
+  // so it works at org scope too; the per-account tabs (diff/components/vex/registry) need
+  // a specific account and are hidden org-wide.
+  if (org) {
     return (
-      <Page title="Supply Chain" sub="SBOM diff · license policy · VEX — per account">
-        <Card><Empty icon={<Boxes size={28} />}>Select a specific account in the scope switcher to view its SBOM timeline, license posture, and VEX statements.</Empty></Card>
+      <Page title="Supply Chain" sub="SBOM detection across all accounts — select an account for diff · license · VEX">
+        <EstateTab id={scope} org />
       </Page>
     )
   }
 
   const TABS: { k: Tab; label: string; icon: ReactNode }[] = [
+    { k: 'estate', label: 'Detected SBOMs', icon: <PackageSearch size={15} /> },
     { k: 'registry', label: 'Registry', icon: <PackageCheck size={15} /> },
     { k: 'diff', label: 'SBOM Diff', icon: <GitCompareArrows size={15} /> },
     { k: 'components', label: 'Components & License', icon: <Scale size={15} /> },
@@ -345,7 +437,7 @@ export function SupplyChain() {
   ]
 
   return (
-    <Page title="Supply Chain" sub={`Account ${scope} · component timeline, license policy, and VEX`}>
+    <Page title="Supply Chain" sub={`Account ${scope} · detected SBOMs, component timeline, license policy, and VEX`}>
       <div className="flex items-center gap-1 border-b border-line mb-4">
         {TABS.map((t) => (
           <button key={t.k} onClick={() => setTab(t.k)}
@@ -356,6 +448,7 @@ export function SupplyChain() {
           </button>
         ))}
       </div>
+      {tab === 'estate' && <EstateTab id={scope} org={false} />}
       {tab === 'registry' && <RegistryTab id={scope} />}
       {tab === 'diff' && <DiffTab id={scope} />}
       {tab === 'components' && <ComponentsTab id={scope} />}

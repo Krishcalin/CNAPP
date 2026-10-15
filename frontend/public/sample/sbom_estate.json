@@ -1,0 +1,25 @@
+{
+  "services": [
+    { "service": "EC2", "category": "workload", "resources": 6, "with_sbom": 4, "components": 1183, "status": "partial" },
+    { "service": "Lambda", "category": "workload", "resources": 9, "with_sbom": 9, "components": 412, "status": "covered" },
+    { "service": "Containers", "category": "workload", "resources": 5, "with_sbom": 0, "components": 0, "status": "none" },
+    { "service": "DynamoDB", "category": "managed", "resources": 3, "with_sbom": 0, "components": 0, "status": "managed" },
+    { "service": "RDS", "category": "managed", "resources": 2, "with_sbom": 0, "components": 0, "status": "managed" },
+    { "service": "S3", "category": "managed", "resources": 11, "with_sbom": 0, "components": 0, "status": "managed" },
+    { "service": "Secrets Manager", "category": "managed", "resources": 7, "with_sbom": 0, "components": 0, "status": "managed" }
+  ],
+  "managed_gaps": [
+    { "service": "DynamoDB", "resources": 3 },
+    { "service": "RDS", "resources": 2 },
+    { "service": "S3", "resources": 11 },
+    { "service": "Secrets Manager", "resources": 7 }
+  ],
+  "totals": {
+    "sbom_subjects": 13,
+    "components": 1595,
+    "workloads_total": 20,
+    "workloads_with_sbom": 13,
+    "managed_resources": 23,
+    "coverage_pct": 65
+  }
+}
