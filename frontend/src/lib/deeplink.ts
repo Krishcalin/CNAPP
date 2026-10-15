@@ -17,6 +17,7 @@ export const PANEL_PARAMS = [
   'path',              // Attack Paths            → PathDetail (pathId)
   'vuln',              // Vulnerabilities         → row accordion (lossless vulnKey)
   'upload',            // Vulnerabilities         → UploadModal (account scope only)
+  'signatures',        // Vulnerabilities         → SignaturesModal (vuln signature DB refresh)
   'onboard',           // Cloud Accounts          → OnboardWizard (internal step stays local)
   'connector', 'tab',  // Settings                → ConnectorModal / active tab
   'framework', 'controls', // Compliance          → framework drill + failing-controls reveal
