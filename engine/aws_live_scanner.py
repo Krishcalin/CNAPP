@@ -17637,6 +17637,8 @@ class AWSLiveScanner:
         found = self._l7_cloudfront(g, internet, lb_dns) or found
         found = self._l7_apigateway(g, internet) or found
         found = self._l7_apigatewayv2(g, internet) or found
+        found = self._l7_appsync(g, internet) or found
+        found = self._l7_lambda_urls(g, internet) or found
         return found
 
     def _l7_elbv2(self, g, internet, sg_perms, ip_to_instance,
@@ -17695,10 +17697,17 @@ class AWSLiveScanner:
                         open_tg_arns = set()        # unreadable rules -> fail open, drop nothing
                         break
             node = f"lb/{arn}"
+            # ALB edge-authentication posture (authenticate-oidc / -cognito): an ALB that
+            # authenticates at the listener is a CONDITIONAL internet entry (identity required),
+            # exactly like an authenticated API Gateway; one that only forwards is an open door
+            # to its targets. NLBs carry no L7 auth action → posture stays None (unchanged).
+            alb_posture = aws_apisec.alb_auth_posture(open_listeners) if typ == "application" else None
             g.add_node(node, "LoadBalancer", name=name, dns=dns,
-                       scheme="internet-facing", lb_type=typ)
+                       scheme="internet-facing", lb_type=typ,
+                       **(aws_apisec.node_props(alb_posture) if alb_posture else {}))
+            cond = bool(alb_posture and aws_apisec.internet_edge_conditioned(alb_posture))
             g.add_edge(internet, node, "EXPOSED_TO", basis="l7-elbv2",
-                       ports=",".join(str(p) for p in sorted(open_ports)))
+                       ports=",".join(str(p) for p in sorted(open_ports)), conditioned=cond)
             if dns:
                 lb_dns[dns.lower()] = node
             resolved = self._l7_resolve_target_groups(
@@ -17706,9 +17715,11 @@ class AWSLiveScanner:
             found = True
             label = "ALB" if typ == "application" else "NLB"
             portstr = ",".join(str(p) for p in sorted(open_ports))
+            authnote = " [no edge auth — open to targets]" if (alb_posture and alb_posture["authless"]) \
+                else " [edge-authenticated]" if cond else ""
             if resolved:
                 self._add("FAIL", "EXPOSURE-03", "EXPOSURE", name,
-                          f"Internet-facing {label} {name} ({dns}) on port(s) [{portstr}] "
+                          f"Internet-facing {label} {name} ({dns}) on port(s) [{portstr}]{authnote} "
                           f"fronts {len(resolved)} reachable workload(s): "
                           f"{', '.join(sorted(resolved)[:8])} | {name}")
             else:
@@ -18018,6 +18029,82 @@ class AWSLiveScanner:
             return None
         return aws_apisec.http_auth_posture(
             routes, authorizers if isinstance(authorizers, list) else [])
+
+    def _l7_appsync(self, g, internet) -> bool:
+        """AppSync GraphQL APIs — a public GraphQL endpoint whose only auth is an API_KEY is an
+        anonymous-equivalent door to the whole schema. Mirrors the API-Gateway L7 shape: an
+        ApiGateway node (protocol=GraphQL) + a conditioned internet edge (authenticated =>
+        conditional) + an open-door finding (reuses APIGW-05). PRIVATE-visibility APIs skip."""
+        try:
+            api = self._client("appsync")
+            items: List[Dict] = []
+            for page in api.get_paginator("list_graphql_apis").paginate():
+                items.extend(page.get("graphqlApis", []))
+        except Exception as e:
+            self._l7_read_error = True                       # F2: denied -> no phantom PASS
+            self._add("INFO", "EXPOSURE-03", "EXPOSURE", "appsync",
+                      f"Could not enumerate AppSync APIs in {self.region}: {e}")
+            return False
+        found = False
+        for it in items:
+            if str(it.get("visibility") or "GLOBAL").upper() == "PRIVATE":
+                continue                                     # not internet-facing
+            aid = it.get("apiId", "")
+            name = it.get("name", aid)
+            node = f"appsync/{aid}"
+            posture = aws_apisec.appsync_auth_posture(
+                it.get("authenticationType"), it.get("additionalAuthenticationProviders"))
+            g.add_node(node, "ApiGateway", name=name, protocol="GraphQL",
+                       endpoint=(it.get("uris") or {}).get("GRAPHQL"),
+                       **aws_apisec.node_props(posture))
+            cond = aws_apisec.internet_edge_conditioned(posture)
+            g.add_edge(internet, node, "EXPOSED_TO", basis="l7-appsync", conditioned=cond)
+            found = True
+            if posture["authless"]:
+                self._add("FAIL", "APIGW-05", "APPSYNC", name,
+                          f"Internet-facing AppSync GraphQL API {name} ({aid}) auth is "
+                          f"{'/'.join(posture['auth_modes']) or 'unknown'} — no strong identity "
+                          f"(an API key is a shared public secret); anonymous-equivalent access "
+                          f"to the entire schema | {name}")
+            else:
+                self._add("INFO", "EXPOSURE-03", "EXPOSURE", name,
+                          f"Internet-facing AppSync API {name} ({aid}) — internet entry "
+                          f"({posture['posture']}) | {name}")
+        return found
+
+    def _l7_lambda_urls(self, g, internet) -> bool:
+        """Lambda Function URLs on the attack-path graph. A URL with AuthType NONE is an
+        anonymous internet entry straight to the function; AWS_IAM is a conditional (SigV4)
+        entry. The LMB-08 CONFIG finding already fires in the Lambda section; this adds the
+        GRAPH edge so a Function-URL exposure is reachability-ranked like any other door.
+
+        Enumeration failure is SILENT here (Function URLs are a niche surface and the Lambda
+        section already owns the finding/aggregate-PASS honesty) — it only ADDS edges, never a
+        phantom PASS, so a denied list never needs an exposure INFO of its own."""
+        try:
+            lmb = self._client("lambda")
+            funcs: List[Dict] = []
+            for page in lmb.get_paginator("list_functions").paginate():
+                funcs.extend(page.get("Functions", []))
+        except Exception:
+            return False
+        found = False
+        for fn in funcs:
+            fname = fn.get("FunctionName")
+            larn = fn.get("FunctionArn") or fname
+            try:
+                cfg = lmb.get_function_url_config(FunctionName=fname)
+            except Exception:
+                continue                                     # no URL (the common case) -> not exposed
+            if not isinstance(cfg, dict):
+                continue
+            posture = aws_apisec.function_url_posture(cfg.get("AuthType"))
+            g.add_node(larn, "LambdaFunction", function_arn=larn, name=fname,
+                       **aws_apisec.node_props(posture))
+            g.add_edge(internet, larn, "EXPOSED_TO", basis="l7-lambda-url",
+                       conditioned=aws_apisec.internet_edge_conditioned(posture))
+            found = True
+        return found
 
     # ── Phase 7 — identity fusion (stale admin key = pre-auth account takeover) ────
     def _build_identity_fusion(self, g, admin) -> bool:

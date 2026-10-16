@@ -94,3 +94,74 @@ def internet_edge_conditioned(posture: dict) -> bool:
     Authenticated APIs are conditional (creds required); an unauthenticated or unknown
     posture stays unconditional so a real open door is never hidden."""
     return posture.get("posture") == "authenticated"
+
+
+# ── breadth beyond API Gateway: AppSync (GraphQL), Lambda Function URLs, ALB ──────
+# The same auth-posture verdict shape (authless / auth_modes / posture / open_routes) so all
+# four L7 API surfaces condition their internet edge and raise an open-door finding identically.
+_APPSYNC_STRONG = {"AWS_IAM", "AMAZON_COGNITO_USER_POOLS", "OPENID_CONNECT", "AWS_LAMBDA"}
+
+
+def appsync_auth_posture(default_auth: Optional[str],
+                         additional_auths: Optional[List] = None) -> dict:
+    """Auth posture of an AppSync GraphQL API from its ``authenticationType`` +
+    ``additionalAuthenticationProviders``. API_KEY is a static shared secret (an open door to
+    the whole schema); AWS_IAM / Cognito / OIDC / Lambda are real identity. An API that offers
+    ONLY API_KEY is treated as unauthenticated-equivalent (``api-key-only``) so its internet
+    edge stays unconditional and an open-door finding fires."""
+    modes: set = set()
+    if default_auth:
+        modes.add(str(default_auth).upper())
+    for a in additional_auths or []:
+        at = a.get("authenticationType") if isinstance(a, dict) else a
+        if at:
+            modes.add(str(at).upper())
+    if not modes:
+        return {"authless": False, "auth_modes": [], "posture": "unknown", "open_routes": []}
+    has_strong = bool(modes & _APPSYNC_STRONG)
+    api_key_only = ("API_KEY" in modes) and not has_strong
+    posture = "authenticated" if has_strong else ("api-key-only" if api_key_only else "unauthenticated")
+    return {"authless": bool(api_key_only or not has_strong), "auth_modes": sorted(modes),
+            "posture": posture, "open_routes": []}
+
+
+def function_url_posture(auth_type: Optional[str]) -> dict:
+    """Auth posture of a Lambda Function URL. ``AuthType`` NONE is an anonymous public HTTPS
+    endpoint straight to the function; AWS_IAM requires a SigV4-signed caller (conditional)."""
+    at = (auth_type or "NONE").upper()
+    authless = at == "NONE"
+    posture = "authenticated" if at == "AWS_IAM" else ("unauthenticated" if authless else "unknown")
+    return {"authless": authless, "auth_modes": [at], "posture": posture, "open_routes": []}
+
+
+_ALB_AUTH_ACTIONS = {"authenticate-oidc", "authenticate-cognito"}
+
+
+def alb_auth_posture(listeners: Optional[List[dict]]) -> dict:
+    """Auth posture of an internet-facing ALB's L7 listeners. A listener whose default actions
+    include an ``authenticate-oidc`` / ``authenticate-cognito`` action requires identity at the
+    edge; an HTTP/HTTPS listener that only forwards is an open door to its targets. TCP/TLS
+    (NLB) listeners carry no auth action and are skipped (posture stays about L7 auth)."""
+    count = 0
+    has_auth = False
+    open_listeners: List[str] = []
+    for ls in listeners or []:
+        if not isinstance(ls, dict):
+            continue
+        proto = str(ls.get("Protocol") or "").upper()
+        if proto not in ("HTTP", "HTTPS"):
+            continue
+        count += 1
+        types = {str(a.get("Type") or "").lower()
+                 for a in (ls.get("DefaultActions") or []) if isinstance(a, dict)}
+        if types & _ALB_AUTH_ACTIONS:
+            has_auth = True
+        else:
+            open_listeners.append(f"{proto}:{ls.get('Port')}")
+    if count == 0:
+        return {"authless": False, "auth_modes": [], "posture": "unknown", "open_routes": []}
+    authless = bool(open_listeners)
+    posture = ("authenticated" if has_auth and not authless
+               else "mixed" if has_auth else "unauthenticated")
+    return {"authless": authless, "auth_modes": ["authenticate"] if has_auth else ["none"],
+            "posture": posture, "open_routes": open_listeners[:20], "listener_count": count}

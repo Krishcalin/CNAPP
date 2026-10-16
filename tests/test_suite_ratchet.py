@@ -107,6 +107,7 @@ FLOORS = {
     "test_aispm.py": 18,
     "test_aispm_graph.py": 13,
     "test_apisec.py": 9,
+    "test_apisec_breadth.py": 17,
     "test_application_registry.py": 30,
     "test_applications_api.py": 19,
     "test_authn.py": 20,
