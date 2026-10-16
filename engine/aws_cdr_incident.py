@@ -86,6 +86,12 @@ def classify_detection(*, type_: str = "", source: str = "", title: str = "",
         if cat:
             return cat
 
+    # OverWatch's OWN eBPF-sensor runtime rule pack emits type "runtime:<signal>".
+    if src == "owned-sensor" and t.startswith("runtime:"):
+        cat = (m.get("runtime_signal") or {}).get(t[len("runtime:"):])
+        if cat:
+            return cat
+
     sigs = list(signals) if signals else []
     if not sigs and src == "cloudtrail" and t.startswith("cloudtrail:"):
         sigs = [s.strip() for s in t[len("cloudtrail:"):].split(",") if s.strip()]

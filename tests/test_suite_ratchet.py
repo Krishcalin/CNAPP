@@ -340,6 +340,7 @@ FLOORS = {
     "test_remediation_parity.py": 8,
     "test_remediation_write.py": 12,
     "test_riskscore.py": 59,
+    "test_runtime_rules.py": 16,
     "test_sagemaker_depth.py": 38,
     "test_sagemaker_wiring.py": 29,
     "test_sast_action_contract.py": 5,

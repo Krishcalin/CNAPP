@@ -39,7 +39,9 @@
     "T1490": {"name": "Inhibit System Recovery", "tactics": ["TA0040"]},
     "T1204": {"name": "User Execution", "tactics": ["TA0002"]},
     "T1059": {"name": "Command and Scripting Interpreter", "tactics": ["TA0002"]},
-    "T1203": {"name": "Exploitation for Client Execution", "tactics": ["TA0002"]}
+    "T1203": {"name": "Exploitation for Client Execution", "tactics": ["TA0002"]},
+    "T1021": {"name": "Remote Services", "tactics": ["TA0008"]},
+    "T1611": {"name": "Escape to Host", "tactics": ["TA0004"]}
   },
   "categories": {
     "credential-access": {"label": "Credential access", "techniques": ["T1552", "T1528", "T1078"]},
@@ -54,6 +56,8 @@
     "impact": {"label": "Impact", "techniques": ["T1485", "T1486", "T1490", "T1496"]},
     "malware": {"label": "Malware execution", "techniques": ["T1204", "T1105", "T1059"]},
     "execution": {"label": "Execution", "techniques": ["T1059", "T1203"]},
+    "lateral-movement": {"label": "Lateral movement", "techniques": ["T1021"]},
+    "container-escape": {"label": "Container escape / host escape", "techniques": ["T1611", "T1548"]},
     "policy-violation": {"label": "Policy violation", "techniques": ["T1078"]},
     "uncategorized": {"label": "Uncategorized", "techniques": []}
   },
@@ -94,6 +98,21 @@
     "console-no-mfa": "initial-access",
     "access-denied-burst": "discovery",
     "discovery-burst": "discovery"
+  },
+  "runtime_signal": {
+    "reverse-shell": "command-and-control",
+    "download-exec": "execution",
+    "imds-credential-theft": "credential-access",
+    "sensitive-file-read": "credential-access",
+    "persistence-cron": "persistence",
+    "persistence-ssh-key": "persistence",
+    "persistence-systemd": "persistence",
+    "defense-evasion": "defense-evasion",
+    "privilege-escalation": "privilege-escalation",
+    "container-escape": "container-escape",
+    "discovery-recon": "discovery",
+    "crypto-miner": "cryptomining",
+    "lateral-ssh": "lateral-movement"
   },
   "ueba_type": {
     "new-region": "discovery",

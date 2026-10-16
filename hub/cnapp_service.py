@@ -35,6 +35,7 @@ from engine import aws_graph
 from engine import aws_easm
 from engine import aws_guardrail
 from engine import aws_cdr_rules
+from engine import aws_runtime_rules
 from engine import aws_reachability
 from engine import aws_image_assurance
 from engine import aws_sbom_coverage
@@ -2359,6 +2360,19 @@ class PlatformService:
                     continue
                 if d is not None:
                     detections.append(d)
+            if source == "owned-sensor":
+                # ALSO run OverWatch's OWN runtime rule pack over the raw telemetry: the
+                # normalizer only folds events that already carry a vendor verdict, so raw
+                # process/file/network events need our behavioral rules to become detections.
+                # Dedup by id against the normalizer output.
+                try:
+                    seen = {d.id for d in detections}
+                    for d in aws_runtime_rules.run(raw):
+                        if d.id not in seen:
+                            detections.append(d)
+                            seen.add(d.id)
+                except Exception as e:                   # noqa: BLE001 — never fail the batch
+                    notes.append(f"runtime rule pack failed: {e}")
         graph_dict = self.get_graph(account_id)
         # cross-account ARN -> ValueError -> 400 (one account can't fold onto another's node)
         verdicts, incidents, _ = aws_cdr.compute_detection_verdicts(
