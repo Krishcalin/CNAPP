@@ -34,6 +34,7 @@ from engine import aws_mitre
 from engine import aws_graph
 from engine import aws_easm
 from engine import aws_guardrail
+from engine import aws_cdr_rules
 from engine import aws_image_assurance
 from engine import aws_sbom_coverage
 from engine import aws_threatintel
@@ -2337,14 +2338,24 @@ class PlatformService:
             raise ValueError(f"unknown detection source {source!r}")
         raw = events if isinstance(events, list) else [events]
         detections, notes = [], []
-        for ev in raw:
+        if source == "cloudtrail":
+            # The CloudTrail control-plane RULE PACK (ATT&CK-mapped signatures + per-principal
+            # bursts). One event can trip several rules, so it is a batch engine, not a
+            # per-event normalizer. Internally per-row resilient. The legacy single-event
+            # anomaly normalizer stays available (unit-tested) but the rule pack is the depth.
             try:
-                d = norm(ev)
-            except Exception as e:                       # malformed row -> note, never crash
-                notes.append(f"skipped malformed {source} event: {e}")
-                continue
-            if d is not None:
-                detections.append(d)
+                detections = aws_cdr_rules.run(raw)
+            except Exception as e:                       # whole-batch failure -> note, never crash
+                notes.append(f"cloudtrail rule pack failed: {e}")
+        else:
+            for ev in raw:
+                try:
+                    d = norm(ev)
+                except Exception as e:                   # malformed row -> note, never crash
+                    notes.append(f"skipped malformed {source} event: {e}")
+                    continue
+                if d is not None:
+                    detections.append(d)
         graph_dict = self.get_graph(account_id)
         # cross-account ARN -> ValueError -> 400 (one account can't fold onto another's node)
         verdicts, incidents, _ = aws_cdr.compute_detection_verdicts(

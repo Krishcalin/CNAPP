@@ -80,7 +80,20 @@
     "root-usage": "privilege-escalation",
     "security-tooling-tamper": "defense-evasion",
     "credential-creation": "persistence",
-    "unauthorized-denied": "discovery"
+    "unauthorized-denied": "discovery",
+    "iam-privesc": "privilege-escalation",
+    "iam-persistence": "persistence",
+    "trust-policy-backdoor": "persistence",
+    "logging-tamper": "defense-evasion",
+    "guardduty-tamper": "defense-evasion",
+    "secrets-access": "credential-access",
+    "snapshot-exfil": "exfiltration",
+    "s3-public-exposure": "exfiltration",
+    "kms-impact": "impact",
+    "resource-destruction": "impact",
+    "console-no-mfa": "initial-access",
+    "access-denied-burst": "discovery",
+    "discovery-burst": "discovery"
   },
   "ueba_type": {
     "new-region": "discovery",

@@ -123,6 +123,7 @@ FLOORS = {
     "test_cdr_incident.py": 14,
     "test_cdr_incident_api.py": 3,
     "test_cdr_ingest.py": 21,
+    "test_cdr_rules.py": 16,
     "test_cdr_state.py": 8,
     "test_check_firing.py": 9,
     "test_check_maps_lockstep.py": 12,
