@@ -1140,6 +1140,32 @@ export interface DataSharing {
   }
 }
 
+// ── DSPM data-movement lineage: sensitive data moving between stores/accounts ──
+export interface DataMovementFlow {
+  src: string
+  src_label: string
+  src_kind: string
+  dst: string
+  dst_label: string
+  dst_kind: string
+  via: string                    // s3-replication | firehose | rds-export | dynamodb-stream
+  cross_account: boolean
+  dst_account: string | null
+  sensitive: boolean
+  account?: string
+}
+
+export interface DataMovement {
+  flows: DataMovementFlow[]
+  totals: {
+    flows: number
+    sensitive_flows: number
+    cross_account_flows: number
+    sensitive_cross_account: number
+    by_via: Record<string, number>
+  }
+}
+
 // ── estate-wide SBOM detection coverage (Supply Chain → Detected / Estate tab) ──
 export interface SbomServiceCoverage {
   service: string

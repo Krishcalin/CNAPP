@@ -220,7 +220,7 @@ class TestDataStructures(unittest.TestCase):
         # WorkDocs gets none at all: its site settings have no administrative API,
         # and the only WorkDocs operations a role can reach read customer
         # documents, which this product refuses by charter.
-        self.assertEqual(len(SECTIONS), 102)
+        self.assertEqual(len(SECTIONS), 103)   # + DATA_MOVEMENT (DSPM lineage)
 
     def test_all_sections_have_labels(self):
         for s in SECTIONS:

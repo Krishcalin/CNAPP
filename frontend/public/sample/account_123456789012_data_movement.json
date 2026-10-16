@@ -1,0 +1,15 @@
+{
+  "flows": [
+    { "src": "arn:aws:s3:::acme-cardholder-exports", "src_label": "acme-cardholder-exports", "src_kind": "S3Bucket",
+      "dst": "arn:aws:s3:::partner-ingest", "dst_label": "partner-ingest", "dst_kind": "S3Bucket",
+      "via": "s3-replication", "cross_account": true, "dst_account": "999988887777", "sensitive": true },
+    { "src": "arn:aws:rds:us-east-1:123456789012:snapshot:billing-nightly", "src_label": "billing-nightly", "src_kind": "RDSInstance",
+      "dst": "arn:aws:s3:::db-exports", "dst_label": "db-exports", "dst_kind": "S3Bucket",
+      "via": "rds-export", "cross_account": false, "dst_account": null, "sensitive": true },
+    { "src": "arn:aws:dynamodb:us-east-1:123456789012:table/members-pii", "src_label": "members-pii", "src_kind": "DynamoDBTable",
+      "dst": "arn:aws:lambda:us-east-1:123456789012:function:stream-proc", "dst_label": "stream-proc", "dst_kind": "LambdaFunction",
+      "via": "dynamodb-stream", "cross_account": false, "dst_account": null, "sensitive": true }
+  ],
+  "totals": { "flows": 3, "sensitive_flows": 3, "cross_account_flows": 1, "sensitive_cross_account": 1,
+    "by_via": { "s3-replication": 1, "rds-export": 1, "dynamodb-stream": 1 } }
+}

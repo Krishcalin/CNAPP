@@ -42,6 +42,7 @@ from engine import aws_threatintel
 from engine import aws_ingest
 from engine import aws_cdr
 from engine import aws_cdr_incident
+from engine import aws_dataflow
 from engine import aws_dspm
 from engine import aws_dspm_content
 from engine import aws_dspm_sharing
@@ -3112,6 +3113,40 @@ class PlatformService:
                 "foreign_accounts": len(all_foreign),
                 "foreign_account_ids": all_foreign,
                 "cross_account_flows": len(flows),
+            },
+        }
+
+    # ── DSPM data-MOVEMENT lineage: sensitive data moving between stores/accounts ──
+    def data_movement(self, account_id: str) -> Optional[dict]:
+        """The data-movement lineage for an account: ``DATA_FLOWS_TO`` edges (S3 replication /
+        Firehose / RDS export / DynamoDB streams) with sensitivity + cross-account flags. None
+        when there is no scan (→404). Read-only over the stored graph."""
+        gd = self.get_graph(account_id)
+        if gd is None:
+            return None
+        g = aws_graph.SecurityGraph.from_dict(gd)
+        return aws_dataflow.movement_flows(g)
+
+    def org_data_movement(self, *, workspace_id: Optional[str] = None) -> dict:
+        """Org-wide data-movement lineage, each flow account-tagged."""
+        flows: List[dict] = []
+        for a in self.registry.list_accounts(onboarding_status="active",
+                                              workspace_id=self._scoped_ws(workspace_id)):
+            mv = self.data_movement(a["account_id"])
+            if mv is None:
+                continue
+            for f in mv["flows"]:
+                flows.append({**f, "account": a["account_id"]})
+        flows.sort(key=lambda f: (not (f["sensitive"] and f["cross_account"]),
+                                  not f["sensitive"], not f["cross_account"], f["src"]))
+        return {
+            "flows": flows,
+            "totals": {
+                "flows": len(flows),
+                "sensitive_flows": sum(1 for f in flows if f["sensitive"]),
+                "cross_account_flows": sum(1 for f in flows if f["cross_account"]),
+                "sensitive_cross_account": sum(1 for f in flows if f["sensitive"] and f["cross_account"]),
+                "by_via": aws_dataflow._count_by(flows, "via"),
             },
         }
 

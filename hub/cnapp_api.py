@@ -1227,6 +1227,18 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
     def org_data_sharing(scope: Scope = Depends(require("auditor"))):
         return service.org_data_sharing(workspace_id=scope.workspace_id)
 
+    # ── DSPM: data-MOVEMENT lineage (S3 replication / Firehose / RDS export / DDB streams) ──
+    @app.get("/accounts/{account_id}/data/movement", dependencies=[Depends(account_gate("auditor"))])
+    def data_movement(account_id: str):
+        mv = service.data_movement(account_id)
+        if mv is None:
+            raise HTTPException(status_code=404, detail="no scan results for account")
+        return mv
+
+    @app.get("/org/data/movement")
+    def org_data_movement(scope: Scope = Depends(require("auditor"))):
+        return service.org_data_movement(workspace_id=scope.workspace_id)
+
     # ── deep-content DSPM (opt-in scoped sampler; P2 #4a) ────────────────────────
     @app.post("/accounts/{account_id}/dspm/content")
     def dspm_content_ingest(account_id: str, body: DspmContentReq,

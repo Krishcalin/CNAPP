@@ -12,7 +12,7 @@ import type {
   SbomSubject, SbomSnapshot, SbomComponent, SbomDiffData, LicenseFinding, VexStatementRow, SbomEstate,
   RegistryRepo, RegistryImage, RegistryConnectorRow, OciImageRow,
   CopilotAnswer, BlastRadius, Project, ProjectDetail, ControlRow, OrgAttackPaths, MitreCoverage,
-  EdrCoverage, OrgEdrCoverage, RuntimeIncident, IncidentDetail, DataInventory, OrgDataInventory, DataSharing, PolicyRow,
+  EdrCoverage, OrgEdrCoverage, RuntimeIncident, IncidentDetail, DataInventory, OrgDataInventory, DataSharing, DataMovement, PolicyRow,
   Application, ApplicationInput, ScorecardPack, ExternalSurface, ImageAssurance, ThreatIntelView,
   SensorFleet, RemediationLedger, Remediation, BreakGlass, AdmissionLedger,
   AidrView, OrgAidr, CustomFramework, CustomFrameworkCompliance,
@@ -483,6 +483,10 @@ const vulnApi = {
 }
 
 // ── supply chain (SBOM diff · license · VEX · estate detection) ───────────────
+const EMPTY_MOVEMENT: DataMovement = {
+  flows: [],
+  totals: { flows: 0, sensitive_flows: 0, cross_account_flows: 0, sensitive_cross_account: 0, by_via: {} },
+}
 const EMPTY_SHARING: DataSharing = {
   stores: [], flows: [], accounts: [],
   totals: { sensitive_stores: 0, shared_public: 0, shared_cross_account: 0,
@@ -884,6 +888,14 @@ const dataApi = {
   orgDataSharing: async (): Promise<DataSharing> => {
     if (!SAMPLE) return get<DataSharing>(`${API_BASE}/org/data/sharing`)
     return get<DataSharing>('/sample/data_sharing_org.json').catch(() => EMPTY_SHARING)
+  },
+  dataMovement: async (id: string): Promise<DataMovement> => {
+    if (!SAMPLE) return get<DataMovement>(`${API_BASE}/accounts/${id}/data/movement`)
+    return get<DataMovement>(`/sample/account_${id}_data_movement.json`).catch(() => EMPTY_MOVEMENT)
+  },
+  orgDataMovement: async (): Promise<DataMovement> => {
+    if (!SAMPLE) return get<DataMovement>(`${API_BASE}/org/data/movement`)
+    return get<DataMovement>('/sample/data_movement_org.json').catch(() => EMPTY_MOVEMENT)
   },
   orgDataInventory: async (): Promise<OrgDataInventory> => {
     if (!SAMPLE) return get<OrgDataInventory>(`${API_BASE}/org/data/inventory`)

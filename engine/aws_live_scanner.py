@@ -268,7 +268,7 @@ SECTIONS = [
     # OS assessment made agentlessly through SSM, whose normal outcome on a host nobody
     # has inventoried is a stated coverage gap rather than a pass.
     "AMAZONLINUX",
-    "VULN", "THREAT", "DATA", "AI_THREAT",
+    "VULN", "THREAT", "DATA", "DATA_MOVEMENT", "AI_THREAT",
     # THE AI-POSTURE SECTIONS. Each already had a check method, a dispatch-table
     # entry and a SECTION_LABELS entry, and was missing from THIS list — which is
     # the DEFAULT run list (`_req = [...] if sections else list(SECTIONS)`). So a
@@ -441,6 +441,7 @@ SECTION_LABELS = {
     "VULN":           "WORKLOAD VULNERABILITIES (INSPECTOR)",
     "THREAT":         "LIVE THREAT DETECTIONS (GUARDDUTY)",
     "DATA":           "DATA SECURITY & FLAGSHIP ATTACK PATHS",
+    "DATA_MOVEMENT":  "DATA MOVEMENT & LINEAGE (DSPM)",
     "AI_THREAT":      "LLMJACKING & AI CONTROL TAMPERING",
     "CORRELATE":      "ATTACK-PATH CORRELATION & CHOKE POINTS",
     "SIDESCAN":       "AGENTLESS WORKLOAD SIDE-SCAN (EBS)",
@@ -876,7 +877,7 @@ CHECK_SEVERITY = {
     # workload) + identity fusion (stale admin key = pre-auth account takeover)
     "EXPOSURE-03": "MEDIUM", "IDENTITY-01": "HIGH",
     # Phase 7: DSPM crown-jewel datastores (RDS/Redshift/DynamoDB/EFS) w/o Macie
-    "DSPM-01": "MEDIUM", "DSPM-02": "HIGH", "DSPM-03": "MEDIUM",
+    "DSPM-01": "MEDIUM", "DSPM-02": "HIGH", "DSPM-03": "MEDIUM", "DATAFLOW-01": "HIGH",
     # Slice 1 — AWS-resident secrets
     "SECRET-01": "HIGH", "SECRET-02": "LOW", "SECRET-05": "HIGH",
     # Phase 3: deep-plane ingestion (vuln / data / threat) + flagship attack path
@@ -1395,6 +1396,7 @@ COMPLIANCE_MAP = {
     # DSPM-02 network-exposure keys (NOT CIS 3.1.4 — that is the S3-only BPA control)
     "DSPM-01": {"PCI-DSS": "3.4", "HIPAA": "164.312(a)(2)(iv)", "SOC2": "CC6.1", "NIST": "SC-28"},
     "DSPM-02": {"PCI-DSS": "1.3.1", "HIPAA": "164.312(a)(1)", "SOC2": "CC6.6", "NIST": "SC-7"},
+    "DATAFLOW-01": {"PCI-DSS": "1.3.4", "HIPAA": "164.312(e)(1)", "SOC2": "CC6.7", "NIST": "AC-4"},
     # DSPM-03 (crown store with a public/cross-account RESOURCE policy) — AC-3 tuple copied
     # verbatim from S3-10 to keep every framework universe byte-identical (frozen NIST gate).
     "DSPM-03": {"PCI-DSS": "7.1.1", "HIPAA": "164.312(a)(1)", "SOC2": "CC6.1", "NIST": "AC-3"},
@@ -1961,6 +1963,12 @@ REMEDIATION_MAP = {
     "DATA-02": "Remove public/external access from the crown-jewel bucket: aws s3api put-public-access-block --bucket <BUCKET> --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true",
     "DATA-03": "Enable default encryption on the crown-jewel bucket: aws s3api put-bucket-encryption --bucket <BUCKET> --server-side-encryption-configuration '{\"Rules\":[{\"ApplyServerSideEncryptionByDefault\":{\"SSEAlgorithm\":\"aws:kms\"}}]}'",
     "DSPM-01": "Confirm this datastore is authorized to hold the tagged sensitive data class and enforce encryption-at-rest with a CMK + least-privilege reads. DynamoDB: aws dynamodb update-table --table-name <NAME> --sse-specification Enabled=true,SSEType=KMS ; RDS: restore an encrypted snapshot copy; scope reader roles: aws iam put-role-permissions-boundary --role-name <ROLE> --permissions-boundary <ARN> .",
+    "DATAFLOW-01": "Confirm this sensitive-data movement is authorized and does not egress the trust "
+    "boundary. S3 replication: aws s3api get-bucket-replication --bucket <NAME> and remove or scope the "
+    "cross-account/cross-region rule (and require a KMS key + Destination.Account you own); RDS export: "
+    "verify the destination bucket is owned, private and encrypted, then restrict who can read it; Firehose: "
+    "confirm the delivery stream's destination bucket/cluster is in-account and least-privilege. Prefer a "
+    "same-account, encrypted destination and deny public/foreign principals on it.",
     "DSPM-02": "Remove public network reachability from the crown-jewel datastore and place it in private subnets. RDS: aws rds modify-db-instance --db-instance-identifier <ID> --no-publicly-accessible --apply-immediately ; Redshift: aws redshift modify-cluster --cluster-identifier <ID> --no-publicly-accessible ; then deny 0.0.0.0/0 in its security group and scope its reader roles.",
     "DSPM-03": "Remove the public/cross-account grant from the crown datastore's resource policy so only known principals can reach it. OpenSearch: aws opensearch update-domain-config --domain-name <DOMAIN> --access-policies file://scoped-policy.json (drop the '\"Principal\": \"*\"' / external-account statement, or gate it with an aws:PrincipalOrgID / aws:SourceAccount condition), and enable fine-grained access control. Re-scan to confirm the datastore no longer has a public resource policy.",
     "SECRET-01": "Move the plaintext credential out of an SSM String parameter into an encrypted SecureString backed by a customer CMK, then delete the plaintext copy. Recreate it: aws ssm put-parameter --name <NAME> --type SecureString --key-id <CMK_ARN> --value <VALUE> --overwrite (supply the value out-of-band; never commit it), and rotate the exposed credential since a String value was readable by anyone with ssm:GetParameter. Prefer AWS Secrets Manager with rotation for database/API credentials.",
@@ -18030,6 +18038,97 @@ class AWSLiveScanner:
         return aws_apisec.http_auth_posture(
             routes, authorizers if isinstance(authorizers, list) else [])
 
+    def _check_data_movement(self):
+        """DATAFLOW-01 — DSPM data-MOVEMENT lineage. Collect the estate's CONFIGURED data
+        movement (S3 replication · Kinesis Firehose · RDS/Aurora S3 export · DynamoDB streams)
+        and add ``DATA_FLOWS_TO`` edges between datastores. A SENSITIVE (crown) source moving
+        data cross-account or to a public destination is a DATAFLOW-01 finding; the edges feed
+        the Data screen's lineage view. Read-only; not an attack-path hop (DATA_FLOWS_TO is out
+        of E_PATH). Runs AFTER DATA so crown classification is on the nodes. Every collector is
+        independently fail-open — a denied/absent service is skipped, never fatal."""
+        self._section_header("DATA_MOVEMENT")
+        from engine import aws_dataflow
+        g = self._ensure_graph()
+        flows: List[Dict] = []
+
+        # 1) S3 replication (cross-account/cross-region is the headline exfil shape)
+        try:
+            s3 = self._client("s3")
+            buckets = s3.list_buckets().get("Buckets", [])
+        except Exception:
+            s3, buckets = None, []
+        for b in buckets:
+            name = b.get("Name")
+            if not name:
+                continue
+            try:
+                rc = s3.get_bucket_replication(Bucket=name).get("ReplicationConfiguration")
+            except Exception:
+                continue                                 # no replication (common) / denied -> skip
+            flows += aws_dataflow.s3_replication_flows(f"arn:aws:s3:::{name}", rc)
+
+        # 2) Kinesis Data Firehose (a stream landing records in a bucket/warehouse)
+        try:
+            fh = self._client("firehose")
+            names = fh.list_delivery_streams().get("DeliveryStreamNames", [])
+            for dsn in names:
+                try:
+                    desc = fh.describe_delivery_stream(
+                        DeliveryStreamName=dsn).get("DeliveryStreamDescription")
+                    flows += aws_dataflow.firehose_flows(desc)
+                except Exception:
+                    continue
+        except Exception:
+            pass
+
+        # 3) RDS / Aurora S3 export (snapshot/cluster -> bucket)
+        try:
+            rds = self._client("rds")
+            tasks: List[Dict] = []
+            for page in rds.get_paginator("describe_export_tasks").paginate():
+                tasks.extend(page.get("ExportTasks", []))
+            flows += aws_dataflow.rds_export_flows(tasks)
+        except Exception:
+            pass
+
+        # 4) DynamoDB Streams -> Lambda (via event source mappings)
+        try:
+            lmb = self._client("lambda")
+            esms: List[Dict] = []
+            for page in lmb.get_paginator("list_event_source_mappings").paginate():
+                esms.extend(page.get("EventSourceMappings", []))
+            flows += aws_dataflow.dynamodb_stream_flows(esms)
+        except Exception:
+            pass
+
+        emitted = 0
+        for fl in flows:
+            src, dst = fl["src"], fl["dst"]
+            cross = aws_dataflow.is_cross_account(fl, self.account)
+            if g.node(src) is None:
+                g.add_node(src, fl["src_kind"])
+            if g.node(dst) is None:
+                g.add_node(dst, fl["dst_kind"], **({"external": True} if cross else {}))
+            g.add_edge(src, dst, "DATA_FLOWS_TO", basis=fl["via"], via=fl["via"],
+                       cross_account=cross, dst_account=fl.get("dst_account"))
+            emitted += 1
+            sprops = (g.node(src) or {}).get("props") or {}
+            label = sprops.get("name") or src.split("/")[-1].split(":")[-1]
+            dlabel = dst.split("/")[-1].split(":")[-1]
+            if sprops.get("crown_jewel") and (cross or ((g.node(dst) or {}).get("props") or {}).get("public")):
+                where = f"account {fl.get('dst_account') or '?'}" if cross else "a public destination"
+                self._add("FAIL", "DATAFLOW-01", "DATA_MOVEMENT", label,
+                          f"Sensitive data moves via {fl['via']} from {label} to {where} "
+                          f"({dlabel}) — a copy leaving its trust boundary | {label}")
+            else:
+                self._add("INFO", "DATAFLOW-01", "DATA_MOVEMENT", label,
+                          f"Data movement ({fl['via']}): {label} -> {dlabel}"
+                          f"{' [cross-account]' if cross else ''} | {label}")
+        if emitted == 0:
+            self._add("INFO", "DATAFLOW-01", "DATA_MOVEMENT", "data-movement",
+                      "no configured data-movement (S3 replication / Firehose / RDS export / "
+                      "DynamoDB streams) found in this region")
+
     def _l7_appsync(self, g, internet) -> bool:
         """AppSync GraphQL APIs — a public GraphQL endpoint whose only auth is an API_KEY is an
         anonymous-equivalent door to the whole schema. Mirrors the API-Gateway L7 shape: an
@@ -21324,6 +21423,7 @@ class AWSLiveScanner:
             "VULN":           self._check_vuln,
             "THREAT":         self._check_threat,
             "DATA":           self._check_data,
+            "DATA_MOVEMENT":  self._check_data_movement,
             "AI_THREAT":      self._check_ai_threat,
             "NHI":            self._check_nhi,
             "CORRELATE":      self._check_correlate,

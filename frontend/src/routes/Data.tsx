@@ -1,13 +1,18 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
-import { Database, Lock, LockOpen, Globe, Users, ShieldAlert, ArrowRight, FileSearch, Search, Share2 } from 'lucide-react'
+import { Database, Lock, LockOpen, Globe, Users, ShieldAlert, ArrowRight, FileSearch, Search, Share2, Route } from 'lucide-react'
 import { useScope, isOrgScope } from '../state/scope'
 import { useFetch } from '../lib/useFetch'
 import { api } from '../api/client'
 import { Card, Loader, ErrorNote, Empty } from '../components/ui'
 import { nodeMeta } from '../lib/nodes'
 import { capNote } from '../lib/cap'
-import type { DataInventory, OrgDataInventory, DataStore, DataSharing } from '../api/types'
+import type { DataInventory, OrgDataInventory, DataStore, DataSharing, DataMovement } from '../api/types'
+
+const VIA_LABEL: Record<string, string> = {
+  's3-replication': 'S3 replication', 'firehose': 'Firehose', 'rds-export': 'RDS export',
+  'dynamodb-stream': 'DynamoDB stream',
+}
 
 // data-type -> tone (regulated data reads hottest)
 const TYPE_TONE: Record<string, string> = {
@@ -237,6 +242,44 @@ function SharingCard({ org, scope }: { org: boolean; scope: string }) {
   )
 }
 
+// ── data-movement lineage: sensitive data moving between stores/accounts ────────
+function MovementCard({ org, scope }: { org: boolean; scope: string }) {
+  const { data } = useFetch<DataMovement>(() => (org ? api.orgDataMovement() : api.dataMovement(scope)), [scope, org])
+  if (!data || data.totals.flows === 0) return null
+  const t = data.totals
+  const shown = data.flows.slice(0, 20)
+  return (
+    <Card className="p-4">
+      <div className="text-xs font-bold uppercase tracking-wide text-ink3 mb-3 flex items-center gap-1.5">
+        <Route size={13} /> Data movement &amp; lineage — sensitive data moving between stores
+      </div>
+      <div className="grid grid-cols-3 gap-3 mb-4">
+        <Stat label="Movement flows" value={t.flows} />
+        <Stat label="From sensitive stores" value={t.sensitive_flows} tone={t.sensitive_flows ? 'var(--high)' : 'var(--ink)'} />
+        <Stat label="Sensitive + cross-account" value={t.sensitive_cross_account} tone={t.sensitive_cross_account ? 'var(--crit)' : 'var(--ok)'} />
+      </div>
+      <div className="flex flex-col divide-y divide-line/60">
+        {shown.map((f, i) => (
+          <div key={i} className="flex items-center gap-2 py-2 text-[13px] flex-wrap">
+            <span className="font-mono text-ink truncate max-w-[30%]" title={f.src}>{f.src_label}</span>
+            <ArrowRight size={12} className="text-ink3 shrink-0" />
+            <span className="font-mono text-ink2 truncate max-w-[30%]" title={f.dst}>{f.dst_label}</span>
+            <span className="rounded px-1.5 py-0.5 text-[11px] font-semibold bg-panel2 text-ink2">{VIA_LABEL[f.via] ?? f.via}</span>
+            {f.sensitive && <span className="rounded px-1.5 py-0.5 text-[11px] font-bold" style={{ color: 'var(--high)', background: 'var(--panel2)' }}>sensitive</span>}
+            {f.cross_account && (
+              <span className="rounded px-1.5 py-0.5 text-[11px] font-bold inline-flex items-center gap-1" style={{ color: 'var(--crit)', background: 'var(--panel2)' }}>
+                <Globe size={11} /> cross-account{f.dst_account ? ` → ${f.dst_account}` : ''}
+              </span>
+            )}
+            {f.account && <span className="ml-auto text-[11px] text-ink3 font-mono">{f.account}</span>}
+          </div>
+        ))}
+      </div>
+      {capNote(20, data.flows.length) && <div className="text-[11px] text-ink3 mt-1">{capNote(20, data.flows.length)}</div>}
+    </Card>
+  )
+}
+
 interface DataViewData { org: OrgDataInventory | null; inv: DataInventory | null }
 
 export function Data() {
@@ -262,6 +305,7 @@ export function Data() {
       </div>
       {data.org ? <OrgData data={data.org} /> : data.inv && <AccountData inv={data.inv} />}
       <div className="mt-4"><SharingCard org={org} scope={scope} /></div>
+      <div className="mt-4"><MovementCard org={org} scope={scope} /></div>
     </div>
   )
 }
