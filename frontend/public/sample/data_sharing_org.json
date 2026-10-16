@@ -1,0 +1,21 @@
+{
+  "stores": [
+    { "node_id": "arn:aws:s3:::acme-cardholder-exports", "kind": "S3Bucket", "label": "acme-cardholder-exports",
+      "data_types": ["PCI"], "sensitivity_tier": "restricted", "shared_public": true, "shared_cross_account": true,
+      "foreign_accounts": ["999988887777"], "reader_scopes": { "public": 1, "cross-account": 1, "same-account": 3 },
+      "reachable_from_internet": true, "exposure_rank": 6, "account": "123456789012" },
+    { "node_id": "arn:aws:dynamodb:us-east-1:234567890123:table/claims-phi", "kind": "DynamoDBTable", "label": "claims-phi",
+      "data_types": ["PHI"], "sensitivity_tier": "restricted", "shared_public": false, "shared_cross_account": true,
+      "foreign_accounts": ["123456789012"], "reader_scopes": { "public": 0, "cross-account": 1, "same-account": 4 },
+      "reachable_from_internet": false, "exposure_rank": 2, "account": "234567890123" }
+  ],
+  "flows": [
+    { "from_account": "999988887777", "from_principal": "arn:aws:iam::999988887777:role/partner-etl", "store": "arn:aws:s3:::acme-cardholder-exports", "label": "acme-cardholder-exports", "data_types": ["PCI"], "account": "123456789012" },
+    { "from_account": "123456789012", "from_principal": "arn:aws:iam::123456789012:role/central-bi", "store": "arn:aws:dynamodb:us-east-1:234567890123:table/claims-phi", "label": "claims-phi", "data_types": ["PHI"], "account": "234567890123" }
+  ],
+  "accounts": [
+    { "account": "123456789012" },
+    { "account": "234567890123" }
+  ],
+  "totals": { "sensitive_stores": 2, "shared_public": 1, "shared_cross_account": 2, "foreign_accounts": 2, "foreign_account_ids": ["123456789012", "999988887777"], "cross_account_flows": 2 }
+}

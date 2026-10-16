@@ -44,6 +44,7 @@ from engine import aws_cdr
 from engine import aws_cdr_incident
 from engine import aws_dspm
 from engine import aws_dspm_content
+from engine import aws_dspm_sharing
 from engine import aws_aidr_lane
 from engine import aws_ingest_aidr
 from engine import aws_customframework
@@ -3072,6 +3073,47 @@ class PlatformService:
                              "gap_count": len(inv["classification_gaps"])})
         return {"overall": {"total": tot, "exposed": exposed, "unencrypted": unenc},
                 "by_type": by_type, "accounts": accounts}
+
+    # ── DSPM sharing exposure: cross-account + public sensitive-data access ──────
+    def data_sharing(self, account_id: str) -> Optional[dict]:
+        """How each sensitive datastore's READ access is shared — same-account vs cross-account
+        vs public — plus the cross-account data-access flows. None when there is no scan (→404).
+        Read-only over the stored graph (CAN_READ_DATA edges + crown props)."""
+        gd = self.get_graph(account_id)
+        if gd is None:
+            return None
+        g = aws_graph.SecurityGraph.from_dict(gd)
+        return aws_dspm_sharing.sharing_exposure(g, account=account_id)
+
+    def org_data_sharing(self, *, workspace_id: Optional[str] = None) -> dict:
+        """Org-wide sensitive-data sharing exposure, each store + flow account-tagged (the SOC
+        view of data leaving a trust boundary)."""
+        stores: List[dict] = []
+        flows: List[dict] = []
+        accounts: List[dict] = []
+        for a in self.registry.list_accounts(onboarding_status="active",
+                                              workspace_id=self._scoped_ws(workspace_id)):
+            sh = self.data_sharing(a["account_id"])
+            if sh is None:
+                continue
+            for s in sh["stores"]:
+                stores.append({**s, "account": a["account_id"]})
+            for f in sh["flows"]:
+                flows.append({**f, "account": a["account_id"]})
+            accounts.append({"account": a["account_id"], **sh["totals"]})
+        stores.sort(key=lambda s: (-s["exposure_rank"], s["node_id"]))
+        all_foreign = sorted({x for s in stores for x in s["foreign_accounts"]})
+        return {
+            "stores": stores, "flows": flows, "accounts": accounts,
+            "totals": {
+                "sensitive_stores": len(stores),
+                "shared_public": sum(1 for s in stores if s["shared_public"]),
+                "shared_cross_account": sum(1 for s in stores if s["shared_cross_account"]),
+                "foreign_accounts": len(all_foreign),
+                "foreign_account_ids": all_foreign,
+                "cross_account_flows": len(flows),
+            },
+        }
 
     # ── deep-content DSPM (opt-in scoped sampler, P2 #4a) ────────────────────────
     def deep_dspm_entitled(self, workspace_id: Optional[str]) -> bool:

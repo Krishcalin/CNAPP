@@ -1215,6 +1215,18 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
     def org_data_inventory(scope: Scope = Depends(require("auditor"))):
         return service.org_data_inventory(workspace_id=scope.workspace_id)
 
+    # ── DSPM: cross-account + public sensitive-data SHARING exposure ─────────────
+    @app.get("/accounts/{account_id}/data/sharing", dependencies=[Depends(account_gate("auditor"))])
+    def data_sharing(account_id: str):
+        sh = service.data_sharing(account_id)
+        if sh is None:
+            raise HTTPException(status_code=404, detail="no scan results for account")
+        return sh
+
+    @app.get("/org/data/sharing")
+    def org_data_sharing(scope: Scope = Depends(require("auditor"))):
+        return service.org_data_sharing(workspace_id=scope.workspace_id)
+
     # ── deep-content DSPM (opt-in scoped sampler; P2 #4a) ────────────────────────
     @app.post("/accounts/{account_id}/dspm/content")
     def dspm_content_ingest(account_id: str, body: DspmContentReq,

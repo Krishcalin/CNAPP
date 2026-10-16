@@ -127,6 +127,7 @@ const DECLARED = new Set([
   'routes/Overview.tsx',
   'routes/AttackPaths.tsx',
   'routes/Vulnerabilities.tsx',
+  'routes/Data.tsx',
   'routes/Query.tsx',
   'routes/Explorer.tsx',
 ])

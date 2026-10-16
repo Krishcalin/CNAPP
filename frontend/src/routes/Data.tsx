@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
-import { Database, Lock, LockOpen, Globe, Users, ShieldAlert, ArrowRight, FileSearch, Search } from 'lucide-react'
+import { Database, Lock, LockOpen, Globe, Users, ShieldAlert, ArrowRight, FileSearch, Search, Share2 } from 'lucide-react'
 import { useScope, isOrgScope } from '../state/scope'
 import { useFetch } from '../lib/useFetch'
 import { api } from '../api/client'
 import { Card, Loader, ErrorNote, Empty } from '../components/ui'
 import { nodeMeta } from '../lib/nodes'
-import type { DataInventory, OrgDataInventory, DataStore } from '../api/types'
+import { capNote } from '../lib/cap'
+import type { DataInventory, OrgDataInventory, DataStore, DataSharing } from '../api/types'
 
 // data-type -> tone (regulated data reads hottest)
 const TYPE_TONE: Record<string, string> = {
@@ -181,6 +182,61 @@ function AccountData({ inv }: { inv: DataInventory }) {
   )
 }
 
+// ── sharing exposure: cross-account + public sensitive-data access ──────────────
+function SharingCard({ org, scope }: { org: boolean; scope: string }) {
+  const { data } = useFetch<DataSharing>(() => (org ? api.orgDataSharing() : api.dataSharing(scope)), [scope, org])
+  if (!data || data.totals.sensitive_stores === 0) return null
+  const t = data.totals
+  const flagged = data.stores.filter((s) => s.shared_public || s.shared_cross_account)
+  if (flagged.length === 0 && t.cross_account_flows === 0) return null
+  return (
+    <Card className="p-4">
+      <div className="text-xs font-bold uppercase tracking-wide text-ink3 mb-3 flex items-center gap-1.5">
+        <Share2 size={13} /> Sharing exposure — who can read this data beyond the account
+      </div>
+      <div className="grid grid-cols-3 gap-3 mb-4">
+        <Stat label="Public sensitive stores" value={t.shared_public} tone={t.shared_public ? 'var(--crit)' : 'var(--ok)'} />
+        <Stat label="Shared cross-account" value={t.shared_cross_account} tone={t.shared_cross_account ? 'var(--high)' : 'var(--ok)'} />
+        <Stat label="Foreign accounts" value={t.foreign_accounts} tone={t.foreign_accounts ? 'var(--high)' : 'var(--ink)'} />
+      </div>
+      {flagged.length > 0 && (
+        <div className="flex flex-col divide-y divide-line/60">
+          {flagged.map((s) => (
+            <div key={s.node_id} className="flex items-center gap-2 py-2 text-sm flex-wrap">
+              <span className="font-mono text-ink truncate max-w-[38%]" title={s.node_id}>{s.label}</span>
+              <div className="flex gap-1">{s.data_types.map((dt) => <TypeChip key={dt} t={dt} />)}</div>
+              {s.shared_public && (
+                <span className="rounded px-1.5 py-0.5 text-[11px] font-bold inline-flex items-center gap-1" style={{ color: 'var(--crit)', background: 'var(--panel2)' }}><Globe size={11} /> public</span>
+              )}
+              {s.shared_cross_account && (
+                <span className="rounded px-1.5 py-0.5 text-[11px] font-bold inline-flex items-center gap-1" style={{ color: 'var(--high)', background: 'var(--panel2)' }}><Users size={11} /> {s.foreign_accounts.length} foreign acct(s)</span>
+              )}
+              {s.account && <span className="ml-auto text-[11px] text-ink3 font-mono">{s.account}</span>}
+            </div>
+          ))}
+        </div>
+      )}
+      {data.flows.length > 0 && (
+        <div className="mt-3">
+          <div className="text-[11px] uppercase tracking-wide text-ink3 mb-1">Cross-account data-access flows</div>
+          <div className="flex flex-col gap-0.5">
+            {data.flows.slice(0, 12).map((f, i) => (
+              <div key={i} className="text-[12px] text-ink2 font-mono flex items-center gap-1.5">
+                <span style={{ color: 'var(--high)' }}>{f.from_account}</span>
+                <ArrowRight size={11} className="text-ink3" /> {f.label}
+                <span className="text-ink3">({f.data_types.join(', ') || 'sensitive'})</span>
+              </div>
+            ))}
+          </div>
+          {capNote(12, data.flows.length) && (
+            <div className="text-[11px] text-ink3 mt-1">{capNote(12, data.flows.length)}</div>
+          )}
+        </div>
+      )}
+    </Card>
+  )
+}
+
 interface DataViewData { org: OrgDataInventory | null; inv: DataInventory | null }
 
 export function Data() {
@@ -205,6 +261,7 @@ export function Data() {
         <p className="text-ink2 text-sm mt-1 max-w-3xl">Your sensitive-data inventory (DSPM) — which stores hold regulated data (PII / PCI / PHI), which are exposed or unencrypted, and who can read them — classified agentlessly from Amazon Macie + data-classification tags, with stores the opt-in deep-content sampler has confirmed from object bytes marked <span className="font-semibold text-ok">verified</span>. <Link to="/query" className="text-accent font-semibold inline-flex items-center gap-0.5">Query it <ArrowRight size={12} /></Link></p>
       </div>
       {data.org ? <OrgData data={data.org} /> : data.inv && <AccountData inv={data.inv} />}
+      <div className="mt-4"><SharingCard org={org} scope={scope} /></div>
     </div>
   )
 }

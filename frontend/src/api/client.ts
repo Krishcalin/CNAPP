@@ -12,7 +12,7 @@ import type {
   SbomSubject, SbomSnapshot, SbomComponent, SbomDiffData, LicenseFinding, VexStatementRow, SbomEstate,
   RegistryRepo, RegistryImage, RegistryConnectorRow, OciImageRow,
   CopilotAnswer, BlastRadius, Project, ProjectDetail, ControlRow, OrgAttackPaths, MitreCoverage,
-  EdrCoverage, OrgEdrCoverage, RuntimeIncident, IncidentDetail, DataInventory, OrgDataInventory, PolicyRow,
+  EdrCoverage, OrgEdrCoverage, RuntimeIncident, IncidentDetail, DataInventory, OrgDataInventory, DataSharing, PolicyRow,
   Application, ApplicationInput, ScorecardPack, ExternalSurface, ImageAssurance, ThreatIntelView,
   SensorFleet, RemediationLedger, Remediation, BreakGlass, AdmissionLedger,
   AidrView, OrgAidr, CustomFramework, CustomFrameworkCompliance,
@@ -483,6 +483,11 @@ const vulnApi = {
 }
 
 // ── supply chain (SBOM diff · license · VEX · estate detection) ───────────────
+const EMPTY_SHARING: DataSharing = {
+  stores: [], flows: [], accounts: [],
+  totals: { sensitive_stores: 0, shared_public: 0, shared_cross_account: 0,
+            foreign_accounts: 0, foreign_account_ids: [], cross_account_flows: 0 },
+}
 const EMPTY_ESTATE: SbomEstate = {
   services: [], managed_gaps: [],
   totals: { sbom_subjects: 0, components: 0, workloads_total: 0, workloads_with_sbom: 0,
@@ -871,6 +876,14 @@ const dataApi = {
     if (!SAMPLE) return get<DataInventory>(`${API_BASE}/accounts/${id}/data/inventory`)
     return get<DataInventory>(`/sample/account_${id}_data_inventory.json`)
       .catch(() => ({ total: 0, exposed: 0, unencrypted: 0, by_type: {}, by_tier: {}, stores: [], classification_gaps: [] }))
+  },
+  dataSharing: async (id: string): Promise<DataSharing> => {
+    if (!SAMPLE) return get<DataSharing>(`${API_BASE}/accounts/${id}/data/sharing`)
+    return get<DataSharing>(`/sample/account_${id}_data_sharing.json`).catch(() => EMPTY_SHARING)
+  },
+  orgDataSharing: async (): Promise<DataSharing> => {
+    if (!SAMPLE) return get<DataSharing>(`${API_BASE}/org/data/sharing`)
+    return get<DataSharing>('/sample/data_sharing_org.json').catch(() => EMPTY_SHARING)
   },
   orgDataInventory: async (): Promise<OrgDataInventory> => {
     if (!SAMPLE) return get<OrgDataInventory>(`${API_BASE}/org/data/inventory`)

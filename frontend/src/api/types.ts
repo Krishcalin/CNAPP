@@ -1101,6 +1101,45 @@ export interface SbomSubject {
   latest_epoch: number
 }
 
+// ── DSPM sharing exposure: cross-account + public sensitive-data access ──
+export interface SharingStore {
+  node_id: string
+  kind: string
+  label: string
+  data_types: string[]
+  sensitivity_tier: string
+  shared_public: boolean
+  shared_cross_account: boolean
+  foreign_accounts: string[]
+  reader_scopes: { public: number; 'cross-account': number; 'same-account': number }
+  reachable_from_internet: boolean
+  exposure_rank: number
+  account?: string
+}
+
+export interface DataFlow {
+  from_account: string
+  from_principal: string
+  store: string
+  label: string
+  data_types: string[]
+  account?: string
+}
+
+export interface DataSharing {
+  stores: SharingStore[]
+  flows: DataFlow[]
+  accounts?: { account: string }[]
+  totals: {
+    sensitive_stores: number
+    shared_public: number
+    shared_cross_account: number
+    foreign_accounts: number
+    foreign_account_ids: string[]
+    cross_account_flows: number
+  }
+}
+
 // ── estate-wide SBOM detection coverage (Supply Chain → Detected / Estate tab) ──
 export interface SbomServiceCoverage {
   service: string
