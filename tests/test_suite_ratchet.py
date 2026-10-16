@@ -154,6 +154,7 @@ FLOORS = {
     "test_cnapp_validate.py": 12,
     "test_cnapp_worker.py": 9,
     "test_cnapp_worker_wiring.py": 19,
+    "test_code_to_cloud.py": 11,
     "test_codetocloud.py": 18,
     "test_compliance_api.py": 4,
     "test_compliance_crosswalk.py": 24,

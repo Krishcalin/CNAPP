@@ -35,6 +35,7 @@ from engine import aws_graph
 from engine import aws_easm
 from engine import aws_guardrail
 from engine import aws_cdr_rules
+from engine import aws_reachability
 from engine import aws_image_assurance
 from engine import aws_sbom_coverage
 from engine import aws_threatintel
@@ -2213,14 +2214,14 @@ class PlatformService:
         if self.state is None:
             return []
         feed = self._threat_feed()
-        return [aws_threatintel.enrich_vuln(feed, r)
+        return [aws_reachability.stamp_code_to_cloud(aws_threatintel.enrich_vuln(feed, r))
                 for r in self.state.list_ingested_vulns(account_id, **filters)]
 
     def get_vuln(self, account_id: str, cve: str) -> List[dict]:
         if self.state is None:
             return []
         feed = self._threat_feed()
-        return [aws_threatintel.enrich_vuln(feed, r)
+        return [aws_reachability.stamp_code_to_cloud(aws_threatintel.enrich_vuln(feed, r))
                 for r in self.state.get_ingested_cve(account_id, cve)]
 
     def list_ingest_docs(self, account_id: str, limit: int = 200) -> List[dict]:
@@ -2243,7 +2244,7 @@ class PlatformService:
         out: List[dict] = []
         for a in self.registry.list_accounts(onboarding_status="active", workspace_id=self._scoped_ws(workspace_id)):
             for r in self.state.list_ingested_vulns(a["account_id"], **filters):
-                r = aws_threatintel.enrich_vuln(feed, r)
+                r = aws_reachability.stamp_code_to_cloud(aws_threatintel.enrich_vuln(feed, r))
                 r["account"] = a["account_id"]
                 out.append(r)
         out.sort(key=lambda r: -(r.get("priority_score") or 0))

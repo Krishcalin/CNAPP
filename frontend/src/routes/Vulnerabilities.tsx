@@ -89,6 +89,7 @@ function Row({ v, open, onToggle, dataTour }: { v: IngestedVuln; open: boolean; 
             <Field k="KEV" v={v.kev ? 'yes — known exploited' : 'no'} />
             <Field k="Exploit" v={v.exploit_available === 'YES' ? 'available' : '—'} />
             <Field k="Reaches crown" v={v.reaches_crown ? `yes (${v.terminal_kinds.join(', ')})` : 'no'} />
+            {v.code_to_cloud && <Field k="Code → cloud" v={`${v.code_to_cloud.label}${v.code_to_cloud.chain.length ? ` [${v.code_to_cloud.chain.join(' → ')}]` : ''}`} />}
             {v.suppressed && <Field k="VEX" v="suppressed (not_affected / false_positive)" />}
           </div>
         </div>
@@ -115,7 +116,7 @@ function Stat({ n, label, tone, dataTour }: { n: number; label: string; tone: st
   )
 }
 
-type Facet = 'reachable' | 'kev' | 'onpath' | 'all'
+type Facet = 'reachable' | 'kev' | 'onpath' | 'c2c' | 'all'
 
 export function Vulnerabilities() {
   const { scope } = useScope()
@@ -149,6 +150,7 @@ export function Vulnerabilities() {
   if (facet === 'reachable') rows = rows.filter((v) => v.on_attack_path || (v.kev && !v.suppressed) || keep(v))
   else if (facet === 'kev') rows = rows.filter((v) => v.kev || keep(v))
   else if (facet === 'onpath') rows = rows.filter((v) => v.on_attack_path || keep(v))
+  else if (facet === 'c2c') rows = rows.filter((v) => (v.code_to_cloud?.rank ?? 0) >= 4 || keep(v))
   rows = [...rows].sort((a, b) => b.priority_score - a.priority_score
     || (RANK[a.priority_band] ?? 9) - (RANK[b.priority_band] ?? 9))
 
@@ -194,6 +196,7 @@ export function Vulnerabilities() {
         {facetBtn('reachable', 'Reachable + KEV')}
         {facetBtn('kev', 'KEV only')}
         {facetBtn('onpath', 'On attack path')}
+        {facetBtn('c2c', 'Code → cloud')}
         {facetBtn('all', 'All')}
         <label className="ml-auto text-xs text-ink2 flex items-center gap-1.5 cursor-pointer">
           <input type="checkbox" checked={showSuppressed} onChange={(e) => setShowSuppressed(e.target.checked)} />

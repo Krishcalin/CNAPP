@@ -1031,6 +1031,17 @@ export interface IngestedVuln {
   doc_id: string
   threat_intel?: CveThreatIntel | null   // read-time overlay (P1 #6)
   ti_actively_exploited?: boolean
+  code_to_cloud?: CodeToCloud | null     // read-time fusion of resource + code reachability
+}
+
+// The fused code-to-cloud reachability verdict (engine/aws_reachability.code_to_cloud_verdict).
+export interface CodeToCloud {
+  rank: number                           // 0..5, higher = more urgent
+  tier: string                           // proven-code-to-cloud | internet-to-crown | ...
+  label: string
+  code: 'invoked' | 'not-invoked' | 'unknown'
+  reachable: boolean
+  chain: string[]                        // proven hops: internet / resource / code
 }
 
 // ── vuln signature-DB (OSV/EPSS/KEV) freshness + the opt-in "update signatures" refresh ──
