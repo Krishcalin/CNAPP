@@ -143,3 +143,72 @@ def test_service_refresh_hot_swaps_feed():
     assert out["record_count"] == 1
     # the service's own bundle view now reflects the refreshed signatures
     assert "CVE-1" in svc._vuln_bundle()["kev"]
+
+
+# -- per-feed catalogue + single-feed refresh -------------------------------------------------
+def _fake_fetcher_feeds():
+    """A fetcher that HONOURS ``only`` so per-feed refresh can be exercised. Each feed carries a
+    distinct, recognisable payload, so a merge that drops or overwrites the wrong one is caught."""
+    def fetch(sources=None, ecosystems=None, *, only=None, now=None):
+        want = {f.lower() for f in only} if only else {"osv", "epss", "kev"}
+        records = [_osv("CVE-OSV")] if "osv" in want else []
+        epss = {"CVE-EPSS": 0.7} if "epss" in want else {}
+        kev = ["CVE-KEV"] if "kev" in want else []
+        feed = {"records": records, "epss": epss, "kev": sorted(kev), "exploits": []}
+        data = json.dumps(feed, sort_keys=True, separators=(",", ":")).encode()
+        import hashlib
+        manifest = {"format_version": 1, "fetched_at_epoch": int((now or (lambda: 1))()),
+                    "record_count": len(records), "epss_count": len(epss), "kev_count": len(kev),
+                    "exploit_count": 0, "feed_bytes": len(data),
+                    "feed_sha256": hashlib.sha256(data).hexdigest(),
+                    "fetched_feeds": sorted(want),
+                    "sources": [{"name": n, "ok": True, "detail": "", "bytes": 1} for n in sorted(want)],
+                    "any_source_failed": False}
+        return VF.FetchResult(feed=feed, manifest=manifest, sources=[])
+    return fetch
+
+
+def test_status_lists_the_feed_catalogue_before_any_fetch():
+    feeds = {f["key"]: f for f in R.VulnDbRefresher(fetcher=_fake_fetcher_feeds()).status()["feeds"]}
+    assert set(feeds) == {"kev", "epss", "nvd", "cwe", "osv"}
+    assert "CISA" in feeds["kev"]["provider"] and feeds["kev"]["licence"]
+    assert "NVD" in feeds["nvd"]["name"] and "MITRE" in feeds["cwe"]["provider"]
+    assert feeds["kev"]["provenance"] == "unavailable" and feeds["kev"]["record_count"] == 0
+
+
+def test_full_refresh_marks_every_feed_live():
+    r = R.VulnDbRefresher(fetcher=_fake_fetcher_feeds(), clock=lambda: 100)
+    r.refresh()
+    feeds = {f["key"]: f for f in r.status()["feeds"]}
+    assert all(feeds[k]["provenance"] == "live" for k in ("kev", "epss", "osv"))
+    assert feeds["kev"]["record_count"] == 1 and feeds["osv"]["record_count"] == 1
+    assert feeds["kev"]["fetched_at_epoch"] == 100
+
+
+def test_single_feed_refresh_merges_and_keeps_the_rest():
+    r = R.VulnDbRefresher(fetcher=_fake_fetcher_feeds(), clock=lambda: 1)
+    r.refresh()                                   # full: records + epss + kev all present
+    before = r.bundle_callable()
+    assert before["records"] and before["epss"] and before["kev"]
+    r.refresh(only={"kev"})                       # refresh ONLY kev
+    after = r.bundle_callable()
+    assert after["records"] == before["records"]  # OSV untouched by a kev-only refresh
+    assert after["epss"] == before["epss"]        # EPSS untouched
+    assert after["kev"] == ["CVE-KEV"]
+    feeds = {f["key"]: f for f in r.status()["feeds"]}
+    assert feeds["osv"]["record_count"] == 1 and feeds["kev"]["record_count"] == 1
+
+
+def test_unknown_feed_is_rejected():
+    r = R.VulnDbRefresher(fetcher=_fake_fetcher_feeds())
+    with pytest.raises(ValueError):
+        r.refresh(only={"nope"})
+
+
+def test_service_single_feed_refresh():
+    r = R.VulnDbRefresher(fetcher=_fake_fetcher_feeds())
+    svc = _service(vulndb_refresher=r)
+    out = svc.vulndb_refresh(triggered_by="carol", feed="kev")
+    feeds = {f["key"]: f for f in out["feeds"]}
+    assert feeds["kev"]["provenance"] == "live"
+    assert "CVE-KEV" in svc._vuln_bundle()["kev"]

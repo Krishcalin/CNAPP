@@ -25,7 +25,7 @@ mkdir -p "${OUT}/osv"
 DEFAULT_ECOS="Debian,Ubuntu,Alpine,Rocky Linux,AlmaLinux,Red Hat,Amazon Linux,openSUSE,SUSE,npm,PyPI,Go,RubyGems,crates.io,Maven"
 ECOS="${ECOSYSTEMS:-$DEFAULT_ECOS}"
 OSV_BASE="https://osv-vulnerabilities.storage.googleapis.com"
-EPSS_URL="https://epss.cyentia.com/epss_scores-current.csv.gz"
+EPSS_URL="https://epss.empiricalsecurity.com/epss_scores-current.csv.gz"   # FIRST.org EPSS (moved off epss.cyentia.com)
 KEV_URL="https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
 
 echo ">> [1/4] fetching OSV bulk archives per ecosystem -> ${OUT}/osv/"

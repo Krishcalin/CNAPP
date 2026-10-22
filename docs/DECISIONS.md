@@ -510,3 +510,33 @@ late then costs an alias map, not a rewrite.
 **What enforces it.** The precedents are pinned: neither ingest hardcodes a vendor
 endpoint, and neither performs its own egress. A future connector that does either has
 left the pattern, and the tests say so.
+
+## D14 - Add NVD + MITRE CWE to the live signature feeds? -- **YES, SAME FILE, TWO NEW HOSTS**
+
+**The ask.** The "update signatures" screen should carry NVD recent CVEs and the MITRE
+CWE weakness catalogue alongside CISA KEV / FIRST.org EPSS / OSV, matching the feed
+catalogue an operator expects to see.
+
+**Why it is a decision, not a refactor.** Both are new public-internet INGRESS
+destinations: `services.nvd.nist.gov` (CVE API 2.0) and `cwe.mitre.org` (the CWE list
+`.xml.zip`). The egress allowlist of HOSTS grows, and that growth is fenced on purpose -
+`tests/test_zero_telemetry.py:_ALLOWED_HOSTS` and `NETWORK.md` both had to be edited, and
+this entry is the review signal those tripwires exist to force.
+
+**What it is NOT.** The egress allowlist of FILES does not grow: both feeds are fetched
+by the one already-allowlisted seam, `aws_vulnfeed_fetch.http_get`, behind the same
+HTTPS-only + per-call host allowlist + SSRF + byte-cap + TLS guards as KEV/EPSS/OSV. No
+new socket-opening module is added, so D12's "exactly the egress files we have" posture is
+untouched.
+
+**Honest consumption, not decorative rows.** Each feed is wired to a real use:
+  * **NVD** fills a CVSS base score an OSV record lacks on a matched CVE (and the severity
+    band then follows it), via `aws_sidescan.enrich_match(..., nvd=...)`.
+  * **MITRE CWE** resolves the CWE ids SAST findings already carry to their weakness
+    NAMES in the Code finding groups (`cnapp_service._sast_findings_catalog`).
+
+**Posture preserved.** Off by default (`CNAPP_VULNDB_LIVE_FETCH=1` to enable),
+superadmin-gated, public-data ingress only (nothing about the estate leaves), per-feed
+refreshable, and the air-gapped signed-bundle path remains the default. An operator may
+point either feed at an internal mirror (its host is allowlisted + SSRF-checked per call).
+An optional `CNAPP_VULNDB_NVD_API_KEY` lifts the NVD request rate.

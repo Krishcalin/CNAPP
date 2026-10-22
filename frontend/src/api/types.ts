@@ -1052,6 +1052,22 @@ export interface VulnDbSource {
   bytes: number
 }
 
+// One logical feed in the signature-DB catalogue (CISA KEV, FIRST EPSS, OSV): static
+// metadata merged with runtime counts/freshness/provenance from the live or persisted bundle.
+export interface VulnDbFeed {
+  key: string             // 'kev' | 'epss' | 'osv'
+  name: string
+  provider: string
+  description: string
+  licence: string
+  group: string           // catalogue section header, e.g. "Cross-cutting (exploitation & scoring)"
+  record_count: number
+  fetched_at_epoch: number | null
+  provenance: string      // 'live' | 'persisted' | 'unavailable'
+  ok: boolean
+  detail: string
+}
+
 export interface VulnDbStatus {
   enabled: boolean        // false unless CNAPP_VULNDB_LIVE_FETCH=1 on the hub
   refreshing: boolean
@@ -1067,6 +1083,7 @@ export interface VulnDbStatus {
   any_source_failed: boolean
   sources: VulnDbSource[]
   triggered_by: string
+  feeds: VulnDbFeed[]
 }
 
 export interface IngestDoc {

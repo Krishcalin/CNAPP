@@ -472,13 +472,15 @@ const vulnApi = {
     return {
       enabled: false, refreshing: false, has_signatures: false, last_error: null,
       fetched_at_epoch: null, record_count: 0, epss_count: 0, kev_count: 0,
-      feed_sha256: null, any_source_failed: false, sources: [], triggered_by: '',
+      feed_sha256: null, any_source_failed: false, sources: [], triggered_by: '', feeds: [],
     }
   },
-  refreshVulnDb: async (): Promise<VulnDbStatus> => {
+  // `feed` (one of kev/epss/osv) updates just that feed; omitted, all three are refreshed.
+  refreshVulnDb: async (feed?: string): Promise<VulnDbStatus> => {
     if (SAMPLE) return Promise.reject(new Error(
       'Signature update runs on the hub (opt-in live fetch); sample mode is read-only.'))
-    return post<VulnDbStatus>('/org/vulndb/refresh', {})
+    const q = feed ? `?feed=${encodeURIComponent(feed)}` : ''
+    return post<VulnDbStatus>(`/org/vulndb/refresh${q}`, {})
   },
 }
 

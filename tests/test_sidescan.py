@@ -250,6 +250,23 @@ def test_match_vulns_affected():
     assert m.epss == 0.9 and m.severity == "HIGH"
 
 
+def test_match_vulns_nvd_cvss_fallback():
+    """An OSV record with no CVSS of its own takes a base score from the NVD enrichment feed,
+    and the severity band follows it (an NVD-only CVSS is no longer shown as the default MEDIUM)."""
+    rec = {"id": "CVE-2024-9999", "aliases": ["CVE-2024-9999"],
+           "affected": [{"package": {"ecosystem": "Ubuntu:22.04", "name": "openssl"},
+                         "ranges": [{"type": "ECOSYSTEM",
+                                     "events": [{"introduced": "0"}, {"fixed": "9.9"}]}]}]}
+    osr = ss.parse_os_release(b"ID=ubuntu\nVERSION_ID=22.04\n")
+    inv = ss.parse_dpkg_status(DPKG, osr)
+    feed = ss.OSVFeed.from_records([rec])
+    plain = ss.match_vulns(inv, feed, {}, set())[0]
+    assert plain.cvss_base is None and plain.severity == "MEDIUM"   # record carries no score
+    nvd = {"CVE-2024-9999": {"cvss_base": 9.8, "cwe": ["CWE-89"], "description": "x"}}
+    m = ss.match_vulns(inv, feed, {}, set(), nvd=nvd)[0]
+    assert m.cvss_base == 9.8 and m.severity == "CRITICAL"          # filled from NVD
+
+
 def test_match_vulns_not_affected_when_patched():
     osr = ss.parse_os_release(b"ID=ubuntu\nVERSION_ID=22.04\n")
     inv = ss.parse_dpkg_status(DPKG, osr)

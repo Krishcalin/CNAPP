@@ -29,15 +29,21 @@ AUDITOR = Principal(subject="viewer", memberships={"ws-default": "auditor"})
 
 
 def _fetcher():
-    def fetch(sources=None, ecosystems=None, *, now=None):
-        feed = {"records": [{"id": "CVE-2021-1", "affected": [{"package":
-                {"ecosystem": "Debian:12", "name": "openssl"}}]}],
-                "epss": {"CVE-2021-1": 0.9}, "kev": ["CVE-2021-1"], "exploits": []}
+    # Honours ``only`` so a per-feed refresh (?feed=kev) can be exercised without a socket.
+    def fetch(sources=None, ecosystems=None, *, only=None, now=None):
+        want = {f.lower() for f in only} if only else {"osv", "epss", "kev"}
+        records = [{"id": "CVE-2021-1", "affected": [{"package":
+                   {"ecosystem": "Debian:12", "name": "openssl"}}]}] if "osv" in want else []
+        epss = {"CVE-2021-1": 0.9} if "epss" in want else {}
+        kev = ["CVE-2021-1"] if "kev" in want else []
+        feed = {"records": records, "epss": epss, "kev": kev, "exploits": []}
         data = json.dumps(feed, sort_keys=True).encode()
         return VF.FetchResult(feed=feed, manifest={
-            "format_version": 1, "fetched_at_epoch": 1700000000, "record_count": 1,
-            "epss_count": 1, "kev_count": 1, "exploit_count": 0, "feed_bytes": len(data),
-            "feed_sha256": hashlib.sha256(data).hexdigest(), "sources": [],
+            "format_version": 1, "fetched_at_epoch": 1700000000, "record_count": len(records),
+            "epss_count": len(epss), "kev_count": len(kev), "exploit_count": 0,
+            "feed_bytes": len(data), "feed_sha256": hashlib.sha256(data).hexdigest(),
+            "fetched_feeds": sorted(want),
+            "sources": [{"name": n, "ok": True, "detail": "", "bytes": 1} for n in sorted(want)],
             "any_source_failed": False}, sources=[])
     return fetch
 
@@ -92,3 +98,25 @@ def test_status_is_readable_by_auditor():
 def test_refresh_is_denied_to_non_superadmin():
     c = _client(_svc(True), principal=AUDITOR)
     assert c.post("/org/vulndb/refresh").status_code == 403
+
+
+def test_status_lists_the_feed_catalogue():
+    st = _client(_svc(True)).get("/org/vulndb/status").json()
+    feeds = {f["key"]: f for f in st["feeds"]}
+    assert set(feeds) == {"kev", "epss", "nvd", "cwe", "osv"}
+    assert "CISA" in feeds["kev"]["provider"] and feeds["kev"]["licence"]
+    assert "NVD" in feeds["nvd"]["name"] and "CWE" in feeds["cwe"]["name"]
+
+
+def test_refresh_single_feed_via_query():
+    c = _client(_svc(True))
+    r = c.post("/org/vulndb/refresh?feed=kev")
+    assert r.status_code == 200
+    feeds = {f["key"]: f for f in r.json()["feeds"]}
+    assert feeds["kev"]["provenance"] == "live" and feeds["kev"]["record_count"] == 1
+    # OSV/EPSS were not part of this refresh, so they stay unavailable (nothing merged in).
+    assert feeds["osv"]["provenance"] == "unavailable"
+
+
+def test_refresh_unknown_feed_is_400():
+    assert _client(_svc(True)).post("/org/vulndb/refresh?feed=bogus").status_code == 400

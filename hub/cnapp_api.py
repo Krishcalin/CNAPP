@@ -983,9 +983,14 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
         return service.vulndb_status()
 
     @app.post("/org/vulndb/refresh", dependencies=[Depends(require_superadmin())])
-    def vulndb_refresh(principal: Principal = Depends(_effective_principal)):
+    def vulndb_refresh(feed: Optional[str] = None,
+                       principal: Principal = Depends(_effective_principal)):
+        # `feed` (query) updates just one feed (kev/epss/osv) and merges it onto the current
+        # bundle; omitted, all three are refreshed. An unknown value is a 400, not a 500.
+        if feed is not None and feed not in ("kev", "epss", "osv"):
+            raise HTTPException(status_code=400, detail=f"unknown feed: {feed!r}")
         try:
-            return service.vulndb_refresh(triggered_by=principal.subject or "")
+            return service.vulndb_refresh(triggered_by=principal.subject or "", feed=feed)
         except RuntimeError as e:                   # live-fetch not enabled on this hub
             raise HTTPException(status_code=409, detail=str(e))
         except Exception as e:                      # a total fetch failure (network/TLS)

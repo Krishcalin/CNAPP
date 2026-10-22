@@ -1217,13 +1217,26 @@ def _severity(rec: dict) -> str:
 
 def enrich_match(rec: dict, pkg: Package, fixed: Optional[str],
                  epss: Mapping[str, float], kev: AbstractSet[str],
-                 exploits: AbstractSet[str]) -> EnrichedMatch:
+                 exploits: AbstractSet[str],
+                 nvd: Optional[Mapping[str, dict]] = None) -> EnrichedMatch:
     cve = prefer_cve(rec)
     ep = epss.get(cve)
+    # CVSS base: the OSV record's own vector/score first; if it carries none, fall back to the
+    # NVD enrichment feed (CVE API 2.0 baseScore). The severity band follows the score used, so
+    # an NVD-only CVSS no longer shows as the default MEDIUM.
+    base = _cvss_base(rec)
+    severity = _severity(rec)
+    if base is None and nvd:
+        info = nvd.get(cve) or {}
+        nb = info.get("cvss_base")
+        if isinstance(nb, (int, float)):
+            base = float(nb)
+            if not (rec.get("database_specific") or {}).get("severity"):
+                severity = _band(base)
     return EnrichedMatch(
         cve=cve, osv_id=str(rec.get("id", "")), package=pkg.name,
         installed_version=pkg.version, fixed_version=fixed,
-        severity=_severity(rec), cvss_base=_cvss_base(rec),
+        severity=severity, cvss_base=base,
         epss=float(ep) if isinstance(ep, (int, float)) else None,
         kev=cve in kev,
         exploit_available="YES" if cve in exploits else None,
@@ -1232,10 +1245,12 @@ def enrich_match(rec: dict, pkg: Package, fixed: Optional[str],
 
 def match_vulns(inv: List[Package], feed: OSVFeed, epss_feed: Mapping[str, float],
                 kev_set: AbstractSet[str], exploit_set: AbstractSet[str] = frozenset(),
-                instance_id: str = "") -> List[EnrichedMatch]:
+                instance_id: str = "",
+                nvd: Optional[Mapping[str, dict]] = None) -> List[EnrichedMatch]:
     """Match a package inventory against an OSV feed with ecosystem-correct
     version comparison. Dedups (cve, binary-name) to kill source-vs-binary
-    double-counting."""
+    double-counting. ``nvd`` (optional) is the NVD enrichment map used to fill a
+    CVSS base score the OSV record lacks."""
     out: List[EnrichedMatch] = []
     seen: set = set()
     for pkg in inv:
@@ -1252,7 +1267,7 @@ def match_vulns(inv: List[Package], feed: OSVFeed, epss_feed: Mapping[str, float
             if key in seen:
                 continue
             seen.add(key)
-            out.append(enrich_match(rec, pkg, fixed, epss_feed, kev_set, exploit_set))
+            out.append(enrich_match(rec, pkg, fixed, epss_feed, kev_set, exploit_set, nvd))
     return out
 
 

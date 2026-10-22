@@ -150,8 +150,10 @@ _ALLOWED_HOSTS = {
     # PUBLIC data INGRESS only — the same three feeds scripts/build_vulndb_bundle.sh already
     # curls on a build host — fetched HTTPS-only behind the per-call host allowlist + SSRF guard.
     "www.cisa.gov",                                     # CISA Known Exploited Vulnerabilities (KEV)
-    "epss.cyentia.com",                                 # FIRST.org EPSS scores
+    "epss.empiricalsecurity.com",                       # FIRST.org EPSS scores (moved off epss.cyentia.com)
     "osv-vulnerabilities.storage.googleapis.com",       # OSV bulk per-ecosystem archives
+    "services.nvd.nist.gov",                            # NVD CVE API 2.0 (CVSS/CWE/description enrichment)
+    "cwe.mitre.org",                                    # MITRE CWE weakness catalogue (id -> name)
 }
 
 

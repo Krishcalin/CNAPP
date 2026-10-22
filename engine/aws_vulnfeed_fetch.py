@@ -56,13 +56,27 @@ from engine.aws_layer_fetch import (
 MAX_OSV_BYTES = 256 * 1024 * 1024          # 256 MiB — an OSV ecosystem all.zip
 MAX_META_BYTES = 128 * 1024 * 1024         # EPSS csv.gz / KEV json
 DEFAULT_TIMEOUT = 60.0
+MAX_NVD_PAGE_BYTES = 64 * 1024 * 1024       # one NVD CVE API 2.0 page (<=2000 CVEs)
+MAX_CWE_BYTES = 64 * 1024 * 1024            # the MITRE CWE catalogue .xml.zip
+NVD_PAGE_SIZE = 2000                        # the API 2.0 maximum results per page
+NVD_WINDOW_DAYS = 30                        # "recent CVEs": the rolling lastModified window
+NVD_MAX_PAGES = 60                          # hard stop so a runaway total cannot loop forever
 
 # The three public feeds the offline build-host script (scripts/build_vulndb_bundle.sh) curls.
 # Operators may override any URL via config/env (a self-hosted mirror); the HOST of whatever
 # URL is used is added to that call's allowlist, and still SSRF-checked.
 OSV_BASE = "https://osv-vulnerabilities.storage.googleapis.com"
-EPSS_URL = "https://epss.cyentia.com/epss_scores-current.csv.gz"
+# FIRST.org EPSS moved its published scores off epss.cyentia.com (that host now 301-redirects
+# here), so the default points at the current canonical host directly; an operator mirror still
+# overrides it via CNAPP_VULNDB_EPSS_URL.
+EPSS_URL = "https://epss.empiricalsecurity.com/epss_scores-current.csv.gz"
 KEV_URL = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
+# NVD CVE API 2.0 (CVSS vectors + CWE ids + descriptions that enrich matched CVEs) and the
+# MITRE CWE catalogue (the weakness NAMES behind those CWE ids). Both are new public-feed
+# INGRESS; their hosts are pinned in tests/test_zero_telemetry.py and NETWORK.md and recorded
+# as a decision in docs/DECISIONS.md. An operator may point either at an internal mirror.
+NVD_BASE = "https://services.nvd.nist.gov/rest/json/cves/2.0"
+CWE_URL = "https://cwe.mitre.org/data/xml/cwec_latest.xml.zip"
 
 # The OSV GCS bucket directory names (NOT lowercased — the bucket paths are case-sensitive)
 # for the ecosystems the matcher can hit. Mirrors build_vulndb_bundle.sh's DEFAULT_ECOS.
@@ -80,6 +94,10 @@ class FeedSources:
     osv_ecosystems: tuple = OSV_ECOSYSTEM_DIRS
     epss_url: str = EPSS_URL
     kev_url: str = KEV_URL
+    nvd_base: str = NVD_BASE
+    nvd_api_key: str = ""                  # optional; lifts the NVD rate limit (50 vs 5 / 30s)
+    nvd_window_days: int = NVD_WINDOW_DAYS
+    cwe_url: str = CWE_URL
 
 
 @dataclass
@@ -132,80 +150,179 @@ def _allow(url: str) -> set:
 
 
 # ── staged fetchers (each writes the raw feed into a staging dir, then aws_vulndb parses) ──
+LOGICAL_FEEDS = ("osv", "epss", "kev", "nvd", "cwe")
+
+
+def _iso_nvd(ts: float) -> str:
+    """NVD CVE API 2.0 wants an ISO-8601 instant with milliseconds, e.g. 2024-01-01T00:00:00.000.
+    Built by offset from the epoch (not utcfromtimestamp, which is deprecated and rejects a
+    negative timestamp on Windows) and clamped at 0 so a tiny test clock never raises."""
+    import datetime
+    dt = datetime.datetime(1970, 1, 1) + datetime.timedelta(seconds=max(0, int(ts)))
+    return dt.strftime("%Y-%m-%dT%H:%M:%S.000")
+
+
+def _fetch_nvd(srcs, stage, *, http_get, timeout, clock, results) -> dict:
+    """Page the NVD CVE API 2.0 across the recent lastModified window into staged JSON pages,
+    then parse them. Fail-soft: a page error stops paging and keeps what was already fetched.
+    An ``apiKey`` lifts the request rate (50 vs 5 per 30s); without one the loop sleeps between
+    pages. Only ever runs in the REAL fetch_feed - tests inject a fetcher that replaces it."""
+    import json as _json
+    import time as _time
+    end = clock()
+    start = end - max(1, int(srcs.nvd_window_days)) * 86400
+    headers = {"apiKey": srcs.nvd_api_key} if srcs.nvd_api_key else {}
+    host = {_host(srcs.nvd_base)}
+    nvd_dir = os.path.join(stage, "nvd")
+    os.makedirs(nvd_dir, exist_ok=True)
+    total_bytes = 0
+    pages = 0
+    start_index = 0
+    err = ""
+    while pages < NVD_MAX_PAGES:
+        url = (f"{srcs.nvd_base}?resultsPerPage={NVD_PAGE_SIZE}&startIndex={start_index}"
+               f"&lastModStartDate={quote(_iso_nvd(start))}"
+               f"&lastModEndDate={quote(_iso_nvd(end))}")
+        try:
+            blob = http_get(url, allowed_hosts=host, max_bytes=MAX_NVD_PAGE_BYTES,
+                            timeout=timeout, headers=headers)
+        except Exception as e:
+            err = str(e)[:200]
+            break
+        with open(os.path.join(nvd_dir, f"nvd_{pages}.json"), "wb") as fh:
+            fh.write(blob)
+        total_bytes += len(blob)
+        pages += 1
+        try:
+            doc = _json.loads(blob.decode("utf-8"))
+        except Exception:
+            break
+        total = int(doc.get("totalResults") or 0)
+        got = len(doc.get("vulnerabilities") or [])
+        start_index += got
+        if got == 0 or start_index >= total:
+            break
+        _time.sleep(0.7 if srcs.nvd_api_key else 6.5)   # rate limit between pages
+    nvd = aws_vulndb.load_nvd(nvd_dir)
+    ok = (pages > 0) and not err
+    detail = err or f"{len(nvd)} CVEs / {pages} page(s)"
+    results.append(SourceResult("nvd", ok, detail, total_bytes))
+    return nvd
+
+
+def _fetch_cwe(srcs, stage, *, http_get, timeout, results) -> dict:
+    """Fetch the MITRE CWE catalogue (.xml.zip) and parse id -> weakness name. Fail-soft."""
+    url = srcs.cwe_url
+    host = {_host(url)}
+    try:
+        blob = http_get(url, allowed_hosts=host, max_bytes=MAX_CWE_BYTES, timeout=timeout)
+    except Exception as e:
+        results.append(SourceResult("cwe", False, str(e)[:200]))
+        return {}
+    path = os.path.join(stage, "cwe.xml.zip" if url.endswith(".zip") else "cwe.xml")
+    with open(path, "wb") as fh:
+        fh.write(blob)
+    cwe = aws_vulndb.load_cwe(path)
+    results.append(SourceResult("cwe", bool(cwe), f"{len(cwe)} weaknesses", len(blob)))
+    return cwe
+
+
 def fetch_feed(sources: Optional[FeedSources] = None,
                ecosystems: Optional[set] = None, *,
+               only: Optional[set] = None,
                http_get: HttpGet = http_get,
                timeout: float = DEFAULT_TIMEOUT,
                now: Optional[Callable[[], float]] = None) -> FetchResult:
-    """Fetch + assemble a fresh ``{records, epss, kev, exploits}`` bundle from the public
-    feeds. ``http_get`` is injectable so tests (and any dry run) drive it with NO real socket.
-    Fail-soft: a source that errors is recorded in ``manifest['sources']`` and the rest still
-    assemble. Returns a ``FetchResult`` (feed + manifest + per-source results)."""
+    """Fetch + assemble a fresh bundle from the public feeds. ``http_get`` is injectable so
+    tests (and any dry run) drive it with NO real socket. Fail-soft: a source that errors is
+    recorded in ``manifest['sources']`` and the rest still assemble.
+
+    The bundle is ``{records, epss, kev, exploits, nvd, cwe}``: OSV advisories matched against
+    the inventory, EPSS/KEV exploitation signals, and the two ENRICHMENT feeds - NVD (CVSS
+    vectors + CWE ids + descriptions for matched CVEs) and the MITRE CWE catalogue (the weakness
+    names behind those ids).
+
+    ``only`` restricts the fetch to a subset of the logical feeds (``LOGICAL_FEEDS``) so a
+    caller can refresh just one - e.g. the small KEV catalog, or the fast-moving NVD window -
+    without re-pulling the heavy OSV archives. Components not requested come back empty for the
+    caller to merge; the manifest records which feeds were fetched in ``fetched_feeds``. Default
+    (``None``) fetches all five."""
     srcs = sources or FeedSources()
     ecos = ecosystems if ecosystems is not None else aws_vulndb.DEFAULT_ECOSYSTEMS
     clock = now or time.time
+    want = {f.lower() for f in only} if only else set(LOGICAL_FEEDS)
     results: List[SourceResult] = []
 
-    with tempfile.TemporaryDirectory(prefix="ow-vulnfeed-") as stage:
-        osv_dir = os.path.join(stage, "osv")
-        os.makedirs(osv_dir, exist_ok=True)
+    records: list = []
+    epss: dict = {}
+    kev: list = []
+    nvd: dict = {}
+    cwe: dict = {}
 
+    with tempfile.TemporaryDirectory(prefix="ow-vulnfeed-") as stage:
         # 1) OSV bulk archives, one per ecosystem directory (a missing one is skipped, as in
-        #    the build-host script — not every ecosystem has a bucket directory).
-        osv_bytes = 0
-        osv_ok = 0
-        for eco in srcs.osv_ecosystems:
-            url = f"{srcs.osv_base}/{quote(eco)}/all.zip"
-            try:
-                blob = http_get(url, allowed_hosts=_allow(url), max_bytes=MAX_OSV_BYTES,
-                                timeout=timeout)
-                safe = eco.replace(" ", "_").replace("/", "_")
-                with open(os.path.join(osv_dir, f"{safe}.zip"), "wb") as fh:
-                    fh.write(blob)
-                osv_bytes += len(blob)
-                osv_ok += 1
-            except Exception as e:                   # one ecosystem failing is not fatal
-                results.append(SourceResult(f"osv:{eco}", False, str(e)[:200]))
-        results.append(SourceResult("osv", osv_ok > 0,
-                                     f"{osv_ok}/{len(srcs.osv_ecosystems)} ecosystems", osv_bytes))
+        #    the build-host script - not every ecosystem has a bucket directory).
+        if "osv" in want:
+            osv_dir = os.path.join(stage, "osv")
+            os.makedirs(osv_dir, exist_ok=True)
+            osv_bytes = 0
+            osv_ok = 0
+            for eco in srcs.osv_ecosystems:
+                url = f"{srcs.osv_base}/{quote(eco)}/all.zip"
+                try:
+                    blob = http_get(url, allowed_hosts=_allow(url), max_bytes=MAX_OSV_BYTES,
+                                    timeout=timeout)
+                    safe = eco.replace(" ", "_").replace("/", "_")
+                    with open(os.path.join(osv_dir, f"{safe}.zip"), "wb") as fh:
+                        fh.write(blob)
+                    osv_bytes += len(blob)
+                    osv_ok += 1
+                except Exception as e:               # one ecosystem failing is not fatal
+                    results.append(SourceResult(f"osv:{eco}", False, str(e)[:200]))
+            results.append(SourceResult("osv", osv_ok > 0,
+                                         f"{osv_ok}/{len(srcs.osv_ecosystems)} ecosystems", osv_bytes))
+            records = aws_vulndb.load_osv(osv_dir, ecos) if osv_ok else []
 
         # 2) EPSS scores (csv or csv.gz).
-        epss_path = os.path.join(stage, "epss.csv.gz")
-        epss_ok = False
-        try:
-            blob = http_get(srcs.epss_url, allowed_hosts=_allow(srcs.epss_url),
-                            max_bytes=MAX_META_BYTES, timeout=timeout)
-            # Name the staged file by the CONTENT, not the URL: an operator mirror may serve
-            # uncompressed CSV at a ``.gz`` URL (or vice-versa). The loader then sniffs the
-            # gzip magic again, so a mislabelled extension can never make it mis-parse.
-            is_gz = blob[:2] == b"\x1f\x8b"
-            path = os.path.join(stage, "epss.csv.gz" if is_gz else "epss.csv")
-            with open(path, "wb") as fh:
-                fh.write(blob)
-            epss_path = path
-            epss_ok = True
-            results.append(SourceResult("epss", True, "fetched", len(blob)))
-        except Exception as e:
-            results.append(SourceResult("epss", False, str(e)[:200]))
+        if "epss" in want:
+            try:
+                blob = http_get(srcs.epss_url, allowed_hosts=_allow(srcs.epss_url),
+                                max_bytes=MAX_META_BYTES, timeout=timeout)
+                # Name the staged file by the CONTENT, not the URL: an operator mirror may
+                # serve uncompressed CSV at a ``.gz`` URL (or vice-versa). The loader sniffs
+                # the gzip magic again, so a mislabelled extension can never make it mis-parse.
+                is_gz = blob[:2] == b"\x1f\x8b"
+                path = os.path.join(stage, "epss.csv.gz" if is_gz else "epss.csv")
+                with open(path, "wb") as fh:
+                    fh.write(blob)
+                results.append(SourceResult("epss", True, "fetched", len(blob)))
+                epss = aws_vulndb.load_epss(path)
+            except Exception as e:
+                results.append(SourceResult("epss", False, str(e)[:200]))
 
         # 3) CISA KEV catalog.
-        kev_path = os.path.join(stage, "kev.json")
-        kev_ok = False
-        try:
-            blob = http_get(srcs.kev_url, allowed_hosts=_allow(srcs.kev_url),
-                            max_bytes=MAX_META_BYTES, timeout=timeout)
-            with open(kev_path, "wb") as fh:
-                fh.write(blob)
-            kev_ok = True
-            results.append(SourceResult("kev", True, "fetched", len(blob)))
-        except Exception as e:
-            results.append(SourceResult("kev", False, str(e)[:200]))
+        if "kev" in want:
+            kev_path = os.path.join(stage, "kev.json")
+            try:
+                blob = http_get(srcs.kev_url, allowed_hosts=_allow(srcs.kev_url),
+                                max_bytes=MAX_META_BYTES, timeout=timeout)
+                with open(kev_path, "wb") as fh:
+                    fh.write(blob)
+                results.append(SourceResult("kev", True, "fetched", len(blob)))
+                kev = aws_vulndb.load_kev(kev_path)
+            except Exception as e:
+                results.append(SourceResult("kev", False, str(e)[:200]))
 
-        # Parse whatever staged successfully (aws_vulndb is pure/offline).
-        records = aws_vulndb.load_osv(osv_dir, ecos) if osv_ok else []
-        epss = aws_vulndb.load_epss(epss_path) if epss_ok and os.path.exists(epss_path) else {}
-        kev = aws_vulndb.load_kev(kev_path) if kev_ok and os.path.exists(kev_path) else []
-        feed = aws_vulndb.assemble(records, epss, kev, [])
+        # 4) NVD recent CVEs (CVSS + CWE + description enrichment).
+        if "nvd" in want:
+            nvd = _fetch_nvd(srcs, stage, http_get=http_get, timeout=timeout,
+                             clock=clock, results=results)
+
+        # 5) MITRE CWE weakness catalogue (id -> name).
+        if "cwe" in want:
+            cwe = _fetch_cwe(srcs, stage, http_get=http_get, timeout=timeout, results=results)
+
+        feed = aws_vulndb.assemble(records, epss, kev, [], nvd=nvd, cwe=cwe)
 
     data = json.dumps(feed, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
     manifest = {
@@ -214,11 +331,13 @@ def fetch_feed(sources: Optional[FeedSources] = None,
         "record_count": len(feed["records"]),
         "epss_count": len(feed["epss"]),
         "kev_count": len(feed["kev"]),
+        "nvd_count": len(feed.get("nvd") or {}),
+        "cwe_count": len(feed.get("cwe") or {}),
         "exploit_count": len(feed["exploits"]),
         "feed_bytes": len(data),
         "feed_sha256": hashlib.sha256(data).hexdigest(),
+        "fetched_feeds": sorted(want),
         "sources": [vars(r) for r in results],
-        "any_source_failed": any(not r.ok for r in results
-                                 if r.name in ("osv", "epss", "kev")),
+        "any_source_failed": any(not r.ok for r in results if r.name in want),
     }
     return FetchResult(feed=feed, manifest=manifest, sources=results)

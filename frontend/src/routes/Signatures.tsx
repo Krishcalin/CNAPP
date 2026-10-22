@@ -1,37 +1,46 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
-  DatabaseZap, RefreshCw, Loader2, CheckCircle2, AlertTriangle, ShieldCheck, Fingerprint,
+  DatabaseZap, RefreshCw, Loader2, Clock, CheckCircle2, AlertTriangle, ShieldCheck, Fingerprint,
 } from 'lucide-react'
 import { api } from '../api/client'
 import { Card, Loader, ErrorNote, CopyField } from '../components/ui'
-import { relTime } from '../lib/format'
-import type { VulnDbStatus } from '../api/types'
+import type { VulnDbStatus, VulnDbFeed } from '../api/types'
 
-// ── a single big-number tile (OSV / KEV / EPSS) ───────────────────────────────
-function Stat({ n, label, tone }: { n: number; label: string; tone?: string }) {
-  return (
-    <div className="rounded-2xl border border-line bg-panel shadow-sm px-4 py-3">
-      <div className="text-2xl font-extrabold tabular-nums leading-none" style={{ color: tone ?? 'var(--ink)' }}>
-        {n.toLocaleString()}
-      </div>
-      <div className="text-xs font-semibold uppercase tracking-wide mt-2 text-ink3">{label}</div>
-    </div>
-  )
+// "N days old" freshness, matching the per-feed age the console shows.
+function freshness(epoch: number | null): string {
+  if (!epoch) return 'never'
+  const d = Math.floor(Date.now() / 1000 - epoch)
+  if (d < 0) return 'just now'
+  if (d < 3600) return 'under an hour old'
+  if (d < 86400) return `${Math.round(d / 3600)} hour${Math.round(d / 3600) === 1 ? '' : 's'} old`
+  const days = Math.round(d / 86400)
+  return `${days} day${days === 1 ? '' : 's'} old`
 }
 
-function fmtBytes(b: number): string {
-  if (!b) return ''
-  if (b < 1024) return `${b} B`
-  if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`
-  return `${(b / (1024 * 1024)).toFixed(1)} MB`
+const PROVENANCE: Record<string, { label: string; tone: string }> = {
+  live: { label: 'live', tone: 'var(--low)' },
+  persisted: { label: 'persisted', tone: 'var(--ink2)' },
+  unavailable: { label: 'not fetched', tone: 'var(--ink3)' },
 }
 
-// ── Vulnerability signature database — a first-class screen (the vuln-matching feeds
-//    that drive CVE enrichment for the whole estate, plus the opt-in live refresh) ──
+// Preserve catalogue order while collecting feeds into their group sections.
+function groupFeeds(feeds: VulnDbFeed[]): { group: string; feeds: VulnDbFeed[] }[] {
+  const out: { group: string; feeds: VulnDbFeed[] }[] = []
+  for (const f of feeds) {
+    let sec = out.find((s) => s.group === f.group)
+    if (!sec) { sec = { group: f.group, feeds: [] }; out.push(sec) }
+    sec.feeds.push(f)
+  }
+  return out
+}
+
+// ── Vulnerability signature database — a grouped, per-feed catalogue of the public feeds
+//    (CISA KEV, FIRST EPSS, OSV) OverWatch matches your inventory against, each refreshable
+//    on its own so the small KEV catalog can update without re-pulling the heavy OSV archives ──
 export function Signatures() {
   const [status, setStatus] = useState<VulnDbStatus | null>(null)
   const [loadErr, setLoadErr] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState<string | null>(null)        // 'all' | feed key | null
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
 
   const load = useCallback(async () => {
@@ -40,21 +49,23 @@ export function Signatures() {
   }, [])
   useEffect(() => { load() }, [load])
 
-  const refresh = async () => {
-    setBusy(true); setMsg(null)
+  const refresh = async (feed?: string) => {
+    setBusy(feed ?? 'all'); setMsg(null)
     try {
-      const st = await api.refreshVulnDb()
+      const st = await api.refreshVulnDb(feed)
       setStatus(st)
-      setMsg(st.any_source_failed
-        ? { ok: false, text: 'Updated, but one or more feeds were unreachable — see sources below.' }
-        : { ok: true, text: `Signatures updated: ${st.record_count.toLocaleString()} records, ${st.kev_count.toLocaleString()} KEV, ${st.epss_count.toLocaleString()} EPSS.` })
+      const label = feed ? st.feeds.find((f) => f.key === feed)?.name ?? feed : 'All feeds'
+      setMsg(st.any_source_failed && !feed
+        ? { ok: false, text: 'Updated, but one or more feeds were unreachable.' }
+        : { ok: true, text: `${label} updated.` })
     } catch (e) {
       const text = (e as Error).message
       setMsg({ ok: false, text: /403/.test(text) ? 'Updating signatures requires a platform-superadmin role.' : `Update failed: ${text}` })
-    } finally { setBusy(false) }
+    } finally { setBusy(null) }
   }
 
   const enabled = status?.enabled === true
+  const groups = status ? groupFeeds(status.feeds) : []
 
   return (
     <div className="p-6 md:p-8 max-w-[1440px] mx-auto">
@@ -64,19 +75,18 @@ export function Signatures() {
             <DatabaseZap size={22} className="text-accent" /> Vulnerability Signatures
           </h1>
           <p className="text-ink2 text-sm mt-1 max-w-3xl">
-            The signature database is the public <b className="text-ink">CISA KEV</b>, <b className="text-ink">FIRST.org EPSS</b> and{' '}
-            <b className="text-ink">OSV</b> feeds OverWatch matches your Windows, Linux and software inventory against.
-            It is platform-global: one refresh updates CVE matching for every workspace. Updating fetches the latest
-            feeds over HTTPS — public data in, nothing about your estate leaves.
+            The public feeds OverWatch matches your Windows, Linux and software inventory against.
+            The database is platform-global: one refresh updates CVE matching for every workspace.
+            Each feed updates on its own over HTTPS — public data in, nothing about your estate leaves.
           </p>
         </div>
         <button
-          onClick={refresh}
-          disabled={busy || !enabled}
-          title={enabled ? 'Fetch the latest public feeds' : 'Live updating is disabled on this hub'}
+          onClick={() => refresh()}
+          disabled={!!busy || !enabled}
+          title={enabled ? 'Fetch the latest of every feed' : 'Live updating is disabled on this hub'}
           className="inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-white ow-grad shadow-sm hover:opacity-90 disabled:opacity-50"
         >
-          {busy ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />} Fetch latest
+          {busy === 'all' ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />} Update all
         </button>
       </div>
 
@@ -85,57 +95,93 @@ export function Signatures() {
       ) : !status ? (
         <Loader label="Loading signature status…" />
       ) : (
-        <div className="space-y-4">
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-            <Stat n={status.record_count} label="OSV records" />
-            <Stat n={status.kev_count} label="KEV (exploited)" tone="var(--crit)" />
-            <Stat n={status.epss_count} label="EPSS scores" />
-          </div>
-
-          <Card className="p-5">
-            <div className="text-sm font-bold text-ink mb-3">Freshness</div>
-            <div className="flex flex-col gap-3 text-xs">
-              {status.has_signatures ? (
-                <span className="inline-flex items-center gap-1.5 text-ink2">
-                  <CheckCircle2 size={14} style={{ color: 'var(--low)' }} />
-                  Last updated {relTime(status.fetched_at_epoch)}
-                  {status.signed ? <span className="inline-flex items-center gap-1 text-ink3"> · <ShieldCheck size={12} /> signed</span> : null}
-                  {status.triggered_by ? <span className="text-ink3"> · by {status.triggered_by}</span> : null}
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1.5 text-ink3">
-                  <AlertTriangle size={14} style={{ color: 'var(--med)' }} /> No signatures loaded yet.
-                </span>
-              )}
-              {status.feed_sha256 && (
-                <div>
-                  <div className="text-[11px] text-ink3 mb-1 inline-flex items-center gap-1"><Fingerprint size={12} /> Feed digest (SHA-256)</div>
-                  <CopyField text={status.feed_sha256} />
-                </div>
-              )}
-              {status.persist_path && (
-                <div className="text-[11px] text-ink3">
-                  Persisted to <code className="font-mono text-ink2">{status.persist_path}</code> — survives a hub restart{status.signed ? ' and is Ed25519-signed' : ''}.
-                </div>
-              )}
+        <div className="space-y-6">
+          {msg && (
+            <div className="text-xs px-3 py-2 rounded-lg"
+              style={{ color: msg.ok ? 'var(--low)' : 'var(--crit)', background: msg.ok ? 'var(--lowbg)' : 'var(--critbg)' }}>
+              {msg.text}
             </div>
-          </Card>
+          )}
 
-          {status.sources.length > 0 && (
-            <Card className="p-0 overflow-hidden">
-              <div className="px-5 py-3 border-b border-line text-sm font-bold text-ink">Feed sources</div>
-              <div className="divide-y divide-line">
-                {status.sources.map((s) => (
-                  <div key={s.name} className="flex items-center justify-between px-5 py-2.5 text-xs">
-                    <span className="font-mono text-ink2">{s.name}</span>
-                    <span className="inline-flex items-center gap-2">
-                      {s.bytes > 0 && <span className="text-ink3 tabular-nums">{fmtBytes(s.bytes)}</span>}
-                      <span className="inline-flex items-center gap-1" style={{ color: s.ok ? 'var(--low)' : 'var(--crit)' }}>
-                        {s.ok ? <CheckCircle2 size={12} /> : <AlertTriangle size={12} />} {s.detail || (s.ok ? 'ok' : 'failed')}
-                      </span>
-                    </span>
+          {groups.map((sec) => (
+            <section key={sec.group}>
+              <div className="text-sm font-bold text-ink mb-2">{sec.group}</div>
+              <Card className="p-0 overflow-hidden">
+                {/* column header */}
+                <div className="hidden md:grid items-center px-5 py-2.5 border-b border-line text-[11px] font-semibold uppercase tracking-wide text-ink3"
+                  style={{ gridTemplateColumns: '1fr 7rem 10rem 7rem 7rem' }}>
+                  <div>Feed</div>
+                  <div className="text-right">Records</div>
+                  <div>Freshness</div>
+                  <div>Provenance</div>
+                  <div />
+                </div>
+                <div className="divide-y divide-line">
+                  {sec.feeds.map((f) => {
+                    const prov = PROVENANCE[f.provenance] ?? PROVENANCE.unavailable
+                    const rowBusy = busy === f.key
+                    return (
+                      <div key={f.key}
+                        className="grid items-center gap-y-2 px-5 py-4 md:gap-0"
+                        style={{ gridTemplateColumns: '1fr 7rem 10rem 7rem 7rem' }}>
+                        <div className="col-span-full md:col-span-1 md:pr-4">
+                          <div className="text-sm font-bold text-ink flex items-center gap-2">
+                            {f.name}
+                            {!f.ok && <AlertTriangle size={13} style={{ color: 'var(--crit)' }} />}
+                          </div>
+                          <div className="text-xs text-ink2">{f.provider}</div>
+                          <div className="text-xs text-ink3 mt-0.5">{f.description}</div>
+                          <div className="text-[11px] text-ink3 mt-1">Licence: {f.licence}</div>
+                        </div>
+                        <div className="text-sm tabular-nums text-ink md:text-right md:pr-4">
+                          <span className="md:hidden text-ink3 text-[11px] mr-2">Records</span>
+                          {f.record_count.toLocaleString()}
+                        </div>
+                        <div className="text-xs text-ink2 inline-flex items-center gap-1.5">
+                          <Clock size={13} className="text-ink3" /> {freshness(f.fetched_at_epoch)}
+                        </div>
+                        <div className="text-xs font-medium" style={{ color: prov.tone }}>{prov.label}</div>
+                        <div className="md:justify-self-end">
+                          <button
+                            onClick={() => refresh(f.key)}
+                            disabled={!!busy || !enabled}
+                            title={enabled ? `Fetch the latest ${f.name}` : 'Live updating is disabled on this hub'}
+                            className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-white ow-grad shadow-sm hover:opacity-90 disabled:opacity-50"
+                          >
+                            {rowBusy ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />} Update
+                          </button>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              </Card>
+            </section>
+          ))}
+
+          {/* integrity / provenance detail */}
+          {(status.feed_sha256 || status.persist_path || status.has_signatures) && (
+            <Card className="p-5">
+              <div className="text-sm font-bold text-ink mb-3">Database integrity</div>
+              <div className="flex flex-col gap-3 text-xs">
+                {status.has_signatures && (
+                  <span className="inline-flex items-center gap-1.5 text-ink2">
+                    <CheckCircle2 size={14} style={{ color: 'var(--low)' }} />
+                    {status.record_count.toLocaleString()} OSV records · {status.kev_count.toLocaleString()} KEV · {status.epss_count.toLocaleString()} EPSS loaded
+                    {status.signed ? <span className="inline-flex items-center gap-1 text-ink3"> · <ShieldCheck size={12} /> signed</span> : null}
+                  </span>
+                )}
+                {status.feed_sha256 && (
+                  <div>
+                    <div className="text-[11px] text-ink3 mb-1 inline-flex items-center gap-1"><Fingerprint size={12} /> Feed digest (SHA-256)</div>
+                    <CopyField text={status.feed_sha256} />
                   </div>
-                ))}
+                )}
+                {status.persist_path && (
+                  <div className="text-[11px] text-ink3">
+                    Persisted to <code className="font-mono text-ink2">{status.persist_path}</code> — survives a hub restart{status.signed ? ' and is Ed25519-signed' : ''}.
+                  </div>
+                )}
               </div>
             </Card>
           )}
@@ -146,9 +192,10 @@ export function Signatures() {
                 <AlertTriangle size={15} style={{ color: 'var(--med)' }} /> Live updating is off on this hub
               </div>
               <p className="text-xs text-ink2">
-                Enable the opt-in live fetch by setting <code className="font-mono text-ink">CNAPP_VULNDB_LIVE_FETCH=1</code> on the hub,
+                The feeds above are listed from the catalogue but have not been fetched. Enable the opt-in live
+                fetch by setting <code className="font-mono text-ink">CNAPP_VULNDB_LIVE_FETCH=1</code> on the hub,
                 or keep the air-gapped path and load a signed offline bundle via <code className="font-mono text-ink">CNAPP_VULN_DB</code>.
-                The refresh reaches the public internet and updates a platform-global database, so it is a
+                Updating a feed reaches the public internet and changes a platform-global database, so it is a
                 platform-superadmin action.
               </p>
             </Card>
@@ -156,15 +203,6 @@ export function Signatures() {
 
           {status.last_error && (
             <div className="text-[11px] text-ink3">Last error: {status.last_error}</div>
-          )}
-
-          {msg && (
-            <div
-              className="text-xs px-3 py-2 rounded-lg"
-              style={{ color: msg.ok ? 'var(--low)' : 'var(--crit)', background: msg.ok ? 'var(--lowbg)' : 'var(--critbg)' }}
-            >
-              {msg.text}
-            </div>
           )}
         </div>
       )}

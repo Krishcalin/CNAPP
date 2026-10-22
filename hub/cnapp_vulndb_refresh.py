@@ -1,4 +1,4 @@
-"""cnapp_vulndb_refresh — the OPT-IN "update the vulnerability signature database" orchestrator.
+"""cnapp_vulndb_refresh - the OPT-IN "update the vulnerability signature database" orchestrator.
 
 Ties the live-fetch seam (``engine.aws_vulnfeed_fetch``) to the hub's existing hot-swap path:
 ``cnapp_service`` already accepts ``vuln_bundle`` as a CALLABLE and re-keys its OSV-feed cache
@@ -7,12 +7,20 @@ next scan/enrichment use the new signatures with no restart.
 
 Posture (see engine/aws_vulnfeed_fetch for the full rationale):
   * Constructed ONLY when the deployment opts in (``CNAPP_VULNDB_LIVE_FETCH=1``). When it is
-    not, the hub passes no refresher and the whole live-fetch path is dormant — the offline
+    not, the hub passes no refresher and the whole live-fetch path is dormant - the offline
     signed-bundle flow (``--vuln-db`` / ``CNAPP_VULN_DB``) is untouched and remains the default.
   * The refresh itself is gated at the API as a platform-superadmin action (it reaches the
     internet and updates a platform-global signature DB shared by every workspace).
   * Optional on-disk persistence (+ Ed25519 signature) so a refreshed DB survives a hub
     restart and can be pinned/verified exactly like a build-host bundle.
+
+Feed catalogue + per-feed refresh
+---------------------------------
+The signature DB is assembled from three independent public feeds (CISA KEV, FIRST.org EPSS,
+and the OSV advisory archives). ``status()`` reports each one as its own catalogue row - name,
+provider, licence, record count, freshness and provenance - and ``refresh(only={...})`` can
+update just one of them (the small KEV catalog refreshes in a second; the heavy OSV archives
+need not be re-pulled to do it). This mirrors the per-feed "Update" control the console shows.
 
 This module imports NO network primitive itself; the socket lives in aws_vulnfeed_fetch (the
 allowlisted egress file). The fetcher is injected, so tests exercise the orchestrator with a
@@ -20,6 +28,7 @@ fake fetch and touch no network.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import threading
@@ -27,12 +36,85 @@ import time
 from typing import Callable, Optional
 
 from engine import aws_ed25519
+from engine import aws_vulndb
 from engine import aws_vulnfeed_fetch
+
+
+# -- the feed catalogue: static facts about each public feed, grouped for the console ----------
+# Each entry is a logical feed the matcher consumes. record_count / freshness / provenance are
+# filled in at runtime from the live or persisted bundle; everything else is fixed metadata the
+# UI renders even when the feed has never been fetched (so the screen is never a blank table).
+FEED_CATALOG = [
+    {
+        "key": "kev",
+        "name": "CISA Known Exploited Vulnerabilities",
+        "provider": "Cybersecurity & Infrastructure Security Agency (CISA)",
+        "description": "Flags which CVEs across all feeds are actively exploited in the wild.",
+        "licence": "U.S. Government work - public domain",
+        "group": "Cross-cutting (exploitation & scoring)",
+    },
+    {
+        "key": "epss",
+        "name": "FIRST EPSS scores",
+        "provider": "FIRST.org Exploit Prediction Scoring System",
+        "description": "Probability each CVE will be exploited in the next 30 days; prioritises matches.",
+        "licence": "Creative Commons Attribution (CC BY 4.0)",
+        "group": "Cross-cutting (exploitation & scoring)",
+    },
+    {
+        "key": "nvd",
+        "name": "NVD recent CVEs",
+        "provider": "NIST National Vulnerability Database (CVE API 2.0)",
+        "description": "CVSS vectors, CWE and descriptions that enrich matched CVEs. Paged via the CVE API 2.0; set CNAPP_VULNDB_NVD_API_KEY to lift the request rate (50/30s vs 5/30s).",
+        "licence": "U.S. Government work - public domain",
+        "group": "Cross-cutting (exploitation & scoring)",
+    },
+    {
+        "key": "cwe",
+        "name": "MITRE CWE weakness catalogue",
+        "provider": "MITRE Common Weakness Enumeration (CWE List, comprehensive view 2000)",
+        "description": "Weakness names and descriptions behind the CWE ids findings carry (e.g. CWE-89).",
+        "licence": "MITRE CWE Terms of Use (free to use with attribution)",
+        "group": "Cross-cutting (exploitation & scoring)",
+    },
+    {
+        "key": "osv",
+        "name": "OSV vulnerability database",
+        "provider": "OSV.dev (open-source vulnerability database)",
+        "description": "Linux distro + language-ecosystem advisories; matched against installed package versions.",
+        "licence": "Creative Commons Attribution (CC BY 4.0)",
+        "group": "Software & OS advisories",
+    },
+]
+
+# The count field on the aggregate manifest that reports each logical feed's size.
+_COUNT_KEY = {"kev": "kev_count", "epss": "epss_count", "osv": "record_count",
+              "nvd": "nvd_count", "cwe": "cwe_count"}
+
+
+def _catalog_rows(runtime: Optional[dict] = None) -> list:
+    """Merge the static catalogue with per-feed runtime metadata (``runtime[key] -> meta``).
+    Always returns one row per catalogue feed, so the console renders the full table whether or
+    not anything has been fetched."""
+    runtime = runtime or {}
+    rows = []
+    for cat in FEED_CATALOG:
+        m = runtime.get(cat["key"], {})
+        rows.append({
+            **cat,
+            "record_count": int(m.get("record_count", 0)),
+            "fetched_at_epoch": m.get("fetched_at_epoch"),
+            "provenance": m.get("provenance", "unavailable"),
+            "ok": bool(m.get("ok", True)),
+            "detail": m.get("detail", ""),
+        })
+    return rows
 
 
 class VulnDbRefresher:
     """Holds the current live-fetched vuln bundle + its refresh metadata, and performs a
-    refresh on demand. Thread-safe (FastAPI serves sync routes from a threadpool)."""
+    refresh on demand (all feeds, or a single one via ``only``). Thread-safe (FastAPI serves
+    sync routes from a threadpool)."""
 
     def __init__(self, *,
                  sources: Optional[aws_vulnfeed_fetch.FeedSources] = None,
@@ -49,37 +131,49 @@ class VulnDbRefresher:
         self._clock = clock
         self._lock = threading.RLock()
         self._current: Optional[dict] = None
-        self._manifest: Optional[dict] = None
+        self._feeds: dict = {}                 # per logical feed -> runtime metadata
+        self._feed_sha256: Optional[str] = None
+        self._fetched_at: Optional[int] = None
+        self._triggered_by: str = ""
+        self._any_source_failed: bool = False
+        self._sources_detail: list = []        # last manifest's per-source list (back-compat)
         self._last_error: Optional[str] = None
         self._refreshing = False
         # Warm-start from a previously persisted feed so a hub restart does not blank the
         # signature DB until the next manual refresh.
         self._load_persisted()
 
-    # ── the seam the service consumes: vuln_bundle=refresher.bundle_callable ──────
+    # -- the seam the service consumes: vuln_bundle=refresher.bundle_callable --------
     def bundle_callable(self) -> Optional[dict]:
-        """Return the current feed dict (or None). Passed as ``vuln_bundle`` to the service,
-        which re-keys its OSV cache on ``records`` identity — so a refresh takes effect at the
-        next read without a restart."""
         with self._lock:
             return self._current
 
-    # ── refresh ──────────────────────────────────────────────────────────────────
-    def refresh(self, *, triggered_by: str = "") -> dict:
-        """Fetch all public feeds, swap in the new bundle, persist+sign if configured, and
-        return the new status. Raises nothing for a partial fetch (recorded in the manifest);
-        raises only if the fetch itself blows up entirely."""
+    # -- refresh (all feeds, or a single one) --------------------------------------
+    def refresh(self, *, triggered_by: str = "", only: Optional[set] = None) -> dict:
+        """Fetch the requested public feed(s), swap/merge the new bundle, persist+sign if
+        configured, and return the new status. ``only`` (a subset of {"kev","epss","osv"})
+        refreshes just those feeds and merges them onto the current bundle; the default
+        refreshes all three. Raises nothing for a partial fetch (recorded per source); raises
+        only if the fetch itself blows up entirely."""
+        want = {f.lower() for f in only} if only else None
+        if want is not None:
+            bad = want - set(aws_vulnfeed_fetch.LOGICAL_FEEDS)
+            if bad or not want:
+                raise ValueError(f"unknown feed(s): {sorted(bad) or '(none given)'}")
         with self._lock:
             self._refreshing = True
         try:
-            result = self._fetch(self._sources, self._ecosystems, now=self._clock)
-            manifest = dict(result.manifest)
-            manifest["triggered_by"] = triggered_by or ""
-            if self._out_path:
-                manifest["persisted_to"] = self._persist(result.feed)
+            # Full refresh calls the fetcher with its historical signature (no ``only`` kwarg),
+            # so an injected fetcher that predates per-feed refresh keeps working unchanged.
+            if want is None:
+                result = self._fetch(self._sources, self._ecosystems, now=self._clock)
+            else:
+                result = self._fetch(self._sources, self._ecosystems, only=want, now=self._clock)
             with self._lock:
-                self._current = result.feed
-                self._manifest = manifest
+                self._apply(result, want)
+                self._triggered_by = triggered_by or ""
+                if self._out_path:
+                    self._persist()
                 self._last_error = None
             return self.status()
         except Exception as e:
@@ -90,12 +184,52 @@ class VulnDbRefresher:
             with self._lock:
                 self._refreshing = False
 
+    def _apply(self, result, want: Optional[set]) -> None:
+        """Install a fetch result. A full fetch replaces the bundle; a per-feed fetch merges
+        the refreshed component(s) onto the current bundle and keeps the rest. Updates per-feed
+        metadata only for the feeds that were actually fetched."""
+        manifest = dict(result.manifest or {})
+        new = result.feed or {}
+        if want is None:
+            merged = new
+        else:
+            cur = self._current or {"records": [], "epss": {}, "kev": [], "exploits": [],
+                                    "nvd": {}, "cwe": {}}
+            merged = aws_vulndb.assemble(
+                new.get("records") if "osv" in want else cur.get("records", []),
+                new.get("epss") if "epss" in want else cur.get("epss", {}),
+                new.get("kev") if "kev" in want else cur.get("kev", []),
+                cur.get("exploits", []),
+                nvd=new.get("nvd") if "nvd" in want else cur.get("nvd", {}),
+                cwe=new.get("cwe") if "cwe" in want else cur.get("cwe", {}),
+            )
+        self._current = merged
+        data = json.dumps(merged, sort_keys=True, separators=(",", ":"),
+                          ensure_ascii=True).encode("utf-8")
+        self._feed_sha256 = hashlib.sha256(data).hexdigest()
+        self._fetched_at = int(manifest.get("fetched_at_epoch") or self._clock())
+        self._sources_detail = list(manifest.get("sources", []))
+        self._any_source_failed = bool(manifest.get("any_source_failed", False))
+
+        by_name = {s.get("name"): s for s in manifest.get("sources", []) if isinstance(s, dict)}
+        touched = want if want is not None else set(aws_vulnfeed_fetch.LOGICAL_FEEDS)
+        for key in touched:
+            src = by_name.get(key, {})
+            self._feeds[key] = {
+                "record_count": int(manifest.get(_COUNT_KEY[key], 0)),
+                "fetched_at_epoch": self._fetched_at,
+                "provenance": "live",
+                "ok": bool(src.get("ok", True)),
+                "detail": src.get("detail", ""),
+            }
+
+    # -- status --------------------------------------------------------------------
     def status(self) -> dict:
-        """Current signature-DB state for the UI: counts, when it was last refreshed, per-source
-        outcomes, and whether a persisted/signed copy exists. ``enabled`` is always True for a
+        """Current signature-DB state for the UI: aggregate counts + freshness, the per-feed
+        catalogue, and whether a persisted/signed copy exists. ``enabled`` is always True for a
         constructed refresher (the hub only builds one when live-fetch is opted in)."""
         with self._lock:
-            m = dict(self._manifest) if self._manifest else None
+            cur = self._current or {}
             return {
                 "enabled": True,
                 "refreshing": self._refreshing,
@@ -103,22 +237,23 @@ class VulnDbRefresher:
                 "last_error": self._last_error,
                 "persist_path": self._out_path,
                 "signed": bool(self._sign_key_hex),
-                "fetched_at_epoch": (m or {}).get("fetched_at_epoch"),
-                "record_count": (m or {}).get("record_count", 0),
-                "epss_count": (m or {}).get("epss_count", 0),
-                "kev_count": (m or {}).get("kev_count", 0),
-                "feed_sha256": (m or {}).get("feed_sha256"),
-                "any_source_failed": (m or {}).get("any_source_failed", False),
-                "sources": (m or {}).get("sources", []),
-                "triggered_by": (m or {}).get("triggered_by", ""),
+                "fetched_at_epoch": self._fetched_at,
+                "record_count": len(cur.get("records", [])),
+                "epss_count": len(cur.get("epss", {})),
+                "kev_count": len(cur.get("kev", [])),
+                "feed_sha256": self._feed_sha256,
+                "any_source_failed": self._any_source_failed,
+                "sources": list(self._sources_detail),
+                "triggered_by": self._triggered_by,
+                "feeds": _catalog_rows(self._feeds),
             }
 
-    # ── persistence (optional) ─────────────────────────────────────────────────────
-    def _persist(self, feed: dict) -> str:
+    # -- persistence (optional) ----------------------------------------------------
+    def _persist(self) -> str:
         """Write the feed as reproducible compact JSON (+ a detached Ed25519 ``.sig`` and a
         manifest) to ``out_path``. Mirrors scripts/overwatch_vulndb.py so a live-refreshed DB is
         byte-identical in shape to a build-host bundle and verifiable with the same pubkey."""
-        data = json.dumps(feed, sort_keys=True, separators=(",", ":"),
+        data = json.dumps(self._current, sort_keys=True, separators=(",", ":"),
                           ensure_ascii=True).encode("utf-8")
         tmp = self._out_path + ".tmp"
         with open(tmp, "wb") as fh:
@@ -139,21 +274,30 @@ class VulnDbRefresher:
             return
         try:
             with open(self._out_path, "rb") as fh:
-                feed = json.loads(fh.read().decode("utf-8"))
+                raw = fh.read()
+            feed = json.loads(raw.decode("utf-8"))
             if not isinstance(feed, dict):
                 return
             self._current = feed
+            self._feed_sha256 = hashlib.sha256(raw).hexdigest()
+            fetched_at = int(os.path.getmtime(self._out_path))
             mpath = self._out_path + ".manifest.json"
             if os.path.exists(mpath):
                 with open(mpath, encoding="utf-8") as fh:
-                    self._manifest = json.loads(fh.read())
-            else:
-                self._manifest = {
-                    "record_count": len(feed.get("records") or []),
-                    "epss_count": len(feed.get("epss") or {}),
-                    "kev_count": len(feed.get("kev") or []),
-                    "fetched_at_epoch": int(os.path.getmtime(self._out_path)),
-                    "sources": [], "any_source_failed": False,
+                    manifest = json.loads(fh.read())
+                fetched_at = int(manifest.get("fetched_at_epoch") or fetched_at)
+            self._fetched_at = fetched_at
+            # A persisted feed survived a restart: its provenance is the local persisted copy,
+            # not a fresh live fetch, and each feed's count comes from the bundle itself.
+            counts = {"kev": len(feed.get("kev") or []),
+                      "epss": len(feed.get("epss") or {}),
+                      "osv": len(feed.get("records") or []),
+                      "nvd": len(feed.get("nvd") or {}),
+                      "cwe": len(feed.get("cwe") or {})}
+            for key, n in counts.items():
+                self._feeds[key] = {
+                    "record_count": n, "fetched_at_epoch": fetched_at,
+                    "provenance": "persisted", "ok": True, "detail": "from persisted bundle",
                 }
         except Exception as e:
             self._last_error = f"could not load persisted feed: {str(e)[:200]}"
@@ -161,7 +305,8 @@ class VulnDbRefresher:
 
 def dormant_status() -> dict:
     """The status a hub without live-fetch reports: the capability exists but is not enabled,
-    so the UI can explain how to turn it on rather than showing a broken button."""
+    so the UI can explain how to turn it on rather than showing a broken button. The feed
+    catalogue is still listed (greyed, zero counts) so the screen is never an empty table."""
     return {
         "enabled": False,
         "refreshing": False,
@@ -171,6 +316,7 @@ def dormant_status() -> dict:
         "record_count": 0, "epss_count": 0, "kev_count": 0,
         "feed_sha256": None, "any_source_failed": False, "sources": [],
         "triggered_by": "",
+        "feeds": _catalog_rows(None),
     }
 
 
@@ -192,11 +338,19 @@ def from_env(env: Optional[dict] = None,
     if flag not in ("1", "true", "yes", "on"):
         return None
     base = aws_vulnfeed_fetch.FeedSources()
+    try:
+        window = int(e.get("CNAPP_VULNDB_NVD_WINDOW_DAYS") or base.nvd_window_days)
+    except ValueError:
+        window = base.nvd_window_days
     sources = aws_vulnfeed_fetch.FeedSources(
         osv_base=(e.get("CNAPP_VULNDB_OSV_BASE") or base.osv_base),
         osv_ecosystems=base.osv_ecosystems,
         epss_url=(e.get("CNAPP_VULNDB_EPSS_URL") or base.epss_url),
         kev_url=(e.get("CNAPP_VULNDB_KEV_URL") or base.kev_url),
+        nvd_base=(e.get("CNAPP_VULNDB_NVD_BASE") or base.nvd_base),
+        nvd_api_key=(e.get("CNAPP_VULNDB_NVD_API_KEY") or ""),
+        nvd_window_days=window,
+        cwe_url=(e.get("CNAPP_VULNDB_CWE_URL") or base.cwe_url),
     )
     return VulnDbRefresher(
         sources=sources,

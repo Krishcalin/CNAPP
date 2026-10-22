@@ -157,6 +157,98 @@ def load_exploits(path: str) -> list:
     return ids
 
 
-def assemble(records: list, epss: dict, kev: list, exploits: list) -> dict:
+def load_nvd(path: str) -> dict:
+    """Parse NVD CVE API 2.0 JSON page(s) - a file or a directory of ``nvd_*.json`` pages -
+    into ``{cve_id: {"cvss_base": float|None, "cwe": [ids], "description": str}}``. Used to
+    ENRICH matched CVEs (fill a missing CVSS base score, attach CWE ids + a description) that
+    the OSV record alone does not carry. Unknown shapes are skipped, never fatal."""
+    out: dict = {}
+    files = []
+    if os.path.isdir(path):
+        files = sorted(glob.glob(os.path.join(path, "**", "*.json"), recursive=True))
+    elif path:
+        files = [path]
+    for f in files:
+        try:
+            data = json.loads(open(f, encoding="utf-8").read())
+        except Exception:
+            continue                                 # a corrupt page is skipped, never fatal
+        for item in (data.get("vulnerabilities", []) if isinstance(data, dict) else []):
+            cve = (item or {}).get("cve") or {}
+            cid = str(cve.get("id", "")).upper()
+            if not cid.startswith("CVE-"):
+                continue
+            # CVSS base: prefer v3.1, then v3.0, then v2 (whatever the record carries).
+            base = None
+            metrics = cve.get("metrics") or {}
+            for key in ("cvssMetricV31", "cvssMetricV30", "cvssMetricV2"):
+                for m in metrics.get(key, []) or []:
+                    score = ((m or {}).get("cvssData") or {}).get("baseScore")
+                    if isinstance(score, (int, float)):
+                        base = float(score)
+                        break
+                if base is not None:
+                    break
+            # CWE ids from the weaknesses block (e.g. "CWE-79"); NVD-only / NVD-Other dropped.
+            cwe_ids = []
+            for w in cve.get("weaknesses", []) or []:
+                for d in (w or {}).get("description", []) or []:
+                    val = str((d or {}).get("value", ""))
+                    if val.upper().startswith("CWE-") and val not in cwe_ids:
+                        cwe_ids.append(val)
+            desc = ""
+            for d in cve.get("descriptions", []) or []:
+                if (d or {}).get("lang") == "en":
+                    desc = str(d.get("value", ""))
+                    break
+            out[cid] = {"cvss_base": base, "cwe": cwe_ids, "description": desc}
+    return out
+
+
+def load_cwe(path: str) -> dict:
+    """Parse the MITRE CWE catalogue (the ``cwec_*.xml`` inside the published .xml.zip, or an
+    extracted .xml) into ``{"CWE-79": "Improper Neutralization of ...", ...}`` - the weakness
+    NAMES behind the CWE ids a finding carries. XML is parsed with external-entity resolution
+    off (stdlib ElementTree ignores DTDs); a malformed catalogue yields ``{}``, never raises."""
+    import xml.etree.ElementTree as ET
+
+    def _parse_xml(text: str) -> dict:
+        names: dict = {}
+        try:
+            root = ET.fromstring(text)
+        except Exception:
+            return names
+        for el in root.iter():
+            tag = el.tag.rsplit("}", 1)[-1]          # strip the CWE XML namespace
+            if tag != "Weakness":
+                continue
+            cid = el.attrib.get("ID")
+            name = el.attrib.get("Name")
+            if cid and name:
+                names[f"CWE-{cid}"] = name
+        return names
+
+    if not path or not os.path.exists(path):
+        return {}
+    if path.endswith(".zip"):
+        import zipfile
+        out: dict = {}
+        try:
+            with zipfile.ZipFile(path) as z:
+                for member in z.namelist():
+                    if member.endswith(".xml"):
+                        out.update(_parse_xml(z.read(member).decode("utf-8", "replace")))
+        except Exception:
+            return out
+        return out
+    try:
+        return _parse_xml(open(path, encoding="utf-8").read())
+    except Exception:
+        return {}
+
+
+def assemble(records: list, epss: dict, kev: list, exploits: list,
+             nvd: dict = None, cwe: dict = None) -> dict:
     return {"records": records, "epss": epss, "kev": sorted(set(kev)),
-            "exploits": sorted(set(exploits))}
+            "exploits": sorted(set(exploits)),
+            "nvd": dict(nvd or {}), "cwe": dict(cwe or {})}

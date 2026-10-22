@@ -910,6 +910,9 @@ class PlatformService:
         if not rows:
             return []
         from collections import defaultdict
+        # The MITRE CWE catalogue (id -> name) from the signature DB, so a group reads
+        # "CWE-89: Improper Neutralization of ... (SQL Injection)" instead of a bare id.
+        cwe_names = self._vuln_bundle().get("cwe") or {}
         groups: dict = defaultdict(list)
         for r in rows:
             groups[r.get("cwe") or "uncategorized"].append(r)
@@ -920,7 +923,9 @@ class PlatformService:
             exposed = sum(1 for m in members if m.get("on_attack_path"))
             tools = sorted({m.get("source_tool") or "sast" for m in members})
             nodes = sorted({m.get("node_id") for m in members if m.get("node_id")})
-            label = cwe if cwe != "uncategorized" else "uncategorized weakness"
+            name = cwe_names.get(cwe)
+            label = ("uncategorized weakness" if cwe == "uncategorized"
+                     else f"{cwe}: {name}" if name else cwe)
             out.append({
                 "check_id": f"SAST-{cwe}" if cwe != "uncategorized" else "SAST",
                 "section": "Code",
@@ -1569,24 +1574,31 @@ class PlatformService:
             return cnapp_vulndb_refresh.dormant_status()
         return self._vulndb_refresher.status()
 
-    def vulndb_refresh(self, *, triggered_by: str = "") -> dict:
-        """Fetch the latest public feeds and hot-swap the signature DB. Raises RuntimeError
-        when live-fetch is not enabled (the API turns that into a 409 with guidance)."""
+    def vulndb_refresh(self, *, triggered_by: str = "", feed: Optional[str] = None) -> dict:
+        """Fetch the latest public feeds and hot-swap the signature DB. ``feed`` (one of
+        "kev"/"epss"/"osv") refreshes just that feed and merges it onto the current bundle;
+        omitted, all three are refreshed. Raises RuntimeError when live-fetch is not enabled
+        (the API turns that into a 409 with guidance)."""
         if self._vulndb_refresher is None:
             raise RuntimeError(
                 "live vuln-signature fetch is disabled; set CNAPP_VULNDB_LIVE_FETCH=1 to "
                 "enable it, or load a signed offline bundle via CNAPP_VULN_DB")
-        return self._vulndb_refresher.refresh(triggered_by=triggered_by)
+        only = {feed} if feed else None
+        return self._vulndb_refresher.refresh(triggered_by=triggered_by, only=only)
 
     def _vuln_bundle(self) -> dict:
         b = self._vuln_bundle_data
         if callable(b):
             b = b()
         if not b:
-            return {"records": [], "epss": {}, "kev": set(), "exploits": set()}
+            return {"records": [], "epss": {}, "kev": set(), "exploits": set(),
+                    "nvd": {}, "cwe": {}}
         return {"records": b.get("records") or b.get("osv") or [],
                 "epss": b.get("epss") or {}, "kev": set(b.get("kev") or ()),
-                "exploits": set(b.get("exploits") or ())}
+                "exploits": set(b.get("exploits") or ()),
+                # Enrichment feeds: NVD (cve -> cvss/cwe/description) fills a missing CVSS on a
+                # matched CVE; CWE (id -> name) resolves the weakness names SAST findings carry.
+                "nvd": b.get("nvd") or {}, "cwe": b.get("cwe") or {}}
 
     def _osv_feed(self, bundle: dict):
         # Key the cache on the records-list identity so a refreshed bundle (vuln_bundle
@@ -1665,7 +1677,8 @@ class PlatformService:
                 owned.append((m, aws_ingest.vex_suppressed(f.vex_state)))
         else:                                                   # inventory lane
             feed = self._osv_feed(bundle)
-            for m in aws_sidescan.match_vulns(parsed.packages, feed, epss, kev, exploits):
+            for m in aws_sidescan.match_vulns(parsed.packages, feed, epss, kev, exploits,
+                                              nvd=bundle.get("nvd")):
                 owned.append((m, False))
 
         tool = source_tool or parsed.source_tool

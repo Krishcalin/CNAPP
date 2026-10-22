@@ -241,9 +241,13 @@ def test_d12_the_egress_allowlist_is_exactly_three_files():
     file.'
     """
     import tests.test_zero_telemetry as zt
+    # SIEM forwarding (D12) added NO egress file. The only legitimate addition since is the
+    # opt-in live vuln-signature seam, aws_vulnfeed_fetch.py (recorded as a decision; it also
+    # hosts the NVD/CWE enrichment feeds, D14) - a new feed HOST inside it is not a new file.
     assert zt.EGRESS_ALLOWLIST == {
-        "aws_kube.py", "cnapp_connectors.py", "aws_layer_fetch.py"}, (
-        "the egress allowlist changed. Growing it is decision D12, not a refactor: "
+        "aws_kube.py", "cnapp_connectors.py", "aws_layer_fetch.py",
+        "aws_vulnfeed_fetch.py"}, (
+        "the egress allowlist changed. Growing it is a decision, not a refactor: "
         "record the reason in docs/DECISIONS.md before widening it here.")
 
 
