@@ -1,24 +1,25 @@
-import { useState, useEffect, useCallback } from 'react'
+﻿import { useState } from 'react'
+import { Link } from 'react-router'
 import {
   ShieldAlert, Upload, ChevronRight, ChevronDown, Flame, Gem, Waypoints,
-  Globe, CircleOff, X, Loader2, RefreshCw, Database, CheckCircle2, AlertTriangle,
+  Globe, CircleOff, X, Loader2, Database,
 } from 'lucide-react'
 import { useScope, isOrgScope } from '../state/scope'
 import { useFetch } from '../lib/useFetch'
 import { api } from '../api/client'
 import { Card, Loader, ErrorNote, Empty } from '../components/ui'
-import { sevColor, relTime } from '../lib/format'
+import { sevColor } from '../lib/format'
 import { useDeepLinkPanel, matchVuln, vulnKey } from '../lib/deeplink'
 import { capNote } from '../lib/cap'
-import type { IngestedVuln, VulnDbStatus } from '../api/types'
+import type { IngestedVuln } from '../api/types'
 
 const RANK: Record<string, number> = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3 }
 
-// The REACHABILITY chip is the visual anchor — not CVSS. A high-CVSS unreachable
+// The REACHABILITY chip is the visual anchor â€” not CVSS. A high-CVSS unreachable
 // CVE renders muted; a KEV reaching a crown datastore renders critical-red.
 function reachChip(v: IngestedVuln): { label: string; fg: string; bg: string; Icon: typeof Gem } {
   if (v.suppressed) return { label: 'VEX suppressed', fg: 'var(--ink3)', bg: 'var(--panel2)', Icon: CircleOff }
-  if (v.reaches_crown) return { label: 'Internet → crown', fg: 'var(--crit)', bg: 'var(--critbg)', Icon: Gem }
+  if (v.reaches_crown) return { label: 'Internet â†’ crown', fg: 'var(--crit)', bg: 'var(--critbg)', Icon: Gem }
   if (v.on_attack_path) return { label: 'on attack path', fg: 'var(--high)', bg: 'var(--highbg)', Icon: Waypoints }
   if (v.reachable_from_internet) return { label: 'internet-reachable', fg: 'var(--med)', bg: 'var(--medbg)', Icon: Globe }
   return { label: 'not reachable', fg: 'var(--ink3)', bg: 'var(--panel2)', Icon: CircleOff }
@@ -44,16 +45,16 @@ function Row({ v, open, onToggle, dataTour }: { v: IngestedVuln; open: boolean; 
         <div className="min-w-0 w-44">
           <div className="font-mono text-[13px] font-semibold text-ink truncate flex items-center gap-1.5">
             {v.cve}
-            {v.kev && <Flame size={12} style={{ color: 'var(--crit)' }} aria-label="KEV — known exploited" />}
+            {v.kev && <Flame size={12} style={{ color: 'var(--crit)' }} aria-label="KEV â€” known exploited" />}
           </div>
           <div className="text-[11px] text-ink3 truncate">{v.package}@{v.installed_version}</div>
         </div>
-        {/* reachability chip — the anchor */}
+        {/* reachability chip â€” the anchor */}
         <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full flex items-center gap-1 whitespace-nowrap"
           style={{ color: rc.fg, background: rc.bg }}><rc.Icon size={11} /> {rc.label}</span>
         <span className="font-mono text-[11px] text-ink3 truncate hidden lg:block flex-1">{String(v.node_id).split('/').pop()}</span>
         <span className="text-[11px] text-ink3 w-16 text-right hidden md:block tabular-nums">
-          {v.epss != null ? `EPSS ${(v.epss * 100).toFixed(0)}%` : '—'}
+          {v.epss != null ? `EPSS ${(v.epss * 100).toFixed(0)}%` : 'â€”'}
         </span>
         <div className="hidden xl:flex items-center gap-1 w-32 justify-end">
           {v.sources.slice(0, 2).map((s) => (
@@ -79,17 +80,17 @@ function Row({ v, open, onToggle, dataTour }: { v: IngestedVuln; open: boolean; 
               </div>
             </div>
           ) : (
-            <div className="text-ink3">No end-to-end attack path — ranked by intrinsic exploitability only.</div>
+            <div className="text-ink3">No end-to-end attack path â€” ranked by intrinsic exploitability only.</div>
           )}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-x-6 gap-y-1">
-            <Field k="Severity (CVSS)" v={`${v.severity}${v.cvss_base != null ? ` · ${v.cvss_base}` : ''}`} />
+            <Field k="Severity (CVSS)" v={`${v.severity}${v.cvss_base != null ? ` Â· ${v.cvss_base}` : ''}`} />
             <Field k="Fix version" v={v.fixed_version ?? 'none available'} />
-            <Field k="Owner" v={`${v.node_kind} · ${v.mapping_status}`} />
+            <Field k="Owner" v={`${v.node_kind} Â· ${v.mapping_status}`} />
             <Field k="Reporters" v={v.sources.map(srcLabel).join(', ')} />
-            <Field k="KEV" v={v.kev ? 'yes — known exploited' : 'no'} />
-            <Field k="Exploit" v={v.exploit_available === 'YES' ? 'available' : '—'} />
+            <Field k="KEV" v={v.kev ? 'yes â€” known exploited' : 'no'} />
+            <Field k="Exploit" v={v.exploit_available === 'YES' ? 'available' : 'â€”'} />
             <Field k="Reaches crown" v={v.reaches_crown ? `yes (${v.terminal_kinds.join(', ')})` : 'no'} />
-            {v.code_to_cloud && <Field k="Code → cloud" v={`${v.code_to_cloud.label}${v.code_to_cloud.chain.length ? ` [${v.code_to_cloud.chain.join(' → ')}]` : ''}`} />}
+            {v.code_to_cloud && <Field k="Code â†’ cloud" v={`${v.code_to_cloud.label}${v.code_to_cloud.chain.length ? ` [${v.code_to_cloud.chain.join(' â†’ ')}]` : ''}`} />}
             {v.suppressed && <Field k="VEX" v="suppressed (not_affected / false_positive)" />}
           </div>
         </div>
@@ -129,7 +130,6 @@ export function Vulnerabilities() {
   // panel (?signatures=1) all live in the URL.
   const [vulnParam, setVulnParam] = useDeepLinkPanel('vuln')
   const [upload, setUpload] = useDeepLinkPanel('upload')
-  const [sigPanel, setSigPanel] = useDeepLinkPanel('signatures')
 
   if (loading) return <Loader />
   if (error) return <ErrorNote msg={error} />
@@ -167,15 +167,15 @@ export function Vulnerabilities() {
             <ShieldAlert size={22} className="text-accent" /> Vulnerabilities
           </h1>
           <p className="text-ink2 text-sm mt-1">
-            {org ? 'Organization' : `Account ${scope}`} · external scanner CVEs, ranked by <b className="text-ink">actual reachability</b> — not CVSS
+            {org ? 'Organization' : `Account ${scope}`} Â· external scanner CVEs, ranked by <b className="text-ink">actual reachability</b> â€” not CVSS
           </p>
         </div>
         <div className="flex items-center gap-2">
           {/* Signature DB governs matching for the whole estate, so it is offered in every scope. */}
-          <button onClick={() => setSigPanel('1')} data-tour="vuln-signatures"
+          <Link to="/signatures" data-tour="vuln-signatures"
             className="inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-ink2 border border-line bg-panel shadow-sm hover:bg-panel2">
             <Database size={16} className="text-accent" /> Update signatures
-          </button>
+          </Link>
           {!org && (
             <button onClick={() => setUpload('1')} data-tour="vuln-upload"
               className="inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-white ow-grad shadow-sm hover:opacity-90">
@@ -196,7 +196,7 @@ export function Vulnerabilities() {
         {facetBtn('reachable', 'Reachable + KEV')}
         {facetBtn('kev', 'KEV only')}
         {facetBtn('onpath', 'On attack path')}
-        {facetBtn('c2c', 'Code → cloud')}
+        {facetBtn('c2c', 'Code â†’ cloud')}
         {facetBtn('all', 'All')}
         <label className="ml-auto text-xs text-ink2 flex items-center gap-1.5 cursor-pointer">
           <input type="checkbox" checked={showSuppressed} onChange={(e) => setShowSuppressed(e.target.checked)} />
@@ -222,125 +222,6 @@ export function Vulnerabilities() {
       )}
 
       {!org && upload === '1' && <UploadModal account={scope} onClose={() => setUpload(null)} />}
-      {sigPanel === '1' && <SignaturesModal onClose={() => setSigPanel(null)} />}
-    </div>
-  )
-}
-
-// ── "Update signatures": the vuln signature DB (CISA KEV / EPSS / OSV) freshness panel ──
-function SignaturesModal({ onClose }: { onClose: () => void }) {
-  const [status, setStatus] = useState<VulnDbStatus | null>(null)
-  const [loadErr, setLoadErr] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
-
-  const load = useCallback(async () => {
-    try { setStatus(await api.vulnDbStatus()); setLoadErr(null) }
-    catch (e) { setLoadErr((e as Error).message) }
-  }, [])
-  useEffect(() => { load() }, [load])
-
-  const refresh = async () => {
-    setBusy(true); setMsg(null)
-    try {
-      const st = await api.refreshVulnDb()
-      setStatus(st)
-      setMsg(st.any_source_failed
-        ? { ok: false, text: 'Updated, but one or more feeds were unreachable — see sources below.' }
-        : { ok: true, text: `Signatures updated: ${st.record_count.toLocaleString()} records, ${st.kev_count.toLocaleString()} KEV, ${st.epss_count.toLocaleString()} EPSS.` })
-    } catch (e) {
-      const text = (e as Error).message
-      setMsg({ ok: false, text: /403/.test(text) ? 'Updating signatures requires a platform-superadmin role.' : `Update failed: ${text}` })
-    } finally { setBusy(false) }
-  }
-
-  const enabled = status?.enabled === true
-
-  return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4" onClick={onClose}>
-      <div className="w-full max-w-2xl rounded-2xl border border-line bg-panel shadow-xl" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between px-5 py-3 border-b border-line">
-          <div className="text-sm font-bold text-ink flex items-center gap-2"><Database size={16} className="text-accent" /> Vulnerability signature database</div>
-          <button onClick={onClose} className="text-ink3 hover:text-ink"><X size={18} /></button>
-        </div>
-        <div className="p-5 flex flex-col gap-4">
-          <p className="text-xs text-ink2">
-            The signature DB is the public <b>CISA KEV</b>, <b>FIRST.org EPSS</b> and <b>OSV</b> feeds OverWatch
-            matches your Windows, Linux and software inventory against. Updating fetches the latest feeds over
-            HTTPS (public data in — nothing about your estate leaves).
-          </p>
-
-          {loadErr ? (
-            <div className="text-xs px-3 py-2 rounded-lg" style={{ color: 'var(--crit)', background: 'var(--critbg)' }}>Could not load status: {loadErr}</div>
-          ) : !status ? (
-            <div className="flex items-center gap-2 text-xs text-ink3"><Loader2 size={14} className="animate-spin" /> Loading status…</div>
-          ) : (
-            <>
-              <div className="grid grid-cols-3 gap-3">
-                <SigStat n={status.record_count} label="OSV records" />
-                <SigStat n={status.kev_count} label="KEV (exploited)" tone="var(--crit)" />
-                <SigStat n={status.epss_count} label="EPSS scores" />
-              </div>
-              <div className="flex items-center gap-2 text-xs">
-                {status.has_signatures ? (
-                  <span className="inline-flex items-center gap-1.5 text-ink2">
-                    <CheckCircle2 size={14} style={{ color: 'var(--low)' }} />
-                    Last updated {relTime(status.fetched_at_epoch)}
-                    {status.signed ? ' · signed' : ''}
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1.5 text-ink3"><AlertTriangle size={14} style={{ color: 'var(--med)' }} /> No signatures loaded yet.</span>
-                )}
-              </div>
-
-              {status.sources.length > 0 && (
-                <div className="rounded-lg border border-line divide-y divide-line">
-                  {status.sources.map((s) => (
-                    <div key={s.name} className="flex items-center justify-between px-3 py-1.5 text-[11px]">
-                      <span className="font-mono text-ink2">{s.name}</span>
-                      <span className="inline-flex items-center gap-1" style={{ color: s.ok ? 'var(--low)' : 'var(--crit)' }}>
-                        {s.ok ? <CheckCircle2 size={12} /> : <AlertTriangle size={12} />} {s.detail || (s.ok ? 'ok' : 'failed')}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {!enabled && (
-                <div className="text-xs px-3 py-2 rounded-lg text-ink2" style={{ background: 'var(--panel2)' }}>
-                  Live updating is <b>off</b> on this hub. Enable it by setting <code className="font-mono text-ink">CNAPP_VULNDB_LIVE_FETCH=1</code>,
-                  or keep the air-gapped path and load a signed offline bundle via <code className="font-mono text-ink">CNAPP_VULN_DB</code>.
-                </div>
-              )}
-              {status.last_error && (
-                <div className="text-[11px] text-ink3">Last error: {status.last_error}</div>
-              )}
-            </>
-          )}
-
-          {msg && (
-            <div className="text-xs px-3 py-2 rounded-lg" style={{ color: msg.ok ? 'var(--low)' : 'var(--crit)', background: msg.ok ? 'var(--lowbg)' : 'var(--critbg)' }}>{msg.text}</div>
-          )}
-
-          <div className="flex justify-end gap-2">
-            <button onClick={onClose} className="px-4 py-2 text-sm font-semibold text-ink2 rounded-lg border border-line hover:bg-panel2">Close</button>
-            <button onClick={refresh} disabled={busy || !enabled}
-              title={enabled ? 'Fetch the latest public feeds' : 'Live updating is disabled on this hub'}
-              className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white ow-grad rounded-lg disabled:opacity-50">
-              {busy ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />} Fetch latest
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-  )
-}
-
-function SigStat({ n, label, tone }: { n: number; label: string; tone?: string }) {
-  return (
-    <div className="rounded-xl border border-line bg-panel2 px-4 py-3">
-      <div className="text-xl font-extrabold tabular-nums leading-none" style={{ color: tone ?? 'var(--ink)' }}>{n.toLocaleString()}</div>
-      <div className="text-[11px] text-ink3 mt-1">{label}</div>
     </div>
   )
 }
@@ -356,7 +237,7 @@ function UploadModal({ account, onClose }: { account: string; onClose: () => voi
     try {
       const doc = JSON.parse(text)
       const r = await api.ingest(account, doc, target || undefined)
-      setMsg({ ok: true, text: `Ingested ${r.finding_count} finding(s) → ${r.resolved_node} (${r.mapping_status}).` })
+      setMsg({ ok: true, text: `Ingested ${r.finding_count} finding(s) â†’ ${r.resolved_node} (${r.mapping_status}).` })
     } catch (e) {
       setMsg({ ok: false, text: e instanceof SyntaxError ? 'Not valid JSON.' : `Ingest failed: ${(e as Error).message}` })
     } finally { setBusy(false) }
@@ -372,10 +253,10 @@ function UploadModal({ account, onClose }: { account: string; onClose: () => voi
         <div className="p-5 flex flex-col gap-3">
           <p className="text-xs text-ink2">Paste a <b>SARIF</b> (Trivy/Grype/Snyk), <b>CycloneDX</b>, or <b>SPDX</b> document. OverWatch owns its CVEs against this account's graph and ranks them by attack-path reachability.</p>
           <input value={target} onChange={(e) => setTarget(e.target.value)}
-            placeholder="Target resource (optional) — EC2/Lambda ARN or image ref"
+            placeholder="Target resource (optional) â€” EC2/Lambda ARN or image ref"
             className="rounded-lg border border-line bg-panel px-3 py-2 text-sm text-ink placeholder:text-ink3 outline-none focus:border-accent/50 font-mono" />
           <textarea value={text} onChange={(e) => setText(e.target.value)} rows={10}
-            placeholder='{"version":"2.1.0","runs":[…]}'
+            placeholder='{"version":"2.1.0","runs":[â€¦]}'
             className="rounded-lg border border-line bg-panel px-3 py-2 text-xs text-ink placeholder:text-ink3 outline-none focus:border-accent/50 font-mono resize-none" />
           {msg && (
             <div className="text-xs px-3 py-2 rounded-lg" style={{ color: msg.ok ? 'var(--low)' : 'var(--crit)', background: msg.ok ? 'var(--lowbg)' : 'var(--critbg)' }}>{msg.text}</div>

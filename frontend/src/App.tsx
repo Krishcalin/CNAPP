@@ -16,6 +16,7 @@ import { Correlation } from './routes/Correlation'
 import { Admission } from './routes/Admission'
 import { Findings } from './routes/Findings'
 import { Vulnerabilities } from './routes/Vulnerabilities'
+import { Signatures } from './routes/Signatures'
 import { SupplyChain } from './routes/SupplyChain'
 import { CloudAccounts } from './routes/CloudAccounts'
 import { Inventory } from './routes/Inventory'
@@ -68,6 +69,7 @@ export default function App() {
               <Route path="/admission" element={<Admission />} />
               <Route path="/findings" element={<Findings />} />
               <Route path="/vulnerabilities" element={<Vulnerabilities />} />
+              <Route path="/signatures" element={<Signatures />} />
             <Route path="/supply-chain" element={<SupplyChain />} />
               <Route path="/registries" element={<Registries />} />
               <Route path="/inventory" element={<Inventory />} />

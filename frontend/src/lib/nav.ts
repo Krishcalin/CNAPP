@@ -5,7 +5,7 @@ import {
   Globe, Database, Container, BrainCircuit, UserRoundMinus, FolderKanban, Terminal, Radar,
   Server, ShieldUser, LayoutGrid, ClipboardCheck, AppWindow, Share2,
   Swords, ShieldHalf, ShieldPlus, Target, BadgeCheck, Crosshair, Cpu, Webhook, ListChecks,
-  GitMerge,
+  GitMerge, DatabaseZap,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -48,6 +48,10 @@ export const NAV_GROUPS: NavGroup[] = [
       // against it — alongside Compliance, which shows the shipped native/derived frameworks.
       { to: '/frameworks', label: 'Frameworks', icon: ListChecks },
       { to: '/supply-chain', label: 'Supply Chain', icon: PackageCheck },
+      // The vuln-matching feeds (CISA KEV / EPSS / OSV) that drive CVE enrichment for the
+      // whole estate, plus the opt-in live refresh. Platform-global, so it sits in GOVERN
+      // beside Supply Chain rather than under any one workspace's Identify screens.
+      { to: '/signatures', label: 'Signatures', icon: DatabaseZap },
       { to: '/coverage', label: 'Coverage', icon: ScanSearch },
     ],
   },
