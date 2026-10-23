@@ -396,7 +396,7 @@ FLOORS = {
     "test_vex_standalone.py": 12,
     "test_vulndb_api.py": 8,
     "test_vulndb_bundle.py": 7,
-    "test_vulndb_refresh.py": 15,
+    "test_vulndb_refresh.py": 16,
     "test_vulndb_verify.py": 7,
     "test_vulnfeed_fetch.py": 10,
     "test_wql.py": 22,

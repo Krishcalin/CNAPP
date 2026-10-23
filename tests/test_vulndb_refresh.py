@@ -205,6 +205,29 @@ def test_unknown_feed_is_rejected():
         r.refresh(only={"nope"})
 
 
+def test_failed_feed_refresh_does_not_erase_existing_data():
+    """A per-feed refresh that comes back EMPTY (a timeout, or NVD's intermittently-truncated
+    pages) must keep the data already held, not wipe it."""
+    r = R.VulnDbRefresher(fetcher=_fake_fetcher_feeds())
+    r.refresh()                                   # seed a good bundle
+    assert r.bundle_callable()["kev"] == ["CVE-KEV"]
+
+    def empty_fetch(sources=None, ecosystems=None, *, only=None, now=None):
+        feed = {"records": [], "epss": {}, "kev": [], "exploits": [], "nvd": {}, "cwe": {}}
+        import hashlib
+        data = json.dumps(feed, sort_keys=True).encode()
+        m = {"format_version": 1, "fetched_at_epoch": 1, "record_count": 0, "epss_count": 0,
+             "kev_count": 0, "nvd_count": 0, "cwe_count": 0, "exploit_count": 0,
+             "feed_bytes": len(data), "feed_sha256": hashlib.sha256(data).hexdigest(),
+             "fetched_feeds": ["kev"],
+             "sources": [{"name": "kev", "ok": False, "detail": "timed out", "bytes": 0}],
+             "any_source_failed": True}
+        return VF.FetchResult(feed=feed, manifest=m, sources=[])
+    r._fetch = empty_fetch
+    r.refresh(only={"kev"})                       # a FAILED kev refresh
+    assert r.bundle_callable()["kev"] == ["CVE-KEV"]   # preserved, not wiped
+
+
 def test_service_single_feed_refresh():
     r = R.VulnDbRefresher(fetcher=_fake_fetcher_feeds())
     svc = _service(vulndb_refresher=r)

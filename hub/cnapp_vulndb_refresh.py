@@ -186,38 +186,46 @@ class VulnDbRefresher:
 
     def _apply(self, result, want: Optional[set]) -> None:
         """Install a fetch result. A full fetch replaces the bundle; a per-feed fetch merges
-        the refreshed component(s) onto the current bundle and keeps the rest. Updates per-feed
-        metadata only for the feeds that were actually fetched."""
+        the refreshed component(s) onto the current bundle and keeps the rest.
+
+        NON-REGRESSIVE: a feed whose fetch came back EMPTY (a failure, a timeout, or a truncated
+        page - NVD's large pages do this intermittently) keeps the data already held rather than
+        erasing it. Only a feed that returned usable data replaces the current component and has
+        its per-feed metadata (count/freshness/provenance) refreshed."""
         manifest = dict(result.manifest or {})
         new = result.feed or {}
-        if want is None:
-            merged = new
-        else:
-            cur = self._current or {"records": [], "epss": {}, "kev": [], "exploits": [],
-                                    "nvd": {}, "cwe": {}}
-            merged = aws_vulndb.assemble(
-                new.get("records") if "osv" in want else cur.get("records", []),
-                new.get("epss") if "epss" in want else cur.get("epss", {}),
-                new.get("kev") if "kev" in want else cur.get("kev", []),
-                cur.get("exploits", []),
-                nvd=new.get("nvd") if "nvd" in want else cur.get("nvd", {}),
-                cwe=new.get("cwe") if "cwe" in want else cur.get("cwe", {}),
-            )
+        cur = self._current or {"records": [], "epss": {}, "kev": [], "exploits": [],
+                                "nvd": {}, "cwe": {}}
+        comp_key = {"osv": "records", "epss": "epss", "kev": "kev", "nvd": "nvd", "cwe": "cwe"}
+        applied: set = set()
+
+        def _pick(key):
+            ck = comp_key[key]
+            in_scope = (want is None) or (key in want)
+            nv = new.get(ck)
+            if in_scope and nv:                 # fetched something usable -> take it
+                applied.add(key)
+                return nv
+            return cur.get(ck)                  # not fetched, or empty/failed -> keep current
+
+        merged = aws_vulndb.assemble(
+            _pick("osv"), _pick("epss"), _pick("kev"), cur.get("exploits", []),
+            nvd=_pick("nvd"), cwe=_pick("cwe"))
         self._current = merged
         data = json.dumps(merged, sort_keys=True, separators=(",", ":"),
                           ensure_ascii=True).encode("utf-8")
         self._feed_sha256 = hashlib.sha256(data).hexdigest()
-        self._fetched_at = int(manifest.get("fetched_at_epoch") or self._clock())
+        self._fetched_at = int(manifest.get("fetched_at_epoch") or self._clock() or 0) \
+            if applied else (self._fetched_at or int(manifest.get("fetched_at_epoch") or self._clock()))
         self._sources_detail = list(manifest.get("sources", []))
         self._any_source_failed = bool(manifest.get("any_source_failed", False))
 
         by_name = {s.get("name"): s for s in manifest.get("sources", []) if isinstance(s, dict)}
-        touched = want if want is not None else set(aws_vulnfeed_fetch.LOGICAL_FEEDS)
-        for key in touched:
+        for key in applied:                     # refresh metadata ONLY for feeds that updated
             src = by_name.get(key, {})
             self._feeds[key] = {
                 "record_count": int(manifest.get(_COUNT_KEY[key], 0)),
-                "fetched_at_epoch": self._fetched_at,
+                "fetched_at_epoch": int(manifest.get("fetched_at_epoch") or self._clock()),
                 "provenance": "live",
                 "ok": bool(src.get("ok", True)),
                 "detail": src.get("detail", ""),

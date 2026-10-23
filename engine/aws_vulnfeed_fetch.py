@@ -58,9 +58,11 @@ MAX_META_BYTES = 128 * 1024 * 1024         # EPSS csv.gz / KEV json
 DEFAULT_TIMEOUT = 60.0
 MAX_NVD_PAGE_BYTES = 64 * 1024 * 1024       # one NVD CVE API 2.0 page (<=2000 CVEs)
 MAX_CWE_BYTES = 64 * 1024 * 1024            # the MITRE CWE catalogue .xml.zip
-NVD_PAGE_SIZE = 2000                        # the API 2.0 maximum results per page
+NVD_PAGE_SIZE = 500                         # small pages (~2-3 MB) finish within the timeout on a slow link
+NVD_TIMEOUT = 120.0                         # NVD pages get a longer read timeout than the default feed one
 NVD_WINDOW_DAYS = 30                        # "recent CVEs": the rolling lastModified window
 NVD_MAX_PAGES = 60                          # hard stop so a runaway total cannot loop forever
+NVD_PAGE_RETRIES = 4                         # per-page retries on a transient timeout / short read
 
 # The three public feeds the offline build-host script (scripts/build_vulndb_bundle.sh) curls.
 # Operators may override any URL via config/env (a self-hosted mirror); the HOST of whatever
@@ -164,9 +166,11 @@ def _iso_nvd(ts: float) -> str:
 
 def _fetch_nvd(srcs, stage, *, http_get, timeout, clock, results) -> dict:
     """Page the NVD CVE API 2.0 across the recent lastModified window into staged JSON pages,
-    then parse them. Fail-soft: a page error stops paging and keeps what was already fetched.
-    An ``apiKey`` lifts the request rate (50 vs 5 per 30s); without one the loop sleeps between
-    pages. Only ever runs in the REAL fetch_feed - tests inject a fetcher that replaces it."""
+    then parse them. Each page is retried a few times on a transient error (a timeout or a
+    short read on NVD's ~10 MB pages is common and usually clears on retry); only after the
+    retries are exhausted does paging stop, keeping what was already fetched. An ``apiKey``
+    lifts the request rate (50 vs 5 per 30s); without one the loop sleeps between pages. Only
+    ever runs in the REAL fetch_feed - tests inject a fetcher that replaces it."""
     import json as _json
     import time as _time
     end = clock()
@@ -175,6 +179,7 @@ def _fetch_nvd(srcs, stage, *, http_get, timeout, clock, results) -> dict:
     host = {_host(srcs.nvd_base)}
     nvd_dir = os.path.join(stage, "nvd")
     os.makedirs(nvd_dir, exist_ok=True)
+    pause = 0.7 if srcs.nvd_api_key else 6.5
     total_bytes = 0
     pages = 0
     start_index = 0
@@ -183,11 +188,18 @@ def _fetch_nvd(srcs, stage, *, http_get, timeout, clock, results) -> dict:
         url = (f"{srcs.nvd_base}?resultsPerPage={NVD_PAGE_SIZE}&startIndex={start_index}"
                f"&lastModStartDate={quote(_iso_nvd(start))}"
                f"&lastModEndDate={quote(_iso_nvd(end))}")
-        try:
-            blob = http_get(url, allowed_hosts=host, max_bytes=MAX_NVD_PAGE_BYTES,
-                            timeout=timeout, headers=headers)
-        except Exception as e:
-            err = str(e)[:200]
+        blob = None
+        for attempt in range(NVD_PAGE_RETRIES):
+            try:
+                blob = http_get(url, allowed_hosts=host, max_bytes=MAX_NVD_PAGE_BYTES,
+                                timeout=max(timeout, NVD_TIMEOUT), headers=headers)
+                err = ""
+                break
+            except Exception as e:               # timeout / short read / transient 5xx
+                err = str(e)[:200]
+                if attempt + 1 < NVD_PAGE_RETRIES:
+                    _time.sleep(pause)            # back off, then retry the SAME page
+        if blob is None:                          # the page failed every retry - stop, keep rest
             break
         with open(os.path.join(nvd_dir, f"nvd_{pages}.json"), "wb") as fh:
             fh.write(blob)
@@ -202,7 +214,7 @@ def _fetch_nvd(srcs, stage, *, http_get, timeout, clock, results) -> dict:
         start_index += got
         if got == 0 or start_index >= total:
             break
-        _time.sleep(0.7 if srcs.nvd_api_key else 6.5)   # rate limit between pages
+        _time.sleep(pause)                        # rate limit between pages
     nvd = aws_vulndb.load_nvd(nvd_dir)
     ok = (pages > 0) and not err
     detail = err or f"{len(nvd)} CVEs / {pages} page(s)"
