@@ -56,11 +56,15 @@ services:
       # Opt INTO the live "update signatures" fetch (CISA KEV / FIRST.org EPSS / OSV).
       # Public-data INGRESS over HTTPS behind the aws_vulnfeed_fetch SSRF/TLS/allowlist
       # guards; superadmin-gated. Off in the shipped product; enabled here for local use.
-      # The fetched DB lives in-memory only (no CNAPP_VULNDB_OUT), so a container recreate
-      # clears it until the next refresh — fine for a dev laptop.
       CNAPP_VULNDB_LIVE_FETCH: "1"
+      # Persist the live-fetched DB to a named volume so it SURVIVES a restart and the app
+      # warm-starts it on boot (otherwise the signature DB is in-memory only and a recreate
+      # clears it). This is the CNAPP_VULNDB_OUT knob this file's header documents.
+      CNAPP_VULNDB_OUT: /data/overwatch-vulndb.json
     ports:
       - "127.0.0.1:8080:8080"           # host-only; see header
+    volumes:
+      - overwatch-vulndb:/data
     depends_on:
       db:
         condition: service_healthy
@@ -86,6 +90,12 @@ services:
       # simply finds nothing due and logs a zero tick; it never invents work.
       CNAPP_SCANNER_ROLE_NAME: CnappScannerRole
       AWS_REGION: us-east-1
+      # Share the same persisted signature DB as the app so queued scans match on the fresh
+      # feeds (the app performs the refresh; the worker warm-starts the result read-only).
+      CNAPP_VULNDB_LIVE_FETCH: "1"
+      CNAPP_VULNDB_OUT: /data/overwatch-vulndb.json
+    volumes:
+      - overwatch-vulndb:/data
     depends_on:
       db:
         condition: service_healthy
@@ -93,3 +103,4 @@ services:
 
 volumes:
   overwatch-pgdata:
+  overwatch-vulndb:
