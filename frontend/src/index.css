@@ -1,29 +1,47 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* ── OverWatch design tokens — continuous with the shipped HTML report ──────── */
+/* ── OverWatch design tokens — ALIGNED WITH MONITORRISK ──────────────────────
+   The neutrals (canvas/panel/ink/line), the blue accent and the severity scale
+   are carried across VERBATIM from MonitorRisk's console
+   (SAP-S4HANA-RISE-Security-Scanner/frontend/src/index.css), so the two KIZEN
+   products read as one design system: the same cool near-black dark surface and
+   the same soft-grey light surface, the same #3b82f6 blue, the same rose/orange/
+   amber severity hues and #22c55e green.
+
+   WHAT STAYS OVERWATCH. The cyan→indigo gradient spine (`--grad*`, used by the
+   wordmark, the active-nav rail and the attack-path edges), the gold HotNews
+   accent (`--gold`) and the NIST CSF function hues are OverWatch's own identity
+   and are kept — alignment, not erasure. Theme mechanism is unchanged: `.dark`
+   is the override and the console follows the OS (lib/theme.ts), which is also
+   MonitorRisk's default.
+
+   SEVERITY SEMANTICS ARE PRESERVED. `--low` is OverWatch's GREEN "healthy / pass
+   / resolved" token (used across CopilotPanel, DriftCard, FindingDetail, format.ts),
+   so it is pointed at MonitorRisk's green (`--ok` = #22c55e), NOT MonitorRisk's
+   sky `--low`; `--info` takes that sky #38bdf8 for neutral/validating tones. */
 :root {
-  --canvas:#eef3fb; --canvas2:#e6edf8; --panel:#ffffff; --panel2:#f4f8fd;
-  --ink:#0f1b2d; --ink2:#41546e; --ink3:#7488a3; --line:#dbe6f3; --line2:#eaf0f8;
-  --accent:#1570ef; --accent2:#0b5cd6; --accentdim:#e4eefe;
+  --canvas:#e8ecf2; --canvas2:#e1e6ee; --panel:#f8fafc; --panel2:#eaeef5;
+  --ink:#1c2128; --ink2:#57606a; --ink3:#79828d; --line:#d3dbe5; --line2:#e3e8ef;
+  --accent:#3b82f6; --accent2:#2563eb; --accentdim:#dbeafe;
   --grad1:#38bdf8; --grad2:#60a5fa; --grad3:#6366f1;
   --gold:#e0a021; --goldbg:#fdf6e3;
-  --crit:#d92d20; --high:#e8590c; --med:#c47d04; --low:#0f9d58; --info:#1570ef;
-  --critbg:#fef3f2; --highbg:#fff4ed; --medbg:#fdf6e3; --lowbg:#ecfdf3; --infobg:#eff6ff;
+  --crit:#f43f5e; --high:#fb923c; --med:#eab308; --low:#22c55e; --info:#38bdf8;
+  --critbg:#fee7ea; --highbg:#fff1e6; --medbg:#fdf6df; --lowbg:#e7f8ee; --infobg:#e6f4fd;
   /* NIST CSF 2.0 function hues — vivid sidebar section headers, canonical palette
      (IDENTIFY blue, PROTECT purple, DETECT amber, RESPOND red, + GOVERN indigo).
-     Light-mode shades are darkened so they stay legible on the white panel. */
+     Light-mode shades are darkened so they stay legible on the light panel. */
   --csf-govern:#4f46e5; --csf-identify:#0284c7; --csf-protect:#9333ea; --csf-detect:#c47d04; --csf-respond:#d92d20;
 }
 .dark {
-  --canvas:#0a1120; --canvas2:#0d1526; --panel:#111c30; --panel2:#16243b;
-  --ink:#e8eef7; --ink2:#a7b6cc; --ink3:#6f819b; --line:#22334d; --line2:#1a2942;
-  --accent:#4a9bff; --accent2:#78b4ff; --accentdim:#12233d;
+  --canvas:#0b0f13; --canvas2:#0e141b; --panel:#161c24; --panel2:#1c242e;
+  --ink:#e6edf3; --ink2:#8b98a5; --ink3:#68737e; --line:#26313d; --line2:#1f2a36;
+  --accent:#3b82f6; --accent2:#60a5fa; --accentdim:#1e3a5f;
   --grad1:#38bdf8; --grad2:#60a5fa; --grad3:#818cf8;
   --gold:#f5b53d; --goldbg:#2a2313;
-  --crit:#f0776b; --high:#f39152; --med:#d9a84a; --low:#3fc07f; --info:#4a9bff;
-  --critbg:#2a1512; --highbg:#2a1c10; --medbg:#241f10; --lowbg:#0f2418; --infobg:#0f1f36;
-  /* Brighter CSF hues for the dark panel (#111c30) — same mapping as above. */
+  --crit:#f43f5e; --high:#fb923c; --med:#eab308; --low:#22c55e; --info:#38bdf8;
+  --critbg:#2a1216; --highbg:#2a1c10; --medbg:#241f10; --lowbg:#0f2418; --infobg:#0f1f2e;
+  /* Brighter CSF hues for the dark panel (#161c24) — same mapping as above. */
   --csf-govern:#8f9bff; --csf-identify:#38bdf8; --csf-protect:#c084fc; --csf-detect:#f5b53d; --csf-respond:#f0776b;
 }
 
