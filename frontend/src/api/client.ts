@@ -13,6 +13,7 @@ import type {
   RegistryRepo, RegistryImage, RegistryConnectorRow, OciImageRow,
   CopilotAnswer, BlastRadius, Project, ProjectDetail, ControlRow, OrgAttackPaths, MitreCoverage,
   EdrCoverage, OrgEdrCoverage, RuntimeIncident, IncidentDetail, DataInventory, OrgDataInventory, DataSharing, DataMovement, PolicyRow,
+  CiemView, OrgCiemView,
   Application, ApplicationInput, ScorecardPack, ExternalSurface, ImageAssurance, ThreatIntelView,
   SensorFleet, RemediationLedger, Remediation, BreakGlass, AdmissionLedger,
   AidrView, OrgAidr, CustomFramework, CustomFrameworkCompliance,
@@ -906,6 +907,23 @@ const dataApi = {
   },
 }
 
+// ── CIEM: effective permissions + right-sizing ────────────────────────────────
+const EMPTY_CIEM: CiemView = {
+  principals: [], basis: 'graph',
+  counts: { principals: 0, admin: 0, privesc: 0, wildcard: 0, with_unused: 0 },
+}
+const ciemApi = {
+  ciem: async (id: string): Promise<CiemView> => {
+    if (!SAMPLE) return get<CiemView>(`${API_BASE}/accounts/${id}/ciem`)
+    return get<CiemView>(`/sample/account_${id}_ciem.json`).catch(() => EMPTY_CIEM)
+  },
+  orgCiem: async (): Promise<OrgCiemView> => {
+    if (!SAMPLE) return get<OrgCiemView>(`${API_BASE}/org/ciem`)
+    return get<OrgCiemView>('/sample/ciem_org.json')
+      .catch(() => ({ principals: [], accounts: [], basis: 'graph' as const, counts: { principals: 0, privesc: 0, over_privileged: 0 } }))
+  },
+}
+
 // ── FR-2 registry + scorecards ───────────────────────────────────────────────
 // SAMPLE mode returns an EMPTY pack rather than fabricated applications. A demo
 // that invents owners and grades teaches the reader that the numbers are decor;
@@ -986,6 +1004,7 @@ export const api = {
   ...admissionApi,
   ...aidrApi,
   ...dataApi,
+  ...ciemApi,
   ...fr2Api,
   ...patchApi,
   copilot: (scope: string, question: string): Promise<CopilotAnswer> =>

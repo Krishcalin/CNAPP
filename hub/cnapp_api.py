@@ -1220,6 +1220,18 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
     def org_data_inventory(scope: Scope = Depends(require("auditor"))):
         return service.org_data_inventory(workspace_id=scope.workspace_id)
 
+    # ── CIEM: effective permissions + right-sizing ───────────────────────────────
+    @app.get("/accounts/{account_id}/ciem", dependencies=[Depends(account_gate("auditor"))])
+    def ciem(account_id: str):
+        c = service.ciem(account_id)
+        if c is None:
+            raise HTTPException(status_code=404, detail="no scan results for account")
+        return c
+
+    @app.get("/org/ciem")
+    def org_ciem(scope: Scope = Depends(require("auditor"))):
+        return service.org_ciem(workspace_id=scope.workspace_id)
+
     # ── DSPM: cross-account + public sensitive-data SHARING exposure ─────────────
     @app.get("/accounts/{account_id}/data/sharing", dependencies=[Depends(account_gate("auditor"))])
     def data_sharing(account_id: str):

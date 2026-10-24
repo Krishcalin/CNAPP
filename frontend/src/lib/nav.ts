@@ -5,7 +5,7 @@ import {
   Globe, Database, Container, BrainCircuit, UserRoundMinus, FolderKanban, Terminal, Radar,
   Server, ShieldUser, LayoutGrid, ClipboardCheck, AppWindow, Share2,
   Swords, ShieldHalf, ShieldPlus, Target, BadgeCheck, Crosshair, Cpu, Webhook, ListChecks,
-  GitMerge, DatabaseZap, Biohazard, GitPullRequest,
+  GitMerge, DatabaseZap, Biohazard, GitPullRequest, UserRoundCog,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -87,6 +87,9 @@ export const NAV_GROUPS: NavGroup[] = [
     color: 'var(--csf-protect)',
     items: [
       { to: '/identity', label: 'Identity', icon: KeyRound },
+      // CIEM: action-level effective permissions + least-privilege right-sizing, beside
+      // Identity (which shows graph-level capability) — the finer "who may do what" lens.
+      { to: '/effective-access', label: 'Effective Access', icon: UserRoundCog },
       { to: '/data', label: 'Data Security', icon: Database },
       // SSM Patch Manager compliance — CSF PR.PS-02 (software maintained commensurate with risk).
       { to: '/patch-management', label: 'Patch Management', icon: ShieldPlus },

@@ -1,0 +1,604 @@
+{
+  "principals": [
+    {
+      "arn": "arn:aws:iam::123456789012:role/admin-break-glass",
+      "name": "admin-break-glass",
+      "kind": "IAMRole",
+      "account": "123456789012",
+      "admin": true,
+      "privesc": true,
+      "privesc_conditioned": false,
+      "granted_services": [
+        "*"
+      ],
+      "effective_services": [
+        "*"
+      ],
+      "wildcard_services": [
+        "*"
+      ],
+      "reach": [
+        "s3:GetObject",
+        "s3:PutObject",
+        "dynamodb:GetItem",
+        "rds:DescribeDBInstances",
+        "kms:Decrypt",
+        "secretsmanager:GetSecretValue",
+        "ec2:RunInstances",
+        "ec2:ModifyInstanceAttribute",
+        "logs:DeleteLogGroup",
+        "cloudtrail:StopLogging"
+      ],
+      "used_services": null,
+      "unused_services": null,
+      "over_privilege": [
+        {
+          "id": "CIEM-ADMIN",
+          "severity": "CRITICAL",
+          "title": "Effective administrator access",
+          "detail": "A surviving Allow of \"*\" grants every action in the account."
+        },
+        {
+          "id": "CIEM-PRIVESC",
+          "severity": "HIGH",
+          "title": "Can escalate privileges",
+          "detail": "An escalation action survives the ceiling (keep)."
+        }
+      ],
+      "risk_score": 98,
+      "rightsize": {
+        "removable_services": [],
+        "keep_services": [],
+        "reduction_pct": 0,
+        "basis": "de-wildcard",
+        "policy": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "LeastPrivPlaceholder",
+              "Effect": "Allow",
+              "Action": [],
+              "Resource": []
+            }
+          ]
+        }
+      },
+      "basis": "statements"
+    },
+    {
+      "arn": "arn:aws:iam::123456789012:role/app-prod-role",
+      "name": "app-prod-role",
+      "kind": "IAMRole",
+      "account": "123456789012",
+      "admin": false,
+      "privesc": true,
+      "privesc_conditioned": false,
+      "granted_services": [
+        "dynamodb",
+        "ec2",
+        "iam",
+        "logs",
+        "s3"
+      ],
+      "effective_services": [
+        "dynamodb",
+        "ec2",
+        "iam",
+        "logs",
+        "s3"
+      ],
+      "wildcard_services": [
+        "ec2",
+        "s3"
+      ],
+      "reach": [
+        "s3:GetObject",
+        "s3:PutObject",
+        "dynamodb:GetItem",
+        "ec2:RunInstances",
+        "ec2:ModifyInstanceAttribute"
+      ],
+      "used_services": [
+        "dynamodb",
+        "logs",
+        "s3"
+      ],
+      "unused_services": [
+        "ec2",
+        "iam"
+      ],
+      "over_privilege": [
+        {
+          "id": "CIEM-PRIVESC",
+          "severity": "HIGH",
+          "title": "Can escalate privileges",
+          "detail": "An escalation action survives the ceiling (keep)."
+        },
+        {
+          "id": "CIEM-WILDCARD",
+          "severity": "HIGH",
+          "title": "Wildcard actions grant whole services",
+          "detail": "Uses Action \"*\" on 2 service(s): ec2, s3."
+        },
+        {
+          "id": "CIEM-UNUSED",
+          "severity": "MEDIUM",
+          "title": "Granted services never used",
+          "detail": "2 effective service(s) show no use in the access window: ec2, iam."
+        }
+      ],
+      "risk_score": 45,
+      "rightsize": {
+        "removable_services": [
+          "ec2",
+          "iam"
+        ],
+        "keep_services": [
+          "dynamodb",
+          "logs",
+          "s3"
+        ],
+        "reduction_pct": 40,
+        "basis": "usage",
+        "policy": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "LeastPrivDynamodb",
+              "Effect": "Allow",
+              "Action": [
+                "dynamodb:<SPECIFIC_ACTION>"
+              ],
+              "Resource": [
+                "<SPECIFIC_ARN>"
+              ]
+            },
+            {
+              "Sid": "LeastPrivLogs",
+              "Effect": "Allow",
+              "Action": [
+                "logs:<SPECIFIC_ACTION>"
+              ],
+              "Resource": [
+                "<SPECIFIC_ARN>"
+              ]
+            },
+            {
+              "Sid": "LeastPrivS3",
+              "Effect": "Allow",
+              "Action": [
+                "s3:<SPECIFIC_ACTION>"
+              ],
+              "Resource": [
+                "<SPECIFIC_ARN>"
+              ]
+            }
+          ]
+        }
+      },
+      "basis": "statements"
+    },
+    {
+      "arn": "arn:aws:iam::123456789012:role/ci-deployer",
+      "name": "ci-deployer",
+      "kind": "IAMRole",
+      "account": "123456789012",
+      "admin": false,
+      "privesc": true,
+      "privesc_conditioned": false,
+      "granted_services": [
+        "cloudformation",
+        "iam",
+        "s3"
+      ],
+      "effective_services": [
+        "cloudformation",
+        "iam",
+        "s3"
+      ],
+      "wildcard_services": [
+        "cloudformation",
+        "s3"
+      ],
+      "reach": [
+        "s3:GetObject"
+      ],
+      "used_services": [
+        "cloudformation",
+        "s3"
+      ],
+      "unused_services": [
+        "iam"
+      ],
+      "over_privilege": [
+        {
+          "id": "CIEM-PRIVESC",
+          "severity": "HIGH",
+          "title": "Can escalate privileges",
+          "detail": "An escalation action survives the ceiling (keep)."
+        },
+        {
+          "id": "CIEM-WILDCARD",
+          "severity": "HIGH",
+          "title": "Wildcard actions grant whole services",
+          "detail": "Uses Action \"*\" on 2 service(s): cloudformation, s3."
+        },
+        {
+          "id": "CIEM-UNUSED",
+          "severity": "MEDIUM",
+          "title": "Granted services never used",
+          "detail": "1 effective service(s) show no use in the access window: iam."
+        }
+      ],
+      "risk_score": 43,
+      "rightsize": {
+        "removable_services": [
+          "iam"
+        ],
+        "keep_services": [
+          "cloudformation",
+          "s3"
+        ],
+        "reduction_pct": 33,
+        "basis": "usage",
+        "policy": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "LeastPrivCloudformation",
+              "Effect": "Allow",
+              "Action": [
+                "cloudformation:<SPECIFIC_ACTION>"
+              ],
+              "Resource": [
+                "<SPECIFIC_ARN>"
+              ]
+            },
+            {
+              "Sid": "LeastPrivS3",
+              "Effect": "Allow",
+              "Action": [
+                "s3:<SPECIFIC_ACTION>"
+              ],
+              "Resource": [
+                "<SPECIFIC_ARN>"
+              ]
+            }
+          ]
+        }
+      },
+      "basis": "statements"
+    },
+    {
+      "arn": "arn:aws:iam::123456789012:role/lambda-fn-role",
+      "name": "lambda-fn-role",
+      "kind": "IAMRole",
+      "account": "123456789012",
+      "admin": false,
+      "privesc": true,
+      "privesc_conditioned": false,
+      "granted_services": [
+        "dynamodb",
+        "lambda",
+        "sts"
+      ],
+      "effective_services": [
+        "dynamodb",
+        "lambda",
+        "sts"
+      ],
+      "wildcard_services": [
+        "dynamodb",
+        "lambda"
+      ],
+      "reach": [
+        "dynamodb:GetItem"
+      ],
+      "used_services": [
+        "dynamodb",
+        "lambda"
+      ],
+      "unused_services": [
+        "sts"
+      ],
+      "over_privilege": [
+        {
+          "id": "CIEM-PRIVESC",
+          "severity": "HIGH",
+          "title": "Can escalate privileges",
+          "detail": "An escalation action survives the ceiling (keep)."
+        },
+        {
+          "id": "CIEM-WILDCARD",
+          "severity": "HIGH",
+          "title": "Wildcard actions grant whole services",
+          "detail": "Uses Action \"*\" on 2 service(s): dynamodb, lambda."
+        },
+        {
+          "id": "CIEM-UNUSED",
+          "severity": "MEDIUM",
+          "title": "Granted services never used",
+          "detail": "1 effective service(s) show no use in the access window: sts."
+        }
+      ],
+      "risk_score": 43,
+      "rightsize": {
+        "removable_services": [
+          "sts"
+        ],
+        "keep_services": [
+          "dynamodb",
+          "lambda"
+        ],
+        "reduction_pct": 33,
+        "basis": "usage",
+        "policy": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "LeastPrivDynamodb",
+              "Effect": "Allow",
+              "Action": [
+                "dynamodb:<SPECIFIC_ACTION>"
+              ],
+              "Resource": [
+                "<SPECIFIC_ARN>"
+              ]
+            },
+            {
+              "Sid": "LeastPrivLambda",
+              "Effect": "Allow",
+              "Action": [
+                "lambda:<SPECIFIC_ACTION>"
+              ],
+              "Resource": [
+                "<SPECIFIC_ARN>"
+              ]
+            }
+          ]
+        }
+      },
+      "basis": "statements"
+    },
+    {
+      "arn": "arn:aws:iam::123456789012:user/legacy-admin-user",
+      "name": "legacy-admin-user",
+      "kind": "IAMUser",
+      "account": "123456789012",
+      "admin": false,
+      "privesc": true,
+      "privesc_conditioned": false,
+      "granted_services": [
+        "iam",
+        "s3"
+      ],
+      "effective_services": [
+        "iam",
+        "s3"
+      ],
+      "wildcard_services": [
+        "s3"
+      ],
+      "reach": [
+        "s3:GetObject",
+        "s3:PutObject"
+      ],
+      "used_services": null,
+      "unused_services": null,
+      "over_privilege": [
+        {
+          "id": "CIEM-PRIVESC",
+          "severity": "HIGH",
+          "title": "Can escalate privileges",
+          "detail": "An escalation action survives the ceiling (keep)."
+        },
+        {
+          "id": "CIEM-WILDCARD",
+          "severity": "HIGH",
+          "title": "Wildcard actions grant whole services",
+          "detail": "Uses Action \"*\" on 1 service(s): s3."
+        }
+      ],
+      "risk_score": 38,
+      "rightsize": {
+        "removable_services": [
+          "s3"
+        ],
+        "keep_services": [
+          "iam",
+          "s3"
+        ],
+        "reduction_pct": 50,
+        "basis": "de-wildcard",
+        "policy": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "LeastPrivIam",
+              "Effect": "Allow",
+              "Action": [
+                "iam:<SPECIFIC_ACTION>"
+              ],
+              "Resource": [
+                "<SPECIFIC_ARN>"
+              ]
+            },
+            {
+              "Sid": "LeastPrivS3",
+              "Effect": "Allow",
+              "Action": [
+                "s3:<SPECIFIC_ACTION>"
+              ],
+              "Resource": [
+                "<SPECIFIC_ARN>"
+              ]
+            }
+          ]
+        }
+      },
+      "basis": "statements"
+    },
+    {
+      "arn": "arn:aws:iam::123456789012:role/oncall-role",
+      "name": "oncall-role",
+      "kind": "IAMRole",
+      "account": "123456789012",
+      "admin": false,
+      "privesc": true,
+      "privesc_conditioned": true,
+      "granted_services": [
+        "ec2",
+        "iam"
+      ],
+      "effective_services": [
+        "ec2",
+        "iam"
+      ],
+      "wildcard_services": [
+        "ec2"
+      ],
+      "reach": [
+        "ec2:RunInstances",
+        "ec2:ModifyInstanceAttribute"
+      ],
+      "used_services": [
+        "ec2"
+      ],
+      "unused_services": [
+        "iam"
+      ],
+      "over_privilege": [
+        {
+          "id": "CIEM-PRIVESC",
+          "severity": "HIGH",
+          "title": "Can escalate privileges",
+          "detail": "An escalation action survives the ceiling (conditioned)."
+        },
+        {
+          "id": "CIEM-WILDCARD",
+          "severity": "HIGH",
+          "title": "Wildcard actions grant whole services",
+          "detail": "Uses Action \"*\" on 1 service(s): ec2."
+        },
+        {
+          "id": "CIEM-UNUSED",
+          "severity": "MEDIUM",
+          "title": "Granted services never used",
+          "detail": "1 effective service(s) show no use in the access window: iam."
+        }
+      ],
+      "risk_score": 23,
+      "rightsize": {
+        "removable_services": [
+          "iam"
+        ],
+        "keep_services": [
+          "ec2"
+        ],
+        "reduction_pct": 50,
+        "basis": "usage",
+        "policy": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "LeastPrivEc2",
+              "Effect": "Allow",
+              "Action": [
+                "ec2:<SPECIFIC_ACTION>"
+              ],
+              "Resource": [
+                "<SPECIFIC_ARN>"
+              ]
+            }
+          ]
+        }
+      },
+      "basis": "statements"
+    },
+    {
+      "arn": "arn:aws:iam::123456789012:role/readonly-analyst",
+      "name": "readonly-analyst",
+      "kind": "IAMRole",
+      "account": "123456789012",
+      "admin": false,
+      "privesc": false,
+      "privesc_conditioned": false,
+      "granted_services": [
+        "dynamodb",
+        "logs",
+        "s3"
+      ],
+      "effective_services": [
+        "dynamodb",
+        "logs",
+        "s3"
+      ],
+      "wildcard_services": [],
+      "reach": [
+        "s3:GetObject",
+        "dynamodb:GetItem"
+      ],
+      "used_services": [
+        "dynamodb",
+        "s3"
+      ],
+      "unused_services": [
+        "logs"
+      ],
+      "over_privilege": [
+        {
+          "id": "CIEM-UNUSED",
+          "severity": "MEDIUM",
+          "title": "Granted services never used",
+          "detail": "1 effective service(s) show no use in the access window: logs."
+        }
+      ],
+      "risk_score": 2,
+      "rightsize": {
+        "removable_services": [
+          "logs"
+        ],
+        "keep_services": [
+          "dynamodb",
+          "s3"
+        ],
+        "reduction_pct": 33,
+        "basis": "usage",
+        "policy": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "LeastPrivDynamodb",
+              "Effect": "Allow",
+              "Action": [
+                "dynamodb:<SPECIFIC_ACTION>"
+              ],
+              "Resource": [
+                "<SPECIFIC_ARN>"
+              ]
+            },
+            {
+              "Sid": "LeastPrivS3",
+              "Effect": "Allow",
+              "Action": [
+                "s3:<SPECIFIC_ACTION>"
+              ],
+              "Resource": [
+                "<SPECIFIC_ARN>"
+              ]
+            }
+          ]
+        }
+      },
+      "basis": "statements"
+    }
+  ],
+  "counts": {
+    "principals": 7,
+    "admin": 1,
+    "privesc": 6,
+    "wildcard": 6,
+    "with_unused": 5
+  },
+  "basis": "statements"
+}

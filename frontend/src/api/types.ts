@@ -868,6 +868,52 @@ export interface OrgDataInventory {
   accounts: { account: string; total: number; exposed: number; unencrypted: number; gap_count: number }[]
 }
 
+// CIEM — effective-permissions + right-sizing. One schema, two bases: 'statements'
+// (sample / deep IAM-policy analysis — carries the effective action set, wildcard
+// detection, unused services and a generated least-privilege policy) and 'graph'
+// (live read over the stored graph — escalation / crown-read / assume signals, no
+// raw policy, so the action-level fields are empty and rightsize.policy is null).
+export interface CiemFinding { id: string; severity: string; title: string; detail: string }
+export interface CiemRightsize {
+  removable_services: string[]
+  keep_services: string[]
+  reduction_pct: number
+  basis: 'usage' | 'de-wildcard' | 'graph'
+  policy: unknown | null          // IAM policy JSON (statements basis) or null (graph basis)
+  advice?: string                 // graph basis: the recommended action in words
+}
+export interface CiemPrincipal {
+  arn: string
+  name: string
+  kind: 'IAMRole' | 'IAMUser'
+  account: string
+  admin: boolean
+  privesc: boolean
+  privesc_conditioned: boolean
+  granted_services: string[]
+  effective_services: string[]
+  wildcard_services: string[]
+  reach: string[]
+  used_services: string[] | null
+  unused_services: string[] | null
+  over_privilege: CiemFinding[]
+  risk_score: number
+  rightsize: CiemRightsize
+  basis: 'statements' | 'graph'
+  signals?: { crown_reads: number; assumable: number; privesc_rules: string[] }
+}
+export interface CiemView {
+  principals: CiemPrincipal[]
+  counts: { principals: number; admin: number; privesc: number; wildcard: number; with_unused: number }
+  basis: 'statements' | 'graph'
+}
+export interface OrgCiemView {
+  principals: CiemPrincipal[]
+  accounts: { account: string; principals: number; admin: number; privesc: number; wildcard: number; with_unused: number }[]
+  counts: { principals: number; privesc: number; over_privileged: number }
+  basis: 'statements' | 'graph'
+}
+
 // Controls — saved-WQL-query-as-Control (GET /controls). A config-driven saved query that
 // overlays a display-only WARN finding when it matches; the roll-up says how many nodes it
 // matches across active accounts (status WARN when >0, else PASS — the control is satisfied).

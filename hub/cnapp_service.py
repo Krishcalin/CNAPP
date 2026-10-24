@@ -45,6 +45,7 @@ from engine import aws_cdr
 from engine import aws_cdr_incident
 from engine import aws_dataflow
 from engine import aws_dspm
+from engine import aws_ciem
 from engine import aws_dspm_content
 from engine import aws_dspm_sharing
 from engine import aws_aidr_lane
@@ -3101,6 +3102,48 @@ class PlatformService:
                              "gap_count": len(inv["classification_gaps"])})
         return {"overall": {"total": tot, "exposed": exposed, "unencrypted": unenc},
                 "by_type": by_type, "accounts": accounts}
+
+    # ── CIEM: effective permissions + right-sizing (read-time over the stored graph) ──
+    def ciem(self, account_id: str) -> Optional[dict]:
+        """Per-principal effective-permissions CIEM for an account: each IAM principal with
+        its escalation / crown-data-read / assume signals, an over-privilege score, the
+        findings, and a right-sizing recommendation — worst first, with estate counts. None
+        when there is no scan (→404). Read-only over the stored graph (the escalation / assume
+        / CAN_READ_DATA edges the scanner already ceiling-refined via aws_effperm); reuses
+        aws_correlate.crown_nodes UNCHANGED. The graph carries no raw policy statements, so
+        records are tagged basis='graph' — the statement-level action set + concrete
+        least-privilege policy is produced by aws_ciem.summarize in sample / deep mode."""
+        gd = self.get_graph(account_id)
+        if gd is None:
+            return None
+        g = aws_graph.SecurityGraph.from_dict(gd)
+        return aws_ciem.summarize_graph(g, account=account_id)
+
+    def org_ciem(self, *, workspace_id: Optional[str] = None) -> dict:
+        """Org-wide CIEM roll-up: over-privileged principals across every active account,
+        each tagged, worst first, with estate counts (the portfolio least-privilege view)."""
+        principals: List[dict] = []
+        n_priv = 0
+        accounts: List[dict] = []
+        for a in self.registry.list_accounts(onboarding_status="active",
+                                              workspace_id=self._scoped_ws(workspace_id)):
+            c = self.ciem(a["account_id"])
+            if c is None:
+                continue
+            for p in c["principals"]:
+                principals.append({**p, "account": a["account_id"]})
+            n_priv += c["counts"]["privesc"]
+            accounts.append({"account": a["account_id"], **c["counts"]})
+        principals.sort(key=lambda p: (-p["risk_score"], str(p.get("name") or "")))
+        return {
+            "principals": principals, "accounts": accounts,
+            "counts": {
+                "principals": len(principals),
+                "privesc": n_priv,
+                "over_privileged": sum(1 for p in principals if p["risk_score"] >= 40),
+            },
+            "basis": "graph",
+        }
 
     # ── DSPM sharing exposure: cross-account + public sensitive-data access ──────
     def data_sharing(self, account_id: str) -> Optional[dict]:
