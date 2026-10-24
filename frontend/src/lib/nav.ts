@@ -5,7 +5,7 @@ import {
   Globe, Database, Container, BrainCircuit, UserRoundMinus, FolderKanban, Terminal, Radar,
   Server, ShieldUser, LayoutGrid, ClipboardCheck, AppWindow, Share2,
   Swords, ShieldHalf, ShieldPlus, Target, BadgeCheck, Crosshair, Cpu, Webhook, ListChecks,
-  GitMerge, DatabaseZap,
+  GitMerge, DatabaseZap, Biohazard,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -62,6 +62,7 @@ export const NAV_GROUPS: NavGroup[] = [
     color: 'var(--csf-identify)',
     items: [
       { to: '/attack-paths', label: 'Attack Paths', icon: Waypoints, hero: true },
+      { to: '/toxic-risks', label: 'Toxic Risks', icon: Biohazard },
       // The outside-in companion to Attack Paths: every internet-facing asset and
       // which of them anchor a config-validated exploit path (EASM).
       { to: '/attack-surface', label: 'Attack Surface', icon: Target },

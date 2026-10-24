@@ -1,0 +1,106 @@
+import { describe, it, expect } from 'vitest'
+import { toxicRisks, pathFactors, toxicTier } from './toxic'
+import type { AttackPath } from '../api/types'
+
+function path(over: Partial<AttackPath>): AttackPath {
+  return {
+    entry: 'i-entry', terminal: 'db-crown', terminal_kind: 'data',
+    nodes: ['i-entry', 'db-crown'], edges: [], score: 50, severity: 'HIGH',
+    conditioned: false, vuln_pivot: false, kev: false, active_threat: false,
+    direct_public_crown: false, hard_floor_applied: false, factors: {},
+    driving_findings: [], rationale: 'r', ...over,
+  }
+}
+
+describe('pathFactors', () => {
+  it('maps each toxic property to its model field', () => {
+    const f = pathFactors(path({
+      direct_public_crown: true, kev: true, terminal_kind: 'data', conditioned: false,
+    }))
+    expect(f).toEqual({
+      exposed: true, exploitable: true, sensitiveData: true, privilege: false, reachable: true,
+    })
+  })
+  it('treats a conditioned path as not-confirmed-reachable, and admin as privilege', () => {
+    const f = pathFactors(path({ terminal_kind: 'admin', conditioned: true, vuln_pivot: true }))
+    expect(f.privilege).toBe(true)
+    expect(f.sensitiveData).toBe(false)
+    expect(f.reachable).toBe(false)
+    expect(f.exploitable).toBe(true)   // vuln_pivot counts
+  })
+})
+
+describe('toxicRisks', () => {
+  it('unions factors across a resource’s paths — data+admin needs two paths', () => {
+    const paths = [
+      path({ entry: 'i-1', terminal: 'db', terminal_kind: 'data', direct_public_crown: true,
+             kev: true, conditioned: false, score: 80 }),
+      path({ entry: 'i-1', terminal: 'role-admin', terminal_kind: 'admin', conditioned: false, score: 60 }),
+    ]
+    const { risks } = toxicRisks(paths)
+    expect(risks).toHaveLength(1)
+    const r = risks[0]
+    expect(r.factorCount).toBe(5)                // exposed+exploitable+data+admin+reachable
+    expect(r.factors).toEqual({
+      exposed: true, exploitable: true, sensitiveData: true, privilege: true, reachable: true })
+    expect(r.score).toBe(80)                     // worst path score
+    expect(r.pathCount).toBe(2)
+    expect(r.dataPaths).toBe(1)
+    expect(r.adminPaths).toBe(1)
+    expect(r.kev).toBe(true)
+  })
+
+  it('drops resources that stack fewer than minFactors', () => {
+    // one plain data path, nothing else toxic -> only {sensitiveData, reachable} = 2
+    const paths = [path({ entry: 'i-weak', terminal_kind: 'data', conditioned: false })]
+    expect(toxicRisks(paths, { minFactors: 3 }).risks).toHaveLength(0)
+    expect(toxicRisks(paths, { minFactors: 2 }).risks).toHaveLength(1)
+  })
+
+  it('ranks by factor count, then score', () => {
+    const paths = [
+      // resource A: 3 factors, score 40
+      path({ entry: 'A', terminal_kind: 'data', kev: true, conditioned: false, score: 40 }),
+      // resource B: 2 factors, score 95
+      path({ entry: 'B', terminal_kind: 'data', conditioned: false, score: 95 }),
+      // resource C: 3 factors, score 70
+      path({ entry: 'C', terminal_kind: 'data', kev: true, conditioned: false, score: 70 }),
+    ]
+    const ids = toxicRisks(paths, { minFactors: 2 }).risks.map((r) => r.resource)
+    expect(ids).toEqual(['C', 'A', 'B'])   // 3-factor (C>A by score) before 2-factor (B)
+  })
+
+  it('keys resources by account so the same entry in two accounts stays separate', () => {
+    const paths = [
+      path({ entry: 'i-x', account: 'acct-1', kev: true, conditioned: false }),
+      path({ entry: 'i-x', account: 'acct-2', kev: true, conditioned: false }),
+    ]
+    expect(toxicRisks(paths, { minFactors: 2 }).risks).toHaveLength(2)
+  })
+
+  it('counts the crown jewels and exposed-to-data combinations', () => {
+    const paths = [
+      path({ entry: 'A', terminal_kind: 'data', direct_public_crown: true, kev: true, conditioned: false }),
+      path({ entry: 'A', terminal_kind: 'admin', conditioned: false }),  // -> A is 5/5
+      path({ entry: 'B', terminal_kind: 'data', direct_public_crown: true, conditioned: false }), // exposed+data+reachable
+    ]
+    const { counts } = toxicRisks(paths, { minFactors: 2 })
+    expect(counts.total).toBe(2)
+    expect(counts.five).toBe(1)
+    expect(counts.exposedToData).toBe(2)
+  })
+
+  it('is empty and safe on no paths', () => {
+    expect(toxicRisks([]).risks).toEqual([])
+    expect(toxicRisks(undefined as unknown as AttackPath[]).counts.total).toBe(0)
+  })
+})
+
+describe('toxicTier', () => {
+  it('escalates with the factor count', () => {
+    expect(toxicTier(5).label).toBe('Crown jewel')
+    expect(toxicTier(4).sev).toBe('CRITICAL')
+    expect(toxicTier(3).label).toBe('Toxic combination')
+    expect(toxicTier(2).sev).toBe('MEDIUM')
+  })
+})
