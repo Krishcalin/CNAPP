@@ -123,6 +123,8 @@ const DECLARED = new Set([
   // never matches the literal pattern this ratchet scans for.
   'lib/policy.ts',
   'lib/reports.ts',
+  'lib/iacscan.ts',
+  'lib/remediationloop.ts',
   'routes/Findings.tsx',
   'routes/Overview.tsx',
   'routes/AttackPaths.tsx',

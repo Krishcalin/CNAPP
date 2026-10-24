@@ -8,6 +8,7 @@ import { AppShell } from './components/AppShell'
 import { Overview } from './routes/Overview'
 import { AttackPaths } from './routes/AttackPaths'
 import { ToxicRisks } from './routes/ToxicRisks'
+import { IaCScan } from './routes/IaCScan'
 import { AttackSurface } from './routes/AttackSurface'
 import { ImageAssurance } from './routes/ImageAssurance'
 import { ThreatIntel } from './routes/ThreatIntel'
@@ -62,6 +63,7 @@ export default function App() {
               <Route path="/" element={<Overview />} />
               <Route path="/attack-paths" element={<AttackPaths />} />
             <Route path="/toxic-risks" element={<ToxicRisks />} />
+            <Route path="/iac-scan" element={<IaCScan />} />
               <Route path="/attack-surface" element={<AttackSurface />} />
               <Route path="/image-assurance" element={<ImageAssurance />} />
               <Route path="/threat-intel" element={<ThreatIntel />} />

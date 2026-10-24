@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Wrench, Scissors, Star, ShieldCheck, Play, Undo2, PlusCircle, Lock } from 'lucide-react'
+import { Wrench, Scissors, Star, ShieldCheck, Play, Undo2, PlusCircle, Lock,
+  FileCode2, Clock, UserRound, Copy, Check, Ticket, ChevronDown } from 'lucide-react'
 import { useScope } from '../state/scope'
 import { useFetch } from '../lib/useFetch'
 import { api } from '../api/client'
@@ -7,7 +8,83 @@ import { Card, Loader, ErrorNote, Empty, Chip, CopyField } from '../components/u
 import { SeverityChip } from '../components/paths'
 import { FindingDetail } from '../components/FindingDetail'
 import { useDeepLinkPanel } from '../lib/deeplink'
+import { ownerFor, slaFor, iacFor, ticketFor, type Sla } from '../lib/remediationloop'
 import type { ChokePoint, FindingCatalogEntry, Remediation as Remed } from '../api/types'
+
+// ── the remediation-loop furniture: owner, SLA, IaC fix, filable ticket ───────
+const SLA_TONE: Record<Sla['state'], { fg: string; bg: string }> = {
+  policy: { fg: 'var(--ink2)', bg: 'var(--panel2)' },
+  within: { fg: 'var(--low)', bg: 'var(--lowbg)' },
+  due_soon: { fg: 'var(--high)', bg: 'var(--highbg)' },
+  overdue: { fg: 'var(--crit)', bg: 'var(--critbg)' },
+}
+function SlaChip({ sla }: { sla: Sla }) {
+  const t = SLA_TONE[sla.state]
+  const label = sla.state === 'policy'
+    ? `SLA ${sla.windowLabel}`
+    : sla.state === 'overdue'
+      ? `overdue ${Math.round(-sla.remainingHours! / 24)}d`
+      : sla.state === 'due_soon'
+        ? `due in ${Math.max(0, Math.round(sla.remainingHours! / 24))}d`
+        : `${Math.round(sla.remainingHours! / 24)}d left`
+  return (
+    <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-bold" style={{ color: t.fg, background: t.bg }}
+      title={`Remediation SLA for this severity: ${sla.windowLabel}`}>
+      <Clock size={10} /> {label}
+    </span>
+  )
+}
+function OwnerChip({ e }: { e: Pick<FindingCatalogEntry, 'account' | 'section'> }) {
+  const o = ownerFor(e)
+  return (
+    <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold border border-line" style={{ color: 'var(--ink2)' }}
+      title={`Owner derived from the ${o.basis}: ${o.owner}`}>
+      <UserRound size={10} /> {o.team}
+    </span>
+  )
+}
+function CopyBtn({ text, label }: { text: string; label: string }) {
+  const [ok, setOk] = useState(false)
+  return (
+    <button
+      onClick={async () => { try { await navigator.clipboard.writeText(text); setOk(true); setTimeout(() => setOk(false), 1500) } catch { /* clipboard blocked */ } }}
+      className="inline-flex items-center gap-1 rounded-lg border border-line px-2 py-1 text-[11px] font-semibold text-ink2 hover:bg-panel2">
+      {ok ? <Check size={11} style={{ color: 'var(--low)' }} /> : <Copy size={11} />} {ok ? 'Copied' : label}
+    </button>
+  )
+}
+// Per-finding: the IaC fix + the filable ticket, expandable.
+function FixPlan({ e }: { e: FindingCatalogEntry }) {
+  const [open, setOpen] = useState(false)
+  const iac = iacFor(e)
+  const ticket = ticketFor(e)
+  return (
+    <div className="mt-2">
+      <button onClick={() => setOpen((v) => !v)}
+        className="inline-flex items-center gap-1 text-[11px] font-semibold text-accent">
+        <ChevronDown size={12} className={open ? 'rotate-180 transition-transform' : 'transition-transform'} />
+        {open ? 'Hide' : 'Terraform fix & ticket'}
+      </button>
+      {open && (
+        <div className="mt-2 flex flex-col gap-2">
+          <div className="flex items-center gap-2">
+            <FileCode2 size={12} className="text-ink3" />
+            <span className="text-[11px] font-semibold text-ink2">{iac.title}</span>
+            {!iac.derived && <Chip mono>manual</Chip>}
+            <span className="ml-auto"><CopyBtn text={iac.code} label="Copy HCL" /></span>
+          </div>
+          <pre className="rounded-lg border border-line bg-panel2 p-3 text-[11px] leading-relaxed overflow-x-auto"
+            style={{ color: 'var(--ink2)' }}><code>{iac.code}</code></pre>
+          <div className="flex items-center gap-2">
+            <Ticket size={12} className="text-ink3" />
+            <span className="text-[11px] text-ink3">File as a {ticket.system === 'jira' ? 'Jira' : 'ServiceNow'} work item — owner {ownerFor(e).team}, SLA {slaFor(e.severity).windowLabel}</span>
+            <span className="ml-auto"><CopyBtn text={`${ticket.title}\n\n${ticket.body}`} label="Copy ticket" /></span>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
 
 const firstSentence = (s: string) => { const m = (s || '').match(/^.*?[.](?:\s|$)/); return m ? m[0].trim() : s }
 
@@ -76,6 +153,10 @@ function WriteModeLedger({ scope }: { scope: string }) {
                   {r.severity && <SeverityChip sev={r.severity} />}
                   <span className="font-mono text-sm font-bold text-ink">{r.check_id}</span>
                   <Chip mono>{r.fix_key}</Chip>
+                  <OwnerChip e={{ account: r.account, section: r.check_id ?? '' }} />
+                  {r.status !== 'applied' && r.status !== 'reverted' && (
+                    <SlaChip sla={slaFor(r.severity ?? 'MEDIUM', r.proposed_epoch)} />
+                  )}
                   <span className="font-mono text-[11px] text-ink3 truncate flex-1 min-w-0">{r.resource}</span>
                 </div>
                 {r.approver && (
@@ -206,15 +287,18 @@ export function Remediation() {
         <div className="flex flex-col gap-2">
           {fixable.map((e, i) => (
             <Card key={`${e.account ?? ''}${e.check_id}${i}`} className="p-4">
-              <div className="flex items-center gap-2 mb-2.5">
+              <div className="flex items-center gap-2 mb-2 flex-wrap">
                 <SeverityChip sev={e.severity} />
                 <span className="font-mono text-sm font-bold text-ink">{e.check_id}</span>
                 <span className="hidden sm:inline"><Chip>{e.section}</Chip></span>
-                <span className="text-xs text-ink3 flex-1 min-w-0 truncate hidden md:block">{firstSentence(e.risk)}</span>
+                <OwnerChip e={e} />
+                <SlaChip sla={slaFor(e.severity)} />
                 {e.account && <span className="font-mono text-[11px] text-ink3 hidden lg:block">{e.account}</span>}
-                <button onClick={() => setOpenId(e.check_id)} className="text-xs font-semibold text-accent shrink-0 ml-auto md:ml-0">Full remediation →</button>
+                <button onClick={() => setOpenId(e.check_id)} className="text-xs font-semibold text-accent shrink-0 ml-auto">Full remediation →</button>
               </div>
+              <span className="text-xs text-ink3 block mb-2 truncate">{firstSentence(e.risk)}</span>
               <CopyField text={e.remediation_cmd} dataTour={i === 0 ? 'copy-fix' : undefined} />
+              <FixPlan e={e} />
             </Card>
           ))}
         </div>
