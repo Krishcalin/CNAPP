@@ -24,6 +24,7 @@ import { CloudAccounts } from './routes/CloudAccounts'
 import { Inventory } from './routes/Inventory'
 import { Identity } from './routes/Identity'
 import { Ciem } from './routes/Ciem'
+import { CodeFixes } from './routes/CodeFixes'
 import { Compliance, FrameworkDetail } from './routes/Compliance'
 import { CustomFrameworks } from './routes/CustomFrameworks'
 import { Remediation } from './routes/Remediation'
@@ -84,6 +85,7 @@ export default function App() {
               <Route path="/compliance/framework/:id" element={<FrameworkDetail />} />
               <Route path="/frameworks" element={<CustomFrameworks />} />
               <Route path="/remediation" element={<Remediation />} />
+              <Route path="/code-fixes" element={<CodeFixes />} />
               <Route path="/reports" element={<Reports />} />
               <Route path="/accounts" element={<CloudAccounts />} />
               <Route path="/coverage" element={<Coverage />} />

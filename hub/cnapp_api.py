@@ -365,6 +365,12 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
         """Attributed, justified, time-boxed approval for a cloud write (break-glass shape)."""
         break_glass: dict                            # {actor, justification>=20, expires_epoch, ticket}
 
+    class IacSourceReq(BaseModel):
+        """The provisioning repo's IaC, connected so code-remediation can patch source."""
+        repo: str                                    # e.g. "acme/infra" (display + PR target)
+        ref: str = "main"                            # base branch PRs open against
+        files: dict = {}                             # repo-relative path -> file text
+
     class AdmissionWebhookEntitlementReq(BaseModel):
         enabled: bool
 
@@ -1157,6 +1163,28 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
             return service.set_remediation_write_entitlement(workspace_id, body.enabled)
         except RuntimeError as e:
             raise HTTPException(status_code=503, detail=str(e))
+
+    # ── closed-loop code-to-cloud remediation (PR against the provisioning repo) ──
+    @app.post("/accounts/{account_id}/iac-source", dependencies=[Depends(account_gate("analyst"))])
+    def connect_iac_source(account_id: str, body: IacSourceReq):
+        r = service.connect_iac_source(account_id, repo=body.repo, ref=body.ref, files=body.files)
+        if r is None:
+            raise HTTPException(status_code=404, detail="no scan results for account")
+        return r
+
+    @app.get("/accounts/{account_id}/code-remediations",
+             dependencies=[Depends(account_gate("auditor"))])
+    def code_remediations(account_id: str):
+        out = service.code_remediations(account_id)
+        if out is None:
+            raise HTTPException(status_code=404, detail="no scan results for account")
+        return out
+
+    @app.post("/accounts/{account_id}/code-remediations/{proposal_id}/pr")
+    def open_code_remediation_pr(account_id: str, proposal_id: str,
+                                 scope: Scope = Depends(account_gate("admin"))):
+        return _remediation_write(lambda: service.open_code_remediation_pr(
+            account_id, proposal_id, workspace_id=scope.workspace_id))
 
     # ── K8s admission webhook (opt-in in-cluster component; P2 #3) ──────────────
     @app.post("/clusters/{cluster}/admission/review")

@@ -914,6 +914,59 @@ export interface OrgCiemView {
   basis: 'statements' | 'graph'
 }
 
+// Closed-loop code-to-cloud remediation — a cloud finding mapped back to the IaC
+// that provisioned the resource, with a synthesized source diff and a ready-to-open
+// pull request. deliverable=true means a real diff was produced; otherwise `reason`
+// says why (no repo connected, resource unmatched, or an advisory-only control).
+export interface CodeProvenance {
+  repo: string
+  ref: string
+  resource: string
+  file: string
+  line: number
+  iac_kind: string
+  resource_type: string
+  logical_id: string
+  confidence: 'high' | 'medium' | 'low'
+  evidence: string
+}
+export interface CodePatch {
+  path: string
+  language: string
+  diff: string
+  applied: boolean
+  reason: string
+}
+export interface CodePr {
+  branch: string
+  base: string
+  title: string
+  body: string
+  labels: string[]
+}
+export interface CodeRemediationProposal {
+  proposal_id: string
+  check_id: string
+  section: string
+  severity: string
+  resource: string
+  fix_key: string
+  title: string
+  deliverable: boolean
+  reason: string
+  provenance: CodeProvenance | null
+  patch: CodePatch | null
+  pr: CodePr | null
+}
+export interface CodeRemediationView {
+  proposals: CodeRemediationProposal[]
+  counts: { findings: number; deliverable: number; unmatched: number; advisory: number }
+  repo: string
+  ref: string
+  iac_connected: boolean
+  vcs_opener_wired: boolean
+}
+
 // Controls — saved-WQL-query-as-Control (GET /controls). A config-driven saved query that
 // overlays a display-only WARN finding when it matches; the roll-up says how many nodes it
 // matches across active accounts (status WARN when >0, else PASS — the control is satisfied).

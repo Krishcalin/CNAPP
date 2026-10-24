@@ -13,7 +13,7 @@ import type {
   RegistryRepo, RegistryImage, RegistryConnectorRow, OciImageRow,
   CopilotAnswer, BlastRadius, Project, ProjectDetail, ControlRow, OrgAttackPaths, MitreCoverage,
   EdrCoverage, OrgEdrCoverage, RuntimeIncident, IncidentDetail, DataInventory, OrgDataInventory, DataSharing, DataMovement, PolicyRow,
-  CiemView, OrgCiemView,
+  CiemView, OrgCiemView, CodeRemediationView,
   Application, ApplicationInput, ScorecardPack, ExternalSurface, ImageAssurance, ThreatIntelView,
   SensorFleet, RemediationLedger, Remediation, BreakGlass, AdmissionLedger,
   AidrView, OrgAidr, CustomFramework, CustomFrameworkCompliance,
@@ -924,6 +924,24 @@ const ciemApi = {
   },
 }
 
+// ── closed-loop code-to-cloud remediation ─────────────────────────────────────
+const EMPTY_CODE: CodeRemediationView = {
+  proposals: [], counts: { findings: 0, deliverable: 0, unmatched: 0, advisory: 0 },
+  repo: '', ref: 'main', iac_connected: false, vcs_opener_wired: false,
+}
+const codeApi = {
+  codeRemediations: async (id: string): Promise<CodeRemediationView> => {
+    if (!SAMPLE) return get<CodeRemediationView>(`${API_BASE}/accounts/${id}/code-remediations`)
+    return get<CodeRemediationView>(`/sample/account_${id}_code_remediations.json`).catch(() => EMPTY_CODE)
+  },
+  // Opening the PR is a live, opt-in write (off by default). Sample mode has no hub
+  // to open against, so it reports the would-open intent rather than faking a URL.
+  openCodeRemediationPr: async (id: string, proposalId: string): Promise<unknown> => {
+    if (SAMPLE) return Promise.resolve({ status: 'sample', detail: 'Opening a PR is a live-mode, opt-in action.' })
+    return post<unknown>(`/accounts/${id}/code-remediations/${encodeURIComponent(proposalId)}/pr`, {})
+  },
+}
+
 // ── FR-2 registry + scorecards ───────────────────────────────────────────────
 // SAMPLE mode returns an EMPTY pack rather than fabricated applications. A demo
 // that invents owners and grades teaches the reader that the numbers are decor;
@@ -1005,6 +1023,7 @@ export const api = {
   ...aidrApi,
   ...dataApi,
   ...ciemApi,
+  ...codeApi,
   ...fr2Api,
   ...patchApi,
   copilot: (scope: string, question: string): Promise<CopilotAnswer> =>

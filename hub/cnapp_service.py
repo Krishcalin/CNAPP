@@ -46,6 +46,7 @@ from engine import aws_cdr_incident
 from engine import aws_dataflow
 from engine import aws_dspm
 from engine import aws_ciem
+from engine import aws_pr_remediation
 from engine import aws_dspm_content
 from engine import aws_dspm_sharing
 from engine import aws_aidr_lane
@@ -290,6 +291,7 @@ class PlatformService:
                  marketplace_product_code: str = "",
                  marketplace_client: Optional[Callable] = None,
                  remediation_executor: Optional[Callable] = None,
+                 vcs_pr_opener: Optional[Callable] = None,
                  clock: Callable[[], int] = None):
         import time
         # Optional grounded-copilot LLM seam (system, question, context) -> str. None (default)
@@ -342,6 +344,13 @@ class PlatformService:
         # an executor rather than silently reporting success). Signature:
         #   executor(spec: dict, *, dry_run: bool) -> {ok, detail, revert, error}
         self.remediation_executor = remediation_executor
+        # ── code-to-cloud PR opener seam (closed-loop source remediation) ─────
+        # Opens a pull request against the operator's provisioning repo. None by
+        # default (OverWatch opens no PR unless a deployment wires a scoped VCS
+        # client behind the same opt-in as write-mode remediation). FACTORY-not-
+        # client discipline: constructing the service imports no VCS SDK. Signature:
+        #   opener(pr: dict, *, repo: str, secret_ref: str|None) -> {ok, url, number, error}
+        self.vcs_pr_opener = vcs_pr_opener
         # ── external-vuln ingest plane (Phase-2 capstone) ─────────────────────
         # The SAME {records/osv, epss, kev, exploits} bundle the native side-scan
         # uses, so an ingested CVE gets byte-identical KEV/EPSS. Fail-open: None →
@@ -2955,6 +2964,72 @@ class PlatformService:
     def list_remediations(self, account_id: str, *, status: Optional[str] = None) -> dict:
         rows = self.state.list_remediations(account_id, status=status) if self.state is not None else []
         return {"remediations": rows, "write_executor_wired": self.remediation_executor is not None}
+
+    # ── closed-loop code-to-cloud remediation (PR against the provisioning repo) ──
+    # Bridges the IaC-source matcher (aws_codetocloud) + the applyable-fix gate
+    # (aws_remediate_apply) into a per-finding pull-request proposal, and opens the
+    # PR through an opt-in seam. Read-only / advisory until a deployment both enables
+    # the write entitlement AND wires a VCS opener; the charter is preserved.
+    def connect_iac_source(self, account_id: str, *, repo: str, ref: str = "main",
+                           files: Optional[dict] = None) -> Optional[dict]:
+        """Attach the provisioning repo's IaC to an account so code-remediation can
+        locate and patch source. ``files`` maps repo-relative path -> file text. None
+        when there is no scan for the account (→404). Stored on the scan payload (one
+        row per account); a fresh scan clears it, so the repo is re-connected then —
+        a first-slice limitation, not a silent data path."""
+        p = self.results.get_latest(account_id)
+        if p is None:
+            return None
+        files = {str(k): str(v) for k, v in (files or {}).items()}
+        p["iac_source"] = {"repo": str(repo or ""), "ref": str(ref or "main"), "files": files}
+        self.results.put(account_id, p)
+        return {"account": account_id, "repo": repo, "ref": ref or "main",
+                "files": sorted(files.keys()), "file_count": len(files)}
+
+    def code_remediations(self, account_id: str) -> Optional[dict]:
+        """Per-finding code-to-cloud PR proposals for an account: each applyable FAIL
+        finding mapped to its IaC source (file:line + confidence), with a synthesized
+        source diff and a ready-to-open pull request — worst first, with counts. None
+        when there is no scan (→404). With no repo connected, every applyable finding is
+        still listed (deliverable=False, 'connect a repo') so the UI shows what COULD be
+        auto-fixed. Read-only; opens nothing."""
+        p = self.results.get_latest(account_id)
+        if p is None:
+            return None
+        src = p.get("iac_source") or {}
+        out = aws_pr_remediation.plan(
+            self.get_finding_catalog(account_id), src.get("files") or {},
+            {"repo": src.get("repo"), "ref": src.get("ref")}, account=account_id)
+        out["vcs_opener_wired"] = self.vcs_pr_opener is not None
+        return out
+
+    def open_code_remediation_pr(self, account_id: str, proposal_id: str, *,
+                                 workspace_id: Optional[str] = None) -> dict:
+        """Open the pull request for one deliverable proposal. OPT-IN + OFF BY DEFAULT:
+        requires the remediation-write entitlement (raises PermissionError→403). When no
+        VCS opener is wired, returns the would-open PR payload (never a phantom success);
+        otherwise delegates to the injected opener. Raises KeyError (→404) for an unknown
+        proposal and ValueError (→400) for a non-deliverable one."""
+        self._ensure_remediation_write(workspace_id)
+        view = self.code_remediations(account_id)
+        if view is None:
+            raise KeyError("no scan results for account")
+        proposal = next((p for p in view["proposals"] if p["proposal_id"] == proposal_id), None)
+        if proposal is None:
+            raise KeyError(f"no such code-remediation proposal {proposal_id}")
+        if not proposal["deliverable"]:
+            raise ValueError(f"proposal {proposal_id} is not deliverable: {proposal.get('reason','')}")
+        pr = proposal["pr"]
+        repo = (proposal.get("provenance") or {}).get("repo") or view.get("repo") or ""
+        if self.vcs_pr_opener is None:
+            return {"status": "would_open", "opener_wired": False, "repo": repo, "pr": pr,
+                    "patch": proposal.get("patch"),
+                    "detail": "No VCS opener is wired — this is the exact pull request OverWatch "
+                              "would open. Wire a scoped VCS client to open it automatically."}
+        res = self.vcs_pr_opener(pr, repo=repo, secret_ref=None) or {}
+        return {"status": "opened" if res.get("ok") else "failed", "opener_wired": True,
+                "repo": repo, "url": res.get("url"), "number": res.get("number"),
+                "error": res.get("error"), "pr": pr}
 
     # ── K8s admission webhook (opt-in in-cluster component, P2 #3) ───────────────
     @property

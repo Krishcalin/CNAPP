@@ -5,7 +5,7 @@ import {
   Globe, Database, Container, BrainCircuit, UserRoundMinus, FolderKanban, Terminal, Radar,
   Server, ShieldUser, LayoutGrid, ClipboardCheck, AppWindow, Share2,
   Swords, ShieldHalf, ShieldPlus, Target, BadgeCheck, Crosshair, Cpu, Webhook, ListChecks,
-  GitMerge, DatabaseZap, Biohazard, GitPullRequest, UserRoundCog,
+  GitMerge, DatabaseZap, Biohazard, GitPullRequest, UserRoundCog, GitPullRequestArrow,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -126,6 +126,9 @@ export const NAV_GROUPS: NavGroup[] = [
     color: 'var(--csf-respond)',
     items: [
       { to: '/remediation', label: 'Remediation', icon: Wrench },
+      // Closed-loop code-to-cloud: a finding becomes a PR against the provisioning
+      // repo, beside Remediation (which fixes the live resource at runtime).
+      { to: '/code-fixes', label: 'Code Fixes', icon: GitPullRequestArrow },
       { to: '/reports', label: 'Reports', icon: FileText },
     ],
   },
