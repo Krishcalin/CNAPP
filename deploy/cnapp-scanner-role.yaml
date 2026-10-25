@@ -377,6 +377,15 @@ Resources:
                   - lambda:GetLayerVersionPolicy
                   - lambda:GetPolicy
                   - lambda:ListFunctions
+                  # Call-surface gap: reads the engine makes that were granted by no
+                  # policy. Each returned AccessDenied -> an empty section that looks
+                  # identical to a clean one, so the grant must exist.
+                  - appsync:ListGraphqlApis
+                  - firehose:DescribeDeliveryStream
+                  - firehose:ListDeliveryStreams
+                  - lambda:ListEventSourceMappings
+                  - rds:DescribeExportTasks
+                  - s3:GetBucketReplication
                   - lightsail:GetBuckets
                   - states:DescribeStateMachine
                   - states:ListStateMachines
