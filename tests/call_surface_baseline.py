@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from typing import Dict, Tuple
 
-#: 360 IAM actions, each mapped to the engine modules that can issue it.
+#: 366 IAM actions, each mapped to the engine modules that can issue it.
 CALL_SURFACE: Dict[str, Tuple[str, ...]] = {
     "access-analyzer:GetFindingV2": ("aws_live_scanner.py",),
     "access-analyzer:ListAnalyzers": ("aws_live_scanner.py",),
@@ -44,6 +44,7 @@ CALL_SURFACE: Dict[str, Tuple[str, ...]] = {
     "appstream:DescribeFleets": ("aws_live_scanner.py",),
     "appstream:DescribeImages": ("aws_live_scanner.py",),
     "appstream:DescribeStacks": ("aws_live_scanner.py",),
+    "appsync:ListGraphqlApis": ("aws_live_scanner.py",),
     "aps:DescribeWorkspace": ("aws_live_scanner.py",),
     "aps:ListWorkspaces": ("aws_live_scanner.py",),
     "autoscaling:DescribeAutoScalingGroups": ("aws_live_scanner.py",),
@@ -184,6 +185,8 @@ CALL_SURFACE: Dict[str, Tuple[str, ...]] = {
     "es:DescribeDomain": ("aws_live_scanner.py",),
     "es:ListDomainNames": ("aws_live_scanner.py",),
     "es:ListTags": ("aws_live_scanner.py",),
+    "firehose:DescribeDeliveryStream": ("aws_live_scanner.py",),
+    "firehose:ListDeliveryStreams": ("aws_live_scanner.py",),
     "fms:GetNotificationChannel": ("aws_live_scanner.py",),
     "fms:GetPolicy": ("aws_live_scanner.py",),
     "fms:ListPolicies": ("aws_live_scanner.py",),
@@ -255,6 +258,7 @@ CALL_SURFACE: Dict[str, Tuple[str, ...]] = {
     "lambda:GetFunctionUrlConfig": ("aws_live_scanner.py",),
     "lambda:GetLayerVersionPolicy": ("aws_live_scanner.py",),
     "lambda:GetPolicy": ("aws_live_scanner.py",),
+    "lambda:ListEventSourceMappings": ("aws_live_scanner.py",),
     "lambda:ListFunctions": ("aws_live_scanner.py",),
     "lightsail:GetBuckets": ("aws_live_scanner.py",),
     "lightsail:GetInstancePortStates": ("aws_live_scanner.py",),
@@ -297,6 +301,7 @@ CALL_SURFACE: Dict[str, Tuple[str, ...]] = {
     "rds:DescribeDBInstances": ("aws_live_scanner.py",),
     "rds:DescribeDBSnapshotAttributes": ("aws_live_scanner.py",),
     "rds:DescribeDBSnapshots": ("aws_live_scanner.py",),
+    "rds:DescribeExportTasks": ("aws_live_scanner.py",),
     "redshift-serverless:ListNamespaces": ("aws_live_scanner.py",),
     "redshift-serverless:ListWorkgroups": ("aws_live_scanner.py",),
     "redshift:DescribeClusterParameters": ("aws_live_scanner.py",),
@@ -314,6 +319,7 @@ CALL_SURFACE: Dict[str, Tuple[str, ...]] = {
     "s3:GetBucketEncryption": ("aws_live_scanner.py",),
     "s3:GetBucketLogging": ("aws_live_scanner.py",),
     "s3:GetBucketPolicy": ("aws_live_scanner.py",),
+    "s3:GetBucketReplication": ("aws_live_scanner.py",),
     "s3:GetBucketVersioning": ("aws_live_scanner.py",),
     "s3:GetObject": ("aws_live_scanner.py",),
     "s3:GetPublicAccessBlock": ("aws_live_scanner.py",),

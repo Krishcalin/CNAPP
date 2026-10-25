@@ -1,7 +1,7 @@
 """Coverage-close Batch 1 · Phase A — cost/hygiene findings (EBS-05 orphaned volumes,
 EC2-09 unassociated EIPs, ELB-08 LB with no healthy backends, RDS-13 idle DB). All emit
 WARN (=> severity LOW, ZERO posture-score impact — the score counts FAIL only), tagged
-NIST CM-8 (already in the frozen 38-control universe). Read-only, fail-open, offline mocks."""
+NIST CM-8 (already in the frozen 39-control universe). Read-only, fail-open, offline mocks."""
 import os
 import sys
 from unittest.mock import MagicMock
@@ -157,10 +157,10 @@ def test_rds13_fails_open_on_denied_metric_read():
     assert _finds(s, "RDS-13") == []
 
 
-# ── invariant guard: the 4 additions stay inside the frozen 38-control universe ──
+# ── invariant guard: the 4 additions stay inside the frozen 39-control universe ──
 def test_cost_findings_stay_in_frozen_nist_universe():
     universe = {m["NIST"] for m in COMPLIANCE_MAP.values() if m.get("NIST")}
-    assert len(universe) == 38, f"NIST universe drifted to {len(universe)}"
+    assert len(universe) == 39, f"NIST universe drifted to {len(universe)}"
     assert "CM-8" in universe
     for cid in ("EBS-05", "EC2-09", "ELB-08", "RDS-13"):
         assert COMPLIANCE_MAP[cid] == {"NIST": "CM-8"}
