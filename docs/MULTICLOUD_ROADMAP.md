@@ -1,0 +1,1069 @@
+# OverWatch Multi-Cloud CNAPP — Plan of Action
+
+**Scope:** extend OverWatch from an AWS-only CNAPP to AWS + Azure + GCP + Oracle Cloud (OCI) + Alibaba Cloud + Kubernetes (every managed distribution and self-managed), without losing AWS depth or the product's guarantees.
+
+**Status:** proposal, 2026-10-31, revision 2. **Provider order ratified by the owner (decision #10).** Phase −1 implemented on branch `fix/phase-minus-1-defects`, awaiting review.
+- **Source:** six parallel read-only design reviews of this repo and the owner's sibling scanners, covering core architecture, Azure, GCP, OCI + Alibaba, Kubernetes, and platform/GTM.
+- **Revision 2:** incorporates an adversarial review of revision 1. Its 14 issues are all addressed: guard blind spots, two untestable phase gates, under-staffing, mis-scoped defects, and breadth gaps.
+- **Verification:** every `file:line` in §1–§2 has been re-checked against the code.
+- **Effort figures** are planning estimates (±30%), not commitments.
+
+---
+
+## 0. Summary
+
+**Approach.** AWS stays as "provider zero" and is not ported.
+- OverWatch's shared engines already treat IDs as opaque strings. That covers the graph, state, KRA/SLA/trend/risk score, copilot, VEX, SBOM diff and vuln DB.
+- The AWS coupling sits in four places:
+  - the 23,327-line `aws_live_scanner.py`;
+  - the graph vocabulary, hard-coded in the SHA-pinned `aws_correlate.py`;
+  - 12-digit account IDs in the hub, store and console;
+  - check metadata that assumes the AWS CLI.
+- A neutral core is built next to AWS. AWS switches onto each neutral piece only once a differential test proves byte-identical output.
+
+**Order.**
+1. Fix-first defects.
+2. Foundation, including extending the repo's guards to new code.
+3. **Azure**, with the cloud-independent Kubernetes core in parallel.
+4. **GCP** plus cross-cloud attack paths.
+5. **OCI**.
+6. **Alibaba International**.
+
+Azure China and Alibaba China ship only as an on-demand "China edition".
+
+**Size.** About **312 engineer-weeks** (≈6 engineer-years), plus 10 ew optional.
+- About **1,640 new cloud and K8s checks** on top of today's 591, plus IaC and API rule packs.
+- **Five engineers is the minimum** team. At that size it takes about **19–20 months**, with Azure GA at about **month 8**.
+- Four engineers take about 23–24 months; six take about 16.
+
+**Differentiation.** Five-cloud coverage is table stakes: Wiz, Orca, Prisma, SentinelOne and Defender all have it. OverWatch can win on:
+- **cross-cloud choke points proven from configuration**, e.g. one GitHub OIDC subject condition that cuts admin paths in three clouds;
+- **never-false-clean** coverage accounting on every cloud;
+- **self-hosted, zero-telemetry** deployment that runs in sovereign partitions SaaS tools can't reach;
+- an **MSSP-grade tenancy model**.
+
+---
+
+## 1. Starting point
+
+| Fact | Evidence |
+|---|---|
+| The scanner is 23,327 lines, with 157 `_check_*` methods and 210 `self._client(` sites | `engine/aws_live_scanner.py` |
+| The graph build depends on section order. IAMPRIVESC replaces the graph, and four stash/replay buffers carry edges across that | `aws_live_scanner.py:16743-16834`, `:2960-2981` |
+| Correlation is SHA-256 pinned and hard-codes AWS node kinds (`ECRImage`, `S3Bucket`, the crown and exploit kind sets). `enumerate_paths` takes a single admin node | `tests/test_correlate_frozen.py:30`, `engine/aws_correlate.py:36-57,185,196,337-350` |
+| Four lockstep maps (`CHECK_SEVERITY`, `COMPLIANCE_MAP`, `REMEDIATION_MAP`, `FINDING_DETAIL`) share one identical 591-key set. A fifth, `aws_perm_ledger.REQUIREMENTS` (266 entries), is read by the D1/D4 tests. 587 remediations embed an `aws …` CLI command | `engine/` |
+| `aws_checkdef.CheckDef` already exists, with 132 checks registered, and is used by `aws_cis_*` and `aws_extsvc2`. It rejects any remediation that lacks `"aws "` and validates permissions against AWS `READ_VERBS` | `engine/aws_checkdef.py:80,106` |
+| The store requires `CHECK(length(account_id)=12)`. `SCHEMA_VERSION = 26`. Account health has five states (`unknown`, `validating`, `healthy`, `degraded`, `unauthorized`) | `store/aws_state.py:230,38,236` |
+| The hub reaches the monolith through 7 lazy imports. 125 of 331 test files import it (139 mention it) | `hub/cnapp_service.py`, `hub/cnapp_worker.py:334` |
+| About 60% of `aws_kube.py` is generic K8s (the RBAC evaluator, pod escape, PSA, NetworkPolicy). Most KSPM/KIEM orchestration lives in the monolith | `engine/aws_kube.py:107-300`; `aws_live_scanner.py:~9100-9450`, `~9810-9850` |
+| **The repo's guards only see the current layout.** `LAYERS=("store","hub","engine")`, and `iter_modules` collects only `aws_`/`cnapp_`/`compliance_` modules. The D11 mutation ratchet exempts every `cnapp_*` module as "hub-local" and matches boto3 method names only. D4's probing ban matches boto3 attribute names | `tests/_layout.py:22,50`; `tests/test_decisions_d11_d13.py:130,164`; `tests/test_decisions.py:95-121` |
+
+### Owner's sibling repos
+
+All are owner-authored and MIT or Apache-2.0, so all are GPL-3.0-compatible. They supply check ideas, prose and fixtures, but almost no code. Each one has the defect OverWatch exists to prevent: `except Exception: data = {}`, which turns a failed read into "clean".
+
+| Repo | Salvageable | Main defects |
+|---|---|---|
+| Azure-Security-Scanner (bash) | ~15%: guest/consent GUIDs, Activity-Log alert ops, Defender plan list, ~60 check seeds | Shells out to `az`; the NSG check ignores `sourceAddressPrefixes` and ASGs; failures print "none found" |
+| GCP-CNAPP-Security-Scanner | 10–15%: ~27 check ideas, remediation text, `sample_data/` | Matches roles by substring; the firewall test ignores ranges, IPv6, priority and deny rules |
+| OCP-CNAPP-Security-Scanner (**this is OCI, not OpenShift**) | ~35% of check content; `FILE_MAP` as the collection checklist | A rule with no `tcp-options` parses as ports 0–0, so "all ports open" is missed; the "CIS v3.1 95%" claim is unfounded |
+| Kubernetes-KSPM | ~109 portable rules: pod spec, RBAC primitives, network, admission/Kyverno | Shells out to trivy and cosign, and cosign uses `--certificate-identity-regexp ".*"`, which accepts any signer; Slack/Teams webhooks; pre-v2 CIS citations |
+| MultiCloud-Security-Audit-Tool | Its declarative rule format (as a long-tail authoring tier) and its facade/services split | One finding per rule (no per-resource identity), so drift, waivers and MTTR break; missing fields pass |
+| SSPM-Oracle-SaaS-Cloud | Its Identity Domains SCIM client, which OCI CIS §1 can share | — |
+| Secrets-Scanner | Seed for secrets-in-code (§6.6) | Not assessed in this review |
+
+> **Check licence provenance before porting any MultiCloud-tool code.** Its `CLAUDE.md` calls it "ScoutSuite-inspired", and ScoutSuite is GPL-2.0, possibly GPL-2.0-only. If any code was copied rather than just the design, that code cannot go into GPL-3.0 OverWatch.
+
+---
+
+## 2. Fix first: defects in today's code (re-verified, ≈3 ew)
+
+| # | Defect | Where | Impact and fix |
+|---|---|---|---|
+| 1 | Admission `DANGEROUS_CAPS` omits `"ALL"`, which the scanner's set includes | `engine/aws_admission.py:21-22` vs `aws_live_scanner.py:9606` | A pod with `capabilities.add: [ALL]` is **admitted**. Fix: share one capability set between admission and scanner |
+| 2 | The webhook does not match `pods/ephemeralcontainers` | `deploy/admission/webhook-configuration.yaml:25` | `kubectl debug` bypasses admission. The evaluator already reads `ephemeralContainers`, so the fix is configuration only |
+| 3 | The console sends `method: 'stackset'`, the schema allows only `single\|org\|manual`, and the API never validates the value | `OnboardWizard.tsx:66`, `store/aws_state.py:232`, `hub/cnapp_api.py:183` | Live org onboarding fails with an IntegrityError (a 500; it isn't a ValueError). Fix in the API (`Literal[...]`, mapping `stackset → org`), not by widening the CHECK: in SQLite that needs a table rebuild, which would collide with v27. Also clean up the ExternalId secret, which is written before the failing insert and left orphaned (`cnapp_service.py:465-472`) |
+| 4 | The estate graph uses only the **first** `AdminCapability` | `hub/cnapp_service.py:1145`; per-account admin IDs at `aws_live_scanner.py:16586` | Multi-account estates lose admin terminals. Phase −1 fix: inside `aws_crossaccount.build_estate_graph`, alias each per-account admin node to one estate-wide terminal, which leaves the frozen correlator untouched. F8 generalises this to admin-terminal sets |
+| 5 | The IRSA `CAN_ASSUME` edge is built from the SA annotation with `conditioned=False`. The role's OIDC trust and `:sub` are never checked | `aws_live_scanner.py:9296`, `:9821-9827` | Phantom edges when the role doesn't trust the cluster, and missed edges when a role trusts `system:serviceaccount:*` |
+| 6 | KSPM-01..04 list reads turn a denied or failed LIST into `[]`, and inline code argues that `[]` is safe. EKS Pod Identity does `except Exception: pias = []`, and that feeds KIEM-04. No pagination; 8-second timeout | `aws_live_scanner.py:9188-9190,9197`, `:9156-9157`; `aws_kube.py:342` | KSPM and KIEM-04 look clean when they never looked. KIEM-01..03 already emit INFO on failure |
+| 7 | MCP redaction recognises only ARNs, 12-digit IDs and IPv4 | `hub/cnapp_mcp.py:110-112` | Azure GUIDs, OCIDs, GCP project IDs and `acs:` ARNs would reach the model unredacted |
+| 8 | The zero-telemetry tripwire confines network primitives to four files but does not confine cloud SDK imports | `tests/test_zero_telemetry.py` | Adding azure/google/oci/alibaba SDKs would widen egress with every test still green |
+
+**Doc and test drift to fix in the same release:**
+- `NETWORK.md:70` says "three files".
+- D12's text says the allowlist "stays at three".
+- `test_d12_the_egress_allowlist_is_exactly_three_files` asserts four.
+- `docs/AI_CNAPP_ROADMAP.md:248` still says "no admission gate".
+
+**Also reported, not re-verified:**
+- The runtime join keys `KubePod` on `ns/name`, so an event can bind to the wrong cluster (`aws_edr.py:120-122`, `aws_cdr.py:236-247`).
+- The sensor's IMDS rule is AWS-only.
+
+**Gate:** all existing tests green plus the new regressions. AWS JSON output unchanged except for the intended fixes.
+
+---
+
+## 3. Principles carried into every cloud
+
+1. **Never false-clean, times five.**
+   - Every provider has a `preflight()` that states what it cannot read, a coverage ledger, and a `<SECTION>-00` finding for each blind spot.
+   - A throttled, denied or truncated read is a **coverage gap, never a PASS**.
+   - Missing licences (Entra P1/P2, Defender, SCC Premium) give NOT_ESTABLISHED.
+   - A module that has no implementation for a cloud reports NOT_ESTABLISHED there, never nothing (§6.6).
+
+2. **Read-only on targets, including data.** Control-plane reads go through the main scanner identity. **Content reads go through separate, opt-in identities**, mirroring the AWS sampler role (`aws_dspm_content.py:9-13`) and the two-key `CnappImageLayerPull` grant.
+
+   | Provider | Main scanner may | Main scanner must never |
+   |---|---|---|
+   | AWS | `Describe*` / `Get*` / `List*` (SecurityAudit + ViewOnly) | data reads such as `s3:GetObject`, `secretsmanager:GetSecretValue`, decrypting `ssm:GetParameter`, `kms:Decrypt` |
+   | Azure | `…/read` **Actions** | any **DataActions**; `listKeys/action`; `list*Credential/action` |
+   | GCP | `.get`, `.list`, `.getIamPolicy` | `storage.objects.get`, `bigquery.tables.getData`, `secretmanager.versions.access` |
+   | OCI | `inspect`, plus `read` with `OBJECT_READ` and `SECRET_BUNDLE_READ` excluded | `use`, `manage` |
+   | Alibaba | `ReadOnlyAccess` minus an explicit Deny on data reads | `oss:GetObject`, `kms:GetSecretValue`, `kms:Decrypt`, `cs:DescribeClusterUserKubeconfig` |
+   | Kubernetes | `get` / `list`, excluding Secrets | `nodes/proxy`; Secrets (opt-in only, documented as a grant that can read values) |
+
+   - CI rejects any `*.ReadWrite*` permission in an Azure consent manifest.
+   - Disk side-scan writes stay a two-key opt-in on every cloud.
+
+3. **Keyless where the hub's location allows it** (matrix in §4.10).
+   - A long-lived **shared secret** is DEGRADED: a client secret, a GCP SA key, or an Alibaba AccessKey.
+   - An **asymmetric credential** whose private key never leaves the hub's secret store is acceptable: an Entra certificate, an OCI API key, or AWS IAM Roles Anywhere.
+   - Every provider has a confused-deputy guard, playing the role the ExternalId plays for AWS today.
+
+4. **Zero telemetry stays enforced by tests.** That means:
+   - an endpoint registry per provider and per sovereign environment, from which `NETWORK.md` is generated;
+   - SDK-import confinement;
+   - a CI egress replay that logs every DNS lookup.
+
+5. **Refuse rather than guess.** Ambiguous ownership, unknown CEL/ABAC conditions, unreadable policy layers and unknown resource types give CONDITIONED or UNKNOWN, never DROP or PASS.
+
+6. **The cloud-side trust is the source of truth.** Annotations and labels are hints. A workload-identity edge exists only when the cloud trust matches (fix #5, generalised).
+
+---
+
+## 4. Target architecture
+
+### 4.1 Layout, dependency rule, guards
+
+```
+store/      + v27 cloud_connections/scopes/scope_closure/workspace_scopes, v28 graph rows
+engine/     AWS provider-zero (unchanged) + neutral core:
+            cnapp_ref, cnapp_kinds, cnapp_scope, cnapp_provider, cnapp_finding,
+            cnapp_access, cnapp_exposure, cnapp_correlate, cnapp_crosstarget,
+            cnapp_graphstore, cnapp_cloud_transport, k8s_core, k8s_source, k8s_graph
+            (aws_checkdef is generalised in place — §4.7)
+providers/  NEW, flat, prefix-unique: aws_plugin, azure_*, gcp_*, oracle_*, ali_*, k8s_distro_*
+hub/        dispatches on connection.provider
+```
+
+**Dependency rule:** `hub → providers → engine → store`.
+- The engine never imports a provider.
+- Providers never import each other.
+- Only `aws_plugin` wraps `AWSLiveScanner`.
+
+**Naming:**
+- **"No rename" is kept and extended.** The prefix is the provider: `azure_`, `gcp_`, `oracle_`, `ali_`, `k8s_`.
+- `cnapp_` means neutral. Neutral modules that keep a historical `aws_` name (for example `aws_graph`, `aws_checkdef`) are listed in `ARCHITECTURE.md`.
+- The prefix is `oracle_`, not `oci_`, because "OCI" already means Open Container Initiative in `aws_registry_oci.py`.
+
+**Guard extension (part of F5; must land before the first provider module):**
+- Add `providers` to `_layout.LAYERS`.
+- Add `azure_|gcp_|oracle_|ali_|k8s_` to the `iter_modules` prefixes.
+- Narrow the D11 `cnapp_` "hub-local" exemption to modules under `hub/`.
+- Freeze a per-transport table of the allowed HTTP methods and path patterns, so a REST `POST …/snapshots` cannot slip through.
+- Extend D4's `_PROBING_CALLS` to REST inference paths: Azure OpenAI `/chat/completions`, Vertex `:predict` and `:generateContent`, PAI-EAS, OCI Generative AI.
+
+Without this, every guard passes over the new code without inspecting it.
+
+### 4.2 Provider plugin contract (`cnapp_provider`)
+
+```python
+class Provider(Protocol):
+    name: str                                     # aws|azure|gcp|oracle|alibaba|kubernetes
+    ids: IdScheme                                 # recognise/normalise native ids
+    def discover(cred, root) -> ScopeTree
+    def preflight(cred, target) -> Coverage       # what we cannot read, stated up front
+    def collect(cred, target, plan) -> Snapshot   # raw responses + denial/throttle ledger
+    def normalize(snap) -> Inventory              # ResourceRecord(id, kind, scope, location, tags, attrs)
+    checks: tuple[CheckDef, ...]                  # pure evaluate(inventory) -> FAIL|PASS|NOT_EVALUATED
+    def project(inv, access, exposure) -> SecurityGraph
+    access: AccessEvaluator; exposure: ExposureOracle
+    sidescan: SideScanAcquirer | None             # disk/image/function bytes -> shared sidescan core
+    signals: tuple[SignalNormalizer, ...]         # Defender/SCC/Cloud Guard/SAS -> THREAT_ON/HAS_VULN
+    manifest: PermissionManifest                  # read-only grant, checked against the call surface
+```
+
+**Hub-side hooks:**
+- `open_session`.
+- `assert_identity`: a wrong-target hard stop.
+- `classify_error`: defaults to *transient*, so only a real refusal marks a connection denied.
+- `canaries` and `onboarding_kit`. `cnapp_onboarding` is CloudFormation-only today (`cnapp_onboarding.py:58-80`), so every provider needs its own kit, even where the ExternalId mechanism itself carries over.
+
+**Why separate collect from project:**
+- It removes the replace-and-replay pattern for new providers.
+- Recorded Snapshots can be replayed offline, which gives every provider credential-free golden tests.
+
+### 4.3 Identifiers
+
+| Provider | Node ID (the native ID, verbatim) | Normalisation |
+|---|---|---|
+| AWS | ARN, plus today's pseudo-IDs | unchanged |
+| Azure | ARM ID, **lower-cased** (original kept in `display_id`). Entra objects: `entra:<tid>:<objectId>` | Key built-in role definitions by GUID. Keep `vmId`/`resourceGuid` as an incarnation key, so drift and MTTR stay correct across delete-and-recreate |
+| GCP | CAI full resource name, `//svc.googleapis.com/...` | Use the immutable **project number**, with an id↔number alias table. Key service accounts on `uniqueId` |
+| OCI | OCID | — |
+| Alibaba | `acs:<svc>:<region>:<uid>:<type>/<id>` | Build deterministically from bare IDs. Store RAM `Arn` values exactly as returned |
+| Kubernetes | `k8s:{cluster_uid}:{ns\|_}:{Kind}:{name}`, where `cluster_uid` is the `kube-system` Namespace UID | Keep the cloud ID as a `cloud_id` prop. Legacy EKS-ARN IDs map across with `ALIAS_OF` |
+| Shared | `internet` and CVE IDs. New pseudo-IDs use `ow:<provider>:<scope>:<name>` | — |
+
+- **Deriving the provider:** `provider_of(id)` reads the ID's prefix. No provider column is stored, so AWS output is unchanged.
+- **Scope IDs:**
+  - AWS keeps the bare 12-digit ID and keeps `/accounts/{id}`.
+  - Other providers use `azure.sub.<guid>`, `gcp.project.<number>`, `oracle.tenancy.<ocid>`, `ali.account.<uid>` and `k8s.cluster.<uid>`, served under `/connections` and `/scopes`.
+  - The state store's `account TEXT` column is opaque outside the registry, so it holds any scope ID unchanged.
+
+### 4.4 Graph schema
+
+- **Node kinds:** concrete kinds stay provider-specific (`AzureStorageAccount`, `GcsBucket`, …) so they can be labelled.
+- **Classes:** `cnapp_kinds` maps each kind to a class (Identity / Role / Capability / Compute / Function / Pod / Image / NIC / Front / DataStore / Secret / Key / Vulnerability / Detection).
+- **Flags:** each kind also carries `exploit_capable`, `public_crown_capable` and `choke_eligible`.
+  - Correlation derives its kind sets from these flags.
+  - For AWS, the derived sets must equal today's constants exactly.
+- **Shared path edges:**
+  - `EXPOSED_TO`, `TARGETS`, `ATTACHED_TO`.
+  - `HAS_ROLE`: workload → identity, on every cloud.
+  - `CAN_ASSUME`: carries a `federation` prop, which covers impersonation, FIC, WIF, RRSA and endorse/admit.
+  - `CAN_PRIVESC_TO`, `CAN_READ_DATA`, `HAS_VULN`, `RUNS_IMAGE`, `THREAT_ON`, `DATA_FLOWS_TO`, `OBSERVED_FLOW`.
+- **Provider-declared traversable kinds:**
+  - Azure: `MEMBER_OF`, `CAN_ACTIVATE` (PIM), `CAN_ADD_CREDENTIAL`, `CAN_RUN_ON`, `CAN_ELEVATE`.
+  - OCI: `MATCHES` (dynamic group), `ADMITTED_FROM`.
+  - Kubernetes: Workload → Node.
+- **Admin capability:** one node per scope. `cnapp_correlate` takes a **set** of admin terminals.
+
+### 4.5 Effective permissions (`cnapp_access`)
+
+`AccessQuery(principal, capability, native_actions, resource, scope_path)` returns `AccessVerdict(KEEP|CONDITIONED|DROP, reason, layers_evaluated, layers_unreadable)`.
+
+The `aws_effperm` invariants become a contract for every evaluator, checked by one conformance kit:
+- only a *provable unconditional* denial DROPs;
+- an unreadable layer never DROPs;
+- explicit deny wins.
+
+| Cloud | Evaluation chain | Size |
+|---|---|---|
+| AWS | identity ∩ boundary ∩ SCP (∩ RCP). Exists today | — |
+| Azure | RBAC inherited `/` → management group → subscription → RG → resource:<br>• Actions minus NotActions, and DataActions minus NotDataActions<br>• deny assignments (`excludePrincipals`, `doNotApplyToChildScopes`)<br>• ABAC conditions → CONDITIONED<br>• PIM-eligible → `CAN_ACTIVATE`<br>• Entra roles, including admin units, role-assignable groups and PIM for Groups<br>• Graph app roles; app/SP ownership; `elevateAccess` | XL |
+| GCP | Allow bindings inherited org → folder → project → resource:<br>• group expansion<br>• CEL conditions → CONDITIONED<br>• deny policies (FQDN permissions, tag-only conditions)<br>• principal access boundary<br>• VM access scopes downgrade an edge, never drop it<br>• ~30-pivot escalation catalog (`actAs` + create, `getAccessToken`, `signJwt`, `keys.create`, `setIamPolicy`, `setMetadata`, DWD) | XL |
+| OCI | A policy-statement parser:<br>• verb → permission tables, shipped as versioned data<br>• compartment inheritance<br>• `where` clauses<br>• deny policies (opt-in, permanent, default admins exempt, a child can deny a parent's grant)<br>• endorse/admit<br>• dynamic-group matching rules<br>No SCP or boundary analog | XL |
+| Alibaba | RAM is IAM-like, so reuse `aws_effperm` logic with an `acs:` matcher:<br>• Resource Directory control policies are the SCP-level analog (the management account is exempt)<br>• session, resource-group-scoped and OSS/KMS resource policies<br>No boundary analog | M |
+
+### 4.6 Scope tree
+
+`Scope(provider, kind, native_id, parent)` plus a closure table. Region and location are attributes, not levels.
+
+| Provider | Hierarchy (the scanned and billed unit is bold) |
+|---|---|
+| AWS | org → OU* → **account** |
+| Azure | tenant → management group* → **subscription** → resource group |
+| GCP | org → folder* → **project** |
+| OCI | **tenancy** → compartment* |
+| Alibaba | Resource Directory → folder* → **account** → resource group |
+| Kubernetes | **cluster** → namespace |
+
+- **Policy ceilings** become ancestry walks, generalising `scp_levels`.
+- **Workspaces** bind to scope subtrees, so MSSP isolation can sit at management-group or folder level.
+- **No stitching across workspaces, ever.**
+
+### 4.7 Check registry: generalise `aws_checkdef`
+
+Don't add a second abstraction. Generalise the existing `CheckDef`, which has 132 checks registered today:
+- **Fields:** `provider`, `service`, `section`, `resource_kinds`, `severity`, `compliance`.
+- **Mandatory `permissions`**, validated against that provider's read grammar (§3.2).
+- **`detail{risk, impact, steps}`**, the `FINDING_DETAIL` equivalent. It is required for every check.
+- **`remediation{cli, terraform, console}`**, with a runnable-command validator per provider: `aws`, `az`, `gcloud`, `oci`, `aliyun`, `kubectl`.
+- **`aliases`**, and `determinable ∈ {api, node, manual}`.
+
+The legacy maps, including `aws_perm_ledger.REQUIREMENTS`, are generated from the registry, so the AWS maps stay dict-equal.
+
+**Conventions:**
+- New check IDs carry a provider prefix (`AZ-`, `GCP-`, `OCI-`, `ALI-`, `K8S-`). AWS IDs stay bare.
+- Sections declare their dependencies (`SectionDef(name, location_scoped, after=[...])`) instead of relying on comment order.
+- A **declarative rule tier**, using the MultiCloud tool's path-and-operator format, compiles into `CheckDef` with three-state results. A missing field gives NOT_EVALUATED.
+
+### 4.8 Storage, scale, concurrency
+
+**Expected size.** A large estate (≈1.5k accounts, 600 subscriptions, 1.2k projects, 400 clusters) is about 10⁶–10⁷ nodes and 10⁷–10⁸ edges.
+
+**What breaks first.** Today the hub unions every stored `graph_full` blob on each request (`cnapp_service.py:1131-1144`). That won't survive even one large Entra tenant.
+
+**Shrink the graph before choosing a store:**
+- Keep per-CVE edges as table rows, and put a max-exploitability summary on each node.
+- Resolve groups into effective `principal → role-on-scope` edges.
+- Enumerate paths per connected component, joined through a small cross-target edge table.
+
+**Store:**
+- Postgres is the system of record (partitioned rows, JSONB properties, background materialisation of paths and choke points).
+- Neptune is an export sink only, because it can't ship self-hosted on Azure or GCP.
+- Apache AGE and Neo4j are optional sinks. Avoid Kùzu, which was archived in October 2025.
+
+**Concurrency:**
+- On Postgres: a `SKIP LOCKED` job queue with N workers across targets. New providers run a bounded pool over (service × location) within a target.
+- **SQLite is defined as single-worker mode.** `SKIP LOCKED` is Postgres-only, and today's worker is single-threaded (`cnapp_worker.py:263`).
+- AWS stays serial within an account, because of the section-order dependency, and parallel across accounts.
+
+**Rate limits:**
+- Token buckets keyed on (provider, principal, target, location, API family), honouring `Retry-After`.
+- Prefer the bulk inventory APIs: Azure Resource Graph, GCP Cloud Asset Inventory, OCI Search, Alibaba Resource Center.
+
+### 4.9 Transport: one new allowlisted file, pure signers, no SDKs
+
+Today the egress allowlist is pinned to four files (`test_decisions_d11_d13.py:247-250`). The precedent (D14) is one hardened primitive with a per-call host allowlist, and growing the *file* list is a deliberate decision.
+
+**Recommendation.** Add exactly one allowlisted file, **`cnapp_cloud_transport.py`**. It does stdlib HTTPS, takes its per-call host allowlist from the endpoint registry (sovereign suffixes included), applies byte caps, and enforces the frozen method/path table from §4.1.
+
+Record this as a new D-entry that consciously amends D12/D14, taking the allowlist to five. The zero-growth alternative is to extend `aws_layer_fetch.py` the way the OCI registry connectors did. That would put every cloud control plane in a file named for ECR layer fetches, so I don't recommend it.
+
+**Per-provider signers are pure modules behind an injected seam**, as `aws_registry_oci` is:
+- **Azure:** token exchange only.
+- **GCP:** no `google-auth`. AWS → GCP federation is two REST calls: an STS exchange carrying a botocore-signed `GetCallerIdentity` request, then `generateAccessToken`. The same token works for Artifact Registry, which removes the RS256 reason GAR was deferred (`aws_registry_oci.py:15`).
+- **Alibaba:** ACS3-HMAC, which the stdlib can do.
+- **OCI:** RSA request signing. This needs `cryptography`, admitted for this purpose only.
+
+**No cloud SDKs.** They bring their own transports and background calls (Entra instance discovery, Google metadata probes), and they bloat the air-gap wheelhouse. The SDK-import confinement test (defect #8) lands first either way.
+
+### 4.10 Credentials by hub location
+
+| Hub runs in | → AWS | → Azure | → GCP | → OCI | → Alibaba |
+|---|---|---|---|---|---|
+| **AWS** | role + ExternalId (today) | FIC trusting the hub role via IAM outbound federation (`GetWebIdentityToken`) | WIF pool with an AWS provider pinned to `ow-<nonce>` session | API-key service user; AWS-JWT federation is *to verify* | `AssumeRoleWithOIDC` from the hub's federated token (*verify*); otherwise AccessKey (DEGRADED) |
+| **Azure** | `AssumeRoleWithWebIdentity` with a managed-identity token (`aud`/`sub` pinned) | managed identity | WIF OIDC provider trusting Entra | API key | `AssumeRoleWithOIDC` (Entra issuer) |
+| **GCP** | `AssumeRoleWithWebIdentity` with a Google ID token | FIC trusting `accounts.google.com` | attached service account | API key | `AssumeRoleWithOIDC` (Google issuer) |
+| **OCI** | IAM Roles Anywhere (X.509) | certificate | WIF with uploaded `jwksJson` from a hub-owned issuer | instance principal / endorse-admit | AccessKey (DEGRADED) |
+| **On-prem / sovereign / air-gapped** | **IAM Roles Anywhere** (X.509) | **certificate** credential | WIF with uploaded **`jwksJson`** from a hub-owned issuer | API key | AccessKey (DEGRADED) unless a hub-owned OIDC issuer is reachable |
+
+---
+
+## 5. Phased roadmap (team of 5; ≈17 effective ew per month)
+
+Each phase ends at an exit gate, and the phase isn't done until the gate passes. Check counts are cumulative per provider.
+
+### Phase −1 · Fix first (≈3 ew, month 0)
+
+**Scope:** §2 defects 1–8, plus the doc/test drift. Every fix comes with a regression test.
+
+**Gate:** see §2.
+
+**Status:** implemented on branch `fix/phase-minus-1-defects`. Regressions are in `tests/test_phase_minus1_defects.py`: 38 tests, 36 of which fail against the pre-fix code. SDK-import confinement is in `tests/test_zero_telemetry.py`.
+
+Carried forward to K8s P0, because pagination would break every recorded fixture keyed on exact paths:
+- paginated K8s LISTs;
+- the 8-second transport timeout (`aws_kube.py:342`). A timeout now reports "not evaluated", but large clusters still need paging.
+
+### Phase 0 · Foundation (≈48 ew, months 0–3)
+
+| # | Work package | ew | Ratchet that proves it |
+|---|---|---|---|
+| F1 | **Golden AWS parity harness.** Mock-boto3 estates. Byte-pin `save_json`, HTML, SARIF, ASFF, `graph.json`, `serialize_scanner`, the hub API and state dumps | 2 | `test_aws_golden_parity` |
+| F2 | **D-entries and egress registry.** D-entries for decisions #1 (transport) and #16 (no active probing). SDK-import confinement. An endpoint registry per provider and environment, with `NETWORK.md` generated from it (`--check` mode). Fix the D12 test name and text | 2 | `test_zero_telemetry` extended; drift check |
+| F3 | **Neutral IDs and vocabulary.** `cnapp_ref`, `cnapp_kinds` and the edge vocabulary | 2 | `provider_of` covers every golden ID unambiguously; derived kind sets equal the `aws_correlate` constants |
+| F4 | **Schema v27.** `cloud_connections`, `scopes`, `scope_closure`, `workspace_scopes`. **`accounts` stays the AWS table**, because the registry writes to it with `ON CONFLICT DO UPDATE` and plain `UPDATE` (`cnapp_registry.py:163-316`). AWS rows are mirrored into `scopes` | 4 | SQLite↔Postgres DDL parity; v26→v27 fixture migration; `accounts` bytes unchanged |
+| F5 | **Plugin contract.** The `providers/` layer and `aws_plugin`. A provider-neutral worker, validator and health model (reason codes under the five existing states). **The guard extension from §4.1** | 5 | Golden parity via the plugin; `test_layering`; `test_unreached_modules`; a deliberately mutating stub provider **fails** D11 and D4 |
+| F6 | **Generalise `aws_checkdef`** (§4.7): provider-keyed validators, mandatory permissions and detail, the declarative tier, maps generated from the registry | 3 | AWS maps (the five lockstep maps) dict-equal; `test_check_id_namespace` |
+| F7 | **Canonical finding and serializer.** New fields appear only on v2 routes and non-AWS payloads | 2 | `serialize_scanner` byte-identical |
+| F8 | **`cnapp_correlate`.** A copy of the frozen engine with its vocabulary passed in and a set of admin terminals | 3 | Differential test against the frozen `aws_correlate` on golden and randomised graphs |
+| F9 | **`cnapp_access` and its conformance kit** | 2 | `test_access_conformance` |
+| F10 | **`cnapp_exposure` gate contract.** A shared format for false-positive/false-negative catalogues; AWS's 14 cases are the reference | 2 | Catalogue tests |
+| F11 | **Transport and scheduling.** `cnapp_cloud_transport` (§4.9), the scheduler and rate limiter, and the Postgres `SKIP LOCKED` queue | 5 | Injected-clock tests; a throttled call becomes a coverage gap, never a PASS; disallowed methods/paths are refused |
+| F12 | **Signal and side-scan contracts.** A native-signal normaliser contract. A side-scan acquisition contract with guaranteed cleanup, where a partial read fails closed | 4 | Conformance tests |
+| F13 | **Secrets and tokens.** Secret backends (Azure Key Vault, GCP Secret Manager, OCI Vault, HashiCorp Vault) and a hub-identity token broker | 4 | Secret-ref-only; no raw credential appears in errors or logs |
+| F14 | **API v2** (`/connections`, `/scopes`, provider filter) with tenant-isolation tests | 3 | A cross-tenant request returns 404 on every new route |
+| F15 | **Test infrastructure:** <br>• snapshot recorder at the client-factory seam<br>• per-plugin conformance suite: read-only calls, denied → NOT_EVALUATED, full pagination<br>• synthetic multi-cloud estate generator with planted paths<br>• DNS-logging egress replay<br>• `validate_live --provider` | 5 | Every planted path is found and nothing unplanted; the choke-point cut is checked against brute force |
+
+**Gate:**
+- AWS output is byte-identical and every existing test is green.
+- A stub provider passes the conformance suite.
+- A mutating stub provider is caught by D11 and D4.
+
+### Phase 1 · Azure GA + Kubernetes core (≈75 ew, months 3–8)
+
+**Azure A, MVP (16 ew → ~180 checks):**
+- **Onboarding:**
+  - Tenant binding comes only from the consent `state` nonce.
+  - FIC credential via AWS outbound federation.
+  - Terraform/Bicep modules.
+  - Tenant-match validator.
+- **Collection:** Resource Graph and Microsoft Graph collectors behind coverage gates.
+- **Checks:** CIS Azure Foundations and Entra posture, corroborated by Defender.
+- **Graph:**
+  - The RBAC graph with management-group inheritance.
+  - Exposure v1 (public IP + NSG + ASG).
+  - Toxic path #1.
+
+**Azure B, parity (30 ew → ~380 checks):**
+- Full `azure_effperm`.
+- Exposure across L7, PaaS, Private Endpoint, Network Security Perimeter and UDR.
+- DSPM with `listKeys` edges (classification from Purview/Defender labels; content only through the opt-in sampler identity).
+- Key Vault, App Service/Functions and ACR.
+- Defender VA → `HAS_VULN`; CDR.
+- Toxic paths #2–8.
+- CIS Compute/Database/Storage and MCSB tags.
+- Azure Government.
+
+**Kubernetes P0–P2, plus the AKS adapter (15 ew → ~95 checks):**
+- **Engine split:** `k8s_core`/`k8s_source` with tri-state reads, a coverage ledger, pagination and cluster-UID IDs. This builds on fixes #5 and #6.
+- **Generic connector** (kubeadm, k3s, RKE2, generic OpenShift) and the KSPM port: PSS, network, secrets, SA/namespace and admission coverage. Plus the CIS Kubernetes 2.1.0 crosswalk.
+- **KIEM primitives**; the pod → node → cloud-identity chain; IRSA trust validation.
+- **The AKS adapter and the Azure Workload Identity matcher**, moved forward from K8s P3. They are needed for Azure path #5.
+
+**Platform (14 ew):**
+- **v28 graph rows and the estate path job**, with a performance budget on a 1M-node synthetic estate. Moved forward from Phase 2, because Azure GA depends on them.
+- **Multi-cloud console v1:** provider facet, Cloud Connections, per-provider wizard. The AWS fixtures stay byte-identical.
+- **Compliance, first half:** register CIS Azure; widen the NIST universe with IA-8, AC-20 and CA-3, using source-verified edges.
+
+**Gate (Azure GA):**
+- In the synthetic estate, all eight Azure toxic paths (#5 included) are found, with zero unplanted paths.
+- The 1M-node budget is met.
+- An adversarial false-positive/false-negative hunt has run, and its defects are fixed.
+- `validate_live` has run against an owned, deliberately vulnerable Azure sandbox.
+- The egress replay is clean.
+
+### Phase 2 · GCP + cross-cloud (≈64 ew, months 8–12)
+
+**GCP P0–P2 (40 ew → ~370 checks).** This was re-costed from 31 ew: its evaluator is as XL as Azure's.
+- **Onboarding and collection:**
+  - The REST WIF broker with a session-name nonce pin.
+  - The Cloud Asset Inventory collector, with a field-freshness contract: inputs to a CRITICAL path are re-read from the service API first.
+  - The CIS GCP 5.0.0 map, including the renumbering registers.
+- **Analysis:**
+  - Full `gcp_effperm` and the escalation catalog.
+  - The full exposure oracle: hierarchical firewall policies, load balancers, Cloud Armor, IAP and Private Service Connect.
+- **Bought signals:** SCC, Artifact Analysis, OS Config, SDP and Activity Analyzer.
+- **Coverage:** DSPM (SDP profiles), AI-SPM (Agent Platform/Vertex), GKE via CAI, CDR and forensics.
+- **Attack paths:** toxic paths #1–8.
+
+**Cross-cloud (8 ew):**
+- **The stitcher (5 ew).**
+  - It matches token sources (issuer, subject, holder) against federation trusts (issuer, audience, subject pattern, target, conditions).
+  - It includes the Entra → GCP Workforce mapping.
+  - An unscanned scope becomes an open trust boundary marked "not established", never invented and never treated as clean.
+- **AWS Identity Center assignments and the SCIM group join (3 ew).**
+  - `_check_identitycenter` today reads only permission-set inline policies (`aws_live_scanner.py:13562-13600`).
+  - The new collection runs behind an opt-in flag until contract v2, so AWS golden output stays fixed.
+
+**Kubernetes P3 remainder and P4 (8 ew → ~143 checks):**
+- Adapters for GKE/Autopilot, OKE, ACK, OpenShift SCC and Rancher.
+- Running-digest inventory joined to the registry side-scan, with GAR through the cloud transport.
+- Node OS/EOL view; image signature checks.
+
+**Compliance, second half (4 ew), and module disposition, first half (4 ew):** see §6.6. That covers NHI, unused-access, ownership and EOL for Azure and GCP.
+
+**Gate:**
+- In the synthetic estate, the "GitHub OIDC → AWS + GCP admin" and "Entra group → admin in three clouds" paths are found, with their choke points named.
+- GCP adversarial verification and the GCP live sandbox.
+
+### Phase 3 · OCI + depth (≈82 ew, months 12–17)
+
+**OCI O0–O6 (22 ew → ~245 checks):**
+- **Onboarding:**
+  - An API-key service user with a scoped `read all-resources`, excluding `OBJECT_READ` and `SECRET_BUNDLE_READ`.
+  - A nonce in the policy description; a Resource Manager stack.
+  - Keyless options: cross-tenancy endorse/admit, or instance principal.
+- **Analysis:** the policy-language evaluator and dynamic groups. The exposure oracle treats security lists and NSGs as a **union**, unlike AWS's intersection.
+- **Bought signals:** Cloud Guard, Vulnerability Scanning, Data Safe, and Security Zones as a compensating control.
+- **Coverage:** OKE, OCIR, Functions, PARs, Autonomous DB and Generative AI.
+- **Shared code:** the Identity Domains collector is shared with the SSPM tool.
+
+**Depth:**
+- **Azure C (25 ew → ~520 checks):**
+  - Our own disk side-scan.
+  - Windows patch posture.
+  - AI-SPM, forensics and flow logs.
+  - azurerm/Bicep remediation-as-code.
+  - Bicep in code-to-cloud and in the IaC scanner.
+  - Lighthouse mode.
+  - *Azure China has moved to the China edition.*
+- **GCP P3 (16 ew → ~500 checks):**
+  - Disk side-scan and Artifact Registry Tier-B pull.
+  - VPC-SC and Assured Workloads.
+  - DWD via Workspace evidence.
+  - CIS GKE.
+  - Least-privilege generation.
+  - `google_*` IaC rules.
+
+**Breadth (14 ew):**
+- Non-AWS IaC rule packs (6).
+- Serverless code side-scan (4).
+- Module disposition, second half (4).
+
+See §6.6 for all three.
+
+**Marketplaces (5 ew):** see §9.
+
+**Optional:** OCI volume side-scan (4 ew).
+
+**Gate:**
+- OCI's six toxic paths are found.
+- A permission-table drift test: an unknown resource type gives CONDITIONED.
+- A test fails if the `read` exclusions are ever lost.
+
+### Phase 4 · Alibaba International + breadth (≈40 ew, months 17–19.5)
+
+**Alibaba A0–A6 (21 ew → ~225 checks):**
+- **Onboarding:**
+  - STS AssumeRole with the native `sts:ExternalId`.
+  - `ReadOnlyAccess` plus an explicit data-read Deny, extended after diffing the policy.
+  - Hub identity via OIDC.
+  - Resource Directory fan-out through an ROS StackGroup.
+  - Refuse `ResourceDirectoryAccountAccessRole`.
+- **Collection:** one generic `tea_openapi`-equivalent REST signer.
+- **Residency guard:** refuse export unless the operator attests a legal transfer mechanism.
+- **Analysis:**
+  - Effective permissions reuse the AWS evaluator.
+  - The exposure oracle covers EIP, DNAT, CLB/ALB/NLB, security groups, network ACLs and the IPv4 Gateway.
+- **Bought signals:** SAS (including agentless CWPP and AI-SPM), ActionTrail, Cloud Config and Data Security Center.
+- **Coverage:** ACK/RRSA, ACR, Function Compute, PAI/Model Studio.
+
+**Kubernetes P5 (4 ew → ~149 checks):**
+- An air-gap collector producing signed snapshots (the vendored Ed25519 already signs, `aws_ed25519.py:107`).
+- Tetragon ingest and a node shim.
+- Runtime-evidence ranking. It up-ranks on observed use. It down-ranks only after 14 or more days of a fresh sensor, and never below the conditioned band.
+- VAP remediation-as-code.
+
+**Breadth (15 ew):**
+- OCI and Alibaba CDR rules over Audit and ActionTrail (4).
+- CI/CD security (3).
+- API security (4).
+- Secrets in code (2).
+- Risk feed and the FAIR adapter (2), see §10.
+
+**Gate:**
+- Alibaba's six paths are found.
+- The residency guard refuses an unattested export.
+- Every breadth module passes the plugin conformance suite.
+- No AWS-only module reports PASS on a non-AWS scope (§6.6).
+
+### On demand · China edition (≈6 ew)
+
+Azure China (3) and Alibaba China (3):
+- In-country hub packaging.
+- Chinese UI strings.
+- An MLPS 2.0 crosswalk that ingests Cloud Config's Level-2/3 packs. Never claim "MLPS-compliant".
+
+**Prerequisite:** decision #11 (legal entity, in-country hosting, legal opinion).
+
+### Effort roll-up
+
+| Stream | ew | New checks |
+|---|---|---|
+| Fix-first | 3 | — |
+| Foundation (F1–F15) | 48 | — |
+| Cross-cutting: graph rows 4 · stitcher 5 · IdC/SCIM 3 · console 6 · compliance 8 · marketplaces 5 · risk feed 2 | 33 | — |
+| Breadth: IaC 6 · CI/CD 3 · API security 4 · secrets-in-code 2 · serverless code 4 · module disposition 8 · OCI/Ali CDR rules 4 | 31 | IaC and API rule packs |
+| Azure (A 16 + B 30 + C 25) | 71 | ~520 |
+| GCP (P0–P2 40 + P3 16) | 56 | ~500 |
+| Kubernetes (P0–P5) | 27 | ~150 |
+| OCI (O0–O6) | 22 | ~245 |
+| Alibaba International (A0–A6) | 21 | ~225 |
+| **Total** | **312** | **≈1,640 (≈2,230 with AWS)** |
+| Optional / on demand | +4 OCI volume side-scan · +6 China edition | |
+
+**Phase totals:** 51 + 75 + 64 + 82 + 40 = 312 ew.
+- **Overlap removed:** the six reviews overlapped. Provider onboarding is counted only in the provider streams, and Kubernetes connections only in the Kubernetes stream.
+- **Verification is included:** each provider estimate carries about 20% for adversarial verification.
+- **Compliance is costed at 8 ew** because every check must carry all four frameworks (`aws_checkdef.FRAMEWORKS`).
+
+**Staffing:**
+- **The minimum is 5 engineers**, giving about 19–20 months with Azure GA at about month 8. Phases now run back to back, so no month needs more than the team can supply.
+- **Critical path:** F1/F5 → `azure_effperm` → graph rows → stitcher.
+- **Parallel work:** Kubernetes, the OCI evaluator and the breadth stream run alongside it.
+
+---
+
+## 6. Per-provider detail
+
+### 6.1 Azure
+
+**Onboarding.** A multi-tenant Entra app with admin consent, assigned at the **Tenant Root Group** so new subscriptions inherit it.
+
+- **Confused-deputy guard.** A multi-tenant app can obtain tokens for every tenant that consented to it.
+  - Bind a tenant to a workspace **only** through the consent redirect's `state` nonce.
+  - Hard-stop on any `tid` mismatch.
+- **Main identity:**
+  - ARM roles: Reader and Security Reader.
+  - Opt-in roles: Key Vault Reader (metadata), Log Analytics Reader, and the AKS Cluster User and RBAC Reader roles.
+  - Graph application permissions, all read-only:
+    - `Directory.Read.All`, `Policy.Read.All`, `Application.Read.All`
+    - `RoleManagement.Read.Directory`, `RoleManagementPolicy.Read.Directory`, `PrivilegedAccess.Read.AzureADGroup`
+    - `AuditLog.Read.All`, `IdentityRiskyUser.Read.All`, `IdentityRiskEvent.Read.All`, `SecurityAlert.Read.All`
+- **Separate opt-in identities:**
+  - *Sampler app*: Storage Blob Data Reader.
+  - *Layer-pull app*: AcrPull.
+  - *Snapshot role*: two-key, confined to a scanner resource group. It deletes only resources carrying our provenance tag.
+- **Lighthouse** is an ARM-only MSSP mode, so the Entra pillar reports NOT_ESTABLISHED there.
+- **AKS:** fetching kubeconfig/CA may need `listClusterUserCredential/action`, which returns static credentials when local accounts are enabled. **Verify** this, and prefer an Entra token plus the CA read from ARM.
+
+**Inventory.**
+- Azure Resource Graph at management-group scope: `resources`, `resourcecontainers`, `authorizationresources`, `securityresources`, `policyresources`, `patchassessmentresources`. Per-RP calls only where ARG has gaps.
+- Effective-NSG and next-hop are POST actions, so OverWatch computes exposure itself.
+- Throttling:
+  - ARG allows about 15 requests per 5 seconds per user.
+  - ARM allows a burst of 250, refilling at 25/s per region.
+  - A 429 never marks a connection denied.
+- Sovereign clouds: a `CloudProfile` each for Public, US Gov and China, each with its own app registration.
+
+**Build vs. buy.**
+- **Build:**
+  - CSPM, cross-checked against Defender.
+  - Effective permissions. Entra Permissions Management is retired (*verify*), and Defender CIEM can't be joined into our graph.
+  - Exposure, DSPM, Key Vault, App Service/Functions, AKS (via `k8s_core`) and AI-SPM (Azure OpenAI/Foundry, ML, AI Search).
+- **Buy:**
+  - Defender's agentless VM and container vulnerability assessment, until our own disk side-scan lands. That side-scan refuses ADE, confidential and Ultra/PremiumV2 disks.
+  - CDR from the Activity Log, Entra sign-in/audit/risk, Defender alerts and (optionally) Sentinel.
+
+**Top attack paths.**
+1. Internet → VM → managed-identity token from IMDS → Owner/UAA at subscription or management-group scope.
+2. MI with `listKeys` → a crown storage account with shared keys enabled. Plain Contributor is enough, and this bypasses data-plane RBAC.
+3. A Graph-privileged SP taken over through a stale secret or a non-admin owner → Global Admin → `elevateAccess`.
+4. `vaults/write` on an access-policy vault → grant self `get` → stored SP secrets.
+5. Public AKS API → privileged pod → node → kubelet identity or workload identity → Owner.
+6. An FIC subject that admits `pull_request` or wildcards → Owner at management-group scope.
+7. `runCommand`, extension or runbook-edit rights over a workload with a privileged MI.
+8. Any of:
+   - SQL with `AllowAllWindowsAzureIps` and SQL auth on crown data;
+   - public blob containers;
+   - a Foundry account with key auth and public access.
+
+**Gotchas.**
+- Contributor is effectively admin.
+- ARG lags and omits data, so absence there isn't proof.
+- Licences gate whole signals (P1, P2, Defender).
+- The disk-access SAS is a bearer token: never log it, keep it valid for an hour or less, and `endGetAccess` in `finally`.
+- Blueprints retire on 31 Jan 2027, taking their deny assignments with them.
+- Basic public IPs are CRITICAL.
+- Compliance keys are `CIS-AZURE`, `-COMPUTE`, `-DB` and `-STORAGE`. Bare `CIS` means AWS.
+
+### 6.2 Google Cloud
+
+**Onboarding (all REST):**
+1. The hub role calls `sts:AssumeRole` into `OverWatchGcpBroker` with `RoleSessionName=ow-<nonce>`.
+2. The GCP STS exchange receives a botocore-signed `GetCallerIdentity`.
+3. `generateAccessToken` mints a token for the customer's `overwatch-scanner@` service account.
+
+- **Where the pool lives:** in a dedicated project in the customer's org. The provider condition is pinned to the exact assumed-role ARN including the nonce, which plays the ExternalId's role.
+- **Org-node roles:** `browser`, `iam.securityReviewer`, `cloudasset.viewer`, `orgpolicy.policyViewer`, `iam.principalAccessBoundaryViewer`, `accesscontextmanager.policyReader`, `logging.viewer`, `monitoring.viewer`, `serviceusage.serviceUsageViewer` and `securitycenter.findingsViewer`. Pillar roles are opt-in.
+- **Never grant:** basic roles, `secretAccessor`, `storage.objectViewer` or `bigquery.dataViewer`.
+
+**Inventory.**
+- CAI `ListAssets` at the org, across RESOURCE, IAM_POLICY, ORG_POLICY, ACCESS_POLICY, OS_INVENTORY and RELATIONSHIP.
+- Quotas: 100 per minute per project; 800 per minute and 650k per day per org.
+- Freshness is the trap:
+  - CAI syncs every few hours.
+  - IAM data can be up to 7 days stale, and an SA disable can take 48 hours to show.
+  - So every check declares the fields it needs and the staleness it accepts, and CRITICAL inputs are re-read from the service API.
+- Org Policy comes from v2 `getEffectivePolicy`. An absent policy is **not** proof the constraint is unenforced.
+- A VPC-SC 403 becomes a coverage INFO.
+
+**Build vs. buy.**
+- **Build:**
+  - CSPM. The new SCC Standard tier has no Security Health Analytics for new activations.
+  - Effective permissions and exposure.
+  - Cloud Run/Functions and Secret Manager.
+  - GKE: RBAC and Pods via CAI.
+  - AI-SPM.
+- **Buy:**
+  - SCC v2, listed per location.
+  - Artifact Analysis. It goes stale 30 days after an image's last pull, so we flag that.
+  - OS Config, SDP and Activity Analyzer.
+- **Disk side-scan** (snapshot → disk → ephemeral reader) is a write, so it is two-key opt-in.
+
+**Top attack paths.**
+1. Internet → VM with the default compute SA and `cloud-platform` scope → Editor → BigQuery PII.
+2. Leaked SA key → `TokenCreator`/`implicitDelegation` chain → org `setIamPolicy`.
+3. Public Cloud Run → `secretAccessor` → Cloud SQL.
+4. GKE `system:authenticated` RBAC → Secrets → KSA → Workload Identity → GSA with Owner.
+5. A WIF provider with no `attributeCondition` → deploy SA → Owner.
+6. Exposed Agent Runtime or Workbench → training data, with no Model Armor.
+7. A public bucket that SDP finds `GCP_CREDENTIALS` in → path #2.
+8. A route to a DWD-enabled SA → Workspace. This stays CONDITIONED without Workspace audit evidence, because no API lists DWD grants.
+
+**Core coupling (F3/F8).** Without the kind-flags migration, GCP paths silently lose their CVE scoring and their public-crown scoring.
+
+### 6.3 Oracle Cloud (OCI)
+
+**Onboarding.**
+- **Hosted hub:** one service user per tenancy, with an API key.
+  - The hub mints the keypair and stores only its secret ref, so the private key does the ExternalId's job.
+  - The grant is `read all-resources in tenancy where all {request.permission != 'OBJECT_READ', request.permission != 'SECRET_BUNDLE_READ'}`.
+  - The exclusions are mandatory, because in OCI `read` downloads data. *Verify the negated filter in a real tenancy.*
+  - The validator reads its own policy back. It refuses to scan if the grant is broader than `read` or the nonce is missing.
+- **Keyless:** cross-tenancy endorse/admit, or an instance principal for a hub in OCI.
+  - Endorse/admit has no ExternalId, so the per-workspace nonce lives in the admitting policy's description and is re-read before every scan.
+- **Realms:** one hub per realm.
+
+**Inventory.**
+- Fan out per region from `ListRegionSubscriptions`, building the compartment tree first.
+- The Search Service is used only for discovery: it is eventually consistent, so a resource missing from Search is never treated as absent.
+- Rate limits are unpublished. Use jittered retry, a token bucket per (tenancy, service), and a coverage ledger.
+
+**Top attack paths.**
+1. Default security list with SSH open to 0.0.0.0/0 → KEV CVE → broad dynamic-group rule → `manage policies`.
+2. A parent-compartment grant flowing down into prod.
+3. A PAR with no expiry, or a public bucket, holding Terraform state or data that Data Safe classified.
+4. Public OKE endpoint plus a worker dynamic group with `manage`.
+5. A no-MFA user with a stale key and `use groups`, without the Administrators guard → adds self to Administrators.
+6. Public API Gateway → a Function's resource principal with `manage object-family`.
+
+**Strategy.** OCI customers run Oracle DB, EBS and Fusion. Together with the owner's EBS scanner (already in RiskOverSight as `oracle-scanner/`) and the Fusion SSPM tool, that gives OverWatch an "Oracle estate" story no competitor has. **Move OCI ahead of GCP if an Oracle-estate deal is in the pipeline.**
+
+### 6.4 Alibaba Cloud
+
+**Onboarding.**
+- `ReadOnlyAccess` plus an explicit data-read Deny, behind a role that trusts the hub with a native `sts:ExternalId`.
+- The hub identity comes from OIDC or the ECS instance role, never a long-lived AccessKey.
+- Resource Directory fan-out runs through an ROS StackGroup. The ExternalId *mechanism* carries over; the onboarding *kit* is new (§4.2).
+
+**Effective permissions.** Reuse `aws_effperm`. Resource Directory control policies are the SCP-level analog, and the management account is exempt from them.
+
+**Buy, don't build.**
+- CWPP via SAS agentless detection. There is no snapshot-block API, and a disk created from a snapshot attaches only in the same zone.
+- SAS AI-SPM, launched April 2025.
+- Data Security Center.
+
+**Residency.**
+- The China and International sites are separate account systems and legal entities, so run one hub principal per site.
+- Metadata from mainland regions contains personal data, so pulling it out of China is a PIPL/DSL cross-border transfer.
+- The default is therefore a **self-hosted hub in China**, together with the residency guard.
+
+**Top attack paths.**
+1. Internet → ECS (EIP or DNAT, open security group) → KEV CVE → instance role via unhardened metadata → AdministratorAccess.
+2. Root or stale AccessKey with no MFA. Control policies don't constrain the management account.
+3. A public OSS bucket, or an RDS whitelist of 0.0.0.0/0, holding classified data.
+4. Public ACK API plus a worker role any pod can reach, or a wildcard `oidc:sub` in an RRSA trust.
+5. A cross-account `root` trust with no ExternalId, or a compromised management account using `ResourceDirectoryAccountAccessRole`.
+6. Public PAI-EAS or Model Studio without guardrails, whose role can read crown OSS data.
+
+**Competition.** Prowler and Steampipe already cover basic posture checks, so OverWatch competes on attack paths rather than check counts.
+
+### 6.5 Kubernetes
+
+**Distribution adapters.** EKS, AKS, GKE/Autopilot, OKE, ACK, OpenShift/ROSA/ARO, Rancher, RKE2, k3s and kubeadm.
+- A distro is claimed only on positive evidence: `/version` strings, node labels or API groups.
+- Otherwise the cluster is `generic`, and distro-specific checks are refused.
+
+**Credentials.** All are short-lived and never stored:
+
+| Distro | Credential |
+|---|---|
+| EKS | SigV4 presign |
+| AKS | Entra token (see the §6.1 caveat) |
+| GKE | WIF token |
+| OKE | OCI-signed token |
+| ACK | Temporary kubeconfig, held in memory only |
+| Self-managed | Customer-registered JWT authenticator, or a time-limited token stored as a secret ref |
+
+Kubeconfig **exec plugins are refused**.
+
+**The `overwatch-reader` ClusterRole.**
+- `get`/`list` only, and **never `nodes/proxy`**: GET on it gives kubelet RCE with no API audit record.
+- Secrets are excluded by default. Whoever holds `list secrets` can read their values, whatever request shape the hub uses. `PartialObjectMetadataList` only stops values from passing through the hub. So the opt-in is documented as a value-read grant.
+
+**Air-gapped clusters.**
+- A non-privileged in-cluster collector emits signed snapshots that carry the coverage ledger.
+- The hub rejects unsigned snapshots and ones older than 24 hours.
+
+**KIEM primitives.**
+- `bind` / `escalate`
+- `impersonate`
+- create workloads → every SA in that namespace
+- `pods/exec`, `pods/attach`, `ephemeralcontainers`
+- Secrets `list`
+- `serviceaccounts/token`
+- `nodes/proxy`
+- CSR create and approve
+- hostPath PersistentVolumes
+- webhook-configuration writes
+
+**Node identity.** Resolved through `spec.providerID`. Pods can also reach it via IMDS when there is no egress policy.
+
+**Workload identity.** Edges come from the authoritative cloud-side trust, never from the annotation:
+
+| Mechanism | Authoritative trust |
+|---|---|
+| IRSA | Role trust (OIDC provider + `:sub`) |
+| EKS Pod Identity | Associations API |
+| Azure WI | FIC subject |
+| GKE WI | `workloadIdentityUser`, or a `principal://` grant |
+| OKE | Workload policy with `cluster_id` |
+| Alibaba RRSA | RAM trust on `oidc:sub` |
+
+- A wildcard trust expands to edges from every matching service account.
+- An annotation with no matching trust is a "dangling" INFO, with no edge.
+
+**Benchmarks.** Pin each version at build time.
+
+| Benchmark | Version |
+|---|---|
+| CIS Kubernetes | 2.1.0 |
+| CIS EKS / AKS / GKE / GKE Autopilot / OKE / OpenShift | 2.0.0 |
+| CIS ACK | 1.0.0 (2021, archived by NIST) |
+| NSA/CISA hardening guide | v1.2 |
+| RKE2 / k3s | SUSE self-assessments only |
+
+Each control declares where it can be determined: the K8s API, the cloud API, the node (collector only), or manually.
+
+**Runtime.**
+- Don't build an eBPF probe. Ingest Falco and Tetragon instead.
+- Make IMDS addresses per-cloud: Alibaba `100.100.100.200`, Pod Identity `169.254.170.23`.
+- A webhook with `failurePolicy: Ignore` earns no credit.
+
+### 6.6 Breadth: AWS-only modules and the rest of a comprehensive CNAPP
+
+Every AWS-only module gets a disposition, so none of them silently does nothing on another cloud. On a scope it doesn't cover, a module emits NOT_ESTABLISHED; the Phase 4 gate checks this.
+
+| Module | Disposition | When |
+|---|---|---|
+| `aws_nhi` (machine identity posture) | **Neutralise** the classifier; add per-cloud credential/trust readers:<br>• Azure: SP secrets and FICs<br>• GCP: SA keys and WIF<br>• OCI: API keys and dynamic groups<br>• Alibaba: AccessKeys and OIDC | P2 (Azure, GCP), P3–P4 |
+| `aws_unused` (dormancy; feeds path down-ranking) | **Port** per cloud from Entra sign-in activity, GCP Activity Analyzer, OCI Audit (*verify*) and RAM last-used. With no signal: NOT_ESTABLISHED and no down-ranking | P2, P3–P4 |
+| `aws_leastpriv` | **Port**: GCP (P3), Azure (activity-based role right-sizing), OCI and Alibaba later; otherwise AWS-only | P3+ |
+| `aws_remediate`, `aws_pr_remediation` | The plan and minimal-cut logic is **neutral**. Codegen per provider: azurerm/Bicep (Azure C), google (GCP P3), oci/alicloud Terraform (breadth) | P3–P4 |
+| `aws_codetocloud`, `aws_offline_scanner` | **Generalise** the IaC index and the rule packs:<br>• Terraform azurerm/google/oci/alicloud<br>• ARM/Bicep, Deployment Manager, ROS<br>• Helm and manifests, running the `k8s_core` rules pre-deploy | P3 |
+| `aws_finding_detail` | **Per-provider generated detail files**, required by `CheckDef` | with each provider |
+| `aws_ownership`, `aws_scorecard`, `aws_kra`, `aws_sla`, `aws_riskscore` | **Neutral**. Change the account tier to a scope tier | P1 |
+| `aws_engine_eol` | **Per-provider EOL data**: Azure SQL/PostgreSQL/MySQL, Cloud SQL, Autonomous DB, ApsaraDB | P2–P4 |
+| `aws_easm` | **Feed** each provider's public endpoints into it | P2 |
+| `aws_ueba`, `aws_siem_correlate` | `siem_correlate` is neutral. UEBA **ports** over each cloud's audit log inside that provider's CDR item, plus own rules for OCI Audit and ActionTrail | per provider; P4 |
+| `aws_apisec` | **New per-provider API-gateway posture**: APIM, Apigee/API Gateway, OCI API Gateway, Alibaba API Gateway | P4 |
+| `aws_sidescan_lambda` | **Serverless code side-scan**:<br>• Cloud Run and OCI Functions are images, so they go through the registry side-scan<br>• Azure Functions packages and Alibaba FC code are content reads, so they use the opt-in identity<br>• Plaintext secrets in function env vars, which ordinary `get` calls return, are flagged by name and entropy only, and never stored | P3 |
+| `aws_copilot`, connectors | **Neutral**. The provider appears in v2 payloads only | P1 |
+| SBOM / supply chain | The registry side-scan covers GAR, OCIR and Alibaba ACR, all through `cnapp_cloud_transport` | P2–P4 |
+| DSPM classification | AWS: Macie, tags, sampler. Azure: Purview/Defender labels plus sampler. GCP: SDP profiles. OCI: Data Safe for databases, tags and sampler for Object Storage. Alibaba: Data Security Center | per provider |
+| CI/CD security (new) | Azure DevOps service connections, the Cloud Build default SA, and OIDC issuers beyond GitHub and GitLab (Bitbucket, CircleCI, Buildkite, Terraform Cloud) as stitcher nodes | P4 |
+| Secrets in code (new) | Ingest from the owner's Secrets-Scanner repo, or port it, joined to cloud principals via `aws_ingest_credexp`'s salted-digest pattern | P4 |
+
+---
+
+## 7. Cross-cloud attack paths: the differentiator
+
+| Edge | Evidence (configuration only) |
+|---|---|
+| GCP/Azure workload → AWS role | A role trust naming `accounts.google.com` or `sts.windows.net` with no `:sub` |
+| AWS → GCP | A WIF pool with an AWS provider and no attribute condition |
+| AWS/GCP/K8s → Azure | FIC issuer and subject → that identity's role assignments |
+| CI OIDC → many clouds | One shared node per (issuer, subject pattern), handled like `internet`. An unconstrained subject on a public issuer counts as internet-exposed |
+| Shared IdP | Entra/Okta groups → AWS Identity Center (P2 work package), GCP Workforce, OCI identity domains, Alibaba SAML |
+| Data replication | Storage Transfer, Data Factory linked services, BigQuery Omni, Oracle Database@Azure/AWS/Google. Copies inherit the crown classification |
+| K8s pod → another cloud | A cluster issuer trusted by another cloud (conditioned) |
+| Network | Interconnects, VPNs and peerings |
+
+**Admin terminals:**
+- Azure: Owner or UAA at the root management group, and Entra Global Admin.
+- GCP: `roles/owner` at the org.
+- OCI: `manage all-resources in tenancy`.
+- Alibaba: AdministratorAccess.
+
+**Scoring and choke points are unchanged.** A cross-cloud minimal cut usually lands on one trust condition or one CI subject, which is the most leveraged fix the product can recommend.
+
+**Policy ceilings fail open:** Azure deny assignments, GCP deny and org policies, and Alibaba control policies, exactly as SCPs do today.
+
+**No probing.** D4 today covers only AI red-teaming. This plan proposes a **new D-entry: no active probing of customer estates**, in general. It makes "proven from configuration, without touching your estate" a deliberate position against simulation-based competitors.
+
+---
+
+## 8. Compliance
+
+**CIS benchmarks per cloud** (October 2026; pin each at build time):
+
+| Cloud | CIS benchmark version |
+|---|---|
+| AWS | 7.1.0 (OverWatch ships 7.0.0) |
+| Azure Foundations | 7.0.0, plus Compute/Database/Storage 2.0.0 |
+| GCP | 5.0.0 |
+| OCI | 3.1.x |
+| Alibaba | 2.0.x |
+| Kubernetes | 2.1.0 |
+
+Each follows the `aws_cis_*_map.py` pattern: mapping-as-data, renumbered and miscited registers, and a decision recorded for every recommendation.
+
+**NIST 800-53 r5 stays the pivot.** `compliance/crosswalk.json` already derives 48 frameworks from it, including ISO 27001:2022, CSA CCM v4, DORA, NIS2, CIS Controls v8 and FedRAMP Moderate.
+
+**Widen the NIST universe beyond its 39 controls**, starting with IA-8, AC-20 and CA-3. Every new edge is source-verified; the last such pass found 9 mapping errors.
+
+**Additions:**
+- MCSB, both v1 and the v2 preview with its AI domain. Use only as a cross-check against MCSB's own NIST/PCI mappings, which use older revisions.
+- FedRAMP High.
+- The Azure and GCP Well-Architected security pillars.
+- DORA concentration-risk reporting.
+- MLPS 2.0, in the China edition only.
+
+**Honest scoring:**
+- A control the cloud provider owns reads "inherited, evidence held by the provider", never PASS.
+- Unscanned scopes stay in the denominator.
+- Cite verified CIS IDs only, because the benchmark text is licensed. Claiming conformance needs CIS SecureSuite membership.
+
+---
+
+## 9. Console, testing, go-to-market
+
+### Console
+
+- **Data contract.** `provider`, `environment`, `scope_uid` and `scope_path` appear **only on v2 routes and non-AWS payloads**. AWS v1 payloads and fixtures stay byte-identical until contract v2 (decision #7).
+- **Navigation:**
+  - Cloud Connections, with a wizard per provider.
+  - A posture-by-cloud view and a unified inventory.
+  - A provider filter on every list.
+- **Attack paths:**
+  - One lane per provider.
+  - A marker on every hop that crosses a trust boundary, with dashed lines for open ones.
+  - Icons by normalised class plus a provider badge, bundled locally.
+- **New tour scenario:** "GitHub repo → admin in AWS and GCP".
+
+### Testing without live accounts
+
+1. **Snapshot recording** at the client-factory seam, with deterministic ID substitution and pinned API versions.
+2. **The per-plugin conformance suite.**
+3. **The synthetic estate generator**, with planted toxic and cross-cloud paths.
+4. **Adversarial verification before each GA:** a false-positive/false-negative hunt, crosswalk source checks, and an egress hunt.
+5. **`validate_live --provider`** against owned, deliberately vulnerable sandboxes built with Terraform. Record mode refreshes the fixtures.
+
+### Go-to-market
+
+**Marketplaces:**
+
+| Marketplace | Vehicle | Metering |
+|---|---|---|
+| AWS | Container | `MeterUsage` (built) |
+| Azure | Kubernetes app | Custom meters |
+| GCP | Kubernetes app | `ubbagent` (a keyless path is still needed) |
+| OCI | BYOL plus private offer | — |
+| Alibaba | Compute Nest | `PushMeteringData` |
+
+Air-gapped buyers get a contract SKU.
+
+**Billing unit: the "cloud account equivalent".** Each active scope is weighted by its resource count:
+
+| Resources in scope | Weight |
+|---|---|
+| 50 or fewer | 0.25 |
+| 51–2,000 | 1 |
+| Each further 2,000 | +1 |
+
+**Competitive position.** Wiz (Google-owned since March 2026), Orca, Prisma (moving to Cortex Cloud), SentinelOne and Defender are all multi-cloud SaaS. OverWatch's edge:
+- self-hosted, with zero telemetry proven by tests;
+- runs in sovereign partitions: AWS European Sovereign Cloud, Azure Gov/China, OCI government realms;
+- never-false-clean;
+- cross-cloud choke points derived from configuration;
+- MSSP tenancy;
+- auditable GPL code.
+
+**Gaps to state honestly** until the phases land: runtime depth, and AI-SPM outside AWS.
+
+---
+
+## 10. Feeding RiskOverSight
+
+OverWatch publishes a **versioned risk feed per workspace**. It contains:
+- crown-jewel assets, with classification, provider, owner and impact tier;
+- attack paths and choke points;
+- control effectiveness from `aws_kra`, whose interval pass rates map directly onto FAIR's min/likely/max;
+- KEV/EPSS signals and incidents;
+- cloud concentration, for DORA.
+
+**Delivery and rules.**
+- RiskOverSight **pulls** the feed through the API or the signed evidence bundle, so OverWatch adds no egress.
+- An optional push goes through the webhook connector.
+- Anything unmeasured is left out, never zero.
+
+The SAP and Oracle EBS scanners (`sap-scanner/` and `oracle-scanner/` in RiskOverSight) should emit the same envelope, giving the board one risk register.
+
+---
+
+## 11. Decisions for the owner
+
+| # | Decision | Recommendation |
+|---|---|---|
+| 1 | Transport | **One new allowlisted `cnapp_cloud_transport.py`** with pure per-provider signers; no cloud SDKs and no google-auth; `cryptography` only for OCI signing. Record it as a D-entry amending D12/D14, which takes the allowlist from four files to five (§4.9) |
+| 2 | Monorepo vs. out-of-tree plugins | **In-tree.** The guards walk the tree, so an out-of-tree plugin would escape them |
+| 3 | The "no rename" rule | **Keep it**, extended with provider prefixes. Rebrand the *product strings*, which still say "AWS Security Scanner" |
+| 4 | Hub topology | **One hub per sovereignty partition**: commercial, US Gov, EU sovereign and China. Within commercial, egress is pinned per connection |
+| 5 | Credentials (§4.10) | Shared secrets are DEGRADED. Asymmetric hub-held keys are acceptable. GCP SA keys are off by default |
+| 6 | Graph store | **Postgres** as the system of record, with Neptune as an export only. SQLite runs single-worker |
+| 7 | When AWS output may change ("contract v2") | **After Phase 2**, as one release. It covers the EKS → `K8S-*` aliases, the Identity Center collection and provider fields on v1 routes |
+| 8 | Widen the frozen NIST universe | **Yes**, starting with IA-8, AC-20 and CA-3, with source-verified edges |
+| 9 | Hosted-hub licence (GPL-3.0 or AGPL-3.0) and a CLA | Your call. Decide before taking external contributors |
+| 10 | Provider order | **Ratified:** fix-first → Foundation → Azure (+ Kubernetes in parallel) → GCP + cross-cloud → OCI → Alibaba International. Azure China and Alibaba China only on customer demand |
+| 11 | China edition (legal entity, in-country hosting, MLPS) | **Defer** until there's a paying customer and a legal opinion. Covers both Azure China and Alibaba China |
+| 12 | Pricing unit | Cloud-account-equivalent bands; K8s clusters billed as scopes |
+| 13 | CIS SecureSuite membership | Needed before claiming benchmark conformance |
+| 14 | Okta and other IdP connectors | Needed to *prove* shared-IdP edges. Entra and AWS Identity Center are funded in Phase 2; Okta isn't yet costed (≈3 ew) |
+| 15 | Cross-workspace stitching | **Never** |
+| 16 | New D-entry: no active probing of customer estates, in general | **Yes.** D4 today covers AI red-teaming only |
+
+D11–D13 are already **taken**, and this plan does not reopen them. The one exception is decision #1, which consciously amends the file-allowlist count that D12 and D14 pin.
+
+---
+
+## 12. Risks
+
+1. **The "port AWS properly" trap.** The section-order dependency and 125 importing test files make a full port slow and risky. Mitigation: provider zero plus differential tests.
+2. **The guards go blind.** Without the F5 guard extension, every read-only and no-probing ratchet passes over new code without inspecting it. Mitigation: F5 must land before the first provider module, and a mutating stub must fail it.
+3. **Memory blow-up** from the identity plane and CVE fan-out. Mitigation: shrink the graph, add the v28 graph rows, and hold the 1M-node budget as a gate for Azure GA.
+4. **Never-false-clean across five clouds.** Mitigation: preflight, a coverage ledger and the conformance suite are mandatory, and NOT_ESTABLISHED applies to every AWS-only module (§6.6).
+5. **Effective-permission fidelity will vary by cloud**, and three of the evaluators are XL. Mitigation: the conformance kit forces an honest CONDITIONED.
+6. **Egress creep** through SDKs and transports. Mitigation: defect #8 first, one transport file, a frozen method/path table, and the DNS replay.
+7. **Side-scan is a write on every cloud.** Restate the read-only carve-out for each cloud, behind a two-key grant and provenance-guarded cleanup.
+8. **Licence provenance** of the MultiCloud tool (the ScoutSuite question).
+9. **Legal and residency**:
+   - **China (PIPL, DSL, ICP):** the China edition is on demand only.
+   - **Assured Workloads:** keeping metadata on the hub may itself be a violation.
+10. **Deprecation churn**:
+    - Azure renames and retirements.
+    - SCC tier changes.
+    - Vertex → Agent Platform.
+    - Roughly two CIS major versions a year.
+
+    Mitigation: version-pinned maps and provider-neutral check IDs.
+11. **Customers withholding grants** (RBAC read, Graph, Data Access logs). KIEM and CIEM will be partial, and the coverage ledger must say so.
+12. **Staffing below five engineers** stretches the plan to 23–24 months and pushes Azure GA to about month 10.
+
+---
+
+## 13. Facts to verify before building on them
+
+Pin each one with a Phase-0 contract test or a sandbox spike.
+
+- **OCI:**
+  - Does the negated `request.permission` filter exclude data reads?
+  - Does endorse/admit work for dynamic groups?
+  - Which CIS version: 3.1.0 or 3.1.1?
+- **Alibaba:**
+  - The IPv4 Gateway route semantics.
+  - Whether trust works across the China and International sites.
+  - Which CIS version: 2.0.0 or 2.0.1?
+- **Federation:**
+  - Whether OCI and Alibaba accept AWS IAM outbound-federation JWTs.
+  - GCP WIF with an uploaded `jwksJson`, and IAM Roles Anywhere, for on-prem hubs.
+- **Azure:**
+  - The Entra Permissions Management retirement.
+  - The NSG flow-log retirement dates.
+  - The `patchassessmentresources` schema.
+  - The 20-FIC-per-app cap.
+  - The Workload Identity annotation details.
+  - Whether `listClusterUserCredential` returns static credentials on AKS clusters with local accounts enabled.
+- **GCP:**
+  - Whether `container.viewer` grants Secret reads.
+  - The OS Config vulnerability-report viewer role name.
+  - The CIS GKE version: 2.0.0 (cisecurity.org) or 1.9.0 (a vendor notice)?
+- **Kubernetes:** MutatingAdmissionPolicy GA in 1.36.
+
+---
+
+## 14. Immediate next steps
+
+1. **Ratify decisions #1–#4 and #16.** They gate Foundation. (#10 is ratified.)
+2. **Land Phase −1** (§2) as one reviewed release. It is implemented on `fix/phase-minus-1-defects`.
+3. **Start F1, F2 and F5.** F1 is the golden harness, F2 the egress registry and D-entries, and F5 the plugin contract plus the guard extension. Every other package depends on them.
+4. **Run the sandbox spikes from §13** that the keyless story rests on:
+   - the OCI exclusion filter;
+   - OCI and Alibaba accepting AWS-federated JWTs;
+   - REST GCP WIF with a nonce pin;
+   - an Azure FIC trusting AWS outbound federation.
+5. **Build the sandboxes** for `validate_live`: owned, deliberately vulnerable Azure and GCP environments, defined in Terraform.
