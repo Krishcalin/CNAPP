@@ -474,14 +474,15 @@ CEF/syslog transport sounded like it needed a fourth.
 **It does not.** `cnapp_connectors.py` is *already* in `EGRESS_ALLOWLIST`, and already
 ships a signed, SSRF-guarded `webhook` transport, a Splunk HEC renderer, a `RENDERERS`
 registry and a message-template override. **CEF/syslog is a renderer inside a file that
-is already allowlisted.** The allowlist stays at three.
+is already allowlisted.** The allowlist stays at three. (D14 later added
+`aws_vulnfeed_fetch.py` as a recorded fourth; that is the only growth since.)
 
 This is the same conclusion the registry work reached, recorded in that file's own
 comment: *"the allowlist does NOT grow: all registry egress stays in this one file."*
 
 **What enforces it.** The allowlist was a plain set that nothing pinned — a fourth entry
 could be added in the same commit as the code it excused, and every test would still
-pass. `test_d12_the_egress_allowlist_is_exactly_three_files` closes that: growing it is
+pass. `test_d12_the_egress_allowlist_is_pinned` closes that: growing it is
 now a decision that has to be written down here first.
 
 ---

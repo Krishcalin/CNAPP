@@ -8,6 +8,10 @@ import { healthTone, relTime, acctLabel, scoreColor } from '../lib/format'
 import { useDeepLinkPanel } from '../lib/deeplink'
 import type { Account } from '../api/types'
 
+// The schema's org method is 'org'; 'stackset' is what the wizard used to send (the hub
+// stores it as 'org' now) and may still sit in older records.
+const isOrgOnboarded = (a: Account) => a.onboarding_method === 'org' || a.onboarding_method === 'stackset'
+
 function Stat({ n, label, tone }: { n: number; label: string; tone: string }) {
   return (
     <div className="rounded-xl border border-line bg-panel px-4 py-3 shadow-sm">
@@ -31,7 +35,7 @@ function Row({ a, busy, onRevalidate, onRescan, onOffboard, onSchedule }: {
         <div className="min-w-0 w-52">
           <div className="text-sm font-semibold text-ink truncate flex items-center gap-1.5">
             {acctLabel(a.alias, a.account_id)}
-            {a.onboarding_method === 'stackset' && <Building2 size={12} className="text-ink3" aria-label="StackSet" />}
+            {isOrgOnboarded(a) && <Building2 size={12} className="text-ink3" aria-label="StackSet" />}
           </div>
           <div className="font-mono text-[11px] text-ink3">{a.account_id}</div>
         </div>
@@ -89,7 +93,7 @@ export function CloudAccounts() {
   const revalidate = async (a: Account) => {
     setBusy(a.account_id, true)
     try {
-      const v = await api.validate(a.account_id, a.onboarding_method === 'stackset')
+      const v = await api.validate(a.account_id, isOrgOnboarded(a))
       setOverrides((o) => ({ ...o, [a.account_id]: { health: v.health, onboarding_status: v.health === 'healthy' ? 'active' : v.health === 'unauthorized' ? 'denied' : a.onboarding_status, health_detail: v.health === 'healthy' ? null : a.health_detail } }))
     } catch { /* ignore in demo */ } finally { setBusy(a.account_id, false) }
   }

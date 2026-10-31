@@ -63,7 +63,7 @@ export function OnboardWizard({ onClose, onComplete }: { onClose: () => void; on
   const doOnboard = async () => {
     setBusy(true); setErr(null)
     try {
-      const r = await api.onboard({ account_id: accountId, alias, method: orgMode ? 'stackset' : 'single' })
+      const r = await api.onboard({ account_id: accountId, alias, method: orgMode ? 'org' : 'single' })
       setOnboarding(r); setStep(2)
     } catch (e) { setErr(String((e as Error)?.message ?? e)) } finally { setBusy(false) }
   }
@@ -83,7 +83,7 @@ export function OnboardWizard({ onClose, onComplete }: { onClose: () => void; on
     const now = Math.floor(Date.now() / 1000)
     onComplete({
       account_id: accountId, alias, org_id: orgMode ? 'o-kizen00demo' : null,
-      onboarding_method: orgMode ? 'stackset' : 'single', onboarding_status: 'active',
+      onboarding_method: orgMode ? 'org' : 'single', onboarding_status: 'active',
       health: validation?.health ?? 'healthy', health_detail: null,
       last_scan_at: scanJob ? now : null, first_seen_at: now, updated_at: now,
       role_arn: `arn:aws:iam::${accountId}:role/CnappScannerRole`, enabled_regions: ['us-east-1'],

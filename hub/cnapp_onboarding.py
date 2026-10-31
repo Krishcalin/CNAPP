@@ -34,6 +34,26 @@ SecretReader = Callable[[str], str]
 
 _RESOLVABLE_SCHEMES = ("secretsmanager://", "ssm://")
 
+#: The onboarding methods the ``accounts`` table accepts — its CHECK constraint
+#: (``aws_state._DDL``), restated here so the API can refuse a value BEFORE a secret is
+#: written for an insert that cannot land. test_phase_minus1_defects pins the two equal.
+ONBOARDING_METHODS = ("single", "org", "manual")
+#: Names clients have sent for a canonical method. The console's org wizard sent
+#: 'stackset' (the CloudFormation mechanism) for what the schema calls 'org', and every
+#: live org onboarding failed on the CHECK with a 500. Accepted, stored as 'org'.
+METHOD_ALIASES = {"stackset": "org"}
+ACCEPTED_METHODS = ONBOARDING_METHODS + tuple(METHOD_ALIASES)
+
+
+def normalize_method(method: str) -> str:
+    """The canonical onboarding method for ``method``, or ValueError for one the
+    ``accounts`` table would reject."""
+    canonical = METHOD_ALIASES.get(method, method)
+    if canonical not in ONBOARDING_METHODS:
+        raise ValueError(f"unknown onboarding method {method!r}; "
+                         f"expected one of {list(ACCEPTED_METHODS)}")
+    return canonical
+
 
 @dataclass(frozen=True)
 class OnboardingInit:

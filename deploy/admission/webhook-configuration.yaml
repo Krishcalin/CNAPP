@@ -22,7 +22,10 @@ webhooks:
       - apiGroups: ["", "apps", "batch"]
         apiVersions: ["v1"]
         operations: ["CREATE", "UPDATE"]
-        resources: ["pods", "deployments", "statefulsets", "daemonsets", "replicasets", "jobs", "cronjobs"]
+        # pods/ephemeralcontainers: `kubectl debug` adds a container through this subresource
+        # (an UPDATE), so without it a privileged debug container never reaches the webhook.
+        resources: ["pods", "pods/ephemeralcontainers", "deployments", "statefulsets",
+                    "daemonsets", "replicasets", "jobs", "cronjobs"]
         scope: Namespaced
     clientConfig:
       service:

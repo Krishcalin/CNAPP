@@ -18,8 +18,12 @@ from __future__ import annotations
 from typing import Dict, List, Optional
 
 #: Capabilities that grant node-escape / kernel reach — a container adding any is denied.
-DANGEROUS_CAPS = frozenset({"NET_ADMIN", "SYS_ADMIN", "SYS_PTRACE", "SYS_MODULE", "SYS_BOOT",
-                            "SYS_RAWIO", "BPF", "DAC_READ_SEARCH", "NET_RAW", "SYS_CHROOT"})
+#: ``ALL`` is every capability at once; the scanner's set always had it, this one did not, so
+#: the webhook admitted the pod the scanner then flagged. Must stay a superset of
+#: ``AWSLiveScanner._DANGEROUS_CAPS`` (test_phase_minus1_defects pins that).
+DANGEROUS_CAPS = frozenset({"ALL", "NET_ADMIN", "SYS_ADMIN", "SYS_PTRACE", "SYS_MODULE",
+                            "SYS_BOOT", "SYS_RAWIO", "BPF", "DAC_READ_SEARCH", "NET_RAW",
+                            "SYS_CHROOT"})
 
 #: Workload kinds whose Pod template lives at a known path.
 _TEMPLATE_KINDS = frozenset({"Deployment", "StatefulSet", "DaemonSet", "ReplicaSet",

@@ -317,6 +317,7 @@ FLOORS = {
     "test_phase7_integration.py": 4,
     "test_phase7_l7.py": 29,
     "test_phase8_winvuln.py": 40,
+    "test_phase_minus1_defects.py": 22,
     "test_policy.py": 15,
     "test_policy_service.py": 12,
     "test_posture_coverage.py": 23,
@@ -405,7 +406,7 @@ FLOORS = {
     "test_vulnfeed_fetch.py": 10,
     "test_wql.py": 22,
     "test_wql_parity.py": 4,
-    "test_zero_telemetry.py": 20,
+    "test_zero_telemetry.py": 22,
     "test_ztmm.py": 28,
     "test_ztmm_wiring.py": 8,
 }  # @@FLOORS@@

@@ -3,7 +3,7 @@
     "account_id": "123456789012",
     "alias": "prod-payments",
     "org_id": "o-kizen00demo",
-    "onboarding_method": "stackset",
+    "onboarding_method": "org",
     "onboarding_status": "active",
     "health": "healthy",
     "health_detail": null,
