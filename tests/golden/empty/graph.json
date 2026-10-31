@@ -1,0 +1,17 @@
+{
+  "directed": true,
+  "multigraph": false,
+  "nodes": [
+    {
+      "account": "123456789012",
+      "id": "capability:admin:123456789012",
+      "kind": "AdminCapability"
+    },
+    {
+      "cidr": "0.0.0.0/0",
+      "id": "internet",
+      "kind": "InternetSource"
+    }
+  ],
+  "edges": []
+}

@@ -34,7 +34,7 @@ import sys
 
 import pytest
 
-from _layout import iter_modules, module_path
+from _layout import iter_modules, layer_of, module_path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -127,7 +127,17 @@ MUTATION_SURFACE = {
 #: Hub-local modules: their create_/delete_ calls are database and HTTP-session
 #: operations against OverWatch's own store, not AWS. Scanning them for AWS
 #: mutations is a category error, which is what the first draft made.
+#:
+#: The exemption is the PREFIX *and* the hub/ layer. It was the prefix alone, which was
+#: equivalent while every cnapp_ module lived in hub/ — but the multi-cloud core
+#: (docs/MULTICLOUD_ROADMAP.md §4.1) adds neutral engine/cnapp_* modules that run inside
+#: a scan, and a prefix-only exemption would have waved their calls through uninspected.
 _HUB_LOCAL_PREFIX = "cnapp_"
+_HUB_LOCAL_LAYER = "hub"
+
+
+def _hub_local(name: str) -> bool:
+    return name.startswith(_HUB_LOCAL_PREFIX) and layer_of(name) == _HUB_LOCAL_LAYER
 
 #: Attribute calls that look mutating but are local data-structure operations.
 LOCAL_OK = {
@@ -161,7 +171,7 @@ def test_d11_the_mutation_surface_has_not_grown():
     """
     offenders = {}
     for name, src in _modules():
-        if name.startswith(_HUB_LOCAL_PREFIX) or name in MUTATION_SURFACE:
+        if _hub_local(name) or name in MUTATION_SURFACE:
             continue
         hits = _mutating_calls(src)
         if hits:
@@ -176,9 +186,17 @@ def test_d11_the_mutation_surface_has_not_grown():
 
 def test_d11_the_registry_has_not_gone_stale():
     live = {n for n, src in _modules()
-            if not n.startswith(_HUB_LOCAL_PREFIX) and _mutating_calls(src)}
+            if not _hub_local(n) and _mutating_calls(src)}
     stale = sorted(set(MUTATION_SURFACE) - live)
     assert not stale, f"MUTATION_SURFACE entries that no longer mutate: {stale}"
+
+
+def test_d11_the_hub_local_exemption_is_layer_scoped():
+    """The exemption is for OverWatch's own store/session calls in hub/. A cnapp_ module
+    anywhere else — the multi-cloud core's engine/cnapp_* — is inspected like any other."""
+    assert _hub_local("cnapp_service.py") and _hub_local("cnapp_secrets.py")
+    assert not _hub_local("cnapp_backend.py"), "store/cnapp_backend.py must be inspected"
+    assert not _hub_local("aws_graph.py")
 
 
 def test_d11_every_mutation_is_justified_in_writing():

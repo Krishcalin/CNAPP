@@ -1,0 +1,153 @@
+"""A deterministic, credential-free stand-in for ``boto3.Session``, built from botocore's
+own service models — the substrate of the golden AWS parity harness (F1 in
+docs/MULTICLOUD_ROADMAP.md).
+
+WHY NOT MagicMock. The unit tests mock one client at a time, which is right for a unit.
+A whole-estate scan touches ~210 client sites across ~100 services; a MagicMock answers
+every one of them with another MagicMock, whose ``repr`` carries an object id, so two
+runs of the same scan differ and a byte-pinned golden is impossible. Worse, a mock
+answers operations AWS does not have, so a typo'd API name reads as "empty account"
+instead of failing.
+
+WHAT THIS DOES INSTEAD. Every client is backed by the real botocore service model:
+  * an operation the model does not define raises AttributeError, as boto3 does;
+  * an operation the estate does not script returns the model's EMPTY output — every
+    top-level list member ``[]`` and every map ``{}`` — which is what an account with no
+    such resource answers;
+  * paginators exist exactly where botocore defines them and yield one page;
+  * ``client.exceptions`` are botocore's generated exception classes, so the scanner's
+    ``except iam.exceptions.NoSuchEntityException`` paths behave as in production.
+
+An estate scripts responses as ``{(service, OperationName): response}``. A response that
+is a ``ClientErrorSpec`` raises ``botocore.exceptions.ClientError`` with that code, which
+is how a denied read is modelled. A callable response is called with the request kwargs.
+"""
+from __future__ import annotations
+
+import copy
+from typing import Any, Callable, Dict, Optional, Tuple
+
+import botocore.session
+from botocore import xform_name
+from botocore.errorfactory import ClientExceptionsFactory
+from botocore.exceptions import ClientError
+
+_BOTOCORE = botocore.session.get_session()
+_MODELS: Dict[str, Any] = {}
+_EXC: Dict[str, Any] = {}
+_EXC_FACTORY = ClientExceptionsFactory()
+
+
+def _model(service: str):
+    if service not in _MODELS:
+        _MODELS[service] = _BOTOCORE.get_service_model(service)
+    return _MODELS[service]
+
+
+def _empty_output(op_model) -> dict:
+    """The response an account with none of this resource returns: list members [],
+    map members {}, everything else absent. Plus ResponseMetadata, as boto3 adds."""
+    out: dict = {}
+    shape = op_model.output_shape
+    if shape is not None:
+        for name, member in shape.members.items():
+            if member.type_name == "list":
+                out[name] = []
+            elif member.type_name == "map":
+                out[name] = {}
+    out["ResponseMetadata"] = {"HTTPStatusCode": 200, "RequestId": "golden"}
+    return out
+
+
+class ClientErrorSpec:
+    """A scripted failure: the call raises botocore ClientError with this code."""
+
+    def __init__(self, code: str, message: str = "scripted by the golden estate"):
+        self.code = code
+        self.message = message
+
+
+class _Paginator:
+    def __init__(self, client: "FakeClient", op_name: str):
+        self._client = client
+        self._op_name = op_name
+
+    def paginate(self, **kwargs):
+        return [self._client._respond(self._op_name, kwargs)]
+
+
+class _Meta:
+    def __init__(self, service: str, region: str, model):
+        self.region_name = region
+        self.service_model = model
+        self.partition = "aws"
+        self.config = None
+
+
+class FakeClient:
+    def __init__(self, session: "FakeSession", service: str, region: str):
+        self._session = session
+        self._service = service
+        self._region = region
+        model = _model(service)
+        self._ops = {xform_name(n): n for n in model.operation_names}
+        try:
+            self._pages = _BOTOCORE.get_paginator_model(service)
+        except Exception:
+            self._pages = None
+        if service not in _EXC:
+            _EXC[service] = _EXC_FACTORY.create_client_exceptions(model)
+        self.exceptions = _EXC[service]
+        self.meta = _Meta(service, region, model)
+
+    def _respond(self, op_name: str, kwargs: dict):
+        self._session.calls.append((self._service, self._region, op_name))
+        scripted = self._session.estate.get((self._service, op_name))
+        if scripted is None:
+            return _empty_output(self.meta.service_model.operation_model(op_name))
+        if callable(scripted) and not isinstance(scripted, ClientErrorSpec):
+            scripted = scripted(region=self._region, **kwargs)
+        if isinstance(scripted, ClientErrorSpec):
+            raise ClientError({"Error": {"Code": scripted.code, "Message": scripted.message}},
+                              op_name)
+        return copy.deepcopy(scripted)
+
+    def can_paginate(self, method: str) -> bool:
+        op = self._ops.get(method)
+        if not op or self._pages is None:
+            return False
+        try:
+            self._pages.get_paginator(op)
+            return True
+        except ValueError:
+            return False
+
+    def get_paginator(self, method: str) -> _Paginator:
+        if not self.can_paginate(method):
+            raise ValueError(f"{self._service}.{method} cannot be paginated")
+        return _Paginator(self, self._ops[method])
+
+    def get_waiter(self, name):
+        raise AssertionError("a read-only scan never waits on a resource state change")
+
+    def __getattr__(self, method: str) -> Callable[..., dict]:
+        op = self.__dict__.get("_ops", {}).get(method)
+        if op is None:
+            raise AttributeError(f"'{self._service}' client has no operation '{method}'")
+        return lambda **kwargs: self._respond(op, kwargs)
+
+
+class FakeSession:
+    """``boto3.Session``-shaped: ``.client(service, region_name=..., config=...)``."""
+
+    def __init__(self, estate: Optional[Dict[Tuple[str, str], Any]] = None,
+                 region: str = "us-east-1"):
+        self.estate = dict(estate or {})
+        self.region_name = region
+        self.calls: list = []
+
+    def client(self, service: str, region_name: Optional[str] = None, **_kw) -> FakeClient:
+        return FakeClient(self, service, region_name or self.region_name)
+
+    def get_available_regions(self, service: str, *a, **k):
+        return [self.region_name]

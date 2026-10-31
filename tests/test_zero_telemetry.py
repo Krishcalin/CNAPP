@@ -124,43 +124,116 @@ def test_network_primitives_are_allowlisted():
 # requests/urllib3/grpc INSIDE site-packages, so `import azure.mgmt.compute` in an app
 # module passes test_network_primitives_are_allowlisted while adding a new egress
 # destination and the SDK's own background calls (instance discovery, metadata probes).
-# boto3/botocore are the one sanctioned cloud transport (NETWORK.md). Every other cloud SDK
-# is refused everywhere until docs/DECISIONS.md records where it may live — see
-# docs/MULTICLOUD_ROADMAP.md §4.9, which recommends none: one allowlisted REST transport.
-_CLOUD_SDKS = {"azure", "msal", "msgraph", "msrest", "msrestazure", "google",
-               "googleapiclient", "oci", "alibabacloud", "aliyunsdkcore", "oss2",
-               "kubernetes", "openstack", "ibm_cloud_sdk_core", "ibm_boto3",
-               "tencentcloud", "huaweicloudsdkcore", "digitalocean", "linode_api4"}
-_CLOUD_SDK_PREFIXES = ("aliyunsdk", "huaweicloudsdk", "alibabacloud_")
-#: {(sdk top-level package, module basename)} permitted. EMPTY — growing it is a decision.
-CLOUD_SDK_ALLOWLIST: set = set()
+# boto3/botocore are the sanctioned AWS transport (NETWORK.md). D15 (docs/DECISIONS.md)
+# admits each other provider's OFFICIAL SDK — but only inside that provider's own
+# modules, providers/<prefix>*.py, so the scan core (engine/hub/store) stays pure.
+#: provider -> (module prefix in providers/, SDK top-level packages, SDK package prefixes).
+#: Frozen by test_cloud_sdk_map_is_pinned: a new package or a new home is a D15 amendment.
+PROVIDER_SDKS = {
+    "azure": ("azure_", ("azure", "msal", "msgraph"), ()),
+    "gcp": ("gcp_", ("google", "googleapiclient"), ()),
+    "oracle": ("oracle_", ("oci",), ()),
+    "alibaba": ("ali_", ("oss2",), ("alibabacloud_", "aliyunsdk")),
+}
+#: SDKs no provider may import. kubernetes: aws_kube's GET-only CA-pinned transport stays,
+#: and the client loads kubeconfigs + runs exec plugins, which the roadmap refuses.
+_REFUSED_SDKS = {"kubernetes", "msrest", "msrestazure", "openstack", "ibm_cloud_sdk_core",
+                 "ibm_boto3", "tencentcloud", "huaweicloudsdkcore", "digitalocean",
+                 "linode_api4"}
+_REFUSED_SDK_PREFIXES = ("huaweicloudsdk",)
 
 
-def _is_cloud_sdk(top: str) -> bool:
-    return top in _CLOUD_SDKS or top.startswith(_CLOUD_SDK_PREFIXES)
+def _sdk_owner(top: str):
+    """The provider whose SDK ``top`` is, 'refused' for a refused SDK, else None."""
+    if top in _REFUSED_SDKS or top.startswith(_REFUSED_SDK_PREFIXES):
+        return "refused"
+    for provider, (_, names, prefixes) in PROVIDER_SDKS.items():
+        if top in names or (prefixes and top.startswith(prefixes)):
+            return provider
+    return None
+
+
+def _may_import(provider: str, path: str) -> bool:
+    if provider == "refused":
+        return False
+    rel = os.path.relpath(path, ROOT).replace(os.sep, "/")
+    layer, _, base = rel.partition("/")
+    return layer == "providers" and "/" not in base and \
+        base.startswith(PROVIDER_SDKS[provider][0])
 
 
 def test_cloud_sdk_imports_are_confined():
     offenders = []
     for f in _app_modules():
-        base = os.path.basename(f)
         for node in ast.walk(ast.parse(_src(f), f)):
             for m in _imported_modules(node):
-                top = m.split(".")[0]
-                if _is_cloud_sdk(top) and (top, base) not in CLOUD_SDK_ALLOWLIST:
-                    offenders.append(f"{base}: import {m}")
+                owner = _sdk_owner(m.split(".")[0])
+                if owner and not _may_import(owner, f):
+                    offenders.append(f"{os.path.relpath(f, ROOT)}: import {m} ({owner})")
     assert offenders == [], (
-        f"cloud SDK imported outside CLOUD_SDK_ALLOWLIST: {sorted(set(offenders))} — an SDK "
-        f"is an egress the primitive check cannot see; record the decision in "
-        f"docs/DECISIONS.md and NETWORK.md first")
+        f"cloud SDK imported outside its provider's modules: {sorted(set(offenders))}. An "
+        f"SDK is an egress the primitive check cannot see; D15 confines each one to "
+        f"providers/<prefix>*.py. Amend D15 (docs/DECISIONS.md) and NETWORK.md first.")
 
 
-def test_cloud_sdk_allowlist_is_pinned_empty():
-    """The set itself is pinned, so an entry cannot arrive in the same commit as the
+def test_cloud_sdk_map_is_pinned():
+    """The map itself is pinned, so a package cannot arrive in the same commit as the
     import it excuses (the gap test_d12_the_egress_allowlist_is_pinned closed for files)."""
-    assert CLOUD_SDK_ALLOWLIST == set(), (
-        "the cloud-SDK allowlist changed. Growing it is a decision, not a refactor: record "
-        "it in docs/DECISIONS.md before widening it here.")
+    assert PROVIDER_SDKS == {
+        "azure": ("azure_", ("azure", "msal", "msgraph"), ()),
+        "gcp": ("gcp_", ("google", "googleapiclient"), ()),
+        "oracle": ("oracle_", ("oci",), ()),
+        "alibaba": ("ali_", ("oss2",), ("alibabacloud_", "aliyunsdk")),
+    }, "the provider-SDK map changed. That is a D15 amendment: record it in docs/DECISIONS.md first."
+    doc = _src(os.path.join(ROOT, "docs", "DECISIONS.md"))
+    assert "## D15 " in doc and "CONFINED PER PROVIDER" in doc, "D15 is not on record"
+
+
+def test_sdk_confinement_is_not_vacuous():
+    """A guard that cannot fail is a comment. Prove the rule bites on each provider."""
+    eng = os.path.join(ROOT, "engine", "aws_graph.py")
+    for provider, (prefix, names, prefixes) in PROVIDER_SDKS.items():
+        top = names[0] if names else prefixes[0] + "x"
+        assert _sdk_owner(top) == provider
+        assert not _may_import(provider, eng), f"{provider} SDK would be allowed in engine/"
+        assert _may_import(provider, os.path.join(ROOT, "providers", prefix + "client.py"))
+        other = next(p for p in PROVIDER_SDKS if p != provider)
+        assert not _may_import(provider, os.path.join(
+            ROOT, "providers", PROVIDER_SDKS[other][0] + "client.py")), \
+            f"{provider} SDK would be allowed in {other}'s modules"
+    assert _sdk_owner("kubernetes") == "refused"
+    assert _sdk_owner("boto3") is None and _sdk_owner("botocore") is None
+
+
+#: D15 rule 2: ambient credential chains read whatever identity the HOST has (and some
+#: probe a metadata server to find one). Every credential must come from the connection.
+_AMBIENT_CREDENTIALS = {"DefaultAzureCredential", "AzureCliCredential",
+                        "AzurePowerShellCredential", "AzureDeveloperCliCredential",
+                        "InteractiveBrowserCredential", "DeviceCodeCredential",
+                        "SharedTokenCacheCredential", "VisualStudioCodeCredential",
+                        "DefaultCredentialsProvider"}
+
+
+def test_no_ambient_cloud_credentials():
+    offenders = []
+    for f in _app_modules():
+        for node in ast.walk(ast.parse(_src(f), f)):
+            name = (node.id if isinstance(node, ast.Name) else
+                    node.attr if isinstance(node, ast.Attribute) else None)
+            if name in _AMBIENT_CREDENTIALS:
+                offenders.append(f"{os.path.relpath(f, ROOT)}: {name}")
+            # google.auth.default() — the ADC chain, including the GCE metadata probe
+            if (isinstance(node, ast.Attribute) and node.attr == "default"
+                    and isinstance(node.value, ast.Attribute) and node.value.attr == "auth"
+                    and isinstance(node.value.value, ast.Name)
+                    and node.value.value.id == "google"):
+                offenders.append(f"{os.path.relpath(f, ROOT)}: google.auth.default")
+            if isinstance(node, ast.ImportFrom) and node.module == "google.auth" and \
+                    any(a.name == "default" for a in node.names):
+                offenders.append(f"{os.path.relpath(f, ROOT)}: from google.auth import default")
+    assert offenders == [], (
+        f"ambient cloud credential chain used: {sorted(set(offenders))}. D15 rule 2: build "
+        f"every credential from the connection's secret-ref or federated material.")
 
 
 def test_no_shell_out_egress():

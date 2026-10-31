@@ -1,0 +1,124 @@
+{
+  "directed": true,
+  "multigraph": false,
+  "nodes": [
+    {
+      "account": "123456789012",
+      "id": "capability:admin:123456789012",
+      "kind": "AdminCapability"
+    },
+    {
+      "name": "alice",
+      "account": "123456789012",
+      "id": "arn:aws:iam::123456789012:user/alice",
+      "kind": "IAMUser"
+    },
+    {
+      "name": "app-role",
+      "account": "123456789012",
+      "choke_point": true,
+      "paths_severed": 1,
+      "id": "arn:aws:iam::123456789012:role/app-role",
+      "kind": "IAMRole"
+    },
+    {
+      "service": "ec2.amazonaws.com",
+      "id": "service:ec2.amazonaws.com",
+      "kind": "ServicePrincipal"
+    },
+    {
+      "cidr": "0.0.0.0/0",
+      "id": "internet",
+      "kind": "InternetSource"
+    },
+    {
+      "subnet_id": "subnet-1",
+      "vpc_id": "vpc-1",
+      "ipv4_kind": "auto",
+      "sg_ids": [
+        "sg-open"
+      ],
+      "choke_point": true,
+      "paths_severed": 1,
+      "id": "eni-1",
+      "kind": "NetworkInterface"
+    },
+    {
+      "instance_id": "i-1",
+      "vpc_id": "vpc-1",
+      "id": "arn:aws:ec2:us-east-1:123456789012:instance/i-1",
+      "kind": "EC2Instance"
+    },
+    {
+      "group_name": "open-ssh",
+      "vpc_id": "vpc-1",
+      "basis": "sg-static",
+      "id": "sg/sg-open",
+      "kind": "SecurityGroup"
+    },
+    {
+      "arn": "arn:aws:iam::123456789012:instance-profile/app",
+      "choke_point": true,
+      "paths_severed": 1,
+      "id": "arn:aws:iam::123456789012:instance-profile/app",
+      "kind": "InstanceProfile"
+    }
+  ],
+  "edges": [
+    {
+      "rules": [
+        "IAMPE-19"
+      ],
+      "conditioned": false,
+      "source": "arn:aws:iam::123456789012:user/alice",
+      "target": "capability:admin:123456789012",
+      "kind": "CAN_PRIVESC_TO"
+    },
+    {
+      "rules": [
+        "IAMPE-03"
+      ],
+      "conditioned": false,
+      "source": "arn:aws:iam::123456789012:role/app-role",
+      "target": "capability:admin:123456789012",
+      "kind": "CAN_PRIVESC_TO"
+    },
+    {
+      "has_condition": false,
+      "source": "service:ec2.amazonaws.com",
+      "target": "arn:aws:iam::123456789012:role/app-role",
+      "kind": "SERVICE_CAN_ASSUME"
+    },
+    {
+      "source": "eni-1",
+      "target": "arn:aws:ec2:us-east-1:123456789012:instance/i-1",
+      "kind": "ATTACHED_TO"
+    },
+    {
+      "basis": "sg-static",
+      "verified": false,
+      "source": "eni-1",
+      "target": "sg/sg-open",
+      "kind": "IN_SG"
+    },
+    {
+      "family": "ipv4",
+      "ports": "tcp/22",
+      "ip_kind": "auto",
+      "stable": false,
+      "source": "internet",
+      "target": "eni-1",
+      "kind": "EXPOSED_TO"
+    },
+    {
+      "source": "arn:aws:ec2:us-east-1:123456789012:instance/i-1",
+      "target": "arn:aws:iam::123456789012:instance-profile/app",
+      "kind": "HAS_INSTANCE_PROFILE"
+    },
+    {
+      "source": "arn:aws:iam::123456789012:instance-profile/app",
+      "target": "arn:aws:iam::123456789012:role/app-role",
+      "kind": "HAS_ROLE"
+    }
+  ]
+}

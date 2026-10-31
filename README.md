@@ -54,6 +54,7 @@
   - [Supply-chain ingest: SBOM diff, license, VEX](#supply-chain-ingest-sbom-diff-license-vex)
   - [Shared Postgres state](#shared-postgres-state)
   - [Web console](#web-console)
+- [Multi-cloud roadmap](#multi-cloud-roadmap)
 - [When to Use Which Scanner](#when-to-use-which-scanner)
 - [Project Structure](#project-structure)
 - [Requirements](#requirements)
@@ -84,6 +85,11 @@ This repository contains **two complementary AWS security scanners**:
 Use **OverWatch** to audit a running AWS estate — CIS/compliance posture, effective-permissions CIEM, agentless
 workload vulnerabilities, and the ranked attack paths + choke points. Use the **IaC scanner** to catch
 misconfigurations in CloudFormation templates and Terraform files before deployment.
+
+> **Multi-cloud is in progress.** OverWatch scans AWS today. The plan of record extends it to Azure, Google
+> Cloud, Oracle Cloud, Alibaba Cloud and Kubernetes without losing AWS depth:
+> [`docs/MULTICLOUD_ROADMAP.md`](docs/MULTICLOUD_ROADMAP.md). The status is under
+> [Multi-cloud roadmap](#multi-cloud-roadmap).
 
 ---
 
@@ -119,7 +125,9 @@ posture engine (eff-perm, CIEM, CWPP, KSPM/KIEM, DSPM, AI-SPM, CDR/EDR/malware i
 *The pipeline and engine fan-out — annotations enrich; only `E_PATH` edges are traversed.*
 
 **Zero-telemetry by construction.** The overwhelming majority of egress is read-only `boto3` to the customer's own
-accounts; only **three** allowlisted files may open any other socket, enforced by a recursive-AST tripwire test.
+accounts. Only **four** allowlisted files may open any other socket, enforced by a recursive-AST tripwire test.
+Other clouds' SDKs are confined to their own provider modules, under decision D15 in
+[`docs/DECISIONS.md`](docs/DECISIONS.md).
 
 ![Egress containment](docs/diagrams/fig5_egress.png)
 
@@ -934,6 +942,52 @@ cd frontend && npm install && npm run dev     # http://localhost:5173  (sample d
 
 ---
 
+## Multi-cloud roadmap
+
+OverWatch is being extended into a multi-cloud CNAPP covering Azure, Google Cloud, Oracle Cloud (OCI), Alibaba
+Cloud and Kubernetes (every managed distribution, plus self-managed clusters). The full plan, with its effort
+estimates, open decisions and phase gates, is [`docs/MULTICLOUD_ROADMAP.md`](docs/MULTICLOUD_ROADMAP.md).
+
+**Approach — AWS is "provider zero".** The AWS scanner is not ported. Provider-neutral modules are built
+alongside it, and AWS moves onto each one only when the golden parity harness proves its output is byte-identical.
+
+**Order (ratified):**
+1. Fix existing defects.
+2. Shared foundation.
+3. Azure, with the Kubernetes core in parallel.
+4. GCP, plus attack paths that cross clouds.
+5. Oracle Cloud.
+6. Alibaba International.
+
+Azure China and Alibaba China follow only on customer demand.
+
+**Status:**
+
+| Phase | State |
+|---|---|
+| Phase −1 · defect fixes | Done; in review on branch `fix/phase-minus-1-defects`. Eight defects fixed, each with a regression in `tests/test_phase_minus1_defects.py`:<br>• admission webhook admitted `capabilities.add: [ALL]`<br>• `kubectl debug` bypassed the webhook<br>• org onboarding returned a 500<br>• the estate graph kept one admin terminal<br>• IRSA edges ignored the role's trust policy<br>• denied K8s reads looked clean<br>• MCP redaction knew only AWS identifiers<br>• cloud SDK imports were unguarded |
+| Phase 0 · foundation | In progress. Slice 1 is done on branch `feat/foundation-slice-1`: decision D15, guard scoping, and the golden AWS parity harness. Next: provider-neutral IDs and kinds, and the provider plugin contract with AWS as the first plugin |
+| Phase 1–4 · Azure → GCP → Oracle Cloud → Alibaba | Not started |
+
+**Guarantees carried to every cloud:**
+- **Read-only on targets.** Content reads go through separate, opt-in identities.
+- **Never false-clean.** A denied, throttled or truncated read is reported as *not evaluated*, never as a pass.
+- **Zero telemetry, enforced by tests.** Under **D15**, each cloud is reached through its official SDK, and that
+  SDK may be imported only by its own provider's modules (`providers/azure_*`, `gcp_*`, `oracle_*`, `ali_*`).
+  Ambient credential chains such as `DefaultAzureCredential` and `google.auth.default` are banned.
+
+**The golden AWS parity harness.** `tests/test_aws_golden_parity.py` scans two scripted AWS estates end to end.
+It runs through a fake session built from botocore's own service models, so it needs no credentials, and with the
+clock frozen. It then compares the JSON, SARIF, ASFF and HTML reports, `graph.json` and the hub's projection
+byte-for-byte against `tests/golden/`. A change that is meant to alter AWS output regenerates the goldens
+deliberately:
+
+```bash
+python tests/test_aws_golden_parity.py --update   # then say why in the commit
+```
+
+---
+
 ## When to Use Which Scanner
 
 | Scenario | Recommended Scanner |
@@ -966,7 +1020,7 @@ AWS-Security-Scanner/
 │   ├── aws_sidescan.py             # Agentless CWPP core — inventory + dpkg/rpm/apk vercmp + OSV match + secrets → HAS_VULN (stdlib)
 │   ├── aws_sidescan_ebs.py         # EBS Direct-API block plane — plan/delta/checksum/sparse/cleanup (stdlib; live I/O deferred)
 │   ├── aws_graph_neptune.py        # Neptune export — Gremlin bulk-CSV + openCypher MERGE + round-trip (stdlib)
-│   ├── aws_kube.py                 # Agentless KSPM/KIEM — CIS-EKS + K8s RBAC via read-only K8s API, cross-plane pod→AWS-role (stdlib)
+│   ├── aws_kube.py                 # Agentless KSPM/KIEM — CIS-EKS + K8s RBAC via read-only K8s API, cross-plane pod→AWS-role from the role's trust policy (stdlib)
 │   ├── aws_flowlog.py              # VPC Flow-Log overlay — observed-traffic SG scope-down/unused-port/reject-talker, opt-in (stdlib)
 │   ├── aws_secrets.py              # AWS-resident secrets — SSM/Secrets-Manager posture classifiers (metadata only, pure)
 │   ├── aws_leastpriv.py            # Least-privilege policy generation — GRANTED-minus-USED right-sizing from SLAD, pure
@@ -1004,10 +1058,16 @@ AWS-Security-Scanner/
 │   ├── test_graph_neptune.py     # 14 unit tests (Gremlin CSV, openCypher, round-trip)
 │   ├── test_state_dialect.py     # 22 unit tests (URL parse, qmark→pyformat, upsert, DDL parity)
 │   ├── test_phase6_integration.py # 15 tests (ATTACK-02-from-agentless pillar + defect regressions)
+│   ├── test_phase_minus1_defects.py # regressions for the eight pre-multi-cloud defects
+│   ├── test_aws_golden_parity.py    # golden AWS parity harness (byte-for-byte, no credentials)
+│   ├── _fake_aws.py · _golden_estate.py # botocore-model-backed fake session + the scripted estates
+│   ├── golden/              # golden outputs per estate (regenerate with --update)
 │   └── samples/             # Sample IaC files and reports
 ├── scripts/
 │   └── validate_live.py     # Read-only live-account validation harness
 ├── docs/
+│   ├── MULTICLOUD_ROADMAP.md # multi-cloud CNAPP plan of action (Azure, GCP, OCI, Alibaba, Kubernetes)
+│   ├── DECISIONS.md         # product decisions and the tests that enforce them (D1–D15)
 │   ├── overwatch-logo.png   # brand logo (README banner) + overwatch-mark* (console + report)
 │   └── banner.svg
 ├── CLAUDE.md                # Developer documentation
@@ -1026,6 +1086,7 @@ AWS-Security-Scanner/
 |---------|-------------|
 | IaC Scanner (`aws_offline_scanner.py`) | Python 3.10+, optional `pyyaml` for CF YAML templates |
 | Live Scanner (`aws_live_scanner.py`) | Python 3.10+, `boto3`, AWS credentials with `SecurityAudit` IAM policy |
+| Test suite | Python 3.10+ and `pip install -r requirements-dev.txt` (pins `boto3`, FastAPI and pytest); no AWS credentials needed |
 
 ---
 

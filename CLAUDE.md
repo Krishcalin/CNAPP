@@ -27,7 +27,12 @@ no code rename.) The repo also includes a separate pre-deploy IaC static scanner
 - **Finding Detail** (`aws_finding_detail.py`) -- pure offline data module: `FINDING_DETAIL={check_id:{risk, impact, steps[...]}}` for all 591 check IDs (100% of `REMEDIATION_MAP`); the detailed risk / business-impact / step-by-step remediation the JSON (`finding_catalog`) and HTML (per-finding cards) reports render. Falls back to the one-line `REMEDIATION_MAP` CLI for any uncatalogued check
 - **Managed-Engine EOL / Windows Vuln** (`aws_engine_eol.py` + `aws_winvuln.py`) -- pure offline signals: managed-service end-of-life (honest `EOL-*` date facts, not speculative CVEs) and agentless Windows OS-vuln via `ssm:DescribeInstancePatches` real MSRC `CVEIds` (+ synthetic `WINEOL-*`)
 - **Container/Lambda Side-Scan** (`aws_sidescan_image.py` + `aws_sidescan_lambda.py`) -- pure `DictExtractor` subclasses: OCI/Docker layer overlay + Lambda artifact merge → the Phase-3 OSV/SBOM pipeline verbatim (Inspector-independent image/Lambda CVEs)
-- **Agentless KSPM/KIEM** (`aws_kube.py`) -- pure CIS-EKS + K8s RBAC analysis over an injected read-only Kubernetes-API seam; cross-plane ServiceAccount → AWS-role (IRSA/Pod-Identity) paths. Fail-open when the cluster API is unreachable
+- **Agentless KSPM/KIEM** (`aws_kube.py`) -- pure CIS-EKS + K8s RBAC analysis over an injected read-only Kubernetes-API seam; cross-plane ServiceAccount → AWS-role (IRSA/Pod-Identity) paths. Fail-open when the cluster API is unreachable.
+  - **The role's trust is the authority for IRSA**, not the SA annotation (`irsa_trust_verdict`: OIDC provider + `:sub`, including `StringLike`).
+    - An annotation the trust does not admit draws no edge, and a KIEM-01 INFO says so.
+    - An unreadable trust keeps a CONDITIONED edge.
+    - A wildcard trust gives conditioned `irsa-trust` edges from every service account it admits.
+  - A denied K8s LIST is a KSPM-00 "NOT evaluated" INFO, never an empty clean.
 - **VPC Flow-Log overlay** (`aws_flowlog.py`) -- pure observed-traffic analysis behind an injected CloudWatch-Logs-Insights seam: evidence-based SG scope-down / unused-port / reject-talker (opt-in `--flow-logs`, fail-open)
 - **AWS-resident secrets** (`aws_secrets.py`) -- pure SSM / Secrets-Manager posture classifiers (plaintext-looks-secret, managed-key-vs-CMK, reference-suffix deny). Metadata only — never a `GetParameter` / `GetSecretValue`
 - **Least-privilege generation** (`aws_leastpriv.py`) -- pure GRANTED-minus-USED right-sizing from SLAD: drops unused services, narrows wildcards, PRESERVES source Denies (never broader than source), never a deny-all
@@ -53,6 +58,58 @@ no code rename.) The repo also includes a separate pre-deploy IaC static scanner
 - **Guardrail gate decisions** (`aws_guardrail.py`) -- pure CI/CD verdict layer: an unavailable gate does what its strictest configured mode would have done, every permissive path is a degraded allow or an attributed break-glass override (both exit 2, never a pass), and a pipeline timeout is an incomplete evaluation rather than consent. **Wired into the IaC gate** (`aws_offline_scanner --policy --environment --break-glass-* --gate-record`), where it replaced an `except PolicyError: continue  # inert policy` that dropped an unparseable policy and exited 0 — D5's own defect, in the one gate this product ships into other people's pipelines
 - **Trend & forecast sufficiency** (`aws_trend.py`) -- pure time-series with sufficiency counted in USABLE periods rather than elapsed time; below three usable periods no projected value is produced at all (the observed series still is). Accuracy tracking refuses on its own terms until enough predictions resolve. **Wired to `GET /accounts/{id}/forecast`** via `monthly_series`, which emits a month with no scan as an explicit GAP rather than skipping it — skipping is the tempting implementation and it is how a series that is mostly hole reports itself production-grade
 - **Credential-exposure ingest** (`aws_ingest_credexp.py`) -- pure vendor-neutral breach-corpus normaliser joining leaked identities to cloud principals. No network calls, credential material never enters the product (allowlist-built records + salted digests), and a hit is recorded as an observation of a corpus, never as a compromise. **Wired to `CREDEXP-00..03`** in the IAM section via `--cred-exposures --cred-exposure-salt --estate-domains`, with `iam:ListAccessKeys` collected so the leaked-key join can actually run. CREDEXP-00 states what could NOT be determined, because with no key inventory an empty result means "we could not look" and reads as "you are clean"
+
+### Multi-cloud programme (in progress) — read this before touching the core
+
+OverWatch is being extended to Azure, Google Cloud, Oracle Cloud (OCI), Alibaba Cloud and Kubernetes
+(every distribution). The plan of record is **`docs/MULTICLOUD_ROADMAP.md`**: architecture, phases, gates,
+effort, and open decisions. The owner ratified this order:
+
+1. fix-first defects;
+2. Phase 0 foundation;
+3. Azure, with the Kubernetes core in parallel;
+4. GCP plus cross-cloud attack paths;
+5. Oracle Cloud;
+6. Alibaba International.
+
+Azure China and Alibaba China come only on customer demand.
+
+**Rules for working in this repo while it happens:**
+- **AWS is "provider zero". Do not port `aws_live_scanner.py`.** Build neutral modules beside it: `engine/cnapp_*`
+  now, and `providers/<prefix>*` once the plugin contract (F5) lands. Move AWS onto a neutral piece only behind
+  a differential test.
+- **`tests/test_aws_golden_parity.py` must stay green** for any change meant to leave AWS behaviour alone.
+  - It scans the estates in `tests/_golden_estate.py` through `tests/_fake_aws.py`, a fake session built from
+    botocore's own service models: unknown operations raise, and unscripted ones return the model's empty output.
+  - The clock is frozen, and `time.sleep` advances it instead of waiting.
+  - It compares six outputs byte-for-byte with `tests/golden/`.
+  - An intended AWS output change runs `python tests/test_aws_golden_parity.py --update` and says why in the
+    commit.
+- **D15 (`docs/DECISIONS.md`): non-AWS clouds use their official SDKs, confined per provider.**
+  - A provider's SDK may be imported only by `providers/<prefix>*.py`: `azure_`, `gcp_`, `oracle_`, `ali_`.
+    It never goes in `engine/`, `hub/` or `store/`.
+  - Ambient credential chains (`DefaultAzureCredential`, `google.auth.default`, …) are banned everywhere.
+  - The `kubernetes` client stays refused, and `aws_kube`'s GET-only transport stays.
+  - These are enforced in Section B2 of `tests/test_zero_telemetry.py`. A new package is a D15 amendment.
+- **D11's hub-local exemption is the `cnapp_` prefix and the `hub/` layer.** A neutral `engine/cnapp_*` module
+  is inspected for mutating calls like any other.
+- **A new module needs a real caller in the same slice** (`tests/test_unreached_modules.py`). That is why the
+  neutral IDs and kinds (F3) land together with the plugin contract (F5).
+
+**Status:**
+- **Phase −1:** done, on branch `fix/phase-minus-1-defects`. Each fix has a regression in
+  `tests/test_phase_minus1_defects.py`:
+  1. admission `DANGEROUS_CAPS` now includes `ALL`, pinned as a superset of the scanner's set;
+  2. the webhook matches `pods/ephemeralcontainers`;
+  3. the onboarding method is normalised before any secret is written (`stackset → org`, unknown → 422);
+  4. `org_attack_paths` enumerates every account's admin terminal;
+  5. IRSA edges follow the role's trust (below);
+  6. a denied K8s LIST or a failed Pod Identity read emits a "NOT evaluated" INFO;
+  7. MCP redaction covers Azure, GCP, OCI and Alibaba identifiers;
+  8. SDK imports are confined.
+- **Phase 0, slice 1:** done, on branch `feat/foundation-slice-1`. D15, D11 scoping and the golden harness (F1).
+- **Next:** F3 + F5.
+- **Still the owner's to decide:** roadmap decisions #2–#4 and #16.
 
 ### Phase II governance layer (v2.38.0) — SRS review + the six defects
 
@@ -179,7 +236,7 @@ AWS-Security-Scanner/
 │   ├── aws_sidescan_fs.py          # Userspace fs extractor — GPT/MBR partition reader + root-fs selection (pure); DissectExtractor seam, never-false-clean (ext4/xfs parse = Linux-CI follow-on)
 │   ├── aws_ed25519.py              # Vendored pure-stdlib Ed25519 (RFC 8032) — signs/verifies the offline vuln-feed bundle, no new dep
 │   ├── aws_graph_neptune.py        # Neptune export — Gremlin bulk-CSV + openCypher MERGE + round-trip loader, pure
-│   ├── aws_kube.py                 # Agentless KSPM/KIEM — CIS-EKS + K8s RBAC via injected read-only K8s API, IRSA cross-plane, pure
+│   ├── aws_kube.py                 # Agentless KSPM/KIEM — CIS-EKS + K8s RBAC via injected read-only K8s API, IRSA cross-plane from the role's trust (irsa_trust_verdict), pure
 │   ├── aws_flowlog.py              # VPC Flow-Log overlay — observed-traffic SG scope-down/unused-port/reject-talker (opt-in), pure
 │   ├── aws_secrets.py              # AWS-resident secrets — SSM/Secrets-Manager posture classifiers (metadata only), pure
 │   ├── aws_leastpriv.py            # Least-privilege generation — GRANTED-minus-USED right-sizing from SLAD (preserves Denies), pure
@@ -216,10 +273,17 @@ AWS-Security-Scanner/
 │   ├── test_graph_neptune.py     # 14 unit tests (Gremlin CSV types+escaping, openCypher, round-trip)
 │   ├── test_state_dialect.py     # 22 unit tests (URL parse, qmark→pyformat, upsert, row-shim, DDL parity)
 │   ├── test_phase6_integration.py # 15 tests (ATTACK-02-from-agentless pillar + wiring + defect regressions)
+│   ├── test_phase_minus1_defects.py # Phase −1 regressions (the eight pre-multi-cloud defects)
+│   ├── test_aws_golden_parity.py    # golden AWS parity harness — six outputs byte-for-byte per estate
+│   ├── _fake_aws.py         # botocore-model-backed fake boto3 Session (deterministic, no credentials)
+│   ├── _golden_estate.py    # the scripted estates the golden harness scans (empty, exposed)
+│   ├── golden/              # golden outputs (LF, pinned in .gitattributes; regenerate with --update)
 │   └── samples/             # Vulnerable IaC + sample reports
 ├── scripts/
 │   └── validate_live.py     # Read-only live-account validation harness
 ├── docs/banner.svg
+├── docs/MULTICLOUD_ROADMAP.md  # multi-cloud plan of record (Azure/GCP/OCI/Alibaba/K8s)
+├── docs/DECISIONS.md           # product decisions + the tests that enforce them (D15: cloud SDKs)
 ├── CLAUDE.md
 ├── SECURITY.md              # Security policy / responsible disclosure
 ├── CHANGELOG.md             # Release notes
@@ -1102,10 +1166,21 @@ python -m engine.aws_live_scanner [--region REGION] [--json FILE] [--html FILE] 
 ## Tests
 
 ```bash
-python -m pytest tests/ -v         # 7122 tests, no AWS credentials needed
+pip install -r requirements-dev.txt              # boto3 is required even offline; use a venv
+python -m pytest tests/ -q -p no:randomly        # 7,682 tests (3 skip), no AWS credentials needed
+
+python tests/test_suite_ratchet.py --update      # after ADDING test functions: raise the floors
+python tests/test_aws_golden_parity.py --update  # after an INTENDED AWS output change only
 ```
 
-Tests use `unittest.mock` to simulate boto3 responses. Coverage includes:
+Two `--update` commands are part of the workflow, and both are deliberate acts:
+- **The suite ratchet.** `test_suite_ratchet` fails when a test module has no floor, or when a floor has fallen
+  behind the tests that now exist.
+- **The golden harness.** `test_aws_golden_parity` fails when any AWS report byte changes. Never regenerate the
+  goldens to make a refactor pass; a refactor that changes a golden has changed AWS behaviour.
+
+Tests use `unittest.mock` to simulate boto3 responses. Whole-estate scans use `tests/_fake_aws.py`.
+Coverage includes:
 - Data structures, risk scoring, compliance/remediation maps
 - _add() method auto-population of severity/compliance
 - IAM, S3, Lambda, EKS, DynamoDB, ElastiCache check logic
@@ -1139,4 +1214,6 @@ Tests use `unittest.mock` to simulate boto3 responses. Coverage includes:
 
 - Both scanners are read-only -- `aws_live_scanner.py` uses only `describe`/`get`/`list` boto3 calls
 - `aws_offline_scanner.py` is pure static analysis -- no AWS connectivity
+- Non-AWS cloud SDKs live only in their provider's `providers/<prefix>*.py` modules (D15); no ambient credential chains
+- AWS output changes only deliberately: the golden parity harness pins it byte-for-byte
 - The primary branch is `main`

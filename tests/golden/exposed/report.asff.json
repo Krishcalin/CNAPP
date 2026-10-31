@@ -1,0 +1,3248 @@
+[
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/ACCT-01/primary-contact",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/ACCT-01",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "LOW"
+    },
+    "Title": "ACCT-01: The primary contact record is how AWS reaches an account owner about suspected compromise, service disruption, billing enforcement and account recovery.",
+    "Description": "The account's primary contact record is missing FullName, AddressLine1, City, PostalCode, CountryCode, PhoneNumber. AWS uses it to reach an owner about suspected compromise, service disruption and account recovery, and an incomplete record fails exactly when it is needed. Note that only completeness is checked here \u2014 whether the details are still CURRENT is not readable from any API | Impact: AWS cannot reach an owner about compromise or recovery, and account ownership is not recorded anywhere authoritative.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "primary-contact",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "FAILED",
+      "RelatedRequirements": [
+        "CIS AWS Foundations Benchmark v7.0.0/2.2",
+        "PCI DSS v4.0/12.5.1",
+        "HIPAA Security Rule v2013/164.308(a)(2)",
+        "SOC 2 (TSC 2017)/CC2.2",
+        "NIST SP 800-53 Rev 5/CM-8"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Populate the account's primary contact record: aws account put-contact-information --contact-information '{\"FullName\":\"<NAME>\",\"AddressLine1\":\"<ADDRESS>\",\"City\":\"<CITY>\",\"PostalCode\":\"<POSTCODE>\",\"CountryCode\":\"<CC>\",\"PhoneNumber\":\"<PHONE>\"}' . Read it back with aws account get-contact-information",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "ORGANIZATIONS",
+      "CheckId": "ACCT-01"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/ACCT-02/security-contact",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/ACCT-02",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "MEDIUM"
+    },
+    "Title": "ACCT-02: The SECURITY alternate contact is the address AWS uses to report abuse originating from the account, credentials it has found exposed in public repositories, and security bulletins that require action.",
+    "Description": "No SECURITY alternate contact is registered on this account. It is the address AWS uses to report abuse originating from the account, exposed credentials it has detected, and security bulletins that need action. Without it those notices go to the root email \u2014 typically an individual's mailbox, and often one nobody is monitoring | Impact: AWS security notices about this account, including exposed credentials it has detected, go to an address nobody is monitoring.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "security-contact",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "FAILED",
+      "RelatedRequirements": [
+        "CIS AWS Foundations Benchmark v7.0.0/2.3",
+        "PCI DSS v4.0/12.10.1",
+        "HIPAA Security Rule v2013/164.308(a)(6)(ii)",
+        "SOC 2 (TSC 2017)/CC7.3",
+        "NIST SP 800-53 Rev 5/SI-4"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Register a monitored security contact, ideally a team distribution list rather than a person: aws account put-alternate-contact --alternate-contact-type SECURITY --email-address <TEAM_EMAIL> --name <TEAM_NAME> --title 'Security Team' --phone-number <PHONE> . Verify with aws account get-alternate-contact --alternate-contact-type SECURITY",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "ORGANIZATIONS",
+      "CheckId": "ACCT-02"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/PERIM-01/only-trusted-identities",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/PERIM-01",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "MEDIUM"
+    },
+    "Title": "PERIM-01: The trusted-identities perimeter answers one question: can only identities from your own organization reach your resources and use your networks?",
+    "Description": "The 'can only trusted identities reach my resources and use my networks?' perimeter has no RCP/VPCEndpointPolicy policy carrying aws:principalorgid \u2014 No RCP/VPCEndpointPolicy policy read carries any of the condition keys AWS names for 'can only trusted identities reach my resources and use my networks?' (aws:principalorgid). RCPs apply to resources in the organization and are evaluated in addition to resource-based policies, not instead of them; a VPC endpoint policy only evaluates on same-Region calls; a cross-Region request does not traverse the endpoint, so an endpoint policy alone is not a Region-wide claim | only-trusted-identities | Impact: No organization-wide floor constrains WHO can reach your resources, so each individual resource policy is the only thing standing between an external principal and the data behind it.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "only-trusted-identities",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "FAILED",
+      "RelatedRequirements": [
+        "PCI DSS v4.0/7.2.1",
+        "HIPAA Security Rule v2013/164.312(a)(1)",
+        "SOC 2 (TSC 2017)/CC6.3",
+        "NIST SP 800-53 Rev 5/AC-3"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Attach a Resource Control Policy (RCP) at the organization root requiring aws:PrincipalOrgID, which is how AWS describes implementing the trusted-identities perimeter -- an SCP cannot do this job, because an SCP bounds what YOUR principals may do rather than who may reach your resources. Exempt AWS service principals with aws:PrincipalIsAWSService (you cannot write NotPrincipal against a service principal) and constrain service-on-your-behalf access with aws:SourceOrgID. Start from the AWS...",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "IAM",
+      "CheckId": "PERIM-01"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/PERIM-02/only-trusted-resources",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/PERIM-02",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "MEDIUM"
+    },
+    "Title": "PERIM-02: The trusted-resources perimeter answers the mirror question: can your principals and networks reach only resources your organization owns?",
+    "Description": "The 'can my principals and networks reach only trusted resources?' perimeter has no SCP/VPCEndpointPolicy policy carrying aws:resourceorgid \u2014 No SCP/VPCEndpointPolicy policy read carries any of the condition keys AWS names for 'can my principals and networks reach only trusted resources?' (aws:resourceorgid). SCPs do not apply to the management account, to service-linked roles, or to AWS service principals \u2014 a perimeter resting on SCPs has those holes by design; a VPC endpoint policy only evaluates on same-Region calls; a cross-Region request does not traverse the endpoint, so an endpoint policy alone is not a Region-wide claim | only-trusted-resources | Impact: Nothing constrains WHICH resources your principals may reach, so an ordinary-looking permission can move data to an account outside your organization.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "only-trusted-resources",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "FAILED",
+      "RelatedRequirements": [
+        "PCI DSS v4.0/1.3.1",
+        "HIPAA Security Rule v2013/164.312(e)(1)",
+        "SOC 2 (TSC 2017)/CC6.6",
+        "NIST SP 800-53 Rev 5/SC-7"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Attach a Service Control Policy requiring aws:ResourceOrgID so your principals can reach only resources your organization owns, and pair it with VPC endpoint policies for the paths SCPs do not cover (SCPs do not apply to service-linked roles or AWS service principals). Where a genuine external resource is needed -- Amazon Linux repos, public SSM parameters -- exempt the specific ACTIONS with NotAction in the SCP and allow the specific RESOURCES in the endpoint policy, rather than opening a broad...",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "IAM",
+      "CheckId": "PERIM-02"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/PERIM-03/only-expected-networks",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/PERIM-03",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "MEDIUM"
+    },
+    "Title": "PERIM-03: The expected-networks perimeter answers where a request may come from: your VPCs and your corporate IP ranges, and not a stolen credential replayed from anywhere else.",
+    "Description": "The 'can requests reach my resources only from expected networks?' perimeter has no SCP/RCP policy carrying aws:sourceip or aws:sourcevpc \u2014 No SCP/RCP policy read carries any of the condition keys AWS names for 'can requests reach my resources only from expected networks?' (aws:sourceip, aws:sourcevpc). SCPs do not apply to the management account, to service-linked roles, or to AWS service principals \u2014 a perimeter resting on SCPs has those holes by design; RCPs apply to resources in the organization and are evaluated in addition to resource-based policies, not instead of them | only-expected-networks | Impact: Nothing constrains where requests may originate, so exfiltrated credentials work from any network with no additional obstacle.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "only-expected-networks",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "FAILED",
+      "RelatedRequirements": [
+        "PCI DSS v4.0/1.3.1",
+        "HIPAA Security Rule v2013/164.312(e)(1)",
+        "SOC 2 (TSC 2017)/CC6.6",
+        "NIST SP 800-53 Rev 5/SC-7"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Constrain where requests may originate: aws:SourceIp / aws:SourceVpc in an SCP for your own principals, and the same in an RCP for access to your resources (only an RCP reaches AWS service principals, since SCPs do not apply to them). Exempt AWS acting on your behalf with aws:ViaAWSService, which covers forward access sessions. Note that Lambda and SageMaker can run in AWS-owned networks -- enforce VPC configuration for those separately rather than assuming the network condition covers them",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "IAM",
+      "CheckId": "PERIM-03"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/IAM-01/root",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/IAM-01",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "CRITICAL"
+    },
+    "Title": "IAM-01: The AWS account root user has unrestricted, unconditional control over every resource, service, and billing setting, and this check flags that root has no multi-factor authentication (get-account-summary returns AccountMFAEnabled=0).",
+    "Description": "Root MFA is NOT enabled \u2014 CRITICAL | Impact: A single compromised root password yields irrevocable, full account takeover: the attacker can delete every resource, exfiltrate all data, and lock out legitimate administrators.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "root",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "FAILED",
+      "RelatedRequirements": [
+        "CIS AWS Foundations Benchmark v7.0.0/2.5",
+        "PCI DSS v4.0/8.3.1",
+        "HIPAA Security Rule v2013/164.312(d)",
+        "SOC 2 (TSC 2017)/CC6.1",
+        "NIST SP 800-53 Rev 5/IA-2(1)"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Enable virtual MFA for root: aws iam create-virtual-mfa-device --virtual-mfa-device-name root-mfa && aws iam enable-mfa-device --user-name root --serial-number <MFA_ARN> --authentication-code1 <CODE1> --authentication-code2 <CODE2>",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "IAM",
+      "CheckId": "IAM-01"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/IAM-04/all-users",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/IAM-04",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "LOW"
+    },
+    "Title": "IAM-04: This check flags IAM users that have console (password) access enabled but no active MFA device (credential report password_enabled=true, mfa_active=false).",
+    "Description": "Credential report unavailable \u2014 console-user MFA could not be evaluated (retry the scan) | Impact: Identity takeover from one phished or leaked password, enabling lateral movement and privilege escalation to the user's full permission set.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "all-users",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "WARNING",
+      "RelatedRequirements": [
+        "CIS AWS Foundations Benchmark v7.0.0/2.10",
+        "PCI DSS v4.0/8.3.1",
+        "HIPAA Security Rule v2013/164.312(d)",
+        "SOC 2 (TSC 2017)/CC6.1",
+        "NIST SP 800-53 Rev 5/IA-2(1)"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Enable MFA for user: aws iam enable-mfa-device --user-name <USER> --serial-number <MFA_ARN> --authentication-code1 <CODE1> --authentication-code2 <CODE2>",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "IAM",
+      "CheckId": "IAM-04"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/IAM-05/password-policy",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/IAM-05",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "MEDIUM"
+    },
+    "Title": "IAM-05: This check flags an account password policy that is weaker than CIS 2.8 or absent entirely: minimum length under 14, missing symbol/number/uppercase requirements, maximum age over 90 days, or password-reuse prevention under 24.",
+    "Description": "No account password policy set | Impact: Elevated likelihood of console credential compromise across all IAM users, plus a direct compliance failure against CIS, PCI-DSS, and NIST password controls.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "password-policy",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "FAILED",
+      "RelatedRequirements": [
+        "CIS AWS Foundations Benchmark v7.0.0/2.8",
+        "PCI DSS v4.0/8.3.6",
+        "HIPAA Security Rule v2013/164.312(a)(2)(i)",
+        "SOC 2 (TSC 2017)/CC6.1",
+        "NIST SP 800-53 Rev 5/IA-5(1)"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Update password policy: aws iam update-account-password-policy --minimum-password-length 14 --require-symbols --require-numbers --require-uppercase-characters --max-password-age 90 --password-reuse-prevention 24",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "IAM",
+      "CheckId": "IAM-05"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/IAM-07/root",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/IAM-07",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "LOW"
+    },
+    "Title": "IAM-07: This check flags that the root user was used within the last 30 days via console sign-in or an access key (credential report password_last_used or access_key_last_used within 30 days).",
+    "Description": "Credential report unavailable \u2014 IAM-07/08 root & unused-credential audit could not be evaluated (retry the scan) | Impact: Increased risk of root credential compromise with no individual accountability, and a possible indicator of active root misuse.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "root",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "WARNING",
+      "RelatedRequirements": [
+        "CIS AWS Foundations Benchmark v7.0.0/2.7",
+        "SOC 2 (TSC 2017)/CC6.1",
+        "NIST SP 800-53 Rev 5/AC-6(5)"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Stop using the root user for daily tasks (use IAM roles) and alarm on root usage: aws cloudwatch put-metric-alarm --alarm-name root-account-usage --metric-name RootAccountUsage --namespace CISBenchmark --statistic Sum --period 300 --threshold 1 --comparison-operator GreaterThanOrEqualToThreshold",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "IAM",
+      "CheckId": "IAM-07"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/IAM-10/us-east-1",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/IAM-10",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "MEDIUM"
+    },
+    "Title": "IAM-10: This check flags any region where IAM Access Analyzer is not enabled (list_analyzers returns zero analyzers).",
+    "Description": "No Access Analyzer in us-east-1 | Impact: Unintended external or public exposure of resources goes undetected, enabling data leakage and cross-account compromise, and leaves a CIS compliance gap.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "us-east-1",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "FAILED",
+      "RelatedRequirements": [
+        "CIS AWS Foundations Benchmark v7.0.0/2.18",
+        "PCI DSS v4.0/11.5",
+        "HIPAA Security Rule v2013/164.312(b)",
+        "SOC 2 (TSC 2017)/CC7.1",
+        "NIST SP 800-53 Rev 5/AC-6"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Create Access Analyzer: aws accessanalyzer create-analyzer --analyzer-name account-analyzer --type ACCOUNT --region <REGION>",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "IAM",
+      "CheckId": "IAM-10"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/IAM-13/AWSSupportAccess",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/IAM-13",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "LOW"
+    },
+    "Title": "IAM-13: With nobody holding AWSSupportAccess, opening a support case requires an administrator.",
+    "Description": "No role, user or group has the AWSSupportAccess policy, so raising a support case requires an administrator. During an incident that is precisely the wrong constraint: the people triaging are the people who most need a case open, and granting them administrator to get one is how an incident becomes two | Impact: Raising a support case during an incident requires granting somebody administrator access to do it.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "AWSSupportAccess",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "FAILED",
+      "RelatedRequirements": [
+        "CIS AWS Foundations Benchmark v7.0.0/2.15",
+        "PCI DSS v4.0/12.10.1",
+        "HIPAA Security Rule v2013/164.308(a)(6)(ii)",
+        "SOC 2 (TSC 2017)/CC7.3",
+        "NIST SP 800-53 Rev 5/AC-6"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Create a role that can raise support cases and nothing else: aws iam create-role --role-name AWSSupportRole --assume-role-policy-document file://trust.json ; aws iam attach-role-policy --role-name AWSSupportRole --policy-arn arn:aws:iam::aws:policy/AWSSupportAccess . Verify with aws iam list-entities-for-policy --policy-arn arn:aws:iam::aws:policy/AWSSupportAccess",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "IAM",
+      "CheckId": "IAM-13"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/S3-01/account",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/S3-01",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "LOW"
+    },
+    "Title": "S3-01: Amazon S3 Block Public Access (BPA) is the account- and bucket-level backstop that overrides any ACL or bucket policy attempting to grant anonymous or public access.",
+    "Description": "S3-01 NOT EVALUATED \u2014 s3:GetAccountPublicAccessBlock failed (An error occurred (NoSuchPublicAccessBlockConfiguration) when calling the GetPublicAccessBlock operation: scripted by the golden estate). Not assessed, not clean | Impact: A misconfigured ACL or policy can expose the entire bucket contents to anonymous callers, leading to mass data exfiltration, regulatory breach (PCI/HIPAA), and public disclosure of customer records.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "account",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "WARNING",
+      "RelatedRequirements": [
+        "CIS AWS Foundations Benchmark v7.0.0/3.1.4",
+        "PCI DSS v4.0/1.3.1",
+        "HIPAA Security Rule v2013/164.312(a)(1)",
+        "SOC 2 (TSC 2017)/CC6.1",
+        "NIST SP 800-53 Rev 5/AC-3"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Enable account BPA: aws s3control put-public-access-block --account-id <ACCT> --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "S3",
+      "CheckId": "S3-01"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/S3-01/golden-public-data",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/S3-01",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "HIGH"
+    },
+    "Title": "S3-01: Amazon S3 Block Public Access (BPA) is the account- and bucket-level backstop that overrides any ACL or bucket policy attempting to grant anonymous or public access.",
+    "Description": "No BPA config | golden-public-data | Impact: A misconfigured ACL or policy can expose the entire bucket contents to anonymous callers, leading to mass data exfiltration, regulatory breach (PCI/HIPAA), and public disclosure of customer records.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "golden-public-data",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "FAILED",
+      "RelatedRequirements": [
+        "CIS AWS Foundations Benchmark v7.0.0/3.1.4",
+        "PCI DSS v4.0/1.3.1",
+        "HIPAA Security Rule v2013/164.312(a)(1)",
+        "SOC 2 (TSC 2017)/CC6.1",
+        "NIST SP 800-53 Rev 5/AC-3"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Enable account BPA: aws s3control put-public-access-block --account-id <ACCT> --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "S3",
+      "CheckId": "S3-01"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/S3-03/golden-public-data",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/S3-03",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "HIGH"
+    },
+    "Title": "S3-03: This check FAILs when a bucket has no default server-side encryption configuration, meaning objects can land on disk unencrypted unless every uploader explicitly sets encryption headers.",
+    "Description": "No default encryption | golden-public-data | Impact: Sensitive objects are stored in cleartext, so a compromise of the bucket, a replicated copy, or the storage layer yields directly readable data and fails PCI-DSS 3.4 / HIPAA encryption-at-rest requirements.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "golden-public-data",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "FAILED",
+      "RelatedRequirements": [
+        "PCI DSS v4.0/3.4",
+        "HIPAA Security Rule v2013/164.312(a)(2)(iv)",
+        "SOC 2 (TSC 2017)/CC6.1",
+        "NIST SP 800-53 Rev 5/SC-28"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Enable bucket encryption: aws s3api put-bucket-encryption --bucket <BUCKET> --server-side-encryption-configuration '{\"Rules\":[{\"ApplyServerSideEncryptionByDefault\":{\"SSEAlgorithm\":\"aws:kms\"}}]}'",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "S3",
+      "CheckId": "S3-03"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/S3-05/golden-public-data",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/S3-05",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "MEDIUM"
+    },
+    "Title": "S3-05: This check WARNs when S3 server access logging is disabled on a bucket.",
+    "Description": "Access logging disabled | golden-public-data | Impact: Loss of the request-level audit trail means data exfiltration cannot be detected or attributed after the fact, failing SOC2/HIPAA logging controls and prolonging attacker dwell time.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "golden-public-data",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "FAILED",
+      "RelatedRequirements": [
+        "PCI DSS v4.0/10.2",
+        "HIPAA Security Rule v2013/164.312(b)",
+        "SOC 2 (TSC 2017)/CC7.2",
+        "NIST SP 800-53 Rev 5/AU-2"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Enable access logging: aws s3api put-bucket-logging --bucket <BUCKET> --bucket-logging-status '{\"LoggingEnabled\":{\"TargetBucket\":\"<LOG_BUCKET>\",\"TargetPrefix\":\"s3-logs/\"}}'",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "S3",
+      "CheckId": "S3-05"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/S3-07/golden-public-data",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/S3-07",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "MEDIUM"
+    },
+    "Title": "S3-07: This check WARNs when a bucket policy does not effectively deny non-TLS access -- either there is no bucket policy at all, or none of the statements denies requests where aws:SecureTransport is false for all principals, all S3 actions, and the...",
+    "Description": "Bucket policy does NOT enforce TLS (no aws:SecureTransport deny) | golden-public-data | Impact: Data and request credentials can traverse the network in cleartext, enabling interception, tampering, or session hijacking, and violating PCI-DSS 4.1 / HIPAA transmission-security requirements.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "golden-public-data",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "FAILED",
+      "RelatedRequirements": [
+        "CIS AWS Foundations Benchmark v7.0.0/3.1.1",
+        "PCI DSS v4.0/4.1",
+        "HIPAA Security Rule v2013/164.312(e)(1)",
+        "SOC 2 (TSC 2017)/CC6.7",
+        "NIST SP 800-53 Rev 5/SC-8"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Attach a bucket policy that denies non-TLS requests (Effect=Deny, Condition Bool aws:SecureTransport=false) and apply it: aws s3api put-bucket-policy --bucket <BUCKET> --policy file://tls-only.json",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "S3",
+      "CheckId": "S3-07"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/S3-09/golden-public-data",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/S3-09",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "HIGH"
+    },
+    "Title": "S3-09: This check FAILs when a bucket policy contains a statement granting public access (Principal '*' with no restricting condition) that is NOT neutralized by Block Public Access; it WARNs when the same grant exists but is currently blocked by BPA...",
+    "Description": "Bucket policy grants PUBLIC access (Principal:*, unconditioned) | golden-public-data | Impact: Anonymous internet users can read (and possibly write) bucket objects, resulting in mass data exposure, potential data poisoning, and a reportable breach; a latent grant becomes live the instant BPA is loosened.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "golden-public-data",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "FAILED",
+      "RelatedRequirements": [
+        "CIS AWS Foundations Benchmark v7.0.0/3.1.4",
+        "PCI DSS v4.0/1.3.1",
+        "HIPAA Security Rule v2013/164.312(a)(1)",
+        "SOC 2 (TSC 2017)/CC6.1",
+        "NIST SP 800-53 Rev 5/AC-3"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Block public access and strip the public statement, then re-apply a scoped policy: aws s3api put-public-access-block --bucket <BUCKET> --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true ; aws s3api put-bucket-policy --bucket <BUCKET> --policy file://scoped-policy.json",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "S3",
+      "CheckId": "S3-09"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/S3-08/golden-public-data",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/S3-08",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "MEDIUM"
+    },
+    "Title": "S3-08: This check WARNs when bucket versioning is not enabled, meaning there is no rollback point after an object is overwritten or deleted.",
+    "Description": "Versioning not enabled \u2014 no rollback from object overwrite/ransomware | golden-public-data | Impact: A single compromised writer or ransomware event can irreversibly destroy or encrypt the bucket's data with no recovery path, causing permanent data loss and business disruption.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "golden-public-data",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "FAILED",
+      "RelatedRequirements": [
+        "PCI DSS v4.0/10.5.3",
+        "HIPAA Security Rule v2013/164.312(c)(1)",
+        "SOC 2 (TSC 2017)/A1.2",
+        "NIST SP 800-53 Rev 5/CP-9"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Enable versioning for rollback protection against overwrite/ransomware: aws s3api put-bucket-versioning --bucket <BUCKET> --versioning-configuration Status=Enabled",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "S3",
+      "CheckId": "S3-08"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/S3-11/golden-public-data",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/S3-11",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "LOW"
+    },
+    "Title": "S3-11: Without MFA Delete, any principal holding s3:DeleteObjectVersion can permanently remove individual object versions, and one holding s3:PutBucketVersioning can suspend versioning first and then delete freely.",
+    "Description": "Bucket golden-public-data has no MFA Delete, and cannot have it: versioning is not enabled, and MFA Delete is a versioning property. Without versioning a delete is final, so the control this recommendation asks for has no foundation to sit on \u2014 enable versioning first | Impact: Object versions and the versioning setting itself can be destroyed by any principal with routine S3 write permissions.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "golden-public-data",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "FAILED",
+      "RelatedRequirements": [
+        "CIS AWS Foundations Benchmark v7.0.0/3.1.2",
+        "PCI DSS v4.0/10.3.2",
+        "HIPAA Security Rule v2013/164.312(c)(1)",
+        "SOC 2 (TSC 2017)/CC6.1",
+        "NIST SP 800-53 Rev 5/CP-9"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Enable versioning and MFA Delete together \u2014 MFA Delete requires root credentials and an MFA code, so this cannot be done with a role: aws s3api put-bucket-versioning --bucket <BUCKET> --versioning-configuration Status=Enabled,MFADelete=Enabled --mfa '<MFA_SERIAL> <CODE>' . Verify with aws s3api get-bucket-versioning --bucket <BUCKET>",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "S3",
+      "CheckId": "S3-11"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/VPC-01/sg-open (open-ssh)",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/VPC-01",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "HIGH"
+    },
+    "Title": "VPC-01: A security group ingress rule allows a high-risk service port (SSH 22, RDP 3389, or a database/cache port such as MSSQL 1433, MySQL 3306, PostgreSQL 5432, MongoDB 27017, Redis 6379, Elasticsearch 9200/9300, SMB 445, or HTTP-alt 8080) from...",
+    "Description": "Exposes port 22/SSH to 0.0.0.0/0 | Impact: Direct internet exposure of administrative or database services enables brute-force, unauthenticated data theft, or remote code execution, leading to full workload compromise and lateral movement into the VPC.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "sg-open (open-ssh)",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "FAILED",
+      "RelatedRequirements": [
+        "CIS AWS Foundations Benchmark v7.0.0/6.3",
+        "PCI DSS v4.0/1.3.2",
+        "HIPAA Security Rule v2013/164.312(e)(1)",
+        "SOC 2 (TSC 2017)/CC6.6",
+        "NIST SP 800-53 Rev 5/SC-7"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Revoke risky SG rule: aws ec2 revoke-security-group-ingress --group-id <SG_ID> --protocol tcp --port <PORT> --cidr 0.0.0.0/0",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "VPC",
+      "CheckId": "VPC-01"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/VPC-03/vpc-1",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/VPC-03",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "MEDIUM"
+    },
+    "Title": "VPC-03: The VPC has no VPC Flow Logs enabled, so no record of accepted and rejected IP traffic (source, destination, port, action) is captured for the network.",
+    "Description": "No Flow Logs | vpc-1 | Impact: Loss of network forensic evidence prolongs breach dwell time and lets exfiltration go undetected, and it fails logging requirements in PCI-DSS 10.6, HIPAA 164.312(b), SOC2 CC7.2, and NIST AU-12.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "vpc-1",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "FAILED",
+      "RelatedRequirements": [
+        "CIS AWS Foundations Benchmark v7.0.0/4.7",
+        "PCI DSS v4.0/10.6",
+        "HIPAA Security Rule v2013/164.312(b)",
+        "SOC 2 (TSC 2017)/CC7.2",
+        "NIST SP 800-53 Rev 5/AU-12"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Enable VPC Flow Logs: aws ec2 create-flow-logs --resource-type VPC --resource-ids <VPC_ID> --traffic-type ALL --log-destination-type cloud-watch-logs --log-group-name vpc-flow-logs",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "VPC",
+      "CheckId": "VPC-03"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/VPC-05/acl-1",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/VPC-05",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "LOW"
+    },
+    "Title": "VPC-05: A network ACL has an ingress rule that allows SSH (22) or RDP (3389) from 0.0.0.0/0 or ::/0 and, after AWS's stateless first-match-wins evaluation (run independently per IP family), that allow is the effective decision for the port.",
+    "Description": "NACL allows SSH(22) from the internet (IPv4, default NACL) | acl-1 | Impact: Subnet-wide internet exposure of SSH/RDP invites brute-force and exploitation of management services across every instance in the subnet, undermining the assumption that security groups alone gate admin access.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "acl-1",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "WARNING",
+      "RelatedRequirements": [
+        "CIS AWS Foundations Benchmark v7.0.0/6.2",
+        "PCI DSS v4.0/1.3.1",
+        "HIPAA Security Rule v2013/164.312(e)(1)",
+        "SOC 2 (TSC 2017)/CC6.6",
+        "NIST SP 800-53 Rev 5/SC-7"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Deny (or delete) the world-open admin-port NACL rule: aws ec2 replace-network-acl-entry --network-acl-id <NACL_ID> --rule-number <RULE_NUM> --protocol tcp --port-range From=3389,To=3389 --cidr-block 0.0.0.0/0 --rule-action deny --ingress",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "VPC",
+      "CheckId": "VPC-05"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/VPC-05/acl-1",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/VPC-05",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "LOW"
+    },
+    "Title": "VPC-05: A network ACL has an ingress rule that allows SSH (22) or RDP (3389) from 0.0.0.0/0 or ::/0 and, after AWS's stateless first-match-wins evaluation (run independently per IP family), that allow is the effective decision for the port.",
+    "Description": "NACL allows RDP(3389) from the internet (IPv4, default NACL) | acl-1 | Impact: Subnet-wide internet exposure of SSH/RDP invites brute-force and exploitation of management services across every instance in the subnet, undermining the assumption that security groups alone gate admin access.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "acl-1",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "WARNING",
+      "RelatedRequirements": [
+        "CIS AWS Foundations Benchmark v7.0.0/6.2",
+        "PCI DSS v4.0/1.3.1",
+        "HIPAA Security Rule v2013/164.312(e)(1)",
+        "SOC 2 (TSC 2017)/CC6.6",
+        "NIST SP 800-53 Rev 5/SC-7"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Deny (or delete) the world-open admin-port NACL rule: aws ec2 replace-network-acl-entry --network-acl-id <NACL_ID> --rule-number <RULE_NUM> --protocol tcp --port-range From=3389,To=3389 --cidr-block 0.0.0.0/0 --rule-action deny --ingress",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "VPC",
+      "CheckId": "VPC-05"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/VPC-08/vpc-1",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/VPC-08",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "LOW"
+    },
+    "Title": "VPC-08: Without VPC endpoints, every call a workload makes to S3, DynamoDB, KMS, Secrets Manager or any other AWS service leaves the VPC through its internet gateway or NAT and reaches AWS over the public network.",
+    "Description": "VPC vpc-1 has a path to the internet and no VPC endpoints, so every call its workloads make to S3, DynamoDB, KMS, Secrets Manager or any other AWS service leaves through the gateway and traverses the public network to reach an AWS endpoint. An interface or gateway endpoint keeps that traffic on the AWS network and \u2014 the part that is a security control rather than a routing one \u2014 lets an endpoint policy restrict which resources can be reached at all | Impact: AWS service traffic traverses the public network and cannot be restricted to specific resources by an endpoint policy.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "vpc-1",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "FAILED",
+      "RelatedRequirements": [
+        "CIS AWS Foundations Benchmark v7.0.0/6.8",
+        "PCI DSS v4.0/1.3.1",
+        "HIPAA Security Rule v2013/164.312(e)(1)",
+        "SOC 2 (TSC 2017)/CC6.6",
+        "NIST SP 800-53 Rev 5/SC-7"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Create endpoints for the services the VPC actually uses. Gateway endpoints are free: aws ec2 create-vpc-endpoint --vpc-id <VPC_ID> --service-name com.amazonaws.<REGION>.s3 --route-table-ids <RTB_ID> . Interface endpoints cover the rest: aws ec2 create-vpc-endpoint --vpc-id <VPC_ID> --vpc-endpoint-type Interface --service-name com.amazonaws.<REGION>.kms --subnet-ids <SUBNETS> --security-group-ids <SG>",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "VPC",
+      "CheckId": "VPC-08"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/LOG-01/cloudtrail",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/LOG-01",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "CRITICAL"
+    },
+    "Title": "LOG-01: CloudTrail is the authoritative record of every API call made in the account, and this check fails when no trail exists or a trail is single-region, has log-file validation disabled, or has stopped logging.",
+    "Description": "No CloudTrail trails configured \u2014 CRITICAL | Impact: No trustworthy audit trail means intrusions go undetected and are non-investigable, and the account fails CIS 4.1 / PCI-DSS 10.1 / HIPAA / SOC2 logging requirements.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "cloudtrail",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "FAILED",
+      "RelatedRequirements": [
+        "CIS AWS Foundations Benchmark v7.0.0/4.1",
+        "PCI DSS v4.0/10.1",
+        "HIPAA Security Rule v2013/164.312(b)",
+        "SOC 2 (TSC 2017)/CC7.2",
+        "NIST SP 800-53 Rev 5/AU-2"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Create multi-region trail: aws cloudtrail create-trail --name org-trail --s3-bucket-name <BUCKET> --is-multi-region-trail --enable-log-file-validation && aws cloudtrail start-logging --name org-trail",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "LOGGING",
+      "CheckId": "LOG-01"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/LOG-03/config",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/LOG-03",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "HIGH"
+    },
+    "Title": "LOG-03: AWS Config continuously records the configuration state of every supported resource, providing the change history and point-in-time snapshots that both compliance auditing and incident forensics depend on; this check fails when no recorder...",
+    "Description": "No AWS Config recorders found | Impact: Loss of resource change history blocks forensic reconstruction and continuous-compliance evaluation, violating CIS 4.3 and NIST CM-8 configuration-management requirements.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "config",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "FAILED",
+      "RelatedRequirements": [
+        "CIS AWS Foundations Benchmark v7.0.0/4.3",
+        "PCI DSS v4.0/10.5.3",
+        "HIPAA Security Rule v2013/164.312(b)",
+        "SOC 2 (TSC 2017)/CC7.2",
+        "NIST SP 800-53 Rev 5/CM-8"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Start Config recorder: aws configservice start-configuration-recorder --configuration-recorder-name default",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "LOGGING",
+      "CheckId": "LOG-03"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/LOG-04/guardduty",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/LOG-04",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "CRITICAL"
+    },
+    "Title": "LOG-04: GuardDuty is AWS's managed threat-detection service that continuously analyzes CloudTrail, VPC Flow Logs and DNS logs to flag credential compromise, crypto-mining, reconnaissance and data exfiltration; this check fails when no detector exists...",
+    "Description": "GuardDuty NOT enabled \u2014 CRITICAL | Impact: Active account compromise, cryptojacking and data theft proceed with zero detection, dramatically extending attacker dwell time and breach cost.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "guardduty",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "FAILED",
+      "RelatedRequirements": [
+        "PCI DSS v4.0/11.4",
+        "HIPAA Security Rule v2013/164.312(b)",
+        "SOC 2 (TSC 2017)/CC7.3",
+        "NIST SP 800-53 Rev 5/SI-4"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Enable GuardDuty: aws guardduty create-detector --enable",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "LOGGING",
+      "CheckId": "LOG-04"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/LOG-05/securityhub",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/LOG-05",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "MEDIUM"
+    },
+    "Title": "LOG-05: AWS Security Hub aggregates and continuously scores findings from GuardDuty, Config and Inspector and runs its own compliance standards (CIS, AWS FSBP, PCI) into a single prioritized posture view; this check fails when Security Hub is not...",
+    "Description": "Security Hub enabled but no standards subscribed | Impact: Fragmented, un-prioritized findings and no automated CIS/FSBP scoring mean genuine misconfigurations are missed, and the account fails CIS 5.16 continuous-monitoring expectations.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "securityhub",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "FAILED",
+      "RelatedRequirements": [
+        "CIS AWS Foundations Benchmark v7.0.0/5.16",
+        "PCI DSS v4.0/11.5",
+        "HIPAA Security Rule v2013/164.312(b)",
+        "SOC 2 (TSC 2017)/CC7.3",
+        "NIST SP 800-53 Rev 5/SI-4"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Enable Security Hub: aws securityhub enable-security-hub --enable-default-standards",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "LOGGING",
+      "CheckId": "LOG-05"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/CW-01/cloudwatch",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/CW-01",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "HIGH"
+    },
+    "Title": "CW-01: The entire CIS section-4 alarm suite depends on a multi-region CloudTrail streaming into a CloudWatch Logs group, since metric filters can only evaluate events that reach CloudWatch Logs; this check fails when no qualifying trail is wired to a...",
+    "Description": "No multi-region CloudTrail delivering to CloudWatch Logs \u2014 CIS \u00a75 metric-filter alarms cannot exist | Impact: Without CloudTrail-to-CloudWatch Logs integration no CIS section-4 real-time security alarm can function, leaving privileged and destructive actions undetected until an after-the-fact log review.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "cloudwatch",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "FAILED",
+      "RelatedRequirements": [
+        "CIS AWS Foundations Benchmark v7.0.0/5.1",
+        "PCI DSS v4.0/10.4.1",
+        "HIPAA Security Rule v2013/164.312(b)",
+        "SOC 2 (TSC 2017)/CC7.2",
+        "NIST SP 800-53 Rev 5/AU-6(1)"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Wire a multi-region trail to CloudWatch Logs so CIS section-4 metric filters can exist: aws cloudtrail update-trail --name <TRAIL> --is-multi-region-trail --cloud-watch-logs-log-group-arn <LOG_GROUP_ARN> --cloud-watch-logs-role-arn <ROLE_ARN> ; aws cloudtrail start-logging --name <TRAIL>",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "CLOUDWATCH",
+      "CheckId": "CW-01"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/ENC-03/all-keys",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/ENC-03",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "LOW"
+    },
+    "Title": "ENC-03: An enabled customer-managed CMK has automatic key rotation turned off, so the same cryptographic key material protects data indefinitely.",
+    "Description": "No customer-managed KMS keys found | Impact: The entire historical corpus of data protected by the key shares one key version, so any key-material compromise exposes all of it at once, and the account fails CIS 4.6 / PCI-DSS 3.6.4 rotation requirements.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "all-keys",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "WARNING",
+      "RelatedRequirements": [
+        "CIS AWS Foundations Benchmark v7.0.0/4.6",
+        "PCI DSS v4.0/3.6.4",
+        "HIPAA Security Rule v2013/164.312(a)(2)(iv)",
+        "SOC 2 (TSC 2017)/CC6.1",
+        "NIST SP 800-53 Rev 5/SC-12"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Enable key rotation: aws kms enable-key-rotation --key-id <KEY_ID>",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "KMS",
+      "CheckId": "ENC-03"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/EC2-04/web",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/EC2-04",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "HIGH"
+    },
+    "Title": "EC2-04: The instance permits IMDSv1 (HttpTokens is optional rather than required), so the instance metadata service at 169.254.169.254 answers simple unauthenticated GET requests without the session-token handshake IMDSv2 enforces.",
+    "Description": "IMDSv2 not enforced (HttpTokens=optional) | web | Impact: SSRF or app-level request forgery against an IMDSv1 host yields the instance role's temporary credentials, letting an attacker assume the role's permissions to move laterally or escalate within the account.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "web",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "FAILED",
+      "RelatedRequirements": [
+        "CIS AWS Foundations Benchmark v7.0.0/6.7",
+        "PCI DSS v4.0/2.2.1",
+        "HIPAA Security Rule v2013/164.312(e)(1)",
+        "SOC 2 (TSC 2017)/CC6.1",
+        "NIST SP 800-53 Rev 5/CM-6"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Enforce IMDSv2: aws ec2 modify-instance-metadata-options --instance-id <INSTANCE_ID> --http-tokens required --http-endpoint enabled",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "EC2",
+      "CheckId": "EC2-04"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/EC2-08/web",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/EC2-08",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "HIGH"
+    },
+    "Title": "EC2-08: This instance simultaneously has a public IP, a reachable IMDSv1 (HttpTokens not required, endpoint enabled), and an attached IAM role -- the exact combination that turns a server-side request forgery bug into instance-credential theft.",
+    "Description": "SSRF-to-credential exposure: public IP 52.0.0.1 + IMDSv1 (HttpTokens=optional) + attached IAM role \u2014 an SSRF on this host can read its role credentials | web | Impact: A single SSRF on the public instance yields live IAM role credentials, granting the attacker the role's permissions in your account -- a direct path to data access, privilege escalation, and lateral movement.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "web",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "FAILED",
+      "RelatedRequirements": [
+        "CIS AWS Foundations Benchmark v7.0.0/6.7",
+        "PCI DSS v4.0/1.3.1",
+        "HIPAA Security Rule v2013/164.312(e)(1)",
+        "SOC 2 (TSC 2017)/CC6.6",
+        "NIST SP 800-53 Rev 5/SC-7"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Enforce IMDSv2 AND remove the public exposure (SSRF->credential path): aws ec2 modify-instance-metadata-options --instance-id <INSTANCE_ID> --http-tokens required --http-endpoint enabled ; then place the instance behind a load balancer / remove the public IP",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "EC2",
+      "CheckId": "EC2-08"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/EC2-05/web",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/EC2-05",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "LOW"
+    },
+    "Title": "EC2-05: This running EC2 instance has a public IP address, so it is directly addressable from the internet.",
+    "Description": "Public IP 52.0.0.1 on web \u2014 verify if intentional | Impact: Every other weakness on this host -- an open port, an unpatched service, an SSRF reaching IMDS -- becomes remotely reachable rather than internally contained.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "web",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "WARNING",
+      "RelatedRequirements": [
+        "PCI DSS v4.0/1.3.1",
+        "HIPAA Security Rule v2013/164.312(e)(1)",
+        "SOC 2 (TSC 2017)/CC6.6",
+        "NIST SP 800-53 Rev 5/SC-7"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Decide per instance whether the public IP is intentional. If it is not, move the instance behind a load balancer or NAT: for an EIP, aws ec2 disassociate-address --association-id <ASSOC_ID>; for an auto-assigned public IP, the address only goes away when the instance stops and starts (a reboot keeps it), so plan a stop/start after setting aws ec2 modify-subnet-attribute --subnet-id <SUBNET> --no-map-public-ip-on-launch so replacements do not get one either. If the public IP is required, make sure the...",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "EC2",
+      "CheckId": "EC2-05"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/SSM-01/i-1",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/SSM-01",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "HIGH"
+    },
+    "Title": "SSM-01: A running EC2 instance is not registered with AWS Systems Manager (it does not appear Online in describe-instance-information), so it is a patch and inventory blind spot.",
+    "Description": "Running EC2 not SSM-managed \u2014 cannot be patch-audited or centrally patched | i-1 | Impact: Unmanaged instances cannot be patch-audited or centrally remediated, so they drift into an unpatched, unmonitored state that attackers exploit, and they escape the organization's vulnerability-management and compliance reporting.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "i-1",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "FAILED",
+      "RelatedRequirements": [
+        "PCI DSS v4.0/6.3.3",
+        "HIPAA Security Rule v2013/164.308(a)(5)(ii)(B)",
+        "SOC 2 (TSC 2017)/CC7.1",
+        "NIST SP 800-53 Rev 5/CM-8"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Attach the SSM core policy to the instance role and confirm the agent registers: aws iam attach-role-policy --role-name <INSTANCE_ROLE> --policy-arn arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore ; aws ssm describe-instance-information",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "EC2",
+      "CheckId": "SSM-01"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/EC2-12/i-1",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/EC2-12",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "LOW"
+    },
+    "Title": "EC2-12: This instance has been running continuously for longer than the 180-day mark, which means it has never been rebuilt from a current image.",
+    "Description": "Instance i-1 (web) has been running for 228 days, past the 180-day mark. A host that is never replaced accumulates every change ever made to it by hand, and is rebuilt from a current image only if somebody remembers to | i-1 | Impact: The host cannot be reproduced from any template, and nothing ever wipes it.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "i-1",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "FAILED",
+      "RelatedRequirements": [
+        "PCI DSS v4.0/6.3.3",
+        "HIPAA Security Rule v2013/164.308(a)(5)(ii)(B)",
+        "SOC 2 (TSC 2017)/CC7.1",
+        "NIST SP 800-53 Rev 5/SI-2",
+        "CIS AWS Compute Services Benchmark v2.0.0/2.5"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Replace the host rather than patching it further: build a current AMI, move the launch template to it, and cycle the instance -- aws ec2 describe-instances --instance-ids <ID> --query 'Reservations[0].Instances[0].[ImageId,LaunchTime]' to see what it was built from, then terminate it once its replacement is serving",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "EC2",
+      "CheckId": "EC2-12"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/EC2-13/i-1",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/EC2-13",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "LOW"
+    },
+    "Title": "EC2-13: This instance publishes CloudWatch metrics at the basic 5-minute interval rather than the detailed 1-minute one.",
+    "Description": "Instance i-1 (web) has detailed monitoring disabled \u2014 metrics are published every 5 minutes rather than every minute. Alarms built on 5-minute averages cannot see a short burst at all | i-1 | Impact: Short bursts are averaged away, so alarms report healthy through them.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "i-1",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "FAILED",
+      "RelatedRequirements": [
+        "PCI DSS v4.0/10.4.1",
+        "HIPAA Security Rule v2013/164.312(b)",
+        "SOC 2 (TSC 2017)/CC7.2",
+        "NIST SP 800-53 Rev 5/SI-4",
+        "CIS AWS Compute Services Benchmark v2.0.0/2.6"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Turn on detailed monitoring so metrics are published every minute: aws ec2 monitor-instances --instance-ids <ID>, then confirm with aws ec2 describe-instances --instance-ids <ID> --query 'Reservations[0].Instances[0].Monitoring'",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "EC2",
+      "CheckId": "EC2-13"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/EC2-14/i-1",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/EC2-14",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "MEDIUM"
+    },
+    "Title": "EC2-14: This instance is attached to its VPC's default security group.",
+    "Description": "Instance i-1 (web) is attached to default security group sg-open. The default group is whatever every unconfigured resource lands in, so a rule opened for one workload is inherited by all of them and its intent is recorded nowhere | i-1 | Impact: A rule opened for one workload silently applies to every other member.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "i-1",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "FAILED",
+      "RelatedRequirements": [
+        "PCI DSS v4.0/1.3.1",
+        "HIPAA Security Rule v2013/164.312(e)(1)",
+        "SOC 2 (TSC 2017)/CC6.6",
+        "NIST SP 800-53 Rev 5/SC-7",
+        "CIS AWS Compute Services Benchmark v2.0.0/2.7"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Move the instance to a purpose-built security group and detach the default: aws ec2 modify-instance-attribute --instance-id <ID> --groups <PURPOSE_BUILT_SG>. Leave the default group in place but empty -- VPC-04 covers keeping it ruleless",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "EC2",
+      "CheckId": "EC2-14"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/EC2-10/organizations",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/EC2-10",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "LOW"
+    },
+    "Title": "EC2-10: The organisation has no tag policy, so every tag in every account is whatever the person who created the resource happened to type.",
+    "Description": "The organisation has no tag policy. Tag policies are the only mechanism that makes tagging enforceable rather than aspirational, and every downstream control that selects resources by tag \u2014 cost allocation, backup selection, environment-scoped SCPs \u2014 silently under-selects when tags drift | Impact: Tag-scoped backup, cost and access controls silently skip mistyped resources.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "organizations",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "FAILED",
+      "RelatedRequirements": [
+        "PCI DSS v4.0/12.5.1",
+        "HIPAA Security Rule v2013/164.310(d)(1)",
+        "SOC 2 (TSC 2017)/CC6.1",
+        "NIST SP 800-53 Rev 5/CM-8",
+        "CIS AWS Compute Services Benchmark v2.0.0/2.3"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Enable the TAG_POLICY type and create one: aws organizations enable-policy-type --root-id <ROOT_ID> --policy-type TAG_POLICY, then aws organizations create-policy --type TAG_POLICY --name org-tags --content file://tag-policy.json and attach it with aws organizations attach-policy --policy-id <ID> --target-id <ROOT_OR_OU>",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "EC2",
+      "CheckId": "EC2-10"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/CNT-01/ecr",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/CNT-01",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "LOW"
+    },
+    "Title": "CNT-01: The ECR repository does not scan images on push, so vulnerable OS packages and libraries baked into an image are never flagged before it is deployed.",
+    "Description": "No ECR repositories found | Impact: Vulnerable container images ship to production undetected, giving attackers a reliable exploitation foothold and leaving the organization blind to its container CVE exposure.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "ecr",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "WARNING",
+      "RelatedRequirements": [
+        "PCI DSS v4.0/6.3.2",
+        "HIPAA Security Rule v2013/164.308(a)(1)(ii)(A)",
+        "SOC 2 (TSC 2017)/CC7.1",
+        "NIST SP 800-53 Rev 5/RA-5"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Enable scan-on-push and pull existing findings: aws ecr put-image-scanning-configuration --repository-name <REPO> --image-scanning-configuration scanOnPush=true",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "ECR",
+      "CheckId": "CNT-01"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/CNT-06/registry",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/CNT-06",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "MEDIUM"
+    },
+    "Title": "CNT-06: The ECR registry has no image-signing configuration, so images carry no cryptographic provenance and consumers cannot verify that an image was built by a trusted pipeline and not tampered with.",
+    "Description": "ECR registry has no image-signing configuration \u2014 images are unsigned (no cryptographic provenance / supply-chain integrity) | Impact: Unsigned images provide no tamper-evidence, allowing a poisoned or substituted image to be deployed as trusted and undermining supply-chain integrity across the registry.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "registry",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "FAILED",
+      "RelatedRequirements": [
+        "PCI DSS v4.0/6.3.2",
+        "SOC 2 (TSC 2017)/CC7.1",
+        "NIST SP 800-53 Rev 5/SI-7"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Configure registry image signing with an AWS Signer profile: aws ecr put-signing-configuration --signing-configuration 'rules=[{signingProfileArn=<SIGNER_PROFILE_ARN>,repositoryFilters=[{filter=*,filterType=WILDCARD}]}]'",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "ECR",
+      "CheckId": "CNT-06"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/BCK-01/vaults",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/BCK-01",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "MEDIUM"
+    },
+    "Title": "BCK-01: This account has no AWS Backup vault, or no backup plan, in the scanned region.",
+    "Description": "No AWS Backup vaults configured | Impact: No central backup governance or evidence for the account, so recovery coverage cannot be demonstrated and is unlikely to survive a destructive event that targets it.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "vaults",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "FAILED",
+      "RelatedRequirements": [
+        "CIS AWS Storage Services Benchmark v1.0.0/1.3",
+        "PCI DSS v4.0/12.10.1",
+        "HIPAA Security Rule v2013/164.308(a)(7)",
+        "SOC 2 (TSC 2017)/A1.2",
+        "NIST SP 800-53 Rev 5/CP-9"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Create a backup vault and a plan that actually selects resources, since a plan with no selection backs up nothing: aws backup create-backup-vault --backup-vault-name <VAULT>, then aws backup create-backup-plan --backup-plan file://plan.json, then aws backup create-backup-selection --backup-plan-id <PLAN_ID> --backup-selection file://selection.json with an IamRoleArn that can read the resources and a tag- or ARN-based selection. Confirm with aws backup list-recovery-points-by-backup-vault...",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "BACKUP",
+      "CheckId": "BCK-01"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/BCK-01/plans",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/BCK-01",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "MEDIUM"
+    },
+    "Title": "BCK-01: This account has no AWS Backup vault, or no backup plan, in the scanned region.",
+    "Description": "No AWS Backup plans configured | Impact: No central backup governance or evidence for the account, so recovery coverage cannot be demonstrated and is unlikely to survive a destructive event that targets it.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "plans",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "FAILED",
+      "RelatedRequirements": [
+        "CIS AWS Storage Services Benchmark v1.0.0/1.3",
+        "PCI DSS v4.0/12.10.1",
+        "HIPAA Security Rule v2013/164.308(a)(7)",
+        "SOC 2 (TSC 2017)/A1.2",
+        "NIST SP 800-53 Rev 5/CP-9"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Create a backup vault and a plan that actually selects resources, since a plan with no selection backs up nothing: aws backup create-backup-vault --backup-vault-name <VAULT>, then aws backup create-backup-plan --backup-plan file://plan.json, then aws backup create-backup-selection --backup-plan-id <PLAN_ID> --backup-selection file://selection.json with an IamRoleArn that can read the resources and a tag- or ARN-based selection. Confirm with aws backup list-recovery-points-by-backup-vault...",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "BACKUP",
+      "CheckId": "BCK-01"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/RDS-01/rds",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/RDS-01",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "LOW"
+    },
+    "Title": "RDS-01: The RDS instance has storage encryption at rest disabled (StorageEncrypted=false), so the underlying volumes, automated backups, snapshots, and read replicas persist the entire database on disk in plaintext.",
+    "Description": "No RDS instances found in this region | Impact: Full disclosure of database contents (PII, credentials, financial records) if any storage artifact is exposed, and a direct failure of encryption-at-rest mandates (PCI-DSS 3.4, HIPAA).",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "rds",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "WARNING",
+      "RelatedRequirements": [
+        "CIS AWS Database Services Benchmark v2.0.0/3.5",
+        "CIS AWS Foundations Benchmark v7.0.0/3.2.1",
+        "PCI DSS v4.0/3.4",
+        "HIPAA Security Rule v2013/164.312(a)(2)(iv)",
+        "SOC 2 (TSC 2017)/CC6.1",
+        "NIST SP 800-53 Rev 5/SC-28"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Create encrypted copy: aws rds create-db-snapshot --db-instance-identifier <DB_ID> --db-snapshot-identifier pre-encrypt-snap && aws rds copy-db-snapshot --source-db-snapshot-identifier pre-encrypt-snap --target-db-snapshot-identifier encrypted-snap --kms-key-id <KMS_KEY>",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "RDS",
+      "CheckId": "RDS-01"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/GLC-01/glacier",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/GLC-01",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "LOW"
+    },
+    "Title": "GLC-01: This check FAILs when an S3 Glacier vault access policy contains a statement with Effect Allow and a wildcard principal ('*').",
+    "Description": "No Glacier vaults found in this region | Impact: Archived (often compliance-retained) data can be retrieved, downloaded, or deleted by unintended external parties, causing sensitive-data disclosure or permanent loss of backup/audit archives.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "glacier",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "WARNING",
+      "RelatedRequirements": [
+        "PCI DSS v4.0/7.1.1",
+        "HIPAA Security Rule v2013/164.312(a)(1)",
+        "SOC 2 (TSC 2017)/CC6.3",
+        "NIST SP 800-53 Rev 5/AC-3"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Remove public Glacier vault access policy: aws glacier set-vault-access-policy --vault-name <VAULT> --policy '{\"Policy\":\"<LEAST_PRIVILEGE_POLICY>\"}'",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "GLACIER",
+      "CheckId": "GLC-01"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/SNS-01/sns",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/SNS-01",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "LOW"
+    },
+    "Title": "SNS-01: Server-side encryption is off on this SNS topic, so messages are unencrypted at rest while SNS holds them.",
+    "Description": "No SNS topics found in this region | Impact: Message content sits unencrypted at rest and is gated only by SNS permissions, with no independent key-policy check on who can subscribe and read it.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "sns",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "WARNING",
+      "RelatedRequirements": [
+        "PCI DSS v4.0/3.4",
+        "HIPAA Security Rule v2013/164.312(a)(2)(iv)",
+        "SOC 2 (TSC 2017)/CC6.1",
+        "NIST SP 800-53 Rev 5/SC-28"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Enable server-side encryption on the topic with a customer-managed key: aws sns set-topic-attributes --topic-arn <TOPIC_ARN> --attribute-name KmsMasterKeyId --attribute-value <CMK_ARN>. If publishers are AWS services (S3, CloudWatch, EventBridge) the key policy must allow them kms:GenerateDataKey* and kms:Decrypt with a service-principal statement, or publishing silently starts failing -- add that before enabling encryption, not after",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "SNS",
+      "CheckId": "SNS-01"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/SQS-01/sqs",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/SQS-01",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "LOW"
+    },
+    "Title": "SQS-01: This SQS queue has no encryption at rest -- neither SSE-SQS nor a customer-managed key.",
+    "Description": "No SQS queues found in this region | Impact: Message bodies, which frequently contain full payloads and sometimes credentials, sit unencrypted at rest.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "sqs",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "WARNING",
+      "RelatedRequirements": [
+        "PCI DSS v4.0/7.1.1",
+        "HIPAA Security Rule v2013/164.312(a)(1)",
+        "SOC 2 (TSC 2017)/CC6.3",
+        "NIST SP 800-53 Rev 5/AC-3"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Enable encryption at rest on the queue. SSE-SQS needs no key management: aws sqs set-queue-attributes --queue-url <URL> --attributes SqsManagedSseEnabled=true. Use a customer-managed key where the messages warrant a separately administered control: aws sqs set-queue-attributes --queue-url <URL> --attributes KmsMasterKeyId=<KEY_ARN>",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "SQS",
+      "CheckId": "SQS-01"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/CFN-01/cloudfront",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/CFN-01",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "LOW"
+    },
+    "Title": "CFN-01: The CloudFront distribution's default cache behavior (or a specific path pattern) uses ViewerProtocolPolicy 'allow-all', so clients can reach the site over plaintext HTTP.",
+    "Description": "No CloudFront distributions found | Impact: Cleartext interception of user sessions and credentials at the CDN edge, and encryption-in-transit compliance failure (PCI-DSS 4.1, NIST SC-8).",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "cloudfront",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "WARNING",
+      "RelatedRequirements": [
+        "PCI DSS v4.0/4.1",
+        "HIPAA Security Rule v2013/164.312(e)(1)",
+        "SOC 2 (TSC 2017)/CC6.7",
+        "NIST SP 800-53 Rev 5/SC-8"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Force HTTPS on the distribution's default behaviour and every path behaviour, since a single allow-all cache behaviour re-opens the whole distribution: aws cloudfront get-distribution-config --id <DIST_ID> > dist.json, set ViewerProtocolPolicy to https-only (or redirect-to-https if legacy clients still need the redirect) in DefaultCacheBehavior AND in every entry of CacheBehaviors, then aws cloudfront update-distribution --id <DIST_ID> --distribution-config file://config.json --if-match <ETAG>. Prefer...",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "CLOUDFRONT",
+      "CheckId": "CFN-01"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/R53-01/route53",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/R53-01",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "LOW"
+    },
+    "Title": "R53-01: Query logging is not enabled on this hosted zone, so DNS resolutions against it are not recorded.",
+    "Description": "No Route 53 hosted zones found | Impact: No record of DNS resolution, so enumeration of the zone, C2 beaconing and DNS-based exfiltration are invisible and retrospective indicator searches cannot be answered.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "route53",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "WARNING",
+      "RelatedRequirements": [
+        "PCI DSS v4.0/10.2",
+        "HIPAA Security Rule v2013/164.312(b)",
+        "SOC 2 (TSC 2017)/CC7.2",
+        "NIST SP 800-53 Rev 5/AU-2"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Enable query logging on the hosted zone. Public zones log to CloudWatch Logs in us-east-1: create the log group there (aws logs create-log-group --log-group-name /aws/route53/<ZONE_NAME> --region us-east-1), give route53.amazonaws.com a resource policy allowing logs:CreateLogStream and logs:PutLogEvents on it, then aws route53 create-query-logging-config --hosted-zone-id <ZONE_ID> --cloud-watch-logs-log-group-arn <ARN>. Private zones use Route 53 Resolver query logging instead: aws route53resolver...",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "ROUTE53",
+      "CheckId": "R53-01"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/R53-02/route53",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/R53-02",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "LOW"
+    },
+    "Title": "R53-02: This public hosted zone is not DNSSEC-signed, so responses from it carry no cryptographic proof of origin.",
+    "Description": "No public hosted zones found | Impact: Responses can be forged through cache poisoning, redirecting traffic and email and enabling a valid TLS certificate to be issued for the domain.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "route53",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "WARNING",
+      "RelatedRequirements": [
+        "PCI DSS v4.0/1.3.1",
+        "HIPAA Security Rule v2013/164.312(e)(1)",
+        "SOC 2 (TSC 2017)/CC6.6",
+        "NIST SP 800-53 Rev 5/SC-20"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Enable DNSSEC signing on the public hosted zone, then complete the chain of trust at the registrar or the parent zone -- signing without the DS record achieves nothing. Create a key-signing key backed by an asymmetric KMS key in us-east-1 (aws route53 create-key-signing-key --hosted-zone-id <ZONE_ID> --key-management-service-arn <KMS_ARN> --name <KSK_NAME> --status ACTIVE), then aws route53 enable-hosted-zone-dnssec --hosted-zone-id <ZONE_ID>, then take the DS record from aws route53 get-dnssec...",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "ROUTE53",
+      "CheckId": "R53-02"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/R53-03/domains",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/R53-03",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "LOW"
+    },
+    "Title": "R53-03: The Route 53-registered domain has its registrar transfer lock (clientTransferProhibited) turned off, and often auto-renew disabled as well.",
+    "Description": "No Route 53 registered domains (may be registered elsewhere) | Impact: Full domain hijack -- the attacker controls every subdomain, email flow, and certificate issuance for the brand, enabling phishing, traffic interception, and complete loss of the namespace.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "domains",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "WARNING",
+      "RelatedRequirements": [
+        "PCI DSS v4.0/1.3.1",
+        "HIPAA Security Rule v2013/164.312(e)(1)",
+        "SOC 2 (TSC 2017)/CC6.6",
+        "NIST SP 800-53 Rev 5/SC-20"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Enable DNSSEC signing: aws route53 enable-hosted-zone-dnssec --hosted-zone-id <ZONE_ID>",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "ROUTE53",
+      "CheckId": "R53-03"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/R53-04/health-checks",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/R53-04",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "LOW"
+    },
+    "Title": "R53-04: This finding covers two related conditions.",
+    "Description": "No Route 53 health checks \u2014 failover routing may not function | Impact: Failover records cannot trigger without health checks, and an HTTP probe can be read or forged to keep a dead endpoint live or steer traffic to a chosen alternative.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "health-checks",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "WARNING",
+      "RelatedRequirements": [
+        "PCI DSS v4.0/4.1",
+        "HIPAA Security Rule v2013/164.312(e)(1)",
+        "SOC 2 (TSC 2017)/CC7.2",
+        "NIST SP 800-53 Rev 5/CM-6"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Two different conditions surface under this id. If no health checks exist at all, create them for the endpoints behind failover or latency records, or failover will not trigger: aws route53 create-health-check --caller-reference <REF> --health-check-config Type=HTTPS,FullyQualifiedDomainName=<FQDN>,Port=443,ResourcePath=/health. If a health check uses plain HTTP, switch it to HTTPS so the probe is not a cleartext, spoofable signal: aws route53 update-health-check --health-check-id <HC_ID> --port 443...",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "ROUTE53",
+      "CheckId": "R53-04"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/R53-05/dns-firewall",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/R53-05",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "LOW"
+    },
+    "Title": "R53-05: This finding covers the two Route 53 Resolver controls: DNS Firewall associations and Resolver query logging, neither of which is configured.",
+    "Description": "No Route 53 Resolver DNS Firewall associations \u2014 DNS exfiltration protection absent | Impact: Command-and-control resolution and DNS-based exfiltration are neither blocked nor recorded, and retrospective indicator matching against VPC DNS is impossible.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "dns-firewall",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "WARNING",
+      "RelatedRequirements": [
+        "PCI DSS v4.0/10.2",
+        "HIPAA Security Rule v2013/164.312(b)",
+        "SOC 2 (TSC 2017)/CC7.2",
+        "NIST SP 800-53 Rev 5/AU-2"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Two controls under one id. For DNS Firewall, create a rule group with a domain list of known-bad and unwanted domains and associate it with the VPC: aws route53resolver create-firewall-rule-group --name <NAME>, add rules against a firewall domain list, then aws route53resolver associate-firewall-rule-group --firewall-rule-group-id <ID> --vpc-id <VPC> --priority 100 --name <NAME>. For Resolver query logging: aws route53resolver create-resolver-query-log-config --name <NAME> --destination-arn...",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "ROUTE53",
+      "CheckId": "R53-05"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/R53-05/resolver-logging",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/R53-05",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "MEDIUM"
+    },
+    "Title": "R53-05: This finding covers the two Route 53 Resolver controls: DNS Firewall associations and Resolver query logging, neither of which is configured.",
+    "Description": "Route 53 Resolver query logging NOT configured \u2014 DNS activity blind spot | Impact: Command-and-control resolution and DNS-based exfiltration are neither blocked nor recorded, and retrospective indicator matching against VPC DNS is impossible.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "resolver-logging",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "FAILED",
+      "RelatedRequirements": [
+        "PCI DSS v4.0/10.2",
+        "HIPAA Security Rule v2013/164.312(b)",
+        "SOC 2 (TSC 2017)/CC7.2",
+        "NIST SP 800-53 Rev 5/AU-2"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Two controls under one id. For DNS Firewall, create a rule group with a domain list of known-bad and unwanted domains and associate it with the VPC: aws route53resolver create-firewall-rule-group --name <NAME>, add rules against a firewall domain list, then aws route53resolver associate-firewall-rule-group --firewall-rule-group-id <ID> --vpc-id <VPC> --priority 100 --name <NAME>. For Resolver query logging: aws route53resolver create-resolver-query-log-config --name <NAME> --destination-arn...",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "ROUTE53",
+      "CheckId": "R53-05"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/BDR-01/bedrock",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/BDR-01",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "HIGH"
+    },
+    "Title": "BDR-01: Amazon Bedrock model invocation logging is disabled, so there is no record of which identity invoked which model, with what input, or what came back.",
+    "Description": "Model invocation logging NOT configured \u2014 no audit trail for LLM calls | Impact: Model abuse, prompt injection and credential-driven inference cannot be detected, investigated or evidenced to an auditor, and cloud-native AI threat detection is blinded.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "bedrock",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "FAILED",
+      "RelatedRequirements": [
+        "PCI DSS v4.0/10.2",
+        "HIPAA Security Rule v2013/164.312(b)",
+        "SOC 2 (TSC 2017)/CC7.2",
+        "NIST SP 800-53 Rev 5/AU-2"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Turn on model invocation logging so LLM calls leave an audit trail: aws bedrock put-model-invocation-logging-configuration --logging-config '{\"cloudWatchConfig\":{\"logGroupName\":\"/aws/bedrock/modelinvocations\",\"roleArn\":\"<LOGGING_ROLE_ARN>\"},\"textDataDeliveryEnabled\":true}'",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "BEDROCK",
+      "CheckId": "BDR-01"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/BDR-02/bedrock",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/BDR-02",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "HIGH"
+    },
+    "Title": "BDR-02: No Bedrock guardrail is configured.",
+    "Description": "No Bedrock Guardrails \u2014 prompt injection, PII, and content risks unmitigated | Impact: Prompt injection, jailbreaks and sensitive-data disclosure through model output are neither blocked nor recorded, and the CloudTrail evidence GuardDuty uses for PromptInjection.Direct is never produced.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "bedrock",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "FAILED",
+      "RelatedRequirements": [
+        "PCI DSS v4.0/6.4.1",
+        "HIPAA Security Rule v2013/164.312(c)(1)",
+        "SOC 2 (TSC 2017)/CC6.8",
+        "NIST SP 800-53 Rev 5/CM-6"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Create a guardrail and attach it to every model invocation path: aws bedrock create-guardrail --name prod-guardrail --blocked-input-messaging 'Blocked' --blocked-outputs-messaging 'Blocked' --content-policy-config '{\"filtersConfig\":[{\"type\":\"PROMPT_ATTACK\",\"inputStrength\":\"HIGH\",\"outputStrength\":\"NONE\"}]}'",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "BEDROCK",
+      "CheckId": "BDR-02"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/BDR-04/bedrock",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/BDR-04",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "LOW"
+    },
+    "Title": "BDR-04: Bedrock is reached over the public internet rather than through an interface VPC endpoint.",
+    "Description": "No Bedrock VPC endpoints \u2014 traffic uses public internet; consider PrivateLink for data isolation | Impact: Prompt content traverses the public internet, and the strongest available boundary control over which principals may call which models is unavailable.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "bedrock",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "WARNING",
+      "RelatedRequirements": [
+        "PCI DSS v4.0/1.3.1",
+        "HIPAA Security Rule v2013/164.312(e)(1)",
+        "SOC 2 (TSC 2017)/CC6.6",
+        "NIST SP 800-53 Rev 5/SC-7"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Keep Bedrock traffic off the public internet with an interface endpoint: aws ec2 create-vpc-endpoint --vpc-id <VPC_ID> --vpc-endpoint-type Interface --service-name com.amazonaws.<REGION>.bedrock-runtime --subnet-ids <SUBNET_IDS> --security-group-ids <SG_ID> --private-dns-enabled",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "BEDROCK",
+      "CheckId": "BDR-04"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/WAF-01/REGIONAL",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/WAF-01",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "LOW"
+    },
+    "Title": "WAF-01: The account has no WAFv2 Web ACLs at all in this scope (REGIONAL or CLOUDFRONT), meaning internet-facing ALBs, API Gateways, and CloudFront distributions have no Layer-7 firewall in front of them.",
+    "Description": "No WAFv2 Web ACLs (REGIONAL) | Impact: All web-facing workloads are exposed to OWASP Top-10 attacks, bot abuse, and L7 DDoS with no filtering layer, materially increasing breach and outage risk (PCI-DSS 6.6, NIST SC-7(8)).",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "REGIONAL",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "WARNING",
+      "RelatedRequirements": [
+        "PCI DSS v4.0/6.6",
+        "HIPAA Security Rule v2013/164.312(e)(1)",
+        "SOC 2 (TSC 2017)/CC6.6",
+        "NIST SP 800-53 Rev 5/SC-7(8)"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Associate WAF with ALB: aws wafv2 associate-web-acl --web-acl-arn <ACL_ARN> --resource-arn <ALB_ARN>",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "WAF",
+      "CheckId": "WAF-01"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/WAF-01/CLOUDFRONT",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/WAF-01",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "LOW"
+    },
+    "Title": "WAF-01: The account has no WAFv2 Web ACLs at all in this scope (REGIONAL or CLOUDFRONT), meaning internet-facing ALBs, API Gateways, and CloudFront distributions have no Layer-7 firewall in front of them.",
+    "Description": "No WAFv2 Web ACLs (CLOUDFRONT) | Impact: All web-facing workloads are exposed to OWASP Top-10 attacks, bot abuse, and L7 DDoS with no filtering layer, materially increasing breach and outage risk (PCI-DSS 6.6, NIST SC-7(8)).",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "CLOUDFRONT",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "WARNING",
+      "RelatedRequirements": [
+        "PCI DSS v4.0/6.6",
+        "HIPAA Security Rule v2013/164.312(e)(1)",
+        "SOC 2 (TSC 2017)/CC6.6",
+        "NIST SP 800-53 Rev 5/SC-7(8)"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Associate WAF with ALB: aws wafv2 associate-web-acl --web-acl-arn <ACL_ARN> --resource-arn <ALB_ARN>",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "WAF",
+      "CheckId": "WAF-01"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/DDB-06/alice",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/DDB-06",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "MEDIUM"
+    },
+    "Title": "DDB-06: A policy granting DynamoDB item-level actions on every table in the account gives whatever assumes that identity the ability to read and write every row of every table, including tables that did not exist when the grant was written.",
+    "Description": "user alice is granted DynamoDB item-level actions (*) on EVERY table in the account with no dynamodb:LeadingKeys or dynamodb:Attributes condition narrowing it. Anything that assumes this identity can read and write every row of every table, including tables created after the grant was written | Impact: Anything assuming this identity can read and write every row of every DynamoDB table in the account, including tables created later.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "alice",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "FAILED",
+      "RelatedRequirements": [
+        "CIS AWS Database Services Benchmark v2.0.0/4.2",
+        "PCI DSS v4.0/7.2.1",
+        "HIPAA Security Rule v2013/164.312(a)(1)",
+        "SOC 2 (TSC 2017)/CC6.3",
+        "NIST SP 800-53 Rev 5/AC-6"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Scope the grant to the tables the identity actually uses, and add a fine-grained condition where rows belong to different tenants or users: aws iam put-role-policy --role-name <ROLE> --policy-name ddb-scoped --policy-document file://scoped.json , with Resource set to the specific table ARNs and a Condition of ForAllValues:StringEquals on dynamodb:LeadingKeys. Confirm what the identity holds today with aws iam list-attached-role-policies --role-name <ROLE>",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "DYNAMODB",
+      "CheckId": "DDB-06"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/EBS-01/account",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/EBS-01",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "HIGH"
+    },
+    "Title": "EBS-01: This check FAILs when account-level EBS encryption-by-default is OFF in the region, so newly created volumes and snapshots are unencrypted unless each caller opts in.",
+    "Description": "EBS encryption by default=OFF | Impact: New volumes and snapshots are created unencrypted by default, so a leaked snapshot or storage-layer compromise yields fully readable disk contents and fails encryption-at-rest compliance.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "account",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "FAILED",
+      "RelatedRequirements": [
+        "CIS AWS Foundations Benchmark v7.0.0/6.1.1",
+        "PCI DSS v4.0/3.4",
+        "HIPAA Security Rule v2013/164.312(a)(2)(iv)",
+        "SOC 2 (TSC 2017)/CC6.1",
+        "NIST SP 800-53 Rev 5/SC-28"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Enable default encryption: aws ec2 enable-ebs-encryption-by-default",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "EBS",
+      "CheckId": "EBS-01"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/IAMPE-19/user:alice",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/IAMPE-19",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "CRITICAL"
+    },
+    "Title": "IAMPE-19: This sentinel fires when a principal is effectively an administrator -- allowed Action:* on Resource:* with no overriding explicit deny (matched before all other privesc rules).",
+    "Description": "Full administrative access \u2014 Principal is allowed Action '*' on all resources (effective administrator) [scope: account-wide] | user alice | Impact: Any compromise of this identity equals total account compromise, with no containment possible.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "user:alice",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "FAILED",
+      "RelatedRequirements": [
+        "CIS AWS Foundations Benchmark v7.0.0/2.14",
+        "PCI DSS v4.0/7.1.1",
+        "HIPAA Security Rule v2013/164.312(a)(1)",
+        "SOC 2 (TSC 2017)/CC6.3",
+        "NIST SP 800-53 Rev 5/AC-6(1)"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Remove the wildcard '*' grant and replace with least-privilege policies; as an immediate guardrail bound the principal: aws iam put-user-permissions-boundary --user-name <USER> --permissions-boundary <BOUNDARY_ARN>",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "IAMPRIVESC",
+      "CheckId": "IAMPE-19"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/IAMPE-03/role:app-role",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/IAMPE-03",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "CRITICAL"
+    },
+    "Title": "IAMPE-03: This primitive fires when a principal is allowed iam:AttachUserPolicy, iam:AttachGroupPolicy, or iam:AttachRolePolicy.",
+    "Description": "Attach an administrator policy \u2014 Can attach AdministratorAccess to a user/group/role it controls [scope: account-wide] | role app-role | Impact: Immediate escalation to administrator and full account compromise from one attach call.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "role:app-role",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "FAILED",
+      "RelatedRequirements": [
+        "PCI DSS v4.0/7.1.1",
+        "HIPAA Security Rule v2013/164.312(a)(1)",
+        "SOC 2 (TSC 2017)/CC6.3",
+        "NIST SP 800-53 Rev 5/AC-6(1)"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Remove iam:Attach*Policy from the principal and apply a permissions boundary: aws iam put-user-permissions-boundary --user-name <USER> --permissions-boundary <BOUNDARY_ARN>",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "IAMPRIVESC",
+      "CheckId": "IAMPE-03"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/EXPOSURE-01/i-1",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/EXPOSURE-01",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "HIGH"
+    },
+    "Title": "EXPOSURE-01: The scanner has confirmed a workload is genuinely reachable from the internet on a sensitive port by correlating every network layer that must line up: a public IPv4/IPv6 address on the ENI, an internet-gateway route, a permissive security...",
+    "Description": "Internet-reachable sensitive port(s) SSH(tcp/22) over ipv4 [tcp/22] (public IP: auto) | i-1 | Impact: A live, end-to-end internet path to a sensitive service is an immediate initial-access opportunity that can lead to workload compromise, data theft, and pivoting deeper into the VPC and account.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "i-1",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "FAILED",
+      "RelatedRequirements": [
+        "PCI DSS v4.0/1.3.1",
+        "HIPAA Security Rule v2013/164.312(e)(1)",
+        "SOC 2 (TSC 2017)/CC6.6",
+        "NIST SP 800-53 Rev 5/SC-7"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Restrict the security group ingress from 0.0.0.0/0 to known source ranges: aws ec2 revoke-security-group-ingress --group-id <SG_ID> --protocol tcp --port <PORT> --cidr 0.0.0.0/0 (then re-add a scoped CIDR)",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "EXPOSURE",
+      "CheckId": "EXPOSURE-01"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/SEG-06/sg-open (open-ssh)",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/SEG-06",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "LOW"
+    },
+    "Title": "SEG-06: This security group is attached, exposed to the internet on a sensitive port, AND allows unrestricted egress -- all protocols to 0.0.0.0/0.",
+    "Description": "Security group sg-open (open-ssh) is internet-exposed on a sensitive port AND allows unrestricted egress (all protocols to 0.0.0.0/0) \u2014 a compromised host can exfiltrate freely; restrict egress to the required destinations | sg/sg-open | Impact: An internet-facing host has an unrestricted outbound path, so a compromise can stage payloads, establish command and control, and exfiltrate data without network obstruction.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "sg-open (open-ssh)",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "WARNING",
+      "RelatedRequirements": [
+        "PCI DSS v4.0/1.3.4",
+        "HIPAA Security Rule v2013/164.312(e)(1)",
+        "SOC 2 (TSC 2017)/CC6.6",
+        "NIST SP 800-53 Rev 5/SC-7"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Restrict the group's egress to the destinations the workload actually needs, rather than leaving the default all-protocols-to-0.0.0.0/0 rule on an internet-exposed host: aws ec2 revoke-security-group-egress --group-id <SG_ID> --ip-permissions IpProtocol=-1,IpRanges=\"[{CidrIp=0.0.0.0/0}]\" then authorize only what is required (aws ec2 authorize-security-group-egress --group-id <SG_ID> --ip-permissions IpProtocol=tcp,FromPort=443,ToPort=443,IpRanges=\"[{CidrIp=<DEST_CIDR>}]\"). Use VPC endpoints for AWS...",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "EXPOSURE",
+      "CheckId": "SEG-06"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/ATTACK-01/i-1",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/ATTACK-01",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "CRITICAL"
+    },
+    "Title": "ATTACK-01: OverWatch traced a complete attack path: an internet-exposed EC2 instance carries an instance-profile role whose permissions allow escalation all the way to account administrator.",
+    "Description": "ATTACK PATH: Internet -> exposed EC2 i-1 -> instance-profile role app-role -> privilege escalation to admin. An attacker reaching this host inherits a role that can become account administrator. | i-1 | Impact: This is a direct internet-to-admin takeover path: one compromised public host yields full control of the AWS account and every resource, dataset, and downstream environment it governs.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "i-1",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "FAILED",
+      "RelatedRequirements": [
+        "PCI DSS v4.0/1.3.1",
+        "HIPAA Security Rule v2013/164.312(a)(1)",
+        "SOC 2 (TSC 2017)/CC6.6",
+        "NIST SP 800-53 Rev 5/SC-7"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Break the path at the exposure or the privilege: remove the public ingress (aws ec2 revoke-security-group-ingress ...) AND scope the instance-profile role to least privilege / apply a permissions boundary: aws iam put-role-permissions-boundary --role-name <ROLE> --permissions-boundary <BOUNDARY_ARN>",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "EXPOSURE",
+      "CheckId": "ATTACK-01"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/SHAI-03/vpc",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/SHAI-03",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "LOW"
+    },
+    "Title": "SHAI-03: One or more VPCs have no Bedrock interface endpoint, so any Bedrock traffic originating in them leaves through NAT or an internet gateway.",
+    "Description": "1 VPC(s) have no Bedrock interface endpoint (vpc-1) \u2014 any Bedrock traffic from them leaves via NAT or an internet gateway, where no VPC endpoint policy can bound which models are reachable. Not applicable if the VPC does not use Bedrock | vpc | Impact: Bedrock traffic from these VPCs has no endpoint-policy control point, so model access is bounded only by the IAM role.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "vpc",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "WARNING",
+      "RelatedRequirements": [
+        "PCI DSS v4.0/1.3.1",
+        "HIPAA Security Rule v2013/164.312(e)(1)",
+        "SOC 2 (TSC 2017)/CC6.6",
+        "NIST SP 800-53 Rev 5/SC-7"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Add a Bedrock interface endpoint so the traffic has a governed path and an endpoint policy can bound which models are reachable: aws ec2 create-vpc-endpoint --vpc-id <VPC> --vpc-endpoint-type Interface --service-name com.amazonaws.<REGION>.bedrock-runtime --subnet-ids <SUBNETS> --security-group-ids <SG> ; then attach a policy restricting bedrock:InvokeModel to the model ARNs you approve. If the VPC does not use Bedrock at all, this finding is not applicable and can be waived",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "SHADOW_AI",
+      "CheckId": "SHAI-03"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/TS-03/alice",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/TS-03",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "MEDIUM"
+    },
+    "Title": "TS-03: A policy granting Timestream data actions across every database and table lets whatever assumes that identity query all of the estate's time-series data.",
+    "Description": "user alice is granted Timestream data actions (*) across every database and table with no condition narrowing them. Timestream holds operational and monitoring time series, which is exactly the data an intruder reads to learn what is watched and how often | Impact: Anything assuming this identity can query every time series in the account, including the telemetry that would reveal it.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "alice",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "FAILED",
+      "RelatedRequirements": [
+        "CIS AWS Database Services Benchmark v2.0.0/10.5",
+        "PCI DSS v4.0/7.2.1",
+        "HIPAA Security Rule v2013/164.312(a)(1)",
+        "SOC 2 (TSC 2017)/CC6.3",
+        "NIST SP 800-53 Rev 5/AC-6"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Scope the grant to the databases and tables the identity actually queries: aws iam put-role-policy --role-name <ROLE> --policy-name timestream-scoped --policy-document file://scoped.json , with Resource set to the specific table ARNs rather than '*'. Review what is held today with aws iam list-attached-role-policies --role-name <ROLE>",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "TIMESTREAM",
+      "CheckId": "TS-03"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/FMS-02/notifications",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/FMS-02",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "MEDIUM"
+    },
+    "Title": "FMS-02: Firewall Manager has no notification channel configured, so nothing is sent when a policy finds a non-compliant account or when Firewall Manager itself fails to apply a protection.",
+    "Description": "Firewall Manager has no notification channel configured, so nothing is sent when a policy finds a non-compliant account or when Firewall Manager itself cannot act. Its whole value is noticing across accounts you are not looking at, which requires somebody being told | notifications | Impact: Non-compliance findings and Firewall Manager's own failures are recorded only in a console nobody is watching.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "notifications",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "FAILED",
+      "RelatedRequirements": [
+        "PCI DSS v4.0/10.2.1",
+        "HIPAA Security Rule v2013/164.312(b)",
+        "SOC 2 (TSC 2017)/CC7.2",
+        "NIST SP 800-53 Rev 5/AU-2"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Configure a notification channel so Firewall Manager findings reach someone: aws fms put-notification-channel --sns-topic-arn <TOPIC_ARN> --sns-role-name <ROLE_NAME>. Subscribe a real destination to the topic rather than leaving it unsubscribed",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "FIREWALLMANAGER",
+      "CheckId": "FMS-02"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/NHI-03/app-role",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/NHI-03",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "LOW"
+    },
+    "Title": "NHI-03: This machine identity carries no owner, team, contact or maintainer tag.",
+    "Description": "No owner, team, contact or maintainer tag. An unowned machine identity is the one nobody revokes when the system it served is decommissioned. [classified machine, confidence configured] | arn:aws:iam::123456789012:role/app-role | Impact: Nobody is accountable for the identity, so it survives the decommission of whatever it was created for and keeps its permissions indefinitely.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "app-role",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "FAILED",
+      "RelatedRequirements": [
+        "PCI DSS v4.0/12.5.1",
+        "HIPAA Security Rule v2013/164.308(a)(2)",
+        "SOC 2 (TSC 2017)/CC1.3",
+        "NIST SP 800-53 Rev 5/CM-8"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Tag the identity so somebody is accountable for it: aws iam tag-role --role-name <ROLE> --tags Key=Owner,Value=<team-or-email>. If nobody can be found to own it, that is the more useful finding -- an identity with no owner and no known consumer is a candidate for removal",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "NHI",
+      "CheckId": "NHI-03"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/EASM-01/eni-1",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/EASM-01",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "CRITICAL"
+    },
+    "Title": "EASM-01: This internet-facing asset is not merely exposed -- OverWatch's correlation engine traced a VALIDATED exploit path from it to a crown-jewel datastore or an admin capability, and every hop on that path is proven by effective configuration...",
+    "Description": "VALIDATED EXTERNAL EXPLOIT PATH: internet-facing NetworkInterface eni-1 (4-gate-reachable) anchors 1 config-validated path(s) reaching admin takeover (top score 80). Every hop is proven by effective configuration, not assumed. | eni-1 | Impact: An external attacker with no prior foothold can reach a crown-jewel datastore or seize an administrative capability by walking a path whose every hop is already permitted by your configuration -- the highest-severity class of cloud exposure, and typically a PCI-DSS 1.3 / NIST SC-7 boundary-protection failure.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "eni-1",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "FAILED",
+      "RelatedRequirements": [
+        "PCI DSS v4.0/1.3.1",
+        "HIPAA Security Rule v2013/164.312(e)(1)",
+        "SOC 2 (TSC 2017)/CC6.6",
+        "NIST SP 800-53 Rev 5/SC-7"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Shrink the external attack surface at this asset: remove the internet entry (aws ec2 revoke-security-group-ingress --group-id <SG> --protocol tcp --port <PORT> --cidr 0.0.0.0/0, or set the load balancer scheme to internal / require API authorization), then break the chain's privilege or exploit hop with a permissions boundary (aws iam put-role-permissions-boundary --role-name <ROLE> --permissions-boundary <BOUNDARY_ARN>). Either cut invalidates the path.",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "CORRELATE",
+      "CheckId": "EASM-01"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/CHOKEPOINT-01/eni-1",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/CHOKEPOINT-01",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "HIGH"
+    },
+    "Title": "CHOKEPOINT-01: OverWatch's correlation engine identified this node as a choke point: a single resource (an over-privileged role, an exposed host, or a shared security group) that sits on multiple distinct attack paths, so fixing it alone severs many...",
+    "Description": "CHOKE POINT: fixing NetworkInterface eni-1 severs 1/1 attack path(s) (1 CRITICAL/HIGH); removes EVERY known path to 1 target(s). Revoke the public ingress feeding this interface (aws ec2 revoke-security-group-ingress ...). | eni-1 | Impact: Leaving a choke point unaddressed keeps multiple independent attack paths to your most valuable assets open simultaneously; conversely, one well-targeted fix here delivers outsized risk reduction across the whole graph.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "eni-1",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "FAILED",
+      "RelatedRequirements": [
+        "PCI DSS v4.0/1.3.1",
+        "HIPAA Security Rule v2013/164.312(a)(1)",
+        "SOC 2 (TSC 2017)/CC6.6",
+        "NIST SP 800-53 Rev 5/CA-8"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Remediate this single node to sever multiple attack paths at once: for an over-privileged role, aws iam put-role-permissions-boundary --role-name <ROLE> --permissions-boundary <BOUNDARY_ARN>; for an exposed host, patch the exploitable CVE or aws ec2 revoke-security-group-ingress ...; see the finding for the node kind and the count of paths/crown-jewels it severs.",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "CORRELATE",
+      "CheckId": "CHOKEPOINT-01"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/CHOKEPOINT-01/app-role",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/CHOKEPOINT-01",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "HIGH"
+    },
+    "Title": "CHOKEPOINT-01: OverWatch's correlation engine identified this node as a choke point: a single resource (an over-privileged role, an exposed host, or a shared security group) that sits on multiple distinct attack paths, so fixing it alone severs many...",
+    "Description": "CHOKE POINT: fixing IAMRole app-role severs 1/1 attack path(s) (1 CRITICAL/HIGH); removes EVERY known path to 1 target(s). Scope this role to least privilege / apply a permissions boundary (aws iam put-role-permissions-boundary ...). | app-role | Impact: Leaving a choke point unaddressed keeps multiple independent attack paths to your most valuable assets open simultaneously; conversely, one well-targeted fix here delivers outsized risk reduction across the whole graph.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "app-role",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "FAILED",
+      "RelatedRequirements": [
+        "PCI DSS v4.0/1.3.1",
+        "HIPAA Security Rule v2013/164.312(a)(1)",
+        "SOC 2 (TSC 2017)/CC6.6",
+        "NIST SP 800-53 Rev 5/CA-8"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Remediate this single node to sever multiple attack paths at once: for an over-privileged role, aws iam put-role-permissions-boundary --role-name <ROLE> --permissions-boundary <BOUNDARY_ARN>; for an exposed host, patch the exploitable CVE or aws ec2 revoke-security-group-ingress ...; see the finding for the node kind and the count of paths/crown-jewels it severs.",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "CORRELATE",
+      "CheckId": "CHOKEPOINT-01"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/CHOKEPOINT-01/app",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/CHOKEPOINT-01",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "HIGH"
+    },
+    "Title": "CHOKEPOINT-01: OverWatch's correlation engine identified this node as a choke point: a single resource (an over-privileged role, an exposed host, or a shared security group) that sits on multiple distinct attack paths, so fixing it alone severs many...",
+    "Description": "CHOKE POINT: fixing InstanceProfile app severs 1/1 attack path(s) (1 CRITICAL/HIGH); removes EVERY known path to 1 target(s). Detach or re-scope this instance profile so the workload no longer inherits the privileged role. | app | Impact: Leaving a choke point unaddressed keeps multiple independent attack paths to your most valuable assets open simultaneously; conversely, one well-targeted fix here delivers outsized risk reduction across the whole graph.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "app",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "FAILED",
+      "RelatedRequirements": [
+        "PCI DSS v4.0/1.3.1",
+        "HIPAA Security Rule v2013/164.312(a)(1)",
+        "SOC 2 (TSC 2017)/CC6.6",
+        "NIST SP 800-53 Rev 5/CA-8"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Remediate this single node to sever multiple attack paths at once: for an over-privileged role, aws iam put-role-permissions-boundary --role-name <ROLE> --permissions-boundary <BOUNDARY_ARN>; for an exposed host, patch the exploitable CVE or aws ec2 revoke-security-group-ingress ...; see the finding for the node kind and the count of paths/crown-jewels it severs.",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "CORRELATE",
+      "CheckId": "CHOKEPOINT-01"
+    },
+    "RecordState": "ACTIVE"
+  }
+]

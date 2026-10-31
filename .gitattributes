@@ -22,3 +22,7 @@ tests/*_baseline.py     text eol=lf
 # The deploy artefacts are compared against each other by test_terraform_parity.
 deploy/**/*.yaml        text eol=lf
 deploy/**/*.tf          text eol=lf
+
+# The golden AWS parity outputs (tests/test_aws_golden_parity.py) are compared with
+# universal newlines and stored LF; pin them so a Windows checkout does not rewrite them.
+tests/golden/**         text eol=lf

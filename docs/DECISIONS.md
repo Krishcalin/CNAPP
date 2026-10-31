@@ -31,6 +31,7 @@ without a guard drifts; that is the whole lesson of this codebase's Phase 0.
 | **D11** | Does auto-fix end the read-only guarantee? | **Taken** — governance built, execution withheld | `tests/test_decisions_d11_d13.py` |
 | **D12** | Widen the egress allowlist for SIEM forwarding? | **No** — no widening is needed | `tests/test_decisions_d11_d13.py` |
 | **D13** | Build the inbound connectors vendor-neutral? | **Taken** — yes, per the shipped precedent | `tests/test_decisions_d11_d13.py` |
+| **D15** | How does OverWatch talk to non-AWS clouds? | **Taken** — the official SDKs, confined per provider | Section B2, `tests/test_zero_telemetry.py` |
 
 None of these decisions left the product in a broken or dishonest state while they were
 open. D2 and D4 were questions about whether to *add* something, and the answer to each
@@ -541,3 +542,68 @@ superadmin-gated, public-data ingress only (nothing about the estate leaves), pe
 refreshable, and the air-gapped signed-bundle path remains the default. An operator may
 point either feed at an internal mirror (its host is allowlisted + SSRF-checked per call).
 An optional `CNAPP_VULNDB_NVD_API_KEY` lifts the NVD request rate.
+---
+
+## D15 · How does OverWatch talk to Azure, GCP, Oracle Cloud and Alibaba? — **TAKEN: THE OFFICIAL SDKs, CONFINED PER PROVIDER**
+
+**The ask.** Multi-cloud OverWatch (`docs/MULTICLOUD_ROADMAP.md`) needs a transport to
+four new control planes. The roadmap's review recommended stdlib REST through one new
+allowlisted file. **The owner decided on the official SDKs instead** (2026-10-31): the
+Azure SDK for Python, the Google Cloud client libraries, the OCI Python SDK and the
+Alibaba Cloud SDK. They track API changes, signing schemes and sovereign endpoints that
+would otherwise be hand-maintained.
+
+**Why it is a decision.** An SDK carries its own HTTP stack (requests/urllib3/aiohttp/
+grpc) inside site-packages. The import check in Section B of `test_zero_telemetry.py`
+cannot see that stack, so an SDK is an egress primitive that check is blind to. Some
+SDKs also make calls nobody asked for, such as Entra instance discovery or a GCE
+metadata-server probe from an ambient credential chain. Adopting them widens the egress
+surface, and that widening has to be fenced in the same commit that permits it.
+
+**The rules.** Each is either enforced today or named for the slice that enforces it.
+
+1. **Confinement (enforced now).** A provider's SDK may be imported only by that
+   provider's own modules, `providers/<prefix>*.py`:
+
+   | Provider | SDK packages | Module prefix |
+   |---|---|---|
+   | Azure | `azure`, `msal`, `msgraph` | `azure_` |
+   | Google Cloud | `google`, `googleapiclient` | `gcp_` |
+   | Oracle Cloud | `oci` | `oracle_` |
+   | Alibaba | `alibabacloud_*`, `aliyunsdk*`, `oss2` | `ali_` |
+
+   No SDK may appear in `engine/`, `hub/` or `store/`, so the scan core stays pure and
+   offline-testable. `test_cloud_sdk_imports_are_confined` enforces this, and
+   `test_cloud_sdk_map_is_pinned` freezes the map. A new package, or a new home for one,
+   is an amendment to this entry.
+2. **Explicit credentials only (enforced now).** Ambient credential chains are banned
+   everywhere: `DefaultAzureCredential`, `AzureCliCredential`, interactive and
+   device-code credentials, `google.auth.default`, and the Alibaba default credential
+   chain. They read whatever identity the host happens to have, and some probe metadata
+   servers to find one. Every credential is built from the connection's
+   secret-ref-backed or federated material. `test_no_ambient_cloud_credentials`
+   enforces this.
+3. **One client factory per provider (F11).** Every SDK client is built in that
+   provider's factory module. The factory:
+   - pins the endpoint to the connection's sovereign environment (Public / US Gov /
+     China / realm);
+   - switches off what the SDK lets us switch off, such as azure-identity's
+     `disable_instance_discovery=True`;
+   - applies the roadmap's rate limiter and the egress proxy.
+4. **Read-only call surface (F5).** D4's probing ban and D11's mutation ratchet extend to
+   SDK method names (`begin_*`, `create_or_update`, `insert`, `set_iam_policy`, …) in
+   `providers/`, before the first provider module lands.
+5. **Pinned and wheelhoused (Phase 1).** Each SDK enters `requirements.txt` at an exact
+   version with hashes, and enters the offline wheelhouse. The air-gap runbook gains each
+   provider's private-endpoint guidance.
+6. **Proven by observation (F15).** The CI egress replay records every DNS lookup a
+   recorded scan makes. Any host outside the endpoint registry fails the build. That
+   catches the background calls rules 2 and 3 cannot rule out by reading code.
+
+**What it is NOT.**
+- **No change to Kubernetes.** The read-only, CA-pinned, GET-only transport in
+  `aws_kube.py` stays. The `kubernetes` client stays refused, because it loads
+  kubeconfigs and runs exec plugins, and the roadmap refuses both.
+- **No change to boto3.** It remains the sanctioned AWS transport.
+- **No new file in the socket allowlist.** SDK egress is fenced by the confinement
+  rules above, not by `EGRESS_ALLOWLIST`, which stays pinned at four.
