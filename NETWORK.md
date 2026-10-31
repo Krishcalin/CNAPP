@@ -67,10 +67,15 @@ Every outbound connection made by OverWatch falls into exactly one of two classe
   **pure** — they take these seams by injection and hold no network primitive. Off unless a
   `CNAPP_REGISTRIES` connector is configured, `enabled`, and an admin triggers the scan.
 - **Network primitives** (`urllib.request`, `ssl`, `socket`, `http.client`, …) may be
-  imported by **only three files** — `aws_kube.py`, `cnapp_connectors.py`, and
+  imported by **only four files** — `aws_kube.py`, `cnapp_connectors.py`,
   `aws_layer_fetch.py` (Batch 6's non-AWS registry egress reuses `aws_layer_fetch.py` — the
-  allowlist did NOT grow). Every other module is stdlib/boto3 only. (`urllib.parse` — URL
-  string encoding — is not network I/O and is used freely.)
+  allowlist did NOT grow) and `aws_vulnfeed_fetch.py` (D14's opt-in public vuln-feed fetch).
+  Every other module is stdlib/boto3 only. (`urllib.parse` — URL string encoding — is not
+  network I/O and is used freely.)
+- **Cloud SDKs** other than boto3/botocore (Azure, Google, Oracle, Alibaba, the Kubernetes
+  client, …) may be imported by **no file**: an SDK carries its own HTTP stack, so it is an
+  egress the primitive check cannot see. `test_cloud_sdk_imports_are_confined` enforces it
+  and pins its allowlist empty; widening it is a `docs/DECISIONS.md` entry first.
 - **Signed vuln-feed provenance (offline)**: the feed is built + signed on a *connected*
   host (`scripts/overwatch_vulndb.py`, a **vendored pure-stdlib Ed25519** — no `cryptography`
   wheel, no new runtime dependency) and **verified inside the air-gap** with only the public

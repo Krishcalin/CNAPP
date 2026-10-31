@@ -25,6 +25,7 @@ from listed objects, so the scanner never issues a ``SelfSubjectAccessReview`` /
 from __future__ import annotations
 
 import base64
+import re
 from typing import Dict, List, Optional, Set, Tuple
 
 # ── EKS access-policy tiers (KIEM) ────────────────────────────────────────────
@@ -222,6 +223,121 @@ def irsa_role_arn(sa_obj: dict) -> Optional[str]:
     IAM role (the K8s→AWS cross-plane bridge)."""
     arn = ((sa_obj.get("metadata") or {}).get("annotations") or {}).get(IRSA_ANNOTATION)
     return arn if (arn and str(arn).startswith("arn:")) else None
+
+
+# ── IRSA trust: the role's trust policy is the authority, the annotation a hint ──
+# The annotation only tells the pod-identity webhook which role to name in the token
+# exchange. Whether STS honours it is decided by the ROLE's trust: an Allow federating this
+# cluster's OIDC provider whose ``:sub`` admits the ServiceAccount. Reading the annotation
+# alone drew edges to roles that never trusted the cluster, and missed roles whose trust
+# admits SAs that carry no annotation at all.
+_WEB_IDENTITY_ACTIONS = frozenset({"sts:assumerolewithwebidentity", "sts:*", "*"})
+
+
+def oidc_provider_path(issuer: Optional[str]) -> Optional[str]:
+    """An EKS cluster's OIDC issuer URL as IAM names it:
+    ``https://oidc.eks.us-east-1.amazonaws.com/id/ABC`` ->
+    ``oidc.eks.us-east-1.amazonaws.com/id/ABC``. It is both the suffix of the provider ARN
+    a trust policy federates and the prefix of its condition keys (``<path>:sub``)."""
+    if not issuer or not isinstance(issuer, str):
+        return None
+    path = issuer.strip()
+    if path.lower().startswith("https://"):
+        path = path[len("https://"):]
+    return path.rstrip("/") or None
+
+
+def _iam_like(pattern: str, value: str) -> bool:
+    """IAM ``StringLike``: ``*`` is any run of characters, ``?`` exactly one; nothing else
+    is special (unlike fnmatch, ``[`` is a literal)."""
+    rx = "".join(".*" if ch == "*" else "." if ch == "?" else re.escape(ch) for ch in pattern)
+    return re.fullmatch(rx, value, flags=re.DOTALL) is not None
+
+
+def _values(v) -> List[str]:
+    if v is None:
+        return []
+    return [str(v)] if isinstance(v, (str, int, float, bool)) else [str(x) for x in v]
+
+
+def _federates(stmt: dict, provider_path: str) -> bool:
+    return any(str(f).lower().endswith(":oidc-provider/" + provider_path.lower())
+               for f in stmt.get("federated") or [])
+
+
+def trust_federates(trust: Optional[List[dict]], provider_path: Optional[str]) -> bool:
+    """Does any statement of this trust name the cluster's OIDC provider? (cheap prefilter)"""
+    return bool(trust and provider_path and any(_federates(s, provider_path) for s in trust))
+
+
+def irsa_trust_verdict(trust: Optional[List[dict]], provider_path: Optional[str],
+                       namespace: str, sa_name: str) -> Tuple[Optional[str], bool]:
+    """Does a role's trust admit ServiceAccount ``namespace/sa_name`` of the cluster whose
+    IAM OIDC provider is ``provider_path``?
+
+    ``trust`` is the role's statements as ``parse_trust_policy`` returns them, or None when
+    the trust could not be read. Returns ``(verdict, conditioned)``:
+
+      * ``("match", c)`` — an Allow federates the provider for web identity and its ``:sub``
+        admits the SA (no ``:sub`` condition admits every SA in the cluster). ``c`` is True
+        when the statement also carries a condition beyond ``:sub``/``:aud``, or a
+        conditioned Deny on the provider might still apply.
+      * ``("no_match", False)`` — the readable trust provably does not admit it.
+      * ``(None, False)`` — cannot decide: the trust is unreadable, or a ``:sub`` operator
+        this function does not model. The caller keeps a CONDITIONED edge — never drops it,
+        never presents it as proven.
+
+    ``:aud`` never blocks: the pod chooses its projected token's audience.
+    """
+    if trust is None or not provider_path:
+        return None, False
+    pp = provider_path.lower()
+    sub_key, aud_key = f"{pp}:sub", f"{pp}:aud"
+    subject = f"system:serviceaccount:{namespace}:{sa_name}"
+    match_conditioned: Optional[bool] = None     # least-conditioned matching Allow
+    undecided = conditioned_deny = False
+    for st in trust:
+        if not _federates(st, pp):
+            continue
+        actions = st.get("actions") or set()
+        if actions and not (actions & _WEB_IDENTITY_ACTIONS):
+            continue
+        cond = st.get("condition") or {}
+        if st.get("effect") == "Deny":
+            if cond:
+                conditioned_deny = True
+                continue
+            return "no_match", False             # an unconditional Deny on the provider
+        sub_ok, extra, unknown = True, False, False
+        for op, kv in cond.items():
+            if not isinstance(kv, dict):
+                unknown = True
+                continue
+            for key, vals in kv.items():
+                k = str(key).lower()
+                if k == aud_key:
+                    continue
+                if k != sub_key:
+                    extra = True
+                    continue
+                values = _values(vals)
+                if op == "StringEquals":
+                    sub_ok = sub_ok and subject in values
+                elif op == "StringEqualsIgnoreCase":
+                    sub_ok = sub_ok and subject.lower() in {v.lower() for v in values}
+                elif op == "StringLike":
+                    sub_ok = sub_ok and any(_iam_like(v, subject) for v in values)
+                else:
+                    unknown = True
+        if unknown:
+            undecided = True
+        elif sub_ok:
+            match_conditioned = extra if match_conditioned is None else (match_conditioned and extra)
+    if match_conditioned is not None:
+        return "match", match_conditioned or conditioned_deny
+    if undecided or conditioned_deny:
+        return None, False
+    return "no_match", False
 
 
 def sa_automounts_token(sa_obj: dict) -> bool:

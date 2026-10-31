@@ -225,8 +225,10 @@ def test_d11_records_that_governance_is_built_and_execution_is_not():
 
 # ── D12 · the egress allowlist does not grow ────────────────────────────────
 
-def test_d12_the_egress_allowlist_is_exactly_three_files():
-    """THE guard D12 turns on, and it did not exist.
+def test_d12_the_egress_allowlist_is_pinned():
+    """THE guard D12 turns on, and it did not exist. (Named ``…_is_exactly_three_files``
+    until it was noticed asserting four: D14's aws_vulnfeed_fetch.py is the recorded
+    fourth.)
 
     `EGRESS_ALLOWLIST` was a plain set inside test_zero_telemetry: it constrained
     WHERE egress may live, and nothing constrained the set itself. A fourth entry

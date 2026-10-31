@@ -9153,7 +9153,13 @@ class AWSLiveScanner:
             for page in eks.get_paginator("list_pod_identity_associations").paginate(
                     clusterName=cname):
                 pias.extend(page.get("associations", []))
-        except Exception:
+        except Exception as e:
+            # Not "no associations": a denied list hides every Pod Identity SA -> role edge,
+            # and with them the KIEM-04 paths they would carry.
+            self._add("INFO", "KIEM-01", "EKS", f"{cname}/pod-identity",
+                      f"EKS '{cname}': Pod Identity associations unavailable "
+                      f"(eks:ListPodIdentityAssociations) — ServiceAccount -> IAM-role edges via "
+                      f"Pod Identity NOT evaluated, so KIEM-04 may under-report: {e} | {cname}")
             pias = []
         for pia in pias[:self._KUBE_ENTRY_CAP]:
             ns, sa, role_arn = pia.get("namespace"), pia.get("serviceAccount"), pia.get("roleArn")
@@ -9185,16 +9191,37 @@ class AWSLiveScanner:
                       f"can be evaluated via `aws eks create-access-entry`. | {cname}")
             return
 
+        # What each LIST feeds, so a denied one can say exactly what went unevaluated.
+        _GATES = {
+            "pods": "KSPM-07 and the pod -> ServiceAccount -> IAM-role graph",
+            "serviceaccounts": "KSPM-04 and the IRSA ServiceAccount -> IAM-role graph",
+            "clusterroles": "KSPM-01/02/03 and the RBAC graph",
+            "clusterrolebindings": "KSPM-01/02/03 and the RBAC graph",
+            "roles": "KSPM-01/02 (namespaced) and the RBAC graph",
+            "rolebindings": "KSPM-01/02 (namespaced) and the RBAC graph",
+        }
+
         def _items(path):
             r = self.k8s_get(ctx, path)
-            return (r or {}).get("items", []) or []
+            if r is None:
+                # A denied/failed LIST returns []. That is safe against a phantom FAIL (these
+                # checks only FIND-then-FAIL) but NOT against a phantom clean: an empty RBAC or
+                # pod list reads as "nothing wrong" when nothing was looked at. Say so.
+                what = path.rsplit("/", 1)[-1]
+                self._add("INFO", "KSPM-00", "EKS", f"{cname}/{what}",
+                          f"EKS '{cname}': K8s API LIST of {what} denied/failed — "
+                          f"{_GATES.get(what, 'checks over ' + what)} NOT evaluated. Grant "
+                          f"get/list on {what} to the scanner's access entry. | {cname}")
+                return []
+            return r.get("items", []) or []
 
         namespaces = probe.get("items", []) or []
         pods = _items("/api/v1/pods")
         sas = _items("/api/v1/serviceaccounts")
         # NetworkPolicy absence is treated as a FAIL (KSPM-06), so a DENIED read must NOT look
         # like "no policies" — preserve None (denied) vs [] (genuinely none) to avoid a phantom
-        # FAIL for every namespace. RBAC lists, by contrast, only FIND-then-FAIL, so [] is safe.
+        # FAIL for every namespace. The other lists only FIND-then-FAIL, so _items returns []
+        # for a denied read and reports it as not evaluated.
         _np_raw = self.k8s_get(ctx, "/apis/networking.k8s.io/v1/networkpolicies")
         netpols = None if _np_raw is None else (_np_raw.get("items") or [])
         crs = _items("/apis/rbac.authorization.k8s.io/v1/clusterroles")
@@ -9282,20 +9309,72 @@ class AWSLiveScanner:
 
         # Layer-B graph edges (pod -> SA -> IRSA role; RBAC SA -> cluster-admin) — B5.
         cluster_vpc = (c.get("resourcesVpcConfig") or {}).get("vpcId", "")
-        self._stash_kube_workload_graph(cluster_arn, cluster_vpc, pods, sas)
+        issuer = ((c.get("identity") or {}).get("oidc") or {}).get("issuer")
+        self._stash_kube_workload_graph(cluster_arn, cluster_vpc, pods, sas,
+                                        oidc_issuer=issuer, cname=cname)
+
+    def _role_trusts(self) -> Optional[Dict[str, List[Dict]]]:
+        """role ARN -> parsed trust statements, from the GAAD read the IAM analysis already
+        makes (no new call, no new grant). None when principals could not be read — callers
+        must not take that as "no role trusts this cluster"."""
+        try:
+            principals = self._get_iam_principals()
+        except Exception:
+            return None
+        if not principals:
+            return None
+        return {p["arn"]: (p.get("trust") or []) for p in principals
+                if p.get("type") == "role" and p.get("arn")}
 
     def _stash_kube_workload_graph(self, cluster_arn: str, cluster_vpc: str,
-                                   pods: List[Dict], sas: List[Dict]) -> None:
-        """Stash the Layer-B workload graph for the VULN#40 replay: SA -CAN_ASSUME-> IRSA role
-        (annotation), pod -HAS_ROLE-> SA, pod -RUNS_IMAGE-> ECRImage (image CVEs inherited via the
+                                   pods: List[Dict], sas: List[Dict], *,
+                                   oidc_issuer: Optional[str] = None,
+                                   cname: Optional[str] = None) -> None:
+        """Stash the Layer-B workload graph for the VULN#40 replay: SA -CAN_ASSUME-> IRSA role,
+        pod -HAS_ROLE-> SA, pod -RUNS_IMAGE-> ECRImage (image CVEs inherited via the
         kind-agnostic RUNS_IMAGE ex-gate, exactly like Fargate — no _EXPLOIT_KINDS change).
-        ``cluster_vpc`` keys the pod IP so the EXPOSURE ip-target join can't cross clusters/VPCs."""
+        ``cluster_vpc`` keys the pod IP so the EXPOSURE ip-target join can't cross clusters/VPCs.
+
+        SA -> role edges come from the ROLE's trust, not the annotation alone
+        (aws_kube.irsa_trust_verdict): an annotation the trust does not admit draws no edge
+        (KIEM-01 INFO says so); a trust that cannot be read keeps a CONDITIONED edge; and a
+        trust that admits SAs nobody annotated (``system:serviceaccount:prod:*``) gets a
+        conditioned ``irsa-trust`` edge from each of them — using it needs a pod that projects
+        an sts-audience token for that SA, which is a reach, not a running path."""
+        provider = aws_kube.oidc_provider_path(oidc_issuer)
+        trusts = self._role_trusts() if provider else None
+        label = cname or cluster_arn
+        annotated = set()
         for sa in sas:
             meta = sa.get("metadata") or {}
             ns, name = meta.get("namespace"), meta.get("name")
             role = aws_kube.irsa_role_arn(sa)
-            if ns and name and role:
-                self._stash_kube_sa_role(cluster_arn, ns, name, role, basis="irsa")
+            if not (ns and name and role):
+                continue
+            annotated.add((ns, name, role))
+            trust = trusts.get(role) if trusts is not None else None
+            verdict, cond = aws_kube.irsa_trust_verdict(trust, provider, ns, name)
+            if verdict == "no_match":
+                self._add("INFO", "KIEM-01", "EKS", f"{label}/{ns}/{name}",
+                          f"EKS '{label}': ServiceAccount {ns}/{name} is annotated with role "
+                          f"{role.split('/')[-1]}, but that role's trust policy does not admit "
+                          f"this ServiceAccount from the cluster's OIDC provider — no SA->role "
+                          f"edge drawn (the annotation alone grants nothing). | {label}")
+                continue
+            self._stash_kube_sa_role(cluster_arn, ns, name, role, basis="irsa",
+                                     conditioned=(verdict is None) or cond)
+        for role, trust in sorted((trusts or {}).items()):
+            if not aws_kube.trust_federates(trust, provider):
+                continue
+            for sa in sas:
+                meta = sa.get("metadata") or {}
+                ns, name = meta.get("namespace"), meta.get("name")
+                if not (ns and name) or (ns, name, role) in annotated:
+                    continue
+                verdict, _ = aws_kube.irsa_trust_verdict(trust, provider, ns, name)
+                if verdict == "match":
+                    self._stash_kube_sa_role(cluster_arn, ns, name, role, basis="irsa-trust",
+                                             conditioned=True)
         for pod in pods:
             meta = pod.get("metadata") or {}
             ns, pname = meta.get("namespace"), meta.get("name")
@@ -9357,14 +9436,17 @@ class AWSLiveScanner:
                       f"(AmazonEKSAdminViewPolicy). K8s Secrets often hold DB/cloud credentials — "
                       f"a crown-jewel read surface. | {parn}")
 
-    def _stash_kube_sa_role(self, cluster_arn, ns, sa, role_arn, basis):
+    def _stash_kube_sa_role(self, cluster_arn, ns, sa, role_arn, basis, conditioned=False):
         """Stash a KubeServiceAccount -CAN_ASSUME-> IAM-role cross-plane edge (IRSA / Pod
-        Identity). conditioned=False: the role's web-identity/pod-identity trust is definitionally
-        satisfied from the SA, so it must not be capped to the conditioned band."""
+        Identity). ``conditioned`` is False only when the binding is PROVEN: a Pod Identity
+        association (AWS-side and authoritative), or an IRSA role whose trust admits the SA
+        with no further condition. An unreadable trust, a trust carrying another condition,
+        or an unannotated SA reached through a wildcard trust is conditioned."""
         sa_node = f"k8s:sa:{cluster_arn}:{ns}:{sa}"
         self._kube_payloads.append({
             "kind": "sa_role", "sa_node": sa_node, "cluster_arn": cluster_arn,
-            "namespace": ns, "sa_name": sa, "role_arn": role_arn, "basis": basis})
+            "namespace": ns, "sa_name": sa, "role_arn": role_arn, "basis": basis,
+            "conditioned": bool(conditioned)})
 
     # ══════════════════════════════════════════════════════════════════════════
     # SECTION 19: AMAZON ECS
@@ -9821,10 +9903,10 @@ class AWSLiveScanner:
         elif kind == "sa_role":
             g.add_node(pl["sa_node"], "KubeServiceAccount", cluster_arn=pl["cluster_arn"],
                        namespace=pl.get("namespace"), name=pl.get("sa_name"))
-            # IRSA / Pod Identity: the IAM role's web-identity/pod-identity trust is definitionally
-            # satisfied from the SA, so conditioned=False (must not cap to the conditioned band).
+            # IRSA / Pod Identity: conditioned only when the binding is not proven (see
+            # _stash_kube_sa_role) — a proven one must not be capped to the conditioned band.
             g.add_edge(pl["sa_node"], pl["role_arn"], "CAN_ASSUME",
-                       basis=pl.get("basis", "irsa"), conditioned=False)
+                       basis=pl.get("basis", "irsa"), conditioned=bool(pl.get("conditioned")))
         elif kind == "sa_admin":
             cap = pl["admin_cap"]
             g.add_node(cap, "KubeAdminCapability", cluster_arn=pl["cluster_arn"], crown_jewel=True)

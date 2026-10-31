@@ -443,7 +443,12 @@ class PlatformService:
         trust and silently break a live connection. Only a dedicated rotate flow
         should mint a new ExternalId. The upsert + workspace binding are atomic; a
         second tenant onboarding the same real AWS account raises ValueError (the API
-        maps it to 409) — one account belongs to exactly one workspace."""
+        maps it to 409) — one account belongs to exactly one workspace.
+
+        ``method`` is normalised FIRST ('stackset' -> 'org'; an unknown value raises
+        ValueError) — before the ExternalId is minted, so a method the accounts table
+        would reject can no longer leave an orphaned secret behind."""
+        method = cnapp_onboarding.normalize_method(method)
         now = self.clock()
         ws = workspace_id or DEFAULT_WORKSPACE
         existing = self.registry.get_account(account_id)
@@ -1142,14 +1147,24 @@ class PlatformService:
                     "paths": [], "note": "need at least two scanned accounts for a "
                     "cross-account picture" if len(graphs) < 2 else ""}
         g, hops = aws_crossaccount.build_estate_graph(graphs)
-        admin_id = next((n["id"] for n in g.nodes("AdminCapability")), None)
         crown_ids = aws_correlate.crown_nodes(g)
         threatened = {e["dst"] for e in g.edges("THREAT_ON")}
         is_uncond = (lambda e: not e["props"].get("conditioned")
                      and not e["props"].get("has_condition"))
-        paths = aws_correlate.enumerate_paths(
-            g, {"internet"}, admin_id, crown_ids, is_uncond,
-            aws_deepplane.is_exploitable, lambda nid: nid in threatened)
+        # Every onboarded account contributes its own AdminCapability, but enumerate_paths
+        # takes ONE admin terminal (aws_correlate is frozen). Taking only the first silently
+        # dropped every other account's admin — the usual target of a cross-account hop.
+        # So enumerate once per admin terminal (crown terminals only on the first pass, so
+        # no path is counted twice) and re-rank the union with the engine's own rank().
+        # Aliasing them into one estate terminal would not do: PER_PAIR_CAP is per
+        # (entry, terminal) in DFS order, so one shared terminal favours the first account.
+        admin_ids = sorted(n["id"] for n in g.nodes("AdminCapability")) or [None]
+        paths = []
+        for i, admin_id in enumerate(admin_ids):
+            paths.extend(aws_correlate.enumerate_paths(
+                g, {"internet"}, admin_id, crown_ids if i == 0 else [], is_uncond,
+                aws_deepplane.is_exploitable, lambda nid: nid in threatened))
+        paths = aws_correlate.rank(paths)[:aws_correlate.TOP_N]
 
         def _spans_accounts(p) -> bool:
             accts_on_path = {aws_crossaccount._account_of(n) for n in p.nodes}

@@ -119,6 +119,50 @@ def test_network_primitives_are_allowlisted():
                                 f"must be an operator-opt-in injected seam (see NETWORK.md)")
 
 
+# ── B2. cloud SDKs are confined too ────────────────────────────────────────────
+# A cloud SDK is a network primitive that the import check above cannot see: it imports
+# requests/urllib3/grpc INSIDE site-packages, so `import azure.mgmt.compute` in an app
+# module passes test_network_primitives_are_allowlisted while adding a new egress
+# destination and the SDK's own background calls (instance discovery, metadata probes).
+# boto3/botocore are the one sanctioned cloud transport (NETWORK.md). Every other cloud SDK
+# is refused everywhere until docs/DECISIONS.md records where it may live — see
+# docs/MULTICLOUD_ROADMAP.md §4.9, which recommends none: one allowlisted REST transport.
+_CLOUD_SDKS = {"azure", "msal", "msgraph", "msrest", "msrestazure", "google",
+               "googleapiclient", "oci", "alibabacloud", "aliyunsdkcore", "oss2",
+               "kubernetes", "openstack", "ibm_cloud_sdk_core", "ibm_boto3",
+               "tencentcloud", "huaweicloudsdkcore", "digitalocean", "linode_api4"}
+_CLOUD_SDK_PREFIXES = ("aliyunsdk", "huaweicloudsdk", "alibabacloud_")
+#: {(sdk top-level package, module basename)} permitted. EMPTY — growing it is a decision.
+CLOUD_SDK_ALLOWLIST: set = set()
+
+
+def _is_cloud_sdk(top: str) -> bool:
+    return top in _CLOUD_SDKS or top.startswith(_CLOUD_SDK_PREFIXES)
+
+
+def test_cloud_sdk_imports_are_confined():
+    offenders = []
+    for f in _app_modules():
+        base = os.path.basename(f)
+        for node in ast.walk(ast.parse(_src(f), f)):
+            for m in _imported_modules(node):
+                top = m.split(".")[0]
+                if _is_cloud_sdk(top) and (top, base) not in CLOUD_SDK_ALLOWLIST:
+                    offenders.append(f"{base}: import {m}")
+    assert offenders == [], (
+        f"cloud SDK imported outside CLOUD_SDK_ALLOWLIST: {sorted(set(offenders))} — an SDK "
+        f"is an egress the primitive check cannot see; record the decision in "
+        f"docs/DECISIONS.md and NETWORK.md first")
+
+
+def test_cloud_sdk_allowlist_is_pinned_empty():
+    """The set itself is pinned, so an entry cannot arrive in the same commit as the
+    import it excuses (the gap test_d12_the_egress_allowlist_is_pinned closed for files)."""
+    assert CLOUD_SDK_ALLOWLIST == set(), (
+        "the cloud-SDK allowlist changed. Growing it is a decision, not a refactor: record "
+        "it in docs/DECISIONS.md before widening it here.")
+
+
 def test_no_shell_out_egress():
     """No module shells out (os.system / os.popen) — a curl/wget subprocess would be an
     egress the import-allowlist can't see. (subprocess imports are caught above.)"""

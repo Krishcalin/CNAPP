@@ -85,7 +85,10 @@ Without the acknowledgement the server prints its reasoning to stderr and exits 
 ## Redaction
 
 By default, ARNs, 12-digit account IDs and IPv4 addresses are replaced with stable
-pseudonyms:
+pseudonyms. So are the other clouds' identifiers, each redacted whole: Azure resource IDs
+(`/subscriptions/…`) and Entra/Azure GUIDs, GCP full resource names
+(`//….googleapis.com/…`) and service-account emails, Oracle OCIDs, and Alibaba `acs:` ARNs
+and 16-digit account UIDs:
 
 ```
 Bucket arn:aws:s3:::prod-customer-pii in account 123456789012 is public (203.0.113.7)

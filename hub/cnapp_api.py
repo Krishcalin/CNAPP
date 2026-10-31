@@ -15,6 +15,7 @@ raises a clear error rather than breaking test collection of the pure backend.
 
 from dataclasses import dataclass, field
 
+from hub import cnapp_onboarding
 from hub import cnapp_workspace
 from typing import Dict, List, Optional, Union
 # NOTE: deliberately NO `from __future__ import annotations` here — with PEP 563
@@ -180,7 +181,11 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
     class OnboardReq(BaseModel):
         account_id: str = Field(pattern=r"^[0-9]{12}$")     # 422 on a malformed id
         region: str = "us-east-1"
-        method: str = "single"
+        # Derived from the accounts table's accepted methods (+ the 'stackset' alias the
+        # console sends), so an unknown value is a 422 here rather than a CHECK-constraint
+        # 500 after the ExternalId has already been written.
+        method: str = Field(default="single",
+                            pattern="^(%s)$" % "|".join(cnapp_onboarding.ACCEPTED_METHODS))
         alias: str = ""
 
     class ScanReq(BaseModel):

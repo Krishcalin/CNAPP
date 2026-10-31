@@ -110,6 +110,17 @@ _EGRESS_NOTE = ("NOTE: results leave the OverWatch boundary via this MCP client 
 _ARN = re.compile(r"arn:aws[a-z\-]*:([a-z0-9\-]*):([a-z0-9\-]*):(\d{12})?:(\S+)")
 _ACCOUNT = re.compile(r"(?<!\d)(\d{12})(?!\d)")
 _IPV4 = re.compile(r"(?<![\d.])((?:\d{1,3}\.){3}\d{1,3})(?![\d.])")
+# Other clouds' identifiers. Each is redacted WHOLE, the way an ARN is: the resource names
+# inside them (resource groups, buckets, project ids) are as identifying as the account.
+# Order matters — the structured forms run before the bare GUID that several contain.
+_ACS_ARN = re.compile(r"acs:([a-z0-9\-]*):[a-z0-9\-]*:\d*:\S+")                  # Alibaba
+_ARM_ID = re.compile(r"/subscriptions/[0-9a-fA-F\-]{36}(?:/[^\s\"'<>|,;]+)?")   # Azure
+_GCP_NAME = re.compile(r"//[a-z0-9\-]+\.googleapis\.com/\S+")                   # GCP full name
+_GCP_SA = re.compile(r"[a-z0-9\-]+@[a-z0-9\-]+\.iam\.gserviceaccount\.com")      # GCP SA email
+_OCID = re.compile(r"ocid1\.[A-Za-z0-9_\-]+(?:\.[A-Za-z0-9_\-]*){2,}")           # Oracle
+_GUID = re.compile(r"(?<![0-9a-fA-F\-])[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
+                   r"[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(?![0-9a-fA-F\-])")            # Entra/Azure ids
+_ALI_UID = re.compile(r"(?<!\d)(\d{16})(?!\d)")                                  # Alibaba account
 
 
 class Redactor:
@@ -147,6 +158,13 @@ class Redactor:
             return f"arn:aws:{service}:::{self._pseudo(service or 'res', m.group(0))}"
 
         s = _ARN.sub(_arn, s)
+        s = _ACS_ARN.sub(lambda m: self._pseudo(f"acs-{m.group(1) or 'res'}", m.group(0)), s)
+        s = _ARM_ID.sub(lambda m: self._pseudo("azure", m.group(0).lower()), s)
+        s = _GCP_NAME.sub(lambda m: self._pseudo("gcp", m.group(0)), s)
+        s = _GCP_SA.sub(lambda m: self._pseudo("gsa", m.group(0)), s)
+        s = _OCID.sub(lambda m: self._pseudo("ocid", m.group(0)), s)
+        s = _GUID.sub(lambda m: self._pseudo("guid", m.group(0).lower()), s)
+        s = _ALI_UID.sub(lambda m: self._pseudo("uid", m.group(1)), s)
         s = _ACCOUNT.sub(lambda m: self._pseudo("acct", m.group(1)), s)
         s = _IPV4.sub(lambda m: self._pseudo("ip", m.group(1)), s)
         return s
