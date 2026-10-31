@@ -150,7 +150,7 @@ store/      + v27 cloud_connections/scopes/scope_closure/workspace_scopes, v28 g
 engine/     AWS provider-zero (unchanged) + neutral core:
             cnapp_ref, cnapp_kinds, cnapp_scope, cnapp_provider, cnapp_finding,
             cnapp_access, cnapp_exposure, cnapp_correlate, cnapp_crosstarget,
-            cnapp_graphstore, cnapp_cloud_transport, k8s_core, k8s_source, k8s_graph
+            cnapp_graphstore, k8s_core, k8s_source, k8s_graph
             (aws_checkdef is generalised in place — §4.7)
 providers/  NEW, flat, prefix-unique: aws_plugin, azure_*, gcp_*, oracle_*, ali_*, k8s_distro_*
 hub/        dispatches on connection.provider
@@ -314,21 +314,22 @@ The legacy maps, including `aws_perm_ledger.REQUIREMENTS`, are generated from th
 - Token buckets keyed on (provider, principal, target, location, API family), honouring `Retry-After`.
 - Prefer the bulk inventory APIs: Azure Resource Graph, GCP Cloud Asset Inventory, OCI Search, Alibaba Resource Center.
 
-### 4.9 Transport: one new allowlisted file, pure signers, no SDKs
+### 4.9 Transport: the official SDKs, confined per provider (decision #1, D15)
 
-Today the egress allowlist is pinned to four files (`test_decisions_d11_d13.py:247-250`). The precedent (D14) is one hardened primitive with a per-call host allowlist, and growing the *file* list is a deliberate decision.
+**The owner chose the official SDKs** (2026-10-31): the Azure SDK for Python, the Google Cloud client libraries, the OCI Python SDK and the Alibaba Cloud SDK. They track API, signing and sovereign-endpoint changes that a hand-written REST layer would have to chase. This supersedes revision 2's recommendation of one allowlisted REST file. The trade-offs that recommendation weighed (an egress surface the import check can't see, SDK background calls, a larger wheelhouse) are now fenced by rule instead. The rules are recorded as **D15** in `docs/DECISIONS.md`:
 
-**Recommendation.** Add exactly one allowlisted file, **`cnapp_cloud_transport.py`**. It does stdlib HTTPS, takes its per-call host allowlist from the endpoint registry (sovereign suffixes included), applies byte caps, and enforces the frozen method/path table from §4.1.
+1. **Confinement (enforced).** A provider's SDK may be imported only by `providers/<prefix>*.py` for that provider. It never appears in `engine/`, `hub/` or `store/`, so the scan core stays pure and offline-testable. `test_cloud_sdk_imports_are_confined` enforces this and `test_cloud_sdk_map_is_pinned` freezes the map.
+2. **Explicit credentials only (enforced).** `DefaultAzureCredential`, `google.auth.default` and the other ambient chains are banned everywhere (`test_no_ambient_cloud_credentials`).
+3. **One client factory per provider (F11).** The factory pins sovereign endpoints and switches off what can be switched off (for example azure-identity's `disable_instance_discovery`). It also applies the rate limiter and the egress proxy.
+4. **Read-only call surface (F5).** The D4 and D11 ratchets extend to SDK method names in `providers/`.
+5. **Pinned with hashes and wheelhoused** when each provider lands.
+6. **Proven by the F15 DNS egress replay.** It catches background calls that reading the code can't rule out.
 
-Record this as a new D-entry that consciously amends D12/D14, taking the allowlist to five. The zero-growth alternative is to extend `aws_layer_fetch.py` the way the OCI registry connectors did. That would put every cloud control plane in a file named for ECR layer fetches, so I don't recommend it.
-
-**Per-provider signers are pure modules behind an injected seam**, as `aws_registry_oci` is:
-- **Azure:** token exchange only.
-- **GCP:** no `google-auth`. AWS → GCP federation is two REST calls: an STS exchange carrying a botocore-signed `GetCallerIdentity` request, then `generateAccessToken`. The same token works for Artifact Registry, which removes the RS256 reason GAR was deferred (`aws_registry_oci.py:15`).
-- **Alibaba:** ACS3-HMAC, which the stdlib can do.
-- **OCI:** RSA request signing. This needs `cryptography`, admitted for this purpose only.
-
-**No cloud SDKs.** They bring their own transports and background calls (Entra instance discovery, Google metadata probes), and they bloat the air-gap wheelhouse. The SDK-import confinement test (defect #8) lands first either way.
+**Consequences:**
+- **Socket allowlist:** `EGRESS_ALLOWLIST` stays at four files; SDK egress is fenced by rules 1–6 instead.
+- **`cryptography`:** arrives as an SDK dependency (azure-identity/msal, oci), so §4.9's "admit `cryptography` for OCI only" no longer applies.
+- **GCP:** uses `google-auth` with an explicit AWS external-account credential. The two-call REST exchange is no longer needed, and Artifact Registry auth comes from the same credential.
+- **Kubernetes:** keeps the existing GET-only, CA-pinned transport in `aws_kube.py`. The `kubernetes` client stays refused, because it loads kubeconfigs and runs exec plugins.
 
 ### 4.10 Credentials by hub location
 
@@ -372,7 +373,7 @@ Carried forward to K8s P0, because pagination would break every recorded fixture
 | F8 | **`cnapp_correlate`.** A copy of the frozen engine with its vocabulary passed in and a set of admin terminals | 3 | Differential test against the frozen `aws_correlate` on golden and randomised graphs |
 | F9 | **`cnapp_access` and its conformance kit** | 2 | `test_access_conformance` |
 | F10 | **`cnapp_exposure` gate contract.** A shared format for false-positive/false-negative catalogues; AWS's 14 cases are the reference | 2 | Catalogue tests |
-| F11 | **Transport and scheduling.** `cnapp_cloud_transport` (§4.9), the scheduler and rate limiter, and the Postgres `SKIP LOCKED` queue | 5 | Injected-clock tests; a throttled call becomes a coverage gap, never a PASS; disallowed methods/paths are refused |
+| F11 | **Client factories and scheduling.** One SDK client factory per provider (§4.9: sovereign endpoints, explicit credentials, SDK discovery and telemetry off), the scheduler and rate limiter, and the Postgres `SKIP LOCKED` queue | 5 | Injected-clock tests; a throttled call becomes a coverage gap, never a PASS; no SDK client is built outside its factory |
 | F12 | **Signal and side-scan contracts.** A native-signal normaliser contract. A side-scan acquisition contract with guaranteed cleanup, where a partial read fails closed | 4 | Conformance tests |
 | F13 | **Secrets and tokens.** Secret backends (Azure Key Vault, GCP Secret Manager, OCI Vault, HashiCorp Vault) and a hub-identity token broker | 4 | Secret-ref-only; no raw credential appears in errors or logs |
 | F14 | **API v2** (`/connections`, `/scopes`, provider filter) with tenant-isolation tests | 3 | A cross-tenant request returns 404 on every new route |
@@ -382,6 +383,15 @@ Carried forward to K8s P0, because pagination would break every recorded fixture
 - AWS output is byte-identical and every existing test is green.
 - A stub provider passes the conformance suite.
 - A mutating stub provider is caught by D11 and D4.
+
+**Progress: slice 1** (branch `feat/foundation-slice-1`):
+- **F1 (done):** `tests/test_aws_golden_parity.py` scans two scripted estates through a botocore-model-backed fake session (`tests/_fake_aws.py`, `tests/_golden_estate.py`) with the clock frozen.
+  - It pins six outputs per estate byte-for-byte: the JSON, SARIF, ASFF and HTML reports, `graph.json`, and the hub's `serialize_scanner` projection. The goldens are under `tests/golden/`; newlines are normalised.
+  - The `exposed` estate reaches ATTACK-01, CHOKEPOINT-01 and a ranked attack path.
+  - Still to pin: hub API responses and state-store dumps (with F4).
+- **F2 (part):** D15 is recorded; SDK confinement and the ban on ambient credentials are enforced. Still to come: the endpoint registry and the generated `NETWORK.md`, which land with the first provider's endpoints.
+- **F5 (part):** the D11 hub-local exemption is now scoped to `hub/`.
+- **F3 and the rest of F5** go next, together, because `test_unreached_modules` needs a real caller for every new module.
 
 ### Phase 1 · Azure GA + Kubernetes core (≈75 ew, months 3–8)
 
@@ -834,7 +844,7 @@ Every AWS-only module gets a disposition, so none of them silently does nothing 
 | `aws_apisec` | **New per-provider API-gateway posture**: APIM, Apigee/API Gateway, OCI API Gateway, Alibaba API Gateway | P4 |
 | `aws_sidescan_lambda` | **Serverless code side-scan**:<br>• Cloud Run and OCI Functions are images, so they go through the registry side-scan<br>• Azure Functions packages and Alibaba FC code are content reads, so they use the opt-in identity<br>• Plaintext secrets in function env vars, which ordinary `get` calls return, are flagged by name and entropy only, and never stored | P3 |
 | `aws_copilot`, connectors | **Neutral**. The provider appears in v2 payloads only | P1 |
-| SBOM / supply chain | The registry side-scan covers GAR, OCIR and Alibaba ACR, all through `cnapp_cloud_transport` | P2–P4 |
+| SBOM / supply chain | The registry side-scan covers GAR, OCIR and Alibaba ACR, each through its provider's SDK client factory | P2–P4 |
 | DSPM classification | AWS: Macie, tags, sampler. Azure: Purview/Defender labels plus sampler. GCP: SDP profiles. OCI: Data Safe for databases, tags and sampler for Object Storage. Alibaba: Data Security Center | per provider |
 | CI/CD security (new) | Azure DevOps service connections, the Cloud Build default SA, and OIDC issuers beyond GitHub and GitLab (Bitbucket, CircleCI, Buildkite, Terraform Cloud) as stitcher nodes | P4 |
 | Secrets in code (new) | Ingest from the owner's Secrets-Scanner repo, or port it, joined to cloud principals via `aws_ingest_credexp`'s salted-digest pattern | P4 |
@@ -980,7 +990,7 @@ The SAP and Oracle EBS scanners (`sap-scanner/` and `oracle-scanner/` in RiskOve
 
 | # | Decision | Recommendation |
 |---|---|---|
-| 1 | Transport | **One new allowlisted `cnapp_cloud_transport.py`** with pure per-provider signers; no cloud SDKs and no google-auth; `cryptography` only for OCI signing. Record it as a D-entry amending D12/D14, which takes the allowlist from four files to five (§4.9) |
+| 1 | Transport | **Decided by the owner: the official SDKs**, confined per provider. Recorded as D15 (§4.9) |
 | 2 | Monorepo vs. out-of-tree plugins | **In-tree.** The guards walk the tree, so an out-of-tree plugin would escape them |
 | 3 | The "no rename" rule | **Keep it**, extended with provider prefixes. Rebrand the *product strings*, which still say "AWS Security Scanner" |
 | 4 | Hub topology | **One hub per sovereignty partition**: commercial, US Gov, EU sovereign and China. Within commercial, egress is pinned per connection |
@@ -1008,7 +1018,11 @@ D11–D13 are already **taken**, and this plan does not reopen them. The one exc
 3. **Memory blow-up** from the identity plane and CVE fan-out. Mitigation: shrink the graph, add the v28 graph rows, and hold the 1M-node budget as a gate for Azure GA.
 4. **Never-false-clean across five clouds.** Mitigation: preflight, a coverage ledger and the conformance suite are mandatory, and NOT_ESTABLISHED applies to every AWS-only module (§6.6).
 5. **Effective-permission fidelity will vary by cloud**, and three of the evaluators are XL. Mitigation: the conformance kit forces an honest CONDITIONED.
-6. **Egress creep** through SDKs and transports. Mitigation: defect #8 first, one transport file, a frozen method/path table, and the DNS replay.
+6. **Egress creep through SDKs**, which the owner chose (D15). Mitigation:
+   - per-provider SDK confinement and the ban on ambient credentials, both enforced now;
+   - one client factory per provider;
+   - SDK verbs added to the D4/D11 ratchets;
+   - the F15 DNS replay.
 7. **Side-scan is a write on every cloud.** Restate the read-only carve-out for each cloud, behind a two-key grant and provenance-guarded cleanup.
 8. **Licence provenance** of the MultiCloud tool (the ScoutSuite question).
 9. **Legal and residency**:

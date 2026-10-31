@@ -72,10 +72,16 @@ Every outbound connection made by OverWatch falls into exactly one of two classe
   allowlist did NOT grow) and `aws_vulnfeed_fetch.py` (D14's opt-in public vuln-feed fetch).
   Every other module is stdlib/boto3 only. (`urllib.parse` — URL string encoding — is not
   network I/O and is used freely.)
-- **Cloud SDKs** other than boto3/botocore (Azure, Google, Oracle, Alibaba, the Kubernetes
-  client, …) may be imported by **no file**: an SDK carries its own HTTP stack, so it is an
-  egress the primitive check cannot see. `test_cloud_sdk_imports_are_confined` enforces it
-  and pins its allowlist empty; widening it is a `docs/DECISIONS.md` entry first.
+- **Cloud SDKs** other than boto3/botocore carry their own HTTP stack, so each is an egress
+  the primitive check cannot see. **D15** admits the official Azure, Google Cloud, Oracle
+  Cloud and Alibaba SDKs **only inside that provider's own modules**
+  (`providers/azure_*`, `gcp_*`, `oracle_*`, `ali_*`) — never in `engine/`, `hub/` or
+  `store/`. The Kubernetes client and other clouds' SDKs are refused outright. Ambient
+  credential chains (`DefaultAzureCredential`, `google.auth.default`, …) are banned
+  everywhere. `test_cloud_sdk_imports_are_confined`, `test_cloud_sdk_map_is_pinned` and
+  `test_no_ambient_cloud_credentials` enforce all three; a new package is a D15 amendment.
+  No provider module exists yet, so today no non-AWS SDK is imported anywhere. Each
+  provider's endpoints join this file when its collector lands.
 - **Signed vuln-feed provenance (offline)**: the feed is built + signed on a *connected*
   host (`scripts/overwatch_vulndb.py`, a **vendored pure-stdlib Ed25519** — no `cryptography`
   wheel, no new runtime dependency) and **verified inside the air-gap** with only the public
