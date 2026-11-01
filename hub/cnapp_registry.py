@@ -163,7 +163,9 @@ class AccountRegistry:
         if existing:
             cur = dict(existing)["workspace_id"]
             if cur != workspace_id:
-                raise ValueError(f"account {account_id} already bound to workspace {cur}")
+                # Never name the other workspace: the caller is, by definition, not in it.
+                raise ValueError(f"account {account_id} is already bound to another "
+                                 f"workspace")
             return
         self._write("INSERT INTO workspace_accounts(account_id, workspace_id, created_at) "
                     "VALUES(?,?,?)", (account_id, workspace_id, int(now_epoch)))

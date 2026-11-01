@@ -335,6 +335,36 @@
               }
             },
             {
+              "id": "IAM-14",
+              "name": "IAM-14",
+              "shortDescription": {
+                "text": "IAM-14: An IAM user with a console password is a local credential with its own password, its own MFA state and its own lifecycle, none of which the corporate directory governs."
+              },
+              "fullDescription": {
+                "text": "An IAM user with a console password is a local credential with its own password, its own MFA state and its own lifecycle, none of which the corporate directory governs. When someone leaves, they are disabled in the directory and this account keeps working until somebody remembers it exists. Federation makes the directory the single point of both grant and revocation, so joiner, mover and leaver processes reach AWS automatically. This check is deliberately scoped to users that have a console password: an IAM user without one is a service account, not a person bypassing federation, and failing it would push operators toward a migration that improves nothing."
+              },
+              "help": {
+                "text": "An IAM user with a console password is a local credential with its own password, its own MFA state and its own lifecycle, none of which the corporate directory governs. When someone leaves, they are disabled in the directory and this account keeps working until somebody remembers it exists. Federation makes the directory the single point of both grant and revocation, so joiner, mover and leaver processes reach AWS automatically. This check is deliberately scoped to users that have a console password: an IAM user without one is a service account, not a person bypassing federation, and failing it would push operators toward a migration that improves nothing.\n\nImpact: Human access to AWS survives removal from the corporate directory, because it does not depend on it.\n\nRemediation: 1) List the users with console passwords from the credential report: aws iam generate-credential-report then aws iam get-credential-report 2) Confirm or create an identity source: aws sso-admin list-instances , or aws iam list-saml-providers 3) Migrate each person to a permission set or federated role, and verify they can sign in that way 4) Remove the console password: aws iam delete-login-profile --user-name <USER>\n\nCompliance: CIS AWS Foundations Benchmark v7.0.0/2.19; HIPAA Security Rule v2013/164.312(a)(2)(i); NIST SP 800-53 Rev 5/IA-2; PCI DSS v4.0/8.2.1; SOC 2 (TSC 2017)/CC6.1",
+                "markdown": "An IAM user with a console password is a local credential with its own password, its own MFA state and its own lifecycle, none of which the corporate directory governs. When someone leaves, they are disabled in the directory and this account keeps working until somebody remembers it exists. Federation makes the directory the single point of both grant and revocation, so joiner, mover and leaver processes reach AWS automatically. This check is deliberately scoped to users that have a console password: an IAM user without one is a service account, not a person bypassing federation, and failing it would push operators toward a migration that improves nothing.\n\n**Impact:** Human access to AWS survives removal from the corporate directory, because it does not depend on it.\n\n**Remediation**\n1. List the users with console passwords from the credential report: aws iam generate-credential-report then aws iam get-credential-report\n2. Confirm or create an identity source: aws sso-admin list-instances , or aws iam list-saml-providers\n3. Migrate each person to a permission set or federated role, and verify they can sign in that way\n4. Remove the console password: aws iam delete-login-profile --user-name <USER>\n\n**Compliance:** CIS AWS Foundations Benchmark v7.0.0/2.19; HIPAA Security Rule v2013/164.312(a)(2)(i); NIST SP 800-53 Rev 5/IA-2; PCI DSS v4.0/8.2.1; SOC 2 (TSC 2017)/CC6.1"
+              },
+              "helpUri": "https://github.com/Krishcalin/AWS-Security-Scanner",
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "iam",
+                  "CIS:2.19",
+                  "PCI-DSS:8.2.1",
+                  "HIPAA:164.312(a)(2)(i)",
+                  "SOC2:CC6.1",
+                  "NIST:IA-2"
+                ],
+                "security-severity": "3.0"
+              }
+            },
+            {
               "id": "S3-01",
               "name": "S3-01",
               "shortDescription": {
@@ -2430,8 +2460,51 @@
           }
         },
         {
-          "ruleId": "S3-01",
+          "ruleId": "IAM-14",
           "ruleIndex": 11,
+          "level": "note",
+          "message": {
+            "text": "Credential report unavailable \u2014 whether human sign-in is federated could not be evaluated (retry the scan) [resource: console-users]"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "IAM/IAM-14"
+                },
+                "region": {
+                  "startLine": 1,
+                  "startColumn": 1
+                }
+              },
+              "logicalLocations": [
+                {
+                  "name": "console-users",
+                  "fullyQualifiedName": "123456789012/us-east-1/IAM/console-users",
+                  "kind": "resource"
+                }
+              ]
+            }
+          ],
+          "partialFingerprints": {
+            "awsFinding": "IAM-14|console-users"
+          },
+          "properties": {
+            "severity": "LOW",
+            "section": "IAM",
+            "compliance": {
+              "CIS": "2.19",
+              "PCI-DSS": "8.2.1",
+              "HIPAA": "164.312(a)(2)(i)",
+              "SOC2": "CC6.1",
+              "NIST": "IA-2"
+            },
+            "remediation": "Move human sign-in to IAM Identity Center or an existing federation, then remove the console passwords: aws sso-admin list-instances to find or confirm an Identity Center instance, and aws iam delete-login-profile --user-name <USER> once the person can sign in through the directory. Leave password-less service users alone \u2014 they are not the subject of this control"
+          }
+        },
+        {
+          "ruleId": "S3-01",
+          "ruleIndex": 12,
           "level": "note",
           "message": {
             "text": "S3-01 NOT EVALUATED \u2014 s3:GetAccountPublicAccessBlock failed (An error occurred (NoSuchPublicAccessBlockConfiguration) when calling the GetPublicAccessBlock operation: scripted by the golden estate). Not assessed, not clean [resource: account]"
@@ -2474,7 +2547,7 @@
         },
         {
           "ruleId": "S3-01",
-          "ruleIndex": 11,
+          "ruleIndex": 12,
           "level": "error",
           "message": {
             "text": "No BPA config | golden-public-data [resource: golden-public-data]"
@@ -2517,7 +2590,7 @@
         },
         {
           "ruleId": "S3-03",
-          "ruleIndex": 12,
+          "ruleIndex": 13,
           "level": "error",
           "message": {
             "text": "No default encryption | golden-public-data [resource: golden-public-data]"
@@ -2559,7 +2632,7 @@
         },
         {
           "ruleId": "S3-05",
-          "ruleIndex": 13,
+          "ruleIndex": 14,
           "level": "warning",
           "message": {
             "text": "Access logging disabled | golden-public-data [resource: golden-public-data]"
@@ -2601,7 +2674,7 @@
         },
         {
           "ruleId": "S3-07",
-          "ruleIndex": 14,
+          "ruleIndex": 15,
           "level": "warning",
           "message": {
             "text": "Bucket policy does NOT enforce TLS (no aws:SecureTransport deny) | golden-public-data [resource: golden-public-data]"
@@ -2644,7 +2717,7 @@
         },
         {
           "ruleId": "S3-09",
-          "ruleIndex": 15,
+          "ruleIndex": 16,
           "level": "error",
           "message": {
             "text": "Bucket policy grants PUBLIC access (Principal:*, unconditioned) | golden-public-data [resource: golden-public-data]"
@@ -2687,7 +2760,7 @@
         },
         {
           "ruleId": "S3-08",
-          "ruleIndex": 16,
+          "ruleIndex": 17,
           "level": "warning",
           "message": {
             "text": "Versioning not enabled \u2014 no rollback from object overwrite/ransomware | golden-public-data [resource: golden-public-data]"
@@ -2729,7 +2802,7 @@
         },
         {
           "ruleId": "S3-11",
-          "ruleIndex": 17,
+          "ruleIndex": 18,
           "level": "note",
           "message": {
             "text": "Bucket golden-public-data has no MFA Delete, and cannot have it: versioning is not enabled, and MFA Delete is a versioning property. Without versioning a delete is final, so the control this recommendation asks for has no foundation to sit on \u2014 enable versioning first [resource: golden-public-data]"
@@ -2772,7 +2845,7 @@
         },
         {
           "ruleId": "VPC-01",
-          "ruleIndex": 18,
+          "ruleIndex": 19,
           "level": "error",
           "message": {
             "text": "Exposes port 22/SSH to 0.0.0.0/0 [resource: sg-open (open-ssh)]"
@@ -2815,7 +2888,7 @@
         },
         {
           "ruleId": "VPC-03",
-          "ruleIndex": 19,
+          "ruleIndex": 20,
           "level": "warning",
           "message": {
             "text": "No Flow Logs | vpc-1 [resource: vpc-1]"
@@ -2858,7 +2931,7 @@
         },
         {
           "ruleId": "VPC-05",
-          "ruleIndex": 20,
+          "ruleIndex": 21,
           "level": "note",
           "message": {
             "text": "NACL allows SSH(22) from the internet (IPv4, default NACL) | acl-1 [resource: acl-1]"
@@ -2901,7 +2974,7 @@
         },
         {
           "ruleId": "VPC-05",
-          "ruleIndex": 20,
+          "ruleIndex": 21,
           "level": "note",
           "message": {
             "text": "NACL allows RDP(3389) from the internet (IPv4, default NACL) | acl-1 [resource: acl-1]"
@@ -2944,7 +3017,7 @@
         },
         {
           "ruleId": "VPC-08",
-          "ruleIndex": 21,
+          "ruleIndex": 22,
           "level": "note",
           "message": {
             "text": "VPC vpc-1 has a path to the internet and no VPC endpoints, so every call its workloads make to S3, DynamoDB, KMS, Secrets Manager or any other AWS service leaves through the gateway and traverses the public network to reach an AWS endpoint. An interface or gateway endpoint keeps that traffic on the AWS network and \u2014 the part that is a security control rather than a routing one \u2014 lets an endpoint policy restrict which resources can be reached at all [resource: vpc-1]"
@@ -2987,7 +3060,7 @@
         },
         {
           "ruleId": "LOG-01",
-          "ruleIndex": 22,
+          "ruleIndex": 23,
           "level": "error",
           "message": {
             "text": "No CloudTrail trails configured \u2014 CRITICAL [resource: cloudtrail]"
@@ -3030,7 +3103,7 @@
         },
         {
           "ruleId": "LOG-03",
-          "ruleIndex": 23,
+          "ruleIndex": 24,
           "level": "error",
           "message": {
             "text": "No AWS Config recorders found [resource: config]"
@@ -3073,7 +3146,7 @@
         },
         {
           "ruleId": "LOG-04",
-          "ruleIndex": 24,
+          "ruleIndex": 25,
           "level": "error",
           "message": {
             "text": "GuardDuty NOT enabled \u2014 CRITICAL [resource: guardduty]"
@@ -3115,7 +3188,7 @@
         },
         {
           "ruleId": "LOG-05",
-          "ruleIndex": 25,
+          "ruleIndex": 26,
           "level": "warning",
           "message": {
             "text": "Security Hub enabled but no standards subscribed [resource: securityhub]"
@@ -3158,7 +3231,7 @@
         },
         {
           "ruleId": "CW-01",
-          "ruleIndex": 26,
+          "ruleIndex": 27,
           "level": "error",
           "message": {
             "text": "No multi-region CloudTrail delivering to CloudWatch Logs \u2014 CIS \u00a75 metric-filter alarms cannot exist [resource: cloudwatch]"
@@ -3201,7 +3274,7 @@
         },
         {
           "ruleId": "ENC-03",
-          "ruleIndex": 27,
+          "ruleIndex": 28,
           "level": "note",
           "message": {
             "text": "No customer-managed KMS keys found [resource: all-keys]"
@@ -3244,7 +3317,7 @@
         },
         {
           "ruleId": "EC2-04",
-          "ruleIndex": 28,
+          "ruleIndex": 29,
           "level": "error",
           "message": {
             "text": "IMDSv2 not enforced (HttpTokens=optional) | web [resource: web]"
@@ -3287,7 +3360,7 @@
         },
         {
           "ruleId": "EC2-08",
-          "ruleIndex": 29,
+          "ruleIndex": 30,
           "level": "error",
           "message": {
             "text": "SSRF-to-credential exposure: public IP 52.0.0.1 + IMDSv1 (HttpTokens=optional) + attached IAM role \u2014 an SSRF on this host can read its role credentials | web [resource: web]"
@@ -3330,7 +3403,7 @@
         },
         {
           "ruleId": "EC2-05",
-          "ruleIndex": 30,
+          "ruleIndex": 31,
           "level": "note",
           "message": {
             "text": "Public IP 52.0.0.1 on web \u2014 verify if intentional [resource: web]"
@@ -3372,7 +3445,7 @@
         },
         {
           "ruleId": "SSM-01",
-          "ruleIndex": 31,
+          "ruleIndex": 32,
           "level": "error",
           "message": {
             "text": "Running EC2 not SSM-managed \u2014 cannot be patch-audited or centrally patched | i-1 [resource: i-1]"
@@ -3414,7 +3487,7 @@
         },
         {
           "ruleId": "EC2-12",
-          "ruleIndex": 32,
+          "ruleIndex": 33,
           "level": "note",
           "message": {
             "text": "Instance i-1 (web) has been running for 228 days, past the 180-day mark. A host that is never replaced accumulates every change ever made to it by hand, and is rebuilt from a current image only if somebody remembers to | i-1 [resource: i-1]"
@@ -3457,7 +3530,7 @@
         },
         {
           "ruleId": "EC2-13",
-          "ruleIndex": 33,
+          "ruleIndex": 34,
           "level": "note",
           "message": {
             "text": "Instance i-1 (web) has detailed monitoring disabled \u2014 metrics are published every 5 minutes rather than every minute. Alarms built on 5-minute averages cannot see a short burst at all | i-1 [resource: i-1]"
@@ -3500,7 +3573,7 @@
         },
         {
           "ruleId": "EC2-14",
-          "ruleIndex": 34,
+          "ruleIndex": 35,
           "level": "warning",
           "message": {
             "text": "Instance i-1 (web) is attached to default security group sg-open. The default group is whatever every unconfigured resource lands in, so a rule opened for one workload is inherited by all of them and its intent is recorded nowhere | i-1 [resource: i-1]"
@@ -3543,7 +3616,7 @@
         },
         {
           "ruleId": "EC2-10",
-          "ruleIndex": 35,
+          "ruleIndex": 36,
           "level": "note",
           "message": {
             "text": "The organisation has no tag policy. Tag policies are the only mechanism that makes tagging enforceable rather than aspirational, and every downstream control that selects resources by tag \u2014 cost allocation, backup selection, environment-scoped SCPs \u2014 silently under-selects when tags drift [resource: organizations]"
@@ -3586,7 +3659,7 @@
         },
         {
           "ruleId": "CNT-01",
-          "ruleIndex": 36,
+          "ruleIndex": 37,
           "level": "note",
           "message": {
             "text": "No ECR repositories found [resource: ecr]"
@@ -3628,7 +3701,7 @@
         },
         {
           "ruleId": "CNT-06",
-          "ruleIndex": 37,
+          "ruleIndex": 38,
           "level": "warning",
           "message": {
             "text": "ECR registry has no image-signing configuration \u2014 images are unsigned (no cryptographic provenance / supply-chain integrity) [resource: registry]"
@@ -3669,7 +3742,7 @@
         },
         {
           "ruleId": "BCK-01",
-          "ruleIndex": 38,
+          "ruleIndex": 39,
           "level": "warning",
           "message": {
             "text": "No AWS Backup vaults configured [resource: vaults]"
@@ -3712,7 +3785,7 @@
         },
         {
           "ruleId": "BCK-01",
-          "ruleIndex": 38,
+          "ruleIndex": 39,
           "level": "warning",
           "message": {
             "text": "No AWS Backup plans configured [resource: plans]"
@@ -3755,7 +3828,7 @@
         },
         {
           "ruleId": "RDS-01",
-          "ruleIndex": 39,
+          "ruleIndex": 40,
           "level": "note",
           "message": {
             "text": "No RDS instances found in this region [resource: rds]"
@@ -3799,7 +3872,7 @@
         },
         {
           "ruleId": "GLC-01",
-          "ruleIndex": 40,
+          "ruleIndex": 41,
           "level": "note",
           "message": {
             "text": "No Glacier vaults found in this region [resource: glacier]"
@@ -3841,7 +3914,7 @@
         },
         {
           "ruleId": "SNS-01",
-          "ruleIndex": 41,
+          "ruleIndex": 42,
           "level": "note",
           "message": {
             "text": "No SNS topics found in this region [resource: sns]"
@@ -3883,7 +3956,7 @@
         },
         {
           "ruleId": "SQS-01",
-          "ruleIndex": 42,
+          "ruleIndex": 43,
           "level": "note",
           "message": {
             "text": "No SQS queues found in this region [resource: sqs]"
@@ -3925,7 +3998,7 @@
         },
         {
           "ruleId": "CFN-01",
-          "ruleIndex": 43,
+          "ruleIndex": 44,
           "level": "note",
           "message": {
             "text": "No CloudFront distributions found [resource: cloudfront]"
@@ -3967,7 +4040,7 @@
         },
         {
           "ruleId": "R53-01",
-          "ruleIndex": 44,
+          "ruleIndex": 45,
           "level": "note",
           "message": {
             "text": "No Route 53 hosted zones found [resource: route53]"
@@ -4009,7 +4082,7 @@
         },
         {
           "ruleId": "R53-02",
-          "ruleIndex": 45,
+          "ruleIndex": 46,
           "level": "note",
           "message": {
             "text": "No public hosted zones found [resource: route53]"
@@ -4051,7 +4124,7 @@
         },
         {
           "ruleId": "R53-03",
-          "ruleIndex": 46,
+          "ruleIndex": 47,
           "level": "note",
           "message": {
             "text": "No Route 53 registered domains (may be registered elsewhere) [resource: domains]"
@@ -4093,7 +4166,7 @@
         },
         {
           "ruleId": "R53-04",
-          "ruleIndex": 47,
+          "ruleIndex": 48,
           "level": "note",
           "message": {
             "text": "No Route 53 health checks \u2014 failover routing may not function [resource: health-checks]"
@@ -4135,7 +4208,7 @@
         },
         {
           "ruleId": "R53-05",
-          "ruleIndex": 48,
+          "ruleIndex": 49,
           "level": "note",
           "message": {
             "text": "No Route 53 Resolver DNS Firewall associations \u2014 DNS exfiltration protection absent [resource: dns-firewall]"
@@ -4177,7 +4250,7 @@
         },
         {
           "ruleId": "R53-05",
-          "ruleIndex": 48,
+          "ruleIndex": 49,
           "level": "warning",
           "message": {
             "text": "Route 53 Resolver query logging NOT configured \u2014 DNS activity blind spot [resource: resolver-logging]"
@@ -4219,7 +4292,7 @@
         },
         {
           "ruleId": "BDR-01",
-          "ruleIndex": 49,
+          "ruleIndex": 50,
           "level": "error",
           "message": {
             "text": "Model invocation logging NOT configured \u2014 no audit trail for LLM calls [resource: bedrock]"
@@ -4261,7 +4334,7 @@
         },
         {
           "ruleId": "BDR-02",
-          "ruleIndex": 50,
+          "ruleIndex": 51,
           "level": "error",
           "message": {
             "text": "No Bedrock Guardrails \u2014 prompt injection, PII, and content risks unmitigated [resource: bedrock]"
@@ -4303,7 +4376,7 @@
         },
         {
           "ruleId": "BDR-04",
-          "ruleIndex": 51,
+          "ruleIndex": 52,
           "level": "note",
           "message": {
             "text": "No Bedrock VPC endpoints \u2014 traffic uses public internet; consider PrivateLink for data isolation [resource: bedrock]"
@@ -4345,7 +4418,7 @@
         },
         {
           "ruleId": "WAF-01",
-          "ruleIndex": 52,
+          "ruleIndex": 53,
           "level": "note",
           "message": {
             "text": "No WAFv2 Web ACLs (REGIONAL) [resource: REGIONAL]"
@@ -4387,7 +4460,7 @@
         },
         {
           "ruleId": "WAF-01",
-          "ruleIndex": 52,
+          "ruleIndex": 53,
           "level": "note",
           "message": {
             "text": "No WAFv2 Web ACLs (CLOUDFRONT) [resource: CLOUDFRONT]"
@@ -4429,7 +4502,7 @@
         },
         {
           "ruleId": "DDB-06",
-          "ruleIndex": 53,
+          "ruleIndex": 54,
           "level": "warning",
           "message": {
             "text": "user alice is granted DynamoDB item-level actions (*) on EVERY table in the account with no dynamodb:LeadingKeys or dynamodb:Attributes condition narrowing it. Anything that assumes this identity can read and write every row of every table, including tables created after the grant was written [resource: alice]"
@@ -4472,7 +4545,7 @@
         },
         {
           "ruleId": "EBS-01",
-          "ruleIndex": 54,
+          "ruleIndex": 55,
           "level": "error",
           "message": {
             "text": "EBS encryption by default=OFF [resource: account]"
@@ -4515,7 +4588,7 @@
         },
         {
           "ruleId": "IAMPE-19",
-          "ruleIndex": 55,
+          "ruleIndex": 56,
           "level": "error",
           "message": {
             "text": "Full administrative access \u2014 Principal is allowed Action '*' on all resources (effective administrator) [scope: account-wide] | user alice [resource: user:alice]"
@@ -4558,7 +4631,7 @@
         },
         {
           "ruleId": "IAMPE-03",
-          "ruleIndex": 56,
+          "ruleIndex": 57,
           "level": "error",
           "message": {
             "text": "Attach an administrator policy \u2014 Can attach AdministratorAccess to a user/group/role it controls [scope: account-wide] | role app-role [resource: role:app-role]"
@@ -4600,7 +4673,7 @@
         },
         {
           "ruleId": "EXPOSURE-01",
-          "ruleIndex": 57,
+          "ruleIndex": 58,
           "level": "error",
           "message": {
             "text": "Internet-reachable sensitive port(s) SSH(tcp/22) over ipv4 [tcp/22] (public IP: auto) | i-1 [resource: i-1]"
@@ -4642,7 +4715,7 @@
         },
         {
           "ruleId": "SEG-06",
-          "ruleIndex": 58,
+          "ruleIndex": 59,
           "level": "note",
           "message": {
             "text": "Security group sg-open (open-ssh) is internet-exposed on a sensitive port AND allows unrestricted egress (all protocols to 0.0.0.0/0) \u2014 a compromised host can exfiltrate freely; restrict egress to the required destinations | sg/sg-open [resource: sg-open (open-ssh)]"
@@ -4684,7 +4757,7 @@
         },
         {
           "ruleId": "ATTACK-01",
-          "ruleIndex": 59,
+          "ruleIndex": 60,
           "level": "error",
           "message": {
             "text": "ATTACK PATH: Internet -> exposed EC2 i-1 -> instance-profile role app-role -> privilege escalation to admin. An attacker reaching this host inherits a role that can become account administrator. | i-1 [resource: i-1]"
@@ -4726,7 +4799,7 @@
         },
         {
           "ruleId": "SHAI-03",
-          "ruleIndex": 60,
+          "ruleIndex": 61,
           "level": "note",
           "message": {
             "text": "1 VPC(s) have no Bedrock interface endpoint (vpc-1) \u2014 any Bedrock traffic from them leaves via NAT or an internet gateway, where no VPC endpoint policy can bound which models are reachable. Not applicable if the VPC does not use Bedrock | vpc [resource: vpc]"
@@ -4768,7 +4841,7 @@
         },
         {
           "ruleId": "TS-03",
-          "ruleIndex": 61,
+          "ruleIndex": 62,
           "level": "warning",
           "message": {
             "text": "user alice is granted Timestream data actions (*) across every database and table with no condition narrowing them. Timestream holds operational and monitoring time series, which is exactly the data an intruder reads to learn what is watched and how often [resource: alice]"
@@ -4811,7 +4884,7 @@
         },
         {
           "ruleId": "FMS-02",
-          "ruleIndex": 62,
+          "ruleIndex": 63,
           "level": "warning",
           "message": {
             "text": "Firewall Manager has no notification channel configured, so nothing is sent when a policy finds a non-compliant account or when Firewall Manager itself cannot act. Its whole value is noticing across accounts you are not looking at, which requires somebody being told | notifications [resource: notifications]"
@@ -4853,7 +4926,7 @@
         },
         {
           "ruleId": "NHI-03",
-          "ruleIndex": 63,
+          "ruleIndex": 64,
           "level": "note",
           "message": {
             "text": "No owner, team, contact or maintainer tag. An unowned machine identity is the one nobody revokes when the system it served is decommissioned. [classified machine, confidence configured] | arn:aws:iam::123456789012:role/app-role [resource: app-role]"
@@ -4895,7 +4968,7 @@
         },
         {
           "ruleId": "EASM-01",
-          "ruleIndex": 64,
+          "ruleIndex": 65,
           "level": "error",
           "message": {
             "text": "VALIDATED EXTERNAL EXPLOIT PATH: internet-facing NetworkInterface eni-1 (4-gate-reachable) anchors 1 config-validated path(s) reaching admin takeover (top score 80). Every hop is proven by effective configuration, not assumed. | eni-1 [resource: eni-1]"
@@ -4937,7 +5010,7 @@
         },
         {
           "ruleId": "CHOKEPOINT-01",
-          "ruleIndex": 65,
+          "ruleIndex": 66,
           "level": "error",
           "message": {
             "text": "CHOKE POINT: fixing NetworkInterface eni-1 severs 1/1 attack path(s) (1 CRITICAL/HIGH); removes EVERY known path to 1 target(s). Revoke the public ingress feeding this interface (aws ec2 revoke-security-group-ingress ...). | eni-1 [resource: eni-1]"
@@ -4979,7 +5052,7 @@
         },
         {
           "ruleId": "CHOKEPOINT-01",
-          "ruleIndex": 65,
+          "ruleIndex": 66,
           "level": "error",
           "message": {
             "text": "CHOKE POINT: fixing IAMRole app-role severs 1/1 attack path(s) (1 CRITICAL/HIGH); removes EVERY known path to 1 target(s). Scope this role to least privilege / apply a permissions boundary (aws iam put-role-permissions-boundary ...). | app-role [resource: app-role]"
@@ -5021,7 +5094,7 @@
         },
         {
           "ruleId": "CHOKEPOINT-01",
-          "ruleIndex": 65,
+          "ruleIndex": 66,
           "level": "error",
           "message": {
             "text": "CHOKE POINT: fixing InstanceProfile app severs 1/1 attack path(s) (1 CRITICAL/HIGH); removes EVERY known path to 1 target(s). Detach or re-scope this instance profile so the workload no longer inherits the privileged role. | app [resource: app]"

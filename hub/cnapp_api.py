@@ -482,7 +482,7 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
         except ValueError as e:
             # a cross-tenant re-onboard (account already bound to another workspace) is a
             # conflict, not a bad request
-            code = 409 if "already bound to workspace" in str(e) else 400
+            code = 409 if "already bound to another workspace" in str(e) else 400
             raise HTTPException(status_code=code, detail=str(e))
 
     @app.post("/accounts/{account_id}/validate", dependencies=[Depends(account_gate("admin"))])
@@ -841,9 +841,19 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
             raise HTTPException(status_code=400, detail=str(e))
         return {**out, "warnings": cnapp_scopes.connection_warnings(out)}
 
+    def _checked_filter(provider: Optional[str], environment: Optional[str] = None):
+        from hub import cnapp_scopes
+        try:
+            cnapp_scopes.check_filter(provider, environment)
+        except cnapp_scopes.ScopeError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
     @app.get("/connections")
-    def list_connections(scope: Scope = Depends(require("auditor"))):
-        return _scope_store().list_connections(service._scoped_ws(scope.workspace_id))
+    def list_connections(provider: Optional[str] = None, environment: Optional[str] = None,
+                         scope: Scope = Depends(require("auditor"))):
+        _checked_filter(provider, environment)
+        return _scope_store().list_connections(service._scoped_ws(scope.workspace_id),
+                                               provider=provider, environment=environment)
 
     @app.get("/connections/{connection_id}")
     def get_connection(connection_id: str, scope: Scope = Depends(require("auditor"))):
@@ -854,8 +864,9 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
         return out
 
     @app.get("/scopes")
-    def list_scopes(scope: Scope = Depends(require("auditor"))):
-        return service.list_scopes(workspace_id=scope.workspace_id)
+    def list_scopes(provider: Optional[str] = None, scope: Scope = Depends(require("auditor"))):
+        _checked_filter(provider)
+        return service.list_scopes(workspace_id=scope.workspace_id, provider=provider)
 
     @app.get("/scopes/{scope_uid}", dependencies=[Depends(scope_gate("auditor"))])
     def get_scope(scope_uid: str):

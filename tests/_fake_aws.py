@@ -21,6 +21,14 @@ WHAT THIS DOES INSTEAD. Every client is backed by the real botocore service mode
 An estate scripts responses as ``{(service, OperationName): response}``. A response that
 is a ``ClientErrorSpec`` raises ``botocore.exceptions.ClientError`` with that code, which
 is how a denied read is modelled. A callable response is called with the request kwargs.
+
+TWO MODES FOR THE PLUGIN CONFORMANCE SUITE (tests/_plugin_conformance.py), both off by
+default so the golden outputs cannot move:
+  * ``deny`` — a predicate ``(service, OperationName) -> bool``; a call it accepts raises
+    AccessDenied before any scripted response is consulted;
+  * ``paged`` — every paginatable response whose result list is non-empty is split across
+    two pages, the second reached only through the continuation token. A caller that
+    reads one page and stops loses the second half, which is the point.
 """
 from __future__ import annotations
 
@@ -67,13 +75,47 @@ class ClientErrorSpec:
         self.message = message
 
 
+#: The continuation token ``paged`` mode hands out. Opaque to the caller, as AWS's are.
+PAGE_TWO = "golden-page-2"
+
+
+def _one(v):
+    return v[0] if isinstance(v, list) and len(v) == 1 else v
+
+
+def _page_config(client: "FakeClient", op_name: str) -> Optional[dict]:
+    """(input token, output token, result keys, more-results key) for a paginatable op,
+    or None when its tokens are not single plain fields this fake can split on."""
+    if client._pages is None:
+        return None
+    try:
+        cfg = client._pages.get_paginator(op_name)
+    except ValueError:
+        return None
+    in_tok, out_tok = _one(cfg.get("input_token")), _one(cfg.get("output_token"))
+    keys = cfg.get("result_key")
+    keys = keys if isinstance(keys, list) else [keys]
+    if not (isinstance(in_tok, str) and isinstance(out_tok, str) and out_tok.isidentifier()
+            and all(isinstance(k, str) and k.isidentifier() for k in keys)):
+        return None
+    more = cfg.get("more_results")
+    return {"in": in_tok, "out": out_tok, "keys": keys,
+            "more": more if isinstance(more, str) and more.isidentifier() else None}
+
+
 class _Paginator:
     def __init__(self, client: "FakeClient", op_name: str):
         self._client = client
         self._op_name = op_name
 
     def paginate(self, **kwargs):
-        return [self._client._respond(self._op_name, kwargs)]
+        pages = [self._client._respond(self._op_name, kwargs)]
+        cfg = _page_config(self._client, self._op_name) if self._client._session.paged \
+            else None
+        while cfg and pages[-1].get(cfg["out"]):
+            pages.append(self._client._respond(
+                self._op_name, {**kwargs, cfg["in"]: pages[-1][cfg["out"]]}))
+        return pages
 
 
 class _Meta:
@@ -102,6 +144,10 @@ class FakeClient:
 
     def _respond(self, op_name: str, kwargs: dict):
         self._session.calls.append((self._service, self._region, op_name))
+        if self._session.deny is not None and self._session.deny(self._service, op_name):
+            raise ClientError({"Error": {"Code": "AccessDenied",
+                                         "Message": "denied by the conformance suite"}},
+                              op_name)
         scripted = self._session.estate.get((self._service, op_name))
         if scripted is None:
             return _empty_output(self.meta.service_model.operation_model(op_name))
@@ -110,7 +156,32 @@ class FakeClient:
         if isinstance(scripted, ClientErrorSpec):
             raise ClientError({"Error": {"Code": scripted.code, "Message": scripted.message}},
                               op_name)
-        return copy.deepcopy(scripted)
+        out = copy.deepcopy(scripted)
+        return self._split(op_name, kwargs, out) if self._session.paged else out
+
+    def _split(self, op_name: str, kwargs: dict, out: dict) -> dict:
+        """``paged`` mode: the first half of every result list now, the rest behind a
+        continuation token. An empty or unsplittable response is returned whole."""
+        cfg = _page_config(self, op_name)
+        if cfg is None or not any(isinstance(out.get(k), list) and out[k]
+                                  for k in cfg["keys"]):
+            return out
+        second = kwargs.get(cfg["in"]) == PAGE_TWO
+        for k in cfg["keys"]:
+            items = out.get(k)
+            if isinstance(items, list):
+                half = len(items) // 2
+                out[k] = items[half:] if second else items[:half]
+        if second:
+            out.pop(cfg["out"], None)
+            if cfg["more"]:
+                out[cfg["more"]] = False
+        else:
+            out[cfg["out"]] = PAGE_TWO
+            if cfg["more"]:
+                out[cfg["more"]] = True
+            self._session.split.append((self._service, op_name))
+        return out
 
     def can_paginate(self, method: str) -> bool:
         op = self._ops.get(method)
@@ -141,10 +212,14 @@ class FakeSession:
     """``boto3.Session``-shaped: ``.client(service, region_name=..., config=...)``."""
 
     def __init__(self, estate: Optional[Dict[Tuple[str, str], Any]] = None,
-                 region: str = "us-east-1"):
+                 region: str = "us-east-1", *,
+                 deny: Optional[Callable[[str, str], bool]] = None, paged: bool = False):
         self.estate = dict(estate or {})
         self.region_name = region
+        self.deny = deny
+        self.paged = paged
         self.calls: list = []
+        self.split: list = []          # (service, op) of every response paged mode split
 
     def client(self, service: str, region_name: Optional[str] = None, **_kw) -> FakeClient:
         return FakeClient(self, service, region_name or self.region_name)

@@ -14,6 +14,12 @@ Usage:
     python scripts/validate_live.py [--region eu-west-1]   # ALL sections (the point)
     python scripts/validate_live.py --quick                # credential smoke test only
     python scripts/validate_live.py --sections IAMPRIVESC,EBS,ACM
+    python scripts/validate_live.py --provider azure       # refused until its plugin ships
+
+``--provider`` picks the plugin to validate, from the hub's own registry
+(``cnapp_service.provider_registry``). AWS is the only one today. Any other provider is
+refused with exit code 2 rather than validated with the AWS engine, which would report
+an empty, clean account.
 
 WHAT TO LOOK AT IN THE OUTPUT. `[FAIL]` lines are unambiguous — a section raised. The
 three `[NOTE]` blocks are the ones that need somebody who knows the account:
@@ -36,6 +42,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from engine.aws_live_scanner import (  # noqa: E402
     AWSLiveScanner, HAS_BOTO3, SECTIONS, evaluate_privesc_scoped, VERSION,
 )
+from engine import cnapp_ref  # noqa: E402
+from engine.cnapp_provider import UnknownProvider  # noqa: E402
 
 #: THE DEFAULT IS NOW EVERY SECTION, and the change is the point of this harness.
 #: It used to be five, which is ~5% of the product: the other 89 sections had never
@@ -51,8 +59,11 @@ QUICK_SECTIONS = ["IAMPRIVESC", "IAM", "EBS", "ACM", "ELB"]
 DEFAULT_SECTIONS = list(SECTIONS)
 
 
-def main() -> int:
+def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Live validation harness for aws_live_scanner")
+    ap.add_argument("--provider", default="aws", choices=cnapp_ref.PROVIDERS,
+                    help="the provider plugin to validate (default: aws, the only one "
+                         "registered today)")
     ap.add_argument("--region", default=os.environ.get("AWS_DEFAULT_REGION", "eu-west-1"))
     ap.add_argument("--sections", default=None,
                     help="Comma-separated sections to validate (default: all %d)"
@@ -61,7 +72,14 @@ def main() -> int:
                     help="Only the five highest-signal sections (%s) — a credential "
                          "smoke test, NOT a validation of the product"
                          % ", ".join(QUICK_SECTIONS))
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
+    from hub import cnapp_service
+    try:
+        cnapp_service.provider_registry().get(args.provider)
+    except UnknownProvider as e:
+        print(f"[FAIL] {e}. There is nothing to validate against a live {args.provider} "
+              f"account until its plugin ships.")
+        return 2
     if args.sections is None:
         args.sections = ",".join(QUICK_SECTIONS if args.quick else DEFAULT_SECTIONS)
 
@@ -73,7 +91,7 @@ def main() -> int:
     from botocore.exceptions import NoCredentialsError, ClientError
 
     print(f"AWS live-scanner validation harness (scanner v{VERSION})")
-    print(f"Region: {args.region}")
+    print(f"Provider: {args.provider} | Region: {args.region}")
 
     # 1) Identity / credentials
     try:

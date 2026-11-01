@@ -470,7 +470,27 @@ Carried forward to K8s P0, because pagination would break every recorded fixture
   - the side-scan acquisition contract (F12). `aws_sidescan_ebs.run_snapshot_sidescan` has no production caller yet, so a contract would have no consumer;
   - the Azure Key Vault, GCP Secret Manager, OCI Vault and HashiCorp Vault backends, and the hub-identity token broker (F13).
 - **Open follow-up (F11):** a worker that dies mid-scan leaves its job `running` for good. `scans_due` then never schedules that account again, and nothing reaps the job. The fix is a job lease with a heartbeat. How long the lease should be is a judgement call, because a large estate's scan takes a long time, so it's recorded here rather than guessed.
-- **Next:** F14 (API v2: `/connections`, `/scopes` and the provider filter, with tenant-isolation tests) and F15 (test infrastructure).
+
+**Progress: slice 6** (branch `feat/foundation-slice-6`). F14 and F15, again building only what has a caller today.
+
+- **F14, API v2 (done).**
+  - `GET /scopes?provider=` and `GET /connections?provider=&environment=`. A filter that names no provider or environment this hub knows is a 400, not an empty list: `?provider=azur` answering `[]` would read as "nothing is connected".
+  - **The isolation ratchet** (`tests/test_api_v2.py`) walks the app's own route table, so a v2 route added later is tested the day it lands. Every detail route must answer its owner 200 and another tenant 404, and every list route must hide the owner's rows from everyone else. A v2 write the test hasn't been taught fails it. It was shown to catch two broken gates: a scope gate that admits everyone, and a connection lookup that ignores the workspace.
+  - **Fixed on the way:** onboarding an AWS account that another tenant owns returned a 409 naming that tenant's workspace id. The 409 can't be avoided while an account belongs to exactly one workspace, but naming the workspace could. The connector binding had the same message.
+- **F15, test infrastructure (done, except the snapshot recorder).**
+  - **Plugin conformance suite** (`tests/_plugin_conformance.py`). Three properties: read only; denied is never PASS; every page is read. It runs against the AWS plugin on both golden estates, through the new `deny` and `paged` modes of `tests/_fake_aws.py`, and against a stub provider and three broken stubs, each of which must fail exactly one property. This is the Phase 0 gate's "a stub provider passes the conformance suite".
+  - **It found five false-cleans in the AWS scanner, now fixed:**
+    - `RDS-02` (CRITICAL) said "No RDS instances are publicly accessible" when `DescribeDBInstances` was refused, and `RDS-01` said no instances were found.
+    - `IAM-14` passed on an unreadable credential report. The exposed golden estate had recorded that false PASS, so its goldens were regenerated; the only result that changed is IAM-14, now WARN.
+    - `PATHS-01` said "no attack paths" with every input to the graph refused. It is now NOT EVALUATED whenever a read the graph depends on was refused.
+    - S3 `ListBuckets` (three call sites) and EC2 `DescribeVpcs` / `DescribeFlowLogs` (VPC-03 and two others) read one page and stopped, so a public bucket or an unlogged VPC on page two was never checked.
+  - **Synthetic estate** (`tests/_synthetic_estate.py`): multi-account and multi-cloud, with seven planted shapes (among them cross-account, cross-cloud and a funnel) and six near-miss decoys. Across 40 seeds the engine finds exactly the planted paths and flags exactly the planted conditioned ones, and every funnel is a true choke point, checked against brute-force reachability.
+  - **The cut, against brute force:** it is valid on every graph and the minimum on every planted estate. On random graphs, though, the frozen engine's greedy cut is not always the smallest: one graph in 337 got three nodes where two suffice. `aws_correlate` is frozen and nothing calls `cnapp_correlate.minimal_cut` yet, so this is pinned as a strict xfail rather than fixed.
+  - **DNS egress replay** (`tests/_egress_replay.py`): every name lookup and outbound connect is recorded and refused. Both golden scans, all 50 parameterless GET routes of a freshly built hub, and a scheduler tick resolve nothing.
+  - **`validate_live --provider`** picks the plugin from the hub's registry. A provider without one is refused with exit code 2, rather than validated with the AWS engine.
+  - **Deferred:** the snapshot recorder. It records at the client-factory seam, which arrives with the first provider's SDK client factory.
+- **Phase 0 gate:** every existing test is green; AWS output is byte-identical apart from the intended IAM-14 fix; a stub provider passes the conformance suite; and a stub that misbehaves is caught: a mutating one by D11 and a probing one by D4 (both since slice 2), and one that writes at run time by the conformance suite's read-only property.
+- **Next:** Phase 1, Azure with the Kubernetes core in parallel. Decisions #2–#4 and #16 (§11) are still open.
 
 ### Phase 1 · Azure GA + Kubernetes core (≈75 ew, months 3–8)
 
@@ -504,7 +524,7 @@ Carried forward to K8s P0, because pagination would break every recorded fixture
 - **The AKS adapter and the Azure Workload Identity matcher**, moved forward from K8s P3. They are needed for Azure path #5.
 
 **Platform (14 ew):**
-- **Deferred from foundation slice 5:** each provider's SDK client factory and rate limiter, arriving with its first collector; the secret backend for the cloud the hub runs in, and the hub-identity token broker; the side-scan acquisition contract, with the first disk side-scan that has a production caller; and the scan-job lease (see the slice 5 notes).
+- **Deferred from the foundation (slices 5 and 6):** each provider's SDK client factory and rate limiter, arriving with its first collector; the snapshot recorder, at that factory seam; the secret backend for the cloud the hub runs in, and the hub-identity token broker; the side-scan acquisition contract, with the first disk side-scan that has a production caller; the scan-job lease (see the slice 5 notes); and an exact choke cut in `cnapp_correlate`, once the estate view uses one (see the slice 6 notes).
 - **v28 graph rows and the estate path job**, with a performance budget on a 1M-node synthetic estate. Moved forward from Phase 2, because Azure GA depends on them.
 - **Multi-cloud console v1:** provider facet, Cloud Connections, per-provider wizard. The AWS fixtures stay byte-identical.
 - **Compliance, first half:** register CIS Azure; widen the NIST universe with IA-8, AC-20 and CA-3, using source-verified edges.

@@ -242,6 +242,7 @@ def _api(with_scopes=True):
         c = TestClient(cnapp_api.create_app(svc, current_principal=lambda: p))
         c.headers.update({"X-Workspace-Id": ws_id})
         return c
+    client.service = svc          # for tests that seed it directly
     return client
 
 

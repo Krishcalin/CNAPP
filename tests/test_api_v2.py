@@ -1,0 +1,146 @@
+"""F14 of docs/MULTICLOUD_ROADMAP.md — API v2: the /connections and /scopes routes, their
+provider filter, and tenant isolation on every one of them.
+
+THE ISOLATION RATCHET DISCOVERS ITS ROUTES. It walks the app's own route table rather than
+a hand-kept list, so a v2 route added later is exercised the day it lands: a detail route
+must answer its owner 200 and another tenant 404, a list route must show its owner's rows
+and hide them from everyone else, and a route this test does not know how to call fails
+it, which is the prompt to teach it.
+"""
+import os
+import re
+import sys
+
+import pytest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+
+from hub import cnapp_api
+
+pytestmark = pytest.mark.skipif(not cnapp_api._HAVE_FASTAPI, reason="fastapi not installed")
+
+from test_cnapp_scopes import AZ_UID, SUB, _api, _azure                  # noqa: E402
+
+#: The v2 surface. A new prefix joins this tuple when its first route lands.
+V2_PREFIXES = ("/connections", "/scopes")
+MG = "contoso-prod"
+MG_UID = f"azure.mg.{MG}"
+CHILD_UID = f"azure.sub.{SUB}"
+
+
+@pytest.fixture
+def estate():
+    """ws-a holds an AWS account, an Azure subscription connection, and an Azure
+    management-group connection with a subscription discovered under it."""
+    client = _api()
+    a = client("ws-a")
+    sub_conn = a.post("/connections", json=_azure(
+        root_scope_native_id="0b1f6471-1bf0-4dda-aec3-999988887777")).json()
+    mg_conn = a.post("/connections", json=_azure(root_scope_kind="mg",
+                                                 root_scope_native_id=MG)).json()
+    client.service.scopes.add_child_scope(MG_UID, "sub", SUB)
+    return client, sub_conn, mg_conn
+
+
+def _v2_routes(app):
+    out = []
+    for r in app.routes:
+        path = getattr(r, "path", "")
+        if path.startswith(V2_PREFIXES):
+            for m in sorted(getattr(r, "methods", ()) or ()):
+                if m != "HEAD":
+                    out.append((m, path))
+    return sorted(set(out))
+
+
+def _fill(path, values):
+    names = re.findall(r"{(\w+)}", path)
+    unknown = [n for n in names if n not in values]
+    assert not unknown, f"{path}: teach the isolation test a value for {unknown}"
+    paths = [path]
+    for n in names:
+        paths = [p.replace("{%s}" % n, v) for p in paths for v in values[n]]
+    return paths
+
+
+# ── the provider filter ──────────────────────────────────────────────────────
+def test_scopes_filter_by_provider(estate):
+    client, *_ = estate
+    a = client("ws-a")
+    every = {s["scope_uid"] for s in a.get("/scopes").json()}
+    azure = {s["scope_uid"] for s in a.get("/scopes", params={"provider": "azure"}).json()}
+    aws = {s["scope_uid"] for s in a.get("/scopes", params={"provider": "aws"}).json()}
+    assert aws == {"111111111111"} and MG_UID in azure and "111111111111" not in azure
+    assert every == aws | azure
+    assert a.get("/scopes", params={"provider": "gcp"}).json() == []
+
+
+def test_connections_filter_by_provider_and_environment(estate):
+    client, sub_conn, mg_conn = estate
+    a = client("ws-a")
+    a.post("/connections", json=_azure(environment="usgov", root_scope_kind="mg",
+                                       root_scope_native_id="gov-mg"))
+    ids = lambda **q: {c["connection_id"] for c in a.get("/connections", params=q).json()}
+    public = {sub_conn["connection_id"], mg_conn["connection_id"]}
+    assert ids(provider="azure", environment="public") == public
+    assert len(ids(provider="azure", environment="usgov")) == 1
+    assert ids(environment="usgov") == ids(provider="azure", environment="usgov")
+    assert ids(provider="aws") == set(), "AWS accounts are not connections"
+
+
+@pytest.mark.parametrize("route, params, says", [
+    ("/scopes", {"provider": "azur"}, "provider must be one of"),
+    ("/connections", {"provider": "Azure"}, "provider must be one of"),
+    ("/connections", {"environment": "mars"}, "environment must be one of"),
+    ("/connections", {"provider": "gcp", "environment": "usgov"}, "gcp environment"),
+])
+def test_a_filter_naming_nothing_this_hub_knows_is_a_400_not_an_empty_list(
+        estate, route, params, says):
+    client, *_ = estate
+    r = client("ws-a").get(route, params=params)
+    assert r.status_code == 400 and says in r.json()["detail"]
+
+
+# ── tenant isolation on every v2 route ───────────────────────────────────────
+def test_every_v2_route_is_isolated_between_tenants(estate):
+    client, sub_conn, mg_conn = estate
+    owned = {
+        "scope_uid": ["111111111111", sub_conn["root_scope_uid"], MG_UID, CHILD_UID],
+        "connection_id": [sub_conn["connection_id"], mg_conn["connection_id"]],
+    }
+    secrets_of_a = [v for vs in owned.values() for v in vs]
+    a, b = client("ws-a"), client("ws-b")
+    routes = _v2_routes(a.app)
+    assert ("GET", "/scopes/{scope_uid}") in routes, "the route walk found nothing"
+    taught = {("POST", "/connections")}
+    for method, path in routes:
+        if method == "GET" and "{" in path:
+            for p in _fill(path, owned):
+                assert a.get(p).status_code == 200, f"{p}: the owner cannot read it"
+                r = b.get(p)
+                assert r.status_code == 404, f"{p}: another tenant got {r.status_code}"
+        elif method == "GET":
+            assert any(s in a.get(path).text for s in secrets_of_a), \
+                f"{path}: the owner's own rows are missing, so this check proves nothing"
+            leaked = [s for s in secrets_of_a if s in b.get(path).text]
+            assert not leaked, f"{path}: another tenant can see {leaked}"
+        else:
+            assert (method, path) in taught, (
+                f"{method} {path} is a new v2 write: teach this test how a tenant "
+                f"is kept out of it")
+
+
+def test_connecting_another_tenants_scope_conflicts_without_naming_them(estate):
+    client, sub_conn, *_ = estate
+    r = client("ws-b").post("/connections", json=_azure(
+        root_scope_native_id="0b1f6471-1bf0-4dda-aec3-999988887777"))
+    assert r.status_code == 409 and "ws-a" not in r.text and "Acme" not in r.text
+
+
+def test_onboarding_another_tenants_aws_account_does_not_name_them():
+    """Pre-v2, but the same rule: the 409 is unavoidable while an account belongs to
+    exactly one workspace, and naming that workspace is not."""
+    r = _api()("ws-b").post("/accounts", json={"account_id": "111111111111"})
+    assert r.status_code == 409 and "ws-a" not in r.text
+    assert "another workspace" in r.json()["detail"]
