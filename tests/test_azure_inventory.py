@@ -79,5 +79,8 @@ def test_a_snapshot_round_trips_and_replays_to_the_same_scan():
 
 def test_every_query_asks_for_the_columns_the_checks_read():
     for q in I.QUERIES.values():
-        assert q.kql.startswith("resources | where type in~ (")
-        assert "properties" in q.kql and "sku" in q.kql and q.kql.endswith("order by id asc")
+        assert q.kql.startswith(f"{q.table} | where type in~ (")
+        assert "properties" in q.kql and q.kql.endswith("order by id asc")
+        if q.table == "resources":
+            assert "sku" in q.kql and "identity" in q.kql
+    assert {q.table for q in I.QUERIES.values()} == {"resources", "authorizationresources"}

@@ -355,7 +355,7 @@ Each phase ends at an exit gate, and the phase isn't done until the gate passes.
 
 **Status:** implemented on branch `fix/phase-minus-1-defects`. Regressions are in `tests/test_phase_minus1_defects.py`: 38 tests, 36 of which fail against the pre-fix code. SDK-import confinement is in `tests/test_zero_telemetry.py`.
 
-Carried forward to K8s P0, because pagination would break every recorded fixture keyed on exact paths:
+Carried forward to K8s P0, because pagination would break every recorded fixture keyed on exact paths (both done in Kubernetes slice 1):
 - paginated K8s LISTs;
 - the 8-second transport timeout (`aws_kube.py:342`). A timeout now reports "not evaluated", but large clusters still need paging.
 
@@ -542,10 +542,10 @@ Carried forward to K8s P0, because pagination would break every recorded fixture
 |---|---|---|
 | Azure 1 | Resource Graph inventory through the official SDK; the first 15 checks; the client factory and rate limiter | Done (below) |
 | Azure 2 | The hub scans an Azure connection: scan jobs for non-AWS scopes, the session factory, a tenant-match check on every token, results stored per scope | Done (below) |
-| Azure 3 | Onboarding: the consent flow with its `state` nonce, Bicep/Terraform modules, the federated credential via AWS outbound federation (after the §13 spike) | |
+| Azure 3 | Onboarding: the consent flow with its `state` nonce, Bicep/Terraform modules, the federated credential via AWS outbound federation (after the §13 spike) | Done, offline (below) |
 | Azure 4 | Microsoft Graph collection and Entra posture checks | Done (below) |
-| Azure 5 | The RBAC graph with management-group inheritance, `azure_effperm` on `cnapp_access`, exposure v1 on `cnapp_exposure`, toxic path #1 | |
-| K8s 1 | `k8s_core` / `k8s_source`: tri-state reads, a coverage ledger, pagination, cluster-UID ids | |
+| Azure 5 | The RBAC graph with management-group inheritance, `azure_effperm` on `cnapp_access`, exposure v1 on `cnapp_exposure`, toxic path #1 | Done (below) |
+| K8s 1 | `k8s_core` / `k8s_source`: tri-state reads, a coverage ledger, pagination, cluster-UID ids | Done (below) |
 | K8s 2 | The generic connector, the KSPM port and the CIS Kubernetes 2.1.0 crosswalk | |
 | K8s 3 | KIEM primitives, the AKS adapter and the Azure Workload Identity matcher | |
 | Platform | v28 graph rows and the estate path job; console v1; compliance, first half | |
@@ -573,7 +573,7 @@ Carried forward to K8s P0, because pagination would break every recorded fixture
 - **Found on the way:**
   - A test opened an Azure session with a real credential and reached Entra ID for a token. So the suite now refuses every lookup and connection outside loopback (`tests/conftest.py`, through the egress replay); a test that ever needs the network has to be marked `allow_network`.
   - The demo purge did not cover `scope_jobs`, and its coverage test only looked one level down from accounts and workspaces. Both now reach the v27 scope tables.
-- **Not yet:** a scan schedule for scopes (scans are on demand), and onboarding (Azure slice 3).
+- **Not yet:** a scan schedule for scopes (scans are on demand).
 
 **Progress: Azure slice 4** (branch `feat/phase1-azure-4`, built on slice 2). Entra ID, read through Microsoft Graph.
 
@@ -581,7 +581,34 @@ Carried forward to K8s P0, because pagination would break every recorded fixture
 - **The collector** (`engine/azure_directory.py`): seven Graph reads plus the permissions granted on Microsoft Graph itself, which need its service principal first. A refused permission, a throttle, a feature the tenant's licence lacks (`ReadUnavailable`, new in `cnapp_collect`) and a cut-off listing are each a named gap. The directory is read once per tenant, on a connection's root scope, so subscriptions under a management group do not repeat the tenant's findings.
 - **Nine Entra checks** (`engine/azure_entra.py`, `AZ-ENT-01`..`09`): MFA enforced by security defaults or an enforced Conditional Access policy (report-only does not count); more than four Global Administrators; a guest or service principal as Global Administrator; users can register applications; anyone can invite guests; guests see the directory as members do; a client secret valid for more than a year; a service principal with a Graph permission that can make it Global Administrator; an administrator with no MFA method registered. Their permissions are read-only Graph application permissions, which `aws_checkdef`'s Azure grammar now accepts (`*.Read.*`; `ReadWrite` is refused).
 - **Found on the way:** a check that decides for itself it is not evaluated (MFA, when security defaults are off and Conditional Access is unreadable) was not reaching the coverage ledger, so coverage would have read fuller than it was. It does now, for every Entra check.
-- **Not yet:** Privileged Identity Management eligible assignments (the Global Administrator count says so), sign-in and risk signals, and the Entra edges of the attack-path graph (Azure slice 5).
+- **Not yet:** Privileged Identity Management eligible assignments (the Global Administrator count says so), sign-in and risk signals, and the Entra edges of the attack-path graph.
+
+**Progress: Azure slice 5** (branch `feat/phase1-azure-5`). The access graph and toxic path #1: internet → network interface → VM → its managed identity → Owner of a subscription.
+
+- **New reads** (`azure_inventory`): VMs (with their `identity` column), NICs and virtual networks from `resources`, and role assignments and definitions from `authorizationresources`. Each subscription's management-group ancestors come with the visibility read.
+- **Exposure on `cnapp_exposure`** (`engine/azure_graph.exposure_gates`): the public IP, then the subnet's NSG and the NIC's own; Azure needs both NSGs to admit a port, so the second narrows the first. NSG rules are taken in priority order, so a higher-priority Deny blocks a later Allow. With no NSG, a Standard public IP admits nothing and a Basic one admits everything.
+- **Access on `cnapp_access`**: an identity reaches a subscription's admin capability through a role that can write role assignments (Owner, User Access Administrator, or a custom role whose actions grant it and whose notActions do not take it away), assigned at the subscription, a management group above it, or the tenant root. A conditioned assignment gives a conditioned path. Deny assignments are not read yet: that layer is UNREADABLE, which never drops a path, and the finding says so.
+- **Paths on `cnapp_correlate`**, with an Azure vocabulary (`AzureVM`, `AzureNetworkInterface`, `AzureManagedIdentity`, registered in `cnapp_kinds` and drawn by the console; `AdminCapability` is now a shared kind, which leaves the AWS vocabulary unchanged). `AZ-PATH-01` reports each path; the scan carries the graph, its paths and its choke points, so the hub serves them as it does for AWS.
+- **Never false-clean:** a gap in any graph input makes `AZ-PATH-01` NOT EVALUATED; a VM whose exposure could not be determined, or whose identity holds a role the snapshot cannot read, is a WARN rather than a silent omission; an estate with no VMs is INFO, not PASS.
+- **Not yet:** the other seven Azure paths (`listKeys`, Graph-privileged service principals, Key Vault access policies, AKS, federated credentials, run-command), deny assignments, and narrower-than-internet source ranges in NSG rules.
+
+**Progress: Azure slice 3** (branch `feat/phase1-azure-3`, built on slice 5). Onboarding, built and tested against fakes only: no Azure tenant was available to verify it against.
+
+- **The state is the binding** (`hub/cnapp_consent.py`, schema v29 `consent_requests`). `POST /connections/azure/consent` issues a random state bound to the caller's workspace and returns the admin-consent link on that cloud's own login host, asking for the app's Graph permissions (`.default`). `POST /connections/azure/consent/complete` takes the state once (a compare-and-set, so two racing completions cannot both win), for that workspace, within 15 minutes. Another workspace's state answers exactly as an unknown one does, and is not used up. A redirect carrying Microsoft's `error`, without `admin_consent=True`, or with a tenant that is not a tenant id connects nothing and burns the state.
+- **The connection** is rooted at `azure.tenant.<tid>`, so the Tenant Root Group's subscriptions sit under it, with `trust_binding {tenant_id, client_id}` from the hub's own configuration (`CNAPP_AZURE_CLIENT_ID_PUBLIC`, `_USGOV`, `_CHINA`). A tenant connects once; the refusal does not name who has it.
+- **Keyless by default** (`hub/cnapp_federation.py`): AWS STS signs a JWT for the hub's role (`GetWebIdentityToken`, audience `api://AzureADTokenExchange`, RS256, 15 minutes, reused until a minute before it expires), and the session hands it to `ClientAssertionCredential`. The request is checked against botocore's own model of the call. A certificate behind a secret ref is the alternative (`CNAPP_AZURE_CREDENTIAL=certificate`).
+- **Validation** (`POST /connections/{id}/validate`, `AzureProvider.probe`): opens a session, which asserts the tenant, and lists the subscriptions it can see, recording the outcome on the connection as a scan would. A wrong tenant denies it; a refused read marks it unauthorized; a throttle only degrades it; no subscriptions works but says Reader is missing. A disabled connection is refused rather than validated back to active.
+- **Customer IaC** (`deploy/azure`): Terraform grants the Graph permissions and Reader at a management group (the Tenant Root Group by default); Bicep grants Reader only, since Graph permissions come from consent. `hub-app/` is the multi-tenant app registration itself, with its federated credential. `tests/test_azure_iac.py` derives the Graph permissions from `engine/azure_directory`'s queries, so the modules grant exactly what is read, all `*.Read.*`, and no role that can write. Security Reader is opt-in, because nothing reads Defender yet.
+- **Residual risk, recorded rather than guessed:** the consent redirect is not signed by Microsoft, so a workspace holding a fresh state could name a tenant that consented for someone else. A tenant connects once, and every scan's token must be for that tenant. Checking the consent event in the tenant's audit log after the state was issued would close it, and needs a real tenant to build against.
+- **Not verified, because it needs a tenant:** that Entra accepts the AWS-signed token, and the exact issuer and subject the federated credential must name (§13). `hub-app/` takes both as inputs.
+- **Not yet:** a console page for the flow (the API is complete), and the audit-log check above.
+
+**Progress: Kubernetes slice 1** (branch `feat/phase1-k8s-1`, built on Azure slice 3). The engine split.
+
+- **`engine/k8s_core.py`**: the posture logic that holds on any cluster (RBAC effective privilege, ServiceAccount token automount, pod escape primitives, Pod Security Admission, NetworkPolicy default-deny, system namespaces), moved out of `aws_kube` verbatim. `aws_kube` re-exports the same objects, so EKS calls one implementation, and keeps what is EKS: access entries, the bearer token, IRSA trust, reachability and the transport.
+- **`engine/k8s_source.py`**: every LIST is paged (`limit`/`continue`, 500 a page) and has one outcome of three, in the `cnapp_collect` vocabulary: complete; refused (401 or 403); or not available (unreachable, TLS, timeout, 404, 429, 5xx, not JSON). A refusal on any page discards the pages before it, and a listing that expires mid-way (410) or is still paging after 200 pages is incomplete. `collect` keeps the coverage ledger, and its `get` returns None, never `[]`, for a read that is not complete. A cluster's identity is its `kube-system` namespace UID (`k8s.cluster.<uid>`), which survives renames and re-registration.
+- **EKS Layer B reads through both.** `aws_kube.default_k8s_request` is the status-aware transport (TLS pinned to the cluster CA, GET only, and it now refuses redirects, which would re-send the bearer token). KSPM-00 says which outcome each read had, and asks for a grant only when the read was refused. The 8-second timeout now bounds one page. A differential over a rich fixture and every single-read denial shows identical findings and graph payloads; only the wording of KSPM-00 changed. The golden estate has no EKS cluster, so AWS parity is untouched.
+- **Not yet:** the generic connector that names clusters by their UID (Kubernetes slice 2), and the KSPM port onto it.
 
 ### Phase 2 · GCP + cross-cloud (≈64 ew, months 8–12)
 
@@ -1207,6 +1234,7 @@ Pin each one with a Phase-0 contract test or a sandbox spike.
   - The NSG flow-log retirement dates.
   - The `patchassessmentresources` schema.
   - The 20-FIC-per-app cap.
+  - That Entra accepts an AWS outbound-federation JWT through a federated identity credential, and the exact issuer and subject it must name. Azure slice 3 is built to the documented shapes but not run against a tenant.
   - The Workload Identity annotation details.
   - Whether `listClusterUserCredential` returns static credentials on AKS clusters with local accounts enabled.
 - **GCP:**

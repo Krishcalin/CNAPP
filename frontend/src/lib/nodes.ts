@@ -55,6 +55,10 @@ const META: Record<string, NodeMeta> = {
   ApiGateway: { icon: Network, label: 'API Gateway', tone: 'var(--info)' },
   CloudFrontDistribution: { icon: Cloud, label: 'CloudFront', tone: 'var(--info)' },
   NetworkInterface: { icon: Waypoints, label: 'Network interface', tone: 'var(--ink2)' },
+  // Azure (Phase 1, Azure slice 5)
+  AzureVM: { icon: Server, label: 'Azure VM', tone: 'var(--info)' },
+  AzureNetworkInterface: { icon: Waypoints, label: 'Azure network interface', tone: 'var(--ink2)' },
+  AzureManagedIdentity: { icon: Fingerprint, label: 'Managed identity', tone: 'var(--accent)' },
   SecurityGroup: { icon: ShieldCheck, label: 'Security group', tone: 'var(--ink2)' },
   ObservedCidr: { icon: Globe, label: 'Observed CIDR', tone: 'var(--ink2)' },
   DanglingDNSRecord: { icon: Unlink, label: 'Dangling DNS', tone: 'var(--high)' },

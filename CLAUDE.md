@@ -165,7 +165,7 @@ Azure China and Alibaba China come only on customer demand.
   - The greedy choke cut is not always minimal. That is a strict xfail in `tests/test_synthetic_estate.py`,
     because `aws_correlate` is frozen.
 - **Phase 1** is built in slices; the roadmap's Phase 1 table lists them.
-  - **Azure slice 1:** done, on branch `feat/phase1-azure-1`. `providers/azure_client.py` is the only
+  - **Azure slice 1:** done and merged. `providers/azure_client.py` is the only
     place an Azure SDK object is built: explicit credentials, the cloud passed explicitly (never the
     ambient `AZURE_CLOUD`), the authority pinned with MSAL instance discovery off, and the endpoint
     checked against `cnapp_endpoints`. `engine/azure_inventory.py` collects a Resource Graph snapshot,
@@ -174,18 +174,32 @@ Azure China and Alibaba China come only on customer demand.
     add its evaluator to `CHECKS`, and add its query to `azure_inventory.QUERIES` if it reads a new
     family. The fake in `tests/_fake_azure.py` and the conformance harness in
     `tests/test_azure_plugin.py` exercise it.
-  - **Azure slice 2:** done, on branch `feat/phase1-azure-2`. Schema v28: `scope_jobs`, and
+  - **Azure slice 2:** done and merged. Schema v28: `scope_jobs`, and
     `heartbeat_at` on every scan job. `POST /scopes/{uid}/scans` queues a scan; the worker runs it
     through the plugin's `open_session` (which asserts the token's tenant) and stores the result per
     scope. Jobs are leased: `cnapp_worker._lease` renews them, and `cnapp_registry.reap_stale` fails
     a lapsed one, so a dead worker no longer strands an account.
   - **No test may reach the network.** `tests/conftest.py` refuses every non-loopback lookup and
     connection. Use the fakes; never a real credential.
-  - **Azure slice 4:** done, on branch `feat/phase1-azure-4` (built on slice 2). Entra ID through
+  - **Azure slice 4:** done and merged. Entra ID through
     Microsoft Graph: `providers/azure_client.GraphSource` (azure-core's pipeline, not msgraph-sdk; see
     the D15 note), `engine/azure_directory.py` (the collector) and `engine/azure_entra.py` (nine
     `AZ-ENT-` checks). The directory is read on a connection's root scope only.
-- **Next:** Azure slice 3 (onboarding) or Azure slice 5 (the RBAC graph and attack paths).
+  - **Azure slice 5:** done, on branch `feat/phase1-azure-5`. `engine/azure_graph.py` builds the access
+    graph (exposure on `cnapp_exposure`, access on `cnapp_access`, paths on `cnapp_correlate` with the Azure
+    vocabulary) and reports toxic path #1 as `AZ-PATH-01`. New Azure node kinds must also go in
+    `tests/test_console_node_parity.KNOWN_KINDS` and `frontend/src/lib/nodes.ts`.
+  - **Azure slice 3:** done offline, on branch `feat/phase1-azure-3` (built on slice 5). Admin consent bound
+    by a single-use `state` (`hub/cnapp_consent.py`, schema v29), the keyless AWS-signed assertion
+    (`hub/cnapp_federation.py`), `POST /connections/{id}/validate`, and the customer IaC in `deploy/azure`.
+    `tests/test_azure_iac.py` derives the modules' Graph permissions from `engine/azure_directory.QUERIES`:
+    a new Graph query that needs a new permission must be granted in both Terraform modules.
+  - **Kubernetes slice 1:** done, on branch `feat/phase1-k8s-1` (built on Azure slice 3).
+    `engine/k8s_core.py` holds the provider-neutral posture logic (`aws_kube` re-exports it: never
+    redefine a moved name there), and `engine/k8s_source.py` the paged, tri-state reads and the
+    coverage ledger. EKS Layer B reads through `aws_kube.default_k8s_request`; tests drive it with
+    `s._k8s_request = fake` (status-aware) or the older `s._k8s_get = fake`.
+- **Next:** see the roadmap's Phase 1 table.
 - **Decision #4 (D16):** one hub serves commercial, US Gov and China tenants. Sovereignty is per
   connection, so never build a client, cache a token or read an SDK default in a way that assumes the
   hub belongs to one partition.

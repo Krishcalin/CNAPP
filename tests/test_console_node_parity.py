@@ -68,6 +68,8 @@ KNOWN_KINDS = frozenset({
     # SAST ingest (CodeQL/Semgrep): a source-code weakness bound to the resource the
     # code deploys to. An annotation like Vulnerability/ThreatFinding, never a path hop.
     "CodeWeakness",
+    # Azure (Phase 1, Azure slice 5): the access graph engine/azure_graph.py draws.
+    "AzureVM", "AzureNetworkInterface", "AzureManagedIdentity",
 })
 
 

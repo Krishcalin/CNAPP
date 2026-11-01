@@ -12,10 +12,12 @@ OverWatch reads Kubernetes posture WITHOUT an in-cluster agent, in two layers:
     EKS bearer token. Fail-open when the endpoint is unreachable or read access is not
     granted.
 
-This module holds the **boto3-free, socket-free** logic — the EKS bearer-token minter
-(pure SigV4 presign, lazy botocore import), the access-policy tier classifier, the RBAC
-effective-privilege evaluator, the IRSA / Pod-Security / PSA / NetworkPolicy classifiers —
-so the whole KSPM/KIEM false-positive/false-negative catalogue runs offline. The thin,
+This module holds the **boto3-free** EKS logic — the EKS bearer-token minter (pure
+SigV4 presign, lazy botocore import), the access-policy tier classifier, IRSA trust and
+reachability — so the whole KSPM/KIEM false-positive/false-negative catalogue runs offline.
+The posture logic that holds on any cluster (RBAC, pods, PSA, NetworkPolicy) is in
+``k8s_core`` and re-exported here; reads go through ``k8s_source``, whose EKS transport,
+``default_k8s_request``, is this module's one socket-touching function. The thin,
 reachability-gated collectors live in ``aws_live_scanner.py`` and call these functions.
 
 READ-ONLY invariant: every K8s call is ``GET``/``LIST``; effective RBAC is computed HERE
@@ -40,11 +42,14 @@ _TIER_BY_POLICY = {
 }
 _TIER_RANK = {"CLUSTER_ADMIN": 5, "NAMESPACE_ADMIN": 4, "EDIT": 3, "SECRET": 2,
               "VIEW": 1, "OTHER": 0}
-# K8s built-in groups that must never carry real privilege via a binding.
-ANON_GROUPS = frozenset({"system:anonymous", "system:unauthenticated", "system:authenticated"})
-# RBAC verbs that grant privilege ESCALATION even without wildcard admin.
-PRIVESC_VERBS = frozenset({"escalate", "bind", "impersonate"})
 IRSA_ANNOTATION = "eks.amazonaws.com/role-arn"
+
+# The provider-neutral half lives in k8s_core (Kubernetes slice 1). Re-exported, so the
+# scanner and everything else keep calling aws_kube.<name> and get the same functions.
+from engine.k8s_core import (ANON_GROUPS, PRIVESC_VERBS, evaluate_rbac,  # noqa: F401,E402
+                             is_system_namespace, namespace_has_default_deny,
+                             pod_security_findings, pod_service_account, psa_enforce_level,
+                             sa_automounts_token)
 
 
 def access_policy_tier(policy_arn: str) -> str:
@@ -104,120 +109,7 @@ def build_eks_bearer_token(credentials, region: str, cluster: str) -> str:
     return "k8s-aws-v1." + base64.urlsafe_b64encode(presigned.encode("utf-8")).decode("utf-8").rstrip("=")
 
 
-# ── RBAC effective-privilege evaluator (KIEM + KSPM-01/02/03) ─────────────────
-def _rules_full_admin(rules: List[dict]) -> bool:
-    """True if any rule grants ``*`` apiGroups AND ``*`` resources AND ``*`` verbs
-    (the built-in ``cluster-admin`` shape)."""
-    for r in rules or []:
-        if ("*" in (r.get("apiGroups") or []) and "*" in (r.get("resources") or [])
-                and "*" in (r.get("verbs") or [])):
-            return True
-    return False
-
-
-def _rules_wildcard(rules: List[dict]) -> bool:
-    """True if any rule uses ``*`` in ANY dimension (over-broad, CIS 4.1.3)."""
-    for r in rules or []:
-        if ("*" in (r.get("apiGroups") or []) or "*" in (r.get("resources") or [])
-                or "*" in (r.get("verbs") or [])):
-            return True
-    return False
-
-
-def _rules_privesc_verbs(rules: List[dict]) -> Set[str]:
-    verbs: Set[str] = set()
-    for r in rules or []:
-        verbs |= set(r.get("verbs") or [])
-    return verbs & PRIVESC_VERBS
-
-
-def _rules_read_secrets(rules: List[dict]) -> bool:
-    for r in rules or []:
-        groups = set(r.get("apiGroups") or [])
-        res = set(r.get("resources") or [])
-        verbs = set(r.get("verbs") or [])
-        if ("" in groups or "*" in groups) and ("secrets" in res or "*" in res) \
-                and (verbs & {"get", "list", "watch", "*"}):
-            return True
-    return False
-
-
-def _subject_key(s: dict) -> Tuple[str, Optional[str], str]:
-    return (s.get("kind", ""), s.get("namespace"), s.get("name", ""))
-
-
-def evaluate_rbac(clusterroles: List[dict], clusterrolebindings: List[dict],
-                  roles: Optional[List[dict]] = None,
-                  rolebindings: Optional[List[dict]] = None) -> dict:
-    """Fold RBAC objects into effective privilege. Returns findings (anonymous /
-    wildcard / cluster-admin bindings) for KSPM-01/02/03 AND subject-capability sets
-    for the KIEM graph. RBAC is additive/allow-only, so a subject's effective power is
-    the UNION over every binding. Only a ClusterRoleBinding to an admin ClusterRole is
-    CLUSTER-scope admin; a RoleBinding is namespace-scoped."""
-    cr_rules = {(cr.get("metadata") or {}).get("name"): (cr.get("rules") or [])
-                for cr in clusterroles or []}
-    role_rules = {((r.get("metadata") or {}).get("namespace"),
-                   (r.get("metadata") or {}).get("name")): (r.get("rules") or [])
-                  for r in roles or []}
-
-    def _rules_for_ref(ref: dict, binding_ns: Optional[str]) -> Tuple[List[dict], str]:
-        name = ref.get("name", "")
-        if ref.get("kind") == "ClusterRole":
-            return cr_rules.get(name, []), name
-        return role_rules.get((binding_ns, name), []), name
-
-    anonymous: List[dict] = []
-    wildcard: List[dict] = []
-    cluster_admin: List[dict] = []
-    cluster_admin_subjects: Set[tuple] = set()
-    namespace_admin_subjects: Set[tuple] = set()
-    secret_subjects: Set[tuple] = set()
-    privesc_subjects: Set[tuple] = set()
-
-    def _scan(bindings, cluster_scope: bool):
-        for b in bindings or []:
-            meta = b.get("metadata") or {}
-            ns = meta.get("namespace")
-            rules, refname = _rules_for_ref(b.get("roleRef") or {}, ns)
-            is_admin = refname == "cluster-admin" or _rules_full_admin(rules)
-            is_wild = _rules_wildcard(rules)
-            privesc = _rules_privesc_verbs(rules)
-            secrets = _rules_read_secrets(rules)
-            scope = "cluster" if cluster_scope else f"namespace:{ns}"
-            for s in b.get("subjects") or []:
-                key = _subject_key(s)
-                # system:anonymous is a USER (not a Group) in K8s; system:unauthenticated/
-                # authenticated are Groups. Match the name regardless of kind so the canonical
-                # `--user=system:anonymous` cluster-admin anti-pattern is caught (it would
-                # otherwise slip past both KSPM-01 and the KSPM-03 system:* controller skip).
-                if s.get("name") in ANON_GROUPS:
-                    anonymous.append({"binding": meta.get("name"), "scope": scope,
-                                      "role": refname, "subject": s, "admin": is_admin})
-                if is_admin:
-                    (cluster_admin_subjects if cluster_scope
-                     else namespace_admin_subjects).add(key)
-                    if cluster_scope:
-                        cluster_admin.append({"binding": meta.get("name"),
-                                              "role": refname, "subject": s})
-                elif is_wild:
-                    wildcard.append({"binding": meta.get("name"), "scope": scope,
-                                     "role": refname, "subject": s})
-                if secrets:
-                    secret_subjects.add(key)
-                if privesc:
-                    privesc_subjects.add(key)
-
-    _scan(clusterrolebindings, cluster_scope=True)
-    _scan(rolebindings, cluster_scope=False)
-    return {
-        "anonymous": anonymous, "wildcard": wildcard, "cluster_admin": cluster_admin,
-        "cluster_admin_subjects": cluster_admin_subjects,
-        "namespace_admin_subjects": namespace_admin_subjects,
-        "secret_subjects": secret_subjects, "privesc_subjects": privesc_subjects,
-    }
-
-
-# ── ServiceAccount / Pod / PSA / NetworkPolicy classifiers (KSPM-04..07) ─────
+# ── IRSA: the ServiceAccount -> IAM role bridge (KSPM-04, the KIEM graph) ────
 def irsa_role_arn(sa_obj: dict) -> Optional[str]:
     """IRSA: a ServiceAccount annotated ``eks.amazonaws.com/role-arn`` assumes that AWS
     IAM role (the K8s→AWS cross-plane bridge)."""
@@ -340,79 +232,6 @@ def irsa_trust_verdict(trust: Optional[List[dict]], provider_path: Optional[str]
     return "no_match", False
 
 
-def sa_automounts_token(sa_obj: dict) -> bool:
-    """A ServiceAccount auto-mounts its token unless it explicitly opts out
-    (``automountServiceAccountToken: false``). CIS 4.1.5/4.1.6."""
-    return sa_obj.get("automountServiceAccountToken") is not False
-
-
-def pod_service_account(pod: dict) -> str:
-    spec = pod.get("spec") or {}
-    return spec.get("serviceAccountName") or spec.get("serviceAccount") or "default"
-
-
-def pod_security_findings(pod: dict, dangerous_caps: Set[str]) -> List[str]:
-    """Pod-level escape primitives (CIS 4.2.x) — privileged / host-namespace / hostPath /
-    dangerous caps / allowPrivilegeEscalation. ``dangerous_caps`` is reused from the
-    scanner's ECS table so the two container surfaces stay consistent."""
-    spec = pod.get("spec") or {}
-    issues: List[str] = []
-    for host in ("hostNetwork", "hostPID", "hostIPC"):
-        if spec.get(host):
-            issues.append(host)
-    for v in spec.get("volumes") or []:
-        hp = v.get("hostPath")
-        if hp:
-            issues.append(f"hostPath:{hp.get('path') or '?'}")
-    # ALL container forms — an initContainer or ephemeralContainer running privileged / with a
-    # dangerous cap can escape to the node just as a main container can (a common bootstrap trap).
-    all_containers = ((spec.get("containers") or []) + (spec.get("initContainers") or [])
-                      + (spec.get("ephemeralContainers") or []))
-    for c in all_containers:
-        cname = c.get("name", "?")
-        sc = c.get("securityContext") or {}
-        if sc.get("privileged"):
-            issues.append(f"privileged:{cname}")
-        if sc.get("allowPrivilegeEscalation") is True:
-            issues.append(f"allowPrivEsc:{cname}")
-        add = set(((sc.get("capabilities") or {}).get("add")) or [])
-        risky = {cap.replace("CAP_", "") for cap in add} & dangerous_caps
-        if risky:
-            issues.append(f"caps:{cname}:{sorted(risky)}")
-    return issues
-
-
-def psa_enforce_level(ns_obj: dict) -> Optional[str]:
-    """Pod Security Admission ENFORCE level from the namespace label (CIS 4.2/5.2).
-    None = no namespace-level enforce label (the cluster-wide default is not readable
-    here, so report INFO not FAIL)."""
-    return ((ns_obj.get("metadata") or {}).get("labels") or {}).get(
-        "pod-security.kubernetes.io/enforce")
-
-
-def namespace_has_default_deny(netpols: List[dict], namespace: str) -> bool:
-    """A namespace has default-deny iff its all-pods (``podSelector == {}``) no-allow-rule
-    NetworkPolicies together cover BOTH directions. The single-policy form (policyTypes
-    ⊇ {Ingress,Egress}) and the officially-documented TWO-policy form (a separate deny-ingress
-    + deny-egress) are equivalent — so aggregate ``policyTypes`` across all such policies.
-    CIS 4.3.2/5.3.x."""
-    covered: Set[str] = set()
-    for np in netpols or []:
-        if ((np.get("metadata") or {}).get("namespace")) != namespace:
-            continue
-        spec = np.get("spec") or {}
-        if spec.get("podSelector") == {} and not spec.get("ingress") and not spec.get("egress"):
-            covered |= set(spec.get("policyTypes") or [])
-    return {"Ingress", "Egress"} <= covered
-
-
-def is_system_namespace(ns: Optional[str]) -> bool:
-    """kube-system / kube-public / kube-node-lease and any kube-* — excluded from
-    PSA / NetworkPolicy / pod FAILs (operator can't harden the managed control plane)."""
-    return bool(ns) and (ns in ("kube-system", "kube-public", "kube-node-lease")
-                         or str(ns).startswith("kube-"))
-
-
 # ── reachability decision (from describe_cluster alone, before connecting) ────
 def cluster_reachability(cluster: dict) -> Tuple[bool, str]:
     """Decide, from the ``describe_cluster`` dict alone, whether the K8s API layer can
@@ -436,26 +255,64 @@ def cluster_reachability(cluster: dict) -> Tuple[bool, str]:
 
 
 # ── the ONLY socket-touching function (injected seam default; mirrors default_http_post) ──
-def default_k8s_get(ctx: dict, path: str) -> Optional[dict]:
-    """GET a Kubernetes API path with an EKS bearer token, TLS-pinned to the cluster's own CA.
-    ``ctx`` = ``{cluster, region, endpoint, ca_data(base64 PEM), credentials(botocore)}``.
-    Returns the decoded JSON, or ``None`` on ANY failure (unreachable / TLS / 401 / 403 / timeout)
-    so the caller fails open. READ-ONLY: only ever issues GET. Tests inject a fake for this."""
+#: Per request. A LIST is paged (``k8s_source.PAGE_LIMIT``), so this bounds one page, not a
+#: whole cluster's pods.
+K8S_TIMEOUT = 8
+
+
+def _no_redirects():
+    """A redirect handler that refuses every redirect. The request carries the bearer token,
+    and urllib would re-send it to wherever a 3xx points; an API server never redirects a
+    GET it serves, so a 3xx is answered as the error it is."""
+    import urllib.request
+
+    class _NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            return None
+    return _NoRedirect()
+
+
+def _opener(ssl_ctx):
+    import urllib.request
+    return urllib.request.build_opener(urllib.request.HTTPSHandler(context=ssl_ctx),
+                                       _no_redirects())
+
+
+def default_k8s_request(ctx: dict, path: str, params: Optional[Dict[str, str]] = None):
+    """GET a Kubernetes API path with an EKS bearer token, TLS-pinned to the cluster's own CA,
+    and say what happened: a ``k8s_source.Response`` with the HTTP status (401 and 403 are a
+    refusal, not a failure) or status 0 and the reason when no answer came. ``params`` is the
+    query (``limit``/``continue`` when paging). ``ctx`` = ``{cluster, region, endpoint,
+    ca_data(base64 PEM), credentials(botocore)}``. READ-ONLY: only ever issues GET."""
     import json as _json
     import ssl
+    import urllib.error
+    import urllib.parse
     import urllib.request
+    from engine.k8s_source import Response
 
     endpoint = (ctx.get("endpoint") or "").rstrip("/")
     if not endpoint or not ctx.get("credentials"):
-        return None
+        return Response(0, None, "no endpoint or credentials for the cluster")
+    query = ("?" + urllib.parse.urlencode(params)) if params else ""
     try:
         token = build_eks_bearer_token(ctx["credentials"], ctx["region"], ctx["cluster"])
         ca_pem = base64.b64decode(ctx["ca_data"]).decode("utf-8")
         ssl_ctx = ssl.create_default_context(cadata=ca_pem)   # verify against the cluster CA only
         req = urllib.request.Request(
-            endpoint + path, method="GET",
+            endpoint + path + query, method="GET",
             headers={"Authorization": f"Bearer {token}", "Accept": "application/json"})
-        with urllib.request.urlopen(req, timeout=8, context=ssl_ctx) as resp:
-            return _json.loads(resp.read().decode("utf-8"))
-    except Exception:
-        return None
+        with _opener(ssl_ctx).open(req, timeout=K8S_TIMEOUT) as resp:
+            return Response(resp.status, _json.loads(resp.read().decode("utf-8")))
+    except urllib.error.HTTPError as e:
+        return Response(e.code, None, f"HTTP {e.code}")
+    except Exception as e:                    # unreachable / TLS / timeout / not JSON
+        return Response(0, None, type(e).__name__)
+
+
+def default_k8s_get(ctx: dict, path: str) -> Optional[dict]:
+    """The older seam: the decoded JSON of a 200, or ``None`` on ANY other outcome. It cannot
+    tell a refusal from a failure and does not page; the scanner reads through
+    ``default_k8s_request`` and ``k8s_source`` instead. READ-ONLY: only ever issues GET."""
+    resp = default_k8s_request(ctx, path)
+    return resp.body if resp.status == 200 and isinstance(resp.body, dict) else None

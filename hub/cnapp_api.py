@@ -848,6 +848,62 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
         except cnapp_scopes.ScopeError as e:
             raise HTTPException(status_code=400, detail=str(e))
 
+    class AzureConsentReq(BaseModel):
+        environment: str = "public"
+
+    class AzureConsentDone(BaseModel):
+        state: str
+        tenant: str = ""
+        admin_consent: str = ""
+        error: str = ""
+
+    def _onboarding():
+        _scope_store()
+        if getattr(service, "consents", None) is None:
+            raise HTTPException(status_code=501,
+                                detail="Azure onboarding is not enabled on this deployment")
+
+    @app.post("/connections/azure/consent", status_code=201)
+    def start_azure_consent(body: AzureConsentReq, scope: Scope = Depends(require("admin"))):
+        """The admin-consent link for the OverWatch app, carrying a single-use state bound
+        to the caller's workspace."""
+        _onboarding()
+        try:
+            return service.start_azure_consent(body.environment,
+                                               workspace_id=_conn_ws(scope),
+                                               created_by=scope.principal.subject)
+        except (KeyError, ValueError) as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+    @app.post("/connections/azure/consent/complete", status_code=201)
+    def complete_azure_consent(body: AzureConsentDone, scope: Scope = Depends(require("admin"))):
+        """What the console posts after Microsoft redirects back: the state and the tenant."""
+        from hub import cnapp_consent, cnapp_scopes
+        _onboarding()
+        try:
+            out = service.complete_azure_consent(
+                body.state, tenant=body.tenant, admin_consent=body.admin_consent,
+                error=body.error, workspace_id=_conn_ws(scope),
+                created_by=scope.principal.subject)
+        except cnapp_consent.ConsentError as e:
+            raise HTTPException(status_code=e.status, detail=str(e))
+        except cnapp_scopes.ScopeConflict as e:
+            raise HTTPException(status_code=409, detail=str(e))
+        except (cnapp_scopes.ScopeError, ValueError) as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        return {**out, "warnings": cnapp_scopes.connection_warnings(out)}
+
+    @app.post("/connections/{connection_id}/validate")
+    def validate_connection(connection_id: str, scope: Scope = Depends(require("admin"))):
+        """Prove the connection works now: the tenant it reaches and what it can see."""
+        _scope_store()
+        try:
+            return service.validate_connection(connection_id, workspace_id=scope.workspace_id)
+        except KeyError:
+            raise HTTPException(status_code=404, detail="connection not found")
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
     @app.get("/connections")
     def list_connections(provider: Optional[str] = None, environment: Optional[str] = None,
                          scope: Scope = Depends(require("auditor"))):

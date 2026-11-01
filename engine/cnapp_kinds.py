@@ -68,7 +68,9 @@ KINDS: Dict[str, KindInfo] = dict([
     # entry points + capabilities
     _k("InternetSource", "shared", "Entry", choke_eligible=False),
     _k("AnyPrincipal", "aws", "Entry"), _k("ObservedCidr", "shared", "Entry"),
-    _k("AdminCapability", "aws", "Capability", choke_eligible=False),
+    # Every cloud's admin terminal (an AWS account's, an Azure subscription's), so shared;
+    # the AWS vocabulary selects aws + shared kinds and is unchanged by it.
+    _k("AdminCapability", "shared", "Capability", choke_eligible=False),
     _k("KubeAdminCapability", "kubernetes", "Capability"),
     # identity
     _k("IAMRole", "aws", "Role", remediation=(
@@ -97,6 +99,16 @@ KINDS: Dict[str, KindInfo] = dict([
         "Revoke the public ingress feeding this interface "
         "(aws ec2 revoke-security-group-ingress ...).")),
     _k("SecurityGroup", "aws", "NIC"), _k("DanglingDNSRecord", "aws", "Front"),
+    # azure (Phase 1, Azure slice 5: the access graph, engine/azure_graph.py)
+    _k("AzureVM", "azure", "Compute", exploit_capable=True, remediation=(
+        "Patch or isolate this VM, or remove its managed identity's privileged role "
+        "assignment (az role assignment delete ...).")),
+    _k("AzureNetworkInterface", "azure", "NIC", remediation=(
+        "Remove the public IP or restrict the NSG rules that admit the internet "
+        "(az network nsg rule update ...).")),
+    _k("AzureManagedIdentity", "azure", "Identity", remediation=(
+        "Remove this managed identity's privileged role assignment, or scope it to what "
+        "the workload manages (az role assignment delete ...).")),
     # kubernetes
     _k("KubePod", "kubernetes", "Pod"), _k("KubeServiceAccount", "kubernetes", "Identity"),
     # data

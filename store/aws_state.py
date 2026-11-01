@@ -35,7 +35,7 @@ from collections import namedtuple
 from datetime import datetime, timezone
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
-SCHEMA_VERSION = 28  # v28: scope_jobs, and heartbeat_at on every scan job (the lease)
+SCHEMA_VERSION = 29  # v29: consent_requests (Azure onboarding's state nonces)
 KEY_VERSION = 1
 
 # Caller-injected scan timestamp (one per run). epoch = arithmetic column,
@@ -278,6 +278,19 @@ CREATE TABLE IF NOT EXISTS scope_jobs(
   findings_count INTEGER NOT NULL DEFAULT 0, error TEXT);
 CREATE INDEX IF NOT EXISTS ix_scope_job_scope ON scope_jobs(scope_uid, queued_at);
 CREATE INDEX IF NOT EXISTS ix_scope_job_status ON scope_jobs(status);
+
+-- v29: an admin-consent request (hub/cnapp_consent.py). `state` is the nonce the consent
+-- redirect carries back; it is the ONLY thing that binds a tenant to a workspace, so it is
+-- single-use (used_at), expires, and belongs to the workspace that asked for it.
+CREATE TABLE IF NOT EXISTS consent_requests(
+  state TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(workspace_id),
+  provider TEXT NOT NULL CHECK(provider IN ('azure','gcp','oracle','alibaba','kubernetes')),
+  environment TEXT NOT NULL,
+  created_by TEXT,
+  created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
+  used_at INTEGER, connection_id TEXT);
+CREATE INDEX IF NOT EXISTS ix_consent_ws ON consent_requests(workspace_id);
 
 CREATE TABLE IF NOT EXISTS mcp_surface(
   account TEXT NOT NULL, gateway_arn TEXT NOT NULL, gateway_name TEXT,

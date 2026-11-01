@@ -60,12 +60,86 @@ class FakeResourceGraph:
 
 
 # ── estate builders: rows in Resource Graph's objectArray shape ──────────────
-def _row(rtype, name, *, sub=SUB, rg="rg-app", properties=None, sku=None):
+def _row(rtype, name, *, sub=SUB, rg="rg-app", properties=None, sku=None, identity=None):
     rid = (f"/subscriptions/{sub}/resourceGroups/{rg}/providers/"
            f"{rtype}/{name}")
     return {"id": rid, "name": name, "type": rtype.lower(), "location": "eastus",
             "subscriptionId": sub, "resourceGroup": rg, "tags": {}, "kind": "",
-            "sku": sku or {}, "properties": properties or {}}
+            "sku": sku or {}, "identity": identity or {}, "properties": properties or {}}
+
+
+def rid(rtype, name, sub=SUB, rg="rg-app"):
+    return f"/subscriptions/{sub}/resourceGroups/{rg}/providers/{rtype}/{name}"
+
+
+# ── the access graph (Azure slice 5) ─────────────────────────────────────────
+OWNER = "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
+READER = "acdd72a7-3385-48ef-bd42-f606fba81ae7"
+NSG_T, PIP_T = "Microsoft.Network/networkSecurityGroups", "Microsoft.Network/publicIPAddresses"
+NIC_T, VM_T = "Microsoft.Network/networkInterfaces", "Microsoft.Compute/virtualMachines"
+VNET_T = "Microsoft.Network/virtualNetworks"
+
+
+def vm(name, *, nics, principal=None, user_assigned=()):
+    identity = {}
+    if principal:
+        identity.update(type="SystemAssigned", principalId=principal)
+    if user_assigned:
+        identity["type"] = (identity.get("type", "") + ", UserAssigned").lstrip(", ")
+        identity["userAssignedIdentities"] = {
+            rid("Microsoft.ManagedIdentity/userAssignedIdentities", f"uai-{p}"): {"principalId": p}
+            for p in user_assigned}
+    return _row(VM_T, name, identity=identity, properties={"networkProfile": {
+        "networkInterfaces": [{"id": rid(NIC_T, n)} for n in nics]}})
+
+
+def nic(name, *, vm_name=None, public_ip=None, subnet=None, nsg_name=None):
+    cfg = {}
+    if public_ip:
+        cfg["publicIPAddress"] = {"id": rid(PIP_T, public_ip)}
+    if subnet:
+        cfg["subnet"] = {"id": subnet}
+    props = {"ipConfigurations": [{"name": "ipconfig1", "properties": cfg}]}
+    if nsg_name:
+        props["networkSecurityGroup"] = {"id": rid(NSG_T, nsg_name)}
+    if vm_name:
+        props["virtualMachine"] = {"id": rid(VM_T, vm_name)}
+    return _row(NIC_T, name, properties=props)
+
+
+def vnet(name, **subnets):
+    """subnets: subnet name -> the name of its NSG, or None."""
+    vid = rid(VNET_T, name)
+    return _row(VNET_T, name, properties={"subnets": [
+        {"id": f"{vid}/subnets/{sn}", "name": sn, "properties": (
+            {"networkSecurityGroup": {"id": rid(NSG_T, n)}} if n else {})}
+        for sn, n in subnets.items()]})
+
+
+def subnet_id(vnet_name, subnet):
+    return f"{rid(VNET_T, vnet_name)}/subnets/{subnet}"
+
+
+def role_assignment(principal, role, scope=None, *, condition=None, name=None):
+    scope = scope if scope is not None else f"/subscriptions/{SUB}"
+    props = {"principalId": principal, "principalType": "ServicePrincipal",
+             "roleDefinitionId": f"{scope.rstrip('/')}/providers/Microsoft.Authorization/"
+                                 f"roleDefinitions/{role}", "scope": scope}
+    if condition:
+        props["condition"] = condition
+    return {"id": f"{scope.rstrip('/')}/providers/Microsoft.Authorization/roleAssignments/"
+                  f"{name or principal + '-' + role[:8]}",
+            "name": name or f"{principal}-{role[:8]}",
+            "type": "microsoft.authorization/roleassignments", "subscriptionId": SUB,
+            "properties": props}
+
+
+def role_definition(guid, role_name, actions, not_actions=()):
+    return {"id": f"/subscriptions/{SUB}/providers/Microsoft.Authorization/roleDefinitions/{guid}",
+            "name": guid, "type": "microsoft.authorization/roledefinitions",
+            "subscriptionId": SUB, "properties": {
+                "roleName": role_name, "type": "CustomRole",
+                "permissions": [{"actions": list(actions), "notActions": list(not_actions)}]}}
 
 
 def storage(name, **props):
@@ -132,6 +206,22 @@ def exposed_estate() -> Dict[str, List[dict]]:
         "aks": [aks("aks-private", disableLocalAccounts=True,
                     apiServerAccessProfile={"enablePrivateCluster": True}),
                 aks("aks-public", apiServerAccessProfile={})],
+        # the access graph: vm-web is reachable (Standard public IP + nsg-open) and its
+        # identity is Owner of the subscription; vm-internal is Owner too but unreachable.
+        "vm": [vm("vm-web", nics=["nic-web"], principal="pid-web"),
+               vm("vm-internal", nics=["nic-internal"], principal="pid-internal")],
+        "nic": [nic("nic-web", vm_name="vm-web", public_ip="pip-std",
+                    subnet=subnet_id("vnet-app", "web"), nsg_name="nsg-open"),
+                nic("nic-internal", vm_name="vm-internal", subnet=subnet_id("vnet-app", "data"))],
+        "vnet": [vnet("vnet-app", web=None, data="nsg-ok"), vnet("vnet-spare", spare=None)],
+        "role_assignments": [role_assignment("pid-web", OWNER),
+                             role_assignment("pid-internal", OWNER),
+                             role_assignment("pid-web", READER, name="web-reader")],
+        "role_definitions": [role_definition("c0ffee00-0000-4000-8000-000000000001",
+                                             "Deployer", ["Microsoft.Compute/*"]),
+                             role_definition("c0ffee00-0000-4000-8000-000000000002",
+                                             "Access manager",
+                                             ["Microsoft.Authorization/roleAssignments/write"])],
     }
 
 

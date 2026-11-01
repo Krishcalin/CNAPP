@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Mapping, Optional, Tuple
 
 from engine import aws_checkdef as D
-from engine import aws_perm_ledger, azure_entra
+from engine import aws_perm_ledger, azure_entra, azure_graph
 from engine.azure_directory import DirectorySnapshot
 from engine.azure_inventory import QUERIES, ResourceRecord, Snapshot, normalize
 
@@ -424,15 +424,16 @@ _SEV_ORDER = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
 
 
 def _def_of(cid: str) -> D.CheckDef:
-    """A resource check's or an Entra check's declaration."""
-    return DEFS.get(cid) or azure_entra.DEFS[cid]
+    """A resource check's, an Entra check's or an attack-path check's declaration."""
+    return DEFS.get(cid) or azure_entra.DEFS.get(cid) or azure_graph.DEFS[cid]
 
 
 @dataclass
 class AzureScan:
     """A run Azure scan, in the shape ``hub/cnapp_service.serialize_scanner`` reads.
     ``account`` is the scope uid; Azure has no attack-path graph yet (a later slice).
-    ``directory`` is the Entra snapshot, read only on a connection's root scope."""
+    ``directory`` is the Entra snapshot, read only on a connection's root scope. ``graph``,
+    ``attack_paths`` and ``choke_points`` come from the access graph (azure_graph)."""
     account: str
     region: str
     results: List[AzureResult]
@@ -505,6 +506,14 @@ def evaluate(snap: Snapshot, *, environment: str = "public",
         for rec in records:
             status, message = check(rec)
             results.append(_result(status, cid, rec.id, f"{message} | {rec.name}"))
+    paths = azure_graph.analyze(snap)
+    for cid, why in paths.not_evaluated.items():
+        if cid in paths.denied:
+            cov.note_denied(cid, paths.denied[cid])
+        else:
+            cov.not_evaluated[cid] = why
+    results += [_result(status, cid, resource, message)
+                for status, cid, resource, message in paths.rows]
     if directory is not None:
         rows, not_evaluated, denied = azure_entra.evaluate(directory)
         for cid, why in not_evaluated.items():
@@ -519,4 +528,5 @@ def evaluate(snap: Snapshot, *, environment: str = "public",
         results += [_result(status, cid, resource, message)
                     for status, cid, resource, message in rows]
     return AzureScan(account=snap.scope_uid, region=environment, results=results,
-                     _coverage=cov, snapshot=snap, directory=directory)
+                     _coverage=cov, snapshot=snap, directory=directory, graph=paths.graph,
+                     attack_paths=tuple(paths.paths), choke_points=tuple(paths.chokes))

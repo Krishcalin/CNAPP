@@ -1139,7 +1139,7 @@ ACCOUNT_CHILDREN = (
 #: Deleted by workspace_id, in this order. cloud_connections (v27) is last: its scopes
 #: and their closure rows go first, in purge(), because they reference it.
 WORKSPACE_CHILDREN = ("connector_workspace", "workspace_members", "workspace_scopes",
-                      "cloud_connections")
+                      "cloud_connections", "consent_requests")
 
 #: The v27 scope rows a demo workspace's connections own, children first. Nothing in this
 #: script creates them; an operator trying the multi-cloud screens on a demo workspace does.

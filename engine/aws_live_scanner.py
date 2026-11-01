@@ -70,6 +70,8 @@ from engine import aws_easm
 from engine import aws_deepplane
 from engine import aws_correlate
 from engine import aws_kube
+from engine import k8s_core
+from engine import k8s_source
 from engine import aws_flowlog
 from engine import aws_secrets
 from engine import aws_leastpriv
@@ -2989,7 +2991,8 @@ class AWSLiveScanner:
         # SA->KubeAdminCap) stashed in EKS#18 (pre-clobber), replayed in VULN#40 so the
         # cross-plane path survives IAMPRIVESC's graph rebuild. Injected read-only K8s API seam.
         self._kube_payloads: List[dict] = []
-        self._k8s_get = None                          # test/prod seam: (cluster_ctx, path) -> dict|None
+        self._k8s_get = None                          # older test seam: (cluster_ctx, path) -> dict|None
+        self._k8s_request = None                      # seam: (cluster_ctx, path, params) -> k8s_source.Response
         self._ip_to_kube_pod: Dict[tuple, str] = {}   # (vpc_id, pod_ip) -> KubePod node
         self._exposed_kube: set = set()               # internet-reachable KubePod nodes
         # CloudFront is GLOBAL but EXPOSURE runs per-region; guard so --all-regions does
@@ -3119,12 +3122,20 @@ class AWSLiveScanner:
 
     @property
     def k8s_get(self):
-        """The read-only Kubernetes-API seam ``(cluster_ctx, path) -> dict | None``. Lazily bound
-        to ``aws_kube.default_k8s_get`` (the only socket-touching fn: mints an EKS bearer token,
-        TLS-pins to the cluster CA, GETs). Tests assign ``s._k8s_get = fake``. GET-only."""
-        if self._k8s_get is None:
-            self._k8s_get = aws_kube.default_k8s_get
-        return self._k8s_get
+        """The older read-only Kubernetes-API seam ``(cluster_ctx, path) -> dict | None``:
+        ``s._k8s_get = fake`` still drives Layer B, one unpaged page per read, with None read
+        as a failure. Unset, it is ``aws_kube.default_k8s_get``. GET-only."""
+        return self._k8s_get or aws_kube.default_k8s_get
+
+    def _k8s_transport(self, ctx: Dict):
+        """The ``k8s_source`` transport for one cluster. ``s._k8s_request = fake`` (status-aware,
+        paged) wins; an assigned ``s._k8s_get`` is adapted; otherwise the real one,
+        ``aws_kube.default_k8s_request`` (EKS bearer token, TLS pinned to the cluster CA)."""
+        if self._k8s_request is None and self._k8s_get is not None:
+            get = self._k8s_get
+            return k8s_source.from_get(lambda path: get(ctx, path))
+        request = self._k8s_request or aws_kube.default_k8s_request
+        return lambda path, params: request(ctx, path, params)
 
     @property
     def flow_read(self):
@@ -9212,54 +9223,44 @@ class AWSLiveScanner:
                       f"graph) via `aws eks create-access-entry` + a reachable endpoint. | {cname}")
             return
         ctx = self._cluster_ctx(c, cname)
-        probe = self.k8s_get(ctx, "/api/v1/namespaces")
-        if probe is None:
+        transport = self._k8s_transport(ctx)
+        # Every read is paged and has one of three outcomes (k8s_source): complete, refused,
+        # or not available. Only a complete read feeds a check.
+        probe = k8s_source.collect(transport, ("namespaces",))
+        if probe.get("namespaces") is None:
             self._add("INFO", "KSPM-00", "EKS", cname,
-                      f"K8s API for '{cname}' reachable but the GET was denied/failed — grant the "
+                      f"K8s API for '{cname}' reachable but listing namespaces "
+                      f"{probe.not_evaluated['namespaces']} — grant the "
                       f"scanner role an EKS read access entry (AmazonEKSViewPolicy) so KSPM/RBAC "
                       f"can be evaluated via `aws eks create-access-entry`. | {cname}")
             return
+        reads = k8s_source.collect(transport, ("pods", "serviceaccounts", "networkpolicies",
+                                               "clusterroles", "clusterrolebindings", "roles",
+                                               "rolebindings"))
+        # A read that did not complete becomes [] for the lists that only FIND-then-FAIL. That is
+        # safe against a phantom FAIL but NOT against a phantom clean: an empty RBAC or pod list
+        # reads as "nothing wrong" when nothing was looked at. So each one says so.
+        for what in reads.not_evaluated:
+            if what == "networkpolicies":
+                continue                              # KSPM-06 says so itself, below
+            hint = (f" Grant get/list on {k8s_source.RESOURCES[what].resource} to the scanner's "
+                    f"access entry." if what in reads.denied else "")
+            self._add("INFO", "KSPM-00", "EKS", f"{cname}/{what}",
+                      f"EKS '{cname}': K8s API {reads.explain(what)}.{hint} | {cname}")
 
-        # What each LIST feeds, so a denied one can say exactly what went unevaluated.
-        _GATES = {
-            "pods": "KSPM-07 and the pod -> ServiceAccount -> IAM-role graph",
-            "serviceaccounts": "KSPM-04 and the IRSA ServiceAccount -> IAM-role graph",
-            "clusterroles": "KSPM-01/02/03 and the RBAC graph",
-            "clusterrolebindings": "KSPM-01/02/03 and the RBAC graph",
-            "roles": "KSPM-01/02 (namespaced) and the RBAC graph",
-            "rolebindings": "KSPM-01/02 (namespaced) and the RBAC graph",
-        }
-
-        def _items(path):
-            r = self.k8s_get(ctx, path)
-            if r is None:
-                # A denied/failed LIST returns []. That is safe against a phantom FAIL (these
-                # checks only FIND-then-FAIL) but NOT against a phantom clean: an empty RBAC or
-                # pod list reads as "nothing wrong" when nothing was looked at. Say so.
-                what = path.rsplit("/", 1)[-1]
-                self._add("INFO", "KSPM-00", "EKS", f"{cname}/{what}",
-                          f"EKS '{cname}': K8s API LIST of {what} denied/failed — "
-                          f"{_GATES.get(what, 'checks over ' + what)} NOT evaluated. Grant "
-                          f"get/list on {what} to the scanner's access entry. | {cname}")
-                return []
-            return r.get("items", []) or []
-
-        namespaces = probe.get("items", []) or []
-        pods = _items("/api/v1/pods")
-        sas = _items("/api/v1/serviceaccounts")
-        # NetworkPolicy absence is treated as a FAIL (KSPM-06), so a DENIED read must NOT look
-        # like "no policies" — preserve None (denied) vs [] (genuinely none) to avoid a phantom
-        # FAIL for every namespace. The other lists only FIND-then-FAIL, so _items returns []
-        # for a denied read and reports it as not evaluated.
-        _np_raw = self.k8s_get(ctx, "/apis/networking.k8s.io/v1/networkpolicies")
-        netpols = None if _np_raw is None else (_np_raw.get("items") or [])
-        crs = _items("/apis/rbac.authorization.k8s.io/v1/clusterroles")
-        crbs = _items("/apis/rbac.authorization.k8s.io/v1/clusterrolebindings")
-        roles = _items("/apis/rbac.authorization.k8s.io/v1/roles")
-        rbs = _items("/apis/rbac.authorization.k8s.io/v1/rolebindings")
+        namespaces = probe.get("namespaces")
+        pods = reads.get("pods") or []
+        sas = reads.get("serviceaccounts") or []
+        # NetworkPolicy absence is treated as a FAIL (KSPM-06), so an incomplete read must NOT
+        # look like "no policies": None (not evaluated) vs [] (genuinely none).
+        netpols = reads.get("networkpolicies")
+        crs = reads.get("clusterroles") or []
+        crbs = reads.get("clusterrolebindings") or []
+        roles = reads.get("roles") or []
+        rbs = reads.get("rolebindings") or []
 
         # ── KSPM-01/02/03: RBAC (empty when only ViewPolicy is granted → RBAC lists 403 → []) ──
-        ev = aws_kube.evaluate_rbac(crs, crbs, roles, rbs)
+        ev = k8s_core.evaluate_rbac(crs, crbs, roles, rbs)
         for a in ev["anonymous"]:
             sname = (a["subject"] or {}).get("name", "?")
             self._add("FAIL", "KSPM-01", "EKS", f"{cname}/{a['binding']}",
@@ -9289,8 +9290,8 @@ class AWSLiveScanner:
         # ── KSPM-04: default ServiceAccount auto-mounts its token ──
         for sa in sas:
             meta = sa.get("metadata") or {}
-            if meta.get("name") == "default" and not aws_kube.is_system_namespace(meta.get("namespace")) \
-                    and aws_kube.sa_automounts_token(sa):
+            if meta.get("name") == "default" and not k8s_core.is_system_namespace(meta.get("namespace")) \
+                    and k8s_core.sa_automounts_token(sa):
                 self._add("FAIL", "KSPM-04", "EKS", f"{cname}/{meta.get('namespace')}",
                           f"EKS '{cname}' ns {meta.get('namespace')}: the default ServiceAccount "
                           f"auto-mounts its API token (set automountServiceAccountToken: false). | {cname}")
@@ -9298,9 +9299,9 @@ class AWSLiveScanner:
         # ── KSPM-05: Pod Security Admission enforce level ──
         for ns in namespaces:
             name = (ns.get("metadata") or {}).get("name")
-            if aws_kube.is_system_namespace(name):
+            if k8s_core.is_system_namespace(name):
                 continue
-            lvl = aws_kube.psa_enforce_level(ns)
+            lvl = k8s_core.psa_enforce_level(ns)
             if lvl == "privileged":
                 self._add("FAIL", "KSPM-05", "EKS", f"{cname}/{name}",
                           f"EKS '{cname}' ns {name}: Pod Security Admission enforce=privileged "
@@ -9313,13 +9314,14 @@ class AWSLiveScanner:
         # ── KSPM-06: default-deny NetworkPolicy per namespace (skip if the read was denied) ──
         if netpols is None:
             self._add("INFO", "KSPM-00", "EKS", cname,
-                      f"EKS '{cname}': NetworkPolicy read denied — KSPM-06 (default-deny) NOT "
+                      f"EKS '{cname}': the NetworkPolicy LIST "
+                      f"{reads.not_evaluated.get('networkpolicies')} — KSPM-06 (default-deny) NOT "
                       f"evaluated. Grant networking.k8s.io get/list to the scanner role. | {cname}")
         for ns in (namespaces if netpols is not None else []):
             name = (ns.get("metadata") or {}).get("name")
-            if aws_kube.is_system_namespace(name):
+            if k8s_core.is_system_namespace(name):
                 continue
-            if not aws_kube.namespace_has_default_deny(netpols, name):
+            if not k8s_core.namespace_has_default_deny(netpols, name):
                 self._add("FAIL", "KSPM-06", "EKS", f"{cname}/{name}",
                           f"EKS '{cname}' ns {name}: no default-deny NetworkPolicy — pods accept "
                           f"all ingress/egress (flat network eases lateral movement). | {cname}")
@@ -9328,9 +9330,9 @@ class AWSLiveScanner:
         for pod in pods:
             meta = pod.get("metadata") or {}
             pns = meta.get("namespace")
-            if aws_kube.is_system_namespace(pns):
+            if k8s_core.is_system_namespace(pns):
                 continue
-            issues = aws_kube.pod_security_findings(pod, self._DANGEROUS_CAPS)
+            issues = k8s_core.pod_security_findings(pod, self._DANGEROUS_CAPS)
             if issues:
                 self._add("FAIL", "KSPM-07", "EKS", f"{cname}/{pns}/{meta.get('name')}",
                           f"EKS '{cname}' pod {pns}/{meta.get('name')}: escape primitive(s) "
@@ -9409,7 +9411,7 @@ class AWSLiveScanner:
             ns, pname = meta.get("namespace"), meta.get("name")
             if not ns or not pname:
                 continue
-            sa = aws_kube.pod_service_account(pod)
+            sa = k8s_core.pod_service_account(pod)
             # Prefer the resolved running imageID (carries @sha256) for the digest, but take the
             # ECR COORDINATES from whichever ref parses — and fall back to the spec image's own
             # embedded @sha256 — so a digest-pinned spec ref isn't dropped when the running imageID

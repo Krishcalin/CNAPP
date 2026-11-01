@@ -305,6 +305,11 @@ class PlatformService:
                  applications=None,
                  scopes=None,
                  scope_session_factory: Optional[Callable] = None,
+                 consents=None,
+                 azure_apps: Optional[Dict[str, str]] = None,
+                 azure_consent_redirect: str = "",
+                 azure_auth: Optional[Dict[str, Optional[str]]] = None,
+                 azure_assertion: Optional[Callable[[], str]] = None,
                  policies: Optional[List[dict]] = None,
                  registry_connectors: Optional[List[dict]] = None,
                  registry_request: Optional[Callable] = None,
@@ -429,6 +434,17 @@ class PlatformService:
         # (plugin, connection, scope_uid) -> the session plugin.scan needs. Defaults to the
         # plugin's own open_session with this hub's secret reader; tests inject a fake.
         self.scope_session_factory = scope_session_factory or self._open_scope_session
+        # ── Azure onboarding (Phase 1, Azure slice 3) ─────────────────────────
+        # consents: the admin-consent state nonces (hub/cnapp_consent.ConsentStore).
+        # azure_apps: environment -> the OverWatch app registration's client id there.
+        # azure_auth: how the hub authenticates as that app ({"method": "federated_credential"}
+        # or {"method": "certificate", "credential_ref": ...}); azure_assertion: the
+        # AWS-signed JWT for the federated case (hub/cnapp_federation).
+        self.consents = consents
+        self.azure_apps = dict(azure_apps or {})
+        self.azure_consent_redirect = azure_consent_redirect
+        self.azure_auth = dict(azure_auth or {"method": "federated_credential"})
+        self.azure_assertion = azure_assertion
         # ── Policies (policy-as-code; the custom-rule engine) ─────────────────
         # Read-only, config-driven rules ({id,name,match:{op?,graph?,finding?},...}) that combine a
         # graph condition (WQL) and/or a finding-catalog condition (compliance-as-code). Same
@@ -708,7 +724,108 @@ class PlatformService:
 
     # ── scans of non-AWS scopes (v28) ────────────────────────────────────────
     def _open_scope_session(self, plugin, connection: dict, scope_uid: str):
-        return plugin.open_session(connection, self.secret_reader, scope_uid=scope_uid)
+        extra = {}
+        if plugin.name == "azure" and connection.get("auth_method") == "federated_credential":
+            extra["assertion"] = self.azure_assertion
+        return plugin.open_session(connection, self.secret_reader, scope_uid=scope_uid, **extra)
+
+    # ── Azure onboarding: admin consent, bound by the state nonce ─────────────
+    def start_azure_consent(self, environment: str, *, workspace_id: str,
+                            created_by: str = "") -> dict:
+        """Issue a consent request and the admin-consent link that carries its state."""
+        from hub import cnapp_consent, cnapp_scopes
+        if self.consents is None or self.scopes is None:
+            raise ValueError("Azure onboarding is not enabled on this deployment")
+        if environment not in cnapp_scopes.ENVIRONMENTS["azure"]:
+            raise ValueError(f"azure environment must be one of "
+                             f"{list(cnapp_scopes.ENVIRONMENTS['azure'])}")
+        client_id = self.azure_apps.get(environment)
+        if not client_id:
+            raise ValueError(f"no OverWatch app registration is configured for the Azure "
+                             f"{environment} environment (CNAPP_AZURE_CLIENT_ID_"
+                             f"{environment.upper()})")
+        if not self.azure_consent_redirect:
+            raise ValueError("no consent redirect is configured "
+                             "(CNAPP_AZURE_CONSENT_REDIRECT_URI)")
+        rec = self.consents.create(workspace_id, "azure", environment, created_by=created_by)
+        return {"state": rec["state"], "expires_at": rec["expires_at"],
+                "consent_url": cnapp_consent.azure_consent_url(
+                    environment, client_id, self.azure_consent_redirect, rec["state"])}
+
+    def complete_azure_consent(self, state: str, *, tenant: str, admin_consent: str,
+                               error: str = "", workspace_id: str,
+                               created_by: str = "") -> dict:
+        """Turn a consent redirect into a connection rooted at the tenant. The state is used
+        once, for the workspace it was issued to, before it expires; nothing else binds the
+        tenant (hub/cnapp_consent.py)."""
+        import re
+        from hub import cnapp_consent
+        if self.consents is None or self.scopes is None:
+            raise ValueError("Azure onboarding is not enabled on this deployment")
+        rec = self.consents.take(state, workspace_id, provider="azure")
+        if error:
+            code = re.sub(r"[^A-Za-z0-9_]", "", str(error))[:60]
+            raise cnapp_consent.ConsentError(400, f"the administrator did not consent ({code})")
+        if str(admin_consent).strip().lower() != "true":
+            raise cnapp_consent.ConsentError(400, "Microsoft did not report admin consent")
+        if not cnapp_consent.is_tenant_id(tenant):
+            raise cnapp_consent.ConsentError(400, "the redirect's tenant is not a tenant id")
+        tenant = tenant.lower()
+        client_id = self.azure_apps.get(rec["environment"])
+        if not client_id:
+            raise cnapp_consent.ConsentError(400, f"no OverWatch app registration is "
+                                                  f"configured for {rec['environment']}")
+        conn = self.scopes.create_connection(workspace_id, {
+            "provider": "azure", "environment": rec["environment"],
+            "root_scope_kind": "tenant", "root_scope_native_id": tenant,
+            "auth_method": self.azure_auth.get("method") or "federated_credential",
+            "credential_ref": self.azure_auth.get("credential_ref"),
+            "trust_binding": {"tenant_id": tenant, "client_id": client_id},
+            "display_name": f"Azure tenant {tenant}"}, created_by=created_by)
+        self.consents.bind(state, conn["connection_id"])
+        return conn
+
+    def validate_connection(self, connection_id: str, *, workspace_id: Optional[str] = None,
+                            ) -> dict:
+        """Open a session (which asserts the tenant) and make the provider's cheapest read;
+        record what that proved on the connection, as a scan would (``run_scope_job``).
+        KeyError when the caller cannot see it; ValueError when it cannot be validated."""
+        if self.scopes is None or self.scopes.get_connection(
+                self._scoped_ws(workspace_id), connection_id) is None:
+            raise KeyError(connection_id)
+        conn = self.scopes.connection_for_scan(connection_id)
+        if conn["status"] == "disabled":
+            # A success below would mark it active: re-enabling is not validation's call.
+            raise ValueError("the connection is disabled")
+        try:
+            plugin = provider_registry().for_scope(conn["root_scope_uid"])
+        except cnapp_provider.UnknownProvider as e:
+            raise ValueError(str(e)) from None
+        if not callable(getattr(plugin, "probe", None)):
+            raise ValueError(f"validation is not available for {conn['provider']} yet")
+
+        def record(health, detail, status=None):
+            self.scopes.set_connection_health(connection_id, health=health, detail=detail,
+                                              status=status, now=self.clock())
+            return {"connection_id": connection_id, "health": health, "detail": detail,
+                    "status": status or conn["status"]}
+        try:
+            session = self.scope_session_factory(plugin, conn, conn["root_scope_uid"])
+            seen = plugin.probe(session)
+        except cnapp_provider.IdentityMismatch as e:
+            return record("unauthorized", str(e), "denied")
+        except (KeyboardInterrupt, SystemExit):
+            raise
+        except Exception as e:                            # noqa: BLE001
+            cls = plugin.classify_error(e)
+            return record("unauthorized" if cls == "unauthorized" else "degraded",
+                          f"{type(e).__name__}: {e}"[:500])
+        n = len(seen.get("subscriptions") or [])
+        out = record("healthy" if n else "degraded",
+                     f"{n} subscription(s) visible" if n else
+                     "the connection works but sees no subscription; assign Reader at the "
+                     "management group the tenant's subscriptions sit under", "active")
+        return {**out, **seen}
 
     def trigger_scope_scan(self, scope_uid: str, *, requested_by: str = "",
                            workspace_id: Optional[str] = None,

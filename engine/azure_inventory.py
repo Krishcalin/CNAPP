@@ -34,7 +34,11 @@ from typing import Dict, List, Mapping, Optional, Protocol, Tuple
 from engine import cnapp_ref
 from engine.cnapp_collect import Page, ReadDenied, ReadThrottled
 
-_COLUMNS = "id, name, type, location, subscriptionId, resourceGroup, tags, sku, kind, properties"
+#: `identity` is a column of its own in the resources table (a VM's managed identity is
+#: there, not under properties); authorizationresources has fewer columns.
+_COLUMNS = ("id, name, type, location, subscriptionId, resourceGroup, tags, sku, kind, "
+            "identity, properties")
+_AUTHZ_COLUMNS = "id, name, type, subscriptionId, properties"
 
 
 @dataclass(frozen=True)
@@ -43,11 +47,13 @@ class Query:
     types: Tuple[str, ...]          # lower-case ARM resource types
     action: str                     # the RBAC read that lets the identity see them
     noun: str                       # for "No <noun> in scope"
+    table: str = "resources"
 
     @property
     def kql(self) -> str:
         types = ", ".join(f"'{t}'" for t in self.types)
-        return (f"resources | where type in~ ({types}) | project {_COLUMNS} "
+        cols = _AUTHZ_COLUMNS if self.table == "authorizationresources" else _COLUMNS
+        return (f"{self.table} | where type in~ ({types}) | project {cols} "
                 f"| order by id asc")
 
 
@@ -68,11 +74,25 @@ QUERIES: Dict[str, Query] = {q.name: q for q in (
           "Microsoft.ContainerRegistry/registries/read", "container registries"),
     Query("aks", ("microsoft.containerservice/managedclusters",),
           "Microsoft.ContainerService/managedClusters/read", "AKS clusters"),
+    # The access graph (engine/azure_graph.py): workloads, how they are reached, and what
+    # their identities may do.
+    Query("vm", ("microsoft.compute/virtualmachines",),
+          "Microsoft.Compute/virtualMachines/read", "virtual machines"),
+    Query("nic", ("microsoft.network/networkinterfaces",),
+          "Microsoft.Network/networkInterfaces/read", "network interfaces"),
+    Query("vnet", ("microsoft.network/virtualnetworks",),
+          "Microsoft.Network/virtualNetworks/read", "virtual networks"),
+    Query("role_assignments", ("microsoft.authorization/roleassignments",),
+          "Microsoft.Authorization/roleAssignments/read", "role assignments",
+          table="authorizationresources"),
+    Query("role_definitions", ("microsoft.authorization/roledefinitions",),
+          "Microsoft.Authorization/roleDefinitions/read", "role definitions",
+          table="authorizationresources"),
 )}
 
 #: The subscriptions the identity can see. Asked first: see "an invisible scope" above.
 SUBSCRIPTIONS_KQL = ("resourcecontainers | where type =~ 'microsoft.resources/subscriptions' "
-                     "| project subscriptionId, name | order by subscriptionId asc")
+                     "| project subscriptionId, name, properties | order by subscriptionId asc")
 SUBSCRIPTIONS_ACTION = "Microsoft.Resources/subscriptions/read"
 
 #: A listing still paging after this many pages is cut off and recorded as incomplete.
@@ -97,19 +117,22 @@ class Snapshot:
     #: query name -> the RBAC action that was refused, for the coverage ledger.
     denied: Dict[str, str] = field(default_factory=dict)
     subscriptions: List[str] = field(default_factory=list)
+    #: subscription id -> its management groups, nearest first (managementGroupAncestorsChain)
+    ancestors: Dict[str, List[str]] = field(default_factory=dict)
     caveats: List[str] = field(default_factory=list)
     calls: int = 0
 
     def to_dict(self) -> dict:
         return {"scope_uid": self.scope_uid, "rows": self.rows, "gaps": self.gaps,
                 "denied": self.denied, "subscriptions": self.subscriptions,
-                "caveats": self.caveats, "calls": self.calls}
+                "ancestors": self.ancestors, "caveats": self.caveats, "calls": self.calls}
 
     @classmethod
     def from_dict(cls, d: Mapping) -> "Snapshot":
         return cls(scope_uid=d["scope_uid"], rows={k: list(v) for k, v in d["rows"].items()},
                    gaps=dict(d.get("gaps", {})), denied=dict(d.get("denied", {})),
                    subscriptions=list(d.get("subscriptions", [])),
+                   ancestors={k: list(v) for k, v in d.get("ancestors", {}).items()},
                    caveats=list(d.get("caveats", [])), calls=int(d.get("calls", 0)))
 
 
@@ -147,6 +170,11 @@ def collect(source: ResourceGraphSource, scope_uid: str, *,
         subs, why = [], f"listing subscriptions was throttled ({e})"
     snap.subscriptions = sorted({str(r.get("subscriptionId", "")).lower()
                                  for r in subs if r.get("subscriptionId")})
+    for r in subs:
+        chain = ((r.get("properties") or {}).get("managementGroupAncestorsChain") or [])
+        if r.get("subscriptionId"):
+            snap.ancestors[str(r["subscriptionId"]).lower()] = [
+                str(mg.get("name") or "").lower() for mg in chain if mg.get("name")]
     blind = None
     if why:
         blind = f"the visible subscriptions could not be established: {why}"
@@ -188,6 +216,7 @@ class ResourceRecord:
     properties: Mapping
     sku: Mapping
     tags: Mapping
+    identity: Mapping = None
 
 
 def normalize(snap: Snapshot) -> Dict[str, List[ResourceRecord]]:
@@ -201,5 +230,5 @@ def normalize(snap: Snapshot) -> Dict[str, List[ResourceRecord]]:
             location=str(r.get("location") or ""),
             resource_group=str(r.get("resourceGroup") or ""),
             properties=r.get("properties") or {}, sku=r.get("sku") or {},
-            tags=r.get("tags") or {}) for r in rows]
+            tags=r.get("tags") or {}, identity=r.get("identity") or {}) for r in rows]
     return out
