@@ -543,7 +543,7 @@ Carried forward to K8s P0, because pagination would break every recorded fixture
 | Azure 1 | Resource Graph inventory through the official SDK; the first 15 checks; the client factory and rate limiter | Done (below) |
 | Azure 2 | The hub scans an Azure connection: scan jobs for non-AWS scopes, the session factory, a tenant-match check on every token, results stored per scope | Done (below) |
 | Azure 3 | Onboarding: the consent flow with its `state` nonce, Bicep/Terraform modules, the federated credential via AWS outbound federation (after the §13 spike) | |
-| Azure 4 | Microsoft Graph collection and Entra posture checks | |
+| Azure 4 | Microsoft Graph collection and Entra posture checks | Done (below) |
 | Azure 5 | The RBAC graph with management-group inheritance, `azure_effperm` on `cnapp_access`, exposure v1 on `cnapp_exposure`, toxic path #1 | |
 | K8s 1 | `k8s_core` / `k8s_source`: tri-state reads, a coverage ledger, pagination, cluster-UID ids | |
 | K8s 2 | The generic connector, the KSPM port and the CIS Kubernetes 2.1.0 crosswalk | |
@@ -574,6 +574,14 @@ Carried forward to K8s P0, because pagination would break every recorded fixture
   - A test opened an Azure session with a real credential and reached Entra ID for a token. So the suite now refuses every lookup and connection outside loopback (`tests/conftest.py`, through the egress replay); a test that ever needs the network has to be marked `allow_network`.
   - The demo purge did not cover `scope_jobs`, and its coverage test only looked one level down from accounts and workspaces. Both now reach the v27 scope tables.
 - **Not yet:** a scan schedule for scopes (scans are on demand), and onboarding (Azure slice 3).
+
+**Progress: Azure slice 4** (branch `feat/phase1-azure-4`, built on slice 2). Entra ID, read through Microsoft Graph.
+
+- **Through azure-core, not msgraph-sdk** (a note on D15): the Graph SDKs are asynchronous only and bring a second HTTP stack. `providers/azure_client.GraphSource` uses azure-core's pipeline, already pinned. It is pinned to the environment's Graph host (US Government may choose the DoD host, from the registry only), asks for a token for that host, and refuses a next-page link on any other host. The egress replay shows a US Government read reaches `graph.microsoft.us` and nothing else.
+- **The collector** (`engine/azure_directory.py`): seven Graph reads plus the permissions granted on Microsoft Graph itself, which need its service principal first. A refused permission, a throttle, a feature the tenant's licence lacks (`ReadUnavailable`, new in `cnapp_collect`) and a cut-off listing are each a named gap. The directory is read once per tenant, on a connection's root scope, so subscriptions under a management group do not repeat the tenant's findings.
+- **Nine Entra checks** (`engine/azure_entra.py`, `AZ-ENT-01`..`09`): MFA enforced by security defaults or an enforced Conditional Access policy (report-only does not count); more than four Global Administrators; a guest or service principal as Global Administrator; users can register applications; anyone can invite guests; guests see the directory as members do; a client secret valid for more than a year; a service principal with a Graph permission that can make it Global Administrator; an administrator with no MFA method registered. Their permissions are read-only Graph application permissions, which `aws_checkdef`'s Azure grammar now accepts (`*.Read.*`; `ReadWrite` is refused).
+- **Found on the way:** a check that decides for itself it is not evaluated (MFA, when security defaults are off and Conditional Access is unreadable) was not reaching the coverage ledger, so coverage would have read fuller than it was. It does now, for every Entra check.
+- **Not yet:** Privileged Identity Management eligible assignments (the Global Administrator count says so), sign-in and risk signals, and the Entra edges of the attack-path graph (Azure slice 5).
 
 ### Phase 2 · GCP + cross-cloud (≈64 ew, months 8–12)
 

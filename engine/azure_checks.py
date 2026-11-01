@@ -28,7 +28,8 @@ from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Mapping, Optional, Tuple
 
 from engine import aws_checkdef as D
-from engine import aws_perm_ledger
+from engine import aws_perm_ledger, azure_entra
+from engine.azure_directory import DirectorySnapshot
 from engine.azure_inventory import QUERIES, ResourceRecord, Snapshot, normalize
 
 _PUBLIC_DATA = {"PCI-DSS": "1.3.1", "HIPAA": "164.312(a)(1)", "SOC2": "CC6.1", "NIST": "AC-3"}
@@ -422,15 +423,22 @@ class AzureResult:
 _SEV_ORDER = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
 
 
+def _def_of(cid: str) -> D.CheckDef:
+    """A resource check's or an Entra check's declaration."""
+    return DEFS.get(cid) or azure_entra.DEFS[cid]
+
+
 @dataclass
 class AzureScan:
     """A run Azure scan, in the shape ``hub/cnapp_service.serialize_scanner`` reads.
-    ``account`` is the scope uid; Azure has no attack-path graph yet (a later slice)."""
+    ``account`` is the scope uid; Azure has no attack-path graph yet (a later slice).
+    ``directory`` is the Entra snapshot, read only on a connection's root scope."""
     account: str
     region: str
     results: List[AzureResult]
     _coverage: aws_perm_ledger.CoverageManifest
     snapshot: Snapshot
+    directory: Optional[DirectorySnapshot] = None
     graph: Optional[object] = None
     _perm_ledger: Optional[object] = None
     attack_paths: Tuple = ()
@@ -443,7 +451,7 @@ class AzureScan:
                 continue
             e = seen.get(r.check_id)
             if e is None:
-                d = DEFS[r.check_id]
+                d = _def_of(r.check_id)
                 e = seen[r.check_id] = {
                     "check_id": r.check_id, "section": r.section, "severity": r.severity,
                     "status": r.status, "compliance": dict(d.compliance),
@@ -459,7 +467,7 @@ class AzureScan:
 
 
 def _result(status, cid, resource, message) -> AzureResult:
-    d = DEFS[cid]
+    d = _def_of(cid)
     if status == "FAIL":
         return AzureResult(status, cid, d.section, resource, message, d.severity,
                            dict(d.compliance), d.remediation)
@@ -469,8 +477,11 @@ def _result(status, cid, resource, message) -> AzureResult:
     return AzureResult(status, cid, d.section, resource, message)
 
 
-def evaluate(snap: Snapshot, *, environment: str = "public") -> AzureScan:
-    """Every check over ``snap``. A check whose query has a gap is NOT EVALUATED."""
+def evaluate(snap: Snapshot, *, environment: str = "public",
+             directory: Optional[DirectorySnapshot] = None) -> AzureScan:
+    """Every resource check over ``snap``, and every Entra check over ``directory`` when
+    there is one. A check whose read has a gap is NOT EVALUATED, and the coverage ledger
+    names the refused permission where there is one."""
     inv = normalize(snap)
     cov = aws_perm_ledger.CoverageManifest(
         enumerated=sorted(q for q in snap.rows if q not in snap.gaps),
@@ -494,5 +505,18 @@ def evaluate(snap: Snapshot, *, environment: str = "public") -> AzureScan:
         for rec in records:
             status, message = check(rec)
             results.append(_result(status, cid, rec.id, f"{message} | {rec.name}"))
+    if directory is not None:
+        rows, not_evaluated, denied = azure_entra.evaluate(directory)
+        for cid, why in not_evaluated.items():
+            if cid in denied:
+                cov.note_denied(cid, denied[cid])
+            else:
+                cov.not_evaluated[cid] = why
+        for name, why in sorted(directory.gaps.items()):
+            cov.not_enumerable[f"directory:{name}"] = directory.denied.get(name, why)
+        cov.enumerated = sorted(set(cov.enumerated) | {
+            f"directory:{n}" for n in directory.rows if n not in directory.gaps})
+        results += [_result(status, cid, resource, message)
+                    for status, cid, resource, message in rows]
     return AzureScan(account=snap.scope_uid, region=environment, results=results,
-                     _coverage=cov, snapshot=snap)
+                     _coverage=cov, snapshot=snap, directory=directory)

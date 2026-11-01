@@ -181,7 +181,11 @@ Azure China and Alibaba China come only on customer demand.
     a lapsed one, so a dead worker no longer strands an account.
   - **No test may reach the network.** `tests/conftest.py` refuses every non-loopback lookup and
     connection. Use the fakes; never a real credential.
-- **Next:** Azure slice 3 (onboarding) or Azure slice 4 (Entra through Microsoft Graph).
+  - **Azure slice 4:** done, on branch `feat/phase1-azure-4` (built on slice 2). Entra ID through
+    Microsoft Graph: `providers/azure_client.GraphSource` (azure-core's pipeline, not msgraph-sdk; see
+    the D15 note), `engine/azure_directory.py` (the collector) and `engine/azure_entra.py` (nine
+    `AZ-ENT-` checks). The directory is read on a connection's root scope only.
+- **Next:** Azure slice 3 (onboarding) or Azure slice 5 (the RBAC graph and attack paths).
 - **Decision #4 (D16):** one hub serves commercial, US Gov and China tenants. Sovereignty is per
   connection, so never build a client, cache a token or read an SDK default in a way that assumes the
   hub belongs to one partition.

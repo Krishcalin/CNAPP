@@ -609,6 +609,16 @@ surface, and that widening has to be fenced in the same commit that permits it.
 - **No new file in the socket allowlist.** SDK egress is fenced by the confinement
   rules above, not by `EGRESS_ALLOWLIST`, which stays pinned at four.
 
+**Microsoft Graph goes through azure-core, not msgraph-sdk** (Phase 1, Azure slice 4).
+The table above admits `msgraph`, but the Graph SDKs (`msgraph-sdk`, `msgraph-core`) are
+asynchronous only and bring kiota and httpx, a second HTTP stack, with them. Graph is
+reached instead through azure-core's own pipeline (`PipelineClient` with its retry and
+bearer-token policies): the official Azure SDK's transport, already pinned for Resource
+Graph. Every rule above still holds. The client is built only in
+`providers/azure_client.py`, it is pinned to the environment's Graph host from
+`engine/cnapp_endpoints`, and a next-page link that points at any other host is refused
+rather than followed, because the token would go with it.
+
 
 ## D16 · Hub topology: one hub per sovereign partition, or one for all? — **TAKEN: ONE HUB SERVES COMMERCIAL, US GOV AND CHINA TENANTS**
 

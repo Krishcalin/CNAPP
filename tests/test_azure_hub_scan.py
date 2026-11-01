@@ -97,6 +97,20 @@ def test_an_incomplete_scan_completes_but_says_the_connection_is_degraded():
     assert "not evaluated" in c["health_detail"]
 
 
+def test_a_root_scope_scan_serves_entra_findings_too():
+    def with_directory(plugin, conn, scope_uid):
+        return azure_plugin.AzureSession(
+            conn["environment"], scope_uid, F.FakeResourceGraph(F.exposed_estate()),
+            directory=F.FakeGraph(F.entra_estate()), tenant_id=F.TENANT)
+    svc, client, cid = _hub(with_directory)
+    a = client("ws-a")
+    a.post(f"/scopes/{SCOPE}/scans")
+    (job,) = cnapp_worker.drain_once(svc)
+    findings = {f["check_id"] for f in a.get(f"/scopes/{SCOPE}/findings").json()["findings"]}
+    assert job["status"] == "done" and {"AZ-ENT-01", "AZ-ENT-08"} <= findings
+    assert _conn(svc, cid)["health"] == "healthy"
+
+
 # ── what a failure does to the connection ────────────────────────────────────
 def _failing(exc):
     def factory(plugin, conn, scope_uid):

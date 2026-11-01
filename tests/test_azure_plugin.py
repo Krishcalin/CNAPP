@@ -14,7 +14,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 
 import _fake_azure as F                                                  # noqa: E402
 from _plugin_conformance import Outcome, violations                      # noqa: E402
-from engine import azure_inventory                                       # noqa: E402
+from engine import azure_directory, azure_inventory                       # noqa: E402
 from engine.cnapp_provider import ScanRequest                            # noqa: E402
 from providers import azure_plugin                                       # noqa: E402
 
@@ -23,22 +23,30 @@ class AzureHarness:
     name = "azure/exposed"
 
     def scan(self, *, deny=False, paged=False) -> Outcome:
-        rg = F.FakeResourceGraph(F.exposed_estate(), deny_all=deny, page_size=1 if paged else 0)
-        session = azure_plugin.AzureSession("public", F.SCOPE, rg)
+        size = 1 if paged else 0
+        rg = F.FakeResourceGraph(F.exposed_estate(), deny_all=deny, page_size=size)
+        graph = F.FakeGraph(F.entra_estate(), deny_all=deny, page_size=size)
+        session = azure_plugin.AzureSession("public", F.SCOPE, rg, directory=graph,
+                                            tenant_id=F.TENANT)
         sc = azure_plugin.PROVIDER.scan(session, ScanRequest(scope_uid=F.SCOPE))
         return Outcome(rows=frozenset((r.check_id, r.resource, r.status) for r in sc.results),
-                       calls=tuple(rg.calls), coverage_complete=sc._coverage.complete,
-                       pages_split=rg.split)
+                       calls=tuple(rg.calls) + tuple(f"graph:{c}" for c in graph.calls),
+                       coverage_complete=sc._coverage.complete,
+                       pages_split=rg.split + graph.split)
 
     def is_read(self, call: str) -> bool:
-        # Every Resource Graph query is a read (Microsoft.ResourceGraph/resources/read).
+        # Every Resource Graph query is a read (Microsoft.ResourceGraph/resources/read), and
+        # every Graph call here is a GET under a .Read. permission.
+        if call.startswith("graph:"):
+            return call[6:] in azure_directory.QUERIES or call[6:] == azure_directory.GRANTS
         return call == "subscriptions" or call in azure_inventory.QUERIES
 
 
 def test_the_azure_plugin_passes_the_conformance_suite():
     h = AzureHarness()
     assert violations(h) == {}
-    assert h.scan(paged=True).pages_split == len(azure_inventory.QUERIES)
+    assert h.scan(paged=True).pages_split >= len(azure_inventory.QUERIES) + 1
+    assert any(c.startswith("AZ-ENT-") for c, _r, _s in h.scan().rows)
     assert any(st == "PASS" for _c, _r, st in h.scan().rows), "nothing to lose under denial"
 
 
@@ -107,3 +115,18 @@ def test_a_token_for_another_tenant_stops_the_session():
 def test_errors_are_classified_without_importing_the_sdk(exc_name, want):
     exc = type(exc_name, (Exception,), {})()
     assert azure_plugin.PROVIDER.classify_error(exc) == want
+
+
+def test_the_directory_is_read_on_the_root_scope_only():
+    """Entra belongs to the tenant: a subscription under a management-group connection is
+    scanned for its resources, without repeating the tenant's Entra findings."""
+    pytest.importorskip("azure.identity")
+    from providers import azure_client
+    conn = dict(_CONN, root_scope_uid="azure.mg.contoso-prod",
+                trust_binding=dict(_CONN["trust_binding"], graph_host="dod-graph.microsoft.us"))
+    root = azure_plugin.open_session(conn, lambda r: "s", credential=F.FakeCredential(TENANT))
+    child = azure_plugin.open_session(conn, lambda r: "s", credential=F.FakeCredential(TENANT),
+                                      scope_uid=F.SCOPE)
+    assert isinstance(root.directory, azure_client.GraphSource)
+    assert root.directory.host == "dod-graph.microsoft.us" and root.tenant_id == TENANT
+    assert child.directory is None

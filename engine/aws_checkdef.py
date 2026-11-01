@@ -86,16 +86,23 @@ def _aws_perm(action: str) -> Optional[str]:
 
 
 _AZURE_ACTION = re.compile(r"^Microsoft\.[A-Za-z]+(/[A-Za-z0-9.\-]+)+/read$")
+#: A Microsoft Graph application permission that only reads: ``Policy.Read.All``,
+#: ``RoleManagement.Read.Directory``. ``ReadWrite`` (and anything else) is refused.
+_GRAPH_READ = re.compile(r"^[A-Z][A-Za-z]+\.Read(\.[A-Z][A-Za-z]+)?$")
 
 
 def _azure_perm(action: str) -> Optional[str]:
-    # Control-plane Actions only. listKeys/action (and every other /action) returns
-    # credentials or performs work; DataActions are granted to a separate opt-in identity
-    # (the sampler / layer-pull apps), never declared by a posture check.
+    # Control-plane Actions only, or a read-only Microsoft Graph application permission
+    # (the Entra checks). listKeys/action (and every other /action) returns credentials
+    # or performs work; DataActions are granted to a separate opt-in identity (the
+    # sampler / layer-pull apps), never declared by a posture check.
+    if _GRAPH_READ.match(action):
+        return None
     if "/action" in action.lower() or "listkeys" in action.lower():
         return "an Azure /action (listKeys and the like) is not a read of configuration"
     if not _AZURE_ACTION.match(action):
-        return "not an Azure control-plane read Action (Microsoft.<RP>/<type>/read)"
+        return ("neither an Azure control-plane read Action (Microsoft.<RP>/<type>/read) "
+                "nor a read-only Microsoft Graph permission (<Area>.Read.<Scope>)")
     return None
 
 

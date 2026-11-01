@@ -11,16 +11,18 @@ The SDK is imported only inside ``open_session``. The hub builds its provider re
 first use, so an install without the Azure SDK still scans AWS; it fails only when asked
 to open an Azure session, and says why.
 
-What this slice does not do yet: the hub cannot queue an Azure scan (scan jobs are keyed
-to AWS accounts), onboarding has no consent flow or tenant-match check, and there is no
-Entra (Microsoft Graph) collection or attack-path graph. Each is a later Azure slice.
+ENTRA IS READ ONCE PER TENANT. The directory (``engine/azure_directory``, through
+Microsoft Graph) belongs to the tenant, not to a subscription, so it is read only when the
+scope being scanned is the connection's ROOT scope. A subscription discovered under a
+management-group connection is scanned for its resources alone; scanning each one would
+repeat the tenant's Entra findings once per subscription.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping, Optional
 
-from engine import azure_checks, azure_inventory
+from engine import azure_checks, azure_directory, azure_inventory
 from engine.cnapp_provider import IdentityMismatch, ScanRequest
 
 
@@ -29,6 +31,9 @@ class AzureSession:
     environment: str
     scope_uid: str
     resource_graph: azure_inventory.ResourceGraphSource
+    #: Microsoft Graph, on a connection's root scope only (see the module docstring).
+    directory: Optional[azure_directory.GraphSource] = None
+    tenant_id: str = ""
 
 
 def open_session(connection: Mapping[str, Any], secret_reader: Callable[[str], str], *,
@@ -55,16 +60,21 @@ def open_session(connection: Mapping[str, Any], secret_reader: Callable[[str], s
             f"the credential was issued a token for tenant {issued_for or '(none)'}, not the "
             f"connection's tenant {tenant}; refusing to scan")
     scope_uid = scope_uid or connection["root_scope_uid"]
+    directory = None
+    if scope_uid == connection["root_scope_uid"]:
+        directory = azure_client.GraphSource(cred, env, graph_host=trust.get("graph_host"))
     return AzureSession(environment=env, scope_uid=scope_uid,
                         resource_graph=azure_client.ResourceGraphSource(
-                            cred, env, scope_uid, bucket=bucket))
+                            cred, env, scope_uid, bucket=bucket),
+                        directory=directory, tenant_id=tenant)
 
 
 class AzureProvider:
     name = "azure"
     #: The engine/cnapp_endpoints roles this plugin calls, which NETWORK.md reports as
-    #: "Called today". Microsoft Graph (the directory role) arrives with its collector.
-    endpoint_roles = ("token", "inventory")
+    #: "Called today": Entra for tokens, Resource Manager for Resource Graph, and
+    #: Microsoft Graph for the directory.
+    endpoint_roles = ("token", "inventory", "directory")
 
     def open_session(self, connection, secret_reader, **kwargs) -> AzureSession:
         return open_session(connection, secret_reader, **kwargs)
@@ -80,7 +90,10 @@ class AzureProvider:
 
     def scan(self, session: AzureSession, request: ScanRequest) -> azure_checks.AzureScan:
         snap = azure_inventory.collect(session.resource_graph, request.scope_uid)
-        return azure_checks.evaluate(snap, environment=session.environment)
+        directory = (azure_directory.collect(session.directory, session.tenant_id)
+                     if session.directory is not None else None)
+        return azure_checks.evaluate(snap, environment=session.environment,
+                                     directory=directory)
 
 
 PROVIDER = AzureProvider()

@@ -22,7 +22,15 @@ WHAT IT PINS, AND WHY EACH ONE
     at most ``RETRIES`` times before the collector records the query as throttled.
 
 Errors leave as ``engine/cnapp_collect`` outcomes: a refusal is ``ReadDenied``, a 429 is
-``ReadThrottled``, and anything else (a failed token request included) propagates.
+``ReadThrottled``, a licence the tenant lacks is ``ReadUnavailable``, and anything else (a
+failed token request included) propagates.
+
+MICROSOFT GRAPH THROUGH azure-core, NOT msgraph-sdk. Graph is reached through azure-core's
+own HTTP pipeline (``GraphSource``): the official Azure SDK's transport, already pinned,
+with its retry and bearer-token policies. The Graph SDKs (msgraph-sdk, msgraph-core) are
+asynchronous only and bring kiota and httpx with them; the collectors here are
+synchronous, and a second HTTP stack would be a second egress surface for no gain. Same
+D15 confinement: this file is still the only place an Azure client is built.
 """
 from __future__ import annotations
 
@@ -30,17 +38,20 @@ import base64
 import json
 from dataclasses import dataclass
 from typing import Callable, Optional, Sequence
-from urllib.parse import urlparse
+from urllib.parse import quote, urlencode, urlparse
 
-from azure.core import AzureClouds
+from azure.core import AzureClouds, PipelineClient
 from azure.core.exceptions import HttpResponseError
+from azure.core.pipeline.policies import (BearerTokenCredentialPolicy, HeadersPolicy,
+                                          RetryPolicy, UserAgentPolicy)
+from azure.core.rest import HttpRequest
 from azure.identity import CertificateCredential, ClientAssertionCredential, ClientSecretCredential
 from azure.mgmt.core.tools import get_arm_endpoints
 from azure.mgmt.resourcegraph import ResourceGraphClient
 from azure.mgmt.resourcegraph.models import QueryRequest, QueryRequestOptions
 
 from engine import cnapp_endpoints, cnapp_ref
-from engine.cnapp_collect import Page, ReadDenied, ReadThrottled
+from engine.cnapp_collect import Page, ReadDenied, ReadThrottled, ReadUnavailable
 from engine.cnapp_ratelimit import TokenBucket
 
 #: The connection environment -> the SDK's own cloud, from which it derives its endpoints.
@@ -175,3 +186,79 @@ class ResourceGraphSource:
                         or "").lower() == "true"
         return Page(rows=list(resp.data or []), next_token=resp.skip_token or None,
                     truncated=truncated)
+
+
+# ── Microsoft Graph ──────────────────────────────────────────────────────────
+GRAPH_VERSION = "v1.0"
+#: Graph throttles per application per tenant, far above what a posture read needs; the
+#: bucket keeps a burst of directory pages polite rather than racing the limit.
+GRAPH_BURST, GRAPH_RATE = 20, 10.0
+#: A Graph error that no grant fixes: the tenant's licence does not include the feature.
+_UNLICENSED_CODES = {"Authentication_RequestFromNonPremiumTenantOrB2CTenant"}
+
+
+def _graph_error(status: int, body) -> Exception:
+    err = (body or {}).get("error") if isinstance(body, dict) else None
+    code = str((err or {}).get("code") or "")
+    message = str((err or {}).get("message") or "")
+    if status == 429 or code == "TooManyRequests":
+        return ReadThrottled(code or "429")
+    if code in _UNLICENSED_CODES or "premium" in message.lower() or \
+            "licen" in message.lower():
+        return ReadUnavailable(f"the tenant's licence does not include this ({code or status})")
+    if status in (401, 403):
+        return ReadDenied("", code or str(status))
+    if status == 404:
+        return ReadUnavailable(f"Graph has no such resource for this tenant ({code or 404})")
+    return HttpResponseError(message=f"Graph returned HTTP {status} ({code})")
+
+
+class GraphSource:
+    """``engine/azure_directory.GraphSource`` over azure-core's pipeline, pinned to one
+    environment's Graph host.
+
+    ``graph_host`` picks among the environment's directory hosts (US Government has two:
+    GCC High and DoD); anything not in the registry is refused. A ``@odata.nextLink`` that
+    points at another host is refused rather than followed: the token would go with it."""
+
+    def __init__(self, cred, environment: str, *, graph_host: Optional[str] = None,
+                 bucket: Optional[TokenBucket] = None, transport=None):
+        env = _environment(environment)
+        host = graph_host or env.directory[0]
+        if host not in env.directory:
+            raise AzureClientError(f"{host!r} is not a Graph host of the {environment} "
+                                   f"environment ({list(env.directory)})")
+        self.host = host
+        self.base_url = f"https://{host}/{GRAPH_VERSION}"
+        policies = [HeadersPolicy(), UserAgentPolicy(sdk_moniker="overwatch"),
+                    RetryPolicy(retry_total=RETRIES),
+                    BearerTokenCredentialPolicy(cred, f"https://{host}/.default")]
+        kwargs = {"transport": transport} if transport is not None else {}
+        self._client = PipelineClient(base_url=self.base_url, policies=policies, **kwargs)
+        self._bucket = bucket or TokenBucket(GRAPH_BURST, GRAPH_RATE)
+
+    def get(self, path: str, params=None, next_link: Optional[str] = None,
+            single: bool = False) -> Page:
+        self._bucket.acquire()
+        if next_link:
+            if urlparse(next_link).hostname != self.host:
+                raise AzureClientError(f"Graph returned a next page on another host; "
+                                       f"refusing to send the token to it")
+            url = next_link
+        else:
+            # OData options keep their $ and quotes; spaces travel as %20, as Graph documents.
+            query = urlencode(dict(params), quote_via=quote, safe="$',") if params else ""
+            url = self.base_url + path + ("?" + query if query else "")
+        resp = self._client.send_request(HttpRequest("GET", url))
+        try:
+            body = resp.json()
+        except ValueError:
+            body = None
+        if resp.status_code >= 400:
+            raise _graph_error(resp.status_code, body)
+        body = body or {}
+        if single:
+            return Page(rows=[body])
+        return Page(rows=list(body.get("value") or []),
+                    next_token=body.get("@odata.nextLink") or None)
+

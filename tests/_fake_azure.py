@@ -150,3 +150,115 @@ class FakeCredential:
         self.scopes += list(scopes)
         body = base64.urlsafe_b64encode(json.dumps({"tid": self.tid}).encode()).decode()
         return types.SimpleNamespace(token=f"e30.{body.rstrip('=')}.unsigned", expires_on=0)
+
+
+# ── Microsoft Graph ──────────────────────────────────────────────────────────
+from engine import azure_directory as _D                                 # noqa: E402
+from engine.cnapp_collect import ReadUnavailable                         # noqa: E402
+
+TENANT = "0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
+_BY_PATH = {q.path: name for name, q in _D.QUERIES.items()}
+
+
+class FakeGraph:
+    """``engine/azure_directory.GraphSource`` from a scripted directory: query name ->
+    rows (a one-element list for the single-object policies). Only the paths the module
+    asks for are known; ``unavailable`` names reads the tenant's licence does not cover."""
+
+    def __init__(self, estate=None, *, deny=(), deny_all=False, unavailable=(),
+                 throttle=(), page_size=0):
+        self.estate = {k: list(v) for k, v in (estate or {}).items()}
+        self.deny, self.deny_all = set(deny), deny_all
+        self.unavailable, self.throttle = set(unavailable), set(throttle)
+        self.page_size = page_size
+        self.calls: List[str] = []
+        self.split = 0
+
+    def get(self, path, params=None, next_link=None, single=False):
+        if next_link:
+            _, name, start = next_link.split(":")
+            start = int(start)
+        else:
+            name = _BY_PATH.get(path)
+            if name is None and path.startswith("/servicePrincipals/") \
+                    and path.endswith("/appRoleAssignedTo"):
+                name = _D.GRANTS
+            if name is None:
+                raise AssertionError(f"the fake does not know this Graph path: {path!r}")
+            start = 0
+        self.calls.append(name)
+        if self.deny_all or name in self.deny:
+            raise ReadDenied("", "Authorization_RequestDenied")
+        if name in self.unavailable:
+            raise ReadUnavailable("the tenant's licence does not include this (scripted)")
+        if name in self.throttle:
+            raise ReadThrottled("scripted")
+        rows = self.estate.get(name, [])
+        if single:
+            return Page(rows=rows[:1] or [{}])
+        if not self.page_size or len(rows) <= self.page_size:
+            return Page(rows=list(rows))
+        end = start + self.page_size
+        if start == 0:
+            self.split += 1
+        return Page(rows=rows[start:end],
+                    next_token=f"fake-next:{name}:{end}" if end < len(rows) else None)
+
+
+def _ga(pid, odata="user", upn=None, name=None):
+    return {"id": f"ra-{pid}", "principalId": pid, "roleDefinitionId": _D.GLOBAL_ADMIN,
+            "directoryScopeId": "/", "principal": {
+                "@odata.type": f"#microsoft.graph.{odata}", "id": pid,
+                "displayName": name or pid, "userPrincipalName": upn}}
+
+
+_GRAPH_ROLES = [{"id": "role-rmrw", "value": "RoleManagement.ReadWrite.Directory"},
+                {"id": "role-read", "value": "Directory.Read.All"}]
+
+
+def entra_estate():
+    """A tenant that fails every Entra check."""
+    return {
+        "security_defaults": [{"isEnabled": False}],
+        "authorization_policy": [{
+            "allowInvitesFrom": "everyone",
+            "guestUserRoleId": "a0b1b346-4d3e-4e8b-98f8-753987be4970",
+            "defaultUserRolePermissions": {"allowedToCreateApps": True}}],
+        "conditional_access": [{"displayName": "mfa (report only)",
+                                "state": "enabledForReportingButNotEnforced",
+                                "conditions": {"users": {"includeUsers": ["All"]},
+                                               "applications": {"includeApplications": ["All"]}},
+                                "grantControls": {"builtInControls": ["mfa"]}}],
+        "role_assignments": [_ga(f"user-{i}", upn=f"admin{i}@contoso.com") for i in range(4)]
+        + [_ga("sp-ci", odata="servicePrincipal", name="ci-deployer"),
+           _ga("guest-1", upn="vendor_fabrikam.com#EXT#@contoso.onmicrosoft.com")],
+        "applications": [{"id": "app-1", "appId": "appid-1", "displayName": "legacy-sync",
+                          "passwordCredentials": [{
+                              "keyId": "k1", "displayName": "forever",
+                              "startDateTime": "2025-01-01T00:00:00Z",
+                              "endDateTime": "2027-01-01T00:00:00Z"}]}],
+        "graph_sp": [{"id": "graph-sp", "appId": _D.GRAPH_APP_ID, "appRoles": _GRAPH_ROLES}],
+        _D.GRANTS: [{"id": "g1", "appRoleId": "role-rmrw", "principalId": "sp-ci",
+                     "principalDisplayName": "ci-deployer", "principalType": "ServicePrincipal"},
+                    {"id": "g2", "appRoleId": "role-read", "principalId": "sp-reader",
+                     "principalDisplayName": "reader", "principalType": "ServicePrincipal"}],
+        "registration": [{"id": "u-admin", "userPrincipalName": "admin0@contoso.com",
+                          "isAdmin": True, "isMfaRegistered": False},
+                         {"id": "u-user", "userPrincipalName": "user@contoso.com",
+                          "isAdmin": False, "isMfaRegistered": False}],
+    }
+
+
+def good_entra_estate():
+    """A tenant that passes every Entra check."""
+    e = entra_estate()
+    e["security_defaults"] = [{"isEnabled": True}]
+    e["authorization_policy"] = [{"allowInvitesFrom": "adminsAndGuestInviters",
+                                  "guestUserRoleId": "10dae51f-b6af-4016-8d66-8c2a99b929b3",
+                                  "defaultUserRolePermissions": {"allowedToCreateApps": False}}]
+    e["role_assignments"] = [_ga("user-0", upn="admin0@contoso.com"),
+                             _ga("user-1", upn="admin1@contoso.com")]
+    e["applications"][0]["passwordCredentials"][0]["endDateTime"] = "2025-06-01T00:00:00Z"
+    e[_D.GRANTS] = [e[_D.GRANTS][1]]
+    e["registration"][0]["isMfaRegistered"] = True
+    return e

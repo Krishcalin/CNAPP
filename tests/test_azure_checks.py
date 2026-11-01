@@ -124,7 +124,9 @@ def test_every_check_finds_its_fail_and_pass_in_the_exposed_estate():
 
 
 def test_the_declarations_are_azure_checks_and_never_reach_an_aws_projection():
-    assert set(C.DEFS) == set(C.CHECKS) == set(D.for_provider("azure"))
+    from engine import azure_entra
+    assert set(C.DEFS) == set(C.CHECKS)
+    assert set(C.DEFS) | set(azure_entra.DEFS) == set(D.for_provider("azure"))
     assert all(d.provider == "azure" and d.id.startswith("AZ-") for d in C.DEFS.values())
     assert not set(C.DEFS) & set(D.for_provider("aws"))
     assert not set(C.DEFS) & set(D.severities())
