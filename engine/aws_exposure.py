@@ -30,6 +30,8 @@ from __future__ import annotations
 
 from typing import Dict, List, Optional, Tuple, Set
 
+from engine import cnapp_exposure
+
 Port = Tuple[str, int, int]   # (proto, from_port, to_port)
 
 # Well-known sensitive service ports (raise finding severity when internet-exposed)
@@ -260,35 +262,57 @@ def nacl_permits_service(nacl: Optional[dict], proto: str, family: str,
 
 
 # ─── the 4-gate AND ──────────────────────────────────────────────────────────
+def exposure_gates(eni: dict, route_table: Optional[dict], nacl: Optional[dict],
+                   sg_ip_permissions: List[dict], family: str
+                   ) -> List[cnapp_exposure.Gate]:
+    """The four AWS gates for one address family, as provider-neutral gates (F10).
+
+    Gate 4 reports, per protocol, the inbound port intervals the NACL allows — and none
+    at all for a protocol whose outbound ephemeral return window is not fully allowed,
+    because a stateless NACL that drops the replies blocks the service. Only tcp/udp
+    appear, so an ICMP opening carries no service port, as before."""
+    O, C = cnapp_exposure.OPEN, cnapp_exposure.CLOSED
+    # Stop at the first CLOSED gate: most ENIs in an estate are private, and evaluating
+    # the route, the SG and both NACL protocols for each of them would be work whose
+    # answer is already known. The verdict and its blocking gate are the same either way.
+    if family == "ipv4":
+        entry = eni.get("ipv4_public") in ("auto", "eip")
+    else:
+        entry = bool(eni.get("ipv6_public"))
+    gates = [cnapp_exposure.Gate("public_entry", O if entry else C)]
+    if not entry:
+        return gates
+    route = has_igw_default_route(route_table, family)
+    gates.append(cnapp_exposure.Gate("igw_default_route", O if route else C))
+    if not route:
+        return gates
+    pub = sg_public_ports(sg_ip_permissions, family)
+    gates.append(cnapp_exposure.Gate("security_group", O if pub else C,
+                                     ports=tuple(sorted(pub))))
+    if not pub:
+        return gates
+    allows = {proto: nacl_permits_service(nacl, proto, family, 0, 65535)
+              for proto in ("tcp", "udp")}
+    gates.append(cnapp_exposure.Gate("stateless_nacl", O, allows=allows))
+    return gates
+
+
 def compute_exposure(eni: dict, route_table: Optional[dict], nacl: Optional[dict],
                      sg_ip_permissions: List[dict]) -> Dict[str, Set[Port]]:
     """Return ``{family: {(proto, from, to), …}}`` of internet-reachable ports for
     an ENI, per address family, as the AND of all four gates. Empty dict == not
     exposed. ``eni`` carries ``ipv4_public`` (None|'auto'|'eip') and ``ipv6_public``
-    (bool); managed ENIs (nat/lb/endpoint) should be filtered by the caller."""
+    (bool); managed ENIs (nat/lb/endpoint) should be filtered by the caller.
+
+    The AND itself is cnapp_exposure.evaluate, shared with every other cloud; the gates
+    are ``exposure_gates``. tests/test_cnapp_exposure.py keeps the pre-F10 algorithm and
+    checks the two agree on randomised networks."""
     result: Dict[str, Set[Port]] = {}
     for family in ("ipv4", "ipv6"):
-        # Gate 1 — public entry point
-        if family == "ipv4" and eni.get("ipv4_public") not in ("auto", "eip"):
-            continue
-        if family == "ipv6" and not eni.get("ipv6_public"):
-            continue
-        # Gate 2 — active IGW default route
-        if not has_igw_default_route(route_table, family):
-            continue
-        # Gate 3 — SG opens ports to the internet
-        pub = sg_public_ports(sg_ip_permissions, family)
-        if not pub:
-            continue
-        # Gate 4 — stateless NACL allows inbound service + outbound ephemeral return
-        exposed: Set[Port] = set()
-        for (proto, lo, hi) in pub:
-            if proto not in ("tcp", "udp"):
-                continue                         # ICMP/other opens no service port
-            for (a, b) in nacl_permits_service(nacl, proto, family, lo, hi):
-                exposed.add((proto, a, b))
-        if exposed:
-            result[family] = exposed
+        v = cnapp_exposure.evaluate(
+            exposure_gates(eni, route_table, nacl, sg_ip_permissions, family))
+        if v.reachable and v.ports:
+            result[family] = set(v.ports)
     return result
 
 

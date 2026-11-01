@@ -430,7 +430,28 @@ Carried forward to K8s P0, because pagination would break every recorded fixture
 - **F7, the neutral finding (done).** `engine/cnapp_finding.py`.
   - `v1_row` defines the legacy row once, and `serialize_scanner` now uses it; the goldens are unchanged.
   - `Finding.v2()` adds `provider`, `scope_uid` and `location`, and is served only by `/scopes/{uid}/findings`. That route returns `scanned: false` for a scope never scanned, so it can't read as clean.
-- **Next:** F8 (`cnapp_correlate` and `cnapp_kinds`), F9 (`cnapp_access` and its conformance kit), and F10 (the exposure gate contract).
+
+**Progress: slice 4** (branch `feat/foundation-slice-4`). These are the three verdicts every cloud shares. Each is now made once, by a neutral engine, and each provider only maps its own inputs onto it.
+
+- **F8, `cnapp_correlate` + `cnapp_kinds` (done).**
+  - `cnapp_kinds` states the graph vocabulary as data. Each node kind carries `public_crown_capable`, `object_store`, `exploit_capable`, `image`, `choke_eligible` and a remediation hint, and each edge kind carries a role.
+  - `cnapp_correlate` copies the frozen engine's search and choke-point logic with the vocabulary passed in and a **set** of admin terminals. Scoring, the dataclasses, the weights and `rank` are imported from `aws_correlate`, so the two can't drift on what a path is worth.
+  - **Where it's used:** the hub's estate view now makes one search over every account's admin terminal, replacing the Phase −1 loop. Per-account AWS scans keep the frozen `aws_correlate`.
+  - **Ratchets:**
+    - the AWS vocabulary equals the frozen constants;
+    - one admin terminal gives identical results to `aws_correlate` on 120 random graphs (49 of them with paths) and on the golden graphs;
+    - a set of terminals equals one frozen call per terminal on 60 multi-account graphs, including 339 paths to a non-first admin;
+    - a public GCS bucket scores as a public crown under a GCP vocabulary, where the frozen engine records nothing.
+- **F9, `cnapp_access` + its conformance kit (done).** `decide(layers)` turns a chain of GRANT / CEILING / SUBTRACTIVE layers into KEEP / CONDITIONED / DROP.
+  - **The invariants:** only a provable unconditional denial drops; an unreadable layer never drops; a condition downgrades; deny wins.
+  - **The kit:** `INVARIANT_CASES` is the shared conformance kit. Each provider adds a kit for its mapping (native policy → layer outcome), because that mapping is where a cloud-specific bug would live.
+  - **AWS:** `aws_effperm.pivot_effective` and `drop_reason` are now `pivot_layers` + `decide`. They match the pre-F9 code on 400 random chains, which reach every verdict and every drop reason, and the 32-case truth table still holds.
+- **F10, `cnapp_exposure` (done).** `evaluate(gates)` decides exposure.
+  - **The rules:** reachable only if every gate is OPEN; UNKNOWN fails closed but is listed in `undetermined` (no false positive, no silent negative); ports narrow gate by gate, each opened range on its own.
+  - **The catalogue:** `ExposureCase` is the shared false-positive/false-negative catalogue format, with a 12-case neutral catalogue.
+  - **AWS:** `aws_exposure.compute_exposure` is now `exposure_gates` + `evaluate`. It stops at the first closed gate, so private ENIs cost nothing extra.
+  - **Ratchet:** it matches the pre-F10 algorithm on 1,500 random networks. The first generator left only 5 of 600 exposed, so the non-vacuity check caught a nearly empty comparison; the generator is now biased towards open networks.
+- **Next:** F11 (SDK client factories, the scheduler and rate limiter, the `SKIP LOCKED` queue), F12 (signal and side-scan contracts) and F13 (secret backends and the token broker).
 
 ### Phase 1 · Azure GA + Kubernetes core (≈75 ew, months 3–8)
 

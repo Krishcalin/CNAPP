@@ -62,10 +62,12 @@ from __future__ import annotations
 import fnmatch
 from typing import Dict, List, Optional
 
-# ── Edge verdicts (return of pivot_effective) ────────────────────────────────
-KEEP = "keep"                 # ceiling permits it unconditionally -> hard edge
-CONDITIONED = "conditioned"   # permitted only under a Condition -> WARN edge
-DROP = "drop"                 # provably neutralized -> remove the edge
+from engine import cnapp_access
+
+# ── Edge verdicts (return of pivot_effective) — the provider-neutral strings ──
+KEEP = cnapp_access.KEEP                 # ceiling permits it unconditionally -> hard edge
+CONDITIONED = cnapp_access.CONDITIONED   # permitted only under a Condition -> WARN edge
+DROP = cnapp_access.DROP                 # provably neutralized -> remove the edge
 
 # ── Per-scope verdicts (return of eval_scope / eval_scp_level) ───────────────
 ALLOWED = "allowed"                    # unconditional Allow present
@@ -151,6 +153,50 @@ def eval_scp_level(action: str, level_docs: List[List[Dict]]) -> str:
     return IMPLICIT_DENY               # no SCP at this level allows -> guardrail blocks
 
 
+# ── The AWS pivot chain as provider-neutral layers (F9, engine/cnapp_access.py) ──
+# The verdict is no longer computed here: the AWS chain is mapped onto cnapp_access
+# layers and the SHARED decide() turns it into KEEP / CONDITIONED / DROP, so every
+# cloud's evaluator inherits the same invariants. What stays AWS-specific is the
+# mapping, and the mapping is the old precedence, verbatim:
+#   * identity is SUBTRACTIVE: only an unconditional explicit Deny prunes (a
+#     conditioned identity Deny never did, and still does not);
+#   * the boundary is a CEILING: a conditioned-deny-only boundary grants nothing, so it
+#     maps to NO_GRANT ("boundary_implicit_deny"), never to a conditioned deny;
+#   * each SCP level is a CEILING.
+# tests/test_cnapp_access.py keeps the pre-F9 implementation and checks the two agree on
+# randomised chains, and the 32-case truth table in tests/test_effperm.py still holds.
+_CEILING_OUTCOME = {
+    ALLOWED: cnapp_access.ALLOWS, ALLOWED_COND: cnapp_access.ALLOWS_COND,
+    IMPLICIT_DENY: cnapp_access.NO_GRANT, EXPLICIT_DENY: cnapp_access.DENIES,
+    EXPLICIT_DENY_COND: cnapp_access.NO_GRANT,
+}
+
+
+def pivot_layers(
+    action: str,
+    identity_stmts: List[Dict],
+    boundary: Optional[List[Dict]] = None,
+    scp_levels: Optional[List[List[List[Dict]]]] = None,
+) -> List[cnapp_access.Layer]:
+    """The pivot's evaluation chain as cnapp_access layers, in AWS precedence order."""
+    ident = eval_scope(action, identity_stmts)
+    layers = [cnapp_access.Layer(
+        "identity", cnapp_access.SUBTRACTIVE,
+        cnapp_access.DENIES if ident == EXPLICIT_DENY else cnapp_access.NOT_APPLICABLE,
+        "explicit_deny")]
+    if boundary is not None:
+        b = eval_scope(action, boundary)
+        layers.append(cnapp_access.Layer(
+            "boundary", cnapp_access.CEILING, _CEILING_OUTCOME[b],
+            "boundary_explicit_deny" if b == EXPLICIT_DENY else "boundary_implicit_deny"))
+    for i, level in enumerate(scp_levels or ()):
+        s = eval_scp_level(action, level)
+        layers.append(cnapp_access.Layer(
+            f"scp[{i}]", cnapp_access.CEILING, _CEILING_OUTCOME[s],
+            "scp_explicit_deny" if s == EXPLICIT_DENY else "scp_no_allow"))
+    return layers
+
+
 def pivot_effective(
     action: str,
     identity_stmts: List[Dict],
@@ -173,33 +219,8 @@ def pivot_effective(
     already conditioned by the caller) and can never return ``DROP`` — identical
     to pre-Phase-5 behavior.
     """
-    conditioned = False
-
-    # 1. Identity — only a PROVABLE unconditional explicit Deny prunes here.
-    if eval_scope(action, identity_stmts) == EXPLICIT_DENY:
-        return DROP
-
-    # 2. Permission boundary — a ceiling (intersection). Must ALLOW the action.
-    # A boundary that only conditionally-denies with no Allow (EXPLICIT_DENY_COND)
-    # still grants nothing, so the ceiling implicitly denies -> DROP. Only a real
-    # conditioned Allow (ALLOWED_COND) keeps the edge as conditioned.
-    if boundary is not None:
-        b = eval_scope(action, boundary)
-        if b in (EXPLICIT_DENY, IMPLICIT_DENY, EXPLICIT_DENY_COND):
-            return DROP                       # boundary caps the action out
-        if b == ALLOWED_COND:
-            conditioned = True
-
-    # 3. SCP path — AND across every level from root to the account.
-    if scp_levels:
-        for level in scp_levels:
-            s = eval_scp_level(action, level)
-            if s in (EXPLICIT_DENY, IMPLICIT_DENY):
-                return DROP                   # a guardrail level blocks it
-            if s == ALLOWED_COND:
-                conditioned = True
-
-    return CONDITIONED if conditioned else KEEP
+    return cnapp_access.decide(
+        pivot_layers(action, identity_stmts, boundary, scp_levels)).verdict
 
 
 # ── Reasons (surfaced as pruning evidence in aws_live_scanner) ───────────────
@@ -210,23 +231,9 @@ def drop_reason(
     scp_levels: Optional[List[List[List[Dict]]]] = None,
 ) -> Optional[str]:
     """If :func:`pivot_effective` would DROP, return WHY (for audit / drift
-    evidence); otherwise ``None``. Mirrors the precedence in pivot_effective."""
-    if eval_scope(action, identity_stmts) == EXPLICIT_DENY:
-        return "explicit_deny"
-    if boundary is not None:
-        b = eval_scope(action, boundary)
-        if b == EXPLICIT_DENY:
-            return "boundary_explicit_deny"
-        if b in (IMPLICIT_DENY, EXPLICIT_DENY_COND):
-            return "boundary_implicit_deny"
-    if scp_levels:
-        for level in scp_levels:
-            s = eval_scp_level(action, level)
-            if s == EXPLICIT_DENY:
-                return "scp_explicit_deny"
-            if s == IMPLICIT_DENY:
-                return "scp_no_allow"
-    return None
+    evidence); otherwise ``None``. The same decide() call, so the two cannot drift."""
+    return cnapp_access.decide(
+        pivot_layers(action, identity_stmts, boundary, scp_levels)).reason
 
 
 # ── Resource Control Policies (RCP) — the resource-side ceiling ───────────────

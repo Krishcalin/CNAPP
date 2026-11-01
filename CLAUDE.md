@@ -115,15 +115,28 @@ Azure China and Alibaba China come only on customer demand.
 - **Phase 0, slice 1:** done and merged. D15, D11 scoping and the golden harness (F1).
 - **Phase 0, slice 2:** done and merged. `cnapp_ref` (F3 ids), `cnapp_provider` (F5), the `providers/`
   layer with `aws_plugin`, SDK-aware D4/D11 guards, and the Postgres migration advisory lock.
-- **Phase 0, slice 3:** done, on branch `feat/foundation-slice-3`.
+- **Phase 0, slice 3:** done and merged.
   - **F4, schema v27:** `cloud_connections`, `scopes`, `scope_closure` and `workspace_scopes`, used only for
     non-AWS clouds. AWS accounts stay in `accounts` and are projected as scopes. The store is
     `hub/cnapp_scopes.py`; the routes are `/connections` and `/scopes`.
   - **F6:** `aws_checkdef` takes a `provider`, validated per provider.
   - **F7:** `engine/cnapp_finding.py`, used by `serialize_scanner` (v1) and `/scopes/{uid}/findings` (v2).
-  - **New ratchet:** every Postgres `REFERENCES` must point at a table created earlier in `POSTGRES_DDL`.
-    SQLite never notices that ordering; Postgres fails on it.
-- **Next:** F8 (`cnapp_correlate` and `cnapp_kinds`), F9 (`cnapp_access`) and F10 (the exposure gate contract).
+  - **Ratchet:** every Postgres `REFERENCES` must point at a table created earlier in `POSTGRES_DDL`.
+- **Phase 0, slice 4:** done, on branch `feat/foundation-slice-4`. The three shared decisions every cloud
+  goes through:
+  - **F8, `engine/cnapp_correlate.py` + `engine/cnapp_kinds.py`.** The attack-path engine with its vocabulary
+    passed in and a SET of admin terminals. The hub's estate view uses it. The per-account AWS scan keeps the
+    frozen `aws_correlate`. For AWS, the vocabulary derived from `cnapp_kinds` must equal the frozen constants.
+  - **F9, `engine/cnapp_access.py`.** `decide(layers)` holds the invariants: only a provable denial drops, an
+    unreadable layer never drops, a condition downgrades, and deny wins. `aws_effperm.pivot_effective` and
+    `drop_reason` are now a mapping onto it (`pivot_layers`).
+  - **F10, `engine/cnapp_exposure.py`.** `evaluate(gates)`: reachable only if every gate is open; unknown
+    fails closed but is listed; ports narrow gate by gate. `aws_exposure.compute_exposure` is now
+    `exposure_gates` + `evaluate`.
+  - **Proof:** each rebuilt AWS function is checked by a differential test against its pre-change copy
+    (`tests/test_cnapp_{correlate,access,exposure}.py`), plus a non-vacuity check on the randomised inputs.
+- **Next:** F11 (SDK client factories, scheduler, rate limiter), F12 (signal and side-scan contracts) and F13
+  (secret backends and token broker).
 - **Still the owner's to decide:** roadmap decisions #2–#4 and #16.
 
 ### Phase II governance layer (v2.38.0) — SRS review + the six defects

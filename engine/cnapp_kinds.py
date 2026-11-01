@@ -1,0 +1,175 @@
+#!/usr/bin/env python3
+"""cnapp_kinds.py — the graph vocabulary as data (F3/F8 of docs/MULTICLOUD_ROADMAP.md, §4.4).
+
+``aws_correlate`` hard-codes its vocabulary: which edge kinds are attack-path hops, which
+node kinds are data stores, which carry their own vulnerabilities, which inherit them
+from an image, which may never be a choke point. Every one of those sets names AWS kinds
+(``S3Bucket``, ``ECRImage``...), so a GCS bucket or an Artifact Registry image would
+silently lose its scoring. This module states the same facts as PROPERTIES of each kind
+(and each edge kind), so a provider adds its kinds and the correlation engine
+(``cnapp_correlate``) derives its sets from them.
+
+For AWS the derived sets are EXACTLY the frozen constants — tests/test_cnapp_correlate.py
+pins ``vocabulary(("aws",))`` against ``aws_correlate`` itself.
+
+Concrete kinds stay provider-specific (``S3Bucket``, ``AzureStorageAccount``, ``GcsBucket``)
+so the console can label them; ``node_class`` is the neutral grouping.
+
+Pure: stdlib only, no I/O.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Dict, FrozenSet, Iterable, Mapping, Optional, Tuple
+
+#: The neutral node classes (§4.4), plus Entry / Account / AI for what AWS already has.
+NODE_CLASSES = ("Entry", "Capability", "Identity", "Role", "Account", "Compute", "Function",
+                "Pod", "Image", "NIC", "Front", "DataStore", "Secret", "Key", "AI",
+                "Vulnerability", "Detection", "Other")
+
+
+@dataclass(frozen=True)
+class KindInfo:
+    kind: str
+    provider: str                     # a cnapp_ref provider, or "shared"
+    node_class: str
+    #: a data store that can be a DIRECT public terminal (internet -EXPOSED_TO-> store):
+    #: the first hop is authoritative exposure, and it is never an intermediate hop.
+    public_crown_capable: bool = False
+    #: an object store whose public exposure is authoritative (the S3 weight)
+    object_store: bool = False
+    #: a workload that carries its own HAS_VULN exploit signal
+    exploit_capable: bool = False
+    #: an image whose vulnerabilities a workload inherits through RUNS_IMAGE
+    image: bool = False
+    #: may rank as a choke point (an entry / admin / data endpoint may not: it IS what
+    #: the cut separates)
+    choke_eligible: bool = True
+    #: short label used in hop reasons ("authoritative internet->S3")
+    label: str = ""
+    #: the choke-point remediation hint for this kind, in the provider's own CLI
+    remediation: Optional[str] = None
+
+    def __post_init__(self):
+        if self.node_class not in NODE_CLASSES:
+            raise ValueError(f"{self.kind}: node_class {self.node_class!r} not in {NODE_CLASSES}")
+        if self.public_crown_capable and self.choke_eligible:
+            raise ValueError(f"{self.kind}: a public-crown data store is a terminal, never a choke")
+
+
+def _k(kind, provider, cls, **flags) -> Tuple[str, KindInfo]:
+    return kind, KindInfo(kind, provider, cls, **flags)
+
+
+_AWS_DATASTORE = dict(public_crown_capable=True, choke_eligible=False)
+
+#: Every node kind OverWatch draws today (tests/test_console_node_parity.KNOWN_KINDS).
+KINDS: Dict[str, KindInfo] = dict([
+    # entry points + capabilities
+    _k("InternetSource", "shared", "Entry", choke_eligible=False),
+    _k("AnyPrincipal", "aws", "Entry"), _k("ObservedCidr", "shared", "Entry"),
+    _k("AdminCapability", "aws", "Capability", choke_eligible=False),
+    _k("KubeAdminCapability", "kubernetes", "Capability"),
+    # identity
+    _k("IAMRole", "aws", "Role", remediation=(
+        "Scope this role to least privilege / apply a permissions boundary "
+        "(aws iam put-role-permissions-boundary ...).")),
+    _k("IAMUser", "aws", "Identity"), _k("IAMPrincipal", "aws", "Identity"),
+    _k("FederatedPrincipal", "aws", "Identity"), _k("ServicePrincipal", "aws", "Identity"),
+    _k("InstanceProfile", "aws", "Role", remediation=(
+        "Detach or re-scope this instance profile so the workload no longer inherits the "
+        "privileged role.")),
+    _k("AWSAccount", "aws", "Account"),
+    # compute + edge
+    _k("EC2Instance", "aws", "Compute", exploit_capable=True, remediation=(
+        "Patch the exploitable CVE to its fixed version (or isolate the host) to break "
+        "every path through it.")),
+    _k("LambdaFunction", "aws", "Function", exploit_capable=True),
+    _k("ECSTaskDefinition", "aws", "Compute"), _k("ECSFargateTask", "aws", "Compute"),
+    _k("ECRImage", "aws", "Image", exploit_capable=True, image=True),
+    _k("ECRRepository", "aws", "Image"),
+    _k("LoadBalancer", "aws", "Front", remediation=(
+        "Make this load balancer internal or scope its front-end security group so the "
+        "internet cannot reach the workloads behind it (aws elbv2 set-security-groups / "
+        "aws ec2 revoke-security-group-ingress ...).")),
+    _k("ApiGateway", "aws", "Front"), _k("CloudFrontDistribution", "aws", "Front"),
+    _k("NetworkInterface", "aws", "NIC", remediation=(
+        "Revoke the public ingress feeding this interface "
+        "(aws ec2 revoke-security-group-ingress ...).")),
+    _k("SecurityGroup", "aws", "NIC"), _k("DanglingDNSRecord", "aws", "Front"),
+    # kubernetes
+    _k("KubePod", "kubernetes", "Pod"), _k("KubeServiceAccount", "kubernetes", "Identity"),
+    # data
+    _k("S3Bucket", "aws", "DataStore", object_store=True, label="S3", **_AWS_DATASTORE),
+    _k("RDSInstance", "aws", "DataStore", **_AWS_DATASTORE),
+    _k("RDSCluster", "aws", "DataStore", **_AWS_DATASTORE),
+    _k("RedshiftCluster", "aws", "DataStore", **_AWS_DATASTORE),
+    _k("DynamoDBTable", "aws", "DataStore", **_AWS_DATASTORE),
+    _k("EFSFileSystem", "aws", "DataStore", **_AWS_DATASTORE),
+    _k("OpenSearchDomain", "aws", "DataStore", **_AWS_DATASTORE),
+    # VPC-only stores: crowns by the crown_jewel prop alone, never a direct public terminal
+    _k("FSxFileSystem", "aws", "DataStore"), _k("MemoryDBCluster", "aws", "DataStore"),
+    _k("KinesisStream", "aws", "DataStore"), _k("TimestreamTable", "aws", "DataStore"),
+    _k("Secret", "aws", "Secret"), _k("SecretsManagerSecret", "aws", "Secret"),
+    _k("KMSKey", "aws", "Key"),
+    # annotations
+    _k("Vulnerability", "shared", "Vulnerability"), _k("ThreatFinding", "aws", "Detection"),
+    _k("CdrDetection", "aws", "Detection"), _k("ToxicFlow", "aws", "Detection"),
+    _k("PentestResult", "aws", "Detection"), _k("CodeWeakness", "aws", "Detection"),
+    # AI
+    _k("SageMakerNotebook", "aws", "AI"), _k("SageMakerDomain", "aws", "AI"),
+    _k("BedrockAgent", "aws", "AI"), _k("AIResource", "aws", "AI"),
+    _k("AgentCoreRuntime", "aws", "AI"), _k("AgentCoreGateway", "aws", "AI"),
+])
+
+#: Edge kind -> its role in an attack path. Every kind listed here is TRAVERSABLE; an
+#: edge kind not listed (HAS_VULN, RUNS_IMAGE, THREAT_ON, HAS_STALE_KEY...) is an
+#: annotation that enriches a node and is never walked as a hop.
+EDGE_ROLES: Dict[str, str] = {
+    "EXPOSED_TO": "exposure",
+    "ATTACHED_TO": "structural", "HAS_INSTANCE_PROFILE": "structural",
+    "HAS_ROLE": "structural",
+    "TARGETS": "front",
+    "CAN_ASSUME": "assume",
+    "CAN_PRIVESC_TO": "privesc",
+    "CAN_READ_DATA": "read",
+}
+EDGE_ROLE_NAMES = ("exposure", "structural", "front", "assume", "privesc", "read")
+
+
+def kind_info(kind: Optional[str]) -> KindInfo:
+    """The registered info for ``kind``; an unregistered kind is an ordinary, choke-
+    eligible node with no special role (exactly how aws_correlate treats one)."""
+    return KINDS.get(kind or "") or KindInfo(kind or "", "shared", "Other")
+
+
+def _select(providers: Iterable[str], flag: str) -> FrozenSet[str]:
+    want = set(providers) | {"shared"}
+    return frozenset(k for k, v in KINDS.items() if v.provider in want and getattr(v, flag))
+
+
+def public_crown_kinds(providers: Iterable[str]) -> FrozenSet[str]:
+    return _select(providers, "public_crown_capable")
+
+
+def object_store_kinds(providers: Iterable[str]) -> FrozenSet[str]:
+    return _select(providers, "object_store")
+
+
+def exploit_kinds(providers: Iterable[str]) -> FrozenSet[str]:
+    return _select(providers, "exploit_capable")
+
+
+def image_kinds(providers: Iterable[str]) -> FrozenSet[str]:
+    return _select(providers, "image")
+
+
+def exclude_kinds(providers: Iterable[str]) -> FrozenSet[str]:
+    want = set(providers) | {"shared"}
+    return frozenset(k for k, v in KINDS.items() if v.provider in want and not v.choke_eligible)
+
+
+def remediation_hints(providers: Iterable[str]) -> Mapping[str, str]:
+    want = set(providers) | {"shared"}
+    return {k: v.remediation for k, v in KINDS.items()
+            if v.provider in want and v.remediation}
