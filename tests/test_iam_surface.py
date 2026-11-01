@@ -145,8 +145,12 @@ PREFIXES = _botocore_iam_prefixes()
 
 
 def _declared_actions() -> set:
+    """Every IAM action declared anywhere. Only AWS registrations: another cloud's grants
+    (Azure RBAC actions, since Phase 1) are validated by their own provider's grammar
+    and never merge into the IAM ledger (aws_checkdef.merge_requirements)."""
     acts = {r.action for reqs in L.REQUIREMENTS.values() for r in reqs}
-    acts |= {p.action for d in C.REGISTRY.values() for p in d.permissions}
+    acts |= {p.action for d in C.REGISTRY.values() if d.provider == "aws"
+             for p in d.permissions}
     return acts
 
 

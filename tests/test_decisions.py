@@ -317,3 +317,30 @@ def test_d3_added_no_api_call_and_no_permission():
     assert not any("cbom" in a.lower() for a in acts)
     src = _src(module_path("aws_cbom.py"))
     assert "boto3" not in src.replace("no boto3", "")
+
+
+# ── D16: one hub serves every sovereign partition, without crossing them ─────
+def test_d16_one_hub_serves_every_partition_without_crossing_them(monkeypatch):
+    """Clients for all three Azure partitions, built and used in ONE process in
+    interleaved order, each reach only their own hosts. A shared cache, a process-wide
+    SDK default or a reused client would show up here as a host from another partition."""
+    pytest.importorskip("azure.identity")
+    import time
+    from _egress_replay import egress_replay
+    from engine import cnapp_endpoints
+    from providers import azure_client as C
+    monkeypatch.setattr(time, "sleep", lambda s: None)        # the SDK's retry backoff
+    tenant, app = "72f988bf-86f1-41af-91ab-2d7cd011db47", "11111111-2222-3333-4444-555555555555"
+    scope = "azure.sub.0b1f6471-1bf0-4dda-aec3-111122223333"
+    creds = {env: C.credential(env, tenant, app, "client_secret", secret="s")
+             for env in C.CLOUDS}
+    sources = {env: C.ResourceGraphSource(creds[env], env, scope) for env in C.CLOUDS}
+    assert len({s.base_url for s in sources.values()}) == len(C.CLOUDS)
+    for env in ("usgov", "public", "china", "usgov", "china", "public"):
+        hosts = cnapp_endpoints.get("azure", env)
+        assert sources[env].base_url == f"https://{hosts.inventory[0]}/"
+        with egress_replay() as seen:
+            with pytest.raises(Exception):
+                creds[env].get_token(f"https://{hosts.inventory[0]}/.default")
+        assert {h for _how, h in seen} == {hosts.token[0]}, env
+

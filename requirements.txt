@@ -15,6 +15,16 @@ pydantic==2.12.5
 uvicorn==0.49.0
 psycopg[binary]==3.3.4
 psycopg-pool==3.3.1
+# AZURE (Phase 1, docs/MULTICLOUD_ROADMAP.md). The official SDKs, per D15: imported ONLY by
+# providers/azure_*.py (tests/test_zero_telemetry.py Section B2), built ONLY by the client
+# factory providers/azure_client.py, with explicit credentials, the sovereign endpoint pinned
+# from engine/cnapp_endpoints and MSAL instance discovery off. azure-core and msal are pinned
+# too, because the endpoint and no-discovery guarantees rest on their behaviour.
+azure-identity==1.27.0
+azure-mgmt-resourcegraph==8.0.1
+azure-mgmt-core==1.6.0
+azure-core==1.41.0
+msal==1.39.0
 # OPTIONAL (agentless EBS side-scan userspace fs parse). aws_sidescan_fs.DissectExtractor is
 # WIRED to these pure-Python readers; when present (+ a readable ext/xfs root), the flagship
 # EC2 VM side-scan reads real files for package/vuln/secret/malware scanning. Absent => it

@@ -17,9 +17,10 @@ Usage:
     python scripts/validate_live.py --provider azure       # refused until its plugin ships
 
 ``--provider`` picks the plugin to validate, from the hub's own registry
-(``cnapp_service.provider_registry``). AWS is the only one today. Any other provider is
-refused with exit code 2 rather than validated with the AWS engine, which would report
-an empty, clean account.
+(``cnapp_service.provider_registry``). Live validation exists for AWS only. A provider
+with no plugin, and one whose plugin has no live validation yet (Azure, until it has an
+owned sandbox), is refused with exit code 2 rather than validated with the AWS engine,
+which would report an empty, clean account.
 
 WHAT TO LOOK AT IN THE OUTPUT. `[FAIL]` lines are unambiguous — a section raised. The
 three `[NOTE]` blocks are the ones that need somebody who knows the account:
@@ -44,6 +45,9 @@ from engine.aws_live_scanner import (  # noqa: E402
 )
 from engine import cnapp_ref  # noqa: E402
 from engine.cnapp_provider import UnknownProvider  # noqa: E402
+
+#: The providers this harness can validate against a live account.
+LIVE_VALIDATION = ("aws",)
 
 #: THE DEFAULT IS NOW EVERY SECTION, and the change is the point of this harness.
 #: It used to be five, which is ~5% of the product: the other 89 sections had never
@@ -79,6 +83,11 @@ def main(argv=None) -> int:
     except UnknownProvider as e:
         print(f"[FAIL] {e}. There is nothing to validate against a live {args.provider} "
               f"account until its plugin ships.")
+        return 2
+    if args.provider not in LIVE_VALIDATION:
+        print(f"[FAIL] the {args.provider} plugin has no live validation yet; it needs an "
+              f"owned, deliberately vulnerable {args.provider} sandbox "
+              f"(docs/MULTICLOUD_ROADMAP.md §14).")
         return 2
     if args.sections is None:
         args.sections = ",".join(QUICK_SECTIONS if args.quick else DEFAULT_SECTIONS)

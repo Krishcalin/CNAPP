@@ -132,7 +132,9 @@ def test_ids_are_unique_across_providers(isolated_registry):
 
 
 def test_the_live_aws_registrations_are_unchanged_by_the_generalisation():
-    """Every check registered today is AWS, so the AWS projection is the whole registry."""
-    assert all(d.provider == "aws" for d in C.REGISTRY.values())
-    assert set(C.severities()) == set(C.REGISTRY)
-    assert len(C.REGISTRY) >= 100
+    """The AWS projection is exactly the AWS registrations. Another cloud's checks (Azure's,
+    since Phase 1) are in the registry too, under their own prefix, and never in it."""
+    aws = {cid for cid, d in C.REGISTRY.items() if d.provider == "aws"}
+    assert set(C.severities()) == aws and len(aws) >= 100
+    others = set(C.REGISTRY) - aws
+    assert all(cid.startswith(("AZ-", "GCP-", "OCI-", "ALI-", "K8S-")) for cid in others)

@@ -19,12 +19,18 @@ from _egress_replay import egress_replay                                 # noqa:
 from engine import cnapp_ref                                             # noqa: E402
 
 
-@pytest.mark.parametrize("provider", [p for p in cnapp_ref.PROVIDERS if p != "aws"])
-def test_a_provider_with_no_plugin_is_refused_offline(provider, capsys):
+@pytest.mark.parametrize("provider", [p for p in cnapp_ref.PROVIDERS
+                                      if p not in V.LIVE_VALIDATION])
+def test_a_provider_it_cannot_validate_live_is_refused_offline(provider, capsys):
+    """No plugin, or a plugin with no live validation yet (Azure): either way, exit 2."""
+    from hub import cnapp_service
+    has_plugin = provider in cnapp_service.provider_registry().names()
     with egress_replay() as seen:
         assert V.main(["--provider", provider]) == 2
     out = capsys.readouterr().out
-    assert f"no {provider} provider plugin is registered" in out and seen == []
+    want = ("has no live validation yet" if has_plugin
+            else f"no {provider} provider plugin is registered")
+    assert want in out and seen == []
 
 
 def test_an_unknown_provider_is_an_argument_error():

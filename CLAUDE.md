@@ -149,7 +149,7 @@ Azure China and Alibaba China come only on customer demand.
     builds a detection.
   - **Deferred to Phase 1:** SDK client factories, rate limiter, non-AWS secret backends, token broker, and the
     side-scan contract. **Open:** a scan-job lease, because a worker that dies mid-scan strands its account.
-- **Phase 0, slice 6:** done, on branch `feat/foundation-slice-6`. This completes Phase 0, apart from the
+- **Phase 0, slice 6:** done and merged. This completes Phase 0, apart from the
   deferrals the roadmap lists under Phase 1.
   - **F14:** `?provider=` on `/scopes` and `/connections`, plus `?environment=` on `/connections`; an
     unknown value is a 400. `tests/test_api_v2.py` walks the route table, so a new `/connections` or
@@ -164,8 +164,22 @@ Azure China and Alibaba China come only on customer demand.
     buckets and VPCs. IAM-14's fix is why the exposed goldens changed.
   - The greedy choke cut is not always minimal. That is a strict xfail in `tests/test_synthetic_estate.py`,
     because `aws_correlate` is frozen.
-- **Next:** Phase 1, Azure with the Kubernetes core in parallel.
-- **Still the owner's to decide:** roadmap decisions #2–#4 and #16.
+- **Phase 1** is built in slices; the roadmap's Phase 1 table lists them.
+  - **Azure slice 1:** done, on branch `feat/phase1-azure-1`. `providers/azure_client.py` is the only
+    place an Azure SDK object is built: explicit credentials, the cloud passed explicitly (never the
+    ambient `AZURE_CLOUD`), the authority pinned with MSAL instance discovery off, and the endpoint
+    checked against `cnapp_endpoints`. `engine/azure_inventory.py` collects a Resource Graph snapshot,
+    with every gap named. `engine/azure_checks.py` holds 15 `AZ-` checks.
+  - **To add an Azure check:** declare a `CheckDef(provider="azure")` in `engine/azure_checks.DEFS`,
+    add its evaluator to `CHECKS`, and add its query to `azure_inventory.QUERIES` if it reads a new
+    family. The fake in `tests/_fake_azure.py` and the conformance harness in
+    `tests/test_azure_plugin.py` exercise it.
+  - The hub cannot queue an Azure scan yet. That is Azure slice 2.
+- **Next:** Azure slice 2 (the hub scans an Azure connection).
+- **Decision #4 (D16):** one hub serves commercial, US Gov and China tenants. Sovereignty is per
+  connection, so never build a client, cache a token or read an SDK default in a way that assumes the
+  hub belongs to one partition.
+- **Still the owner's to decide:** roadmap decisions #2, #3 and #16.
 
 ### Phase II governance layer (v2.38.0) — SRS review + the six defects
 

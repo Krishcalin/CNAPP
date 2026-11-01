@@ -1,0 +1,498 @@
+#!/usr/bin/env python3
+"""azure_checks.py — the first Azure posture checks, evaluated over a Resource Graph
+snapshot (Phase 1, Azure A, of docs/MULTICLOUD_ROADMAP.md).
+
+Each check is declared once as an ``aws_checkdef.CheckDef`` with ``provider="azure"``, so
+its id carries ``AZ-``, its remediation is a runnable ``az`` command, and the RBAC read it
+needs is declared (and validated against the Azure read grammar) rather than guessed.
+
+THREE RULES KEEP IT FROM READING CLEAN WHEN IT IS NOT
+----------------------------------------------------
+  * A check whose query has a gap in the snapshot (refused, throttled, truncated, cut
+    off, or an invisible subscription) is NOT EVALUATED, and the coverage ledger says why.
+  * A resource family with nothing in it is INFO ("No storage accounts in scope"), never
+    PASS. With Resource Graph, absence is not proof (§6.1 "Gotchas").
+  * A property Resource Graph did not report is a WARN saying so, unless Azure documents
+    what its absence means. ``allowSharedKeyAccess`` is the example: Azure documents
+    null as equivalent to true, so absent is a FAIL.
+
+Compliance controls are the NIST / SOC 2 / PCI DSS / HIPAA controls the equivalent AWS
+checks already map to. CIS Microsoft Azure Foundations ids are not cited until they are
+verified against the benchmark (§8: "cite verified CIS IDs only").
+
+Pure: no SDK, no I/O.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Callable, Dict, List, Mapping, Optional, Tuple
+
+from engine import aws_checkdef as D
+from engine import aws_perm_ledger
+from engine.azure_inventory import QUERIES, ResourceRecord, Snapshot, normalize
+
+_PUBLIC_DATA = {"PCI-DSS": "1.3.1", "HIPAA": "164.312(a)(1)", "SOC2": "CC6.1", "NIST": "AC-3"}
+_IN_TRANSIT = {"PCI-DSS": "4.1", "HIPAA": "164.312(e)(1)", "SOC2": "CC6.7", "NIST": "SC-8"}
+_NETWORK = {"PCI-DSS": "1.3.1", "HIPAA": "164.312(e)(1)", "SOC2": "CC6.6", "NIST": "SC-7"}
+_SHARED_CRED = {"PCI-DSS": "8.2.2", "HIPAA": "164.312(d)", "SOC2": "CC6.1", "NIST": "IA-2"}
+_RECOVERY = {"PCI-DSS": "10.5.3", "HIPAA": "164.312(c)(1)", "SOC2": "A1.2", "NIST": "CP-9"}
+_AUTHZ = {"PCI-DSS": "7.1.1", "HIPAA": "164.312(a)(1)", "SOC2": "CC6.3", "NIST": "AC-3"}
+
+
+def _perm(query: str, why: str) -> Tuple[D.Perm, ...]:
+    return (D.Perm(QUERIES[query].action, why, provider="azure"),)
+
+
+def _def(cid, section, severity, compliance, remediation, risk, impact, steps, query, why):
+    return D.CheckDef(id=cid, section=section, severity=severity, compliance=compliance,
+                      remediation=remediation, risk=risk, impact=impact, steps=tuple(steps),
+                      permissions=_perm(query, why), provider="azure")
+
+
+# ── the declarations ─────────────────────────────────────────────────────────
+DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
+    _def("AZ-STG-01", "AZ-STORAGE", "HIGH", _PUBLIC_DATA,
+         "az storage account update --name <ACCOUNT> --resource-group <RG> "
+         "--allow-blob-public-access false",
+         "The storage account permits anonymous access to blob containers. With this "
+         "setting on, any container whose own access level is Blob or Container serves its "
+         "objects to anyone on the internet without a credential, and nothing at the "
+         "account level stops a container from being switched to that level later.",
+         "Data in any container set to public access can be listed or read anonymously.",
+         ["Confirm no workload depends on anonymous reads (static websites use a separate "
+          "endpoint and are not affected).",
+          "Set allowBlobPublicAccess to false on the account.",
+          "Re-scan and confirm AZ-STG-01 passes."],
+         "storage", "read each storage account's anonymous-access setting"),
+    _def("AZ-STG-02", "AZ-STORAGE", "MEDIUM", _IN_TRANSIT,
+         "az storage account update --name <ACCOUNT> --resource-group <RG> --https-only true",
+         "Secure transfer is not required, so the account accepts requests over plain HTTP. "
+         "Shared access signatures and account keys sent over HTTP travel in clear text, and "
+         "anyone on the network path can capture them and replay them against the account "
+         "until they expire or are rotated.",
+         "Credentials and data can be intercepted in transit.",
+         ["Find clients still using plain-HTTP endpoints and move them to HTTPS.",
+          "Enable secure transfer (supportsHttpsTrafficOnly) on the account.",
+          "Re-scan and confirm AZ-STG-02 passes."],
+         "storage", "read whether each storage account requires secure transfer"),
+    _def("AZ-STG-03", "AZ-STORAGE", "MEDIUM", _IN_TRANSIT,
+         "az storage account update --name <ACCOUNT> --resource-group <RG> "
+         "--min-tls-version TLS1_2",
+         "The account accepts TLS 1.0 or 1.1. Both versions have known weaknesses and are "
+         "deprecated, and a client that negotiates them is exposed to downgrade and "
+         "interception attacks that TLS 1.2 closes. Azure is retiring TLS 1.0 and 1.1 for "
+         "Storage, so the setting is also an availability risk for old clients.",
+         "Traffic to the account can be negotiated down to a weak protocol.",
+         ["Check the account's diagnostic logs for clients still using TLS 1.0 or 1.1.",
+          "Set minimumTlsVersion to TLS1_2.",
+          "Re-scan and confirm AZ-STG-03 passes."],
+         "storage", "read each storage account's minimum TLS version"),
+    _def("AZ-STG-04", "AZ-STORAGE", "MEDIUM", _SHARED_CRED,
+         "az storage account update --name <ACCOUNT> --resource-group <RG> "
+         "--allow-shared-key-access false",
+         "Shared Key authorization is allowed, so the two account keys, and every SAS signed "
+         "with them, grant full data access without Entra ID. Anyone holding a role with "
+         "Microsoft.Storage/storageAccounts/listKeys/action, which plain Contributor has, "
+         "can read the keys and bypass data-plane RBAC entirely.",
+         "Account keys become a standing, unaudited path to the data.",
+         ["Move every client to Entra ID authorization (managed identity or service "
+          "principal with a data-plane role).",
+          "Set allowSharedKeyAccess to false.",
+          "Rotate both account keys, then re-scan and confirm AZ-STG-04 passes."],
+         "storage", "read whether each storage account allows Shared Key authorization"),
+    _def("AZ-STG-05", "AZ-STORAGE", "MEDIUM", _NETWORK,
+         "az storage account update --name <ACCOUNT> --resource-group <RG> "
+         "--default-action Deny",
+         "The account's firewall default action is Allow and public network access is not "
+         "disabled, so its endpoints accept connections from every network on the internet. "
+         "Authorization still applies, but a leaked key or SAS works from anywhere, and the "
+         "account is reachable for password-spraying and enumeration.",
+         "A leaked credential for the account is usable from any network.",
+         ["Add virtual-network rules, IP rules or a private endpoint for the clients that "
+          "need access.",
+          "Set the network rule set's default action to Deny.",
+          "Re-scan and confirm AZ-STG-05 passes."],
+         "storage", "read each storage account's network rule set"),
+    _def("AZ-NSG-01", "AZ-NETWORK", "HIGH", _NETWORK,
+         "az network nsg rule update --resource-group <RG> --nsg-name <NSG> --name <RULE> "
+         "--source-address-prefixes <TRUSTED_CIDR>",
+         "A network security group allows inbound SSH (22) or RDP (3389) from any source. "
+         "Those ports are scanned continuously across the whole internet, and an exposed "
+         "management port turns any weak password, unpatched service or leaked key on the "
+         "VMs behind this NSG into remote access.",
+         "Management access to the VMs is reachable from the internet.",
+         ["Replace the any/Internet source with the specific trusted ranges, or remove the "
+          "rule and use Azure Bastion or just-in-time access.",
+          "Check the effective rules on each NIC the NSG covers.",
+          "Re-scan and confirm AZ-NSG-01 passes."],
+         "nsg", "read each network security group's security rules"),
+    _def("AZ-PIP-01", "AZ-NETWORK", "CRITICAL", _NETWORK,
+         "az network public-ip update --resource-group <RG> --name <PUBLIC_IP> --sku Standard",
+         "The public IP uses the Basic SKU. Basic public IPs are open by default: unlike the "
+         "Standard SKU they do not require a network security group, so a resource behind one "
+         "can be reachable on every port unless something else blocks it. Microsoft has also "
+         "retired the Basic SKU, so these addresses are unsupported.",
+         "Everything behind the address may be reachable on every port.",
+         ["Associate an NSG that allows only the intended ports, then upgrade the address to "
+          "the Standard SKU (it must be static and dissociated during the upgrade).",
+          "Update any load balancer or VM configuration that referenced the Basic SKU.",
+          "Re-scan and confirm AZ-PIP-01 passes."],
+         "public_ip", "read each public IP address's SKU"),
+    _def("AZ-KV-01", "AZ-KEYVAULT", "MEDIUM", _RECOVERY,
+         "az keyvault update --name <VAULT> --resource-group <RG> --enable-purge-protection true",
+         "Purge protection is not enabled on the key vault, so a deleted vault, key, secret "
+         "or certificate can be purged before its retention period ends. An attacker or a "
+         "mistaken script with the purge permission can destroy keys irrecoverably, and with "
+         "them every piece of data encrypted under them.",
+         "Keys and secrets can be destroyed permanently.",
+         ["Enable purge protection on the vault (it cannot be turned off afterwards).",
+          "Confirm the soft-delete retention period meets your recovery requirement.",
+          "Re-scan and confirm AZ-KV-01 passes."],
+         "keyvault", "read whether each key vault has purge protection"),
+    _def("AZ-KV-02", "AZ-KEYVAULT", "MEDIUM", _AUTHZ,
+         "az keyvault update --name <VAULT> --resource-group <RG> "
+         "--enable-rbac-authorization true",
+         "The key vault uses the legacy access-policy model instead of Azure RBAC. Under "
+         "access policies, anyone with Microsoft.KeyVault/vaults/write on the vault, which "
+         "Contributor has, can add an access policy granting themselves get on every secret, "
+         "so control-plane write becomes data-plane read without any data-plane role.",
+         "Vault contributors can grant themselves the secrets.",
+         ["Map the existing access policies to Key Vault data-plane RBAC roles.",
+          "Switch the vault to RBAC authorization.",
+          "Re-scan and confirm AZ-KV-02 passes."],
+         "keyvault", "read each key vault's permission model"),
+    _def("AZ-KV-03", "AZ-KEYVAULT", "MEDIUM", _NETWORK,
+         "az keyvault update --name <VAULT> --resource-group <RG> --default-action Deny",
+         "The key vault accepts connections from every network: public network access is not "
+         "disabled and its firewall default action is Allow (or no firewall is configured). "
+         "A token for an identity with secret access, stolen from anywhere, can be used "
+         "against the vault from any network on the internet.",
+         "A stolen token for the vault works from any network.",
+         ["Add a private endpoint or the specific virtual networks and IP ranges that need "
+          "the vault.",
+          "Set the vault's network default action to Deny.",
+          "Re-scan and confirm AZ-KV-03 passes."],
+         "keyvault", "read each key vault's network rule set"),
+    _def("AZ-APP-01", "AZ-APPSERVICE", "MEDIUM", _IN_TRANSIT,
+         "az webapp update --name <APP> --resource-group <RG> --https-only true",
+         "The App Service app accepts plain HTTP, so requests, cookies and any credentials "
+         "users submit can travel unencrypted. A user who follows a plain-HTTP link, or an "
+         "attacker who strips TLS on a hostile network, gets an unencrypted session with the "
+         "application and everything it returns.",
+         "Sessions and credentials can be intercepted in transit.",
+         ["Turn on HTTPS Only so HTTP requests are redirected to HTTPS.",
+          "Check custom domains have TLS bindings before enabling it.",
+          "Re-scan and confirm AZ-APP-01 passes."],
+         "webapp", "read whether each App Service app requires HTTPS"),
+    _def("AZ-ACR-01", "AZ-ACR", "MEDIUM", _SHARED_CRED,
+         "az acr update --name <REGISTRY> --admin-enabled false",
+         "The container registry's admin user is enabled. It is a single shared username "
+         "and password pair with push and pull rights to every repository, it cannot be "
+         "scoped or audited per person, and anyone who learns it can replace an image that "
+         "production pulls.",
+         "A shared credential can push images that production runs.",
+         ["Move pipelines and clusters to Entra ID identities with AcrPull or AcrPush.",
+          "Disable the admin user, which also invalidates its passwords.",
+          "Re-scan and confirm AZ-ACR-01 passes."],
+         "acr", "read whether each container registry has its admin user enabled"),
+    _def("AZ-ACR-02", "AZ-ACR", "HIGH", _PUBLIC_DATA,
+         "az acr update --name <REGISTRY> --anonymous-pull-enabled false",
+         "The container registry allows anonymous pull, so anyone on the internet can list "
+         "and download its images without a credential. Images routinely carry internal "
+         "code, configuration and sometimes embedded secrets, and reading them is the usual "
+         "first step in attacking what they run.",
+         "Every image in the registry can be downloaded anonymously.",
+         ["Confirm no consumer depends on anonymous pull.",
+          "Disable anonymous pull on the registry.",
+          "Re-scan and confirm AZ-ACR-02 passes."],
+         "acr", "read whether each container registry allows anonymous pull"),
+    _def("AZ-AKS-01", "AZ-AKS", "MEDIUM", _SHARED_CRED,
+         "az aks update --name <CLUSTER> --resource-group <RG> --disable-local-accounts",
+         "The AKS cluster still has local accounts enabled, so a static cluster-admin "
+         "credential exists alongside Entra ID. Anyone who can fetch it (listClusterAdmin"
+         "Credential) holds cluster-admin that no Entra Conditional Access policy, group "
+         "removal or sign-in log governs, and it does not expire with the user's session.",
+         "A static cluster-admin credential bypasses Entra ID.",
+         ["Confirm Entra ID integration and Kubernetes RBAC are configured for every user "
+          "and pipeline.",
+          "Disable local accounts on the cluster.",
+          "Re-scan and confirm AZ-AKS-01 passes."],
+         "aks", "read whether each AKS cluster has local accounts enabled"),
+    _def("AZ-AKS-02", "AZ-AKS", "HIGH", _NETWORK,
+         "az aks update --name <CLUSTER> --resource-group <RG> "
+         "--api-server-authorized-ip-ranges <TRUSTED_CIDR>",
+         "The AKS API server is public and has no authorized IP ranges, so any network on "
+         "the internet can reach it. The API server is the cluster's control plane: a leaked "
+         "kubeconfig, token or an authentication flaw is exploitable from anywhere, and "
+         "public API servers are scanned and probed continuously.",
+         "The cluster's control plane is reachable from every network.",
+         ["Restrict the API server to authorized IP ranges, or move to a private cluster.",
+          "Confirm CI runners and operators reach the API server from the allowed ranges.",
+          "Re-scan and confirm AZ-AKS-02 passes."],
+         "aks", "read each AKS cluster's API server access profile"),
+)}
+
+D.register(*DEFS.values())
+
+
+# ── the evaluations: one resource in, (status, message) out ──────────────────
+_UNSTATED = "NOT EVALUATED — Resource Graph did not report {prop} for this resource"
+_INTERNET = {"*", "internet", "any", "0.0.0.0/0", "0.0.0.0", "::/0"}
+_MGMT_PORTS = (22, 3389)
+
+
+def _prop(r: ResourceRecord, *path):
+    v = r.properties
+    for p in path:
+        if not isinstance(v, Mapping) or p not in v:
+            return None
+        v = v[p]
+    return v
+
+
+def _flag(r, prop, *, bad: bool, fail: str, ok: str):
+    v = _prop(r, prop)
+    if v is None:
+        return "WARN", _UNSTATED.format(prop=prop)
+    return ("FAIL", fail) if bool(v) is bad else ("PASS", ok)
+
+
+def _stg_public(r):
+    return _flag(r, "allowBlobPublicAccess", bad=True,
+                 fail="Anonymous blob access is allowed", ok="Anonymous blob access is off")
+
+
+def _stg_https(r):
+    return _flag(r, "supportsHttpsTrafficOnly", bad=False,
+                 fail="Secure transfer is not required", ok="Secure transfer is required")
+
+
+def _stg_tls(r):
+    v = _prop(r, "minimumTlsVersion")
+    if v is None:
+        return "WARN", _UNSTATED.format(prop="minimumTlsVersion")
+    if str(v).upper() in ("TLS1_0", "TLS1_1"):
+        return "FAIL", f"Minimum TLS version is {v}"
+    return "PASS", f"Minimum TLS version is {v}"
+
+
+def _stg_shared_key(r):
+    # Azure documents null as equivalent to true, so absence is not a reprieve.
+    if _prop(r, "allowSharedKeyAccess") is False:
+        return "PASS", "Shared Key authorization is disabled"
+    return "FAIL", "Shared Key authorization is allowed (absent means allowed)"
+
+
+def _open_to_all_networks(r, what):
+    pna = str(_prop(r, "publicNetworkAccess") or "").lower()
+    if pna == "disabled":
+        return "PASS", f"Public network access to the {what} is disabled"
+    acls = _prop(r, "networkAcls")
+    if acls is None:
+        return None
+    action = str((acls or {}).get("defaultAction") or "").lower()
+    if action == "deny":
+        return "PASS", f"The {what}'s network default action is Deny"
+    return "FAIL", f"The {what} accepts connections from every network"
+
+
+def _stg_network(r):
+    return _open_to_all_networks(r, "account") or ("WARN", _UNSTATED.format(prop="networkAcls"))
+
+
+def _covers(spec, port: int) -> bool:
+    s = str(spec or "").strip()
+    if s == "*":
+        return True
+    if "-" in s:
+        lo, _, hi = s.partition("-")
+        return lo.isdigit() and hi.isdigit() and int(lo) <= port <= int(hi)
+    return s.isdigit() and int(s) == port
+
+
+def _nsg_mgmt(r):
+    rules = _prop(r, "securityRules")
+    if rules is None:
+        return "WARN", _UNSTATED.format(prop="securityRules")
+    open_rules = []
+    for rule in rules:
+        p = (rule or {}).get("properties") or {}
+        if str(p.get("direction", "")).lower() != "inbound" or \
+                str(p.get("access", "")).lower() != "allow":
+            continue
+        if str(p.get("protocol", "*")).lower() not in ("*", "tcp"):
+            continue
+        sources = [p.get("sourceAddressPrefix")] + list(p.get("sourceAddressPrefixes") or [])
+        if not any(str(s or "").lower() in _INTERNET for s in sources):
+            continue
+        ports = [p.get("destinationPortRange")] + list(p.get("destinationPortRanges") or [])
+        hit = [port for port in _MGMT_PORTS if any(_covers(s, port) for s in ports)]
+        if hit:
+            open_rules.append(f"{rule.get('name', '?')} ({'/'.join(map(str, hit))})")
+    if open_rules:
+        return "FAIL", f"Inbound management ports open to the internet: {', '.join(open_rules)}"
+    return "PASS", "No inbound rule opens SSH or RDP to the internet"
+
+
+def _pip_basic(r):
+    sku = str((r.sku or {}).get("name") or "")
+    if not sku:
+        return "WARN", "NOT EVALUATED — Resource Graph did not report the SKU for this address"
+    if sku.lower() == "basic":
+        return "FAIL", "The public IP uses the Basic SKU, which is open by default"
+    return "PASS", f"The public IP uses the {sku} SKU"
+
+
+def _kv_purge(r):
+    if _prop(r, "enablePurgeProtection") is True:
+        return "PASS", "Purge protection is enabled"
+    return "FAIL", "Purge protection is not enabled"
+
+
+def _kv_rbac(r):
+    if _prop(r, "enableRbacAuthorization") is True:
+        return "PASS", "The vault uses Azure RBAC"
+    return "FAIL", "The vault uses the access-policy permission model"
+
+
+def _kv_network(r):
+    # No networkAcls on a vault means no firewall at all: every network is allowed.
+    return _open_to_all_networks(r, "vault") or \
+        ("FAIL", "The vault has no firewall and accepts connections from every network")
+
+
+def _app_https(r):
+    return _flag(r, "httpsOnly", bad=False, fail="The app accepts plain HTTP",
+                 ok="The app requires HTTPS")
+
+
+def _acr_admin(r):
+    return _flag(r, "adminUserEnabled", bad=True, fail="The admin user is enabled",
+                 ok="The admin user is disabled")
+
+
+def _acr_anonymous(r):
+    return _flag(r, "anonymousPullEnabled", bad=True, fail="Anonymous pull is enabled",
+                 ok="Anonymous pull is disabled")
+
+
+def _aks_local(r):
+    if _prop(r, "disableLocalAccounts") is True:
+        return "PASS", "Local accounts are disabled"
+    return "FAIL", "Local accounts are enabled"
+
+
+def _aks_api(r):
+    prof = _prop(r, "apiServerAccessProfile") or {}
+    if prof.get("enablePrivateCluster") is True:
+        return "PASS", "The API server is private"
+    if prof.get("authorizedIPRanges"):
+        return "PASS", "The API server is restricted to authorized IP ranges"
+    return "FAIL", "The API server is public with no authorized IP ranges"
+
+
+#: check id -> (the query it reads, its per-resource evaluation)
+CHECKS: Dict[str, Tuple[str, Callable[[ResourceRecord], Tuple[str, str]]]] = {
+    "AZ-STG-01": ("storage", _stg_public), "AZ-STG-02": ("storage", _stg_https),
+    "AZ-STG-03": ("storage", _stg_tls), "AZ-STG-04": ("storage", _stg_shared_key),
+    "AZ-STG-05": ("storage", _stg_network), "AZ-NSG-01": ("nsg", _nsg_mgmt),
+    "AZ-PIP-01": ("public_ip", _pip_basic), "AZ-KV-01": ("keyvault", _kv_purge),
+    "AZ-KV-02": ("keyvault", _kv_rbac), "AZ-KV-03": ("keyvault", _kv_network),
+    "AZ-APP-01": ("webapp", _app_https), "AZ-ACR-01": ("acr", _acr_admin),
+    "AZ-ACR-02": ("acr", _acr_anonymous), "AZ-AKS-01": ("aks", _aks_local),
+    "AZ-AKS-02": ("aks", _aks_api),
+}
+
+
+# ── the scan ─────────────────────────────────────────────────────────────────
+@dataclass
+class AzureResult:
+    """Shaped like the AWS scanner's ``Result``, so ``serialize_scanner`` and the v1 row
+    project it unchanged."""
+    status: str
+    check_id: str
+    section: str
+    resource: str
+    message: str
+    severity: str = ""
+    compliance: Mapping = field(default_factory=dict)
+    remediation_cmd: str = ""
+
+
+_SEV_ORDER = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
+
+
+@dataclass
+class AzureScan:
+    """A run Azure scan, in the shape ``hub/cnapp_service.serialize_scanner`` reads.
+    ``account`` is the scope uid; Azure has no attack-path graph yet (a later slice)."""
+    account: str
+    region: str
+    results: List[AzureResult]
+    _coverage: aws_perm_ledger.CoverageManifest
+    snapshot: Snapshot
+    graph: Optional[object] = None
+    _perm_ledger: Optional[object] = None
+    attack_paths: Tuple = ()
+    choke_points: Tuple = ()
+
+    def _build_finding_catalog(self) -> List[dict]:
+        seen: Dict[str, dict] = {}
+        for r in self.results:
+            if r.status not in ("FAIL", "WARN"):
+                continue
+            e = seen.get(r.check_id)
+            if e is None:
+                d = DEFS[r.check_id]
+                e = seen[r.check_id] = {
+                    "check_id": r.check_id, "section": r.section, "severity": r.severity,
+                    "status": r.status, "compliance": dict(d.compliance),
+                    "remediation_cmd": d.remediation, **d.as_detail(),
+                    "affected": [], "count": 0, "distinct": 0}
+            e["count"] += 1
+            if r.resource not in e["affected"]:
+                e["distinct"] += 1
+                if len(e["affected"]) < 25:
+                    e["affected"].append(r.resource)
+        return sorted(seen.values(),
+                      key=lambda x: (_SEV_ORDER.get(x["severity"], 4), x["check_id"]))
+
+
+def _result(status, cid, resource, message) -> AzureResult:
+    d = DEFS[cid]
+    if status == "FAIL":
+        return AzureResult(status, cid, d.section, resource, message, d.severity,
+                           dict(d.compliance), d.remediation)
+    if status == "WARN":
+        return AzureResult(status, cid, d.section, resource, message, "LOW",
+                           dict(d.compliance))
+    return AzureResult(status, cid, d.section, resource, message)
+
+
+def evaluate(snap: Snapshot, *, environment: str = "public") -> AzureScan:
+    """Every check over ``snap``. A check whose query has a gap is NOT EVALUATED."""
+    inv = normalize(snap)
+    cov = aws_perm_ledger.CoverageManifest(
+        enumerated=sorted(q for q in snap.rows if q not in snap.gaps),
+        not_enumerable={q: snap.denied.get(q, why) for q, why in sorted(snap.gaps.items())})
+    results: List[AzureResult] = []
+    for cid, (query, check) in CHECKS.items():
+        if query in snap.gaps:
+            action = snap.denied.get(query)
+            if action:
+                cov.note_denied(cid, action)
+            else:
+                cov.not_evaluated[cid] = snap.gaps[query]
+            results.append(_result("INFO", cid, snap.scope_uid,
+                                   f"NOT EVALUATED — {snap.gaps[query]}"))
+            continue
+        records = inv.get(query, [])
+        if not records:
+            results.append(_result("INFO", cid, snap.scope_uid,
+                                   f"No {QUERIES[query].noun} in scope"))
+            continue
+        for rec in records:
+            status, message = check(rec)
+            results.append(_result(status, cid, rec.id, f"{message} | {rec.name}"))
+    return AzureScan(account=snap.scope_uid, region=environment, results=results,
+                     _coverage=cov, snapshot=snap)

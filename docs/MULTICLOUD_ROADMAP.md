@@ -490,7 +490,7 @@ Carried forward to K8s P0, because pagination would break every recorded fixture
   - **`validate_live --provider`** picks the plugin from the hub's registry. A provider without one is refused with exit code 2, rather than validated with the AWS engine.
   - **Deferred:** the snapshot recorder. It records at the client-factory seam, which arrives with the first provider's SDK client factory.
 - **Phase 0 gate:** every existing test is green; AWS output is byte-identical apart from the intended IAM-14 fix; a stub provider passes the conformance suite; and a stub that misbehaves is caught: a mutating one by D11 and a probing one by D4 (both since slice 2), and one that writes at run time by the conformance suite's read-only property.
-- **Next:** Phase 1, Azure with the Kubernetes core in parallel. Decisions #2–#4 and #16 (§11) are still open.
+- **Next:** Phase 1, Azure with the Kubernetes core in parallel. Decisions #2, #3 and #16 (§11) are still open; #4 was decided on 2026-11-01 (D16).
 
 ### Phase 1 · Azure GA + Kubernetes core (≈75 ew, months 3–8)
 
@@ -535,6 +535,33 @@ Carried forward to K8s P0, because pagination would break every recorded fixture
 - An adversarial false-positive/false-negative hunt has run, and its defects are fixed.
 - `validate_live` has run against an owned, deliberately vulnerable Azure sandbox.
 - The egress replay is clean.
+
+**Slices** (the order in which Phase 1 is being built; each is merged on its own):
+
+| Slice | What | State |
+|---|---|---|
+| Azure 1 | Resource Graph inventory through the official SDK; the first 15 checks; the client factory and rate limiter | Done (below) |
+| Azure 2 | The hub scans an Azure connection: scan jobs for non-AWS scopes, the session factory, a tenant-match check on every token, results stored per scope | Next |
+| Azure 3 | Onboarding: the consent flow with its `state` nonce, Bicep/Terraform modules, the federated credential via AWS outbound federation (after the §13 spike) | |
+| Azure 4 | Microsoft Graph collection and Entra posture checks | |
+| Azure 5 | The RBAC graph with management-group inheritance, `azure_effperm` on `cnapp_access`, exposure v1 on `cnapp_exposure`, toxic path #1 | |
+| K8s 1 | `k8s_core` / `k8s_source`: tri-state reads, a coverage ledger, pagination, cluster-UID ids | |
+| K8s 2 | The generic connector, the KSPM port and the CIS Kubernetes 2.1.0 crosswalk | |
+| K8s 3 | KIEM primitives, the AKS adapter and the Azure Workload Identity matcher | |
+| Platform | v28 graph rows and the estate path job; console v1; compliance, first half | |
+
+**Progress: Azure slice 1** (branch `feat/phase1-azure-1`).
+
+- **The SDK, confined.** `azure-identity`, `azure-mgmt-resourcegraph`, `azure-mgmt-core`, `azure-core` and `msal` are pinned in `requirements.txt`. They are imported only by `providers/azure_*.py`, and the importing plugin loads them only when a session is opened, so a hub without them still scans AWS.
+- **The client factory** (`providers/azure_client.py`) is the only place an Azure SDK object is built.
+  - Credentials are explicit: a certificate, a client secret or a federated assertion. Managed identity is refused until the hub can run in Azure.
+  - The sovereign cloud is always passed explicitly. `ResourceGraphClient` otherwise falls back to an ambient `AZURE_CLOUD` setting. The endpoint the SDK derives must equal `cnapp_endpoints`, which generates NETWORK.md, or the client is refused.
+  - MSAL instance discovery is off and the authority is pinned. The egress replay shows each environment's token request reaches only its own login host; US Gov and China never touch the public cloud.
+  - A token bucket paces queries to Resource Graph's quota (about 15 per 5 seconds), and the SDK retries a 429 at most three times.
+- **The inventory** (`engine/azure_inventory.py`) asks Resource Graph seven queries and follows every page. A refused, throttled, truncated or cut-off query is a named gap that costs only its own checks. Resource Graph returns nothing (not an error) for a subscription the identity cannot read, so the collector first lists the visible subscriptions, and a subscription it cannot see makes the whole scan incomplete.
+- **The checks** (`engine/azure_checks.py`): 15, across storage, NSGs, public IPs, Key Vault, App Service, ACR and AKS. A gap is NOT EVALUATED, an empty family is INFO, and an unreported property is a WARN unless Azure documents what its absence means. Compliance uses the NIST, SOC 2, PCI DSS and HIPAA controls the AWS equivalents map to; CIS Azure ids wait until they are verified.
+- **Proven offline.** The plugin passes the conformance suite, through a Resource Graph fake (`tests/_fake_azure.py`). The hub's serializer projects an Azure scan, and the Azure SDK cross-checks in `tests/test_cnapp_endpoints.py` now run against the real SDK. NETWORK.md's generated table now says which hosts are called today, from each registered plugin's `endpoint_roles`.
+- **Not yet:** the hub cannot queue an Azure scan (Azure slice 2). A recorded snapshot replays through the checks (`Snapshot.to_dict` / `from_dict`); recording one from a real tenant, with id substitution, waits for the sandbox.
 
 ### Phase 2 · GCP + cross-cloud (≈64 ew, months 8–12)
 
@@ -807,7 +834,7 @@ Azure China (3) and Alibaba China (3):
   - The validator reads its own policy back. It refuses to scan if the grant is broader than `read` or the nonce is missing.
 - **Keyless:** cross-tenancy endorse/admit, or an instance principal for a hub in OCI.
   - Endorse/admit has no ExternalId, so the per-workspace nonce lives in the admitting policy's description and is re-read before every scan.
-- **Realms:** one hub per realm.
+- **Realms:** one hub serves every realm it has connections in (decision #4, D16); a connection's realm decides its endpoints and its credential. The UK Government realm (oc4) is decided when it is built.
 
 **Inventory.**
 - Fan out per region from `ListRegionSubscriptions`, building the compartment tree first.
@@ -1093,7 +1120,7 @@ The SAP and Oracle EBS scanners (`sap-scanner/` and `oracle-scanner/` in RiskOve
 | 1 | Transport | **Decided by the owner: the official SDKs**, confined per provider. Recorded as D15 (§4.9) |
 | 2 | Monorepo vs. out-of-tree plugins | **In-tree.** The guards walk the tree, so an out-of-tree plugin would escape them |
 | 3 | The "no rename" rule | **Keep it**, extended with provider prefixes. Rebrand the *product strings*, which still say "AWS Security Scanner" |
-| 4 | Hub topology | **One hub per sovereignty partition**: commercial, US Gov, EU sovereign and China. Within commercial, egress is pinned per connection |
+| 4 | Hub topology | **Decided by the owner (2026-11-01): one hub serves commercial, US Gov and China tenants**, recorded as D16. Sovereignty is per connection: its endpoints, authority and credential. UK Government and the AWS European Sovereign Cloud are decided when they are built |
 | 5 | Credentials (§4.10) | Shared secrets are DEGRADED. Asymmetric hub-held keys are acceptable. GCP SA keys are off by default |
 | 6 | Graph store | **Postgres** as the system of record, with Neptune as an export only. SQLite runs single-worker |
 | 7 | When AWS output may change ("contract v2") | **After Phase 2**, as one release. It covers the EKS → `K8S-*` aliases, the Identity Center collection and provider fields on v1 routes |
