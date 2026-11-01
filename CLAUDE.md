@@ -194,7 +194,12 @@ Azure China and Alibaba China come only on customer demand.
     (`hub/cnapp_federation.py`), `POST /connections/{id}/validate`, and the customer IaC in `deploy/azure`.
     `tests/test_azure_iac.py` derives the modules' Graph permissions from `engine/azure_directory.QUERIES`:
     a new Graph query that needs a new permission must be granted in both Terraform modules.
-- **Next:** Kubernetes slice 1 (the engine split).
+  - **Kubernetes slice 1:** done, on branch `feat/phase1-k8s-1` (built on Azure slice 3).
+    `engine/k8s_core.py` holds the provider-neutral posture logic (`aws_kube` re-exports it: never
+    redefine a moved name there), and `engine/k8s_source.py` the paged, tri-state reads and the
+    coverage ledger. EKS Layer B reads through `aws_kube.default_k8s_request`; tests drive it with
+    `s._k8s_request = fake` (status-aware) or the older `s._k8s_get = fake`.
+- **Next:** see the roadmap's Phase 1 table.
 - **Decision #4 (D16):** one hub serves commercial, US Gov and China tenants. Sovereignty is per
   connection, so never build a client, cache a token or read an SDK default in a way that assumes the
   hub belongs to one partition.

@@ -355,7 +355,7 @@ Each phase ends at an exit gate, and the phase isn't done until the gate passes.
 
 **Status:** implemented on branch `fix/phase-minus-1-defects`. Regressions are in `tests/test_phase_minus1_defects.py`: 38 tests, 36 of which fail against the pre-fix code. SDK-import confinement is in `tests/test_zero_telemetry.py`.
 
-Carried forward to K8s P0, because pagination would break every recorded fixture keyed on exact paths:
+Carried forward to K8s P0, because pagination would break every recorded fixture keyed on exact paths (both done in Kubernetes slice 1):
 - paginated K8s LISTs;
 - the 8-second transport timeout (`aws_kube.py:342`). A timeout now reports "not evaluated", but large clusters still need paging.
 
@@ -545,7 +545,7 @@ Carried forward to K8s P0, because pagination would break every recorded fixture
 | Azure 3 | Onboarding: the consent flow with its `state` nonce, Bicep/Terraform modules, the federated credential via AWS outbound federation (after the §13 spike) | Done, offline (below) |
 | Azure 4 | Microsoft Graph collection and Entra posture checks | Done (below) |
 | Azure 5 | The RBAC graph with management-group inheritance, `azure_effperm` on `cnapp_access`, exposure v1 on `cnapp_exposure`, toxic path #1 | Done (below) |
-| K8s 1 | `k8s_core` / `k8s_source`: tri-state reads, a coverage ledger, pagination, cluster-UID ids | |
+| K8s 1 | `k8s_core` / `k8s_source`: tri-state reads, a coverage ledger, pagination, cluster-UID ids | Done (below) |
 | K8s 2 | The generic connector, the KSPM port and the CIS Kubernetes 2.1.0 crosswalk | |
 | K8s 3 | KIEM primitives, the AKS adapter and the Azure Workload Identity matcher | |
 | Platform | v28 graph rows and the estate path job; console v1; compliance, first half | |
@@ -602,6 +602,13 @@ Carried forward to K8s P0, because pagination would break every recorded fixture
 - **Residual risk, recorded rather than guessed:** the consent redirect is not signed by Microsoft, so a workspace holding a fresh state could name a tenant that consented for someone else. A tenant connects once, and every scan's token must be for that tenant. Checking the consent event in the tenant's audit log after the state was issued would close it, and needs a real tenant to build against.
 - **Not verified, because it needs a tenant:** that Entra accepts the AWS-signed token, and the exact issuer and subject the federated credential must name (§13). `hub-app/` takes both as inputs.
 - **Not yet:** a console page for the flow (the API is complete), and the audit-log check above.
+
+**Progress: Kubernetes slice 1** (branch `feat/phase1-k8s-1`, built on Azure slice 3). The engine split.
+
+- **`engine/k8s_core.py`**: the posture logic that holds on any cluster (RBAC effective privilege, ServiceAccount token automount, pod escape primitives, Pod Security Admission, NetworkPolicy default-deny, system namespaces), moved out of `aws_kube` verbatim. `aws_kube` re-exports the same objects, so EKS calls one implementation, and keeps what is EKS: access entries, the bearer token, IRSA trust, reachability and the transport.
+- **`engine/k8s_source.py`**: every LIST is paged (`limit`/`continue`, 500 a page) and has one outcome of three, in the `cnapp_collect` vocabulary: complete; refused (401 or 403); or not available (unreachable, TLS, timeout, 404, 429, 5xx, not JSON). A refusal on any page discards the pages before it, and a listing that expires mid-way (410) or is still paging after 200 pages is incomplete. `collect` keeps the coverage ledger, and its `get` returns None, never `[]`, for a read that is not complete. A cluster's identity is its `kube-system` namespace UID (`k8s.cluster.<uid>`), which survives renames and re-registration.
+- **EKS Layer B reads through both.** `aws_kube.default_k8s_request` is the status-aware transport (TLS pinned to the cluster CA, GET only, and it now refuses redirects, which would re-send the bearer token). KSPM-00 says which outcome each read had, and asks for a grant only when the read was refused. The 8-second timeout now bounds one page. A differential over a rich fixture and every single-read denial shows identical findings and graph payloads; only the wording of KSPM-00 changed. The golden estate has no EKS cluster, so AWS parity is untouched.
+- **Not yet:** the generic connector that names clusters by their UID (Kubernetes slice 2), and the KSPM port onto it.
 
 ### Phase 2 · GCP + cross-cloud (≈64 ew, months 8–12)
 
