@@ -1,0 +1,161 @@
+#!/usr/bin/env python3
+"""azure_client.py — the Azure client factory: the ONLY place an Azure SDK object is built
+(D15 rule 3; Phase 1, Azure A, of docs/MULTICLOUD_ROADMAP.md).
+
+WHAT IT PINS, AND WHY EACH ONE
+------------------------------
+  * **Explicit credentials only.** A certificate, a client secret or a federated
+    assertion, built from the connection. ``DefaultAzureCredential`` and every other
+    ambient chain are banned (tests/test_zero_telemetry.py, D15 rule 2).
+  * **The sovereign cloud, explicitly.** ``ResourceGraphClient`` falls back to
+    ``azure.core.settings`` when no ``cloud_setting`` is given, and that setting can come
+    from the environment, so a stray variable would quietly send a US Government tenant's
+    queries elsewhere. The cloud is always passed, derived from the connection's
+    environment, and the endpoint the SDK derives must equal the one in
+    ``engine/cnapp_endpoints`` (which generates NETWORK.md), or the client is refused.
+  * **The authority, explicitly, and no instance discovery.** Certificate and secret
+    credentials go through MSAL, whose instance discovery would call the PUBLIC cloud's
+    login host even for a sovereign tenant. It is switched off, and the authority is the
+    environment's token host from the registry.
+  * **A rate limit and bounded retries.** Resource Graph allows about 15 queries per 5
+    seconds per identity (§6.1). Each query takes a token first, and the SDK retries a 429
+    at most ``RETRIES`` times before the collector records the query as throttled.
+
+Errors leave as ``engine/cnapp_collect`` outcomes: a refusal is ``ReadDenied``, a 429 is
+``ReadThrottled``, and anything else (a failed token request included) propagates.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Callable, Optional, Sequence
+from urllib.parse import urlparse
+
+from azure.core import AzureClouds
+from azure.core.exceptions import HttpResponseError
+from azure.identity import CertificateCredential, ClientAssertionCredential, ClientSecretCredential
+from azure.mgmt.core.tools import get_arm_endpoints
+from azure.mgmt.resourcegraph import ResourceGraphClient
+from azure.mgmt.resourcegraph.models import QueryRequest, QueryRequestOptions
+
+from engine import cnapp_endpoints, cnapp_ref
+from engine.cnapp_collect import Page, ReadDenied, ReadThrottled
+from engine.cnapp_ratelimit import TokenBucket
+
+#: The connection environment -> the SDK's own cloud, from which it derives its endpoints.
+CLOUDS = {"public": AzureClouds.AZURE_PUBLIC_CLOUD,
+          "usgov": AzureClouds.AZURE_US_GOVERNMENT,
+          "china": AzureClouds.AZURE_CHINA_CLOUD}
+#: Resource Graph's quota, about 15 queries per 5 seconds per identity.
+ARG_BURST, ARG_RATE = 15, 3.0
+RETRIES = 3
+PAGE_SIZE = 1000
+#: What a refused Resource Graph query needs: Reader on the scope covers every table here.
+ARG_ACTION = "Microsoft.ResourceGraph/resources/read"
+
+
+class AzureClientError(ValueError):
+    """The connection cannot be turned into a client: a missing field, an auth method this
+    hub cannot use, or an SDK endpoint that disagrees with the registry."""
+
+
+def _environment(name: str):
+    if name not in CLOUDS:
+        raise AzureClientError(f"Azure environment must be one of {sorted(CLOUDS)}")
+    return cnapp_endpoints.get("azure", name)
+
+
+def credential(environment: str, tenant_id: str, client_id: str, auth_method: str, *,
+               secret: Optional[str] = None,
+               assertion: Optional[Callable[[], str]] = None):
+    """An explicit Entra credential for one app registration in one tenant.
+
+    ``secret`` is the resolved value behind the connection's credential_ref (a PEM for
+    ``certificate``, the secret for ``client_secret``); ``assertion`` returns a signed JWT
+    for ``federated_credential``. ``managed_identity`` needs a hub that runs in Azure and
+    is not offered yet."""
+    env = _environment(environment)
+    if not tenant_id or not client_id:
+        raise AzureClientError("an Azure connection needs tenant_id and client_id")
+    authority = env.token[0]
+    if auth_method == "certificate":
+        if not secret:
+            raise AzureClientError("certificate auth needs the certificate behind credential_ref")
+        return CertificateCredential(tenant_id, client_id, certificate_data=secret.encode(),
+                                     authority=authority, disable_instance_discovery=True)
+    if auth_method == "client_secret":
+        if not secret:
+            raise AzureClientError("client_secret auth needs the secret behind credential_ref")
+        return ClientSecretCredential(tenant_id, client_id, secret, authority=authority,
+                                      disable_instance_discovery=True)
+    if auth_method == "federated_credential":
+        if assertion is None:
+            raise AzureClientError("federated_credential auth needs an assertion provider")
+        # Not MSAL: azure-identity's own token client, which does no instance discovery.
+        return ClientAssertionCredential(tenant_id, client_id, assertion, authority=authority)
+    raise AzureClientError(f"Azure auth method {auth_method!r} is not available on this hub")
+
+
+def _classify(e: HttpResponseError):
+    code = str(getattr(getattr(e, "error", None), "code", "") or "")
+    if e.status_code == 429 or code.lower() in ("ratelimiting", "throttled"):
+        return ReadThrottled(code or "429")
+    if e.status_code in (401, 403) or code in ("AuthorizationFailed", "Forbidden"):
+        return ReadDenied(ARG_ACTION, code or str(e.status_code))
+    return None
+
+
+@dataclass
+class _Scope:
+    subscriptions: Optional[Sequence[str]] = None
+    management_groups: Optional[Sequence[str]] = None
+
+
+def _scope(scope_uid: str) -> _Scope:
+    ref = cnapp_ref.parse_scope_uid(scope_uid)
+    if ref.provider != "azure":
+        raise AzureClientError(f"{scope_uid} is not an Azure scope")
+    if ref.kind == "sub":
+        return _Scope(subscriptions=[ref.native_id])
+    # A tenant's root management group has the tenant's id.
+    return _Scope(management_groups=[ref.native_id])
+
+
+class ResourceGraphSource:
+    """``engine/azure_inventory.ResourceGraphSource`` over the real SDK, bound to one scope."""
+
+    def __init__(self, cred, environment: str, scope_uid: str, *,
+                 bucket: Optional[TokenBucket] = None, transport=None):
+        env = _environment(environment)
+        cloud = CLOUDS[environment]
+        arm = get_arm_endpoints(cloud)
+        host = urlparse(arm["resource_manager"]).hostname
+        if (host,) != env.inventory:
+            raise AzureClientError(
+                f"the SDK derives {host} for {environment}, the registry says "
+                f"{env.inventory}; refusing until engine/cnapp_endpoints is reconciled")
+        kwargs = {"transport": transport} if transport is not None else {}
+        self.base_url = arm["resource_manager"]
+        self._client = ResourceGraphClient(cred, base_url=self.base_url, cloud_setting=cloud,
+                                           retry_total=RETRIES, logging_enable=False,
+                                           **kwargs)
+        self._scope = _scope(scope_uid)
+        self._bucket = bucket or TokenBucket(ARG_BURST, ARG_RATE)
+
+    def query(self, kql: str, skip_token: Optional[str] = None) -> Page:
+        self._bucket.acquire()
+        request = QueryRequest(
+            query=kql, subscriptions=self._scope.subscriptions,
+            management_groups=self._scope.management_groups,
+            options=QueryRequestOptions(skip_token=skip_token, top=PAGE_SIZE,
+                                        result_format="objectArray"))
+        try:
+            resp = self._client.resources(request)
+        except HttpResponseError as e:
+            mapped = _classify(e)
+            if mapped is None:
+                raise
+            raise mapped from None
+        truncated = str(getattr(resp.result_truncated, "value", resp.result_truncated)
+                        or "").lower() == "true"
+        return Page(rows=list(resp.data or []), next_token=resp.skip_token or None,
+                    truncated=truncated)

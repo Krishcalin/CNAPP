@@ -1,0 +1,205 @@
+#!/usr/bin/env python3
+"""azure_inventory.py — the Azure inventory, read through Azure Resource Graph (Phase 1,
+Azure A, of docs/MULTICLOUD_ROADMAP.md; §6.1 "Inventory").
+
+Resource Graph answers a KQL query across every subscription the identity can read, one
+page at a time. This module owns WHAT is asked (``QUERIES``) and how the answers become a
+``Snapshot``; the SDK call itself is behind ``providers/azure_client.ResourceGraphSource``,
+so this file stays pure and every test can drive it with a fake.
+
+WHAT MAKES A SNAPSHOT INCOMPLETE, AND WHY EACH IS RECORDED RATHER THAN SWALLOWED
+------------------------------------------------------------------------------
+Every one of these would otherwise read as "no such resources", which a check would turn
+into a PASS:
+
+  * **a refused query** (``ReadDenied``): recorded with the grant that would allow it;
+  * **a throttled query** (``ReadThrottled``) after the client's retries;
+  * **a truncated answer**: Resource Graph sets ``resultTruncated`` when it stopped early;
+  * **a page limit**: a listing still paging after ``max_pages`` is cut off, and says so;
+  * **an invisible scope**: Resource Graph does not refuse a subscription the identity
+    cannot read. It returns nothing from it. So the collector first asks which
+    subscriptions it can see, and a subscription-scoped scan whose subscription is not
+    among them is incomplete everywhere.
+
+A management-group scan covers only the subscriptions the identity can see under it. That
+is not a gap Resource Graph can reveal, so the snapshot states it as a caveat instead.
+
+Pure: no SDK, no I/O. The source is injected.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Dict, List, Mapping, Optional, Protocol, Tuple
+
+from engine import cnapp_ref
+from engine.cnapp_collect import Page, ReadDenied, ReadThrottled
+
+_COLUMNS = "id, name, type, location, subscriptionId, resourceGroup, tags, sku, kind, properties"
+
+
+@dataclass(frozen=True)
+class Query:
+    name: str
+    types: Tuple[str, ...]          # lower-case ARM resource types
+    action: str                     # the RBAC read that lets the identity see them
+    noun: str                       # for "No <noun> in scope"
+
+    @property
+    def kql(self) -> str:
+        types = ", ".join(f"'{t}'" for t in self.types)
+        return (f"resources | where type in~ ({types}) | project {_COLUMNS} "
+                f"| order by id asc")
+
+
+#: What the Azure checks read. One query per resource family, so a refusal or a
+#: throttle costs exactly the checks that needed that family.
+QUERIES: Dict[str, Query] = {q.name: q for q in (
+    Query("storage", ("microsoft.storage/storageaccounts",),
+          "Microsoft.Storage/storageAccounts/read", "storage accounts"),
+    Query("nsg", ("microsoft.network/networksecuritygroups",),
+          "Microsoft.Network/networkSecurityGroups/read", "network security groups"),
+    Query("public_ip", ("microsoft.network/publicipaddresses",),
+          "Microsoft.Network/publicIPAddresses/read", "public IP addresses"),
+    Query("keyvault", ("microsoft.keyvault/vaults",),
+          "Microsoft.KeyVault/vaults/read", "key vaults"),
+    Query("webapp", ("microsoft.web/sites",), "Microsoft.Web/sites/read",
+          "App Service apps"),
+    Query("acr", ("microsoft.containerregistry/registries",),
+          "Microsoft.ContainerRegistry/registries/read", "container registries"),
+    Query("aks", ("microsoft.containerservice/managedclusters",),
+          "Microsoft.ContainerService/managedClusters/read", "AKS clusters"),
+)}
+
+#: The subscriptions the identity can see. Asked first: see "an invisible scope" above.
+SUBSCRIPTIONS_KQL = ("resourcecontainers | where type =~ 'microsoft.resources/subscriptions' "
+                     "| project subscriptionId, name | order by subscriptionId asc")
+SUBSCRIPTIONS_ACTION = "Microsoft.Resources/subscriptions/read"
+
+#: A listing still paging after this many pages is cut off and recorded as incomplete.
+MAX_PAGES = 200
+
+
+class ResourceGraphSource(Protocol):
+    """A Resource Graph client already bound to a scope (subscriptions or management
+    groups) and a credential. ``providers/azure_client`` has the real one."""
+
+    def query(self, kql: str, skip_token: Optional[str] = None) -> Page: ...
+
+
+@dataclass
+class Snapshot:
+    """Everything one collection saw. JSON-able, so a recorded snapshot can be replayed
+    through the checks offline."""
+    scope_uid: str
+    rows: Dict[str, List[dict]] = field(default_factory=dict)
+    #: query name -> why its answer is incomplete. A query here is NOT EVALUATED.
+    gaps: Dict[str, str] = field(default_factory=dict)
+    #: query name -> the RBAC action that was refused, for the coverage ledger.
+    denied: Dict[str, str] = field(default_factory=dict)
+    subscriptions: List[str] = field(default_factory=list)
+    caveats: List[str] = field(default_factory=list)
+    calls: int = 0
+
+    def to_dict(self) -> dict:
+        return {"scope_uid": self.scope_uid, "rows": self.rows, "gaps": self.gaps,
+                "denied": self.denied, "subscriptions": self.subscriptions,
+                "caveats": self.caveats, "calls": self.calls}
+
+    @classmethod
+    def from_dict(cls, d: Mapping) -> "Snapshot":
+        return cls(scope_uid=d["scope_uid"], rows={k: list(v) for k, v in d["rows"].items()},
+                   gaps=dict(d.get("gaps", {})), denied=dict(d.get("denied", {})),
+                   subscriptions=list(d.get("subscriptions", [])),
+                   caveats=list(d.get("caveats", [])), calls=int(d.get("calls", 0)))
+
+
+def _read_all(source: ResourceGraphSource, kql: str, snap: Snapshot,
+              max_pages: int) -> Tuple[List[dict], Optional[str]]:
+    """Every row of one query, following the skip token to the end. Returns the rows and
+    the reason they are incomplete (None when they are complete)."""
+    rows, token = [], None
+    for _ in range(max_pages):
+        page = source.query(kql, skip_token=token)
+        snap.calls += 1
+        rows += page.rows
+        if page.truncated:
+            return rows, "Resource Graph truncated the answer (resultTruncated)"
+        token = page.next_token
+        if not token:
+            return rows, None
+    return rows, f"still paging after {max_pages} pages; the rest was not read"
+
+
+def collect(source: ResourceGraphSource, scope_uid: str, *,
+            max_pages: int = MAX_PAGES) -> Snapshot:
+    """Run every query in ``QUERIES`` against ``source`` for ``scope_uid``."""
+    ref = cnapp_ref.parse_scope_uid(scope_uid)
+    if ref.provider != "azure":
+        raise ValueError(f"{scope_uid} is not an Azure scope")
+    snap = Snapshot(scope_uid=scope_uid)
+
+    try:
+        subs, why = _read_all(source, SUBSCRIPTIONS_KQL, snap, max_pages)
+    except ReadDenied:
+        subs, why = [], "the identity may not list subscriptions"
+        snap.denied["subscriptions"] = SUBSCRIPTIONS_ACTION
+    except ReadThrottled as e:
+        subs, why = [], f"listing subscriptions was throttled ({e})"
+    snap.subscriptions = sorted({str(r.get("subscriptionId", "")).lower()
+                                 for r in subs if r.get("subscriptionId")})
+    blind = None
+    if why:
+        blind = f"the visible subscriptions could not be established: {why}"
+    elif ref.kind == "sub" and ref.native_id.lower() not in snap.subscriptions:
+        blind = (f"subscription {ref.native_id} is not visible to this identity, and "
+                 f"Resource Graph returns nothing (not an error) for a subscription it "
+                 f"cannot read")
+    elif ref.kind != "sub":
+        snap.caveats.append(
+            f"covers the {len(snap.subscriptions)} subscription(s) this identity can see "
+            f"under {scope_uid}; one it cannot read is invisible to Resource Graph")
+
+    for name, q in QUERIES.items():
+        if blind:
+            snap.rows[name], snap.gaps[name] = [], blind
+            continue
+        try:
+            rows, why = _read_all(source, q.kql, snap, max_pages)
+        except ReadDenied as e:
+            rows, why = [], f"Resource Graph refused the query ({e})"
+            snap.denied[name] = getattr(e, "action", "") or q.action
+        except ReadThrottled as e:
+            rows, why = [], f"Resource Graph throttled the query after retries ({e})"
+        snap.rows[name] = rows
+        if why:
+            snap.gaps[name] = why
+    return snap
+
+
+@dataclass(frozen=True)
+class ResourceRecord:
+    """One Azure resource, as the checks see it."""
+    id: str
+    name: str
+    type: str                       # lower-case ARM type
+    scope_uid: str                  # azure.sub.<guid>
+    location: str
+    resource_group: str
+    properties: Mapping
+    sku: Mapping
+    tags: Mapping
+
+
+def normalize(snap: Snapshot) -> Dict[str, List[ResourceRecord]]:
+    """query name -> its records, in Resource Graph's order (by id)."""
+    out: Dict[str, List[ResourceRecord]] = {}
+    for name, rows in snap.rows.items():
+        out[name] = [ResourceRecord(
+            id=str(r.get("id", "")), name=str(r.get("name", "")),
+            type=str(r.get("type", "")).lower(),
+            scope_uid=f"azure.sub.{str(r.get('subscriptionId', '')).lower()}",
+            location=str(r.get("location") or ""),
+            resource_group=str(r.get("resourceGroup") or ""),
+            properties=r.get("properties") or {}, sku=r.get("sku") or {},
+            tags=r.get("tags") or {}) for r in rows]
+    return out

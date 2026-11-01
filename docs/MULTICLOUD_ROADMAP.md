@@ -536,6 +536,33 @@ Carried forward to K8s P0, because pagination would break every recorded fixture
 - `validate_live` has run against an owned, deliberately vulnerable Azure sandbox.
 - The egress replay is clean.
 
+**Slices** (the order in which Phase 1 is being built; each is merged on its own):
+
+| Slice | What | State |
+|---|---|---|
+| Azure 1 | Resource Graph inventory through the official SDK; the first 15 checks; the client factory and rate limiter | Done (below) |
+| Azure 2 | The hub scans an Azure connection: scan jobs for non-AWS scopes, the session factory, a tenant-match check on every token, results stored per scope | Next |
+| Azure 3 | Onboarding: the consent flow with its `state` nonce, Bicep/Terraform modules, the federated credential via AWS outbound federation (after the §13 spike) | |
+| Azure 4 | Microsoft Graph collection and Entra posture checks | |
+| Azure 5 | The RBAC graph with management-group inheritance, `azure_effperm` on `cnapp_access`, exposure v1 on `cnapp_exposure`, toxic path #1 | |
+| K8s 1 | `k8s_core` / `k8s_source`: tri-state reads, a coverage ledger, pagination, cluster-UID ids | |
+| K8s 2 | The generic connector, the KSPM port and the CIS Kubernetes 2.1.0 crosswalk | |
+| K8s 3 | KIEM primitives, the AKS adapter and the Azure Workload Identity matcher | |
+| Platform | v28 graph rows and the estate path job; console v1; compliance, first half | |
+
+**Progress: Azure slice 1** (branch `feat/phase1-azure-1`).
+
+- **The SDK, confined.** `azure-identity`, `azure-mgmt-resourcegraph`, `azure-mgmt-core`, `azure-core` and `msal` are pinned in `requirements.txt`. They are imported only by `providers/azure_*.py`, and the importing plugin loads them only when a session is opened, so a hub without them still scans AWS.
+- **The client factory** (`providers/azure_client.py`) is the only place an Azure SDK object is built.
+  - Credentials are explicit: a certificate, a client secret or a federated assertion. Managed identity is refused until the hub can run in Azure.
+  - The sovereign cloud is always passed explicitly. `ResourceGraphClient` otherwise falls back to an ambient `AZURE_CLOUD` setting. The endpoint the SDK derives must equal `cnapp_endpoints`, which generates NETWORK.md, or the client is refused.
+  - MSAL instance discovery is off and the authority is pinned. The egress replay shows each environment's token request reaches only its own login host; US Gov and China never touch the public cloud.
+  - A token bucket paces queries to Resource Graph's quota (about 15 per 5 seconds), and the SDK retries a 429 at most three times.
+- **The inventory** (`engine/azure_inventory.py`) asks Resource Graph seven queries and follows every page. A refused, throttled, truncated or cut-off query is a named gap that costs only its own checks. Resource Graph returns nothing (not an error) for a subscription the identity cannot read, so the collector first lists the visible subscriptions, and a subscription it cannot see makes the whole scan incomplete.
+- **The checks** (`engine/azure_checks.py`): 15, across storage, NSGs, public IPs, Key Vault, App Service, ACR and AKS. A gap is NOT EVALUATED, an empty family is INFO, and an unreported property is a WARN unless Azure documents what its absence means. Compliance uses the NIST, SOC 2, PCI DSS and HIPAA controls the AWS equivalents map to; CIS Azure ids wait until they are verified.
+- **Proven offline.** The plugin passes the conformance suite, through a Resource Graph fake (`tests/_fake_azure.py`). The hub's serializer projects an Azure scan, and the Azure SDK cross-checks in `tests/test_cnapp_endpoints.py` now run against the real SDK. NETWORK.md's generated table now says which hosts are called today, from each registered plugin's `endpoint_roles`.
+- **Not yet:** the hub cannot queue an Azure scan (Azure slice 2). A recorded snapshot replays through the checks (`Snapshot.to_dict` / `from_dict`); recording one from a real tenant, with id substitution, waits for the sandbox.
+
 ### Phase 2 · GCP + cross-cloud (≈64 ew, months 8–12)
 
 **GCP P0–P2 (40 ew → ~370 checks).** This was re-costed from 31 ew: its evaluator is as XL as Azure's.

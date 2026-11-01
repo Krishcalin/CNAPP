@@ -29,21 +29,33 @@ def _cell(hosts) -> str:
     return "<br>".join(f"`{h.replace('{region}', '<region>')}`" for h in hosts) or "—"
 
 
+def called_roles() -> dict:
+    """provider -> the endpoint roles its SHIPPED plugin calls, from the hub's own plugin
+    registry. A provider with no plugin calls nothing, so the column cannot overclaim."""
+    from hub import cnapp_service
+    registry = cnapp_service.provider_registry()
+    return {name: tuple(getattr(registry.get(name), "endpoint_roles", ()))
+            for name in registry.names()}
+
+
 def render() -> str:
+    called = called_roles()
     out = [
         BEGIN,
-        "**No code calls these hosts yet.** They are what each provider will reach once its",
-        "plugin ships (Phase 1 onwards), listed now so egress can be planned. Each is read",
-        "from the provider's official SDK; `<region>` is the region a call targets.",
+        "**Called today** names the roles a shipped provider plugin reaches when one of",
+        "your connections is scanned; every other host is what its provider will reach once",
+        "that part ships, listed now so egress can be planned. Each host is read from the",
+        "provider's official SDK; `<region>` is the region a call targets.",
         "",
-        "| Provider | Environment | Partition | Token | Inventory | Directory | Note |",
-        "|----------|-------------|-----------|-------|-----------|-----------|------|",
+        "| Provider | Environment | Partition | Token | Inventory | Directory | Called today | Note |",
+        "|----------|-------------|-----------|-------|-----------|-----------|--------------|------|",
     ]
     for provider, envs in E.ENVIRONMENTS.items():
+        roles = ", ".join(called.get(provider, ())) or "—"
         for env in envs:
             out.append(f"| {provider} | {env.name} | {env.partition or '—'} | "
                        f"{_cell(env.token)} | {_cell(env.inventory)} | "
-                       f"{_cell(env.directory)} | {env.note} |")
+                       f"{_cell(env.directory)} | {roles} | {env.note} |")
     out.append(END)
     return "\n".join(out)
 

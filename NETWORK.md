@@ -13,12 +13,16 @@ resolve weakness names). It is public-data INGRESS, not telemetry (no
 estate data is sent), superadmin-gated, and dormant unless explicitly enabled. Air-gapped /
 offline hubs leave it off and keep the signed-bundle-only path.
 
-Every outbound connection made by OverWatch falls into exactly one of two classes:
+Every outbound connection made by OverWatch falls into exactly one of three classes:
 
 1. **AWS APIs (boto3)** — the read-only-of-config scan itself, to the AWS accounts you
    onboard and the hub's own AWS. In an air-gapped deployment these are reached
    **exclusively via VPC endpoints** (no public internet).
-2. **Operator-configured, opt-in, injected seams** — each is a callable you supply (or
+2. **The cloud APIs of the other providers you connect** (Azure today), through each
+   provider's official SDK, only for a connection you create, and only to the hosts in
+   the generated table below. Each SDK is imported by its own provider's modules alone
+   (D15), and its client is built in one factory that pins the sovereign endpoint.
+3. **Operator-configured, opt-in, injected seams** — each is a callable you supply (or
    enable), pointed at **your own** resources, and **off/`None` by default**.
 
 ## Egress table
@@ -26,6 +30,7 @@ Every outbound connection made by OverWatch falls into exactly one of two classe
 | Class | What | Where (file:line) | Destination | Default | Air-gapped hub |
 |-------|------|-------------------|-------------|---------|----------------|
 | AWS | The scan (describe/list/get + read-only CloudTrail `LookupEvents` + CloudWatch Logs Insights) | `aws_live_scanner.py` (lazy `import boto3`), `trail_reader`/`flow_read` seams | AWS service endpoints | on (the product) | **via VPC endpoints only** |
+| Azure | The scan: a token from Entra ID, then read-only Azure Resource Graph queries | `providers/azure_client.py` (the only file that builds an Azure SDK client) | the connection's environment: its login and Resource Manager hosts (table below) | only for an Azure connection you create | reach those two hosts, or leave Azure unconnected |
 | Seam | Outbound connector notifications (Jira / Slack / PagerDuty / Splunk / webhook) | `cnapp_connectors.default_http_post` (`cnapp_connectors.py`) | operator's ticketing/SIEM host | **connectors `enabled=0`** | unused (leave disabled) |
 | Seam | Kubernetes API reads for KSPM/KIEM (Layer B) | `aws_kube.default_k8s_get` (`aws_kube.py`) | operator's EKS API endpoint | **opt-in** | unused, or in-VPC EKS |
 | Seam | Container-image layer fetch (agentless image side-scan) | `aws_sidescan_image.fetch_ecr_layers` (injected `http_get`) | operator's ECR | **opt-in** | in-VPC ECR endpoint |
@@ -38,30 +43,31 @@ Every outbound connection made by OverWatch falls into exactly one of two classe
 | Build-host | vuln-feed fetch (OSV/EPSS/KEV) | `scripts/build_vulndb_bundle.sh` (**bash `curl`**) | osv-vulnerabilities GCS · FIRST.org EPSS · CISA KEV | **build host ONLY — never in the runtime** | run once on a connected host; carry the signed bundle across the air-gap |
 | Seam | **Live vuln-signature fetch** (the "update signatures" button) | `aws_vulnfeed_fetch.http_get` (`aws_vulnfeed_fetch.py`) | `www.cisa.gov` (KEV), `epss.empiricalsecurity.com` (EPSS), `osv-vulnerabilities.storage.googleapis.com` (OSV), `services.nvd.nist.gov` (NVD CVE API 2.0), `cwe.mitre.org` (MITRE CWE), or operator mirrors | **opt-in** (`CNAPP_VULNDB_LIVE_FETCH=1`, superadmin-gated); public INGRESS only | **leave disabled** (use the signed offline bundle) |
 
-## Multi-cloud endpoints (planned)
+## Multi-cloud endpoints
 
-The hosts the Azure, GCP, Oracle Cloud, Alibaba Cloud and Kubernetes providers will
-reach, per sovereign environment. Generated from `engine/cnapp_endpoints.py`; a
+The hosts the Azure, GCP, Oracle Cloud, Alibaba Cloud and Kubernetes providers reach, or
+will reach, per sovereign environment. Generated from `engine/cnapp_endpoints.py`; a
 connection can name only an environment listed here.
 
 <!-- BEGIN cnapp_endpoints (scripts/gen_network_endpoints.py --update; do not edit) -->
-**No code calls these hosts yet.** They are what each provider will reach once its
-plugin ships (Phase 1 onwards), listed now so egress can be planned. Each is read
-from the provider's official SDK; `<region>` is the region a call targets.
+**Called today** names the roles a shipped provider plugin reaches when one of
+your connections is scanned; every other host is what its provider will reach once
+that part ships, listed now so egress can be planned. Each host is read from the
+provider's official SDK; `<region>` is the region a call targets.
 
-| Provider | Environment | Partition | Token | Inventory | Directory | Note |
-|----------|-------------|-----------|-------|-----------|-----------|------|
-| azure | public | commercial | `login.microsoftonline.com` | `management.azure.com` | `graph.microsoft.com` |  |
-| azure | usgov | us-gov | `login.microsoftonline.us` | `management.usgovcloudapi.net` | `graph.microsoft.us`<br>`dod-graph.microsoft.us` | GCC High tenants use graph.microsoft.us and DoD tenants dod-graph.microsoft.us. |
-| azure | china | china | `login.chinacloudapi.cn` | `management.chinacloudapi.cn` | `microsoftgraph.chinacloudapi.cn` | Operated by 21Vianet. |
-| gcp | public | commercial | `sts.googleapis.com`<br>`iamcredentials.googleapis.com` | `cloudasset.googleapis.com` | — | IAM policy is read through Cloud Asset Inventory. iamcredentials is reached only when the connection impersonates a service account. |
-| oracle | oc1 | commercial | `auth.<region>.oraclecloud.com` | `query.<region>.oci.oraclecloud.com` | `identity.<region>.oci.oraclecloud.com` | Only instance-principal connections reach the auth host; an API key signs each request and exchanges no token. |
-| oracle | oc2 | us-gov | `auth.<region>.oraclegovcloud.com` | `query.<region>.oci.oraclegovcloud.com` | `identity.<region>.oci.oraclegovcloud.com` | Only instance-principal connections reach the auth host; an API key signs each request and exchanges no token. |
-| oracle | oc3 | us-gov | `auth.<region>.oraclegovcloud.com` | `query.<region>.oci.oraclegovcloud.com` | `identity.<region>.oci.oraclegovcloud.com` | Only instance-principal connections reach the auth host; an API key signs each request and exchanges no token. |
-| oracle | oc4 | uk-gov | `auth.<region>.oraclegovcloud.uk` | `query.<region>.oci.oraclegovcloud.uk` | `identity.<region>.oci.oraclegovcloud.uk` | Only instance-principal connections reach the auth host; an API key signs each request and exchanges no token. |
-| alibaba | international | commercial | `sts.aliyuncs.com`<br>`sts.<region>.aliyuncs.com` | `resourcecenter.aliyuncs.com` | `ram.aliyuncs.com` |  |
-| alibaba | china | china | `sts.aliyuncs.com`<br>`sts.<region>.aliyuncs.com` | `resourcecenter.aliyuncs.com` | `ram.aliyuncs.com` | The same API domain as the international site. The China site is a separate account system, so it is a separate partition. |
-| kubernetes | default | — | — | — | — | The cluster's own API server, taken from the connection. There is no fixed host. |
+| Provider | Environment | Partition | Token | Inventory | Directory | Called today | Note |
+|----------|-------------|-----------|-------|-----------|-----------|--------------|------|
+| azure | public | commercial | `login.microsoftonline.com` | `management.azure.com` | `graph.microsoft.com` | token, inventory |  |
+| azure | usgov | us-gov | `login.microsoftonline.us` | `management.usgovcloudapi.net` | `graph.microsoft.us`<br>`dod-graph.microsoft.us` | token, inventory | GCC High tenants use graph.microsoft.us and DoD tenants dod-graph.microsoft.us. |
+| azure | china | china | `login.chinacloudapi.cn` | `management.chinacloudapi.cn` | `microsoftgraph.chinacloudapi.cn` | token, inventory | Operated by 21Vianet. |
+| gcp | public | commercial | `sts.googleapis.com`<br>`iamcredentials.googleapis.com` | `cloudasset.googleapis.com` | — | — | IAM policy is read through Cloud Asset Inventory. iamcredentials is reached only when the connection impersonates a service account. |
+| oracle | oc1 | commercial | `auth.<region>.oraclecloud.com` | `query.<region>.oci.oraclecloud.com` | `identity.<region>.oci.oraclecloud.com` | — | Only instance-principal connections reach the auth host; an API key signs each request and exchanges no token. |
+| oracle | oc2 | us-gov | `auth.<region>.oraclegovcloud.com` | `query.<region>.oci.oraclegovcloud.com` | `identity.<region>.oci.oraclegovcloud.com` | — | Only instance-principal connections reach the auth host; an API key signs each request and exchanges no token. |
+| oracle | oc3 | us-gov | `auth.<region>.oraclegovcloud.com` | `query.<region>.oci.oraclegovcloud.com` | `identity.<region>.oci.oraclegovcloud.com` | — | Only instance-principal connections reach the auth host; an API key signs each request and exchanges no token. |
+| oracle | oc4 | uk-gov | `auth.<region>.oraclegovcloud.uk` | `query.<region>.oci.oraclegovcloud.uk` | `identity.<region>.oci.oraclegovcloud.uk` | — | Only instance-principal connections reach the auth host; an API key signs each request and exchanges no token. |
+| alibaba | international | commercial | `sts.aliyuncs.com`<br>`sts.<region>.aliyuncs.com` | `resourcecenter.aliyuncs.com` | `ram.aliyuncs.com` | — |  |
+| alibaba | china | china | `sts.aliyuncs.com`<br>`sts.<region>.aliyuncs.com` | `resourcecenter.aliyuncs.com` | `ram.aliyuncs.com` | — | The same API domain as the international site. The China site is a separate account system, so it is a separate partition. |
+| kubernetes | default | — | — | — | — | — | The cluster's own API server, taken from the connection. There is no fixed host. |
 <!-- END cnapp_endpoints -->
 
 ## Security guarantees (pinned by `tests/test_zero_telemetry.py`)

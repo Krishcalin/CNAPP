@@ -65,6 +65,13 @@ cloud:
 A connection's `credential_ref` must use a scheme the hub's own secret backend resolves
 (`cnapp_secrets.BACKEND_SCHEMES`), so the hub never stores a reference it cannot read.
 
+**How the Azure plugin is built** (Phase 1), as the pattern later providers follow:
+`providers/azure_client.py` is the only file that builds an SDK client, and turns every
+response into a `cnapp_collect` outcome (a page, `ReadDenied` or `ReadThrottled`).
+`engine/azure_inventory.py` collects a JSON-able `Snapshot` with every gap named, and
+`engine/azure_checks.py` evaluates checks over the snapshot alone. Because the checks
+read only the snapshot, a recorded one replays offline.
+
 **Every provider plugin passes one conformance suite** (`tests/_plugin_conformance.py`).
 Its three properties are: every call is a read; with every read refused, nothing is
 reported as PASS; and a listing split across two pages gives the same results as one
