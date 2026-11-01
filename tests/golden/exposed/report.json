@@ -20,22 +20,23 @@
     "caveat": ""
   },
   "summary": {
-    "PASS": 16,
+    "PASS": 15,
     "FAIL": 50,
-    "WARN": 23,
+    "WARN": 24,
     "INFO": 59
   },
   "compliance_scorecard": {
     "CIS": {
       "controls_total": 65,
-      "controls_passed": 41,
-      "controls_failed": 24,
-      "pass_rate": 63.1,
+      "controls_passed": 40,
+      "controls_failed": 25,
+      "pass_rate": 61.5,
       "failed_controls": [
         "2.10",
         "2.14",
         "2.15",
         "2.18",
+        "2.19",
         "2.2",
         "2.3",
         "2.5",
@@ -60,9 +61,9 @@
     },
     "PCI-DSS": {
       "controls_total": 66,
-      "controls_passed": 40,
-      "controls_failed": 26,
-      "pass_rate": 60.6,
+      "controls_passed": 39,
+      "controls_failed": 27,
+      "pass_rate": 59.1,
       "failed_controls": [
         "1.3.1",
         "1.3.2",
@@ -88,6 +89,7 @@
         "6.6",
         "7.1.1",
         "7.2.1",
+        "8.2.1",
         "8.3.1",
         "8.3.6"
       ]
@@ -134,9 +136,9 @@
     },
     "NIST": {
       "controls_total": 39,
-      "controls_passed": 16,
-      "controls_failed": 23,
-      "pass_rate": 41.0,
+      "controls_passed": 15,
+      "controls_failed": 24,
+      "pass_rate": 38.5,
       "failed_controls": [
         "AC-3",
         "AC-6",
@@ -149,6 +151,7 @@
         "CM-6",
         "CM-8",
         "CP-9",
+        "IA-2",
         "IA-2(1)",
         "IA-5(1)",
         "RA-5",
@@ -785,14 +788,15 @@
     },
     "AWS-FTR": {
       "controls_total": 27,
-      "controls_passed": 10,
-      "controls_failed": 17,
-      "pass_rate": 37.0,
+      "controls_passed": 9,
+      "controls_failed": 18,
+      "pass_rate": 33.3,
       "failed_controls": [
         "Encryption - key management (KMS)",
         "Encryption at rest",
         "Encryption in transit (TLS)",
         "IAM - enable MFA (root + privileged)",
+        "IAM - identity management",
         "IAM - least privilege",
         "IAM - least-privilege policies",
         "IAM - restrict root / privileged use",
@@ -859,6 +863,18 @@
           ],
           "confidence": "low",
           "note": "FTR requires MFA on root and privileged users.",
+          "sources": [
+            "https://aws.amazon.com/partners/foundational-technical-review/",
+            "https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html"
+          ]
+        },
+        "IAM - identity management": {
+          "control": "IAM - identity management",
+          "via_nist": [
+            "IA-2"
+          ],
+          "confidence": "low",
+          "note": "Managed identities for users/services.",
           "sources": [
             "https://aws.amazon.com/partners/foundational-technical-review/",
             "https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html"
@@ -1985,9 +2001,9 @@
     },
     "CIS-CONTROLS-V8": {
       "controls_total": 47,
-      "controls_passed": 7,
-      "controls_failed": 40,
-      "pass_rate": 14.9,
+      "controls_passed": 6,
+      "controls_failed": 41,
+      "pass_rate": 12.8,
       "failed_controls": [
         "1.1",
         "11.2",
@@ -2018,6 +2034,7 @@
         "5.4",
         "6.4",
         "6.5",
+        "6.7",
         "6.8",
         "7.1",
         "7.3",
@@ -2398,6 +2415,18 @@
             "https://www.cisecurity.org/controls/cis-controls-list"
           ]
         },
+        "6.7": {
+          "control": "6.7",
+          "via_nist": [
+            "IA-2"
+          ],
+          "confidence": "medium",
+          "note": "6.7 Centralize Access Control + 5.2 Use Unique Passwords for user identification.",
+          "sources": [
+            "https://www.cisecurity.org/insights/white-papers/cis-controls-v8-mapping-to-nist-800-53-rev-5",
+            "https://www.cisecurity.org/controls/cis-controls-list"
+          ]
+        },
         "6.8": {
           "control": "6.8",
           "via_nist": [
@@ -2541,9 +2570,9 @@
     },
     "CMMC-2-L2": {
       "controls_total": 29,
-      "controls_passed": 10,
-      "controls_failed": 19,
-      "pass_rate": 34.5,
+      "controls_passed": 8,
+      "controls_failed": 21,
+      "pass_rate": 27.6,
       "failed_controls": [
         "AC.L2-3.1.2",
         "AC.L2-3.1.5",
@@ -2551,7 +2580,9 @@
         "AU.L2-3.3.5",
         "CM.L2-3.4.1",
         "CM.L2-3.4.2",
+        "IA.L2-3.5.1",
         "IA.L2-3.5.10",
+        "IA.L2-3.5.2",
         "IA.L2-3.5.3",
         "IA.L2-3.5.7",
         "IA.L2-3.5.8",
@@ -2656,6 +2687,19 @@
             "https://dodcio.defense.gov/CMMC/Assessment/"
           ]
         },
+        "IA.L2-3.5.1": {
+          "control": "IA.L2-3.5.1",
+          "via_nist": [
+            "IA-2"
+          ],
+          "confidence": "high",
+          "note": "3.5.1 identifies and 3.5.2 authenticates users/processes/devices (IA-2).",
+          "sources": [
+            "https://dodcio.defense.gov/cmmc/",
+            "https://csrc.nist.gov/pubs/sp/800/171/r2/upd1/final",
+            "https://dodcio.defense.gov/CMMC/Assessment/"
+          ]
+        },
         "IA.L2-3.5.10": {
           "control": "IA.L2-3.5.10",
           "via_nist": [
@@ -2664,6 +2708,19 @@
           ],
           "confidence": "high",
           "note": "Authenticator management realized via password requirements (complexity 3.5.7, cryptographically-protected storage 3.5.10).",
+          "sources": [
+            "https://dodcio.defense.gov/cmmc/",
+            "https://csrc.nist.gov/pubs/sp/800/171/r2/upd1/final",
+            "https://dodcio.defense.gov/CMMC/Assessment/"
+          ]
+        },
+        "IA.L2-3.5.2": {
+          "control": "IA.L2-3.5.2",
+          "via_nist": [
+            "IA-2"
+          ],
+          "confidence": "high",
+          "note": "3.5.1 identifies and 3.5.2 authenticates users/processes/devices (IA-2).",
           "sources": [
             "https://dodcio.defense.gov/cmmc/",
             "https://csrc.nist.gov/pubs/sp/800/171/r2/upd1/final",
@@ -3052,9 +3109,9 @@
     },
     "CSA-CCM-4": {
       "controls_total": 36,
-      "controls_passed": 10,
-      "controls_failed": 26,
-      "pass_rate": 27.8,
+      "controls_passed": 9,
+      "controls_failed": 27,
+      "pass_rate": 25.0,
       "failed_controls": [
         "BCR-08",
         "CCC-04",
@@ -3067,6 +3124,7 @@
         "IAM-05",
         "IAM-09",
         "IAM-10",
+        "IAM-13",
         "IAM-14",
         "IAM-15",
         "IAM-16",
@@ -3236,6 +3294,19 @@
           ],
           "confidence": "high",
           "note": "Restrict security-function access via least privilege + privileged-role management.",
+          "sources": [
+            "https://cloudsecurityalliance.org/artifacts/cloud-controls-matrix-v4",
+            "https://cloudsecurityalliance.org/artifacts/ccm-v4-0-addendum-nist-800-53-rev-5",
+            "https://cloudsecurityalliance.org/star/"
+          ]
+        },
+        "IAM-13": {
+          "control": "IAM-13",
+          "via_nist": [
+            "IA-2"
+          ],
+          "confidence": "high",
+          "note": "Uniquely identifiable users + strong authentication.",
           "sources": [
             "https://cloudsecurityalliance.org/artifacts/cloud-controls-matrix-v4",
             "https://cloudsecurityalliance.org/artifacts/ccm-v4-0-addendum-nist-800-53-rev-5",
@@ -3811,9 +3882,9 @@
     },
     "FEDRAMP-MOD": {
       "controls_total": 37,
-      "controls_passed": 14,
-      "controls_failed": 23,
-      "pass_rate": 37.8,
+      "controls_passed": 13,
+      "controls_failed": 24,
+      "pass_rate": 35.1,
       "failed_controls": [
         "AC-3",
         "AC-6",
@@ -3826,6 +3897,7 @@
         "CM-6",
         "CM-8",
         "CP-9",
+        "IA-2",
         "IA-2(1)",
         "IA-5(1)",
         "RA-5",
@@ -3982,6 +4054,19 @@
           "control": "CP-9",
           "via_nist": [
             "CP-9"
+          ],
+          "confidence": "high",
+          "note": "Identical control; Moderate baseline.",
+          "sources": [
+            "https://www.fedramp.gov/rev5/baselines/",
+            "https://csrc.nist.gov/pubs/sp/800/53/b/upd1/final",
+            "https://csrc.nist.gov/projects/risk-management/about-rmf/select-step/nist-sp-800-53b"
+          ]
+        },
+        "IA-2": {
+          "control": "IA-2",
+          "via_nist": [
+            "IA-2"
           ],
           "confidence": "high",
           "note": "Identical control; Moderate baseline.",
@@ -4337,9 +4422,9 @@
     },
     "HIPAA-SECURITY": {
       "controls_total": 31,
-      "controls_passed": 7,
-      "controls_failed": 24,
-      "pass_rate": 22.6,
+      "controls_passed": 6,
+      "controls_failed": 25,
+      "pass_rate": 19.4,
       "failed_controls": [
         "164.308(a)(1)(i)",
         "164.308(a)(1)(ii)(A)",
@@ -4357,6 +4442,7 @@
         "164.308(a)(8)",
         "164.310(d)(1)",
         "164.312(a)(1)",
+        "164.312(a)(2)(i)",
         "164.312(a)(2)(iv)",
         "164.312(b)",
         "164.312(c)(1)",
@@ -4592,6 +4678,19 @@
           ],
           "confidence": "high",
           "note": "Technical Access Control + Information Access Management enforce authorized ePHI access.",
+          "sources": [
+            "https://csrc.nist.gov/pubs/sp/800/66/r2/final",
+            "https://www.ecfr.gov/current/title-45/part-164/subpart-C",
+            "https://www.hhs.gov/hipaa/for-professionals/security/index.html"
+          ]
+        },
+        "164.312(a)(2)(i)": {
+          "control": "164.312(a)(2)(i)",
+          "via_nist": [
+            "IA-2"
+          ],
+          "confidence": "high",
+          "note": "Person/Entity Authentication + Unique User Identification.",
           "sources": [
             "https://csrc.nist.gov/pubs/sp/800/66/r2/final",
             "https://www.ecfr.gov/current/title-45/part-164/subpart-C",
@@ -5053,10 +5152,11 @@
     },
     "IEC-62443-3-3": {
       "controls_total": 23,
-      "controls_passed": 7,
-      "controls_failed": 16,
-      "pass_rate": 30.4,
+      "controls_passed": 6,
+      "controls_failed": 17,
+      "pass_rate": 26.1,
       "failed_controls": [
+        "SR 1.1",
         "SR 1.1 RE(1)",
         "SR 1.3",
         "SR 1.5",
@@ -5083,6 +5183,19 @@
       },
       "min_confidence": "medium",
       "control_provenance": {
+        "SR 1.1": {
+          "control": "SR 1.1",
+          "via_nist": [
+            "IA-2"
+          ],
+          "confidence": "high",
+          "note": "SR 1.1 Human user identification and authentication (FR1).",
+          "sources": [
+            "https://webstore.iec.ch/publication/7033",
+            "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-82r3.pdf",
+            "https://opensecurityarchitecture.org/frameworks/iec-62443/"
+          ]
+        },
         "SR 1.1 RE(1)": {
           "control": "SR 1.1 RE(1)",
           "via_nist": [
@@ -5357,12 +5470,13 @@
     },
     "ISO-27001-2022": {
       "controls_total": 29,
-      "controls_passed": 5,
-      "controls_failed": 24,
-      "pass_rate": 17.2,
+      "controls_passed": 4,
+      "controls_failed": 25,
+      "pass_rate": 13.8,
       "failed_controls": [
         "A.5.14",
         "A.5.15",
+        "A.5.16",
         "A.5.17",
         "A.5.33",
         "A.5.9",
@@ -5417,6 +5531,20 @@
           ],
           "confidence": "high",
           "note": "No direct ISO control; the access-control policy (A.5.15) governs which actions are permitted without identification/authentication. NIST official crosswalk: None.",
+          "sources": [
+            "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final",
+            "https://csrc.nist.gov/files/pubs/sp/800/53/r5/upd1/final/docs/sp800-53r5-to-iso-27001-mapping.docx",
+            "https://www.iso.org/standard/27001"
+          ]
+        },
+        "A.5.16": {
+          "control": "A.5.16",
+          "via_nist": [
+            "AC-2(3)",
+            "IA-2"
+          ],
+          "confidence": "high",
+          "note": "Disable inactive/expired accounts = identity lifecycle (A.5.16) + access-rights review/removal (A.5.18); derived from NIST-published AC-2->A.9.2.1/9.2.6.",
           "sources": [
             "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final",
             "https://csrc.nist.gov/files/pubs/sp/800/53/r5/upd1/final/docs/sp800-53r5-to-iso-27001-mapping.docx",
@@ -5760,12 +5888,13 @@
     },
     "ISO-27002-2022": {
       "controls_total": 29,
-      "controls_passed": 5,
-      "controls_failed": 24,
-      "pass_rate": 17.2,
+      "controls_passed": 4,
+      "controls_failed": 25,
+      "pass_rate": 13.8,
       "failed_controls": [
         "5.14",
         "5.15",
+        "5.16",
         "5.17",
         "5.33",
         "5.9",
@@ -5820,6 +5949,20 @@
           ],
           "confidence": "high",
           "note": "Access-control policy (5.15) governs actions permitted without identification/authentication; no direct control (NIST: None).",
+          "sources": [
+            "https://csrc.nist.gov/files/pubs/sp/800/53/r5/upd1/final/docs/sp800-53r5-to-iso-27001-mapping.docx",
+            "https://www.iso.org/standard/75652.html",
+            "https://www.hicomply.com/hub/nist-800-53-vs-iso-27002"
+          ]
+        },
+        "5.16": {
+          "control": "5.16",
+          "via_nist": [
+            "AC-2(3)",
+            "IA-2"
+          ],
+          "confidence": "high",
+          "note": "Disable inactive/expired accounts = identity management (5.16) + access-rights review/removal (5.18).",
           "sources": [
             "https://csrc.nist.gov/files/pubs/sp/800/53/r5/upd1/final/docs/sp800-53r5-to-iso-27001-mapping.docx",
             "https://www.iso.org/standard/75652.html",
@@ -6163,9 +6306,9 @@
     },
     "ISO-27017-2015": {
       "controls_total": 44,
-      "controls_passed": 11,
-      "controls_failed": 33,
-      "pass_rate": 25.0,
+      "controls_passed": 10,
+      "controls_failed": 34,
+      "pass_rate": 22.7,
       "failed_controls": [
         "10.1.1",
         "10.1.2",
@@ -6189,6 +6332,7 @@
         "8.1.2",
         "8.2.3",
         "9.1.2",
+        "9.2.1",
         "9.2.3",
         "9.4.1",
         "9.4.2",
@@ -6517,6 +6661,20 @@
             "https://csrc.nist.gov/files/pubs/sp/800/53/r5/upd1/final/docs/sp800-53r5-to-iso-27001-mapping.docx"
           ]
         },
+        "9.2.1": {
+          "control": "9.2.1",
+          "via_nist": [
+            "AC-2(3)",
+            "IA-2"
+          ],
+          "confidence": "high",
+          "note": "Account de-registration/removal for inactive cloud accounts (9.2.1/9.2.6).",
+          "sources": [
+            "https://www.iso.org/standard/43757.html",
+            "https://en.wikipedia.org/wiki/ISO/IEC_27017",
+            "https://csrc.nist.gov/files/pubs/sp/800/53/r5/upd1/final/docs/sp800-53r5-to-iso-27001-mapping.docx"
+          ]
+        },
         "9.2.3": {
           "control": "9.2.3",
           "via_nist": [
@@ -6678,15 +6836,16 @@
     },
     "ISO-27018-2019": {
       "controls_total": 16,
-      "controls_passed": 6,
-      "controls_failed": 10,
-      "pass_rate": 37.5,
+      "controls_passed": 5,
+      "controls_failed": 11,
+      "pass_rate": 31.2,
       "failed_controls": [
         "10.1.1",
         "10.1.2",
         "12.4.1",
         "13.2.1",
         "8.2.3",
+        "9.2.1",
         "9.2.3",
         "9.4.1",
         "9.4.2",
@@ -6775,6 +6934,20 @@
             "https://www.kiteworks.com/risk-compliance-glossary/iso-27000-standards/"
           ]
         },
+        "9.2.1": {
+          "control": "9.2.1",
+          "via_nist": [
+            "AC-2(3)",
+            "IA-2"
+          ],
+          "confidence": "medium",
+          "note": "Lifecycle/removal of accounts with access to PII (9.2.1/9.2.6).",
+          "sources": [
+            "https://www.iso.org/standard/76559.html",
+            "https://en.wikipedia.org/wiki/ISO/IEC_27018",
+            "https://www.kiteworks.com/risk-compliance-glossary/iso-27000-standards/"
+          ]
+        },
         "9.2.3": {
           "control": "9.2.3",
           "via_nist": [
@@ -6847,9 +7020,9 @@
     },
     "ISO-27701-2019": {
       "controls_total": 42,
-      "controls_passed": 12,
-      "controls_failed": 30,
-      "pass_rate": 28.6,
+      "controls_passed": 11,
+      "controls_failed": 31,
+      "pass_rate": 26.2,
       "failed_controls": [
         "6.10.1.1",
         "6.10.1.2",
@@ -6867,6 +7040,7 @@
         "6.5.1.2",
         "6.5.2.3",
         "6.6.1.2",
+        "6.6.2.1",
         "6.6.2.3",
         "6.6.4.1",
         "6.6.4.2",
@@ -7098,6 +7272,20 @@
           ],
           "confidence": "high",
           "note": "Access enforcement via Clause 6.6.4 system/application access control.",
+          "sources": [
+            "https://www.iso.org/standard/71670.html",
+            "https://www.isms.online/iso-27701/clause-6-6-access-control/",
+            "https://en.wikipedia.org/wiki/ISO/IEC_27701"
+          ]
+        },
+        "6.6.2.1": {
+          "control": "6.6.2.1",
+          "via_nist": [
+            "AC-2(3)",
+            "IA-2"
+          ],
+          "confidence": "high",
+          "note": "User registration/removal for inactive accounts (6.6.2.1/6.6.2.6).",
           "sources": [
             "https://www.iso.org/standard/71670.html",
             "https://www.isms.online/iso-27701/clause-6-6-access-control/",
@@ -7971,9 +8159,9 @@
     },
     "NIST-800-171-R3": {
       "controls_total": 25,
-      "controls_passed": 9,
-      "controls_failed": 16,
-      "pass_rate": 36.0,
+      "controls_passed": 8,
+      "controls_failed": 17,
+      "pass_rate": 32.0,
       "failed_controls": [
         "03.01.02",
         "03.01.05",
@@ -7983,6 +8171,7 @@
         "03.03.05",
         "03.04.02",
         "03.04.10",
+        "03.05.01",
         "03.05.03",
         "03.05.07",
         "03.11.02",
@@ -8094,6 +8283,18 @@
           ],
           "confidence": "high",
           "note": "System Component Inventory.",
+          "sources": [
+            "https://csrc.nist.gov/pubs/sp/800/171/r3/final",
+            "https://csf.tools/reference/nist-sp-800-171/r3-0/"
+          ]
+        },
+        "03.05.01": {
+          "control": "03.05.01",
+          "via_nist": [
+            "IA-2"
+          ],
+          "confidence": "high",
+          "note": "User Identification and Authentication.",
           "sources": [
             "https://csrc.nist.gov/pubs/sp/800/171/r3/final",
             "https://csf.tools/reference/nist-sp-800-171/r3-0/"
@@ -8784,9 +8985,9 @@
     },
     "PCI-DSS-4": {
       "controls_total": 55,
-      "controls_passed": 22,
-      "controls_failed": 33,
-      "pass_rate": 40.0,
+      "controls_passed": 20,
+      "controls_failed": 35,
+      "pass_rate": 36.4,
       "failed_controls": [
         "1.3.1",
         "1.3.2",
@@ -8816,6 +9017,8 @@
         "7.2.5",
         "7.2.6",
         "7.3.1",
+        "8.2.1",
+        "8.3.1",
         "8.3.6",
         "8.3.7",
         "8.4.1",
@@ -9169,6 +9372,30 @@
           ],
           "confidence": "high",
           "note": "Req 7 access control system enforces need-to-know/least-privilege access = access enforcement.",
+          "sources": [
+            "https://www.pcisecuritystandards.org/document_library/",
+            "https://listings.pcisecuritystandards.org/documents/PCI-DSS-v3-2-1-to-v4-0-Summary-of-Changes-r1.pdf"
+          ]
+        },
+        "8.2.1": {
+          "control": "8.2.1",
+          "via_nist": [
+            "IA-2"
+          ],
+          "confidence": "high",
+          "note": "Unique ID per user plus authentication before system access.",
+          "sources": [
+            "https://www.pcisecuritystandards.org/document_library/",
+            "https://listings.pcisecuritystandards.org/documents/PCI-DSS-v3-2-1-to-v4-0-Summary-of-Changes-r1.pdf"
+          ]
+        },
+        "8.3.1": {
+          "control": "8.3.1",
+          "via_nist": [
+            "IA-2"
+          ],
+          "confidence": "high",
+          "note": "Unique ID per user plus authentication before system access.",
           "sources": [
             "https://www.pcisecuritystandards.org/document_library/",
             "https://listings.pcisecuritystandards.org/documents/PCI-DSS-v3-2-1-to-v4-0-Summary-of-Changes-r1.pdf"
@@ -11348,6 +11575,33 @@
       "distinct": 1
     },
     {
+      "check_id": "IAM-14",
+      "section": "IAM",
+      "severity": "LOW",
+      "status": "WARN",
+      "compliance": {
+        "CIS": "2.19",
+        "PCI-DSS": "8.2.1",
+        "HIPAA": "164.312(a)(2)(i)",
+        "SOC2": "CC6.1",
+        "NIST": "IA-2"
+      },
+      "remediation_cmd": "Move human sign-in to IAM Identity Center or an existing federation, then remove the console passwords: aws sso-admin list-instances to find or confirm an Identity Center instance, and aws iam delete-login-profile --user-name <USER> once the person can sign in through the directory. Leave password-less service users alone \u2014 they are not the subject of this control",
+      "risk": "An IAM user with a console password is a local credential with its own password, its own MFA state and its own lifecycle, none of which the corporate directory governs. When someone leaves, they are disabled in the directory and this account keeps working until somebody remembers it exists. Federation makes the directory the single point of both grant and revocation, so joiner, mover and leaver processes reach AWS automatically. This check is deliberately scoped to users that have a console password: an IAM user without one is a service account, not a person bypassing federation, and failing it would push operators toward a migration that improves nothing.",
+      "impact": "Human access to AWS survives removal from the corporate directory, because it does not depend on it.",
+      "steps": [
+        "List the users with console passwords from the credential report: aws iam generate-credential-report then aws iam get-credential-report",
+        "Confirm or create an identity source: aws sso-admin list-instances , or aws iam list-saml-providers",
+        "Migrate each person to a permission set or federated role, and verify they can sign in that way",
+        "Remove the console password: aws iam delete-login-profile --user-name <USER>"
+      ],
+      "affected": [
+        "console-users"
+      ],
+      "count": 1,
+      "distinct": 1
+    },
+    {
       "check_id": "NHI-03",
       "section": "NHI",
       "severity": "LOW",
@@ -12144,14 +12398,20 @@
       "remediation_cmd": "Create a role that can raise support cases and nothing else: aws iam create-role --role-name AWSSupportRole --assume-role-policy-document file://trust.json ; aws iam attach-role-policy --role-name AWSSupportRole --policy-arn arn:aws:iam::aws:policy/AWSSupportAccess . Verify with aws iam list-entities-for-policy --policy-arn arn:aws:iam::aws:policy/AWSSupportAccess"
     },
     {
-      "status": "PASS",
+      "status": "WARN",
       "check_id": "IAM-14",
       "section": "IAM",
       "resource": "console-users",
-      "message": "No IAM user has a console password; human sign-in does not use local credentials",
-      "severity": "",
-      "compliance": {},
-      "remediation_cmd": ""
+      "message": "Credential report unavailable \u2014 whether human sign-in is federated could not be evaluated (retry the scan)",
+      "severity": "LOW",
+      "compliance": {
+        "CIS": "2.19",
+        "PCI-DSS": "8.2.1",
+        "HIPAA": "164.312(a)(2)(i)",
+        "SOC2": "CC6.1",
+        "NIST": "IA-2"
+      },
+      "remediation_cmd": "Move human sign-in to IAM Identity Center or an existing federation, then remove the console passwords: aws sso-admin list-instances to find or confirm an Identity Center instance, and aws iam delete-login-profile --user-name <USER> once the person can sign in through the directory. Leave password-less service users alone \u2014 they are not the subject of this control"
     },
     {
       "status": "PASS",

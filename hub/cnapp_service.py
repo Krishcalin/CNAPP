@@ -602,16 +602,21 @@ class PlatformService:
                 "display_name": a.get("alias") or "", "lifecycle": "in_scope",
                 "billable": True, "status": a.get("onboarding_status")}
 
-    def list_scopes(self, *, workspace_id: Optional[str] = None) -> List[dict]:
+    def list_scopes(self, *, workspace_id: Optional[str] = None,
+                    provider: Optional[str] = None) -> List[dict]:
         """Every scope the caller's workspace holds: its AWS accounts, projected, and its
-        stored scopes for every other provider (each with its connection's status)."""
-        out = [self._aws_scope(a) for a in self.registry.list_accounts(
-            workspace_id=self._scoped_ws(workspace_id))]
-        if self.scopes is not None:
+        stored scopes for every other provider (each with its connection's status).
+        ``provider`` narrows it to one cloud."""
+        out = []
+        if provider in (None, "aws"):
+            out = [self._aws_scope(a) for a in self.registry.list_accounts(
+                workspace_id=self._scoped_ws(workspace_id))]
+        if self.scopes is not None and provider != "aws":
             status = {c["connection_id"]: c["status"]
                       for c in self.scopes.list_connections(self._scoped_ws(workspace_id))}
             for s in self.scopes.list_scopes(self._scoped_ws(workspace_id)):
-                out.append({**s, "status": status.get(s["connection_id"])})
+                if provider is None or s["provider"] == provider:
+                    out.append({**s, "status": status.get(s["connection_id"])})
         return out
 
     def get_scope(self, scope_uid: str) -> Optional[dict]:

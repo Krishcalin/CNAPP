@@ -491,6 +491,51 @@
   },
   {
     "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/IAM-14/console-users",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/IAM-14",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "LOW"
+    },
+    "Title": "IAM-14: An IAM user with a console password is a local credential with its own password, its own MFA state and its own lifecycle, none of which the corporate directory governs.",
+    "Description": "Credential report unavailable \u2014 whether human sign-in is federated could not be evaluated (retry the scan) | Impact: Human access to AWS survives removal from the corporate directory, because it does not depend on it.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "console-users",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "WARNING",
+      "RelatedRequirements": [
+        "CIS AWS Foundations Benchmark v7.0.0/2.19",
+        "PCI DSS v4.0/8.2.1",
+        "HIPAA Security Rule v2013/164.312(a)(2)(i)",
+        "SOC 2 (TSC 2017)/CC6.1",
+        "NIST SP 800-53 Rev 5/IA-2"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Move human sign-in to IAM Identity Center or an existing federation, then remove the console passwords: aws sso-admin list-instances to find or confirm an Identity Center instance, and aws iam delete-login-profile --user-name <USER> once the person can sign in through the directory. Leave password-less service users alone \u2014 they are not the subject of this control",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "IAM",
+      "CheckId": "IAM-14"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
     "Id": "us-east-1/S3-01/account",
     "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
     "GeneratorId": "aws-live-scanner/S3-01",

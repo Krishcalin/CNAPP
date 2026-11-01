@@ -65,6 +65,12 @@ cloud:
 A connection's `credential_ref` must use a scheme the hub's own secret backend resolves
 (`cnapp_secrets.BACKEND_SCHEMES`), so the hub never stores a reference it cannot read.
 
+**Every provider plugin passes one conformance suite** (`tests/_plugin_conformance.py`).
+Its three properties are: every call is a read; with every read refused, nothing is
+reported as PASS; and a listing split across two pages gives the same results as one
+page. Each provider brings a harness that runs its plugin against a fake of its cloud.
+AWS runs it over the golden estates.
+
 ## Why store/ is its own layer
 
 `aws_state`, `aws_state_dialect` and `cnapp_backend` are mutually recursive:

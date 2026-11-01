@@ -2804,6 +2804,16 @@ def _checks_gated_by(action: str) -> tuple:
         if any((r.action or "").lower() == want for r in reqs)))
 
 
+#: The reads the attack-path graph cannot do without: its entry points (instances,
+#: functions), the gates between them and the internet (security groups, route tables,
+#: NACLs, interfaces), its identity hops (roles) and its crown data (buckets). If any was
+#: refused, "no attack path found" is not "no attack path" (PATHS-01).
+_GRAPH_INPUT_ACTIONS = frozenset({
+    "ec2:DescribeInstances", "ec2:DescribeSecurityGroups", "ec2:DescribeRouteTables",
+    "ec2:DescribeNetworkAcls", "ec2:DescribeNetworkInterfaces", "lambda:ListFunctions",
+    "iam:ListRoles", "iam:GetAccountAuthorizationDetails", "s3:ListAllMyBuckets",
+})
+
 #: slice 5.2 — one check per AWS data-perimeter objective.
 _PERIM_CHECK = {
     aws_perimeter.OBJ_IDENTITY: "PERIM-01",
@@ -3976,7 +3986,12 @@ class AWSLiveScanner:
         except Exception:
             pass
         r = aws_cis_foundations.federated_human_access(console, sources)
-        if r.get("failed"):
+        if not self._cred_report_ok:
+            # An unreadable report lists no console users, which used to PASS.
+            self._add("WARN", "IAM-14", "IAM", "console-users",
+                      "Credential report unavailable — whether human sign-in is federated "
+                      "could not be evaluated (retry the scan)")
+        elif r.get("failed"):
             self._add("FAIL", "IAM-14", "IAM", "console-users", r["statement"])
         elif r.get("unknown"):
             self._add("INFO", "IAM-14", "IAM", "console-users",
@@ -4128,7 +4143,7 @@ class AWSLiveScanner:
         # Per-bucket checks
         self._log("S3-01/S3-03/S3-05: Per-bucket security scan")
         try:
-            buckets = s3.list_buckets().get("Buckets", [])
+            buckets = self._all_pages(s3.list_buckets, "Buckets", "ContinuationToken")
         except Exception as e:
             # Not being allowed to enumerate buckets is a missing grant, not a public
             # bucket. The `return` stays: without the listing there is nothing further
@@ -4427,10 +4442,11 @@ class AWSLiveScanner:
         # VPC-03 — VPC Flow Logs
         self._log("VPC-03: VPC Flow Logs enabled on all VPCs")
         try:
-            vpcs   = {v["VpcId"]: v for v in ec2.describe_vpcs()["Vpcs"]}
+            vpcs   = {v["VpcId"]: v for v in self._all_pages(ec2.describe_vpcs, "Vpcs",
+                                                             "NextToken")}
             fl_ids = {
                 fl["ResourceId"]
-                for fl in ec2.describe_flow_logs()["FlowLogs"]
+                for fl in self._all_pages(ec2.describe_flow_logs, "FlowLogs", "NextToken")
             }
             for vid, vpc in vpcs.items():
                 is_default = vpc.get("IsDefault", False)
@@ -6685,8 +6701,11 @@ class AWSLiveScanner:
         self._section_header("RDS")
         rds = self._client("rds")
 
-        def _rds_instances():
-            """Genuine RDS instances only.
+        def _rds_instances(errors=None):
+            """Genuine RDS instances only. A caller that will claim an ABSENCE passes
+            ``errors``, which receives the exception that stopped the listing: without it
+            a refused read and an empty region look the same (RDS-02 PASSed, "No RDS
+            instances are publicly accessible", with DescribeDBInstances denied).
 
             THE SAME DEFECT THE AURORA CLUSTER FILTER FIXED, one level down, and it stood
             for as long as it did because nothing looked. Neptune and DocumentDB share the
@@ -6715,13 +6734,15 @@ class AWSLiveScanner:
                         if engine in NON_AURORA_CLUSTER_ENGINES:
                             continue
                         yield db
-            except Exception:
+            except Exception as e:
+                if errors is not None:
+                    errors.append(e)
                 return
 
         # RDS-01 — Encryption at rest
         self._log("RDS-01: RDS instances — encryption at rest")
-        found = False
-        for db in _rds_instances():
+        found, listing_failed = False, []
+        for db in _rds_instances(listing_failed):
             found  = True
             iid    = db["DBInstanceIdentifier"]
             engine = db.get("Engine", "unknown")
@@ -6731,21 +6752,27 @@ class AWSLiveScanner:
             else:
                 self._add("FAIL", "RDS-01", "RDS", iid,
                           f"Storage encryption=OFF | {iid} ({engine})")
-        if not found:
+        if listing_failed:
+            self._read_failed("RDS-01", "RDS", "rds", "rds:DescribeDBInstances",
+                              listing_failed[0])
+        elif not found:
             self._add("WARN", "RDS-01", "RDS", "rds",
                       "No RDS instances found in this region")
 
         # RDS-02 — Publicly accessible
         self._log("RDS-02: RDS instances — publicly accessible")
-        all_private = True
-        for db in _rds_instances():
+        all_private, listing_failed = True, []
+        for db in _rds_instances(listing_failed):
             iid    = db["DBInstanceIdentifier"]
             engine = db.get("Engine", "unknown")
             if db.get("PubliclyAccessible", False):
                 self._add("FAIL", "RDS-02", "RDS", iid,
                           f"DB PUBLICLY ACCESSIBLE | {iid} ({engine}) — CRITICAL")
                 all_private = False
-        if all_private:
+        if listing_failed:
+            self._read_failed("RDS-02", "RDS", "all-dbs", "rds:DescribeDBInstances",
+                              listing_failed[0])
+        elif all_private:
             self._add("PASS", "RDS-02", "RDS", "all-dbs",
                       "No RDS instances are publicly accessible")
 
@@ -7872,7 +7899,9 @@ class AWSLiveScanner:
         bucket = fqdn                       # S3 website hosting requires bucket name == FQDN
         s3 = self._client("s3")
         try:
-            if bucket in {b["Name"].lower() for b in s3.list_buckets().get("Buckets", [])}:
+            if bucket in {b["Name"].lower()
+                          for b in self._all_pages(s3.list_buckets, "Buckets",
+                                                   "ContinuationToken")}:
                 return False                # bucket exists in this account
         except Exception:
             pass
@@ -11973,7 +12002,8 @@ class AWSLiveScanner:
             return
         try:
             vpcs = [v.get("VpcId") for v in
-                    ((ec2.describe_vpcs() or {}).get("Vpcs") or []) if v.get("VpcId")]
+                    self._all_pages(ec2.describe_vpcs, "Vpcs", "NextToken")
+                    if v.get("VpcId")]
         except Exception:
             vpcs = []
 
@@ -17167,6 +17197,25 @@ class AWSLiveScanner:
             out += page.get(key, []) or []
         return out
 
+    @staticmethod
+    def _all_pages(call, key: str, token: str, **kwargs) -> List[Dict]:
+        """Every item of a listing, following its continuation token by hand on the
+        direct call. Raises on failure, like ``_paginate_strict``.
+
+        Found by the plugin conformance suite: these listings read one page and stopped,
+        so a bucket or VPC on page two was never checked. By hand rather than through a
+        paginator, so a client that only answers the direct call (the unit-test doubles)
+        is read the same way. A token that is not a non-empty string, or one already
+        seen, ends the walk, so a mock cannot loop it."""
+        items, seen, resp = [], set(), call(**kwargs)
+        while True:
+            items += (resp or {}).get(key) or []
+            nxt = (resp or {}).get(token)
+            if not isinstance(nxt, str) or not nxt or nxt in seen:
+                return items
+            seen.add(nxt)
+            resp = call(**{**kwargs, token: nxt})
+
     def _instance_arn(self, instance_id: str) -> str:
         return f"arn:aws:ec2:{self.region}:{self.account}:instance/{instance_id}"
 
@@ -18136,7 +18185,7 @@ class AWSLiveScanner:
         # 1) S3 replication (cross-account/cross-region is the headline exfil shape)
         try:
             s3 = self._client("s3")
-            buckets = s3.list_buckets().get("Buckets", [])
+            buckets = self._all_pages(s3.list_buckets, "Buckets", "ContinuationToken")
         except Exception:
             s3, buckets = None, []
         for b in buckets:
@@ -21097,6 +21146,17 @@ class AWSLiveScanner:
                       f"effective configuration, not assumed. | {a['id']}")
 
         if not paths:
+            # Found by the plugin conformance suite: with every read refused, the graph
+            # held only the internet node and this PASSed.
+            blind = sorted(_GRAPH_INPUT_ACTIONS & set(self._coverage.missing_actions))
+            if blind:
+                self._coverage.not_evaluated["PATHS-01"] = (
+                    f"AccessDenied — missing {', '.join(blind)}")
+                self._add("INFO", "PATHS-01", "CORRELATE", "all",
+                          f"NOT EVALUATED — no end-to-end attack path was found, but the "
+                          f"graph is missing {', '.join(blind)}, so their absence is not "
+                          f"established")
+                return
             self._add("PASS", "PATHS-01", "CORRELATE", "all",
                       "No end-to-end attack paths (internet -> crown-jewel/admin) found")
             return

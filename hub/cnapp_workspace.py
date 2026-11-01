@@ -321,8 +321,9 @@ class WorkspaceStore:
         existing = self.workspace_of_connector(connector_id)
         if existing is not None:
             if existing != workspace_id:
+                # Never name the other workspace: the caller is, by definition, not in it.
                 raise ValueError(
-                    f"connector {connector_id} already bound to workspace {existing}")
+                    f"connector {connector_id} is already bound to another workspace")
             return
         self._be.execute(
             "INSERT INTO connector_workspace(connector_id, workspace_id, created_at) "

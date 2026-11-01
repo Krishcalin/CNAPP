@@ -135,8 +135,7 @@ Azure China and Alibaba China come only on customer demand.
     `exposure_gates` + `evaluate`.
   - **Proof:** each rebuilt AWS function is checked by a differential test against its pre-change copy
     (`tests/test_cnapp_{correlate,access,exposure}.py`), plus a non-vacuity check on the randomised inputs.
-- **Phase 0, slice 5:** done, on branch `feat/foundation-slice-5`. Only the parts of F11–F13 with a caller
-  today:
+- **Phase 0, slice 5:** done and merged. Only the parts of F11–F13 with a caller today:
   - **F11:** `AccountRegistry.claim_next_job` claims each queued job atomically (Postgres `FOR UPDATE SKIP
     LOCKED`, SQLite compare-and-set), so workers scale by process without scanning an account twice.
     `engine/cnapp_endpoints.py` holds every provider's hosts per sovereign environment, read from the official
@@ -150,7 +149,22 @@ Azure China and Alibaba China come only on customer demand.
     builds a detection.
   - **Deferred to Phase 1:** SDK client factories, rate limiter, non-AWS secret backends, token broker, and the
     side-scan contract. **Open:** a scan-job lease, because a worker that dies mid-scan strands its account.
-- **Next:** F14 (API v2) and F15 (test infrastructure).
+- **Phase 0, slice 6:** done, on branch `feat/foundation-slice-6`. This completes Phase 0, apart from the
+  deferrals the roadmap lists under Phase 1.
+  - **F14:** `?provider=` on `/scopes` and `/connections`, plus `?environment=` on `/connections`; an
+    unknown value is a 400. `tests/test_api_v2.py` walks the route table, so a new `/connections` or
+    `/scopes` route must answer its owner 200 and another tenant 404 or the suite fails. A cross-tenant
+    409 no longer names the other workspace.
+  - **F15:** `tests/_plugin_conformance.py` (read only, denied is never PASS, every page is read), run on
+    the AWS plugin through `FakeSession(deny=..., paged=True)`, a stub and three broken stubs.
+    `tests/_synthetic_estate.py` plants paths and decoys for `cnapp_correlate`. `tests/_egress_replay.py`
+    refuses any lookup or connect. `scripts/validate_live.py --provider`.
+  - **A new provider plugin must pass `tests/_plugin_conformance.py`** with a harness of its own.
+  - The conformance suite fixed false-cleans in RDS-01/02, IAM-14 and PATHS-01, and one-page reads of S3
+    buckets and VPCs. IAM-14's fix is why the exposed goldens changed.
+  - The greedy choke cut is not always minimal. That is a strict xfail in `tests/test_synthetic_estate.py`,
+    because `aws_correlate` is frozen.
+- **Next:** Phase 1, Azure with the Kubernetes core in parallel.
 - **Still the owner's to decide:** roadmap decisions #2–#4 and #16.
 
 ### Phase II governance layer (v2.38.0) — SRS review + the six defects

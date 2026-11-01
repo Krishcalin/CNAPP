@@ -149,6 +149,22 @@ def _validate_connection(body: dict, resolvable_schemes: Tuple[str, ...]) -> dic
             "root_scope_uid": root, "display_name": str(body.get("display_name") or "")[:200]}
 
 
+def check_filter(provider: Optional[str] = None, environment: Optional[str] = None) -> None:
+    """Refuse a list filter that names no provider or environment this hub knows.
+
+    A typo must be a 400, not an empty list: ``?provider=azur`` answering ``[]`` reads as
+    "nothing is connected", the false-clean the rest of the product is built to refuse."""
+    if provider is not None and provider not in cnapp_ref.PROVIDERS:
+        raise ScopeError(f"provider must be one of {list(cnapp_ref.PROVIDERS)}")
+    if environment is None:
+        return
+    known = (ENVIRONMENTS.get(provider, ()) if provider is not None
+             else {e for envs in ENVIRONMENTS.values() for e in envs})
+    if environment not in known:
+        where = f"{provider} environment" if provider is not None else "environment"
+        raise ScopeError(f"{where} must be one of {sorted(known)}")
+
+
 def connection_warnings(record: dict) -> List[str]:
     """Non-fatal problems to show at the moment of saving (the cnapp_application pattern)."""
     out = []
@@ -203,12 +219,17 @@ class ScopeStore:
                 "VALUES(?,?,?)", (rec["root_scope_uid"], workspace_id, ts))
         return self.get_connection(workspace_id, conn_id)
 
-    def list_connections(self, workspace_id: Optional[str]) -> List[dict]:
+    def list_connections(self, workspace_id: Optional[str], *, provider: Optional[str] = None,
+                         environment: Optional[str] = None) -> List[dict]:
         sql = "SELECT %s FROM cloud_connections" % ", ".join(CONN_COLS)
-        args: list = []
-        if workspace_id is not None:
-            sql += " WHERE workspace_id = ?"
-            args.append(workspace_id)
+        where, args = [], []
+        for col, val in (("workspace_id", workspace_id), ("provider", provider),
+                         ("environment", environment)):
+            if val is not None:
+                where.append(f"{col} = ?")
+                args.append(val)
+        if where:
+            sql += " WHERE " + " AND ".join(where)
         sql += " ORDER BY created_at, connection_id"
         return [self._conn_row(dict(r)) for r in self._be.query_all(sql, args)]
 
