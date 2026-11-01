@@ -113,12 +113,17 @@ Azure China and Alibaba China come only on customer demand.
   7. MCP redaction covers Azure, GCP, OCI and Alibaba identifiers;
   8. SDK imports are confined.
 - **Phase 0, slice 1:** done and merged. D15, D11 scoping and the golden harness (F1).
-- **Phase 0, slice 2:** done, on branch `feat/foundation-slice-2`.
-  - `engine/cnapp_ref.py` (F3 ids) and `engine/cnapp_provider.py` (F5 contract and registry).
-  - The `providers/` layer with `aws_plugin`, wired into the hub runner and the worker.
-  - SDK verbs added to the D4 and D11 guards for `providers/`.
-  - The Postgres migration advisory lock, which fixes the local stack's first-boot crash.
-- **Next:** F4 (schema v27: `cloud_connections` and `scopes`), F6 (generalise `aws_checkdef`) and F7.
+- **Phase 0, slice 2:** done and merged. `cnapp_ref` (F3 ids), `cnapp_provider` (F5), the `providers/`
+  layer with `aws_plugin`, SDK-aware D4/D11 guards, and the Postgres migration advisory lock.
+- **Phase 0, slice 3:** done, on branch `feat/foundation-slice-3`.
+  - **F4, schema v27:** `cloud_connections`, `scopes`, `scope_closure` and `workspace_scopes`, used only for
+    non-AWS clouds. AWS accounts stay in `accounts` and are projected as scopes. The store is
+    `hub/cnapp_scopes.py`; the routes are `/connections` and `/scopes`.
+  - **F6:** `aws_checkdef` takes a `provider`, validated per provider.
+  - **F7:** `engine/cnapp_finding.py`, used by `serialize_scanner` (v1) and `/scopes/{uid}/findings` (v2).
+  - **New ratchet:** every Postgres `REFERENCES` must point at a table created earlier in `POSTGRES_DDL`.
+    SQLite never notices that ordering; Postgres fails on it.
+- **Next:** F8 (`cnapp_correlate` and `cnapp_kinds`), F9 (`cnapp_access`) and F10 (the exposure gate contract).
 - **Still the owner's to decide:** roadmap decisions #2–#4 and #16.
 
 ### Phase II governance layer (v2.38.0) — SRS review + the six defects

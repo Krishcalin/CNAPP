@@ -1136,7 +1136,25 @@ ACCOUNT_CHILDREN = (
     ("accounts", "account_id"),
 )
 
-WORKSPACE_CHILDREN = ("connector_workspace", "workspace_members")
+#: Deleted by workspace_id, in this order. cloud_connections (v27) is last: its scopes
+#: and their closure rows go first, in purge(), because they reference it.
+WORKSPACE_CHILDREN = ("connector_workspace", "workspace_members", "workspace_scopes",
+                      "cloud_connections")
+
+#: The v27 scope rows a demo workspace's connections own, children first. Nothing in this
+#: script creates them; an operator trying the multi-cloud screens on a demo workspace does.
+_DEMO_SCOPES = ("SELECT scope_uid FROM scopes WHERE connection_id IN "
+                "(SELECT connection_id FROM cloud_connections WHERE workspace_id LIKE %s)")
+CONNECTION_CHILDREN = (
+    ("scope_closure",
+     f"DELETE FROM scope_closure WHERE descendant_uid IN ({_DEMO_SCOPES}) "
+     f"OR ancestor_uid IN ({_DEMO_SCOPES})", 2),
+    ("workspace_scopes", f"DELETE FROM workspace_scopes WHERE scope_uid IN ({_DEMO_SCOPES})", 1),
+    # one statement for the whole subtree: the parent_uid self-reference is checked at the
+    # end of the statement, so a parent and its children leave together.
+    ("scopes", "DELETE FROM scopes WHERE connection_id IN (SELECT connection_id FROM "
+               "cloud_connections WHERE workspace_id LIKE %s)", 1),
+)
 
 
 def purge(conn) -> Dict[str, int]:
@@ -1147,10 +1165,13 @@ def purge(conn) -> Dict[str, int]:
         for table, column in ACCOUNT_CHILDREN:
             cur.execute(f"DELETE FROM {table} WHERE {column} LIKE %s", (like,))
             removed[table] = cur.rowcount
+        for table, sql, n_params in CONNECTION_CHILDREN:
+            cur.execute(sql, ("ws-demo-%",) * n_params)
+            removed[table] = cur.rowcount
         for table in WORKSPACE_CHILDREN:
             cur.execute(f"DELETE FROM {table} WHERE workspace_id LIKE %s",
                         ("ws-demo-%",))
-            removed[table] = cur.rowcount
+            removed[table] = removed.get(table, 0) + cur.rowcount
         cur.execute("DELETE FROM workspaces WHERE slug LIKE %s",
                     (DEMO_SLUG_PREFIX + "%",))
         removed["workspaces"] = cur.rowcount

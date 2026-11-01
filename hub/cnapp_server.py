@@ -181,6 +181,7 @@ def build_service():
     from hub import cnapp_correlationrule
     from hub import cnapp_metering
     from hub import cnapp_registry
+    from hub import cnapp_scopes
     from hub import cnapp_service
     from hub import cnapp_vulndb_refresh
     from hub import cnapp_worker
@@ -240,6 +241,8 @@ def build_service():
         custom_frameworks=cnapp_customframework.CustomFrameworkStore(be),
         correlation_rules=cnapp_correlationrule.CorrelationRuleStore(be),
         applications=cnapp_application.ApplicationStore(be),
+        # v27: non-AWS cloud connections + scopes (AWS accounts stay in the registry).
+        scopes=cnapp_scopes.ScopeStore(be),
         policies=_load_policies(),
         registry_connectors=_load_registry_connectors(),
         # ── AWS Marketplace metering: OPT-IN, and off unless a product code is set ──

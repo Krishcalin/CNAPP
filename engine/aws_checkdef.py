@@ -28,18 +28,38 @@ overwrite an id that already exists in the target map. That is the SEG-01 defect
 a new check silently replacing a real one's remediation, with nothing failing anywhere —
 caught structurally rather than by a test that happened to be written.
 
+EVERY CLOUD, NOT ONLY AWS (F6 of docs/MULTICLOUD_ROADMAP.md)
+-------------------------------------------------------------
+The name stays ``aws_checkdef`` (the "no rename" rule), but a declaration now names its
+``provider`` and is validated by that provider's rules (``PROVIDER_RULES``):
+
+  * its id carries the provider's prefix — ``AZ-``, ``GCP-``, ``OCI-``, ``ALI-``,
+    ``K8S-`` — and an AWS id may not borrow one, so ids never collide across clouds;
+  * its remediation carries that provider's runnable CLI (``az``, ``gcloud``, ``oci``,
+    ``aliyun``, ``kubectl``), as an AWS one must carry ``aws``;
+  * every ``Perm`` is checked against that provider's READ grammar, and the data-plane
+    reads the charter routes through separate opt-in identities (object bytes, secret
+    values, BigQuery rows, Kubernetes Secrets) are refused at definition time;
+  * a non-AWS check MUST declare its permissions. AWS keeps them optional only because
+    its ledger predates the registry; a new cloud has no such history to honour.
+
+The projections and merges default to ``provider="aws"``: the AWS scanner's maps, the
+finding-detail catalogue and the IAM ledger receive exactly the AWS registrations they
+always did, and a check registered for another cloud can never leak into an AWS report.
+
 Pure. No boto3, no network, no I/O, and no import of the modules it feeds.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
-from typing import Dict, Mapping, Sequence, Tuple
+from typing import Callable, Dict, Mapping, Optional, Sequence, Tuple
 
 __all__ = [
     "CheckDef", "Perm", "REGISTRY", "register", "reset",
     "severities", "compliance", "remediation", "detail", "permissions",
-    "merge_maps", "merge_detail", "merge_requirements",
-    "SEVERITIES", "FRAMEWORKS", "READ_VERBS",
+    "merge_maps", "merge_detail", "merge_requirements", "for_provider",
+    "SEVERITIES", "FRAMEWORKS", "READ_VERBS", "PROVIDERS", "PROVIDER_RULES",
 ]
 
 SEVERITIES = ("CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO")
@@ -52,23 +72,134 @@ FRAMEWORKS = ("PCI-DSS", "HIPAA", "SOC2", "NIST")
 #: charter violation, so it is rejected here rather than reviewed later.
 READ_VERBS = ("Describe", "Get", "List", "BatchGet", "Lookup", "Select", "Search")
 
+#: The providers a check may be declared for (the same names engine/cnapp_ref uses).
+PROVIDERS = ("aws", "azure", "gcp", "oracle", "alibaba", "kubernetes")
+
+
+def _aws_perm(action: str) -> Optional[str]:
+    if ":" not in action:
+        return "not a service-qualified IAM action"
+    if not action.split(":", 1)[1].startswith(READ_VERBS):
+        return ("not a read verb. OverWatch is read-only-of-CONFIG; a declaration naming "
+                "a write action is a charter violation")
+    return None
+
+
+_AZURE_ACTION = re.compile(r"^Microsoft\.[A-Za-z]+(/[A-Za-z0-9.\-]+)+/read$")
+
+
+def _azure_perm(action: str) -> Optional[str]:
+    # Control-plane Actions only. listKeys/action (and every other /action) returns
+    # credentials or performs work; DataActions are granted to a separate opt-in identity
+    # (the sampler / layer-pull apps), never declared by a posture check.
+    if "/action" in action.lower() or "listkeys" in action.lower():
+        return "an Azure /action (listKeys and the like) is not a read of configuration"
+    if not _AZURE_ACTION.match(action):
+        return "not an Azure control-plane read Action (Microsoft.<RP>/<type>/read)"
+    return None
+
+
+_GCP_PERMISSION = re.compile(r"^[a-z][a-zA-Z0-9]*(\.[a-zA-Z0-9]+){1,3}$")
+_GCP_READ_VERBS = ("get", "list", "getIamPolicy", "search", "analyze", "query")
+#: Read-shaped names that return CONTENT rather than configuration.
+_GCP_DATA_READS = {"storage.objects.get", "bigquery.tables.getData",
+                   "secretmanager.versions.access", "datastore.entities.get",
+                   "spanner.databases.read", "bigtable.tables.readRows"}
+
+
+def _gcp_perm(action: str) -> Optional[str]:
+    if not _GCP_PERMISSION.match(action):
+        return "not a GCP IAM permission (service.resource.verb)"
+    if action in _GCP_DATA_READS:
+        return "reads content, not configuration; the charter routes that to an opt-in role"
+    if not action.rsplit(".", 1)[1].startswith(_GCP_READ_VERBS):
+        return "not a read verb (get / list / getIamPolicy / search / analyze / query)"
+    return None
+
+
+_OCI_STATEMENT = re.compile(r"^(inspect|read) [a-z][a-z0-9\-]*$")
+#: In OCI, `read` on these returns the data itself (object bytes, secret contents), and
+#: `all-resources` is the onboarding grant (with its exclusions), never a check's.
+_OCI_DATA_TYPES = {"objects", "object-family", "secret-bundles", "secret-family",
+                   "all-resources"}
+
+
+def _oracle_perm(action: str) -> Optional[str]:
+    if not _OCI_STATEMENT.match(action):
+        return "not an OCI policy grant of the form '<inspect|read> <resource-type>'"
+    if action.split(" ", 1)[1] in _OCI_DATA_TYPES:
+        return "an OCI read of this resource type returns data, not configuration"
+    return None
+
+
+_ALIBABA_ACTION = re.compile(r"^[a-z][a-z0-9\-]*:[A-Z][A-Za-z0-9]+$")
+_ALIBABA_READ_VERBS = ("Describe", "List", "Get", "Query", "Check")
+_ALIBABA_DATA_READS = {"oss:GetObject", "kms:GetSecretValue", "kms:Decrypt",
+                       "cs:DescribeClusterUserKubeconfig"}
+
+
+def _alibaba_perm(action: str) -> Optional[str]:
+    if not _ALIBABA_ACTION.match(action):
+        return "not a RAM action (service:Action)"
+    if action in _ALIBABA_DATA_READS:
+        return "reads content or credentials, not configuration"
+    if not action.split(":", 1)[1].startswith(_ALIBABA_READ_VERBS):
+        return "not a read verb (Describe / List / Get / Query / Check)"
+    return None
+
+
+_K8S_RULE = re.compile(r"^(get|list|watch) [a-z][a-z0-9.\-]*(/[a-z]+)?$")
+#: list secrets returns their VALUES whatever request shape the hub uses; nodes/proxy GET
+#: is kubelet RCE; exec/attach/token mint credentials or run code.
+_K8S_REFUSED = {"secrets", "nodes/proxy", "pods/exec", "pods/attach", "pods/portforward",
+                "serviceaccounts/token"}
+
+
+def _kubernetes_perm(action: str) -> Optional[str]:
+    if not _K8S_RULE.match(action):
+        return "not a Kubernetes RBAC read of the form '<get|list|watch> <resource>'"
+    if action.split(" ", 1)[1] in _K8S_REFUSED:
+        return "this grant reads secret values or reaches a node; never a posture check's"
+    return None
+
+
+#: provider -> (id prefix, runnable CLI marker in remediation, Perm validator).
+#: AWS's id "prefix" is empty: its ids predate this table and only have to avoid
+#: borrowing another provider's.
+PROVIDER_RULES: Dict[str, Tuple[str, str, Callable[[str], Optional[str]]]] = {
+    "aws": ("", "aws ", _aws_perm),
+    "azure": ("AZ-", "az ", _azure_perm),
+    "gcp": ("GCP-", "gcloud ", _gcp_perm),
+    "oracle": ("OCI-", "oci ", _oracle_perm),
+    "alibaba": ("ALI-", "aliyun ", _alibaba_perm),
+    "kubernetes": ("K8S-", "kubectl ", _kubernetes_perm),
+}
+_OTHER_PREFIXES = tuple(p for p, _, _ in PROVIDER_RULES.values() if p)
+
+
+def _rules(provider: str):
+    if provider not in PROVIDER_RULES:
+        raise ValueError(f"provider {provider!r} is not one of {PROVIDERS}")
+    return PROVIDER_RULES[provider]
+
 
 @dataclass(frozen=True)
 class Perm:
-    """One IAM action a check needs, and why. The justification is not decoration:
+    """One permission a check needs, and why. The justification is not decoration:
     declining a grant has to name what it costs, and a reason nobody can read is a
-    permission nobody can refuse on the merits."""
+    permission nobody can refuse on the merits.
+
+    ``action`` is in the provider's own vocabulary: an IAM action (AWS), an Azure RBAC
+    Action, a GCP IAM permission, an OCI ``<verb> <resource-type>`` grant, a RAM action
+    (Alibaba), or a Kubernetes ``<verb> <resource>`` rule."""
     action: str
     why: str
+    provider: str = "aws"
 
     def __post_init__(self):
-        if ":" not in self.action:
-            raise ValueError(f"{self.action}: not a service-qualified IAM action")
-        verb = self.action.split(":", 1)[1]
-        if not verb.startswith(READ_VERBS):
-            raise ValueError(
-                f"{self.action}: not a read verb. OverWatch is read-only-of-CONFIG; "
-                f"a declaration naming a write action is a charter violation")
+        problem = _rules(self.provider)[2](self.action)
+        if problem:
+            raise ValueError(f"{self.action}: {problem}")
         if len(self.why) < 31:
             raise ValueError(
                 f"{self.action}: justification is {len(self.why)} chars. Say what the "
@@ -92,10 +223,20 @@ class CheckDef:
     impact: str
     steps: Tuple[str, ...]
     permissions: Tuple[Perm, ...] = ()
+    provider: str = "aws"
 
     def __post_init__(self):
+        prefix, cli, _ = _rules(self.provider)
         if not self.id or "-" not in self.id:
             raise ValueError(f"{self.id!r}: a check id looks like PREFIX-NN")
+        if prefix and not self.id.startswith(prefix):
+            raise ValueError(
+                f"{self.id}: a {self.provider} check id starts with {prefix!r}, so ids "
+                f"never collide across clouds")
+        if not prefix and self.id.upper().startswith(_OTHER_PREFIXES):
+            raise ValueError(
+                f"{self.id}: an AWS check may not borrow another provider's id prefix "
+                f"{_OTHER_PREFIXES}")
         if self.severity not in SEVERITIES:
             raise ValueError(f"{self.id}: severity {self.severity!r} not in {SEVERITIES}")
         missing = [f for f in FRAMEWORKS if not self.compliance.get(f)]
@@ -103,10 +244,19 @@ class CheckDef:
             raise ValueError(
                 f"{self.id}: compliance missing {missing}. All four are required — the "
                 f"evidence pack counts controls, so a gap silently shrinks a denominator")
-        if "aws " not in self.remediation:
+        if cli not in self.remediation:
             raise ValueError(
-                f"{self.id}: remediation carries no runnable aws CLI command. Advice an "
-                f"operator cannot execute is not remediation")
+                f"{self.id}: remediation carries no runnable {cli.strip()} CLI command. "
+                f"Advice an operator cannot execute is not remediation")
+        wrong = sorted({p.provider for p in self.permissions} - {self.provider})
+        if wrong:
+            raise ValueError(
+                f"{self.id}: a {self.provider} check declares {wrong} permissions — a "
+                f"grant is requested from the cloud the check reads")
+        if self.provider != "aws" and not self.permissions:
+            raise ValueError(
+                f"{self.id}: a {self.provider} check must declare the read permissions it "
+                f"needs, so the onboarding grant is derived rather than guessed")
         if len(self.risk) < 200:
             raise ValueError(
                 f"{self.id}: risk is {len(self.risk)} chars. The detail page is what a "
@@ -158,25 +308,34 @@ def reset() -> Dict[str, CheckDef]:
     return saved
 
 
-# ── projections over the whole registry ─────────────────────────────────────
-def severities() -> Dict[str, str]:
-    return {k: v.severity for k, v in REGISTRY.items()}
+# ── projections over the registry, one provider at a time ────────────────────
+# Every projection defaults to AWS: the maps it feeds (CHECK_SEVERITY, FINDING_DETAIL,
+# the IAM ledger) are the AWS scanner's, and a check registered for another cloud
+# appearing in them would change an AWS report.
+def for_provider(provider: str = "aws") -> Dict[str, CheckDef]:
+    """The registered checks of one provider, in declaration order."""
+    _rules(provider)
+    return {k: v for k, v in REGISTRY.items() if v.provider == provider}
 
 
-def compliance() -> Dict[str, Dict[str, str]]:
-    return {k: dict(v.compliance) for k, v in REGISTRY.items()}
+def severities(provider: str = "aws") -> Dict[str, str]:
+    return {k: v.severity for k, v in for_provider(provider).items()}
 
 
-def remediation() -> Dict[str, str]:
-    return {k: v.remediation for k, v in REGISTRY.items()}
+def compliance(provider: str = "aws") -> Dict[str, Dict[str, str]]:
+    return {k: dict(v.compliance) for k, v in for_provider(provider).items()}
 
 
-def detail() -> Dict[str, dict]:
-    return {k: v.as_detail() for k, v in REGISTRY.items()}
+def remediation(provider: str = "aws") -> Dict[str, str]:
+    return {k: v.remediation for k, v in for_provider(provider).items()}
 
 
-def permissions() -> Dict[str, Tuple[Perm, ...]]:
-    return {k: v.permissions for k, v in REGISTRY.items() if v.permissions}
+def detail(provider: str = "aws") -> Dict[str, dict]:
+    return {k: v.as_detail() for k, v in for_provider(provider).items()}
+
+
+def permissions(provider: str = "aws") -> Dict[str, Tuple[Perm, ...]]:
+    return {k: v.permissions for k, v in for_provider(provider).items() if v.permissions}
 
 
 # ── merges, each refusing to shadow an existing entry ────────────────────────
@@ -192,21 +351,22 @@ def _merge(target: dict, source: Mapping, what: str) -> None:
 
 def merge_maps(check_severity: dict, compliance_map: dict,
                remediation_map: dict) -> None:
-    """Project the registry into aws_live_scanner's three maps."""
-    _merge(check_severity, severities(), "CHECK_SEVERITY")
-    _merge(compliance_map, compliance(), "COMPLIANCE_MAP")
-    _merge(remediation_map, remediation(), "REMEDIATION_MAP")
+    """Project the AWS registrations into aws_live_scanner's three maps."""
+    _merge(check_severity, severities("aws"), "CHECK_SEVERITY")
+    _merge(compliance_map, compliance("aws"), "COMPLIANCE_MAP")
+    _merge(remediation_map, remediation("aws"), "REMEDIATION_MAP")
 
 
 def merge_detail(finding_detail: dict) -> None:
-    _merge(finding_detail, detail(), "FINDING_DETAIL")
+    _merge(finding_detail, detail("aws"), "FINDING_DETAIL")
 
 
 def merge_requirements(requirements: dict, factory) -> None:
-    """Project into aws_perm_ledger's REQUIREMENTS.
+    """Project the AWS registrations into aws_perm_ledger's REQUIREMENTS (an IAM
+    ledger: another cloud's grants have no place in it).
 
     ``factory(action, why)`` builds that module's Requirement, so this module stays
     free of any import of the modules it feeds."""
     built = {k: tuple(factory(p.action, p.why) for p in perms)
-             for k, perms in permissions().items()}
+             for k, perms in permissions("aws").items()}
     _merge(requirements, built, "REQUIREMENTS")

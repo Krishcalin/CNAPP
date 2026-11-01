@@ -1,0 +1,301 @@
+#!/usr/bin/env python3
+"""cnapp_scopes.py — cloud connections and scopes for every non-AWS provider (F4 of
+docs/MULTICLOUD_ROADMAP.md, schema v27).
+
+WHAT IS STORED HERE, AND WHAT IS NOT
+------------------------------------
+A **scope** is the unit OverWatch scans and bills: an Azure subscription, a GCP project,
+an OCI tenancy, an Alibaba account, a Kubernetes cluster. A **connection** is how the hub
+reaches a root scope: provider, sovereign environment, auth method, and a credential
+held only as a secret REFERENCE.
+
+AWS accounts are scopes as well, but they are NOT stored here. They live in ``accounts``
+with their own onboarding lifecycle, and the hub projects them as scopes at read time
+(``PlatformService.list_scopes``). Mirroring them into a second table would create two
+sources of truth for the same account, so the schema's CHECKs refuse ``aws`` outright.
+
+WRITES ARE VALIDATED, AND THE CREDENTIAL RULES ARE THE CHARTER'S
+---------------------------------------------------------------
+* The provider, environment, auth method and root scope kind must be ones this hub
+  knows. The root scope uid is BUILT by ``engine/cnapp_ref.scope_uid``, so a stored uid
+  always parses back.
+* ``credential_ref`` must be a resolvable secret reference (``secretsmanager://`` /
+  ``ssm://``), never a value. It is required for methods that need a stored credential,
+  and refused for keyless ones, which have nothing to store.
+* ``trust_binding`` is NON-secret configuration (a tenant id, a WIF pool, a role name).
+  A key that looks like it names a secret is refused, because the field is persisted in
+  clear.
+* A long-lived SHARED secret (client secret, service-account key, AccessKey, registered
+  token) is accepted with a warning, not silently: roadmap §3.3 rates such a connection
+  DEGRADED.
+
+TENANT ISOLATION
+----------------
+A scope belongs to exactly one workspace through ``workspace_scopes``, and a descendant
+inherits its nearest bound ancestor's workspace through ``scope_closure``. So binding a
+management group binds everything discovered under it, and a cross-tenant lookup sees
+nothing.
+"""
+from __future__ import annotations
+
+import json
+import re
+import time
+import uuid
+from typing import Dict, List, Optional, Tuple
+
+from engine import cnapp_ref
+from hub.cnapp_onboarding import _RESOLVABLE_SCHEMES
+
+#: The providers stored here. AWS is deliberately absent (see the module docstring).
+PROVIDERS = tuple(p for p in cnapp_ref.PROVIDERS if p != "aws")
+
+#: Sovereign environments per provider. Each is a separate endpoint set and, for the
+#: isolated ones, a separate hub (roadmap decision #4).
+ENVIRONMENTS: Dict[str, Tuple[str, ...]] = {
+    "azure": ("public", "usgov", "china"),
+    "gcp": ("public",),
+    "oracle": ("oc1", "oc2", "oc3", "oc4"),
+    "alibaba": ("international", "china"),
+    "kubernetes": ("default",),
+}
+
+#: auth method -> credential class. "keyless": federated, nothing stored.
+#: "asymmetric": a private key the hub holds behind a secret ref. "shared_secret": a
+#: long-lived bearer secret, accepted but DEGRADED (roadmap §3.3).
+AUTH_METHODS: Dict[str, Dict[str, str]] = {
+    "azure": {"federated_credential": "keyless", "managed_identity": "keyless",
+              "certificate": "asymmetric", "client_secret": "shared_secret"},
+    "gcp": {"workload_identity_federation": "keyless",
+            "service_account_key": "shared_secret"},
+    "oracle": {"instance_principal": "keyless", "cross_tenancy": "keyless",
+               "api_key": "asymmetric"},
+    "alibaba": {"oidc_role": "keyless", "ecs_role": "keyless",
+                "access_key": "shared_secret"},
+    "kubernetes": {"cloud_token": "keyless", "collector": "keyless",
+                   "registered_token": "shared_secret"},
+}
+
+#: trust_binding is persisted in clear, so a key naming a secret is refused outright.
+_SECRETISH_KEY = re.compile(r"secret|password|passphrase|private|token|credential",
+                            re.IGNORECASE)
+_MAX_TRUST_BINDING = 4096
+_CONNECTION_ID = re.compile(r"^conn-[0-9a-f]{12}$")
+LIFECYCLES = ("discovered", "in_scope", "excluded", "gone")
+
+CONN_COLS = ("connection_id", "workspace_id", "provider", "environment", "root_scope_uid",
+             "display_name", "auth_method", "credential_ref", "trust_binding_json",
+             "status", "health", "health_detail", "created_by", "created_at", "updated_at")
+SCOPE_COLS = ("scope_uid", "provider", "kind", "native_id", "parent_uid", "connection_id",
+              "display_name", "lifecycle", "billable", "first_seen_at", "updated_at")
+
+
+class ScopeError(ValueError):
+    """A write the store refuses. Carries a message meant for the operator."""
+
+
+class ScopeConflict(ScopeError):
+    """The scope (or the connection's root scope) already exists."""
+
+
+def _validate_connection(body: dict) -> dict:
+    provider = body.get("provider")
+    if provider == "aws":
+        raise ScopeError("AWS accounts are onboarded through POST /accounts, not as a "
+                         "connection — they keep their own onboarding lifecycle")
+    if provider not in PROVIDERS:
+        raise ScopeError(f"provider must be one of {list(PROVIDERS)}")
+    env = body.get("environment") or ENVIRONMENTS[provider][0]
+    if env not in ENVIRONMENTS[provider]:
+        raise ScopeError(f"{provider} environment must be one of {list(ENVIRONMENTS[provider])}")
+    method = body.get("auth_method")
+    if method not in AUTH_METHODS[provider]:
+        raise ScopeError(f"{provider} auth_method must be one of {list(AUTH_METHODS[provider])}")
+    cls = AUTH_METHODS[provider][method]
+    ref = body.get("credential_ref") or None
+    if cls == "keyless":
+        if ref:
+            raise ScopeError(f"{method} is keyless: there is no credential to store, so "
+                             f"credential_ref must be empty")
+    else:
+        if not ref:
+            raise ScopeError(f"{method} needs a credential_ref (a secret reference)")
+        if not str(ref).startswith(_RESOLVABLE_SCHEMES):
+            raise ScopeError(f"credential_ref must be a {list(_RESOLVABLE_SCHEMES)} "
+                             f"reference — a credential VALUE is never stored")
+    trust = body.get("trust_binding") or {}
+    if not isinstance(trust, dict):
+        raise ScopeError("trust_binding must be an object")
+    for k, v in trust.items():
+        if not isinstance(k, str) or not isinstance(v, (str, int, bool)):
+            raise ScopeError("trust_binding holds string keys and scalar values only")
+        if _SECRETISH_KEY.search(k):
+            raise ScopeError(f"trust_binding key {k!r} names a secret; trust_binding is "
+                             f"stored in clear, so a secret belongs behind credential_ref")
+    trust_json = json.dumps(trust, sort_keys=True)
+    if len(trust_json) > _MAX_TRUST_BINDING:
+        raise ScopeError("trust_binding is too large")
+    try:
+        root = cnapp_ref.scope_uid(provider, body.get("root_scope_kind") or "",
+                                   str(body.get("root_scope_native_id") or ""))
+    except ValueError as e:
+        raise ScopeError(f"root scope: {e}") from None
+    return {"provider": provider, "environment": env, "auth_method": method,
+            "credential_class": cls, "credential_ref": ref, "trust_binding_json": trust_json,
+            "root_scope_uid": root, "display_name": str(body.get("display_name") or "")[:200]}
+
+
+def connection_warnings(record: dict) -> List[str]:
+    """Non-fatal problems to show at the moment of saving (the cnapp_application pattern)."""
+    out = []
+    cls = AUTH_METHODS.get(record.get("provider"), {}).get(record.get("auth_method"))
+    if cls == "shared_secret":
+        out.append(f"{record['auth_method']} is a long-lived shared secret; this connection "
+                   f"will be rated DEGRADED until it moves to a keyless method")
+    if not record.get("display_name"):
+        out.append("no display_name: the console will show the raw scope id")
+    return out
+
+
+class ScopeStore:
+    """Connections and non-AWS scopes over the shared backend (the ApplicationStore
+    pattern: an injected backend, explicit workspace on every call)."""
+
+    def __init__(self, backend, *, now=None, id_gen=None) -> None:
+        self._be = backend
+        self._now = now or (lambda: int(time.time()))
+        self._id_gen = id_gen or (lambda: "conn-" + uuid.uuid4().hex[:12])
+
+    # ── connections ─────────────────────────────────────────────────────────
+    def create_connection(self, workspace_id: str, body: dict, *,
+                          created_by: str = "") -> dict:
+        """Create a connection and its root scope, bound to ``workspace_id``, atomically."""
+        rec = _validate_connection(body)
+        if self.get_scope(rec["root_scope_uid"]) is not None:
+            raise ScopeConflict(f"scope {rec['root_scope_uid']} is already connected")
+        conn_id = self._id_gen()
+        if not _CONNECTION_ID.match(conn_id):
+            raise ScopeError(f"generated connection id {conn_id!r} is malformed")
+        ref = cnapp_ref.parse_scope_uid(rec["root_scope_uid"])
+        ts = self._now()
+        with self._be.transaction():
+            self._be.execute(
+                "INSERT INTO cloud_connections(%s) VALUES(%s)"
+                % (", ".join(CONN_COLS), ", ".join("?" * len(CONN_COLS))),
+                (conn_id, workspace_id, rec["provider"], rec["environment"],
+                 rec["root_scope_uid"], rec["display_name"], rec["auth_method"],
+                 rec["credential_ref"], rec["trust_binding_json"], "pending", "unknown",
+                 None, created_by, ts, ts))
+            self._insert_scope(rec["root_scope_uid"], ref, parent_uid=None,
+                               connection_id=conn_id, display_name=rec["display_name"],
+                               lifecycle="in_scope", ts=ts)
+            self._be.execute(
+                "INSERT INTO workspace_scopes(scope_uid, workspace_id, created_at) "
+                "VALUES(?,?,?)", (rec["root_scope_uid"], workspace_id, ts))
+        return self.get_connection(workspace_id, conn_id)
+
+    def list_connections(self, workspace_id: Optional[str]) -> List[dict]:
+        sql = "SELECT %s FROM cloud_connections" % ", ".join(CONN_COLS)
+        args: list = []
+        if workspace_id is not None:
+            sql += " WHERE workspace_id = ?"
+            args.append(workspace_id)
+        sql += " ORDER BY created_at, connection_id"
+        return [self._conn_row(dict(r)) for r in self._be.query_all(sql, args)]
+
+    def get_connection(self, workspace_id: Optional[str], connection_id: str) -> Optional[dict]:
+        sql = "SELECT %s FROM cloud_connections WHERE connection_id = ?" % ", ".join(CONN_COLS)
+        args: list = [connection_id]
+        if workspace_id is not None:
+            sql += " AND workspace_id = ?"
+            args.append(workspace_id)
+        rows = self._be.query_all(sql, args)
+        return self._conn_row(dict(rows[0])) if rows else None
+
+    # ── scopes ──────────────────────────────────────────────────────────────
+    def add_child_scope(self, parent_uid: str, kind: str, native_id: str, *,
+                        display_name: str = "", lifecycle: str = "discovered") -> dict:
+        """Record a scope found under ``parent_uid`` (provider discovery calls this as it
+        walks a management group / folder / compartment tree). It inherits the parent's
+        connection, and its workspace through the closure."""
+        parent = self.get_scope(parent_uid)
+        if parent is None:
+            raise ScopeError(f"parent scope {parent_uid} does not exist")
+        if lifecycle not in LIFECYCLES:
+            raise ScopeError(f"lifecycle must be one of {LIFECYCLES}")
+        try:
+            uid = cnapp_ref.scope_uid(parent["provider"], kind, native_id)
+        except ValueError as e:
+            raise ScopeError(str(e)) from None
+        if self.get_scope(uid) is not None:
+            raise ScopeConflict(f"scope {uid} already exists")
+        with self._be.transaction():
+            self._insert_scope(uid, cnapp_ref.parse_scope_uid(uid), parent_uid=parent_uid,
+                               connection_id=parent["connection_id"],
+                               display_name=display_name, lifecycle=lifecycle,
+                               ts=self._now())
+        return self.get_scope(uid)
+
+    def _insert_scope(self, uid, ref, *, parent_uid, connection_id, display_name,
+                      lifecycle, ts) -> None:
+        self._be.execute(
+            "INSERT INTO scopes(%s) VALUES(%s)"
+            % (", ".join(SCOPE_COLS), ", ".join("?" * len(SCOPE_COLS))),
+            (uid, ref.provider, ref.kind, ref.native_id, parent_uid, connection_id,
+             display_name[:200], lifecycle, 1, ts, ts))
+        # closure: the scope is its own ancestor at depth 0, and inherits every ancestor
+        # of its parent one level deeper.
+        self._be.execute("INSERT INTO scope_closure(ancestor_uid, descendant_uid, depth) "
+                         "VALUES(?,?,0)", (uid, uid))
+        if parent_uid is not None:
+            for a in self._be.query_all(
+                    "SELECT ancestor_uid, depth FROM scope_closure WHERE descendant_uid = ?",
+                    (parent_uid,)):
+                a = dict(a)
+                self._be.execute("INSERT INTO scope_closure(ancestor_uid, descendant_uid, "
+                                 "depth) VALUES(?,?,?)", (a["ancestor_uid"], uid, a["depth"] + 1))
+
+    def get_scope(self, scope_uid: str) -> Optional[dict]:
+        rows = self._be.query_all("SELECT %s FROM scopes WHERE scope_uid = ?"
+                                  % ", ".join(SCOPE_COLS), (scope_uid,))
+        return self._scope_row(dict(rows[0])) if rows else None
+
+    def ancestors(self, scope_uid: str) -> List[str]:
+        """The scope and every ancestor, nearest first."""
+        return [dict(r)["ancestor_uid"] for r in self._be.query_all(
+            "SELECT ancestor_uid FROM scope_closure WHERE descendant_uid = ? ORDER BY depth",
+            (scope_uid,))]
+
+    def workspace_of_scope(self, scope_uid: str) -> Optional[str]:
+        """The workspace of the nearest bound ancestor (the scope itself included)."""
+        for uid in self.ancestors(scope_uid):
+            r = self._be.query_one("SELECT workspace_id FROM workspace_scopes WHERE "
+                                   "scope_uid = ?", (uid,))
+            if r:
+                return dict(r)["workspace_id"]
+        return None
+
+    def list_scopes(self, workspace_id: Optional[str]) -> List[dict]:
+        """Every non-AWS scope visible in ``workspace_id`` (all of them when None)."""
+        rows = [self._scope_row(dict(r)) for r in self._be.query_all(
+            "SELECT %s FROM scopes ORDER BY scope_uid" % ", ".join(SCOPE_COLS))]
+        if workspace_id is None:
+            return rows
+        return [r for r in rows if self.workspace_of_scope(r["scope_uid"]) == workspace_id]
+
+    # ── rows ────────────────────────────────────────────────────────────────
+    @staticmethod
+    def _conn_row(r: dict) -> dict:
+        r = dict(r)
+        r["trust_binding"] = json.loads(r.pop("trust_binding_json") or "{}")
+        # the ref is not a secret, but it is an address into the secret store; the API
+        # says whether one is set rather than where it points (the _mask_account rule).
+        r["credential_configured"] = bool(r.pop("credential_ref"))
+        r["credential_class"] = AUTH_METHODS.get(r["provider"], {}).get(r["auth_method"])
+        return r
+
+    @staticmethod
+    def _scope_row(r: dict) -> dict:
+        r = dict(r)
+        r["billable"] = bool(r["billable"])
+        return r
