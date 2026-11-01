@@ -211,3 +211,215 @@ def is_system_namespace(ns: Optional[str]) -> bool:
     PSA / NetworkPolicy / pod FAILs (operator can't harden the managed control plane)."""
     return bool(ns) and (ns in ("kube-system", "kube-public", "kube-node-lease")
                          or str(ns).startswith("kube-"))
+
+
+# ── Kubernetes slice 2: the generic checks' primitives ───────────────────────
+CONTAINER_FIELDS = ("containers", "initContainers", "ephemeralContainers")
+#: The one capability Pod Security's restricted profile lets a container add.
+_ALLOWED_ADD = frozenset({"NET_BIND_SERVICE"})
+
+
+def all_containers(pod: dict) -> List[dict]:
+    """Every container a pod runs: init and ephemeral ones escape to the node as well as
+    main ones do."""
+    spec = pod.get("spec") or {}
+    out: List[dict] = []
+    for f in CONTAINER_FIELDS:
+        out += list(spec.get(f) or [])
+    return out
+
+
+def _caps(sc: dict, key: str) -> Set[str]:
+    return {str(c).upper().replace("CAP_", "") for c in
+            ((sc.get("capabilities") or {}).get(key) or [])}
+
+
+def pod_primitives(pod: dict) -> dict:
+    """What a pod's spec allows, one entry per Pod Security primitive: the containers
+    (or volumes) that allow it, or a bool for pod-wide settings. Read from the spec only;
+    nothing here knows what admission would have done with it."""
+    spec = pod.get("spec") or {}
+    psc = spec.get("securityContext") or {}
+    out = {"host_pid": bool(spec.get("hostPID")), "host_ipc": bool(spec.get("hostIPC")),
+           "host_network": bool(spec.get("hostNetwork")),
+           "host_path": sorted(str((v.get("hostPath") or {}).get("path") or "?")
+                               for v in spec.get("volumes") or [] if v.get("hostPath")),
+           "privileged": [], "privilege_escalation": [], "root": [], "net_raw": [],
+           "capabilities": [], "host_process": [], "host_port": [], "seccomp": []}
+    pod_host_process = (psc.get("windowsOptions") or {}).get("hostProcess") is True
+    pod_seccomp = (psc.get("seccompProfile") or {}).get("type")
+    for c in all_containers(pod):
+        name = str(c.get("name") or "?")
+        sc = c.get("securityContext") or {}
+        if sc.get("privileged") is True:
+            out["privileged"].append(name)
+        if sc.get("allowPrivilegeEscalation") is True:
+            out["privilege_escalation"].append(name)
+        non_root = sc.get("runAsNonRoot", psc.get("runAsNonRoot")) is True
+        uid = sc.get("runAsUser", psc.get("runAsUser"))
+        if not non_root and not (isinstance(uid, int) and uid > 0):
+            out["root"].append(name)
+        added, dropped = _caps(sc, "add"), _caps(sc, "drop")
+        if "NET_RAW" in added or not ({"ALL", "NET_RAW"} & dropped):
+            out["net_raw"].append(name)
+        extra = sorted(added - _ALLOWED_ADD)
+        if extra:
+            out["capabilities"].append(f"{name}:{','.join(extra)}")
+        if (sc.get("windowsOptions") or {}).get("hostProcess", pod_host_process) is True:
+            out["host_process"].append(name)
+        if any((p or {}).get("hostPort") for p in c.get("ports") or []):
+            out["host_port"].append(name)
+        kind = (sc.get("seccompProfile") or {}).get("type") or pod_seccomp
+        if kind not in ("RuntimeDefault", "Localhost"):
+            out["seccomp"].append(name)
+    return out
+
+
+def secret_env_refs(pod: dict) -> List[str]:
+    """``container:secret`` for every Secret a container takes as environment variables
+    rather than as a mounted file. Read from the pod spec; no Secret is read."""
+    out: List[str] = []
+    for c in all_containers(pod):
+        name = str(c.get("name") or "?")
+        for e in c.get("env") or []:
+            ref = ((e or {}).get("valueFrom") or {}).get("secretKeyRef") or {}
+            if ref.get("name"):
+                out.append(f"{name}:{ref['name']}")
+        for e in c.get("envFrom") or []:
+            ref = (e or {}).get("secretRef") or {}
+            if ref.get("name"):
+                out.append(f"{name}:{ref['name']}")
+    return sorted(set(out))
+
+
+def namespace_has_network_policy(netpols: List[dict], namespace: str) -> bool:
+    """Any NetworkPolicy at all in the namespace (CIS asks for this much; default-deny is
+    ``namespace_has_default_deny``)."""
+    return any(((np.get("metadata") or {}).get("namespace")) == namespace for np in netpols or [])
+
+
+# ── who may do what: one rule evaluator for every RBAC primitive ─────────────
+def _matches(values, want: str) -> bool:
+    vals = set(values or [])
+    return "*" in vals or want in vals
+
+
+def rule_grants(rule: dict, verbs: Set[str], group: str, resource: str) -> bool:
+    """Does one RBAC rule grant any of ``verbs`` on ``group``/``resource``? ``resource``
+    may name a subresource (``nodes/proxy``). ``resourceNames`` narrow a rule to named
+    objects, which still grants the verb, so they do not stop a match."""
+    if not _matches(rule.get("apiGroups"), group):
+        return False
+    res = set(rule.get("resources") or [])
+    top = resource.split("/", 1)[0]
+    if not ("*" in res or resource in res or (top != resource and f"{top}/*" in res)):
+        return False
+    rv = set(rule.get("verbs") or [])
+    return "*" in rv or bool(rv & verbs)
+
+
+def subjects_granted(clusterroles: List[dict], clusterrolebindings: List[dict],
+                     roles: Optional[List[dict]], rolebindings: Optional[List[dict]],
+                     verbs: Set[str], group: str, resource: str) -> List[dict]:
+    """Every (subject, binding, scope) that ``verbs`` on ``group``/``resource`` is granted
+    to. RBAC only adds, so one matching rule in one bound role is enough. A ClusterRole
+    bound by a RoleBinding grants within that namespace only."""
+    cr_rules = {(cr.get("metadata") or {}).get("name"): (cr.get("rules") or [])
+                for cr in clusterroles or []}
+    role_rules = {((r.get("metadata") or {}).get("namespace"),
+                   (r.get("metadata") or {}).get("name")): (r.get("rules") or [])
+                  for r in roles or []}
+    out: List[dict] = []
+    for bindings, cluster_scope in ((clusterrolebindings, True), (rolebindings, False)):
+        for b in bindings or []:
+            meta = b.get("metadata") or {}
+            ns = meta.get("namespace")
+            ref = b.get("roleRef") or {}
+            rules = (cr_rules.get(ref.get("name"), []) if ref.get("kind") == "ClusterRole"
+                     else role_rules.get((ns, ref.get("name")), []))
+            if not any(rule_grants(r, verbs, group, resource) for r in rules):
+                continue
+            for s in b.get("subjects") or []:
+                out.append({"subject": s, "binding": meta.get("name"),
+                            "role": ref.get("name"),
+                            "scope": "cluster" if cluster_scope else f"namespace:{ns}"})
+    return out
+
+
+def is_system_subject(s: dict) -> bool:
+    """A Kubernetes component, not something an operator granted: ``system:`` users and
+    groups, and ServiceAccounts in the system namespaces."""
+    name = str(s.get("name") or "")
+    if s.get("kind") == "ServiceAccount":
+        return is_system_namespace(s.get("namespace"))
+    return name.startswith("system:") and name not in ANON_GROUPS
+
+
+def subject_label(s: dict) -> str:
+    kind, ns, name = s.get("kind") or "?", s.get("namespace"), s.get("name") or "?"
+    return f"{kind}/{ns}/{name}" if ns else f"{kind}/{name}"
+
+
+# ── admission: is anything enforcing policy? ─────────────────────────────────
+#: Pod Security Admission levels that restrict what a pod may do.
+ENFORCING_LEVELS = ("baseline", "restricted")
+
+
+def _selector_matches(selector: Optional[dict], labels: dict) -> Optional[bool]:
+    """A LabelSelector against labels; None when it uses an operator this does not model."""
+    if not selector:
+        return True
+    for k, v in (selector.get("matchLabels") or {}).items():
+        if labels.get(k) != v:
+            return False
+    for e in selector.get("matchExpressions") or []:
+        key, op, vals = e.get("key"), e.get("operator"), set(e.get("values") or [])
+        if op not in ("In", "NotIn", "Exists", "DoesNotExist"):
+            return None
+        if op == "In" and labels.get(key) not in vals:
+            return False
+        if op == "NotIn" and labels.get(key) in vals:
+            return False
+        if op == "Exists" and key not in labels:
+            return False
+        if op == "DoesNotExist" and key in labels:
+            return False
+    return True
+
+
+def enforcing_webhooks(configs: List[dict]) -> List[dict]:
+    """The validating webhooks that can refuse a pod: they fail closed
+    (``failurePolicy: Fail``, the default when unset) and a rule covers pod creation. One
+    that fails open earns no credit: when it is down, everything is admitted."""
+    out: List[dict] = []
+    for cfg in configs or []:
+        for w in cfg.get("webhooks") or []:
+            if (w.get("failurePolicy") or "Fail") != "Fail":
+                continue
+            for r in w.get("rules") or []:
+                if (_matches(r.get("apiGroups"), "") and _matches(r.get("resources"), "pods")
+                        and _matches(r.get("operations"), "CREATE")):
+                    out.append({"config": (cfg.get("metadata") or {}).get("name"),
+                                "webhook": w.get("name"),
+                                "namespaceSelector": w.get("namespaceSelector")})
+                    break
+    return out
+
+
+def namespace_policy(ns: dict, webhooks: List[dict]) -> Tuple[str, str]:
+    """How pod admission is controlled in one namespace: ``("enforced", why)`` when Pod
+    Security enforces baseline or restricted, or a fail-closed webhook selects it;
+    ``("privileged", why)`` when Pod Security is set to enforce nothing; ``("unknown",
+    why)`` otherwise: the cluster-wide Pod Security default is API server configuration,
+    which the API does not show, and a selector this cannot evaluate is not credit."""
+    labels = ((ns.get("metadata") or {}).get("labels")) or {}
+    level = labels.get("pod-security.kubernetes.io/enforce")
+    if level in ENFORCING_LEVELS:
+        return "enforced", f"Pod Security enforces {level}"
+    covering = [w for w in webhooks if _selector_matches(w.get("namespaceSelector"), labels)]
+    if covering:
+        return "enforced", (f"webhook {covering[0]['webhook']} ({covering[0]['config']}) "
+                            f"fails closed")
+    if level == "privileged":
+        return "privileged", "Pod Security is set to enforce nothing (privileged)"
+    return "unknown", "no Pod Security enforce label, and no fail-closed webhook selects it"

@@ -172,6 +172,21 @@
             "sources": []
         },
         {
+            "id": "CIS-K8S",
+            "name": "CIS Kubernetes Benchmark",
+            "version": "2.0",
+            "authority": "CIS",
+            "family": "container",
+            "native": true,
+            "near_identity": false,
+            "description": "CIS Kubernetes Benchmark: 131 recommendations. Sections 1 to 4 are control-plane, etcd and worker-node configuration (files on the nodes and process flags), which the Kubernetes API does not show and the in-cluster collector will read. Section 5, 34 recommendations on RBAC, service accounts, Pod Security, network policy, secrets and general policy, is what OverWatch decides through the API: 28 of them, each by a K8S- check, with the other six recorded as not decidable from the API and why. Edition 2.0, because its numbering could be verified against kube-bench's public cfg/cis-2.0; CIS lists 2.1.0 as current and its numbering is not yet verified here. engine/k8s_cis.py holds the catalogue and where each recommendation is decided.",
+            "catalog_size": 131,
+            "sources": [
+                "https://www.cisecurity.org/benchmark/kubernetes",
+                "https://github.com/aquasecurity/kube-bench/tree/main/cfg/cis-2.0"
+            ]
+        },
+        {
             "id": "CIS-AWS-FOUNDATIONS-3",
             "name": "CIS Amazon Web Services Foundations Benchmark",
             "version": "3.0.0",

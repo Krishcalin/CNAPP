@@ -242,8 +242,8 @@ class FakeResp:
     def __init__(self, body=b'{"items": []}'):
         self.body = body
 
-    def read(self):
-        return self.body
+    def read(self, n=-1):
+        return self.body if n < 0 else self.body[:n]
 
     def __enter__(self):
         return self

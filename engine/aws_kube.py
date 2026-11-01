@@ -284,6 +284,27 @@ def default_k8s_request(ctx: dict, path: str, params: Optional[Dict[str, str]] =
     refusal, not a failure) or status 0 and the reason when no answer came. ``params`` is the
     query (``limit``/``continue`` when paging). ``ctx`` = ``{cluster, region, endpoint,
     ca_data(base64 PEM), credentials(botocore)}``. READ-ONLY: only ever issues GET."""
+    from engine.k8s_source import Response
+
+    endpoint = (ctx.get("endpoint") or "").rstrip("/")
+    if not endpoint or not ctx.get("credentials"):
+        return Response(0, None, "no endpoint or credentials for the cluster")
+    try:
+        token = build_eks_bearer_token(ctx["credentials"], ctx["region"], ctx["cluster"])
+        ca_pem = base64.b64decode(ctx["ca_data"]).decode("utf-8")
+    except Exception as e:                    # no token, or a CA that is not base64 PEM
+        return Response(0, None, type(e).__name__)
+    return _https_get(endpoint, ca_pem, token, path, params)
+
+
+#: One page of a LIST is far below this; a body above it is not an API server's answer.
+MAX_RESPONSE_BYTES = 64 * 1024 * 1024
+
+
+def _https_get(base: str, ca_pem: str, token: str, path: str,
+               params: Optional[Dict[str, str]] = None):
+    """The one GET every Kubernetes read makes: bearer token, TLS verified against the
+    cluster's CA only, no redirects, a bounded body. Returns a ``k8s_source.Response``."""
     import json as _json
     import ssl
     import urllib.error
@@ -291,23 +312,35 @@ def default_k8s_request(ctx: dict, path: str, params: Optional[Dict[str, str]] =
     import urllib.request
     from engine.k8s_source import Response
 
-    endpoint = (ctx.get("endpoint") or "").rstrip("/")
-    if not endpoint or not ctx.get("credentials"):
-        return Response(0, None, "no endpoint or credentials for the cluster")
     query = ("?" + urllib.parse.urlencode(params)) if params else ""
     try:
-        token = build_eks_bearer_token(ctx["credentials"], ctx["region"], ctx["cluster"])
-        ca_pem = base64.b64decode(ctx["ca_data"]).decode("utf-8")
         ssl_ctx = ssl.create_default_context(cadata=ca_pem)   # verify against the cluster CA only
         req = urllib.request.Request(
-            endpoint + path + query, method="GET",
+            base.rstrip("/") + path + query, method="GET",
             headers={"Authorization": f"Bearer {token}", "Accept": "application/json"})
         with _opener(ssl_ctx).open(req, timeout=K8S_TIMEOUT) as resp:
-            return Response(resp.status, _json.loads(resp.read().decode("utf-8")))
+            data = resp.read(MAX_RESPONSE_BYTES + 1)
+            if len(data) > MAX_RESPONSE_BYTES:
+                return Response(0, None, "the response exceeded the size limit")
+            return Response(resp.status, _json.loads(data.decode("utf-8")))
     except urllib.error.HTTPError as e:
         return Response(e.code, None, f"HTTP {e.code}")
     except Exception as e:                    # unreachable / TLS / timeout / not JSON
         return Response(0, None, type(e).__name__)
+
+
+def bearer_transport(api_server: str, ca_pem: str, token: str):
+    """A ``k8s_source.Transport`` for a cluster reached with a bearer token (the generic
+    connector, providers/k8s_plugin): the same GET as EKS, against ``api_server`` (a path
+    prefix such as a proxy's is kept). The address is checked before anything is sent."""
+    from engine.k8s_source import Response, api_server_problem
+    problem = api_server_problem(api_server)
+
+    def transport(path: str, params):
+        if problem:
+            return Response(0, None, problem)
+        return _https_get(api_server, ca_pem, token, path, params)
+    return transport
 
 
 def default_k8s_get(ctx: dict, path: str) -> Optional[dict]:

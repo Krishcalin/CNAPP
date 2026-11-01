@@ -546,7 +546,7 @@ Carried forward to K8s P0, because pagination would break every recorded fixture
 | Azure 4 | Microsoft Graph collection and Entra posture checks | Done (below) |
 | Azure 5 | The RBAC graph with management-group inheritance, `azure_effperm` on `cnapp_access`, exposure v1 on `cnapp_exposure`, toxic path #1 | Done (below) |
 | K8s 1 | `k8s_core` / `k8s_source`: tri-state reads, a coverage ledger, pagination, cluster-UID ids | Done (below) |
-| K8s 2 | The generic connector, the KSPM port and the CIS Kubernetes 2.1.0 crosswalk | |
+| K8s 2 | The generic connector, the KSPM port and the CIS Kubernetes crosswalk (edition 2.0; see below) | Done (below) |
 | K8s 3 | KIEM primitives, the AKS adapter and the Azure Workload Identity matcher | |
 | Platform | v28 graph rows and the estate path job; console v1; compliance, first half | |
 
@@ -610,6 +610,16 @@ Carried forward to K8s P0, because pagination would break every recorded fixture
 - **`engine/k8s_source.py`**: every LIST is paged (`limit`/`continue`, 500 a page) and has one outcome of three, in the `cnapp_collect` vocabulary: complete; refused (401 or 403); or not available (unreachable, TLS, timeout, 404, 429, 5xx, not JSON). A refusal on any page discards the pages before it, and a listing that expires mid-way (410) or is still paging after 200 pages is incomplete. `collect` keeps the coverage ledger, and its `get` returns None, never `[]`, for a read that is not complete. A cluster's identity is its `kube-system` namespace UID (`k8s.cluster.<uid>`), which survives renames and re-registration.
 - **EKS Layer B reads through both.** `aws_kube.default_k8s_request` is the status-aware transport (TLS pinned to the cluster CA, GET only, and it now refuses redirects, which would re-send the bearer token). KSPM-00 says which outcome each read had, and asks for a grant only when the read was refused. The 8-second timeout now bounds one page. A differential over a rich fixture and every single-read denial shows identical findings and graph payloads; only the wording of KSPM-00 changed. The golden estate has no EKS cluster, so AWS parity is untouched.
 - **Not yet:** the generic connector that names clusters by their UID (Kubernetes slice 2), and the KSPM port onto it.
+
+**Progress: Kubernetes slice 2** (branch `feat/phase1-k8s-2`). The generic connector, the KSPM port and the CIS crosswalk.
+
+- **The connector** (`providers/k8s_plugin.py`, registered for `k8s.cluster.<uid>` scopes): any conformant cluster, read through its own API server with a token for the `overwatch-reader` ClusterRole (`deploy/kubernetes`). `POST /connections/kubernetes` reaches the API server once, names the cluster by its kube-system UID, keeps the token and CA behind a secret reference, and pins the CA's SHA-256 on the connection. Every session reads the UID again and refuses another cluster (`IdentityMismatch`), and refuses a CA that is not the pinned one. The distribution is claimed only on positive evidence (a build suffix in `/version`, or an OpenShift-only API group); otherwise it is `generic`. A token is a shared secret, so the connection is rated DEGRADED.
+- **Where the hub connects** (`k8s_source.api_server_problem`): https only, no credentials, query or fragment, and never a loopback, link-local or cloud-metadata address in any encoding (AWS IPv6 IMDS and Azure WireServer included). A private address is allowed, for on-premises clusters. Checked when the connection is made, when it is stored, and before every request. The transport is `aws_kube`'s, now shared: GET only, TLS against the cluster's CA only, no redirects, and a bounded body.
+- **The checks** (`engine/k8s_checks.py`, 31 `K8S-` checks on `k8s_core`): RBAC (anonymous bindings, cluster-admin, Secrets readers, wildcard roles, and who can create pods, bind/escalate/impersonate, create PersistentVolumes, use `nodes/proxy`, approve CSRs, change admission webhooks or mint tokens, from one rule evaluator); service accounts; the twelve Pod Security primitives; admission coverage (Pod Security enforce labels, or a validating webhook that fails closed; one that fails open earns nothing); NetworkPolicy presence and default-deny; Secrets in environment variables; and the default namespace. Kubernetes' own components are excluded: `system:` subjects, kube-system service accounts, and bindings labelled `rbac-defaults`. Validation (`probe`) reads one item of each list, so a missing grant shows before the first scan.
+- **The CIS crosswalk** (`engine/k8s_cis.py`, framework `CIS-K8S`, an eleventh native). **Edition 2.0, not 2.1.0:** CIS lists 2.1.0 as current, but its document is gated, and the only public machine-readable list is kube-bench's `cfg/cis-2.0`, read on 2026-11-01. The catalogue is its 131 recommendations, by number only. Sections 1 to 4 are node and control-plane configuration and wait for the collector. Of section 5's 34, 28 are decided by a check and 6 are recorded as not decidable from the API, each with the reason.
+- **AWS output:** the one change is `crosswalk_version`, the digest of `compliance/crosswalk.json`, which registering `CIS-K8S` moves by design. No finding or mapping changed; the goldens were regenerated for that line alone.
+- **Validation is per plugin now:** each probe returns `healthy` and a `detail`, so the hub records what each cloud means by working (Azure: subscriptions visible; Kubernetes: every read allowed).
+- **Not yet:** a console form for connecting a cluster (the API and the Cloud Connections list work); keyless credentials (a cluster that trusts the hub's own token issuer, and the EKS, AKS and GKE cloud tokens); the in-cluster collector for air-gapped clusters and sections 1 to 4; KIEM edges (Kubernetes slice 3); and re-verifying the crosswalk against CIS 2.1.0.
 
 ### Phase 2 · GCP + cross-cloud (≈64 ew, months 8–12)
 
@@ -987,7 +997,7 @@ Kubeconfig **exec plugins are refused**.
 
 | Benchmark | Version |
 |---|---|
-| CIS Kubernetes | 2.1.0 |
+| CIS Kubernetes | 2.1.0 (cited as 2.0 until 2.1.0's numbering is verified; Kubernetes slice 2) |
 | CIS EKS / AKS / GKE / GKE Autopilot / OKE / OpenShift | 2.0.0 |
 | CIS ACK | 1.0.0 (2021, archived by NIST) |
 | NSA/CISA hardening guide | v1.2 |
@@ -1242,6 +1252,7 @@ Pin each one with a Phase-0 contract test or a sandbox spike.
   - Whether `container.viewer` grants Secret reads.
   - The OS Config vulnerability-report viewer role name.
   - The CIS GKE version: 2.0.0 (cisecurity.org) or 1.9.0 (a vendor notice)?
+- **Kubernetes, CIS:** CIS lists the Kubernetes Benchmark at 2.1.0; `engine/k8s_cis.py` cites 2.0, verified against kube-bench's `cfg/cis-2.0`. Re-verify section 5's numbering against the 2.1.0 document before citing it.
 - **Kubernetes:** MutatingAdmissionPolicy GA in 1.36.
 
 ---

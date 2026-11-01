@@ -261,9 +261,10 @@ def provider_registry() -> cnapp_provider.ProviderRegistry:
     hub never imports a provider (or boto3) — tests that inject a scan_runner never do."""
     global _PROVIDERS
     if _PROVIDERS is None:
-        from providers import aws_plugin, azure_plugin
+        from providers import aws_plugin, azure_plugin, k8s_plugin
         _PROVIDERS = cnapp_provider.ProviderRegistry([aws_plugin.PROVIDER,
-                                                      azure_plugin.PROVIDER])
+                                                      azure_plugin.PROVIDER,
+                                                      k8s_plugin.PROVIDER])
     return _PROVIDERS
 
 
@@ -310,6 +311,7 @@ class PlatformService:
                  azure_consent_redirect: str = "",
                  azure_auth: Optional[Dict[str, Optional[str]]] = None,
                  azure_assertion: Optional[Callable[[], str]] = None,
+                 k8s_transport_factory: Optional[Callable] = None,
                  policies: Optional[List[dict]] = None,
                  registry_connectors: Optional[List[dict]] = None,
                  registry_request: Optional[Callable] = None,
@@ -445,6 +447,9 @@ class PlatformService:
         self.azure_consent_redirect = azure_consent_redirect
         self.azure_auth = dict(azure_auth or {"method": "federated_credential"})
         self.azure_assertion = azure_assertion
+        # Kubernetes (Phase 1, Kubernetes slice 2): (api_server, ca_pem, token) -> transport.
+        # The real one is aws_kube's CA-pinned, GET-only transport; tests inject a fake.
+        self.k8s_transport_factory = k8s_transport_factory
         # ── Policies (policy-as-code; the custom-rule engine) ─────────────────
         # Read-only, config-driven rules ({id,name,match:{op?,graph?,finding?},...}) that combine a
         # graph condition (WQL) and/or a finding-catalog condition (compliance-as-code). Same
@@ -729,6 +734,56 @@ class PlatformService:
             extra["assertion"] = self.azure_assertion
         return plugin.open_session(connection, self.secret_reader, scope_uid=scope_uid, **extra)
 
+    # ── Kubernetes onboarding: a registered token, checked before it is stored ─
+    def connect_kubernetes(self, body: dict, *, workspace_id: str,
+                           created_by: str = "") -> dict:
+        """Connect a cluster with a token registered for OverWatch's reader role. The hub
+        reaches the API server once, reads who the cluster is (its kube-system UID), keeps
+        the token and CA behind a secret reference, and roots the connection at that UID.
+        Nothing is stored unless the cluster answered. ValueError for anything the caller
+        can fix; ScopeConflict when the cluster is already connected."""
+        from engine import aws_kube, k8s_source
+        from engine.cnapp_collect import ReadDenied, ReadThrottled, ReadUnavailable
+        from hub import cnapp_scopes
+        if self.scopes is None:
+            raise ValueError("multi-cloud connections are not enabled on this deployment")
+        api = str(body.get("api_server") or "").strip().rstrip("/")
+        problem = k8s_source.api_server_problem(api)
+        if problem:
+            raise ValueError(problem)
+        pem = k8s_source.ca_pem(body.get("ca_data") or "")
+        token = str(body.get("token") or "").strip()
+        if not token:
+            raise ValueError("a token is required")
+        factory = self.k8s_transport_factory or aws_kube.bearer_transport
+        try:
+            cluster = k8s_source.discover(factory(api, pem, token))
+        except ReadDenied:
+            raise ValueError("the API server refused the token: it cannot read the "
+                             "kube-system namespace. Apply deploy/kubernetes/"
+                             "overwatch-reader.yaml and create the token for its service "
+                             "account") from None
+        except (ReadThrottled, ReadUnavailable) as e:
+            raise ValueError(f"could not identify the cluster: {e}") from None
+        root = k8s_source.cluster_scope_uid(cluster.uid)
+        if self.scopes.get_scope(root) is not None:
+            raise cnapp_scopes.ScopeConflict(f"scope {root} is already connected")
+        try:
+            ref = self.secret_writer(f"k8s-{cluster.uid}",
+                                     json.dumps({"token": token, "ca_pem": pem}))
+        except Exception as e:                            # noqa: BLE001
+            # The writers never put the value in their messages (hub/cnapp_secrets).
+            raise ValueError(f"the token could not be stored: {e}") from None
+        return self.scopes.create_connection(workspace_id, {
+            "provider": "kubernetes", "environment": "default",
+            "root_scope_kind": "cluster", "root_scope_native_id": cluster.uid,
+            "auth_method": "registered_token", "credential_ref": ref,
+            "trust_binding": {"api_server": api, "ca_sha256": k8s_source.ca_fingerprint(pem),
+                              "distro": cluster.distro},
+            # The store bounds display names (cnapp_scopes._validate_connection).
+            "display_name": (str(body.get("display_name") or "").strip()
+                             or f"Kubernetes cluster {cluster.uid}")}, created_by=created_by)
+
     # ── Azure onboarding: admin consent, bound by the state nonce ─────────────
     def start_azure_consent(self, environment: str, *, workspace_id: str,
                             created_by: str = "") -> dict:
@@ -825,11 +880,11 @@ class PlatformService:
             cls = plugin.classify_error(e)
             return record("unauthorized" if cls == "unauthorized" else "degraded",
                           f"{type(e).__name__}: {e}"[:500])
-        n = len(seen.get("subscriptions") or [])
-        out = record("healthy" if n else "degraded",
-                     f"{n} subscription(s) visible" if n else
-                     "the connection works but sees no subscription; assign Reader at the "
-                     "management group the tenant's subscriptions sit under", "active")
+        # The plugin says whether what it saw is enough (``healthy``) and why (``detail``);
+        # either way the trust itself worked, so the connection is active.
+        seen = dict(seen)
+        healthy, detail = bool(seen.pop("healthy", False)), str(seen.pop("detail", ""))
+        out = record("healthy" if healthy else "degraded", detail[:500], "active")
         return {**out, **seen}
 
     def trigger_scope_scan(self, scope_uid: str, *, requested_by: str = "",

@@ -1,0 +1,234 @@
+"""A fake Kubernetes API server: a ``k8s_source`` transport over fixed objects.
+
+It answers the reads OverWatch makes: the kube-system namespace (who the cluster is),
+``/version`` and ``/apis`` (what distribution), and the standard LISTs, paged by
+``limit``/``continue`` when asked to split. Any read can be refused (403) or fail (no
+answer), and every call is recorded so a test can say what was read.
+
+``builtins()`` are the roles and bindings every API server creates and reconciles itself
+(labelled ``kubernetes.io/bootstrapping: rbac-defaults``): a scan must not report them.
+"""
+from typing import Dict, Iterable, List, Optional
+
+from engine.k8s_source import RESOURCES, Response
+
+UID = "6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b"
+OTHER_UID = "0a9b8c7d-6e5f-4a3b-8c2d-1e0f9a8b7c6d"
+CA = ("-----BEGIN CERTIFICATE-----\nMIIBszCCAVmgAwIBAgIUOverWatchTestCAOnlyNotARealCert0wCgYIKoZIzj0E"
+      "\n-----END CERTIFICATE-----\n")
+TOKEN = "eyJhbGciOiJSUzI1NiJ9.test-token-not-real.sig"
+API = "https://k8s.example.invalid:6443"
+_BY_PATH = {r.path: n for n, r in RESOURCES.items()}
+_DEFAULTS = {"kubernetes.io/bootstrapping": "rbac-defaults"}
+
+
+class FakeApiServer:
+    def __init__(self, objects: Optional[Dict[str, List[dict]]] = None, *, uid: str = UID,
+                 version: str = "v1.30.4", groups: Iterable[str] = (), deny: Iterable[str] = (),
+                 deny_all: bool = False, unavailable: Iterable[str] = (), page_size: int = 0,
+                 refuse_identity: bool = False):
+        self.objects = {k: list(v) for k, v in (objects or {}).items()}
+        self.uid, self.version, self.groups = uid, version, list(groups)
+        self.deny, self.deny_all = set(deny), deny_all
+        self.unavailable = set(unavailable)
+        self.page_size = page_size
+        self.refuse_identity = refuse_identity
+        self.calls: List[str] = []
+        self.split = 0
+
+    def __call__(self, path: str, params) -> Response:
+        params = dict(params or {})
+        self.calls.append(path)
+        if path == "/api/v1/namespaces/kube-system":
+            if self.refuse_identity:
+                return Response(403)
+            return Response(200, {"metadata": {"name": "kube-system", "uid": self.uid}})
+        if path == "/version":
+            return Response(200, {"gitVersion": self.version})
+        if path == "/apis":
+            return Response(200, {"groups": [{"name": g} for g in self.groups]})
+        name = _BY_PATH.get(path)
+        if name is None:
+            return Response(404)
+        if self.deny_all or name in self.deny:
+            return Response(403)
+        if name in self.unavailable:
+            return Response(0, None, "timeout")
+        items = self.objects.get(name, [])
+        limit = int(params.get("limit") or 0)
+        size = min(x for x in (self.page_size, limit) if x) if (self.page_size or limit) else 0
+        if not size or len(items) <= size:
+            return Response(200, {"items": list(items), "metadata": {}})
+        start = int(params.get("continue") or 0)
+        end = start + size
+        if start == 0 and self.page_size:
+            self.split += 1
+        meta = {"continue": str(end)} if end < len(items) else {}
+        return Response(200, {"items": items[start:end], "metadata": meta})
+
+
+# ── object builders ──────────────────────────────────────────────────────────
+def ns(name: str, enforce: Optional[str] = None, **labels) -> dict:
+    labels = dict(labels)
+    if enforce:
+        labels["pod-security.kubernetes.io/enforce"] = enforce
+    return {"metadata": {"name": name, "uid": f"ns-{name}", "labels": labels}}
+
+
+def pod(name: str, namespace: str = "app", *, sa: Optional[str] = "app", host_network=False,
+        host_pid=False, volumes=(), env_secret: Optional[str] = None, **sc) -> dict:
+    container = {"name": "c", "securityContext": dict(sc)}
+    if env_secret:
+        container["env"] = [{"name": "PW", "valueFrom": {"secretKeyRef": {"name": env_secret,
+                                                                          "key": "pw"}}}]
+    spec = {"containers": [container], "volumes": list(volumes)}
+    if sa:
+        spec["serviceAccountName"] = sa
+    if host_network:
+        spec["hostNetwork"] = True
+    if host_pid:
+        spec["hostPID"] = True
+    return {"metadata": {"name": name, "namespace": namespace}, "spec": spec}
+
+
+def hardened(name: str, namespace: str = "app") -> dict:
+    """A pod that passes every pod check."""
+    p = pod(name, namespace, runAsNonRoot=True, runAsUser=1000, allowPrivilegeEscalation=False,
+            capabilities={"drop": ["ALL"]}, seccompProfile={"type": "RuntimeDefault"})
+    return p
+
+
+def sa(name: str, namespace: str, automount: Optional[bool] = None) -> dict:
+    out = {"metadata": {"name": name, "namespace": namespace}}
+    if automount is not None:
+        out["automountServiceAccountToken"] = automount
+    return out
+
+
+def cluster_role(name: str, *rules, builtin=False) -> dict:
+    meta = {"name": name, **({"labels": dict(_DEFAULTS)} if builtin else {})}
+    return {"metadata": meta, "rules": list(rules)}
+
+
+def role(name: str, namespace: str, *rules) -> dict:
+    return {"metadata": {"name": name, "namespace": namespace}, "rules": list(rules)}
+
+
+def rule(groups, resources, verbs) -> dict:
+    return {"apiGroups": list(groups), "resources": list(resources), "verbs": list(verbs)}
+
+
+def crb(name: str, role_name: str, *subjects, builtin=False) -> dict:
+    meta = {"name": name, **({"labels": dict(_DEFAULTS)} if builtin else {})}
+    return {"metadata": meta, "roleRef": {"kind": "ClusterRole", "name": role_name},
+            "subjects": list(subjects)}
+
+
+def rb(name: str, namespace: str, role_name: str, *subjects, kind="Role") -> dict:
+    return {"metadata": {"name": name, "namespace": namespace},
+            "roleRef": {"kind": kind, "name": role_name}, "subjects": list(subjects)}
+
+
+def user(name):
+    return {"kind": "User", "name": name}
+
+
+def group(name):
+    return {"kind": "Group", "name": name}
+
+
+def svc_account(name, namespace):
+    return {"kind": "ServiceAccount", "name": name, "namespace": namespace}
+
+
+def netpol(name: str, namespace: str, *, deny_all=False) -> dict:
+    spec = {"podSelector": {}, "policyTypes": ["Ingress", "Egress"]} if deny_all else \
+        {"podSelector": {"matchLabels": {"app": "web"}}, "policyTypes": ["Ingress"],
+         "ingress": [{"from": [{"podSelector": {}}]}]}
+    return {"metadata": {"name": name, "namespace": namespace}, "spec": spec}
+
+
+def webhook_config(name: str, *, failure="Fail", resources=("pods",), selector=None) -> dict:
+    w = {"name": f"{name}.example.invalid", "failurePolicy": failure,
+         "rules": [{"apiGroups": [""], "apiVersions": ["v1"], "operations": ["CREATE"],
+                    "resources": list(resources)}]}
+    if selector is not None:
+        w["namespaceSelector"] = selector
+    return {"metadata": {"name": name}, "webhooks": [w]}
+
+
+def builtins() -> Dict[str, List[dict]]:
+    """What a fresh API server serves: Kubernetes' own roles and bindings."""
+    return {
+        "clusterroles": [
+            cluster_role("cluster-admin", rule(["*"], ["*"], ["*"]), builtin=True),
+            cluster_role("system:discovery", rule([""], ["namespaces"], ["get"]), builtin=True),
+            cluster_role("system:controller:replicaset-controller",
+                         rule([""], ["pods"], ["create", "delete"]), builtin=True),
+            cluster_role("admin", rule([""], ["pods", "secrets"], ["*"]), builtin=True),
+            cluster_role("view", rule([""], ["pods"], ["get", "list"]), builtin=True),
+        ],
+        "clusterrolebindings": [
+            crb("cluster-admin", "cluster-admin", group("system:masters"), builtin=True),
+            crb("system:discovery", "system:discovery", group("system:authenticated"),
+                builtin=True),
+            crb("system:controller:replicaset-controller",
+                "system:controller:replicaset-controller",
+                svc_account("replicaset-controller", "kube-system"), builtin=True),
+        ],
+        "roles": [], "rolebindings": [],
+        "namespaces": [ns("kube-system"), ns("default")],
+        "serviceaccounts": [sa("default", "kube-system")],
+        "pods": [pod("kube-proxy", "kube-system", host_network=True, privileged=True)],
+        "networkpolicies": [], "validatingwebhookconfigurations": [],
+    }
+
+
+def merge(*estates: Dict[str, List[dict]]) -> Dict[str, List[dict]]:
+    out: Dict[str, List[dict]] = {}
+    for e in estates:
+        for k, v in e.items():
+            out.setdefault(k, []).extend(v)
+    return out
+
+
+def exposed_cluster() -> Dict[str, List[dict]]:
+    """A cluster with one finding for nearly every check, beside Kubernetes' own objects."""
+    return merge(builtins(), {
+        "namespaces": [ns("app"), ns("web", enforce="privileged"),
+                       ns("locked", enforce="restricted")],
+        "pods": [
+            pod("priv", privileged=True, allowPrivilegeEscalation=True,
+                capabilities={"add": ["SYS_ADMIN"]}),
+            pod("hostnet", host_network=True, host_pid=True,
+                volumes=[{"name": "root", "hostPath": {"path": "/"}}]),
+            pod("envsecret", env_secret="db-password"),
+            pod("default-sa", sa=None),
+            pod("in-default", "default"),
+            hardened("good", "locked"),
+        ],
+        "serviceaccounts": [sa("default", "app"), sa("default", "locked", automount=False),
+                            sa("app", "app")],
+        "clusterroles": [
+            cluster_role("reader", rule([""], ["pods"], ["get"])),
+            cluster_role("wild", rule(["apps"], ["*"], ["get"])),
+            cluster_role("secret-reader", rule([""], ["secrets"], ["get", "list"])),
+            cluster_role("node-proxy", rule([""], ["nodes/proxy"], ["get"])),
+            cluster_role("escalator", rule(["rbac.authorization.k8s.io"], ["clusterroles"],
+                                           ["escalate", "bind"])),
+            cluster_role("full", rule(["*"], ["*"], ["*"])),
+        ],
+        "clusterrolebindings": [
+            crb("anon-read", "reader", user("system:anonymous")),
+            crb("ops-admin", "cluster-admin", group("ops")),
+            crb("ci-full", "full", svc_account("ci", "app")),
+            crb("wild-alice", "wild", user("alice")),
+            crb("secrets-bob", "secret-reader", user("bob")),
+            crb("proxy-carol", "node-proxy", user("carol")),
+            crb("esc-dave", "escalator", user("dave")),
+        ],
+        "roles": [role("deployer", "app", rule([""], ["pods"], ["create"]))],
+        "rolebindings": [rb("deployer", "app", "deployer", user("erin"))],
+        "networkpolicies": [netpol("web-only", "web"), netpol("deny", "locked", deny_all=True)],
+        "validatingwebhookconfigurations": [webhook_config("open-policy", failure="Ignore")],
+    })

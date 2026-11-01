@@ -75,8 +75,10 @@ def test_load_shipped_file_is_valid():
     # to that list. It is the first native whose mapping is bounded by a REFUSAL
     # rather than by effort -- all eight of its WorkDocs recommendations are blocked
     # because the only WorkDocs APIs a role can reach read customer documents.
+    # CIS-K8S is an ELEVENTH: the CIS Kubernetes Benchmark, decided through a cluster's
+    # own API rather than any cloud's, with its family "container".
     assert set(natives) == {"CIS", "CIS-COMPUTE", "CIS-DB", "CIS-AL2", "CIS-STORAGE",
-                            "CIS-EUC",
+                            "CIS-EUC", "CIS-K8S",
                             "PCI-DSS", "HIPAA", "SOC2", "NIST"}
     assert len(derived) >= 30                       # the breadth goal
     # every mapped NIST control is one of the 38 the product actually tags

@@ -1,0 +1,51 @@
+# OverWatch reader: what a cluster grants OverWatch, and nothing else.
+#
+#   kubectl apply -f overwatch-reader.yaml
+#   kubectl create token overwatch-reader -n overwatch --duration=720h
+#
+# get and list on the objects a posture scan reads. Never Secrets: whoever can list
+# Secrets reads their values, whatever the request looks like. Never nodes/proxy: it
+# reaches the kubelet, and a GET through it can execute in any container on the node.
+# tests/test_k8s_iac.py holds these rules to exactly the reads engine/k8s_source makes.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: overwatch
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: overwatch-reader
+  namespace: overwatch
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: overwatch-reader
+rules:
+  - apiGroups: [""]
+    resources: ["namespaces", "pods", "serviceaccounts"]
+    verbs: ["get", "list"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["networkpolicies"]
+    verbs: ["get", "list"]
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["clusterroles", "clusterrolebindings", "roles", "rolebindings"]
+    verbs: ["get", "list"]
+  - apiGroups: ["admissionregistration.k8s.io"]
+    resources: ["validatingwebhookconfigurations"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: overwatch-reader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: overwatch-reader
+subjects:
+  - kind: ServiceAccount
+    name: overwatch-reader
+    namespace: overwatch

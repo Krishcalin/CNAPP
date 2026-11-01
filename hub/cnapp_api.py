@@ -893,6 +893,27 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
             raise HTTPException(status_code=400, detail=str(e))
         return {**out, "warnings": cnapp_scopes.connection_warnings(out)}
 
+    class KubernetesConnectReq(BaseModel):
+        api_server: str
+        ca_data: str
+        token: str
+        display_name: str = ""
+
+    @app.post("/connections/kubernetes", status_code=201)
+    def connect_kubernetes(body: KubernetesConnectReq, scope: Scope = Depends(require("admin"))):
+        """Connect a cluster with a token for the overwatch-reader role. The token is stored
+        behind a secret reference and never returned."""
+        from hub import cnapp_scopes
+        _scope_store()
+        try:
+            out = service.connect_kubernetes(body.model_dump(), workspace_id=_conn_ws(scope),
+                                             created_by=scope.principal.subject)
+        except cnapp_scopes.ScopeConflict as e:
+            raise HTTPException(status_code=409, detail=str(e))
+        except (cnapp_scopes.ScopeError, ValueError) as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        return {**out, "warnings": cnapp_scopes.connection_warnings(out)}
+
     @app.post("/connections/{connection_id}/validate")
     def validate_connection(connection_id: str, scope: Scope = Depends(require("admin"))):
         """Prove the connection works now: the tenant it reaches and what it can see."""
