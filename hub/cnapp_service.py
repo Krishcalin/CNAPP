@@ -691,6 +691,11 @@ class PlatformService:
     def pending_jobs(self) -> List[dict]:
         return self.registry.list_scan_jobs(status="queued")
 
+    def claim_next_job(self) -> Optional[dict]:
+        """Take the next queued job for this worker, atomically (see
+        AccountRegistry.claim_next_job): no two workers ever run the same job."""
+        return self.registry.claim_next_job(self.clock())
+
     # ── continuous scheduling (cadence) ─────────────────────────────────────────
     def set_scan_schedule(self, account_id: str, schedule: Optional[str]) -> dict:
         """Set an account's scan cadence (off | hourly | daily | weekly | interval:N).

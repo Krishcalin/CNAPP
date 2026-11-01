@@ -212,3 +212,154 @@ def test_concurrent_distinct_account_writes_all_persist():
         t.join()
     assert len(r.list_accounts()) == 40
     assert len(r.list_scan_jobs()) == 40
+
+
+# ── F11: a queued job is claimed atomically, by exactly one worker ───────────
+def _queue(r, *job_ids, status="queued"):
+    r.upsert_account(ACCT, now_epoch=1)
+    for jid in job_ids:
+        r.record_scan_job(ACCT, jid, status, now_epoch=1)
+
+
+def test_claim_takes_each_queued_job_once_then_returns_none():
+    r = _reg()
+    _queue(r, "job-b", "job-a")
+    _queue(r, "job-done", status="done")
+    _queue(r, "job-running", status="running")
+    first, second = r.claim_next_job(50), r.claim_next_job(60)
+    assert (first["job_id"], first["status"], first["started_at"]) == ("job-a", "running", 50)
+    assert (second["job_id"], second["started_at"]) == ("job-b", 60)
+    assert r.claim_next_job(70) is None
+    assert r.get_scan_job("job-done")["status"] == "done"
+    assert r.get_scan_job("job-running")["started_at"] is None     # never re-stamped
+
+
+def test_a_claim_that_loses_the_race_moves_on_to_the_next_job(monkeypatch):
+    """SQLite: another writer takes job-a between this claim's SELECT and its
+    compare-and-set. The CAS must miss and the claim move on to job-b; a CAS without
+    ``AND status='queued'`` would re-stamp job-a and two workers would scan it."""
+    r = _reg()
+    _queue(r, "job-a", "job-b")
+    real = r._be.query_one
+
+    def read_then_lose(sql, params=()):
+        row = real(sql, params)
+        if "status='queued'" in sql and row is not None and dict(row)["job_id"] == "job-a":
+            r._be.execute("UPDATE scan_jobs SET status='running', started_at=7 "
+                          "WHERE job_id='job-a'")
+        return row
+    monkeypatch.setattr(r._be, "query_one", read_then_lose)
+    assert r.claim_next_job(50)["job_id"] == "job-b"
+    assert r.get_scan_job("job-a")["started_at"] == 7             # the winner's stamp stands
+
+
+def test_the_postgres_claim_is_one_skip_locked_statement():
+    """Postgres pool connections are autocommit and a SELECT-then-UPDATE across two
+    statements is the race itself, so the claim must be ONE statement that locks the
+    row it picks and skips rows another worker holds."""
+    import contextlib
+    seen = []
+
+    class PgFake:
+        dialect = aws_state_dialect.PostgresDialect()
+        raw = None
+        @contextlib.contextmanager
+        def transaction(self):
+            yield
+        def query_one(self, sql, params=()):
+            seen.append(sql)
+            if sql.startswith("SELECT * FROM scan_jobs"):
+                return {"job_id": params[0], "status": "running"}
+            return {"job_id": "job-a"} if len(seen) == 1 else None
+    r = AccountRegistry(PgFake())
+    assert r.claim_next_job(50)["job_id"] == "job-a"
+    assert r.claim_next_job(60) is None
+    claim = seen[0]
+    assert claim.startswith("UPDATE scan_jobs SET status='running'")
+    assert "FOR UPDATE SKIP LOCKED" in claim and "RETURNING job_id" in claim
+    assert [s for s in seen if s.startswith("UPDATE")] == [seen[0], seen[2]]
+
+
+def test_concurrent_claimers_on_separate_connections_take_each_job_once(tmp_path):
+    """Separate connections to one SQLite file, as separate worker processes would
+    hold: every job is claimed exactly once and none is left queued."""
+    import collections
+    import threading
+    path = str(tmp_path / "jobs.db")
+    setup = AccountRegistry.open(path)
+    _queue(setup, *[f"job-{i:03d}" for i in range(30)])
+    claims, lock = collections.Counter(), threading.Lock()
+    barrier = threading.Barrier(6)
+
+    def worker(n):
+        reg = AccountRegistry.open(path)
+        barrier.wait()
+        while (job := reg.claim_next_job(100 + n)) is not None:
+            with lock:
+                claims[job["job_id"]] += 1
+        reg.close()
+    threads = [threading.Thread(target=worker, args=(n,)) for n in range(6)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(claims) == 30 and set(claims.values()) == {1}
+    assert setup.list_scan_jobs(status="queued") == []
+
+
+def test_a_finished_job_keeps_the_time_it_started():
+    """The done/error record does not carry started_at; it must not null the stamp
+    the claim (or a direct 'running' record) set."""
+    r = _reg()
+    _queue(r, "job-1", "job-2")
+    r.claim_next_job(30)
+    r.record_scan_job(ACCT, "job-1", "done", now_epoch=90, finished_at=88)
+    r.record_scan_job(ACCT, "job-2", "running", now_epoch=40, started_at=40)
+    r.record_scan_job(ACCT, "job-2", "error", now_epoch=95, finished_at=95, error="x")
+    assert (r.get_scan_job("job-1")["started_at"], r.get_scan_job("job-2")["started_at"]) \
+        == (30, 40)
+    assert [j["job_id"] for j in r.list_scan_jobs()] == ["job-2", "job-1"]
+
+
+@pytest.mark.skipif(not os.environ.get("CNAPP_TEST_POSTGRES_URL"),
+                    reason="set CNAPP_TEST_POSTGRES_URL to race claimers on a real Postgres")
+def test_concurrent_claimers_on_a_real_postgres_take_each_job_once():
+    """The live proof of FOR UPDATE SKIP LOCKED: one pool per claimer, as one per worker
+    process. Run against the local stack (deploy/local), for example
+    CNAPP_TEST_POSTGRES_URL=postgresql://overwatch:overwatch-local-only@127.0.0.1:5432/overwatch.
+    Writes only rows under its own prefix and deletes them afterwards."""
+    import collections
+    import secrets
+    import threading
+    url = os.environ["CNAPP_TEST_POSTGRES_URL"]
+    tag = secrets.token_hex(3)
+    acct = "7" + str(int(tag, 16)).zfill(11)[-11:]
+    setup = AccountRegistry.open(url)
+    try:
+        setup.upsert_account(acct, now_epoch=1)
+        jobs = [f"f11probe-{tag}-{i:03d}" for i in range(40)]
+        for jid in jobs:
+            setup.record_scan_job(acct, jid, "queued", now_epoch=1)
+        claims, lock = collections.Counter(), threading.Lock()
+
+        def worker(n):
+            reg = AccountRegistry.open(url)
+            try:
+                while (job := reg.claim_next_job(100 + n)) is not None:
+                    with lock:
+                        claims[job["job_id"]] += 1
+            finally:
+                reg.close()
+        threads = [threading.Thread(target=worker, args=(n,)) for n in range(8)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        mine = {j: c for j, c in claims.items() if j.startswith(f"f11probe-{tag}-")}
+        assert len(mine) == 40 and set(mine.values()) == {1}
+    finally:
+        with setup._be.transaction():
+            setup._be.execute("DELETE FROM scan_jobs WHERE account_id=?", (acct,))
+            setup._be.execute("DELETE FROM workspace_accounts WHERE account_id=?", (acct,))
+            setup._be.execute("DELETE FROM accounts WHERE account_id=?", (acct,))
+        setup.close()

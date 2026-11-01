@@ -122,7 +122,7 @@ Azure China and Alibaba China come only on customer demand.
   - **F6:** `aws_checkdef` takes a `provider`, validated per provider.
   - **F7:** `engine/cnapp_finding.py`, used by `serialize_scanner` (v1) and `/scopes/{uid}/findings` (v2).
   - **Ratchet:** every Postgres `REFERENCES` must point at a table created earlier in `POSTGRES_DDL`.
-- **Phase 0, slice 4:** done, on branch `feat/foundation-slice-4`. The three shared decisions every cloud
+- **Phase 0, slice 4:** done and merged. The three shared decisions every cloud
   goes through:
   - **F8, `engine/cnapp_correlate.py` + `engine/cnapp_kinds.py`.** The attack-path engine with its vocabulary
     passed in and a SET of admin terminals. The hub's estate view uses it. The per-account AWS scan keeps the
@@ -135,8 +135,22 @@ Azure China and Alibaba China come only on customer demand.
     `exposure_gates` + `evaluate`.
   - **Proof:** each rebuilt AWS function is checked by a differential test against its pre-change copy
     (`tests/test_cnapp_{correlate,access,exposure}.py`), plus a non-vacuity check on the randomised inputs.
-- **Next:** F11 (SDK client factories, scheduler, rate limiter), F12 (signal and side-scan contracts) and F13
-  (secret backends and token broker).
+- **Phase 0, slice 5:** done, on branch `feat/foundation-slice-5`. Only the parts of F11–F13 with a caller
+  today:
+  - **F11:** `AccountRegistry.claim_next_job` claims each queued job atomically (Postgres `FOR UPDATE SKIP
+    LOCKED`, SQLite compare-and-set), so workers scale by process without scanning an account twice.
+    `engine/cnapp_endpoints.py` holds every provider's hosts per sovereign environment, read from the official
+    SDKs. `cnapp_scopes.ENVIRONMENTS` derives from it, and NETWORK.md's multi-cloud block is generated from it:
+    after changing it, run `python scripts/gen_network_endpoints.py --update`.
+  - **F12:** `engine/cnapp_signals.Detection` is the detection contract, and `aws_cdr.NormalizedDetection` is
+    the same class. A content key in `evidence` raises. `SOURCES` must list every source a normaliser writes.
+  - **F13:** `ScopeStore` requires `resolvable_schemes`. A `credential_ref` must use a scheme the configured
+    backend resolves (`cnapp_secrets.resolvable_schemes()`).
+  - `test_zero_telemetry` F1/F2 had checked nothing since the layer split. They now sweep every module that
+    builds a detection.
+  - **Deferred to Phase 1:** SDK client factories, rate limiter, non-AWS secret backends, token broker, and the
+    side-scan contract. **Open:** a scan-job lease, because a worker that dies mid-scan strands its account.
+- **Next:** F14 (API v2) and F15 (test infrastructure).
 - **Still the owner's to decide:** roadmap decisions #2–#4 and #16.
 
 ### Phase II governance layer (v2.38.0) — SRS review + the six defects

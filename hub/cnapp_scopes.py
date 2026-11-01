@@ -19,9 +19,11 @@ WRITES ARE VALIDATED, AND THE CREDENTIAL RULES ARE THE CHARTER'S
 * The provider, environment, auth method and root scope kind must be ones this hub
   knows. The root scope uid is BUILT by ``engine/cnapp_ref.scope_uid``, so a stored uid
   always parses back.
-* ``credential_ref`` must be a resolvable secret reference (``secretsmanager://`` /
-  ``ssm://``), never a value. It is required for methods that need a stored credential,
-  and refused for keyless ones, which have nothing to store.
+* ``credential_ref`` must be a secret reference THIS hub can resolve — a scheme of
+  its configured backend (``cnapp_secrets.resolvable_schemes``) — never a value. A ref
+  the hub cannot resolve would store a connection that reads as configured and can
+  never authenticate. It is required for methods that need a stored credential, and
+  refused for keyless ones, which have nothing to store.
 * ``trust_binding`` is NON-secret configuration (a tenant id, a WIF pool, a role name).
   A key that looks like it names a secret is refused, because the field is persisted in
   clear.
@@ -44,21 +46,15 @@ import time
 import uuid
 from typing import Dict, List, Optional, Tuple
 
-from engine import cnapp_ref
+from engine import cnapp_endpoints, cnapp_ref
 from hub.cnapp_onboarding import _RESOLVABLE_SCHEMES
 
 #: The providers stored here. AWS is deliberately absent (see the module docstring).
 PROVIDERS = tuple(p for p in cnapp_ref.PROVIDERS if p != "aws")
 
-#: Sovereign environments per provider. Each is a separate endpoint set and, for the
-#: isolated ones, a separate hub (roadmap decision #4).
-ENVIRONMENTS: Dict[str, Tuple[str, ...]] = {
-    "azure": ("public", "usgov", "china"),
-    "gcp": ("public",),
-    "oracle": ("oc1", "oc2", "oc3", "oc4"),
-    "alibaba": ("international", "china"),
-    "kubernetes": ("default",),
-}
+#: Sovereign environments per provider, default first. Derived from the endpoint
+#: registry, so a connection can name only an environment whose hosts are known.
+ENVIRONMENTS: Dict[str, Tuple[str, ...]] = {p: cnapp_endpoints.names(p) for p in PROVIDERS}
 
 #: auth method -> credential class. "keyless": federated, nothing stored.
 #: "asymmetric": a private key the hub holds behind a secret ref. "shared_secret": a
@@ -98,7 +94,7 @@ class ScopeConflict(ScopeError):
     """The scope (or the connection's root scope) already exists."""
 
 
-def _validate_connection(body: dict) -> dict:
+def _validate_connection(body: dict, resolvable_schemes: Tuple[str, ...]) -> dict:
     provider = body.get("provider")
     if provider == "aws":
         raise ScopeError("AWS accounts are onboarded through POST /accounts, not as a "
@@ -120,9 +116,17 @@ def _validate_connection(body: dict) -> dict:
     else:
         if not ref:
             raise ScopeError(f"{method} needs a credential_ref (a secret reference)")
+        # Never echo the ref: a schemeless value here would BE the secret.
         if not str(ref).startswith(_RESOLVABLE_SCHEMES):
-            raise ScopeError(f"credential_ref must be a {list(_RESOLVABLE_SCHEMES)} "
-                             f"reference — a credential VALUE is never stored")
+            raise ScopeError(f"credential_ref must be a secret reference — a credential "
+                             f"VALUE is never stored")
+        if not resolvable_schemes:
+            raise ScopeError("this hub has no secret backend configured "
+                             "(CNAPP_SECRETS_BACKEND), so it could never resolve a "
+                             "credential_ref; configure one, or use a keyless method")
+        if not str(ref).startswith(resolvable_schemes):
+            raise ScopeError(f"this hub resolves {list(resolvable_schemes)} references "
+                             f"and cannot resolve a {str(ref).split('://', 1)[0]!r} one")
     trust = body.get("trust_binding") or {}
     if not isinstance(trust, dict):
         raise ScopeError("trust_binding must be an object")
@@ -161,8 +165,13 @@ class ScopeStore:
     """Connections and non-AWS scopes over the shared backend (the ApplicationStore
     pattern: an injected backend, explicit workspace on every call)."""
 
-    def __init__(self, backend, *, now=None, id_gen=None) -> None:
+    def __init__(self, backend, *, resolvable_schemes: Tuple[str, ...], now=None,
+                 id_gen=None) -> None:
+        """``resolvable_schemes`` is required: it is what this deployment's secret
+        backend can resolve (``cnapp_secrets.resolvable_schemes()``), and a default
+        would let a new caller store refs nothing can read."""
         self._be = backend
+        self._schemes = tuple(resolvable_schemes)
         self._now = now or (lambda: int(time.time()))
         self._id_gen = id_gen or (lambda: "conn-" + uuid.uuid4().hex[:12])
 
@@ -170,7 +179,7 @@ class ScopeStore:
     def create_connection(self, workspace_id: str, body: dict, *,
                           created_by: str = "") -> dict:
         """Create a connection and its root scope, bound to ``workspace_id``, atomically."""
-        rec = _validate_connection(body)
+        rec = _validate_connection(body, self._schemes)
         if self.get_scope(rec["root_scope_uid"]) is not None:
             raise ScopeConflict(f"scope {rec['root_scope_uid']} is already connected")
         conn_id = self._id_gen()

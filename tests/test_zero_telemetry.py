@@ -17,6 +17,7 @@ connector -- egress the operator asked for, carrying content they never agreed t
 share. Sections A-E would pass that build green. Section F is why they no longer do.
 """
 import ast
+import functools
 import glob
 import os
 import re
@@ -24,6 +25,7 @@ import re
 import pytest
 
 from _layout import module_path
+from engine import cnapp_signals
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -381,7 +383,10 @@ def test_registry_egress_guard_pinned():
 # ANY key name if evidence dicts must be written out key by key.
 # ══════════════════════════════════════════════════════════════════════════════
 
-# Every module that turns a THIRD-PARTY payload into something OverWatch stores.
+# Modules that turn a THIRD-PARTY payload into something OverWatch stores. These are
+# named because not all of them build a detection; _ingest_sources() adds every module
+# that does. (Before that, this list was joined to ROOT, which has held no module since
+# the engine/hub/store split, so F1 and F2 read nothing and passed.)
 # aws_ingest_pentest.py is here because its INPUT is the most content-dense of any
 # ingest OverWatch performs: a garak report contains the attack prompts and the
 # model's responses verbatim. The module reads verdict rows only, and this is what
@@ -394,26 +399,49 @@ _INGEST_MODULES = ("aws_cdr.py", "aws_edr.py", "aws_ingest.py", "aws_airules.py"
                    "aws_ingest_pentest.py", "aws_ingest_aidr.py")
 
 # Keys whose value is model input/output. Reading one of these is reading a prompt.
-_CONTENT_KEYS = frozenset({
-    "prompt", "prompts", "completion", "completions",
-    "input_body", "output_body", "inputbodyjson", "outputbodyjson",
-    "inputbody", "outputbody", "prompttext", "completiontext",
-    "model_input", "model_output", "modelinput", "modeloutput",
-    "invocationinput", "invocationoutput", "inputtext", "outputtext",
-    "messages", "arguments", "tool_input", "toolinput",
-    "systemprompt", "system_prompt", "user_message", "assistant_message",
-})
+# One list, shared with the Detection constructor, which refuses these keys at runtime.
+_CONTENT_KEYS = cnapp_signals.CONTENT_KEYS
 
 # Helpers a normalizer may route an evidence dict through. Each must take a dict
 # LITERAL as its first argument, so the fields are still written out one by one.
 _EVIDENCE_WRAPPERS = ("_wrap_identity", "_wrap_blast_radius")
 
+# Dict splats F2 accepts, per module, each because its source is itself written out:
+# a UebaAnomaly's evidence is a literal at every construction site, which F2 checks in
+# the same module, and normalize() re-projects it onto a detection.
+_EVIDENCE_REPROJECTIONS = {"aws_ueba.py": ("anomaly.evidence or {}",)}
+
+_DETECTION_CLASSES = ("Detection", "NormalizedDetection")
+
+
+def _call_name(node):
+    f = node.func
+    if isinstance(f, ast.Name):
+        return f.id
+    return f.attr if isinstance(f, ast.Attribute) else None
+
+
+def _builds_a_detection(src):
+    return "Detection(" in src and any(
+        isinstance(n, ast.Call) and _call_name(n) in _DETECTION_CLASSES
+        for n in ast.walk(ast.parse(src)))
+
+
+@functools.lru_cache(maxsize=None)
+def _detection_builders():
+    """Every application module that builds a detection, found once per run."""
+    return tuple(f for f in _app_modules() if _builds_a_detection(_src(f)))
+
 
 def _ingest_sources():
-    for name in _INGEST_MODULES:
-        path = os.path.join(ROOT, name)
-        if os.path.isfile(path):
-            yield name, _src(path)
+    """The named ingest modules plus every application module that builds a detection,
+    each read from wherever it lives. module_path raises for a named module that has
+    gone, so the sweep cannot quietly shrink."""
+    paths = {name: module_path(name) for name in _INGEST_MODULES}
+    for f in _detection_builders():
+        paths.setdefault(os.path.basename(f), f)
+    for name in sorted(paths):
+        yield name, _src(paths[name])
 
 
 def _dict_keys_read(src):
@@ -439,22 +467,82 @@ def _dict_keys_read(src):
 
 def content_keys_in(src):
     """The model-content keys a source touches. Public: the poisoned fixture calls it."""
-    return {k for k in _dict_keys_read(src) if k.lower().replace("-", "_") in _CONTENT_KEYS
-            or k.lower() in _CONTENT_KEYS}
+    return {k for k in _dict_keys_read(src) if cnapp_signals.is_content_key(k)}
 
 
-def _dict_is_written_out(node):
-    """True iff a dict literal names every key — no ``**other`` laundering a payload."""
-    return isinstance(node, ast.Dict) and all(k is not None for k in node.keys)
+def _dict_is_written_out(node, splats=()):
+    """True iff a dict literal names every key — no ``**other`` laundering a payload,
+    except a splat of one of ``splats`` (this module's _EVIDENCE_REPROJECTIONS)."""
+    return isinstance(node, ast.Dict) and all(
+        k is not None or ast.unparse(v) in splats for k, v in zip(node.keys, node.values))
 
 
-def evidence_violations_in(src):
+def _is_wrapper_of_literal(node):
+    return (isinstance(node, ast.Call) and _call_name(node) in _EVIDENCE_WRAPPERS
+            and node.args and _dict_is_written_out(node.args[0]))
+
+
+def _is_passthrough_copy(node, fn):
+    """``dict(evidence)`` / ``dict(evidence or {})`` inside a PRIVATE helper whose
+    ``evidence`` is keyword-only: every caller then passes ``evidence=`` by name, and
+    that argument is checked by this same rule."""
+    if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+            and node.func.id == "dict" and len(node.args) == 1 and not node.keywords):
+        return False
+    arg = node.args[0]
+    if (isinstance(arg, ast.BoolOp) and isinstance(arg.op, ast.Or) and len(arg.values) == 2
+            and isinstance(arg.values[1], ast.Dict) and not arg.values[1].keys):
+        arg = arg.values[0]
+    return (isinstance(arg, ast.Name) and arg.id == "evidence" and fn is not None
+            and fn.name.startswith("_")
+            and any(a.arg == "evidence" for a in fn.args.kwonlyargs))
+
+
+def _local_is_written_out(name, fn, splats):
+    """A local bound ONCE, to a written-out literal or a pass-through copy, and added to
+    only under constant keys (``ev["identity"] = ...``): every key is still in the diff."""
+    if fn is None:
+        return False
+    binds = []
+    for n in ast.walk(fn):
+        if isinstance(n, (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.NamedExpr)):
+            targets = n.targets if isinstance(n, ast.Assign) else [n.target]
+            for t in targets:
+                if isinstance(t, ast.Name) and t.id == name:
+                    binds.append(n)
+                elif (isinstance(t, ast.Subscript) and isinstance(t.value, ast.Name)
+                        and t.value.id == name
+                        and not (isinstance(t.slice, ast.Constant)
+                                 and isinstance(t.slice.value, str))):
+                    return False
+        elif (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+                and isinstance(n.func.value, ast.Name) and n.func.value.id == name
+                and n.func.attr in ("update", "setdefault", "__setitem__", "__ior__")):
+            return False
+    return (len(binds) == 1 and isinstance(binds[0], ast.Assign)
+            and (_dict_is_written_out(binds[0].value, splats)
+                 or _is_passthrough_copy(binds[0].value, fn)))
+
+
+def evidence_violations_in(src, module=None):
     """Every `evidence=` argument that is not written out field by field.
 
-    Returns a list of human-readable violations. Public: the poisoned fixture and the
-    real modules are both checked through this one function, so the guard and the
-    proof that the guard works cannot drift apart."""
+    Accepted: a dict literal naming every key; one of _EVIDENCE_WRAPPERS around such a
+    literal; and a local that _local_is_written_out. Returns a list of human-readable
+    violations. Public: the poisoned fixture and the real modules are both checked
+    through this one function, so the guard and the proof that the guard works cannot
+    drift apart."""
     tree = ast.parse(src)
+    splats = _EVIDENCE_REPROJECTIONS.get(module, ())
+    parent = {c: p for p in ast.walk(tree) for c in ast.iter_child_nodes(p)}
+
+    def enclosing_fn(node):
+        while node in parent:
+            node = parent[node]
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                return node
+        return None
+
     bad = []
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
@@ -463,11 +551,10 @@ def evidence_violations_in(src):
             if kw.arg != "evidence":
                 continue
             v = kw.value
-            if _dict_is_written_out(v):
+            if _dict_is_written_out(v, splats) or _is_wrapper_of_literal(v):
                 continue
-            if (isinstance(v, ast.Call) and isinstance(v.func, ast.Name)
-                    and v.func.id in _EVIDENCE_WRAPPERS
-                    and v.args and _dict_is_written_out(v.args[0])):
+            if isinstance(v, ast.Name) and _local_is_written_out(v.id, enclosing_fn(node),
+                                                                 splats):
                 continue
             bad.append(f"line {getattr(v, 'lineno', '?')}: "
                        f"evidence={ast.dump(v)[:80]}")
@@ -507,7 +594,7 @@ def test_evidence_dicts_are_written_out_not_splatted():
     Requiring a literal means every field that enters is visible in the diff."""
     offenders = {}
     for name, src in _ingest_sources():
-        bad = evidence_violations_in(src)
+        bad = evidence_violations_in(src, name)
         if bad:
             offenders[name] = bad
     assert not offenders, (
@@ -515,12 +602,58 @@ def test_evidence_dicts_are_written_out_not_splatted():
         "Write the fields out by name so a reviewer can see what enters.")
 
 
+# ── F1/F2 read real code ─────────────────────────────────────────────────────
+def test_the_ingest_sweep_reads_every_detection_builder():
+    """F1 and F2 once passed while reading nothing. The sweep must cover every named
+    ingest module and every module that builds a detection, wherever it lives."""
+    swept = {name for name, _ in _ingest_sources()}
+    builders = {os.path.basename(f) for f in _detection_builders()}
+    assert set(_INGEST_MODULES) <= swept and builders <= swept
+    assert {"aws_sensor.py", "aws_ueba.py", "aws_malware.py", "cnapp_service.py"} <= builders
+
+
+_F2_ACCEPTS = (
+    "def f(ev):\n    e = {'a': 1}\n    e['b'] = 2\n    return D(evidence=e)\n",
+    "def _h(*, evidence):\n    e = dict(evidence or {})\n    e['k'] = 1\n"
+    "    return D(evidence=e)\n",
+    "def f(ev):\n    return D(evidence=aws_edr._wrap_identity({'a': 1}, ev))\n",
+)
+_F2_REFUSES = (
+    "def f(raw):\n    return D(evidence=raw)\n",
+    "def f(raw):\n    e = {'a': 1}\n    e.update(raw)\n    return D(evidence=e)\n",
+    "def f(raw, k):\n    e = {'a': 1}\n    e[k] = raw\n    return D(evidence=e)\n",
+    "def f(raw):\n    e = {'a': 1}\n    e = raw\n    return D(evidence=e)\n",
+    "def f(evidence):\n    e = dict(evidence)\n    return D(evidence=e)\n",
+    "def _h(evidence):\n    e = dict(evidence)\n    return D(evidence=e)\n",
+    "def f(a):\n    return D(evidence={**a.evidence})\n",
+)
+
+
+@pytest.mark.parametrize("src", _F2_ACCEPTS)
+def test_f2_accepts_a_dict_whose_every_key_is_visible(src):
+    assert evidence_violations_in(src) == []
+
+
+@pytest.mark.parametrize("src", _F2_REFUSES)
+def test_f2_refuses_a_dict_whose_keys_it_cannot_see(src):
+    assert evidence_violations_in(src)
+
+
+def test_a_reprojection_exemption_names_one_expression_in_one_module():
+    src = "def f(anomaly):\n    return D(evidence={'u': 1, **(anomaly.evidence or {})})\n"
+    assert evidence_violations_in(src, "aws_ueba.py") == []
+    assert evidence_violations_in(src, "aws_cdr.py")
+    assert evidence_violations_in(_F2_REFUSES[-1], "aws_ueba.py")
+
+
 # ── F3/F4. the two contracts that carry data onward are closed sets ──────────
 def test_normalized_detection_is_a_closed_set_of_fields():
     """Adding a content-bearing field to the ingest contract must be a conscious
-    diff against this list, not an incidental one."""
-    fields = _annotated_fields(_src(module_path("aws_cdr.py")),
-                               "NormalizedDetection")
+    diff against this list, not an incidental one. aws_cdr.NormalizedDetection is the
+    same class, so this one list covers both names."""
+    from engine import aws_cdr
+    assert aws_cdr.NormalizedDetection is cnapp_signals.Detection
+    fields = _annotated_fields(_src(module_path("cnapp_signals.py")), "Detection")
     assert fields == ["id", "source", "type", "title", "severity", "band",
                       "node_kind", "node_key", "resource_arn", "first_seen",
                       "evidence"], (

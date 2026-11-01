@@ -59,9 +59,17 @@ from __future__ import annotations
 
 import os
 import re
-from typing import Callable, Optional
+from typing import Callable, Optional, Tuple
 
 SCHEME = "secretsmanager://"
+
+#: Each backend this hub can be configured with (CNAPP_SECRETS_BACKEND) -> the reference
+#: schemes it resolves. A stored ref is usable only if its scheme is the configured
+#: backend's, so this is what a credential_ref is validated against (F13 of
+#: docs/MULTICLOUD_ROADMAP.md). Phase 1 adds Azure Key Vault, GCP Secret Manager, OCI
+#: Vault and HashiCorp Vault, each with its own scheme and reader.
+BACKEND_SCHEMES = {"aws-secrets-manager": (SCHEME,)}
+_BACKEND_ALIASES = {"secretsmanager": "aws-secrets-manager", "aws": "aws-secrets-manager"}
 
 #: Stamped on every secret this module creates. The update path refuses to write
 #: to a secret that does not carry it.
@@ -214,8 +222,15 @@ def configured_backend(env=None) -> str:
     return (env.get("CNAPP_SECRETS_BACKEND") or "").strip().lower()
 
 
+def resolvable_schemes(env=None) -> Tuple[str, ...]:
+    """The reference schemes this deployment can resolve: the configured backend's, or
+    none at all when no backend is configured."""
+    name = configured_backend(env)
+    return BACKEND_SCHEMES.get(_BACKEND_ALIASES.get(name, name), ())
+
+
 def is_configured(env=None) -> bool:
-    return configured_backend(env) in ("aws-secrets-manager", "secretsmanager", "aws")
+    return bool(resolvable_schemes(env))
 
 
 def build_from_env(env=None, client_factory: Optional[Callable[[], object]] = None):

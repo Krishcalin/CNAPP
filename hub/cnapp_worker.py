@@ -118,8 +118,9 @@ def run_scan_job(svc, job: dict, *, spec: ScanSpec = None) -> dict:
     if spec.scope_uid is None:
         spec = dataclasses.replace(spec, scope_uid=account_id)
     now = svc.clock()
-    svc.registry.record_scan_job(account_id, job_id, "running", now_epoch=now,
-                                 started_at=now)
+    if job.get("status") != "running":           # claimed jobs are already running
+        svc.registry.record_scan_job(account_id, job_id, "running", now_epoch=now,
+                                     started_at=now)
 
     def fail(reason: str, *, deny: bool = False) -> dict:
         end = svc.clock()
@@ -265,11 +266,16 @@ def run_scan_job(svc, job: dict, *, spec: ScanSpec = None) -> dict:
 
 
 def drain_once(svc, *, spec: ScanSpec = None, limit: int = 100) -> list:
-    """Run every currently-queued job once (single-threaded). A real deployment
-    would run this on a loop / worker pool; kept simple + synchronous so it is
-    deterministic to test."""
+    """Run queued jobs until the queue is empty or ``limit`` have run. Each job is
+    CLAIMED atomically before it runs (svc.claim_next_job), so any number of worker
+    processes may drain one Postgres queue at once without two of them scanning the
+    same account. Single-threaded within a process, so it stays deterministic to test;
+    a hub scales scanning by running more worker processes (SQLite: one)."""
     done = []
-    for job in svc.pending_jobs()[:limit]:
+    while len(done) < limit:
+        job = svc.claim_next_job()
+        if job is None:
+            break
         done.append(run_scan_job(svc, job, spec=spec))
     return done
 
