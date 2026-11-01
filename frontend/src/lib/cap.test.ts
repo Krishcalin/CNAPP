@@ -114,6 +114,7 @@ const DISPLAY_ONLY: Record<string, string> = {
   'routes/SupplyChain.tsx': 'digest.slice(0,16) shortens a sha256 and carries the full value in title=.',
   'routes/TopRisks.tsx': 'severity.slice(0,4) abbreviates a severity label.',
   'routes/Settings.tsx': 'the line directly above states the true count ("would fire N time(s)"), so the 12-chip cap is already declared.',
+  'lib/azureOnboarding.ts': 'bounds the error_description Microsoft puts on the consent redirect to 500 characters before it is shown. A string from a URL, not a list.',
   'api/client.ts': 'synthesises 5 sample findings for the scheduling PREVIEW shape. It invents rows rather than hiding them.',
 }
 
@@ -122,6 +123,7 @@ const DECLARED = new Set([
   // cap.ts itself is absent on purpose: it slices with a VARIABLE limit, so it
   // never matches the literal pattern this ratchet scans for.
   'lib/policy.ts',
+  'components/AzureOnboarding.tsx',
   'lib/reports.ts',
   'lib/iacscan.ts',
   'lib/remediationloop.ts',

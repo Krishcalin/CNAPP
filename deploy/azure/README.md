@@ -6,7 +6,7 @@ the directory through Microsoft Graph, and it never writes to either.
 
 ## For a customer: three steps
 
-1. **Consent.** In the console, choose *Connect Azure* and open the consent link as a Global
+1. **Consent.** In the console, open *Cloud Connections*, choose *Connect Azure tenant* and open the consent link as a Global
    Administrator (or a Privileged Role Administrator). Microsoft lists the read-only Graph
    permissions below and, on approval, sends you back to the console. That return trip
    carries a single-use code the hub issued to your workspace; it is the only thing that
@@ -49,7 +49,7 @@ The hub needs:
 | Variable | Meaning |
 |---|---|
 | `CNAPP_AZURE_CLIENT_ID_PUBLIC`, `_USGOV`, `_CHINA` | The app registration's client id in each cloud you serve. A cloud without one cannot be onboarded. |
-| `CNAPP_AZURE_CONSENT_REDIRECT_URI` | The console page Microsoft returns the administrator to; the same value as the app registration's redirect URI. |
+| `CNAPP_AZURE_CONSENT_REDIRECT_URI` | The console page Microsoft returns the administrator to, `https://<console>/onboarding/azure`; the same value as the app registration's redirect URI. |
 | `CNAPP_AZURE_CREDENTIAL` | Unset (the default) for keyless sign-in, or `certificate`. |
 | `CNAPP_AZURE_CERT_REF` | With `certificate`: the secret reference holding the PEM. |
 

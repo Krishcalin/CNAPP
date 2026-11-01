@@ -32,6 +32,9 @@ from urllib.parse import quote, urlencode
 from engine import cnapp_endpoints
 
 TTL_SECONDS = 900
+#: The Azure roles a customer grants OverWatch's service principal after consent (consent
+#: grants Graph permissions only): Reader, which Resource Graph needs (deploy/azure).
+AZURE_ARM_ROLES = ("Reader",)
 _GUID = re.compile(r"^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$")
 _COLS = ("state", "workspace_id", "provider", "environment", "created_by", "created_at",
          "expires_at", "used_at", "connection_id")

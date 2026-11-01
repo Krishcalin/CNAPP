@@ -5,7 +5,7 @@ import {
   Globe, Database, Container, BrainCircuit, UserRoundMinus, FolderKanban, Terminal, Radar,
   Server, ShieldUser, LayoutGrid, ClipboardCheck, AppWindow, Share2,
   Swords, ShieldHalf, ShieldPlus, Target, BadgeCheck, Crosshair, Cpu, Webhook, ListChecks,
-  GitMerge, DatabaseZap, Biohazard, GitPullRequest, UserRoundCog, GitPullRequestArrow,
+  GitMerge, DatabaseZap, Biohazard, GitPullRequest, UserRoundCog, GitPullRequestArrow, Network,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -141,6 +141,8 @@ export const NAV_MAIN: NavItem[] = [NAV_OVERVIEW, ...NAV_GROUPS.flatMap((g) => g
 
 export const NAV_ADMIN: NavItem[] = [
   { to: '/accounts', label: 'Cloud Accounts', icon: Cloud },
+  // Every cloud other than AWS (Azure first), which keeps its own onboarding above.
+  { to: '/connections', label: 'Cloud Connections', icon: Network },
   // The registry is administrative: editing it re-attributes other
   // people's findings, so it lives with the other admin surfaces.
   { to: '/applications', label: 'Applications', icon: AppWindow },

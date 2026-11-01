@@ -21,6 +21,8 @@ import { Vulnerabilities } from './routes/Vulnerabilities'
 import { Signatures } from './routes/Signatures'
 import { SupplyChain } from './routes/SupplyChain'
 import { CloudAccounts } from './routes/CloudAccounts'
+import { CloudConnections } from './routes/CloudConnections'
+import { AzureConsentReturn } from './routes/AzureConsentReturn'
 import { Inventory } from './routes/Inventory'
 import { Identity } from './routes/Identity'
 import { Ciem } from './routes/Ciem'
@@ -88,6 +90,10 @@ export default function App() {
               <Route path="/code-fixes" element={<CodeFixes />} />
               <Route path="/reports" element={<Reports />} />
               <Route path="/accounts" element={<CloudAccounts />} />
+              <Route path="/connections" element={<CloudConnections />} />
+              {/* Microsoft returns the administrator here after admin consent
+                  (CNAPP_AZURE_CONSENT_REDIRECT_URI). */}
+              <Route path="/onboarding/azure" element={<AzureConsentReturn />} />
               <Route path="/coverage" element={<Coverage />} />
               <Route path="/settings" element={<Settings />} />
               <Route path="/roles" element={<Roles />} />

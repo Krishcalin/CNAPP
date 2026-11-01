@@ -122,7 +122,7 @@ FLOORS = {
     "test_azure_hub_scan.py": 13,
     "test_azure_iac.py": 8,
     "test_azure_inventory.py": 9,
-    "test_azure_onboarding.py": 39,
+    "test_azure_onboarding.py": 40,
     "test_azure_plugin.py": 8,
     "test_backend_pg.py": 23,
     "test_baseline_rules.py": 27,

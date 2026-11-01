@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router'
 import { Plus, Cloud, RefreshCw, Play, Trash2, Building2, TriangleAlert, Loader2 } from 'lucide-react'
 import { useFetch } from '../lib/useFetch'
 import { api } from '../api/client'
@@ -118,7 +119,10 @@ export function CloudAccounts() {
       <div className="flex items-start justify-between gap-4 mb-5">
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2"><Cloud size={22} className="text-accent" /> Cloud Accounts</h1>
-          <p className="text-ink2 text-sm mt-1">{merged.length} account{merged.length === 1 ? '' : 's'} · keyless, role-based onboarding</p>
+          <p className="text-ink2 text-sm mt-1">
+            {merged.length} AWS account{merged.length === 1 ? '' : 's'} · keyless, role-based onboarding · Azure and other
+            clouds are under <Link to="/connections" className="text-accent font-semibold">Cloud Connections</Link>
+          </p>
         </div>
         <button onClick={() => setWizard('1')} data-tour="add-account" className="inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-white ow-grad shadow-sm hover:opacity-90">
           <Plus size={16} /> Add account
