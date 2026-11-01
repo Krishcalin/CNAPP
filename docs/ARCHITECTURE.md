@@ -44,6 +44,16 @@ with its own onboarding lifecycle. Every other cloud's connections and scopes ar
 (`hub/cnapp_scopes.py`). `PlatformService.list_scopes` presents both as one set, so the
 hub never holds two records of an AWS account.
 
+**The decisions every cloud shares.** Three verdicts would be easy to get subtly wrong
+differently in each cloud, so each is made once, in a neutral engine module, and each
+provider only maps its own policies or network onto that engine's inputs:
+
+| Verdict | Engine | What the provider supplies | AWS today |
+|---|---|---|---|
+| Is this attack path real, and what is it worth? | `cnapp_correlate` (vocabulary from `cnapp_kinds`) | its node and edge kinds | the estate view; per-account scans keep the frozen `aws_correlate` |
+| Does this principal really hold this capability? | `cnapp_access.decide` | its policy chain as layers | `aws_effperm.pivot_layers` |
+| Is this reachable from the internet? | `cnapp_exposure.evaluate` | its network gates | `aws_exposure.exposure_gates` |
+
 ## Why store/ is its own layer
 
 `aws_state`, `aws_state_dialect` and `cnapp_backend` are mutually recursive:

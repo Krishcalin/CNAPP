@@ -67,6 +67,7 @@ from engine import aws_sidescan
 from engine import aws_trend
 from store import aws_state
 from engine import aws_vex
+from engine import cnapp_correlate
 from engine import cnapp_finding
 from engine import cnapp_provider
 from engine import cnapp_ref
@@ -1234,24 +1235,20 @@ class PlatformService:
                     "paths": [], "note": "need at least two scanned accounts for a "
                     "cross-account picture" if len(graphs) < 2 else ""}
         g, hops = aws_crossaccount.build_estate_graph(graphs)
-        crown_ids = aws_correlate.crown_nodes(g)
+        crown_ids = cnapp_correlate.crown_nodes(g)
         threatened = {e["dst"] for e in g.edges("THREAT_ON")}
         is_uncond = (lambda e: not e["props"].get("conditioned")
                      and not e["props"].get("has_condition"))
-        # Every onboarded account contributes its own AdminCapability, but enumerate_paths
-        # takes ONE admin terminal (aws_correlate is frozen). Taking only the first silently
-        # dropped every other account's admin — the usual target of a cross-account hop.
-        # So enumerate once per admin terminal (crown terminals only on the first pass, so
-        # no path is counted twice) and re-rank the union with the engine's own rank().
-        # Aliasing them into one estate terminal would not do: PER_PAIR_CAP is per
-        # (entry, terminal) in DFS order, so one shared terminal favours the first account.
-        admin_ids = sorted(n["id"] for n in g.nodes("AdminCapability")) or [None]
-        paths = []
-        for i, admin_id in enumerate(admin_ids):
-            paths.extend(aws_correlate.enumerate_paths(
-                g, {"internet"}, admin_id, crown_ids if i == 0 else [], is_uncond,
-                aws_deepplane.is_exploitable, lambda nid: nid in threatened))
-        paths = aws_correlate.rank(paths)[:aws_correlate.TOP_N]
+        # Every onboarded account contributes its own AdminCapability. The per-account
+        # engine (aws_correlate, frozen) takes exactly ONE admin terminal, and taking only
+        # the first silently dropped every other account's admin — the usual target of a
+        # cross-account hop. The estate graph therefore runs the provider-neutral engine,
+        # which takes the SET of admin terminals in one traversal (F8; one admin per
+        # scope is how every cloud's estate graph looks).
+        paths = cnapp_correlate.enumerate_paths(
+            g, {"internet"}, {n["id"] for n in g.nodes("AdminCapability")}, crown_ids,
+            is_uncond, aws_deepplane.is_exploitable, lambda nid: nid in threatened,
+            vocab=cnapp_correlate.AWS)
 
         def _spans_accounts(p) -> bool:
             accts_on_path = {aws_crossaccount._account_of(n) for n in p.nodes}
