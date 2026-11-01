@@ -406,7 +406,31 @@ Carried forward to K8s P0, because pagination would break every recorded fixture
   - D11 and D4 gain the SDK verbs (`begin_*`, `insert`, `patch`, … and `generate_content`, `predict`, `chat.completions.create`, …), applied to `providers/` only.
   - A deliberately bad probe module was caught by layering, unreached and D11. D15 confinement correctly allowed it, because an `azure_` module is where the Azure SDK belongs.
 - **Fixed alongside:** the local stack's first-boot crash. The app and the worker migrated one fresh Postgres database at the same time and collided on `CREATE INDEX IF NOT EXISTS`. `PostgresBackend.migrate` now holds a session-level advisory lock. Three fresh boots in a row ran clean.
-- **Next:** F4 (schema v27: `cloud_connections` and `scopes`), F6 (generalise `aws_checkdef`), and F7.
+
+**Progress: slice 3** (branch `feat/foundation-slice-3`):
+- **F4, schema v27 (done).** `cloud_connections`, `scopes`, `scope_closure` and `workspace_scopes`, in both dialects.
+  - **One deliberate change from the plan above:** AWS accounts are **not** mirrored into `scopes`. They stay in `accounts` and are projected as scopes at read time (`PlatformService.list_scopes`), so there is one source of truth and the account lifecycle code is untouched. The schema CHECKs refuse `aws` in the new tables.
+  - **Store:** `hub/cnapp_scopes.ScopeStore` validates on write: provider, sovereign environment, auth method, and root scope kind (the uid is built by `cnapp_ref`).
+    - The credential is a secret REF only: required for stored-credential methods, and refused for keyless ones.
+    - A `trust_binding` key that names a secret is refused.
+    - Shared secrets are accepted with a DEGRADED warning.
+    - The closure gives subtree inheritance of the workspace binding.
+  - **API:** `POST/GET /connections` (admin to write) and `GET /scopes`, `/scopes/{uid}`, `/scopes/{uid}/findings` (auditor). Another workspace's scope is a 404.
+  - **Verification:**
+    - A v26 database gains the tables and keeps its accounts.
+    - A new general ratchet checks that every Postgres `REFERENCES` points at an earlier table. That caught the first draft of v27, which SQLite tests can't see.
+    - Verified on the real Postgres in the local stack: fresh migration to 27, and the store's writes and closure.
+- **F6, `aws_checkdef` for every cloud (done).** `CheckDef` and `Perm` take a `provider`.
+  - **Id prefixes:** `AZ-`, `GCP-`, `OCI-`, `ALI-` and `K8S-`. AWS may not borrow them.
+  - **Remediation:** must use the provider's own CLI.
+  - **Permissions:** checked against a per-provider read grammar that refuses data-plane reads, such as `listKeys/action`, `storage.objects.get`, `bigquery.tables.getData`, OCI `read objects`, `oss:GetObject` and K8s `list secrets`.
+  - **Non-AWS checks** must declare their permissions.
+  - **Projections and merges default to AWS**, so the AWS maps are unchanged and no other cloud's check can reach an AWS report.
+  - **Deferred:** the declarative rule tier waits for Azure's CIS checks to give it a consumer.
+- **F7, the neutral finding (done).** `engine/cnapp_finding.py`.
+  - `v1_row` defines the legacy row once, and `serialize_scanner` now uses it; the goldens are unchanged.
+  - `Finding.v2()` adds `provider`, `scope_uid` and `location`, and is served only by `/scopes/{uid}/findings`. That route returns `scanned: false` for a scope never scanned, so it can't read as clean.
+- **Next:** F8 (`cnapp_correlate` and `cnapp_kinds`), F9 (`cnapp_access` and its conformance kit), and F10 (the exposure gate contract).
 
 ### Phase 1 · Azure GA + Kubernetes core (≈75 ew, months 3–8)
 

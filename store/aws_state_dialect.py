@@ -560,6 +560,53 @@ POSTGRES_DDL: List[str] = [
     """CREATE TABLE IF NOT EXISTS scan_results(
        account_id TEXT PRIMARY KEY, payload_json TEXT NOT NULL,
        scan_id TEXT, updated_at BIGINT NOT NULL)""",
+    # v27: the multi-cloud scope model. sqlite twin (and the why) in aws_state._DDL.
+    # LAST in the list on purpose: Postgres resolves a REFERENCES at CREATE time, so
+    # these must follow `workspaces` (sqlite only checks at insert, and would not notice).
+    # Only diff: the *_at epochs are BIGINT.
+    """CREATE TABLE IF NOT EXISTS cloud_connections(
+       connection_id TEXT PRIMARY KEY,
+       workspace_id TEXT NOT NULL REFERENCES workspaces(workspace_id),
+       provider TEXT NOT NULL CHECK(provider IN ('azure','gcp','oracle','alibaba','kubernetes')),
+       environment TEXT NOT NULL,
+       root_scope_uid TEXT NOT NULL,
+       display_name TEXT NOT NULL DEFAULT '',
+       auth_method TEXT NOT NULL,
+       credential_ref TEXT,
+       trust_binding_json TEXT NOT NULL DEFAULT '{}',
+       status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','active','denied','disabled')),
+       health TEXT NOT NULL DEFAULT 'unknown'
+              CHECK(health IN ('unknown','validating','healthy','degraded','unauthorized')),
+       health_detail TEXT,
+       created_by TEXT,
+       created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL)""",
+    """CREATE UNIQUE INDEX IF NOT EXISTS ix_conn_root ON cloud_connections(root_scope_uid)""",
+    """CREATE INDEX IF NOT EXISTS ix_conn_ws ON cloud_connections(workspace_id)""",
+    """CREATE TABLE IF NOT EXISTS scopes(
+       scope_uid TEXT PRIMARY KEY,
+       provider TEXT NOT NULL CHECK(provider IN ('azure','gcp','oracle','alibaba','kubernetes')),
+       kind TEXT NOT NULL,
+       native_id TEXT NOT NULL,
+       parent_uid TEXT REFERENCES scopes(scope_uid),
+       connection_id TEXT NOT NULL REFERENCES cloud_connections(connection_id),
+       display_name TEXT NOT NULL DEFAULT '',
+       lifecycle TEXT NOT NULL DEFAULT 'in_scope'
+                 CHECK(lifecycle IN ('discovered','in_scope','excluded','gone')),
+       billable INTEGER NOT NULL DEFAULT 1,
+       first_seen_at BIGINT NOT NULL, updated_at BIGINT NOT NULL)""",
+    """CREATE INDEX IF NOT EXISTS ix_scope_conn ON scopes(connection_id)""",
+    """CREATE INDEX IF NOT EXISTS ix_scope_parent ON scopes(parent_uid)""",
+    """CREATE TABLE IF NOT EXISTS scope_closure(
+       ancestor_uid TEXT NOT NULL REFERENCES scopes(scope_uid),
+       descendant_uid TEXT NOT NULL REFERENCES scopes(scope_uid),
+       depth INTEGER NOT NULL,
+       PRIMARY KEY(ancestor_uid, descendant_uid))""",
+    """CREATE INDEX IF NOT EXISTS ix_closure_desc ON scope_closure(descendant_uid)""",
+    """CREATE TABLE IF NOT EXISTS workspace_scopes(
+       scope_uid TEXT PRIMARY KEY REFERENCES scopes(scope_uid),
+       workspace_id TEXT NOT NULL REFERENCES workspaces(workspace_id),
+       created_at BIGINT NOT NULL)""",
+    """CREATE INDEX IF NOT EXISTS ix_wsscope_ws ON workspace_scopes(workspace_id)""",
 ]
 
 

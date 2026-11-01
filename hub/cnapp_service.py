@@ -67,7 +67,9 @@ from engine import aws_sidescan
 from engine import aws_trend
 from store import aws_state
 from engine import aws_vex
+from engine import cnapp_finding
 from engine import cnapp_provider
+from engine import cnapp_ref
 from hub import cnapp_connectors as cc
 from hub import cnapp_workspace
 from hub import cnapp_onboarding
@@ -244,13 +246,9 @@ def serialize_scanner(sc) -> dict:
         "attack_paths": [p.to_dict() for p in sc.attack_paths],
         "choke_points": [c.to_dict() for c in sc.choke_points],
         "finding_catalog": sc._build_finding_catalog(),
-        "results": [
-            {"status": r.status, "check_id": r.check_id, "section": r.section,
-             "resource": r.resource, "message": r.message, "severity": r.severity,
-             "compliance": getattr(r, "compliance", {}),
-             "remediation_cmd": getattr(r, "remediation_cmd", "")}
-            for r in sc.results
-        ],
+        # The v1 row is defined once, in cnapp_finding (F7); the provider-neutral v2
+        # finding adds provider / scope / location only where a reader asks for it.
+        "results": [cnapp_finding.v1_row(r) for r in sc.results],
     }
 
 
@@ -303,6 +301,7 @@ class PlatformService:
                  custom_frameworks=None,
                  correlation_rules=None,
                  applications=None,
+                 scopes=None,
                  policies: Optional[List[dict]] = None,
                  registry_connectors: Optional[List[dict]] = None,
                  registry_request: Optional[Callable] = None,
@@ -419,6 +418,11 @@ class PlatformService:
         # no workspace store to scope it to, and the routes 501 rather than
         # pretending the feature is present.
         self.applications = applications
+        # ── Multi-cloud scopes (v27, hub/cnapp_scopes.py) ─────────────────────
+        # Connections + every NON-AWS scope. AWS accounts stay in the registry and are
+        # projected as scopes by list_scopes(); None = the feature is not enabled here,
+        # and the routes 501.
+        self.scopes = scopes
         # ── Policies (policy-as-code; the custom-rule engine) ─────────────────
         # Read-only, config-driven rules ({id,name,match:{op?,graph?,finding?},...}) that combine a
         # graph condition (WQL) and/or a finding-catalog condition (compliance-as-code). Same
@@ -586,6 +590,70 @@ class PlatformService:
     def get_account(self, account_id: str) -> Optional[dict]:
         a = self.registry.get_account(account_id)
         return _mask_account(a) if a else None
+
+    # ── multi-cloud scopes (F4 / F7) ──────────────────────────────────────────
+    @staticmethod
+    def _aws_scope(a: dict) -> dict:
+        """An AWS account projected as a scope — the same fields a stored scope has, so a
+        reader sees one shape for every cloud. Not stored: the account is the record."""
+        return {"scope_uid": a["account_id"], "provider": "aws", "kind": "account",
+                "native_id": a["account_id"], "parent_uid": None, "connection_id": None,
+                "display_name": a.get("alias") or "", "lifecycle": "in_scope",
+                "billable": True, "status": a.get("onboarding_status")}
+
+    def list_scopes(self, *, workspace_id: Optional[str] = None) -> List[dict]:
+        """Every scope the caller's workspace holds: its AWS accounts, projected, and its
+        stored scopes for every other provider (each with its connection's status)."""
+        out = [self._aws_scope(a) for a in self.registry.list_accounts(
+            workspace_id=self._scoped_ws(workspace_id))]
+        if self.scopes is not None:
+            status = {c["connection_id"]: c["status"]
+                      for c in self.scopes.list_connections(self._scoped_ws(workspace_id))}
+            for s in self.scopes.list_scopes(self._scoped_ws(workspace_id)):
+                out.append({**s, "status": status.get(s["connection_id"])})
+        return out
+
+    def get_scope(self, scope_uid: str) -> Optional[dict]:
+        if cnapp_ref.is_scope_uid(scope_uid) and cnapp_ref.provider_of_scope(scope_uid) == "aws":
+            a = self.registry.get_account(scope_uid)
+            return self._aws_scope(a) if a else None
+        if self.scopes is None:
+            return None
+        s = self.scopes.get_scope(scope_uid)
+        if s is None:
+            return None
+        conn = self.scopes.get_connection(None, s["connection_id"])
+        return {**s, "status": conn["status"] if conn else None}
+
+    def scope_in_scope(self, scope_uid: str, *, workspace_id: Optional[str] = None,
+                       is_superadmin: bool = False) -> bool:
+        """Tenant-isolation gate for a scope — the account_in_scope twin. An AWS scope IS
+        an account; any other scope belongs to its nearest bound ancestor's workspace."""
+        if not cnapp_ref.is_scope_uid(scope_uid):
+            return False
+        if cnapp_ref.provider_of_scope(scope_uid) == "aws":
+            return self.account_in_scope(scope_uid, workspace_id=workspace_id,
+                                         is_superadmin=is_superadmin)
+        if is_superadmin or workspace_id is None or self.workspaces is None:
+            return True
+        if self.scopes is None:
+            return False
+        return (self.scopes.workspace_of_scope(scope_uid) or DEFAULT_WORKSPACE) == workspace_id
+
+    def scope_findings(self, scope_uid: str) -> dict:
+        """The scope's latest findings as provider-neutral v2 findings (F7).
+
+        ``scanned`` distinguishes "no findings" from "never scanned": an empty list with
+        scanned=False is a scope OverWatch has not looked at, and must not read as clean."""
+        provider = cnapp_ref.provider_of_scope(scope_uid)
+        payload = self.results.get_latest(scope_uid)
+        if not payload:
+            return {"scope_uid": scope_uid, "provider": provider, "scanned": False,
+                    "findings": []}
+        return {"scope_uid": scope_uid, "provider": provider, "scanned": True,
+                "findings": [cnapp_finding.from_v1(r, provider=provider,
+                                                   scope_uid=scope_uid).v2()
+                             for r in payload.get("results", [])]}
 
     # ── scanning ──────────────────────────────────────────────────────────────
     def trigger_scan(self, account_ids: Optional[List[str]] = None, *, all: bool = False,

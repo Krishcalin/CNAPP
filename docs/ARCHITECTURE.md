@@ -34,7 +34,15 @@ it as AWS. A cloud's official SDK may be imported only by that cloud's own
 **Neutral modules with historical `aws_` names.** The "no rename" rule keeps these
 names even though nothing in them is AWS-specific: `aws_graph`, `aws_state`,
 `aws_kra`, `aws_sla`, `aws_trend`, `aws_riskscore`, `aws_copilot`, `aws_vex`,
-`aws_sbom_diff` and `aws_vulndb`. New neutral modules are `cnapp_*`.
+`aws_sbom_diff`, `aws_vulndb` and `aws_checkdef`. `aws_checkdef` declares checks for every
+cloud, each validated by its provider's id prefix, CLI and read grammar. New neutral
+modules are `cnapp_*`.
+
+**Where each cloud's estate is stored (schema v27).** An AWS account stays in `accounts`,
+with its own onboarding lifecycle. Every other cloud's connections and scopes are in
+`cloud_connections`, `scopes`, `scope_closure` and `workspace_scopes`
+(`hub/cnapp_scopes.py`). `PlatformService.list_scopes` presents both as one set, so the
+hub never holds two records of an AWS account.
 
 ## Why store/ is its own layer
 

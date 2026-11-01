@@ -301,6 +301,19 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
         match: Optional[dict] = None
         enabled: Optional[bool] = None
 
+    class ConnectionReq(BaseModel):
+        """A non-AWS cloud connection (v27). Validation runs in cnapp_scopes at WRITE time:
+        provider / environment / auth method / root scope kind, a credential REF (never a
+        value), and a trust_binding that must not carry a secret."""
+        provider: str
+        environment: Optional[str] = None
+        root_scope_kind: str
+        root_scope_native_id: str
+        auth_method: str
+        credential_ref: Optional[str] = None
+        trust_binding: Dict[str, Union[str, int, bool]] = Field(default_factory=dict)
+        display_name: str = ""
+
     class ApplicationReq(BaseModel):
         """An Application (FR-2 / AD-02). Validation runs in cnapp_application at WRITE
         time against the aws_ownership.Application dataclass, so a selector that could
@@ -786,6 +799,71 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
     def delete_application(app_id: str, scope: Scope = Depends(require("admin"))):
         if not _app_store().delete(_app_ws(scope), app_id):
             raise HTTPException(status_code=404, detail="application not found")
+
+    # ── Multi-cloud connections + scopes (v27, F4/F7) ───────────────────────────
+    # A connection stores HOW the hub reaches a non-AWS root scope; it is ws-admin gated
+    # because it names a credential. Scopes (AWS accounts projected + every other cloud's
+    # stored scopes) are auditor-readable. A scope outside the caller's workspace is a
+    # 404, never a 403 — existence-hiding, as for accounts and connectors.
+    def _scope_store():
+        store = getattr(service, "scopes", None)
+        if store is None:
+            raise HTTPException(
+                status_code=501,
+                detail="multi-cloud connections are not enabled on this deployment")
+        return store
+
+    def _conn_ws(scope) -> str:
+        if not scope.workspace_id:
+            raise HTTPException(
+                status_code=400,
+                detail="select a workspace before adding a cloud connection")
+        return scope.workspace_id
+
+    def scope_gate(min_role: str):
+        def dep(scope_uid: str, scope: Scope = Depends(require(min_role))):
+            if not service.scope_in_scope(scope_uid, workspace_id=scope.workspace_id,
+                                          is_superadmin=scope.principal.is_superadmin) \
+                    or service.get_scope(scope_uid) is None:
+                raise HTTPException(status_code=404, detail="scope not found")
+            return scope
+        return dep
+
+    @app.post("/connections", status_code=201)
+    def create_connection(body: ConnectionReq, scope: Scope = Depends(require("admin"))):
+        from hub import cnapp_scopes
+        try:
+            out = _scope_store().create_connection(_conn_ws(scope), body.model_dump(),
+                                                   created_by=scope.principal.subject)
+        except cnapp_scopes.ScopeConflict as e:
+            raise HTTPException(status_code=409, detail=str(e))
+        except cnapp_scopes.ScopeError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        return {**out, "warnings": cnapp_scopes.connection_warnings(out)}
+
+    @app.get("/connections")
+    def list_connections(scope: Scope = Depends(require("auditor"))):
+        return _scope_store().list_connections(service._scoped_ws(scope.workspace_id))
+
+    @app.get("/connections/{connection_id}")
+    def get_connection(connection_id: str, scope: Scope = Depends(require("auditor"))):
+        out = _scope_store().get_connection(service._scoped_ws(scope.workspace_id),
+                                            connection_id)
+        if out is None:
+            raise HTTPException(status_code=404, detail="connection not found")
+        return out
+
+    @app.get("/scopes")
+    def list_scopes(scope: Scope = Depends(require("auditor"))):
+        return service.list_scopes(workspace_id=scope.workspace_id)
+
+    @app.get("/scopes/{scope_uid}", dependencies=[Depends(scope_gate("auditor"))])
+    def get_scope(scope_uid: str):
+        return service.get_scope(scope_uid)
+
+    @app.get("/scopes/{scope_uid}/findings", dependencies=[Depends(scope_gate("auditor"))])
+    def scope_findings(scope_uid: str):
+        return service.scope_findings(scope_uid)
 
     @app.get("/scorecards")
     def scorecards(period: str = "", since_epoch: Optional[int] = None,

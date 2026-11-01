@@ -35,7 +35,7 @@ from collections import namedtuple
 from datetime import datetime, timezone
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
-SCHEMA_VERSION = 26  # v26: correlation_rules table (per-workspace SIEM correlation lane)
+SCHEMA_VERSION = 27  # v27: cloud_connections / scopes / scope_closure / workspace_scopes (multi-cloud)
 KEY_VERSION = 1
 
 # Caller-injected scan timestamp (one per run). epoch = arithmetic column,
@@ -204,6 +204,65 @@ CREATE TABLE IF NOT EXISTS correlation_rules(
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 CREATE UNIQUE INDEX IF NOT EXISTS ix_corr_ws_name ON correlation_rules(workspace_id, name);
 CREATE INDEX IF NOT EXISTS ix_corr_ws ON correlation_rules(workspace_id);
+
+-- v27: the multi-cloud scope model (docs/MULTICLOUD_ROADMAP.md F4, hub/cnapp_scopes.py).
+-- A SCOPE is the unit OverWatch scans and bills: an Azure subscription, a GCP project, an
+-- OCI tenancy, an Alibaba account, a Kubernetes cluster. AWS accounts are scopes too, but
+-- they stay in `accounts` and are PROJECTED as scopes at read time: one source of truth,
+-- and the account lifecycle (onboarding, health, workspace_accounts) is untouched. So
+-- these tables hold every OTHER provider, and the CHECKs say so.
+--
+-- A CONNECTION is how OverWatch reaches a root scope: provider + sovereign environment +
+-- auth method + a credential held only as a secret REF (never a value). scope_closure
+-- holds every ancestor/descendant pair so "everything under this management group" is
+-- one indexed lookup; workspace_scopes binds a scope (and, through the closure, its
+-- subtree) to exactly one workspace. BIGINT twins in POSTGRES_DDL.
+CREATE TABLE IF NOT EXISTS cloud_connections(
+  connection_id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(workspace_id),
+  provider TEXT NOT NULL CHECK(provider IN ('azure','gcp','oracle','alibaba','kubernetes')),
+  environment TEXT NOT NULL,
+  root_scope_uid TEXT NOT NULL,
+  display_name TEXT NOT NULL DEFAULT '',
+  auth_method TEXT NOT NULL,
+  credential_ref TEXT,
+  trust_binding_json TEXT NOT NULL DEFAULT '{}',
+  status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','active','denied','disabled')),
+  health TEXT NOT NULL DEFAULT 'unknown'
+         CHECK(health IN ('unknown','validating','healthy','degraded','unauthorized')),
+  health_detail TEXT,
+  created_by TEXT,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS ix_conn_root ON cloud_connections(root_scope_uid);
+CREATE INDEX IF NOT EXISTS ix_conn_ws ON cloud_connections(workspace_id);
+
+CREATE TABLE IF NOT EXISTS scopes(
+  scope_uid TEXT PRIMARY KEY,
+  provider TEXT NOT NULL CHECK(provider IN ('azure','gcp','oracle','alibaba','kubernetes')),
+  kind TEXT NOT NULL,
+  native_id TEXT NOT NULL,
+  parent_uid TEXT REFERENCES scopes(scope_uid),
+  connection_id TEXT NOT NULL REFERENCES cloud_connections(connection_id),
+  display_name TEXT NOT NULL DEFAULT '',
+  lifecycle TEXT NOT NULL DEFAULT 'in_scope'
+            CHECK(lifecycle IN ('discovered','in_scope','excluded','gone')),
+  billable INTEGER NOT NULL DEFAULT 1,
+  first_seen_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS ix_scope_conn ON scopes(connection_id);
+CREATE INDEX IF NOT EXISTS ix_scope_parent ON scopes(parent_uid);
+
+CREATE TABLE IF NOT EXISTS scope_closure(
+  ancestor_uid TEXT NOT NULL REFERENCES scopes(scope_uid),
+  descendant_uid TEXT NOT NULL REFERENCES scopes(scope_uid),
+  depth INTEGER NOT NULL,
+  PRIMARY KEY(ancestor_uid, descendant_uid));
+CREATE INDEX IF NOT EXISTS ix_closure_desc ON scope_closure(descendant_uid);
+
+CREATE TABLE IF NOT EXISTS workspace_scopes(
+  scope_uid TEXT PRIMARY KEY REFERENCES scopes(scope_uid),
+  workspace_id TEXT NOT NULL REFERENCES workspaces(workspace_id),
+  created_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS ix_wsscope_ws ON workspace_scopes(workspace_id);
 
 CREATE TABLE IF NOT EXISTS mcp_surface(
   account TEXT NOT NULL, gateway_arn TEXT NOT NULL, gateway_name TEXT,
