@@ -62,6 +62,10 @@ QUERIES: Dict[str, GraphQuery] = {q.name: q for q in (
 #: Read after ``graph_sp``: every application permission granted ON Microsoft Graph.
 GRANTS = "graph_grants"
 GRANTS_PERMISSION = "Application.Read.All"
+#: Every Graph application permission the reads above need: what the OverWatch app
+#: registration requests, and so what a customer's admin consent grants.
+GRAPH_PERMISSIONS: Tuple[str, ...] = tuple(sorted(
+    {q.permission for q in QUERIES.values()} | {GRANTS_PERMISSION}))
 
 
 class GraphSource(Protocol):

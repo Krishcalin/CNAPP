@@ -1,0 +1,150 @@
+import { useState } from 'react'
+import { Link } from 'react-router'
+import { Network, Plus, RefreshCw, Loader2, TriangleAlert, ChevronDown, ChevronRight, Cloud } from 'lucide-react'
+import { Card, Chip, Loader, ErrorNote, Empty } from '../components/ui'
+import { AzureConnectWizard, GrantReader, Problem, WorkspacePicker } from '../components/AzureOnboarding'
+import { LIVE, errorText, listConnections, validateConnection, type Connection } from '../api/connections'
+import { useFetch } from '../lib/useFetch'
+import { useWorkspaceChoice } from '../lib/useWorkspace'
+import { TONE_STYLE, connectionTone, type AzureCloud } from '../lib/azureOnboarding'
+import { relTime } from '../lib/format'
+
+/**
+ * Cloud connections: every cloud other than AWS, which keeps its own onboarding
+ * under Cloud Accounts. Azure tenants are connected here by admin consent.
+ *
+ * Validation is the hub's: it opens a session, checks the token was issued for the
+ * connection's own tenant, and lists what it can see. This screen shows what the
+ * hub recorded and never decides health itself.
+ */
+
+const CREDENTIAL_TONE: Record<string, { label: string; fg: string; bg: string }> = {
+  keyless: { label: 'keyless', fg: 'var(--low)', bg: 'var(--lowbg)' },
+  asymmetric: { label: 'certificate', fg: 'var(--ink2)', bg: 'var(--panel2)' },
+  shared_secret: { label: 'shared secret', fg: 'var(--med)', bg: 'var(--medbg)' },
+}
+
+const PROVIDER_LABEL: Record<string, string> = {
+  azure: 'Azure', gcp: 'Google Cloud', oracle: 'Oracle Cloud', alibaba: 'Alibaba Cloud', kubernetes: 'Kubernetes',
+}
+
+function Row({ c, workspace, onChanged }: { c: Connection; workspace: string; onChanged: (c: Connection) => void }) {
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const [open, setOpen] = useState(false)
+  const tone = connectionTone(c)
+  const style = TONE_STYLE[tone.tone]
+  const cred = CREDENTIAL_TONE[c.credential_class ?? ''] ?? null
+  const tenant = c.trust_binding?.tenant_id ?? ''
+  const client = c.trust_binding?.client_id ?? ''
+  const azureRoot = c.provider === 'azure' && c.root_scope_uid.startsWith('azure.tenant.') && tenant && client
+
+  const validate = async () => {
+    setBusy(true); setErr(null)
+    try {
+      const v = await validateConnection(workspace, c.connection_id)
+      onChanged({ ...c, health: v.health, status: v.status, health_detail: v.detail, updated_at: Math.floor(Date.now() / 1000) })
+    } catch (e) { setErr(errorText(e)) } finally { setBusy(false) }
+  }
+
+  return (
+    <div className="rounded-xl border border-line bg-panel">
+      <div className="flex items-center gap-3 px-4 py-3">
+        <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ background: style.fg }} />
+        <div className="min-w-0 flex-1">
+          <div className="text-sm font-semibold text-ink truncate">{c.display_name || c.root_scope_uid}</div>
+          <div className="font-mono text-[11px] text-ink3 truncate">{c.root_scope_uid}</div>
+        </div>
+        <span className="text-xs text-ink3 hidden md:block w-32">{PROVIDER_LABEL[c.provider] ?? c.provider} · {c.environment}</span>
+        {cred && <span className="hidden sm:block"><Chip fg={cred.fg} bg={cred.bg}>{cred.label}</Chip></span>}
+        <span className="text-xs text-ink3 w-20 text-right hidden lg:block">{relTime(c.updated_at)}</span>
+        <span className="text-xs font-semibold px-2 py-0.5 rounded-full whitespace-nowrap" style={{ color: style.fg, background: style.bg }}>{tone.label}</span>
+        <button onClick={validate} disabled={busy || c.status === 'disabled'} title="Validate"
+          className="h-7 w-7 grid place-items-center rounded-md text-ink3 hover:text-ink hover:bg-panel2 disabled:opacity-40">
+          {busy ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
+        </button>
+      </div>
+      {c.health_detail && (
+        <div className="flex items-start gap-2 px-4 pb-3 text-xs" style={{ color: style.fg }}>
+          <TriangleAlert size={13} className="mt-0.5 shrink-0" /> {c.health_detail}
+        </div>
+      )}
+      {err && <div className="px-4 pb-3"><Problem>{err}</Problem></div>}
+      {azureRoot && tone.tone !== 'ok' && (
+        <div className="px-4 pb-3">
+          <button onClick={() => setOpen((o) => !o)} className="inline-flex items-center gap-1 text-xs font-semibold text-accent">
+            {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />} How to grant Reader
+          </button>
+          {open && <div className="mt-3"><GrantReader env={c.environment as AzureCloud} tenantId={tenant} clientId={client} /></div>}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function SampleMode() {
+  return (
+    <Card className="p-6">
+      <div className="flex items-start gap-3">
+        <Network size={20} className="text-accent mt-0.5 shrink-0" />
+        <div className="text-sm text-ink2 flex flex-col gap-2">
+          <div className="font-semibold text-ink">Cloud connections live on the hub</div>
+          <p>
+            This console is showing sample data, so there is no hub to connect a tenant to. Connecting Azure
+            takes three steps on a live hub: a Global Administrator consents to OverWatch's read-only Graph
+            permissions, you grant it Reader at the Tenant Root Group, and you validate the connection.
+          </p>
+          <p className="text-xs text-ink3">Build the console with <code className="font-mono">VITE_DATA_SOURCE=live</code>, or use the hub's own.</p>
+        </div>
+      </div>
+    </Card>
+  )
+}
+
+export function CloudConnections() {
+  const { options, workspace, setWorkspace, ready } = useWorkspaceChoice(LIVE)
+  const [wizard, setWizard] = useState(false)
+  const [changed, setChanged] = useState<Record<string, Connection>>({})
+  const { data, loading, error } = useFetch<Connection[]>(
+    () => (LIVE && ready ? listConnections(workspace) : Promise.resolve([])), [workspace, ready])
+
+  const rows = (data ?? []).map((c) => changed[c.connection_id] ?? c)
+
+  return (
+    <div className="p-6 md:p-8 max-w-[1440px] mx-auto">
+      <div className="flex items-start justify-between gap-4 mb-5 flex-wrap">
+        <div>
+          <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2"><Network size={22} className="text-accent" /> Cloud Connections</h1>
+          <p className="text-ink2 text-sm mt-1">
+            Azure and other clouds · keyless, read-only. AWS accounts are under <Link to="/accounts" className="text-accent font-semibold">Cloud Accounts</Link>.
+          </p>
+        </div>
+        {LIVE && (
+          <div className="flex items-center gap-3">
+            <WorkspacePicker options={options} value={workspace} onChange={setWorkspace} />
+            <button onClick={() => setWizard(true)} disabled={!ready}
+              className="inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-white ow-grad shadow-sm hover:opacity-90 disabled:opacity-50">
+              <Plus size={16} /> Connect Azure tenant
+            </button>
+          </div>
+        )}
+      </div>
+
+      {!LIVE ? <SampleMode /> : loading || !ready ? <Loader /> : error ? <ErrorNote msg={error} /> : rows.length === 0 ? (
+        <Card><Empty icon={<Cloud size={28} />}>No cloud connections in <span className="font-mono">{workspace}</span> yet. Click <b>Connect Azure tenant</b> to add one.</Empty></Card>
+      ) : (
+        <div className="flex flex-col gap-2">
+          {rows.map((c) => (
+            <Row key={c.connection_id} c={c} workspace={workspace}
+              onChanged={(n) => setChanged((m) => ({ ...m, [n.connection_id]: n }))} />
+          ))}
+        </div>
+      )}
+
+      {wizard && (
+        <AzureConnectWizard workspace={workspace} options={options} onWorkspace={setWorkspace}
+          onClose={() => setWizard(false)} />
+      )}
+    </div>
+  )
+}

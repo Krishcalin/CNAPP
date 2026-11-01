@@ -748,9 +748,14 @@ class PlatformService:
             raise ValueError("no consent redirect is configured "
                              "(CNAPP_AZURE_CONSENT_REDIRECT_URI)")
         rec = self.consents.create(workspace_id, "azure", environment, created_by=created_by)
+        from engine import azure_directory
+        # What the administrator is about to grant, from the reads that need it, so the
+        # console shows the hub's list rather than a copy that can drift.
         return {"state": rec["state"], "expires_at": rec["expires_at"],
                 "consent_url": cnapp_consent.azure_consent_url(
-                    environment, client_id, self.azure_consent_redirect, rec["state"])}
+                    environment, client_id, self.azure_consent_redirect, rec["state"]),
+                "grants": {"graph_permissions": list(azure_directory.GRAPH_PERMISSIONS),
+                           "arm_roles": list(cnapp_consent.AZURE_ARM_ROLES)}}
 
     def complete_azure_consent(self, state: str, *, tenant: str, admin_consent: str,
                                error: str = "", workspace_id: str,

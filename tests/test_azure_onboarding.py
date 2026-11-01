@@ -118,6 +118,18 @@ def test_starting_consent_issues_a_fresh_state_bound_to_the_workspace():
         ("ws-a", "azure", "public", "admin@ws-a")
 
 
+def test_starting_consent_says_what_the_administrator_will_grant():
+    """The console shows this list before sending anyone to Microsoft, so it is the
+    hub's, derived from the Graph reads, and every entry is a read."""
+    from engine import azure_directory
+    svc, client, _ = _hub()
+    grants = _consent(client)["grants"]
+    need = sorted({q.permission for q in azure_directory.QUERIES.values()}
+                  | {azure_directory.GRANTS_PERMISSION})
+    assert grants == {"graph_permissions": need, "arm_roles": ["Reader"]}
+    assert all(".Read." in p and "Write" not in p for p in grants["graph_permissions"])
+
+
 @pytest.mark.parametrize("hub_kw, body, code, says", [
     ({"apps": {}}, {}, 400, "CNAPP_AZURE_CLIENT_ID_PUBLIC"),
     ({}, {"environment": "usgov"}, 400, "CNAPP_AZURE_CLIENT_ID_USGOV"),

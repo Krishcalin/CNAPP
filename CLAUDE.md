@@ -199,6 +199,13 @@ Azure China and Alibaba China come only on customer demand.
     redefine a moved name there), and `engine/k8s_source.py` the paged, tri-state reads and the
     coverage ledger. EKS Layer B reads through `aws_kube.default_k8s_request`; tests drive it with
     `s._k8s_request = fake` (status-aware) or the older `s._k8s_get = fake`.
+  - **Azure onboarding console page:** done, on branch `feat/phase1-azure-onboarding-console`.
+    `routes/CloudConnections.tsx` (`/connections`), `routes/AzureConsentReturn.tsx` (`/onboarding/azure`,
+    the consent redirect target) and `api/connections.ts`, which has no sample fallback and sends
+    `X-Workspace-Id` on every call. Its logic is in `lib/azureOnboarding.ts` (vitest). The console's own
+    ratchets apply: `lib/cap.test.ts` refuses a literal `.slice(0, N)` that is not declared.
+    There is no Node on the host: run `npm ci && npm test && npm run lint && npm run build` in a
+    `node:22-alpine` container over a copy of `frontend/`.
 - **Next:** see the roadmap's Phase 1 table.
 - **Decision #4 (D16):** one hub serves commercial, US Gov and China tenants. Sovereignty is per
   connection, so never build a client, cache a token or read an SDK default in a way that assumes the
