@@ -405,7 +405,8 @@ def test_purge_covers_every_child_of_accounts_and_workspaces():
     """
     from store import aws_state_dialect
 
-    covered = {t for t, _ in seed.ACCOUNT_CHILDREN} | set(seed.WORKSPACE_CHILDREN)
+    covered = ({t for t, _ in seed.ACCOUNT_CHILDREN} | set(seed.WORKSPACE_CHILDREN)
+               | {t for t, _sql, _n in seed.CONNECTION_CHILDREN})
     ddl = "\n".join(aws_state_dialect.POSTGRES_DDL)
 
     missing = []
@@ -415,9 +416,10 @@ def test_purge_covers_every_child_of_accounts_and_workspaces():
         name = statement.split("CREATE TABLE IF NOT EXISTS", 1)[-1].split("(")[0].strip()
         if not name or name in covered:
             continue
-        # Does this table point at accounts or workspaces?
-        if ("REFERENCES accounts(" in statement
-                or "REFERENCES workspaces(" in statement):
+        # Does this table point at accounts or workspaces, or at the v27 scope tables a
+        # demo workspace's connections own? (scope_jobs, v28, was the one that slipped.)
+        if any(f"REFERENCES {parent}(" in statement for parent in
+               ("accounts", "workspaces", "cloud_connections", "scopes")):
             missing.append(name)
     assert missing == [], f"purge would fail on: {missing}"
 

@@ -14,7 +14,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 
 import _fake_azure as F                                                  # noqa: E402
 from _plugin_conformance import Outcome, violations                      # noqa: E402
-from engine import azure_inventory                                       # noqa: E402
+from engine import azure_directory, azure_inventory                       # noqa: E402
 from engine.cnapp_provider import ScanRequest                            # noqa: E402
 from providers import azure_plugin                                       # noqa: E402
 
@@ -23,22 +23,30 @@ class AzureHarness:
     name = "azure/exposed"
 
     def scan(self, *, deny=False, paged=False) -> Outcome:
-        rg = F.FakeResourceGraph(F.exposed_estate(), deny_all=deny, page_size=1 if paged else 0)
-        session = azure_plugin.AzureSession("public", F.SCOPE, rg)
+        size = 1 if paged else 0
+        rg = F.FakeResourceGraph(F.exposed_estate(), deny_all=deny, page_size=size)
+        graph = F.FakeGraph(F.entra_estate(), deny_all=deny, page_size=size)
+        session = azure_plugin.AzureSession("public", F.SCOPE, rg, directory=graph,
+                                            tenant_id=F.TENANT)
         sc = azure_plugin.PROVIDER.scan(session, ScanRequest(scope_uid=F.SCOPE))
         return Outcome(rows=frozenset((r.check_id, r.resource, r.status) for r in sc.results),
-                       calls=tuple(rg.calls), coverage_complete=sc._coverage.complete,
-                       pages_split=rg.split)
+                       calls=tuple(rg.calls) + tuple(f"graph:{c}" for c in graph.calls),
+                       coverage_complete=sc._coverage.complete,
+                       pages_split=rg.split + graph.split)
 
     def is_read(self, call: str) -> bool:
-        # Every Resource Graph query is a read (Microsoft.ResourceGraph/resources/read).
+        # Every Resource Graph query is a read (Microsoft.ResourceGraph/resources/read), and
+        # every Graph call here is a GET under a .Read. permission.
+        if call.startswith("graph:"):
+            return call[6:] in azure_directory.QUERIES or call[6:] == azure_directory.GRANTS
         return call == "subscriptions" or call in azure_inventory.QUERIES
 
 
 def test_the_azure_plugin_passes_the_conformance_suite():
     h = AzureHarness()
     assert violations(h) == {}
-    assert h.scan(paged=True).pages_split == len(azure_inventory.QUERIES)
+    assert h.scan(paged=True).pages_split >= len(azure_inventory.QUERIES) + 1
+    assert any(c.startswith("AZ-ENT-") for c, _r, _s in h.scan().rows)
     assert any(st == "PASS" for _c, _r, st in h.scan().rows), "nothing to lose under denial"
 
 
@@ -57,19 +65,68 @@ def test_the_default_runner_scans_an_azure_scope():
     assert sc.account == F.SCOPE and any(r.status == "FAIL" for r in sc.results)
 
 
-def test_open_session_resolves_the_secret_and_does_not_keep_it(monkeypatch):
+TENANT = "0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
+_CONN = {"environment": "usgov", "auth_method": "client_secret",
+         "credential_ref": "secretsmanager://ow/az", "root_scope_uid": F.SCOPE,
+         "trust_binding": {"tenant_id": TENANT,
+                           "client_id": "11111111-2222-3333-4444-555555555555"}}
+
+
+def test_open_session_resolves_the_secret_and_calls_nothing(monkeypatch):
+    """The real credential, built from the resolved secret; only the token read that
+    asserts the tenant is stubbed, so nothing leaves the machine."""
     pytest.importorskip("azure.identity")
-    seen = []
+    from _egress_replay import egress_replay
+    from providers import azure_client
+    monkeypatch.setattr(azure_client, "token_tenant", lambda cred, env: TENANT)
+    seen_refs = []
 
     def reader(ref):
-        seen.append(ref)
+        seen_refs.append(ref)
         return "a-client-secret-value"
-    conn = {"environment": "usgov", "auth_method": "client_secret",
-            "credential_ref": "secretsmanager://ow/az", "root_scope_uid": F.SCOPE,
-            "trust_binding": {"tenant_id": "72f988bf-86f1-41af-91ab-2d7cd011db47",
-                              "client_id": "11111111-2222-3333-4444-555555555555"}}
-    s = azure_plugin.open_session(conn, reader)
-    assert seen == ["secretsmanager://ow/az"]
-    assert s.environment == "usgov" and s.resource_graph.base_url == \
-        "https://management.usgovcloudapi.net/"
+    with egress_replay() as seen:
+        s = azure_plugin.open_session(_CONN, reader)
+    assert seen == [] and seen_refs == ["secretsmanager://ow/az"]
+    assert s.environment == "usgov" and s.resource_graph.base_url ==         "https://management.usgovcloudapi.net/"
     assert "a-client-secret-value" not in repr(vars(s)) + repr(vars(s.resource_graph))
+
+
+def test_the_tenant_is_read_from_a_token_for_the_environments_resource_manager():
+    pytest.importorskip("azure.identity")
+    cred = F.FakeCredential(TENANT)
+    azure_plugin.open_session(_CONN, lambda r: "unused", credential=cred)
+    assert cred.scopes == ["https://management.core.usgovcloudapi.net/.default"]
+
+
+def test_a_token_for_another_tenant_stops_the_session():
+    """The confused-deputy hard stop: a multi-tenant app holds tokens for every tenant
+    that consented to it, so the token's tenant must be the connection's own."""
+    pytest.importorskip("azure.identity")
+    from engine.cnapp_provider import IdentityMismatch
+    with pytest.raises(IdentityMismatch, match="not the connection's tenant"):
+        azure_plugin.open_session(_CONN, lambda r: "s",
+                                  credential=F.FakeCredential("a-different-tenant"))
+
+
+@pytest.mark.parametrize("exc_name, want", [
+    ("ClientAuthenticationError", "unauthorized"), ("AzureClientError", "unauthorized"),
+    ("ServiceRequestError", "transient"), ("ReadThrottled", "transient"),
+])
+def test_errors_are_classified_without_importing_the_sdk(exc_name, want):
+    exc = type(exc_name, (Exception,), {})()
+    assert azure_plugin.PROVIDER.classify_error(exc) == want
+
+
+def test_the_directory_is_read_on_the_root_scope_only():
+    """Entra belongs to the tenant: a subscription under a management-group connection is
+    scanned for its resources, without repeating the tenant's Entra findings."""
+    pytest.importorskip("azure.identity")
+    from providers import azure_client
+    conn = dict(_CONN, root_scope_uid="azure.mg.contoso-prod",
+                trust_binding=dict(_CONN["trust_binding"], graph_host="dod-graph.microsoft.us"))
+    root = azure_plugin.open_session(conn, lambda r: "s", credential=F.FakeCredential(TENANT))
+    child = azure_plugin.open_session(conn, lambda r: "s", credential=F.FakeCredential(TENANT),
+                                      scope_uid=F.SCOPE)
+    assert isinstance(root.directory, azure_client.GraphSource)
+    assert root.directory.host == "dod-graph.microsoft.us" and root.tenant_id == TENANT
+    assert child.directory is None

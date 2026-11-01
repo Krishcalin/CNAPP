@@ -45,6 +45,34 @@ class Provider(Protocol):
         ...
 
 
+class ConnectionProvider(Provider, Protocol):
+    """A provider whose scans start from a stored connection (every cloud but AWS, whose
+    accounts keep their own onboarding). The hub's worker uses these two hooks.
+
+    ``open_session(connection, secret_reader)`` builds the session ``scan`` needs and
+    MUST assert identity: a token for any tenant but the connection's raises
+    ``IdentityMismatch``. ``classify_error(exc)`` returns one of ``ERROR_CLASSES``."""
+
+    def open_session(self, connection: Any, secret_reader: Any) -> Any: ...
+
+    def classify_error(self, exc: BaseException) -> str: ...
+
+
+class IdentityMismatch(Exception):
+    """The credential reached a tenant or account that is not the connection's: the
+    confused-deputy hard stop (docs/MULTICLOUD_ROADMAP.md §6.1). A multi-tenant app can
+    obtain tokens for every tenant that consented to it, so a scan proceeds only when the
+    token's tenant IS the connection's. Nothing is scanned, and the connection is marked
+    denied: the trust itself is wrong, not merely unavailable."""
+
+
+#: A connection-based provider's ``classify_error(exc)`` answers one of these, the
+#: connection's health after an error that stopped a scan. Only "unauthorized" says the
+#: credential was refused; everything else, a throttle included, is "transient" and never
+#: marks the connection denied.
+ERROR_CLASSES = ("unauthorized", "transient")
+
+
 class UnknownProvider(LookupError):
     """No plugin is registered for the provider a scope belongs to. Raised rather than
     falling back to AWS: scanning an Azure subscription with the AWS engine would not

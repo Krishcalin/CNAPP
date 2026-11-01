@@ -145,7 +145,7 @@ def test_gcp_hosts_sit_in_the_google_auth_universe():
 def test_called_today_comes_from_the_shipped_plugins_and_names_real_roles():
     """NETWORK.md must not claim a host is called unless a registered plugin says so."""
     called = G.called_roles()
-    assert called["azure"] == ("token", "inventory")
+    assert called["azure"] == ("token", "inventory", "directory")
     assert set(called) <= {"aws"} | set(E.ENVIRONMENTS)
     roles = {"token", "inventory", "directory"}
     assert all(set(r) <= roles for r in called.values())

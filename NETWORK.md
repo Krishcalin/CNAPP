@@ -30,7 +30,7 @@ Every outbound connection made by OverWatch falls into exactly one of three clas
 | Class | What | Where (file:line) | Destination | Default | Air-gapped hub |
 |-------|------|-------------------|-------------|---------|----------------|
 | AWS | The scan (describe/list/get + read-only CloudTrail `LookupEvents` + CloudWatch Logs Insights) | `aws_live_scanner.py` (lazy `import boto3`), `trail_reader`/`flow_read` seams | AWS service endpoints | on (the product) | **via VPC endpoints only** |
-| Azure | The scan: a token from Entra ID, then read-only Azure Resource Graph queries | `providers/azure_client.py` (the only file that builds an Azure SDK client) | the connection's environment: its login and Resource Manager hosts (table below) | only for an Azure connection you create | reach those two hosts, or leave Azure unconnected |
+| Azure | The scan: a token from Entra ID, then read-only Azure Resource Graph queries and read-only Microsoft Graph reads of the directory | `providers/azure_client.py` (the only file that builds an Azure SDK client) | the connection's environment: its login, Resource Manager and Microsoft Graph hosts (table below) | only for an Azure connection you create | reach those three hosts, or leave Azure unconnected |
 | Seam | Outbound connector notifications (Jira / Slack / PagerDuty / Splunk / webhook) | `cnapp_connectors.default_http_post` (`cnapp_connectors.py`) | operator's ticketing/SIEM host | **connectors `enabled=0`** | unused (leave disabled) |
 | Seam | Kubernetes API reads for KSPM/KIEM (Layer B) | `aws_kube.default_k8s_get` (`aws_kube.py`) | operator's EKS API endpoint | **opt-in** | unused, or in-VPC EKS |
 | Seam | Container-image layer fetch (agentless image side-scan) | `aws_sidescan_image.fetch_ecr_layers` (injected `http_get`) | operator's ECR | **opt-in** | in-VPC ECR endpoint |
@@ -57,9 +57,9 @@ provider's official SDK; `<region>` is the region a call targets.
 
 | Provider | Environment | Partition | Token | Inventory | Directory | Called today | Note |
 |----------|-------------|-----------|-------|-----------|-----------|--------------|------|
-| azure | public | commercial | `login.microsoftonline.com` | `management.azure.com` | `graph.microsoft.com` | token, inventory |  |
-| azure | usgov | us-gov | `login.microsoftonline.us` | `management.usgovcloudapi.net` | `graph.microsoft.us`<br>`dod-graph.microsoft.us` | token, inventory | GCC High tenants use graph.microsoft.us and DoD tenants dod-graph.microsoft.us. |
-| azure | china | china | `login.chinacloudapi.cn` | `management.chinacloudapi.cn` | `microsoftgraph.chinacloudapi.cn` | token, inventory | Operated by 21Vianet. |
+| azure | public | commercial | `login.microsoftonline.com` | `management.azure.com` | `graph.microsoft.com` | token, inventory, directory |  |
+| azure | usgov | us-gov | `login.microsoftonline.us` | `management.usgovcloudapi.net` | `graph.microsoft.us`<br>`dod-graph.microsoft.us` | token, inventory, directory | GCC High tenants use graph.microsoft.us and DoD tenants dod-graph.microsoft.us. |
+| azure | china | china | `login.chinacloudapi.cn` | `management.chinacloudapi.cn` | `microsoftgraph.chinacloudapi.cn` | token, inventory, directory | Operated by 21Vianet. |
 | gcp | public | commercial | `sts.googleapis.com`<br>`iamcredentials.googleapis.com` | `cloudasset.googleapis.com` | — | — | IAM policy is read through Cloud Asset Inventory. iamcredentials is reached only when the connection impersonates a service account. |
 | oracle | oc1 | commercial | `auth.<region>.oraclecloud.com` | `query.<region>.oci.oraclecloud.com` | `identity.<region>.oci.oraclecloud.com` | — | Only instance-principal connections reach the auth host; an API key signs each request and exchanges no token. |
 | oracle | oc2 | us-gov | `auth.<region>.oraclegovcloud.com` | `query.<region>.oci.oraclegovcloud.com` | `identity.<region>.oci.oraclegovcloud.com` | — | Only instance-principal connections reach the auth host; an API key signs each request and exchanges no token. |

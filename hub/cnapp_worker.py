@@ -22,11 +22,14 @@ injected; a test drives it with a fake scan_runner + session_factory.
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
-from typing import Optional
+import threading
+from typing import Callable, Optional
 
-from hub import cnapp_onboarding
-from hub.cnapp_service import ScanSpec, serialize_scanner
+from engine import cnapp_provider
+from hub import cnapp_onboarding, cnapp_registry
+from hub.cnapp_service import ScanSpec, provider_registry, serialize_scanner
 
 
 #: Error codes that mean AWS ANSWERED AND SAID NO. Only these justify marking a
@@ -265,18 +268,114 @@ def run_scan_job(svc, job: dict, *, spec: ScanSpec = None) -> dict:
     return svc.registry.get_scan_job(job_id)
 
 
+@contextlib.contextmanager
+def _lease(beat: Callable[[], object], every: Optional[float] = None):
+    """Renew a claimed job's lease every ``every`` seconds while the block runs, from a
+    daemon thread, because a scan is one long blocking call. A failed renewal is
+    swallowed: a heartbeat must never fail the scan it is keeping alive. The reaper
+    (``cnapp_registry.reap_stale``) fails a job whose renewals stopped."""
+    every = cnapp_registry.HEARTBEAT_SECONDS if every is None else every
+    stop = threading.Event()
+
+    def renew():
+        while not stop.wait(every):
+            try:
+                beat()
+            except Exception:                         # noqa: BLE001
+                pass
+    t = threading.Thread(target=renew, name="overwatch-lease", daemon=True)
+    t.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        t.join(timeout=5)
+
+
+def run_scope_job(svc, job: dict) -> dict:
+    """Scan one non-AWS scope through its provider plugin and record the outcome on the
+    job and on the connection. Returns the terminal job record. Like ``run_scan_job``, an
+    expected failure becomes a failed job, never an exception.
+
+    WHAT EACH FAILURE DOES TO THE CONNECTION. A token for another tenant
+    (``IdentityMismatch``) marks it denied: the trust is wrong. An error the plugin
+    classifies as ``unauthorized`` marks its health unauthorized. Anything else, a
+    throttle included, marks it degraded and never denied. A scan that completes marks
+    it active and healthy, or degraded when the scan's coverage was incomplete."""
+    job_id, scope_uid = job["job_id"], job["scope_uid"]
+    store = svc.scopes
+    conn = None
+
+    def fail(reason: str, *, health: Optional[str] = None,
+             status: Optional[str] = None) -> dict:
+        if conn is not None and health:
+            store.set_connection_health(conn["connection_id"], health=health,
+                                        detail=reason, status=status, now=svc.clock())
+        return store.finish_scan(job_id, "error", now=svc.clock(), error=reason)
+
+    scope = store.get_scope(scope_uid)
+    if scope is None:
+        return fail("the scope no longer exists")
+    conn = store.connection_for_scan(scope["connection_id"])
+    if conn is None:
+        return fail("the scope's connection no longer exists")
+    if conn["status"] == "disabled":
+        return fail("the scope's connection is disabled")
+    try:
+        plugin = provider_registry().for_scope(scope_uid)
+    except cnapp_provider.UnknownProvider as e:
+        return fail(str(e))
+
+    def health_of(e: BaseException) -> str:
+        cls = getattr(plugin, "classify_error", lambda _e: "transient")(e)
+        return "unauthorized" if cls == "unauthorized" else "degraded"
+
+    try:
+        session = svc.scope_session_factory(plugin, conn, scope_uid)
+    except cnapp_provider.IdentityMismatch as e:
+        return fail(str(e), health="unauthorized", status="denied")
+    except (KeyboardInterrupt, SystemExit):
+        raise
+    except Exception as e:                            # noqa: BLE001
+        return fail(f"could not open a session: {type(e).__name__}: {e}", health=health_of(e))
+    try:
+        sc = plugin.scan(session, cnapp_provider.ScanRequest(scope_uid=scope_uid))
+        payload = serialize_scanner(sc)
+        svc.results.put(scope_uid, payload)
+    except (KeyboardInterrupt, SystemExit):
+        raise
+    except Exception as e:                            # noqa: BLE001
+        return fail(f"scan error: {type(e).__name__}: {e}", health=health_of(e))
+    coverage = payload.get("coverage") or {}
+    blind = len(coverage.get("not_evaluated") or {})
+    store.set_connection_health(
+        conn["connection_id"], status="active",
+        health="healthy" if coverage.get("complete", True) else "degraded",
+        detail=None if coverage.get("complete", True)
+        else f"{blind} check(s) not evaluated; see the scan's coverage", now=svc.clock())
+    return store.finish_scan(job_id, "done", now=svc.clock(),
+                             findings_count=payload.get("summary", {}).get("FAIL", 0))
+
+
 def drain_once(svc, *, spec: ScanSpec = None, limit: int = 100) -> list:
-    """Run queued jobs until the queue is empty or ``limit`` have run. Each job is
-    CLAIMED atomically before it runs (svc.claim_next_job), so any number of worker
-    processes may drain one Postgres queue at once without two of them scanning the
-    same account. Single-threaded within a process, so it stays deterministic to test;
-    a hub scales scanning by running more worker processes (SQLite: one)."""
+    """Run queued jobs until both queues are empty or ``limit`` have run: AWS scan jobs
+    first, then scans of other clouds' scopes. Each job is CLAIMED atomically before it
+    runs, so any number of worker processes may drain one Postgres queue at once without
+    two of them scanning the same scope, and each runs under a lease its worker renews
+    (``_lease``). Single-threaded within a process, so it stays deterministic to test; a
+    hub scales scanning by running more worker processes (SQLite: one)."""
     done = []
     while len(done) < limit:
         job = svc.claim_next_job()
-        if job is None:
+        if job is not None:
+            with _lease(lambda: svc.registry.heartbeat(job["job_id"], svc.clock())):
+                done.append(run_scan_job(svc, job, spec=spec))
+            continue
+        scan = svc.claim_next_scope_scan()
+        if scan is None:
             break
-        done.append(run_scan_job(svc, job, spec=spec))
+        with _lease(lambda: svc.scopes.heartbeat_scan(scan["job_id"], svc.clock())):
+            done.append(run_scope_job(svc, scan))
     return done
 
 
@@ -284,10 +383,13 @@ def scheduler_tick(svc, *, spec: ScanSpec = None, limit: int = 100) -> dict:
     """One continuous-scanning tick: enqueue every account whose cadence is due, then
     drain the queue. Driven by an external cron (k8s CronJob / systemd timer) or
     ``POST /scans/schedule-tick``. Deterministic under the injected clock, so a test
-    drives it directly."""
+    drives it directly. Lapsed leases are reaped FIRST: a dead worker's job becomes a
+    failed scan, so its account is no longer blocked and is scheduled again once the
+    usual retry backoff for a failed scan has passed."""
+    reaped = svc.reap_stale_jobs()
     enqueued = svc.schedule_due_scans()
     ran = drain_once(svc, spec=spec, limit=limit)
-    return {"enqueued": enqueued, "ran": ran}
+    return {"reaped": reaped, "enqueued": enqueued, "ran": ran}
 
 
 def meter_marketplace_usage(svc, *, now_epoch: Optional[int] = None,

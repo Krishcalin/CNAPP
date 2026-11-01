@@ -469,7 +469,7 @@ Carried forward to K8s P0, because pagination would break every recorded fixture
   - the SDK client factories and the per-provider rate limiter (F11);
   - the side-scan acquisition contract (F12). `aws_sidescan_ebs.run_snapshot_sidescan` has no production caller yet, so a contract would have no consumer;
   - the Azure Key Vault, GCP Secret Manager, OCI Vault and HashiCorp Vault backends, and the hub-identity token broker (F13).
-- **Open follow-up (F11):** a worker that dies mid-scan leaves its job `running` for good. `scans_due` then never schedules that account again, and nothing reaps the job. The fix is a job lease with a heartbeat. How long the lease should be is a judgement call, because a large estate's scan takes a long time, so it's recorded here rather than guessed.
+- **Follow-up, resolved in Azure slice 2:** a worker that died mid-scan left its job `running` for good, and `scans_due` then never scheduled that account again. Jobs now carry a lease the worker renews; with a heartbeat, the lease length stopped being a judgement call, because a long scan keeps renewing it and only a dead worker's lease lapses.
 
 **Progress: slice 6** (branch `feat/foundation-slice-6`). F14 and F15, again building only what has a caller today.
 
@@ -524,7 +524,7 @@ Carried forward to K8s P0, because pagination would break every recorded fixture
 - **The AKS adapter and the Azure Workload Identity matcher**, moved forward from K8s P3. They are needed for Azure path #5.
 
 **Platform (14 ew):**
-- **Deferred from the foundation (slices 5 and 6):** each provider's SDK client factory and rate limiter, arriving with its first collector; the snapshot recorder, at that factory seam; the secret backend for the cloud the hub runs in, and the hub-identity token broker; the side-scan acquisition contract, with the first disk side-scan that has a production caller; the scan-job lease (see the slice 5 notes); and an exact choke cut in `cnapp_correlate`, once the estate view uses one (see the slice 6 notes).
+- **Deferred from the foundation (slices 5 and 6):** each provider's SDK client factory and rate limiter, arriving with its first collector; the snapshot recorder, at that factory seam; the secret backend for the cloud the hub runs in, and the hub-identity token broker; the side-scan acquisition contract, with the first disk side-scan that has a production caller; and an exact choke cut in `cnapp_correlate`, once the estate view uses one (see the slice 6 notes).
 - **v28 graph rows and the estate path job**, with a performance budget on a 1M-node synthetic estate. Moved forward from Phase 2, because Azure GA depends on them.
 - **Multi-cloud console v1:** provider facet, Cloud Connections, per-provider wizard. The AWS fixtures stay byte-identical.
 - **Compliance, first half:** register CIS Azure; widen the NIST universe with IA-8, AC-20 and CA-3, using source-verified edges.
@@ -541,9 +541,9 @@ Carried forward to K8s P0, because pagination would break every recorded fixture
 | Slice | What | State |
 |---|---|---|
 | Azure 1 | Resource Graph inventory through the official SDK; the first 15 checks; the client factory and rate limiter | Done (below) |
-| Azure 2 | The hub scans an Azure connection: scan jobs for non-AWS scopes, the session factory, a tenant-match check on every token, results stored per scope | Next |
+| Azure 2 | The hub scans an Azure connection: scan jobs for non-AWS scopes, the session factory, a tenant-match check on every token, results stored per scope | Done (below) |
 | Azure 3 | Onboarding: the consent flow with its `state` nonce, Bicep/Terraform modules, the federated credential via AWS outbound federation (after the §13 spike) | |
-| Azure 4 | Microsoft Graph collection and Entra posture checks | |
+| Azure 4 | Microsoft Graph collection and Entra posture checks | Done (below) |
 | Azure 5 | The RBAC graph with management-group inheritance, `azure_effperm` on `cnapp_access`, exposure v1 on `cnapp_exposure`, toxic path #1 | |
 | K8s 1 | `k8s_core` / `k8s_source`: tri-state reads, a coverage ledger, pagination, cluster-UID ids | |
 | K8s 2 | The generic connector, the KSPM port and the CIS Kubernetes 2.1.0 crosswalk | |
@@ -561,7 +561,27 @@ Carried forward to K8s P0, because pagination would break every recorded fixture
 - **The inventory** (`engine/azure_inventory.py`) asks Resource Graph seven queries and follows every page. A refused, throttled, truncated or cut-off query is a named gap that costs only its own checks. Resource Graph returns nothing (not an error) for a subscription the identity cannot read, so the collector first lists the visible subscriptions, and a subscription it cannot see makes the whole scan incomplete.
 - **The checks** (`engine/azure_checks.py`): 15, across storage, NSGs, public IPs, Key Vault, App Service, ACR and AKS. A gap is NOT EVALUATED, an empty family is INFO, and an unreported property is a WARN unless Azure documents what its absence means. Compliance uses the NIST, SOC 2, PCI DSS and HIPAA controls the AWS equivalents map to; CIS Azure ids wait until they are verified.
 - **Proven offline.** The plugin passes the conformance suite, through a Resource Graph fake (`tests/_fake_azure.py`). The hub's serializer projects an Azure scan, and the Azure SDK cross-checks in `tests/test_cnapp_endpoints.py` now run against the real SDK. NETWORK.md's generated table now says which hosts are called today, from each registered plugin's `endpoint_roles`.
-- **Not yet:** the hub cannot queue an Azure scan (Azure slice 2). A recorded snapshot replays through the checks (`Snapshot.to_dict` / `from_dict`); recording one from a real tenant, with id substitution, waits for the sandbox.
+- **Not yet:** a recorded snapshot replays through the checks (`Snapshot.to_dict` / `from_dict`); recording one from a real tenant, with id substitution, waits for a sandbox.
+
+**Progress: Azure slice 2** (branch `feat/phase1-azure-2`). The hub scans an Azure connection end to end.
+
+- **Schema v28.** `scope_jobs` queues scans of non-AWS scopes; `scan_jobs` stays keyed to AWS accounts, which keep their own lifecycle. Both tables gain `heartbeat_at`. Verified on the local stack's Postgres as well as SQLite, including the migration from v27.
+- **The job lease.** A worker renews the lease on the job it is running every 60 seconds, from a daemon thread, because a scan is one long blocking call. The reaper fails a running job whose lease has lapsed for 10 minutes, and runs first on every scheduler tick. This closes the slice 5 follow-up: a worker killed mid-scan used to leave its job `running`, and `scans_due` then skipped that account forever. Now the job is a failed scan, and the account is scheduled again once the usual failed-scan backoff passes. A reaped job is failed, never requeued, so a hung worker that wakes up cannot race a fresh one; and a scope scan the reaper failed cannot be overwritten by its late worker.
+- **The hub-side provider hooks** (`engine/cnapp_provider.ConnectionProvider`). `open_session(connection, secret_reader)` builds the session and MUST assert identity. `classify_error` says whether a failure means the credential was refused. The Azure plugin reads the tenant (`tid`) from a Resource Manager token for the connection's own environment; a token for any other tenant raises `IdentityMismatch`, the confused-deputy hard stop.
+- **The worker** runs AWS jobs first, then scope scans, each claimed atomically and leased. What a scan does to the connection: a wrong tenant marks it denied; a refused credential marks it unauthorized; anything else, a throttle included, marks it degraded and never denied; a completed scan marks it active, healthy, or degraded when coverage was incomplete. The result is stored per scope and served by `/scopes/{uid}/findings` as v2 findings.
+- **The API.** `POST /scopes/{uid}/scans` (admin; one outstanding scan per scope) and `GET /scopes/{uid}/scans` (auditor). The v2 isolation ratchet refused the new write until it was taught it: another tenant gets 404.
+- **Found on the way:**
+  - A test opened an Azure session with a real credential and reached Entra ID for a token. So the suite now refuses every lookup and connection outside loopback (`tests/conftest.py`, through the egress replay); a test that ever needs the network has to be marked `allow_network`.
+  - The demo purge did not cover `scope_jobs`, and its coverage test only looked one level down from accounts and workspaces. Both now reach the v27 scope tables.
+- **Not yet:** a scan schedule for scopes (scans are on demand), and onboarding (Azure slice 3).
+
+**Progress: Azure slice 4** (branch `feat/phase1-azure-4`, built on slice 2). Entra ID, read through Microsoft Graph.
+
+- **Through azure-core, not msgraph-sdk** (a note on D15): the Graph SDKs are asynchronous only and bring a second HTTP stack. `providers/azure_client.GraphSource` uses azure-core's pipeline, already pinned. It is pinned to the environment's Graph host (US Government may choose the DoD host, from the registry only), asks for a token for that host, and refuses a next-page link on any other host. The egress replay shows a US Government read reaches `graph.microsoft.us` and nothing else.
+- **The collector** (`engine/azure_directory.py`): seven Graph reads plus the permissions granted on Microsoft Graph itself, which need its service principal first. A refused permission, a throttle, a feature the tenant's licence lacks (`ReadUnavailable`, new in `cnapp_collect`) and a cut-off listing are each a named gap. The directory is read once per tenant, on a connection's root scope, so subscriptions under a management group do not repeat the tenant's findings.
+- **Nine Entra checks** (`engine/azure_entra.py`, `AZ-ENT-01`..`09`): MFA enforced by security defaults or an enforced Conditional Access policy (report-only does not count); more than four Global Administrators; a guest or service principal as Global Administrator; users can register applications; anyone can invite guests; guests see the directory as members do; a client secret valid for more than a year; a service principal with a Graph permission that can make it Global Administrator; an administrator with no MFA method registered. Their permissions are read-only Graph application permissions, which `aws_checkdef`'s Azure grammar now accepts (`*.Read.*`; `ReadWrite` is refused).
+- **Found on the way:** a check that decides for itself it is not evaluated (MFA, when security defaults are off and Conditional Access is unreadable) was not reaching the coverage ledger, so coverage would have read fuller than it was. It does now, for every Entra check.
+- **Not yet:** Privileged Identity Management eligible assignments (the Global Administrator count says so), sign-in and risk signals, and the Entra edges of the attack-path graph (Azure slice 5).
 
 ### Phase 2 · GCP + cross-cloud (≈64 ew, months 8–12)
 

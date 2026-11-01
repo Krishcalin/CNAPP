@@ -346,28 +346,17 @@ class AccountRegistry:
         * SQLite: a compare-and-set on ``status`` inside one transaction; SQLite's single
           writer makes it atomic. SQLite is single-worker mode — it serialises writes, so
           a second worker would add contention, not throughput."""
-        from store.aws_state_dialect import PostgresDialect
-        if isinstance(getattr(self._be, "dialect", None), PostgresDialect):
-            with self._be.transaction():
-                row = self._be.query_one(
-                    "UPDATE scan_jobs SET status='running', started_at=? WHERE job_id = ("
-                    "SELECT job_id FROM scan_jobs WHERE status='queued' ORDER BY job_id "
-                    "LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING job_id", (int(now_epoch),))
-            return self.get_scan_job(dict(row)["job_id"]) if row else None
-        while True:
-            with self._be.transaction():
-                row = self._be.query_one(
-                    "SELECT job_id FROM scan_jobs WHERE status='queued' ORDER BY job_id "
-                    "LIMIT 1")
-                if row is None:
-                    return None
-                job_id = dict(row)["job_id"]
-                res = self._be.execute(
-                    "UPDATE scan_jobs SET status='running', started_at=? "
-                    "WHERE job_id=? AND status='queued'", (int(now_epoch), job_id))
-            if res.rowcount == 1:
-                return self.get_scan_job(job_id)
-            # another writer claimed it between the read and the CAS: take the next one
+        job_id = claim_next(self._be, "scan_jobs", now_epoch)
+        return self.get_scan_job(job_id) if job_id else None
+
+    def heartbeat(self, job_id: str, now_epoch: int) -> bool:
+        """Renew a running job's lease (see LEASE_SECONDS)."""
+        return heartbeat_job(self._be, "scan_jobs", job_id, now_epoch)
+
+    def reap_stale_jobs(self, now_epoch: int, lease: int = None) -> List[str]:
+        """Fail every running AWS scan job whose lease lapsed (see ``reap_stale``)."""
+        return reap_stale(self._be, "scan_jobs", now_epoch,
+                          LEASE_SECONDS if lease is None else lease)
 
     def list_scan_jobs(self, *, account_id: Optional[str] = None,
                        status: Optional[str] = None) -> List[Dict]:
@@ -389,6 +378,88 @@ class AccountRegistry:
             rows = self._be.query_all(
                 base + " ORDER BY (started_at IS NULL), started_at DESC, job_id", params)
         return [dict(r) for r in rows]
+
+
+# ── the job queue, shared by scan_jobs (AWS) and scope_jobs (every other cloud) ──
+#: How often a worker renews the lease on the job it is running, and how long a lease
+#: lasts without renewal. A scan that is merely slow keeps renewing, so its length does
+#: not matter; only a dead or hung worker's lease lapses, after ten missed heartbeats.
+HEARTBEAT_SECONDS = 60
+LEASE_SECONDS = 600
+_JOB_TABLES = ("scan_jobs", "scope_jobs")
+
+
+def _job_table(table: str) -> str:
+    if table not in _JOB_TABLES:
+        raise ValueError(f"not a job table: {table!r}")
+    return table
+
+
+def claim_next(be, table: str, now_epoch: int) -> Optional[str]:
+    """Atomically move one queued job in ``table`` to ``running``, stamping its start and
+    its first heartbeat, and return its id (None when the queue is empty). Postgres: one
+    ``FOR UPDATE SKIP LOCKED`` statement; SQLite: a compare-and-set on ``status``. See
+    ``AccountRegistry.claim_next_job`` for the race this closes."""
+    from store.aws_state_dialect import PostgresDialect
+    t, now = _job_table(table), int(now_epoch)
+    if isinstance(getattr(be, "dialect", None), PostgresDialect):
+        with be.transaction():
+            row = be.query_one(
+                f"UPDATE {t} SET status='running', started_at=?, heartbeat_at=? "
+                f"WHERE job_id = (SELECT job_id FROM {t} WHERE status='queued' "
+                f"ORDER BY job_id LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING job_id",
+                (now, now))
+        return dict(row)["job_id"] if row else None
+    while True:
+        with be.transaction():
+            row = be.query_one(
+                f"SELECT job_id FROM {t} WHERE status='queued' ORDER BY job_id LIMIT 1")
+            if row is None:
+                return None
+            job_id = dict(row)["job_id"]
+            res = be.execute(
+                f"UPDATE {t} SET status='running', started_at=?, heartbeat_at=? "
+                f"WHERE job_id=? AND status='queued'", (now, now, job_id))
+        if res.rowcount == 1:
+            return job_id
+        # another writer claimed it between the read and the CAS: take the next one
+
+
+def heartbeat_job(be, table: str, job_id: str, now_epoch: int) -> bool:
+    """Renew a running job's lease. False when the job is no longer running (it finished,
+    or the reaper already failed it)."""
+    res = be.execute(f"UPDATE {_job_table(table)} SET heartbeat_at=? "
+                     f"WHERE job_id=? AND status='running'", (int(now_epoch), job_id))
+    return res.rowcount == 1
+
+
+def reap_stale(be, table: str, now_epoch: int, lease: int) -> List[str]:
+    """Fail every running job in ``table`` whose lease lapsed, and return their ids.
+
+    THE BUG THIS ENDS. A worker killed mid-scan (an OOM, a pod eviction) left its job
+    ``running`` forever, and ``scans_due`` skips any account with a running job, so that
+    account was never scanned again and nothing said so. A lapsed job is FAILED, not
+    requeued: if its worker was only hung and wakes up, it must not race a fresh worker
+    over the same scope. The scope becomes due again through the normal schedule.
+
+    A job claimed before v28 has no heartbeat, so its start time stands in; one with
+    neither (a pre-v28 ``running`` row) is reaped at once, which is what it needed."""
+    t, now = _job_table(table), int(now_epoch)
+    cutoff = now - int(lease)
+    stale = [dict(r)["job_id"] for r in be.query_all(
+        f"SELECT job_id FROM {t} WHERE status='running' "
+        f"AND COALESCE(heartbeat_at, started_at, 0) < ?", (cutoff,))]
+    reaped = []
+    for job_id in stale:
+        res = be.execute(
+            f"UPDATE {t} SET status='error', finished_at=?, error=? WHERE job_id=? "
+            f"AND status='running' AND COALESCE(heartbeat_at, started_at, 0) < ?",
+            (now, f"the worker running this job stopped renewing its lease (none for over "
+                  f"{int(lease)}s); failed so the scope can be scanned again",
+             job_id, cutoff))
+        if res.rowcount == 1:              # a heartbeat that landed in between wins
+            reaped.append(job_id)
+    return reaped
 
 
 def _account_row(row) -> Optional[Dict]:

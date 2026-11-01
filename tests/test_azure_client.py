@@ -179,3 +179,81 @@ def test_the_bucket_paces_queries_to_the_resource_graph_quota():
     for _ in range(C.ARG_BURST + 15):
         bucket.acquire()
     assert now[0] == pytest.approx(15 / C.ARG_RATE)       # the burst, then 3 per second
+
+
+# ── Microsoft Graph (Azure slice 4) ──────────────────────────────────────────
+@pytest.mark.parametrize("environment, graph_host, want", [
+    ("public", None, "graph.microsoft.com"),
+    ("usgov", None, "graph.microsoft.us"),
+    ("usgov", "dod-graph.microsoft.us", "dod-graph.microsoft.us"),
+    ("china", None, "microsoftgraph.chinacloudapi.cn"),
+])
+def test_graph_is_pinned_to_the_environments_own_host(environment, graph_host, want):
+    src = C.GraphSource(object(), environment, graph_host=graph_host)
+    assert (src.host, src.base_url) == (want, f"https://{want}/v1.0")
+
+
+def test_a_graph_host_the_environment_does_not_have_is_refused():
+    with pytest.raises(C.AzureClientError, match="not a Graph host"):
+        C.GraphSource(object(), "usgov", graph_host="graph.microsoft.com")
+
+
+def test_graph_asks_for_a_token_for_its_own_host_and_calls_only_it(monkeypatch):
+    from _fake_azure import FakeCredential
+    monkeypatch.setattr(time, "sleep", lambda s: None)
+    cred = FakeCredential("t")
+    src = C.GraphSource(cred, "usgov")
+    with egress_replay() as seen:
+        with pytest.raises(Exception):
+            src.get("/organization")
+    assert set(cred.scopes) == {"https://graph.microsoft.us/.default"}
+    assert {h for _how, h in seen} == {"graph.microsoft.us"}
+
+
+def test_a_next_page_on_another_host_is_refused_before_any_call():
+    src = C.GraphSource(object(), "public")
+    with egress_replay() as seen:
+        with pytest.raises(C.AzureClientError, match="another host"):
+            src.get("/applications", next_link="https://graph.example.invalid/v1.0/x")
+    assert seen == []
+
+
+class _Resp:
+    def __init__(self, status, body):
+        self.status_code, self._body = status, body
+
+    def json(self):
+        return self._body
+
+
+@pytest.mark.parametrize("status, code, raised", [
+    (403, "Authorization_RequestDenied", ReadDenied),
+    (403, "Authentication_RequestFromNonPremiumTenantOrB2CTenant", C.ReadUnavailable),
+    (429, "TooManyRequests", ReadThrottled),
+    (404, "Request_ResourceNotFound", C.ReadUnavailable),
+    (500, "InternalServerError", HttpResponseError),
+])
+def test_graph_errors_leave_as_collection_outcomes(status, code, raised, monkeypatch):
+    src = C.GraphSource(object(), "public", bucket=_Bucket())
+    monkeypatch.setattr(src._client, "send_request",
+                        lambda req: _Resp(status, {"error": {"code": code, "message": "x"}}))
+    with pytest.raises(raised):
+        src.get("/applications")
+
+
+def test_a_graph_page_and_its_url(monkeypatch):
+    bucket, sent = _Bucket(), []
+    src = C.GraphSource(object(), "public", bucket=bucket)
+    nxt = "https://graph.microsoft.com/v1.0/servicePrincipals?$skiptoken=x"
+
+    def answer(req):
+        sent.append(req.url)
+        return _Resp(200, {"value": [{"id": "a"}], "@odata.nextLink": nxt})
+    monkeypatch.setattr(src._client, "send_request", answer)
+    page = src.get("/servicePrincipals", {"$filter": "appId eq 'g'", "$select": "id,appRoles"})
+    assert page.rows == [{"id": "a"}] and page.next_token == nxt
+    assert sent == ["https://graph.microsoft.com/v1.0/servicePrincipals"
+                    "?$filter=appId%20eq%20'g'&$select=id,appRoles"]
+    assert src.get("/policies/authorizationPolicy", single=True).rows == \
+        [{"value": [{"id": "a"}], "@odata.nextLink": nxt}]
+    assert bucket.taken == 2

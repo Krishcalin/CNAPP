@@ -277,7 +277,8 @@ POSTGRES_DDL: List[str] = [
        job_id TEXT PRIMARY KEY,
        account_id TEXT NOT NULL REFERENCES accounts(account_id),
        status TEXT NOT NULL DEFAULT 'queued' CHECK(status IN ('queued','running','done','error')),
-       started_at BIGINT, finished_at BIGINT, findings_count INTEGER NOT NULL DEFAULT 0, error TEXT)""",
+       started_at BIGINT, finished_at BIGINT, findings_count INTEGER NOT NULL DEFAULT 0, error TEXT,
+       heartbeat_at BIGINT)""",
     "CREATE INDEX IF NOT EXISTS ix_job_acct ON scan_jobs(account_id, started_at)",
     "CREATE INDEX IF NOT EXISTS ix_job_status ON scan_jobs(status)",
     """CREATE TABLE IF NOT EXISTS connection_health(
@@ -607,6 +608,16 @@ POSTGRES_DDL: List[str] = [
        workspace_id TEXT NOT NULL REFERENCES workspaces(workspace_id),
        created_at BIGINT NOT NULL)""",
     """CREATE INDEX IF NOT EXISTS ix_wsscope_ws ON workspace_scopes(workspace_id)""",
+    # v28: scan jobs for non-AWS scopes, after `scopes` (REFERENCES resolves at CREATE).
+    """CREATE TABLE IF NOT EXISTS scope_jobs(
+       job_id TEXT PRIMARY KEY,
+       scope_uid TEXT NOT NULL REFERENCES scopes(scope_uid),
+       status TEXT NOT NULL DEFAULT 'queued' CHECK(status IN ('queued','running','done','error')),
+       requested_by TEXT,
+       queued_at BIGINT NOT NULL, started_at BIGINT, finished_at BIGINT, heartbeat_at BIGINT,
+       findings_count INTEGER NOT NULL DEFAULT 0, error TEXT)""",
+    """CREATE INDEX IF NOT EXISTS ix_scope_job_scope ON scope_jobs(scope_uid, queued_at)""",
+    """CREATE INDEX IF NOT EXISTS ix_scope_job_status ON scope_jobs(status)""",
 ]
 
 
@@ -620,6 +631,8 @@ POSTGRES_DDL: List[str] = [
 # So widening a CHECK needs a real statement, and it must be idempotent because
 # `migrate()` runs on every open.
 POSTGRES_ALTERS: List[str] = [
+    # v28: the scan-job lease on an existing scan_jobs table.
+    "ALTER TABLE scan_jobs ADD COLUMN IF NOT EXISTS heartbeat_at BIGINT",
     # v19: code reachability on SAST findings (NULL=unknown, 0=not reachable, 1=reachable).
     "ALTER TABLE sast_findings ADD COLUMN IF NOT EXISTS code_reachable INTEGER",
     # v20: opt-in owned-sensor SKU entitlement on an existing workspaces table.
@@ -780,6 +793,16 @@ def sqlite_needs_deep_dspm_entitlement(conn) -> bool:
         return False
     cols = {r[1] for r in conn.execute("PRAGMA table_info(workspaces)").fetchall()}
     return "deep_dspm_enabled" not in cols
+
+
+def sqlite_needs_scan_job_heartbeat(conn) -> bool:
+    """True when scan_jobs exists but lacks the v28 heartbeat_at column (the lease)."""
+    row = conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='scan_jobs'").fetchone()
+    if not row:
+        return False
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(scan_jobs)").fetchall()}
+    return "heartbeat_at" not in cols
 
 
 def sqlite_needs_aidr_ingest_entitlement(conn) -> bool:

@@ -125,6 +125,12 @@ def test_every_v2_route_is_isolated_between_tenants(estate):
                 f"{path}: the owner's own rows are missing, so this check proves nothing"
             leaked = [s for s in secrets_of_a if s in b.get(path).text]
             assert not leaked, f"{path}: another tenant can see {leaked}"
+        elif method == "POST" and "{" in path:
+            # a write on a named object: another tenant cannot even learn it exists
+            for p in _fill(path, owned):
+                r = b.post(p)
+                assert r.status_code == 404, f"POST {p}: another tenant got {r.status_code}"
+                assert a.post(p).status_code in (202, 400), f"POST {p}: the owner was refused"
         else:
             assert (method, path) in taught, (
                 f"{method} {path} is a new v2 write: teach this test how a tenant "

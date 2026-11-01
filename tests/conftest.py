@@ -26,6 +26,24 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
+@pytest.fixture(autouse=True)
+def _no_network(request):
+    """NO TEST REACHES THE NETWORK. Every lookup and connect outside loopback (and this
+    machine's own name) is refused, through the egress replay (tests/_egress_replay.py).
+
+    Added when a test opened an Azure session with a real credential and, without
+    meaning to, asked Entra ID for a token: the assertion behind it was offline, the
+    call was not. No test needs the network today; one that ever does must say so with
+    ``@pytest.mark.allow_network``, which a reviewer will see."""
+    if request.node.get_closest_marker("allow_network"):
+        yield
+        return
+    import socket
+    from _egress_replay import egress_replay
+    with egress_replay(allow={socket.gethostname()}):
+        yield
+
+
 @pytest.fixture(autouse=True, scope="session")
 def _no_credential_report_sleeps():
     """Collapse the credential-report poll for the whole session.
@@ -63,6 +81,8 @@ def _no_credential_report_sleeps():
 # build_check_firing.py` is what sets it.
 
 def pytest_configure(config):
+    config.addinivalue_line(
+        "markers", "allow_network: this test may reach the network (see _no_network)")
     dest = os.environ.get("OVERWATCH_RECORD_CHECKS")
     if not dest:
         return

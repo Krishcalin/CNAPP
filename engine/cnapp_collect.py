@@ -10,7 +10,9 @@ never has to guess what one meant:
     truncated the answer;
   * ``ReadDenied``: the caller is not allowed to read this. It names the action that
     would allow it, so the coverage ledger can say which grant closes the gap;
-  * ``ReadThrottled``: the quota ran out and the retries did too.
+  * ``ReadThrottled``: the quota ran out and the retries did too;
+  * ``ReadUnavailable``: the service will not answer for a reason no grant fixes, such
+    as a licence the tenant lacks (Entra ID P1 for Conditional Access and sign-in data).
 
 Anything else is a transport error and propagates. The rule for all three refusals is the
 charter's: a read that did not happen is NOT EVALUATED, never PASS, and a throttled read
@@ -40,3 +42,9 @@ class ReadDenied(Exception):
 class ReadThrottled(Exception):
     def __init__(self, detail: str = ""):
         super().__init__("throttled" + (f": {detail}" if detail else ""))
+
+
+class ReadUnavailable(Exception):
+    def __init__(self, reason: str):
+        super().__init__(reason)
+        self.reason = reason

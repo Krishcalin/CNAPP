@@ -1146,6 +1146,8 @@ WORKSPACE_CHILDREN = ("connector_workspace", "workspace_members", "workspace_sco
 _DEMO_SCOPES = ("SELECT scope_uid FROM scopes WHERE connection_id IN "
                 "(SELECT connection_id FROM cloud_connections WHERE workspace_id LIKE %s)")
 CONNECTION_CHILDREN = (
+    # v28: a scan queued on a demo scope.
+    ("scope_jobs", f"DELETE FROM scope_jobs WHERE scope_uid IN ({_DEMO_SCOPES})", 1),
     ("scope_closure",
      f"DELETE FROM scope_closure WHERE descendant_uid IN ({_DEMO_SCOPES}) "
      f"OR ancestor_uid IN ({_DEMO_SCOPES})", 2),
