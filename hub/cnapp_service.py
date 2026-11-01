@@ -67,6 +67,7 @@ from engine import aws_sidescan
 from engine import aws_trend
 from store import aws_state
 from engine import aws_vex
+from engine import cnapp_provider
 from hub import cnapp_connectors as cc
 from hub import cnapp_workspace
 from hub import cnapp_onboarding
@@ -89,6 +90,10 @@ class ScanSpec:
     region: str = "us-east-1"
     sections: Optional[List[str]] = None
     all_regions: bool = True
+    #: The scope being scanned — what picks the provider plugin. The worker fills it in
+    #: from the job's account; None (a direct caller) means an AWS scan, the only kind
+    #: there was before the plugin contract.
+    scope_uid: Optional[str] = None
 
 
 DEFAULT_SPEC = ScanSpec()
@@ -249,14 +254,28 @@ def serialize_scanner(sc) -> dict:
     }
 
 
+_PROVIDERS: Optional[cnapp_provider.ProviderRegistry] = None
+
+
+def provider_registry() -> cnapp_provider.ProviderRegistry:
+    """The provider plugins this hub scans with. Built on first use, so importing the
+    hub never imports a provider (or boto3) — tests that inject a scan_runner never do."""
+    global _PROVIDERS
+    if _PROVIDERS is None:
+        from providers import aws_plugin
+        _PROVIDERS = cnapp_provider.ProviderRegistry([aws_plugin.PROVIDER])
+    return _PROVIDERS
+
+
 def default_scan_runner(session, spec: ScanSpec):
-    """Production scan runner: build + run the engine with the assumed-role session.
-    Imported lazily so tests never need boto3."""
-    from engine import aws_live_scanner as als
-    sc = als.AWSLiveScanner(region=spec.region, verbose=False, sections=spec.sections,
-                            session=session, all_regions=spec.all_regions)
-    sc.run()                      # cnapp_worker traps the engine's sys.exit(2)
-    return sc
+    """Production scan runner: dispatch to the provider plugin that owns the scope and
+    run it with the assumed-role session. For AWS that is exactly the old behaviour —
+    AWSLiveScanner with the same arguments (tests/test_aws_golden_parity.py pins it)."""
+    registry = provider_registry()
+    plugin = registry.for_scope(spec.scope_uid) if spec.scope_uid else registry.get("aws")
+    return plugin.scan(session, cnapp_provider.ScanRequest(
+        scope_uid=spec.scope_uid or "", region=spec.region, sections=spec.sections,
+        all_regions=spec.all_regions))
 
 
 # ── the service ───────────────────────────────────────────────────────────────

@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""cnapp_provider.py — the provider plugin contract and registry (F5 of
+docs/MULTICLOUD_ROADMAP.md, §4.2).
+
+The hub scans a SCOPE (an AWS account today; an Azure subscription, a GCP project, an
+OCI tenancy... later). Which code scans it is decided here, from the scope uid alone
+(``cnapp_ref.provider_of_scope``), not by an ``if provider == ...`` chain in the hub.
+
+THE CONTRACT IS DELIBERATELY ONE OPERATION FOR NOW. Every provider has ``scan``: take a
+session and a request, return a run scanner that the hub projects with
+``serialize_scanner``. The AWS plugin implements it by running ``AWSLiveScanner``
+unchanged — AWS is "provider zero" and is not decomposed. The staged pipeline the
+roadmap describes (discover / preflight / collect / normalize / checks / project /
+access / exposure / sidescan / signals / manifest) arrives with the first non-AWS
+provider, so its shape is set by a real implementation rather than guessed in advance.
+
+Pure: no I/O, no provider imports. The hub builds the registry (it may import
+``providers/``); the engine never does.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Dict, Iterable, Optional, Protocol, Sequence, Tuple
+
+from engine import cnapp_ref
+
+
+@dataclass(frozen=True)
+class ScanRequest:
+    """What to scan. ``sections``/``all_regions`` are AWS-shaped today and stay so until
+    a second provider needs something else — then this grows, it is not guessed."""
+    scope_uid: str
+    region: str = "us-east-1"
+    sections: Optional[Sequence[str]] = None
+    all_regions: bool = True
+
+
+class Provider(Protocol):
+    #: one of ``cnapp_ref.PROVIDERS``
+    name: str
+
+    def scan(self, session: Any, request: ScanRequest) -> Any:
+        """Run a read-only scan of ``request.scope_uid`` with ``session`` and return the
+        run scanner (the object ``serialize_scanner`` projects)."""
+        ...
+
+
+class UnknownProvider(LookupError):
+    """No plugin is registered for the provider a scope belongs to. Raised rather than
+    falling back to AWS: scanning an Azure subscription with the AWS engine would not
+    fail loudly — it would report an empty, clean AWS account."""
+
+
+class ProviderRegistry:
+    """The provider plugins this hub can scan with, keyed by ``Provider.name``."""
+
+    def __init__(self, providers: Iterable[Provider] = ()):
+        self._by_name: Dict[str, Provider] = {}
+        for p in providers:
+            self.register(p)
+
+    def register(self, provider: Provider) -> None:
+        name = getattr(provider, "name", None)
+        if name not in cnapp_ref.PROVIDERS:
+            raise ValueError(f"provider name {name!r} is not one of {cnapp_ref.PROVIDERS}")
+        if name in self._by_name:
+            raise ValueError(f"a {name} provider is already registered")
+        if not callable(getattr(provider, "scan", None)):
+            raise ValueError(f"the {name} provider has no scan()")
+        self._by_name[name] = provider
+
+    def names(self) -> Tuple[str, ...]:
+        return tuple(sorted(self._by_name))
+
+    def get(self, name: str) -> Provider:
+        try:
+            return self._by_name[name]
+        except KeyError:
+            raise UnknownProvider(
+                f"no {name} provider plugin is registered (have: {self.names()})") from None
+
+    def for_scope(self, scope_uid: str) -> Provider:
+        """The plugin that scans ``scope_uid``. ValueError for a malformed uid;
+        UnknownProvider for a well-formed one whose provider has no plugin yet."""
+        return self.get(cnapp_ref.provider_of_scope(scope_uid))

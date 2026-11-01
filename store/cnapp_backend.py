@@ -309,6 +309,12 @@ class SqliteBackend(Backend):
                 self.raw.execute("PRAGMA foreign_keys=%d" % (1 if fk else 0))
 
 
+#: The pg_advisory_lock key that serialises PostgresBackend.migrate() across every
+#: process sharing a database (hub app, scan worker, MCP server). Any stable 64-bit
+#: integer works; this one spells "OWMIGR".
+MIGRATION_LOCK_KEY = 0x4F574D494752
+
+
 class PostgresBackend(Backend):
     """Pooled psycopg3 in production (a ``psycopg_pool.ConnectionPool`` built by
     ``connect()``), or a single injected connection in tests. A ``transaction()``
@@ -372,23 +378,42 @@ class PostgresBackend(Backend):
             return row[0]
 
     def migrate(self) -> None:
+        """Bring the schema to ``SCHEMA_VERSION``, serialised across processes.
+
+        ``IF NOT EXISTS`` is not concurrency-safe in Postgres: two sessions creating the
+        same index at once both pass the existence check and the loser fails on
+        ``pg_class_relname_nsp_index``. The local stack hit exactly that on its first
+        boot — the app and the worker share one database and migrate on connect, so
+        the app crashed once and was restarted by ``restart: unless-stopped``. A
+        session-level advisory lock (the pool runs autocommit, so a transaction-level
+        one would release after the first statement) makes the second migrator wait,
+        then find every object already there."""
         from store import aws_state
         with self._conn() as c:                  # one connection for the whole migration
-            for stmt in self.dialect.ddl():      # POSTGRES_DDL, all IF NOT EXISTS
-                c.execute(stmt)
-            # Idempotent constraint upgrades. A widened CHECK cannot reach an
-            # existing table through CREATE TABLE IF NOT EXISTS — see
-            # POSTGRES_ALTERS for the bug that taught us.
-            for stmt in getattr(self.dialect, "alters", list)():
-                c.execute(stmt)
-            row = c.execute(
-                "SELECT COALESCE(MAX(version),0) FROM schema_migrations").fetchone()
-            if row[0] < aws_state.SCHEMA_VERSION:
-                c.execute(
-                    "INSERT INTO schema_migrations(version,applied_epoch) "
-                    "VALUES(%s,%s) ON CONFLICT (version) DO NOTHING",
-                    (aws_state.SCHEMA_VERSION, 0))
-            c.commit()
+            c.execute("SELECT pg_advisory_lock(%s)", (MIGRATION_LOCK_KEY,))
+            try:
+                for stmt in self.dialect.ddl():      # POSTGRES_DDL, all IF NOT EXISTS
+                    c.execute(stmt)
+                # Idempotent constraint upgrades. A widened CHECK cannot reach an
+                # existing table through CREATE TABLE IF NOT EXISTS — see
+                # POSTGRES_ALTERS for the bug that taught us.
+                for stmt in getattr(self.dialect, "alters", list)():
+                    c.execute(stmt)
+                row = c.execute(
+                    "SELECT COALESCE(MAX(version),0) FROM schema_migrations").fetchone()
+                if row[0] < aws_state.SCHEMA_VERSION:
+                    c.execute(
+                        "INSERT INTO schema_migrations(version,applied_epoch) "
+                        "VALUES(%s,%s) ON CONFLICT (version) DO NOTHING",
+                        (aws_state.SCHEMA_VERSION, 0))
+                c.commit()
+            finally:
+                # A failed unlock means the session is already gone, and the server
+                # released the lock with it; never let it mask the migration's error.
+                try:
+                    c.execute("SELECT pg_advisory_unlock(%s)", (MIGRATION_LOCK_KEY,))
+                except Exception:                # noqa: BLE001
+                    pass
 
 
 def _seed_default_workspace(be: Backend) -> None:

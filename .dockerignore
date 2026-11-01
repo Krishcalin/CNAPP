@@ -22,5 +22,5 @@ frontend/index.html
 frontend/*.json
 frontend/*.ts
 frontend/*.js
-# keep: engine/ hub/ store/, requirements*.txt, wheelhouse/, compliance/,
+# keep: engine/ providers/ hub/ store/, requirements*.txt, wheelhouse/, compliance/,
 #       frontend/dist/, deploy/

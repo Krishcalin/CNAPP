@@ -199,6 +199,74 @@ def test_d11_the_hub_local_exemption_is_layer_scoped():
     assert not _hub_local("aws_graph.py")
 
 
+#: Mutating method names in the Azure / Google / OCI / Alibaba SDKs (D15 rule 4). The
+#: boto3 verbs above miss most of them — GCP's compute API is ``insert`` / ``patch`` /
+#: ``delete``, Azure's long-running writes are ``begin_*`` — and several (``insert``,
+#: ``update``, ``delete``) are ordinary local operations elsewhere. So they apply only to
+#: providers/ modules, where every attribute call is an SDK call until proven otherwise.
+SDK_MUTATING = (
+    "begin_", "create", "delete", "update", "insert", "patch", "put", "set_", "add_",
+    "remove_", "attach", "detach", "start", "stop", "restart", "reboot", "reset",
+    "apply", "run_command", "invoke", "import_", "upload", "write", "purge",
+    "revoke", "grant", "assign", "move", "rotate", "enable", "disable", "tag", "untag",
+    "replace", "restore", "terminate", "resize", "deallocate",
+)
+# Deliberately absent: ``execute`` — googleapiclient sends EVERY request, read or write,
+# with ``.execute()``, so the verb is the method before it (``insert`` above), not that.
+#: The AWS plugin delegates to engine/aws_live_scanner, which D11's boto3 check above
+#: already inspects; it holds no SDK client of its own. Shrink-only, like MUTATION_SURFACE.
+PROVIDER_MUTATION_SURFACE: dict = {}
+
+
+def _sdk_mutating_calls(src: str):
+    out = []
+    for node in ast.walk(ast.parse(src)):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+            name = node.func.attr
+            if name in LOCAL_OK:
+                continue
+            if any(name.startswith(v) for v in SDK_MUTATING):
+                out.append((name, node.lineno))
+    return out
+
+
+def _provider_modules():
+    d = os.path.join(ROOT, "providers")
+    found = [(n, _src(os.path.join(d, n))) for n in sorted(os.listdir(d))
+             if n.endswith(".py") and n != "__init__.py"]
+    assert found, "providers/ holds no module — the walk is broken, not the layer"
+    return found
+
+
+def test_d11_provider_modules_make_no_mutating_sdk_call():
+    """D11 for the multi-cloud plugins: a provider reads the customer's cloud and never
+    writes to it. A side-scan snapshot (a write OverWatch owns and tears down) will be the
+    first legitimate entry, and arrives with its two-key opt-in and provenance cleanup."""
+    offenders = {}
+    for name, src in _provider_modules():
+        if name in PROVIDER_MUTATION_SURFACE:
+            continue
+        hits = _sdk_mutating_calls(src)
+        if hits:
+            offenders[name] = sorted({h[0] for h in hits})
+    assert not offenders, (
+        f"provider modules call a mutating SDK method: {offenders}. D11 + D15 rule 4: a "
+        f"provider is read-only on the customer's cloud. A read that merely LOOKS mutating "
+        f"belongs in LOCAL_OK; a real write is a decision, recorded in DECISIONS.md first.")
+
+
+def test_d11_the_sdk_check_would_catch_a_mutating_stub_provider():
+    """The Phase 0 gate: a mutating stub provider is caught. A guard that cannot fail is
+    a comment."""
+    stub = ("def scan(c):\n"
+            "    c.compute.virtual_machines.begin_create_or_update('rg', 'vm', {})\n"
+            "    c.instances().insert(project='p', zone='z', body={}).execute()\n"
+            "    c.compute.virtual_machines.list_all()\n")
+    caught = {n for n, _ in _sdk_mutating_calls(stub)}
+    assert {"begin_create_or_update", "insert"} <= caught
+    assert "list_all" not in caught and "execute" not in caught
+
+
 def test_d11_every_mutation_is_justified_in_writing():
     for mod, why in MUTATION_SURFACE.items():
         assert len(why) > 60, f"{mod} is in the mutation surface without a real reason"

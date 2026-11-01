@@ -19,8 +19,16 @@ import os
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 #: Ordered so the smallest, most specific layer is searched first. A basename is
-#: unique across the three today, and test_layering pins that it stays that way.
-LAYERS = ("store", "hub", "engine")
+#: unique across the layers, and test_layering pins that it stays that way.
+#: providers/ (the per-cloud plugins, docs/MULTICLOUD_ROADMAP.md §4.1) is a layer like
+#: the others: a sweep that skipped it would pass while inspecting none of the code the
+#: multi-cloud work adds — the vacuous pass this file exists to refuse.
+LAYERS = ("store", "providers", "hub", "engine")
+
+#: Module-name prefixes the "every module" sweeps walk. The provider prefixes are the
+#: flat, prefix-unique names providers/ uses (aws_plugin is already aws_).
+MODULE_PREFIXES = ("aws_", "cnapp_", "compliance_", "azure_", "gcp_", "oracle_", "ali_",
+                   "k8s_")
 
 
 def layer_dirs() -> list:
@@ -46,7 +54,7 @@ def module_path(filename: str) -> str:
         % (filename, "/".join(LAYERS)))
 
 
-def iter_modules(prefixes=("aws_", "cnapp_", "compliance_")):
+def iter_modules(prefixes=MODULE_PREFIXES):
     """(filename, source) for every module in every layer.
 
     Replaces os.listdir(ROOT) in the sweeps that walk "every module". Those did

@@ -102,7 +102,7 @@ def covered_signing_names() -> set:
     # does not recurse, so before the split this read every module and after it
     # read none, reporting the whole of AWS as an uncovered gap.
     sources = []
-    for layer in ("engine", "hub", "store"):
+    for layer in ("engine", "providers", "hub", "store"):
         sources += glob.glob(os.path.join(ROOT, layer, "*.py"))
     if not sources:
         raise SystemExit(

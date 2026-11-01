@@ -22,6 +22,7 @@ injected; a test drives it with a fake scan_runner + session_factory.
 
 from __future__ import annotations
 
+import dataclasses
 from typing import Optional
 
 from hub import cnapp_onboarding
@@ -112,6 +113,10 @@ def run_scan_job(svc, job: dict, *, spec: ScanSpec = None) -> dict:
     spec = spec or ScanSpec()
     account_id = job["account_id"]
     job_id = job["job_id"]
+    # The job's account IS the scope, and the scope is what picks the provider plugin
+    # (cnapp_service.default_scan_runner -> cnapp_provider.ProviderRegistry.for_scope).
+    if spec.scope_uid is None:
+        spec = dataclasses.replace(spec, scope_uid=account_id)
     now = svc.clock()
     svc.registry.record_scan_job(account_id, job_id, "running", now_epoch=now,
                                  started_at=now)

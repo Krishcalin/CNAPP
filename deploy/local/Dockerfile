@@ -28,9 +28,11 @@ ENV PYTHONUNBUFFERED=1 \
 WORKDIR /app
 COPY --from=deps /usr/local/lib/python3.12/site-packages /usr/local/lib/python3.12/site-packages
 COPY --from=deps /usr/local/bin /usr/local/bin
-# The three layers. engine/ scans, hub/ serves, store/ persists; store is
+# The layers. engine/ scans, providers/ holds the per-cloud plugins, hub/ serves,
+# store/ persists; store is
 # imported by both and imports neither. Formerly 109 modules flat in the root.
 COPY engine/ ./engine/
+COPY providers/ ./providers/
 COPY hub/ ./hub/
 COPY store/ ./store/
 COPY compliance/ ./compliance/

@@ -28,9 +28,11 @@ COPY --from=deps /usr/local/lib/python3.12/site-packages /usr/local/lib/python3.
 COPY --from=deps /usr/local/bin /usr/local/bin
 # application code + compliance crosswalk data + the prebuilt SPA (dist is INCLUDED in the
 # build context via .dockerignore even though it is git-ignored)
-# The three layers. engine/ scans, hub/ serves, store/ persists; store is
+# The layers. engine/ scans, providers/ holds the per-cloud plugins, hub/ serves,
+# store/ persists; store is
 # imported by both and imports neither. Formerly 109 modules flat in the root.
 COPY engine/ ./engine/
+COPY providers/ ./providers/
 COPY hub/ ./hub/
 COPY store/ ./store/
 COPY compliance/ ./compliance/
