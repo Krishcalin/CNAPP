@@ -30,26 +30,16 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
-from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
-from engine import aws_deepplane
+from engine import aws_deepplane, cnapp_signals
 
 
 # ── normalized detection ─────────────────────────────────────────────────────
-@dataclass
-class NormalizedDetection:
-    id: str
-    source: str                    # guardduty | securityhub | cloudtrail
-    type: str
-    title: str
-    severity: float                # 0..10 (guardduty) or mapped from an ASFF label
-    band: str                      # Critical | High | Medium | Low | Unknown
-    node_kind: Optional[str] = None
-    node_key: Optional[str] = None
-    resource_arn: Optional[str] = None
-    first_seen: Optional[str] = None
-    evidence: dict = field(default_factory=dict)
+#: The provider-neutral detection contract (engine/cnapp_signals.py, F12), under the
+#: name every AWS normaliser already uses. Severity is 0..10: GuardDuty's own score, or
+#: mapped from an ASFF label.
+NormalizedDetection = cnapp_signals.Detection
 
 
 _ASFF_SKIP_WORKFLOW = {"SUPPRESSED", "RESOLVED"}

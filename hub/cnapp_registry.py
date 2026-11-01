@@ -42,7 +42,12 @@ ACCT_UPDATE = ["alias", "org_id", "onboarding_method", "role_arn", "external_id_
 
 JOB_COLS = ["job_id", "account_id", "status", "started_at", "finished_at",
             "findings_count", "error"]
-JOB_UPDATE = ["status", "started_at", "finished_at", "findings_count", "error"]
+JOB_UPDATE = ["status", "finished_at", "findings_count", "error"]
+# started_at is set once, when the job starts (claim_next_job, or a direct "running"
+# record), and the terminal done/error record does not carry it. A plain
+# EXCLUDED.started_at would null it on every finished job, which it did, so the
+# newest-first job list and every job duration were wrong.
+JOB_KEEP = {"started_at": "COALESCE(EXCLUDED.started_at, scan_jobs.started_at)"}
 
 CONN_COLS = ["account", "role_arn", "region", "org_mode", "health", "observed_account",
              "last_error_code", "last_detail", "consecutive_failures",
@@ -310,7 +315,8 @@ class AccountRegistry:
         vals = [job_id, account_id, status, started_at, finished_at,
                 int(findings_count or 0), error]
         with self._be.transaction():
-            self._be.upsert("scan_jobs", JOB_COLS, ["job_id"], JOB_UPDATE, vals)
+            self._be.upsert("scan_jobs", JOB_COLS, ["job_id"], JOB_UPDATE, vals,
+                            reset_cols=JOB_KEEP)
             if status == "done":
                 stamp = int(finished_at if finished_at is not None else now_epoch)
                 self._be.execute("UPDATE accounts SET last_scan_at=?, updated_at=? "
@@ -319,6 +325,47 @@ class AccountRegistry:
     def get_scan_job(self, job_id: str) -> Optional[Dict]:
         row = self._one("SELECT * FROM scan_jobs WHERE job_id=?", (job_id,))
         return dict(row) if row else None
+
+    def claim_next_job(self, now_epoch: int) -> Optional[Dict]:
+        """Atomically move one queued job to ``running`` and return it, or None when the
+        queue is empty (F11 of docs/MULTICLOUD_ROADMAP.md). Jobs are taken in job_id
+        order, the order the list-then-run drain used; scan_jobs carries no enqueue
+        time, so this is not FIFO, and nothing relies on it being FIFO.
+
+        THE RACE THIS CLOSES. The worker used to LIST the queued jobs and then run each
+        one, marking it running as it started. Two workers — a second replica, or a
+        cron tick that fires while the previous drain is still going — listed the same
+        rows and both scanned the same account, twice the API calls against the
+        customer and two results racing to be the latest.
+
+        * Postgres: one ``UPDATE … WHERE job_id = (SELECT … FOR UPDATE SKIP LOCKED)``,
+          so concurrent workers each take a DIFFERENT job and none waits on another's
+          lock. This is how a hub scales its scanning: more worker processes.
+        * SQLite: a compare-and-set on ``status`` inside one transaction; SQLite's single
+          writer makes it atomic. SQLite is single-worker mode — it serialises writes, so
+          a second worker would add contention, not throughput."""
+        from store.aws_state_dialect import PostgresDialect
+        if isinstance(getattr(self._be, "dialect", None), PostgresDialect):
+            with self._be.transaction():
+                row = self._be.query_one(
+                    "UPDATE scan_jobs SET status='running', started_at=? WHERE job_id = ("
+                    "SELECT job_id FROM scan_jobs WHERE status='queued' ORDER BY job_id "
+                    "LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING job_id", (int(now_epoch),))
+            return self.get_scan_job(dict(row)["job_id"]) if row else None
+        while True:
+            with self._be.transaction():
+                row = self._be.query_one(
+                    "SELECT job_id FROM scan_jobs WHERE status='queued' ORDER BY job_id "
+                    "LIMIT 1")
+                if row is None:
+                    return None
+                job_id = dict(row)["job_id"]
+                res = self._be.execute(
+                    "UPDATE scan_jobs SET status='running', started_at=? "
+                    "WHERE job_id=? AND status='queued'", (int(now_epoch), job_id))
+            if res.rowcount == 1:
+                return self.get_scan_job(job_id)
+            # another writer claimed it between the read and the CAS: take the next one
 
     def list_scan_jobs(self, *, account_id: Optional[str] = None,
                        status: Optional[str] = None) -> List[Dict]:

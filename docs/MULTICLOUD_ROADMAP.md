@@ -451,7 +451,26 @@ Carried forward to K8s P0, because pagination would break every recorded fixture
   - **The catalogue:** `ExposureCase` is the shared false-positive/false-negative catalogue format, with a 12-case neutral catalogue.
   - **AWS:** `aws_exposure.compute_exposure` is now `exposure_gates` + `evaluate`. It stops at the first closed gate, so private ENIs cost nothing extra.
   - **Ratchet:** it matches the pre-F10 algorithm on 1,500 random networks. The first generator left only 5 of 600 exposed, so the non-vacuity check caught a nearly empty comparison; the generator is now biased towards open networks.
-- **Next:** F11 (SDK client factories, the scheduler and rate limiter, the `SKIP LOCKED` queue), F12 (signal and side-scan contracts) and F13 (secret backends and the token broker).
+
+**Progress: slice 5** (branch `feat/foundation-slice-5`). The owner chose to build only the parts of F11–F13 that have a caller today. The rest waits for the first provider that needs it, and is listed under Phase 1.
+
+- **F11, the job queue and the endpoint registry (done).**
+  - **Atomic claiming.** The worker used to list the queued jobs and then run each one. A second worker, or a cron tick that overlapped the previous drain, therefore scanned the same account twice. `AccountRegistry.claim_next_job` now takes one job atomically: a single `UPDATE … FOR UPDATE SKIP LOCKED … RETURNING` on Postgres, and a compare-and-set on SQLite. A hub scales its scanning by adding worker processes.
+  - **Proven on real Postgres:** 8 claimers, each with its own pool, took 40 jobs, and each job was claimed exactly once. Setting `CNAPP_TEST_POSTGRES_URL` runs this against the local stack. A copy of the old drain, kept in the tests, still scans twice when two drains overlap, so the test isn't vacuous.
+  - **Fixed on the way:** each finished job's done/error record was nulling its `started_at`, so the newest-first job list and every job duration were wrong. A terminal record now keeps the start time.
+  - **`engine/cnapp_endpoints.py`:** the token, inventory and directory hosts for every provider and sovereign environment, read from each provider's official SDK. `cnapp_scopes` takes its environments from it, and NETWORK.md's multi-cloud section is generated from it (`scripts/gen_network_endpoints.py --check`).
+  - **Ratchets:** environments in different partitions share no host. Alibaba's China site is the one declared exception, and its host set must be identical to the international site's. The values must also agree with each SDK's own tables; those tests skip until Phase 1 makes the SDKs dependencies.
+- **F12, the detection contract (done).** `engine/cnapp_signals.Detection`. `aws_cdr.NormalizedDetection` is now this class under its old name, so every AWS normaliser already builds it.
+  - The constructor refuses model conversation content in `evidence`. That covers the pass-through and re-projection paths a static check can't see into.
+  - `SOURCES` registers every source a normaliser writes. A static test closes it in both directions, and each source that isn't a literal is a named pass-through.
+  - **Found on the way:** `test_zero_telemetry` F1 and F2 (no prompt content is read; evidence is written out field by field) had checked nothing since the engine/hub/store split, because they looked for the ingest modules at the repo root. They now read the six named modules plus every module that builds a detection, and a non-vacuity test pins that. F2 also learned the safe shapes it previously flagged or couldn't see: a local dict extended only under constant keys, a keyword-only pass-through, and a wrapper called as an attribute. The poisoned fixture still fails both ways. A dead parameter in `aws_ueba` that could have splatted an unlisted dict into evidence was removed.
+- **F13, the secret-scheme contract (done).** `cnapp_secrets.BACKEND_SCHEMES` maps each backend to the reference schemes it resolves. `ScopeStore` now requires the deployment's resolvable schemes, so a connection can't store a `credential_ref` this hub could never read. That rules out an `ssm://` ref (no code resolves one) and any ref on a hub with no backend configured. Keyless methods are unaffected, and no refusal echoes the ref.
+- **Deferred to Phase 1**, each to the first provider that needs it:
+  - the SDK client factories and the per-provider rate limiter (F11);
+  - the side-scan acquisition contract (F12). `aws_sidescan_ebs.run_snapshot_sidescan` has no production caller yet, so a contract would have no consumer;
+  - the Azure Key Vault, GCP Secret Manager, OCI Vault and HashiCorp Vault backends, and the hub-identity token broker (F13).
+- **Open follow-up (F11):** a worker that dies mid-scan leaves its job `running` for good. `scans_due` then never schedules that account again, and nothing reaps the job. The fix is a job lease with a heartbeat. How long the lease should be is a judgement call, because a large estate's scan takes a long time, so it's recorded here rather than guessed.
+- **Next:** F14 (API v2: `/connections`, `/scopes` and the provider filter, with tenant-isolation tests) and F15 (test infrastructure).
 
 ### Phase 1 · Azure GA + Kubernetes core (≈75 ew, months 3–8)
 
@@ -485,6 +504,7 @@ Carried forward to K8s P0, because pagination would break every recorded fixture
 - **The AKS adapter and the Azure Workload Identity matcher**, moved forward from K8s P3. They are needed for Azure path #5.
 
 **Platform (14 ew):**
+- **Deferred from foundation slice 5:** each provider's SDK client factory and rate limiter, arriving with its first collector; the secret backend for the cloud the hub runs in, and the hub-identity token broker; the side-scan acquisition contract, with the first disk side-scan that has a production caller; and the scan-job lease (see the slice 5 notes).
 - **v28 graph rows and the estate path job**, with a performance budget on a 1M-node synthetic estate. Moved forward from Phase 2, because Azure GA depends on them.
 - **Multi-cloud console v1:** provider facet, Cloud Connections, per-provider wizard. The AWS fixtures stay byte-identical.
 - **Compliance, first half:** register CIS Azure; widen the NIST universe with IA-8, AC-20 and CA-3, using source-verified edges.

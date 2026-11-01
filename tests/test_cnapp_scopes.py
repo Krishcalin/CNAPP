@@ -25,6 +25,8 @@ from hub.cnapp_workspace import WorkspaceStore
 V27_TABLES = ("cloud_connections", "scopes", "scope_closure", "workspace_scopes")
 SUB = "0b1f6471-1bf0-4dda-aec3-111122223333"
 AZ_UID = f"azure.sub.{SUB}"
+#: What a hub configured for AWS Secrets Manager resolves.
+SM = ("secretsmanager://",)
 
 
 def _azure(**over):
@@ -42,7 +44,8 @@ def _store():
     ws.create_workspace("ws-a", name="Acme", now_epoch=1)
     ws.create_workspace("ws-b", name="Beta", now_epoch=1)
     ids = iter("conn-%012x" % i for i in range(1, 100))
-    return S.ScopeStore(reg._be, now=lambda: 1000, id_gen=lambda: next(ids)), reg
+    return S.ScopeStore(reg._be, resolvable_schemes=SM, now=lambda: 1000,
+                        id_gen=lambda: next(ids)), reg
 
 
 # ── schema ────────────────────────────────────────────────────────────────────
@@ -230,7 +233,8 @@ def _api(with_scopes=True):
     svc = PlatformService(
         registry=reg, results=results, hub_role_arn="a", cfn_template_url="b",
         secret_writer=lambda a, v: "ssm://x", secret_reader=lambda r: "x", workspaces=ws,
-        scopes=S.ScopeStore(reg._be, now=lambda: 1000) if with_scopes else None,
+        scopes=(S.ScopeStore(reg._be, resolvable_schemes=SM, now=lambda: 1000)
+                if with_scopes else None),
         clock=lambda: 5000)
 
     def client(ws_id, role="admin"):
@@ -308,3 +312,57 @@ def test_api_connections_are_501_when_the_feature_is_not_wired():
     assert a.post("/connections", json=_azure()).status_code == 501
     assert a.get("/connections").status_code == 501
     assert {s["provider"] for s in a.get("/scopes").json()} == {"aws"}
+
+
+# ── F13: a credential_ref must be one THIS hub can resolve ───────────────────
+def _secret(ref):
+    return _azure(auth_method="client_secret", credential_ref=ref)
+
+
+def test_the_resolvable_schemes_are_the_configured_backends():
+    from hub import cnapp_secrets
+    for name in ("aws-secrets-manager", "secretsmanager", "aws", " AWS "):
+        assert cnapp_secrets.resolvable_schemes({"CNAPP_SECRETS_BACKEND": name}) == SM
+        assert cnapp_secrets.is_configured({"CNAPP_SECRETS_BACKEND": name})
+    for env in ({}, {"CNAPP_SECRETS_BACKEND": ""}, {"CNAPP_SECRETS_BACKEND": "vault"}):
+        assert cnapp_secrets.resolvable_schemes(env) == ()
+        assert not cnapp_secrets.is_configured(env)
+
+
+@pytest.mark.parametrize("schemes, ref, says", [
+    (SM, "ssm://ow/azure", "cannot resolve a 'ssm' one"),
+    ((), "secretsmanager://ow/azure", "no secret backend configured"),
+    (SM, "s3cr3t-value", "never stored"),
+    ((), "s3cr3t-value", "never stored"),
+])
+def test_a_ref_this_hub_cannot_resolve_is_refused_without_echoing_it(schemes, ref, says):
+    with pytest.raises(S.ScopeError) as exc:
+        S._validate_connection(_secret(ref), schemes)
+    assert says in str(exc.value) and ref not in str(exc.value)
+
+
+def test_a_resolvable_ref_and_a_keyless_method_are_accepted():
+    assert S._validate_connection(_secret("secretsmanager://ow/az"), SM)[
+        "credential_ref"] == "secretsmanager://ow/az"
+    assert S._validate_connection(_azure(), ())["credential_class"] == "keyless"
+
+
+def test_the_store_has_no_default_set_of_schemes():
+    reg = AccountRegistry.open(":memory:")
+    with pytest.raises(TypeError):
+        S.ScopeStore(reg._be)
+
+
+@pytest.mark.parametrize("backend, accepted", [("", False), ("aws-secrets-manager", True)])
+def test_build_service_checks_refs_against_the_deployments_backend(
+        tmp_path, monkeypatch, backend, accepted):
+    from hub import cnapp_server
+    monkeypatch.setenv("CNAPP_DB_URL", "sqlite:///%s" % (tmp_path / "ow.db"))
+    monkeypatch.setenv("CNAPP_SECRETS_BACKEND", backend)
+    svc = cnapp_server.build_service()
+    body = _secret("secretsmanager://ow/az")
+    if accepted:
+        assert svc.scopes.create_connection("ws-default", body)["credential_configured"]
+    else:
+        with pytest.raises(S.ScopeError, match="no secret backend configured"):
+            svc.scopes.create_connection("ws-default", body)

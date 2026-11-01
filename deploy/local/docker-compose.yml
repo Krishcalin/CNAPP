@@ -78,6 +78,10 @@ services:
   #
   # Same image and same CNAPP_DB_URL as `app`, so the two cannot disagree about the
   # database or the schema they migrate to. It needs no port: nothing calls it.
+  #
+  # More scanning means more workers on the same Postgres: each job is claimed with
+  # FOR UPDATE SKIP LOCKED, so no two workers scan the same account. To try it, drop
+  # container_name and run `docker compose up -d --scale worker=3`.
   worker:
     build:
       context: ../..

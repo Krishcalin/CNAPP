@@ -129,7 +129,7 @@ def detect_cloudtrail_anomalies(recent: List[dict], baseline: Dict[str, dict]) -
     seen: set = set()
     denied: Dict[str, List[dict]] = defaultdict(list)
 
-    def add(p, disp, atype, title, sev, ev, extra=None, key=""):
+    def add(p, disp, atype, title, sev, ev, key=""):
         dk = (p, atype, key)
         if dk in seen:
             return
@@ -139,8 +139,7 @@ def detect_cloudtrail_anomalies(recent: List[dict], baseline: Dict[str, dict]) -
             band=_band(sev), severity=sev, node_kind="IAMPrincipal",
             node_key=disp, resource_arn=p if str(p).startswith("arn:") else None,
             detail=title, evidence={"principal": disp, "event": ev.get("eventName"),
-                                    "region": ev.get("awsRegion"), "source_ip": ev.get("sourceIPAddress"),
-                                    **(extra or {})},
+                                    "region": ev.get("awsRegion"), "source_ip": ev.get("sourceIPAddress")},
             first_seen=ev.get("eventTime")))
 
     for ev in recent or []:

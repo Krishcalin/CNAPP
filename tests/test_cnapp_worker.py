@@ -148,6 +148,35 @@ def test_drain_once_runs_all_queued():
     assert len(done) == 2 and all(j["status"] == "done" for j in done)
 
 
+# ── F11: a drain that overlaps another never scans a job twice ──────────────────
+def _old_drain_once(svc, *, spec=None, limit=100):
+    """The list-then-run drain this replaced, kept to prove the scenario below is real."""
+    return [run_scan_job(svc, j, spec=spec) for j in svc.pending_jobs()[:limit]]
+
+
+@pytest.mark.parametrize("drain, scans_of_the_second", [(drain_once, 1), (_old_drain_once, 2)])
+def test_a_second_drain_mid_scan_never_rescans_a_job(drain, scans_of_the_second):
+    """A cron tick fires while the previous drain is still scanning its first job. The
+    old drain had already listed every queued job, so it scanned the second account
+    again after the overlapping drain had; a claimed job is gone from the queue."""
+    scans, inner = [], {"ran": False}
+
+    def runner(session, spec):
+        scans.append(session.acct)
+        if not inner["ran"]:
+            inner["ran"] = True
+            drain(svc)                              # the overlapping worker
+        return _runner(session, spec)
+    svc, reg = _svc(scan_runner=runner)
+    for aid in ("111111111111", "222222222222"):
+        _active(reg, aid)
+    svc.trigger_scan(all=True)
+    drain(svc)
+    assert sorted(set(scans)) == ["111111111111", "222222222222"]
+    assert max(scans.count(a) for a in set(scans)) == scans_of_the_second
+    assert reg.list_scan_jobs(status="queued") == []
+
+
 # ── regression: pre-validate fails CLOSED on empty observed account ───────────
 def test_prevalidate_empty_observed_fails_closed():
     ran = {"scanned": False}

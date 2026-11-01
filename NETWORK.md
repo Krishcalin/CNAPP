@@ -38,6 +38,32 @@ Every outbound connection made by OverWatch falls into exactly one of two classe
 | Build-host | vuln-feed fetch (OSV/EPSS/KEV) | `scripts/build_vulndb_bundle.sh` (**bash `curl`**) | osv-vulnerabilities GCS · FIRST.org EPSS · CISA KEV | **build host ONLY — never in the runtime** | run once on a connected host; carry the signed bundle across the air-gap |
 | Seam | **Live vuln-signature fetch** (the "update signatures" button) | `aws_vulnfeed_fetch.http_get` (`aws_vulnfeed_fetch.py`) | `www.cisa.gov` (KEV), `epss.empiricalsecurity.com` (EPSS), `osv-vulnerabilities.storage.googleapis.com` (OSV), `services.nvd.nist.gov` (NVD CVE API 2.0), `cwe.mitre.org` (MITRE CWE), or operator mirrors | **opt-in** (`CNAPP_VULNDB_LIVE_FETCH=1`, superadmin-gated); public INGRESS only | **leave disabled** (use the signed offline bundle) |
 
+## Multi-cloud endpoints (planned)
+
+The hosts the Azure, GCP, Oracle Cloud, Alibaba Cloud and Kubernetes providers will
+reach, per sovereign environment. Generated from `engine/cnapp_endpoints.py`; a
+connection can name only an environment listed here.
+
+<!-- BEGIN cnapp_endpoints (scripts/gen_network_endpoints.py --update; do not edit) -->
+**No code calls these hosts yet.** They are what each provider will reach once its
+plugin ships (Phase 1 onwards), listed now so egress can be planned. Each is read
+from the provider's official SDK; `<region>` is the region a call targets.
+
+| Provider | Environment | Partition | Token | Inventory | Directory | Note |
+|----------|-------------|-----------|-------|-----------|-----------|------|
+| azure | public | commercial | `login.microsoftonline.com` | `management.azure.com` | `graph.microsoft.com` |  |
+| azure | usgov | us-gov | `login.microsoftonline.us` | `management.usgovcloudapi.net` | `graph.microsoft.us`<br>`dod-graph.microsoft.us` | GCC High tenants use graph.microsoft.us and DoD tenants dod-graph.microsoft.us. |
+| azure | china | china | `login.chinacloudapi.cn` | `management.chinacloudapi.cn` | `microsoftgraph.chinacloudapi.cn` | Operated by 21Vianet. |
+| gcp | public | commercial | `sts.googleapis.com`<br>`iamcredentials.googleapis.com` | `cloudasset.googleapis.com` | — | IAM policy is read through Cloud Asset Inventory. iamcredentials is reached only when the connection impersonates a service account. |
+| oracle | oc1 | commercial | `auth.<region>.oraclecloud.com` | `query.<region>.oci.oraclecloud.com` | `identity.<region>.oci.oraclecloud.com` | Only instance-principal connections reach the auth host; an API key signs each request and exchanges no token. |
+| oracle | oc2 | us-gov | `auth.<region>.oraclegovcloud.com` | `query.<region>.oci.oraclegovcloud.com` | `identity.<region>.oci.oraclegovcloud.com` | Only instance-principal connections reach the auth host; an API key signs each request and exchanges no token. |
+| oracle | oc3 | us-gov | `auth.<region>.oraclegovcloud.com` | `query.<region>.oci.oraclegovcloud.com` | `identity.<region>.oci.oraclegovcloud.com` | Only instance-principal connections reach the auth host; an API key signs each request and exchanges no token. |
+| oracle | oc4 | uk-gov | `auth.<region>.oraclegovcloud.uk` | `query.<region>.oci.oraclegovcloud.uk` | `identity.<region>.oci.oraclegovcloud.uk` | Only instance-principal connections reach the auth host; an API key signs each request and exchanges no token. |
+| alibaba | international | commercial | `sts.aliyuncs.com`<br>`sts.<region>.aliyuncs.com` | `resourcecenter.aliyuncs.com` | `ram.aliyuncs.com` |  |
+| alibaba | china | china | `sts.aliyuncs.com`<br>`sts.<region>.aliyuncs.com` | `resourcecenter.aliyuncs.com` | `ram.aliyuncs.com` | The same API domain as the international site. The China site is a separate account system, so it is a separate partition. |
+| kubernetes | default | — | — | — | — | The cluster's own API server, taken from the connection. There is no fixed host. |
+<!-- END cnapp_endpoints -->
+
 ## Security guarantees (pinned by `tests/test_zero_telemetry.py`)
 
 - **Connector egress (`default_http_post`)**: **HTTPS-only** (a non-`https` URL raises),

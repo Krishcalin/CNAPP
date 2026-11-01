@@ -54,6 +54,17 @@ provider only maps its own policies or network onto that engine's inputs:
 | Does this principal really hold this capability? | `cnapp_access.decide` | its policy chain as layers | `aws_effperm.pivot_layers` |
 | Is this reachable from the internet? | `cnapp_exposure.evaluate` | its network gates | `aws_exposure.exposure_gates` |
 
+**The contracts each provider fills in.** Two more things are stated once and filled in per
+cloud:
+
+| Contract | Module | What the provider supplies | AWS today |
+|---|---|---|---|
+| A detection | `cnapp_signals.Detection`, its source registered in `SOURCES` | its native signals, normalised | every AWS normaliser; `aws_cdr.NormalizedDetection` is the same class |
+| Where it is reached | `cnapp_endpoints` | its hosts per sovereign environment, which also generate NETWORK.md's multi-cloud section | not listed: botocore resolves AWS endpoints |
+
+A connection's `credential_ref` must use a scheme the hub's own secret backend resolves
+(`cnapp_secrets.BACKEND_SCHEMES`), so the hub never stores a reference it cannot read.
+
 ## Why store/ is its own layer
 
 `aws_state`, `aws_state_dialect` and `cnapp_backend` are mutually recursive:
