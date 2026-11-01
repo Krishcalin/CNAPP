@@ -176,7 +176,10 @@ Azure China and Alibaba China come only on customer demand.
     `tests/test_azure_plugin.py` exercise it.
   - The hub cannot queue an Azure scan yet. That is Azure slice 2.
 - **Next:** Azure slice 2 (the hub scans an Azure connection).
-- **Still the owner's to decide:** roadmap decisions #2–#4 and #16.
+- **Decision #4 (D16):** one hub serves commercial, US Gov and China tenants. Sovereignty is per
+  connection, so never build a client, cache a token or read an SDK default in a way that assumes the
+  hub belongs to one partition.
+- **Still the owner's to decide:** roadmap decisions #2, #3 and #16.
 
 ### Phase II governance layer (v2.38.0) — SRS review + the six defects
 

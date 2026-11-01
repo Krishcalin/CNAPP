@@ -40,7 +40,9 @@ from typing import Dict, Optional, Tuple
 
 #: The sovereign boundary an environment's endpoints sit in. Different partitions never
 #: share a host (tests/test_cnapp_endpoints.py), unless an environment declares
-#: ``same_hosts_as``. Which partitions one hub may span is roadmap decision #4.
+#: ``same_hosts_as``. One hub serves commercial, US Gov and China connections at once
+#: (D16, docs/DECISIONS.md), so a connection's partition decides its endpoints and its
+#: credential, never which hub it belongs to.
 PARTITIONS = ("commercial", "us-gov", "uk-gov", "china")
 
 _HOST = re.compile(r"^(?:[a-z0-9-]+|\{region\})(?:\.(?:[a-z0-9-]+|\{region\}))+$")

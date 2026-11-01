@@ -196,7 +196,7 @@ FLOORS = {
     "test_data_movement.py": 13,
     "test_data_paths.py": 5,
     "test_db_engine_routing.py": 43,
-    "test_decisions.py": 17,
+    "test_decisions.py": 18,
     "test_decisions_d11_d13.py": 18,
     "test_declared_truncation.py": 12,
     "test_deepplane.py": 44,

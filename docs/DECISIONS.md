@@ -32,6 +32,7 @@ without a guard drifts; that is the whole lesson of this codebase's Phase 0.
 | **D12** | Widen the egress allowlist for SIEM forwarding? | **No** — no widening is needed | `tests/test_decisions_d11_d13.py` |
 | **D13** | Build the inbound connectors vendor-neutral? | **Taken** — yes, per the shipped precedent | `tests/test_decisions_d11_d13.py` |
 | **D15** | How does OverWatch talk to non-AWS clouds? | **Taken** — the official SDKs, confined per provider | Section B2, `tests/test_zero_telemetry.py` |
+| **D16** | One hub per sovereign partition, or one for all? | **Taken** — one hub serves commercial, US Gov and China tenants | `tests/test_decisions.py` |
 
 None of these decisions left the product in a broken or dishonest state while they were
 open. D2 and D4 were questions about whether to *add* something, and the answer to each
@@ -607,3 +608,43 @@ surface, and that widening has to be fenced in the same commit that permits it.
 - **No change to boto3.** It remains the sanctioned AWS transport.
 - **No new file in the socket allowlist.** SDK egress is fenced by the confinement
   rules above, not by `EGRESS_ALLOWLIST`, which stays pinned at four.
+
+
+## D16 · Hub topology: one hub per sovereign partition, or one for all? — **TAKEN: ONE HUB SERVES COMMERCIAL, US GOV AND CHINA TENANTS**
+
+**The ask.** Roadmap decision #4. Azure, Oracle Cloud and Alibaba each have sovereign
+partitions whose endpoints, identities and app registrations are separate from the
+commercial cloud: Azure US Government and Azure China (21Vianet), OCI's US Government
+realms, Alibaba's China site. The roadmap recommended one hub per partition. **The owner
+decided that one hub serves commercial, US Gov and China tenants** (2026-11-01).
+
+**What it means for the code.** Sovereignty is a property of each CONNECTION, never of
+the hub. One hub process holds connections in several partitions at once, so nothing may
+assume a process, a client or a cached token belongs to one partition:
+- every client is built per connection, with that connection's endpoints, authority and
+  credential (D15 rule 3; `providers/azure_client.py`);
+- no SDK default may decide the cloud. `ResourceGraphClient` falls back to an ambient
+  `AZURE_CLOUD` setting, which in a multi-partition hub would send one partition's
+  queries to another; the factory always passes the connection's cloud;
+- partitions never share an endpoint (`tests/test_cnapp_endpoints.py`), so a connection
+  in one cannot be served by another's host.
+
+`test_d16_one_hub_serves_every_partition_without_crossing_them` in
+`tests/test_decisions.py` holds the hub to this: Azure clients for all three partitions,
+built and used in one process in interleaved order, each reach only their own hosts.
+
+**What the operator now owns.** Where the hub runs decides where every tenant's
+configuration metadata is stored. A US Government or China tenant's posture data lives
+wherever this one hub is deployed, so an operator whose customers need in-boundary
+processing (FedRAMP or ITAR workloads, or China's PIPL and DSL rules on cross-border
+transfer) must choose the hub's location accordingly, or run a separate hub in-boundary.
+The decision makes one hub possible; it does not stop anyone running more. A hub must
+also be able to reach every partition it serves: NETWORK.md lists each partition's hosts.
+
+**What it is NOT.**
+- **Not the China edition.** Decision #11 (a legal entity, in-country hosting, MLPS) is
+  still deferred, and China support still comes only on customer demand (decision #10).
+  This decides only that, when it comes, the same hub serves it.
+- **Not UK Government or the AWS European Sovereign Cloud.** The owner named commercial,
+  US Gov and China. OCI's UK Government realm (oc4) and the AWS European Sovereign Cloud
+  are not yet built, and are decided when they are.

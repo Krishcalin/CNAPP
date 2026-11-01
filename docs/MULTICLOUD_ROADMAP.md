@@ -490,7 +490,7 @@ Carried forward to K8s P0, because pagination would break every recorded fixture
   - **`validate_live --provider`** picks the plugin from the hub's registry. A provider without one is refused with exit code 2, rather than validated with the AWS engine.
   - **Deferred:** the snapshot recorder. It records at the client-factory seam, which arrives with the first provider's SDK client factory.
 - **Phase 0 gate:** every existing test is green; AWS output is byte-identical apart from the intended IAM-14 fix; a stub provider passes the conformance suite; and a stub that misbehaves is caught: a mutating one by D11 and a probing one by D4 (both since slice 2), and one that writes at run time by the conformance suite's read-only property.
-- **Next:** Phase 1, Azure with the Kubernetes core in parallel. Decisions #2–#4 and #16 (§11) are still open.
+- **Next:** Phase 1, Azure with the Kubernetes core in parallel. Decisions #2, #3 and #16 (§11) are still open; #4 was decided on 2026-11-01 (D16).
 
 ### Phase 1 · Azure GA + Kubernetes core (≈75 ew, months 3–8)
 
@@ -834,7 +834,7 @@ Azure China (3) and Alibaba China (3):
   - The validator reads its own policy back. It refuses to scan if the grant is broader than `read` or the nonce is missing.
 - **Keyless:** cross-tenancy endorse/admit, or an instance principal for a hub in OCI.
   - Endorse/admit has no ExternalId, so the per-workspace nonce lives in the admitting policy's description and is re-read before every scan.
-- **Realms:** one hub per realm.
+- **Realms:** one hub serves every realm it has connections in (decision #4, D16); a connection's realm decides its endpoints and its credential. The UK Government realm (oc4) is decided when it is built.
 
 **Inventory.**
 - Fan out per region from `ListRegionSubscriptions`, building the compartment tree first.
@@ -1120,7 +1120,7 @@ The SAP and Oracle EBS scanners (`sap-scanner/` and `oracle-scanner/` in RiskOve
 | 1 | Transport | **Decided by the owner: the official SDKs**, confined per provider. Recorded as D15 (§4.9) |
 | 2 | Monorepo vs. out-of-tree plugins | **In-tree.** The guards walk the tree, so an out-of-tree plugin would escape them |
 | 3 | The "no rename" rule | **Keep it**, extended with provider prefixes. Rebrand the *product strings*, which still say "AWS Security Scanner" |
-| 4 | Hub topology | **One hub per sovereignty partition**: commercial, US Gov, EU sovereign and China. Within commercial, egress is pinned per connection |
+| 4 | Hub topology | **Decided by the owner (2026-11-01): one hub serves commercial, US Gov and China tenants**, recorded as D16. Sovereignty is per connection: its endpoints, authority and credential. UK Government and the AWS European Sovereign Cloud are decided when they are built |
 | 5 | Credentials (§4.10) | Shared secrets are DEGRADED. Asymmetric hub-held keys are acceptable. GCP SA keys are off by default |
 | 6 | Graph store | **Postgres** as the system of record, with Neptune as an export only. SQLite runs single-worker |
 | 7 | When AWS output may change ("contract v2") | **After Phase 2**, as one release. It covers the EKS → `K8S-*` aliases, the Identity Center collection and provider fields on v1 routes |
