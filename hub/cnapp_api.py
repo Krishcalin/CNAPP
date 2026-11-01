@@ -876,6 +876,23 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
     def scope_findings(scope_uid: str):
         return service.scope_findings(scope_uid)
 
+    @app.post("/scopes/{scope_uid}/scans", status_code=202)
+    def scan_scope(scope_uid: str, scope: Scope = Depends(scope_gate("admin"))):
+        """Queue a scan of a non-AWS scope; the worker runs it. Asking again while one is
+        queued or running returns that one."""
+        try:
+            return service.trigger_scope_scan(
+                scope_uid, requested_by=scope.principal.subject,
+                workspace_id=scope.workspace_id, is_superadmin=scope.principal.is_superadmin)
+        except KeyError:
+            raise HTTPException(status_code=404, detail="scope not found")
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+    @app.get("/scopes/{scope_uid}/scans", dependencies=[Depends(scope_gate("auditor"))])
+    def scope_scans(scope_uid: str):
+        return service.list_scope_scans(scope_uid)
+
     @app.get("/scorecards")
     def scorecards(period: str = "", since_epoch: Optional[int] = None,
                    scope: Scope = Depends(require("auditor"))):

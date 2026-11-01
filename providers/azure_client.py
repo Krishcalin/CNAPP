@@ -26,6 +26,8 @@ Errors leave as ``engine/cnapp_collect`` outcomes: a refusal is ``ReadDenied``, 
 """
 from __future__ import annotations
 
+import base64
+import json
 from dataclasses import dataclass
 from typing import Callable, Optional, Sequence
 from urllib.parse import urlparse
@@ -93,6 +95,20 @@ def credential(environment: str, tenant_id: str, client_id: str, auth_method: st
         # Not MSAL: azure-identity's own token client, which does no instance discovery.
         return ClientAssertionCredential(tenant_id, client_id, assertion, authority=authority)
     raise AzureClientError(f"Azure auth method {auth_method!r} is not available on this hub")
+
+
+def token_tenant(cred, environment: str) -> str:
+    """The tenant (``tid``) the credential's Resource Manager token was issued for. Read
+    from the token's claims, which came from the environment's own authority; nothing here
+    trusts the token for anything but naming its tenant."""
+    scope = get_arm_endpoints(CLOUDS[environment])["credential_scopes"][0]
+    token = cred.get_token(scope).token
+    try:
+        part = token.split(".")[1]
+        claims = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
+    except (IndexError, ValueError) as e:
+        raise AzureClientError(f"the token's claims could not be read ({type(e).__name__})")
+    return str(claims.get("tid") or "")
 
 
 def _classify(e: HttpResponseError):

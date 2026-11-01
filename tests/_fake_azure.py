@@ -133,3 +133,20 @@ def exposed_estate() -> Dict[str, List[dict]]:
                     apiServerAccessProfile={"enablePrivateCluster": True}),
                 aks("aks-public", apiServerAccessProfile={})],
     }
+
+
+class FakeCredential:
+    """An Entra credential that never calls Entra: ``get_token`` returns an unsigned token
+    whose claims name ``tid``, which is all the plugin reads from it."""
+
+    def __init__(self, tid: str):
+        self.tid = tid
+        self.scopes: List[str] = []
+
+    def get_token(self, *scopes, **_kw):
+        import base64
+        import json
+        import types
+        self.scopes += list(scopes)
+        body = base64.urlsafe_b64encode(json.dumps({"tid": self.tid}).encode()).decode()
+        return types.SimpleNamespace(token=f"e30.{body.rstrip('=')}.unsigned", expires_on=0)

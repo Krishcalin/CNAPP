@@ -57,19 +57,53 @@ def test_the_default_runner_scans_an_azure_scope():
     assert sc.account == F.SCOPE and any(r.status == "FAIL" for r in sc.results)
 
 
-def test_open_session_resolves_the_secret_and_does_not_keep_it(monkeypatch):
+TENANT = "0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
+_CONN = {"environment": "usgov", "auth_method": "client_secret",
+         "credential_ref": "secretsmanager://ow/az", "root_scope_uid": F.SCOPE,
+         "trust_binding": {"tenant_id": TENANT,
+                           "client_id": "11111111-2222-3333-4444-555555555555"}}
+
+
+def test_open_session_resolves_the_secret_and_calls_nothing(monkeypatch):
+    """The real credential, built from the resolved secret; only the token read that
+    asserts the tenant is stubbed, so nothing leaves the machine."""
     pytest.importorskip("azure.identity")
-    seen = []
+    from _egress_replay import egress_replay
+    from providers import azure_client
+    monkeypatch.setattr(azure_client, "token_tenant", lambda cred, env: TENANT)
+    seen_refs = []
 
     def reader(ref):
-        seen.append(ref)
+        seen_refs.append(ref)
         return "a-client-secret-value"
-    conn = {"environment": "usgov", "auth_method": "client_secret",
-            "credential_ref": "secretsmanager://ow/az", "root_scope_uid": F.SCOPE,
-            "trust_binding": {"tenant_id": "72f988bf-86f1-41af-91ab-2d7cd011db47",
-                              "client_id": "11111111-2222-3333-4444-555555555555"}}
-    s = azure_plugin.open_session(conn, reader)
-    assert seen == ["secretsmanager://ow/az"]
-    assert s.environment == "usgov" and s.resource_graph.base_url == \
-        "https://management.usgovcloudapi.net/"
+    with egress_replay() as seen:
+        s = azure_plugin.open_session(_CONN, reader)
+    assert seen == [] and seen_refs == ["secretsmanager://ow/az"]
+    assert s.environment == "usgov" and s.resource_graph.base_url ==         "https://management.usgovcloudapi.net/"
     assert "a-client-secret-value" not in repr(vars(s)) + repr(vars(s.resource_graph))
+
+
+def test_the_tenant_is_read_from_a_token_for_the_environments_resource_manager():
+    pytest.importorskip("azure.identity")
+    cred = F.FakeCredential(TENANT)
+    azure_plugin.open_session(_CONN, lambda r: "unused", credential=cred)
+    assert cred.scopes == ["https://management.core.usgovcloudapi.net/.default"]
+
+
+def test_a_token_for_another_tenant_stops_the_session():
+    """The confused-deputy hard stop: a multi-tenant app holds tokens for every tenant
+    that consented to it, so the token's tenant must be the connection's own."""
+    pytest.importorskip("azure.identity")
+    from engine.cnapp_provider import IdentityMismatch
+    with pytest.raises(IdentityMismatch, match="not the connection's tenant"):
+        azure_plugin.open_session(_CONN, lambda r: "s",
+                                  credential=F.FakeCredential("a-different-tenant"))
+
+
+@pytest.mark.parametrize("exc_name, want", [
+    ("ClientAuthenticationError", "unauthorized"), ("AzureClientError", "unauthorized"),
+    ("ServiceRequestError", "transient"), ("ReadThrottled", "transient"),
+])
+def test_errors_are_classified_without_importing_the_sdk(exc_name, want):
+    exc = type(exc_name, (Exception,), {})()
+    assert azure_plugin.PROVIDER.classify_error(exc) == want

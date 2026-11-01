@@ -7,8 +7,9 @@ that resolves a host. This catches those by watching the run instead.
 
 Inside ``egress_replay()``, every name lookup (``getaddrinfo``, ``gethostbyname``,
 ``gethostbyname_ex``) and every outbound ``connect`` is recorded, and refused unless its
-host is loopback or explicitly allowed. A refused attempt raises ``OSError`` at the call,
-as an unreachable network would, so the code under test sees a real failure.
+host is loopback or explicitly allowed. A refused lookup raises ``socket.gaierror`` and a
+refused connect ``OSError``, as a dead network would, so the code under test sees a real
+failure. Replays nest: an inner one that allows a host passes it to the outer one.
 
 What it does not see: a C extension with its own resolver, and raw UDP via ``sendto``.
 Neither exists in this codebase or its dependencies today; a provider SDK that brings one
@@ -52,7 +53,7 @@ def egress_replay(allow: Iterable[str] = ()):
             if not _is_loopback(h):
                 attempts.append((name, h))
             if not permitted(h):
-                raise OSError(f"egress replay refused {name}({h!r})")
+                raise socket.gaierror(socket.EAI_NONAME, f"egress replay refused {name}({h!r})")
             return real[name](host, *args, **kwargs)
         return patched
 

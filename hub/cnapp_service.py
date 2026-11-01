@@ -304,6 +304,7 @@ class PlatformService:
                  correlation_rules=None,
                  applications=None,
                  scopes=None,
+                 scope_session_factory: Optional[Callable] = None,
                  policies: Optional[List[dict]] = None,
                  registry_connectors: Optional[List[dict]] = None,
                  registry_request: Optional[Callable] = None,
@@ -425,6 +426,9 @@ class PlatformService:
         # projected as scopes by list_scopes(); None = the feature is not enabled here,
         # and the routes 501.
         self.scopes = scopes
+        # (plugin, connection, scope_uid) -> the session plugin.scan needs. Defaults to the
+        # plugin's own open_session with this hub's secret reader; tests inject a fake.
+        self.scope_session_factory = scope_session_factory or self._open_scope_session
         # ── Policies (policy-as-code; the custom-rule engine) ─────────────────
         # Read-only, config-driven rules ({id,name,match:{op?,graph?,finding?},...}) that combine a
         # graph condition (WQL) and/or a finding-catalog condition (compliance-as-code). Same
@@ -701,6 +705,50 @@ class PlatformService:
         """Take the next queued job for this worker, atomically (see
         AccountRegistry.claim_next_job): no two workers ever run the same job."""
         return self.registry.claim_next_job(self.clock())
+
+    # ── scans of non-AWS scopes (v28) ────────────────────────────────────────
+    def _open_scope_session(self, plugin, connection: dict, scope_uid: str):
+        return plugin.open_session(connection, self.secret_reader, scope_uid=scope_uid)
+
+    def trigger_scope_scan(self, scope_uid: str, *, requested_by: str = "",
+                           workspace_id: Optional[str] = None,
+                           is_superadmin: bool = False) -> dict:
+        """Queue a scan of a non-AWS scope. KeyError when the caller cannot see it (the
+        API's 404); ValueError when it cannot be scanned here, and why. One outstanding
+        scan per scope: asking again returns the one already queued or running."""
+        if self.scopes is None:
+            raise ValueError("multi-cloud connections are not enabled on this deployment")
+        if not self.scope_in_scope(scope_uid, workspace_id=workspace_id,
+                                   is_superadmin=is_superadmin) \
+                or self.get_scope(scope_uid) is None:
+            raise KeyError(scope_uid)
+        if cnapp_ref.provider_of_scope(scope_uid) == "aws":
+            raise ValueError("an AWS account is scanned through POST /scans")
+        scope = self.scopes.get_scope(scope_uid)
+        conn = self.scopes.get_connection(None, scope["connection_id"])
+        if conn is None or conn["status"] == "disabled":
+            raise ValueError("this scope's connection is disabled")
+        try:
+            provider_registry().for_scope(scope_uid)
+        except cnapp_provider.UnknownProvider as e:
+            raise ValueError(str(e)) from None
+        return self.scopes.enqueue_scan(scope_uid, self.job_id_gen(),
+                                        requested_by=requested_by, now=self.clock())
+
+    def list_scope_scans(self, scope_uid: str) -> List[dict]:
+        return self.scopes.list_scans(scope_uid) if self.scopes is not None else []
+
+    def claim_next_scope_scan(self) -> Optional[dict]:
+        """Take one queued scope scan, atomically, like ``claim_next_job``."""
+        return self.scopes.claim_next_scan(self.clock()) if self.scopes is not None else None
+
+    def reap_stale_jobs(self) -> dict:
+        """Fail every running job, AWS or scope, whose lease lapsed (its worker stopped
+        renewing it), so a worker that died mid-scan no longer strands its scope."""
+        now = self.clock()
+        return {"scan_jobs": self.registry.reap_stale_jobs(now),
+                "scope_jobs": (self.scopes.reap_stale_scans(now)
+                               if self.scopes is not None else [])}
 
     # ── continuous scheduling (cadence) ─────────────────────────────────────────
     def set_scan_schedule(self, account_id: str, schedule: Optional[str]) -> dict:

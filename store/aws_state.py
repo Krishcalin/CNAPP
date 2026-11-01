@@ -35,7 +35,7 @@ from collections import namedtuple
 from datetime import datetime, timezone
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
-SCHEMA_VERSION = 27  # v27: cloud_connections / scopes / scope_closure / workspace_scopes (multi-cloud)
+SCHEMA_VERSION = 28  # v28: scope_jobs, and heartbeat_at on every scan job (the lease)
 KEY_VERSION = 1
 
 # Caller-injected scan timestamp (one per run). epoch = arithmetic column,
@@ -264,6 +264,21 @@ CREATE TABLE IF NOT EXISTS workspace_scopes(
   created_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS ix_wsscope_ws ON workspace_scopes(workspace_id);
 
+-- v28: scan jobs for non-AWS scopes. scan_jobs stays keyed to `accounts` (AWS keeps its
+-- own lifecycle, as in v27), so another cloud's scope queues here. heartbeat_at is the
+-- lease, on both tables: a worker renews it while it scans, and a job whose heartbeat
+-- stopped is failed by the reaper, so a worker that died mid-scan no longer strands its
+-- scope (before v28, scans_due skipped an account with a 'running' job forever).
+CREATE TABLE IF NOT EXISTS scope_jobs(
+  job_id TEXT PRIMARY KEY,
+  scope_uid TEXT NOT NULL REFERENCES scopes(scope_uid),
+  status TEXT NOT NULL DEFAULT 'queued' CHECK(status IN ('queued','running','done','error')),
+  requested_by TEXT,
+  queued_at INTEGER NOT NULL, started_at INTEGER, finished_at INTEGER, heartbeat_at INTEGER,
+  findings_count INTEGER NOT NULL DEFAULT 0, error TEXT);
+CREATE INDEX IF NOT EXISTS ix_scope_job_scope ON scope_jobs(scope_uid, queued_at);
+CREATE INDEX IF NOT EXISTS ix_scope_job_status ON scope_jobs(status);
+
 CREATE TABLE IF NOT EXISTS mcp_surface(
   account TEXT NOT NULL, gateway_arn TEXT NOT NULL, gateway_name TEXT,
   fingerprint TEXT NOT NULL, federated_endpoints TEXT NOT NULL DEFAULT '[]',
@@ -302,7 +317,8 @@ CREATE TABLE IF NOT EXISTS scan_jobs(
   job_id TEXT PRIMARY KEY,
   account_id TEXT NOT NULL REFERENCES accounts(account_id),
   status TEXT NOT NULL DEFAULT 'queued' CHECK(status IN ('queued','running','done','error')),
-  started_at INTEGER, finished_at INTEGER, findings_count INTEGER NOT NULL DEFAULT 0, error TEXT);
+  started_at INTEGER, finished_at INTEGER, findings_count INTEGER NOT NULL DEFAULT 0, error TEXT,
+  heartbeat_at INTEGER);
 CREATE INDEX IF NOT EXISTS ix_job_acct ON scan_jobs(account_id, started_at);
 CREATE INDEX IF NOT EXISTS ix_job_status ON scan_jobs(status);
 

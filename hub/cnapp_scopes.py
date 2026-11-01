@@ -84,6 +84,10 @@ CONN_COLS = ("connection_id", "workspace_id", "provider", "environment", "root_s
              "status", "health", "health_detail", "created_by", "created_at", "updated_at")
 SCOPE_COLS = ("scope_uid", "provider", "kind", "native_id", "parent_uid", "connection_id",
               "display_name", "lifecycle", "billable", "first_seen_at", "updated_at")
+SCAN_COLS = ("job_id", "scope_uid", "status", "requested_by", "queued_at", "started_at",
+             "finished_at", "heartbeat_at", "findings_count", "error")
+CONNECTION_HEALTH = ("unknown", "validating", "healthy", "degraded", "unauthorized")
+CONNECTION_STATUS = ("pending", "active", "denied", "disabled")
 
 
 class ScopeError(ValueError):
@@ -312,6 +316,95 @@ class ScopeStore:
         if workspace_id is None:
             return rows
         return [r for r in rows if self.workspace_of_scope(r["scope_uid"]) == workspace_id]
+
+    # ── what the worker needs from a connection ──────────────────────────────
+    def connection_for_scan(self, connection_id: str) -> Optional[dict]:
+        """The connection WITH its credential_ref, for the worker opening a session. The
+        API's reads mask the ref (``_conn_row``); this is the one place it is returned,
+        and its caller resolves it and drops it."""
+        r = self._be.query_one("SELECT %s FROM cloud_connections WHERE connection_id = ?"
+                               % ", ".join(CONN_COLS), (connection_id,))
+        if r is None:
+            return None
+        r = dict(r)
+        r["trust_binding"] = json.loads(r.pop("trust_binding_json") or "{}")
+        return r
+
+    def set_connection_health(self, connection_id: str, *, health: str,
+                              detail: Optional[str] = None, status: Optional[str] = None,
+                              now: Optional[int] = None) -> None:
+        """Record what a scan learned about the connection. ``status`` changes only when
+        the scan proved something about the trust itself (it worked, or it reached the
+        wrong tenant); a throttle or a network failure changes ``health`` alone."""
+        if health not in CONNECTION_HEALTH:
+            raise ScopeError(f"health must be one of {CONNECTION_HEALTH}")
+        if status is not None and status not in CONNECTION_STATUS:
+            raise ScopeError(f"status must be one of {CONNECTION_STATUS}")
+        ts = self._now() if now is None else int(now)
+        sets, args = ["health = ?", "health_detail = ?", "updated_at = ?"], \
+            [health, (detail or "")[:500] or None, ts]
+        if status is not None:
+            sets.append("status = ?")
+            args.append(status)
+        self._be.execute("UPDATE cloud_connections SET %s WHERE connection_id = ?"
+                         % ", ".join(sets), (*args, connection_id))
+
+    # ── scan jobs for a scope (v28) ──────────────────────────────────────────
+    def enqueue_scan(self, scope_uid: str, job_id: str, *, requested_by: str = "",
+                     now: Optional[int] = None) -> dict:
+        """Queue a scan of ``scope_uid``. One queued or running scan per scope: asking
+        again while one is outstanding returns that one rather than queueing a second."""
+        ts = self._now() if now is None else int(now)
+        with self._be.transaction():
+            outstanding = self._be.query_one(
+                "SELECT job_id FROM scope_jobs WHERE scope_uid = ? AND status IN "
+                "('queued','running') ORDER BY queued_at DESC, job_id LIMIT 1", (scope_uid,))
+            if outstanding:
+                return self.get_scan(dict(outstanding)["job_id"])
+            if self.get_scope(scope_uid) is None:
+                raise ScopeError(f"scope {scope_uid} does not exist")
+            self._be.execute(
+                "INSERT INTO scope_jobs(job_id, scope_uid, status, requested_by, queued_at) "
+                "VALUES(?,?,'queued',?,?)", (job_id, scope_uid, requested_by or None, ts))
+        return self.get_scan(job_id)
+
+    def get_scan(self, job_id: str) -> Optional[dict]:
+        r = self._be.query_one("SELECT %s FROM scope_jobs WHERE job_id = ?"
+                               % ", ".join(SCAN_COLS), (job_id,))
+        return dict(r) if r else None
+
+    def list_scans(self, scope_uid: str, limit: int = 50) -> List[dict]:
+        """A scope's scans, newest first."""
+        return [dict(r) for r in self._be.query_all(
+            "SELECT %s FROM scope_jobs WHERE scope_uid = ? ORDER BY queued_at DESC, job_id "
+            "LIMIT ?" % ", ".join(SCAN_COLS), (scope_uid, int(limit)))]
+
+    def claim_next_scan(self, now: int) -> Optional[dict]:
+        """Take one queued scope scan, atomically (``cnapp_registry.claim_next``)."""
+        from hub.cnapp_registry import claim_next
+        job_id = claim_next(self._be, "scope_jobs", now)
+        return self.get_scan(job_id) if job_id else None
+
+    def heartbeat_scan(self, job_id: str, now: int) -> bool:
+        from hub.cnapp_registry import heartbeat_job
+        return heartbeat_job(self._be, "scope_jobs", job_id, now)
+
+    def reap_stale_scans(self, now: int, lease: Optional[int] = None) -> List[str]:
+        from hub.cnapp_registry import LEASE_SECONDS, reap_stale
+        return reap_stale(self._be, "scope_jobs", now,
+                          LEASE_SECONDS if lease is None else lease)
+
+    def finish_scan(self, job_id: str, status: str, *, now: int, findings_count: int = 0,
+                    error: Optional[str] = None) -> Optional[dict]:
+        """Record a scan's terminal state. Only a RUNNING scan is finished, so a worker
+        whose lease the reaper already failed cannot overwrite that verdict."""
+        if status not in ("done", "error"):
+            raise ScopeError("a scan finishes as done or error")
+        self._be.execute(
+            "UPDATE scope_jobs SET status = ?, finished_at = ?, findings_count = ?, error = ? "
+            "WHERE job_id = ? AND status = 'running'",
+            (status, int(now), int(findings_count or 0), (error or "")[:500] or None, job_id))
+        return self.get_scan(job_id)
 
     # ── rows ────────────────────────────────────────────────────────────────
     @staticmethod
