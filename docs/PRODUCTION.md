@@ -69,6 +69,21 @@ a prefix collision with one of your own secrets fails loudly instead of
 overwriting it. If `DescribeSecret` fails, the write refuses rather than
 proceeding: an ownership check that fails open is not a check.
 
+## Azure onboarding
+
+```
+CNAPP_AZURE_CLIENT_ID_PUBLIC=<client id>        # one per cloud served; _USGOV, _CHINA
+CNAPP_AZURE_CONSENT_REDIRECT_URI=https://<console>/onboarding/azure
+CNAPP_AZURE_CREDENTIAL=certificate              # optional; unset means keyless
+CNAPP_AZURE_CERT_REF=secretsmanager://...       # with certificate only
+```
+
+A cloud with no client id cannot be onboarded. Keyless sign-in needs AWS IAM outbound
+identity federation turned on for the hub's account and `sts:GetWebIdentityToken` on
+the hub's task role. Not yet verified against a real tenant; see
+[`deploy/azure/README.md`](../deploy/azure/README.md) for the app registration and what
+a customer grants.
+
 ## TLS and the session cookie
 
 Set **`CNAPP_COOKIE_SECURE=always`** whenever TLS terminates before the app.

@@ -181,6 +181,8 @@ def build_service():
     from hub import cnapp_correlationrule
     from hub import cnapp_metering
     from hub import cnapp_registry
+    from hub import cnapp_consent
+    from hub import cnapp_federation
     from hub import cnapp_scopes
     from hub import cnapp_secrets
     from hub import cnapp_service
@@ -246,6 +248,23 @@ def build_service():
         # A connection's credential_ref must be one this deployment's backend resolves.
         scopes=cnapp_scopes.ScopeStore(
             be, resolvable_schemes=cnapp_secrets.resolvable_schemes()),
+        # Azure onboarding (Phase 1, Azure slice 3): one OverWatch app registration per
+        # cloud, the console URL Microsoft redirects back to, and how the hub signs in as
+        # the app: keyless through AWS outbound federation (the default), or a certificate
+        # behind a secret ref. Nothing here calls AWS or Entra until a session is opened.
+        consents=cnapp_consent.ConsentStore(be),
+        azure_apps={env: os.environ[f"CNAPP_AZURE_CLIENT_ID_{env.upper()}"]
+                    for env in ("public", "usgov", "china")
+                    if os.environ.get(f"CNAPP_AZURE_CLIENT_ID_{env.upper()}")},
+        azure_consent_redirect=os.environ.get("CNAPP_AZURE_CONSENT_REDIRECT_URI", ""),
+        azure_auth=({"method": "certificate",
+                     "credential_ref": os.environ.get("CNAPP_AZURE_CERT_REF") or None}
+                    if os.environ.get("CNAPP_AZURE_CREDENTIAL") == "certificate"
+                    else {"method": "federated_credential"}),
+        azure_assertion=(None if os.environ.get("CNAPP_AZURE_CREDENTIAL") == "certificate"
+                         else cnapp_federation.AwsWebIdentityAssertion(
+                             cnapp_federation.default_sts_factory(
+                                 os.environ.get("AWS_REGION") or None))),
         policies=_load_policies(),
         registry_connectors=_load_registry_connectors(),
         # ── AWS Marketplace metering: OPT-IN, and off unless a product code is set ──

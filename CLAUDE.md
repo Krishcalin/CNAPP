@@ -189,7 +189,12 @@ Azure China and Alibaba China come only on customer demand.
     graph (exposure on `cnapp_exposure`, access on `cnapp_access`, paths on `cnapp_correlate` with the Azure
     vocabulary) and reports toxic path #1 as `AZ-PATH-01`. New Azure node kinds must also go in
     `tests/test_console_node_parity.KNOWN_KINDS` and `frontend/src/lib/nodes.ts`.
-- **Next:** Azure slice 3 (onboarding), then Kubernetes slice 1 (the engine split).
+  - **Azure slice 3:** done offline, on branch `feat/phase1-azure-3` (built on slice 5). Admin consent bound
+    by a single-use `state` (`hub/cnapp_consent.py`, schema v29), the keyless AWS-signed assertion
+    (`hub/cnapp_federation.py`), `POST /connections/{id}/validate`, and the customer IaC in `deploy/azure`.
+    `tests/test_azure_iac.py` derives the modules' Graph permissions from `engine/azure_directory.QUERIES`:
+    a new Graph query that needs a new permission must be granted in both Terraform modules.
+- **Next:** Kubernetes slice 1 (the engine split).
 - **Decision #4 (D16):** one hub serves commercial, US Gov and China tenants. Sovereignty is per
   connection, so never build a client, cache a token or read an SDK default in a way that assumes the
   hub belongs to one partition.

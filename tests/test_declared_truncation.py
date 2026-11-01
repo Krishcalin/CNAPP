@@ -56,6 +56,12 @@ EXEMPT = {
     ("preview_control_query", 20):
         "a per-account bound on a preview; per_account[].count carries each "
         "account's true total alongside it. Declared.",
+    ("complete_azure_consent", 60):
+        "bounds Microsoft's error code, already stripped to [A-Za-z0-9_], before it is "
+        "echoed in a 400. A string slice of an untrusted redirect value, not a list cap.",
+    ("validate_connection", 500):
+        "bounds an exception's text to the 500 characters health_detail stores "
+        "(set_connection_health cuts at the same length). A string slice, not a list cap.",
 }
 
 CAPPED_FILES = ("cnapp_service.py", "cnapp_api.py")

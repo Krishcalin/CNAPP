@@ -21,6 +21,9 @@ from hub import cnapp_api
 pytestmark = pytest.mark.skipif(not cnapp_api._HAVE_FASTAPI, reason="fastapi not installed")
 
 from test_cnapp_scopes import AZ_UID, SUB, _api, _azure                  # noqa: E402
+import _fake_azure as F                                                  # noqa: E402
+from hub import cnapp_consent                                            # noqa: E402
+from providers import azure_plugin                                       # noqa: E402
 
 #: The v2 surface. A new prefix joins this tuple when its first route lands.
 V2_PREFIXES = ("/connections", "/scopes")
@@ -32,8 +35,15 @@ CHILD_UID = f"azure.sub.{SUB}"
 @pytest.fixture
 def estate():
     """ws-a holds an AWS account, an Azure subscription connection, and an Azure
-    management-group connection with a subscription discovered under it."""
+    management-group connection with a subscription discovered under it. The hub can
+    onboard Azure tenants, and opens sessions over a Resource Graph fake."""
     client = _api()
+    svc = client.service
+    svc.consents = cnapp_consent.ConsentStore(svc.registry._be)
+    svc.azure_apps = {"public": "5f1c3e2a-9b47-4d1e-8c0a-6e2f7b9d4a13"}
+    svc.azure_consent_redirect = "https://console.overwatch.invalid/onboarding/azure"
+    svc.scope_session_factory = lambda plugin, conn, uid: azure_plugin.AzureSession(
+        conn["environment"], uid, F.FakeResourceGraph())
     a = client("ws-a")
     sub_conn = a.post("/connections", json=_azure(
         root_scope_native_id="0b1f6471-1bf0-4dda-aec3-999988887777")).json()
@@ -52,6 +62,18 @@ def _v2_routes(app):
                 if m != "HEAD":
                     out.append((m, path))
     return sorted(set(out))
+
+
+def _consent_is_bound_to_the_workspace_that_asked(a, b):
+    """The two consent routes take no id, so a tenant is kept out by the state: one
+    issued to one workspace is unknown to the other, and the other's attempt does not use
+    it up. Both ways round, so a state bound to the wrong workspace cannot pass."""
+    tenants = {id(a): F.TENANT, id(b): "6b7c8d9e-0f1a-4b2c-9d3e-4f5a6b7c8d9e"}
+    for owner, other in ((a, b), (b, a)):
+        state = owner.post("/connections/azure/consent", json={}).json()["state"]
+        done = {"state": state, "tenant": tenants[id(owner)], "admin_consent": "True"}
+        assert other.post("/connections/azure/consent/complete", json=done).status_code == 404
+        assert owner.post("/connections/azure/consent/complete", json=done).status_code == 201
 
 
 def _fill(path, values):
@@ -113,7 +135,14 @@ def test_every_v2_route_is_isolated_between_tenants(estate):
     a, b = client("ws-a"), client("ws-b")
     routes = _v2_routes(a.app)
     assert ("GET", "/scopes/{scope_uid}") in routes, "the route walk found nothing"
-    taught = {("POST", "/connections")}
+    #: Writes that take no id, and the proof that one tenant cannot reach another's
+    #: through them. POST /connections has its own (the conflict test below).
+    taught = {("POST", "/connections"): None,
+              ("POST", "/connections/azure/consent"):
+                  _consent_is_bound_to_the_workspace_that_asked,
+              ("POST", "/connections/azure/consent/complete"):
+                  _consent_is_bound_to_the_workspace_that_asked}
+    proved = set()
     for method, path in routes:
         if method == "GET" and "{" in path:
             for p in _fill(path, owned):
@@ -130,11 +159,16 @@ def test_every_v2_route_is_isolated_between_tenants(estate):
             for p in _fill(path, owned):
                 r = b.post(p)
                 assert r.status_code == 404, f"POST {p}: another tenant got {r.status_code}"
-                assert a.post(p).status_code in (202, 400), f"POST {p}: the owner was refused"
+                assert a.post(p).status_code in (200, 202, 400),                     f"POST {p}: the owner was refused"
         else:
             assert (method, path) in taught, (
                 f"{method} {path} is a new v2 write: teach this test how a tenant "
                 f"is kept out of it")
+            proof = taught[(method, path)]
+            if proof is not None and proof not in proved:
+                proof(a, b)
+                proved.add(proof)
+    assert proved, "no taught write was exercised"
 
 
 def test_connecting_another_tenants_scope_conflicts_without_naming_them(estate):

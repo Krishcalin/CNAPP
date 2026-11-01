@@ -255,7 +255,9 @@ def test_a_v27_database_gains_the_lease_column_and_the_scope_queue(tmp_path):
     cols = {r[1] for r in reg._c.execute("PRAGMA table_info(scan_jobs)")}
     tables = {r[0] for r in reg._c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     version = reg._c.execute("PRAGMA user_version").fetchone()[0]
-    assert "heartbeat_at" in cols and "scope_jobs" in tables and version == 28
+    from store import aws_state
+    assert "heartbeat_at" in cols and "scope_jobs" in tables
+    assert version == aws_state.SCHEMA_VERSION
 
 
 @pytest.mark.skipif(not os.environ.get("CNAPP_TEST_POSTGRES_URL"),

@@ -618,6 +618,16 @@ POSTGRES_DDL: List[str] = [
        findings_count INTEGER NOT NULL DEFAULT 0, error TEXT)""",
     """CREATE INDEX IF NOT EXISTS ix_scope_job_scope ON scope_jobs(scope_uid, queued_at)""",
     """CREATE INDEX IF NOT EXISTS ix_scope_job_status ON scope_jobs(status)""",
+    # v29: admin-consent requests (the state nonces), after `workspaces`.
+    """CREATE TABLE IF NOT EXISTS consent_requests(
+       state TEXT PRIMARY KEY,
+       workspace_id TEXT NOT NULL REFERENCES workspaces(workspace_id),
+       provider TEXT NOT NULL CHECK(provider IN ('azure','gcp','oracle','alibaba','kubernetes')),
+       environment TEXT NOT NULL,
+       created_by TEXT,
+       created_at BIGINT NOT NULL, expires_at BIGINT NOT NULL,
+       used_at BIGINT, connection_id TEXT)""",
+    """CREATE INDEX IF NOT EXISTS ix_consent_ws ON consent_requests(workspace_id)""",
 ]
 
 

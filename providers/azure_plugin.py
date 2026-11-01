@@ -88,6 +88,20 @@ class AzureProvider:
             return "unauthorized"
         return "transient"
 
+    def probe(self, session: AzureSession) -> dict:
+        """The cheapest proof a connection works: the subscriptions it can see. Opening the
+        session has already asserted the tenant; this shows the grant reaches Resource
+        Graph. Refusals leave as the collection outcomes ``classify_error`` maps."""
+        rows, token = [], None
+        for _ in range(azure_inventory.MAX_PAGES):
+            page = session.resource_graph.query(azure_inventory.SUBSCRIPTIONS_KQL, token)
+            rows.extend(page.rows)
+            token = page.next_token
+            if not token:
+                break
+        return {"subscriptions": sorted({str(r.get("subscriptionId", "")).lower()
+                                         for r in rows if r.get("subscriptionId")})}
+
     def scan(self, session: AzureSession, request: ScanRequest) -> azure_checks.AzureScan:
         snap = azure_inventory.collect(session.resource_graph, request.scope_uid)
         directory = (azure_directory.collect(session.directory, session.tenant_id)
