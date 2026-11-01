@@ -25,19 +25,24 @@ import os
 import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LAYERS = ("store", "engine", "hub")
+LAYERS = ("store", "engine", "providers", "hub")
 
 #: What each layer is allowed to import. Widening any of these sets is a
 #: decision about the architecture, and should be made in a commit that says so.
+#:
+#: providers/ was added for the multi-cloud plugins (docs/MULTICLOUD_ROADMAP.md §4.1):
+#: hub -> providers -> engine -> store. A provider never imports the hub, and the engine
+#: never imports a provider, so the scan core stays provider-neutral and offline-testable.
 ALLOWED = {
     "store": set(),
     "engine": {"store"},
-    "hub": {"engine", "store"},
+    "providers": {"engine", "store"},
+    "hub": {"providers", "engine", "store"},
 }
 
 #: A layer with fewer modules than this means the walk is broken, not that the
 #: codebase shrank -- the same vacuous-pass trap the root-walking guards had.
-_MIN = {"store": 3, "engine": 50, "hub": 10}
+_MIN = {"store": 3, "engine": 50, "providers": 1, "hub": 10}
 
 
 def _modules(layer: str):
@@ -119,5 +124,31 @@ def test_no_python_modules_are_left_loose_in_the_root():
     loose = [n for n in sorted(os.listdir(ROOT))
              if n.endswith(".py") and n != "conftest.py"]
     assert not loose, (
-        "python modules in the repository root: %s. Put each in engine/, hub/ or "
-        "store/ -- see docs/ARCHITECTURE.md." % loose)
+        "python modules in the repository root: %s. Put each in engine/, providers/, "
+        "hub/ or store/ -- see docs/ARCHITECTURE.md." % loose)
+
+
+def test_no_provider_imports_another_provider():
+    """Each cloud's plugin stands alone (§4.1): Azure code calling GCP code would tie
+    two SDKs and two failure domains together, and make D15's per-provider SDK
+    confinement meaningless. The flat prefix is the provider."""
+    prefixes = ("aws_", "azure_", "gcp_", "oracle_", "ali_", "k8s_")
+    own = {n[:-3]: next((p for p in prefixes if n.startswith(p)), None)
+           for n, _ in _modules("providers")}
+    offenders = []
+    for name, path in _modules("providers"):
+        with io.open(path, encoding="utf-8") as fh:
+            tree = ast.parse(fh.read(), path)
+        mine = own[name[:-3]]
+        for node in ast.walk(tree):
+            mods = []
+            if isinstance(node, ast.ImportFrom) and node.module:
+                mods = [node.module] + [f"{node.module}.{a.name}" for a in node.names]
+            elif isinstance(node, ast.Import):
+                mods = [a.name for a in node.names]
+            for m in mods:
+                parts = m.split(".")
+                if parts[0] == "providers" and len(parts) > 1 and parts[1] in own \
+                        and own[parts[1]] != mine:
+                    offenders.append(f"{name} -> {parts[1]}")
+    assert not offenders, f"a provider imports another provider: {sorted(set(offenders))}"

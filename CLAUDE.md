@@ -94,10 +94,15 @@ Azure China and Alibaba China come only on customer demand.
 - **D11's hub-local exemption is the `cnapp_` prefix and the `hub/` layer.** A neutral `engine/cnapp_*` module
   is inspected for mutating calls like any other.
 - **A new module needs a real caller in the same slice** (`tests/test_unreached_modules.py`). That is why the
-  neutral IDs and kinds (F3) land together with the plugin contract (F5).
+  neutral IDs (`cnapp_ref`) landed with the plugin contract that uses them, and why `cnapp_kinds` waits for
+  `cnapp_correlate` (F8).
+- **Scans go through the provider registry.** `cnapp_service.default_scan_runner` asks
+  `cnapp_provider.ProviderRegistry.for_scope(scope_uid)` for a plugin. `providers/aws_plugin.py` is the only
+  one so far. A scope whose provider has no plugin raises `UnknownProvider` and is never scanned as AWS.
+  Layers: hub → providers → engine → store, and no provider imports another (`tests/test_layering.py`).
 
 **Status:**
-- **Phase −1:** done, on branch `fix/phase-minus-1-defects`. Each fix has a regression in
+- **Phase −1:** done and merged (PR #19). Each fix has a regression in
   `tests/test_phase_minus1_defects.py`:
   1. admission `DANGEROUS_CAPS` now includes `ALL`, pinned as a superset of the scanner's set;
   2. the webhook matches `pods/ephemeralcontainers`;
@@ -107,8 +112,13 @@ Azure China and Alibaba China come only on customer demand.
   6. a denied K8s LIST or a failed Pod Identity read emits a "NOT evaluated" INFO;
   7. MCP redaction covers Azure, GCP, OCI and Alibaba identifiers;
   8. SDK imports are confined.
-- **Phase 0, slice 1:** done, on branch `feat/foundation-slice-1`. D15, D11 scoping and the golden harness (F1).
-- **Next:** F3 + F5.
+- **Phase 0, slice 1:** done and merged. D15, D11 scoping and the golden harness (F1).
+- **Phase 0, slice 2:** done, on branch `feat/foundation-slice-2`.
+  - `engine/cnapp_ref.py` (F3 ids) and `engine/cnapp_provider.py` (F5 contract and registry).
+  - The `providers/` layer with `aws_plugin`, wired into the hub runner and the worker.
+  - SDK verbs added to the D4 and D11 guards for `providers/`.
+  - The Postgres migration advisory lock, which fixes the local stack's first-boot crash.
+- **Next:** F4 (schema v27: `cloud_connections` and `scopes`), F6 (generalise `aws_checkdef`) and F7.
 - **Still the owner's to decide:** roadmap decisions #2–#4 and #16.
 
 ### Phase II governance layer (v2.38.0) — SRS review + the six defects

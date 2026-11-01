@@ -72,6 +72,36 @@ def test_migrate_runs_postgres_ddl_not_pragma():
     assert not any("PRAGMA" in s or "executescript" in s for s in log)
 
 
+def test_migrate_is_serialised_by_an_advisory_lock():
+    """The local stack's first boot: app + worker migrate one fresh database at once,
+    both pass CREATE INDEX IF NOT EXISTS's existence check, and the loser crashes on
+    pg_class_relname_nsp_index. The lock is taken before the first DDL statement and
+    released after the last."""
+    fc = FakeConn()
+    fc.stub("MAX(version)", ["m"], [(0,)])
+    _pg(fc).migrate()
+    log = fc.sql_log
+    assert "pg_advisory_lock" in log[0], f"DDL ran before the lock: {log[0]!r}"
+    assert "pg_advisory_unlock" in log[-1]
+    locks = [p for s, p in fc.execute_log if "pg_advisory" in s]
+    assert locks and all(p == (B.MIGRATION_LOCK_KEY,) for p in locks)
+
+
+def test_migrate_releases_the_lock_when_a_statement_fails():
+    """A leaked session lock on a pooled connection would block every later migrate."""
+    fc = FakeConn()
+    real = fc.execute
+
+    def boom(sql, params=None):
+        if "CREATE TABLE" in sql:
+            raise RuntimeError("ddl failed")
+        return real(sql, params) if params is not None else real(sql)
+    fc.execute = boom
+    with pytest.raises(RuntimeError):
+        _pg(fc).migrate()
+    assert any("pg_advisory_unlock" in s for s in fc.sql_log)
+
+
 def test_insert_returning_id_appends_returning():
     fc = FakeConn()
     fc.stub("RETURNING id", ["id"], [(42,)])

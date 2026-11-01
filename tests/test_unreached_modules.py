@@ -34,12 +34,13 @@ import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 #: Packages whose modules must each be reached by something.
-PACKAGES = ("engine", "hub", "store")
+PACKAGES = ("engine", "providers", "hub", "store")
 
 #: Everywhere a first-party import may legitimately come from. `tests/` is
 #: deliberately absent: a module reached only by its own tests is exactly what this
 #: file is looking for.
-IMPORTER_DIRS = ("engine", "hub", "store", "scripts", "deploy", "ide", "compliance")
+IMPORTER_DIRS = ("engine", "providers", "hub", "store", "scripts", "deploy", "ide",
+                 "compliance")
 
 #: Processes, not libraries. Nothing imports these because they are invoked, and
 #: `test_an_entry_point_is_actually_runnable` stops the category being used as a

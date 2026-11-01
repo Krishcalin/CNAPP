@@ -145,6 +145,57 @@ def test_d4_string_constants_are_not_mistaken_for_calls():
     assert not hits
 
 
+#: The same line in the other clouds' SDKs (D15 rule 4): calls that RUN a model rather
+#: than read its configuration. Azure OpenAI / AI Inference, Vertex / Agent Platform, OCI
+#: Generative AI, and the inference half of Alibaba PAI-EAS. Several are generic words
+#: (``predict``, ``chat``, ``complete``), so — like D11's SDK verbs — they apply only to
+#: providers/ modules, where every attribute call is an SDK call.
+_SDK_PROBING_CALLS = {
+    "get_chat_completions", "get_completions", "get_embeddings", "complete",
+    "generate_content", "stream_generate_content", "count_tokens", "predict",
+    "raw_predict", "stream_raw_predict", "direct_predict", "server_streaming_predict",
+    "chat", "generate_text", "summarize_text", "embed_text", "rerank_text",
+    "invoke_endpoint", "invoke_service",
+}
+#: ``client.chat.completions.create(...)`` — the openai-style surface Azure OpenAI uses.
+_SDK_PROBING_CREATE_ON = {"completions", "responses", "embeddings"}
+
+
+def _sdk_probing_calls(tree):
+    out = []
+    for n in ast.walk(tree):
+        if not (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)):
+            continue
+        name = n.func.attr
+        if name in _SDK_PROBING_CALLS or name in _PROBING_CALLS:
+            out.append((name, n.lineno))
+        elif name == "create" and isinstance(n.func.value, ast.Attribute) \
+                and n.func.value.attr in _SDK_PROBING_CREATE_ON:
+            out.append((f"{n.func.value.attr}.create", n.lineno))
+    return out
+
+
+def test_d4_no_provider_module_runs_a_model():
+    offenders = []
+    for f in sorted(glob.glob(str(ROOT / "providers" / "*.py"))):
+        for name, line in _sdk_probing_calls(ast.parse(_src(f), f)):
+            offenders.append(f"{os.path.relpath(f, ROOT)}:{line} -> .{name}()")
+    assert not offenders, (
+        "a provider plugin runs a model/agent instead of reading its configuration, "
+        f"contradicting D4 (and D15 rule 4): {offenders}")
+
+
+def test_d4_the_sdk_check_would_catch_a_probing_stub_provider():
+    stub = ast.parse("aoai.chat.completions.create(model='m', messages=[])\n"
+                     "vertex.generate_content('hi')\n"
+                     "genai.chat(chat_details)\n"
+                     "client.deployments.list()\n"
+                     "client.models.create(spec)\n")
+    caught = {n for n, _ in _sdk_probing_calls(stub)}
+    assert {"completions.create", "generate_content", "chat"} <= caught
+    assert "list" not in caught and "create" not in caught
+
+
 def test_d4_every_permission_we_request_is_read_shaped():
     """The other half of the same promise. A ledger entry for a mutating action would be
     the first step across the line, and it would arrive in a policy document rather than

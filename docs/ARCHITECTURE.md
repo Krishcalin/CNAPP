@@ -1,23 +1,40 @@
-# Architecture — the three layers
+# Architecture — the layers
 
 Until this split, all 109 python modules sat flat in the repository root
-(68,433 lines). They are now three packages, and the boundary is a real
-dependency rule rather than a filing convention.
+(68,433 lines). They became three packages, and the boundary is a real
+dependency rule rather than a filing convention. A fourth, `providers/`, was added
+for the multi-cloud plugins (`docs/MULTICLOUD_ROADMAP.md` §4.1).
 
 ```
-hub/      17 modules   the hosted platform: API, auth, workspaces, connectors
+hub/        the hosted platform: API, auth, workspaces, connectors
   |
   v
-engine/   89 modules   scanning: collection, checks, correlation, scoring
+providers/  one plugin per cloud (aws_plugin today; azure_*, gcp_*, oracle_*, ali_* next)
   |
   v
-store/     3 modules   persistence: backend, schema, dialect
+engine/     scanning: collection, checks, correlation, scoring
+  |
+  v
+store/      persistence: backend, schema, dialect
 ```
 
-**The rule: dependencies point downward only.** `hub/` may import `engine/` and
-`store/`. `engine/` may import `store/`. `store/` imports neither. There are
-**zero** exceptions, and `tests/test_layering.py` fails if one appears — the
+**The rule: dependencies point downward only.** `hub/` may import `providers/`,
+`engine/` and `store/`. `providers/` may import `engine/` and `store/`, and never
+another provider. `engine/` may import `store/`. `store/` imports nothing above it.
+There are **zero** exceptions, and `tests/test_layering.py` fails if one appears — the
 rule is executable, not documentary.
+
+**How a scan reaches a provider.** The hub never branches on the cloud. It hands the
+scope being scanned to `engine/cnapp_provider.ProviderRegistry.for_scope`, which reads
+the provider from the scope uid (`engine/cnapp_ref.py`). It gets the AWS plugin for a
+12-digit account, and refuses a scope whose provider has no plugin rather than scanning
+it as AWS. A cloud's official SDK may be imported only by that cloud's own
+`providers/` modules (D15, `docs/DECISIONS.md`).
+
+**Neutral modules with historical `aws_` names.** The "no rename" rule keeps these
+names even though nothing in them is AWS-specific: `aws_graph`, `aws_state`,
+`aws_kra`, `aws_sla`, `aws_trend`, `aws_riskscore`, `aws_copilot`, `aws_vex`,
+`aws_sbom_diff` and `aws_vulndb`. New neutral modules are `cnapp_*`.
 
 ## Why store/ is its own layer
 

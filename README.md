@@ -965,8 +965,8 @@ Azure China and Alibaba China follow only on customer demand.
 
 | Phase | State |
 |---|---|
-| Phase −1 · defect fixes | Done; in review on branch `fix/phase-minus-1-defects`. Eight defects fixed, each with a regression in `tests/test_phase_minus1_defects.py`:<br>• admission webhook admitted `capabilities.add: [ALL]`<br>• `kubectl debug` bypassed the webhook<br>• org onboarding returned a 500<br>• the estate graph kept one admin terminal<br>• IRSA edges ignored the role's trust policy<br>• denied K8s reads looked clean<br>• MCP redaction knew only AWS identifiers<br>• cloud SDK imports were unguarded |
-| Phase 0 · foundation | In progress. Slice 1 is done on branch `feat/foundation-slice-1`: decision D15, guard scoping, and the golden AWS parity harness. Next: provider-neutral IDs and kinds, and the provider plugin contract with AWS as the first plugin |
+| Phase −1 · defect fixes | Done and merged (PR #19). Eight defects fixed, each with a regression in `tests/test_phase_minus1_defects.py`:<br>• admission webhook admitted `capabilities.add: [ALL]`<br>• `kubectl debug` bypassed the webhook<br>• org onboarding returned a 500<br>• the estate graph kept one admin terminal<br>• IRSA edges ignored the role's trust policy<br>• denied K8s reads looked clean<br>• MCP redaction knew only AWS identifiers<br>• cloud SDK imports were unguarded |
+| Phase 0 · foundation | In progress.<br>• Slice 1 (merged): decision D15, guard scoping, and the golden AWS parity harness.<br>• Slice 2 (branch `feat/foundation-slice-2`): provider-neutral scope and node ids, the provider plugin registry with AWS as the first plugin in a new `providers/` layer, and SDK-aware read-only guards.<br>• Next: schema v27 for cloud connections and scopes |
 | Phase 1–4 · Azure → GCP → Oracle Cloud → Alibaba | Not started |
 
 **Guarantees carried to every cloud:**

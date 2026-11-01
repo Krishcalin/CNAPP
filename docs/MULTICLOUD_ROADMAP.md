@@ -384,14 +384,29 @@ Carried forward to K8s P0, because pagination would break every recorded fixture
 - A stub provider passes the conformance suite.
 - A mutating stub provider is caught by D11 and D4.
 
-**Progress: slice 1** (branch `feat/foundation-slice-1`):
+**Progress: slice 1** (merged to `main`):
 - **F1 (done):** `tests/test_aws_golden_parity.py` scans two scripted estates through a botocore-model-backed fake session (`tests/_fake_aws.py`, `tests/_golden_estate.py`) with the clock frozen.
   - It pins six outputs per estate byte-for-byte: the JSON, SARIF, ASFF and HTML reports, `graph.json`, and the hub's `serialize_scanner` projection. The goldens are under `tests/golden/`; newlines are normalised.
   - The `exposed` estate reaches ATTACK-01, CHOKEPOINT-01 and a ranked attack path.
   - Still to pin: hub API responses and state-store dumps (with F4).
 - **F2 (part):** D15 is recorded; SDK confinement and the ban on ambient credentials are enforced. Still to come: the endpoint registry and the generated `NETWORK.md`, which land with the first provider's endpoints.
 - **F5 (part):** the D11 hub-local exemption is now scoped to `hub/`.
-- **F3 and the rest of F5** go next, together, because `test_unreached_modules` needs a real caller for every new module.
+
+**Progress: slice 2** (branch `feat/foundation-slice-2`):
+- **F3, IDs (done):** `engine/cnapp_ref.py`.
+  - `provider_of(node_id)` matches every other cloud's id format explicitly. It attributes the AWS scanner's many ad-hoc id shapes to AWS, and treats `internet` and cloud-neutral advisories as shared. The ratchet: it is total over every golden graph id.
+  - Scope uids: the bare 12-digit id for AWS, and `azure.sub.…`, `gcp.project.…`, `oracle.tenancy.…`, `ali.account.…` and `k8s.cluster.…` for the others, with a parse/build round trip.
+- **F3, kinds:** moved to the F8 slice. `cnapp_kinds` has no honest caller until `cnapp_correlate` exists, and `test_unreached_modules` rightly refuses a module that nothing uses.
+- **F5, contract (done):** `engine/cnapp_provider.py` defines `ScanRequest`, `Provider` and `ProviderRegistry`.
+  - The registry dispatches on the scope uid and **refuses a scope with no plugin**, rather than scanning it as AWS, which would report an empty, clean account.
+  - The contract is deliberately one operation, `scan`. The staged pipeline (collect / normalize / checks / project …) arrives with Azure, so a real implementation shapes it.
+- **F5, the AWS plugin (done):** `providers/aws_plugin.py` runs `AWSLiveScanner` unchanged. The hub's `default_scan_runner` dispatches through the registry, and the worker sets the job's account as the scope. The ratchet: scanning through the plugin, and through the hub runner, reproduces the golden hub projection byte-for-byte.
+- **F5, the `providers/` layer (done):**
+  - It is part of every guard: `_layout.LAYERS`, `test_layering` (hub → providers → engine → store, and no provider importing another), `test_unreached_modules`, and both Dockerfiles.
+  - D11 and D4 gain the SDK verbs (`begin_*`, `insert`, `patch`, … and `generate_content`, `predict`, `chat.completions.create`, …), applied to `providers/` only.
+  - A deliberately bad probe module was caught by layering, unreached and D11. D15 confinement correctly allowed it, because an `azure_` module is where the Azure SDK belongs.
+- **Fixed alongside:** the local stack's first-boot crash. The app and the worker migrated one fresh Postgres database at the same time and collided on `CREATE INDEX IF NOT EXISTS`. `PostgresBackend.migrate` now holds a session-level advisory lock. Three fresh boots in a row ran clean.
+- **Next:** F4 (schema v27: `cloud_connections` and `scopes`), F6 (generalise `aws_checkdef`), and F7.
 
 ### Phase 1 · Azure GA + Kubernetes core (≈75 ew, months 3–8)
 
