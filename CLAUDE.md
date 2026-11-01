@@ -206,6 +206,12 @@ Azure China and Alibaba China come only on customer demand.
     ratchets apply: `lib/cap.test.ts` refuses a literal `.slice(0, N)` that is not declared.
     There is no Node on the host: run `npm ci && npm test && npm run lint && npm run build` in a
     `node:22-alpine` container over a copy of `frontend/`.
+  - **Kubernetes slice 2:** done, on branch `feat/phase1-k8s-2`. `providers/k8s_plugin.py` (the generic
+    connector), `engine/k8s_checks.py` (31 `K8S-` checks) and `engine/k8s_cis.py` (CIS Kubernetes, cited
+    as edition 2.0: never cite a CIS number the catalogue does not hold). `POST /connections/kubernetes`
+    takes a token, checks the address (`k8s_source.api_server_problem`) and stores the token and CA behind
+    a secret ref. The `overwatch-reader` ClusterRole in `deploy/kubernetes` must grant exactly the reads in
+    `k8s_source.RESOURCES` (`tests/test_k8s_plugin.py`). Tests use `tests/_fake_k8s.FakeApiServer`.
 - **Next:** see the roadmap's Phase 1 table.
 - **Decision #4 (D16):** one hub serves commercial, US Gov and China tenants. Sovereignty is per
   connection, so never build a client, cache a token or read an SDK default in a way that assumes the

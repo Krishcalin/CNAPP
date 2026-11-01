@@ -22,6 +22,7 @@ pytestmark = pytest.mark.skipif(not cnapp_api._HAVE_FASTAPI, reason="fastapi not
 
 from test_cnapp_scopes import AZ_UID, SUB, _api, _azure                  # noqa: E402
 import _fake_azure as F                                                  # noqa: E402
+import _fake_k8s as K8                                                   # noqa: E402
 from hub import cnapp_consent                                            # noqa: E402
 from providers import azure_plugin                                       # noqa: E402
 
@@ -44,6 +45,8 @@ def estate():
     svc.azure_consent_redirect = "https://console.overwatch.invalid/onboarding/azure"
     svc.scope_session_factory = lambda plugin, conn, uid: azure_plugin.AzureSession(
         conn["environment"], uid, F.FakeResourceGraph())
+    svc.k8s_transport_factory = lambda api, pem, token: K8.FakeApiServer(K8.builtins())
+    svc.secret_writer = lambda scope_id, value: f"secretsmanager://ow/{scope_id}"
     a = client("ws-a")
     sub_conn = a.post("/connections", json=_azure(
         root_scope_native_id="0b1f6471-1bf0-4dda-aec3-999988887777")).json()
@@ -74,6 +77,19 @@ def _consent_is_bound_to_the_workspace_that_asked(a, b):
         done = {"state": state, "tenant": tenants[id(owner)], "admin_consent": "True"}
         assert other.post("/connections/azure/consent/complete", json=done).status_code == 404
         assert owner.post("/connections/azure/consent/complete", json=done).status_code == 201
+
+
+def _cluster_belongs_to_the_workspace_that_connected_it(a, b):
+    """POST /connections/kubernetes takes no id: the cluster names itself, by its
+    kube-system UID. Connected in ws-a, the same cluster is a 409 for ws-b that does not
+    say who has it, and ws-b's list does not show it."""
+    body = {"api_server": K8.API, "ca_data": K8.CA, "token": K8.TOKEN}
+    r = a.post("/connections/kubernetes", json=body)
+    assert r.status_code == 201, r.text
+    cid = r.json()["connection_id"]
+    other = b.post("/connections/kubernetes", json=body)
+    assert other.status_code == 409 and "ws-a" not in other.text and "Acme" not in other.text
+    assert cid not in b.get("/connections").text and K8.TOKEN not in r.text
 
 
 def _fill(path, values):
@@ -141,7 +157,9 @@ def test_every_v2_route_is_isolated_between_tenants(estate):
               ("POST", "/connections/azure/consent"):
                   _consent_is_bound_to_the_workspace_that_asked,
               ("POST", "/connections/azure/consent/complete"):
-                  _consent_is_bound_to_the_workspace_that_asked}
+                  _consent_is_bound_to_the_workspace_that_asked,
+              ("POST", "/connections/kubernetes"):
+                  _cluster_belongs_to_the_workspace_that_connected_it}
     proved = set()
     for method, path in routes:
         if method == "GET" and "{" in path:

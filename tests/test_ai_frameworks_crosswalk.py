@@ -182,4 +182,6 @@ def test_the_shipped_file_still_validates():
     # same reason, and the one whose own document bounded the mapping: its eight
     # WorkDocs rows are blocked because WorkDocs has no administrative API and the
     # operations that do exist read customer documents.
-    assert len(frameworks) == 48
+    # 49: +CIS-K8S, the CIS Kubernetes Benchmark (edition 2.0, numbering verified against
+    # kube-bench's cfg/cis-2.0). Native, hand-tagged on the K8S- checks.
+    assert len(frameworks) == 49

@@ -140,6 +140,17 @@ def _validate_connection(body: dict, resolvable_schemes: Tuple[str, ...]) -> dic
         if _SECRETISH_KEY.search(k):
             raise ScopeError(f"trust_binding key {k!r} names a secret; trust_binding is "
                              f"stored in clear, so a secret belongs behind credential_ref")
+    if provider == "kubernetes" and method != "collector":
+        # A pull method connects to this address with a bearer token, so it is checked here
+        # as well as before every request (engine/k8s_source.api_server_problem). The
+        # collector pushes its snapshots, and the hub connects to nothing.
+        from engine import k8s_source
+        problem = k8s_source.api_server_problem(str(trust.get("api_server") or ""))
+        if problem:
+            raise ScopeError(f"trust_binding.api_server: {problem}")
+        if not str(trust.get("ca_sha256") or "").startswith("sha256:"):
+            raise ScopeError("trust_binding.ca_sha256 must pin the cluster's CA "
+                             "(sha256:<hex>)")
     trust_json = json.dumps(trust, sort_keys=True)
     if len(trust_json) > _MAX_TRUST_BINDING:
         raise ScopeError("trust_binding is too large")

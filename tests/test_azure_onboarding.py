@@ -472,7 +472,9 @@ def test_a_provider_without_a_probe_cannot_be_validated():
 def test_the_probe_reads_only_the_subscription_list():
     rg = F.FakeResourceGraph(F.exposed_estate())
     out = azure_plugin.PROVIDER.probe(azure_plugin.AzureSession("public", "azure.tenant.x", rg))
-    assert out == {"subscriptions": [F.SUB]} and rg.calls == ["subscriptions"]
+    assert out == {"subscriptions": [F.SUB], "healthy": True,
+                   "detail": "1 subscription(s) visible"}
+    assert rg.calls == ["subscriptions"]
 
 
 def test_a_denied_probe_raises_what_classify_error_calls_unauthorized():

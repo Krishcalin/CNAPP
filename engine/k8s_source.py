@@ -75,6 +75,11 @@ RESOURCES: Dict[str, Resource] = {r.name: r for r in (
     Resource("rolebindings", "/apis/rbac.authorization.k8s.io/v1/rolebindings",
              "rolebindings.rbac.authorization.k8s.io",
              "KSPM-01/02 (namespaced) and the RBAC graph"),
+    # Kubernetes slice 2: which admission webhooks enforce policy, for admission coverage.
+    Resource("validatingwebhookconfigurations",
+             "/apis/admissionregistration.k8s.io/v1/validatingwebhookconfigurations",
+             "validatingwebhookconfigurations.admissionregistration.k8s.io",
+             "admission coverage (K8S-ADM-01, K8S-PSA-01)"),
 )}
 
 
@@ -197,3 +202,142 @@ def from_get(get: Callable[[str], Optional[dict]]) -> Transport:
             return Response(0, None, "the GET was denied or failed")
         return Response(200, body)
     return transport
+
+
+# ── where the hub may connect (Kubernetes slice 2) ──────────────────────────
+#: Hosts no API server is at, in any spelling a resolver would accept: the hub's own
+#: loopback, link-local and cloud metadata addresses. A private address is allowed: an
+#: on-premises cluster legitimately has one.
+_METADATA_NAMES = ("localhost", "metadata", "metadata.google.internal", "metadata.goog")
+#: Metadata addresses no range test catches: Alibaba (shared address space), AWS IPv6
+#: (unique-local) and Azure WireServer (a public address).
+_METADATA_IPS = frozenset({"100.100.100.200", "fd00:ec2::254", "168.63.129.16"})
+
+
+def _ip(host: str):
+    import ipaddress
+    import re
+    h = host.strip().strip("[]")
+    try:
+        return ipaddress.ip_address(h)
+    except ValueError:
+        pass
+    for pattern, base in ((r"[0-9]+", 10), (r"0[xX][0-9a-fA-F]+", 16)):
+        if re.fullmatch(pattern, h):
+            try:
+                return ipaddress.ip_address(int(h, base))
+            except ValueError:
+                return None
+    return None
+
+
+def api_server_problem(url: str) -> Optional[str]:
+    """Why the hub must not connect to ``url`` as an API server, or None. It must be https
+    with a host and no credentials, query or fragment; a path prefix is allowed (a proxy
+    such as Rancher serves clusters under one). The host must not be loopback, link-local,
+    unspecified, multicast or a cloud metadata address, in any encoding: the connection
+    carries a bearer token, and the hub's own neighbourhood is not the customer's cluster.
+    A hostname is not resolved here; the TLS pin to the cluster's CA is what a hostname
+    has to get past."""
+    from urllib.parse import urlsplit
+    try:
+        u = urlsplit(str(url or "").strip())
+        host = (u.hostname or "").lower()
+        u.port                                     # noqa: B018 - raises on a bad port
+    except ValueError:
+        return "the API server address is not a URL"
+    if u.scheme != "https":
+        return "the API server address must be https"
+    if not host:
+        return "the API server address has no host"
+    if u.username or u.password or u.query or u.fragment:
+        return "the API server address may not carry credentials, a query or a fragment"
+    if host in _METADATA_NAMES:
+        return f"{host} is not a cluster's API server"
+    ip = _ip(host)
+    if ip is not None:
+        if getattr(ip, "ipv4_mapped", None) is not None:
+            ip = ip.ipv4_mapped
+        if (ip.is_loopback or ip.is_link_local or ip.is_unspecified or ip.is_multicast
+                or str(ip) in _METADATA_IPS):
+            return f"{ip} is a loopback, link-local or metadata address, not a cluster's"
+    return None
+
+
+#: A CA bundle larger than this is not a cluster CA.
+MAX_CA_BYTES = 64 * 1024
+
+
+def ca_pem(text: str) -> str:
+    """The cluster CA as PEM, from PEM text or from a kubeconfig's base64
+    ``certificate-authority-data``. ValueError when it is neither."""
+    import base64
+    import binascii
+    raw = str(text or "").strip()
+    if "-----BEGIN CERTIFICATE-----" not in raw:
+        try:
+            raw = base64.b64decode(raw, validate=True).decode("utf-8").strip()
+        except (binascii.Error, UnicodeDecodeError, ValueError):
+            raise ValueError("the CA is neither PEM nor base64-encoded PEM") from None
+    if "-----BEGIN CERTIFICATE-----" not in raw or "-----END CERTIFICATE-----" not in raw:
+        raise ValueError("the CA holds no PEM certificate")
+    if len(raw.encode("utf-8")) > MAX_CA_BYTES:
+        raise ValueError("the CA bundle is too large")
+    return raw + "\n"
+
+
+def ca_fingerprint(pem: str) -> str:
+    """``sha256:<hex>`` of the CA as stored, so a connection can pin the CA it was made with."""
+    import hashlib
+    return "sha256:" + hashlib.sha256(pem.encode("utf-8")).hexdigest()
+
+
+# ── who the cluster is ──────────────────────────────────────────────────────
+@dataclass(frozen=True)
+class ClusterInfo:
+    uid: str                    # the kube-system namespace's UID
+    version: str                # /version gitVersion
+    distro: str                 # claimed on positive evidence only, else "generic"
+
+
+#: (marker in gitVersion, distro). Each is a build suffix the distribution itself puts there.
+_VERSION_MARKERS = (("+k3s", "k3s"), ("+rke2", "rke2"), ("-eks-", "eks"), ("-gke.", "gke"))
+#: API groups only that distribution serves.
+_GROUP_MARKERS = (("config.openshift.io", "openshift"),)
+
+
+def detect_distro(git_version: str, api_groups) -> str:
+    """The distribution, claimed only on positive evidence (a build suffix the distribution
+    writes into ``gitVersion``, or an API group only it serves); otherwise ``generic``, and
+    distribution-specific checks do not run (roadmap §6.5)."""
+    v = str(git_version or "")
+    for marker, distro in _VERSION_MARKERS:
+        if marker in v:
+            return distro
+    groups = set(api_groups or ())
+    for group, distro in _GROUP_MARKERS:
+        if group in groups:
+            return distro
+    return "generic"
+
+
+def discover(transport: Transport) -> ClusterInfo:
+    """Who the cluster is: its kube-system UID, version and distribution. Raises the
+    collection outcomes (``ReadDenied`` when the identity cannot read the kube-system
+    namespace, ``ReadUnavailable`` when there is no answer), since a cluster that cannot
+    be identified cannot be connected or scanned."""
+    ns = _answer(transport("/api/v1/namespaces/kube-system", {}),
+                 "/api/v1/namespaces/kube-system")
+    uid = str((ns.get("metadata") or {}).get("uid") or "").lower()
+    if not uid:
+        raise ReadUnavailable("the kube-system namespace carries no UID")
+    try:
+        version = str(_answer(transport("/version", {}), "/version").get("gitVersion") or "")
+    except (ReadDenied, ReadThrottled, ReadUnavailable):
+        version = ""                    # the version only refines the distribution claim
+    try:
+        groups = [g.get("name") for g in
+                  (_answer(transport("/apis", {}), "/apis").get("groups") or [])]
+    except (ReadDenied, ReadThrottled, ReadUnavailable):
+        groups = []
+    return ClusterInfo(uid=uid, version=version, distro=detect_distro(version, groups))

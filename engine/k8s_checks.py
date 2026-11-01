@@ -1,0 +1,780 @@
+#!/usr/bin/env python3
+"""k8s_checks.py — the Kubernetes posture checks for any cluster (Phase 1, Kubernetes
+slice 2, of docs/MULTICLOUD_ROADMAP.md: "the KSPM port").
+
+The EKS scanner's KSPM-01..07 read one cloud's clusters and stay as they are; these read
+any cluster through ``engine/k8s_source`` and decide with ``engine/k8s_core``, the same
+functions EKS uses. They cover RBAC, service accounts, Pod Security, admission, network
+policy, secrets in the environment and the default namespace, and each cites the CIS
+Kubernetes Benchmark recommendation it decides (``engine/k8s_cis``, edition 2.0) next to
+the four frameworks every check carries.
+
+NEVER FALSE-CLEAN. A check whose reads did not all complete reports NOT EVALUATED and
+reaches the coverage ledger, naming the refused grant when there was one. A check with
+nothing to look at reports INFO, never PASS. Where the API cannot settle a question (a
+namespace with no visible admission control may still have a cluster-wide default the API
+does not show) the row is WARN and says so.
+
+WHAT IS LEFT OUT. The system namespaces (``kube-*``) run the control plane and are
+excluded from workload findings, as on EKS; so are the subjects and bindings Kubernetes
+creates and reconciles itself (``system:`` subjects, and bindings labelled
+``kubernetes.io/bootstrapping: rbac-defaults``), which an operator cannot remove.
+
+Pure: no I/O.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Callable, Dict, List, Mapping, Optional, Set, Tuple
+
+from engine import aws_checkdef as D
+from engine import aws_perm_ledger, k8s_cis
+from engine import k8s_core as C
+from engine.k8s_source import RESOURCES, ClusterInfo, Collection
+
+# The four frameworks, as the EKS checks that decide the same things carry them.
+_ANON = {"PCI-DSS": "7.1.1", "HIPAA": "164.312(a)(1)", "SOC2": "CC6.3", "NIST": "AC-3"}
+_ADMIN = {"PCI-DSS": "7.1.2", "HIPAA": "164.312(a)(1)", "SOC2": "CC6.3", "NIST": "AC-6(1)"}
+_LEAST = {"PCI-DSS": "7.1.2", "HIPAA": "164.312(a)(1)", "SOC2": "CC6.3", "NIST": "AC-6"}
+_HARDEN = {"PCI-DSS": "2.2.6", "HIPAA": "164.312(a)(1)", "SOC2": "CC6.1", "NIST": "CM-7"}
+_NETWORK = {"PCI-DSS": "1.3.1", "HIPAA": "164.312(e)(1)", "SOC2": "CC6.6", "NIST": "SC-7"}
+_SECRET = {"PCI-DSS": "3.4", "HIPAA": "164.312(a)(2)(iv)", "SOC2": "CC6.1", "NIST": "SC-28"}
+
+_RBAC = ("clusterroles", "clusterrolebindings", "roles", "rolebindings")
+_WHY = {
+    "namespaces": "Lists namespaces, to find the workloads' namespaces and their Pod "
+                  "Security labels; without it every per-namespace check is unevaluated.",
+    "pods": "Lists pods to read their specs (security context, volumes, ports, "
+            "environment); no pod logs, exec or Secret values are read.",
+    "serviceaccounts": "Lists service accounts to see which mount an API token "
+                       "automatically; no token is read.",
+    "networkpolicies": "Lists NetworkPolicies, to see which namespaces have any and "
+                       "which deny by default.",
+    "clusterroles": "Lists ClusterRoles, to compute what each binding actually grants.",
+    "clusterrolebindings": "Lists ClusterRoleBindings, to see who holds cluster-wide grants.",
+    "roles": "Lists Roles, to compute what each namespaced binding grants.",
+    "rolebindings": "Lists RoleBindings, to see who holds grants inside each namespace.",
+    "validatingwebhookconfigurations": "Lists validating webhooks, to see whether any "
+                                       "fail-closed policy engine admits pods.",
+}
+
+
+def _perms(reads) -> Tuple[D.Perm, ...]:
+    return tuple(D.Perm(f"list {RESOURCES[n].resource}", _WHY[n], provider="kubernetes")
+                 for n in reads)
+
+
+#: check id -> the reads it needs. A gap in any of them makes it NOT EVALUATED.
+READS: Dict[str, Tuple[str, ...]] = {}
+
+
+def _def(cid, section, severity, cis, compliance, reads, remediation, risk, impact, steps):
+    READS[cid] = tuple(reads)
+    comp = dict(compliance, **({k8s_cis.FRAMEWORK: cis} if cis else {}))
+    return D.CheckDef(id=cid, section=section, severity=severity, compliance=comp,
+                      remediation=remediation, risk=risk, impact=impact, steps=tuple(steps),
+                      permissions=_perms(reads), provider="kubernetes")
+
+
+_PRIVILEGE_STEPS = (
+    "List who holds the grant: kubectl get clusterrolebindings,rolebindings -A -o wide.",
+    "Remove the binding, or bind a role that grants only what the subject needs.",
+    "Re-scan and confirm the subject no longer appears.",
+)
+_POD_STEPS = (
+    "Find the workload that owns the pod (kubectl get pod <POD> -n <NS> -o "
+    "jsonpath='{.metadata.ownerReferences}').",
+    "Change the setting in the workload's pod template and roll it out.",
+    "Enforce it for the namespace with Pod Security, so the next pod cannot regress: "
+    "kubectl label namespace <NS> pod-security.kubernetes.io/enforce=restricted.",
+)
+
+
+def _grant(cid, cis, what, resource_desc, severity, remediation, extra=""):
+    return _def(
+        cid, "K8S-RBAC", severity, cis, _LEAST, _RBAC, remediation,
+        f"A subject outside the Kubernetes system components can {what}. {extra}"
+        f"RBAC only adds permissions, so one binding to a role with a matching rule is "
+        f"enough, whether the role is cluster-wide or bound in one namespace; a token "
+        f"stolen from that subject carries the same grant.",
+        f"Whoever holds the subject's credentials can {resource_desc}.",
+        _PRIVILEGE_STEPS)
+
+
+DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
+    _def("K8S-RBAC-01", "K8S-RBAC", "HIGH", None, _ANON, _RBAC,
+         "kubectl delete clusterrolebinding <BINDING>",
+         "A role is bound to system:anonymous, system:unauthenticated or "
+         "system:authenticated. The first two are every request that presents no "
+         "credential at all; the third is every identity the cluster accepts, from any "
+         "configured authenticator. Whatever the role grants is granted to all of them, "
+         "and if anonymous authentication is on, to anyone who can reach the API server.",
+         "Anyone who can reach the API server, or anyone with any valid credential, "
+         "inherits the role.",
+         ("Delete the binding, or replace the group with the specific users or groups "
+          "that need the role.",
+          "If no anonymous access is intended, run the API server with "
+          "--anonymous-auth=false.",
+          "Re-scan and confirm no binding names these groups.")),
+    _def("K8S-RBAC-02", "K8S-RBAC", "HIGH", "5.1.1", _ADMIN, _RBAC,
+         "kubectl delete clusterrolebinding <BINDING>",
+         "A ClusterRoleBinding gives a subject cluster-admin, or a role that grants every "
+         "verb on every resource. That is full control of the cluster: every Secret, "
+         "every workload, every RBAC object, and through privileged pods every node. A "
+         "compromised holder is a compromised cluster, with nothing left to contain it.",
+         "Full control of the cluster, its secrets and its nodes.",
+         ("Confirm who needs cluster-wide administration; most automation needs a "
+          "namespaced role.",
+          "Replace the binding with a narrower role, bound in the namespaces it is needed in.",
+          "Re-scan and confirm only the intended subjects remain.")),
+    _grant("K8S-RBAC-03", "5.1.2", "read Secrets (get, list or watch)",
+           "read every Secret in the namespaces the grant covers", "HIGH",
+           "kubectl create role secret-reader --verb=get --resource=secrets "
+           "--resource-name=<NAME> -n <NS>",
+           "list secrets returns their values, not only their names, so this is a read "
+           "of every credential the namespace holds. "),
+    _def("K8S-RBAC-04", "K8S-RBAC", "MEDIUM", "5.1.3", _LEAST, _RBAC,
+         "kubectl edit clusterrole <ROLE>",
+         "A Role or ClusterRole uses '*' for its API groups, resources or verbs. A "
+         "wildcard grants whatever exists, including resource types and verbs added "
+         "later by a CRD or an upgrade, so what the role allows cannot be reviewed from "
+         "the role itself and grows without anyone changing it.",
+         "The role silently gains every new resource type and verb in the cluster.",
+         ("Replace each '*' with the API groups, resources and verbs the role's users need.",
+          "Bind the narrowed role and remove the wildcard one.",
+          "Re-scan and confirm the role no longer appears.")),
+    _grant("K8S-RBAC-05", "5.1.4", "create pods",
+           "run any image, with any service account in the namespace, and mount its "
+           "token", "MEDIUM",
+           "kubectl create role deployer --verb=get,list --resource=pods -n <NS>",
+           "Creating a pod is choosing what runs with which service account: a pod can "
+           "mount any service account in its namespace and so act with that account's "
+           "grants. "),
+    _grant("K8S-RBAC-06", "5.1.8", "bind, escalate or impersonate",
+           "grant themselves any role, or act as any user, group or service account",
+           "HIGH",
+           "kubectl edit clusterrole <ROLE>",
+           "bind and escalate let a subject create or edit a binding to a role with more "
+           "than it holds; impersonate lets it act as anyone. Each is a path to "
+           "cluster-admin. "),
+    _grant("K8S-RBAC-07", "5.1.9", "create PersistentVolumes",
+           "create a hostPath volume and mount the node's filesystem", "MEDIUM",
+           "kubectl create clusterrole pv-reader --verb=get,list "
+           "--resource=persistentvolumes",
+           "A PersistentVolume can name a hostPath, so creating one is a way to mount a "
+           "node's filesystem into a pod without the pod spec ever asking for hostPath. "),
+    _grant("K8S-RBAC-08", "5.1.10", "use the nodes/proxy subresource",
+           "run commands on every node's kubelet", "HIGH",
+           "kubectl edit clusterrole <ROLE>",
+           "nodes/proxy reaches the kubelet API directly: through it a GET can execute "
+           "in any container on the node, and the kubelet's actions leave no record in "
+           "the API server's audit log. "),
+    _grant("K8S-RBAC-09", "5.1.11", "approve CertificateSigningRequests",
+           "issue a client certificate for any user or group the signer allows, "
+           "system:masters included", "HIGH",
+           "kubectl edit clusterrole <ROLE>",
+           "Approving a CSR mints a client certificate, and a certificate is a credential "
+           "the cluster cannot revoke before it expires. "),
+    _grant("K8S-RBAC-10", "5.1.12", "create, change or delete admission webhook "
+           "configurations",
+           "disable admission policy, or send every request to a server they control",
+           "HIGH",
+           "kubectl edit clusterrole <ROLE>",
+           "Admission webhooks see, and can change, every object they match; whoever "
+           "edits their configuration can remove a policy engine or insert their own. "),
+    _grant("K8S-RBAC-11", "5.1.13", "create service account tokens",
+           "mint a token for any service account in scope and act with its grants",
+           "HIGH",
+           "kubectl edit clusterrole <ROLE>",
+           "serviceaccounts/token creates a fresh credential on demand, for an account "
+           "chosen by the caller. "),
+    _def("K8S-SA-01", "K8S-SA", "MEDIUM", "5.1.6", _LEAST, ("serviceaccounts",),
+         "kubectl patch serviceaccount default -n <NS> -p "
+         "'{\"automountServiceAccountToken\": false}'",
+         "A namespace's default service account does not opt out of token automounting. "
+         "Every pod that names no service account runs as the default one, and every "
+         "such pod gets an API token mounted into its filesystem whether it calls the "
+         "API or not: one code-execution bug in any of them hands that token to the "
+         "attacker.",
+         "Every pod without an explicit service account carries an API token.",
+         ("Set automountServiceAccountToken: false on the default service account.",
+          "Give the workloads that call the API their own service account, with the "
+          "token mounted explicitly.",
+          "Re-scan and confirm the namespace no longer appears.")),
+    _def("K8S-SA-02", "K8S-SA", "LOW", "5.1.5", _LEAST, ("pods",),
+         "kubectl create serviceaccount <NAME> -n <NS>",
+         "A pod runs as its namespace's default service account. Everything granted to "
+         "the default account, by anyone and for any reason, is granted to every pod "
+         "that uses it, so permissions meant for one workload accumulate on all of them, "
+         "and nothing about the pod says what it was meant to be allowed.",
+         "Grants made to the default account reach every pod that uses it.",
+         ("Create a service account for the workload.",
+          "Set serviceAccountName in the workload's pod template and roll it out.",
+          "Re-scan and confirm the pod no longer runs as default.")),
+    _def("K8S-POD-01", "K8S-POD", "HIGH", "5.2.2", _HARDEN, ("pods",),
+         "kubectl edit deployment <NAME> -n <NS>",
+         "A container runs privileged. A privileged container has every capability and "
+         "access to every device on the node, with no seccomp or AppArmor confinement; "
+         "breaking out to the node from it is a matter of mounting the host's disk, not "
+         "of finding a kernel bug.",
+         "Code in the container controls the node it runs on.",
+         ("Set securityContext.privileged: false in the pod template.",) + _POD_STEPS[1:]),
+    _def("K8S-POD-02", "K8S-POD", "HIGH", "5.2.3", _HARDEN, ("pods",),
+         "kubectl edit deployment <NAME> -n <NS>",
+         "A pod shares the node's process ID namespace (hostPID). Its containers see "
+         "every process on the node, including other pods' and the kubelet's, can read "
+         "their environment and command lines, and with ptrace or a matching UID can "
+         "attach to them.",
+         "The pod can inspect and interfere with every process on the node.",
+         ("Remove hostPID: true from the pod template.",) + _POD_STEPS[1:]),
+    _def("K8S-POD-03", "K8S-POD", "MEDIUM", "5.2.4", _HARDEN, ("pods",),
+         "kubectl edit deployment <NAME> -n <NS>",
+         "A pod shares the node's IPC namespace (hostIPC). Its containers can reach "
+         "shared memory and message queues of every other process on the node, which "
+         "can expose data other workloads assumed was private to them and lets the pod "
+         "interfere with those workloads.",
+         "The pod can read and write other processes' shared memory.",
+         ("Remove hostIPC: true from the pod template.",) + _POD_STEPS[1:]),
+    _def("K8S-POD-04", "K8S-POD", "HIGH", "5.2.5", _HARDEN, ("pods",),
+         "kubectl edit deployment <NAME> -n <NS>",
+         "A pod uses the node's network namespace (hostNetwork). It binds the node's "
+         "ports, sees all of its traffic, reaches services listening on localhost "
+         "(the kubelet among them) and the cloud metadata endpoint, and no NetworkPolicy "
+         "applies to it.",
+         "The pod is on the node's network, outside every NetworkPolicy.",
+         ("Remove hostNetwork: true from the pod template.",) + _POD_STEPS[1:]),
+    _def("K8S-POD-05", "K8S-POD", "MEDIUM", "5.2.6", _HARDEN, ("pods",),
+         "kubectl edit deployment <NAME> -n <NS>",
+         "A container sets allowPrivilegeEscalation: true, so a process inside it can "
+         "gain more privileges than its parent through setuid binaries or file "
+         "capabilities. That turns a foothold as an unprivileged user in the container "
+         "into root in the container, the starting point for most escapes.",
+         "An unprivileged process in the container can become root.",
+         ("Set securityContext.allowPrivilegeEscalation: false.",) + _POD_STEPS[1:]),
+    _def("K8S-POD-06", "K8S-POD", "MEDIUM", "5.2.7", _HARDEN, ("pods",),
+         "kubectl edit deployment <NAME> -n <NS>",
+         "A container may run as root: neither it nor its pod sets runAsNonRoot: true, "
+         "and it names no non-zero runAsUser, so it runs as whatever user the image "
+         "chose, usually root. Root in a container is root on the node for anything the "
+         "container can reach: a mounted volume, a kernel bug, a misconfigured device.",
+         "A container escape lands as root on the node.",
+         ("Set runAsNonRoot: true and a non-zero runAsUser in the pod's security context.",)
+         + _POD_STEPS[1:]),
+    _def("K8S-POD-07", "K8S-POD", "LOW", "5.2.8", _HARDEN, ("pods",),
+         "kubectl edit deployment <NAME> -n <NS>",
+         "A container does not drop NET_RAW. Container runtimes grant it by default, and "
+         "it lets a process craft raw packets: spoofing, ARP and DNS poisoning of "
+         "neighbouring pods on the same node. Almost no application needs it, which is "
+         "why Pod Security's restricted profile requires dropping it.",
+         "The container can spoof traffic to its neighbours on the node.",
+         ("Add capabilities.drop: [\"ALL\"] (or at least NET_RAW) to the container.",)
+         + _POD_STEPS[1:]),
+    _def("K8S-POD-08", "K8S-POD", "MEDIUM", "5.2.9", _HARDEN, ("pods",),
+         "kubectl edit deployment <NAME> -n <NS>",
+         "A container adds Linux capabilities beyond NET_BIND_SERVICE. Each capability "
+         "is a slice of root: SYS_ADMIN alone is close to all of it, SYS_PTRACE reaches "
+         "other processes and NET_ADMIN rewrites the network. The finding names which "
+         "were added, so the ones the workload does not need can be dropped.",
+         "The container holds part of root's power over the node.",
+         ("Remove the capabilities from capabilities.add that the workload does not need.",)
+         + _POD_STEPS[1:]),
+    _def("K8S-POD-09", "K8S-POD", "HIGH", "5.2.10", _HARDEN, ("pods",),
+         "kubectl edit deployment <NAME> -n <NS>",
+         "A Windows container runs as a HostProcess container. A HostProcess container "
+         "runs directly on the Windows node, with the node's network and filesystem and "
+         "any user it names, including SYSTEM: it is not isolated from the node in any "
+         "way, which makes it the Windows equivalent of a privileged pod.",
+         "Code in the container runs on the Windows node itself.",
+         ("Remove windowsOptions.hostProcess: true unless the workload is node "
+          "infrastructure.",) + _POD_STEPS[1:]),
+    _def("K8S-POD-10", "K8S-POD", "HIGH", "5.2.11", _HARDEN, ("pods",),
+         "kubectl edit deployment <NAME> -n <NS>",
+         "A pod mounts a hostPath volume. A path on the node, mounted into the pod, can "
+         "expose the kubelet's credentials, the container runtime's socket or the "
+         "node's root filesystem; with write access, a pod can plant files the node "
+         "will execute. The finding names the paths.",
+         "The pod reads, and perhaps writes, the node's filesystem.",
+         ("Replace the hostPath with a PersistentVolumeClaim or an emptyDir.",)
+         + _POD_STEPS[1:]),
+    _def("K8S-POD-11", "K8S-POD", "MEDIUM", "5.2.12", _HARDEN, ("pods",),
+         "kubectl edit deployment <NAME> -n <NS>",
+         "A container binds a hostPort. The port is opened on the node itself, outside "
+         "the Service and NetworkPolicy model: it is reachable from wherever the node "
+         "is, and it ties the pod to nodes where the port is free, which schedulers and "
+         "reviewers both tend to forget.",
+         "The container is reachable on the node's own address, around NetworkPolicy.",
+         ("Remove hostPort and expose the container through a Service.",)
+         + _POD_STEPS[1:]),
+    _def("K8S-POD-12", "K8S-POD", "LOW", "5.6.2", _HARDEN, ("pods",),
+         "kubectl edit deployment <NAME> -n <NS>",
+         "A container runs without a seccomp profile (neither RuntimeDefault nor a "
+         "Localhost profile is set on it or its pod), so it runs Unconfined and every "
+         "system call is open to it, including the rarely used ones most kernel "
+         "exploits depend on.",
+         "Every system call, and every kernel bug behind one, is reachable.",
+         ("Set securityContext.seccompProfile.type: RuntimeDefault on the pod.",)
+         + _POD_STEPS[1:]),
+    _def("K8S-ADM-01", "K8S-ADMISSION", "HIGH", "5.2.1", _HARDEN,
+         ("namespaces", "validatingwebhookconfigurations"),
+         "kubectl label namespace <NS> pod-security.kubernetes.io/enforce=baseline",
+         "No admission control over pods is visible: no namespace outside the system "
+         "ones carries a Pod Security enforce label, and no validating webhook that "
+         "fails closed matches pod creation. Without one, every setting the pod checks "
+         "look for is a matter of each team's discipline, and a pod that breaks them "
+         "is admitted.",
+         "Nothing stops a privileged pod from being admitted.",
+         ("Label each application namespace with pod-security.kubernetes.io/enforce=baseline "
+          "(or restricted).",
+          "Or run a policy engine whose webhook fails closed.",
+          "Re-scan and confirm the cluster passes.")),
+    _def("K8S-PSA-01", "K8S-ADMISSION", "MEDIUM", None, _HARDEN,
+         ("namespaces", "validatingwebhookconfigurations"),
+         "kubectl label namespace <NS> pod-security.kubernetes.io/enforce=baseline",
+         "A namespace has no admission control that this scan can see: Pod Security "
+         "enforces nothing there, or has no enforce label and no fail-closed webhook "
+         "selects it. A cluster-wide Pod Security default would not be visible through "
+         "the API, so an unlabelled namespace is a warning, and one set to privileged is "
+         "a failure.",
+         "Pods in the namespace are admitted whatever they ask for.",
+         ("Label the namespace with pod-security.kubernetes.io/enforce=baseline (or "
+          "restricted).",
+          "Check what would be refused first: kubectl label --dry-run=server --overwrite "
+          "namespace <NS> pod-security.kubernetes.io/enforce=baseline.",
+          "Re-scan and confirm the namespace passes.")),
+    _def("K8S-NET-01", "K8S-NETWORK", "MEDIUM", "5.3.2", _NETWORK,
+         ("namespaces", "networkpolicies"),
+         "kubectl apply -n <NS> -f default-deny.yaml",
+         "A namespace has no NetworkPolicy at all. Kubernetes lets every pod reach every "
+         "other pod in the cluster by default, so any compromised pod anywhere can "
+         "connect to the workloads in this namespace, and they to anything else, with "
+         "nothing in the cluster's own configuration to stop it.",
+         "Every pod in the cluster can reach the namespace's workloads.",
+         ("Apply a default-deny NetworkPolicy to the namespace.",
+          "Add policies that allow the traffic the workloads need.",
+          "Re-scan and confirm the namespace passes.")),
+    _def("K8S-NET-02", "K8S-NETWORK", "LOW", None, _NETWORK,
+         ("namespaces", "networkpolicies"),
+         "kubectl apply -n <NS> -f default-deny.yaml",
+         "A namespace's NetworkPolicies do not deny by default in both directions. "
+         "Policies that only allow specific traffic leave pods they do not select open, "
+         "and egress unrestricted unless a policy names it; a default-deny policy "
+         "(an empty podSelector with no rules) is what makes every allow intentional.",
+         "Pods the policies do not select accept and send any traffic.",
+         ("Apply a NetworkPolicy with podSelector: {} and policyTypes [Ingress, Egress].",
+          "Allow the needed traffic explicitly.",
+          "Re-scan and confirm the namespace passes.")),
+    _def("K8S-SEC-01", "K8S-SECRETS", "MEDIUM", "5.4.1", _SECRET, ("pods",),
+         "kubectl edit deployment <NAME> -n <NS>",
+         "A container takes a Secret as environment variables. Environment variables are "
+         "read by every child process, written to crash dumps and debug output, and "
+         "shown by tooling that inspects processes; a Secret mounted as a file is read "
+         "only by what opens it, and is updated in place when the Secret changes.",
+         "The Secret's value ends up wherever the process environment goes.",
+         ("Mount the Secret as a volume and read it from the file.",)
+         + _POD_STEPS[1:2] + ("Re-scan and confirm the pod passes.",)),
+    _def("K8S-NS-01", "K8S-NAMESPACE", "LOW", "5.6.4", _HARDEN, ("pods",),
+         "kubectl create namespace <NS>",
+         "A workload runs in the default namespace. Everything that was created without "
+         "a namespace lands there, so it collects unrelated workloads under one set of "
+         "RBAC grants, quotas and network policies, and it is the namespace least likely "
+         "to have any of them.",
+         "The workload shares its boundary with whatever else was created by default.",
+         ("Create a namespace for the workload and deploy it there.",
+          "Delete the copy in default, and re-scan.")),
+)}
+
+D.register(*DEFS.values())
+
+
+# ── the scan ─────────────────────────────────────────────────────────────────
+@dataclass
+class K8sResult:
+    """Shaped like the AWS scanner's ``Result``, so ``serialize_scanner`` projects it."""
+    status: str
+    check_id: str
+    section: str
+    resource: str
+    message: str
+    severity: str = ""
+    compliance: Mapping = field(default_factory=dict)
+    remediation_cmd: str = ""
+
+
+_SEV_ORDER = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
+
+
+@dataclass
+class K8sScan:
+    """A run cluster scan, in the shape ``hub/cnapp_service.serialize_scanner`` reads.
+    ``account`` is the scope uid; ``region`` the distribution. No graph yet (the KIEM
+    slice adds it)."""
+    account: str
+    region: str
+    results: List[K8sResult]
+    _coverage: aws_perm_ledger.CoverageManifest
+    cluster: ClusterInfo
+    collection: Collection
+    graph: Optional[object] = None
+    _perm_ledger: Optional[object] = None
+    attack_paths: Tuple = ()
+    choke_points: Tuple = ()
+
+    def _build_finding_catalog(self) -> List[dict]:
+        seen: Dict[str, dict] = {}
+        for r in self.results:
+            if r.status not in ("FAIL", "WARN"):
+                continue
+            e = seen.get(r.check_id)
+            if e is None:
+                d = DEFS[r.check_id]
+                e = seen[r.check_id] = {
+                    "check_id": r.check_id, "section": r.section, "severity": r.severity,
+                    "status": r.status, "compliance": dict(d.compliance),
+                    "remediation_cmd": d.remediation, **d.as_detail(),
+                    "affected": [], "count": 0, "distinct": 0}
+            e["count"] += 1
+            if r.resource not in e["affected"]:
+                e["distinct"] += 1
+                if len(e["affected"]) < 25:
+                    e["affected"].append(r.resource)
+        return sorted(seen.values(),
+                      key=lambda x: (_SEV_ORDER.get(x["severity"], 4), x["check_id"]))
+
+
+def _result(status: str, cid: str, resource: str, message: str) -> K8sResult:
+    d = DEFS[cid]
+    if status == "FAIL":
+        return K8sResult(status, cid, d.section, resource, message, d.severity,
+                         dict(d.compliance), d.remediation)
+    if status == "WARN":
+        return K8sResult(status, cid, d.section, resource, message, "LOW", dict(d.compliance))
+    return K8sResult(status, cid, d.section, resource, message)
+
+
+Row = Tuple[str, str, str]            # (status, resource, message)
+
+
+class _Ctx:
+    """The complete reads, with the cluster-wide pieces computed once."""
+
+    def __init__(self, col: Collection, cluster: ClusterInfo):
+        self.col, self.uid = col, cluster.uid
+        self.cluster_id = f"k8s:{cluster.uid}:_:Cluster:{cluster.uid}"
+        self._webhooks = None
+
+    def get(self, name: str) -> List[dict]:
+        return self.col.get(name) or []
+
+    def obj_id(self, kind: str, meta: dict) -> str:
+        return f"k8s:{self.uid}:{meta.get('namespace') or '_'}:{kind}:{meta.get('name', '?')}"
+
+    def workload_pods(self) -> List[dict]:
+        return [p for p in self.get("pods")
+                if not C.is_system_namespace((p.get("metadata") or {}).get("namespace"))]
+
+    def app_namespaces(self) -> List[dict]:
+        return [n for n in self.get("namespaces")
+                if not C.is_system_namespace((n.get("metadata") or {}).get("name"))]
+
+    def webhooks(self) -> List[dict]:
+        if self._webhooks is None:
+            self._webhooks = C.enforcing_webhooks(self.get("validatingwebhookconfigurations"))
+        return self._webhooks
+
+    def rbac(self):
+        return (self.get("clusterroles"), self.get("clusterrolebindings"), self.get("roles"),
+                self.get("rolebindings"))
+
+
+def _builtin(obj: dict) -> bool:
+    """Created and reconciled by the API server itself: an operator cannot remove it."""
+    labels = ((obj.get("metadata") or {}).get("labels")) or {}
+    return labels.get("kubernetes.io/bootstrapping") == "rbac-defaults"
+
+
+def _operator_bindings(bindings: List[dict]) -> List[dict]:
+    return [b for b in bindings or [] if not _builtin(b)]
+
+
+def _binding_kind(scope: str) -> str:
+    return "ClusterRoleBinding" if scope == "cluster" else "RoleBinding"
+
+
+def _binding_id(ctx: _Ctx, g: dict) -> str:
+    ns = g["scope"].split(":", 1)[1] if g["scope"].startswith("namespace:") else None
+    return ctx.obj_id(_binding_kind(g["scope"]), {"namespace": ns, "name": g["binding"]})
+
+
+def _cluster_admins(ctx: _Ctx) -> Set[tuple]:
+    crs, crbs, roles, rbs = ctx.rbac()
+    ev = C.evaluate_rbac(crs, _operator_bindings(crbs), roles, _operator_bindings(rbs))
+    return set(ev["cluster_admin_subjects"])
+
+
+def _rbac_anonymous(ctx: _Ctx) -> List[Row]:
+    crs, crbs, roles, rbs = ctx.rbac()
+    ev = C.evaluate_rbac(crs, _operator_bindings(crbs), roles, _operator_bindings(rbs))
+    rows = []
+    for a in ev["anonymous"]:
+        rows.append(("FAIL", _binding_id(ctx, a),
+                     f"{a['binding']} binds {a['role']} to {a['subject'].get('name')}"
+                     + (" (an administrator role)" if a["admin"] else "")))
+    return rows or [("PASS", ctx.cluster_id, "No binding grants a role to the anonymous "
+                     "or all-authenticated groups")]
+
+
+def _rbac_admin(ctx: _Ctx) -> List[Row]:
+    crs, crbs, roles, rbs = ctx.rbac()
+    ev = C.evaluate_rbac(crs, _operator_bindings(crbs), roles, _operator_bindings(rbs))
+    rows = []
+    for a in ev["cluster_admin"]:
+        if C.is_system_subject(a["subject"]):
+            continue
+        rows.append(("FAIL", ctx.obj_id("ClusterRoleBinding", {"name": a["binding"]}),
+                     f"{a['binding']} gives {C.subject_label(a['subject'])} cluster-wide "
+                     f"administration ({a['role']})"))
+    return rows or [("PASS", ctx.cluster_id, "Only Kubernetes' own components hold "
+                     "cluster-wide administration")]
+
+
+def _rbac_wildcard(ctx: _Ctx) -> List[Row]:
+    rows = []
+    for kind, objs in (("ClusterRole", ctx.get("clusterroles")), ("Role", ctx.get("roles"))):
+        for r in objs:
+            meta = r.get("metadata") or {}
+            if _builtin(r) or str(meta.get("name", "")).startswith("system:") \
+                    or r.get("aggregationRule"):
+                continue
+            if C._rules_wildcard(r.get("rules") or []):
+                rows.append(("FAIL", ctx.obj_id(kind, meta),
+                             f"{kind} {meta.get('name')} uses '*' in its rules"))
+    return rows or [("PASS", ctx.cluster_id, "No operator-defined role uses a wildcard")]
+
+
+def _granted(verbs: Set[str], targets: Tuple[Tuple[str, str], ...], what: str):
+    """A check that some non-system subject holds ``verbs`` on any of ``targets``."""
+    def check(ctx: _Ctx) -> List[Row]:
+        crs, crbs, roles, rbs = ctx.rbac()
+        admins = _cluster_admins(ctx)
+        seen, rows = set(), []
+        for group, resource in targets:
+            for g in C.subjects_granted(crs, _operator_bindings(crbs), roles,
+                                        _operator_bindings(rbs), verbs, group, resource):
+                s = g["subject"]
+                if C.is_system_subject(s) or C._subject_key(s) in admins:
+                    continue                # admins are K8S-RBAC-02's; components are not findings
+                key = (C._subject_key(s), g["binding"], g["scope"])
+                if key in seen:
+                    continue
+                seen.add(key)
+                rows.append(("FAIL", _binding_id(ctx, g),
+                             f"{C.subject_label(s)} can {what} through {g['binding']} "
+                             f"({g['role']}, {g['scope']})"))
+        return rows or [("PASS", ctx.cluster_id, f"No operator-granted subject can {what}")]
+    return check
+
+
+def _pods_with(key: str, label: str):
+    def check(ctx: _Ctx) -> List[Row]:
+        pods = ctx.workload_pods()
+        if not pods:
+            return [("INFO", ctx.cluster_id, "No pods outside the system namespaces")]
+        rows = []
+        for p in pods:
+            hit = C.pod_primitives(p)[key]
+            if hit:
+                where = ", ".join(hit) if isinstance(hit, list) else "the pod"
+                rows.append(("FAIL", ctx.obj_id("Pod", p.get("metadata") or {}),
+                             f"{label}: {where}"))
+        return rows or [("PASS", ctx.cluster_id,
+                         f"No pod outside the system namespaces is flagged for: {label}")]
+    return check
+
+
+def _sa_default_automount(ctx: _Ctx) -> List[Row]:
+    rows = []
+    for sa in ctx.get("serviceaccounts"):
+        meta = sa.get("metadata") or {}
+        if meta.get("name") != "default" or C.is_system_namespace(meta.get("namespace")):
+            continue
+        if C.sa_automounts_token(sa):
+            rows.append(("FAIL", ctx.obj_id("ServiceAccount", meta),
+                         f"The default service account in {meta.get('namespace')} mounts "
+                         f"its token into every pod that uses it"))
+        else:
+            rows.append(("PASS", ctx.obj_id("ServiceAccount", meta),
+                         f"The default service account in {meta.get('namespace')} does not "
+                         f"automount its token"))
+    return rows or [("INFO", ctx.cluster_id, "No default service account outside the "
+                     "system namespaces")]
+
+
+def _sa_default_used(ctx: _Ctx) -> List[Row]:
+    pods = ctx.workload_pods()
+    if not pods:
+        return [("INFO", ctx.cluster_id, "No pods outside the system namespaces")]
+    rows = [("FAIL", ctx.obj_id("Pod", p.get("metadata") or {}),
+             "The pod runs as the default service account")
+            for p in pods if C.pod_service_account(p) == "default"]
+    return rows or [("PASS", ctx.cluster_id, "Every pod runs as its own service account")]
+
+
+def _admission_cluster(ctx: _Ctx) -> List[Row]:
+    nss = ctx.app_namespaces()
+    if not nss:
+        return [("INFO", ctx.cluster_id, "No namespaces outside the system ones")]
+    states = [C.namespace_policy(n, ctx.webhooks()) for n in nss]
+    enforced = [why for state, why in states if state == "enforced"]
+    if enforced:
+        return [("PASS", ctx.cluster_id, f"Pod admission is controlled ({enforced[0]}; "
+                 f"{len(enforced)} of {len(nss)} namespaces)")]
+    return [("WARN", ctx.cluster_id, "No pod admission control is visible: no namespace "
+             "enforces Pod Security and no fail-closed webhook validates pods. A "
+             "cluster-wide Pod Security default would not be visible through the API")]
+
+
+def _admission_namespace(ctx: _Ctx) -> List[Row]:
+    nss = ctx.app_namespaces()
+    if not nss:
+        return [("INFO", ctx.cluster_id, "No namespaces outside the system ones")]
+    rows = []
+    for n in nss:
+        meta = n.get("metadata") or {}
+        state, why = C.namespace_policy(n, ctx.webhooks())
+        status = {"enforced": "PASS", "privileged": "FAIL"}.get(state, "WARN")
+        rows.append((status, ctx.obj_id("Namespace", {"name": meta.get("name")}), why))
+    return rows
+
+
+def _network(default_deny: bool):
+    def check(ctx: _Ctx) -> List[Row]:
+        nss = ctx.app_namespaces()
+        if not nss:
+            return [("INFO", ctx.cluster_id, "No namespaces outside the system ones")]
+        nps = ctx.get("networkpolicies")
+        rows = []
+        for n in nss:
+            name = (n.get("metadata") or {}).get("name")
+            ok = (C.namespace_has_default_deny(nps, name) if default_deny
+                  else C.namespace_has_network_policy(nps, name))
+            what = "a default-deny NetworkPolicy" if default_deny else "a NetworkPolicy"
+            rows.append(("PASS" if ok else "FAIL", ctx.obj_id("Namespace", {"name": name}),
+                         f"{'Has' if ok else 'No'} {what}"))
+        return rows
+    return check
+
+
+def _secret_env(ctx: _Ctx) -> List[Row]:
+    pods = ctx.workload_pods()
+    if not pods:
+        return [("INFO", ctx.cluster_id, "No pods outside the system namespaces")]
+    rows = []
+    for p in pods:
+        refs = C.secret_env_refs(p)
+        if refs:
+            rows.append(("FAIL", ctx.obj_id("Pod", p.get("metadata") or {}),
+                         f"Secrets taken as environment variables: {', '.join(refs)}"))
+    return rows or [("PASS", ctx.cluster_id, "No pod takes a Secret as environment variables")]
+
+
+def _default_namespace(ctx: _Ctx) -> List[Row]:
+    pods = ctx.get("pods")
+    rows = [("FAIL", ctx.obj_id("Pod", p.get("metadata") or {}),
+             "The pod runs in the default namespace")
+            for p in pods if (p.get("metadata") or {}).get("namespace") == "default"]
+    return rows or [("PASS", ctx.cluster_id, "No pod runs in the default namespace")]
+
+
+_ESCALATION_RESOURCES = (("rbac.authorization.k8s.io", "clusterroles"),
+                         ("rbac.authorization.k8s.io", "roles"))
+_IMPERSONATE = (("", "users"), ("", "groups"), ("", "serviceaccounts"))
+
+
+def _privesc(ctx: _Ctx) -> List[Row]:
+    rows = _granted({"bind", "escalate"}, _ESCALATION_RESOURCES,
+                    "bind or escalate roles")(ctx)
+    rows += _granted({"impersonate"}, _IMPERSONATE, "impersonate others")(ctx)
+    fails = [r for r in rows if r[0] == "FAIL"]
+    return fails or [("PASS", ctx.cluster_id, "No operator-granted subject can bind, "
+                      "escalate or impersonate")]
+
+
+_ANY = {"get", "list", "watch", "create", "update", "patch", "delete", "deletecollection"}
+_WRITE = {"create", "update", "patch", "delete", "deletecollection"}
+
+#: check id -> its evaluation over the complete reads.
+CHECKS: Dict[str, Callable[[_Ctx], List[Row]]] = {
+    "K8S-RBAC-01": _rbac_anonymous,
+    "K8S-RBAC-02": _rbac_admin,
+    "K8S-RBAC-03": _granted({"get", "list", "watch"}, (("", "secrets"),), "read Secrets"),
+    "K8S-RBAC-04": _rbac_wildcard,
+    "K8S-RBAC-05": _granted({"create"}, (("", "pods"),), "create pods"),
+    "K8S-RBAC-06": _privesc,
+    "K8S-RBAC-07": _granted({"create"}, (("", "persistentvolumes"),),
+                            "create PersistentVolumes"),
+    "K8S-RBAC-08": _granted(_ANY, (("", "nodes/proxy"),), "use nodes/proxy"),
+    "K8S-RBAC-09": _granted({"update", "patch"},
+                            (("certificates.k8s.io", "certificatesigningrequests/approval"),),
+                            "approve certificate requests"),
+    "K8S-RBAC-10": _granted(_WRITE, (("admissionregistration.k8s.io",
+                                      "validatingwebhookconfigurations"),
+                                     ("admissionregistration.k8s.io",
+                                      "mutatingwebhookconfigurations")),
+                            "change admission webhooks"),
+    "K8S-RBAC-11": _granted({"create"}, (("", "serviceaccounts/token"),),
+                            "create service account tokens"),
+    "K8S-SA-01": _sa_default_automount,
+    "K8S-SA-02": _sa_default_used,
+    "K8S-POD-01": _pods_with("privileged", "privileged containers"),
+    "K8S-POD-02": _pods_with("host_pid", "shares the node's process namespace"),
+    "K8S-POD-03": _pods_with("host_ipc", "shares the node's IPC namespace"),
+    "K8S-POD-04": _pods_with("host_network", "uses the node's network"),
+    "K8S-POD-05": _pods_with("privilege_escalation", "containers that allow privilege "
+                             "escalation"),
+    "K8S-POD-06": _pods_with("root", "containers that may run as root"),
+    "K8S-POD-07": _pods_with("net_raw", "containers that keep NET_RAW"),
+    "K8S-POD-08": _pods_with("capabilities", "added capabilities"),
+    "K8S-POD-09": _pods_with("host_process", "Windows HostProcess containers"),
+    "K8S-POD-10": _pods_with("host_path", "hostPath volumes"),
+    "K8S-POD-11": _pods_with("host_port", "containers with a hostPort"),
+    "K8S-POD-12": _pods_with("seccomp", "containers with no seccomp profile"),
+    "K8S-ADM-01": _admission_cluster,
+    "K8S-PSA-01": _admission_namespace,
+    "K8S-NET-01": _network(default_deny=False),
+    "K8S-NET-02": _network(default_deny=True),
+    "K8S-SEC-01": _secret_env,
+    "K8S-NS-01": _default_namespace,
+}
+
+
+def evaluate(col: Collection, cluster: ClusterInfo) -> K8sScan:
+    """Every check over ``col``. A check whose reads did not all complete is NOT
+    EVALUATED, and the coverage ledger names the refused grant where there was one."""
+    from engine.k8s_source import cluster_scope_uid
+    ctx = _Ctx(col, cluster)
+    cov = aws_perm_ledger.CoverageManifest(
+        enumerated=sorted(col.items),
+        not_enumerable={n: col.denied.get(n, why) for n, why in sorted(col.not_evaluated.items())})
+    results: List[K8sResult] = []
+    for cid, check in CHECKS.items():
+        gaps = [n for n in READS[cid] if col.get(n) is None]
+        if gaps:
+            why = "; ".join(col.explain(n) if n in col.not_evaluated else f"{n} was not read"
+                            for n in gaps)
+            denied = [col.denied[n] for n in gaps if n in col.denied]
+            for action in denied:
+                cov.note_denied(cid, action)
+            if not denied:
+                cov.not_evaluated[cid] = why
+            results.append(_result("INFO", cid, ctx.cluster_id, f"NOT EVALUATED — {why}"))
+            continue
+        if cid.startswith("K8S-RBAC-") and not ctx.get("clusterroles"):
+            # Every API server serves its built-in ClusterRoles, so an empty list is not a
+            # cluster with no grants: it is a read that saw nothing, and never a PASS.
+            results.append(_result("INFO", cid, ctx.cluster_id, "No ClusterRoles were "
+                                   "returned, which no working API server does"))
+            continue
+        results += [_result(status, cid, resource, message)
+                    for status, resource, message in check(ctx)]
+    return K8sScan(account=cluster_scope_uid(cluster.uid), region=cluster.distro,
+                   results=results, _coverage=cov, cluster=cluster, collection=col)
