@@ -124,9 +124,9 @@ def test_every_check_finds_its_fail_and_pass_in_the_exposed_estate():
 
 
 def test_the_declarations_are_azure_checks_and_never_reach_an_aws_projection():
-    from engine import azure_entra
+    from engine import azure_entra, azure_graph
     assert set(C.DEFS) == set(C.CHECKS)
-    assert set(C.DEFS) | set(azure_entra.DEFS) == set(D.for_provider("azure"))
+    assert set(C.DEFS) | set(azure_entra.DEFS) | set(azure_graph.DEFS) ==         set(D.for_provider("azure"))
     assert all(d.provider == "azure" and d.id.startswith("AZ-") for d in C.DEFS.values())
     assert not set(C.DEFS) & set(D.for_provider("aws"))
     assert not set(C.DEFS) & set(D.severities())
@@ -136,9 +136,9 @@ def test_the_hub_serializer_projects_an_azure_scan():
     from hub.cnapp_service import serialize_scanner
     snap = I.collect(F.FakeResourceGraph(F.exposed_estate(), deny={"acr"}), F.SCOPE)
     out = serialize_scanner(C.evaluate(snap))
-    assert out["account"] == F.SCOPE and out["graph"] is None
+    assert out["account"] == F.SCOPE and out["graph"]["nodes"] > 0     # the access graph
     assert out["summary"]["FAIL"] > 0 and out["coverage"]["complete"] is False
-    assert {r["check_id"] for r in out["results"]} == set(C.CHECKS)
+    assert {r["check_id"] for r in out["results"]} == set(C.CHECKS) | {"AZ-PATH-01"}
     cat = {e["check_id"]: e for e in out["finding_catalog"]}
     assert len(cat["AZ-STG-04"]["risk"]) >= 200 and cat["AZ-STG-04"]["affected"]
     assert out["posture_coverage"], "the grade is qualified by what was not evaluated"

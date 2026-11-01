@@ -84,6 +84,8 @@ def test_a_requested_scan_is_run_stored_and_served():
     findings = a.get(f"/scopes/{SCOPE}/findings").json()
     assert findings["scanned"] is True and findings["provider"] == "azure"
     assert any(f["check_id"] == "AZ-STG-04" for f in findings["findings"])
+    assert any(f["check_id"] == "AZ-PATH-01" and f["status"] == "FAIL"
+               for f in findings["findings"]), "the attack path reaches the hub's findings"
     c = _conn(svc, cid)
     assert (c["status"], c["health"]) == ("active", "healthy")
 

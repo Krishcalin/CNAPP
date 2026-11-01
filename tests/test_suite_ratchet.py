@@ -118,6 +118,7 @@ FLOORS = {
     "test_azure_checks.py": 8,
     "test_azure_client.py": 14,
     "test_azure_entra.py": 12,
+    "test_azure_graph.py": 14,
     "test_azure_hub_scan.py": 13,
     "test_azure_inventory.py": 9,
     "test_azure_plugin.py": 8,

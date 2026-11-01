@@ -544,7 +544,7 @@ Carried forward to K8s P0, because pagination would break every recorded fixture
 | Azure 2 | The hub scans an Azure connection: scan jobs for non-AWS scopes, the session factory, a tenant-match check on every token, results stored per scope | Done (below) |
 | Azure 3 | Onboarding: the consent flow with its `state` nonce, Bicep/Terraform modules, the federated credential via AWS outbound federation (after the §13 spike) | |
 | Azure 4 | Microsoft Graph collection and Entra posture checks | Done (below) |
-| Azure 5 | The RBAC graph with management-group inheritance, `azure_effperm` on `cnapp_access`, exposure v1 on `cnapp_exposure`, toxic path #1 | |
+| Azure 5 | The RBAC graph with management-group inheritance, `azure_effperm` on `cnapp_access`, exposure v1 on `cnapp_exposure`, toxic path #1 | Done (below) |
 | K8s 1 | `k8s_core` / `k8s_source`: tri-state reads, a coverage ledger, pagination, cluster-UID ids | |
 | K8s 2 | The generic connector, the KSPM port and the CIS Kubernetes 2.1.0 crosswalk | |
 | K8s 3 | KIEM primitives, the AKS adapter and the Azure Workload Identity matcher | |
@@ -581,7 +581,16 @@ Carried forward to K8s P0, because pagination would break every recorded fixture
 - **The collector** (`engine/azure_directory.py`): seven Graph reads plus the permissions granted on Microsoft Graph itself, which need its service principal first. A refused permission, a throttle, a feature the tenant's licence lacks (`ReadUnavailable`, new in `cnapp_collect`) and a cut-off listing are each a named gap. The directory is read once per tenant, on a connection's root scope, so subscriptions under a management group do not repeat the tenant's findings.
 - **Nine Entra checks** (`engine/azure_entra.py`, `AZ-ENT-01`..`09`): MFA enforced by security defaults or an enforced Conditional Access policy (report-only does not count); more than four Global Administrators; a guest or service principal as Global Administrator; users can register applications; anyone can invite guests; guests see the directory as members do; a client secret valid for more than a year; a service principal with a Graph permission that can make it Global Administrator; an administrator with no MFA method registered. Their permissions are read-only Graph application permissions, which `aws_checkdef`'s Azure grammar now accepts (`*.Read.*`; `ReadWrite` is refused).
 - **Found on the way:** a check that decides for itself it is not evaluated (MFA, when security defaults are off and Conditional Access is unreadable) was not reaching the coverage ledger, so coverage would have read fuller than it was. It does now, for every Entra check.
-- **Not yet:** Privileged Identity Management eligible assignments (the Global Administrator count says so), sign-in and risk signals, and the Entra edges of the attack-path graph (Azure slice 5).
+- **Not yet:** Privileged Identity Management eligible assignments (the Global Administrator count says so), sign-in and risk signals, and the Entra edges of the attack-path graph.
+
+**Progress: Azure slice 5** (branch `feat/phase1-azure-5`). The access graph and toxic path #1: internet → network interface → VM → its managed identity → Owner of a subscription.
+
+- **New reads** (`azure_inventory`): VMs (with their `identity` column), NICs and virtual networks from `resources`, and role assignments and definitions from `authorizationresources`. Each subscription's management-group ancestors come with the visibility read.
+- **Exposure on `cnapp_exposure`** (`engine/azure_graph.exposure_gates`): the public IP, then the subnet's NSG and the NIC's own; Azure needs both NSGs to admit a port, so the second narrows the first. NSG rules are taken in priority order, so a higher-priority Deny blocks a later Allow. With no NSG, a Standard public IP admits nothing and a Basic one admits everything.
+- **Access on `cnapp_access`**: an identity reaches a subscription's admin capability through a role that can write role assignments (Owner, User Access Administrator, or a custom role whose actions grant it and whose notActions do not take it away), assigned at the subscription, a management group above it, or the tenant root. A conditioned assignment gives a conditioned path. Deny assignments are not read yet: that layer is UNREADABLE, which never drops a path, and the finding says so.
+- **Paths on `cnapp_correlate`**, with an Azure vocabulary (`AzureVM`, `AzureNetworkInterface`, `AzureManagedIdentity`, registered in `cnapp_kinds` and drawn by the console; `AdminCapability` is now a shared kind, which leaves the AWS vocabulary unchanged). `AZ-PATH-01` reports each path; the scan carries the graph, its paths and its choke points, so the hub serves them as it does for AWS.
+- **Never false-clean:** a gap in any graph input makes `AZ-PATH-01` NOT EVALUATED; a VM whose exposure could not be determined, or whose identity holds a role the snapshot cannot read, is a WARN rather than a silent omission; an estate with no VMs is INFO, not PASS.
+- **Not yet:** the other seven Azure paths (`listKeys`, Graph-privileged service principals, Key Vault access policies, AKS, federated credentials, run-command), deny assignments, and narrower-than-internet source ranges in NSG rules.
 
 ### Phase 2 · GCP + cross-cloud (≈64 ew, months 8–12)
 
