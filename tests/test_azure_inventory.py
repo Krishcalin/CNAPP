@@ -23,7 +23,7 @@ def test_every_page_is_followed():
     one, paged = F.FakeResourceGraph(estate), F.FakeResourceGraph(estate, page_size=1)
     a, b = I.collect(one, F.SCOPE), I.collect(paged, F.SCOPE)
     assert a.rows == b.rows and not a.gaps and not b.gaps
-    assert b.calls > a.calls and paged.split == len(I.QUERIES)
+    assert b.calls > a.calls and paged.split == sum(1 for q in I.QUERIES if estate.get(q))
 
 
 @pytest.mark.parametrize("mode, says", [
@@ -39,9 +39,9 @@ def test_an_incomplete_query_is_a_gap_and_costs_only_itself(mode, says):
 
 
 def test_a_listing_still_paging_at_the_limit_is_cut_off_and_says_so():
-    snap = I.collect(F.FakeResourceGraph(F.exposed_estate(), page_size=1), F.SCOPE,
-                     max_pages=1)
-    assert set(snap.gaps) == set(I.QUERIES)
+    estate = F.exposed_estate()
+    snap = I.collect(F.FakeResourceGraph(estate, page_size=1), F.SCOPE, max_pages=1)
+    assert set(snap.gaps) == {q for q in I.QUERIES if estate.get(q)}
     assert all("still paging after 1 pages" in g for g in snap.gaps.values())
 
 
@@ -84,3 +84,52 @@ def test_every_query_asks_for_the_columns_the_checks_read():
         if q.table == "resources":
             assert "sku" in q.kql and "identity" in q.kql
     assert {q.table for q in I.QUERIES.values()} == {"resources", "authorizationresources"}
+
+
+# ── federated identity credentials, read per identity through ARM (K8s slice 3) ──
+def _mi_snapshot(**mi):
+    estate = {"managed_identity": [F.managed_identity("mi-app", principal="pid-wi", **mi)]}
+    return I.collect(F.FakeResourceGraph(estate), F.SCOPE)
+
+
+def test_each_identitys_federated_credentials_are_read_and_recorded():
+    snap = _mi_snapshot()
+    src = F.FakeFederatedCredentials({"mi-app": [F.fic("k8s", "https://iss", "system:x")]})
+    I.collect_federated_credentials(src, snap)
+    assert src.calls == [(F.SUB, "rg-app", "mi-app")]
+    (rec,) = snap.federated_credentials
+    assert (rec["principal_id"], rec["client_id"]) == ("pid-wi", "client-mi-app")
+    assert rec["name"] == "mi-app" and rec["resource_group"] == "rg-app"
+    assert rec["fics"][0]["subject"] == "system:x" and "gap" not in rec
+    assert "federated_credentials" not in snap.gaps
+
+
+@pytest.mark.parametrize("mode, says, denied", [
+    ({"deny": ["mi-app"]}, "could not be read", True),
+    ({"throttle": ["mi-app"]}, "throttled", False),
+])
+def test_an_identity_whose_credentials_are_refused_is_a_gap_not_an_empty_trust(
+        mode, says, denied):
+    snap = _mi_snapshot()
+    I.collect_federated_credentials(F.FakeFederatedCredentials({}, **mode), snap)
+    (rec,) = snap.federated_credentials
+    assert says in rec["gap"] and rec["fics"] == []
+    assert "federated_credentials" in snap.gaps
+    assert ("federated_credentials" in snap.denied) is denied
+    if denied:
+        assert snap.denied["federated_credentials"] == I.FIC_ACTION
+
+
+def test_nothing_is_read_when_the_identity_listing_itself_had_a_gap():
+    snap = I.collect(F.FakeResourceGraph({}, deny={"managed_identity"}), F.SCOPE)
+    src = F.FakeFederatedCredentials({})
+    I.collect_federated_credentials(src, snap)
+    assert src.calls == [] and snap.federated_credentials == []
+
+
+def test_the_federated_credentials_survive_a_snapshot_round_trip():
+    snap = _mi_snapshot()
+    I.collect_federated_credentials(
+        F.FakeFederatedCredentials({"mi-app": [F.fic("k8s", "https://iss", "system:x")]}), snap)
+    again = I.Snapshot.from_dict(json.loads(json.dumps(snap.to_dict())))
+    assert again.federated_credentials == snap.federated_credentials

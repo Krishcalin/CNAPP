@@ -547,7 +547,7 @@ Carried forward to K8s P0, because pagination would break every recorded fixture
 | Azure 5 | The RBAC graph with management-group inheritance, `azure_effperm` on `cnapp_access`, exposure v1 on `cnapp_exposure`, toxic path #1 | Done (below) |
 | K8s 1 | `k8s_core` / `k8s_source`: tri-state reads, a coverage ledger, pagination, cluster-UID ids | Done (below) |
 | K8s 2 | The generic connector, the KSPM port and the CIS Kubernetes crosswalk (edition 2.0; see below) | Done (below) |
-| K8s 3 | KIEM primitives, the AKS adapter and the Azure Workload Identity matcher | |
+| K8s 3 | KIEM primitives, the AKS adapter and the Azure Workload Identity matcher | Done in part (below) |
 | Platform | v28 graph rows and the estate path job; console v1; compliance, first half | |
 
 **Progress: Azure slice 1** (branch `feat/phase1-azure-1`).
@@ -619,7 +619,17 @@ Carried forward to K8s P0, because pagination would break every recorded fixture
 - **The CIS crosswalk** (`engine/k8s_cis.py`, framework `CIS-K8S`, an eleventh native). **Edition 2.0, not 2.1.0:** CIS lists 2.1.0 as current, but its document is gated, and the only public machine-readable list is kube-bench's `cfg/cis-2.0`, read on 2026-11-01. The catalogue is its 131 recommendations, by number only. Sections 1 to 4 are node and control-plane configuration and wait for the collector. Of section 5's 34, 28 are decided by a check and 6 are recorded as not decidable from the API, each with the reason.
 - **AWS output:** the one change is `crosswalk_version`, the digest of `compliance/crosswalk.json`, which registering `CIS-K8S` moves by design. No finding or mapping changed; the goldens were regenerated for that line alone.
 - **Validation is per plugin now:** each probe returns `healthy` and a `detail`, so the hub records what each cloud means by working (Azure: subscriptions visible; Kubernetes: every read allowed).
-- **Not yet:** a console form for connecting a cluster (the API and the Cloud Connections list work); keyless credentials (a cluster that trusts the hub's own token issuer, and the EKS, AKS and GKE cloud tokens); the in-cluster collector for air-gapped clusters and sections 1 to 4; KIEM edges (Kubernetes slice 3); and re-verifying the crosswalk against CIS 2.1.0.
+- **Not yet:** a console form for connecting a cluster (the API and the Cloud Connections list work); keyless credentials (a cluster that trusts the hub's own token issuer, and the EKS, AKS and GKE cloud tokens); the in-cluster collector for air-gapped clusters and sections 1 to 4; and re-verifying the crosswalk against CIS 2.1.0.
+
+**Progress: Kubernetes slice 3** (branch `feat/phase1-k8s-3`). KIEM and the Azure Workload Identity matcher: who inside a cluster can become cluster-admin, and which cluster workloads reach into a cloud.
+
+- **The identity graph** (`engine/k8s_kiem.py`): eleven escalation PRIMITIVES, each a documented route from a narrow grant to full control — bind/escalate, impersonate, create pods, `pods/exec` and `pods/attach`, `pods/ephemeralcontainers`, read Secrets, `serviceaccounts/token`, `nodes/proxy`, CSR approval, admission-webhook writes, and host-mounting PersistentVolumes. Held cluster-wide the edge to cluster-admin is unconditional; held in one namespace it is CONDITIONED. Kubernetes' own `system:` subjects, its kube-system service accounts and its `rbac-defaults` bindings are never edges. Three checks: `K8S-KIEM-01` (a subject that can escalate; a subject that already holds cluster-admin stays K8S-RBAC-02's finding but keeps its edge), `K8S-KIEM-02` (a workload pod running as such an account — code execution in the pod takes the cluster), and `K8S-WI-01` (a service account annotated for cloud workload identity, as a relationship to review). The cluster scan now carries a graph, its in-cluster paths and its choke points, so the hub serves them as it does for AWS and Azure.
+- **The cloud edge is read from the cloud** (decision #6). Federated identity credentials are not in Resource Graph, so each user-assigned managed identity's are read through ARM (`providers/azure_client.FederatedCredentialSource`, azure-mgmt-msi pinned at api-version 2024-11-30, the same host and token audience the Resource Graph client is pinned to). `engine/azure_federation.py` keeps only the credentials that could actually mint a workload-identity token (a token-exchange audience), and `AZ-WI-01` reports each identity that federates with a Kubernetes service account. An identity whose credentials were refused is NOT EVALUATED, never "nothing trusts this".
+- **The join** (`engine/cnapp_join.py`, `GET /org/cross-cloud/attack-paths`): the deliberately small cross-scope join the owner chose over waiting for the Phase 2 stitcher. On request it unions a workspace's non-AWS scope graphs, draws `KubeServiceAccount -CAN_ASSUME-> AzureManagedIdentity` wherever a credential's issuer equals the cluster's own OpenID issuer (read from `/.well-known/openid-configuration`) and its subject equals `system:serviceaccount:<ns>:<name>` exactly, and re-runs the shared path engine. That completes **Azure toxic path #5** in its workload-identity form: pod → service account → managed identity → Owner of a subscription. It returns only paths that cross clouds, and never crosses a workspace. The estate path job (Platform slice) replaces it later.
+- **A pod's annotation is never the evidence.** An annotated service account with no matching cloud-side credential is an INFO hint and no edge; a cluster whose issuer could not be read matches nothing rather than matching loosely.
+- **A pod carries an account's reach only if it holds the account's token**, read from its spec (`k8s_kiem.pod_tokens`). With automount off and no projected token it carries nothing, so it is neither a finding nor a path. A projected token with the API server's audience reaches the API; one with an explicit audience (the workload-identity webhook injects `api://AzureADTokenExchange`) reaches only what accepts that audience. In the join, a pod whose token the federated credential does not accept keeps a CONDITIONED path: the trust is real, but that foothold needs one more step. Residual: when one account's pods differ (some project the exchange token, some do not), the condition is per pod, so it is exact; when one account federates to several identities with different audiences, a pod that matches any of them is treated as matching all.
+- **Never across workspaces, structurally.** A call that names no workspace lists every tenant's scopes, so the hub partitions the graphs by each scope's own workspace and joins each partition on its own; it does not rely on the caller having scoped the request.
+- **Not yet:** the AKS adapter (connecting an AKS cluster with an Entra token and the CA from ARM) — it cannot be verified without a tenant, so it is deliberately left for when one exists; node identity through `spec.providerID` and the kubelet identity, which needs a `nodes` read and the IMDS egress question; IRSA and EKS Pod Identity on the generic connector (the EKS scanner still owns those, `aws_live_scanner`); and GKE, OKE and Alibaba RRSA matchers.
 
 ### Phase 2 · GCP + cross-cloud (≈64 ew, months 8–12)
 
@@ -977,7 +987,7 @@ Kubeconfig **exec plugins are refused**.
 - hostPath PersistentVolumes
 - webhook-configuration writes
 
-**Node identity.** Resolved through `spec.providerID`. Pods can also reach it via IMDS when there is no egress policy.
+**Node identity.** Resolved through `spec.providerID`. Pods can also reach it via IMDS when there is no egress policy. *(Not built: Kubernetes slice 3 took the workload-identity half of the chain, which is cloud-authoritative. Node identity needs a `nodes` read the `overwatch-reader` role does not have yet, and `spec.providerID`'s per-distro shapes were not verified from an official source — see §13.)*
 
 **Workload identity.** Edges come from the authoritative cloud-side trust, never from the annotation:
 
@@ -985,7 +995,7 @@ Kubeconfig **exec plugins are refused**.
 |---|---|
 | IRSA | Role trust (OIDC provider + `:sub`) |
 | EKS Pod Identity | Associations API |
-| Azure WI | FIC subject |
+| Azure WI | FIC subject. **Built** (Kubernetes slice 3): read per identity through ARM by `engine/azure_federation`, matched to a service account by `engine/cnapp_join` |
 | GKE WI | `workloadIdentityUser`, or a `principal://` grant |
 | OKE | Workload policy with `cluster_id` |
 | Alibaba RRSA | RAM trust on `oidc:sub` |
@@ -1254,6 +1264,8 @@ Pin each one with a Phase-0 contract test or a sandbox spike.
   - The CIS GKE version: 2.0.0 (cisecurity.org) or 1.9.0 (a vendor notice)?
 - **Kubernetes, CIS:** CIS lists the Kubernetes Benchmark at 2.1.0; `engine/k8s_cis.py` cites 2.0, verified against kube-bench's `cfg/cis-2.0`. Re-verify section 5's numbering against the 2.1.0 document before citing it.
 - **Kubernetes:** MutatingAdmissionPolicy GA in 1.36.
+- **Kubernetes, node identity:** the `spec.providerID` shapes for AKS VMSS and availability-set node pools, and whether `kubernetes.azure.com/cluster` is on every AKS node kind, are NOT verified from an official source (the AKS label page lists the label as reserved but says nothing per node type, and the cloud-provider-azure docs were not reachable). Verify both before resolving a node to its cloud instance; until then Kubernetes slice 3 resolves only the workload-identity half of the pod → cloud chain.
+- **Azure, flexible federated credentials:** `claimsMatchingExpression` (wildcard subjects) is documented for GitHub, GitLab and Terraform Cloud issuers only, is preview, and is absent from the 2024-11-30 API `engine/azure_federation` reads. If it ever admits a Kubernetes issuer, a wildcard trust must expand to every matching service account (§6.5 "a wildcard trust expands"), which the exact-subject matcher does not do.
 
 ---
 

@@ -1,0 +1,155 @@
+#!/usr/bin/env python3
+"""cnapp_join.py — the small cross-scope join for Kubernetes workload identity (Phase 1,
+Kubernetes slice 3, of docs/MULTICLOUD_ROADMAP.md; the "pod → cloud-identity" half of §6.5,
+and Azure toxic path #5).
+
+A cluster and the Azure subscription its workloads federate into are scanned as separate
+scopes, each storing its own graph. This module is the pure function that, ON REQUEST,
+unions a workspace's non-AWS scope graphs and draws the one edge neither scan can draw
+alone: a Kubernetes ServiceAccount a pod runs as, to the Azure managed identity whose
+federated credential trusts it — so a path can run from a foothold pod, through the service
+account, to the managed identity, to Owner of a subscription.
+
+THE EDGE IS AUTHORITATIVE FROM THE CLOUD SIDE (decision #6). It is drawn only when a managed
+identity carries a federated credential whose issuer equals the cluster's OpenID issuer and
+whose subject equals ``system:serviceaccount:<namespace>:<name>`` — the service account's
+own subject. The pod's annotation is never the evidence; a service account whose cluster
+issuer was not read matches nothing, so a gap yields no edge rather than a wrong one.
+
+This is the deliberately small join the full stitcher (Phase 2) grows from: it crosses
+scopes, never workspaces, and the hub replaces it with the estate path job later. The
+scoring and choke-point engine is the shared one — a cross-cloud path is ranked like any
+other.
+
+Pure: stdlib + the graph engines, no I/O.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Dict, List, Mapping, Tuple
+
+from engine import aws_deepplane, azure_federation, cnapp_correlate as C, cnapp_kinds
+from engine.aws_graph import SecurityGraph
+
+
+@dataclass(frozen=True)
+class WorkloadIdentityEdge:
+    """One stitched pod-to-cloud trust, for the evidence and the report."""
+    service_account: str      # the KubeServiceAccount node
+    managed_identity: str     # the AzureManagedIdentity node
+    issuer: str
+    subject: str
+    fic_name: str
+
+
+def union_scope_graphs(graphs: Mapping[str, dict]) -> SecurityGraph:
+    """Merge the stored per-scope graphs into one. Pure: the inputs are not mutated. Node
+    ids are already globally unique (a cluster id carries its UID, an Azure principal its
+    object id); ``internet`` is shared and merges by identity. Scopes are folded in sorted
+    order for determinism."""
+    g = SecurityGraph()
+    for scope in sorted(graphs):
+        g.merge(SecurityGraph.from_dict(graphs[scope] or {}))
+    return g
+
+
+def _wi_trusts(g: SecurityGraph) -> List:
+    out = []
+    for n in g.nodes("AzureManagedIdentity"):
+        for t in (n.get("props") or {}).get("federated_subjects") or []:
+            out.append((n["id"], t))
+    return out
+
+
+def stitch_workload_identity(g: SecurityGraph) -> List[WorkloadIdentityEdge]:
+    """Add a ``CAN_ASSUME`` edge from each Kubernetes ServiceAccount to the Azure managed
+    identity whose federated credential trusts it, and return the edges as evidence. A
+    matched trust is exact and cloud-authoritative, so the edge is unconditioned.
+
+    THE POD MUST HOLD A TOKEN THE TRUST ACCEPTS. A credential names the audiences it
+    accepts; a pod's default token carries the API server's audience, which it does not.
+    So a pod running as the account but projecting no accepted audience is a foothold that
+    needs one more step (running a pod that does project it), and its ``HAS_ROLE`` edge is
+    CONDITIONED here, in the union only — the cluster's stored graph is not touched."""
+    trusts = _wi_trusts(g)
+    if not trusts:
+        return []
+    edges: List[WorkloadIdentityEdge] = []
+    accepted: Dict[str, set] = {}
+    for sa in g.nodes("KubeServiceAccount"):
+        props = sa.get("props") or {}
+        issuer, subject = props.get("cluster_issuer"), props.get("wi_subject")
+        if not issuer or not subject:
+            continue
+        for mi_id, t in trusts:
+            if (str(t.get("issuer", "")).strip().lower() == str(issuer).strip().lower()
+                    and t.get("subject") == subject):
+                g.add_edge(sa["id"], mi_id, "CAN_ASSUME", conditioned=False,
+                           basis="azure-workload-identity", fic_name=t.get("fic_name"))
+                accepted.setdefault(sa["id"], set()).update(
+                    t.get("audiences") or azure_federation.TOKEN_EXCHANGE_AUDIENCES)
+                edges.append(WorkloadIdentityEdge(
+                    service_account=sa["id"], managed_identity=mi_id, issuer=str(issuer),
+                    subject=subject, fic_name=str(t.get("fic_name") or "")))
+    for e in list(g.edges("HAS_ROLE")):
+        auds = accepted.get(e["dst"])
+        if auds and not set(e["props"].get("exchange_audiences") or ()) & auds:
+            g.add_edge(e["src"], e["dst"], "HAS_ROLE", conditioned=True,
+                       condition=f"the pod projects no token for {', '.join(sorted(auds))}, "
+                                 f"so its own token cannot be exchanged")
+    return edges
+
+
+def build_cross_scope_graph(graphs: Mapping[str, dict]
+                            ) -> Tuple[SecurityGraph, List[WorkloadIdentityEdge]]:
+    """The union of the scope graphs with the workload-identity edges stitched in."""
+    g = union_scope_graphs(graphs)
+    return g, stitch_workload_identity(g)
+
+
+def _providers_in(g: SecurityGraph) -> Tuple[str, ...]:
+    provs = set()
+    for n in g.nodes():
+        p = cnapp_kinds.kind_info(n.get("kind")).provider
+        if p and p != "shared":
+            provs.add(p)
+    return tuple(sorted(provs)) or ("kubernetes",)
+
+
+def _admin_terminals(g: SecurityGraph) -> List[str]:
+    return [n["id"] for n in g.nodes("AdminCapability")] + \
+           [n["id"] for n in g.nodes("KubeAdminCapability")]
+
+
+def _spans_providers(g: SecurityGraph, path) -> bool:
+    provs = {cnapp_kinds.kind_info((g.node(n) or {}).get("kind")).provider
+             for n in path.nodes}
+    return len(provs - {"shared"}) > 1
+
+
+@dataclass
+class CrossScopeAnalysis:
+    graph: SecurityGraph
+    wi_edges: List[WorkloadIdentityEdge]
+    paths: List                       # only the paths that span more than one provider
+    scopes: List[str]
+
+
+def analyze(graphs: Mapping[str, dict]) -> CrossScopeAnalysis:
+    """Union the scope graphs, stitch workload identity, and enumerate the paths that
+    cross from one cloud into another (a cluster foothold reaching an Azure subscription's
+    Owner). A pod is a possible foothold, so pods join ``internet`` as sources; the
+    admin terminals are every subscription's and every cluster's. Only cross-provider
+    paths are returned — single-scope paths are already on each scope's own screen."""
+    g, wi_edges = build_cross_scope_graph(graphs)
+    vocab = C.vocabulary(_providers_in(g))
+    admins = _admin_terminals(g)
+    crowns = frozenset(C.crown_nodes(g)) - set(admins)
+    sources = {"internet"} | {n["id"] for n in g.nodes("KubePod")}
+    paths = C.enumerate_paths(
+        g, sources, set(admins), crowns,
+        lambda e: not e["props"].get("conditioned") and not e["props"].get("has_condition"),
+        aws_deepplane.is_exploitable, lambda n: False, vocab=vocab)
+    cross = [p for p in paths if _spans_providers(g, p)]
+    return CrossScopeAnalysis(graph=g, wi_edges=wi_edges, paths=cross,
+                              scopes=sorted(graphs))

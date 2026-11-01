@@ -35,9 +35,10 @@ from fnmatch import fnmatchcase
 from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 from engine import aws_checkdef as D
-from engine import aws_deepplane, cnapp_access as A, cnapp_correlate as C, cnapp_exposure as X
+from engine import (aws_deepplane, azure_federation, cnapp_access as A,
+                    cnapp_correlate as C, cnapp_exposure as X)
 from engine.aws_graph import SecurityGraph
-from engine.azure_inventory import QUERIES, ResourceRecord, Snapshot, normalize
+from engine.azure_inventory import FIC_ACTION, QUERIES, ResourceRecord, Snapshot, normalize
 
 #: Built-in roles that can write role assignments, by their well-known definition ids.
 OWNER = "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
@@ -57,8 +58,32 @@ _ALL_PORTS = (("tcp", 0, 65535), ("udp", 0, 65535))
 VOCAB = C.vocabulary(("azure",))
 
 _PATHS = {"PCI-DSS": "1.3.1", "HIPAA": "164.312(a)(1)", "SOC2": "CC6.6", "NIST": "SC-7"}
+_WI = {"PCI-DSS": "7.1.2", "HIPAA": "164.312(a)(1)", "SOC2": "CC6.3", "NIST": "AC-6"}
 
 DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
+    D.CheckDef(
+        id="AZ-WI-01", section="AZ-IDENTITY", severity="LOW", compliance=_WI,
+        remediation="az identity federated-credential list --identity-name <IDENTITY> "
+                    "--resource-group <RG>",
+        risk="A user-assigned managed identity has a federated identity credential that "
+             "trusts a Kubernetes workload: a token whose issuer is a cluster's OpenID "
+             "issuer and whose subject is a service account. Any pod that runs as that "
+             "service account can exchange its projected token for this identity's, so "
+             "whatever the identity may do in Azure is reachable from inside the cluster. "
+             "This is the trust that carries a cluster compromise into the subscription; "
+             "OverWatch draws the whole path once the cluster is also connected.",
+        impact="A pod using the trusted service account inherits this identity's Azure "
+               "access.",
+        steps=("Confirm the credential names the intended cluster issuer and the exact "
+               "service-account subject, not a wider or stale one.",
+               "Scope the managed identity to least privilege, and connect the cluster so "
+               "OverWatch can trace the full cross-cloud path."),
+        permissions=(
+            D.Perm(QUERIES["managed_identity"].action, "list the user-assigned managed "
+                   "identities", provider="azure"),
+            D.Perm(FIC_ACTION, "read each identity's federated credentials",
+                   provider="azure")),
+        provider="azure"),
     D.CheckDef(
         id="AZ-PATH-01", section="AZ-PATHS", severity="CRITICAL", compliance=_PATHS,
         remediation="az role assignment delete --assignee <PRINCIPAL_ID> --role Owner "
@@ -242,6 +267,40 @@ def _identities(vm: ResourceRecord) -> List[str]:
     return [_low(p) for p in pids]
 
 
+def _privesc_edges(g: SecurityGraph, ident: str, pid: str, by_principal, admins, snap, defs,
+                   unknown: Dict[str, str], blame: str) -> None:
+    """The CAN_PRIVESC_TO edges from one identity (``ident``, principal ``pid``) to each
+    subscription admin it can reach, recording against ``blame`` when a role it holds is in
+    a definition the snapshot could not read."""
+    assignments = by_principal.get(pid, [])
+    for sub, admin in admins.items():
+        ancestors = snap.ancestors.get(sub, [])
+        granting, conditioned, unreadable = [], [], []
+        for ra in assignments:
+            p = ra.properties or {}
+            if not _covers(p.get("scope"), sub, ancestors):
+                continue
+            guid = _low(p.get("roleDefinitionId")).rsplit("/", 1)[-1]
+            can = (True if guid in _BUILTIN_ADMIN else
+                   False if guid in _BUILTIN_NOT_ADMIN and guid not in defs else
+                   _assigns_roles(defs.get(guid)))
+            if can is None:
+                unreadable.append(guid)
+            elif can:
+                (conditioned if p.get("condition") else granting).append(guid)
+        if unreadable and not granting:
+            unknown[blame] = (f"its identity holds role(s) {', '.join(sorted(unreadable))} "
+                              f"whose definition is not in the snapshot")
+        outcome = A.ALLOWS if granting else A.ALLOWS_COND if conditioned else A.NO_GRANT
+        verdict = A.decide([A.Layer("role-assignment", A.GRANT, outcome),
+                            A.Layer("deny-assignments", A.SUBTRACTIVE, A.UNREADABLE)])
+        if verdict.verdict != A.DROP:
+            g.add_edge(ident, admin, "CAN_PRIVESC_TO",
+                       conditioned=verdict.verdict == A.CONDITIONED,
+                       roles=sorted(set(granting + conditioned)),
+                       unreadable=list(verdict.layers_unreadable))
+
+
 def build(snap: Snapshot) -> Tuple[SecurityGraph, List[str], Dict[str, str]]:
     """The graph, its admin terminals, and {vm id: why its path could not be determined}."""
     inv = normalize(snap)
@@ -281,33 +340,22 @@ def build(snap: Snapshot) -> Tuple[SecurityGraph, List[str], Dict[str, str]]:
             ident = f"ow:azure:principal:{pid}"
             g.add_node(ident, "AzureManagedIdentity", principal_id=pid)
             g.add_edge(vid, ident, "HAS_ROLE", conditioned=False, via="instance metadata")
-            assignments = by_principal.get(pid, [])
-            for sub, admin in admins.items():
-                ancestors = snap.ancestors.get(sub, [])
-                granting, conditioned, unreadable = [], [], []
-                for ra in assignments:
-                    p = ra.properties or {}
-                    if not _covers(p.get("scope"), sub, ancestors):
-                        continue
-                    guid = _low(p.get("roleDefinitionId")).rsplit("/", 1)[-1]
-                    can = (True if guid in _BUILTIN_ADMIN else
-                           False if guid in _BUILTIN_NOT_ADMIN and guid not in defs else
-                           _assigns_roles(defs.get(guid)))
-                    if can is None:
-                        unreadable.append(guid)
-                    elif can:
-                        (conditioned if p.get("condition") else granting).append(guid)
-                if unreadable and not granting:
-                    unknown[vid] = (f"its identity holds role(s) {', '.join(sorted(unreadable))} "
-                                    f"whose definition is not in the snapshot")
-                outcome = A.ALLOWS if granting else A.ALLOWS_COND if conditioned else A.NO_GRANT
-                verdict = A.decide([A.Layer("role-assignment", A.GRANT, outcome),
-                                    A.Layer("deny-assignments", A.SUBTRACTIVE, A.UNREADABLE)])
-                if verdict.verdict != A.DROP:
-                    g.add_edge(ident, admin, "CAN_PRIVESC_TO",
-                               conditioned=verdict.verdict == A.CONDITIONED,
-                               roles=sorted(set(granting + conditioned)),
-                               unreadable=list(verdict.layers_unreadable))
+            _privesc_edges(g, ident, pid, by_principal, admins, snap, defs, unknown, vid)
+
+    # User-assigned managed identities read in their own right (Kubernetes slice 3): a pod
+    # reaches one through workload identity, so it needs a node and its own privesc edges
+    # even when no VM carries it. The federated trusts the join matches ride on the node.
+    fed = azure_federation.by_principal(snap.federated_credentials)
+    for mi in inv.get("managed_identity", []):
+        pid = _low((mi.properties or {}).get("principalId"))
+        if not pid:
+            continue
+        ident = f"ow:azure:principal:{pid}"
+        g.add_node(ident, "AzureManagedIdentity", principal_id=pid, name=mi.name,
+                   resource_id=mi.id,
+                   client_id=str((mi.properties or {}).get("clientId") or "") or None,
+                   federated_subjects=[t.to_dict() for t in fed.get(pid, [])] or None)
+        _privesc_edges(g, ident, pid, by_principal, admins, snap, defs, unknown, ident)
     return g, sorted(admins.values()), unknown
 
 
@@ -315,18 +363,51 @@ def _uncond(e) -> bool:
     return not e["props"].get("conditioned") and not e["props"].get("has_condition")
 
 
+_WI_INPUTS = ("managed_identity", "federated_credentials")
+
+
+def _wi_rows(snap: Snapshot, g: SecurityGraph):
+    """AZ-WI-01 rows (the managed identities that federate to a Kubernetes service
+    account), plus its not-evaluated / denied entries. A gap in the managed-identity
+    listing or in any identity's federated-credential read is NOT EVALUATED, never clean."""
+    tenant_scope = snap.scope_uid
+    gaps = [q for q in _WI_INPUTS if q in snap.gaps]
+    if gaps:
+        why = "; ".join(f"{q}: {snap.gaps[q]}" for q in gaps)
+        denied = next((snap.denied[q] for q in gaps if q in snap.denied), None)
+        return ([("INFO", "AZ-WI-01", tenant_scope, f"NOT EVALUATED — {why}")],
+                {"AZ-WI-01": why}, {"AZ-WI-01": denied} if denied else {})
+    rows = []
+    for n in g.nodes("AzureManagedIdentity"):
+        for t in (n.get("props") or {}).get("federated_subjects") or []:
+            if str(t.get("subject", "")).startswith("system:serviceaccount:"):
+                name = (n.get("props") or {}).get("name") or n["id"]
+                rows.append(("INFO", "AZ-WI-01", n["id"],
+                             f"Managed identity {name} federates with Kubernetes workload "
+                             f"{t['subject']} at issuer {t['issuer']}; a pod using that "
+                             f"service account can assume it"))
+    if rows:
+        return rows, {}, {}
+    if not snap.rows.get("managed_identity"):
+        return [("INFO", "AZ-WI-01", tenant_scope, "No managed identities in scope")], {}, {}
+    return ([("PASS", "AZ-WI-01", tenant_scope,
+              "No user-assigned managed identity federates with a Kubernetes service "
+              "account")], {}, {})
+
+
 def analyze(snap: Snapshot) -> Analysis:
     g, admins, unknown = build(snap)
     kind_of = lambda n: (g.node(n) or {}).get("kind")
     gaps = [q for q in GRAPH_INPUTS if q in snap.gaps]
     tenant_scope = snap.scope_uid
+    wi_rows, wi_ne, wi_denied = _wi_rows(snap, g)
     if gaps:
         why = "; ".join(f"{q}: {snap.gaps[q]}" for q in gaps)
         refused = [snap.denied[q] for q in gaps if q in snap.denied]
         a = Analysis(g, [], [], rows=[("INFO", "AZ-PATH-01", tenant_scope,
                                        f"NOT EVALUATED — the attack-path graph is missing "
-                                       f"{why}")],
-                     not_evaluated={"AZ-PATH-01": why})
+                                       f"{why}")] + wi_rows,
+                     not_evaluated={"AZ-PATH-01": why, **wi_ne}, denied=dict(wi_denied))
         if refused:
             a.denied["AZ-PATH-01"] = refused[0]
         return a
@@ -360,4 +441,5 @@ def analyze(snap: Snapshot) -> Analysis:
         rows.append(("PASS", "AZ-PATH-01", tenant_scope,
                      "No internet-reachable VM has a managed identity that can make itself "
                      "Owner of a subscription"))
-    return Analysis(g, paths, chokes, rows=rows)
+    return Analysis(g, paths, chokes, rows=rows + wi_rows,
+                    not_evaluated=dict(wi_ne), denied=dict(wi_denied))

@@ -44,7 +44,7 @@ const BAND_ORDER = [
   'LoadBalancer', 'ApiGateway', 'CloudFrontDistribution', 'DanglingDNSRecord',
   'EC2Instance', 'LambdaFunction', 'ECSFargateTask', 'ECSTaskDefinition', 'KubePod',
   'ECRImage', 'ECRRepository', 'SageMakerNotebook', 'BedrockAgent',
-  'InstanceProfile', 'KubeServiceAccount', 'ServicePrincipal',
+  'InstanceProfile', 'KubeServiceAccount', 'KubeUser', 'KubeGroup', 'ServicePrincipal',
   'IAMUser', 'IAMRole', 'IAMPrincipal',
   'Vulnerability', 'CodeWeakness', 'ThreatFinding', 'CdrDetection', 'ToxicFlow',
   'AdminCapability', 'KubeAdminCapability',

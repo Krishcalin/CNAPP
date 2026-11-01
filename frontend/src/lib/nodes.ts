@@ -73,6 +73,8 @@ const META: Record<string, NodeMeta> = {
   // Kubernetes
   KubePod: { icon: Hexagon, label: 'Pod', tone: 'var(--info)' },
   KubeServiceAccount: { icon: BadgeCheck, label: 'K8s service account', tone: 'var(--accent)' },
+  KubeUser: { icon: UserRound, label: 'K8s user', tone: 'var(--accent)' },
+  KubeGroup: { icon: Users, label: 'K8s group', tone: 'var(--accent)' },
   KubeAdminCapability: { icon: ShieldX, label: 'K8s admin capability', tone: 'var(--crit)' },
 
   // AI. Deliberately distinct icons rather than one shared brain: a notebook, a

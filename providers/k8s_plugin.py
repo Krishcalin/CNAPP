@@ -125,7 +125,8 @@ class KubernetesProvider:
 
     def scan(self, session: KubernetesSession, request: ScanRequest) -> k8s_checks.K8sScan:
         col = k8s_source.collect(session.transport)
-        return k8s_checks.evaluate(col, session.cluster)
+        issuer = k8s_source.oidc_issuer(session.transport)
+        return k8s_checks.evaluate(col, session.cluster, issuer=issuer)
 
 
 PROVIDER = KubernetesProvider()

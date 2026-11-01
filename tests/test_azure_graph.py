@@ -192,15 +192,15 @@ def test_the_exposed_estate_has_exactly_one_path_and_its_hops_are_choke_points()
 @pytest.mark.parametrize("read", G.GRAPH_INPUTS)
 def test_a_gap_in_any_graph_input_makes_the_path_check_not_evaluated(read):
     a = _analyze(deny={read})
-    assert [r[0] for r in a.rows] == ["INFO"] and not a.paths
+    assert [r[0] for r in a.rows if r[1] == "AZ-PATH-01"] == ["INFO"] and not a.paths
     assert read in a.not_evaluated["AZ-PATH-01"]
     assert a.denied["AZ-PATH-01"] == "Microsoft.ResourceGraph/resources/read"
 
 
 def test_no_vms_is_info_and_no_path_with_vms_is_a_pass():
-    assert [r[0] for r in _analyze(_estate(vm=[])).rows] == ["INFO"]
+    assert [r[0] for r in _analyze(_estate(vm=[])).rows if r[1] == "AZ-PATH-01"] == ["INFO"]
     clean = _with_roles(F.role_assignment("pid-web", F.READER))
-    assert [r[0] for r in clean.rows] == ["PASS"]
+    assert [r[0] for r in clean.rows if r[1] == "AZ-PATH-01"] == ["PASS"]
 
 
 def test_the_azure_scan_carries_the_graph_and_its_paths():
@@ -211,3 +211,82 @@ def test_the_azure_scan_carries_the_graph_and_its_paths():
     assert out["attack_paths"][0]["terminal"] == f"ow:azure:admin:azure.sub.{F.SUB}"
     assert out["choke_points"] and any(r["check_id"] == "AZ-PATH-01" and r["status"] == "FAIL"
                                        for r in out["results"])
+
+
+# ── user-assigned managed identities and their federated trusts (K8s slice 3) ──
+ISSUER = "https://oidc.example.invalid/cluster"
+K8S_SUBJECT = "system:serviceaccount:app:wi"
+
+
+def _mi_analysis(*, fics=None, roles=(F.OWNER,), deny=(), fic_deny=()):
+    estate = _estate(
+        managed_identity=[F.managed_identity("mi-app", principal="pid-mi")],
+        role_assignments=[F.role_assignment("pid-mi", r) for r in roles])
+    snap = I.collect(F.FakeResourceGraph(estate, deny=set(deny)), F.SCOPE)
+    src = F.FakeFederatedCredentials(
+        {"mi-app": fics if fics is not None else [F.fic("k8s", ISSUER, K8S_SUBJECT)]},
+        deny=fic_deny)
+    I.collect_federated_credentials(src, snap)
+    return G.analyze(snap)
+
+
+def _wi(analysis):
+    return [r for r in analysis.rows if r[1] == "AZ-WI-01"]
+
+
+def test_a_standalone_managed_identity_gets_a_node_and_its_own_privesc_edge():
+    """A pod reaches a user-assigned identity no VM carries, so it needs both."""
+    a = _mi_analysis()
+    (node,) = [n for n in a.graph.nodes("AzureManagedIdentity")
+               if n["props"].get("name") == "mi-app"]
+    assert node["id"] == "ow:azure:principal:pid-mi"
+    assert node["props"]["client_id"] == "client-mi-app"
+    assert [t["subject"] for t in node["props"]["federated_subjects"]] == [K8S_SUBJECT]
+    assert [e["dst"] for e in a.graph.out_edges(node["id"], {"CAN_PRIVESC_TO"})] == \
+        [f"ow:azure:admin:azure.sub.{F.SUB}"]
+
+
+def test_an_identity_that_is_only_reader_gets_a_node_but_no_admin_edge():
+    a = _mi_analysis(roles=(F.READER,))
+    (node,) = [n for n in a.graph.nodes("AzureManagedIdentity")
+               if n["props"].get("name") == "mi-app"]
+    assert a.graph.out_edges(node["id"], {"CAN_PRIVESC_TO"}) == []
+
+
+def test_a_kubernetes_federation_is_surfaced_on_the_azure_side():
+    ((status, cid, resource, msg),) = _wi(_mi_analysis())
+    assert (status, cid) == ("INFO", "AZ-WI-01")
+    assert resource == "ow:azure:principal:pid-mi"
+    assert K8S_SUBJECT in msg and ISSUER in msg and "mi-app" in msg
+
+
+def test_a_ci_federation_is_not_reported_as_a_kubernetes_one():
+    a = _mi_analysis(fics=[F.fic("gh", "https://token.actions.githubusercontent.com",
+                                 "repo:acme/app:ref:refs/heads/main")])
+    assert [r[0] for r in _wi(a)] == ["PASS"]
+
+
+def test_an_estate_with_no_managed_identities_says_so_rather_than_passing():
+    ((status, _cid, _res, msg),) = _wi(_analyze())
+    assert status == "INFO" and "No managed identities in scope" in msg
+
+
+@pytest.mark.parametrize("kwargs, says", [
+    ({"deny": ["managed_identity"]}, "managed_identity"),
+    ({"fic_deny": ["mi-app"]}, "federated_credentials"),
+])
+def test_an_unreadable_trust_is_not_evaluated_never_clean(kwargs, says):
+    a = _mi_analysis(**kwargs)
+    ((status, _cid, _res, msg),) = _wi(a)
+    assert status == "INFO" and msg.startswith("NOT EVALUATED") and says in msg
+    assert says in a.not_evaluated["AZ-WI-01"]
+    assert a.denied["AZ-WI-01"] in (
+        "Microsoft.ResourceGraph/resources/read", I.FIC_ACTION)
+
+
+def test_the_workload_identity_verdict_survives_a_gap_in_the_path_graph():
+    """A refused VM read stops AZ-PATH-01, but the federation is still reported."""
+    a = _mi_analysis(deny=["vm"])
+    assert a.not_evaluated["AZ-PATH-01"]
+    ((status, _cid, _res, msg),) = _wi(a)
+    assert status == "INFO" and K8S_SUBJECT in msg

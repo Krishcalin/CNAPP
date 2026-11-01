@@ -147,9 +147,10 @@ class K8sHarness:
 
     def is_read(self, call: str) -> bool:
         # The transport issues GET only (aws_kube); every path here is a GET of a list,
-        # the kube-system namespace, or discovery.
+        # the kube-system namespace, cluster discovery, or the OpenID issuer document.
         return call in {r.path for r in S.RESOURCES.values()} | {
-            "/api/v1/namespaces/kube-system", "/version", "/apis"}
+            "/api/v1/namespaces/kube-system", "/version", "/apis",
+            "/.well-known/openid-configuration"}
 
 
 def test_the_kubernetes_plugin_passes_the_conformance_suite():

@@ -410,3 +410,31 @@ def test_a_namespaces_probe_that_is_refused_stops_layer_b_and_says_how():
     assert (st, res) == ("INFO", CLUSTER) and "listing namespaces was not authenticated (401)" \
         in msg
     assert [p for p, _ in pager.calls] == [KS.RESOURCES["namespaces"].path]
+
+
+# ── the cluster's OpenID issuer (Kubernetes slice 3) ─────────────────────────
+ISSUER_PATH = "/.well-known/openid-configuration"
+
+
+def test_the_issuer_is_read_from_the_discovery_document():
+    calls = []
+
+    def transport(path, params):
+        calls.append(path)
+        return KS.Response(200, {"issuer": "https://oidc.example.invalid/c"})
+    assert KS.oidc_issuer(transport) == "https://oidc.example.invalid/c"
+    assert calls == [ISSUER_PATH]
+
+
+@pytest.mark.parametrize("response", [
+    KS.Response(403),                              # the token may not read it
+    KS.Response(404),                              # the cluster does not serve it
+    KS.Response(0, None, "timeout"),               # no answer
+    KS.Response(429),                              # throttled
+    KS.Response(200, {}),                          # served, but names no issuer
+    KS.Response(200, {"issuer": "   "}),
+])
+def test_an_unreadable_issuer_is_none_rather_than_a_guess(response):
+    """The issuer only lets the workload-identity join MATCH; without it the join draws
+    nothing, which is why a refusal here must not fail the scan."""
+    assert KS.oidc_issuer(lambda path, params: response) is None

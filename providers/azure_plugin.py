@@ -34,11 +34,15 @@ class AzureSession:
     #: Microsoft Graph, on a connection's root scope only (see the module docstring).
     directory: Optional[azure_directory.GraphSource] = None
     tenant_id: str = ""
+    #: Federated identity credentials, read per managed identity through ARM (Kubernetes
+    #: slice 3): they are not in Resource Graph.
+    fic_source: Optional[azure_inventory.FederatedCredentialSource] = None
 
 
 def open_session(connection: Mapping[str, Any], secret_reader: Callable[[str], str], *,
                  assertion: Optional[Callable[[], str]] = None, bucket=None,
-                 credential=None, scope_uid: Optional[str] = None) -> AzureSession:
+                 credential=None, scope_uid: Optional[str] = None,
+                 fic_source=None) -> AzureSession:
     """A session for a stored Azure connection (a ``cloud_connections`` row with its
     ``credential_ref`` and ``trust_binding``). The secret is resolved here, used to build
     the credential, and never kept on the session.
@@ -63,10 +67,12 @@ def open_session(connection: Mapping[str, Any], secret_reader: Callable[[str], s
     directory = None
     if scope_uid == connection["root_scope_uid"]:
         directory = azure_client.GraphSource(cred, env, graph_host=trust.get("graph_host"))
+    if fic_source is None:
+        fic_source = azure_client.FederatedCredentialSource(cred, env)
     return AzureSession(environment=env, scope_uid=scope_uid,
                         resource_graph=azure_client.ResourceGraphSource(
                             cred, env, scope_uid, bucket=bucket),
-                        directory=directory, tenant_id=tenant)
+                        directory=directory, tenant_id=tenant, fic_source=fic_source)
 
 
 class AzureProvider:
@@ -109,6 +115,8 @@ class AzureProvider:
 
     def scan(self, session: AzureSession, request: ScanRequest) -> azure_checks.AzureScan:
         snap = azure_inventory.collect(session.resource_graph, request.scope_uid)
+        if session.fic_source is not None:
+            azure_inventory.collect_federated_credentials(session.fic_source, snap)
         directory = (azure_directory.collect(session.directory, session.tenant_id)
                      if session.directory is not None else None)
         return azure_checks.evaluate(snap, environment=session.environment,

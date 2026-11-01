@@ -26,13 +26,14 @@ class FakeApiServer:
     def __init__(self, objects: Optional[Dict[str, List[dict]]] = None, *, uid: str = UID,
                  version: str = "v1.30.4", groups: Iterable[str] = (), deny: Iterable[str] = (),
                  deny_all: bool = False, unavailable: Iterable[str] = (), page_size: int = 0,
-                 refuse_identity: bool = False):
+                 refuse_identity: bool = False, issuer: Optional[str] = None):
         self.objects = {k: list(v) for k, v in (objects or {}).items()}
         self.uid, self.version, self.groups = uid, version, list(groups)
         self.deny, self.deny_all = set(deny), deny_all
         self.unavailable = set(unavailable)
         self.page_size = page_size
         self.refuse_identity = refuse_identity
+        self.issuer = issuer
         self.calls: List[str] = []
         self.split = 0
 
@@ -47,6 +48,8 @@ class FakeApiServer:
             return Response(200, {"gitVersion": self.version})
         if path == "/apis":
             return Response(200, {"groups": [{"name": g} for g in self.groups]})
+        if path == "/.well-known/openid-configuration":
+            return Response(200, {"issuer": self.issuer}) if self.issuer else Response(404)
         name = _BY_PATH.get(path)
         if name is None:
             return Response(404)
@@ -75,13 +78,29 @@ def ns(name: str, enforce: Optional[str] = None, **labels) -> dict:
     return {"metadata": {"name": name, "uid": f"ns-{name}", "labels": labels}}
 
 
+#: The projected token the Azure Workload Identity webhook injects into a labelled pod.
+WI_AUDIENCE = "api://AzureADTokenExchange"
+
+
+def projected_token(audience: Optional[str] = WI_AUDIENCE, name="azure-identity-token") -> dict:
+    """A projected serviceAccountToken volume. ``audience=None`` is the API server's own
+    audience (an API token); the webhook's volume carries the token-exchange audience."""
+    source = {"path": "token", "expirationSeconds": 3600}
+    if audience:
+        source["audience"] = audience
+    return {"name": name, "projected": {"sources": [{"serviceAccountToken": source}]}}
+
+
 def pod(name: str, namespace: str = "app", *, sa: Optional[str] = "app", host_network=False,
-        host_pid=False, volumes=(), env_secret: Optional[str] = None, **sc) -> dict:
+        host_pid=False, volumes=(), env_secret: Optional[str] = None,
+        automount: Optional[bool] = None, **sc) -> dict:
     container = {"name": "c", "securityContext": dict(sc)}
     if env_secret:
         container["env"] = [{"name": "PW", "valueFrom": {"secretKeyRef": {"name": env_secret,
                                                                           "key": "pw"}}}]
     spec = {"containers": [container], "volumes": list(volumes)}
+    if automount is not None:
+        spec["automountServiceAccountToken"] = automount
     if sa:
         spec["serviceAccountName"] = sa
     if host_network:
@@ -98,8 +117,12 @@ def hardened(name: str, namespace: str = "app") -> dict:
     return p
 
 
-def sa(name: str, namespace: str, automount: Optional[bool] = None) -> dict:
-    out = {"metadata": {"name": name, "namespace": namespace}}
+def sa(name: str, namespace: str, automount: Optional[bool] = None,
+       wi_client_id: Optional[str] = None) -> dict:
+    meta = {"name": name, "namespace": namespace}
+    if wi_client_id:
+        meta["annotations"] = {"azure.workload.identity/client-id": wi_client_id}
+    out = {"metadata": meta}
     if automount is not None:
         out["automountServiceAccountToken"] = automount
     return out

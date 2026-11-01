@@ -88,7 +88,15 @@ QUERIES: Dict[str, Query] = {q.name: q for q in (
     Query("role_definitions", ("microsoft.authorization/roledefinitions",),
           "Microsoft.Authorization/roleDefinitions/read", "role definitions",
           table="authorizationresources"),
+    # The user-assigned managed identities, for the workload-identity join (Kubernetes
+    # slice 3): their principalId/clientId are under properties. Their federated
+    # credentials are NOT in Resource Graph and are read per identity through ARM.
+    Query("managed_identity", ("microsoft.managedidentity/userassignedidentities",),
+          "Microsoft.ManagedIdentity/userAssignedIdentities/read", "managed identities"),
 )}
+
+#: Reading one user-assigned identity's federated credentials needs this action.
+FIC_ACTION = "Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials/read"
 
 #: The subscriptions the identity can see. Asked first: see "an invisible scope" above.
 SUBSCRIPTIONS_KQL = ("resourcecontainers | where type =~ 'microsoft.resources/subscriptions' "
@@ -106,6 +114,14 @@ class ResourceGraphSource(Protocol):
     def query(self, kql: str, skip_token: Optional[str] = None) -> Page: ...
 
 
+class FederatedCredentialSource(Protocol):
+    """Lists one user-assigned managed identity's federated identity credentials, through
+    Azure Resource Manager (they are not in Resource Graph). ``providers/azure_client`` has
+    the real one; raises the ``cnapp_collect`` outcomes on a refusal or a throttle."""
+
+    def list(self, subscription_id: str, resource_group: str, resource_name: str) -> List[dict]: ...
+
+
 @dataclass
 class Snapshot:
     """Everything one collection saw. JSON-able, so a recorded snapshot can be replayed
@@ -121,11 +137,16 @@ class Snapshot:
     ancestors: Dict[str, List[str]] = field(default_factory=dict)
     caveats: List[str] = field(default_factory=list)
     calls: int = 0
+    #: one entry per user-assigned managed identity: its principal/client id and its
+    #: federated credentials (``fics``), or ``gap`` when those could not be read. Filled by
+    #: ``collect_federated_credentials``; empty until then.
+    federated_credentials: List[dict] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return {"scope_uid": self.scope_uid, "rows": self.rows, "gaps": self.gaps,
                 "denied": self.denied, "subscriptions": self.subscriptions,
-                "ancestors": self.ancestors, "caveats": self.caveats, "calls": self.calls}
+                "ancestors": self.ancestors, "caveats": self.caveats, "calls": self.calls,
+                "federated_credentials": self.federated_credentials}
 
     @classmethod
     def from_dict(cls, d: Mapping) -> "Snapshot":
@@ -133,7 +154,8 @@ class Snapshot:
                    gaps=dict(d.get("gaps", {})), denied=dict(d.get("denied", {})),
                    subscriptions=list(d.get("subscriptions", [])),
                    ancestors={k: list(v) for k, v in d.get("ancestors", {}).items()},
-                   caveats=list(d.get("caveats", [])), calls=int(d.get("calls", 0)))
+                   caveats=list(d.get("caveats", [])), calls=int(d.get("calls", 0)),
+                   federated_credentials=list(d.get("federated_credentials", [])))
 
 
 def _read_all(source: ResourceGraphSource, kql: str, snap: Snapshot,
@@ -217,6 +239,39 @@ class ResourceRecord:
     sku: Mapping
     tags: Mapping
     identity: Mapping = None
+
+
+def collect_federated_credentials(source: FederatedCredentialSource, snap: Snapshot) -> None:
+    """Read each user-assigned managed identity's federated credentials through ARM and
+    record them on ``snap.federated_credentials``. A refused or throttled read for one
+    identity is recorded as that identity's ``gap`` (NOT EVALUATED for the workload-identity
+    join), never as "no trust". Does nothing when the ``managed_identity`` query itself had
+    a gap — there is nothing to enumerate, and that gap is already recorded."""
+    if "managed_identity" in snap.gaps:
+        return
+    failed = 0
+    for rec in normalize(snap).get("managed_identity", []):
+        props = rec.properties or {}
+        entry = {"identity_id": rec.id, "name": rec.name,
+                 "subscription_id": rec.scope_uid.rsplit(".", 1)[-1],
+                 "resource_group": rec.resource_group,
+                 "principal_id": str(props.get("principalId") or "").lower(),
+                 "client_id": str(props.get("clientId") or ""), "fics": []}
+        try:
+            entry["fics"] = list(source.list(entry["subscription_id"],
+                                             rec.resource_group, rec.name))
+        except ReadDenied as e:
+            entry["gap"] = f"the federated credentials could not be read ({e})"
+            snap.denied["federated_credentials"] = getattr(e, "action", "") or FIC_ACTION
+            failed += 1
+        except ReadThrottled as e:
+            entry["gap"] = f"reading the federated credentials was throttled ({e})"
+            failed += 1
+        snap.calls += 1
+        snap.federated_credentials.append(entry)
+    if failed:
+        snap.gaps["federated_credentials"] = (
+            f"the federated credentials of {failed} managed identity(ies) could not be read")
 
 
 def normalize(snap: Snapshot) -> Dict[str, List[ResourceRecord]]:

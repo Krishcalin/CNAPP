@@ -321,6 +321,23 @@ def detect_distro(git_version: str, api_groups) -> str:
     return "generic"
 
 
+def oidc_issuer(transport: Transport) -> Optional[str]:
+    """The cluster's OpenID issuer, from ``/.well-known/openid-configuration`` (the
+    ``issuer`` claim). It is what a cloud's federated-credential trust names, so the
+    workload-identity join (``engine/cnapp_join``) matches a ServiceAccount to a cloud
+    identity by it. Optional enrichment: a cluster that does not serve the document, or a
+    token that may not read it (the default ``system:service-account-issuer-discovery``
+    binding grants it, but a cluster may have removed it), yields None, and the join simply
+    cannot match that cluster — never a false match, never a failed scan."""
+    try:
+        body = _answer(transport("/.well-known/openid-configuration", {}),
+                       "/.well-known/openid-configuration")
+    except (ReadDenied, ReadThrottled, ReadUnavailable):
+        return None
+    issuer = str(body.get("issuer") or "").strip()
+    return issuer or None
+
+
 def discover(transport: Transport) -> ClusterInfo:
     """Who the cluster is: its kube-system UID, version and distribution. Raises the
     collection outcomes (``ReadDenied`` when the identity cannot read the kube-system

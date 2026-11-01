@@ -1501,6 +1501,48 @@ class PlatformService:
             "note": "",
         }
 
+    def cross_cloud_attack_paths(self, *, workspace_id: Optional[str] = None) -> dict:
+        """Attack paths that cross from one cloud into another across the workspace's
+        non-AWS scopes — today, a Kubernetes cluster into the Azure subscription its
+        workloads federate into (Kubernetes slice 3; Azure toxic path #5). Read-only: it
+        unions the stored per-scope graphs, stitches the workload-identity edges the
+        cloud side proves, and re-runs the shared path engine (``engine/cnapp_join``).
+
+        NEVER ACROSS WORKSPACES (decision #15), and not by trusting the caller: a call that
+        names no workspace lists every tenant's scopes, so the graphs are partitioned by
+        each scope's own workspace and each partition is joined on its own. Returns the
+        cross-cloud paths, the stitched edges as evidence, and the scope set."""
+        if self.scopes is None:
+            return {"scopes": [], "workload_identity_edges": [], "paths": [],
+                    "note": "this hub has no scope store"}
+        partitions: Dict[Optional[str], Dict[str, dict]] = {}
+        for s in self.scopes.list_scopes(self._scoped_ws(workspace_id)):
+            gd = (self.results.get_latest(s["scope_uid"]) or {}).get("graph_full")
+            if gd:
+                ws = self.scopes.workspace_of_scope(s["scope_uid"])
+                partitions.setdefault(ws, {})[s["scope_uid"]] = gd
+        scanned = sorted(uid for part in partitions.values() for uid in part)
+        joinable = [part for _ws, part in sorted(partitions.items(), key=lambda kv: str(kv[0]))
+                    if len(part) >= 2]
+        if not joinable:
+            return {"scopes": scanned, "workload_identity_edges": [], "paths": [],
+                    "note": "a cross-cloud picture needs at least two scanned non-AWS scopes "
+                            "in one workspace"}
+        from engine import cnapp_join
+        edges, paths = [], []
+        for part in joinable:
+            res = cnapp_join.analyze(part)
+            edges += [{"service_account": e.service_account,
+                       "managed_identity": e.managed_identity, "issuer": e.issuer,
+                       "subject": e.subject, "fic_name": e.fic_name} for e in res.wi_edges]
+            paths += res.paths
+        return {
+            "scopes": scanned,
+            "workload_identity_edges": edges,
+            "paths": [p.to_dict() for p in cnapp_correlate.rank(paths)],
+            "note": "",
+        }
+
     # ── Scorecards (FR-2) ────────────────────────────────────────────────────
     def scorecards(self, *, workspace_id: Optional[str] = None,
                    since_epoch: Optional[int] = None, period: str = "") -> dict:

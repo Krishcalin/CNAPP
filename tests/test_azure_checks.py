@@ -138,7 +138,7 @@ def test_the_hub_serializer_projects_an_azure_scan():
     out = serialize_scanner(C.evaluate(snap))
     assert out["account"] == F.SCOPE and out["graph"]["nodes"] > 0     # the access graph
     assert out["summary"]["FAIL"] > 0 and out["coverage"]["complete"] is False
-    assert {r["check_id"] for r in out["results"]} == set(C.CHECKS) | {"AZ-PATH-01"}
+    assert {r["check_id"] for r in out["results"]} == set(C.CHECKS) | {"AZ-PATH-01", "AZ-WI-01"}
     cat = {e["check_id"]: e for e in out["finding_catalog"]}
     assert len(cat["AZ-STG-04"]["risk"]) >= 200 and cat["AZ-STG-04"]["affected"]
     assert out["posture_coverage"], "the grade is qualified by what was not evaluated"
