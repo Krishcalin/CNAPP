@@ -107,7 +107,7 @@ def test_both_nsgs_must_admit_a_port_and_their_ports_intersect():
                       F.vnet("vnet-spare", spare=None)],
                 nic=[F.nic("nic-web", vm_name="vm-web", public_ip="pip-std",
                            subnet=F.subnet_id("vnet-app", "web"), nsg_name="nsg-wide")])
-    (row,) = [r for r in _analyze(e).rows if r[0] == "FAIL"]
+    (row,) = [r for r in _analyze(e).rows if r[0] == "FAIL" and r[1] == "AZ-PATH-01"]
     assert "on tcp/22," in row[3] and "3389" not in row[3]
 
 
@@ -179,14 +179,14 @@ def test_a_role_this_snapshot_cannot_read_is_reported_not_assumed():
 
 
 # ── the whole path, and refusing to read clean ───────────────────────────────
-def test_the_exposed_estate_has_exactly_one_path_and_its_hops_are_choke_points():
+def test_the_exposed_estate_has_the_owner_path_and_its_hops_are_choke_points():
     a = _analyze()
-    assert _paths(a) == [["internet", "nic-web", "vm-web", "pid-web",
-                          f"azure.sub.{F.SUB}"]]
-    (row,) = [r for r in a.rows if r[0] == "FAIL"]
+    assert ["internet", "nic-web", "vm-web", "pid-web", f"azure.sub.{F.SUB}"] in _paths(a)
+    (row,) = [r for r in a.rows if r[0] == "FAIL" and r[1] == "AZ-PATH-01"]
     assert "tcp/22" in row[3] and "Owner of azure.sub." in row[3]
-    assert {c.node_id.rsplit("/", 1)[-1].rsplit(":", 1)[-1] for c in a.chokes
-            if c.is_true_choke} == {"nic-web", "vm-web", "pid-web"}
+    # the one internet entry funnels through these, whichever admin path is taken
+    assert {"nic-web", "vm-web", "pid-web"} <= {
+        c.node_id.rsplit("/", 1)[-1].rsplit(":", 1)[-1] for c in a.chokes if c.is_true_choke}
 
 
 @pytest.mark.parametrize("read", G.GRAPH_INPUTS)
@@ -207,10 +207,14 @@ def test_the_azure_scan_carries_the_graph_and_its_paths():
     from hub.cnapp_service import serialize_scanner
     scan = azure_checks.evaluate(I.collect(F.FakeResourceGraph(F.exposed_estate()), F.SCOPE))
     out = serialize_scanner(scan)
-    assert out["graph"]["nodes"] == 8 and len(out["attack_paths"]) == 1
-    assert out["attack_paths"][0]["terminal"] == f"ow:azure:admin:azure.sub.{F.SUB}"
+    # 8 for the Owner path (slice 5) plus the storage and key-vault crowns (paths #2/#4);
+    # two admin paths now — directly, and via run-command onto the second VM (#7).
+    assert out["graph"]["nodes"] == 10 and len(out["attack_paths"]) == 2
+    assert all(p["terminal"] == f"ow:azure:admin:azure.sub.{F.SUB}" for p in out["attack_paths"])
     assert out["choke_points"] and any(r["check_id"] == "AZ-PATH-01" and r["status"] == "FAIL"
                                        for r in out["results"])
+    assert {"AZ-PATH-02", "AZ-PATH-04", "AZ-PATH-07"} <= {
+        r["check_id"] for r in out["results"] if r["status"] == "FAIL"}
 
 
 # ── user-assigned managed identities and their federated trusts (K8s slice 3) ──
@@ -242,8 +246,11 @@ def test_a_standalone_managed_identity_gets_a_node_and_its_own_privesc_edge():
     assert node["id"] == "ow:azure:principal:pid-mi"
     assert node["props"]["client_id"] == "client-mi-app"
     assert [t["subject"] for t in node["props"]["federated_subjects"]] == [K8S_SUBJECT]
-    assert [e["dst"] for e in a.graph.out_edges(node["id"], {"CAN_PRIVESC_TO"})] == \
-        [f"ow:azure:admin:azure.sub.{F.SUB}"]
+    # Owner reaches the subscription admin (and, as run-command, the estate's VMs); the
+    # admin edge is the one this path rests on.
+    assert f"ow:azure:admin:azure.sub.{F.SUB}" in {
+        e["dst"] for e in a.graph.out_edges(node["id"], {"CAN_PRIVESC_TO"})
+        if e["props"].get("capability") != "run_command"}
 
 
 def test_an_identity_that_is_only_reader_gets_a_node_but_no_admin_edge():

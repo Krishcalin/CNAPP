@@ -58,7 +58,23 @@ _ALL_PORTS = (("tcp", 0, 65535), ("udp", 0, 65535))
 VOCAB = C.vocabulary(("azure",))
 
 _PATHS = {"PCI-DSS": "1.3.1", "HIPAA": "164.312(a)(1)", "SOC2": "CC6.6", "NIST": "SC-7"}
+_DATA = {"PCI-DSS": "7.2.1", "HIPAA": "164.312(a)(1)", "SOC2": "CC6.1", "NIST": "AC-6"}
 _WI = {"PCI-DSS": "7.1.2", "HIPAA": "164.312(a)(1)", "SOC2": "CC6.3", "NIST": "AC-6"}
+
+#: Each attack-path check and the reads its graph rests on. A gap in any of them makes
+#: THAT check NOT EVALUATED (the others still run); #1 and #7 share the base graph.
+_PATH_INPUTS = {
+    "AZ-PATH-01": GRAPH_INPUTS,
+    "AZ-PATH-02": GRAPH_INPUTS + ("storage",),
+    "AZ-PATH-04": GRAPH_INPUTS + ("keyvault",),
+    "AZ-PATH-07": GRAPH_INPUTS,
+}
+
+
+def _path_perms(inputs, what):
+    return tuple(D.Perm(QUERIES[q].action, f"read the {QUERIES[q].noun} {what}",
+                        provider="azure") for q in inputs)
+
 
 DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
     D.CheckDef(
@@ -99,9 +115,66 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
                "Close the exposure: remove the public IP, or restrict the NSG rules to "
                "trusted sources and put management behind Azure Bastion.",
                "Re-scan and confirm AZ-PATH-01 passes."),
-        permissions=tuple(D.Perm(QUERIES[q].action, f"read the {QUERIES[q].noun} the "
-                                 f"attack-path graph is built from", provider="azure")
-                          for q in GRAPH_INPUTS),
+        permissions=_path_perms(GRAPH_INPUTS, "the attack-path graph is built from"),
+        provider="azure"),
+    D.CheckDef(
+        id="AZ-PATH-02", section="AZ-PATHS", severity="CRITICAL", compliance=_PATHS,
+        remediation="az storage account update --name <ACCOUNT> --resource-group <RG> "
+                    "--allow-shared-key-access false",
+        risk="A virtual machine is reachable from the internet, and its managed identity "
+             "can list the access keys of a storage account that still allows shared-key "
+             "access (listKeys through Owner, Contributor or a custom role). An account "
+             "key is the whole account: it reads and writes every blob, file, queue and "
+             "table, and it bypasses data-plane RBAC entirely, so no data-plane role "
+             "assignment contains it. Code on the exposed VM asks the metadata service "
+             "for the identity's token and lists the key with it.",
+        impact="One exploit on an exposed VM becomes full read/write of the storage "
+               "account's data, outside RBAC.",
+        steps=("Disable shared-key access on the account so only data-plane RBAC grants "
+               "data access (az storage account update --allow-shared-key-access false).",
+               "Remove the listKeys-bearing role from the VM's managed identity, or scope "
+               "it away from this account.",
+               "Close the VM's internet exposure, and re-scan."),
+        permissions=_path_perms(_PATH_INPUTS["AZ-PATH-02"], "the listKeys path is built from"),
+        provider="azure"),
+    D.CheckDef(
+        id="AZ-PATH-04", section="AZ-PATHS", severity="CRITICAL", compliance=_DATA,
+        remediation="az keyvault update --name <VAULT> --enable-rbac-authorization true",
+        risk="A virtual machine is reachable from the internet, and its managed identity "
+             "can write the configuration of a key vault that is in access-policy mode "
+             "(Microsoft.KeyVault/vaults/write, not on Azure RBAC). vaults/write lets the "
+             "identity add an access policy granting itself get and list on the vault's "
+             "secrets, keys and certificates — a control-plane permission turned into a "
+             "data-plane one. Code on the exposed VM uses the identity's token to grant "
+             "itself the policy and then read every secret the vault holds.",
+        impact="One exploit on an exposed VM becomes read of every secret, key and "
+               "certificate in the vault.",
+        steps=("Move the vault to Azure RBAC, where vaults/write does not grant data "
+               "access (az keyvault update --enable-rbac-authorization true).",
+               "Remove the vaults/write-bearing role from the VM's managed identity, or "
+               "scope it away from this vault.",
+               "Close the VM's internet exposure, and re-scan."),
+        permissions=_path_perms(_PATH_INPUTS["AZ-PATH-04"], "the Key Vault path is built from"),
+        provider="azure"),
+    D.CheckDef(
+        id="AZ-PATH-07", section="AZ-PATHS", severity="CRITICAL", compliance=_PATHS,
+        remediation="az role assignment delete --assignee <PRINCIPAL_ID> "
+                    "--scope <VM_RESOURCE_ID>",
+        risk="A virtual machine is reachable from the internet, and its managed identity "
+             "can run code on another virtual machine whose own managed identity is "
+             "privileged — through runCommand, a run-command resource or a VM extension, "
+             "each of which executes an arbitrary script as the target VM. The exposed "
+             "VM's identity runs code on the second VM, asks that VM's metadata service "
+             "for its token, and uses it to make itself Owner of the subscription, so a "
+             "foothold on one workload reaches the privilege of another.",
+        impact="One exploit on an exposed VM becomes ownership of the subscription through "
+               "a second workload's identity.",
+        steps=("Remove the run-command or extension-write role from the first identity, "
+               "or scope it away from the privileged VM.",
+               "Reduce the second VM's identity to least privilege so running code on it "
+               "is not a route to Owner.",
+               "Close the first VM's internet exposure, and re-scan."),
+        permissions=_path_perms(_PATH_INPUTS["AZ-PATH-07"], "the run-command path is built from"),
         provider="azure"),
 )}
 D.register(*DEFS.values())
@@ -226,17 +299,56 @@ def exposure_gates(nic: ResourceRecord, ix: _Index) -> List[X.Gate]:
     return gates
 
 
-def _assigns_roles(definition: Optional[ResourceRecord]) -> Optional[bool]:
+def _role_grants(definition: Optional[ResourceRecord], actions: Sequence[str]) -> Optional[bool]:
+    """Whether a role definition grants any of ``actions`` (an ``Action`` is matched by a
+    rule's ``actions``, a ``.../action`` too; both are refused when a ``notActions`` glob
+    matches). None when the definition is not in the snapshot."""
     if definition is None:
         return None
-    perms = (definition.properties or {}).get("permissions") or []
-    for p in perms:
-        actions = [_low(a) for a in p.get("actions") or []]
-        not_actions = [_low(a) for a in p.get("notActions") or []]
-        if any(fnmatchcase(_ASSIGN_ROLES, a) for a in actions) and \
-                not any(fnmatchcase(_ASSIGN_ROLES, n) for n in not_actions):
-            return True
+    for p in (definition.properties or {}).get("permissions") or []:
+        acts = [_low(a) for a in p.get("actions") or []]
+        nots = [_low(a) for a in p.get("notActions") or []]
+        for want in actions:
+            if any(fnmatchcase(want, a) for a in acts) and \
+                    not any(fnmatchcase(want, n) for n in nots):
+                return True
     return False
+
+
+def _assigns_roles(definition: Optional[ResourceRecord]) -> Optional[bool]:
+    return _role_grants(definition, (_ASSIGN_ROLES,))
+
+
+#: The resource-plane capabilities a role can carry, each as the RBAC action(s) that grant
+#: it (Phase 1, Azure paths #2/#4/#7). A wildcard action (``*``, ``microsoft.storage/*``)
+#: matches by fnmatch, so Owner and Contributor grant them without being listed by GUID.
+_CAP_ACTIONS = {
+    "listkeys": ("microsoft.storage/storageaccounts/listkeys/action",),
+    "kv_write": ("microsoft.keyvault/vaults/write",),
+    "run_command": ("microsoft.compute/virtualmachines/runcommand/action",
+                    "microsoft.compute/virtualmachines/runcommands/write",
+                    "microsoft.compute/virtualmachines/extensions/write"),
+}
+_RESOURCE_CAPS = tuple(_CAP_ACTIONS)
+CONTRIBUTOR = "b24988ac-6180-42a0-ab88-20f7382dd24c"
+READER = "acdd72a7-3385-48ef-bd42-f606fba81ae7"
+#: Built-in roles whose grant of each resource capability is known without the definition:
+#: Owner and Contributor carry the broad action set (Contributor's notActions exclude only
+#: Authorization writes); Reader carries none. Any other built-in absent from the snapshot
+#: is UNDETERMINED, never silently granted or silently cleared.
+_BUILTIN_GRANTS = {c: {OWNER, CONTRIBUTOR} for c in _RESOURCE_CAPS}
+_BUILTIN_DENIES = {c: {READER} for c in _RESOURCE_CAPS}
+
+
+def _role_capability(definition: Optional[ResourceRecord], guid: str,
+                     cap: str) -> Optional[bool]:
+    if definition is not None:
+        return _role_grants(definition, _CAP_ACTIONS[cap])
+    if guid in _BUILTIN_GRANTS[cap]:
+        return True
+    if guid in _BUILTIN_DENIES[cap]:
+        return False
+    return None
 
 
 def _covers(scope: str, sub: str, ancestors: Sequence[str]) -> bool:
@@ -247,6 +359,17 @@ def _covers(scope: str, sub: str, ancestors: Sequence[str]) -> bool:
         return True
     prefix = "/providers/microsoft.management/managementgroups/"
     return s.startswith(prefix) and s[len(prefix):] in ancestors
+
+
+def _scope_covers(scope: str, resource_id: str, sub: str, ancestors: Sequence[str]) -> bool:
+    """Whether a role assignment at ``scope`` reaches a specific resource: a subscription,
+    management-group or tenant-root scope that ``_covers`` it, or a resource-group /
+    resource scope the id sits under."""
+    if _covers(scope, sub, ancestors):
+        return True
+    s = _low(scope).rstrip("/")
+    rid = _low(resource_id)
+    return bool(s) and (rid == s or rid.startswith(s + "/"))
 
 
 @dataclass
@@ -301,8 +424,65 @@ def _privesc_edges(g: SecurityGraph, ident: str, pid: str, by_principal, admins,
                        unreadable=list(verdict.layers_unreadable))
 
 
-def build(snap: Snapshot) -> Tuple[SecurityGraph, List[str], Dict[str, str]]:
-    """The graph, its admin terminals, and {vm id: why its path could not be determined}."""
+def _crown_storage(rec: ResourceRecord) -> bool:
+    """A storage account whose keys bypass data-plane RBAC: shared-key access is enabled
+    (the property's absence is Azure's default, which is enabled)."""
+    return (rec.properties or {}).get("allowSharedKeyAccess") is not False
+
+
+def _crown_vault(rec: ResourceRecord) -> bool:
+    """A key vault in access-policy mode, where ``vaults/write`` can grant a data-plane
+    access policy (RBAC-authorization mode, when enabled, does not)."""
+    return (rec.properties or {}).get("enableRbacAuthorization") is not True
+
+
+def _capability_edges(g: SecurityGraph, inv, by_principal, principals: Dict[str, str],
+                      snap: Snapshot, defs) -> Dict[str, Dict[str, str]]:
+    """Edges from an identity to what a resource-plane capability lets it reach: listKeys
+    to a shared-key storage account and ``vaults/write`` to an access-policy key vault
+    (CAN_READ_DATA, each a crown), and run-command/extension writes to a VM it can execute
+    on (CAN_PRIVESC_TO, so the VM's own identity carries the path on). Returns, per
+    capability, the resources whose exposure could not be determined — a built-in role
+    absent from the snapshot — minus any an edge was actually drawn to."""
+    targets = {
+        "listkeys": [(r, "AzureStorageAccount", "CAN_READ_DATA", True)
+                     for r in inv.get("storage", []) if _crown_storage(r)],
+        "kv_write": [(r, "AzureKeyVault", "CAN_READ_DATA", True)
+                     for r in inv.get("keyvault", []) if _crown_vault(r)],
+        "run_command": [(r, "AzureVM", "CAN_PRIVESC_TO", False)
+                        for r in inv.get("vm", []) if _identities(r)],
+    }
+    undetermined: Dict[str, Dict[str, str]] = {c: {} for c in _RESOURCE_CAPS}
+    decided: Dict[str, set] = {c: set() for c in _RESOURCE_CAPS}
+    for pid, ident in sorted(principals.items()):
+        for ra in by_principal.get(pid, []):
+            p = ra.properties or {}
+            scope, cond = p.get("scope"), bool(p.get("condition"))
+            guid = _low(p.get("roleDefinitionId")).rsplit("/", 1)[-1]
+            for cap, items in targets.items():
+                can = _role_capability(defs.get(guid), guid, cap)
+                for rec, kind, edge, crown in items:
+                    sub = rec.scope_uid.rsplit(".", 1)[-1]
+                    if not _scope_covers(scope, rec.id, sub, snap.ancestors.get(sub, [])):
+                        continue
+                    rid = _low(rec.id)
+                    if can:
+                        props = {"name": rec.name, **({"crown_jewel": True} if crown else {})}
+                        g.add_node(rid, kind, **props)
+                        g.add_edge(ident, rid, edge, conditioned=cond, capability=cap)
+                        decided[cap].add(rid)
+                    elif can is None:
+                        undetermined[cap].setdefault(rid, guid)
+    for cap in _RESOURCE_CAPS:
+        for rid in decided[cap]:
+            undetermined[cap].pop(rid, None)
+    return undetermined
+
+
+def build(snap: Snapshot) -> Tuple[SecurityGraph, List[str], Dict[str, str],
+                                   Dict[str, Dict[str, str]]]:
+    """The graph, its admin terminals, {vm id: why its path could not be determined}, and
+    the resource-plane capabilities (paths #2/#4/#7) whose reach could not be determined."""
     inv = normalize(snap)
     ix = _index(inv)
     g = SecurityGraph()
@@ -312,6 +492,7 @@ def build(snap: Snapshot) -> Tuple[SecurityGraph, List[str], Dict[str, str]]:
         admins[sub] = f"ow:azure:admin:azure.sub.{sub}"
         g.add_node(admins[sub], "AdminCapability", scope=f"azure.sub.{sub}")
     unknown: Dict[str, str] = {}
+    principals: Dict[str, str] = {}
 
     for nic in inv.get("nic", []):
         nid = _low(nic.id)
@@ -340,6 +521,7 @@ def build(snap: Snapshot) -> Tuple[SecurityGraph, List[str], Dict[str, str]]:
             ident = f"ow:azure:principal:{pid}"
             g.add_node(ident, "AzureManagedIdentity", principal_id=pid)
             g.add_edge(vid, ident, "HAS_ROLE", conditioned=False, via="instance metadata")
+            principals[pid] = ident
             _privesc_edges(g, ident, pid, by_principal, admins, snap, defs, unknown, vid)
 
     # User-assigned managed identities read in their own right (Kubernetes slice 3): a pod
@@ -355,8 +537,10 @@ def build(snap: Snapshot) -> Tuple[SecurityGraph, List[str], Dict[str, str]]:
                    resource_id=mi.id,
                    client_id=str((mi.properties or {}).get("clientId") or "") or None,
                    federated_subjects=[t.to_dict() for t in fed.get(pid, [])] or None)
+        principals[pid] = ident
         _privesc_edges(g, ident, pid, by_principal, admins, snap, defs, unknown, ident)
-    return g, sorted(admins.values()), unknown
+    cap_unknown = _capability_edges(g, inv, by_principal, principals, snap, defs)
+    return g, sorted(admins.values()), unknown, cap_unknown
 
 
 def _uncond(e) -> bool:
@@ -395,51 +579,142 @@ def _wi_rows(snap: Snapshot, g: SecurityGraph):
               "account")], {}, {})
 
 
-def analyze(snap: Snapshot) -> Analysis:
-    g, admins, unknown = build(snap)
-    kind_of = lambda n: (g.node(n) or {}).get("kind")
-    gaps = [q for q in GRAPH_INPUTS if q in snap.gaps]
-    tenant_scope = snap.scope_uid
-    wi_rows, wi_ne, wi_denied = _wi_rows(snap, g)
-    if gaps:
-        why = "; ".join(f"{q}: {snap.gaps[q]}" for q in gaps)
-        refused = [snap.denied[q] for q in gaps if q in snap.denied]
-        a = Analysis(g, [], [], rows=[("INFO", "AZ-PATH-01", tenant_scope,
-                                       f"NOT EVALUATED — the attack-path graph is missing "
-                                       f"{why}")] + wi_rows,
-                     not_evaluated={"AZ-PATH-01": why, **wi_ne}, denied=dict(wi_denied))
-        if refused:
-            a.denied["AZ-PATH-01"] = refused[0]
-        return a
-    paths = C.enumerate_paths(g, {"internet"}, set(admins), set(), _uncond,
-                              aws_deepplane.is_exploitable, lambda n: False, vocab=VOCAB)
+#: run-command run-code labels, for the AZ-PATH-07 message.
+_RUN_COMMAND = "run_command"
 
-    def dominates(node, terminal):
-        reach = g.reachable("internet", VOCAB.path_edges, max_hops=64,
-                            edge_filter=lambda e: e["src"] != node and e["dst"] != node)
-        return terminal not in reach
-    chokes = C.choke_points(paths, kind_of, vocab=VOCAB, dominates=dominates)
+
+def _has_run_command(p, g) -> bool:
+    """A path whose reach to admin passes through a run-command hop (an identity that can
+    execute on another VM) is AZ-PATH-07's, not AZ-PATH-01's."""
+    for a, b in zip(p.nodes, p.nodes[1:]):
+        for e in g.out_edges(a, {"CAN_PRIVESC_TO"}):
+            if e["dst"] == b and e["props"].get("capability") == _RUN_COMMAND:
+                return True
+    return False
+
+
+def _entry_vm(p, g, kind_of):
+    vm = next((n for n in p.nodes if kind_of(n) == "AzureVM"), p.entry)
+    name = (g.node(vm) or {}).get("props", {}).get("name", vm)
+    entry = next((e for e in g.edges("EXPOSED_TO") if e["dst"] == p.nodes[1]), None)
+    return vm, name, (entry or {}).get("props", {}).get("ports")
+
+
+def _reachable_crown_rows(check, kind, cap, g, reach_u, reach_a, cap_unknown, snap,
+                          kind_of, verb, noun):
+    """FAIL for each crown of ``kind`` an exposed identity with ``cap`` can reach, WARN for
+    each one whose role could not be read, else PASS/INFO."""
     rows = []
-    for p in paths:
-        vm = next((n for n in p.nodes if kind_of(n) == "AzureVM"), p.entry)
-        entry = next((e for e in g.edges("EXPOSED_TO") if e["dst"] == p.nodes[1]), None)
-        ports = (entry or {}).get("props", {}).get("ports")
-        scope = (g.node(p.terminal) or {}).get("props", {}).get("scope", p.terminal)
-        note = " (the role assignment carries a condition)" if p.conditioned else ""
-        rows.append(("FAIL", "AZ-PATH-01", vm,
-                     f"{(g.node(vm) or {}).get('props', {}).get('name', vm)} is reachable from "
-                     f"the internet{f' on {ports}' if ports else ''}, and its managed identity "
-                     f"can make itself Owner of {scope}{note}; deny assignments are not read "
-                     f"yet"))
-    for vm, why in sorted(unknown.items()):
-        if not any(r[2] == vm for r in rows):
-            rows.append(("WARN", "AZ-PATH-01", vm, f"NOT EVALUATED — {why}"))
-    if not rows and not snap.rows.get("vm"):
-        # Absence is not proof: with no VMs there is nothing to have checked.
-        rows.append(("INFO", "AZ-PATH-01", tenant_scope, "No virtual machines in scope"))
-    elif not rows:
-        rows.append(("PASS", "AZ-PATH-01", tenant_scope,
-                     "No internet-reachable VM has a managed identity that can make itself "
-                     "Owner of a subscription"))
-    return Analysis(g, paths, chokes, rows=rows + wi_rows,
-                    not_evaluated=dict(wi_ne), denied=dict(wi_denied))
+    hit = set()
+    for n in g.nodes(kind):
+        nid = n["id"]
+        if not (n.get("props") or {}).get("crown_jewel"):
+            continue
+        path = reach_u.get(nid) or reach_a.get(nid)
+        if path is None:
+            continue
+        hit.add(nid)
+        name = (n.get("props") or {}).get("name", nid)
+        vm = next((x for x in path if kind_of(x) == "AzureVM"), None)
+        who = (g.node(vm) or {}).get("props", {}).get("name", vm) if vm else "an exposed workload"
+        note = "" if nid in reach_u else " (a hop on the path carries a condition)"
+        rows.append(("FAIL", check, nid,
+                     f"{name} can be {verb} by {who}'s managed identity, which is reachable "
+                     f"from the internet{note}"))
+    for rid, guid in sorted(cap_unknown[cap].items()):
+        if rid not in hit:
+            rows.append(("WARN", check, rid,
+                         f"NOT EVALUATED — a role ({guid}) whose definition is not in the "
+                         f"snapshot may let an exposed identity {verb} this {noun}; could "
+                         f"not determine"))
+    if rows:
+        return rows
+    if not snap.rows.get("storage" if cap == "listkeys" else "keyvault"):
+        return [("INFO", check, snap.scope_uid, f"No {noun}s in scope")]
+    return [("PASS", check, snap.scope_uid,
+             f"No internet-reachable workload can {verb} a {noun} this way")]
+
+
+def analyze(snap: Snapshot) -> Analysis:
+    g, admins, unknown, cap_unknown = build(snap)
+    kind_of = lambda n: (g.node(n) or {}).get("kind")               # noqa: E731
+    tenant = snap.scope_uid
+    rows, not_eval, denied = [], {}, {}
+
+    def gapped(check):
+        gs = [q for q in _PATH_INPUTS[check] if q in snap.gaps]
+        if not gs:
+            return False
+        why = "; ".join(f"{q}: {snap.gaps[q]}" for q in gs)
+        rows.append(("INFO", check, tenant, f"NOT EVALUATED — the path is missing {why}"))
+        not_eval[check] = why
+        d = next((snap.denied[q] for q in gs if q in snap.denied), None)
+        if d:
+            denied[check] = d
+        return True
+
+    wi_rows, wi_ne, wi_denied = _wi_rows(snap, g)
+    not_eval.update(wi_ne)
+    denied.update(wi_denied)
+    base_ok = not gapped("AZ-PATH-01")
+    paths, chokes = [], []
+    if base_ok:
+        paths = C.enumerate_paths(g, {"internet"}, set(admins), set(), _uncond,
+                                  aws_deepplane.is_exploitable, lambda n: False, vocab=VOCAB)
+
+        def dominates(node, terminal):
+            reach = g.reachable("internet", VOCAB.path_edges, max_hops=64,
+                                edge_filter=lambda e: e["src"] != node and e["dst"] != node)
+            return terminal not in reach
+        chokes = C.choke_points(paths, kind_of, vocab=VOCAB, dominates=dominates)
+        reach_u = g.reachable("internet", VOCAB.path_edges, max_hops=64, edge_filter=_uncond)
+        reach_a = g.reachable("internet", VOCAB.path_edges, max_hops=64)
+
+        # #1 and #7 share the admin enumeration; a run-command hop sorts a path into #7.
+        split = {"AZ-PATH-01": [], "AZ-PATH-07": []}
+        for p in paths:
+            vm, name, ports = _entry_vm(p, g, kind_of)
+            scope = (g.node(p.terminal) or {}).get("props", {}).get("scope", p.terminal)
+            note = " (a hop on the path carries a condition)" if p.conditioned else ""
+            where = f" on {ports}" if ports else ""
+            if _has_run_command(p, g):
+                split["AZ-PATH-07"].append(("FAIL", "AZ-PATH-07", vm,
+                    f"{name} is reachable from the internet{where}, and its managed identity "
+                    f"can run code on another VM whose identity can make itself Owner of "
+                    f"{scope}{note}"))
+            else:
+                split["AZ-PATH-01"].append(("FAIL", "AZ-PATH-01", vm,
+                    f"{name} is reachable from the internet{where}, and its managed identity "
+                    f"can make itself Owner of {scope}{note}; deny assignments are not read yet"))
+
+        def _admin_rows(check, warn_src, empty_pass):
+            r = list(split[check])
+            for res, why in sorted(warn_src.items()):
+                if not any(x[2] == res for x in r):
+                    r.append(("WARN", check, res, f"NOT EVALUATED — {why}"))
+            if r:
+                return r
+            if not snap.rows.get("vm"):
+                return [("INFO", check, tenant, "No virtual machines in scope")]
+            return [("PASS", check, tenant, empty_pass)]
+
+        rows += _admin_rows("AZ-PATH-01", unknown,
+                            "No internet-reachable VM has a managed identity that can make "
+                            "itself Owner of a subscription")
+        rc_unknown = {rid: f"a role ({g_}) whose definition is not in the snapshot may let "
+                      f"it run code on this VM" for rid, g_ in cap_unknown["run_command"].items()}
+        rows += _admin_rows("AZ-PATH-07", rc_unknown,
+                            "No internet-reachable VM's identity can run code on a VM whose "
+                            "identity can make itself Owner")
+        if not gapped("AZ-PATH-02"):
+            rows += _reachable_crown_rows("AZ-PATH-02", "AzureStorageAccount", "listkeys",
+                                          g, reach_u, reach_a, cap_unknown, snap, kind_of,
+                                          "read", "storage account")
+        if not gapped("AZ-PATH-04"):
+            rows += _reachable_crown_rows("AZ-PATH-04", "AzureKeyVault", "kv_write", g,
+                                          reach_u, reach_a, cap_unknown, snap, kind_of,
+                                          "read", "key vault")
+    else:
+        gapped("AZ-PATH-02"); gapped("AZ-PATH-04"); gapped("AZ-PATH-07")
+    return Analysis(g, paths, chokes, rows=rows + wi_rows, not_evaluated=not_eval,
+                    denied=denied)

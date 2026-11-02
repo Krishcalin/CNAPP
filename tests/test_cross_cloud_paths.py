@@ -52,11 +52,17 @@ def _cluster_objects(sa_name="wi", injected=True):
                        volumes=[F.projected_token()] if injected else [])]})
 
 
+#: User Access Administrator: reaches subscription admin (role-assignment writes) without
+#: also granting run-command on every VM, so the cross-cloud path is just pod -> SA -> MI
+#: -> Owner, not that plus a run-command fan-out through the estate's VMs.
+_UAA = "18d7d88d-d35e-4fb4-a5c3-7773c4a72abd"
+
+
 def _azure_estate(*, fic_subject=SUBJECT):
     e = A.exposed_estate()
     e["managed_identity"] = [A.managed_identity("mi-app", principal="pid-mi")]
     e["role_assignments"] = list(e["role_assignments"]) + [
-        A.role_assignment("pid-mi", A.OWNER, name="mi-owner")]
+        A.role_assignment("pid-mi", _UAA, name="mi-uaa")]
     return e, {"mi-app": [A.fic("k8s", ISSUER, fic_subject)]}
 
 

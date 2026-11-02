@@ -232,6 +232,13 @@ Azure China and Alibaba China come only on customer demand.
     graph versions) matches and recomputes otherwise. A new result store must implement
     `graph_versions` and `graphs`. `tests/test_estate_scale.py` holds the 1M-node budget
     (`CNAPP_PERF=1`; 71 s / 1.8 GB measured, budget 180 s / 3 GB).
+  - **Azure paths, resource plane:** done, on branch `feat/phase1-azure-paths`. `engine/azure_graph.py`
+    adds AZ-PATH-02 (listKeys -> shared-key storage), -04 (vaults/write -> access-policy vault) and -07
+    (run-command -> a privileged second VM), each from an internet-exposed VM's identity. A role's
+    capability is `_role_grants` over the definition, or a built-in table (Owner/Contributor grant all,
+    Reader none) else UNDETERMINED -> WARN. #2/#4 are reachability findings (data terminals the engine
+    will not score without a CVE); #1/#7 go through the engine. New kinds AzureStorageAccount /
+    AzureKeyVault (crown by prop). Tests: `tests/test_azure_paths_resource.py`.
 - **Next:** see the roadmap's Phase 1 table.
 - **Decision #4 (D16):** one hub serves commercial, US Gov and China tenants. Sovereignty is per
   connection, so never build a client, cache a token or read an SDK default in a way that assumes the
