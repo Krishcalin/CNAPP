@@ -109,6 +109,16 @@ KINDS: Dict[str, KindInfo] = dict([
     _k("AzureManagedIdentity", "azure", "Identity", remediation=(
         "Remove this managed identity's privileged role assignment, or scope it to what "
         "the workload manages (az role assignment delete ...).")),
+    # Azure crown data reached through a control-plane capability, not direct exposure
+    # (Phase 1, Azure paths #2 and #4): crowns by the crown_jewel prop, like the AWS
+    # VPC-only stores, never a direct public terminal.
+    _k("AzureStorageAccount", "azure", "DataStore", remediation=(
+        "Disable shared-key access so data-plane RBAC cannot be bypassed with an account "
+        "key (az storage account update --allow-shared-key-access false).")),
+    _k("AzureKeyVault", "azure", "DataStore", remediation=(
+        "Put the vault on Azure RBAC instead of access policies, so vaults/write no "
+        "longer grants a data-plane grant (az keyvault update --enable-rbac-authorization "
+        "true).")),
     # kubernetes (Phase 1, Kubernetes slice 3: the KIEM identity graph, engine/k8s_kiem.py)
     _k("KubePod", "kubernetes", "Pod"), _k("KubeServiceAccount", "kubernetes", "Identity"),
     _k("KubeUser", "kubernetes", "Identity"), _k("KubeGroup", "kubernetes", "Identity"),

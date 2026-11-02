@@ -59,6 +59,8 @@ const META: Record<string, NodeMeta> = {
   AzureVM: { icon: Server, label: 'Azure VM', tone: 'var(--info)' },
   AzureNetworkInterface: { icon: Waypoints, label: 'Azure network interface', tone: 'var(--ink2)' },
   AzureManagedIdentity: { icon: Fingerprint, label: 'Managed identity', tone: 'var(--accent)' },
+  AzureStorageAccount: { icon: Archive, label: 'Storage account', tone: 'var(--warn)' },
+  AzureKeyVault: { icon: FileKey, label: 'Key vault', tone: 'var(--warn)' },
   SecurityGroup: { icon: ShieldCheck, label: 'Security group', tone: 'var(--ink2)' },
   ObservedCidr: { icon: Globe, label: 'Observed CIDR', tone: 'var(--ink2)' },
   DanglingDNSRecord: { icon: Unlink, label: 'Dangling DNS', tone: 'var(--high)' },

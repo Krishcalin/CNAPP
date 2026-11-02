@@ -70,6 +70,8 @@ KNOWN_KINDS = frozenset({
     "CodeWeakness",
     # Azure (Phase 1, Azure slice 5): the access graph engine/azure_graph.py draws.
     "AzureVM", "AzureNetworkInterface", "AzureManagedIdentity",
+    # Azure paths #2 and #4: crown data reached through a control-plane capability.
+    "AzureStorageAccount", "AzureKeyVault",
 })
 
 
