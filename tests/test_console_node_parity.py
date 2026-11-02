@@ -49,8 +49,8 @@ KNOWN_KINDS = frozenset({
     "ECRImage", "ECRRepository", "LoadBalancer", "ApiGateway",
     "CloudFrontDistribution", "NetworkInterface", "SecurityGroup",
     "DanglingDNSRecord",
-    # kubernetes
-    "KubePod", "KubeServiceAccount",
+    # kubernetes (Kubernetes slice 3 adds KubeUser / KubeGroup for the KIEM graph)
+    "KubePod", "KubeServiceAccount", "KubeUser", "KubeGroup",
     # crown-jewel data terminals (most arrive via _dspm_emit, not add_node)
     "S3Bucket", "RDSInstance", "RDSCluster", "RedshiftCluster", "DynamoDBTable",
     "EFSFileSystem", "FSxFileSystem", "OpenSearchDomain", "MemoryDBCluster",

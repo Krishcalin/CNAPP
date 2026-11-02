@@ -1124,6 +1124,11 @@ ACCOUNT_CHILDREN = (
     ("ingested_vulns", "account"),
     ("scans", "account"),
     ("scan_results", "account_id"),
+    # v30: a demo account's graph rows. No foreign key ties them to the account (an AWS
+    # account is not a `scopes` row), so they are listed here or they would outlive it.
+    ("graph_nodes", "scope_uid"),
+    ("graph_edges", "scope_uid"),
+    ("graph_scopes", "scope_uid"),
     ("vex_statements", "account"),
     # sbom_components and sbom_snapshot_cves are ON DELETE CASCADE from
     # sbom_snapshots, so clearing the parent is enough — and doing it by
@@ -1139,7 +1144,9 @@ ACCOUNT_CHILDREN = (
 #: Deleted by workspace_id, in this order. cloud_connections (v27) is last: its scopes
 #: and their closure rows go first, in purge(), because they reference it.
 WORKSPACE_CHILDREN = ("connector_workspace", "workspace_members", "workspace_scopes",
-                      "cloud_connections", "consent_requests")
+                      "cloud_connections", "consent_requests",
+                      # v30: the demo workspace's materialised estate and its job
+                      "estate_results", "estate_jobs")
 
 #: The v27 scope rows a demo workspace's connections own, children first. Nothing in this
 #: script creates them; an operator trying the multi-cloud screens on a demo workspace does.
@@ -1152,6 +1159,10 @@ CONNECTION_CHILDREN = (
      f"DELETE FROM scope_closure WHERE descendant_uid IN ({_DEMO_SCOPES}) "
      f"OR ancestor_uid IN ({_DEMO_SCOPES})", 2),
     ("workspace_scopes", f"DELETE FROM workspace_scopes WHERE scope_uid IN ({_DEMO_SCOPES})", 1),
+    # v30: a demo scope's graph rows, while `scopes` still names them
+    ("graph_nodes", f"DELETE FROM graph_nodes WHERE scope_uid IN ({_DEMO_SCOPES})", 1),
+    ("graph_edges", f"DELETE FROM graph_edges WHERE scope_uid IN ({_DEMO_SCOPES})", 1),
+    ("graph_scopes", f"DELETE FROM graph_scopes WHERE scope_uid IN ({_DEMO_SCOPES})", 1),
     # one statement for the whole subtree: the parent_uid self-reference is checked at the
     # end of the statement, so a parent and its children leave together.
     ("scopes", "DELETE FROM scopes WHERE connection_id IN (SELECT connection_id FROM "

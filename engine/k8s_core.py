@@ -346,6 +346,18 @@ def subjects_granted(clusterroles: List[dict], clusterrolebindings: List[dict],
     return out
 
 
+def is_rbac_default(obj: dict) -> bool:
+    """A binding (or role) the API server creates and reconciles itself: an operator
+    cannot remove it, so it is never a finding and never an escalation edge."""
+    labels = ((obj.get("metadata") or {}).get("labels")) or {}
+    return labels.get("kubernetes.io/bootstrapping") == "rbac-defaults"
+
+
+def operator_bindings(bindings: Optional[List[dict]]) -> List[dict]:
+    """The bindings an operator created, with Kubernetes' own ``rbac-defaults`` removed."""
+    return [b for b in bindings or [] if not is_rbac_default(b)]
+
+
 def is_system_subject(s: dict) -> bool:
     """A Kubernetes component, not something an operator granted: ``system:`` users and
     groups, and ServiceAccounts in the system namespaces."""

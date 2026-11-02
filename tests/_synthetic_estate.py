@@ -69,6 +69,7 @@ class Estate:
     #: funnel role -> (the paths it carries, the store only it reaches)
     funnels: Dict[str, Tuple[int, str]] = field(default_factory=dict)
     shapes: Dict[str, int] = field(default_factory=dict)
+    accounts: Tuple[str, ...] = ()
 
 
 class _Builder:
@@ -207,14 +208,20 @@ class _Builder:
             raise ValueError(shape)
 
 
-def generate(seed: int, *, accounts: int = 3, planted: int = 10, decoys: int = 10) -> Estate:
+#: The shapes an AWS-only estate is built from (no GCP side), for the hub's AWS view.
+AWS_SHAPES = tuple(s for s in PLANTED_SHAPES if s != "cross_cloud")
+
+
+def generate(seed: int, *, accounts: int = 3, planted: int = 10, decoys: int = 10,
+             shapes: Tuple[str, ...] = PLANTED_SHAPES) -> Estate:
     """A seeded estate. Every shape appears at least once (when there are enough slots),
-    so a seed range covers them all."""
+    so a seed range covers them all. ``shapes`` narrows the planted ones (the default is
+    every shape, and gives the same estate as before the parameter existed)."""
     rng = random.Random(seed)
     accts = [f"{seed % 97:03d}{i:09d}" for i in range(accounts)]
     b = _Builder(rng, accts)
-    shapes = list(PLANTED_SHAPES) + [rng.choice(PLANTED_SHAPES)
-                                     for _ in range(max(0, planted - len(PLANTED_SHAPES)))]
+    pool = tuple(shapes)
+    shapes = list(pool) + [rng.choice(pool) for _ in range(max(0, planted - len(pool)))]
     for shape in shapes[:planted]:
         getattr(b, "conditioned_hop" if shape == "conditioned" else shape)(rng.choice(accts))
     kinds = list(DECOY_SHAPES) + [rng.choice(DECOY_SHAPES)
@@ -223,7 +230,38 @@ def generate(seed: int, *, accounts: int = 3, planted: int = 10, decoys: int = 1
         b.decoy(shape, rng.choice(accts))
     return Estate(graph=b.g, admins=frozenset(b.admin(a) for a in accts),
                   planted=frozenset(b.planted), conditioned=frozenset(b.conditioned),
-                  funnels=b.funnels, shapes=b.shapes)
+                  funnels=b.funnels, shapes=b.shapes, accounts=tuple(accts))
+
+
+def account_of(node_id: str) -> str:
+    """The AWS account a synthetic node belongs to, or '' (the internet, a bucket, a CVE)."""
+    if node_id.startswith("capability:admin:"):
+        return node_id.rsplit(":", 1)[1]
+    parts = node_id.split(":")
+    return parts[4] if node_id.startswith("arn:") and len(parts) > 4 else ""
+
+
+def split_by_account(est: Estate) -> Dict[str, dict]:
+    """The estate as the per-account graphs a hub stores, one ``to_dict`` per account.
+    Each edge lives in its source's account (else its target's, else the first account),
+    with both endpoints, so the union of the parts is the estate."""
+    parts = {a: SecurityGraph() for a in est.accounts}
+    g = est.graph
+    placed = set()
+    for e in g.edges():
+        a = account_of(e["src"]) or account_of(e["dst"]) or est.accounts[0]
+        part = parts[a]
+        for nid in (e["src"], e["dst"]):
+            n = g.node(nid)
+            if part.node(nid) is None:
+                part.add_node(nid, n["kind"], **n["props"])
+            placed.add(nid)
+        part.add_edge(e["src"], e["dst"], e["kind"], **e["props"])
+    for n in g.nodes():
+        if n["id"] not in placed:
+            parts[account_of(n["id"]) or est.accounts[0]].add_node(n["id"], n["kind"],
+                                                                 **n["props"])
+    return {a: p.to_dict() for a, p in parts.items()}
 
 
 def unconditioned(edge) -> bool:

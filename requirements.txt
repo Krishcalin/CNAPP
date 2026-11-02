@@ -22,6 +22,10 @@ psycopg-pool==3.3.1
 # too, because the endpoint and no-discovery guarantees rest on their behaviour.
 azure-identity==1.27.0
 azure-mgmt-resourcegraph==8.0.1
+# Federated identity credentials are NOT in Resource Graph (Kubernetes slice 3), so they are
+# read per managed identity through ARM. Pinned at the api-version whose FederatedIdentityCredential
+# carries issuer/subject/audiences and nothing preview-only (2024-11-30).
+azure-mgmt-msi==7.1.0
 azure-mgmt-core==1.6.0
 azure-core==1.41.0
 msal==1.39.0

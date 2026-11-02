@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from typing import Dict, Iterable, List, Optional
 
-from engine.azure_inventory import QUERIES, SUBSCRIPTIONS_KQL
+from engine.azure_inventory import FIC_ACTION, QUERIES, SUBSCRIPTIONS_KQL
 from engine.cnapp_collect import Page, ReadDenied, ReadThrottled
 
 SUB = "0b1f6471-1bf0-4dda-aec3-111122223333"
@@ -140,6 +140,40 @@ def role_definition(guid, role_name, actions, not_actions=()):
             "subscriptionId": SUB, "properties": {
                 "roleName": role_name, "type": "CustomRole",
                 "permissions": [{"actions": list(actions), "notActions": list(not_actions)}]}}
+
+
+# ── user-assigned managed identities and their federated credentials (K8s slice 3) ──
+MI_T = "Microsoft.ManagedIdentity/userAssignedIdentities"
+TOKEN_EXCHANGE = "api://AzureADTokenExchange"
+
+
+def managed_identity(name, *, principal, client_id=None):
+    return _row(MI_T, name, properties={"principalId": principal,
+                                        "clientId": client_id or f"client-{name}"})
+
+
+def fic(name, issuer, subject, audiences=(TOKEN_EXCHANGE,)):
+    """One federated identity credential, as the ARM list returns it (api 2024-11-30)."""
+    return {"name": name, "id": f"{rid(MI_T, 'mi')}/federatedIdentityCredentials/{name}",
+            "issuer": issuer, "subject": subject, "audiences": list(audiences)}
+
+
+class FakeFederatedCredentials:
+    """``engine/azure_inventory.FederatedCredentialSource``, answered per identity name."""
+
+    def __init__(self, by_identity: Optional[Dict[str, List[dict]]] = None, *,
+                 deny: Iterable[str] = (), throttle: Iterable[str] = ()):
+        self.by_identity = {k: list(v) for k, v in (by_identity or {}).items()}
+        self.deny, self.throttle = set(deny), set(throttle)
+        self.calls: List[tuple] = []
+
+    def list(self, subscription_id: str, resource_group: str, resource_name: str):
+        self.calls.append((subscription_id, resource_group, resource_name))
+        if resource_name in self.deny:
+            raise ReadDenied(FIC_ACTION, "scripted")
+        if resource_name in self.throttle:
+            raise ReadThrottled("scripted")
+        return list(self.by_identity.get(resource_name, []))
 
 
 def storage(name, **props):

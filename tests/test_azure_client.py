@@ -257,3 +257,99 @@ def test_a_graph_page_and_its_url(monkeypatch):
     assert src.get("/policies/authorizationPolicy", single=True).rows == \
         [{"value": [{"id": "a"}], "@odata.nextLink": nxt}]
     assert bucket.taken == 2
+
+
+# ── federated identity credentials, through azure-mgmt-msi (K8s slice 3) ──────
+pytest.importorskip("azure.mgmt.msi")
+
+FIC_ROW = types.SimpleNamespace(
+    name="k8s", id="/subscriptions/s/.../federatedIdentityCredentials/k8s",
+    issuer="https://oidc.example.invalid/cluster",
+    subject="system:serviceaccount:app:wi", audiences=["api://AzureADTokenExchange"])
+
+
+class _FicOps:
+    def __init__(self, exc=None, rows=()):
+        self.exc, self.rows, self.calls = exc, list(rows), []
+
+    @property
+    def federated_identity_credentials(self):
+        return self
+
+    def list(self, resource_group, resource_name, **kw):
+        self.calls.append((resource_group, resource_name))
+        if self.exc is not None:
+            raise self.exc
+        return iter(self.rows)
+
+
+def _fic_source(environment="public"):
+    return C.FederatedCredentialSource(
+        C.credential(environment, TENANT, APP, "client_secret", secret="s"), environment)
+
+
+def test_building_the_federated_credential_source_makes_no_network_call():
+    with egress_replay() as seen:
+        for env in C.CLOUDS:
+            _fic_source(env)
+    assert seen == []
+
+
+@pytest.mark.parametrize("environment, scope", [
+    ("public", "https://management.azure.com/.default"),
+    ("usgov", "https://management.core.usgovcloudapi.net/.default"),
+    ("china", "https://management.chinacloudapi.cn/.default"),
+])
+def test_each_environment_asks_only_its_own_resource_manager(environment, scope, monkeypatch):
+    """The SDK derives its endpoints from the cloud; a sovereign tenant's identity reads
+    must not fall back to the public one, whatever the ambient setting says."""
+    monkeypatch.setenv("AZURE_CLOUD", "AzureChinaCloud" if environment != "china"
+                       else "AzureCloud")
+    src = _fic_source(environment)
+    client = src._client("0b1f6471-1bf0-4dda-aec3-111122223333")
+    assert list(client._config.credential_scopes) == [scope]
+    (host,) = cnapp_endpoints.get("azure", environment).inventory
+    assert src._base_url.startswith(f"https://{host}")
+
+
+def test_an_sdk_resource_manager_the_registry_does_not_know_is_refused(monkeypatch):
+    real = cnapp_endpoints.get("azure", "usgov")
+    fake = cnapp_endpoints.Environment("azure", "usgov", "us-gov", token=real.token,
+                                       inventory=("management.example.us",))
+    monkeypatch.setattr(C.cnapp_endpoints, "get", lambda p, n: fake)
+    with pytest.raises(C.AzureClientError, match="refusing"):
+        C.FederatedCredentialSource(object(), "usgov")
+
+
+def test_the_credentials_of_one_identity_are_listed_as_plain_rows(monkeypatch):
+    src = _fic_source()
+    ops = _FicOps(rows=[FIC_ROW])
+    monkeypatch.setattr(src, "_client", lambda sub: ops)
+    assert src.list("sub-1", "rg-app", "mi-app") == [
+        {"name": "k8s", "id": FIC_ROW.id, "issuer": FIC_ROW.issuer,
+         "subject": FIC_ROW.subject, "audiences": ["api://AzureADTokenExchange"]}]
+    assert ops.calls == [("rg-app", "mi-app")]
+
+
+@pytest.mark.parametrize("status, code, raised", [
+    (403, "AuthorizationFailed", ReadDenied), (401, "", ReadDenied),
+    (429, "RateLimiting", ReadThrottled), (500, "InternalError", HttpResponseError),
+])
+def test_a_refused_identity_read_leaves_as_a_collection_outcome(status, code, raised,
+                                                                monkeypatch):
+    src = _fic_source()
+    monkeypatch.setattr(src, "_client", lambda sub: _FicOps(exc=_error(status, code)))
+    with pytest.raises(raised) as e:
+        src.list("sub-1", "rg-app", "mi-app")
+    if raised is ReadDenied:
+        assert e.value.action == C.FIC_ACTION
+
+
+def test_one_client_is_built_per_subscription_and_reused():
+    """Federated credentials are read per identity, so a tenant with many subscriptions
+    would otherwise rebuild a client (and its token policy) on every read."""
+    src = _fic_source()
+    first = src._client("sub-a")
+    assert src._client("sub-a") is first
+    assert src._client("sub-b") is not first
+    assert len(src._clients) == 2

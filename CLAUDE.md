@@ -212,6 +212,26 @@ Azure China and Alibaba China come only on customer demand.
     takes a token, checks the address (`k8s_source.api_server_problem`) and stores the token and CA behind
     a secret ref. The `overwatch-reader` ClusterRole in `deploy/kubernetes` must grant exactly the reads in
     `k8s_source.RESOURCES` (`tests/test_k8s_plugin.py`). Tests use `tests/_fake_k8s.FakeApiServer`.
+  - **Kubernetes slice 3:** done in part, on branch `feat/phase1-k8s-3`. `engine/k8s_kiem.py` is the
+    in-cluster identity graph (eleven escalation primitives -> `KubeAdminCapability`; cluster-wide is
+    unconditional, one namespace is CONDITIONED) plus `K8S-KIEM-01/02` and `K8S-WI-01`. The cloud edge
+    is read from the CLOUD, never from a pod annotation (decision #6): `engine/azure_federation.py`
+    keeps only token-exchange federated credentials, read per managed identity through ARM
+    (`azure_client.FederatedCredentialSource`, azure-mgmt-msi, api-version 2024-11-30, because they are
+    not in Resource Graph), and `engine/cnapp_join.py` matches one to a ServiceAccount on the cluster's
+    own OpenID issuer (`k8s_source.oidc_issuer`) and the exact `system:serviceaccount:<ns>:<name>`
+    subject. `GET /org/cross-cloud/attack-paths` serves the resulting cross-cloud paths; it crosses
+    scopes, NEVER workspaces. Adding a node kind means `cnapp_kinds`, `frontend/src/lib/nodes.ts`,
+    `explorer.ts` and `tests/test_console_node_parity.KNOWN_KINDS` together.
+  - **Platform slice 1:** done, on branch `feat/phase1-platform-estate`. Schema v30. Estate-wide
+    path search goes through `engine/cnapp_estate.enumerate_estate` (per connected component, the
+    `internet` hub cut out first), never one `enumerate_paths` call over an estate: one call runs out
+    of budget and returns a fraction of the paths silently. A view filters with `keep=` (applied
+    INSIDE the search, before the per-pair cap), never after. `hub/cnapp_estate.py` holds the graph
+    rows and the materialised estate; `PlatformService.estate()` serves it while its fingerprint (the
+    graph versions) matches and recomputes otherwise. A new result store must implement
+    `graph_versions` and `graphs`. `tests/test_estate_scale.py` holds the 1M-node budget
+    (`CNAPP_PERF=1`; 71 s / 1.8 GB measured, budget 180 s / 3 GB).
 - **Next:** see the roadmap's Phase 1 table.
 - **Decision #4 (D16):** one hub serves commercial, US Gov and China tenants. Sovereignty is per
   connection, so never build a client, cache a token or read an SDK default in a way that assumes the

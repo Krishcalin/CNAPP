@@ -71,7 +71,7 @@ KINDS: Dict[str, KindInfo] = dict([
     # Every cloud's admin terminal (an AWS account's, an Azure subscription's), so shared;
     # the AWS vocabulary selects aws + shared kinds and is unchanged by it.
     _k("AdminCapability", "shared", "Capability", choke_eligible=False),
-    _k("KubeAdminCapability", "kubernetes", "Capability"),
+    _k("KubeAdminCapability", "kubernetes", "Capability", choke_eligible=False),
     # identity
     _k("IAMRole", "aws", "Role", remediation=(
         "Scope this role to least privilege / apply a permissions boundary "
@@ -109,8 +109,9 @@ KINDS: Dict[str, KindInfo] = dict([
     _k("AzureManagedIdentity", "azure", "Identity", remediation=(
         "Remove this managed identity's privileged role assignment, or scope it to what "
         "the workload manages (az role assignment delete ...).")),
-    # kubernetes
+    # kubernetes (Phase 1, Kubernetes slice 3: the KIEM identity graph, engine/k8s_kiem.py)
     _k("KubePod", "kubernetes", "Pod"), _k("KubeServiceAccount", "kubernetes", "Identity"),
+    _k("KubeUser", "kubernetes", "Identity"), _k("KubeGroup", "kubernetes", "Identity"),
     # data
     _k("S3Bucket", "aws", "DataStore", object_store=True, label="S3", **_AWS_DATASTORE),
     _k("RDSInstance", "aws", "DataStore", **_AWS_DATASTORE),

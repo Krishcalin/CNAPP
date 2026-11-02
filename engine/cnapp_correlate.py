@@ -209,20 +209,37 @@ def enumerate_paths(g, sources, admin_ids, crown_ids,
                     is_exploitable: Callable[[dict], bool],
                     node_has_threat: Callable[[str], bool],
                     vocab: Vocabulary = AWS,
-                    max_hops: int = MAX_HOPS, top_n: int = TOP_N) -> List[AttackPath]:
+                    max_hops: int = MAX_HOPS, top_n: int = TOP_N,
+                    stats: Optional[dict] = None,
+                    keep: Optional[Callable[[Tuple[str, ...]], bool]] = None
+                    ) -> List[AttackPath]:
     """aws_correlate.enumerate_paths with a SET of admin terminals and a vocabulary.
 
     The DFS visits the graph in the same order whatever the targets are — targets only
     decide what is RECORDED — so one call over N admin terminals finds what N single-
     terminal calls found, in one traversal. The one difference is the shared
     ``ENUM_BUDGET`` on materialised paths, which N separate calls each had to
-    themselves; it trips only on graphs far denser than real estates."""
+    themselves; it trips only on graphs far denser than real estates.
+
+    ``stats``, when given, is filled with what the call cost and whether a budget cut
+    it short (``step_budget_exhausted`` / ``path_budget_exhausted``). A cut-short call
+    returns fewer paths than exist and cannot say so in its return value, so a caller
+    that must never read a truncated result as complete (``engine/cnapp_estate``) asks.
+    It changes nothing about what is returned.
+
+    ``keep``, when given, is asked about each path's node sequence BEFORE it is recorded,
+    so a view that wants only some paths (the estate's cross-account ones) does not let
+    the others use up ``PER_PAIR_CAP`` or ``ENUM_BUDGET`` first. None records every path,
+    exactly as before."""
     targets: Dict[str, str] = {}
     for a in sorted(a for a in (admin_ids or ()) if a):
         targets[a] = "admin"
     for c in crown_ids:
         targets[c] = "data"
     if not targets or not sources:
+        if stats is not None:
+            stats.update(steps=0, materialised=0, step_budget_exhausted=False,
+                         path_budget_exhausted=False)
         return []
     path_edges = vocab.path_edges
     paths: List[AttackPath] = []
@@ -272,7 +289,8 @@ def enumerate_paths(g, sources, admin_ids, crown_ids,
                 kind = targets[nxt]
                 dpc = is_direct_public_crown(epath, g, vocab)
                 k = (entry, nxt)
-                if (kind == "admin" or ex or dpc) and pair_counts[k] < PER_PAIR_CAP:
+                if (kind == "admin" or ex or dpc) and pair_counts[k] < PER_PAIR_CAP \
+                        and (keep is None or keep(tuple(npath))):
                     paths.append(_make_path(entry, nxt, kind, list(npath), list(epath),
                                             list(hf), cond2, threat2, dpc, g, vocab))
                     pair_counts[k] += 1
@@ -289,6 +307,10 @@ def enumerate_paths(g, sources, admin_ids, crown_ids,
         npath.clear(); npath.append(s)
         epath.clear(); hf.clear()
         dfs(s, s, False, False, node_has_threat(s))
+    if stats is not None:
+        stats.update(steps=STEP_BUDGET - max(budget[0], 0), materialised=len(paths),
+                     step_budget_exhausted=budget[0] < 0,
+                     path_budget_exhausted=len(paths) >= ENUM_BUDGET)
     return rank(paths)[:top_n]
 
 

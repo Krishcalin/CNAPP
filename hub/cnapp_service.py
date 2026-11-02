@@ -23,7 +23,7 @@ import secrets
 import time
 from collections import namedtuple
 from dataclasses import dataclass, field
-from typing import Callable, Dict, List, Optional, Protocol
+from typing import Callable, Dict, Iterable, List, Optional, Protocol
 
 from engine import aws_copilot
 from engine import aws_copilot_agent
@@ -68,6 +68,7 @@ from engine import aws_trend
 from store import aws_state
 from engine import aws_vex
 from engine import cnapp_correlate
+from engine import cnapp_estate
 from engine import cnapp_finding
 from engine import cnapp_provider
 from engine import cnapp_ref
@@ -107,6 +108,9 @@ class ResultStore(Protocol):
     def put(self, account_id: str, payload: dict) -> None: ...
     def get_latest(self, account_id: str) -> Optional[dict]: ...
     def list_latest(self) -> List[dict]: ...
+    #: The estate's inputs (Platform slice): each scope's graph version, and its graph.
+    def graph_versions(self, keys: Iterable[str]) -> Dict[str, object]: ...
+    def graphs(self, keys: Iterable[str]) -> Dict[str, dict]: ...
 
 
 class InMemoryResultStore:
@@ -123,6 +127,20 @@ class InMemoryResultStore:
 
     def list_latest(self) -> List[dict]:
         return list(self._latest.values())
+
+    def graphs(self, keys: Iterable[str]) -> Dict[str, dict]:
+        out = {}
+        for k in keys:
+            gd = (self._latest.get(k) or {}).get("graph_full")
+            if gd:
+                out[k] = gd
+        return out
+
+    def graph_versions(self, keys: Iterable[str]) -> Dict[str, object]:
+        """The graph's digest, taken now: a payload is held by reference here and can be
+        changed in place, so a version counted at ``put`` could go stale unseen."""
+        from hub import cnapp_estate
+        return {k: cnapp_estate.graph_digest(gd) for k, gd in self.graphs(keys).items()}
 
 
 class BackendResultStore:
@@ -146,17 +164,58 @@ class BackendResultStore:
     """
 
     def __init__(self, backend) -> None:
+        from hub import cnapp_estate
         self._be = backend
+        self._rows = cnapp_estate.GraphRows(backend)
 
     def put(self, account_id: str, payload: dict) -> None:
-        self._be.upsert(
-            "scan_results",
-            cols=("account_id", "payload_json", "scan_id", "updated_at"),
-            conflict_cols=("account_id",),
-            update_cols=("payload_json", "scan_id", "updated_at"),
-            params=(str(account_id), json.dumps(payload, default=str),
-                    str((payload or {}).get("scan_id") or ""),
-                    int(time.time())))
+        """The payload, and its graph as rows (schema v30) in the same transaction, so the
+        estate never reads a graph its payload does not have."""
+        now = int(time.time())
+        with self._be.transaction():
+            self._be.upsert(
+                "scan_results",
+                cols=("account_id", "payload_json", "scan_id", "updated_at"),
+                conflict_cols=("account_id",),
+                update_cols=("payload_json", "scan_id", "updated_at"),
+                params=(str(account_id), json.dumps(payload, default=str),
+                        str((payload or {}).get("scan_id") or ""), now))
+            graph = (payload or {}).get("graph_full")
+            if graph:
+                self._rows.replace(account_id, graph, now)
+            else:
+                self._rows.remove(account_id)
+
+    def graphs(self, keys: Iterable[str]) -> Dict[str, dict]:
+        return self._rows.graphs(keys)
+
+    def graph_versions(self, keys: Iterable[str]) -> Dict[str, object]:
+        keys = sorted({str(k) for k in keys})
+        self._sync_rows(keys)
+        return dict(self._rows.versions(keys))
+
+    def _sync_rows(self, keys: List[str]) -> None:
+        """Rebuild the graph rows of every key whose rows are missing or older than its
+        payload: a hub upgraded from before schema v30 has payloads and no rows, and a
+        payload written into scan_results without this store (the demo seeder) leaves its
+        rows behind. Without this, such an estate reads as unscanned, or as an old scan."""
+        from hub import cnapp_estate
+        stale: Dict[str, int] = {}
+        for part in cnapp_estate.chunks(keys):
+            marks = ",".join("?" for _ in part)
+            for r in self._be.query_all(
+                    f"SELECT s.account_id AS k, s.updated_at AS su, g.updated_at AS gu "
+                    f"FROM scan_results s LEFT JOIN graph_scopes g ON g.scope_uid = "
+                    f"s.account_id WHERE s.account_id IN ({marks})", tuple(part)):
+                r = dict(r)
+                if r["gu"] is None or int(r["gu"]) != int(r["su"] or 0):
+                    stale[r["k"]] = int(r["su"] or 0)
+        for k, su in stale.items():
+            graph = (self.get_latest(k) or {}).get("graph_full")
+            if graph:
+                self._rows.replace(k, graph, su)
+            else:
+                self._rows.remove(k)
 
     def get_latest(self, account_id: str) -> Optional[dict]:
         row = self._be.query_one(
@@ -312,6 +371,7 @@ class PlatformService:
                  azure_auth: Optional[Dict[str, Optional[str]]] = None,
                  azure_assertion: Optional[Callable[[], str]] = None,
                  k8s_transport_factory: Optional[Callable] = None,
+                 estate_store=None,
                  policies: Optional[List[dict]] = None,
                  registry_connectors: Optional[List[dict]] = None,
                  registry_request: Optional[Callable] = None,
@@ -333,6 +393,14 @@ class PlatformService:
         self._trail_reader = trail_reader
         self.registry = registry
         self.results = results
+        # The materialised estate (hub/cnapp_estate): on the registry's backend when there
+        # is one, so it survives a restart and every worker shares it; else in-process.
+        if estate_store is None:
+            from hub import cnapp_estate
+            be = getattr(registry, "_be", None)
+            estate_store = (cnapp_estate.EstateStore(be) if be is not None
+                            else cnapp_estate.InMemoryEstateStore())
+        self.estate_store = estate_store
         self.hub_role_arn = hub_role_arn
         self.cfn_template_url = cfn_template_url
         self.secret_writer = secret_writer
@@ -1447,7 +1515,114 @@ class PlatformService:
         out.sort(key=lambda e: (order.get(e.get("severity", ""), 4), e.get("check_id", "")))
         return out
 
+    # ── the estate (Platform slice): materialised, recomputed only when inputs change ──
+    def _estate_key(self, workspace_id: Optional[str]) -> str:
+        """The materialised estate a call reads: its workspace's, or ``cnapp_estate.ALL``
+        for an unscoped call (and for every call on a single-tenant hub)."""
+        from hub import cnapp_estate as ES
+        scoped = self._scoped_ws(workspace_id)
+        return ES.ALL if scoped is None else scoped
+
+    def _estate_inputs(self, key: str):
+        """(the active AWS accounts, the non-AWS scopes by their workspace) the estate
+        ``key`` is computed from."""
+        from hub import cnapp_estate as ES
+        ws = None if key == ES.ALL else key
+        aws = [a["account_id"] for a in
+               self.registry.list_accounts(onboarding_status="active", workspace_id=ws)]
+        parts: Dict[Optional[str], List[str]] = {}
+        if self.scopes is not None:
+            for s in self.scopes.list_scopes(ws):
+                parts.setdefault(self.scopes.workspace_of_scope(s["scope_uid"]),
+                                 []).append(s["scope_uid"])
+        return aws, parts
+
+    def estate(self, *, workspace_id: Optional[str] = None, force: bool = False) -> dict:
+        """Both estate views for a workspace, served from the materialised estate when the
+        graphs it was computed from are unchanged (``cnapp_estate.fingerprint``), and
+        recomputed (then stored) when any changed. ``force`` recomputes regardless (the
+        estate job). A cached estate is therefore never served stale: the worker keeps it
+        warm, and a request that finds it cold computes it."""
+        from hub import cnapp_estate as ES
+        key = self._estate_key(workspace_id)
+        aws, parts = self._estate_inputs(key)
+        keys = aws + [uid for part in parts.values() for uid in part]
+        versions = self.results.graph_versions(keys)
+        fp = ES.fingerprint(versions)
+        cached = None if force else self.estate_store.get(key)
+        if cached is not None and cached["fingerprint"] == fp:
+            return cached["payload"]
+        graphs = self.results.graphs([k for k in keys if k in versions])
+        now = self.clock()
+        payload = {
+            "aws": self._aws_estate_view({k: graphs[k] for k in aws if k in graphs}),
+            "cross_cloud": self._cross_cloud_view(
+                {ws: {u: graphs[u] for u in part if u in graphs}
+                 for ws, part in parts.items()}),
+            "computed_at": now, "fingerprint": fp,
+        }
+        self.estate_store.put(key, fp, now, payload)
+        return payload
+
+    def request_estate(self, scope_key: str) -> None:
+        """A scope's graph was just stored: ask for its workspace's estate (and, on a
+        multi-tenant hub, the unscoped one) to be recomputed in the background."""
+        from hub import cnapp_estate as ES
+        now = self.clock()
+        if self.workspaces is None:
+            self.estate_store.request(ES.ALL, now)
+            return
+        if cnapp_ref.is_scope_uid(scope_key) and \
+                cnapp_ref.provider_of_scope(scope_key) != "aws" and self.scopes is not None:
+            ws = self.scopes.workspace_of_scope(scope_key)
+        else:
+            ws = self.workspaces.workspace_of_account(scope_key)
+        self.estate_store.request(ws or DEFAULT_WORKSPACE, now)
+        self.estate_store.request(ES.ALL, now)
+
+    def run_estate_jobs(self, *, limit: int = 10,
+                        lease: Optional[Callable[[Callable[[], object]], object]] = None) -> list:
+        """Recompute every requested estate (the worker runs this after the scan queues).
+        Each job is claimed atomically and recomputed under a lease; a request that lands
+        while it runs makes it run once more. An estate that fails to compute is recorded,
+        never left running, and requests keep computing it on their own meanwhile."""
+        from hub import cnapp_estate as ES
+        done = []
+        while len(done) < limit:
+            key = self.estate_store.claim(self.clock())
+            if key is None:
+                break
+            ctx = lease(lambda k=key: self.estate_store.heartbeat(k, self.clock())) \
+                if lease is not None else None
+            error = None
+            try:
+                if ctx is not None:
+                    with ctx:
+                        self.estate(workspace_id=None if key == ES.ALL else key, force=True)
+                else:
+                    self.estate(workspace_id=None if key == ES.ALL else key, force=True)
+            except (KeyboardInterrupt, SystemExit):
+                raise
+            except Exception as e:                    # noqa: BLE001
+                error = f"{type(e).__name__}: {e}"
+            done.append({"workspace_id": key,
+                         "status": self.estate_store.finish(key, self.clock(), error=error),
+                         "error": error})
+        return done
+
     def org_attack_paths(self, *, workspace_id: Optional[str] = None) -> dict:
+        """Cross-account attack paths across the onboarded estate, from the materialised
+        estate (``estate``). See ``_aws_estate_view`` for how they are found."""
+        e = self.estate(workspace_id=workspace_id)
+        return {**e["aws"], "computed_at": e["computed_at"]}
+
+    def cross_cloud_attack_paths(self, *, workspace_id: Optional[str] = None) -> dict:
+        """Attack paths that cross from one cloud into another, from the materialised
+        estate (``estate``). See ``_cross_cloud_view``."""
+        e = self.estate(workspace_id=workspace_id)
+        return {**e["cross_cloud"], "computed_at": e["computed_at"]}
+
+    def _aws_estate_view(self, graphs: Dict[str, dict]) -> dict:
         """Cross-account attack paths across the onboarded estate.
 
         Unions every active account's latest graph into ONE estate graph, stitches the
@@ -1456,15 +1631,10 @@ class PlatformService:
         across a trust, to crown-jewel data in another. Read-only; derived purely from the
         stored per-account graphs (no new scan, no AWS call). Returns the CROSS-ACCOUNT paths
         (those spanning more than one account — single-account paths are already on each
-        account's own screen), ranked, plus the stitched-hop evidence and the account set."""
-        accts = self.registry.list_accounts(onboarding_status="active",
-                                             workspace_id=self._scoped_ws(workspace_id))
-        graphs = {}
-        for a in accts:
-            p = self.results.get_latest(a["account_id"])
-            gd = (p or {}).get("graph_full")
-            if gd:
-                graphs[a["account_id"]] = gd
+        account's own screen), ranked, plus the stitched-hop evidence and the account set.
+
+        An UNSCOPED call unions every active account, as it always has; the API always
+        names a workspace (the cross-cloud view partitions by workspace itself)."""
         if len(graphs) < 2:
             # a cross-account picture needs at least two scanned accounts; say so honestly.
             return {"accounts": sorted(graphs), "cross_account_hops": [],
@@ -1475,29 +1645,73 @@ class PlatformService:
         threatened = {e["dst"] for e in g.edges("THREAT_ON")}
         is_uncond = (lambda e: not e["props"].get("conditioned")
                      and not e["props"].get("has_condition"))
+
+        def _spans_accounts(nodes) -> bool:
+            accts_on_path = {aws_crossaccount._account_of(n) for n in nodes}
+            return len({a for a in accts_on_path if a}) > 1
+
         # Every onboarded account contributes its own AdminCapability. The per-account
         # engine (aws_correlate, frozen) takes exactly ONE admin terminal, and taking only
         # the first silently dropped every other account's admin — the usual target of a
-        # cross-account hop. The estate graph therefore runs the provider-neutral engine,
-        # which takes the SET of admin terminals in one traversal (F8; one admin per
-        # scope is how every cloud's estate graph looks).
-        paths = cnapp_correlate.enumerate_paths(
+        # cross-account hop. The estate therefore runs the provider-neutral engine, which
+        # takes the SET of admin terminals (F8), one connected component at a time
+        # (engine/cnapp_estate): one call over a whole estate ran out of its search
+        # budget and returned a fraction of the paths without saying so. The
+        # cross-account filter is applied BEFORE the cap, so single-account paths cannot
+        # crowd the cross-account ones out of it.
+        res = cnapp_estate.enumerate_estate(
             g, {"internet"}, {n["id"] for n in g.nodes("AdminCapability")}, crown_ids,
             is_uncond, aws_deepplane.is_exploitable, lambda nid: nid in threatened,
-            vocab=cnapp_correlate.AWS)
-
-        def _spans_accounts(p) -> bool:
-            accts_on_path = {aws_crossaccount._account_of(n) for n in p.nodes}
-            return len({a for a in accts_on_path if a}) > 1
-
-        cross = [p.to_dict() for p in paths if _spans_accounts(p)]
+            vocab=cnapp_correlate.AWS, keep=_spans_accounts)
         return {
             "accounts": sorted(graphs),
             "cross_account_hops": [
                 {"src_account": h.src_account, "dst_account": h.dst_account,
                  "grantor": h.grantor, "target_role": h.target_role,
                  "conditioned": h.conditioned} for h in hops],
-            "paths": cross,
+            **capped([p.to_dict() for p in res.paths], cnapp_correlate.TOP_N, "paths"),
+            "coverage": res.coverage(),
+            "note": "",
+        }
+
+    def _cross_cloud_view(self, partitions: Dict[Optional[str], Dict[str, dict]]) -> dict:
+        """Attack paths that cross from one cloud into another across the workspace's
+        non-AWS scopes — today, a Kubernetes cluster into the Azure subscription its
+        workloads federate into (Kubernetes slice 3; Azure toxic path #5). Read-only: it
+        unions the stored per-scope graphs, stitches the workload-identity edges the
+        cloud side proves, and re-runs the shared path engine (``engine/cnapp_join``).
+
+        NEVER ACROSS WORKSPACES (decision #15), and not by trusting the caller: a call that
+        names no workspace lists every tenant's scopes, so the graphs arrive partitioned by
+        each scope's own workspace and each partition is joined on its own. Returns the
+        cross-cloud paths, the stitched edges as evidence, and the scope set."""
+        if self.scopes is None:
+            return {"scopes": [], "workload_identity_edges": [], "paths": [],
+                    "note": "this hub has no scope store"}
+        partitions = {ws: part for ws, part in partitions.items() if part}
+        scanned = sorted(uid for part in partitions.values() for uid in part)
+        joinable = [part for _ws, part in sorted(partitions.items(), key=lambda kv: str(kv[0]))
+                    if len(part) >= 2]
+        if not joinable:
+            return {"scopes": scanned, "workload_identity_edges": [], "paths": [],
+                    "note": "a cross-cloud picture needs at least two scanned non-AWS scopes "
+                            "in one workspace"}
+        from engine import cnapp_join
+        edges, paths, truncated, complete = [], [], [], True
+        for part in joinable:
+            res = cnapp_join.analyze(part)
+            edges += [{"service_account": e.service_account,
+                       "managed_identity": e.managed_identity, "issuer": e.issuer,
+                       "subject": e.subject, "fic_name": e.fic_name} for e in res.wi_edges]
+            paths += res.paths
+            complete = complete and res.coverage["complete"]
+            truncated += res.coverage["truncated"]
+        return {
+            "scopes": scanned,
+            "workload_identity_edges": edges,
+            **capped([p.to_dict() for p in cnapp_estate.total_order(paths)],
+                     cnapp_correlate.TOP_N, "paths"),
+            "coverage": {"complete": complete, **capped(truncated, 20, "truncated")},
             "note": "",
         }
 

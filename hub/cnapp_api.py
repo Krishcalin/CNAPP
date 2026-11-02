@@ -643,6 +643,12 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
         # cross-account attack paths over the unioned estate graph (read-only).
         return service.org_attack_paths(workspace_id=scope.workspace_id)
 
+    @app.get("/org/cross-cloud/attack-paths")
+    def org_cross_cloud_attack_paths(scope: Scope = Depends(require("auditor"))):
+        # cross-cloud paths across the workspace's non-AWS scopes: a Kubernetes cluster
+        # into the Azure subscription its workloads federate into (read-only).
+        return service.cross_cloud_attack_paths(workspace_id=scope.workspace_id)
+
     @app.get("/org/external-surface")
     def org_external_surface(scope: Scope = Depends(require("auditor"))):
         # fleet EASM: internet-facing assets + validated exploit paths, every account.

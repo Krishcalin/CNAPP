@@ -188,6 +188,57 @@ class ResourceGraphSource:
                     truncated=truncated)
 
 
+# ── federated identity credentials (Kubernetes slice 3) ───────────────────────
+#: Reading one user-assigned identity's federated credentials needs this action.
+FIC_ACTION = "Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials/read"
+
+
+class FederatedCredentialSource:
+    """``engine/azure_inventory.FederatedCredentialSource`` over azure-mgmt-msi. One
+    ``ManagedServiceIdentityClient`` per subscription, each pinned to the environment's own
+    Resource Manager host and token audience — the SDK must derive the registry's endpoint,
+    or the source is refused, exactly as the Resource Graph client is."""
+
+    def __init__(self, cred, environment: str, *, transport=None):
+        env = _environment(environment)
+        arm = get_arm_endpoints(CLOUDS[environment])
+        host = urlparse(arm["resource_manager"]).hostname
+        if (host,) != env.inventory:
+            raise AzureClientError(
+                f"the SDK derives {host} for {environment}, the registry says "
+                f"{env.inventory}; refusing until engine/cnapp_endpoints is reconciled")
+        self._cred = cred
+        self._base_url = arm["resource_manager"]
+        self._scope = arm["credential_scopes"][0]
+        self._transport = transport
+        self._clients: dict = {}
+
+    def _client(self, subscription_id: str):
+        client = self._clients.get(subscription_id)
+        if client is None:
+            from azure.mgmt.msi import ManagedServiceIdentityClient
+            kwargs = {"transport": self._transport} if self._transport is not None else {}
+            client = self._clients[subscription_id] = ManagedServiceIdentityClient(
+                self._cred, subscription_id, base_url=self._base_url,
+                credential_scopes=[self._scope], retry_total=RETRIES, logging_enable=False,
+                **kwargs)
+        return client
+
+    def list(self, subscription_id: str, resource_group: str, resource_name: str):
+        try:
+            return [{"name": fic.name, "id": fic.id, "issuer": fic.issuer,
+                     "subject": fic.subject, "audiences": list(fic.audiences or [])}
+                    for fic in self._client(subscription_id).federated_identity_credentials.list(
+                        resource_group, resource_name)]
+        except HttpResponseError as e:
+            if e.status_code == 429 or str(getattr(getattr(e, "error", None), "code", "")
+                                           ).lower() in ("ratelimiting", "throttled"):
+                raise ReadThrottled(str(e.status_code)) from None
+            if e.status_code in (401, 403):
+                raise ReadDenied(FIC_ACTION, str(e.status_code)) from None
+            raise
+
+
 # ── Microsoft Graph ──────────────────────────────────────────────────────────
 GRAPH_VERSION = "v1.0"
 #: Graph throttles per application per tenant, far above what a posture read needs; the

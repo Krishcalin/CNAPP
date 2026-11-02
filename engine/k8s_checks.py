@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Mapping, Optional, Set, Tuple
 
 from engine import aws_checkdef as D
-from engine import aws_perm_ledger, k8s_cis
+from engine import aws_perm_ledger, k8s_cis, k8s_kiem
 from engine import k8s_core as C
 from engine.k8s_source import RESOURCES, ClusterInfo, Collection
 
@@ -381,6 +381,52 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
          "The workload shares its boundary with whatever else was created by default.",
          ("Create a namespace for the workload and deploy it there.",
           "Delete the copy in default, and re-scan.")),
+    # Kubernetes slice 3: KIEM — who can become cluster-admin, and which workloads carry
+    # that reach. No single CIS recommendation covers an escalation PATH (the primitives
+    # it is built from are cited by K8S-RBAC-05..11), so these carry the four frameworks
+    # alone, like K8S-RBAC-01 and K8S-PSA-01.
+    _def("K8S-KIEM-01", "K8S-KIEM", "HIGH", None, _LEAST, _RBAC,
+         "kubectl get clusterrolebindings,rolebindings -A -o wide",
+         "A subject outside the Kubernetes system components holds an escalation "
+         "primitive — binding or escalating roles, impersonating identities, creating "
+         "pods, running commands in pods, injecting ephemeral containers, reading "
+         "Secrets, minting service-account tokens, reaching the kubelet API, approving "
+         "certificate requests, writing admission webhooks, or creating host-mounting "
+         "PersistentVolumes. Each is a documented route from a narrow grant to full "
+         "control of the cluster, so the subject is effectively cluster-admin whether or "
+         "not any binding says so, and a token stolen from it is too.",
+         "Whoever holds the subject's credentials can become cluster-admin.",
+         _PRIVILEGE_STEPS),
+    _def("K8S-KIEM-02", "K8S-KIEM", "HIGH", None, _LEAST,
+         _RBAC + ("pods", "serviceaccounts"),
+         "kubectl get pod <POD> -n <NS> -o jsonpath='{.spec.serviceAccountName}'",
+         "A workload pod runs as a service account that can reach cluster-admin, either "
+         "because the account holds it directly or because it holds an escalation "
+         "primitive. The pod mounts that account's token by default, so code execution "
+         "in the pod — through an exploitable service, a supply-chain image or a weak "
+         "secret — inherits the account's reach and takes over the cluster, with no "
+         "further credential needed.",
+         "Compromising the pod becomes control of the whole cluster.",
+         ("Give the workload a service account scoped to what it needs, not one that can "
+          "reach cluster-admin (kubectl set serviceaccount deployment/<NAME> <SA> -n <NS>).",
+          "Remove the escalating grant from the old account, or set "
+          "automountServiceAccountToken: false where the token is not needed.",
+          "Re-scan and confirm the pod no longer runs as an escalating account.")),
+    _def("K8S-WI-01", "K8S-KIEM", "LOW", None, _LEAST, ("serviceaccounts",),
+         "kubectl get serviceaccount <SA> -n <NS> -o "
+         "jsonpath='{.metadata.annotations}'",
+         "A service account is annotated to federate with a cloud identity (Azure "
+         "workload identity). A pod that runs as it can exchange its projected token for "
+         "the cloud identity's credentials, so whatever that identity may do in the "
+         "cloud is reachable from inside the cluster. The annotation alone is only a "
+         "hint; OverWatch confirms the trust from the cloud side and draws the path to "
+         "the cloud identity once the tenant is connected, so this is a relationship to "
+         "review rather than a misconfiguration on its own.",
+         "The pod can obtain the cloud identity's credentials and whatever they grant.",
+         ("Confirm the federated credential on the cloud identity names this cluster's "
+          "issuer and this exact service-account subject, and nothing wider.",
+          "Scope the cloud identity to least privilege, and connect the tenant so "
+          "OverWatch can trace the full path.")),
 )}
 
 D.register(*DEFS.values())
@@ -744,14 +790,22 @@ CHECKS: Dict[str, Callable[[_Ctx], List[Row]]] = {
     "K8S-NET-02": _network(default_deny=True),
     "K8S-SEC-01": _secret_env,
     "K8S-NS-01": _default_namespace,
+    # KIEM (slice 3): read from the identity analysis computed once per scan (ctx.kiem).
+    "K8S-KIEM-01": lambda ctx: ctx.kiem.rows["subject"],
+    "K8S-KIEM-02": lambda ctx: ctx.kiem.rows["pod"],
+    "K8S-WI-01": lambda ctx: ctx.kiem.rows["wi"],
 }
 
 
-def evaluate(col: Collection, cluster: ClusterInfo) -> K8sScan:
+def evaluate(col: Collection, cluster: ClusterInfo, *,
+             issuer: Optional[str] = None) -> K8sScan:
     """Every check over ``col``. A check whose reads did not all complete is NOT
-    EVALUATED, and the coverage ledger names the refused grant where there was one."""
+    EVALUATED, and the coverage ledger names the refused grant where there was one.
+    ``issuer`` is the cluster's OpenID issuer (``k8s_source.oidc_issuer``), carried onto
+    the KIEM graph so the workload-identity join can match it."""
     from engine.k8s_source import cluster_scope_uid
     ctx = _Ctx(col, cluster)
+    ctx.kiem = k8s_kiem.analyze(col, cluster, issuer)
     cov = aws_perm_ledger.CoverageManifest(
         enumerated=sorted(col.items),
         not_enumerable={n: col.denied.get(n, why) for n, why in sorted(col.not_evaluated.items())})
@@ -768,7 +822,7 @@ def evaluate(col: Collection, cluster: ClusterInfo) -> K8sScan:
                 cov.not_evaluated[cid] = why
             results.append(_result("INFO", cid, ctx.cluster_id, f"NOT EVALUATED — {why}"))
             continue
-        if cid.startswith("K8S-RBAC-") and not ctx.get("clusterroles"):
+        if "clusterroles" in READS[cid] and not ctx.get("clusterroles"):
             # Every API server serves its built-in ClusterRoles, so an empty list is not a
             # cluster with no grants: it is a read that saw nothing, and never a PASS.
             results.append(_result("INFO", cid, ctx.cluster_id, "No ClusterRoles were "
@@ -777,4 +831,6 @@ def evaluate(col: Collection, cluster: ClusterInfo) -> K8sScan:
         results += [_result(status, cid, resource, message)
                     for status, resource, message in check(ctx)]
     return K8sScan(account=cluster_scope_uid(cluster.uid), region=cluster.distro,
-                   results=results, _coverage=cov, cluster=cluster, collection=col)
+                   results=results, _coverage=cov, cluster=cluster, collection=col,
+                   graph=ctx.kiem.graph, attack_paths=tuple(ctx.kiem.paths),
+                   choke_points=tuple(ctx.kiem.chokes))
