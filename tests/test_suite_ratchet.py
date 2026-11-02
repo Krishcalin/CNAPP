@@ -124,6 +124,7 @@ FLOORS = {
     "test_azure_iac.py": 8,
     "test_azure_inventory.py": 13,
     "test_azure_onboarding.py": 40,
+    "test_azure_paths_identity.py": 33,
     "test_azure_paths_resource.py": 19,
     "test_azure_plugin.py": 8,
     "test_backend_pg.py": 23,

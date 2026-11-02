@@ -24,7 +24,8 @@ from datetime import datetime
 from typing import Callable, Dict, List, Optional, Tuple
 
 from engine import aws_checkdef as D
-from engine.azure_directory import GLOBAL_ADMIN, GRANTS, DirectorySnapshot
+from engine.azure_directory import (ESCALATING, GLOBAL_ADMIN, GRANTS,  # noqa: F401
+                                    DirectorySnapshot, escalating_grants)
 
 _MFA = {"PCI-DSS": "8.3.1", "HIPAA": "164.312(d)", "SOC2": "CC6.1", "NIST": "IA-2(1)"}
 _PRIVILEGED = {"PCI-DSS": "7.2.2", "HIPAA": "164.308(a)(4)", "SOC2": "CC6.3",
@@ -32,11 +33,6 @@ _PRIVILEGED = {"PCI-DSS": "7.2.2", "HIPAA": "164.308(a)(4)", "SOC2": "CC6.3",
 _ACCOUNTS = {"PCI-DSS": "8.2.4", "HIPAA": "164.308(a)(4)", "SOC2": "CC6.2", "NIST": "AC-2"}
 _ROTATION = {"PCI-DSS": "8.6.3", "HIPAA": "164.312(a)(1)", "SOC2": "CC6.2", "NIST": "IA-5(1)"}
 
-#: Microsoft Graph application permissions that let their holder make itself Global
-#: Administrator: assign a directory role, grant itself any app role, or add a credential
-#: to an application that already holds one of those.
-ESCALATING = ("RoleManagement.ReadWrite.Directory", "AppRoleAssignment.ReadWrite.All",
-              "Application.ReadWrite.All")
 #: authorizationPolicy.guestUserRoleId values, documented by Microsoft.
 GUEST_SAME_AS_MEMBERS = "a0b1b346-4d3e-4e8b-98f8-753987be4970"
 GUEST_LIMITED = ("10dae51f-b6af-4016-8d66-8c2a99b929b3", "2af84b1e-32c8-42b7-82bc-daa82404023b")
@@ -268,17 +264,23 @@ def _parse(ts) -> Optional[datetime]:
         return None
 
 
+def long_lived_secrets(app) -> List[Tuple[dict, int]]:
+    """Each client secret on an app registration valid for more than MAX_SECRET_DAYS, with
+    its validity in days (AZ-ENT-07, and a takeover route of path #3)."""
+    out = []
+    for cred in app.get("passwordCredentials") or []:
+        start, end = _parse(cred.get("startDateTime")), _parse(cred.get("endDateTime"))
+        if start and end and (end - start).days > MAX_SECRET_DAYS:
+            out.append((cred, (end - start).days))
+    return out
+
+
 def _secrets(snap, tenant) -> List[_Row]:
     apps = snap.rows.get("applications", [])
-    out = []
-    for app in apps:
-        for cred in app.get("passwordCredentials") or []:
-            start, end = _parse(cred.get("startDateTime")), _parse(cred.get("endDateTime"))
-            if start and end and (end - start).days > MAX_SECRET_DAYS:
-                out.append(("FAIL", app.get("appId") or app.get("id", "?"),
-                            f"Client secret '{cred.get('displayName') or cred.get('keyId')}' "
-                            f"on {app.get('displayName', '?')} is valid for "
-                            f"{(end - start).days} days"))
+    out = [("FAIL", app.get("appId") or app.get("id", "?"),
+            f"Client secret '{cred.get('displayName') or cred.get('keyId')}' "
+            f"on {app.get('displayName', '?')} is valid for {days} days")
+           for app in apps for cred, days in long_lived_secrets(app)]
     if out:
         return out
     if not apps:
@@ -288,14 +290,10 @@ def _secrets(snap, tenant) -> List[_Row]:
 
 
 def _escalating(snap, tenant) -> List[_Row]:
-    roles = {r.get("id"): r.get("value") for r in (_one(snap, "graph_sp").get("appRoles") or [])}
-    out = []
-    for g in snap.rows.get(GRANTS, []):
-        perm = roles.get(g.get("appRoleId"))
-        if perm in ESCALATING and str(g.get("principalType") or "") == "ServicePrincipal":
-            out.append(("FAIL", g.get("principalId", "?"),
-                        f"Service principal {g.get('principalDisplayName', '?')} holds "
-                        f"{perm}, which can make it Global Administrator"))
+    out = [("FAIL", g.get("principalId", "?"),
+            f"Service principal {g.get('principalDisplayName', '?')} holds "
+            f"{g['permission']}, which can make it Global Administrator")
+           for g in escalating_grants(snap)]
     return out or [("PASS", tenant, "No service principal holds a Graph permission that "
                                     "can make it Global Administrator")]
 

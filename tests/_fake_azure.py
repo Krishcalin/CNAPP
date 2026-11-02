@@ -284,14 +284,35 @@ TENANT = "0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
 _BY_PATH = {q.path: name for name, q in _D.QUERIES.items()}
 
 
+def _graph_read(path, params):
+    """(query name, object key) for a Graph path. A per-object read's rows are scripted as
+    ``estate[name][key]``: ``app_federated_credentials`` keyed by application id, ``owners``
+    by ``"<servicePrincipal|application>:<id>"``."""
+    if path == "/servicePrincipals":
+        return ("graph_sp" if "$filter" in (params or {}) else "service_principals"), None
+    parts = path.strip("/").split("/")
+    if len(parts) == 3 and parts[0] == "servicePrincipals" and parts[2] == "appRoleAssignedTo":
+        return _D.GRANTS, None
+    if len(parts) == 3 and parts[0] == "applications" \
+            and parts[2] == "federatedIdentityCredentials":
+        return _D.APP_FICS, parts[1]
+    if len(parts) == 3 and parts[2] == "owners" \
+            and parts[0] in ("servicePrincipals", "applications"):
+        return _D.OWNERS, f"{parts[0][:-1]}:{parts[1]}"
+    return _BY_PATH.get(path), None
+
+
 class FakeGraph:
     """``engine/azure_directory.GraphSource`` from a scripted directory: query name ->
-    rows (a one-element list for the single-object policies). Only the paths the module
-    asks for are known; ``unavailable`` names reads the tenant's licence does not cover."""
+    rows (a one-element list for the single-object policies; a dict by object key for the
+    per-object reads). Only the paths the module asks for are known; ``unavailable`` names
+    reads the tenant's licence does not cover. ``deny`` takes a name, or ``name:key`` to
+    refuse one object's read."""
 
     def __init__(self, estate=None, *, deny=(), deny_all=False, unavailable=(),
                  throttle=(), page_size=0):
-        self.estate = {k: list(v) for k, v in (estate or {}).items()}
+        self.estate = {k: dict(v) if isinstance(v, dict) else list(v)
+                       for k, v in (estate or {}).items()}
         self.deny, self.deny_all = set(deny), deny_all
         self.unavailable, self.throttle = set(unavailable), set(throttle)
         self.page_size = page_size
@@ -300,24 +321,23 @@ class FakeGraph:
 
     def get(self, path, params=None, next_link=None, single=False):
         if next_link:
-            _, name, start = next_link.split(":")
-            start = int(start)
+            _, name, key, start = next_link.split("|")
+            key, start = key or None, int(start)
         else:
-            name = _BY_PATH.get(path)
-            if name is None and path.startswith("/servicePrincipals/") \
-                    and path.endswith("/appRoleAssignedTo"):
-                name = _D.GRANTS
+            name, key = _graph_read(path, params)
             if name is None:
                 raise AssertionError(f"the fake does not know this Graph path: {path!r}")
             start = 0
         self.calls.append(name)
-        if self.deny_all or name in self.deny:
+        if self.deny_all or name in self.deny or f"{name}:{key}" in self.deny:
             raise ReadDenied("", "Authorization_RequestDenied")
         if name in self.unavailable:
             raise ReadUnavailable("the tenant's licence does not include this (scripted)")
         if name in self.throttle:
             raise ReadThrottled("scripted")
         rows = self.estate.get(name, [])
+        if key is not None:
+            rows = (rows if isinstance(rows, dict) else {}).get(key, [])
         if single:
             return Page(rows=rows[:1] or [{}])
         if not self.page_size or len(rows) <= self.page_size:
@@ -326,7 +346,8 @@ class FakeGraph:
         if start == 0:
             self.split += 1
         return Page(rows=rows[start:end],
-                    next_token=f"fake-next:{name}:{end}" if end < len(rows) else None)
+                    next_token=f"fake-next|{name}|{key or ''}|{end}" if end < len(rows)
+                    else None)
 
 
 def _ga(pid, odata="user", upn=None, name=None):
@@ -337,7 +358,36 @@ def _ga(pid, odata="user", upn=None, name=None):
 
 
 _GRAPH_ROLES = [{"id": "role-rmrw", "value": "RoleManagement.ReadWrite.Directory"},
-                {"id": "role-read", "value": "Directory.Read.All"}]
+                {"id": "role-read", "value": "Directory.Read.All"},
+                {"id": "role-arw", "value": "AppRoleAssignment.ReadWrite.All"}]
+GITHUB = "https://token.actions.githubusercontent.com"
+
+
+def service_principal(pid, app_id, name, *, kind="Application", home=TENANT):
+    return {"id": pid, "appId": app_id, "displayName": name, "servicePrincipalType": kind,
+            "appOwnerOrganizationId": home}
+
+
+def grant(pid, role="role-rmrw", name=None):
+    """An application permission on Microsoft Graph granted to service principal ``pid``."""
+    return {"id": f"g-{pid}-{role}", "appRoleId": role, "principalId": pid,
+            "principalDisplayName": name or pid, "principalType": "ServicePrincipal"}
+
+
+def app_fic(name, subject=None, *, issuer=GITHUB, audiences=(TOKEN_EXCHANGE,),
+            expression=None):
+    """One federated identity credential on an app registration, as Graph lists it; with
+    ``expression``, a flexible credential (claimsMatchingExpression, no subject)."""
+    f = {"id": f"fic-{name}", "name": name, "issuer": issuer, "subject": subject,
+         "audiences": list(audiences)}
+    if expression is not None:
+        f["claimsMatchingExpression"] = {"value": expression, "languageVersion": 1}
+    return f
+
+
+def owner(oid, upn=None, *, odata="user", name=None):
+    return {"@odata.type": f"#microsoft.graph.{odata}", "id": oid,
+            "displayName": name or oid, "userPrincipalName": upn}
 
 
 def entra_estate():
@@ -370,6 +420,12 @@ def entra_estate():
                           "isAdmin": True, "isMfaRegistered": False},
                          {"id": "u-user", "userPrincipalName": "user@contoso.com",
                           "isAdmin": False, "isMfaRegistered": False}],
+        # Azure paths #3 and #6: ci-deployer's application (legacy-sync) is owned by an
+        # ordinary user and trusts GitHub pull-request workflows.
+        "service_principals": [service_principal("sp-ci", "appid-1", "ci-deployer"),
+                               service_principal("sp-reader", "appid-2", "reader")],
+        _D.APP_FICS: {"app-1": [app_fic("pr", "repo:contoso/deploy:pull_request")]},
+        _D.OWNERS: {"application:app-1": [owner("dev-1", "dev@contoso.com")]},
     }
 
 
@@ -385,4 +441,5 @@ def good_entra_estate():
     e["applications"][0]["passwordCredentials"][0]["endDateTime"] = "2025-06-01T00:00:00Z"
     e[_D.GRANTS] = [e[_D.GRANTS][1]]
     e["registration"][0]["isMfaRegistered"] = True
+    e[_D.APP_FICS] = {"app-1": [app_fic("main", "repo:contoso/deploy:ref:refs/heads/main")]}
     return e

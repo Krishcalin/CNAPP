@@ -239,6 +239,14 @@ Azure China and Alibaba China come only on customer demand.
     Reader none) else UNDETERMINED -> WARN. #2/#4 are reachability findings (data terminals the engine
     will not score without a CVE); #1/#7 go through the engine. New kinds AzureStorageAccount /
     AzureKeyVault (crown by prop). Tests: `tests/test_azure_paths_resource.py`.
+  - **Azure paths, identity plane:** done, on branch `feat/phase1-azure-entra-paths`.
+    AZ-PATH-03 (a service principal with an escalating Graph permission -> Global Admin ->
+    elevated access, controlled through an exposed workload, a long-lived secret or a
+    non-admin owner) and AZ-PATH-06 (a federated credential admitting `pull_request` or a
+    claims-matching expression, on an identity that reaches Owner). Only where the directory
+    is read (root scope). `engine/azure_directory.py` adds the service-principal listing and
+    per-object reads (app federated credentials, owners). Tests:
+    `tests/test_azure_paths_identity.py`.
 - **Next:** see the roadmap's Phase 1 table.
 - **Decision #4 (D16):** one hub serves commercial, US Gov and China tenants. Sovereignty is per
   connection, so never build a client, cache a token or read an SDK default in a way that assumes the

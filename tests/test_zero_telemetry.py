@@ -294,6 +294,12 @@ _XML_NAMESPACES = (
     "http://www.w3.org/1999/xhtml",
     "http://www.w3.org/XML/1998/namespace",
 )
+#: OpenID issuer URLs are IDENTIFIERS too: a federated credential names its issuer, and the
+#: scanner compares that string; it never fetches the issuer's discovery document. Matched
+#: on the full URI for the same reason as the namespaces above.
+_ISSUER_IDENTIFIERS = (
+    "https://token.actions.githubusercontent.com",   # azure_federation.unreviewed (path #6)
+)
 
 
 def test_no_hardcoded_foreign_egress_host():
@@ -301,7 +307,7 @@ def test_no_hardcoded_foreign_egress_host():
     for f in _app_modules():
         src = _src(f)
         for m in re.finditer(r"https?://([A-Za-z0-9._\-]+)[^\s\"'<>)]*", src):
-            if m.group(0).rstrip("\"'") in _XML_NAMESPACES:
+            if m.group(0).rstrip("\"'") in _XML_NAMESPACES + _ISSUER_IDENTIFIERS:
                 continue
             found.setdefault(m.group(1), os.path.basename(f))
     foreign = {h: v for h, v in found.items() if not _host_ok(h)}

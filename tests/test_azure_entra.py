@@ -42,14 +42,16 @@ def test_every_page_is_followed():
     assert whole.rows == paged.rows and not paged.gaps and paged.calls > whole.calls
 
 
-@pytest.mark.parametrize("mode, read, says", [
-    ({"deny": {"applications"}}, "applications", "refused"),
-    ({"throttle": {"role_assignments"}}, "role_assignments", "throttled"),
-    ({"unavailable": {"conditional_access"}}, "conditional_access", "licence"),
+@pytest.mark.parametrize("mode, read, says, needs_it", [
+    ({"deny": {"applications"}}, "applications", "refused", {G.APP_FICS, G.OWNERS}),
+    ({"throttle": {"role_assignments"}}, "role_assignments", "throttled", set()),
+    ({"unavailable": {"conditional_access"}}, "conditional_access", "licence", set()),
 ])
-def test_an_incomplete_read_is_a_gap_and_costs_only_itself(mode, read, says):
+def test_an_incomplete_read_is_a_gap_and_costs_only_itself(mode, read, says, needs_it):
+    """...and the per-object reads that need it, which say so rather than read nothing."""
     snap = _snap(**mode)
-    assert set(snap.gaps) == {read} and says in snap.gaps[read]
+    assert set(snap.gaps) == {read} | needs_it and says in snap.gaps[read]
+    assert all(n not in snap.denied for n in needs_it)
     assert (read in snap.denied) == ("deny" in mode)
     if "deny" in mode:
         assert snap.denied[read] == G.QUERIES[read].permission

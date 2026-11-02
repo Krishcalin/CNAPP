@@ -38,7 +38,7 @@ class AzureHarness:
         # Every Resource Graph query is a read (Microsoft.ResourceGraph/resources/read), and
         # every Graph call here is a GET under a .Read. permission.
         if call.startswith("graph:"):
-            return call[6:] in azure_directory.QUERIES or call[6:] == azure_directory.GRANTS
+            return call[6:] in azure_directory.READS
         return call == "subscriptions" or call in azure_inventory.QUERIES
 
 

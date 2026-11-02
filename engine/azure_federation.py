@@ -104,3 +104,25 @@ def match(trust: Trust, cluster_issuer: Optional[str], sa_subject: Optional[str]
     if not cluster_issuer or not sa_subject:
         return False
     return _low(trust.issuer) == _low(cluster_issuer) and trust.subject == sa_subject
+
+
+#: GitHub Actions' OpenID issuer; an enterprise with its own issuer appends its slug.
+GITHUB_ISSUER = "https://token.actions.githubusercontent.com"
+
+
+def unreviewed(fic: Mapping) -> Optional[str]:
+    """Why a federated credential admits a token minted for code nobody has reviewed yet,
+    or None (§6.1 path #6). Two shapes: GitHub Actions' ``pull_request`` subject, which a
+    workflow run for a pull request carries before its changes are reviewed; and a
+    flexible credential (``claimsMatchingExpression``), whose one pattern can admit many
+    repositories, branches or workflows. Only a token-exchange audience counts."""
+    if not {str(a) for a in (fic.get("audiences") or [])} & TOKEN_EXCHANGE_AUDIENCES:
+        return None
+    expr = fic.get("claimsMatchingExpression")
+    if isinstance(expr, Mapping) and str(expr.get("value") or "").strip():
+        return "a claims-matching expression instead of one exact subject"
+    issuer = _low(fic.get("issuer")).rstrip("/")
+    github = issuer == GITHUB_ISSUER or issuer.startswith(GITHUB_ISSUER + "/")
+    if github and str(fic.get("subject") or "").endswith(":pull_request"):
+        return "GitHub Actions' pull_request subject"
+    return None
