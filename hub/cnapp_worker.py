@@ -187,6 +187,7 @@ def run_scan_job(svc, job: dict, *, spec: ScanSpec = None) -> dict:
         prev_payload = svc.results.get_latest(account_id) if getattr(svc, "state", None) else None
         payload = serialize_scanner(sc)
         svc.results.put(account_id, payload)
+        _request_estate(svc, account_id)
         findings = payload.get("summary", {}).get("FAIL", 0)
     except (KeyboardInterrupt, SystemExit):
         raise
@@ -292,6 +293,18 @@ def _lease(beat: Callable[[], object], every: Optional[float] = None):
         t.join(timeout=5)
 
 
+def _request_estate(svc, key: str) -> None:
+    """A scope's graph was just stored: ask for its workspace's estate to be recomputed.
+    This only WARMS the materialised estate (a request computes a cold one itself), so a
+    failure here must never fail the scan that has already been stored."""
+    try:
+        svc.request_estate(key)
+    except (KeyboardInterrupt, SystemExit):
+        raise
+    except Exception:                                 # noqa: BLE001
+        pass
+
+
 def run_scope_job(svc, job: dict) -> dict:
     """Scan one non-AWS scope through its provider plugin and record the outcome on the
     job and on the connection. Returns the terminal job record. Like ``run_scan_job``, an
@@ -342,6 +355,7 @@ def run_scope_job(svc, job: dict) -> dict:
         sc = plugin.scan(session, cnapp_provider.ScanRequest(scope_uid=scope_uid))
         payload = serialize_scanner(sc)
         svc.results.put(scope_uid, payload)
+        _request_estate(svc, scope_uid)
     except (KeyboardInterrupt, SystemExit):
         raise
     except Exception as e:                            # noqa: BLE001
@@ -387,9 +401,14 @@ def scheduler_tick(svc, *, spec: ScanSpec = None, limit: int = 100) -> dict:
     failed scan, so its account is no longer blocked and is scheduled again once the
     usual retry backoff for a failed scan has passed."""
     reaped = svc.reap_stale_jobs()
+    reaped_estates = svc.estate_store.reap(svc.clock())
     enqueued = svc.schedule_due_scans()
     ran = drain_once(svc, spec=spec, limit=limit)
-    return {"reaped": reaped, "enqueued": enqueued, "ran": ran}
+    # After the scans: recompute the estates they changed, under a lease each, so the
+    # estate pages find them warm (hub/cnapp_estate).
+    estates = svc.run_estate_jobs(lease=_lease)
+    return {"reaped": reaped, "reaped_estates": reaped_estates, "enqueued": enqueued,
+            "ran": ran, "estates": estates}
 
 
 def meter_marketplace_usage(svc, *, now_epoch: Optional[int] = None,

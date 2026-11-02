@@ -146,7 +146,7 @@ All are owner-authored and MIT or Apache-2.0, so all are GPL-3.0-compatible. The
 ### 4.1 Layout, dependency rule, guards
 
 ```
-store/      + v27 cloud_connections/scopes/scope_closure/workspace_scopes, v28 graph rows
+store/      + v27 cloud_connections/scopes/scope_closure/workspace_scopes, v30 graph rows
 engine/     AWS provider-zero (unchanged) + neutral core:
             cnapp_ref, cnapp_kinds, cnapp_scope, cnapp_provider, cnapp_finding,
             cnapp_access, cnapp_exposure, cnapp_correlate, cnapp_crosstarget,
@@ -293,7 +293,7 @@ The legacy maps, including `aws_perm_ledger.REQUIREMENTS`, are generated from th
 
 **Expected size.** A large estate (≈1.5k accounts, 600 subscriptions, 1.2k projects, 400 clusters) is about 10⁶–10⁷ nodes and 10⁷–10⁸ edges.
 
-**What breaks first.** Today the hub unions every stored `graph_full` blob on each request (`cnapp_service.py:1131-1144`). That won't survive even one large Entra tenant.
+**What breaks first.** Today the hub unions every stored `graph_full` blob on each request (`cnapp_service.py:1131-1144`). That won't survive even one large Entra tenant. *(Addressed by Platform slice 1: graph rows, a materialised estate per workspace, and the search run per connected component; see Phase 1.)*
 
 **Shrink the graph before choosing a store:**
 - Keep per-CVE edges as table rows, and put a max-exploitability summary on each node.
@@ -525,13 +525,13 @@ Carried forward to K8s P0, because pagination would break every recorded fixture
 
 **Platform (14 ew):**
 - **Deferred from the foundation (slices 5 and 6):** each provider's SDK client factory and rate limiter, arriving with its first collector; the snapshot recorder, at that factory seam; the secret backend for the cloud the hub runs in, and the hub-identity token broker; the side-scan acquisition contract, with the first disk side-scan that has a production caller; and an exact choke cut in `cnapp_correlate`, once the estate view uses one (see the slice 6 notes).
-- **v28 graph rows and the estate path job**, with a performance budget on a 1M-node synthetic estate. Moved forward from Phase 2, because Azure GA depends on them.
+- **Graph rows (schema v30) and the estate path job**, with a performance budget on a 1M-node synthetic estate. Moved forward from Phase 2, because Azure GA depends on them.
 - **Multi-cloud console v1:** provider facet, Cloud Connections, per-provider wizard. The AWS fixtures stay byte-identical.
 - **Compliance, first half:** register CIS Azure; widen the NIST universe with IA-8, AC-20 and CA-3, using source-verified edges.
 
 **Gate (Azure GA):**
 - In the synthetic estate, all eight Azure toxic paths (#5 included) are found, with zero unplanted paths.
-- The 1M-node budget is met.
+- The 1M-node budget is met. *(Met: 1.01M nodes in 71 s and 1.8 GB, budget 180 s and 3 GB; Platform slice 1.)*
 - An adversarial false-positive/false-negative hunt has run, and its defects are fixed.
 - `validate_live` has run against an owned, deliberately vulnerable Azure sandbox.
 - The egress replay is clean.
@@ -548,7 +548,7 @@ Carried forward to K8s P0, because pagination would break every recorded fixture
 | K8s 1 | `k8s_core` / `k8s_source`: tri-state reads, a coverage ledger, pagination, cluster-UID ids | Done (below) |
 | K8s 2 | The generic connector, the KSPM port and the CIS Kubernetes crosswalk (edition 2.0; see below) | Done (below) |
 | K8s 3 | KIEM primitives, the AKS adapter and the Azure Workload Identity matcher | Done in part (below) |
-| Platform | v28 graph rows and the estate path job; console v1; compliance, first half | |
+| Platform | Graph rows (v30) and the estate path job; console v1; compliance, first half | Graph rows and the estate job done (below) |
 
 **Progress: Azure slice 1** (branch `feat/phase1-azure-1`).
 
@@ -630,6 +630,18 @@ Carried forward to K8s P0, because pagination would break every recorded fixture
 - **A pod carries an account's reach only if it holds the account's token**, read from its spec (`k8s_kiem.pod_tokens`). With automount off and no projected token it carries nothing, so it is neither a finding nor a path. A projected token with the API server's audience reaches the API; one with an explicit audience (the workload-identity webhook injects `api://AzureADTokenExchange`) reaches only what accepts that audience. In the join, a pod whose token the federated credential does not accept keeps a CONDITIONED path: the trust is real, but that foothold needs one more step. Residual: when one account's pods differ (some project the exchange token, some do not), the condition is per pod, so it is exact; when one account federates to several identities with different audiences, a pod that matches any of them is treated as matching all.
 - **Never across workspaces, structurally.** A call that names no workspace lists every tenant's scopes, so the hub partitions the graphs by each scope's own workspace and joins each partition on its own; it does not rely on the caller having scoped the request.
 - **Not yet:** the AKS adapter (connecting an AKS cluster with an Entra token and the CA from ARM) — it cannot be verified without a tenant, so it is deliberately left for when one exists; node identity through `spec.providerID` and the kubelet identity, which needs a `nodes` read and the IMDS egress question; IRSA and EKS Pod Identity on the generic connector (the EKS scanner still owns those, `aws_live_scanner`); and GKE, OKE and Alibaba RRSA matchers.
+
+**Progress: Platform slice 1** (branch `feat/phase1-platform-estate`, built on Kubernetes slice 3). Graph rows and the estate path job.
+
+- **What the one-call search was losing.** `cnapp_correlate.enumerate_paths` searches under two budgets (250,000 edge expansions, 4,000 materialised paths) and, when one runs out, stops and returns what it has, with nothing in its return value to say so. Over an estate it runs out, because every exposed workload hangs off the one `internet` node. Measured on the synthetic estate: at ~220k nodes one call took 58.6 s and found 6,841 of 25,564 planted paths, silently. That is how `/org/attack-paths` behaved on a large estate.
+- **Per connected component** (`engine/cnapp_estate.py`, §4.8): paths never cross components of the path-edge graph, so each is searched with the whole budget to itself. The `internet` hub is cut out before the components are formed (or it joins everything into one) and put back into each component it enters, with the annotation edges scoring reads (a workload's vulnerabilities, an image's behind `RUNS_IMAGE`). Where no budget runs out, the result equals the one-call result exactly (every path, score, severity and condition flag, across 40 seeds). A component whose own search still runs out is reported by size and budget, and the views carry `coverage.complete`; nothing truncated reads as whole. Ties are broken by the node sequence, so the answer does not depend on component order.
+- **Two caps that crowded out cross-account paths.** The view took the top 200 of ALL paths and only then kept the cross-account ones, and the per-pair cap (25 routes per entry and terminal) counted single-account paths too; either could drop every cross-account path into a busy account. The filter now runs inside the search (`enumerate_paths(keep=...)`), before a path is recorded, and the 200-path cap is declared (`paths_total`, `paths_truncated`).
+- **Graph rows** (schema v30 `graph_scopes`, `graph_nodes`, `graph_edges`; `hub/cnapp_estate.GraphRows`). `BackendResultStore.put` writes a scan's graph as rows in the same transaction as its payload, and only when it changed (a digest), so its version moves exactly then. The estate is read from the rows, not by parsing whole payloads. A hub upgraded from v29 (payloads, no rows), and a payload written into `scan_results` without the store (the demo seeder), are detected by comparing each payload's `updated_at` with its rows' and rebuilt from the payload on the next read, so neither reads as unscanned or as an older scan.
+- **The materialised estate** (`estate_results`, `PlatformService.estate`). One row per workspace holds both views and the FINGERPRINT of the graph versions they were computed from. A request whose fingerprint matches is served from it; one that does not is recomputed and stored, so a cached estate is never served stale. `/org/attack-paths` and `/org/cross-cloud/attack-paths` read it, with `computed_at`.
+- **The estate job** (`estate_jobs`). Storing a scan requests its workspace's estate (best effort: a failure there never fails the scan); the scheduler tick recomputes requested estates after the scan queues, under a lease the reaper enforces, so the pages normally find them warm. One row per workspace coalesces: a scan landing mid-run makes the job run once more when it finishes, not once per scan. `FOR UPDATE SKIP LOCKED` on Postgres (raced with six claimers on the local stack), a compare-and-set on SQLite.
+- **The 1M-node budget, met** (`tests/test_estate_scale.py`, opt-in `CNAPP_PERF=1`): 1,011,710 nodes, 1,103,409 edges and 1,500 accounts, stored through `BackendResultStore`, then the estate computed from the rows in a fresh process, as the worker runs it: **71 s and 1,821 MB peak**, every one of the 15,446 planted cross-account paths found and nothing else, the search complete. The budget is 180 s and 3 GB. The first run took 3,158 s: each component re-scanned the internet node's whole edge list to find its own few edges. They are bucketed once now, and a test fails if the estate's hub is read more than once.
+- **Caveat on the synthetic estate:** its components are small (each account's paths meet at its own admin). A real estate with many trusts into shared roles forms larger components, which is exactly why a component's own budget exhaustion is reported rather than assumed away.
+- **Not yet:** Postgres partitioning and JSONB properties (rows are written and read whole per scope today; they pay off when queries filter on properties, as estate-wide WQL will); dropping `graph_full` from the payload, which the per-account screens still read; the console showing `coverage` and `computed_at`; and an UNSCOPED AWS estate call still unions every active account, as it did before (the API always names a workspace; the demo seeder does not). Partitioning that by workspace, as the cross-cloud view does, has to decide what an account bound to no workspace belongs to.
 
 ### Phase 2 · GCP + cross-cloud (≈64 ew, months 8–12)
 
@@ -1210,7 +1222,7 @@ D11–D13 are already **taken**, and this plan does not reopen them. The one exc
 
 1. **The "port AWS properly" trap.** The section-order dependency and 125 importing test files make a full port slow and risky. Mitigation: provider zero plus differential tests.
 2. **The guards go blind.** Without the F5 guard extension, every read-only and no-probing ratchet passes over new code without inspecting it. Mitigation: F5 must land before the first provider module, and a mutating stub must fail it.
-3. **Memory blow-up** from the identity plane and CVE fan-out. Mitigation: shrink the graph, add the v28 graph rows, and hold the 1M-node budget as a gate for Azure GA.
+3. **Memory blow-up** from the identity plane and CVE fan-out. Mitigation: shrink the graph, add the graph rows (v30), and hold the 1M-node budget as a gate for Azure GA.
 4. **Never-false-clean across five clouds.** Mitigation: preflight, a coverage ledger and the conformance suite are mandatory, and NOT_ESTABLISHED applies to every AWS-only module (§6.6).
 5. **Effective-permission fidelity will vary by cloud**, and three of the evaluators are XL. Mitigation: the conformance kit forces an honest CONDITIONED.
 6. **Egress creep through SDKs**, which the owner chose (D15). Mitigation:

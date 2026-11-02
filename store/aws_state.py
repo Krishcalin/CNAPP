@@ -35,7 +35,7 @@ from collections import namedtuple
 from datetime import datetime, timezone
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
-SCHEMA_VERSION = 29  # v29: consent_requests (Azure onboarding's state nonces)
+SCHEMA_VERSION = 30  # v30: graph rows + the materialised estate (Platform slice)
 KEY_VERSION = 1
 
 # Caller-injected scan timestamp (one per run). epoch = arithmetic column,
@@ -291,6 +291,39 @@ CREATE TABLE IF NOT EXISTS consent_requests(
   created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
   used_at INTEGER, connection_id TEXT);
 CREATE INDEX IF NOT EXISTS ix_consent_ws ON consent_requests(workspace_id);
+
+-- v30: every scope's graph as rows (hub/cnapp_estate.py), so the estate is read without
+-- parsing whole scan payloads. A scope's rows are replaced whole when its graph changes;
+-- `version` moves only then (`digest` says whether it did), and a materialised estate
+-- records the versions it was computed from. scope_uid is an AWS account id or a
+-- cnapp_ref scope uid, so there is no foreign key: AWS accounts are not in `scopes`.
+CREATE TABLE IF NOT EXISTS graph_scopes(
+  scope_uid TEXT PRIMARY KEY,
+  version INTEGER NOT NULL, digest TEXT NOT NULL,
+  node_count INTEGER NOT NULL, edge_count INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS graph_nodes(
+  scope_uid TEXT NOT NULL, node_id TEXT NOT NULL, kind TEXT NOT NULL,
+  props_json TEXT NOT NULL DEFAULT '{}',
+  PRIMARY KEY(scope_uid, node_id));
+CREATE TABLE IF NOT EXISTS graph_edges(
+  scope_uid TEXT NOT NULL, src TEXT NOT NULL, dst TEXT NOT NULL, kind TEXT NOT NULL,
+  props_json TEXT NOT NULL DEFAULT '{}',
+  PRIMARY KEY(scope_uid, src, dst, kind));
+
+-- v30: the materialised estate, one row per workspace ('*' on a single-tenant hub), and
+-- the job that recomputes it. The job row coalesces: a scan that lands while the job
+-- runs bumps requested_seq past claimed_seq, so the job runs once more when it finishes
+-- instead of once per scan.
+CREATE TABLE IF NOT EXISTS estate_results(
+  workspace_id TEXT PRIMARY KEY,
+  fingerprint TEXT NOT NULL, computed_at INTEGER NOT NULL, payload_json TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS estate_jobs(
+  workspace_id TEXT PRIMARY KEY,
+  status TEXT NOT NULL DEFAULT 'queued' CHECK(status IN ('queued','running','done','error')),
+  requested_seq INTEGER NOT NULL DEFAULT 1, claimed_seq INTEGER NOT NULL DEFAULT 0,
+  requested_at INTEGER NOT NULL, started_at INTEGER, heartbeat_at INTEGER,
+  finished_at INTEGER, error TEXT);
+CREATE INDEX IF NOT EXISTS ix_estate_job_status ON estate_jobs(status);
 
 CREATE TABLE IF NOT EXISTS mcp_surface(
   account TEXT NOT NULL, gateway_arn TEXT NOT NULL, gateway_name TEXT,

@@ -28,7 +28,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Dict, List, Mapping, Tuple
 
-from engine import aws_deepplane, azure_federation, cnapp_correlate as C, cnapp_kinds
+from engine import (aws_deepplane, azure_federation, cnapp_correlate as C, cnapp_estate,
+                    cnapp_kinds)
 from engine.aws_graph import SecurityGraph
 
 
@@ -121,9 +122,8 @@ def _admin_terminals(g: SecurityGraph) -> List[str]:
            [n["id"] for n in g.nodes("KubeAdminCapability")]
 
 
-def _spans_providers(g: SecurityGraph, path) -> bool:
-    provs = {cnapp_kinds.kind_info((g.node(n) or {}).get("kind")).provider
-             for n in path.nodes}
+def _spans_providers(g: SecurityGraph, nodes) -> bool:
+    provs = {cnapp_kinds.kind_info((g.node(n) or {}).get("kind")).provider for n in nodes}
     return len(provs - {"shared"}) > 1
 
 
@@ -133,6 +133,8 @@ class CrossScopeAnalysis:
     wi_edges: List[WorkloadIdentityEdge]
     paths: List                       # only the paths that span more than one provider
     scopes: List[str]
+    #: what the search could not finish (``cnapp_estate.EstatePaths.coverage``)
+    coverage: dict = None
 
 
 def analyze(graphs: Mapping[str, dict]) -> CrossScopeAnalysis:
@@ -140,16 +142,18 @@ def analyze(graphs: Mapping[str, dict]) -> CrossScopeAnalysis:
     cross from one cloud into another (a cluster foothold reaching an Azure subscription's
     Owner). A pod is a possible foothold, so pods join ``internet`` as sources; the
     admin terminals are every subscription's and every cluster's. Only cross-provider
-    paths are returned — single-scope paths are already on each scope's own screen."""
+    paths are returned — single-scope paths are already on each scope's own screen.
+    The search runs one connected component at a time (``engine/cnapp_estate``), so a
+    large estate is searched whole rather than cut off by one call's budget."""
     g, wi_edges = build_cross_scope_graph(graphs)
     vocab = C.vocabulary(_providers_in(g))
     admins = _admin_terminals(g)
     crowns = frozenset(C.crown_nodes(g)) - set(admins)
     sources = {"internet"} | {n["id"] for n in g.nodes("KubePod")}
-    paths = C.enumerate_paths(
-        g, sources, set(admins), crowns,
+    res = cnapp_estate.enumerate_estate(
+        g, sources, admins, crowns,
         lambda e: not e["props"].get("conditioned") and not e["props"].get("has_condition"),
-        aws_deepplane.is_exploitable, lambda n: False, vocab=vocab)
-    cross = [p for p in paths if _spans_providers(g, p)]
-    return CrossScopeAnalysis(graph=g, wi_edges=wi_edges, paths=cross,
-                              scopes=sorted(graphs))
+        aws_deepplane.is_exploitable, lambda n: False, vocab=vocab,
+        keep=lambda nodes: _spans_providers(g, nodes))
+    return CrossScopeAnalysis(graph=g, wi_edges=wi_edges, paths=res.paths,
+                              scopes=sorted(graphs), coverage=res.coverage())

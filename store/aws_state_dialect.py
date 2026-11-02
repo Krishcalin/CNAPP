@@ -628,6 +628,29 @@ POSTGRES_DDL: List[str] = [
        created_at BIGINT NOT NULL, expires_at BIGINT NOT NULL,
        used_at BIGINT, connection_id TEXT)""",
     """CREATE INDEX IF NOT EXISTS ix_consent_ws ON consent_requests(workspace_id)""",
+    # v30: graph rows and the materialised estate (hub/cnapp_estate.py).
+    """CREATE TABLE IF NOT EXISTS graph_scopes(
+       scope_uid TEXT PRIMARY KEY,
+       version BIGINT NOT NULL, digest TEXT NOT NULL,
+       node_count INTEGER NOT NULL, edge_count INTEGER NOT NULL, updated_at BIGINT NOT NULL)""",
+    """CREATE TABLE IF NOT EXISTS graph_nodes(
+       scope_uid TEXT NOT NULL, node_id TEXT NOT NULL, kind TEXT NOT NULL,
+       props_json TEXT NOT NULL DEFAULT '{}',
+       PRIMARY KEY(scope_uid, node_id))""",
+    """CREATE TABLE IF NOT EXISTS graph_edges(
+       scope_uid TEXT NOT NULL, src TEXT NOT NULL, dst TEXT NOT NULL, kind TEXT NOT NULL,
+       props_json TEXT NOT NULL DEFAULT '{}',
+       PRIMARY KEY(scope_uid, src, dst, kind))""",
+    """CREATE TABLE IF NOT EXISTS estate_results(
+       workspace_id TEXT PRIMARY KEY,
+       fingerprint TEXT NOT NULL, computed_at BIGINT NOT NULL, payload_json TEXT NOT NULL)""",
+    """CREATE TABLE IF NOT EXISTS estate_jobs(
+       workspace_id TEXT PRIMARY KEY,
+       status TEXT NOT NULL DEFAULT 'queued' CHECK(status IN ('queued','running','done','error')),
+       requested_seq BIGINT NOT NULL DEFAULT 1, claimed_seq BIGINT NOT NULL DEFAULT 0,
+       requested_at BIGINT NOT NULL, started_at BIGINT, heartbeat_at BIGINT,
+       finished_at BIGINT, error TEXT)""",
+    """CREATE INDEX IF NOT EXISTS ix_estate_job_status ON estate_jobs(status)""",
 ]
 
 
