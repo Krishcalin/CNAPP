@@ -506,7 +506,7 @@ def evaluate(snap: Snapshot, *, environment: str = "public",
         for rec in records:
             status, message = check(rec)
             results.append(_result(status, cid, rec.id, f"{message} | {rec.name}"))
-    paths = azure_graph.analyze(snap)
+    paths = azure_graph.analyze(snap, directory)
     for cid, why in paths.not_evaluated.items():
         if cid in paths.denied:
             cov.note_denied(cid, paths.denied[cid])

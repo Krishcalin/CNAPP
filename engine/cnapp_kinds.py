@@ -109,6 +109,14 @@ KINDS: Dict[str, KindInfo] = dict([
     _k("AzureManagedIdentity", "azure", "Identity", remediation=(
         "Remove this managed identity's privileged role assignment, or scope it to what "
         "the workload manages (az role assignment delete ...).")),
+    # Entra ID objects on the identity plane (Phase 1, Azure paths #3 and #6).
+    _k("EntraServicePrincipal", "azure", "Identity", remediation=(
+        "Remove the escalating Graph permission or the privileged role assignment from "
+        "this service principal (az ad app permission delete ... / az role assignment "
+        "delete ...).")),
+    _k("EntraUser", "azure", "Identity", remediation=(
+        "Remove this user as an owner of the privileged application or service principal "
+        "(az ad app owner remove ...).")),
     # Azure crown data reached through a control-plane capability, not direct exposure
     # (Phase 1, Azure paths #2 and #4): crowns by the crown_jewel prop, like the AWS
     # VPC-only stores, never a direct public terminal.

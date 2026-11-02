@@ -45,7 +45,7 @@ const BAND_ORDER = [
   'EC2Instance', 'LambdaFunction', 'ECSFargateTask', 'ECSTaskDefinition', 'KubePod',
   'ECRImage', 'ECRRepository', 'SageMakerNotebook', 'BedrockAgent',
   'InstanceProfile', 'KubeServiceAccount', 'KubeUser', 'KubeGroup', 'ServicePrincipal',
-  'IAMUser', 'IAMRole', 'IAMPrincipal',
+  'IAMUser', 'IAMRole', 'IAMPrincipal', 'EntraUser', 'EntraServicePrincipal',
   'Vulnerability', 'CodeWeakness', 'ThreatFinding', 'CdrDetection', 'ToxicFlow',
   'AdminCapability', 'KubeAdminCapability',
   'KMSKey', 'SecretsManagerSecret', 'Secret',

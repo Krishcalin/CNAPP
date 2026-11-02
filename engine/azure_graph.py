@@ -35,8 +35,9 @@ from fnmatch import fnmatchcase
 from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 from engine import aws_checkdef as D
-from engine import (aws_deepplane, azure_federation, cnapp_access as A,
-                    cnapp_correlate as C, cnapp_exposure as X)
+from engine import (aws_deepplane, azure_directory as Dir, azure_entra as E,
+                    azure_federation, cnapp_access as A, cnapp_correlate as C,
+                    cnapp_exposure as X)
 from engine.aws_graph import SecurityGraph
 from engine.azure_inventory import FIC_ACTION, QUERIES, ResourceRecord, Snapshot, normalize
 
@@ -68,12 +69,28 @@ _PATH_INPUTS = {
     "AZ-PATH-02": GRAPH_INPUTS + ("storage",),
     "AZ-PATH-04": GRAPH_INPUTS + ("keyvault",),
     "AZ-PATH-07": GRAPH_INPUTS,
+    "AZ-PATH-03": GRAPH_INPUTS,
+    "AZ-PATH-06": GRAPH_INPUTS + ("managed_identity", "federated_credentials"),
+}
+#: The identity-plane paths (#3, #6) also rest on Entra reads, so they are evaluated only
+#: where the directory is read: a connection's root scope, like the Entra checks.
+_DIR_INPUTS = {
+    "AZ-PATH-03": ("role_assignments", "applications", "graph_sp", Dir.GRANTS,
+                   "service_principals"),
+    "AZ-PATH-06": ("applications", "service_principals", Dir.APP_FICS),
 }
 
 
 def _path_perms(inputs, what):
     return tuple(D.Perm(QUERIES[q].action, f"read the {QUERIES[q].noun} {what}",
                         provider="azure") for q in inputs)
+
+
+def _graph_perms(check, what):
+    perms = sorted({Dir.QUERIES[q].permission if q in Dir.QUERIES else Dir.GRANTS_PERMISSION
+                    for q in _DIR_INPUTS[check]})
+    return tuple(D.Perm(p, f"read the Entra ID objects {what}", provider="azure")
+                 for p in perms)
 
 
 DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
@@ -175,6 +192,50 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
                "is not a route to Owner.",
                "Close the first VM's internet exposure, and re-scan."),
         permissions=_path_perms(_PATH_INPUTS["AZ-PATH-07"], "the run-command path is built from"),
+        provider="azure"),
+    D.CheckDef(
+        id="AZ-PATH-03", section="AZ-PATHS", severity="CRITICAL", compliance=_PATHS,
+        remediation="az ad app permission delete --id <APP_ID> "
+                    "--api 00000003-0000-0000-c000-000000000000",
+        risk="A service principal holds a Microsoft Graph application permission that can "
+             "make it Global Administrator, and something other than a tenant "
+             "administrator controls it: a workload reachable from the internet carries "
+             "its token, its application holds a client secret valid for more than a "
+             "year, or a user who is not a Global or Privileged Role Administrator owns it "
+             "and so can add a credential to it. A Global Administrator can turn on "
+             "elevated access, which grants User Access Administrator at root scope (/), "
+             "so the whole tenant's Azure estate follows.",
+        impact="Control of one application credential or one ordinary account becomes "
+               "control of the tenant and every subscription in it.",
+        steps=("Remove the escalating Graph permission, or replace it with the narrowest "
+               "permission that does the job.",
+               "Remove owners who are not tenant administrators, move the application to a "
+               "certificate or federated credential, and delete long-lived secrets.",
+               "Re-scan and confirm AZ-PATH-03 passes."),
+        permissions=_path_perms(_PATH_INPUTS["AZ-PATH-03"], "the identity-plane path is "
+                                "built from") + _graph_perms("AZ-PATH-03", "it rests on"),
+        provider="azure"),
+    D.CheckDef(
+        id="AZ-PATH-06", section="AZ-PATHS", severity="CRITICAL", compliance=_PATHS,
+        remediation="az identity federated-credential delete --name <CREDENTIAL> "
+                    "--identity-name <IDENTITY> --resource-group <RG>",
+        risk="A managed identity or app registration has a federated identity credential "
+             "that accepts tokens for code nobody has reviewed yet: GitHub Actions' "
+             "pull_request subject, which a workflow run for a pull request carries, or a "
+             "claims-matching expression that admits many repositories, branches or "
+             "workflows at once. The identity can make itself Owner of a subscription, so "
+             "a change proposed in a pull request, or a pipeline the pattern was never "
+             "meant to cover, can obtain an Owner-capable token.",
+        impact="Unreviewed pipeline code can take ownership of the subscription.",
+        steps=("Replace the credential with one whose subject names a protected branch or "
+               "a deployment environment with required reviewers.",
+               "Reduce the identity's role to what the pipeline deploys, at the narrowest "
+               "scope.",
+               "Re-scan and confirm AZ-PATH-06 passes."),
+        permissions=_path_perms(GRAPH_INPUTS + ("managed_identity",), "the federated-"
+                                "credential path is built from")
+        + (D.Perm(FIC_ACTION, "read each managed identity's federated credentials",
+                  provider="azure"),) + _graph_perms("AZ-PATH-06", "it rests on"),
         provider="azure"),
 )}
 D.register(*DEFS.values())
@@ -479,10 +540,13 @@ def _capability_edges(g: SecurityGraph, inv, by_principal, principals: Dict[str,
     return undetermined
 
 
-def build(snap: Snapshot) -> Tuple[SecurityGraph, List[str], Dict[str, str],
-                                   Dict[str, Dict[str, str]]]:
-    """The graph, its admin terminals, {vm id: why its path could not be determined}, and
-    the resource-plane capabilities (paths #2/#4/#7) whose reach could not be determined."""
+def build(snap: Snapshot, directory: Optional[Dir.DirectorySnapshot] = None
+          ) -> Tuple[SecurityGraph, List[str], Dict[str, str], Dict[str, Dict[str, str]],
+                     Dict[str, str]]:
+    """The graph, its admin terminals, {vm id: why its path could not be determined}, the
+    resource-plane capabilities (paths #2/#4/#7) whose reach could not be determined, and
+    {service principal node: why its role reach could not be determined} (paths #3/#6,
+    drawn only when the Entra ``directory`` is given)."""
     inv = normalize(snap)
     ix = _index(inv)
     g = SecurityGraph()
@@ -539,8 +603,91 @@ def build(snap: Snapshot) -> Tuple[SecurityGraph, List[str], Dict[str, str],
                    federated_subjects=[t.to_dict() for t in fed.get(pid, [])] or None)
         principals[pid] = ident
         _privesc_edges(g, ident, pid, by_principal, admins, snap, defs, unknown, ident)
+    sp_unknown: Dict[str, str] = {}
+    if directory is not None:
+        _entra_edges(g, directory, snap, admins, by_principal, defs, principals, sp_unknown)
     cap_unknown = _capability_edges(g, inv, by_principal, principals, snap, defs)
-    return g, sorted(admins.values()), unknown, cap_unknown
+    return g, sorted(admins.values()), unknown, cap_unknown, sp_unknown
+
+
+#: The capability label of an escalating Graph permission's edge (path #3), and of an
+#: owner's edge to what it owns.
+_GRAPH_CAP, _OWNER_CAP = "graph", "owner"
+
+
+def _sp_node(g: SecurityGraph, pid: str, name) -> str:
+    """A service principal's node, keeping a managed identity's kind when it is one."""
+    ident = f"ow:azure:principal:{pid}"
+    g.add_node(ident, (g.node(ident) or {}).get("kind") or "EntraServicePrincipal",
+               principal_id=pid, name=name or None)
+    return ident
+
+
+def _unreviewed_app_sps(directory: Dir.DirectorySnapshot) -> Dict[str, dict]:
+    """{service principal id: its service principal row} for each app registration with
+    a federated credential that admits unreviewed code (path #6)."""
+    apps = {str(a.get("id")): a for a in directory.rows.get("applications", [])}
+    sps = {str(s.get("appId")): s for s in directory.rows.get("service_principals", [])}
+    out = {}
+    for row in directory.rows.get(Dir.APP_FICS, []):
+        app = apps.get(str(row.get("object_id")))
+        sp = sps.get(str((app or {}).get("appId")))
+        if sp and any(azure_federation.unreviewed(f) for f in row.get("items") or []):
+            out[_low(sp.get("id"))] = sp
+    return out
+
+
+def _entra_edges(g, directory, snap, admins, by_principal, defs, principals,
+                 sp_unknown) -> None:
+    """The identity plane (paths #3 and #6): each service principal that holds an
+    escalating Graph permission reaches every subscription's admin (Global Administrator,
+    then elevated access: User Access Administrator at root scope); each owner of such a
+    principal or of its application reaches the principal; and the service principals the
+    paths start from get the role-assignment edges a managed identity already has."""
+    by_id = {_low(s.get("id")): s for s in directory.rows.get("service_principals", [])}
+    by_app = {str(s.get("appId")): _low(s.get("id"))
+              for s in directory.rows.get("service_principals", [])}
+    apps = {str(a.get("id")): a for a in directory.rows.get("applications", [])}
+    escalating = Dir.escalating_grants(directory)
+    starts = {_low(e.get("principalId")): e.get("principalDisplayName") for e in escalating}
+    starts.update({pid: sp.get("displayName") for pid, sp in
+                   _unreviewed_app_sps(directory).items()})
+    for pid, name in sorted(starts.items()):
+        if not pid:
+            continue
+        ident = _sp_node(g, pid, name or (by_id.get(pid) or {}).get("displayName"))
+        if pid not in principals:
+            principals[pid] = ident
+            _privesc_edges(g, ident, pid, by_principal, admins, snap, defs, sp_unknown,
+                           ident)
+    for e in escalating:
+        ident = f"ow:azure:principal:{_low(e.get('principalId'))}"
+        for admin in admins.values():
+            g.add_edge(ident, admin, "CAN_PRIVESC_TO", conditioned=False,
+                       capability=_GRAPH_CAP, permission=e["permission"],
+                       via="Global Administrator, then elevated access (User Access "
+                           "Administrator at /)")
+    for row in directory.rows.get(Dir.OWNERS, []):
+        if "gap" in row:
+            continue
+        oid = str(row.get("object_id"))
+        pid = _low(oid) if row.get("object_type") == "servicePrincipal" else \
+            by_app.get(str((apps.get(oid) or {}).get("appId")))
+        if not pid:
+            continue
+        for owner in row.get("items") or []:
+            opid = _low(owner.get("id"))
+            if not opid:
+                continue
+            if str(owner.get("@odata.type") or "").endswith("servicePrincipal"):
+                node = _sp_node(g, opid, owner.get("displayName"))
+            else:
+                node = f"ow:azure:principal:{opid}"
+                g.add_node(node, "EntraUser", principal_id=opid,
+                           name=owner.get("userPrincipalName") or owner.get("displayName"))
+            g.add_edge(node, f"ow:azure:principal:{pid}", "CAN_PRIVESC_TO",
+                       conditioned=False, capability=_OWNER_CAP,
+                       owns=row.get("object_type"))
 
 
 def _uncond(e) -> bool:
@@ -635,22 +782,175 @@ def _reachable_crown_rows(check, kind, cap, g, reach_u, reach_a, cap_unknown, sn
              f"No internet-reachable workload can {verb} a {noun} this way")]
 
 
-def analyze(snap: Snapshot) -> Analysis:
-    g, admins, unknown, cap_unknown = build(snap)
+def _hop_capability(p, g, cap) -> bool:
+    for a, b in zip(p.nodes, p.nodes[1:]):
+        for e in g.out_edges(a, {"CAN_PRIVESC_TO"}):
+            if e["dst"] == b and e["props"].get("capability") == cap:
+                return True
+    return False
+
+
+def _named(g, node) -> str:
+    return (g.node(node) or {}).get("props", {}).get("name") or node
+
+
+_OBJECT = {"servicePrincipal": "service principal", "application": "application"}
+
+
+def _tenant_admins(directory: Dir.DirectorySnapshot) -> set:
+    """Principals with an active tenant-wide Global or Privileged Role Administrator
+    assignment: owning a privileged application gives them nothing they lack."""
+    return {_low(a.get("principalId")) for a in directory.rows.get("role_assignments", [])
+            if a.get("roleDefinitionId") in (Dir.GLOBAL_ADMIN, Dir.PRIVILEGED_ROLE_ADMIN)
+            and (a.get("directoryScopeId") or "/") == "/"}
+
+
+def _takeover_rows(g, directory, reach_u, reach_a, kind_of, tenant):
+    """AZ-PATH-03: each service principal holding an escalating Graph permission that
+    something other than a tenant administrator controls — an exposed workload carrying
+    its token, a long-lived client secret on its application, or a non-admin owner."""
+    sps = {_low(s.get("id")): s for s in directory.rows.get("service_principals", [])}
+    owners = {(r.get("object_type"), _low(r.get("object_id"))): r
+              for r in directory.rows.get(Dir.OWNERS, [])}
+    admins = _tenant_admins(directory)
+    held: Dict[str, set] = {}
+    for e in Dir.escalating_grants(directory):
+        held.setdefault(_low(e.get("principalId")), set()).add(e["permission"])
+    rows = []
+    for pid, perms in sorted(held.items()):
+        ident = f"ow:azure:principal:{pid}"
+        routes, unsure = [], []
+        if ident in reach_a:
+            path = reach_u.get(ident) or reach_a[ident]
+            vm = next((x for x in path if kind_of(x) == "AzureVM"), None)
+            note = "" if ident in reach_u else ", through a hop that carries a condition"
+            routes.append(f"its token is reachable from the internet through "
+                          f"{_named(g, vm) if vm else 'an exposed workload'}{note}")
+        sp = sps.get(pid)
+        if sp is None:
+            unsure.append("the service principal is not in the listing")
+        elif sp.get("servicePrincipalType") != "ManagedIdentity":
+            objects = [("servicePrincipal", pid)]
+            app = Dir.application_of(directory, sp)
+            if app is None:
+                unsure.append("its application is registered in another tenant, so its "
+                              "secrets and owners there are not read")
+            else:
+                objects.append(("application", _low(app.get("id"))))
+                for cred, days in E.long_lived_secrets(app):
+                    routes.append(f"its application holds client secret "
+                                  f"'{cred.get('displayName') or cred.get('keyId')}', valid "
+                                  f"for {days} days")
+            for kind, oid in objects:
+                row = owners.get((kind, oid))
+                if row is None or "gap" in row:
+                    unsure.append(f"the owners of its {_OBJECT[kind]} could not be read"
+                                  + (f" ({row['gap']})" if row else ""))
+                    continue
+                for o in row.get("items") or []:
+                    if _low(o.get("id")) not in admins:
+                        who = o.get("userPrincipalName") or o.get("displayName") or o.get("id")
+                        routes.append(f"{who} owns its {_OBJECT[kind]} without being a Global "
+                                      f"or Privileged Role Administrator, and an owner can "
+                                      f"add a credential to it")
+        what = (f"{_named(g, ident)} holds {', '.join(sorted(perms))}, which can make it "
+                f"Global Administrator, and a Global Administrator can elevate to User "
+                f"Access Administrator at root scope (/)")
+        if routes:
+            rows.append(("FAIL", "AZ-PATH-03", ident,
+                         f"{what}. It is controlled through: {'; '.join(routes)}"))
+        elif unsure:
+            rows.append(("WARN", "AZ-PATH-03", ident,
+                         f"NOT EVALUATED — {what}; who controls it could not be "
+                         f"determined: {'; '.join(unsure)}"))
+    if rows:
+        return rows
+    if not held:
+        return [("PASS", "AZ-PATH-03", tenant, "No service principal holds a Graph "
+                                               "permission that can make it Global "
+                                               "Administrator")]
+    return [("PASS", "AZ-PATH-03", tenant,
+             f"{len(held)} service principal(s) hold an escalating Graph permission (see "
+             f"AZ-ENT-08), but none is reachable from the internet, holds a long-lived "
+             f"client secret, or has an owner who is not a tenant administrator")]
+
+
+def _subject(fic) -> str:
+    expr = fic.get("claimsMatchingExpression")
+    if isinstance(expr, Mapping) and expr.get("value"):
+        return f"the expression {expr['value']!r}"
+    return f"subject {fic.get('subject')!r}"
+
+
+def _unreviewed_rows(g, snap, directory, admins, unknown, sp_unknown, tenant):
+    """AZ-PATH-06: each federated credential that admits unreviewed code, on a managed
+    identity or app registration that can make itself Owner of a subscription."""
+    trusts = []                                      # (node, holder, credential, why)
+    for rec in snap.federated_credentials or []:
+        pid = _low(rec.get("principal_id"))
+        for fic in ([] if rec.get("gap") else rec.get("fics") or []):
+            why = azure_federation.unreviewed(fic)
+            if pid and why:
+                trusts.append((f"ow:azure:principal:{pid}", rec.get("name") or pid, fic, why))
+    apps = {str(a.get("id")): a for a in directory.rows.get("applications", [])}
+    sps = {str(s.get("appId")): s for s in directory.rows.get("service_principals", [])}
+    for row in directory.rows.get(Dir.APP_FICS, []):
+        app = apps.get(str(row.get("object_id"))) or {}
+        sp = sps.get(str(app.get("appId")))
+        for fic in row.get("items") or []:
+            why = azure_federation.unreviewed(fic)
+            if sp and why:
+                trusts.append((f"ow:azure:principal:{_low(sp.get('id'))}",
+                               app.get("displayName") or app.get("appId"), fic, why))
+    rows = []
+    for ident, holder, fic, why in trusts:
+        reach_a = g.reachable(ident, VOCAB.path_edges, max_hops=64)
+        hit = [a for a in admins if a in reach_a]
+        what = f"{holder} trusts {fic.get('issuer')} tokens with {_subject(fic)} ({why})"
+        if hit:
+            reach_u = g.reachable(ident, VOCAB.path_edges, max_hops=64, edge_filter=_uncond)
+            note = "" if any(a in reach_u for a in hit) else \
+                " (a hop on the path carries a condition)"
+            scopes = ", ".join((g.node(a) or {}).get("props", {}).get("scope", a) for a in hit)
+            rows.append(("FAIL", "AZ-PATH-06", ident,
+                         f"{what}, and the identity can make itself Owner of {scopes}{note}"))
+        elif ident in unknown or ident in sp_unknown:
+            rows.append(("WARN", "AZ-PATH-06", ident,
+                         f"NOT EVALUATED — {what}; {unknown.get(ident) or sp_unknown[ident]}, "
+                         f"so whether it can make itself Owner could not be determined"))
+    if rows:
+        return rows
+    if not snap.rows.get("managed_identity") and not apps:
+        return [("INFO", "AZ-PATH-06", tenant,
+                 "No managed identities or app registrations in scope")]
+    return [("PASS", "AZ-PATH-06", tenant,
+             "No federated credential that admits pull-request or wildcard tokens is on an "
+             "identity that can make itself Owner")]
+
+
+def analyze(snap: Snapshot, directory: Optional[Dir.DirectorySnapshot] = None) -> Analysis:
+    """Every attack-path check over ``snap``; the identity-plane paths (#3, #6) only when
+    the Entra ``directory`` is given (a connection's root scope)."""
+    g, admins, unknown, cap_unknown, sp_unknown = build(snap, directory)
     kind_of = lambda n: (g.node(n) or {}).get("kind")               # noqa: E731
     tenant = snap.scope_uid
     rows, not_eval, denied = [], {}, {}
 
     def gapped(check):
         gs = [q for q in _PATH_INPUTS[check] if q in snap.gaps]
-        if not gs:
+        whys = [f"{q}: {snap.gaps[q]}" for q in gs]
+        refused = [snap.denied[q] for q in gs if q in snap.denied]
+        if directory is not None:
+            dgs = [q for q in _DIR_INPUTS.get(check, ()) if q in directory.gaps]
+            whys += [f"directory:{q}: {directory.gaps[q]}" for q in dgs]
+            refused += [directory.denied[q] for q in dgs if q in directory.denied]
+        if not whys:
             return False
-        why = "; ".join(f"{q}: {snap.gaps[q]}" for q in gs)
+        why = "; ".join(whys)
         rows.append(("INFO", check, tenant, f"NOT EVALUATED — the path is missing {why}"))
         not_eval[check] = why
-        d = next((snap.denied[q] for q in gs if q in snap.denied), None)
-        if d:
-            denied[check] = d
+        if refused:
+            denied[check] = refused[0]
         return True
 
     wi_rows, wi_ne, wi_denied = _wi_rows(snap, g)
@@ -671,8 +971,12 @@ def analyze(snap: Snapshot) -> Analysis:
         reach_a = g.reachable("internet", VOCAB.path_edges, max_hops=64)
 
         # #1 and #7 share the admin enumeration; a run-command hop sorts a path into #7.
+        # A path through an escalating Graph permission is #3's, reported per service
+        # principal below, never also as #1 or #7.
         split = {"AZ-PATH-01": [], "AZ-PATH-07": []}
         for p in paths:
+            if _hop_capability(p, g, _GRAPH_CAP):
+                continue
             vm, name, ports = _entry_vm(p, g, kind_of)
             scope = (g.node(p.terminal) or {}).get("props", {}).get("scope", p.terminal)
             note = " (a hop on the path carries a condition)" if p.conditioned else ""
@@ -714,7 +1018,21 @@ def analyze(snap: Snapshot) -> Analysis:
             rows += _reachable_crown_rows("AZ-PATH-04", "AzureKeyVault", "kv_write", g,
                                           reach_u, reach_a, cap_unknown, snap, kind_of,
                                           "read", "key vault")
+        if directory is not None:
+            if not gapped("AZ-PATH-03"):
+                rows += _takeover_rows(g, directory, reach_u, reach_a, kind_of, tenant)
+            if gapped("AZ-PATH-06"):
+                pass
+            elif snap.rows.get("managed_identity") and not snap.federated_credentials:
+                why = "the managed identities' federated credentials were not read"
+                rows.append(("INFO", "AZ-PATH-06", tenant, f"NOT EVALUATED — {why}"))
+                not_eval["AZ-PATH-06"] = why
+            else:
+                rows += _unreviewed_rows(g, snap, directory, admins, unknown, sp_unknown,
+                                         tenant)
     else:
         gapped("AZ-PATH-02"); gapped("AZ-PATH-04"); gapped("AZ-PATH-07")
+        if directory is not None:
+            gapped("AZ-PATH-03"); gapped("AZ-PATH-06")
     return Analysis(g, paths, chokes, rows=rows + wi_rows, not_evaluated=not_eval,
                     denied=denied)

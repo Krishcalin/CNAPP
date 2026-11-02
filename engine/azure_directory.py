@@ -15,10 +15,18 @@ a feature the tenant's licence does not include (Conditional Access and the MFA
 registration report need Entra ID P1), a cut-off listing, or a read whose input could not
 be read (the Graph grants need the Microsoft Graph service principal first).
 
+PER-OBJECT READS (Phase 1, Azure paths #3 and #6). Two things Graph lists only one object
+at a time: each app registration's federated identity credentials, and the owners of the
+service principals that hold an escalating Graph permission (and of their applications).
+Each object's answer is its own row, ``{"object_id", "object_type", "items"}``, or the
+same with ``"gap"`` when that object's read failed; any failure also names the read in
+``gaps``. They need nothing beyond ``Application.Read.All``.
+
 Pure: no SDK, no I/O.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Dict, List, Mapping, Optional, Protocol, Tuple
 
@@ -28,7 +36,17 @@ from engine.cnapp_collect import Page, ReadDenied, ReadThrottled, ReadUnavailabl
 GRAPH_APP_ID = "00000003-0000-0000-c000-000000000000"
 #: The Global Administrator role's template id, the same in every tenant.
 GLOBAL_ADMIN = "62e90394-69f5-4237-9190-012177145e10"
+#: The Privileged Role Administrator role's template id: it can assign any directory role.
+PRIVILEGED_ROLE_ADMIN = "e8611ab8-c189-46e8-94e1-60213ab1f814"
+#: Microsoft Graph application permissions that let their holder make itself Global
+#: Administrator: assign a directory role, grant itself any app role, or add a credential
+#: to an application that already holds one of those.
+ESCALATING = ("RoleManagement.ReadWrite.Directory", "AppRoleAssignment.ReadWrite.All",
+              "Application.ReadWrite.All")
 MAX_PAGES = 200
+#: More objects than this to read one by one makes the read a gap, never a partial answer.
+MAX_OBJECT_READS = 1000
+_GRAPH_ID = re.compile(r"^[A-Za-z0-9-]{1,64}$")
 
 
 @dataclass(frozen=True)
@@ -54,6 +72,9 @@ QUERIES: Dict[str, GraphQuery] = {q.name: q for q in (
     GraphQuery("graph_sp", "/servicePrincipals", "Application.Read.All",
                params=(("$filter", f"appId eq '{GRAPH_APP_ID}'"),
                        ("$select", "id,appId,appRoles"))),
+    GraphQuery("service_principals", "/servicePrincipals", "Application.Read.All",
+               params=(("$select", "id,appId,displayName,servicePrincipalType,"
+                                   "appOwnerOrganizationId"),)),
     GraphQuery("registration", "/reports/authenticationMethods/userRegistrationDetails",
                "AuditLog.Read.All",
                params=(("$select", "id,userPrincipalName,isAdmin,isMfaRegistered"),)),
@@ -62,6 +83,11 @@ QUERIES: Dict[str, GraphQuery] = {q.name: q for q in (
 #: Read after ``graph_sp``: every application permission granted ON Microsoft Graph.
 GRANTS = "graph_grants"
 GRANTS_PERMISSION = "Application.Read.All"
+#: Read per object after the listings (see the module docstring).
+APP_FICS = "app_federated_credentials"
+OWNERS = "owners"
+#: Every read ``collect`` makes, by name: each a GET under a ``.Read.`` permission.
+READS: Tuple[str, ...] = (*QUERIES, GRANTS, APP_FICS, OWNERS)
 #: Every Graph application permission the reads above need: what the OverWatch app
 #: registration requests, and so what a customer's admin consent grants.
 GRAPH_PERMISSIONS: Tuple[str, ...] = tuple(sorted(
@@ -95,8 +121,9 @@ class DirectorySnapshot:
                    calls=int(d.get("calls", 0)))
 
 
-def _read(source: GraphSource, snap: DirectorySnapshot, name: str, path: str,
-          permission: str, params=(), single=False, max_pages=MAX_PAGES) -> None:
+def _fetch(source: GraphSource, snap: DirectorySnapshot, path: str, params=(),
+           single=False, max_pages=MAX_PAGES) -> Tuple[List[dict], Optional[str], bool]:
+    """One read, paged: (rows, why it is incomplete or None, whether it was refused)."""
     rows, link = [], None
     try:
         for _ in range(max_pages):
@@ -104,29 +131,102 @@ def _read(source: GraphSource, snap: DirectorySnapshot, name: str, path: str,
             snap.calls += 1
             rows += page.rows
             if page.truncated:
-                snap.gaps[name] = "Graph said the answer was incomplete"
-                break
+                return rows, "Graph said the answer was incomplete", False
             link = page.next_token
             if not link:
-                break
-        else:
-            snap.gaps[name] = f"still paging after {max_pages} pages; the rest was not read"
+                return rows, None, False
+        return rows, f"still paging after {max_pages} pages; the rest was not read", False
     except ReadDenied as e:
-        snap.gaps[name] = f"Graph refused the read ({e})"
-        snap.denied[name] = permission
-        rows = []
+        return [], f"Graph refused the read ({e})", True
     except ReadThrottled as e:
-        snap.gaps[name] = f"Graph throttled the read after retries ({e})"
-        rows = []
+        return [], f"Graph throttled the read after retries ({e})", False
     except ReadUnavailable as e:
-        snap.gaps[name] = f"Graph cannot answer for this tenant: {e.reason}"
-        rows = []
+        return [], f"Graph cannot answer for this tenant: {e.reason}", False
+
+
+def _read(source: GraphSource, snap: DirectorySnapshot, name: str, path: str,
+          permission: str, params=(), single=False, max_pages=MAX_PAGES) -> None:
+    rows, gap, refused = _fetch(source, snap, path, params, single, max_pages)
+    if gap:
+        snap.gaps[name] = gap
+    if refused:
+        snap.denied[name] = permission
     snap.rows[name] = rows
+
+
+def _read_each(source: GraphSource, snap: DirectorySnapshot, name: str,
+               targets: List[Tuple[str, str, str]], max_pages: int) -> None:
+    """One read per ``(object_type, object_id, path)``, each answer its own row."""
+    if len(targets) > MAX_OBJECT_READS:
+        snap.rows[name] = []
+        snap.gaps[name] = (f"{len(targets)} objects to read one by one, more than the "
+                           f"{MAX_OBJECT_READS} a scan reads; none was read")
+        return
+    rows, failed = [], 0
+    for kind, oid, path in targets:
+        row = {"object_id": oid, "object_type": kind}
+        if not _GRAPH_ID.match(oid):
+            row["gap"] = "the object id is not a Graph object id, so it was not read"
+        else:
+            items, gap, refused = _fetch(source, snap, path, max_pages=max_pages)
+            if gap:
+                row["gap"] = gap
+                if refused:
+                    snap.denied[name] = GRANTS_PERMISSION
+            else:
+                row["items"] = items
+        failed += "gap" in row
+        rows.append(row)
+    snap.rows[name] = rows
+    if failed:
+        snap.gaps[name] = f"the read failed for {failed} of {len(targets)} object(s)"
+
+
+def _by(snap: DirectorySnapshot, name: str, key: str) -> Dict[str, dict]:
+    return {str(r.get(key)): r for r in snap.rows.get(name, []) if r.get(key)}
+
+
+def escalating_grants(snap: DirectorySnapshot) -> List[dict]:
+    """The Graph grants that let a service principal make itself Global Administrator,
+    each with its ``permission`` name added."""
+    graph_sp = (snap.rows.get("graph_sp") or [{}])[0]
+    roles = {r.get("id"): r.get("value") for r in graph_sp.get("appRoles") or []}
+    return [{**g, "permission": roles[g.get("appRoleId")]}
+            for g in snap.rows.get(GRANTS, [])
+            if roles.get(g.get("appRoleId")) in ESCALATING
+            and str(g.get("principalType") or "") == "ServicePrincipal"]
+
+
+def application_of(snap: DirectorySnapshot, sp: Mapping) -> Optional[dict]:
+    """The app registration behind a service principal, when this tenant holds it (a
+    multi-tenant application registered elsewhere, or a managed identity, has none)."""
+    return _by(snap, "applications", "appId").get(str(sp.get("appId") or ""))
+
+
+def _owner_targets(snap: DirectorySnapshot) -> Tuple[List[Tuple[str, str, str]], Optional[str]]:
+    needs = [n for n in ("graph_sp", GRANTS, "service_principals", "applications")
+             if n in snap.gaps]
+    if needs:
+        return [], f"needs {', '.join(needs)}, which could not be read"
+    sps = _by(snap, "service_principals", "id")
+    targets, seen = [], set()
+    for g in escalating_grants(snap):
+        sp = sps.get(str(g.get("principalId")))
+        if sp is None or sp.get("servicePrincipalType") == "ManagedIdentity":
+            continue
+        app = application_of(snap, sp)
+        for kind, oid in (("servicePrincipal", str(sp["id"])),
+                          ("application", str((app or {}).get("id") or ""))):
+            if oid and (kind, oid) not in seen:
+                seen.add((kind, oid))
+                targets.append((kind, oid, f"/{kind}s/{oid}/owners"))
+    return targets, None
 
 
 def collect(source: GraphSource, tenant_id: str, *, max_pages: int = MAX_PAGES
             ) -> DirectorySnapshot:
-    """Every query in ``QUERIES``, then the Graph grants (which need ``graph_sp``)."""
+    """Every query in ``QUERIES``, then the Graph grants (which need ``graph_sp``), then
+    the per-object reads (which need the listings)."""
     snap = DirectorySnapshot(tenant_id=tenant_id)
     for name, q in QUERIES.items():
         _read(source, snap, name, q.path, q.permission, q.params, q.single, max_pages)
@@ -141,4 +241,18 @@ def collect(source: GraphSource, tenant_id: str, *, max_pages: int = MAX_PAGES
         sp = snap.rows["graph_sp"][0]
         _read(source, snap, GRANTS, f"/servicePrincipals/{sp['id']}/appRoleAssignedTo",
               GRANTS_PERMISSION, max_pages=max_pages)
+    if "applications" in snap.gaps:
+        snap.rows[APP_FICS] = []
+        snap.gaps[APP_FICS] = "the app registrations could not be read"
+    else:
+        _read_each(source, snap, APP_FICS, [
+            ("application", str(a.get("id") or ""),
+             f"/applications/{a.get('id')}/federatedIdentityCredentials")
+            for a in snap.rows["applications"]], max_pages)
+    targets, why = _owner_targets(snap)
+    if why:
+        snap.rows[OWNERS] = []
+        snap.gaps[OWNERS] = why
+    else:
+        _read_each(source, snap, OWNERS, targets, max_pages)
     return snap

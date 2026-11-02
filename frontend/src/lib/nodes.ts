@@ -59,6 +59,8 @@ const META: Record<string, NodeMeta> = {
   AzureVM: { icon: Server, label: 'Azure VM', tone: 'var(--info)' },
   AzureNetworkInterface: { icon: Waypoints, label: 'Azure network interface', tone: 'var(--ink2)' },
   AzureManagedIdentity: { icon: Fingerprint, label: 'Managed identity', tone: 'var(--accent)' },
+  EntraServicePrincipal: { icon: Bot, label: 'Entra service principal', tone: 'var(--accent)' },
+  EntraUser: { icon: UserCheck, label: 'Entra user', tone: 'var(--accent)' },
   AzureStorageAccount: { icon: Archive, label: 'Storage account', tone: 'var(--warn)' },
   AzureKeyVault: { icon: FileKey, label: 'Key vault', tone: 'var(--warn)' },
   SecurityGroup: { icon: ShieldCheck, label: 'Security group', tone: 'var(--ink2)' },
