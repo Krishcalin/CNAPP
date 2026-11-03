@@ -93,6 +93,10 @@ QUERIES: Dict[str, Query] = {q.name: q for q in (
     # credentials are NOT in Resource Graph and are read per identity through ARM.
     Query("managed_identity", ("microsoft.managedidentity/userassignedidentities",),
           "Microsoft.ManagedIdentity/userAssignedIdentities/read", "managed identities"),
+    # Azure AI services accounts — Foundry (kind AIServices), Azure OpenAI and the single-
+    # service kinds share one resource type and one key-and-network model (AZ-AI-01).
+    Query("ai_account", ("microsoft.cognitiveservices/accounts",),
+          "Microsoft.CognitiveServices/accounts/read", "AI services accounts"),
 )}
 
 #: Reading one user-assigned identity's federated credentials needs this action.
@@ -141,12 +145,17 @@ class Snapshot:
     #: federated credentials (``fics``), or ``gap`` when those could not be read. Filled by
     #: ``collect_federated_credentials``; empty until then.
     federated_credentials: List[dict] = field(default_factory=list)
+    #: one entry per storage account whose containers had to be read (path #8): its
+    #: ``containers``, or ``gap`` when they could not be. An account with no entry was not
+    #: read. Filled by ``engine/azure_public_data.collect_blob_containers``.
+    blob_containers: List[dict] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return {"scope_uid": self.scope_uid, "rows": self.rows, "gaps": self.gaps,
                 "denied": self.denied, "subscriptions": self.subscriptions,
                 "ancestors": self.ancestors, "caveats": self.caveats, "calls": self.calls,
-                "federated_credentials": self.federated_credentials}
+                "federated_credentials": self.federated_credentials,
+                "blob_containers": self.blob_containers}
 
     @classmethod
     def from_dict(cls, d: Mapping) -> "Snapshot":
@@ -155,7 +164,8 @@ class Snapshot:
                    subscriptions=list(d.get("subscriptions", [])),
                    ancestors={k: list(v) for k, v in d.get("ancestors", {}).items()},
                    caveats=list(d.get("caveats", [])), calls=int(d.get("calls", 0)),
-                   federated_credentials=list(d.get("federated_credentials", [])))
+                   federated_credentials=list(d.get("federated_credentials", [])),
+                   blob_containers=list(d.get("blob_containers", [])))
 
 
 def _read_all(source: ResourceGraphSource, kql: str, snap: Snapshot,
@@ -239,6 +249,9 @@ class ResourceRecord:
     sku: Mapping
     tags: Mapping
     identity: Mapping = None
+    #: the ARM ``kind`` column: a storage account's (``FileStorage`` has no blob service)
+    #: or an AI services account's (``AIServices`` is a Foundry resource).
+    kind: str = ""
 
 
 def collect_federated_credentials(source: FederatedCredentialSource, snap: Snapshot) -> None:
@@ -285,5 +298,6 @@ def normalize(snap: Snapshot) -> Dict[str, List[ResourceRecord]]:
             location=str(r.get("location") or ""),
             resource_group=str(r.get("resourceGroup") or ""),
             properties=r.get("properties") or {}, sku=r.get("sku") or {},
-            tags=r.get("tags") or {}, identity=r.get("identity") or {}) for r in rows]
+            tags=r.get("tags") or {}, identity=r.get("identity") or {},
+            kind=str(r.get("kind") or "")) for r in rows]
     return out

@@ -590,7 +590,7 @@ Carried forward to K8s P0, because pagination would break every recorded fixture
 - **Access on `cnapp_access`**: an identity reaches a subscription's admin capability through a role that can write role assignments (Owner, User Access Administrator, or a custom role whose actions grant it and whose notActions do not take it away), assigned at the subscription, a management group above it, or the tenant root. A conditioned assignment gives a conditioned path. Deny assignments are not read yet: that layer is UNREADABLE, which never drops a path, and the finding says so.
 - **Paths on `cnapp_correlate`**, with an Azure vocabulary (`AzureVM`, `AzureNetworkInterface`, `AzureManagedIdentity`, registered in `cnapp_kinds` and drawn by the console; `AdminCapability` is now a shared kind, which leaves the AWS vocabulary unchanged). `AZ-PATH-01` reports each path; the scan carries the graph, its paths and its choke points, so the hub serves them as it does for AWS.
 - **Never false-clean:** a gap in any graph input makes `AZ-PATH-01` NOT EVALUATED; a VM whose exposure could not be determined, or whose identity holds a role the snapshot cannot read, is a WARN rather than a silent omission; an estate with no VMs is INFO, not PASS.
-- **Not yet:** path #8 (the exposure sub-slice), AKS's form of #5 (waits on the AKS adapter), deny assignments, and narrower-than-internet source ranges in NSG rules. **Paths #2, #3, #4, #6 and #7 are done — see below.**
+- **Not yet:** AKS's form of #5 (waits on the AKS adapter), deny assignments, and narrower-than-internet source ranges in NSG rules. **Paths #2, #3, #4, #6, #7 and #8 are done — see below.**
 
 **Progress: Azure slice 3** (branch `feat/phase1-azure-3`, built on slice 5). Onboarding, built and tested against fakes only: no Azure tenant was available to verify it against.
 
@@ -650,7 +650,7 @@ Carried forward to K8s P0, because pagination would break every recorded fixture
 - **AZ-PATH-07 (#7), run-command.** A role that grants `runCommand/action`, `runCommands/write` or `extensions/write` over a *second* VM whose own identity is privileged: the exposed VM's identity runs code on the second VM and uses its token to reach Owner. The edge is an identity → VM `CAN_PRIVESC_TO` so the second VM's existing `HAS_ROLE` → identity → admin chain carries the path on; a path to admin with a run-command hop is #7, without one is #1.
 - **The role model generalised.** `_role_grants` matches an action against a role definition's `actions` and refuses it on a `notActions` glob; a built-in role absent from the snapshot is read from a small table (Owner and Contributor grant all three; Reader none) and is otherwise UNDETERMINED — a WARN on the resource, never a silent path or a silent clean. `_scope_covers` reaches a resource from a subscription, management-group, resource-group or resource-id scope.
 - **Reachability, honestly.** #2 and #4 terminate at data, which the shared path engine records only with a CVE or a direct public exposure on the path; these are identity-capability paths, so they are reported from graph reachability (internet → exposed VM → its identity → the crown) exactly as #1 assumes an exposed VM is a foothold. The admin paths (#1 and #7) still go through the engine and carry its scoring and choke points; the data crowns are drawn on the graph but not among the scored `attack_paths` yet.
-- **Not yet (exposure, the next sub-slice):** #8 (public data exposure). AKS's own form of #5 waits on the AKS adapter; the workload-identity form is done (Kubernetes slice 3). Paths #3 and #6 are done — see below.
+- **Not yet:** AKS's own form of #5 waits on the AKS adapter; the workload-identity form is done (Kubernetes slice 3). Paths #3, #6 and #8 are done — see below.
 
 **Progress: Azure paths, identity plane** (branch `feat/phase1-azure-entra-paths`). Two more toxic paths, from what the Entra directory adds to the access graph. Both are tenant-wide, so they are evaluated where the directory is read (a connection's root scope), like the Entra checks.
 
@@ -659,6 +659,32 @@ Carried forward to K8s P0, because pagination would break every recorded fixture
 - **AZ-PATH-06 (#6), a federated credential that admits unreviewed code.** `azure_federation.unreviewed` recognises GitHub Actions' `pull_request` subject (the issuer exactly, or an enterprise issuer under it) and any flexible credential (`claimsMatchingExpression`), on a token-exchange audience only. It is a path when the managed identity or app registration carrying it can reach a subscription's admin in the graph, through RBAC or through #3's Graph edge; a role whose definition was not read is WARN. An application with no service principal in the tenant cannot sign in there and is not a path. Managed identities whose credentials were never read make the check NOT EVALUATED.
 - **New kinds** `EntraServicePrincipal` and `EntraUser` (the owners), in the console's identity band.
 - **Residual.** A service principal that holds Global Administrator as a directory role, rather than through a Graph permission, is AZ-ENT-03's finding and not yet a path. Certificate credentials and secrets on the service principal itself (not its application) are not routes yet. A GitHub subject customised so that `pull_request` is not its last segment is not recognised. A secret's validity is judged on its lifetime, like AZ-ENT-07, not on whether it has expired.
+
+**Progress: Azure path #8, public data** (branch `feat/phase1-azure-exposure`). The last of the eight toxic paths, in its anonymous form: a blob container that serves reads to the internet without a credential.
+
+- **Three gates on `cnapp_exposure`** (`engine/azure_public_data.py`):
+  - **Anonymous access.** The account does not disallow it. A null `allowBlobPublicAccess` is open, because Microsoft documents null as permitting anonymous access and its own remediation script treats null as not disallowed.
+  - **Network.** The storage firewall admits every network. `Disabled` or a Deny default action is closed; `SecuredByPerimeter` or an unreported rule set is UNKNOWN.
+  - **Container.** Its level is Blob or Container. An unset level is private, as Azure documents.
+
+  A FileStorage account has no blob service. The gates are pinned as a false-positive / false-negative catalogue in `cnapp_exposure.ExposureCase` form.
+- **Containers through Resource Manager.** They are not in Resource Graph, so `providers/azure_client.BlobContainerSource` lists them per account on azure-core's pipeline. That avoids adding azure-mgmt-storage, for the same reason Graph is read this way.
+  - It sends GET only, pinned to the environment's Resource Manager host and token audience.
+  - Every URL is built from validated segments, a next page on another host is refused, and a listing still paging at the limit is an error, never a partial answer.
+  - Reader carries `.../blobServices/containers/read`, so the consent and the IaC are unchanged.
+  - Only accounts that no gate already closes are read, so an estate whose accounts disallow anonymous access costs no call.
+- **Two checks.**
+  - `AZ-STG-06` (HIGH): a container that anonymous requests can read, whatever it holds. Many are public on purpose.
+  - `AZ-PATH-08` (CRITICAL): the same container, in an account tagged as holding classified data. The tag vocabulary is AWS's tag DSPM (`aws_deepplane.is_crown_jewel_by_tags`).
+- **On the engine.** The container is a new kind, `AzureBlobContainer`: a direct public terminal (`internet -EXPOSED_TO-> container`) that `cnapp_correlate` scores like a public S3 bucket.
+  - #8 is enumerated on its own, so it neither shares the admin search's budget nor waits on the VM graph. A differential test shows #1 and #7 are unchanged beside it.
+  - Its rows come from the exposure itself, so every classified public container is reported even past the engine's top N.
+- **Never false-clean.** An account whose containers could not be read is a WARN, and it reaches the coverage ledger with the scope it cost (`note_denied(..., scope=...)`). If no account that needed reading was read, both checks are NOT EVALUATED.
+- **The Foundry form is `AZ-AI-01`, a posture check, not a path.** An AI services account with key authentication and public access still needs its key. So it is the AI twin of AZ-STG-04 plus AZ-STG-05: HIGH, and one check, because for an AI account the pair is the risk. It reads a new Resource Graph family, `ai_account` (`microsoft.cognitiveservices/accounts`). This departs from §6.1's catalogue on purpose, and is recorded here for the owner to overrule.
+- **Not yet:**
+  - the SQL form (`AllowAllWindowsAzureIps` with SQL authentication), which needs each server's firewall rules through Resource Manager;
+  - Purview or Defender sensitivity labels, and container metadata, as sources of classification;
+  - `AZ-STG-01`'s WARN on a null `allowBlobPublicAccess`, which by the same documentation could be a FAIL.
 
 ### Phase 2 · GCP + cross-cloud (≈64 ew, months 8–12)
 

@@ -16,7 +16,7 @@ from __future__ import annotations
 from typing import Dict, Iterable, List, Optional
 
 from engine.azure_inventory import FIC_ACTION, QUERIES, SUBSCRIPTIONS_KQL
-from engine.cnapp_collect import Page, ReadDenied, ReadThrottled
+from engine.cnapp_collect import Page, ReadDenied, ReadThrottled, ReadUnavailable
 
 SUB = "0b1f6471-1bf0-4dda-aec3-111122223333"
 SCOPE = f"azure.sub.{SUB}"
@@ -60,12 +60,14 @@ class FakeResourceGraph:
 
 
 # ── estate builders: rows in Resource Graph's objectArray shape ──────────────
-def _row(rtype, name, *, sub=SUB, rg="rg-app", properties=None, sku=None, identity=None):
+def _row(rtype, name, *, sub=SUB, rg="rg-app", properties=None, sku=None, identity=None,
+         kind="", tags=None):
     rid = (f"/subscriptions/{sub}/resourceGroups/{rg}/providers/"
            f"{rtype}/{name}")
     return {"id": rid, "name": name, "type": rtype.lower(), "location": "eastus",
-            "subscriptionId": sub, "resourceGroup": rg, "tags": {}, "kind": "",
-            "sku": sku or {}, "identity": identity or {}, "properties": properties or {}}
+            "subscriptionId": sub, "resourceGroup": rg, "tags": dict(tags or {}),
+            "kind": kind, "sku": sku or {}, "identity": identity or {},
+            "properties": properties or {}}
 
 
 def rid(rtype, name, sub=SUB, rg="rg-app"):
@@ -176,8 +178,50 @@ class FakeFederatedCredentials:
         return list(self.by_identity.get(resource_name, []))
 
 
-def storage(name, **props):
-    return _row("Microsoft.Storage/storageAccounts", name, properties=props)
+def storage(name, *, tags=None, kind="StorageV2", **props):
+    return _row("Microsoft.Storage/storageAccounts", name, properties=props, tags=tags,
+                kind=kind)
+
+
+STORAGE_T = "Microsoft.Storage/storageAccounts"
+
+
+def container(account, name, level="None", *, rg="rg-app"):
+    """One blob container as the ARM list returns it, flattened the way the client hands
+    it on (``{id, name, publicAccess}``); ``level`` None drops the property entirely."""
+    row = {"id": f"{rid(STORAGE_T, account, rg=rg)}/blobServices/default/containers/{name}",
+           "name": name}
+    if level is not None:
+        row["publicAccess"] = level
+    return row
+
+
+class FakeBlobContainers:
+    """``engine/azure_public_data.BlobContainerSource``, answered per account name.
+    ``deny`` / ``throttle`` / ``unavailable`` name accounts whose read fails that way."""
+
+    def __init__(self, by_account: Optional[Dict[str, List[dict]]] = None, *,
+                 deny: Iterable[str] = (), deny_all: bool = False,
+                 throttle: Iterable[str] = (), unavailable: Iterable[str] = ()):
+        self.by_account = {k: list(v) for k, v in (by_account or {}).items()}
+        self.deny, self.deny_all = set(deny), deny_all
+        self.throttle, self.unavailable = set(throttle), set(unavailable)
+        self.calls: List[tuple] = []
+
+    def list(self, subscription_id: str, resource_group: str, account_name: str):
+        from engine.azure_public_data import CONTAINERS_ACTION
+        self.calls.append((subscription_id, resource_group, account_name))
+        if self.deny_all or account_name in self.deny:
+            raise ReadDenied(CONTAINERS_ACTION, "scripted")
+        if account_name in self.throttle:
+            raise ReadThrottled("scripted")
+        if account_name in self.unavailable:
+            raise ReadUnavailable("scripted")
+        return list(self.by_account.get(account_name, []))
+
+
+def ai_account(name, *, kind="AIServices", **props):
+    return _row("Microsoft.CognitiveServices/accounts", name, properties=props, kind=kind)
 
 
 def nsg(name, *rules):
@@ -240,6 +284,9 @@ def exposed_estate() -> Dict[str, List[dict]]:
         "aks": [aks("aks-private", disableLocalAccounts=True,
                     apiServerAccessProfile={"enablePrivateCluster": True}),
                 aks("aks-public", apiServerAccessProfile={})],
+        "ai_account": [ai_account("foundry-good", disableLocalAuth=True),
+                       ai_account("foundry-open", publicNetworkAccess="Enabled",
+                                  networkAcls={"defaultAction": "Allow"})],
         # the access graph: vm-web is reachable (Standard public IP + nsg-open) and its
         # identity is Owner of the subscription; vm-internal is Owner too but unreachable.
         "vm": [vm("vm-web", nics=["nic-web"], principal="pid-web"),

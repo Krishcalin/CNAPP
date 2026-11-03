@@ -5,7 +5,7 @@ import {
   BadgeCheck, UserCheck, Users, Package, Box, Cloud, Unlink, Network,
   Waypoints, Cog, Building2, BrainCircuit, Bot, Notebook,
   Siren, HardDrive, FolderTree, Fingerprint, Waves, MemoryStick, Search,
-  Layers, Warehouse, Clock, FileCode,
+  Layers, Warehouse, Clock, FileCode, FolderOpen,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -63,6 +63,8 @@ const META: Record<string, NodeMeta> = {
   EntraUser: { icon: UserCheck, label: 'Entra user', tone: 'var(--accent)' },
   AzureStorageAccount: { icon: Archive, label: 'Storage account', tone: 'var(--warn)' },
   AzureKeyVault: { icon: FileKey, label: 'Key vault', tone: 'var(--warn)' },
+  // Azure path #8: a container serving anonymous reads, a direct public data terminal.
+  AzureBlobContainer: { icon: FolderOpen, label: 'Blob container', tone: 'var(--gold)' },
   SecurityGroup: { icon: ShieldCheck, label: 'Security group', tone: 'var(--ink2)' },
   ObservedCidr: { icon: Globe, label: 'Observed CIDR', tone: 'var(--ink2)' },
   DanglingDNSRecord: { icon: Unlink, label: 'Dangling DNS', tone: 'var(--high)' },

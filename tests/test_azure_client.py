@@ -259,6 +259,125 @@ def test_a_graph_page_and_its_url(monkeypatch):
     assert bucket.taken == 2
 
 
+# ── blob containers, through Resource Manager on azure-core (Azure path #8) ──
+_SUB = "0b1f6471-1bf0-4dda-aec3-111122223333"
+
+
+def _blobs(environment="public", bucket=None, cred=None):
+    return C.BlobContainerSource(cred or object(), environment, bucket=bucket or _Bucket())
+
+
+@pytest.mark.parametrize("environment, host, scope", [
+    ("public", "management.azure.com", "https://management.azure.com/.default"),
+    ("usgov", "management.usgovcloudapi.net",
+     "https://management.core.usgovcloudapi.net/.default"),
+    ("china", "management.chinacloudapi.cn", "https://management.chinacloudapi.cn/.default"),
+])
+def test_the_container_source_is_pinned_to_the_environments_resource_manager(
+        environment, host, scope, monkeypatch):
+    monkeypatch.setenv("AZURE_CLOUD", "AzureChinaCloud" if environment != "china"
+                       else "AzureCloud")
+    with egress_replay() as seen:
+        src = _blobs(environment)
+    assert seen == [] and (src.host, src.scope) == (host, scope)
+    assert (host,) == cnapp_endpoints.get("azure", environment).inventory
+    assert src.url(_SUB, "rg-app", "acct").startswith(
+        f"https://{host}/subscriptions/{_SUB}/resourceGroups/rg-app/providers/"
+        f"Microsoft.Storage/storageAccounts/acct/blobServices/default/containers?api-version=")
+
+
+def test_a_resource_manager_the_registry_does_not_know_is_refused_for_containers(monkeypatch):
+    real = cnapp_endpoints.get("azure", "usgov")
+    fake = cnapp_endpoints.Environment("azure", "usgov", "us-gov", token=real.token,
+                                       inventory=("management.example.us",))
+    monkeypatch.setattr(C.cnapp_endpoints, "get", lambda p, n: fake)
+    with pytest.raises(C.AzureClientError, match="refusing"):
+        C.BlobContainerSource(object(), "usgov")
+
+
+@pytest.mark.parametrize("sub, rg, account", [
+    (_SUB, "..", "acct"), (_SUB, ".", "acct"), (_SUB, "rg/../other", "acct"),
+    (_SUB, "rg", "acct?api-version=x"), (_SUB, "rg", "acct#x"), ("", "rg", "acct"),
+    (_SUB, "rg.", "acct"), (_SUB, "rg", ""),
+])
+def test_a_url_is_never_built_from_a_segment_resource_manager_does_not_allow(sub, rg, account):
+    with egress_replay() as seen:
+        with pytest.raises(C.AzureClientError, match="not a resource name"):
+            _blobs().list(sub, rg, account)
+    assert seen == []
+
+
+def test_a_resource_group_name_resource_manager_allows_is_kept_and_quoted():
+    # Percent-encoded as the Azure SDK's own path serializer does (quote, safe='').
+    assert "/resourceGroups/rg_App-1.%28prod%29/" in _blobs().url(_SUB, "rg_App-1.(prod)", "a")
+    assert "/resourceGroups/r%C3%A9seau/" in _blobs().url(_SUB, "réseau", "a")
+
+
+def test_the_containers_are_listed_with_get_and_every_page_on_the_same_host(monkeypatch):
+    bucket, sent = _Bucket(), []
+    src = _blobs(bucket=bucket)
+    nxt = "https://management.azure.com/subscriptions/x/containers?$skiptoken=2"
+    pages = iter([
+        {"value": [{"id": "/c/a", "name": "a", "properties": {"publicAccess": "Container"}}],
+         "nextLink": nxt},
+        {"value": [{"id": "/c/b", "name": "b", "properties": {}}]}])
+
+    def answer(req):
+        sent.append((req.method, req.url))
+        return _Resp(200, next(pages))
+    monkeypatch.setattr(src._client, "send_request", answer)
+    assert src.list(_SUB, "rg-app", "acct") == [
+        {"id": "/c/a", "name": "a", "publicAccess": "Container"},
+        {"id": "/c/b", "name": "b", "publicAccess": None}]
+    assert [m for m, _ in sent] == ["GET", "GET"] and sent[1][1] == nxt
+    assert bucket.taken == 2
+
+
+def test_a_next_page_on_another_host_is_refused_for_containers(monkeypatch):
+    src = _blobs()
+    monkeypatch.setattr(src._client, "send_request", lambda req: _Resp(200, {
+        "value": [], "nextLink": "https://management.example.invalid/next"}))
+    with pytest.raises(C.AzureClientError, match="another host"):
+        src.list(_SUB, "rg-app", "acct")
+
+
+def test_a_listing_still_paging_at_the_limit_is_unavailable_not_partial(monkeypatch):
+    src = _blobs()
+    monkeypatch.setattr(src._client, "send_request", lambda req: _Resp(200, {
+        "value": [{"id": "/c", "name": "c"}],
+        "nextLink": "https://management.azure.com/next"}))
+    with pytest.raises(C.ReadUnavailable, match="still paging"):
+        src.list(_SUB, "rg-app", "acct")
+
+
+@pytest.mark.parametrize("status, code, raised", [
+    (403, "AuthorizationFailed", ReadDenied), (401, "", ReadDenied),
+    (429, "TooManyRequests", ReadThrottled), (404, "ResourceNotFound", C.ReadUnavailable),
+    (503, "ServiceUnavailable", C.ReadUnavailable), (400, "InvalidApiVersion", HttpResponseError),
+])
+def test_container_errors_leave_as_collection_outcomes(status, code, raised, monkeypatch):
+    src = _blobs()
+    monkeypatch.setattr(src._client, "send_request",
+                        lambda req: _Resp(status, {"error": {"code": code}}))
+    with pytest.raises(raised) as e:
+        src.list(_SUB, "rg-app", "acct")
+    if raised is ReadDenied:
+        assert e.value.action == C.CONTAINERS_ACTION
+
+
+def test_the_container_listing_asks_for_a_resource_manager_token_and_calls_only_it(
+        monkeypatch):
+    from _fake_azure import FakeCredential
+    monkeypatch.setattr(time, "sleep", lambda s: None)
+    cred = FakeCredential("t")
+    src = _blobs("usgov", cred=cred)
+    with egress_replay() as seen:
+        with pytest.raises(Exception):
+            src.list(_SUB, "rg-app", "acct")
+    assert set(cred.scopes) == {"https://management.core.usgovcloudapi.net/.default"}
+    assert {h for _how, h in seen} == {"management.usgovcloudapi.net"}
+
+
 # ── federated identity credentials, through azure-mgmt-msi (K8s slice 3) ──────
 pytest.importorskip("azure.mgmt.msi")
 
