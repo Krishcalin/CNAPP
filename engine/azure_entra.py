@@ -194,19 +194,63 @@ def _mfa(snap, tenant) -> List[_Row]:
         return [("INFO", tenant, "NOT EVALUATED — security defaults are off and "
                                  f"Conditional Access could not be read: "
                                  f"{snap.gaps['conditional_access']}")]
+    narrowed = []
     for p in snap.rows.get("conditional_access", []):
         cond = p.get("conditions") or {}
         users = (cond.get("users") or {}).get("includeUsers") or []
         apps = (cond.get("applications") or {}).get("includeApplications") or []
-        grant = p.get("grantControls") or {}
-        requires_mfa = "mfa" in (grant.get("builtInControls") or []) or \
-            bool(grant.get("authenticationStrength"))
-        if p.get("state") == "enabled" and "All" in users and "All" in apps and requires_mfa:
+        if not (p.get("state") == "enabled" and "All" in users and "All" in apps
+                and _requires_mfa(p.get("grantControls") or {})):
+            continue
+        why = _narrowing(cond)
+        if not why:
             return [("PASS", tenant, f"Conditional Access policy "
                                      f"'{p.get('displayName', '?')}' requires MFA for all users")]
+        narrowed.append(f"'{p.get('displayName', '?')}' ({', '.join(why)})")
+    if narrowed:
+        return [("FAIL", tenant, f"Security defaults are off, and the enforced policies that "
+                                 f"require MFA for all users apply only under conditions: "
+                                 f"{'; '.join(narrowed)}")]
     return [("FAIL", tenant, "Security defaults are off and no enabled Conditional Access "
                              "policy requires MFA for all users and apps (report-only "
                              "policies do not enforce)")]
+
+
+def _requires_mfa(grant: dict) -> bool:
+    """MFA is the only way through: an authentication strength or the mfa control, and,
+    under OR, no other control that satisfies the policy without it (a compliant device)."""
+    controls = [str(c).lower() for c in grant.get("builtInControls") or []]
+    has = "mfa" in controls or bool(grant.get("authenticationStrength"))
+    if not has:
+        return False
+    return str(grant.get("operator") or "OR").upper() == "AND" or \
+        not [c for c in controls if c != "mfa"]
+
+
+def _narrowing(cond: dict) -> List[str]:
+    """The conditions that make an all-users policy apply to only some sign-ins: a risk
+    level, a location, a platform, a client-app type or an excluded application. Excluded
+    users and groups are not counted: excluding emergency-access accounts is the practice
+    Microsoft recommends."""
+    out = []
+    if cond.get("signInRiskLevels"):
+        out.append("only for risky sign-ins")
+    if cond.get("userRiskLevels"):
+        out.append("only for risky users")
+    loc = cond.get("locations") or {}
+    if (loc.get("includeLocations") and loc.get("includeLocations") != ["All"]) or \
+            loc.get("excludeLocations"):
+        out.append("not from every location")
+    plat = cond.get("platforms") or {}
+    if (plat.get("includePlatforms") and [str(x).lower() for x in plat["includePlatforms"]]
+            != ["all"]) or plat.get("excludePlatforms"):
+        out.append("not on every platform")
+    apps_types = [str(x).lower() for x in cond.get("clientAppTypes") or []]
+    if apps_types and apps_types != ["all"]:
+        out.append(f"only for client apps {', '.join(apps_types)}")
+    if (cond.get("applications") or {}).get("excludeApplications"):
+        out.append("not for every application")
+    return out
 
 
 def _global_admins(snap) -> List[dict]:
@@ -215,19 +259,32 @@ def _global_admins(snap) -> List[dict]:
             (a.get("directoryScopeId") or "/") == "/"]
 
 
+def _is_group(a: dict) -> bool:
+    return str(((a.get("principal") or {}).get("@odata.type")) or "").endswith(".group")
+
+
 def _ga_count(snap, tenant) -> List[_Row]:
     holders = {a.get("principalId") for a in _global_admins(snap)}
     if not holders:
         return [("WARN", tenant, "No active Global Administrator assignment was visible; "
                                  "PIM-eligible assignments are not read yet")]
     n = len(holders)
-    status = "FAIL" if n > MAX_GLOBAL_ADMINS else "PASS"
-    return [(status, tenant, f"{n} active Global Administrator(s); Microsoft recommends "
+    groups = len({a.get("principalId") for a in _global_admins(snap) if _is_group(a)})
+    if n > MAX_GLOBAL_ADMINS:
+        return [("FAIL", tenant, f"{n} active Global Administrator(s); Microsoft recommends "
+                                 f"fewer than five (PIM-eligible assignments are not counted)")]
+    if groups:
+        # A group counts once here however many members it has; its members are not read.
+        return [("WARN", tenant, f"NOT EVALUATED — {n} active Global Administrator "
+                                 f"assignment(s), {groups} of them to a group whose members are "
+                                 f"not read, so the number of people who hold the role could "
+                                 f"be higher than five")]
+    return [("PASS", tenant, f"{n} active Global Administrator(s); Microsoft recommends "
                              f"fewer than five (PIM-eligible assignments are not counted)")]
 
 
 def _ga_kind(snap, tenant) -> List[_Row]:
-    out = []
+    out, unsure = [], []
     for a in _global_admins(snap):
         p = a.get("principal") or {}
         kind = str(p.get("@odata.type") or "").rsplit(".", 1)[-1]
@@ -238,11 +295,20 @@ def _ga_kind(snap, tenant) -> List[_Row]:
         elif "#EXT#" in str(p.get("userPrincipalName") or ""):
             out.append(("FAIL", a.get("principalId", "?"),
                         f"Guest user {name} holds Global Administrator"))
-    if out:
-        return out
+        elif kind == "group":
+            unsure.append(("WARN", a.get("principalId", "?"),
+                           f"NOT EVALUATED — group {name} holds Global Administrator, and "
+                           f"its members (which can include guests and service principals) "
+                           f"are not read"))
+        elif not kind:
+            unsure.append(("WARN", a.get("principalId", "?"),
+                           f"NOT EVALUATED — Graph did not report who holds Global "
+                           f"Administrator assignment {a.get('id', '?')}"))
+    if out or unsure:
+        return out + unsure
     if not _global_admins(snap):
         return [("INFO", tenant, "No active Global Administrator assignment was visible")]
-    return [("PASS", tenant, "Every Global Administrator is a member user or a group")]
+    return [("PASS", tenant, "Every Global Administrator is a member user")]
 
 
 def _authz(prop_path, fail_when, fail, ok):
@@ -303,6 +369,10 @@ def _admin_mfa(snap, tenant) -> List[_Row]:
     out = [("FAIL", r.get("id", "?"), f"Administrator {r.get('userPrincipalName', '?')} "
                                       f"has no MFA method registered")
            for r in regs if r.get("isAdmin") is True and r.get("isMfaRegistered") is False]
+    out += [("WARN", r.get("id", "?"), f"NOT EVALUATED — Graph did not report whether "
+                                       f"administrator {r.get('userPrincipalName', '?')} has "
+                                       f"an MFA method registered")
+            for r in regs if r.get("isAdmin") is True and r.get("isMfaRegistered") is None]
     if out:
         return out
     if not regs:

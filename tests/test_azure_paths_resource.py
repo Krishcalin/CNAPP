@@ -205,12 +205,16 @@ def test_a_reachable_crown_known_and_unknown_is_fail_without_a_duplicate_warn():
     assert [r[0] for r in rows] == ["FAIL"]
 
 
-def test_a_conditioned_capability_is_a_conditioned_finding():
+def test_a_condition_on_the_assignment_does_not_condition_a_control_plane_capability():
+    """ABAC conditions constrain storage data actions and role-assignment writes only; an
+    "Owner with conditions" lists keys as freely as Owner, so the finding is not softened
+    (and a second, conditioned assignment cannot soften the first)."""
     rows, _ = _rows(_estate(
-        assignments=[F.role_assignment("pid-web", LISTKEYS, condition="x")],
+        assignments=[F.role_assignment("pid-web", LISTKEYS, condition="x", name="a"),
+                     F.role_assignment("pid-web", G.CONTRIBUTOR, name="b")],
         storage=[F.storage("crown")]), "AZ-PATH-02")
     (fail,) = [r for r in rows if r[0] == "FAIL"]
-    assert "condition" in fail[3]
+    assert "condition" not in fail[3]
 
 
 # ── gaps ─────────────────────────────────────────────────────────────────────

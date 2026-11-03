@@ -42,7 +42,11 @@ PRIVILEGED_ROLE_ADMIN = "e8611ab8-c189-46e8-94e1-60213ab1f814"
 #: Administrator: assign a directory role, grant itself any app role, or add a credential
 #: to an application that already holds one of those.
 ESCALATING = ("RoleManagement.ReadWrite.Directory", "AppRoleAssignment.ReadWrite.All",
-              "Application.ReadWrite.All")
+              "Application.ReadWrite.All",
+              # The least-privileged permission for roleAssignmentScheduleRequests: an
+              # "adminAssign" request at directory scope "/" assigns any role, Global
+              # Administrator included, to any principal, itself among them.
+              "RoleAssignmentSchedule.ReadWrite.Directory")
 MAX_PAGES = 200
 #: More objects than this to read one by one makes the read a gap, never a partial answer.
 MAX_OBJECT_READS = 1000

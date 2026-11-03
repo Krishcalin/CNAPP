@@ -37,6 +37,13 @@ serve an anonymous read whatever its containers say, so its containers are never
 an estate whose accounts disallow anonymous access, Azure's default now, this costs no
 call at all.
 
+STATIC WEBSITES ARE THE EXCEPTION. The ``$web`` container is served anonymously by the
+account's static-website endpoint whatever its access level and whatever
+``allowBlobPublicAccess`` says; only the firewall applies. Whether hosting is on is a
+data-plane setting this scan does not read, so a ``$web`` container in an open account is a
+WARN, never a PASS. A classified account closed only by its anonymous-access setting is
+listed for this reason; an unclassified one is not, and the PASS says so.
+
 THE CROWN. A public container is AZ-STG-06 (HIGH) whatever it holds, because many are
 public on purpose. It is the toxic path AZ-PATH-08 (CRITICAL, in ``engine/azure_graph``)
 when its account is tagged as holding classified data, by the tag vocabulary AWS's tag
@@ -165,9 +172,26 @@ def container_gate(container: Mapping) -> X.Gate:
                          f"Azure documents")
 
 
+#: A static website is served from this container by the account's web endpoint,
+#: anonymously, whatever the container's access level or ``allowBlobPublicAccess`` says;
+#: only the firewall applies. Whether static-website hosting is on is a data-plane setting
+#: (the blob service's properties), which this scan does not read.
+STATIC_WEBSITE = "$web"
+_STATIC_WHY = ("a static website serves this container anonymously whenever static-website "
+               "hosting is on, whatever its access level or the account's anonymous-access "
+               "setting, and that setting is not read")
+
+
+def _closed(acct: ResourceRecord) -> set:
+    return {g.name for g in account_gates(acct) if g.outcome == X.CLOSED}
+
+
 def needs_containers(acct: ResourceRecord) -> bool:
-    """Whether the account's containers decide anything: no account gate is CLOSED."""
-    return not any(g.outcome == X.CLOSED for g in account_gates(acct))
+    """Whether the account's containers decide anything: no account gate is CLOSED. A
+    classified account closed only by its anonymous-access setting is read too, because
+    its ``$web`` container would still be served anonymously by a static website."""
+    closed = _closed(acct)
+    return not closed or (closed == {"anonymous-access"} and crown(acct) is not None)
 
 
 def crown(acct: ResourceRecord) -> Optional[dict]:
@@ -246,6 +270,16 @@ class Assessment:
     partial_denied: Optional[str] = None
     partial_scope: Optional[str] = None
     accounts: int = 0
+    #: accounts not listed because only their anonymous-access setting closes them: a
+    #: static website on one would still be served anonymously (``static_caveat``)
+    static_unlisted: int = 0
+
+    @property
+    def static_caveat(self) -> str:
+        n = self.static_unlisted
+        return (f" ({n} account(s) that disallow anonymous access were not listed; a static "
+                f"website's $web container is served anonymously regardless, and static-"
+                f"website hosting is not read)") if n else ""
 
 
 def assess(snap: Snapshot) -> Assessment:
@@ -263,6 +297,8 @@ def assess(snap: Snapshot) -> Assessment:
         return Assessment(not_evaluated=f"{READ}: {why}", denied=snap.denied.get(READ),
                           accounts=len(accounts))
     out = Assessment(accounts=len(accounts))
+    out.static_unlisted = sum(1 for a in accounts
+                              if _closed(a) == {"anonymous-access"} and not needs_containers(a))
     unread = 0
     for acct in todo:
         entry = read.get(_low(acct.id))
@@ -278,6 +314,8 @@ def assess(snap: Snapshot) -> Assessment:
                 out.public.append(PublicContainer(
                     id=c["id"], name=c["name"], account=acct,
                     level=str(c.get("publicAccess")), crown=crown(acct)))
+            elif c["name"] == STATIC_WEBSITE and not (_closed(acct) - {"anonymous-access"}):
+                out.undetermined[_low(c["id"])] = (_STATIC_WHY, acct, c["name"])
             elif verdict.blocking_gate is None and verdict.undetermined:
                 why = "; ".join(g.detail for g in gates + [container_gate(c)]
                                 if g.outcome == X.UNKNOWN)
@@ -321,4 +359,4 @@ def rows(a: Assessment, scope_uid: str) -> List[Tuple[str, str, str, str]]:
     if not a.accounts:
         return [("INFO", "AZ-STG-06", scope_uid, "No storage accounts in scope")]
     return [("PASS", "AZ-STG-06", scope_uid,
-             "No blob container is readable anonymously from the internet")]
+             f"No blob container is readable anonymously from the internet{a.static_caveat}")]

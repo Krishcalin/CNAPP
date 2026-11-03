@@ -66,7 +66,7 @@ def _azure_estate(*, fic_subject=SUBJECT):
     return e, {"mi-app": [A.fic("k8s", ISSUER, fic_subject)]}
 
 
-def _hub(*, cluster_objects=None, issuer=ISSUER, fic_subject=SUBJECT):
+def _hub(*, cluster_objects=None, issuer=ISSUER, fic_subject=SUBJECT, fic_deny=()):
     from fastapi.testclient import TestClient
     from hub.cnapp_api import Principal
     from hub.cnapp_service import InMemoryResultStore, PlatformService
@@ -90,7 +90,8 @@ def _hub(*, cluster_objects=None, issuer=ISSUER, fic_subject=SUBJECT):
                 scope_uid=scope_uid)
         return azure_plugin.AzureSession(
             conn["environment"], scope_uid, A.FakeResourceGraph(estate),
-            fic_source=A.FakeFederatedCredentials(fics))
+            fic_source=A.FakeFederatedCredentials(fics, deny=fic_deny),
+            container_source=A.FakeBlobContainers())
 
     svc = PlatformService(
         registry=reg, results=InMemoryResultStore(), hub_role_arn="a", cfn_template_url="b",
@@ -267,3 +268,24 @@ def test_an_uninjected_pod_reports_the_path_as_conditioned_not_proven():
     _scan_both(svc, client)
     (path,) = _paths(client)["paths"]
     assert path["conditioned"] is True and path["nodes"][0] == POD_NODE
+
+
+# ── coverage ─────────────────────────────────────────────────────────────────
+def test_a_joined_scope_that_could_not_be_read_makes_the_view_incomplete():
+    """With the Azure side's federated credentials refused there is no edge to draw, and
+    "no cross-cloud path" is a statement about what was read, not about the estate."""
+    svc, client = _hub(fic_deny={"mi-app"})
+    _connect_cluster(client)
+    _connect_azure(client)
+    _scan_both(svc, client)
+    out = _paths(client)
+    assert out["paths"] == [] and out["coverage"]["complete"] is False
+    assert A.SCOPE in out["coverage"]["incomplete_scopes"]
+
+
+def test_the_view_names_no_incomplete_scope_when_both_were_read():
+    svc, client = _hub()
+    _connect_cluster(client)
+    _connect_azure(client)
+    _scan_both(svc, client)
+    assert A.SCOPE not in _paths(client)["coverage"]["incomplete_scopes"]

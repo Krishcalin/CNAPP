@@ -105,6 +105,29 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # DEMO DATA FOR THE MULTI-CLOUD SIDE, run on demand and never by `up`:
+  #
+  #     docker compose -f deploy/local/docker-compose.yml run --rm seed-azure
+  #
+  # Scans a synthetic Azure tenant and Kubernetes cluster (the Azure GA gate's estate)
+  # through the hub's real scope-scan path; see deploy/local/seed_azure_demo.py. The test
+  # fakes it scans through live in tests/, which .dockerignore keeps out of every image,
+  # so they are bind-mounted read-only here rather than baked into the dev image.
+  seed-azure:
+    profiles: ["demo"]
+    build:
+      context: ../..
+      dockerfile: deploy/local/Dockerfile
+    command: ["python", "/app/deploy/local/seed_azure_demo.py"]
+    environment:
+      CNAPP_DB_URL: postgresql://overwatch:overwatch-local-only@db:5432/overwatch
+    volumes:
+      - ../../tests:/app/demo:ro
+      - ./seed_azure_demo.py:/app/deploy/local/seed_azure_demo.py:ro
+    depends_on:
+      db:
+        condition: service_healthy
+
 volumes:
   overwatch-pgdata:
   overwatch-vulndb:

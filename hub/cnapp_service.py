@@ -301,6 +301,10 @@ def serialize_scanner(sc) -> dict:
         # denominator it does not know.
         "coverage": (sc._coverage.to_dict()
                      if getattr(sc, "_coverage", None) else None),
+        # What the collection says it could not cover (an Azure management-group scan sees
+        # only the subscriptions its identity can read). Present only when there is one,
+        # so a scan without caveats (every AWS scan) serialises exactly as before.
+        **({"caveats": list(sc.caveats)} if getattr(sc, "caveats", None) else {}),
         "permission_ledger": (sc._perm_ledger.to_dict()
                               if getattr(sc, "_perm_ledger", None) else None),
         "attack_paths": [p.to_dict() for p in sc.attack_paths],
@@ -1697,7 +1701,7 @@ class PlatformService:
                     "note": "a cross-cloud picture needs at least two scanned non-AWS scopes "
                             "in one workspace"}
         from engine import cnapp_join
-        edges, paths, truncated, complete = [], [], [], True
+        edges, paths, truncated, complete, blind = [], [], [], True, []
         for part in joinable:
             res = cnapp_join.analyze(part)
             edges += [{"service_account": e.service_account,
@@ -1706,12 +1710,20 @@ class PlatformService:
             paths += res.paths
             complete = complete and res.coverage["complete"]
             truncated += res.coverage["truncated"]
+            # The join is only as complete as the scans it joins: an Azure scope whose
+            # federated credentials were refused draws no edge, and "no cross-cloud path"
+            # from it is not a finding about the estate.
+            for uid in sorted(part):
+                cov = (self.results.get_latest(uid) or {}).get("coverage") or {}
+                if cov.get("complete") is False:
+                    blind.append(uid)
         return {
             "scopes": scanned,
             "workload_identity_edges": edges,
             **capped([p.to_dict() for p in cnapp_estate.total_order(paths)],
                      cnapp_correlate.TOP_N, "paths"),
-            "coverage": {"complete": complete, **capped(truncated, 20, "truncated")},
+            "coverage": {"complete": complete and not blind,
+                         "incomplete_scopes": blind, **capped(truncated, 20, "truncated")},
             "note": "",
         }
 

@@ -261,7 +261,6 @@ D.register(*DEFS.values())
 
 # ── the evaluations: one resource in, (status, message) out ──────────────────
 _UNSTATED = "NOT EVALUATED — Resource Graph did not report {prop} for this resource"
-_INTERNET = {"*", "internet", "any", "0.0.0.0/0", "0.0.0.0", "::/0"}
 _MGMT_PORTS = (22, 3389)
 
 
@@ -311,6 +310,11 @@ def _open_to_all_networks(r, what):
     pna = str(_prop(r, "publicNetworkAccess") or "").lower()
     if pna == "disabled":
         return "PASS", f"Public network access to the {what} is disabled"
+    if pna not in ("", "enabled"):
+        # SecuredByPerimeter: a network security perimeter decides, and in enforced mode
+        # it denies public traffic unless an access rule allows it. Its rules are not read.
+        return "WARN", (f"NOT EVALUATED — public network access to the {what} is "
+                        f"{_prop(r, 'publicNetworkAccess')}, which this check does not model")
     acls = _prop(r, "networkAcls")
     if acls is None:
         return None
@@ -324,6 +328,7 @@ def _stg_network(r):
     return _open_to_all_networks(r, "account") or ("WARN", _UNSTATED.format(prop="networkAcls"))
 
 
+
 def _covers(spec, port: int) -> bool:
     s = str(spec or "").strip()
     if s == "*":
@@ -335,27 +340,33 @@ def _covers(spec, port: int) -> bool:
 
 
 def _nsg_mgmt(r):
+    """Judged by the same priority-ordered evaluation as the access graph's exposure: a
+    management port is open when some interface the NSG protects admits it from the
+    internet, so an Allow shadowed by a higher-priority Deny opens nothing."""
     rules = _prop(r, "securityRules")
     if rules is None:
         return "WARN", _UNSTATED.format(prop="securityRules")
-    open_rules = []
+    allowed = azure_graph.nsg_inbound(r) or {}
+    open_ports = [port for port in _MGMT_PORTS
+                  if any(lo <= port <= hi for lo, hi in allowed.get("tcp", []))]
+    if not open_ports:
+        return "PASS", "No inbound rule opens SSH or RDP to the internet"
+    names = []
     for rule in rules:
         p = (rule or {}).get("properties") or {}
         if str(p.get("direction", "")).lower() != "inbound" or \
-                str(p.get("access", "")).lower() != "allow":
-            continue
-        if str(p.get("protocol", "*")).lower() not in ("*", "tcp"):
+                str(p.get("access", "")).lower() != "allow" or \
+                str(p.get("protocol", "*")).lower() not in ("*", "tcp"):
             continue
         sources = [p.get("sourceAddressPrefix")] + list(p.get("sourceAddressPrefixes") or [])
-        if not any(str(s or "").lower() in _INTERNET for s in sources):
+        if not any(azure_graph.internet_source(s) for s in sources):
             continue
         ports = [p.get("destinationPortRange")] + list(p.get("destinationPortRanges") or [])
-        hit = [port for port in _MGMT_PORTS if any(_covers(s, port) for s in ports)]
+        hit = [port for port in open_ports if any(_covers(s, port) for s in ports)]
         if hit:
-            open_rules.append(f"{rule.get('name', '?')} ({'/'.join(map(str, hit))})")
-    if open_rules:
-        return "FAIL", f"Inbound management ports open to the internet: {', '.join(open_rules)}"
-    return "PASS", "No inbound rule opens SSH or RDP to the internet"
+            names.append(f"{rule.get('name', '?')} ({'/'.join(map(str, hit))})")
+    return "FAIL", (f"Inbound management ports open to the internet: "
+                    f"{', '.join(names) or '/'.join(map(str, open_ports))}")
 
 
 def _pip_basic(r):
@@ -410,7 +421,10 @@ def _aks_api(r):
     prof = _prop(r, "apiServerAccessProfile") or {}
     if prof.get("enablePrivateCluster") is True:
         return "PASS", "The API server is private"
-    if prof.get("authorizedIPRanges"):
+    ranges = prof.get("authorizedIPRanges") or []
+    if any(azure_graph.internet_source(x) for x in ranges):
+        return "FAIL", "The API server's authorized IP ranges include the whole internet"
+    if ranges:
         return "PASS", "The API server is restricted to authorized IP ranges"
     return "FAIL", "The API server is public with no authorized IP ranges"
 
@@ -422,6 +436,8 @@ def _ai_keys(r):
         return "PASS", "Key authentication is disabled; only Entra ID tokens are accepted"
     kind = f" ({r.kind})" if r.kind else ""
     network = _open_to_all_networks(r, "account")
+    if network is not None and network[0] == "WARN":
+        return network
     if network is not None and network[0] == "PASS":
         return "PASS", (f"Key authentication is on{kind}, but the account does not accept "
                         f"every network ({network[1]})")
@@ -482,6 +498,13 @@ class AzureScan:
     _perm_ledger: Optional[object] = None
     attack_paths: Tuple = ()
     choke_points: Tuple = ()
+
+    @property
+    def caveats(self) -> List[str]:
+        """What the collection itself says it could not cover (a management-group scan sees
+        only the subscriptions the identity can read). The hub stores these with the scan,
+        so the statement reaches whoever reads the findings."""
+        return list(self.snapshot.caveats) if self.snapshot is not None else []
 
     def _build_finding_catalog(self) -> List[dict]:
         seen: Dict[str, dict] = {}
