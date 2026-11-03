@@ -34,6 +34,7 @@ Pure: no SDK, no I/O.
 """
 from __future__ import annotations
 
+import ipaddress
 from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
 from typing import Dict, List, Mapping, Optional, Sequence, Tuple
@@ -58,7 +59,10 @@ _ASSIGN_ROLES = "microsoft.authorization/roleassignments/write"
 #: What the graph is built from. A gap in any of them makes AZ-PATH-01 NOT EVALUATED.
 GRAPH_INPUTS = ("vm", "nic", "public_ip", "nsg", "vnet", "role_assignments",
                 "role_definitions")
-_INTERNET = {"*", "internet", "any", "0.0.0.0/0", "0.0.0.0", "::/0"}
+_ANY_SOURCE = {"*", "internet", "any"}
+#: Destinations that cover every interface an NSG protects (VirtualNetwork: every address
+#: in the virtual network, which is where the interface's private address is).
+_ANY_DESTINATION = {"*", "any", "virtualnetwork"}
 _ALL_PORTS = (("tcp", 0, 65535), ("udp", 0, 65535))
 VOCAB = C.vocabulary(("azure",))
 
@@ -82,7 +86,10 @@ _PATH_INPUTS = {
 _DIR_INPUTS = {
     "AZ-PATH-03": ("role_assignments", "applications", "graph_sp", Dir.GRANTS,
                    "service_principals"),
-    "AZ-PATH-06": ("applications", "service_principals", Dir.APP_FICS),
+    # graph_sp and the grants: #6's identity can reach Owner through #3's Graph edge, which
+    # is drawn from them, so a gap there is a gap in #6 too.
+    "AZ-PATH-06": ("applications", "service_principals", Dir.APP_FICS, "graph_sp",
+                   Dir.GRANTS),
 }
 
 
@@ -301,13 +308,78 @@ def _subtract(ranges: List[Tuple[int, int]], cut: Tuple[int, int]) -> List[Tuple
     return out
 
 
-def nsg_inbound(nsg: ResourceRecord) -> Optional[Dict[str, List[Tuple[int, int]]]]:
-    """The port ranges an NSG lets in from the whole internet, by protocol, or None when
-    its rules were not reported. Rules are taken in priority order, so a higher-priority
-    Deny blocks a later Allow for the ports they share (the default rules deny the rest)."""
+def _network(spec) -> Optional[ipaddress._BaseNetwork]:
+    try:
+        return ipaddress.ip_network(str(spec).strip(), strict=False)
+    except ValueError:
+        return None
+
+
+def internet_source(spec, family: Optional[int] = None) -> bool:
+    """Whether an NSG source prefix is the whole internet for ``family`` (4, 6, or None
+    for either). ``*``, ``Internet`` and ``Any`` cover both families; a CIDR covers only
+    its own, and covers it whole only at prefix length 0, however the network bits are
+    written (``10.0.0.0/0`` is still everything). ``0.0.0.0`` alone has always been read as
+    any IPv4 source here, and still is."""
+    s = _low(spec).strip()
+    if s in _ANY_SOURCE:
+        return True
+    if s == "0.0.0.0":
+        return family in (None, 4)
+    n = _network(s)
+    return bool(n and n.prefixlen == 0 and family in (None, n.version))
+
+
+@dataclass(frozen=True)
+class Target:
+    """The interface an NSG rule is judged for: the private address its public IP
+    translates to (inbound rules are evaluated after that translation) and the application
+    security groups its ip configuration belongs to."""
+    ips: Tuple[str, ...] = ()
+    asgs: frozenset = frozenset()
+
+
+def _destination_applies(props: Mapping, target: Optional[Target]) -> Optional[bool]:
+    """Whether a rule's DESTINATION covers ``target``; None when it cannot be decided.
+    With no target (an NSG judged on its own) only a destination that covers every
+    interface decides anything. An unreported destination is any, as it always was."""
+    asgs = {_low(a.get("id")) for a in props.get("destinationApplicationSecurityGroups") or []
+            if isinstance(a, Mapping) and a.get("id")}
+    if asgs:
+        return None if target is None else bool(asgs & target.asgs)
+    specs = [props.get("destinationAddressPrefix")] + list(
+        props.get("destinationAddressPrefixes") or [])
+    vals = [_low(s).strip() for s in specs if s is not None and str(s).strip()]
+    if not vals or any(v in _ANY_DESTINATION for v in vals):
+        return True
+    if target is None or not target.ips:
+        return None
+    ips = [ipaddress.ip_address(i) for i in target.ips if _network(i) is not None]
+    nets = [_network(v) for v in vals]
+    if any(n is not None and any(ip.version == n.version and ip in n for ip in ips)
+           for n in nets):
+        return True
+    return None if any(n is None for n in nets) else False
+
+
+def nsg_evaluate(nsg: ResourceRecord, target: Optional[Target] = None,
+                 family: Optional[int] = None
+                 ) -> Tuple[Optional[Dict[str, List[Tuple[int, int]]]], str]:
+    """The port ranges an NSG lets in from the whole internet, by protocol, and why it
+    could not say when the first is None.
+
+    Rules are taken in priority order: a rule decides the ports it matches and nothing
+    after it can change them, so a higher-priority Deny blocks a later Allow (the default
+    rules deny the rest). A rule counts only when its source is the whole internet for
+    ``family`` and its destination covers ``target``. For one interface, a rule whose
+    destination cannot be matched to it (a service tag, an address the interface does
+    not report) leaves the verdict undetermined if it touches a port still in play. For
+    an NSG judged on its own (``target`` None) an Allow aimed at any interface counts,
+    and a Deny shadows only when it covers every interface: the question is whether some
+    interface it protects is open."""
     rules = (nsg.properties or {}).get("securityRules")
     if rules is None:
-        return None
+        return None, "its rules are not in the snapshot"
     ordered = sorted((r.get("properties") or {} for r in rules),
                      key=lambda p: int(p.get("priority") or 65000))
     allowed: Dict[str, List[Tuple[int, int]]] = {"tcp": [], "udp": []}
@@ -316,8 +388,12 @@ def nsg_inbound(nsg: ResourceRecord) -> Optional[Dict[str, List[Tuple[int, int]]
         if _low(p.get("direction")) != "inbound":
             continue
         sources = [p.get("sourceAddressPrefix")] + list(p.get("sourceAddressPrefixes") or [])
-        if not any(_low(s) in _INTERNET for s in sources):
+        if not any(internet_source(s, family) for s in sources):
             continue
+        allow = _low(p.get("access")) == "allow"
+        applies = _destination_applies(p, target)
+        if applies is None and target is None:
+            applies = allow
         protos = ("tcp", "udp") if _low(p.get("protocol") or "*") == "*" else \
             tuple(x for x in ("tcp", "udp") if x == _low(p.get("protocol")))
         specs = [p.get("destinationPortRange")] + list(p.get("destinationPortRanges") or [])
@@ -325,10 +401,21 @@ def nsg_inbound(nsg: ResourceRecord) -> Optional[Dict[str, List[Tuple[int, int]]
             for rng in filter(None, map(_ports, specs)):
                 hit = [(max(lo, rng[0]), min(hi, rng[1])) for lo, hi in undecided[proto]
                        if lo <= rng[1] and hi >= rng[0]]
+                if not hit or applies is False:
+                    continue
+                if applies is None:
+                    return None, (f"rule {p.get('priority')}'s destination could not be "
+                                  f"matched to this interface")
                 undecided[proto] = _subtract(undecided[proto], rng)
-                if _low(p.get("access")) == "allow":
+                if allow:
                     allowed[proto] += hit
-    return {k: sorted(v) for k, v in allowed.items() if v}
+    return {k: sorted(v) for k, v in allowed.items() if v}, ""
+
+
+def nsg_inbound(nsg: ResourceRecord, target: Optional[Target] = None,
+                family: Optional[int] = None) -> Optional[Dict[str, List[Tuple[int, int]]]]:
+    """``nsg_evaluate``'s ports alone: None when they could not be determined."""
+    return nsg_evaluate(nsg, target, family)[0]
 
 
 @dataclass
@@ -347,41 +434,64 @@ def _index(inv: Mapping[str, List[ResourceRecord]]) -> _Index:
     return _Index(by_id, subnet_nsg)
 
 
-def exposure_gates(nic: ResourceRecord, ix: _Index) -> List[X.Gate]:
-    configs = [c.get("properties") or {} for c in
-               (nic.properties or {}).get("ipConfigurations") or []]
-    pip_ids = [_low((c.get("publicIPAddress") or {}).get("id")) for c in configs
-               if (c.get("publicIPAddress") or {}).get("id")]
-    if not pip_ids:
+#: ip-configuration properties that put an interface behind a load balancer or an
+#: application gateway, neither of which is read yet.
+_FRONTED_BY = ("loadBalancerBackendAddressPools", "loadBalancerInboundNatRules",
+               "applicationGatewayBackendAddressPools")
+
+
+def _config_gates(cfg: Mapping, nic: ResourceRecord, ix: _Index) -> List[X.Gate]:
+    """The gates for one ip configuration: its public IP, then the subnet's NSG and the
+    NIC's own, each judged for this configuration's private address and application
+    security groups, in the address family of the public IP."""
+    pip_id = _low((cfg.get("publicIPAddress") or {}).get("id"))
+    if not pip_id:
+        fronts = [k for k in _FRONTED_BY if cfg.get(k)]
+        if fronts:
+            # Not "no public IP": the frontend may be public, and it is not read. CLOSED
+            # here would win over every UNKNOWN and read as a decided clean.
+            return [X.Gate("public-ip", X.UNKNOWN,
+                           detail="it sits behind a load balancer or application gateway, "
+                                  "which is not read yet")]
         return [X.Gate("public-ip", X.CLOSED, detail="no public IP")]
-    pips = [ix.by_id["public_ip"].get(i) for i in pip_ids]
-    if any(p is None for p in pips):
+    pip = ix.by_id["public_ip"].get(pip_id)
+    if pip is None:
         return [X.Gate("public-ip", X.UNKNOWN, detail="its public IP is not in the snapshot")]
+    family = 6 if _low((pip.properties or {}).get("publicIPAddressVersion")) == "ipv6" else 4
+    private = str(cfg.get("privateIPAddress") or "")
+    target = Target(ips=(private,) if private else (),
+                    asgs=frozenset(_low(a.get("id")) for a in
+                                   cfg.get("applicationSecurityGroups") or []
+                                   if isinstance(a, Mapping) and a.get("id")))
     gates = [X.Gate("public-ip", X.OPEN)]
     nsgs = []
-    for c in configs:
-        sid = _low((c.get("subnet") or {}).get("id"))
-        if sid:
-            if sid not in ix.subnet_nsg:
-                gates.append(X.Gate("subnet-nsg", X.UNKNOWN, detail="subnet not in the snapshot"))
-            elif ix.subnet_nsg[sid]:
-                nsgs.append(("subnet-nsg", ix.subnet_nsg[sid]))
+    sid = _low((cfg.get("subnet") or {}).get("id"))
+    if sid:
+        if sid not in ix.subnet_nsg:
+            gates.append(X.Gate("subnet-nsg", X.UNKNOWN, detail="subnet not in the snapshot"))
+        elif ix.subnet_nsg[sid]:
+            nsgs.append(("subnet-nsg", ix.subnet_nsg[sid]))
     own = _low(((nic.properties or {}).get("networkSecurityGroup") or {}).get("id"))
     if own:
         nsgs.append(("nic-nsg", own))
     if not nsgs and not any(g.outcome == X.UNKNOWN for g in gates):
-        basic = any(_low((p.sku or {}).get("name")) == "basic" for p in pips)
-        return gates + [X.Gate("no-nsg", X.OPEN, ports=_ALL_PORTS,
-                               detail="a Basic public IP with no NSG admits everything")
-                        if basic else
-                        X.Gate("no-nsg", X.CLOSED,
+        sku = _low((pip.sku or {}).get("name"))
+        if sku == "basic":
+            return gates + [X.Gate("no-nsg", X.OPEN, ports=_ALL_PORTS,
+                                   detail="a Basic public IP with no NSG admits everything")]
+        if not sku:
+            return gates + [X.Gate("no-nsg", X.UNKNOWN,
+                                   detail="no NSG, and the public IP's SKU is not reported "
+                                          "(Basic admits everything, Standard nothing)")]
+        return gates + [X.Gate("no-nsg", X.CLOSED,
                                detail="a Standard public IP with no NSG admits nothing")]
     opened = False
     for name, nsg_id in nsgs:
         row = ix.by_id["nsg"].get(nsg_id)
-        allowed = nsg_inbound(row) if row is not None else None
+        allowed, why = (nsg_evaluate(row, target, family) if row is not None
+                        else (None, "its rules are not in the snapshot"))
         if allowed is None:
-            gates.append(X.Gate(name, X.UNKNOWN, detail="its rules are not in the snapshot"))
+            gates.append(X.Gate(name, X.UNKNOWN, detail=why))
         elif not allowed:
             gates.append(X.Gate(name, X.CLOSED, detail="no rule admits the internet"))
         elif not opened:
@@ -391,6 +501,29 @@ def exposure_gates(nic: ResourceRecord, ix: _Index) -> List[X.Gate]:
         else:
             gates.append(X.Gate(name, X.OPEN, allows=allowed))
     return gates
+
+
+def exposure_gates(nic: ResourceRecord, ix: _Index) -> List[List[X.Gate]]:
+    """The gate chain of each of the NIC's ip configurations: each has its own public IP,
+    private address and application security groups."""
+    configs = [c.get("properties") or {} for c in
+               (nic.properties or {}).get("ipConfigurations") or []]
+    return [_config_gates(c, nic, ix) for c in configs] or \
+        [[X.Gate("public-ip", X.CLOSED, detail="no ip configuration")]]
+
+
+def exposure(nic: ResourceRecord, ix: _Index) -> X.ExposureVerdict:
+    """Reachable when any ip configuration is; its ports are the union of theirs. When
+    none is, undetermined if any could not be decided."""
+    verdicts = [X.evaluate(chain) for chain in exposure_gates(nic, ix)]
+    open_ = [v for v in verdicts if v.reachable]
+    if open_:
+        ports = sorted({p for v in open_ for p in (v.ports or ())})
+        return X.ExposureVerdict(True, tuple(ports) or None, None)
+    unknown = tuple(dict.fromkeys(n for v in verdicts if v.blocking_gate is None
+                                  for n in v.undetermined))
+    return X.ExposureVerdict(False, None, None if unknown else
+                             next((v.blocking_gate for v in verdicts), None), unknown)
 
 
 def _role_grants(definition: Optional[ResourceRecord], actions: Sequence[str]) -> Optional[bool]:
@@ -417,21 +550,37 @@ def _assigns_roles(definition: Optional[ResourceRecord]) -> Optional[bool]:
 #: it (Phase 1, Azure paths #2/#4/#7). A wildcard action (``*``, ``microsoft.storage/*``)
 #: matches by fnmatch, so Owner and Contributor grant them without being listed by GUID.
 _CAP_ACTIONS = {
-    "listkeys": ("microsoft.storage/storageaccounts/listkeys/action",),
-    "kv_write": ("microsoft.keyvault/vaults/write",),
+    # Regenerating a key returns the new keys (StorageAccountListKeysResult), so it reads
+    # the account as surely as listing them.
+    "listkeys": ("microsoft.storage/storageaccounts/listkeys/action",
+                 "microsoft.storage/storageaccounts/regeneratekey/action"),
+    # accessPolicies/write is what `az keyvault set-policy` calls: it adds the policy alone.
+    "kv_write": ("microsoft.keyvault/vaults/write",
+                 "microsoft.keyvault/vaults/accesspolicies/write"),
     "run_command": ("microsoft.compute/virtualmachines/runcommand/action",
                     "microsoft.compute/virtualmachines/runcommands/write",
                     "microsoft.compute/virtualmachines/extensions/write"),
+    # A federated credential written onto a user-assigned identity, trusting an issuer the
+    # writer controls, lets it mint that identity's token: Contributor takes over every
+    # user-assigned identity in its scope this way.
+    "uami": ("microsoft.managedidentity/userassignedidentities/"
+             "federatedidentitycredentials/write",),
 }
+#: A custom role that can rewrite role definitions can add roleAssignments/write to its own
+#: definition, within the scopes the definition is assignable at: an admin route, but a
+#: conditioned one, since it rests on that assignability.
+_DEFINE_ROLES = "microsoft.authorization/roledefinitions/write"
 _RESOURCE_CAPS = tuple(_CAP_ACTIONS)
 CONTRIBUTOR = "b24988ac-6180-42a0-ab88-20f7382dd24c"
 READER = "acdd72a7-3385-48ef-bd42-f606fba81ae7"
 #: Built-in roles whose grant of each resource capability is known without the definition:
 #: Owner and Contributor carry the broad action set (Contributor's notActions exclude only
-#: Authorization writes); Reader carries none. Any other built-in absent from the snapshot
-#: is UNDETERMINED, never silently granted or silently cleared.
+#: Authorization writes); Reader carries none, and neither does User Access Administrator
+#: (``*/read``, ``Microsoft.Authorization/*``, ``Microsoft.Support/*``: it reaches these
+#: only by first making itself Owner, which is path #1). Any other built-in absent from the
+#: snapshot is UNDETERMINED, never silently granted or silently cleared.
 _BUILTIN_GRANTS = {c: {OWNER, CONTRIBUTOR} for c in _RESOURCE_CAPS}
-_BUILTIN_DENIES = {c: {READER} for c in _RESOURCE_CAPS}
+_BUILTIN_DENIES = {c: {READER, USER_ACCESS_ADMIN} for c in _RESOURCE_CAPS}
 
 
 def _role_capability(definition: Optional[ResourceRecord], guid: str,
@@ -507,6 +656,8 @@ def _privesc_edges(g: SecurityGraph, ident: str, pid: str, by_principal, admins,
                 unreadable.append(guid)
             elif can:
                 (conditioned if p.get("condition") else granting).append(guid)
+            elif _role_grants(defs.get(guid), (_DEFINE_ROLES,)):
+                conditioned.append(guid)
         if unreadable and not granting:
             unknown[blame] = (f"its identity holds role(s) {', '.join(sorted(unreadable))} "
                               f"whose definition is not in the snapshot")
@@ -533,45 +684,59 @@ def _crown_vault(rec: ResourceRecord) -> bool:
 
 
 def _capability_edges(g: SecurityGraph, inv, by_principal, principals: Dict[str, str],
-                      snap: Snapshot, defs) -> Dict[str, Dict[str, str]]:
+                      snap: Snapshot, defs) -> Dict[str, Dict[str, Dict[str, str]]]:
     """Edges from an identity to what a resource-plane capability lets it reach: listKeys
     to a shared-key storage account and ``vaults/write`` to an access-policy key vault
-    (CAN_READ_DATA, each a crown), and run-command/extension writes to a VM it can execute
-    on (CAN_PRIVESC_TO, so the VM's own identity carries the path on). Returns, per
-    capability, the resources whose exposure could not be determined — a built-in role
-    absent from the snapshot — minus any an edge was actually drawn to."""
+    (CAN_READ_DATA, each a crown), run-command/extension writes to a VM it can execute on,
+    and a federated-credential write onto a user-assigned identity (CAN_PRIVESC_TO, so the
+    target's own identity carries the path on).
+
+    The edges are never conditioned: an ABAC condition on a role assignment constrains
+    only storage data actions and role-assignment writes, never these control-plane
+    actions, so "Owner with conditions" lists keys as freely as Owner.
+
+    Returns, per capability, {resource: {identity: role}} for a role whose definition the
+    snapshot lacks, per identity: an identity that can certainly reach the resource does
+    not settle whether a DIFFERENT identity's unreadable role can."""
     targets = {
-        "listkeys": [(r, "AzureStorageAccount", "CAN_READ_DATA", True)
+        "listkeys": [(r, _low(r.id), "AzureStorageAccount", "CAN_READ_DATA", True)
                      for r in inv.get("storage", []) if _crown_storage(r)],
-        "kv_write": [(r, "AzureKeyVault", "CAN_READ_DATA", True)
+        "kv_write": [(r, _low(r.id), "AzureKeyVault", "CAN_READ_DATA", True)
                      for r in inv.get("keyvault", []) if _crown_vault(r)],
-        "run_command": [(r, "AzureVM", "CAN_PRIVESC_TO", False)
+        "run_command": [(r, _low(r.id), "AzureVM", "CAN_PRIVESC_TO", False)
                         for r in inv.get("vm", []) if _identities(r)],
+        "uami": [(r, f"ow:azure:principal:{_low((r.properties or {}).get('principalId'))}",
+                  None, "CAN_PRIVESC_TO", False)
+                 for r in inv.get("managed_identity", [])
+                 if (r.properties or {}).get("principalId")],
     }
-    undetermined: Dict[str, Dict[str, str]] = {c: {} for c in _RESOURCE_CAPS}
+    undetermined: Dict[str, Dict[str, Dict[str, str]]] = {c: {} for c in _RESOURCE_CAPS}
     decided: Dict[str, set] = {c: set() for c in _RESOURCE_CAPS}
     for pid, ident in sorted(principals.items()):
         for ra in by_principal.get(pid, []):
             p = ra.properties or {}
-            scope, cond = p.get("scope"), bool(p.get("condition"))
+            scope = p.get("scope")
             guid = _low(p.get("roleDefinitionId")).rsplit("/", 1)[-1]
             for cap, items in targets.items():
                 can = _role_capability(defs.get(guid), guid, cap)
-                for rec, kind, edge, crown in items:
+                for rec, rid, kind, edge, crown in items:
+                    if rid == ident or (cap == "run_command" and pid in _identities(rec)):
+                        continue          # itself, or its own VM: that reaches nothing new
                     sub = rec.scope_uid.rsplit(".", 1)[-1]
                     if not _scope_covers(scope, rec.id, sub, snap.ancestors.get(sub, [])):
                         continue
-                    rid = _low(rec.id)
                     if can:
-                        props = {"name": rec.name, **({"crown_jewel": True} if crown else {})}
-                        g.add_node(rid, kind, **props)
-                        g.add_edge(ident, rid, edge, conditioned=cond, capability=cap)
-                        decided[cap].add(rid)
+                        if kind:
+                            g.add_node(rid, kind, name=rec.name,
+                                       **({"crown_jewel": True} if crown else {}))
+                        g.add_edge(ident, rid, edge, conditioned=False, capability=cap)
+                        decided[cap].add((ident, rid))
                     elif can is None:
-                        undetermined[cap].setdefault(rid, guid)
+                        undetermined[cap].setdefault(rid, {}).setdefault(ident, guid)
     for cap in _RESOURCE_CAPS:
-        for rid in decided[cap]:
-            undetermined[cap].pop(rid, None)
+        for ident, rid in decided[cap]:
+            undetermined[cap].get(rid, {}).pop(ident, None)
+        undetermined[cap] = {rid: who for rid, who in undetermined[cap].items() if who}
     return undetermined
 
 
@@ -590,13 +755,12 @@ def _public_containers(g: SecurityGraph, public: Sequence[PD.PublicContainer]) -
 
 
 def build(snap: Snapshot, directory: Optional[Dir.DirectorySnapshot] = None,
-          public: Sequence[PD.PublicContainer] = ()
-          ) -> Tuple[SecurityGraph, List[str], Dict[str, str], Dict[str, Dict[str, str]],
-                     Dict[str, str]]:
-    """The graph, its admin terminals, {vm id: why its path could not be determined}, the
-    resource-plane capabilities (paths #2/#4/#7) whose reach could not be determined, and
-    {service principal node: why its role reach could not be determined} (paths #3/#6,
-    drawn only when the Entra ``directory`` is given). ``public`` is path #8's containers
+          public: Sequence[PD.PublicContainer] = ()):
+    """The graph, its admin terminals, {identity or VM: why its role reach could not be
+    determined}, the resource-plane capabilities (paths #2/#4/#7) whose reach could not be
+    determined, {service principal node: why its role reach could not be determined}
+    (paths #3/#6, drawn only when the Entra ``directory`` is given), and {VM: why its
+    exposure could not be determined}. ``public`` is path #8's containers
     (``azure_public_data.assess``)."""
     inv = normalize(snap)
     ix = _index(inv)
@@ -608,20 +772,21 @@ def build(snap: Snapshot, directory: Optional[Dir.DirectorySnapshot] = None,
         admins[sub] = f"ow:azure:admin:azure.sub.{sub}"
         g.add_node(admins[sub], "AdminCapability", scope=f"azure.sub.{sub}")
     unknown: Dict[str, str] = {}
+    maybe: Dict[str, str] = {}
     principals: Dict[str, str] = {}
 
     for nic in inv.get("nic", []):
         nid = _low(nic.id)
         g.add_node(nid, "AzureNetworkInterface", name=nic.name)
-        verdict = X.evaluate(exposure_gates(nic, ix))
+        verdict = exposure(nic, ix)
         vm_id = _low(((nic.properties or {}).get("virtualMachine") or {}).get("id"))
         if verdict.reachable:
             g.add_edge("internet", nid, "EXPOSED_TO", conditioned=False,
                        ports=",".join(f"{p}/{lo}" if lo == hi else f"{p}/{lo}-{hi}"
                                       for p, lo, hi in (verdict.ports or ())))
         elif verdict.undetermined and vm_id:
-            unknown[vm_id] = (f"its exposure could not be determined "
-                              f"({', '.join(verdict.undetermined)})")
+            maybe.setdefault(vm_id, f"its exposure could not be determined "
+                                    f"({', '.join(verdict.undetermined)})")
         if vm_id:
             g.add_edge(nid, vm_id, "ATTACHED_TO", conditioned=False)
 
@@ -659,7 +824,7 @@ def build(snap: Snapshot, directory: Optional[Dir.DirectorySnapshot] = None,
     if directory is not None:
         _entra_edges(g, directory, snap, admins, by_principal, defs, principals, sp_unknown)
     cap_unknown = _capability_edges(g, inv, by_principal, principals, snap, defs)
-    return g, sorted(admins.values()), unknown, cap_unknown, sp_unknown
+    return g, sorted(admins.values()), unknown, cap_unknown, sp_unknown, maybe
 
 
 #: The capability label of an escalating Graph permission's edge (path #3), and of an
@@ -684,7 +849,8 @@ def _unreviewed_app_sps(directory: Dir.DirectorySnapshot) -> Dict[str, dict]:
     for row in directory.rows.get(Dir.APP_FICS, []):
         app = apps.get(str(row.get("object_id")))
         sp = sps.get(str((app or {}).get("appId")))
-        if sp and any(azure_federation.unreviewed(f) for f in row.get("items") or []):
+        if sp and any(azure_federation.unreviewed(f) or azure_federation.unreadable(f)
+                      for f in row.get("items") or []):
             out[_low(sp.get("id"))] = sp
     return out
 
@@ -715,10 +881,19 @@ def _entra_edges(g, directory, snap, admins, by_principal, defs, principals,
     for e in escalating:
         ident = f"ow:azure:principal:{_low(e.get('principalId'))}"
         for admin in admins.values():
-            g.add_edge(ident, admin, "CAN_PRIVESC_TO", conditioned=False,
-                       capability=_GRAPH_CAP, permission=e["permission"],
-                       via="Global Administrator, then elevated access (User Access "
-                           "Administrator at /)")
+            # The graph keeps one edge per (src, dst, kind) and merges props into it, so an
+            # identity that is ALSO Owner already has this edge. Labelling it "graph" then
+            # filed its Owner route under #3 alone and AZ-PATH-01 passed; the Graph route is
+            # recorded beside the role route instead of over it.
+            rbac = any(x["dst"] == admin and _capability(x) != _GRAPH_CAP
+                       for x in g.out_edges(ident, {"CAN_PRIVESC_TO"}))
+            if rbac:
+                g.add_edge(ident, admin, "CAN_PRIVESC_TO", graph_permission=e["permission"])
+            else:
+                g.add_edge(ident, admin, "CAN_PRIVESC_TO", conditioned=False,
+                           capability=_GRAPH_CAP, permission=e["permission"],
+                           via="Global Administrator, then elevated access (User Access "
+                               "Administrator at /)")
     for row in directory.rows.get(Dir.OWNERS, []):
         if "gap" in row:
             continue
@@ -760,6 +935,10 @@ def _wi_rows(snap: Snapshot, g: SecurityGraph):
         denied = next((snap.denied[q] for q in gaps if q in snap.denied), None)
         return ([("INFO", "AZ-WI-01", tenant_scope, f"NOT EVALUATED — {why}")],
                 {"AZ-WI-01": why}, {"AZ-WI-01": denied} if denied else {})
+    if snap.rows.get("managed_identity") and not snap.federated_credentials:
+        why = "the managed identities' federated credentials were not read"
+        return ([("INFO", "AZ-WI-01", tenant_scope, f"NOT EVALUATED — {why}")],
+                {"AZ-WI-01": why}, {})
     rows = []
     for n in g.nodes("AzureManagedIdentity"):
         for t in (n.get("props") or {}).get("federated_subjects") or []:
@@ -778,68 +957,162 @@ def _wi_rows(snap: Snapshot, g: SecurityGraph):
               "account")], {}, {})
 
 
-#: run-command run-code labels, for the AZ-PATH-07 message.
+#: The capability label of a run-command / extension-write edge: a hop that makes a path
+#: AZ-PATH-07's rather than AZ-PATH-01's.
 _RUN_COMMAND = "run_command"
 
 
-def _has_run_command(p, g) -> bool:
-    """A path whose reach to admin passes through a run-command hop (an identity that can
-    execute on another VM) is AZ-PATH-07's, not AZ-PATH-01's."""
-    for a, b in zip(p.nodes, p.nodes[1:]):
-        for e in g.out_edges(a, {"CAN_PRIVESC_TO"}):
-            if e["dst"] == b and e["props"].get("capability") == _RUN_COMMAND:
-                return True
-    return False
+def _capability(e) -> Optional[str]:
+    return (e.get("props") or {}).get("capability") if e["kind"] == "CAN_PRIVESC_TO" else None
 
 
-def _entry_vm(p, g, kind_of):
-    vm = next((n for n in p.nodes if kind_of(n) == "AzureVM"), p.entry)
-    name = (g.node(vm) or {}).get("props", {}).get("name", vm)
-    entry = next((e for e in g.edges("EXPOSED_TO") if e["dst"] == p.nodes[1]), None)
-    return vm, name, (entry or {}).get("props", {}).get("ports")
+def _admin_routes(g, admins, vms: Mapping[str, Optional[str]]
+                  ) -> Dict[Tuple[str, str, str], bool]:
+    """Paths #1 and #7 from each of ``vms`` (VM -> the ports it is reached on), decided by
+    reachability rather than by path enumeration. Returns {(check, vm, admin): conditioned}.
+
+    They were read off the ranked list the console shows, and that list loses findings two
+    ways: it keeps the top N paths, and it keeps 25 routes per (entry, admin). Worse, from
+    an identity the search visits a run-command hop to another VM before the direct edge to
+    the admin (resource ids sort before ``ow:`` ids), so with eight or more Owner VMs in a
+    subscription the permutations of VM-to-VM chains filled the cap and #1 was never
+    recorded: AZ-PATH-01 passed. Reachability has no cap and no order:
+
+      * #1: an admin the VM reaches without a run-command hop;
+      * #7: a run-command hop, from an identity the VM reaches without one, onto another
+        VM that reaches an admin without coming back through the first.
+
+    A route through an escalating Graph permission is #3's and is never counted here.
+    Each (VM, admin) is conditioned only when no unconditioned route exists."""
+    admins = set(admins)
+
+    def reach(src, *, run_command, uncond, avoid=None):
+        def ok(e):
+            cap = _capability(e)
+            return (cap != _GRAPH_CAP and (run_command or cap != _RUN_COMMAND)
+                    and (not uncond or _uncond(e)) and e["dst"] != avoid)
+        return g.reachable(src, VOCAB.path_edges, max_hops=64, edge_filter=ok)
+
+    memo: Dict[Tuple[str, bool], set] = {}
+
+    def admins_from(target, uncond, avoid):
+        key = (target, uncond)
+        if key not in memo:
+            memo[key] = set(reach(target, run_command=True, uncond=uncond))
+        hit = memo[key]
+        if avoid in hit:                     # it would come back through the first VM
+            hit = set(reach(target, run_command=True, uncond=uncond, avoid=avoid))
+        return hit & admins
+
+    found: Dict[Tuple[str, str, str], bool] = {}
+    for vm in sorted(vms):
+        routes = {"AZ-PATH-01": {}, "AZ-PATH-07": {}}
+        for uncond in (False, True):
+            prefix = reach(vm, run_command=False, uncond=uncond)
+            for a in admins & set(prefix):
+                routes["AZ-PATH-01"][a] = routes["AZ-PATH-01"].get(a, False) or uncond
+            for m in sorted(prefix):
+                for e in g.out_edges(m, {"CAN_PRIVESC_TO"}):
+                    target = e["dst"]
+                    if _capability(e) != _RUN_COMMAND or target == vm or \
+                            (uncond and not _uncond(e)):
+                        continue
+                    for a in admins_from(target, uncond, vm):
+                        routes["AZ-PATH-07"][a] = routes["AZ-PATH-07"].get(a, False) or uncond
+        for check, by_admin in routes.items():
+            for a, clean in by_admin.items():
+                found[(check, vm, a)] = not clean
+    return found
+
+
+def exposed_vms(g, kind_of) -> Dict[str, Optional[str]]:
+    """{VM: the ports it is reached on} for every VM behind an internet-exposed NIC."""
+    out: Dict[str, Optional[str]] = {}
+    for entry in sorted(g.edges("EXPOSED_TO"), key=lambda e: e["dst"]):
+        if kind_of(entry["dst"]) != "AzureNetworkInterface":
+            continue
+        for e in g.out_edges(entry["dst"], {"ATTACHED_TO"}):
+            out.setdefault(e["dst"], (entry.get("props") or {}).get("ports"))
+    return out
+
+
+def _route_rows(g, found, vms, maybe) -> Dict[str, List[tuple]]:
+    """The #1 / #7 rows: FAIL from an exposed VM, WARN from one whose exposure could not be
+    determined (``maybe``: VM -> why)."""
+    split = {"AZ-PATH-01": [], "AZ-PATH-07": []}
+    for (check, vm, admin), conditioned in sorted(found.items()):
+        name = _named(g, vm)
+        scope = (g.node(admin) or {}).get("props", {}).get("scope", admin)
+        note = " (a hop on the path carries a condition)" if conditioned else ""
+        what = ("can run code on another VM whose identity can make itself Owner of"
+                if check == "AZ-PATH-07" else "can make itself Owner of")
+        tail = "" if check == "AZ-PATH-07" else "; deny assignments are not read yet"
+        if vm in maybe:
+            split[check].append(("WARN", check, vm,
+                                 f"NOT EVALUATED — {name}'s managed identity {what} "
+                                 f"{scope}{note}, but whether {name} is reachable from the "
+                                 f"internet could not be determined: {maybe[vm]}"))
+        else:
+            where = f" on {vms[vm]}" if vms.get(vm) else ""
+            split[check].append(("FAIL", check, vm,
+                                 f"{name} is reachable from the internet{where}, and its "
+                                 f"managed identity {what} {scope}{note}{tail}"))
+    return split
+
+
+def _maybe_reach(g, maybe: Mapping[str, str]) -> Dict[str, Tuple[str, str]]:
+    """{node: (VM, why)} for everything an exposure-undetermined VM's identities reach: the
+    nodes a path WOULD reach if that VM turned out to be exposed."""
+    out: Dict[str, Tuple[str, str]] = {}
+    for vm, why in sorted(maybe.items()):
+        out.setdefault(vm, (vm, why))
+        for n in g.reachable(vm, VOCAB.path_edges, max_hops=64):
+            out.setdefault(n, (vm, why))
+    return out
 
 
 def _reachable_crown_rows(check, kind, cap, g, reach_u, reach_a, cap_unknown, snap,
-                          kind_of, verb, noun):
-    """FAIL for each crown of ``kind`` an exposed identity with ``cap`` can reach, WARN for
-    each one whose role could not be read, else PASS/INFO."""
+                          kind_of, verb, noun, maybe_reach, qualifier=""):
+    """FAIL for each crown of ``kind`` an exposed identity with ``cap`` can reach; WARN for
+    one an exposure-undetermined VM's identity reaches, or one a reachable identity holds an
+    unreadable role over; else PASS/INFO."""
     rows = []
     hit = set()
     for n in g.nodes(kind):
         nid = n["id"]
         if not (n.get("props") or {}).get("crown_jewel"):
             continue
+        name = (n.get("props") or {}).get("name", nid)
         path = reach_u.get(nid) or reach_a.get(nid)
         if path is None:
+            if nid in maybe_reach:
+                vm, why = maybe_reach[nid]
+                hit.add(nid)
+                rows.append(("WARN", check, nid,
+                             f"NOT EVALUATED — {name} can be {verb} by {_named(g, vm)}'s "
+                             f"managed identity, but whether {_named(g, vm)} is reachable "
+                             f"from the internet could not be determined: {why}"))
             continue
         hit.add(nid)
-        name = (n.get("props") or {}).get("name", nid)
         vm = next((x for x in path if kind_of(x) == "AzureVM"), None)
         who = (g.node(vm) or {}).get("props", {}).get("name", vm) if vm else "an exposed workload"
         note = "" if nid in reach_u else " (a hop on the path carries a condition)"
         rows.append(("FAIL", check, nid,
                      f"{name} can be {verb} by {who}'s managed identity, which is reachable "
                      f"from the internet{note}"))
-    for rid, guid in sorted(cap_unknown[cap].items()):
-        if rid not in hit:
+    for rid, who in sorted(cap_unknown[cap].items()):
+        holders = sorted(i for i in who if i in reach_a or i in maybe_reach)
+        if rid not in hit and holders:
             rows.append(("WARN", check, rid,
-                         f"NOT EVALUATED — a role ({guid}) whose definition is not in the "
-                         f"snapshot may let an exposed identity {verb} this {noun}; could "
-                         f"not determine"))
+                         f"NOT EVALUATED — a role ({who[holders[0]]}) whose definition is not "
+                         f"in the snapshot may let an exposed identity {verb} this {noun}; "
+                         f"could not determine"))
     if rows:
         return rows
     if not snap.rows.get("storage" if cap == "listkeys" else "keyvault"):
         return [("INFO", check, snap.scope_uid, f"No {noun}s in scope")]
     return [("PASS", check, snap.scope_uid,
-             f"No internet-reachable workload can {verb} a {noun} this way")]
-
-
-def _hop_capability(p, g, cap) -> bool:
-    for a, b in zip(p.nodes, p.nodes[1:]):
-        for e in g.out_edges(a, {"CAN_PRIVESC_TO"}):
-            if e["dst"] == b and e["props"].get("capability") == cap:
-                return True
-    return False
+             f"No internet-reachable workload can {verb} a {noun} this way{qualifier}")]
 
 
 def _named(g, node) -> str:
@@ -849,15 +1122,25 @@ def _named(g, node) -> str:
 _OBJECT = {"servicePrincipal": "service principal", "application": "application"}
 
 
+def _tenant_admin_assignments(directory: Dir.DirectorySnapshot) -> List[dict]:
+    return [a for a in directory.rows.get("role_assignments", [])
+            if a.get("roleDefinitionId") in (Dir.GLOBAL_ADMIN, Dir.PRIVILEGED_ROLE_ADMIN)
+            and (a.get("directoryScopeId") or "/") == "/"]
+
+
 def _tenant_admins(directory: Dir.DirectorySnapshot) -> set:
     """Principals with an active tenant-wide Global or Privileged Role Administrator
     assignment: owning a privileged application gives them nothing they lack."""
-    return {_low(a.get("principalId")) for a in directory.rows.get("role_assignments", [])
-            if a.get("roleDefinitionId") in (Dir.GLOBAL_ADMIN, Dir.PRIVILEGED_ROLE_ADMIN)
-            and (a.get("directoryScopeId") or "/") == "/"}
+    return {_low(a.get("principalId")) for a in _tenant_admin_assignments(directory)}
 
 
-def _takeover_rows(g, directory, reach_u, reach_a, kind_of, tenant):
+def _admin_groups(directory: Dir.DirectorySnapshot) -> int:
+    """How many of those assignments are held by a (role-assignable) group."""
+    return sum(1 for a in _tenant_admin_assignments(directory)
+               if str(((a.get("principal") or {}).get("@odata.type")) or "").endswith(".group"))
+
+
+def _takeover_rows(g, directory, reach_u, reach_a, kind_of, tenant, maybe_reach):
     """AZ-PATH-03: each service principal holding an escalating Graph permission that
     something other than a tenant administrator controls — an exposed workload carrying
     its token, a long-lived client secret on its application, or a non-admin owner."""
@@ -865,6 +1148,10 @@ def _takeover_rows(g, directory, reach_u, reach_a, kind_of, tenant):
     owners = {(r.get("object_type"), _low(r.get("object_id"))): r
               for r in directory.rows.get(Dir.OWNERS, [])}
     admins = _tenant_admins(directory)
+    # Group members are not read, so where a group holds Global or Privileged Role
+    # Administrator an owner who is not one directly may still be one through the group:
+    # that owner is a question, not a route.
+    admin_groups = _admin_groups(directory)
     held: Dict[str, set] = {}
     for e in Dir.escalating_grants(directory):
         held.setdefault(_low(e.get("principalId")), set()).add(e["permission"])
@@ -878,6 +1165,10 @@ def _takeover_rows(g, directory, reach_u, reach_a, kind_of, tenant):
             note = "" if ident in reach_u else ", through a hop that carries a condition"
             routes.append(f"its token is reachable from the internet through "
                           f"{_named(g, vm) if vm else 'an exposed workload'}{note}")
+        elif ident in maybe_reach:
+            vm, why = maybe_reach[ident]
+            unsure.append(f"its token is carried by {_named(g, vm)}, whose reachability from "
+                          f"the internet could not be determined ({why})")
         sp = sps.get(pid)
         if sp is None:
             unsure.append("the service principal is not in the listing")
@@ -902,6 +1193,12 @@ def _takeover_rows(g, directory, reach_u, reach_a, kind_of, tenant):
                 for o in row.get("items") or []:
                     if _low(o.get("id")) not in admins:
                         who = o.get("userPrincipalName") or o.get("displayName") or o.get("id")
+                        if admin_groups:
+                            unsure.append(f"{who} owns its {_OBJECT[kind]} and is not a "
+                                          f"Global or Privileged Role Administrator directly, "
+                                          f"but {admin_groups} group(s) hold those roles and "
+                                          f"their members are not read")
+                            continue
                         routes.append(f"{who} owns its {_OBJECT[kind]} without being a Global "
                                       f"or Privileged Role Administrator, and an owner can "
                                       f"add a credential to it")
@@ -937,27 +1234,40 @@ def _subject(fic) -> str:
 def _unreviewed_rows(g, snap, directory, admins, unknown, sp_unknown, tenant):
     """AZ-PATH-06: each federated credential that admits unreviewed code, on a managed
     identity or app registration that can make itself Owner of a subscription."""
-    trusts = []                                      # (node, holder, credential, why)
+    trusts = []                     # (node, holder, credential, why, its rule is unreadable)
+
+    def consider(ident, holder, fic):
+        why = azure_federation.unreviewed(fic)
+        if why:
+            trusts.append((ident, holder, fic, why, False))
+        elif azure_federation.unreadable(fic):
+            trusts.append((ident, holder, fic, azure_federation.unreadable(fic), True))
+
     for rec in snap.federated_credentials or []:
         pid = _low(rec.get("principal_id"))
-        for fic in ([] if rec.get("gap") else rec.get("fics") or []):
-            why = azure_federation.unreviewed(fic)
-            if pid and why:
-                trusts.append((f"ow:azure:principal:{pid}", rec.get("name") or pid, fic, why))
+        for fic in ([] if rec.get("gap") or not pid else rec.get("fics") or []):
+            consider(f"ow:azure:principal:{pid}", rec.get("name") or pid, fic)
     apps = {str(a.get("id")): a for a in directory.rows.get("applications", [])}
     sps = {str(s.get("appId")): s for s in directory.rows.get("service_principals", [])}
     for row in directory.rows.get(Dir.APP_FICS, []):
         app = apps.get(str(row.get("object_id"))) or {}
         sp = sps.get(str(app.get("appId")))
-        for fic in row.get("items") or []:
-            why = azure_federation.unreviewed(fic)
-            if sp and why:
-                trusts.append((f"ow:azure:principal:{_low(sp.get('id'))}",
-                               app.get("displayName") or app.get("appId"), fic, why))
+        for fic in (row.get("items") or []) if sp else []:
+            consider(f"ow:azure:principal:{_low(sp.get('id'))}",
+                     app.get("displayName") or app.get("appId"), fic)
     rows = []
-    for ident, holder, fic, why in trusts:
+    for ident, holder, fic, why, unreadable in trusts:
         reach_a = g.reachable(ident, VOCAB.path_edges, max_hops=64)
         hit = [a for a in admins if a in reach_a]
+        if unreadable:
+            if hit:
+                scopes = ", ".join((g.node(a) or {}).get("props", {}).get("scope", a)
+                                   for a in hit)
+                rows.append(("WARN", "AZ-PATH-06", ident,
+                             f"NOT EVALUATED — {holder}'s federated credential "
+                             f"'{fic.get('name')}' trusts {fic.get('issuer')} tokens, but {why}; "
+                             f"the identity can make itself Owner of {scopes}"))
+            continue
         what = f"{holder} trusts {fic.get('issuer')} tokens with {_subject(fic)} ({why})"
         if hit:
             reach_u = g.reachable(ident, VOCAB.path_edges, max_hops=64, edge_filter=_uncond)
@@ -978,6 +1288,18 @@ def _unreviewed_rows(g, snap, directory, admins, unknown, sp_unknown, tenant):
     return [("PASS", "AZ-PATH-06", tenant,
              "No federated credential that admits pull-request or wildcard tokens is on an "
              "identity that can make itself Owner")]
+
+
+def _group_qualifier(snap: Snapshot) -> str:
+    """What a PASS on #1/#2/#4/#7 does not cover: role assignments to groups. Their members
+    are not read (that needs a Graph group-membership permission the app does not ask for),
+    so an identity that holds a role through a group is not followed."""
+    n = sum(1 for ra in normalize(snap).get("role_assignments", [])
+            if _low((ra.properties or {}).get("principalType")) == "group"
+            and _low((ra.properties or {}).get("roleDefinitionId")).rsplit("/", 1)[-1]
+            != READER)
+    return (f"; {n} role assignment(s) to groups were not followed, because group "
+            f"membership is not read") if n else ""
 
 
 def _public_data_rows(pub: PD.Assessment, tenant: str):
@@ -1010,7 +1332,7 @@ def analyze(snap: Snapshot, directory: Optional[Dir.DirectorySnapshot] = None) -
     """Every attack-path check over ``snap``; the identity-plane paths (#3, #6) only when
     the Entra ``directory`` is given (a connection's root scope)."""
     pub = PD.assess(snap)
-    g, admins, unknown, cap_unknown, sp_unknown = build(snap, directory, pub.public)
+    g, admins, unknown, cap_unknown, sp_unknown, maybe = build(snap, directory, pub.public)
     kind_of = lambda n: (g.node(n) or {}).get("kind")               # noqa: E731
     tenant = snap.scope_uid
     rows, not_eval, denied, denied_scope = [], {}, {}, {}
@@ -1072,27 +1394,21 @@ def analyze(snap: Snapshot, directory: Optional[Dir.DirectorySnapshot] = None) -
                                         vocab=VOCAB)
         reach_u = g.reachable("internet", VOCAB.path_edges, max_hops=64, edge_filter=_uncond)
         reach_a = g.reachable("internet", VOCAB.path_edges, max_hops=64)
+        # What a VM whose exposure could not be determined WOULD reach: a path through it
+        # is a question every path check must ask, not only #1.
+        maybe_reach = _maybe_reach(g, maybe)
 
-        # #1 and #7 share the admin enumeration; a run-command hop sorts a path into #7.
-        # A path through an escalating Graph permission is #3's, reported per service
-        # principal below, never also as #1 or #7.
-        split = {"AZ-PATH-01": [], "AZ-PATH-07": []}
-        for p in admin_paths:
-            if _hop_capability(p, g, _GRAPH_CAP):
-                continue
-            vm, name, ports = _entry_vm(p, g, kind_of)
-            scope = (g.node(p.terminal) or {}).get("props", {}).get("scope", p.terminal)
-            note = " (a hop on the path carries a condition)" if p.conditioned else ""
-            where = f" on {ports}" if ports else ""
-            if _has_run_command(p, g):
-                split["AZ-PATH-07"].append(("FAIL", "AZ-PATH-07", vm,
-                    f"{name} is reachable from the internet{where}, and its managed identity "
-                    f"can run code on another VM whose identity can make itself Owner of "
-                    f"{scope}{note}"))
-            else:
-                split["AZ-PATH-01"].append(("FAIL", "AZ-PATH-01", vm,
-                    f"{name} is reachable from the internet{where}, and its managed identity "
-                    f"can make itself Owner of {scope}{note}; deny assignments are not read yet"))
+        # #1 and #7 are decided by reachability (``_admin_routes``), never from the ranked
+        # list above: that list is for the console, and is capped.
+        exposed = exposed_vms(g, kind_of)
+        found = _admin_routes(g, admins, exposed)
+        for key, cond in _admin_routes(g, admins, dict.fromkeys(maybe)).items():
+            found.setdefault(key, cond)
+        split = _route_rows(g, found, exposed, maybe)
+        # An unreadable role matters only on a VM that is, or may be, reachable.
+        role_unknown = {vm: why for vm, why in unknown.items()
+                        if kind_of(vm) == "AzureVM" and (vm in exposed or vm in maybe)}
+        qualifier = _group_qualifier(snap)
 
         def _admin_rows(check, warn_src, empty_pass):
             r = list(split[check])
@@ -1103,27 +1419,33 @@ def analyze(snap: Snapshot, directory: Optional[Dir.DirectorySnapshot] = None) -
                 return r
             if not snap.rows.get("vm"):
                 return [("INFO", check, tenant, "No virtual machines in scope")]
-            return [("PASS", check, tenant, empty_pass)]
+            return [("PASS", check, tenant, empty_pass + qualifier)]
 
-        rows += _admin_rows("AZ-PATH-01", unknown,
+        rows += _admin_rows("AZ-PATH-01", role_unknown,
                             "No internet-reachable VM has a managed identity that can make "
                             "itself Owner of a subscription")
-        rc_unknown = {rid: f"a role ({g_}) whose definition is not in the snapshot may let "
-                      f"it run code on this VM" for rid, g_ in cap_unknown["run_command"].items()}
+        rc_unknown = {}
+        for rid, who in cap_unknown["run_command"].items():
+            holders = sorted(i for i in who if i in reach_a or i in maybe_reach)
+            if holders:
+                rc_unknown[rid] = (f"a role ({who[holders[0]]}) whose definition is not in "
+                                   f"the snapshot may let an exposed identity run code on "
+                                   f"this VM")
         rows += _admin_rows("AZ-PATH-07", rc_unknown,
                             "No internet-reachable VM's identity can run code on a VM whose "
                             "identity can make itself Owner")
         if not gapped("AZ-PATH-02"):
             rows += _reachable_crown_rows("AZ-PATH-02", "AzureStorageAccount", "listkeys",
                                           g, reach_u, reach_a, cap_unknown, snap, kind_of,
-                                          "read", "storage account")
+                                          "read", "storage account", maybe_reach, qualifier)
         if not gapped("AZ-PATH-04"):
             rows += _reachable_crown_rows("AZ-PATH-04", "AzureKeyVault", "kv_write", g,
                                           reach_u, reach_a, cap_unknown, snap, kind_of,
-                                          "read", "key vault")
+                                          "read", "key vault", maybe_reach, qualifier)
         if directory is not None:
             if not gapped("AZ-PATH-03"):
-                rows += _takeover_rows(g, directory, reach_u, reach_a, kind_of, tenant)
+                rows += _takeover_rows(g, directory, reach_u, reach_a, kind_of, tenant,
+                                       maybe_reach)
             if gapped("AZ-PATH-06"):
                 pass
             elif snap.rows.get("managed_identity") and not snap.federated_credentials:

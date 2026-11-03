@@ -114,10 +114,25 @@ class AzureProvider:
                 break
         subs = sorted({str(r.get("subscriptionId", "")).lower()
                        for r in rows if r.get("subscriptionId")})
-        return {"subscriptions": subs, "healthy": bool(subs),
-                "detail": f"{len(subs)} subscription(s) visible" if subs else
-                          "the connection works but sees no subscription; assign Reader at "
-                          "the management group the tenant's subscriptions sit under"}
+        if not subs:
+            return {"subscriptions": subs, "healthy": False,
+                    "detail": "the connection works but sees no subscription; assign Reader "
+                              "at the management group the tenant's subscriptions sit under"}
+        if session.directory is not None:
+            # One cheap directory read: Resource Graph answering says nothing about Graph,
+            # and a refused directory otherwise surfaces only at the first scan, as nine
+            # Entra checks and two attack paths NOT EVALUATED.
+            from engine.cnapp_collect import ReadDenied, ReadUnavailable
+            q = azure_directory.QUERIES["authorization_policy"]
+            try:
+                session.directory.get(q.path, dict(q.params) or None, single=q.single)
+            except (ReadDenied, ReadUnavailable) as e:
+                return {"subscriptions": subs, "healthy": False,
+                        "detail": f"{len(subs)} subscription(s) visible, but Microsoft Graph "
+                                  f"refused the directory read ({e}); grant admin consent "
+                                  f"for the app's Graph permissions"}
+        return {"subscriptions": subs, "healthy": True,
+                "detail": f"{len(subs)} subscription(s) visible"}
 
     def scan(self, session: AzureSession, request: ScanRequest) -> azure_checks.AzureScan:
         snap = azure_inventory.collect(session.resource_graph, request.scope_uid)

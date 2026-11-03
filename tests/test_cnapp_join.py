@@ -103,11 +103,17 @@ def test_an_annotation_is_never_the_evidence():
     assert res.wi_edges == [] and res.paths == []
 
 
-def test_a_credential_whose_audience_cannot_mint_a_token_draws_nothing():
+def test_a_credential_for_an_audience_the_pod_does_not_present_is_a_conditioned_path():
+    """Entra accepts whatever audience the credential lists, and the pod spec chooses its
+    projected token's: the trust is real, but this pod would have to project another
+    audience, so its path is conditioned rather than absent."""
     res = J.analyze({CLUSTER_SCOPE: _cluster_graph(),
                      A.SCOPE: _azure_graph(fics=[A.fic("web", ISSUER, SUBJECT,
                                                        audiences=["api://other"])])})
-    assert res.wi_edges == []
+    (edge,) = res.wi_edges
+    assert edge.managed_identity == MI_NODE
+    (path,) = res.paths
+    assert path.conditioned
 
 
 def test_an_identity_whose_credentials_were_refused_draws_nothing():

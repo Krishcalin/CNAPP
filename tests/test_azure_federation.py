@@ -1,8 +1,11 @@
-"""engine/azure_federation — a federated credential is only a workload-identity trust when
-it could actually mint one (Kubernetes slice 3).
+"""engine/azure_federation — a federated credential is a workload-identity trust when it
+could actually mint one (Kubernetes slice 3).
 
 What these pin:
-  * only a token-exchange audience counts; a credential for anything else is not this edge;
+  * any audience counts, the sovereign token-exchange ones included: the minting side picks
+    the token's audience, so a credential naming another one is a trust a workload has to
+    ask for differently (the join marks it conditioned), never no trust at all. A
+    credential with no audience cannot be presented and is dropped;
   * the subject is matched EXACTLY, and against the cluster's own issuer, case-insensitively
     on the issuer only;
   * an identity whose credentials could not be read contributes no trust (the caller
@@ -47,14 +50,24 @@ def test_a_token_exchange_credential_is_a_trust_on_the_identitys_object_id():
 
 
 @pytest.mark.parametrize("audiences", [["api://AKSIdentityBinding"],
-                                       ["api://AzureADTokenExchange", "other"]])
-def test_the_aks_binding_audience_counts_too(audiences):
-    assert FED.trusts(_rec([_fic(audiences=audiences)]))
+                                       ["api://AzureADTokenExchange", "other"],
+                                       ["api://AzureADTokenExchangeUSGov"],
+                                       ["api://AzureADTokenExchangeChina"]])
+def test_the_aks_binding_and_sovereign_audiences_count_too(audiences):
+    (t,) = FED.trusts(_rec([_fic(audiences=audiences)]))
+    assert set(t.audiences) == set(audiences)
 
 
-@pytest.mark.parametrize("audiences", [[], ["https://management.azure.com"], ["api://other"]])
-def test_a_credential_for_another_audience_is_not_a_workload_identity_trust(audiences):
-    assert FED.trusts(_rec([_fic(audiences=audiences)])) == []
+@pytest.mark.parametrize("audiences", [["https://management.azure.com"], ["api://other"]])
+def test_a_credential_for_another_audience_is_still_a_trust_and_names_it(audiences):
+    """Entra accepts whatever audience the credential lists; the pod spec or the workflow
+    chooses the token's. So this is a trust whose audience a workload must ask for."""
+    (t,) = FED.trusts(_rec([_fic(audiences=audiences)]))
+    assert t.audiences == tuple(audiences)
+
+
+def test_a_credential_with_no_audience_is_not_a_trust():
+    assert FED.trusts(_rec([_fic(audiences=[])])) == []
 
 
 @pytest.mark.parametrize("over", [{"subject": ""}, {"issuer": ""}])

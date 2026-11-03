@@ -353,7 +353,9 @@ def test_a_listing_still_paging_at_the_limit_is_unavailable_not_partial(monkeypa
 @pytest.mark.parametrize("status, code, raised", [
     (403, "AuthorizationFailed", ReadDenied), (401, "", ReadDenied),
     (429, "TooManyRequests", ReadThrottled), (404, "ResourceNotFound", C.ReadUnavailable),
-    (503, "ServiceUnavailable", C.ReadUnavailable), (400, "InvalidApiVersion", HttpResponseError),
+    (503, "ServiceUnavailable", C.ReadUnavailable),
+    # One account's odd answer is that account's gap, not an aborted scan of every other.
+    (400, "InvalidApiVersion", C.ReadUnavailable), (409, "AccountIsDisabled", C.ReadUnavailable),
 ])
 def test_container_errors_leave_as_collection_outcomes(status, code, raised, monkeypatch):
     src = _blobs()
@@ -452,7 +454,10 @@ def test_the_credentials_of_one_identity_are_listed_as_plain_rows(monkeypatch):
 
 @pytest.mark.parametrize("status, code, raised", [
     (403, "AuthorizationFailed", ReadDenied), (401, "", ReadDenied),
-    (429, "RateLimiting", ReadThrottled), (500, "InternalError", HttpResponseError),
+    (429, "RateLimiting", ReadThrottled),
+    # One identity deleted since the listing, or one outage: that identity's gap.
+    (404, "ResourceNotFound", C.ReadUnavailable), (500, "InternalError", C.ReadUnavailable),
+    (400, "BadRequest", HttpResponseError),
 ])
 def test_a_refused_identity_read_leaves_as_a_collection_outcome(status, code, raised,
                                                                 monkeypatch):

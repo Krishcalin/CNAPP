@@ -71,7 +71,12 @@ def _quiet():
     (F.app_fic("main", "repo:o/r:ref:refs/heads/main"), None),
     (F.app_fic("env", "repo:o/r:environment:prod"), None),
     (F.app_fic("gitlab", "project_path:g/p:pull_request", issuer="https://gitlab.com"), None),
-    (F.app_fic("aud", "repo:o/r:pull_request", audiences=("api://other",)), None),
+    # A workflow asks for whatever audience the credential names.
+    (F.app_fic("aud", "repo:o/r:pull_request", audiences=("api://other",)), "pull_request"),
+    (F.app_fic("ghec", "repo:o/r:pull_request",
+               issuer="https://token.actions.contoso.ghe.com"), "pull_request"),
+    (F.app_fic("ghes", "repo:o/r:pull_request",
+               issuer="https://github.contoso.com/_services/token"), "pull_request"),
     (F.app_fic("lookalike", "repo:o/r:pull_request",
                issuer="https://token.actions.githubusercontent.com.evil.example"), None),
 ])

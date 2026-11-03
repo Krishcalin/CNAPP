@@ -239,6 +239,11 @@ class FederatedCredentialSource:
                 raise ReadThrottled(str(e.status_code)) from None
             if e.status_code in (401, 403):
                 raise ReadDenied(FIC_ACTION, str(e.status_code)) from None
+            if e.status_code == 404 or (e.status_code or 0) >= 500:
+                # One identity deleted since the listing, or one outage: that identity's
+                # gap, never an aborted scan.
+                raise ReadUnavailable(f"Resource Manager returned HTTP {e.status_code}") \
+                    from None
             raise
 
 
@@ -267,11 +272,11 @@ def _arm_error(status: int, body) -> Exception:
         return ReadDenied(CONTAINERS_ACTION, code or str(status))
     if status == 404:
         return ReadUnavailable(f"Resource Manager has no such resource ({code or 404})")
-    if status >= 500:
-        # After the pipeline's own retries: one account's outage is that account's gap,
-        # not a failed scan of the whole estate.
-        return ReadUnavailable(f"Resource Manager returned HTTP {status} ({code})")
-    return HttpResponseError(message=f"Resource Manager returned HTTP {status} ({code})")
+    # Anything else, after the pipeline's own retries, is that one account's gap: it is
+    # recorded and reaches the coverage ledger, where an exception here would abort the
+    # scan of every other account and family. A fault that hits every account (a bad
+    # API version) still shows: every account is a gap, so the check is NOT EVALUATED.
+    return ReadUnavailable(f"Resource Manager returned HTTP {status} ({code})")
 
 
 class BlobContainerSource:

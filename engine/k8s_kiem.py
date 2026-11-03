@@ -199,6 +199,17 @@ def analyze(col: Collection, cluster: ClusterInfo, issuer: Optional[str] = None)
                              ("clusterroles", "clusterrolebindings", "roles", "rolebindings"))
     reach = reach_admin(crs, crbs, roles, rbs)
     sas = _service_accounts(col) if sa_ok else {}
+    # An account whose pod projects a token for an explicit audience can be exchanged with
+    # any cloud credential that names it, annotated or not: workload identity's annotations
+    # are optional, and the annotation is never the evidence (decision #6). Such accounts
+    # carry the subject and issuer the cross-scope join matches on, like annotated ones.
+    exchange_sas: Set[tuple] = set()
+    if pods_ok:
+        for p in col.get("pods") or []:
+            ns = (p.get("metadata") or {}).get("namespace")
+            sa_name = K.pod_service_account(p)
+            if not K.is_system_namespace(ns) and pod_tokens(p, sas.get((ns, sa_name)))[1]:
+                exchange_sas.add((ns, sa_name))
 
     g = SecurityGraph()
     admin = _admin_id(uid)
@@ -217,6 +228,9 @@ def analyze(col: Collection, cluster: ClusterInfo, issuer: Optional[str] = None)
             wi = _wi_props(sas.get((ns, name), {}), uid, ns, name, issuer)
             if wi:
                 props.update(wi)
+            elif (ns, name) in exchange_sas:
+                props.update(wi_subject=f"system:serviceaccount:{ns}:{name}",
+                             cluster_issuer=issuer)
         g.add_node(nid, _SUBJECT_KIND.get(kind, "KubeUser"), **props)
         return nid
 
@@ -260,7 +274,8 @@ def analyze(col: Collection, cluster: ClusterInfo, issuer: Optional[str] = None)
     # the graph carries pod -> SA -> admin (and, after the join, -> cloud identity).
     # A system namespace's accounts are never in ``interesting`` (they are system subjects,
     # and the workload-identity pass skips them), so its pods drop out at the key test.
-    interesting = {k for k in reach if k[0] == "ServiceAccount"} | wi_keys
+    interesting = {k for k in reach if k[0] == "ServiceAccount"} | wi_keys | {
+        ("ServiceAccount", ns, name) for ns, name in exchange_sas}
     if pods_ok:
         for p in col.get("pods") or []:
             meta = p.get("metadata") or {}

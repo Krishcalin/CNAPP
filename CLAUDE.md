@@ -216,7 +216,7 @@ Azure China and Alibaba China come only on customer demand.
     in-cluster identity graph (eleven escalation primitives -> `KubeAdminCapability`; cluster-wide is
     unconditional, one namespace is CONDITIONED) plus `K8S-KIEM-01/02` and `K8S-WI-01`. The cloud edge
     is read from the CLOUD, never from a pod annotation (decision #6): `engine/azure_federation.py`
-    keeps only token-exchange federated credentials, read per managed identity through ARM
+    turns federated credentials (any audience) into trusts, read per managed identity through ARM
     (`azure_client.FederatedCredentialSource`, azure-mgmt-msi, api-version 2024-11-30, because they are
     not in Resource Graph), and `engine/cnapp_join.py` matches one to a ServiceAccount on the cluster's
     own OpenID issuer (`k8s_source.oidc_issuer`) and the exact `system:serviceaccount:<ns>:<name>`
@@ -253,6 +253,12 @@ Azure China and Alibaba China come only on customer demand.
     - Containers are listed per account through Resource Manager by `providers/azure_client.BlobContainerSource`, on azure-core with no new package, and only where no account gate is already closed.
     - The Foundry form of #8 is `AZ-AI-01`, a posture check, because a keyed endpoint is not anonymous. The SQL form is not built yet.
     - Tests: `tests/test_azure_public_data.py`.
+  - **Azure GA gate, items 1 and 3:** done, on branch `feat/phase1-azure-gate`.
+    - `tests/_synthetic_azure.py` plants all eight paths as INPUTS, each in a subscription of its own, beside one-link-broken decoys. `tests/test_azure_gate.py` requires the FAIL rows to equal the planted set exactly over 16 seeds.
+    - **#1 and #7 are decided by reachability** (`azure_graph._admin_routes`), never read off the ranked path list: that list is capped and once dropped real findings.
+    - **A VM whose exposure is undetermined** (`maybe`, `_maybe_reach`) is a WARN on every path its identity would make, never only on #1.
+    - **NSG rules are judged per interface** (`nsg_evaluate`: destination, ASGs, address family).
+    - The hunt's regressions are in `tests/test_azure_hunt.py`; its residuals (chiefly group membership, which needs a new Graph permission) are in the roadmap for the owner.
 - **Next:** see the roadmap's Phase 1 table.
 - **Decision #4 (D16):** one hub serves commercial, US Gov and China tenants. Sovereignty is per
   connection, so never build a client, cache a token or read an SDK default in a way that assumes the

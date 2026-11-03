@@ -32,7 +32,7 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Mapping, Optional, Protocol, Tuple
 
 from engine import cnapp_ref
-from engine.cnapp_collect import Page, ReadDenied, ReadThrottled
+from engine.cnapp_collect import Page, ReadDenied, ReadThrottled, ReadUnavailable
 
 #: `identity` is a column of its own in the resources table (a VM's managed identity is
 #: there, not under properties); authorizationresources has fewer columns.
@@ -214,6 +214,12 @@ def collect(source: ResourceGraphSource, scope_uid: str, *,
         blind = (f"subscription {ref.native_id} is not visible to this identity, and "
                  f"Resource Graph returns nothing (not an error) for a subscription it "
                  f"cannot read")
+    elif ref.kind != "sub" and not snap.subscriptions:
+        # Nothing visible under a management group or tenant reads, query by query, as an
+        # empty estate: every family "No X in scope", coverage complete, connection healthy.
+        blind = (f"no subscription is visible under {scope_uid}: either none exists or the "
+                 f"identity holds no Reader there, and Resource Graph answers both with "
+                 f"nothing rather than an error")
     elif ref.kind != "sub":
         snap.caveats.append(
             f"covers the {len(snap.subscriptions)} subscription(s) this identity can see "
@@ -279,6 +285,9 @@ def collect_federated_credentials(source: FederatedCredentialSource, snap: Snaps
             failed += 1
         except ReadThrottled as e:
             entry["gap"] = f"reading the federated credentials was throttled ({e})"
+            failed += 1
+        except ReadUnavailable as e:
+            entry["gap"] = f"the federated credentials could not be listed ({e})"
             failed += 1
         snap.calls += 1
         snap.federated_credentials.append(entry)
