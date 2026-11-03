@@ -42,8 +42,11 @@ def _hub(session_factory=None, *, estate=None, **rg):
     clock = iter(range(1000, 10 ** 6, 10))
 
     def fake_session(plugin, conn, scope_uid):
+        # A session as open_session builds it carries a container source (path #8);
+        # without one the exposed estate's containers would go unread, honestly degraded.
         return azure_plugin.AzureSession(conn["environment"], scope_uid,
-                                         F.FakeResourceGraph(estate or F.exposed_estate(), **rg))
+                                         F.FakeResourceGraph(estate or F.exposed_estate(), **rg),
+                                         container_source=F.FakeBlobContainers())
     svc = PlatformService(
         registry=reg, results=InMemoryResultStore(), hub_role_arn="a", cfn_template_url="b",
         secret_writer=lambda a, v: "secretsmanager://x", secret_reader=lambda r: "s",
@@ -103,7 +106,8 @@ def test_a_root_scope_scan_serves_entra_findings_too():
     def with_directory(plugin, conn, scope_uid):
         return azure_plugin.AzureSession(
             conn["environment"], scope_uid, F.FakeResourceGraph(F.exposed_estate()),
-            directory=F.FakeGraph(F.entra_estate()), tenant_id=F.TENANT)
+            directory=F.FakeGraph(F.entra_estate()), tenant_id=F.TENANT,
+            container_source=F.FakeBlobContainers())
     svc, client, cid = _hub(with_directory)
     a = client("ws-a")
     a.post(f"/scopes/{SCOPE}/scans")

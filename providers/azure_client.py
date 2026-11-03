@@ -30,12 +30,15 @@ own HTTP pipeline (``GraphSource``): the official Azure SDK's transport, already
 with its retry and bearer-token policies. The Graph SDKs (msgraph-sdk, msgraph-core) are
 asynchronous only and bring kiota and httpx with them; the collectors here are
 synchronous, and a second HTTP stack would be a second egress surface for no gain. Same
-D15 confinement: this file is still the only place an Azure client is built.
+D15 confinement: this file is still the only place an Azure client is built. The one
+Resource Manager read with no SDK of its own here, a storage account's blob containers
+(``BlobContainerSource``), goes the same way rather than adding azure-mgmt-storage.
 """
 from __future__ import annotations
 
 import base64
 import json
+import re
 from dataclasses import dataclass
 from typing import Callable, Optional, Sequence
 from urllib.parse import quote, urlencode, urlparse
@@ -237,6 +240,103 @@ class FederatedCredentialSource:
             if e.status_code in (401, 403):
                 raise ReadDenied(FIC_ACTION, str(e.status_code)) from None
             raise
+
+
+# ── blob containers, through Resource Manager (Azure path #8) ────────────────
+#: Listing one storage account's blob containers needs this action (Reader carries it).
+CONTAINERS_ACTION = "Microsoft.Storage/storageAccounts/blobServices/containers/read"
+#: The Microsoft.Storage API version the listing is read at. Old enough to be served in
+#: every sovereign cloud; ``publicAccess`` has been on the container since 2016.
+STORAGE_API_VERSION = "2023-01-01"
+#: Resource Manager's read quota is far above a per-account listing; the bucket keeps a
+#: burst of them polite.
+ARM_BURST, ARM_RATE = 20, 10.0
+#: A listing still paging after this many pages is cut off, and says so.
+MAX_ARM_PAGES = 50
+#: A subscription id, resource-group name or account name, as Resource Manager allows
+#: them; anything else (a slash, a query, a fragment) never reaches the URL.
+_ARM_SEGMENT = re.compile(r"^[\w.()\-]{1,90}$")
+
+
+def _arm_error(status: int, body) -> Exception:
+    err = (body or {}).get("error") if isinstance(body, dict) else None
+    code = str((err or {}).get("code") or "")
+    if status == 429 or code.lower() in ("ratelimiting", "throttled", "toomanyrequests"):
+        return ReadThrottled(code or "429")
+    if status in (401, 403):
+        return ReadDenied(CONTAINERS_ACTION, code or str(status))
+    if status == 404:
+        return ReadUnavailable(f"Resource Manager has no such resource ({code or 404})")
+    if status >= 500:
+        # After the pipeline's own retries: one account's outage is that account's gap,
+        # not a failed scan of the whole estate.
+        return ReadUnavailable(f"Resource Manager returned HTTP {status} ({code})")
+    return HttpResponseError(message=f"Resource Manager returned HTTP {status} ({code})")
+
+
+class BlobContainerSource:
+    """``engine/azure_public_data.BlobContainerSource`` over azure-core's pipeline.
+
+    Not azure-mgmt-storage: that would be a new package for one GET, for the same reason
+    Microsoft Graph is read this way. Pinned like the other Resource Manager clients: the
+    host the SDK derives for the environment must be the registry's, and the token is for
+    that environment's own audience. It sends GET only, builds every URL from validated
+    segments, and refuses a next page on any other host, since the token would go with it."""
+
+    def __init__(self, cred, environment: str, *, bucket: Optional[TokenBucket] = None,
+                 transport=None):
+        env = _environment(environment)
+        arm = get_arm_endpoints(CLOUDS[environment])
+        host = urlparse(arm["resource_manager"]).hostname
+        if (host,) != env.inventory:
+            raise AzureClientError(
+                f"the SDK derives {host} for {environment}, the registry says "
+                f"{env.inventory}; refusing until engine/cnapp_endpoints is reconciled")
+        self.host = host
+        self.base_url = arm["resource_manager"].rstrip("/")
+        self.scope = arm["credential_scopes"][0]
+        policies = [HeadersPolicy(), UserAgentPolicy(sdk_moniker="overwatch"),
+                    RetryPolicy(retry_total=RETRIES),
+                    BearerTokenCredentialPolicy(cred, self.scope)]
+        kwargs = {"transport": transport} if transport is not None else {}
+        self._client = PipelineClient(base_url=self.base_url, policies=policies, **kwargs)
+        self._bucket = bucket or TokenBucket(ARM_BURST, ARM_RATE)
+
+    def url(self, subscription_id: str, resource_group: str, account_name: str) -> str:
+        for part in (subscription_id, resource_group, account_name):
+            # No Resource Manager name ends in a period, so "." and ".." never pass.
+            if not _ARM_SEGMENT.match(str(part or "")) or str(part).endswith("."):
+                raise AzureClientError(f"{part!r} is not a resource name Resource Manager "
+                                       f"allows; refusing to build a URL from it")
+        return (f"{self.base_url}/subscriptions/{subscription_id}/resourceGroups/"
+                f"{quote(resource_group, safe='')}/providers/Microsoft.Storage/storageAccounts/"
+                f"{account_name}/blobServices/default/containers"
+                f"?api-version={STORAGE_API_VERSION}")
+
+    def list(self, subscription_id: str, resource_group: str, account_name: str):
+        url = self.url(subscription_id, resource_group, account_name)
+        rows = []
+        for _ in range(MAX_ARM_PAGES):
+            self._bucket.acquire()
+            resp = self._client.send_request(HttpRequest("GET", url))
+            try:
+                body = resp.json()
+            except ValueError:
+                body = None
+            if resp.status_code >= 400:
+                raise _arm_error(resp.status_code, body)
+            body = body or {}
+            rows += [{"id": c.get("id"), "name": c.get("name"),
+                      "publicAccess": (c.get("properties") or {}).get("publicAccess")}
+                     for c in body.get("value") or []]
+            url = body.get("nextLink")
+            if not url:
+                return rows
+            if urlparse(url).hostname != self.host:
+                raise AzureClientError("Resource Manager returned a next page on another "
+                                       "host; refusing to send the token to it")
+        raise ReadUnavailable(f"still paging after {MAX_ARM_PAGES} pages; the rest was not "
+                              f"read")
 
 
 # ── Microsoft Graph ──────────────────────────────────────────────────────────

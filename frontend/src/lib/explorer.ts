@@ -52,7 +52,7 @@ const BAND_ORDER = [
   'S3Bucket', 'RDSInstance', 'RDSCluster', 'DynamoDBTable', 'RedshiftCluster',
   'OpenSearchDomain', 'EFSFileSystem', 'FSxFileSystem', 'MemoryDBCluster',
   'KinesisStream', 'TimestreamTable', 'SageMakerDomain',
-  'AzureStorageAccount', 'AzureKeyVault',
+  'AzureStorageAccount', 'AzureKeyVault', 'AzureBlobContainer',
 ]
 const bandRank = (kind: string): [number, string] => {
   const i = BAND_ORDER.indexOf(kind)

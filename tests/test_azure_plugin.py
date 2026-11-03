@@ -26,19 +26,26 @@ class AzureHarness:
         size = 1 if paged else 0
         rg = F.FakeResourceGraph(F.exposed_estate(), deny_all=deny, page_size=size)
         graph = F.FakeGraph(F.entra_estate(), deny_all=deny, page_size=size)
+        blobs = F.FakeBlobContainers(
+            {"leakystore": [F.container("leakystore", "public", "Container")]},
+            deny_all=deny)
         session = azure_plugin.AzureSession("public", F.SCOPE, rg, directory=graph,
-                                            tenant_id=F.TENANT)
+                                            tenant_id=F.TENANT, container_source=blobs)
         sc = azure_plugin.PROVIDER.scan(session, ScanRequest(scope_uid=F.SCOPE))
         return Outcome(rows=frozenset((r.check_id, r.resource, r.status) for r in sc.results),
-                       calls=tuple(rg.calls) + tuple(f"graph:{c}" for c in graph.calls),
+                       calls=tuple(rg.calls) + tuple(f"graph:{c}" for c in graph.calls)
+                       + tuple(f"containers:{c[2]}" for c in blobs.calls),
                        coverage_complete=sc._coverage.complete,
                        pages_split=rg.split + graph.split)
 
     def is_read(self, call: str) -> bool:
-        # Every Resource Graph query is a read (Microsoft.ResourceGraph/resources/read), and
-        # every Graph call here is a GET under a .Read. permission.
+        # Every Resource Graph query is a read (Microsoft.ResourceGraph/resources/read),
+        # every Graph call here is a GET under a .Read. permission, and a container listing
+        # is a GET under .../blobServices/containers/read.
         if call.startswith("graph:"):
             return call[6:] in azure_directory.READS
+        if call.startswith("containers:"):
+            return True
         return call == "subscriptions" or call in azure_inventory.QUERIES
 
 
@@ -48,6 +55,16 @@ def test_the_azure_plugin_passes_the_conformance_suite():
     assert h.scan(paged=True).pages_split >= len(azure_inventory.QUERIES) + 1
     assert any(c.startswith("AZ-ENT-") for c, _r, _s in h.scan().rows)
     assert any(st == "PASS" for _c, _r, st in h.scan().rows), "nothing to lose under denial"
+    assert ("AZ-STG-06", "FAIL") in {(c, s) for c, _r, s in h.scan().rows}, \
+        "the container read is exercised, not skipped"
+
+
+def test_open_session_builds_a_container_source_for_the_connections_environment():
+    pytest.importorskip("azure.identity")
+    from providers import azure_client
+    s = azure_plugin.open_session(_CONN, lambda r: "s", credential=F.FakeCredential(TENANT))
+    assert isinstance(s.container_source, azure_client.BlobContainerSource)
+    assert s.container_source.host == "management.usgovcloudapi.net"
 
 
 def test_the_hub_dispatches_an_azure_scope_to_the_azure_plugin():

@@ -127,6 +127,10 @@ KINDS: Dict[str, KindInfo] = dict([
         "Put the vault on Azure RBAC instead of access policies, so vaults/write no "
         "longer grants a data-plane grant (az keyvault update --enable-rbac-authorization "
         "true).")),
+    # A blob container that serves anonymous reads (Phase 1, Azure path #8): a DIRECT
+    # public terminal (internet -EXPOSED_TO-> container), scored like a public S3 bucket.
+    _k("AzureBlobContainer", "azure", "DataStore", object_store=True,
+       label="Blob container", public_crown_capable=True, choke_eligible=False),
     # kubernetes (Phase 1, Kubernetes slice 3: the KIEM identity graph, engine/k8s_kiem.py)
     _k("KubePod", "kubernetes", "Pod"), _k("KubeServiceAccount", "kubernetes", "Identity"),
     _k("KubeUser", "kubernetes", "Identity"), _k("KubeGroup", "kubernetes", "Identity"),

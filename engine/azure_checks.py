@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Mapping, Optional, Tuple
 
 from engine import aws_checkdef as D
-from engine import aws_perm_ledger, azure_entra, azure_graph
+from engine import aws_perm_ledger, azure_entra, azure_graph, azure_public_data
 from engine.azure_directory import DirectorySnapshot
 from engine.azure_inventory import QUERIES, ResourceRecord, Snapshot, normalize
 
@@ -231,6 +231,29 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
           "Confirm CI runners and operators reach the API server from the allowed ranges.",
           "Re-scan and confirm AZ-AKS-02 passes."],
          "aks", "read each AKS cluster's API server access profile"),
+    # Path #8's catalogue names "a Foundry account with key auth and public access". The
+    # key is a credential, so this is a posture finding, not an anonymous path: the same
+    # pair AZ-STG-04 + AZ-STG-05 is for storage, held in one check because for an AI
+    # account the pair is the risk (a leaked key spends money and reads agent data).
+    _def("AZ-AI-01", "AZ-AI", "HIGH", _SHARED_CRED,
+         "az resource update --ids <ACCOUNT_ID> --set properties.disableLocalAuth=true",
+         "The Azure AI services account (a Foundry resource, Azure OpenAI or a single-"
+         "service account) accepts its API keys from every network: key authentication is "
+         "not disabled, and neither public network access nor the account's firewall "
+         "restricts where requests come from. A key is a long-lived shared secret that "
+         "is not tied to a person, is routinely pasted into notebooks, apps and pipelines, "
+         "and works without Entra ID, Conditional Access or MFA. Whoever holds one can call "
+         "the account's model deployments at its owner's expense and read what the account "
+         "stores (agents, threads, uploaded files, fine-tuning data) from anywhere.",
+         "A leaked key lets anyone on the internet use the account's models and read its "
+         "data.",
+         ["Move every client to Entra ID authentication (a managed identity with a "
+          "Cognitive Services role), then disable local authentication on the account "
+          "(properties.disableLocalAuth = true).",
+          "Restrict the account to a private endpoint or the networks that need it, "
+          "setting its firewall's default action to Deny.",
+          "Regenerate both keys, then re-scan and confirm AZ-AI-01 passes."],
+         "ai_account", "read each AI services account's authentication and network settings"),
 )}
 
 D.register(*DEFS.values())
@@ -392,6 +415,19 @@ def _aks_api(r):
     return "FAIL", "The API server is public with no authorized IP ranges"
 
 
+def _ai_keys(r):
+    # Azure documents both absences: local (key) authentication is on unless
+    # disableLocalAuth is true, and an account with no network rules accepts every network.
+    if _prop(r, "disableLocalAuth") is True:
+        return "PASS", "Key authentication is disabled; only Entra ID tokens are accepted"
+    kind = f" ({r.kind})" if r.kind else ""
+    network = _open_to_all_networks(r, "account")
+    if network is not None and network[0] == "PASS":
+        return "PASS", (f"Key authentication is on{kind}, but the account does not accept "
+                        f"every network ({network[1]})")
+    return "FAIL", f"The account{kind} accepts its keys from every network"
+
+
 #: check id -> (the query it reads, its per-resource evaluation)
 CHECKS: Dict[str, Tuple[str, Callable[[ResourceRecord], Tuple[str, str]]]] = {
     "AZ-STG-01": ("storage", _stg_public), "AZ-STG-02": ("storage", _stg_https),
@@ -401,7 +437,7 @@ CHECKS: Dict[str, Tuple[str, Callable[[ResourceRecord], Tuple[str, str]]]] = {
     "AZ-KV-02": ("keyvault", _kv_rbac), "AZ-KV-03": ("keyvault", _kv_network),
     "AZ-APP-01": ("webapp", _app_https), "AZ-ACR-01": ("acr", _acr_admin),
     "AZ-ACR-02": ("acr", _acr_anonymous), "AZ-AKS-01": ("aks", _aks_local),
-    "AZ-AKS-02": ("aks", _aks_api),
+    "AZ-AKS-02": ("aks", _aks_api), "AZ-AI-01": ("ai_account", _ai_keys),
 }
 
 
@@ -424,8 +460,10 @@ _SEV_ORDER = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
 
 
 def _def_of(cid: str) -> D.CheckDef:
-    """A resource check's, an Entra check's or an attack-path check's declaration."""
-    return DEFS.get(cid) or azure_entra.DEFS.get(cid) or azure_graph.DEFS[cid]
+    """A resource check's, an Entra check's, a public-data check's or an attack-path
+    check's declaration."""
+    return (DEFS.get(cid) or azure_entra.DEFS.get(cid) or azure_public_data.DEFS.get(cid)
+            or azure_graph.DEFS[cid])
 
 
 @dataclass
@@ -509,7 +547,7 @@ def evaluate(snap: Snapshot, *, environment: str = "public",
     paths = azure_graph.analyze(snap, directory)
     for cid, why in paths.not_evaluated.items():
         if cid in paths.denied:
-            cov.note_denied(cid, paths.denied[cid])
+            cov.note_denied(cid, paths.denied[cid], scope=paths.denied_scope.get(cid))
         else:
             cov.not_evaluated[cid] = why
     results += [_result(status, cid, resource, message)

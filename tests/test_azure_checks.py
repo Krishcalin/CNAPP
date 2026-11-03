@@ -64,6 +64,18 @@ def _verdict(cid, row):
     ("AZ-AKS-02", F.aks("k", apiServerAccessProfile={"authorizedIPRanges": ["1.2.3.0/24"]}),
      "PASS"),
     ("AZ-AKS-02", F.aks("k"), "FAIL"),
+    # AZ-AI-01: keys are on unless disableLocalAuth is true, and no network rules means
+    # every network (both documented); only the pair is the finding.
+    ("AZ-AI-01", F.ai_account("a", disableLocalAuth=True), "PASS"),
+    ("AZ-AI-01", F.ai_account("a", disableLocalAuth=True,
+                              networkAcls={"defaultAction": "Allow"}), "PASS"),
+    ("AZ-AI-01", F.ai_account("a"), "FAIL"),
+    ("AZ-AI-01", F.ai_account("a", kind="OpenAI", disableLocalAuth=False,
+                              networkAcls={"defaultAction": "Allow"}), "FAIL"),
+    ("AZ-AI-01", F.ai_account("a", publicNetworkAccess="Disabled"), "PASS"),
+    ("AZ-AI-01", F.ai_account("a", networkAcls={"defaultAction": "Deny",
+                                                "ipRules": [{"value": "203.0.113.0/24"}]}),
+     "PASS"),
 ])
 def test_each_check_on_a_configured_a_misconfigured_and_an_unstated_resource(cid, row, want):
     assert _verdict(cid, row) == want
@@ -124,9 +136,10 @@ def test_every_check_finds_its_fail_and_pass_in_the_exposed_estate():
 
 
 def test_the_declarations_are_azure_checks_and_never_reach_an_aws_projection():
-    from engine import azure_entra, azure_graph
+    from engine import azure_entra, azure_graph, azure_public_data
     assert set(C.DEFS) == set(C.CHECKS)
-    assert set(C.DEFS) | set(azure_entra.DEFS) | set(azure_graph.DEFS) ==         set(D.for_provider("azure"))
+    assert set(C.DEFS) | set(azure_entra.DEFS) | set(azure_graph.DEFS) | \
+        set(azure_public_data.DEFS) == set(D.for_provider("azure"))
     assert all(d.provider == "azure" and d.id.startswith("AZ-") for d in C.DEFS.values())
     assert not set(C.DEFS) & set(D.for_provider("aws"))
     assert not set(C.DEFS) & set(D.severities())
@@ -139,7 +152,8 @@ def test_the_hub_serializer_projects_an_azure_scan():
     assert out["account"] == F.SCOPE and out["graph"]["nodes"] > 0     # the access graph
     assert out["summary"]["FAIL"] > 0 and out["coverage"]["complete"] is False
     assert {r["check_id"] for r in out["results"]} == set(C.CHECKS) | {
-        "AZ-PATH-01", "AZ-PATH-02", "AZ-PATH-04", "AZ-PATH-07", "AZ-WI-01"}
+        "AZ-PATH-01", "AZ-PATH-02", "AZ-PATH-04", "AZ-PATH-07", "AZ-PATH-08", "AZ-STG-06",
+        "AZ-WI-01"}
     cat = {e["check_id"]: e for e in out["finding_catalog"]}
     assert len(cat["AZ-STG-04"]["risk"]) >= 200 and cat["AZ-STG-04"]["affected"]
     assert out["posture_coverage"], "the grade is qualified by what was not evaluated"

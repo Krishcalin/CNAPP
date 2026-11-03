@@ -1,8 +1,8 @@
 # Connecting an Azure tenant to OverWatch
 
 OverWatch reads an Azure tenant as a multi-tenant Entra app, one app registration per cloud
-(Public, US Government, China). It reads Azure Resource Manager through Resource Graph and
-the directory through Microsoft Graph, and it never writes to either.
+(Public, US Government, China). It reads Azure Resource Manager, mostly through Resource
+Graph, and the directory through Microsoft Graph, and it never writes to either.
 
 ## For a customer: three steps
 
@@ -31,7 +31,7 @@ the directory through Microsoft Graph, and it never writes to either.
 | Microsoft Graph | `RoleManagement.Read.Directory` | Who holds directory roles |
 | Microsoft Graph | `Application.Read.All` | App registrations, their secrets' ages, and what each app may do in Graph |
 | Microsoft Graph | `AuditLog.Read.All` | The MFA registration report |
-| Azure RBAC | Reader | Resource Graph: subscriptions, resources and role assignments |
+| Azure RBAC | Reader | Resource Graph: subscriptions, resources and role assignments. Resource Manager directly, for two things Resource Graph does not hold: each user-assigned managed identity's federated credentials, and the blob containers of a storage account that does not disallow anonymous access (each container's name and access level, never its contents) |
 | Azure RBAC (opt-in) | Security Reader | Defender for Cloud assessments; off, because nothing reads them yet |
 
 Every Graph permission is an application permission ending in `.Read.*`. The list is the

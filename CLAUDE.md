@@ -247,6 +247,12 @@ Azure China and Alibaba China come only on customer demand.
     is read (root scope). `engine/azure_directory.py` adds the service-principal listing and
     per-object reads (app federated credentials, owners). Tests:
     `tests/test_azure_paths_identity.py`.
+  - **Azure path #8, public data:** done, on branch `feat/phase1-azure-exposure`.
+    - `engine/azure_public_data.py` decides whether a blob container serves anonymous reads, from three gates on `cnapp_exposure`. It reports `AZ-STG-06` (HIGH) for any public container, and `AZ-PATH-08` (CRITICAL) when the account carries a classification tag.
+    - `AzureBlobContainer` is a direct public terminal, scored by the engine like a public S3 bucket.
+    - Containers are listed per account through Resource Manager by `providers/azure_client.BlobContainerSource`, on azure-core with no new package, and only where no account gate is already closed.
+    - The Foundry form of #8 is `AZ-AI-01`, a posture check, because a keyed endpoint is not anonymous. The SQL form is not built yet.
+    - Tests: `tests/test_azure_public_data.py`.
 - **Next:** see the roadmap's Phase 1 table.
 - **Decision #4 (D16):** one hub serves commercial, US Gov and China tenants. Sovereignty is per
   connection, so never build a client, cache a token or read an SDK default in a way that assumes the

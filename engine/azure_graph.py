@@ -22,6 +22,10 @@ questions every cloud shares (Phase 0, F8-F10):
     which never drops a path, and the path says so.
   * PATHS (``cnapp_correlate``), with a vocabulary of Azure kinds.
 
+Path #8 (AZ-PATH-08) needs no workload at all: a blob container that serves anonymous reads
+is drawn as ``internet -EXPOSED_TO-> container`` (``engine/azure_public_data`` decides it)
+and enumerated on its own, so it rests on the storage reads alone, never on the VM graph.
+
 NEVER FALSE-CLEAN. AZ-PATH-01 is NOT EVALUATED when any read the graph rests on has a gap,
 and a VM whose exposure could not be determined (a gate UNKNOWN) or whose identity holds a
 role this snapshot cannot read is reported as such, never left out silently.
@@ -36,8 +40,8 @@ from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 from engine import aws_checkdef as D
 from engine import (aws_deepplane, azure_directory as Dir, azure_entra as E,
-                    azure_federation, cnapp_access as A, cnapp_correlate as C,
-                    cnapp_exposure as X)
+                    azure_federation, azure_public_data as PD, cnapp_access as A,
+                    cnapp_correlate as C, cnapp_exposure as X)
 from engine.aws_graph import SecurityGraph
 from engine.azure_inventory import FIC_ACTION, QUERIES, ResourceRecord, Snapshot, normalize
 
@@ -60,6 +64,7 @@ VOCAB = C.vocabulary(("azure",))
 
 _PATHS = {"PCI-DSS": "1.3.1", "HIPAA": "164.312(a)(1)", "SOC2": "CC6.6", "NIST": "SC-7"}
 _DATA = {"PCI-DSS": "7.2.1", "HIPAA": "164.312(a)(1)", "SOC2": "CC6.1", "NIST": "AC-6"}
+_PUBLIC = {"PCI-DSS": "1.3.1", "HIPAA": "164.312(a)(1)", "SOC2": "CC6.1", "NIST": "AC-3"}
 _WI = {"PCI-DSS": "7.1.2", "HIPAA": "164.312(a)(1)", "SOC2": "CC6.3", "NIST": "AC-6"}
 
 #: Each attack-path check and the reads its graph rests on. A gap in any of them makes
@@ -236,6 +241,34 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
                                 "credential path is built from")
         + (D.Perm(FIC_ACTION, "read each managed identity's federated credentials",
                   provider="azure"),) + _graph_perms("AZ-PATH-06", "it rests on"),
+        provider="azure"),
+    D.CheckDef(
+        id="AZ-PATH-08", section="AZ-PATHS", severity="CRITICAL", compliance=_PUBLIC,
+        remediation="az storage account update --name <ACCOUNT> --resource-group <RG> "
+                    "--allow-blob-public-access false",
+        risk="A blob container serves anonymous reads to the internet, and its storage "
+             "account is tagged as holding classified data (a DataClassification, "
+             "Sensitivity or similar tag with a sensitive value, or a pii or phi tag). The "
+             "container's access level, the account's anonymous-access setting and its "
+             "firewall all admit an unauthenticated request from any network, so the data "
+             "the account's own owners marked sensitive is one HTTP request away for anyone "
+             "who finds the URL. Storage account names are global and are enumerated "
+             "routinely. No credential is involved, so no sign-in log or role assignment "
+             "records who read it.",
+        impact="Data its owners classified as sensitive can be read by anyone on the "
+               "internet without a credential.",
+        steps=("Set the container's access level to Private, or disallow anonymous access "
+               "on the account (az storage account update --allow-blob-public-access "
+               "false), which overrides every container in it.",
+               "If the data must be shared, share it through Entra ID or a short-lived "
+               "user-delegation SAS instead of anonymous access.",
+               "Review the account's logs for anonymous reads of the container, then "
+               "re-scan and confirm AZ-PATH-08 passes."),
+        permissions=(
+            D.Perm(QUERIES["storage"].action, "read each storage account's anonymous-access "
+                   "setting, firewall and tags", provider="azure"),
+            D.Perm(PD.CONTAINERS_ACTION, "list each storage account's blob containers and "
+                   "their access level", provider="azure")),
         provider="azure"),
 )}
 D.register(*DEFS.values())
@@ -441,6 +474,8 @@ class Analysis:
     rows: List[Tuple[str, str, str, str]] = field(default_factory=list)   # status, id, res, msg
     not_evaluated: Dict[str, str] = field(default_factory=dict)
     denied: Dict[str, str] = field(default_factory=dict)
+    #: check -> the surface a denial cost it, when it cost only part of what it reads
+    denied_scope: Dict[str, str] = field(default_factory=dict)
 
 
 def _identities(vm: ResourceRecord) -> List[str]:
@@ -540,17 +575,34 @@ def _capability_edges(g: SecurityGraph, inv, by_principal, principals: Dict[str,
     return undetermined
 
 
-def build(snap: Snapshot, directory: Optional[Dir.DirectorySnapshot] = None
+def _public_containers(g: SecurityGraph, public: Sequence[PD.PublicContainer]) -> None:
+    """Path #8: each container anonymous requests can read is a direct public terminal,
+    ``internet -EXPOSED_TO-> container``, and a crown when its account is classified."""
+    for pc in public:
+        cid = _low(pc.id)
+        crown = ({"crown_jewel": True, "sensitivity": pc.crown["sensitivity"],
+                  "classified_by": "=".join(map(str, pc.crown["matched"]))}
+                 if pc.crown else {})
+        g.add_node(cid, "AzureBlobContainer", name=pc.name, account=pc.account.name,
+                   account_id=pc.account.id, access_level=pc.level, public=True, **crown)
+        g.add_edge("internet", cid, "EXPOSED_TO", conditioned=False, auth="anonymous",
+                   access_level=pc.level)
+
+
+def build(snap: Snapshot, directory: Optional[Dir.DirectorySnapshot] = None,
+          public: Sequence[PD.PublicContainer] = ()
           ) -> Tuple[SecurityGraph, List[str], Dict[str, str], Dict[str, Dict[str, str]],
                      Dict[str, str]]:
     """The graph, its admin terminals, {vm id: why its path could not be determined}, the
     resource-plane capabilities (paths #2/#4/#7) whose reach could not be determined, and
     {service principal node: why its role reach could not be determined} (paths #3/#6,
-    drawn only when the Entra ``directory`` is given)."""
+    drawn only when the Entra ``directory`` is given). ``public`` is path #8's containers
+    (``azure_public_data.assess``)."""
     inv = normalize(snap)
     ix = _index(inv)
     g = SecurityGraph()
     g.add_node("internet", "InternetSource")
+    _public_containers(g, public)
     admins = {}
     for sub in snap.subscriptions:
         admins[sub] = f"ow:azure:admin:azure.sub.{sub}"
@@ -928,13 +980,56 @@ def _unreviewed_rows(g, snap, directory, admins, unknown, sp_unknown, tenant):
              "identity that can make itself Owner")]
 
 
+def _public_data_rows(pub: PD.Assessment, tenant: str):
+    """AZ-PATH-08: each container that serves anonymous reads from a storage account
+    tagged as holding classified data. Reported from the exposure itself (the one edge IS
+    the path), so a scan with more classified public containers than the engine ranks
+    still reports every one; a classified account whose exposure could not be determined
+    is a WARN."""
+    rows = []
+    for pc in pub.public:
+        if pc.crown:
+            k, v = pc.crown["matched"]
+            rows.append(("FAIL", "AZ-PATH-08", _low(pc.id),
+                         f"{PD.describe(pc)}; the account is tagged {k}={v}, marking its "
+                         f"data {pc.crown['sensitivity']}"))
+    rows += PD.undetermined_rows("AZ-PATH-08", pub, only_crowns=True)
+    if rows:
+        return rows
+    if not pub.accounts:
+        return [("INFO", "AZ-PATH-08", tenant, "No storage accounts in scope")]
+    if pub.public:
+        return [("PASS", "AZ-PATH-08", tenant,
+                 f"{len(pub.public)} container(s) serve anonymous reads (see AZ-STG-06), "
+                 f"but none is in a storage account tagged as holding classified data")]
+    return [("PASS", "AZ-PATH-08", tenant,
+             "No blob container is readable anonymously from the internet")]
+
+
 def analyze(snap: Snapshot, directory: Optional[Dir.DirectorySnapshot] = None) -> Analysis:
     """Every attack-path check over ``snap``; the identity-plane paths (#3, #6) only when
     the Entra ``directory`` is given (a connection's root scope)."""
-    g, admins, unknown, cap_unknown, sp_unknown = build(snap, directory)
+    pub = PD.assess(snap)
+    g, admins, unknown, cap_unknown, sp_unknown = build(snap, directory, pub.public)
     kind_of = lambda n: (g.node(n) or {}).get("kind")               # noqa: E731
     tenant = snap.scope_uid
-    rows, not_eval, denied = [], {}, {}
+    rows, not_eval, denied, denied_scope = [], {}, {}, {}
+
+    # Path #8 and AZ-STG-06 rest on the storage listing and the containers alone, not on
+    # the VM graph, so a gap there costs them nothing.
+    for check in ("AZ-STG-06", "AZ-PATH-08"):
+        if pub.not_evaluated:
+            not_eval[check] = pub.not_evaluated
+            if pub.denied:
+                denied[check] = pub.denied
+        elif pub.partial:
+            not_eval[check] = pub.partial
+            if pub.partial_denied:
+                denied[check] = pub.partial_denied
+                denied_scope[check] = pub.partial_scope
+    rows += PD.rows(pub, tenant)
+    rows += ([("INFO", "AZ-PATH-08", tenant, f"NOT EVALUATED — {pub.not_evaluated}")]
+             if pub.not_evaluated else _public_data_rows(pub, tenant))
 
     def gapped(check):
         gs = [q for q in _PATH_INPUTS[check] if q in snap.gaps]
@@ -957,16 +1052,24 @@ def analyze(snap: Snapshot, directory: Optional[Dir.DirectorySnapshot] = None) -
     not_eval.update(wi_ne)
     denied.update(wi_denied)
     base_ok = not gapped("AZ-PATH-01")
-    paths, chokes = [], []
-    if base_ok:
-        paths = C.enumerate_paths(g, {"internet"}, set(admins), set(), _uncond,
-                                  aws_deepplane.is_exploitable, lambda n: False, vocab=VOCAB)
+    admin_paths, data_paths = [], []
+    # Path #8's terminals are enumerated on their own, so they neither share the admin
+    # search's budget nor depend on the VM graph being complete.
+    crowns = {n["id"] for n in g.nodes("AzureBlobContainer")
+              if (n.get("props") or {}).get("crown_jewel")}
+    if crowns:
+        data_paths = C.enumerate_paths(g, {"internet"}, set(), crowns, _uncond,
+                                       aws_deepplane.is_exploitable, lambda n: False,
+                                       vocab=VOCAB)
 
-        def dominates(node, terminal):
-            reach = g.reachable("internet", VOCAB.path_edges, max_hops=64,
-                                edge_filter=lambda e: e["src"] != node and e["dst"] != node)
-            return terminal not in reach
-        chokes = C.choke_points(paths, kind_of, vocab=VOCAB, dominates=dominates)
+    def dominates(node, terminal):
+        reach = g.reachable("internet", VOCAB.path_edges, max_hops=64,
+                            edge_filter=lambda e: e["src"] != node and e["dst"] != node)
+        return terminal not in reach
+    if base_ok:
+        admin_paths = C.enumerate_paths(g, {"internet"}, set(admins), set(), _uncond,
+                                        aws_deepplane.is_exploitable, lambda n: False,
+                                        vocab=VOCAB)
         reach_u = g.reachable("internet", VOCAB.path_edges, max_hops=64, edge_filter=_uncond)
         reach_a = g.reachable("internet", VOCAB.path_edges, max_hops=64)
 
@@ -974,7 +1077,7 @@ def analyze(snap: Snapshot, directory: Optional[Dir.DirectorySnapshot] = None) -
         # A path through an escalating Graph permission is #3's, reported per service
         # principal below, never also as #1 or #7.
         split = {"AZ-PATH-01": [], "AZ-PATH-07": []}
-        for p in paths:
+        for p in admin_paths:
             if _hop_capability(p, g, _GRAPH_CAP):
                 continue
             vm, name, ports = _entry_vm(p, g, kind_of)
@@ -1034,5 +1137,7 @@ def analyze(snap: Snapshot, directory: Optional[Dir.DirectorySnapshot] = None) -
         gapped("AZ-PATH-02"); gapped("AZ-PATH-04"); gapped("AZ-PATH-07")
         if directory is not None:
             gapped("AZ-PATH-03"); gapped("AZ-PATH-06")
+    paths = C.rank(admin_paths + data_paths)[:C.TOP_N]
+    chokes = C.choke_points(paths, kind_of, vocab=VOCAB, dominates=dominates)
     return Analysis(g, paths, chokes, rows=rows + wi_rows, not_evaluated=not_eval,
-                    denied=denied)
+                    denied=denied, denied_scope=denied_scope)

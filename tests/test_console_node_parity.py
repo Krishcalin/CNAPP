@@ -72,6 +72,8 @@ KNOWN_KINDS = frozenset({
     "AzureVM", "AzureNetworkInterface", "AzureManagedIdentity",
     # Azure paths #2 and #4: crown data reached through a control-plane capability.
     "AzureStorageAccount", "AzureKeyVault",
+    # Azure path #8: a blob container serving anonymous reads (a direct public terminal).
+    "AzureBlobContainer",
     # Azure paths #3 and #6: Entra ID objects on the identity plane.
     "EntraServicePrincipal", "EntraUser",
 })
