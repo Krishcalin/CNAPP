@@ -156,6 +156,6 @@ def test_the_entra_checks_are_azure_checks_with_read_only_graph_permissions():
     assert set(E.DEFS) == set(E.CHECKS) and set(E.DEFS) <= set(D.for_provider("azure"))
     perms = {p.action for d in E.DEFS.values() for p in d.permissions}
     assert perms == {"Policy.Read.All", "RoleManagement.Read.Directory",
-                     "Application.Read.All", "AuditLog.Read.All"}
+                     "Application.Read.All", "AuditLog.Read.All", "GroupMember.Read.All"}
     assert not set(E.DEFS) & set(D.severities())        # never in an AWS projection
     assert all(d.remediation.startswith("az ") for d in E.DEFS.values())

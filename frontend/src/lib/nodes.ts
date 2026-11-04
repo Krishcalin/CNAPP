@@ -58,6 +58,8 @@ const META: Record<string, NodeMeta> = {
   // Azure (Phase 1, Azure slice 5)
   AzureVM: { icon: Server, label: 'Azure VM', tone: 'var(--info)' },
   AzureNetworkInterface: { icon: Waypoints, label: 'Azure network interface', tone: 'var(--ink2)' },
+  AzureLoadBalancer: { icon: Scale, label: 'Azure load balancer', tone: 'var(--info)' },
+  AzureApplicationGateway: { icon: Network, label: 'Application gateway', tone: 'var(--info)' },
   AzureManagedIdentity: { icon: Fingerprint, label: 'Managed identity', tone: 'var(--accent)' },
   EntraServicePrincipal: { icon: Bot, label: 'Entra service principal', tone: 'var(--accent)' },
   EntraUser: { icon: UserCheck, label: 'Entra user', tone: 'var(--accent)' },

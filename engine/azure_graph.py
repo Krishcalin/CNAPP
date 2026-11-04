@@ -105,6 +105,12 @@ def _graph_perms(check, what):
                  for p in perms)
 
 
+#: A role held through a group is followed to the group's members, read through Graph on a
+#: connection's root scope.
+_GROUP_PERM = (D.Perm(Dir.GROUP_MEMBERS_PERMISSION, "read the members of the groups that "
+                      "hold a role, to follow the role to them", provider="azure"),)
+
+
 DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
     D.CheckDef(
         id="AZ-WI-01", section="AZ-IDENTITY", severity="LOW", compliance=_WI,
@@ -144,7 +150,7 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
                "Close the exposure: remove the public IP, or restrict the NSG rules to "
                "trusted sources and put management behind Azure Bastion.",
                "Re-scan and confirm AZ-PATH-01 passes."),
-        permissions=_path_perms(GRAPH_INPUTS, "the attack-path graph is built from"),
+        permissions=_path_perms(GRAPH_INPUTS, "the attack-path graph is built from") + _GROUP_PERM,
         provider="azure"),
     D.CheckDef(
         id="AZ-PATH-02", section="AZ-PATHS", severity="CRITICAL", compliance=_PATHS,
@@ -164,7 +170,7 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
                "Remove the listKeys-bearing role from the VM's managed identity, or scope "
                "it away from this account.",
                "Close the VM's internet exposure, and re-scan."),
-        permissions=_path_perms(_PATH_INPUTS["AZ-PATH-02"], "the listKeys path is built from"),
+        permissions=_path_perms(_PATH_INPUTS["AZ-PATH-02"], "the listKeys path is built from") + _GROUP_PERM,
         provider="azure"),
     D.CheckDef(
         id="AZ-PATH-04", section="AZ-PATHS", severity="CRITICAL", compliance=_DATA,
@@ -183,7 +189,7 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
                "Remove the vaults/write-bearing role from the VM's managed identity, or "
                "scope it away from this vault.",
                "Close the VM's internet exposure, and re-scan."),
-        permissions=_path_perms(_PATH_INPUTS["AZ-PATH-04"], "the Key Vault path is built from"),
+        permissions=_path_perms(_PATH_INPUTS["AZ-PATH-04"], "the Key Vault path is built from") + _GROUP_PERM,
         provider="azure"),
     D.CheckDef(
         id="AZ-PATH-07", section="AZ-PATHS", severity="CRITICAL", compliance=_PATHS,
@@ -203,7 +209,7 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
                "Reduce the second VM's identity to least privilege so running code on it "
                "is not a route to Owner.",
                "Close the first VM's internet exposure, and re-scan."),
-        permissions=_path_perms(_PATH_INPUTS["AZ-PATH-07"], "the run-command path is built from"),
+        permissions=_path_perms(_PATH_INPUTS["AZ-PATH-07"], "the run-command path is built from") + _GROUP_PERM,
         provider="azure"),
     D.CheckDef(
         id="AZ-PATH-03", section="AZ-PATHS", severity="CRITICAL", compliance=_PATHS,
@@ -362,24 +368,44 @@ def _destination_applies(props: Mapping, target: Optional[Target]) -> Optional[b
     return None if any(n is None for n in nets) else False
 
 
+def vnet_source(spec, gateway: Sequence = ()) -> Optional[bool]:
+    """Whether an NSG source covers traffic from inside the virtual network, as an
+    application gateway's instances send it to their backends: ``*``, ``Any`` and
+    ``VirtualNetwork`` do, a CIDR does when it contains the gateway's subnet, and a service
+    tag such as ``Internet`` does not. None when a CIDR cannot be compared because the
+    gateway's subnet prefix is not known."""
+    s = _low(spec).strip()
+    if s in ("*", "any", "virtualnetwork"):
+        return True
+    n = _network(s)
+    if n is None:
+        return False
+    if not gateway:
+        return None
+    return any(g.version == n.version and g.subnet_of(n) for g in gateway)
+
+
 def nsg_evaluate(nsg: ResourceRecord, target: Optional[Target] = None,
-                 family: Optional[int] = None
+                 family: Optional[int] = None, *, source=None, default_allow: bool = False
                  ) -> Tuple[Optional[Dict[str, List[Tuple[int, int]]]], str]:
-    """The port ranges an NSG lets in from the whole internet, by protocol, and why it
-    could not say when the first is None.
+    """The port ranges an NSG lets in, by protocol, and why it could not say when the
+    first is None.
 
     Rules are taken in priority order: a rule decides the ports it matches and nothing
-    after it can change them, so a higher-priority Deny blocks a later Allow (the default
-    rules deny the rest). A rule counts only when its source is the whole internet for
-    ``family`` and its destination covers ``target``. For one interface, a rule whose
-    destination cannot be matched to it (a service tag, an address the interface does
-    not report) leaves the verdict undetermined if it touches a port still in play. For
-    an NSG judged on its own (``target`` None) an Allow aimed at any interface counts,
-    and a Deny shadows only when it covers every interface: the question is whether some
-    interface it protects is open."""
+    after it can change them, so a higher-priority Deny blocks a later Allow. A rule counts
+    only when its source matches (``source``: by default the whole internet for
+    ``family``) and its destination covers ``target``. What no custom rule decides falls
+    to Azure's default rules: DenyAllInbound for the internet, AllowVnetInBound for traffic
+    from inside the virtual network (``default_allow``). For one interface, a rule whose
+    source or destination cannot be matched (a service tag, an address not reported)
+    leaves the verdict undetermined if it touches a port still in play. For an NSG judged
+    on its own (``target`` None) an Allow aimed at any interface counts, and a Deny
+    shadows only when it covers every interface: the question is whether some interface
+    it protects is open."""
     rules = (nsg.properties or {}).get("securityRules")
     if rules is None:
         return None, "its rules are not in the snapshot"
+    match = source or (lambda spec: internet_source(spec, family))
     ordered = sorted((r.get("properties") or {} for r in rules),
                      key=lambda p: int(p.get("priority") or 65000))
     allowed: Dict[str, List[Tuple[int, int]]] = {"tcp": [], "udp": []}
@@ -387,11 +413,15 @@ def nsg_evaluate(nsg: ResourceRecord, target: Optional[Target] = None,
     for p in ordered:
         if _low(p.get("direction")) != "inbound":
             continue
-        sources = [p.get("sourceAddressPrefix")] + list(p.get("sourceAddressPrefixes") or [])
-        if not any(internet_source(s, family) for s in sources):
+        verdicts = [match(x) for x in [p.get("sourceAddressPrefix")]
+                    + list(p.get("sourceAddressPrefixes") or []) if x is not None]
+        src = True if True in verdicts else None if None in verdicts else False
+        if src is False:
             continue
         allow = _low(p.get("access")) == "allow"
         applies = _destination_applies(p, target)
+        if src is None and applies is not False:
+            applies = None
         if applies is None and target is None:
             applies = allow
         protos = ("tcp", "udp") if _low(p.get("protocol") or "*") == "*" else \
@@ -404,11 +434,14 @@ def nsg_evaluate(nsg: ResourceRecord, target: Optional[Target] = None,
                 if not hit or applies is False:
                     continue
                 if applies is None:
-                    return None, (f"rule {p.get('priority')}'s destination could not be "
-                                  f"matched to this interface")
+                    return None, (f"rule {p.get('priority')}'s source or destination could "
+                                  f"not be matched to this interface")
                 undecided[proto] = _subtract(undecided[proto], rng)
                 if allow:
                     allowed[proto] += hit
+    if default_allow:
+        for proto, rest in undecided.items():
+            allowed[proto] += rest
     return {k: sorted(v) for k, v in allowed.items() if v}, ""
 
 
@@ -422,49 +455,75 @@ def nsg_inbound(nsg: ResourceRecord, target: Optional[Target] = None,
 class _Index:
     by_id: Dict[str, Dict[str, ResourceRecord]]
     subnet_nsg: Dict[str, Optional[str]]
+    #: subnet id -> its address prefixes (an application gateway's, for its backends' NSGs)
+    subnet_prefixes: Dict[str, List] = field(default_factory=dict)
+    #: backend pool or inbound NAT rule id -> its load balancer
+    lb_of: Dict[str, ResourceRecord] = field(default_factory=dict)
+    #: backend pool id -> its application gateway
+    agw_of: Dict[str, ResourceRecord] = field(default_factory=dict)
+    #: virtual networks that an Azure Virtual Network Manager security admin configuration
+    #: applies to
+    admin_ruled: set = field(default_factory=set)
+
+
+_FRONT_READS = ("load_balancer", "app_gateway")
 
 
 def _index(inv: Mapping[str, List[ResourceRecord]]) -> _Index:
-    by_id = {q: {_low(r.id): r for r in inv.get(q, [])} for q in GRAPH_INPUTS}
-    subnet_nsg: Dict[str, Optional[str]] = {}
+    by_id = {q: {_low(r.id): r for r in inv.get(q, [])} for q in GRAPH_INPUTS + _FRONT_READS}
+    ix = _Index(by_id, {})
     for vnet in inv.get("vnet", []):
         for sn in (vnet.properties or {}).get("subnets") or []:
-            nsg = ((sn.get("properties") or {}).get("networkSecurityGroup") or {}).get("id")
-            subnet_nsg[_low(sn.get("id"))] = _low(nsg) or None
-    return _Index(by_id, subnet_nsg)
+            sp = sn.get("properties") or {}
+            nsg = (sp.get("networkSecurityGroup") or {}).get("id")
+            ix.subnet_nsg[_low(sn.get("id"))] = _low(nsg) or None
+            prefixes = [sp.get("addressPrefix")] + list(sp.get("addressPrefixes") or [])
+            ix.subnet_prefixes[_low(sn.get("id"))] = [
+                n for n in map(_network, filter(None, prefixes)) if n is not None]
+    for lb in inv.get("load_balancer", []):
+        for key in ("backendAddressPools", "inboundNatRules"):
+            for item in (lb.properties or {}).get(key) or []:
+                ix.lb_of[_low(item.get("id"))] = lb
+    for agw in inv.get("app_gateway", []):
+        for pool in (agw.properties or {}).get("backendAddressPools") or []:
+            ix.agw_of[_low(pool.get("id"))] = agw
+    for row in inv.get("security_admin", []):
+        props = row.properties or {}
+        if props.get("effectiveSecurityAdminConfigurations") or \
+                props.get("EffectiveSecurityAdminConfigurations"):
+            ix.admin_ruled.add(_low(row.id).split(
+                "/providers/microsoft.network/effectivesecurityadminrules")[0])
+    return ix
 
 
-#: ip-configuration properties that put an interface behind a load balancer or an
-#: application gateway, neither of which is read yet.
-_FRONTED_BY = ("loadBalancerBackendAddressPools", "loadBalancerInboundNatRules",
-               "applicationGatewayBackendAddressPools")
+@dataclass(frozen=True)
+class Entry:
+    """One way in to an ip configuration and its gates: the interface's own public IP
+    (``front`` None), or a public load balancer or application gateway in front of it."""
+    front: Optional[str]
+    kind: str
+    name: str
+    gates: Tuple[X.Gate, ...]
 
 
-def _config_gates(cfg: Mapping, nic: ResourceRecord, ix: _Index) -> List[X.Gate]:
-    """The gates for one ip configuration: its public IP, then the subnet's NSG and the
-    NIC's own, each judged for this configuration's private address and application
-    security groups, in the address family of the public IP."""
-    pip_id = _low((cfg.get("publicIPAddress") or {}).get("id"))
-    if not pip_id:
-        fronts = [k for k in _FRONTED_BY if cfg.get(k)]
-        if fronts:
-            # Not "no public IP": the frontend may be public, and it is not read. CLOSED
-            # here would win over every UNKNOWN and read as a decided clean.
-            return [X.Gate("public-ip", X.UNKNOWN,
-                           detail="it sits behind a load balancer or application gateway, "
-                                  "which is not read yet")]
-        return [X.Gate("public-ip", X.CLOSED, detail="no public IP")]
-    pip = ix.by_id["public_ip"].get(pip_id)
-    if pip is None:
-        return [X.Gate("public-ip", X.UNKNOWN, detail="its public IP is not in the snapshot")]
-    family = 6 if _low((pip.properties or {}).get("publicIPAddressVersion")) == "ipv6" else 4
-    private = str(cfg.get("privateIPAddress") or "")
-    target = Target(ips=(private,) if private else (),
-                    asgs=frozenset(_low(a.get("id")) for a in
-                                   cfg.get("applicationSecurityGroups") or []
-                                   if isinstance(a, Mapping) and a.get("id")))
-    gates = [X.Gate("public-ip", X.OPEN)]
-    nsgs = []
+_LB, _AGW = "AzureLoadBalancer", "AzureApplicationGateway"
+_FRONT_LABEL = {_LB: "load balancer", _AGW: "application gateway"}
+_ADMIN_RULES = ("Azure Virtual Network Manager security admin rules apply to its virtual "
+                "network: they are evaluated before its NSGs, an Always Allow bypasses them "
+                "and a Deny ends evaluation, and their rules are not evaluated yet")
+
+
+def _vnet_of(subnet_id) -> str:
+    return _low(subnet_id).split("/subnets/")[0]
+
+
+def _nsg_gates(cfg: Mapping, nic: ResourceRecord, ix: _Index, target: Target,
+               family: Optional[int], *, first_opens: bool, source=None,
+               default_allow: bool = False) -> Tuple[List[X.Gate], bool]:
+    """The subnet's NSG gate and the NIC's own, and whether there was any NSG at all. The
+    first NSG that admits something sets the candidate ports when ``first_opens`` (a public
+    IP opens nothing by itself); otherwise every NSG narrows ports the entry already set."""
+    gates, nsgs = [], []
     sid = _low((cfg.get("subnet") or {}).get("id"))
     if sid:
         if sid not in ix.subnet_nsg:
@@ -474,48 +533,229 @@ def _config_gates(cfg: Mapping, nic: ResourceRecord, ix: _Index) -> List[X.Gate]
     own = _low(((nic.properties or {}).get("networkSecurityGroup") or {}).get("id"))
     if own:
         nsgs.append(("nic-nsg", own))
-    if not nsgs and not any(g.outcome == X.UNKNOWN for g in gates):
-        sku = _low((pip.sku or {}).get("name"))
-        if sku == "basic":
-            return gates + [X.Gate("no-nsg", X.OPEN, ports=_ALL_PORTS,
-                                   detail="a Basic public IP with no NSG admits everything")]
-        if not sku:
-            return gates + [X.Gate("no-nsg", X.UNKNOWN,
-                                   detail="no NSG, and the public IP's SKU is not reported "
-                                          "(Basic admits everything, Standard nothing)")]
-        return gates + [X.Gate("no-nsg", X.CLOSED,
-                               detail="a Standard public IP with no NSG admits nothing")]
-    opened = False
+    opened = not first_opens
     for name, nsg_id in nsgs:
         row = ix.by_id["nsg"].get(nsg_id)
-        allowed, why = (nsg_evaluate(row, target, family) if row is not None
+        allowed, why = (nsg_evaluate(row, target, family, source=source,
+                                     default_allow=default_allow) if row is not None
                         else (None, "its rules are not in the snapshot"))
         if allowed is None:
             gates.append(X.Gate(name, X.UNKNOWN, detail=why))
         elif not allowed:
-            gates.append(X.Gate(name, X.CLOSED, detail="no rule admits the internet"))
+            gates.append(X.Gate(name, X.CLOSED, detail="no rule admits the traffic"))
         elif not opened:
             gates.append(X.Gate(name, X.OPEN, ports=tuple(
                 (proto, lo, hi) for proto, rs in sorted(allowed.items()) for lo, hi in rs)))
             opened = True
         else:
             gates.append(X.Gate(name, X.OPEN, allows=allowed))
-    return gates
+    return gates, bool(nsgs)
+
+
+def _family(pip: Optional[ResourceRecord]) -> Optional[int]:
+    if pip is None:
+        return None
+    return 6 if _low((pip.properties or {}).get("publicIPAddressVersion")) == "ipv6" else 4
+
+
+def _rule_ports(props: Mapping, port_key: str) -> List[Tuple[str, int, int]]:
+    proto = _low(props.get("protocol"))
+    protos = ("tcp", "udp") if proto in ("all", "*", "") else (proto,)
+    port = int(props.get(port_key) or 0)
+    lo, hi = (0, 65535) if port == 0 else (port, port)        # 0: HA ports, every port
+    return [(pr, lo, hi) for pr in protos if pr in ("tcp", "udp")]
+
+
+def _lb_entries(cfg: Mapping, nic: ResourceRecord, ix: _Index, target: Target,
+                admin: bool) -> List[Entry]:
+    """An entry per public load balancer that forwards to this ip configuration, through a
+    load-balancing rule on its backend pool or an inbound NAT rule bound to it: the
+    backend ports those rules carry, then the NSGs (a Standard load balancer, like a
+    Standard public IP, admits nothing without one; a Basic one admits what it forwards)."""
+    found: Dict[str, dict] = {}
+    unknown = []
+    refs = [("pool", r) for r in cfg.get("loadBalancerBackendAddressPools") or []] + \
+           [("nat", r) for r in cfg.get("loadBalancerInboundNatRules") or []]
+    for how, ref in refs:
+        rid = _low(ref.get("id"))
+        lb = ix.lb_of.get(rid)
+        if lb is None:
+            unknown.append(rid)
+            continue
+        props = lb.properties or {}
+        public = {}
+        for fe in props.get("frontendIPConfigurations") or []:
+            pip_id = _low(((fe.get("properties") or {}).get("publicIPAddress") or {}).get("id"))
+            if pip_id:
+                public[_low(fe.get("id"))] = ix.by_id["public_ip"].get(pip_id)
+        slot = found.setdefault(_low(lb.id), {"lb": lb, "ports": [], "families": set()})
+        if how == "pool":
+            rules = [r.get("properties") or {} for r in props.get("loadBalancingRules") or []]
+            rules = [r for r in rules if rid in
+                     {_low((r.get("backendAddressPool") or {}).get("id"))}
+                     | {_low(x.get("id")) for x in r.get("backendAddressPools") or []}]
+        else:
+            rules = [r.get("properties") or {} for r in props.get("inboundNatRules") or []
+                     if _low(r.get("id")) == rid]
+        for r in rules:
+            fid = _low((r.get("frontendIPConfiguration") or {}).get("id"))
+            if fid in public:
+                slot["ports"] += _rule_ports(r, "backendPort")
+                slot["families"].add(_family(public[fid]))
+    out = [Entry(rid, _LB, "", (X.Gate("load-balancer", X.UNKNOWN,
+                                       detail="its load balancer is not in the snapshot"),))
+           for rid in unknown]
+    for lb_id, slot in sorted(found.items()):
+        if not slot["ports"]:
+            continue                       # internal, or nothing public forwards here
+        lb = slot["lb"]
+        entry = X.Gate("load-balancer", X.OPEN, ports=tuple(sorted(set(slot["ports"]))))
+        if admin:
+            out.append(Entry(lb_id, _LB, lb.name, (entry, X.Gate(
+                "security-admin-rules", X.UNKNOWN, detail=_ADMIN_RULES))))
+            continue
+        family = next(iter(slot["families"])) if len(slot["families"]) == 1 else None
+        gates, has_nsg = _nsg_gates(cfg, nic, ix, target, family, first_opens=False)
+        if not has_nsg and not any(g.outcome == X.UNKNOWN for g in gates):
+            sku = _low((lb.sku or {}).get("name"))
+            if not sku:
+                gates.append(X.Gate("no-nsg", X.UNKNOWN, detail="no NSG, and the load "
+                                    "balancer's SKU is not reported"))
+            elif sku != "basic":
+                gates.append(X.Gate("no-nsg", X.CLOSED, detail="a Standard load balancer "
+                                    "with no NSG admits nothing"))
+        out.append(Entry(lb_id, _LB, lb.name, (entry, *gates)))
+    return out
+
+
+def _agw_entries(cfg: Mapping, nic: ResourceRecord, ix: _Index, target: Target,
+                 admin: bool) -> List[Entry]:
+    """An entry per application gateway with a public listener whose routing rule (basic,
+    or a path map's default and path rules) sends to a backend pool holding this ip
+    configuration: the backend ports of the rule's HTTP settings. The gateway's own
+    instances forward the request from inside the virtual network, so the backend's NSGs
+    are judged for traffic FROM the gateway's subnet, where Azure's default
+    AllowVnetInBound admits what no rule denies."""
+    out = []
+    for ref in cfg.get("applicationGatewayBackendAddressPools") or []:
+        pid = _low(ref.get("id"))
+        agw = ix.agw_of.get(pid)
+        if agw is None:
+            out.append(Entry(pid, _AGW, "", (X.Gate(
+                "application-gateway", X.UNKNOWN,
+                detail="its application gateway is not in the snapshot"),)))
+            continue
+        props = agw.properties or {}
+        public = {_low(f.get("id")) for f in props.get("frontendIPConfigurations") or []
+                  if ((f.get("properties") or {}).get("publicIPAddress") or {}).get("id")}
+        listeners = {_low(x.get("id")) for x in props.get("httpListeners") or []
+                     if _low(((x.get("properties") or {}).get("frontendIPConfiguration")
+                              or {}).get("id")) in public}
+        settings = {_low(x.get("id")): x.get("properties") or {}
+                    for x in props.get("backendHttpSettingsCollection") or []}
+        maps = {_low(m.get("id")): m.get("properties") or {}
+                for m in props.get("urlPathMaps") or []}
+        ports = set()
+        for rule in props.get("requestRoutingRules") or []:
+            rp = rule.get("properties") or {}
+            if _low((rp.get("httpListener") or {}).get("id")) not in listeners:
+                continue
+            pairs = [(rp.get("backendAddressPool"), rp.get("backendHttpSettings"))]
+            m = maps.get(_low((rp.get("urlPathMap") or {}).get("id")))
+            if m:
+                pairs.append((m.get("defaultBackendAddressPool"),
+                              m.get("defaultBackendHttpSettings")))
+                pairs += [((pr.get("properties") or {}).get("backendAddressPool"),
+                           (pr.get("properties") or {}).get("backendHttpSettings"))
+                          for pr in m.get("pathRules") or []]
+            for pool, st in pairs:
+                if _low((pool or {}).get("id")) == pid:
+                    port = (settings.get(_low((st or {}).get("id"))) or {}).get("port")
+                    if port:
+                        ports.add(int(port))
+        if not ports:
+            continue
+        entry = X.Gate("application-gateway", X.OPEN,
+                       ports=tuple(("tcp", p, p) for p in sorted(ports)))
+        if admin:
+            out.append(Entry(_low(agw.id), _AGW, agw.name, (entry, X.Gate(
+                "security-admin-rules", X.UNKNOWN, detail=_ADMIN_RULES))))
+            continue
+        gateway = [n for gw in props.get("gatewayIPConfigurations") or []
+                   for n in ix.subnet_prefixes.get(
+                       _low(((gw.get("properties") or {}).get("subnet") or {}).get("id")), [])]
+        gates, _ = _nsg_gates(cfg, nic, ix, target, None, first_opens=False,
+                              source=lambda spec, gw=tuple(gateway): vnet_source(spec, gw),
+                              default_allow=True)
+        out.append(Entry(_low(agw.id), _AGW, agw.name, (entry, *gates)))
+    return out
+
+
+def _config_entries(cfg: Mapping, nic: ResourceRecord, ix: _Index) -> List[Entry]:
+    """Every way in to one ip configuration: its own public IP, each public load balancer
+    and each application gateway that forwards to it. A configuration with none is closed;
+    one in a virtual network under security admin rules is undetermined however its NSGs
+    read, since those rules can allow or deny before the NSGs are consulted."""
+    private = str(cfg.get("privateIPAddress") or "")
+    target = Target(ips=(private,) if private else (),
+                    asgs=frozenset(_low(a.get("id")) for a in
+                                   cfg.get("applicationSecurityGroups") or []
+                                   if isinstance(a, Mapping) and a.get("id")))
+    admin = _vnet_of((cfg.get("subnet") or {}).get("id")) in ix.admin_ruled
+    out = []
+    pip_id = _low((cfg.get("publicIPAddress") or {}).get("id"))
+    if pip_id:
+        pip = ix.by_id["public_ip"].get(pip_id)
+        if pip is None:
+            out.append(Entry(None, "public-ip", "", (X.Gate(
+                "public-ip", X.UNKNOWN, detail="its public IP is not in the snapshot"),)))
+        elif admin:
+            out.append(Entry(None, "public-ip", pip.name, (
+                X.Gate("public-ip", X.OPEN),
+                X.Gate("security-admin-rules", X.UNKNOWN, detail=_ADMIN_RULES))))
+        else:
+            gates, has_nsg = _nsg_gates(cfg, nic, ix, target, _family(pip), first_opens=True)
+            if not has_nsg and not any(g.outcome == X.UNKNOWN for g in gates):
+                sku = _low((pip.sku or {}).get("name"))
+                gates.append(
+                    X.Gate("no-nsg", X.OPEN, ports=_ALL_PORTS,
+                           detail="a Basic public IP with no NSG admits everything")
+                    if sku == "basic" else
+                    X.Gate("no-nsg", X.UNKNOWN, detail="no NSG, and the public IP's SKU is "
+                           "not reported (Basic admits everything, Standard nothing)")
+                    if not sku else
+                    X.Gate("no-nsg", X.CLOSED,
+                           detail="a Standard public IP with no NSG admits nothing"))
+            out.append(Entry(None, "public-ip", pip.name,
+                             (X.Gate("public-ip", X.OPEN), *gates)))
+    out += _lb_entries(cfg, nic, ix, target, admin)
+    out += _agw_entries(cfg, nic, ix, target, admin)
+    return out or [Entry(None, "public-ip", "", (X.Gate(
+        "public-ip", X.CLOSED, detail="no public IP, and no public front forwards to it"),))]
 
 
 def exposure_gates(nic: ResourceRecord, ix: _Index) -> List[List[X.Gate]]:
-    """The gate chain of each of the NIC's ip configurations: each has its own public IP,
-    private address and application security groups."""
+    """The gate chain of every way in to every one of the NIC's ip configurations."""
     configs = [c.get("properties") or {} for c in
                (nic.properties or {}).get("ipConfigurations") or []]
-    return [_config_gates(c, nic, ix) for c in configs] or \
+    return [list(e.gates) for c in configs for e in _config_entries(c, nic, ix)] or \
         [[X.Gate("public-ip", X.CLOSED, detail="no ip configuration")]]
 
 
-def exposure(nic: ResourceRecord, ix: _Index) -> X.ExposureVerdict:
-    """Reachable when any ip configuration is; its ports are the union of theirs. When
-    none is, undetermined if any could not be decided."""
-    verdicts = [X.evaluate(chain) for chain in exposure_gates(nic, ix)]
+@dataclass
+class NicExposure:
+    """How the internet reaches one NIC: through its own public IP (``direct``), and
+    through each public front (front id -> kind, name, verdict)."""
+    direct: X.ExposureVerdict
+    fronts: Dict[str, Tuple[str, str, X.ExposureVerdict]]
+    undetermined: Tuple[str, ...]
+
+    @property
+    def reachable(self) -> bool:
+        return self.direct.reachable or any(v.reachable for _k, _n, v in self.fronts.values())
+
+
+def _merge(verdicts: Sequence[X.ExposureVerdict]) -> X.ExposureVerdict:
     open_ = [v for v in verdicts if v.reachable]
     if open_:
         ports = sorted({p for v in open_ for p in (v.ports or ())})
@@ -524,6 +764,37 @@ def exposure(nic: ResourceRecord, ix: _Index) -> X.ExposureVerdict:
                                   for n in v.undetermined))
     return X.ExposureVerdict(False, None, None if unknown else
                              next((v.blocking_gate for v in verdicts), None), unknown)
+
+
+def nic_exposure(nic: ResourceRecord, ix: _Index) -> NicExposure:
+    configs = [c.get("properties") or {} for c in
+               (nic.properties or {}).get("ipConfigurations") or []]
+    direct, fronts = [], {}
+    for c in configs:
+        for e in _config_entries(c, nic, ix):
+            v = X.evaluate(e.gates)
+            if e.front is None:
+                direct.append(v)
+            else:
+                kind, name, prior = fronts.get(e.front, (e.kind, e.name, None))
+                fronts[e.front] = (kind, name or e.name,
+                                   _merge([prior, v]) if prior is not None else v)
+    d = _merge(direct) if direct else X.ExposureVerdict(False, None, "public-ip")
+    every = [d] + [v for _k, _n, v in fronts.values()]
+    undetermined = () if any(v.reachable for v in every) else tuple(dict.fromkeys(
+        n for v in every if v.blocking_gate is None for n in v.undetermined))
+    return NicExposure(d, fronts, undetermined)
+
+
+def exposure(nic: ResourceRecord, ix: _Index) -> X.ExposureVerdict:
+    """Reachable when any way in to any ip configuration is; its ports are the union.
+    When none is, undetermined if any could not be decided."""
+    ex = nic_exposure(nic, ix)
+    return _merge([ex.direct] + [v for _k, _n, v in ex.fronts.values()])
+
+
+def _ports_text(ports) -> str:
+    return ",".join(f"{p}/{lo}" if lo == hi else f"{p}/{lo}-{hi}" for p, lo, hi in ports or ())
 
 
 def _role_grants(definition: Optional[ResourceRecord], actions: Sequence[str]) -> Optional[bool]:
@@ -778,15 +1049,21 @@ def build(snap: Snapshot, directory: Optional[Dir.DirectorySnapshot] = None,
     for nic in inv.get("nic", []):
         nid = _low(nic.id)
         g.add_node(nid, "AzureNetworkInterface", name=nic.name)
-        verdict = exposure(nic, ix)
+        ex = nic_exposure(nic, ix)
         vm_id = _low(((nic.properties or {}).get("virtualMachine") or {}).get("id"))
-        if verdict.reachable:
+        if ex.direct.reachable:
             g.add_edge("internet", nid, "EXPOSED_TO", conditioned=False,
-                       ports=",".join(f"{p}/{lo}" if lo == hi else f"{p}/{lo}-{hi}"
-                                      for p, lo, hi in (verdict.ports or ())))
-        elif verdict.undetermined and vm_id:
+                       ports=_ports_text(ex.direct.ports))
+        # A public load balancer or application gateway is a node of its own, so one
+        # front shared by many workloads is the choke point it really is.
+        for fid, (kind, name, v) in sorted(ex.fronts.items()):
+            if v.reachable:
+                g.add_node(fid, kind, name=name or fid.rsplit("/", 1)[-1])
+                g.add_edge("internet", fid, "EXPOSED_TO", conditioned=False)
+                g.add_edge(fid, nid, "TARGETS", conditioned=False, ports=_ports_text(v.ports))
+        if not ex.reachable and ex.undetermined and vm_id:
             maybe.setdefault(vm_id, f"its exposure could not be determined "
-                                    f"({', '.join(verdict.undetermined)})")
+                                    f"({', '.join(ex.undetermined)})")
         if vm_id:
             g.add_edge(nid, vm_id, "ATTACHED_TO", conditioned=False)
 
@@ -794,6 +1071,7 @@ def build(snap: Snapshot, directory: Optional[Dir.DirectorySnapshot] = None,
     by_principal: Dict[str, List[ResourceRecord]] = {}
     for ra in inv.get("role_assignments", []):
         by_principal.setdefault(_low((ra.properties or {}).get("principalId")), []).append(ra)
+    expanded = _expand_groups(by_principal, inv, directory)
 
     for vm in inv.get("vm", []):
         vid = _low(vm.id)
@@ -824,7 +1102,7 @@ def build(snap: Snapshot, directory: Optional[Dir.DirectorySnapshot] = None,
     if directory is not None:
         _entra_edges(g, directory, snap, admins, by_principal, defs, principals, sp_unknown)
     cap_unknown = _capability_edges(g, inv, by_principal, principals, snap, defs)
-    return g, sorted(admins.values()), unknown, cap_unknown, sp_unknown, maybe
+    return g, sorted(admins.values()), unknown, cap_unknown, sp_unknown, maybe, expanded
 
 
 #: The capability label of an escalating Graph permission's edge (path #3), and of an
@@ -1026,13 +1304,22 @@ def _admin_routes(g, admins, vms: Mapping[str, Optional[str]]
 
 
 def exposed_vms(g, kind_of) -> Dict[str, Optional[str]]:
-    """{VM: the ports it is reached on} for every VM behind an internet-exposed NIC."""
-    out: Dict[str, Optional[str]] = {}
+    """{VM: how it is reached} for every VM behind an internet-exposed NIC: the NIC's own
+    public IP, or a public load balancer or application gateway in front of it."""
+    nics: List[Tuple[str, Optional[str]]] = []
     for entry in sorted(g.edges("EXPOSED_TO"), key=lambda e: e["dst"]):
-        if kind_of(entry["dst"]) != "AzureNetworkInterface":
-            continue
-        for e in g.out_edges(entry["dst"], {"ATTACHED_TO"}):
-            out.setdefault(e["dst"], (entry.get("props") or {}).get("ports"))
+        dst, kind = entry["dst"], kind_of(entry["dst"])
+        if kind == "AzureNetworkInterface":
+            nics.append((dst, (entry.get("props") or {}).get("ports")))
+        elif kind in _FRONT_LABEL:
+            for t in sorted(g.out_edges(dst, {"TARGETS"}), key=lambda e: e["dst"]):
+                ports = (t.get("props") or {}).get("ports")
+                nics.append((t["dst"], f"{ports or 'its forwarded ports'} through "
+                                       f"{_FRONT_LABEL[kind]} {_named(g, dst)}"))
+    out: Dict[str, Optional[str]] = {}
+    for nic, ports in nics:
+        for e in g.out_edges(nic, {"ATTACHED_TO"}):
+            out.setdefault(e["dst"], ports)
     return out
 
 
@@ -1130,14 +1417,21 @@ def _tenant_admin_assignments(directory: Dir.DirectorySnapshot) -> List[dict]:
 
 def _tenant_admins(directory: Dir.DirectorySnapshot) -> set:
     """Principals with an active tenant-wide Global or Privileged Role Administrator
-    assignment: owning a privileged application gives them nothing they lack."""
-    return {_low(a.get("principalId")) for a in _tenant_admin_assignments(directory)}
+    assignment, directly or as a member of a group that holds one: owning a privileged
+    application gives them nothing they lack."""
+    out = {_low(a.get("principalId")) for a in _tenant_admin_assignments(directory)}
+    members = Dir.group_members(directory)
+    for gid in Dir.admin_role_groups(directory):
+        out |= {_low(m.get("id")) for m in members.get(gid.lower()) or []}
+    return out
 
 
 def _admin_groups(directory: Dir.DirectorySnapshot) -> int:
-    """How many of those assignments are held by a (role-assignable) group."""
-    return sum(1 for a in _tenant_admin_assignments(directory)
-               if str(((a.get("principal") or {}).get("@odata.type")) or "").endswith(".group"))
+    """How many groups hold those roles whose members could not be read: an owner who is
+    not an administrator directly may still be one through such a group."""
+    members = Dir.group_members(directory)
+    return sum(1 for gid in Dir.admin_role_groups(directory)
+               if members.get(gid.lower()) is None)
 
 
 def _takeover_rows(g, directory, reach_u, reach_a, kind_of, tenant, maybe_reach):
@@ -1290,16 +1584,40 @@ def _unreviewed_rows(g, snap, directory, admins, unknown, sp_unknown, tenant):
              "identity that can make itself Owner")]
 
 
-def _group_qualifier(snap: Snapshot) -> str:
-    """What a PASS on #1/#2/#4/#7 does not cover: role assignments to groups. Their members
-    are not read (that needs a Graph group-membership permission the app does not ask for),
-    so an identity that holds a role through a group is not followed."""
+def _expand_groups(by_principal: Dict[str, List[ResourceRecord]], inv,
+                   directory: Optional[Dir.DirectorySnapshot]) -> set:
+    """Give each member of a group the group's role assignments: Azure applies a role
+    assigned to a group to every member, nested groups included (``transitiveMembers``),
+    managed identities among them. Only where the directory is read (a connection's root
+    scope) and the group's members were; returns the groups that were expanded."""
+    if directory is None:
+        return set()
+    members = Dir.group_members(directory)
+    expanded = set()
+    for ra in inv.get("role_assignments", []):
+        p = ra.properties or {}
+        gid = _low(p.get("principalId"))
+        if _low(p.get("principalType")) != "group" or members.get(gid) is None:
+            continue
+        expanded.add(gid)
+        for m in members[gid]:
+            mid = _low(m.get("id"))
+            if mid and mid != gid and not str(m.get("@odata.type") or "").endswith(".group"):
+                by_principal.setdefault(mid, []).append(ra)
+    return expanded
+
+
+def _group_qualifier(snap: Snapshot, expanded: set = frozenset()) -> str:
+    """What a PASS on #1/#2/#4/#7 does not cover: role assignments to groups whose members
+    could not be read (the directory is read on a connection's root scope only, under
+    GroupMember.Read.All), so an identity holding a role through one is not followed."""
     n = sum(1 for ra in normalize(snap).get("role_assignments", [])
             if _low((ra.properties or {}).get("principalType")) == "group"
+            and _low((ra.properties or {}).get("principalId")) not in expanded
             and _low((ra.properties or {}).get("roleDefinitionId")).rsplit("/", 1)[-1]
             != READER)
-    return (f"; {n} role assignment(s) to groups were not followed, because group "
-            f"membership is not read") if n else ""
+    return (f"; {n} role assignment(s) to groups were not followed, because the groups' "
+            f"members were not read") if n else ""
 
 
 def _public_data_rows(pub: PD.Assessment, tenant: str):
@@ -1332,7 +1650,8 @@ def analyze(snap: Snapshot, directory: Optional[Dir.DirectorySnapshot] = None) -
     """Every attack-path check over ``snap``; the identity-plane paths (#3, #6) only when
     the Entra ``directory`` is given (a connection's root scope)."""
     pub = PD.assess(snap)
-    g, admins, unknown, cap_unknown, sp_unknown, maybe = build(snap, directory, pub.public)
+    g, admins, unknown, cap_unknown, sp_unknown, maybe, expanded = build(
+        snap, directory, pub.public)
     kind_of = lambda n: (g.node(n) or {}).get("kind")               # noqa: E731
     tenant = snap.scope_uid
     rows, not_eval, denied, denied_scope = [], {}, {}, {}
@@ -1408,7 +1727,7 @@ def analyze(snap: Snapshot, directory: Optional[Dir.DirectorySnapshot] = None) -
         # An unreadable role matters only on a VM that is, or may be, reachable.
         role_unknown = {vm: why for vm, why in unknown.items()
                         if kind_of(vm) == "AzureVM" and (vm in exposed or vm in maybe)}
-        qualifier = _group_qualifier(snap)
+        qualifier = _group_qualifier(snap, expanded)
 
         def _admin_rows(check, warn_src, empty_pass):
             r = list(split[check])

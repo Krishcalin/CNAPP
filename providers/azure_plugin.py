@@ -140,7 +140,13 @@ class AzureProvider:
             azure_inventory.collect_federated_credentials(session.fic_source, snap)
         if session.container_source is not None:
             azure_public_data.collect_blob_containers(session.container_source, snap)
-        directory = (azure_directory.collect(session.directory, session.tenant_id)
+        # The groups holding an Azure role: their members are read with the directory, so
+        # a role held through a group is followed to the identities in it.
+        groups = [r.properties.get("principalId")
+                  for r in azure_inventory.normalize(snap).get("role_assignments", [])
+                  if str((r.properties or {}).get("principalType") or "").lower() == "group"]
+        directory = (azure_directory.collect(session.directory, session.tenant_id,
+                                             groups=groups)
                      if session.directory is not None else None)
         return azure_checks.evaluate(snap, environment=session.environment,
                                      directory=directory)

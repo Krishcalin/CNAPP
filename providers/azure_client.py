@@ -131,6 +131,10 @@ def _classify(e: HttpResponseError):
         return ReadThrottled(code or "429")
     if e.status_code in (401, 403) or code in ("AuthorizationFailed", "Forbidden"):
         return ReadDenied(ARG_ACTION, code or str(e.status_code))
+    if e.status_code == 400:
+        # The query is not one this cloud's Resource Graph can run (a table it does not
+        # hold): that one family's gap, never an aborted scan of every other family.
+        return ReadUnavailable(f"Resource Graph rejected the query ({code or 400})")
     return None
 
 

@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Dict, List, Mapping, Optional, Protocol, Tuple
+from typing import Dict, Iterable, List, Mapping, Optional, Protocol, Tuple
 
 from engine.cnapp_collect import Page, ReadDenied, ReadThrottled, ReadUnavailable
 
@@ -90,12 +90,21 @@ GRANTS_PERMISSION = "Application.Read.All"
 #: Read per object after the listings (see the module docstring).
 APP_FICS = "app_federated_credentials"
 OWNERS = "owners"
+#: Read per group that holds an Azure role (the scan passes their ids) or a tenant-wide
+#: Global or Privileged Role Administrator assignment: its TRANSITIVE members, so a role
+#: held through a group, nested groups included, is followed to the identities in it.
+GROUP_MEMBERS = "group_members"
+GROUP_MEMBERS_PERMISSION = "GroupMember.Read.All"
 #: Every read ``collect`` makes, by name: each a GET under a ``.Read.`` permission.
-READS: Tuple[str, ...] = (*QUERIES, GRANTS, APP_FICS, OWNERS)
+READS: Tuple[str, ...] = (*QUERIES, GRANTS, APP_FICS, OWNERS, GROUP_MEMBERS)
+#: The Graph permission each read needs.
+READ_PERMISSIONS: Dict[str, str] = {**{q.name: q.permission for q in QUERIES.values()},
+                                    GRANTS: GRANTS_PERMISSION, APP_FICS: GRANTS_PERMISSION,
+                                    OWNERS: GRANTS_PERMISSION,
+                                    GROUP_MEMBERS: GROUP_MEMBERS_PERMISSION}
 #: Every Graph application permission the reads above need: what the OverWatch app
 #: registration requests, and so what a customer's admin consent grants.
-GRAPH_PERMISSIONS: Tuple[str, ...] = tuple(sorted(
-    {q.permission for q in QUERIES.values()} | {GRANTS_PERMISSION}))
+GRAPH_PERMISSIONS: Tuple[str, ...] = tuple(sorted(set(READ_PERMISSIONS.values())))
 
 
 class GraphSource(Protocol):
@@ -161,6 +170,7 @@ def _read(source: GraphSource, snap: DirectorySnapshot, name: str, path: str,
 def _read_each(source: GraphSource, snap: DirectorySnapshot, name: str,
                targets: List[Tuple[str, str, str]], max_pages: int) -> None:
     """One read per ``(object_type, object_id, path)``, each answer its own row."""
+    permission = READ_PERMISSIONS[name]
     if len(targets) > MAX_OBJECT_READS:
         snap.rows[name] = []
         snap.gaps[name] = (f"{len(targets)} objects to read one by one, more than the "
@@ -176,7 +186,7 @@ def _read_each(source: GraphSource, snap: DirectorySnapshot, name: str,
             if gap:
                 row["gap"] = gap
                 if refused:
-                    snap.denied[name] = GRANTS_PERMISSION
+                    snap.denied[name] = permission
             else:
                 row["items"] = items
         failed += "gap" in row
@@ -227,10 +237,32 @@ def _owner_targets(snap: DirectorySnapshot) -> Tuple[List[Tuple[str, str, str]],
     return targets, None
 
 
-def collect(source: GraphSource, tenant_id: str, *, max_pages: int = MAX_PAGES
-            ) -> DirectorySnapshot:
+def admin_role_groups(snap: DirectorySnapshot) -> List[str]:
+    """The groups holding a tenant-wide Global or Privileged Role Administrator
+    assignment (role-assignable groups)."""
+    return sorted({str(a.get("principalId")) for a in snap.rows.get("role_assignments", [])
+                   if a.get("roleDefinitionId") in (GLOBAL_ADMIN, PRIVILEGED_ROLE_ADMIN)
+                   and (a.get("directoryScopeId") or "/") == "/"
+                   and str(((a.get("principal") or {}).get("@odata.type")) or "")
+                   .endswith(".group") and a.get("principalId")})
+
+
+def group_members(snap: DirectorySnapshot) -> Dict[str, Optional[List[dict]]]:
+    """{group id: its transitive members, or None when they could not be read}. A group
+    that was never asked about is absent: the caller treats that as unread too."""
+    out: Dict[str, Optional[List[dict]]] = {}
+    for row in snap.rows.get(GROUP_MEMBERS, []):
+        gid = str(row.get("object_id") or "").lower()
+        out[gid] = None if "gap" in row else list(row.get("items") or [])
+    return out
+
+
+def collect(source: GraphSource, tenant_id: str, *, max_pages: int = MAX_PAGES,
+            groups: Iterable[str] = ()) -> DirectorySnapshot:
     """Every query in ``QUERIES``, then the Graph grants (which need ``graph_sp``), then
-    the per-object reads (which need the listings)."""
+    the per-object reads (which need the listings). ``groups`` are the groups holding an
+    Azure role, from the resource snapshot; their members are read with the groups that
+    hold a privileged directory role."""
     snap = DirectorySnapshot(tenant_id=tenant_id)
     for name, q in QUERIES.items():
         _read(source, snap, name, q.path, q.permission, q.params, q.single, max_pages)
@@ -259,4 +291,9 @@ def collect(source: GraphSource, tenant_id: str, *, max_pages: int = MAX_PAGES
         snap.gaps[OWNERS] = why
     else:
         _read_each(source, snap, OWNERS, targets, max_pages)
+    wanted = sorted({str(g).lower() for g in groups if g} |
+                    {g.lower() for g in admin_role_groups(snap)})
+    if wanted:
+        _read_each(source, snap, GROUP_MEMBERS, [
+            ("group", gid, f"/groups/{gid}/transitiveMembers") for gid in wanted], max_pages)
     return snap

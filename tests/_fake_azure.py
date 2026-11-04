@@ -224,6 +224,89 @@ def ai_account(name, *, kind="AIServices", **props):
     return _row("Microsoft.CognitiveServices/accounts", name, properties=props, kind=kind)
 
 
+# ── public fronts and security admin rules (Azure L4/L7 exposure) ────────────
+LB_T = "Microsoft.Network/loadBalancers"
+AGW_T = "Microsoft.Network/applicationGateways"
+
+
+def lb_id(lb, child, name):
+    return f"{rid(LB_T, lb)}/{child}/{name}"
+
+
+def load_balancer(name, *, sku="Standard", frontends=None, pools=("pool",), rules=(),
+                  nats=()):
+    """``frontends``: frontend name -> public IP name (None for a private frontend).
+    ``rules``: (frontend, pool, protocol, frontend port, backend port).
+    ``nats``: (name, frontend, protocol, frontend port, backend port)."""
+    frontends = frontends if frontends is not None else {"fe": "pip-lb"}
+    props = {
+        "frontendIPConfigurations": [
+            {"id": lb_id(name, "frontendIPConfigurations", fe), "name": fe,
+             "properties": ({"publicIPAddress": {"id": rid(PIP_T, pip)}} if pip
+                            else {"privateIPAddress": "10.0.9.9"})}
+            for fe, pip in frontends.items()],
+        "backendAddressPools": [{"id": lb_id(name, "backendAddressPools", p), "name": p}
+                                for p in pools],
+        "loadBalancingRules": [
+            {"id": lb_id(name, "loadBalancingRules", f"r{i}"), "name": f"r{i}", "properties": {
+                "frontendIPConfiguration": {"id": lb_id(name, "frontendIPConfigurations", fe)},
+                "backendAddressPool": {"id": lb_id(name, "backendAddressPools", pool)},
+                "protocol": proto, "frontendPort": fport, "backendPort": bport}}
+            for i, (fe, pool, proto, fport, bport) in enumerate(rules)],
+        "inboundNatRules": [
+            {"id": lb_id(name, "inboundNatRules", n), "name": n, "properties": {
+                "frontendIPConfiguration": {"id": lb_id(name, "frontendIPConfigurations", fe)},
+                "protocol": proto, "frontendPort": fport, "backendPort": bport}}
+            for n, fe, proto, fport, bport in nats],
+    }
+    return _row(LB_T, name, sku={"name": sku} if sku else {}, properties=props)
+
+
+def agw_id(agw, child, name):
+    return f"{rid(AGW_T, agw)}/{child}/{name}"
+
+
+def app_gateway(name, *, public=True, pool="pool", port=8080, gateway_subnet=None):
+    """One listener on one frontend (public or private), routed to ``pool`` with HTTP
+    settings on backend ``port``; the gateway's instances sit in ``gateway_subnet``."""
+    fe = {"id": agw_id(name, "frontendIPConfigurations", "fe"), "name": "fe",
+          "properties": ({"publicIPAddress": {"id": rid(PIP_T, f"pip-{name}")}} if public
+                         else {"privateIPAddress": "10.0.8.8"})}
+    props = {
+        "gatewayIPConfigurations": [{"id": agw_id(name, "gatewayIPConfigurations", "gw"),
+                                     "properties": {"subnet": {"id": gateway_subnet or
+                                                               subnet_id("vnet-app", "agw")}}}],
+        "frontendIPConfigurations": [fe],
+        "httpListeners": [{"id": agw_id(name, "httpListeners", "l"), "name": "l",
+                           "properties": {"frontendIPConfiguration": {"id": fe["id"]},
+                                          "protocol": "Https"}}],
+        "backendAddressPools": [{"id": agw_id(name, "backendAddressPools", pool),
+                                 "name": pool}],
+        "backendHttpSettingsCollection": [{"id": agw_id(name, "backendHttpSettingsCollection",
+                                                        "s"), "name": "s",
+                                           "properties": {"port": port, "protocol": "Http"}}],
+        "requestRoutingRules": [{"id": agw_id(name, "requestRoutingRules", "rr"), "name": "rr",
+                                 "properties": {
+                                     "ruleType": "Basic",
+                                     "httpListener": {"id": agw_id(name, "httpListeners", "l")},
+                                     "backendAddressPool": {"id": agw_id(name, "backendAddressPools", pool)},
+                                     "backendHttpSettings": {"id": agw_id(name, "backendHttpSettingsCollection", "s")}}}],
+    }
+    return _row(AGW_T, name, properties=props)
+
+
+def security_admin(vnet_name, configs=("cfg",)):
+    """The effective security admin configurations on one virtual network, as the
+    networkresources table names them (one row per network)."""
+    vid = rid(VNET_T, vnet_name)
+    return {"id": f"{vid}/providers/Microsoft.Network/effectiveSecurityAdminRules/default",
+            "name": "default", "type": "microsoft.network/effectivesecurityadminrules",
+            "location": "eastus", "subscriptionId": SUB,
+            "properties": {"effectiveSecurityAdminConfigurations": [
+                {"id": f"/subscriptions/{SUB}/resourceGroups/rg-app/providers/Microsoft.Network/"
+                       f"networkManagers/nm/securityAdminConfigurations/{c}"} for c in configs]}}
+
+
 def nsg(name, *rules):
     return _row("Microsoft.Network/networkSecurityGroups", name,
                 properties={"securityRules": list(rules)})
@@ -287,6 +370,13 @@ def exposed_estate() -> Dict[str, List[dict]]:
         "ai_account": [ai_account("foundry-good", disableLocalAuth=True),
                        ai_account("foundry-open", publicNetworkAccess="Enabled",
                                   networkAcls={"defaultAction": "Allow"})],
+        # Fronts and admin rules that reach no workload here (no NIC is in their pools,
+        # and vnet-spare holds no NIC), so they change no path: the families have rows
+        # to page through, and the path tests add their own.
+        "load_balancer": [load_balancer("lb-internal", frontends={"fe": None}),
+                          load_balancer("lb-public", rules=[("fe", "pool", "Tcp", 443, 8443)])],
+        "app_gateway": [app_gateway("agw-public"), app_gateway("agw-private", public=False)],
+        "security_admin": [security_admin("vnet-spare"), security_admin("vnet-other")],
         # the access graph: vm-web is reachable (Standard public IP + nsg-open) and its
         # identity is Owner of the subscription; vm-internal is Owner too but unreachable.
         "vm": [vm("vm-web", nics=["nic-web"], principal="pid-web"),
@@ -346,6 +436,8 @@ def _graph_read(path, params):
     if len(parts) == 3 and parts[2] == "owners" \
             and parts[0] in ("servicePrincipals", "applications"):
         return _D.OWNERS, f"{parts[0][:-1]}:{parts[1]}"
+    if len(parts) == 3 and parts[0] == "groups" and parts[2] == "transitiveMembers":
+        return _D.GROUP_MEMBERS, f"group:{parts[1]}"
     return _BY_PATH.get(path), None
 
 

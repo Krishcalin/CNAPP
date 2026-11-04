@@ -31,6 +31,7 @@ Graph, and the directory through Microsoft Graph, and it never writes to either.
 | Microsoft Graph | `RoleManagement.Read.Directory` | Who holds directory roles |
 | Microsoft Graph | `Application.Read.All` | App registrations, their secrets' ages, and what each app may do in Graph |
 | Microsoft Graph | `AuditLog.Read.All` | The MFA registration report |
+| Microsoft Graph | `GroupMember.Read.All` | The members of groups that hold an Azure role or Global / Privileged Role Administrator, so a role held through a group is followed to the identities in it |
 | Azure RBAC | Reader | Resource Graph: subscriptions, resources and role assignments. Resource Manager directly, for two things Resource Graph does not hold: each user-assigned managed identity's federated credentials, and the blob containers of a storage account that does not disallow anonymous access (each container's name and access level, never its contents) |
 | Azure RBAC (opt-in) | Security Reader | Defender for Cloud assessments; off, because nothing reads them yet |
 

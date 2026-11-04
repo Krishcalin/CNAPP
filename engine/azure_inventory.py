@@ -39,6 +39,9 @@ from engine.cnapp_collect import Page, ReadDenied, ReadThrottled, ReadUnavailabl
 _COLUMNS = ("id, name, type, location, subscriptionId, resourceGroup, tags, sku, kind, "
             "identity, properties")
 _AUTHZ_COLUMNS = "id, name, type, subscriptionId, properties"
+#: The columns each table has; authorizationresources and networkresources have fewer.
+_TABLE_COLUMNS = {"authorizationresources": _AUTHZ_COLUMNS,
+                  "networkresources": "id, name, type, location, subscriptionId, properties"}
 
 
 @dataclass(frozen=True)
@@ -52,7 +55,7 @@ class Query:
     @property
     def kql(self) -> str:
         types = ", ".join(f"'{t}'" for t in self.types)
-        cols = _AUTHZ_COLUMNS if self.table == "authorizationresources" else _COLUMNS
+        cols = _TABLE_COLUMNS.get(self.table, _COLUMNS)
         return (f"{self.table} | where type in~ ({types}) | project {cols} "
                 f"| order by id asc")
 
@@ -97,6 +100,19 @@ QUERIES: Dict[str, Query] = {q.name: q for q in (
     # service kinds share one resource type and one key-and-network model (AZ-AI-01).
     Query("ai_account", ("microsoft.cognitiveservices/accounts",),
           "Microsoft.CognitiveServices/accounts/read", "AI services accounts"),
+    # The fronts an interface can be reached through without a public IP of its own: a
+    # public load balancer's rules and NAT rules, and an application gateway's listeners.
+    Query("load_balancer", ("microsoft.network/loadbalancers",),
+          "Microsoft.Network/loadBalancers/read", "load balancers"),
+    Query("app_gateway", ("microsoft.network/applicationgateways",),
+          "Microsoft.Network/applicationGateways/read", "application gateways"),
+    # Azure Virtual Network Manager: the security admin configurations in effect on each
+    # virtual network (one row per network, id <vnet>/providers/Microsoft.Network/
+    # effectiveSecurityAdminRules/default). Their rules are evaluated BEFORE the NSGs and
+    # can allow or deny on their own, so where one applies an NSG verdict is not final.
+    Query("security_admin", ("microsoft.network/effectivesecurityadminrules",),
+          "Microsoft.Network/virtualNetworks/read", "effective security admin rules",
+          table="networkresources"),
 )}
 
 #: Reading one user-assigned identity's federated credentials needs this action.
@@ -236,6 +252,10 @@ def collect(source: ResourceGraphSource, scope_uid: str, *,
             snap.denied[name] = getattr(e, "action", "") or q.action
         except ReadThrottled as e:
             rows, why = [], f"Resource Graph throttled the query after retries ({e})"
+        except ReadUnavailable as e:
+            # A table this cloud's Resource Graph does not hold (networkresources, in a
+            # sovereign cloud without Virtual Network Manager): that family's gap only.
+            rows, why = [], f"Resource Graph cannot answer this query here ({e})"
         snap.rows[name] = rows
         if why:
             snap.gaps[name] = why

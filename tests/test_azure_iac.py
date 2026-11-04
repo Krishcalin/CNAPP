@@ -51,8 +51,11 @@ def _graph_permissions(path):
 
 
 def _needed():
-    return {q.permission for q in azure_directory.QUERIES.values()} | \
-        {azure_directory.GRANTS_PERMISSION}
+    """Every permission the directory's reads need, the per-object reads included (group
+    membership is read per group): the one list the consent request also carries."""
+    need = set(azure_directory.GRAPH_PERMISSIONS)
+    assert {q.permission for q in azure_directory.QUERIES.values()} <= need
+    return need
 
 
 def _all_files():

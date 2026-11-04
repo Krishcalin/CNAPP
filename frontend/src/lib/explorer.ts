@@ -42,6 +42,7 @@ export interface Layout {
 const BAND_ORDER = [
   'InternetSource', 'ObservedCidr', 'AnyPrincipal', 'FederatedPrincipal',
   'LoadBalancer', 'ApiGateway', 'CloudFrontDistribution', 'DanglingDNSRecord',
+  'AzureLoadBalancer', 'AzureApplicationGateway',
   'EC2Instance', 'LambdaFunction', 'ECSFargateTask', 'ECSTaskDefinition', 'KubePod',
   'ECRImage', 'ECRRepository', 'SageMakerNotebook', 'BedrockAgent',
   'InstanceProfile', 'KubeServiceAccount', 'KubeUser', 'KubeGroup', 'ServicePrincipal',

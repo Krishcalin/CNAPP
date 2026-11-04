@@ -83,7 +83,8 @@ def test_every_query_asks_for_the_columns_the_checks_read():
         assert "properties" in q.kql and q.kql.endswith("order by id asc")
         if q.table == "resources":
             assert "sku" in q.kql and "identity" in q.kql
-    assert {q.table for q in I.QUERIES.values()} == {"resources", "authorizationresources"}
+    assert {q.table for q in I.QUERIES.values()} == {"resources", "authorizationresources",
+                                                     "networkresources"}
 
 
 # ── federated identity credentials, read per identity through ARM (K8s slice 3) ──
