@@ -187,6 +187,21 @@
             ]
         },
         {
+            "id": "CIS-AZURE",
+            "name": "CIS Microsoft Azure Foundations Benchmark",
+            "version": "6.0.0",
+            "authority": "CIS",
+            "family": "cloud",
+            "native": true,
+            "near_identity": false,
+            "description": "CIS Microsoft Azure Foundations Benchmark: 127 recommendations across Databricks, virtual machines, identity, logging and monitoring, networking, Defender for Cloud, Key Vault and storage. Edition 6.0.0, because three public sources agree on its numbering (Prowler's cis_6.0_azure.json, the vegazbabz CISAzureBenchmark-PS README, and Tenable's 6.0.0 audit item counts); CIS lists 7.0.0 as current and no public list of its numbers exists yet. Entra tenant settings moved to the CIS Microsoft 365 benchmark in 6.0.0, and App Service and the databases had already moved to the Compute and Database Services benchmarks, whose numbers are not public and are not cited. Every recommendation is decided: 101 by an AZ- check that can fail on it (six of them narrowed to what an API read settles), 12 blocked on a named capability, 13 a human process or judgement, and 1 declined. engine/azure_cis_map.py holds the catalogue; docs/CIS_AZURE_BENCHMARK.md is generated from it.",
+            "catalog_size": 127,
+            "sources": [
+                "https://www.cisecurity.org/benchmark/azure",
+                "https://github.com/prowler-cloud/prowler/blob/master/prowler/compliance/azure/cis_6.0_azure.json"
+            ]
+        },
+        {
             "id": "CIS-AWS-FOUNDATIONS-3",
             "name": "CIS Amazon Web Services Foundations Benchmark",
             "version": "3.0.0",

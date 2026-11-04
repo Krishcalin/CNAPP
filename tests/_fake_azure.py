@@ -307,6 +307,308 @@ def security_admin(vnet_name, configs=("cfg",)):
                        f"networkManagers/nm/securityAdminConfigurations/{c}"} for c in configs]}}
 
 
+# ── Resource Manager reads Resource Graph cannot answer (CIS Azure Foundations) ──
+class FakeArm:
+    """``engine/azure_arm.ArmSource`` over a scripted estate: ``{read name: {parent id
+    (lower-case, or "tenant"): answer}}``. A parent with no scripted answer gets the empty
+    answer (``[]`` for a listing, ``{}`` for one object), as Resource Manager returns for
+    nothing configured. It recognises only the reads ``engine/azure_arm`` declares, at their
+    declared api-version, so an undeclared GET fails loudly.
+
+    ``deny`` / ``throttle`` / ``unavailable`` name reads (or ``"read:parent"``) that fail
+    that way; ``deny_all`` refuses everything."""
+
+    def __init__(self, estate: Optional[Dict[str, Dict[str, object]]] = None, *,
+                 deny: Iterable[str] = (), deny_all: bool = False,
+                 throttle: Iterable[str] = (), unavailable: Iterable[str] = ()):
+        self.estate = {k: {str(p).lower(): v for p, v in d.items()}
+                       for k, d in (estate or {}).items()}
+        self.deny, self.deny_all = set(deny), deny_all
+        self.throttle, self.unavailable = set(throttle), set(unavailable)
+        self.calls: List[str] = []
+
+    @staticmethod
+    def resolve(path: str, api_version: str):
+        """(read name, parent) for a path the engine sends."""
+        from engine import azure_arm as A
+        low = path.lower()
+        for name, r in A.READS.items():
+            suffix = r.suffix.lower()
+            if r.api_version != api_version or not low.endswith(suffix):
+                continue
+            parent = low[: len(low) - len(suffix)]
+            if r.parent == A.TENANT:
+                if parent == "":
+                    return name, A.TENANT
+                continue
+            if r.parent == A.SUBSCRIPTION:
+                if parent.count("/") == 2 and parent.startswith("/subscriptions/"):
+                    return name, parent
+                continue
+            rtype = QUERIES[r.parent].types[0]
+            if f"/providers/{rtype}/" in parent:
+                return name, parent
+        raise AssertionError(f"the fake does not know this read: {path} at {api_version}")
+
+    def get(self, path: str, api_version: str, *, listing: bool):
+        from engine import azure_arm as A
+        name, parent = self.resolve(path, api_version)
+        self.calls.append(f"{name}:{parent}")
+        keys = {name, f"{name}:{parent}"}
+        if self.deny_all or keys & self.deny:
+            raise ReadDenied(A.READS[name].action, "scripted")
+        if keys & self.throttle:
+            raise ReadThrottled("scripted")
+        if keys & self.unavailable:
+            raise ReadUnavailable("scripted")
+        got = self.estate.get(name, {}).get(parent)
+        if got is None:
+            return [] if listing else {}
+        return list(got) if listing else dict(got)
+
+
+def sub_id(sub=SUB):
+    return f"/subscriptions/{sub}"
+
+
+def diag(name, *, categories=(), groups=(), workspace=True, storage_account=None):
+    """One diagnostic setting, as the 2021-05-01-preview list returns it."""
+    props = {"logs": [{"category": c, "enabled": True} for c in categories]
+             + [{"categoryGroup": g, "enabled": True} for g in groups]}
+    if workspace:
+        props["workspaceId"] = (f"/subscriptions/{SUB}/resourceGroups/rg-mon/providers/"
+                                f"Microsoft.OperationalInsights/workspaces/law")
+    if storage_account:
+        props["storageAccountId"] = rid(STORAGE_T, storage_account)
+    return {"id": f"x/providers/Microsoft.Insights/diagnosticSettings/{name}", "name": name,
+            "properties": props}
+
+
+def pricing(name, tier="Standard", sub_plan=None, extensions=None):
+    props = {"pricingTier": tier}
+    if sub_plan:
+        props["subPlan"] = sub_plan
+    if extensions is not None:
+        props["extensions"] = [{"name": n, "isEnabled": "True" if on else "False"}
+                               for n, on in extensions.items()]
+    return {"id": f"{sub_id()}/providers/Microsoft.Security/pricings/{name}", "name": name,
+            "properties": props}
+
+
+ALL_PLANS = ("CloudPosture", "Api", "VirtualMachines", "Containers", "StorageAccounts",
+             "AppServices", "CosmosDbs", "OpenSourceRelationalDatabases", "SqlServers",
+             "SqlServerVirtualMachines", "KeyVaults", "Arm")
+
+
+def contact(*, emails="secops@contoso.com", owners=True, alert="High", attack="Critical",
+            enabled=True):
+    """A security contact in the 2023-12-01-preview shape."""
+    sources = []
+    if alert:
+        sources.append({"sourceType": "Alert", "minimalSeverity": alert})
+    if attack:
+        sources.append({"sourceType": "AttackPath", "minimalRiskLevel": attack})
+    return {"name": "default", "properties": {
+        "emails": emails, "isEnabled": enabled,
+        "notificationsByRole": {"state": "On" if owners else "Off", "roles": ["Owner"]},
+        "notificationsSources": sources}}
+
+
+def lock(scope_id, name="no-delete", level="CanNotDelete"):
+    return {"id": f"{scope_id}/providers/Microsoft.Authorization/locks/{name}", "name": name,
+            "properties": {"level": level}}
+
+
+def kv_item(name, *, exp=True, enabled=True):
+    attrs = {"enabled": enabled}
+    if exp:
+        attrs["exp"] = 1893456000
+    return {"id": f"x/{name}", "name": name, "properties": {"attributes": attrs}}
+
+
+def databricks(name, *, vnet_name=None, public="host", private="container", npip=True,
+               pna="Disabled", cmk=False, endpoint=False):
+    params = {"enableNoPublicIp": {"value": npip}}
+    if vnet_name:
+        params.update(customVirtualNetworkId={"value": rid(VNET_T, vnet_name)},
+                      customPublicSubnetName={"value": public},
+                      customPrivateSubnetName={"value": private})
+    props = {"parameters": params, "publicNetworkAccess": pna}
+    if cmk:
+        props["encryption"] = {"entities": {"managedServices": {"keySource": "Microsoft.Keyvault"}}}
+    if endpoint:
+        props["privateEndpointConnections"] = [_approved_pe()]
+    return _row("Microsoft.Databricks/workspaces", name, properties=props)
+
+
+def _approved_pe():
+    return {"id": "pe-1", "properties": {"privateLinkServiceConnectionState": {"status": "Approved"}}}
+
+
+def network_watcher(location, *, sub=SUB):
+    r = _row("Microsoft.Network/networkWatchers", f"NetworkWatcher_{location}", sub=sub,
+             rg="NetworkWatcherRG")
+    r["location"] = location
+    return r
+
+
+def activity_alert(name, *, operation=None, category=None, enabled=True, sub=SUB,
+                   action_groups=1, any_of=False):
+    leaves = [{"field": "category", "equals": category or "Administrative"}]
+    if operation:
+        leaf = {"field": "operationName", "equals": operation}
+        leaves.append({"anyOf": [leaf]} if any_of else leaf)
+    r = _row("Microsoft.Insights/activityLogAlerts", name, sub=sub, properties={
+        "enabled": enabled, "scopes": [sub_id(sub)], "condition": {"allOf": leaves},
+        "actions": {"actionGroups": [{"actionGroupId": f"ag-{i}"} for i in range(action_groups)]}})
+    r["location"] = "global"
+    return r
+
+
+def app_insights(name, *, sub=SUB):
+    return _row("Microsoft.Insights/components", name, sub=sub)
+
+
+def vpn_gateway(name, *, auth=("AAD",), p2s=True):
+    props = {"gatewayType": "Vpn"}
+    if p2s:
+        props["vpnClientConfiguration"] = {"vpnAuthenticationTypes": list(auth)}
+    return _row("Microsoft.Network/virtualNetworkGateways", name, properties=props)
+
+
+def waf_policy(name, *, body=True, bots=True):
+    sets = [{"ruleSetType": "OWASP", "ruleSetVersion": "3.2"}]
+    if bots:
+        sets.append({"ruleSetType": "Microsoft_BotManagerRuleSet", "ruleSetVersion": "1.0"})
+    return _row("Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies", name,
+                properties={"policySettings": {"requestBodyCheck": body, "state": "Enabled",
+                                               "mode": "Prevention"},
+                            "managedRules": {"managedRuleSets": sets}})
+
+
+def bastion(name, *, sub=SUB):
+    return _row("Microsoft.Network/bastionHosts", name, sub=sub)
+
+
+IOT_T = "Microsoft.Devices/IotHubs"
+
+
+def iot_hub(name):
+    return _row(IOT_T, name)
+
+
+def iot_solution(name, hubs, status="Enabled"):
+    return _row("Microsoft.Security/iotSecuritySolutions", name, properties={
+        "iotHubs": [rid(IOT_T, h) for h in hubs], "status": status})
+
+
+def easm_workspace(name):
+    return _row("Microsoft.Easm/workspaces", name)
+
+
+MCSB_ID = "/providers/Microsoft.Authorization/policySetDefinitions/1f3afdf9-d0c9-4c3d-847f-89da613e70a8"
+
+
+def policy_assignment(name, definition=MCSB_ID, *, scope=None, **params):
+    scope = scope or sub_id()
+    return {"id": f"{scope}/providers/Microsoft.Authorization/policyAssignments/{name}",
+            "name": name, "type": "microsoft.authorization/policyassignments",
+            "subscriptionId": SUB, "properties": {
+                "policyDefinitionId": definition, "scope": scope,
+                "parameters": {k: {"value": v} for k, v in params.items()}}}
+
+
+def flow_log(name, target_id, *, days=90, retention=True, analytics=False, enabled=True):
+    props = {"targetResourceId": target_id, "enabled": enabled,
+             "retentionPolicy": {"enabled": retention, "days": days}}
+    if analytics:
+        props["flowAnalyticsConfiguration"] = {"networkWatcherFlowAnalyticsConfiguration": {
+            "enabled": True, "workspaceResourceId": "/subscriptions/x/law"}}
+    return {"id": f"{sub_id()}/resourceGroups/NetworkWatcherRG/providers/Microsoft.Network/"
+                  f"networkWatchers/NetworkWatcher_eastus/flowLogs/{name}", "name": name,
+            "type": "microsoft.network/networkwatchers/flowlogs", "location": "eastus",
+            "subscriptionId": SUB, "resourceGroup": "NetworkWatcherRG", "properties": props}
+
+
+def update_assessment(vm_name, code, key="e1145ab1-eb4f-43d8-911b-36ddf771d13f"):
+    target = rid(VM_T, vm_name)
+    return {"id": f"{target}/providers/Microsoft.Security/assessments/{key}", "name": key,
+            "type": "microsoft.security/assessments", "subscriptionId": SUB,
+            "properties": {"status": {"code": code},
+                           "resourceDetails": {"Source": "Azure", "Id": target}}}
+
+
+def cis_families() -> Dict[str, List[dict]]:
+    """Two rows of each CIS Foundations family (one configured, one not), for the exposed
+    estate: every family pages, and each check finds something to judge."""
+    return {
+        "databricks": [databricks("dbx-good", vnet_name="vnet-dbx", cmk=True, endpoint=True),
+                       databricks("dbx-bare", npip=False, pna="Enabled")],
+        "network_watcher": [network_watcher("eastus"), network_watcher("northeurope")],
+        "activity_alerts": [
+            activity_alert("nsg-write", operation="Microsoft.Network/networkSecurityGroups/write"),
+            activity_alert("policy-delete-off",
+                           operation="Microsoft.Authorization/policyAssignments/delete",
+                           enabled=False)],
+        "app_insights": [app_insights("ai-web"), app_insights("ai-api")],
+        "vpn_gateway": [vpn_gateway("vpn-aad"), vpn_gateway("vpn-cert", auth=("Certificate",))],
+        "waf_policy": [waf_policy("waf-good"), waf_policy("waf-bare", body=False, bots=False)],
+        "bastion": [bastion("bastion-hub"), bastion("bastion-spare")],
+        "iot_hub": [iot_hub("hub-watched"), iot_hub("hub-bare")],
+        "iot_security": [iot_solution("iot-sec", ["hub-watched"]),
+                         iot_solution("iot-off", ["hub-bare"], status="Disabled")],
+        "easm": [easm_workspace("easm-1"), easm_workspace("easm-2")],
+        "policy_assignments": [policy_assignment("SecurityCenterBuiltIn",
+                                                 diskEncryptionMonitoringEffect="Disabled"),
+                               policy_assignment("tagging", "/providers/x/policyDefinitions/tag")],
+        "flow_logs": [flow_log("fl-nsg-good", rid(NSG_T, "nsg-ok"), analytics=True),
+                      flow_log("fl-nsg-short", rid(NSG_T, "nsg-open"), days=30),
+                      flow_log("fl-vnet-app", rid(VNET_T, "vnet-app"), days=0, analytics=True),
+                      flow_log("fl-vnet-spare", rid(VNET_T, "vnet-spare"), days=7)],
+        "update_assessments": [update_assessment("vm-web", "Unhealthy"),
+                               update_assessment("vm-internal", "Healthy")],
+    }
+
+
+def exposed_arm() -> Dict[str, Dict[str, object]]:
+    """The Resource Manager answers for the exposed estate's one subscription: some
+    settings on, some off, so the subscription- and resource-level checks have FAILs to
+    find (tests/test_azure_cis.py drives every PASS)."""
+    s = sub_id()
+    return {
+        "sub_diagnostics": {s: [diag("to-law", categories=("Administrative", "Security"),
+                                     storage_account="leakystore")]},
+        "defender_pricings": {s: [pricing(p) for p in ALL_PLANS if p not in ("CloudPosture",
+                                                                            "VirtualMachines")]
+                              + [pricing("CloudPosture", "Free"),
+                                 pricing("VirtualMachines", sub_plan="P1")]},
+        "security_contacts": {s: [contact(owners=False, attack=None)]},
+        "security_settings": {s: [{"name": "WDATP", "kind": "DataExportSettings",
+                                   "properties": {"enabled": False}}]},
+        "locks": {s: [lock(rid(STORAGE_T, "goodstore"))]},
+        "vuln_settings": {s: []},
+        "keyvault_diagnostics": {rid("Microsoft.KeyVault/vaults", "kv-good").lower():
+                                 [diag("audit", groups=("audit",))]},
+        "keyvault_keys": {rid("Microsoft.KeyVault/vaults", "kv-good").lower():
+                          [kv_item("signing"), kv_item("forever", exp=False)]},
+        "keyvault_secrets": {rid("Microsoft.KeyVault/vaults", "kv-legacy").lower():
+                             [kv_item("db-password", exp=False), kv_item("old", exp=False,
+                                                                         enabled=False)]},
+        "blob_service": {rid(STORAGE_T, "goodstore").lower(): {"properties": {
+            "deleteRetentionPolicy": {"enabled": True, "days": 14},
+            "containerDeleteRetentionPolicy": {"enabled": True, "days": 14},
+            "isVersioningEnabled": True}}},
+        "file_service": {rid(STORAGE_T, "goodstore").lower(): {"properties": {
+            "shareDeleteRetentionPolicy": {"enabled": True, "days": 14},
+            "protocolSettings": {"smb": {"versions": "SMB3.1.1",
+                                         "channelEncryption": "AES-256-GCM"}}}}},
+        "databricks_diagnostics": {rid("Microsoft.Databricks/workspaces", "dbx-good").lower():
+                                   [diag("all", groups=("allLogs",))]},
+        "subscription_policy": {"tenant": {"properties": {
+            "blockSubscriptionsLeavingTenant": True, "blockSubscriptionsIntoTenant": False}}},
+    }
+
+
 def nsg(name, *rules):
     return _row("Microsoft.Network/networkSecurityGroups", name,
                 properties={"securityRules": list(rules)})
@@ -352,7 +654,8 @@ def exposed_estate() -> Dict[str, List[dict]]:
                     minimumTlsVersion="TLS1_2", allowSharedKeyAccess=False,
                     networkAcls=good_net),
             storage("leakystore", allowBlobPublicAccess=True, supportsHttpsTrafficOnly=False,
-                    minimumTlsVersion="TLS1_0", networkAcls={"defaultAction": "Allow"}),
+                    minimumTlsVersion="TLS1_0", networkAcls={"defaultAction": "Allow"},
+                    encryption={"keySource": "Microsoft.Storage"}),
         ],
         "nsg": [nsg("nsg-ok", rule("ssh-from-office", source="203.0.113.0/24")),
                 nsg("nsg-open", rule("ssh-anywhere"), rule("rdp-range", port="3000-4000",
@@ -384,7 +687,8 @@ def exposed_estate() -> Dict[str, List[dict]]:
         "nic": [nic("nic-web", vm_name="vm-web", public_ip="pip-std",
                     subnet=subnet_id("vnet-app", "web"), nsg_name="nsg-open"),
                 nic("nic-internal", vm_name="vm-internal", subnet=subnet_id("vnet-app", "data"))],
-        "vnet": [vnet("vnet-app", web=None, data="nsg-ok"), vnet("vnet-spare", spare=None)],
+        "vnet": [vnet("vnet-app", web=None, data="nsg-ok"), vnet("vnet-spare", spare=None),
+                 vnet("vnet-dbx", host="nsg-ok", container="nsg-ok")],
         "role_assignments": [role_assignment("pid-web", OWNER),
                              role_assignment("pid-internal", OWNER),
                              role_assignment("pid-web", READER, name="web-reader")],
@@ -393,6 +697,7 @@ def exposed_estate() -> Dict[str, List[dict]]:
                              role_definition("c0ffee00-0000-4000-8000-000000000002",
                                              "Access manager",
                                              ["Microsoft.Authorization/roleAssignments/write"])],
+        **cis_families(),
     }
 
 
@@ -556,9 +861,9 @@ def entra_estate():
                     {"id": "g2", "appRoleId": "role-read", "principalId": "sp-reader",
                      "principalDisplayName": "reader", "principalType": "ServicePrincipal"}],
         "registration": [{"id": "u-admin", "userPrincipalName": "admin0@contoso.com",
-                          "isAdmin": True, "isMfaRegistered": False},
+                          "userType": "member", "isAdmin": True, "isMfaRegistered": False},
                          {"id": "u-user", "userPrincipalName": "user@contoso.com",
-                          "isAdmin": False, "isMfaRegistered": False}],
+                          "userType": "member", "isAdmin": False, "isMfaRegistered": False}],
         # Azure paths #3 and #6: ci-deployer's application (legacy-sync) is owned by an
         # ordinary user and trusts GitHub pull-request workflows.
         "service_principals": [service_principal("sp-ci", "appid-1", "ci-deployer"),
@@ -580,5 +885,6 @@ def good_entra_estate():
     e["applications"][0]["passwordCredentials"][0]["endDateTime"] = "2025-06-01T00:00:00Z"
     e[_D.GRANTS] = [e[_D.GRANTS][1]]
     e["registration"][0]["isMfaRegistered"] = True
+    e["registration"][1]["isMfaRegistered"] = True
     e[_D.APP_FICS] = {"app-1": [app_fic("main", "repo:contoso/deploy:ref:refs/heads/main")]}
     return e

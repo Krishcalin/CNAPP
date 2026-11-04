@@ -81,7 +81,8 @@ QUERIES: Dict[str, GraphQuery] = {q.name: q for q in (
                                    "appOwnerOrganizationId"),)),
     GraphQuery("registration", "/reports/authenticationMethods/userRegistrationDetails",
                "AuditLog.Read.All",
-               params=(("$select", "id,userPrincipalName,isAdmin,isMfaRegistered"),)),
+               params=(("$select", "id,userPrincipalName,userType,isAdmin,"
+                                   "isMfaRegistered"),)),
 )}
 
 #: Read after ``graph_sp``: every application permission granted ON Microsoft Graph.

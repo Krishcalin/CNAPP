@@ -22,7 +22,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping, Optional
 
-from engine import azure_checks, azure_directory, azure_inventory, azure_public_data
+from engine import (azure_arm, azure_checks, azure_directory, azure_inventory,
+                    azure_public_data)
 from engine.cnapp_provider import IdentityMismatch, ScanRequest
 
 
@@ -40,12 +41,16 @@ class AzureSession:
     #: Blob containers, read per storage account through ARM (Azure path #8): they are not
     #: in Resource Graph either.
     container_source: Optional[azure_public_data.BlobContainerSource] = None
+    #: The Resource Manager reads Resource Graph cannot answer (diagnostic settings,
+    #: Defender plans and contacts, locks, Key Vault metadata, storage service properties):
+    #: ``engine/azure_arm``, which also declares the allowlist this source enforces.
+    arm_source: Optional[azure_arm.ArmSource] = None
 
 
 def open_session(connection: Mapping[str, Any], secret_reader: Callable[[str], str], *,
                  assertion: Optional[Callable[[], str]] = None, bucket=None,
                  credential=None, scope_uid: Optional[str] = None,
-                 fic_source=None, container_source=None) -> AzureSession:
+                 fic_source=None, container_source=None, arm_source=None) -> AzureSession:
     """A session for a stored Azure connection (a ``cloud_connections`` row with its
     ``credential_ref`` and ``trust_binding``). The secret is resolved here, used to build
     the credential, and never kept on the session.
@@ -74,11 +79,14 @@ def open_session(connection: Mapping[str, Any], secret_reader: Callable[[str], s
         fic_source = azure_client.FederatedCredentialSource(cred, env)
     if container_source is None:
         container_source = azure_client.BlobContainerSource(cred, env)
+    if arm_source is None:
+        arm_source = azure_client.ArmReadSource(cred, env, allowed=azure_arm.ALLOWED,
+                                                tenant_paths=azure_arm.TENANT_PATHS)
     return AzureSession(environment=env, scope_uid=scope_uid,
                         resource_graph=azure_client.ResourceGraphSource(
                             cred, env, scope_uid, bucket=bucket),
                         directory=directory, tenant_id=tenant, fic_source=fic_source,
-                        container_source=container_source)
+                        container_source=container_source, arm_source=arm_source)
 
 
 class AzureProvider:
@@ -140,6 +148,10 @@ class AzureProvider:
             azure_inventory.collect_federated_credentials(session.fic_source, snap)
         if session.container_source is not None:
             azure_public_data.collect_blob_containers(session.container_source, snap)
+        if session.arm_source is not None:
+            # Tenant-wide reads (the subscription transfer policy) go with the directory:
+            # once per tenant, on the connection's root scope.
+            azure_arm.collect(session.arm_source, snap, tenant=session.directory is not None)
         # The groups holding an Azure role: their members are read with the directory, so
         # a role held through a group is followed to the identities in it.
         groups = [r.properties.get("principalId")

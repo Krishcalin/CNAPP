@@ -48,7 +48,8 @@ def test_a_listing_still_paging_at_the_limit_is_cut_off_and_says_so():
 def test_a_subscription_the_identity_cannot_see_makes_everything_incomplete():
     """Resource Graph returns nothing, not an error, for a subscription it cannot read."""
     snap = I.collect(F.FakeResourceGraph(F.exposed_estate(), subscriptions=()), F.SCOPE)
-    assert set(snap.gaps) == set(I.QUERIES)
+    # The visibility read is a gap too, so nothing scoped to "every subscription" runs.
+    assert set(snap.gaps) == set(I.QUERIES) | {"subscriptions"}
     assert all("not visible to this identity" in g for g in snap.gaps.values())
     assert all(rows == [] for rows in snap.rows.values())
 
@@ -56,7 +57,8 @@ def test_a_subscription_the_identity_cannot_see_makes_everything_incomplete():
 def test_a_refused_subscription_listing_makes_everything_incomplete():
     snap = I.collect(F.FakeResourceGraph(F.exposed_estate(), deny={"subscriptions"}),
                      F.SCOPE)
-    assert set(snap.gaps) == set(I.QUERIES) and "subscriptions" in snap.denied
+    assert set(snap.gaps) == set(I.QUERIES) | {"subscriptions"}
+    assert "subscriptions" in snap.denied
 
 
 def test_a_management_group_scan_states_what_it_covers():
@@ -84,7 +86,8 @@ def test_every_query_asks_for_the_columns_the_checks_read():
         if q.table == "resources":
             assert "sku" in q.kql and "identity" in q.kql
     assert {q.table for q in I.QUERIES.values()} == {"resources", "authorizationresources",
-                                                     "networkresources"}
+                                                     "networkresources", "policyresources",
+                                                     "securityresources"}
 
 
 # ── federated identity credentials, read per identity through ARM (K8s slice 3) ──

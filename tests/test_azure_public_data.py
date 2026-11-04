@@ -341,8 +341,10 @@ def test_paths_1_and_7_are_unchanged_by_a_public_container():
 # ── the scan and the hub ─────────────────────────────────────────────────────
 def test_the_scan_carries_the_path_to_the_hub():
     from hub.cnapp_service import serialize_scanner
+    from engine import azure_arm
     snap, _ = _snap([_acct("pub", tags=CLASSIFIED)],
                     {"pub": [F.container("pub", "c", "Container")]})
+    azure_arm.collect(F.FakeArm(), snap)          # the Resource Manager reads, all empty
     out = serialize_scanner(Chk.evaluate(snap))
     (p,) = out["attack_paths"]
     assert p["terminal_kind"] == "data" and p["direct_public_crown"] is True

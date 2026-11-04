@@ -55,7 +55,7 @@ def _cluster_objects(sa_name="wi", injected=True):
 #: User Access Administrator: reaches subscription admin (role-assignment writes) without
 #: also granting run-command on every VM, so the cross-cloud path is just pod -> SA -> MI
 #: -> Owner, not that plus a run-command fan-out through the estate's VMs.
-_UAA = "18d7d88d-d35e-4fb4-a5c3-7773c4a72abd"
+_UAA = "18d7d88d-d35e-4fb5-a5c3-7773c20a72d9"
 
 
 def _azure_estate(*, fic_subject=SUBJECT):
@@ -91,7 +91,7 @@ def _hub(*, cluster_objects=None, issuer=ISSUER, fic_subject=SUBJECT, fic_deny=(
         return azure_plugin.AzureSession(
             conn["environment"], scope_uid, A.FakeResourceGraph(estate),
             fic_source=A.FakeFederatedCredentials(fics, deny=fic_deny),
-            container_source=A.FakeBlobContainers())
+            container_source=A.FakeBlobContainers(), arm_source=A.FakeArm())
 
     svc = PlatformService(
         registry=reg, results=InMemoryResultStore(), hub_role_arn="a", cfn_template_url="b",

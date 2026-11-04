@@ -55,7 +55,8 @@ def test_the_scan_reads_the_members_of_the_groups_its_role_assignments_name():
     graph = F.FakeGraph(_directory({"grp-ops": [_mi("pid-web")]}))
     session = azure_plugin.AzureSession(
         "public", F.SCOPE, F.FakeResourceGraph(_estate([_group_ra("grp-ops", F.OWNER)])),
-        directory=graph, tenant_id=F.TENANT, container_source=F.FakeBlobContainers())
+        directory=graph, tenant_id=F.TENANT, container_source=F.FakeBlobContainers(),
+        arm_source=F.FakeArm())
     sc = azure_plugin.PROVIDER.scan(session, ScanRequest(scope_uid=F.SCOPE))
     assert Dir.GROUP_MEMBERS in graph.calls
     assert ("AZ-PATH-01", "FAIL") in {(r.check_id, r.status) for r in sc.results}

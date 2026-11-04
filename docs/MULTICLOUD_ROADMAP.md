@@ -549,6 +549,7 @@ Carried forward to K8s P0, because pagination would break every recorded fixture
 | K8s 2 | The generic connector, the KSPM port and the CIS Kubernetes crosswalk (edition 2.0; see below) | Done (below) |
 | K8s 3 | KIEM primitives, the AKS adapter and the Azure Workload Identity matcher | Done in part (below) |
 | Platform | Graph rows (v30) and the estate path job; console v1; compliance, first half | Graph rows and the estate job done (below) |
+| Azure CIS | CIS Microsoft Azure Foundations: every recommendation decided, the checks for the decidable ones, `CIS-AZURE` registered | Done (below) |
 
 **Progress: Azure slice 1** (branch `feat/phase1-azure-1`).
 
@@ -701,10 +702,34 @@ Carried forward to K8s P0, because pagination would break every recorded fixture
   - **Entra:** AZ-ENT-01 counts a policy only when no risk, location, platform, client-app or application condition narrows it and MFA is the only way through; a group holding Global Administrator, or an unreported property, is a WARN rather than a PASS.
   - **Public data:** `$web` is served anonymously by a static website whatever the account says, so it is a WARN where hosting may be on, and a classified account is listed even when anonymous access is off; a perimeter-secured account is undetermined, not "every network"; AKS authorized ranges of `/0` are no restriction; one storage account's or identity's odd Resource Manager answer is that object's gap, not an aborted scan.
 - **Residuals, for the owner:**
-  - **Group membership is not read.** Role assignments to groups are not followed, and Global Administrator held through a group cannot be counted. The PASS messages now say so. Reading it needs `GroupMember.Read.All` (or `Directory.Read.All`), a new Graph permission and so a new consent: the owner's decision.
-  - Load balancers, application gateways and Azure Virtual Network Manager admin rules are not read (they are UNKNOWN, not CLOSED). Static-website hosting and anonymous pull through an ACR firewall are not read either.
+  - ~~Group membership is not read.~~ **Done** (the owner chose the new consent): `GroupMember.Read.All` reads the transitive members of every group holding an Azure role or a tenant-wide privileged directory role, and every path and Entra check follows the role to them. A group whose members could not be read stays unfollowed and the PASS says so.
+  - ~~Load balancers, application gateways and Azure Virtual Network Manager admin rules are not read.~~ **Done:** a public load balancer or application gateway is a front of its own on the graph (a choke point when shared), its forwarded ports judged through the backend's NSGs; where security admin rules apply, the verdict is undetermined, not decided. Static-website hosting and anonymous pull through an ACR firewall are still not read.
   - Taking over a user-assigned identity by assigning it to a VM one controls (`assign/action` plus `virtualMachines/write`), and PIM for Groups, are not modelled.
 - **Demo data:** `docker compose -f deploy/local/docker-compose.yml run --rm seed-azure` scans the gate's estate (seed 7) and a cluster through the hub's real scope-scan path (`deploy/local/seed_azure_demo.py`).
+
+**Progress: Azure CIS Foundations.** Every recommendation of the CIS Microsoft Azure Foundations Benchmark decided, and a check for each one an API read can settle.
+
+- **The edition is 6.0.0, not 7.0.0.** CIS lists 7.0.0 as current, but no public list of its numbers exists (read 2026-11-04). 6.0.0's 127 numbers agree across three public sources: Prowler's `cis_6.0_azure.json`, the vegazbabz CISAzureBenchmark-PS README, and Tenable's audit item counts (74 Level 1, 53 Level 2). The same call `k8s_cis` made for Kubernetes 2.0. The mapping is data (`engine/azure_cis_map.py`), numbers and this project's own labels only; `docs/CIS_AZURE_BENCHMARK.md` is generated from it.
+- **What 6.0.0 is not.** It moved Entra tenant settings to the CIS Microsoft 365 benchmark, and App Service and the databases had already moved to the Compute and Database Services benchmarks. No public list of those benchmarks' numbers exists, so §8's rule holds: they are not cited, and the checks for them (App Service, ACR, AKS, public IPs) cite none.
+- **The verdicts:** 101 owned by an `AZ-` check that can FAIL (95 covered, 6 narrowed to what a read settles), 12 blocked on a named capability (the Databricks APIs, Entra diagnostic settings that an Entra role authorizes, `User.Read.All` and `Policy.Read.DeviceConfiguration` consents, the legacy MFA settings, the Key Vault data plane for certificates and rotation policies), 13 human processes, 1 declined (6.1.4: a diagnostic-setting read per resource of every type). `CIS-AZURE` is the twelfth native framework.
+- **91 new checks** (`engine/azure_cis.py`), plus AZ-ENT-10 (member users without MFA). AZ-NSG-01 is narrowed to SSH and AZ-NSG-02 takes RDP, because the benchmark separates them.
+- **Resource Manager reads Resource Graph cannot answer** (`engine/azure_arm.py`): activity-log diagnostic settings, Defender plans, contacts and settings, the server vulnerability-assessment setting, locks, vault and Databricks diagnostic settings, vault key and secret metadata, storage blob and file service properties, and the tenant's subscription transfer policy (root scope only). Every api-version and property name was read from azure-rest-api-specs, not assumed; diagnosticSettings and securityContacts have no GA version. The declaration is the allowlist `providers/azure_client.ArmReadSource` enforces: an undeclared suffix, api-version or tenant path is refused before a request exists, and an odd resource name is that resource's gap. Reader carries every read, so consent and IaC are unchanged.
+- **Never false-clean.** A read that never ran (a session with no reader) is NOT EVALUATED, never an empty answer; one parent's failed read is a WARN on it and the ledger says the check is partial; a Defender plan missing from a subscription's list is unreported, not off.
+- **Found on the way:** the User Access Administrator role id was `18d7d88d-d35e-4fb4-a5c3-7773c4a72abd`, which is no role at all, in the access graph and two test fixtures, so a real UAA assignment never read as a route to admin. It is Microsoft's `18d7d88d-d35e-4fb5-a5c3-7773c20a72d9` now, pinned by `tests/test_azure_cis_map.py`.
+- **The adversarial review** (one independent reviewer, every defect reproduced against the real code) found 9 defects and 6 smaller ones, all fixed and pinned in `tests/test_azure_cis.py`. Among them:
+  - an NSG Deny for one address family shadowed an any-source Allow for the other. That one also affected AZ-NSG-01, which predates this slice;
+  - an activity-log alert narrowed by status, resource group or category still counted;
+  - the benchmark initiative's `notScopes`, a listener's SSL profile and a disabled WAF policy were ignored;
+  - a truncated subscription listing still drove the subscription-scope reads;
+  - a guest holding a VM sign-in role failed on MFA it registers in its home tenant;
+  - one subnet's flow log passed its whole network.
+
+  The reader now binds each declared suffix to its parent's resource type, and refuses a next page for another path.
+- **Not yet:**
+  - 7.0.0's numbering, and the Compute, Database and Storage Services benchmarks, wait for a verifiable public list. The reads they need are a small extension of `azure_arm`.
+  - Two facts need a real tenant to settle:
+    - whether a subscription-scoped Resource Graph query returns policy assignments and custom roles held at a management group (AZ-DEF-18 and AZ-RBAC-03 would FAIL where they are only held above the scanned scope);
+    - blob versioning on hierarchical-namespace accounts, which AZ-STG-13 reports as undetermined meanwhile.
 
 ### Phase 2 · GCP + cross-cloud (≈64 ew, months 8–12)
 
@@ -1155,7 +1180,7 @@ Every AWS-only module gets a disposition, so none of them silently does nothing 
 | Cloud | CIS benchmark version |
 |---|---|
 | AWS | 7.1.0 (OverWatch ships 7.0.0) |
-| Azure Foundations | 7.0.0, plus Compute/Database/Storage 2.0.0 |
+| Azure Foundations | 7.0.0, plus Compute/Database/Storage 2.0.0 (OverWatch ships Foundations 6.0.0: 7.0.0's numbering is not public yet) |
 | GCP | 5.0.0 |
 | OCI | 3.1.x |
 | Alibaba | 2.0.x |

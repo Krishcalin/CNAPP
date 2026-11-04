@@ -68,7 +68,7 @@ ROLE_DEFS = [
 ]
 OWNER, READER = F.OWNER, F.READER
 CONTRIBUTOR = "b24988ac-6180-42a0-ab88-20f7382dd24c"
-UAA = "18d7d88d-d35e-4fb4-a5c3-7773c4a72abd"
+UAA = "18d7d88d-d35e-4fb5-a5c3-7773c20a72d9"
 GITHUB = F.GITHUB
 
 PLANTED_SHAPES = ("p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8")
@@ -130,6 +130,10 @@ class Estate:
         snap = I.collect(rg, SCOPE)
         I.collect_federated_credentials(F.FakeFederatedCredentials(self.fics), snap)
         P.collect_blob_containers(F.FakeBlobContainers(self.containers), snap)
+        # The Resource Manager reads, each answered "nothing configured": the gate is about
+        # the paths, and an unread read would (rightly) leave coverage incomplete.
+        from engine import azure_arm
+        azure_arm.collect(F.FakeArm(), snap, tenant=True)
         directory = Dir.collect(F.FakeGraph(self.entra), TENANT)
         scan = azure_checks.evaluate(snap, directory=directory)
         info = S.ClusterInfo(uid=K.UID, version="v1.30", distro="generic")

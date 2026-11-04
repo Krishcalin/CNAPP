@@ -17,8 +17,10 @@ THREE RULES KEEP IT FROM READING CLEAN WHEN IT IS NOT
     null as equivalent to true, so absent is a FAIL.
 
 Compliance controls are the NIST / SOC 2 / PCI DSS / HIPAA controls the equivalent AWS
-checks already map to. CIS Microsoft Azure Foundations ids are not cited until they are
-verified against the benchmark (§8: "cite verified CIS IDs only").
+checks already map to. A check that owns a CIS Microsoft Azure Foundations recommendation
+cites it as ``CIS-AZURE``, taken from ``engine/azure_cis_map`` (the edition whose numbering
+could be verified; §8: "cite verified CIS IDs only"); the rest of that benchmark's checks
+are in ``engine/azure_cis``.
 
 Pure: no SDK, no I/O.
 """
@@ -28,7 +30,8 @@ from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Mapping, Optional, Tuple
 
 from engine import aws_checkdef as D
-from engine import aws_perm_ledger, azure_entra, azure_graph, azure_public_data
+from engine import aws_perm_ledger, azure_cis, azure_cis_map, azure_entra, azure_graph
+from engine import azure_public_data
 from engine.azure_directory import DirectorySnapshot
 from engine.azure_inventory import QUERIES, ResourceRecord, Snapshot, normalize
 
@@ -45,6 +48,8 @@ def _perm(query: str, why: str) -> Tuple[D.Perm, ...]:
 
 
 def _def(cid, section, severity, compliance, remediation, risk, impact, steps, query, why):
+    number = azure_cis_map.homes().get(cid)
+    compliance = dict(compliance, **({"CIS-AZURE": number} if number else {}))
     return D.CheckDef(id=cid, section=section, severity=severity, compliance=compliance,
                       remediation=remediation, risk=risk, impact=impact, steps=tuple(steps),
                       permissions=_perm(query, why), provider="azure")
@@ -117,16 +122,16 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
     _def("AZ-NSG-01", "AZ-NETWORK", "HIGH", _NETWORK,
          "az network nsg rule update --resource-group <RG> --nsg-name <NSG> --name <RULE> "
          "--source-address-prefixes <TRUSTED_CIDR>",
-         "A network security group allows inbound SSH (22) or RDP (3389) from any source. "
-         "Those ports are scanned continuously across the whole internet, and an exposed "
-         "management port turns any weak password, unpatched service or leaked key on the "
-         "VMs behind this NSG into remote access.",
-         "Management access to the VMs is reachable from the internet.",
+         "A network security group allows inbound SSH (22) from any source. SSH is scanned "
+         "continuously across the whole internet, and an exposed port turns any weak "
+         "password, leaked private key or unpatched daemon on the VMs behind this NSG into "
+         "remote access. RDP (3389) is AZ-NSG-02, as the benchmark separates them.",
+         "SSH on the VMs is reachable from the internet.",
          ["Replace the any/Internet source with the specific trusted ranges, or remove the "
           "rule and use Azure Bastion or just-in-time access.",
           "Check the effective rules on each NIC the NSG covers.",
           "Re-scan and confirm AZ-NSG-01 passes."],
-         "nsg", "read each network security group's security rules"),
+         "nsg", "read each network security group's security rules for SSH"),
     _def("AZ-PIP-01", "AZ-NETWORK", "CRITICAL", _NETWORK,
          "az network public-ip update --resource-group <RG> --name <PUBLIC_IP> --sku Standard",
          "The public IP uses the Basic SKU. Basic public IPs are open by default: unlike the "
@@ -261,7 +266,6 @@ D.register(*DEFS.values())
 
 # ── the evaluations: one resource in, (status, message) out ──────────────────
 _UNSTATED = "NOT EVALUATED — Resource Graph did not report {prop} for this resource"
-_MGMT_PORTS = (22, 3389)
 
 
 def _prop(r: ResourceRecord, *path):
@@ -329,44 +333,10 @@ def _stg_network(r):
 
 
 
-def _covers(spec, port: int) -> bool:
-    s = str(spec or "").strip()
-    if s == "*":
-        return True
-    if "-" in s:
-        lo, _, hi = s.partition("-")
-        return lo.isdigit() and hi.isdigit() and int(lo) <= port <= int(hi)
-    return s.isdigit() and int(s) == port
-
-
-def _nsg_mgmt(r):
-    """Judged by the same priority-ordered evaluation as the access graph's exposure: a
-    management port is open when some interface the NSG protects admits it from the
-    internet, so an Allow shadowed by a higher-priority Deny opens nothing."""
-    rules = _prop(r, "securityRules")
-    if rules is None:
-        return "WARN", _UNSTATED.format(prop="securityRules")
-    allowed = azure_graph.nsg_inbound(r) or {}
-    open_ports = [port for port in _MGMT_PORTS
-                  if any(lo <= port <= hi for lo, hi in allowed.get("tcp", []))]
-    if not open_ports:
-        return "PASS", "No inbound rule opens SSH or RDP to the internet"
-    names = []
-    for rule in rules:
-        p = (rule or {}).get("properties") or {}
-        if str(p.get("direction", "")).lower() != "inbound" or \
-                str(p.get("access", "")).lower() != "allow" or \
-                str(p.get("protocol", "*")).lower() not in ("*", "tcp"):
-            continue
-        sources = [p.get("sourceAddressPrefix")] + list(p.get("sourceAddressPrefixes") or [])
-        if not any(azure_graph.internet_source(s) for s in sources):
-            continue
-        ports = [p.get("destinationPortRange")] + list(p.get("destinationPortRanges") or [])
-        hit = [port for port in open_ports if any(_covers(s, port) for s in ports)]
-        if hit:
-            names.append(f"{rule.get('name', '?')} ({'/'.join(map(str, hit))})")
-    return "FAIL", (f"Inbound management ports open to the internet: "
-                    f"{', '.join(names) or '/'.join(map(str, open_ports))}")
+def _nsg_ssh(r):
+    """Judged by the same priority-ordered evaluation as the access graph's exposure, in
+    ``azure_cis.nsg_check``: an Allow shadowed by a higher-priority Deny opens nothing."""
+    return azure_cis.nsg_check(r, "tcp", (22,), "SSH")
 
 
 def _pip_basic(r):
@@ -448,7 +418,7 @@ def _ai_keys(r):
 CHECKS: Dict[str, Tuple[str, Callable[[ResourceRecord], Tuple[str, str]]]] = {
     "AZ-STG-01": ("storage", _stg_public), "AZ-STG-02": ("storage", _stg_https),
     "AZ-STG-03": ("storage", _stg_tls), "AZ-STG-04": ("storage", _stg_shared_key),
-    "AZ-STG-05": ("storage", _stg_network), "AZ-NSG-01": ("nsg", _nsg_mgmt),
+    "AZ-STG-05": ("storage", _stg_network), "AZ-NSG-01": ("nsg", _nsg_ssh),
     "AZ-PIP-01": ("public_ip", _pip_basic), "AZ-KV-01": ("keyvault", _kv_purge),
     "AZ-KV-02": ("keyvault", _kv_rbac), "AZ-KV-03": ("keyvault", _kv_network),
     "AZ-APP-01": ("webapp", _app_https), "AZ-ACR-01": ("acr", _acr_admin),
@@ -479,7 +449,7 @@ def _def_of(cid: str) -> D.CheckDef:
     """A resource check's, an Entra check's, a public-data check's or an attack-path
     check's declaration."""
     return (DEFS.get(cid) or azure_entra.DEFS.get(cid) or azure_public_data.DEFS.get(cid)
-            or azure_graph.DEFS[cid])
+            or azure_cis.DEFS.get(cid) or azure_graph.DEFS[cid])
 
 
 @dataclass
@@ -575,6 +545,16 @@ def evaluate(snap: Snapshot, *, environment: str = "public",
             cov.not_evaluated[cid] = why
     results += [_result(status, cid, resource, message)
                 for status, cid, resource, message in paths.rows]
+    rows, not_evaluated, denied, partial = azure_cis.evaluate(snap, directory)
+    for cid, why in not_evaluated.items():
+        if cid in denied:
+            # A read refused for some resources only names the surface it cost, so the
+            # check's findings for the rest are not read as the whole picture.
+            cov.note_denied(cid, denied[cid], scope=why if cid in partial else None)
+        else:
+            cov.not_evaluated[cid] = why
+    results += [_result(status, cid, resource, message)
+                for status, cid, resource, message in rows]
     if directory is not None:
         rows, not_evaluated, denied = azure_entra.evaluate(directory)
         for cid, why in not_evaluated.items():

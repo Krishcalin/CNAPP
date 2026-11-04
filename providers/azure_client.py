@@ -41,7 +41,7 @@ import json
 import re
 from dataclasses import dataclass
 from typing import Callable, Optional, Sequence
-from urllib.parse import quote, urlencode, urlparse
+from urllib.parse import quote, unquote, urlencode, urlparse
 
 from azure.core import AzureClouds, PipelineClient
 from azure.core.exceptions import HttpResponseError
@@ -267,13 +267,13 @@ MAX_ARM_PAGES = 50
 _ARM_SEGMENT = re.compile(r"^[\w.()\-]{1,90}$")
 
 
-def _arm_error(status: int, body) -> Exception:
+def _arm_error(status: int, body, action: str = CONTAINERS_ACTION) -> Exception:
     err = (body or {}).get("error") if isinstance(body, dict) else None
     code = str((err or {}).get("code") or "")
     if status == 429 or code.lower() in ("ratelimiting", "throttled", "toomanyrequests"):
         return ReadThrottled(code or "429")
     if status in (401, 403):
-        return ReadDenied(CONTAINERS_ACTION, code or str(status))
+        return ReadDenied(action, code or str(status))
     if status == 404:
         return ReadUnavailable(f"Resource Manager has no such resource ({code or 404})")
     # Anything else, after the pipeline's own retries, is that one account's gap: it is
@@ -346,6 +346,127 @@ class BlobContainerSource:
                                        "host; refusing to send the token to it")
         raise ReadUnavailable(f"still paging after {MAX_ARM_PAGES} pages; the rest was not "
                               f"read")
+
+
+#: An api-version, as Resource Manager spells them.
+_API_VERSION = re.compile(r"^\d{4}-\d{2}-\d{2}(-preview)?$")
+_GUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
+                   r"[0-9a-fA-F]{12}$")
+
+
+class ArmReadSource:
+    """``engine/azure_arm.ArmSource`` over azure-core's pipeline: the Resource Manager GETs
+    Resource Graph cannot answer (diagnostic settings, Defender plans and contacts, a SQL
+    server's auditing, an app's site configuration, a database server's parameters).
+
+    Pinned like ``BlobContainerSource`` (the environment's own Resource Manager host and
+    token audience, GET only, a next page on another host refused), and narrower in one
+    way that matters for a general reader: it sends ONLY the reads ``engine/azure_arm``
+    declares. ``allowed`` is that module's ``ALLOWED``, the (suffix, api-version) pairs; a
+    path that does not start with a subscription, has a segment Resource Manager would
+    not allow, or ends in anything else is refused before a request is built."""
+
+    def __init__(self, cred, environment: str, *, allowed, tenant_paths=(),
+                 bucket: Optional[TokenBucket] = None, transport=None):
+        env = _environment(environment)
+        arm = get_arm_endpoints(CLOUDS[environment])
+        host = urlparse(arm["resource_manager"]).hostname
+        if (host,) != env.inventory:
+            raise AzureClientError(
+                f"the SDK derives {host} for {environment}, the registry says "
+                f"{env.inventory}; refusing until engine/cnapp_endpoints is reconciled")
+        self.host = host
+        self.base_url = arm["resource_manager"].rstrip("/")
+        self.scope = arm["credential_scopes"][0]
+        self.allowed = frozenset((str(s).lower(), str(v), str(t).lower())
+                                 for s, v, t in allowed)
+        self.tenant_paths = frozenset((str(s).lower(), str(v)) for s, v in tenant_paths)
+        policies = [HeadersPolicy(), UserAgentPolicy(sdk_moniker="overwatch"),
+                    RetryPolicy(retry_total=RETRIES),
+                    BearerTokenCredentialPolicy(cred, self.scope)]
+        kwargs = {"transport": transport} if transport is not None else {}
+        self._client = PipelineClient(base_url=self.base_url, policies=policies, **kwargs)
+        self._bucket = bucket or TokenBucket(ARM_BURST, ARM_RATE)
+
+    def url(self, path: str, api_version: str) -> str:
+        """The request URL, or AzureClientError when the read is not one that is declared."""
+        if not _API_VERSION.match(str(api_version or "")):
+            raise AzureClientError(f"{api_version!r} is not an api-version")
+        p = str(path or "")
+        low = p.lower()
+        if (low, api_version) in self.tenant_paths:
+            # A tenant-scoped read (the subscription transfer policy): only a declared path
+            # in full, never something under it.
+            return f"{self.base_url}{p}?api-version={api_version}"
+        if not any(low.endswith(suffix) and version == api_version
+                   and _parent_is(low[: len(low) - len(suffix)], kind)
+                   for suffix, version, kind in self.allowed):
+            raise AzureClientError(f"{p!r} at {api_version} is not a declared read; "
+                                   f"refusing to send it")
+        parts = p.split("/")
+        if (len(parts) < 3 or parts[0] != "" or parts[1].lower() != "subscriptions"
+                or not _GUID.match(parts[2])):
+            raise AzureClientError(f"{p!r} does not start with a subscription")
+        for part in parts[1:]:
+            if not _ARM_SEGMENT.match(part) or part.endswith("."):
+                # A resource's own name, not a programming error: that resource's gap, so
+                # one odd name never aborts the reads of every other.
+                raise ReadUnavailable(f"{part!r} is not a name this reader will put in a "
+                                      f"URL")
+        safe = "/".join(quote(part, safe="") for part in parts)
+        return f"{self.base_url}{safe}?api-version={api_version}"
+
+    def get(self, path: str, api_version: str, *, listing: bool):
+        url = self.url(path, api_version)
+        first_path = unquote(urlparse(url).path).lower()
+        action = _action_for(path)
+        rows = []
+        for _ in range(MAX_ARM_PAGES):
+            self._bucket.acquire()
+            resp = self._client.send_request(HttpRequest("GET", url))
+            try:
+                body = resp.json()
+            except ValueError:
+                body = None
+            if resp.status_code >= 400:
+                raise _arm_error(resp.status_code, body, action)
+            if not listing:
+                return body if isinstance(body, dict) else {}
+            body = body or {}
+            rows += [v for v in body.get("value") or [] if isinstance(v, dict)]
+            url = body.get("nextLink")
+            if not url:
+                return rows
+            if urlparse(url).hostname != self.host:
+                raise AzureClientError("Resource Manager returned a next page on another "
+                                       "host; refusing to send the token to it")
+            if unquote(urlparse(url).path).lower() != first_path:
+                # A next page is the same read with a token; anything else is not declared.
+                raise AzureClientError("Resource Manager returned a next page for another "
+                                       "path; refusing to follow it")
+        raise ReadUnavailable(f"still paging after {MAX_ARM_PAGES} pages; the rest was not "
+                              f"read")
+
+
+def _parent_is(parent: str, kind: str) -> bool:
+    """Whether the path a declared suffix was appended to is a parent of the declared kind:
+    exactly a subscription, or one resource of the declared Resource Manager type."""
+    parts = parent.split("/")
+    if kind == "subscription":
+        return len(parts) == 3 and parts[1] == "subscriptions"
+    # /subscriptions/<id>/resourcegroups/<rg>/providers/<namespace>/<type>/<name>
+    return (len(parts) == 9 and parts[1] == "subscriptions" and parts[3] == "resourcegroups"
+            and parts[5] == "providers" and f"{parts[6]}/{parts[7]}" == kind)
+
+
+def _action_for(path: str) -> str:
+    """The read action a refused GET needed, from the engine's declaration of it."""
+    from engine import azure_arm
+    low = str(path).lower()
+    for r in azure_arm.READS.values():
+        if low.endswith(r.suffix.lower()):
+            return r.action
+    return "Microsoft.Resources/subscriptions/resources/read"
 
 
 # ── Microsoft Graph ──────────────────────────────────────────────────────────

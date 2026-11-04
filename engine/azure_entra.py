@@ -58,7 +58,7 @@ _AUDIT = ("AuditLog.Read.All", "read which users have registered an MFA method")
 _GROUPS = ("GroupMember.Read.All", "read the members of groups that hold Global Administrator")
 
 DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
-    _def("AZ-ENT-01", "HIGH", _MFA,
+    _def("AZ-ENT-01", "HIGH", {**_MFA, "CIS-AZURE": "5.1.1"},
          _REST.format(verb="PATCH", path="/policies/identitySecurityDefaultsEnforcementPolicy")
          + " --body '{\"isEnabled\": true}'",
          "Neither security defaults nor any enabled Conditional Access policy requires "
@@ -159,7 +159,7 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
           "Rotate the application's credentials and review its sign-in logs.",
           "Re-scan and confirm AZ-ENT-08 passes."],
          [_APPS]),
-    _def("AZ-ENT-09", "HIGH", _MFA,
+    _def("AZ-ENT-09", "HIGH", {**_MFA, "CIS-AZURE": "5.1.3"},
          _REST.format(verb="POST", path="/users/<USER_ID>/revokeSignInSessions"),
          "A user who holds an administrative role has no MFA method registered. Whatever "
          "policy requires MFA, an administrator without a registered method is either "
@@ -171,6 +171,22 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
           "Revoke the administrator's sessions so their next sign-in goes through that "
           "registration, then confirm a phishing-resistant method is registered.",
           "Re-scan and confirm AZ-ENT-09 passes."],
+         [_AUDIT]),
+    # CIS Azure Foundations 6.0.0 5.1.3 asks for MFA on every user; the administrators are
+    # AZ-ENT-09's, so a person is reported once. Registration, not the legacy per-user
+    # enforcement state, which has no Graph v1.0 API.
+    _def("AZ-ENT-10", "MEDIUM", {**_MFA, "CIS-AZURE": "5.1.3"},
+         _REST.format(verb="POST", path="/users/<USER_ID>/revokeSignInSessions"),
+         "A member user has no MFA method registered. Unless something enforces MFA at "
+         "sign-in, their password alone opens the account; and if something does, the first "
+         "sign-in asks them to register a method, which whoever holds the password can do "
+         "first. Password spraying against a tenant finds exactly these accounts, and a "
+         "member account reads the directory and every resource it was granted.",
+         "A member user's password alone controls their account.",
+         ["Require MFA registration for every member user, through security defaults or a "
+          "Conditional Access registration policy from a trusted location.",
+          "Contact the user and confirm the account is theirs and in use; disable it if not.",
+          "Re-scan and confirm AZ-ENT-10 passes."],
          [_AUDIT]),
 )}
 
@@ -402,6 +418,32 @@ def _admin_mfa(snap, tenant) -> List[_Row]:
     return [("PASS", tenant, "Every administrator has an MFA method registered")]
 
 
+def _member_mfa(snap, tenant) -> List[_Row]:
+    """Member users who are not administrators (those are AZ-ENT-09's) and have no MFA
+    method registered. Guests register in their home tenant, so they are not counted."""
+    regs = [r for r in snap.rows.get("registration", []) if r.get("isAdmin") is not True]
+    members = [r for r in regs if str(r.get("userType") or "").lower() == "member"]
+    out = [("FAIL", r.get("id", "?"), f"Member user {r.get('userPrincipalName', '?')} has "
+                                      f"no MFA method registered")
+           for r in members if r.get("isMfaRegistered") is False]
+    out += [("WARN", r.get("id", "?"), f"NOT EVALUATED — Graph did not report whether "
+                                       f"{r.get('userPrincipalName', '?')} has an MFA method "
+                                       f"registered")
+            for r in members if r.get("isMfaRegistered") is None]
+    unknown = [r for r in regs if not r.get("userType")]
+    out += [("WARN", r.get("id", "?"), f"NOT EVALUATED — Graph did not report whether "
+                                       f"{r.get('userPrincipalName', '?')} is a member or a "
+                                       f"guest")
+            for r in unknown if r.get("isMfaRegistered") is not True]
+    if out:
+        return out
+    if not members:
+        return [("INFO", tenant, "No member user who is not an administrator was returned "
+                                 "in the registration details")]
+    return [("PASS", tenant, f"Every one of {len(members)} member user(s) who is not an "
+                             f"administrator has an MFA method registered")]
+
+
 #: check id -> (the reads it needs, its evaluation over the snapshot)
 CHECKS: Dict[str, Tuple[Tuple[str, ...], Callable[[DirectorySnapshot, str], List[_Row]]]] = {
     "AZ-ENT-01": (("security_defaults",), _mfa),
@@ -421,6 +463,7 @@ CHECKS: Dict[str, Tuple[Tuple[str, ...], Callable[[DirectorySnapshot, str], List
     "AZ-ENT-07": (("applications",), _secrets),
     "AZ-ENT-08": (("graph_sp", GRANTS), _escalating),
     "AZ-ENT-09": (("registration",), _admin_mfa),
+    "AZ-ENT-10": (("registration",), _member_mfa),
 }
 
 

@@ -48,7 +48,7 @@ from engine.azure_inventory import FIC_ACTION, QUERIES, ResourceRecord, Snapshot
 
 #: Built-in roles that can write role assignments, by their well-known definition ids.
 OWNER = "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
-USER_ACCESS_ADMIN = "18d7d88d-d35e-4fb4-a5c3-7773c4a72abd"
+USER_ACCESS_ADMIN = "18d7d88d-d35e-4fb5-a5c3-7773c20a72d9"
 _BUILTIN_ADMIN = {OWNER: "Owner", USER_ACCESS_ADMIN: "User Access Administrator"}
 #: Built-in roles known NOT to write role assignments (Contributor's notActions exclude
 #: Microsoft.Authorization/*/Write), so an identity holding only these is not reported

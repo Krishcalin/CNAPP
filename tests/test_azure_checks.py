@@ -81,23 +81,27 @@ def test_each_check_on_a_configured_a_misconfigured_and_an_unstated_resource(cid
     assert _verdict(cid, row) == want
 
 
-@pytest.mark.parametrize("rules, want", [
-    ([F.rule("r", port="22")], "FAIL"),
-    ([F.rule("r", port="*", source="Internet")], "FAIL"),
-    ([F.rule("r", port="3000-4000")], "FAIL"),             # the range covers 3389
-    ([F.rule("r", port="", ports=["80", "3389"])], "FAIL"),
-    ([F.rule("r", source="", sources=["10.0.0.0/8", "0.0.0.0/0"])], "FAIL"),
-    ([F.rule("r", protocol="*")], "FAIL"),
-    ([F.rule("r", source="203.0.113.0/24")], "PASS"),
-    ([F.rule("r", access="Deny")], "PASS"),
-    ([F.rule("r", direction="Outbound")], "PASS"),
-    ([F.rule("r", protocol="Udp")], "PASS"),
-    ([F.rule("r", port="443")], "PASS"),
-    ([F.rule("r", port="23-3388")], "PASS"),               # misses both 22 and 3389
-    ([], "PASS"),
+@pytest.mark.parametrize("rules, ssh, rdp", [
+    ([F.rule("r", port="22")], "FAIL", "PASS"),
+    ([F.rule("r", port="*", source="Internet")], "FAIL", "FAIL"),
+    ([F.rule("r", port="3000-4000")], "PASS", "FAIL"),     # the range covers 3389
+    ([F.rule("r", port="", ports=["80", "3389"])], "PASS", "FAIL"),
+    ([F.rule("r", source="", sources=["10.0.0.0/8", "0.0.0.0/0"])], "FAIL", "PASS"),
+    ([F.rule("r", protocol="*")], "FAIL", "PASS"),
+    ([F.rule("r", source="203.0.113.0/24")], "PASS", "PASS"),
+    ([F.rule("r", access="Deny")], "PASS", "PASS"),
+    ([F.rule("r", direction="Outbound")], "PASS", "PASS"),
+    ([F.rule("r", protocol="Udp")], "PASS", "PASS"),
+    ([F.rule("r", port="443")], "PASS", "PASS"),
+    ([F.rule("r", port="23-3388")], "PASS", "PASS"),       # misses both 22 and 3389
+    ([], "PASS", "PASS"),
 ])
-def test_the_management_port_rule(rules, want):
-    assert _verdict("AZ-NSG-01", F.nsg("n", *rules)) == want
+def test_the_management_port_rule(rules, ssh, rdp):
+    """SSH is AZ-NSG-01 and RDP AZ-NSG-02 (CIS Azure 7.2 and 7.1), one evaluation."""
+    from engine import azure_cis
+    assert _verdict("AZ-NSG-01", F.nsg("n", *rules)) == ssh
+    rec = I.normalize(I.Snapshot(scope_uid=F.SCOPE, rows={"nsg": [F.nsg("n", *rules)]}))["nsg"][0]
+    assert azure_cis.nsg_check(rec, "tcp", (3389,), "RDP")[0] == rdp
 
 
 def test_an_nsg_without_reported_rules_is_not_evaluated():
@@ -121,9 +125,34 @@ def test_a_gap_is_not_evaluated_and_names_its_cause():
 
 
 def test_an_empty_family_is_info_never_pass():
-    scan = C.evaluate(I.collect(F.FakeResourceGraph({}), F.SCOPE))
-    assert {r.status for r in scan.results} == {"INFO"} and scan._coverage.complete
-    assert all(r.message.startswith("No ") for r in scan.results)
+    """Nothing in a family is INFO. The subscription itself exists, so the checks that
+    judge a subscription's own settings (its activity-log export, its Defender plans) do
+    judge it, and can FAIL it; none of them may PASS on nothing."""
+    from engine import azure_arm, azure_cis
+    snap = I.collect(F.FakeResourceGraph({}), F.SCOPE)
+    azure_arm.collect(F.FakeArm(), snap)
+    scan = C.evaluate(snap)
+    by_family = {cid for cid, (needs, _f) in azure_cis.CHECKS.items()
+                 if not any(n in azure_arm.READS for n in needs)} | set(C.CHECKS)
+    assert scan._coverage.complete
+    rows = [r for r in scan.results if r.check_id in by_family]
+    assert rows and {r.status for r in rows} <= {"INFO", "FAIL"}
+    assert all(r.message.startswith("No ") for r in rows if r.status == "INFO")
+    assert "PASS" not in {r.status for r in scan.results}
+
+
+def test_a_resource_manager_read_that_never_ran_is_not_evaluated_never_empty():
+    """Without a Resource Manager reader, "no diagnostic setting" would FAIL a configured
+    subscription and "no key without expiry" would PASS an unread vault."""
+    scan = C.evaluate(I.collect(F.FakeResourceGraph(F.exposed_estate()), F.SCOPE))
+    by = {}
+    for r in scan.results:
+        by.setdefault(r.check_id, set()).add(r.status)
+    for cid in ("AZ-MON-01", "AZ-DEF-01", "AZ-KV-04", "AZ-STG-11", "AZ-STG-20"):
+        assert by[cid] == {"INFO"}, cid
+        assert "no Resource Manager reader" in scan._coverage.not_evaluated[cid]
+    assert not scan._coverage.complete
+    assert "AZ-RBAC-04" not in by        # tenant-wide: only where the root is scanned
 
 
 def test_every_check_finds_its_fail_and_pass_in_the_exposed_estate():
@@ -136,10 +165,10 @@ def test_every_check_finds_its_fail_and_pass_in_the_exposed_estate():
 
 
 def test_the_declarations_are_azure_checks_and_never_reach_an_aws_projection():
-    from engine import azure_entra, azure_graph, azure_public_data
+    from engine import azure_cis, azure_entra, azure_graph, azure_public_data
     assert set(C.DEFS) == set(C.CHECKS)
     assert set(C.DEFS) | set(azure_entra.DEFS) | set(azure_graph.DEFS) | \
-        set(azure_public_data.DEFS) == set(D.for_provider("azure"))
+        set(azure_public_data.DEFS) | set(azure_cis.DEFS) == set(D.for_provider("azure"))
     assert all(d.provider == "azure" and d.id.startswith("AZ-") for d in C.DEFS.values())
     assert not set(C.DEFS) & set(D.for_provider("aws"))
     assert not set(C.DEFS) & set(D.severities())
@@ -147,13 +176,16 @@ def test_the_declarations_are_azure_checks_and_never_reach_an_aws_projection():
 
 def test_the_hub_serializer_projects_an_azure_scan():
     from hub.cnapp_service import serialize_scanner
+    from engine import azure_arm, azure_cis
     snap = I.collect(F.FakeResourceGraph(F.exposed_estate(), deny={"acr"}), F.SCOPE)
+    azure_arm.collect(F.FakeArm(F.exposed_arm()), snap)
     out = serialize_scanner(C.evaluate(snap))
     assert out["account"] == F.SCOPE and out["graph"]["nodes"] > 0     # the access graph
     assert out["summary"]["FAIL"] > 0 and out["coverage"]["complete"] is False
+    # AZ-VM-01 and AZ-RBAC-04 are tenant-wide: no directory here, so no row.
     assert {r["check_id"] for r in out["results"]} == set(C.CHECKS) | {
         "AZ-PATH-01", "AZ-PATH-02", "AZ-PATH-04", "AZ-PATH-07", "AZ-PATH-08", "AZ-STG-06",
-        "AZ-WI-01"}
+        "AZ-WI-01"} | (set(azure_cis.CHECKS) - {"AZ-VM-01", "AZ-RBAC-04"})
     cat = {e["check_id"]: e for e in out["finding_catalog"]}
     assert len(cat["AZ-STG-04"]["risk"]) >= 200 and cat["AZ-STG-04"]["affected"]
     assert out["posture_coverage"], "the grade is qualified by what was not evaluated"
