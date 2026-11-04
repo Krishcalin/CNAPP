@@ -17,6 +17,7 @@ locals {
   graph_permissions = toset([
     "Application.Read.All",
     "AuditLog.Read.All",
+    "GroupMember.Read.All",
     "Policy.Read.All",
     "RoleManagement.Read.Directory",
   ])

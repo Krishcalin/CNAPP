@@ -77,8 +77,10 @@ def test_load_shipped_file_is_valid():
     # because the only WorkDocs APIs a role can reach read customer documents.
     # CIS-K8S is an ELEVENTH: the CIS Kubernetes Benchmark, decided through a cluster's
     # own API rather than any cloud's, with its family "container".
+    # CIS-AZURE is a TWELFTH: the CIS Microsoft Azure Foundations Benchmark, cited only by
+    # AZ- checks and only at the edition whose numbering could be verified (6.0.0).
     assert set(natives) == {"CIS", "CIS-COMPUTE", "CIS-DB", "CIS-AL2", "CIS-STORAGE",
-                            "CIS-EUC", "CIS-K8S",
+                            "CIS-EUC", "CIS-K8S", "CIS-AZURE",
                             "PCI-DSS", "HIPAA", "SOC2", "NIST"}
     assert len(derived) >= 30                       # the breadth goal
     # every mapped NIST control is one of the 38 the product actually tags

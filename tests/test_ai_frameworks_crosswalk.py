@@ -184,4 +184,6 @@ def test_the_shipped_file_still_validates():
     # operations that do exist read customer documents.
     # 49: +CIS-K8S, the CIS Kubernetes Benchmark (edition 2.0, numbering verified against
     # kube-bench's cfg/cis-2.0). Native, hand-tagged on the K8S- checks.
-    assert len(frameworks) == 49
+    # 50: +CIS-AZURE, the CIS Microsoft Azure Foundations Benchmark (edition 6.0.0, numbering
+    # verified against three public sources). Native, hand-tagged on the AZ- checks.
+    assert len(frameworks) == 50

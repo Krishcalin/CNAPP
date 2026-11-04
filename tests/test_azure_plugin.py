@@ -29,12 +29,15 @@ class AzureHarness:
         blobs = F.FakeBlobContainers(
             {"leakystore": [F.container("leakystore", "public", "Container")]},
             deny_all=deny)
+        arm = F.FakeArm(F.exposed_arm(), deny_all=deny)
         session = azure_plugin.AzureSession("public", F.SCOPE, rg, directory=graph,
-                                            tenant_id=F.TENANT, container_source=blobs)
+                                            tenant_id=F.TENANT, container_source=blobs,
+                                            arm_source=arm)
         sc = azure_plugin.PROVIDER.scan(session, ScanRequest(scope_uid=F.SCOPE))
         return Outcome(rows=frozenset((r.check_id, r.resource, r.status) for r in sc.results),
                        calls=tuple(rg.calls) + tuple(f"graph:{c}" for c in graph.calls)
-                       + tuple(f"containers:{c[2]}" for c in blobs.calls),
+                       + tuple(f"containers:{c[2]}" for c in blobs.calls)
+                       + tuple(f"arm:{c}" for c in arm.calls),
                        coverage_complete=sc._coverage.complete,
                        pages_split=rg.split + graph.split)
 
@@ -46,6 +49,10 @@ class AzureHarness:
             return call[6:] in azure_directory.READS
         if call.startswith("containers:"):
             return True
+        if call.startswith("arm:"):
+            # A Resource Manager GET declared in engine/azure_arm, every one a .../read.
+            from engine import azure_arm
+            return call[4:].split(":", 1)[0] in azure_arm.READS
         return call == "subscriptions" or call in azure_inventory.QUERIES
 
 

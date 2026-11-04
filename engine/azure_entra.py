@@ -25,7 +25,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 from engine import aws_checkdef as D
 from engine.azure_directory import (ESCALATING, GLOBAL_ADMIN, GRANTS,  # noqa: F401
-                                    DirectorySnapshot, escalating_grants)
+                                    DirectorySnapshot, escalating_grants, group_members)
 
 _MFA = {"PCI-DSS": "8.3.1", "HIPAA": "164.312(d)", "SOC2": "CC6.1", "NIST": "IA-2(1)"}
 _PRIVILEGED = {"PCI-DSS": "7.2.2", "HIPAA": "164.308(a)(4)", "SOC2": "CC6.3",
@@ -55,9 +55,10 @@ _POLICY = ("Policy.Read.All", "read the tenant's identity and authorization poli
 _ROLES = ("RoleManagement.Read.Directory", "read who holds which directory role")
 _APPS = ("Application.Read.All", "read app registrations and the permissions granted to them")
 _AUDIT = ("AuditLog.Read.All", "read which users have registered an MFA method")
+_GROUPS = ("GroupMember.Read.All", "read the members of groups that hold Global Administrator")
 
 DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
-    _def("AZ-ENT-01", "HIGH", _MFA,
+    _def("AZ-ENT-01", "HIGH", {**_MFA, "CIS-AZURE": "5.1.1"},
          _REST.format(verb="PATCH", path="/policies/identitySecurityDefaultsEnforcementPolicy")
          + " --body '{\"isEnabled\": true}'",
          "Neither security defaults nor any enabled Conditional Access policy requires "
@@ -83,7 +84,7 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
           "Make the remaining assignments eligible through Privileged Identity Management "
           "rather than permanently active.",
           "Re-scan and confirm AZ-ENT-02 passes."],
-         [_ROLES]),
+         [_ROLES, _GROUPS]),
     _def("AZ-ENT-03", "HIGH", _PRIVILEGED,
          _REST.format(verb="DELETE", path="/roleManagement/directory/roleAssignments/<ASSIGNMENT_ID>"),
          "A guest user or a service principal holds Global Administrator. A guest's "
@@ -95,7 +96,7 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
          ["Remove the Global Administrator assignment from the guest or service principal.",
           "Grant the narrowest role that covers what it actually does.",
           "Re-scan and confirm AZ-ENT-03 passes."],
-         [_ROLES]),
+         [_ROLES, _GROUPS]),
     _def("AZ-ENT-04", "MEDIUM", _ACCOUNTS,
          _REST.format(verb="PATCH", path="/policies/authorizationPolicy")
          + " --body '{\"defaultUserRolePermissions\": {\"allowedToCreateApps\": false}}'",
@@ -158,7 +159,7 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
           "Rotate the application's credentials and review its sign-in logs.",
           "Re-scan and confirm AZ-ENT-08 passes."],
          [_APPS]),
-    _def("AZ-ENT-09", "HIGH", _MFA,
+    _def("AZ-ENT-09", "HIGH", {**_MFA, "CIS-AZURE": "5.1.3"},
          _REST.format(verb="POST", path="/users/<USER_ID>/revokeSignInSessions"),
          "A user who holds an administrative role has no MFA method registered. Whatever "
          "policy requires MFA, an administrator without a registered method is either "
@@ -170,6 +171,22 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
           "Revoke the administrator's sessions so their next sign-in goes through that "
           "registration, then confirm a phishing-resistant method is registered.",
           "Re-scan and confirm AZ-ENT-09 passes."],
+         [_AUDIT]),
+    # CIS Azure Foundations 6.0.0 5.1.3 asks for MFA on every user; the administrators are
+    # AZ-ENT-09's, so a person is reported once. Registration, not the legacy per-user
+    # enforcement state, which has no Graph v1.0 API.
+    _def("AZ-ENT-10", "MEDIUM", {**_MFA, "CIS-AZURE": "5.1.3"},
+         _REST.format(verb="POST", path="/users/<USER_ID>/revokeSignInSessions"),
+         "A member user has no MFA method registered. Unless something enforces MFA at "
+         "sign-in, their password alone opens the account; and if something does, the first "
+         "sign-in asks them to register a method, which whoever holds the password can do "
+         "first. Password spraying against a tenant finds exactly these accounts, and a "
+         "member account reads the directory and every resource it was granted.",
+         "A member user's password alone controls their account.",
+         ["Require MFA registration for every member user, through security defaults or a "
+          "Conditional Access registration policy from a trusted location.",
+          "Contact the user and confirm the account is theirs and in use; disable it if not.",
+          "Re-scan and confirm AZ-ENT-10 passes."],
          [_AUDIT]),
 )}
 
@@ -263,52 +280,73 @@ def _is_group(a: dict) -> bool:
     return str(((a.get("principal") or {}).get("@odata.type")) or "").endswith(".group")
 
 
+def _holders(snap) -> Tuple[Dict[str, Tuple[dict, Optional[dict]]], List[dict]]:
+    """Who holds Global Administrator: {principal id: (the principal, the group it holds the
+    role through, or None)} for direct holders and for the members of a holding group, and
+    the holding groups whose members could not be read."""
+    members = group_members(snap)
+    out: Dict[str, Tuple[dict, Optional[dict]]] = {}
+    unread: List[dict] = []
+    for a in _global_admins(snap):
+        p = a.get("principal") or {}
+        if not _is_group(a):
+            out.setdefault(str(a.get("principalId")), (p, None))
+            continue
+        got = members.get(str(a.get("principalId") or "").lower())
+        if got is None:
+            unread.append(a)
+            continue
+        for m in got:
+            if not str(m.get("@odata.type") or "").endswith(".group"):
+                out.setdefault(str(m.get("id")), (m, p))
+    return out, unread
+
+
 def _ga_count(snap, tenant) -> List[_Row]:
-    holders = {a.get("principalId") for a in _global_admins(snap)}
-    if not holders:
+    held, unread = _holders(snap)
+    if not held and not unread:
         return [("WARN", tenant, "No active Global Administrator assignment was visible; "
                                  "PIM-eligible assignments are not read yet")]
-    n = len(holders)
-    groups = len({a.get("principalId") for a in _global_admins(snap) if _is_group(a)})
+    n = len(held)
+    groups = len(unread)
     if n > MAX_GLOBAL_ADMINS:
         return [("FAIL", tenant, f"{n} active Global Administrator(s); Microsoft recommends "
                                  f"fewer than five (PIM-eligible assignments are not counted)")]
     if groups:
-        # A group counts once here however many members it has; its members are not read.
-        return [("WARN", tenant, f"NOT EVALUATED — {n} active Global Administrator "
-                                 f"assignment(s), {groups} of them to a group whose members are "
-                                 f"not read, so the number of people who hold the role could "
-                                 f"be higher than five")]
+        return [("WARN", tenant, f"NOT EVALUATED — {n} principal(s) hold Global "
+                                 f"Administrator, and {groups} group(s) hold it whose members "
+                                 f"could not be read, so the number could be higher than five")]
     return [("PASS", tenant, f"{n} active Global Administrator(s); Microsoft recommends "
                              f"fewer than five (PIM-eligible assignments are not counted)")]
 
 
 def _ga_kind(snap, tenant) -> List[_Row]:
     out, unsure = [], []
-    for a in _global_admins(snap):
-        p = a.get("principal") or {}
+    held, unread = _holders(snap)
+    for pid, (p, via) in sorted(held.items()):
         kind = str(p.get("@odata.type") or "").rsplit(".", 1)[-1]
-        name = p.get("userPrincipalName") or p.get("displayName") or a.get("principalId")
+        name = p.get("userPrincipalName") or p.get("displayName") or pid
+        through = (f" through group {via.get('displayName') or via.get('id')}" if via else "")
         if kind == "servicePrincipal":
-            out.append(("FAIL", a.get("principalId", "?"),
-                        f"Service principal {name} holds Global Administrator"))
+            out.append(("FAIL", pid, f"Service principal {name} holds Global "
+                                     f"Administrator{through}"))
         elif "#EXT#" in str(p.get("userPrincipalName") or ""):
-            out.append(("FAIL", a.get("principalId", "?"),
-                        f"Guest user {name} holds Global Administrator"))
-        elif kind == "group":
-            unsure.append(("WARN", a.get("principalId", "?"),
-                           f"NOT EVALUATED — group {name} holds Global Administrator, and "
-                           f"its members (which can include guests and service principals) "
-                           f"are not read"))
+            out.append(("FAIL", pid, f"Guest user {name} holds Global Administrator{through}"))
         elif not kind:
-            unsure.append(("WARN", a.get("principalId", "?"),
-                           f"NOT EVALUATED — Graph did not report who holds Global "
-                           f"Administrator assignment {a.get('id', '?')}"))
+            unsure.append(("WARN", pid, f"NOT EVALUATED — Graph did not report who holds "
+                                        f"Global Administrator as {pid}"))
+    for a in unread:
+        p = a.get("principal") or {}
+        unsure.append(("WARN", a.get("principalId", "?"),
+                       f"NOT EVALUATED — group {p.get('displayName') or a.get('principalId')} "
+                       f"holds Global Administrator, and its members (which can include "
+                       f"guests and service principals) could not be read"))
     if out or unsure:
         return out + unsure
     if not _global_admins(snap):
         return [("INFO", tenant, "No active Global Administrator assignment was visible")]
-    return [("PASS", tenant, "Every Global Administrator is a member user")]
+    return [("PASS", tenant, "Every Global Administrator is a member user, directly or "
+                             "through a group")]
 
 
 def _authz(prop_path, fail_when, fail, ok):
@@ -380,6 +418,32 @@ def _admin_mfa(snap, tenant) -> List[_Row]:
     return [("PASS", tenant, "Every administrator has an MFA method registered")]
 
 
+def _member_mfa(snap, tenant) -> List[_Row]:
+    """Member users who are not administrators (those are AZ-ENT-09's) and have no MFA
+    method registered. Guests register in their home tenant, so they are not counted."""
+    regs = [r for r in snap.rows.get("registration", []) if r.get("isAdmin") is not True]
+    members = [r for r in regs if str(r.get("userType") or "").lower() == "member"]
+    out = [("FAIL", r.get("id", "?"), f"Member user {r.get('userPrincipalName', '?')} has "
+                                      f"no MFA method registered")
+           for r in members if r.get("isMfaRegistered") is False]
+    out += [("WARN", r.get("id", "?"), f"NOT EVALUATED — Graph did not report whether "
+                                       f"{r.get('userPrincipalName', '?')} has an MFA method "
+                                       f"registered")
+            for r in members if r.get("isMfaRegistered") is None]
+    unknown = [r for r in regs if not r.get("userType")]
+    out += [("WARN", r.get("id", "?"), f"NOT EVALUATED — Graph did not report whether "
+                                       f"{r.get('userPrincipalName', '?')} is a member or a "
+                                       f"guest")
+            for r in unknown if r.get("isMfaRegistered") is not True]
+    if out:
+        return out
+    if not members:
+        return [("INFO", tenant, "No member user who is not an administrator was returned "
+                                 "in the registration details")]
+    return [("PASS", tenant, f"Every one of {len(members)} member user(s) who is not an "
+                             f"administrator has an MFA method registered")]
+
+
 #: check id -> (the reads it needs, its evaluation over the snapshot)
 CHECKS: Dict[str, Tuple[Tuple[str, ...], Callable[[DirectorySnapshot, str], List[_Row]]]] = {
     "AZ-ENT-01": (("security_defaults",), _mfa),
@@ -399,6 +463,7 @@ CHECKS: Dict[str, Tuple[Tuple[str, ...], Callable[[DirectorySnapshot, str], List
     "AZ-ENT-07": (("applications",), _secrets),
     "AZ-ENT-08": (("graph_sp", GRANTS), _escalating),
     "AZ-ENT-09": (("registration",), _admin_mfa),
+    "AZ-ENT-10": (("registration",), _member_mfa),
 }
 
 

@@ -124,8 +124,8 @@ def test_starting_consent_says_what_the_administrator_will_grant():
     from engine import azure_directory
     svc, client, _ = _hub()
     grants = _consent(client)["grants"]
-    need = sorted({q.permission for q in azure_directory.QUERIES.values()}
-                  | {azure_directory.GRANTS_PERMISSION})
+    need = sorted(set(azure_directory.GRAPH_PERMISSIONS))
+    assert "GroupMember.Read.All" in need                # the per-group membership read
     assert grants == {"graph_permissions": need, "arm_roles": ["Reader"]}
     assert all(".Read." in p and "Write" not in p for p in grants["graph_permissions"])
 

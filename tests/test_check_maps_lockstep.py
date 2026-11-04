@@ -57,8 +57,10 @@ DETAIL_MAP = aws_finding_detail.FINDING_DETAIL
 #: engine/aws_cis_storage_map.py.
 #: CIS-K8S is the CIS Kubernetes Benchmark: the first native whose checks read no cloud at
 #: all, and section 5's numbers mean Kubernetes policy, not anything AWS.
+#: CIS-AZURE is the CIS Microsoft Azure Foundations Benchmark: its 9.3.4 is secure transfer
+#: on a storage account, a sixth meaning for a number the AWS documents also use.
 ALLOWED_FRAMEWORKS = {"CIS", "CIS-COMPUTE", "CIS-DB", "CIS-AL2", "CIS-STORAGE",
-                      "CIS-EUC", "CIS-K8S",
+                      "CIS-EUC", "CIS-K8S", "CIS-AZURE",
                       "PCI-DSS", "HIPAA", "SOC2", "NIST"}
 
 # ── the frozen backlog — now EMPTY, and it can only stay that way ───────────

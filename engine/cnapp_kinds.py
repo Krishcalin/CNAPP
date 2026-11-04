@@ -106,6 +106,15 @@ KINDS: Dict[str, KindInfo] = dict([
     _k("AzureNetworkInterface", "azure", "NIC", remediation=(
         "Remove the public IP or restrict the NSG rules that admit the internet "
         "(az network nsg rule update ...).")),
+    # The public fronts an interface is reached through without a public IP of its own
+    # (Phase 1, Azure L4/L7 exposure): choke points when many workloads sit behind one.
+    _k("AzureLoadBalancer", "azure", "Front", remediation=(
+        "Make the load balancer internal, or remove the rule or inbound NAT rule that "
+        "forwards to the workload (az network lb rule delete ... / az network lb "
+        "inbound-nat-rule delete ...).")),
+    _k("AzureApplicationGateway", "azure", "Front", remediation=(
+        "Take the listener off the public frontend, or route it away from the workload's "
+        "backend pool (az network application-gateway rule update ...).")),
     _k("AzureManagedIdentity", "azure", "Identity", remediation=(
         "Remove this managed identity's privileged role assignment, or scope it to what "
         "the workload manages (az role assignment delete ...).")),

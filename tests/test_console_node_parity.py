@@ -74,6 +74,8 @@ KNOWN_KINDS = frozenset({
     "AzureStorageAccount", "AzureKeyVault",
     # Azure path #8: a blob container serving anonymous reads (a direct public terminal).
     "AzureBlobContainer",
+    # Azure L4/L7 exposure: the public fronts an interface is reached through.
+    "AzureLoadBalancer", "AzureApplicationGateway",
     # Azure paths #3 and #6: Entra ID objects on the identity plane.
     "EntraServicePrincipal", "EntraUser",
 })

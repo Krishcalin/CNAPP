@@ -28,8 +28,9 @@ Pure: no SDK, no I/O. The source is injected.
 """
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
-from typing import Dict, List, Mapping, Optional, Protocol, Tuple
+from typing import Callable, Dict, List, Mapping, Optional, Protocol, Tuple
 
 from engine import cnapp_ref
 from engine.cnapp_collect import Page, ReadDenied, ReadThrottled, ReadUnavailable
@@ -39,6 +40,11 @@ from engine.cnapp_collect import Page, ReadDenied, ReadThrottled, ReadUnavailabl
 _COLUMNS = ("id, name, type, location, subscriptionId, resourceGroup, tags, sku, kind, "
             "identity, properties")
 _AUTHZ_COLUMNS = "id, name, type, subscriptionId, properties"
+#: The columns each table has; authorizationresources and networkresources have fewer.
+_TABLE_COLUMNS = {"authorizationresources": _AUTHZ_COLUMNS,
+                  "policyresources": _AUTHZ_COLUMNS,
+                  "securityresources": _AUTHZ_COLUMNS,
+                  "networkresources": "id, name, type, location, subscriptionId, properties"}
 
 
 @dataclass(frozen=True)
@@ -48,12 +54,18 @@ class Query:
     action: str                     # the RBAC read that lets the identity see them
     noun: str                       # for "No <noun> in scope"
     table: str = "resources"
+    #: Names to keep, for a table whose type holds far more rows than a check reads
+    #: (``securityresources`` assessments): the KQL filters on them, so the rest is never
+    #: paged through. Constants from the engine, never input.
+    names: Tuple[str, ...] = ()
 
     @property
     def kql(self) -> str:
         types = ", ".join(f"'{t}'" for t in self.types)
-        cols = _AUTHZ_COLUMNS if self.table == "authorizationresources" else _COLUMNS
-        return (f"{self.table} | where type in~ ({types}) | project {cols} "
+        cols = _TABLE_COLUMNS.get(self.table, _COLUMNS)
+        names = (" | where name in~ (" + ", ".join(f"'{n}'" for n in self.names) + ")"
+                 if self.names else "")
+        return (f"{self.table} | where type in~ ({types}){names} | project {cols} "
                 f"| order by id asc")
 
 
@@ -97,14 +109,63 @@ QUERIES: Dict[str, Query] = {q.name: q for q in (
     # service kinds share one resource type and one key-and-network model (AZ-AI-01).
     Query("ai_account", ("microsoft.cognitiveservices/accounts",),
           "Microsoft.CognitiveServices/accounts/read", "AI services accounts"),
+    # The fronts an interface can be reached through without a public IP of its own: a
+    # public load balancer's rules and NAT rules, and an application gateway's listeners.
+    Query("load_balancer", ("microsoft.network/loadbalancers",),
+          "Microsoft.Network/loadBalancers/read", "load balancers"),
+    Query("app_gateway", ("microsoft.network/applicationgateways",),
+          "Microsoft.Network/applicationGateways/read", "application gateways"),
+    # Azure Virtual Network Manager: the security admin configurations in effect on each
+    # virtual network (one row per network, id <vnet>/providers/Microsoft.Network/
+    # effectiveSecurityAdminRules/default). Their rules are evaluated BEFORE the NSGs and
+    # can allow or deny on their own, so where one applies an NSG verdict is not final.
+    Query("security_admin", ("microsoft.network/effectivesecurityadminrules",),
+          "Microsoft.Network/virtualNetworks/read", "effective security admin rules",
+          table="networkresources"),
+    # The CIS Microsoft Azure Foundations families (engine/azure_cis.py).
+    Query("databricks", ("microsoft.databricks/workspaces",),
+          "Microsoft.Databricks/workspaces/read", "Databricks workspaces"),
+    Query("network_watcher", ("microsoft.network/networkwatchers",),
+          "Microsoft.Network/networkWatchers/read", "network watchers"),
+    Query("activity_alerts", ("microsoft.insights/activitylogalerts",),
+          "Microsoft.Insights/ActivityLogAlerts/read", "activity log alerts"),
+    Query("app_insights", ("microsoft.insights/components",),
+          "Microsoft.Insights/components/read", "Application Insights components"),
+    Query("vpn_gateway", ("microsoft.network/virtualnetworkgateways",),
+          "Microsoft.Network/virtualNetworkGateways/read", "virtual network gateways"),
+    Query("waf_policy", ("microsoft.network/applicationgatewaywebapplicationfirewallpolicies",),
+          "Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/read",
+          "application gateway WAF policies"),
+    Query("bastion", ("microsoft.network/bastionhosts",),
+          "Microsoft.Network/bastionHosts/read", "Bastion hosts"),
+    Query("iot_hub", ("microsoft.devices/iothubs",), "Microsoft.Devices/IotHubs/read",
+          "IoT hubs"),
+    Query("iot_security", ("microsoft.security/iotsecuritysolutions",),
+          "Microsoft.Security/iotSecuritySolutions/read", "Defender for IoT solutions"),
+    Query("easm", ("microsoft.easm/workspaces",), "Microsoft.Easm/workspaces/read",
+          "Defender EASM workspaces"),
+    Query("policy_assignments", ("microsoft.authorization/policyassignments",),
+          "Microsoft.Authorization/policyAssignments/read", "policy assignments",
+          table="policyresources"),
+    Query("flow_logs", ("microsoft.network/networkwatchers/flowlogs",),
+          "Microsoft.Network/networkWatchers/flowLogs/read", "flow logs"),
+    # Defender's system-update assessments only: the classic key and the Azure Update
+    # Manager one (Azure/azure-policy, "Security Center" policy definitions).
+    Query("update_assessments", ("microsoft.security/assessments",),
+          "Microsoft.Security/assessments/read", "system-update assessments",
+          table="securityresources",
+          names=("4ab6e3c5-74dd-8b35-9ab9-f61b30875b27", "e1145ab1-eb4f-43d8-911b-36ddf771d13f")),
 )}
 
 #: Reading one user-assigned identity's federated credentials needs this action.
 FIC_ACTION = "Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials/read"
 
 #: The subscriptions the identity can see. Asked first: see "an invisible scope" above.
+#: ``id`` is projected because Resource Graph pages only a result that carries it: without
+#: it a listing past one page comes back truncated, with no token to the rest.
 SUBSCRIPTIONS_KQL = ("resourcecontainers | where type =~ 'microsoft.resources/subscriptions' "
-                     "| project subscriptionId, name, properties | order by subscriptionId asc")
+                     "| project id, subscriptionId, name, properties "
+                     "| order by subscriptionId asc")
 SUBSCRIPTIONS_ACTION = "Microsoft.Resources/subscriptions/read"
 
 #: A listing still paging after this many pages is cut off and recorded as incomplete.
@@ -149,13 +210,23 @@ class Snapshot:
     #: ``containers``, or ``gap`` when they could not be. An account with no entry was not
     #: read. Filled by ``engine/azure_public_data.collect_blob_containers``.
     blob_containers: List[dict] = field(default_factory=list)
+    #: read name -> one row per parent, for the Resource Manager reads Resource Graph cannot
+    #: answer (``engine/azure_arm``): ``items`` / ``item``, or ``gap``.
+    arm: Dict[str, List[dict]] = field(default_factory=dict)
+    #: read name -> how many of its parents could not be read, when some could.
+    partial: Dict[str, str] = field(default_factory=dict)
+    #: When the collection ran (epoch seconds), so an age is measured against the moment
+    #: the data was read and a replayed snapshot judges the same way. 0 means unknown, and
+    #: a check that needs an age is then NOT EVALUATED rather than judged against today.
+    collected_at: float = 0.0
 
     def to_dict(self) -> dict:
         return {"scope_uid": self.scope_uid, "rows": self.rows, "gaps": self.gaps,
                 "denied": self.denied, "subscriptions": self.subscriptions,
                 "ancestors": self.ancestors, "caveats": self.caveats, "calls": self.calls,
                 "federated_credentials": self.federated_credentials,
-                "blob_containers": self.blob_containers}
+                "blob_containers": self.blob_containers, "arm": self.arm,
+                "partial": self.partial, "collected_at": self.collected_at}
 
     @classmethod
     def from_dict(cls, d: Mapping) -> "Snapshot":
@@ -165,7 +236,10 @@ class Snapshot:
                    ancestors={k: list(v) for k, v in d.get("ancestors", {}).items()},
                    caveats=list(d.get("caveats", [])), calls=int(d.get("calls", 0)),
                    federated_credentials=list(d.get("federated_credentials", [])),
-                   blob_containers=list(d.get("blob_containers", [])))
+                   blob_containers=list(d.get("blob_containers", [])),
+                   arm={k: list(v) for k, v in d.get("arm", {}).items()},
+                   partial=dict(d.get("partial", {})),
+                   collected_at=float(d.get("collected_at", 0.0)))
 
 
 def _read_all(source: ResourceGraphSource, kql: str, snap: Snapshot,
@@ -186,12 +260,12 @@ def _read_all(source: ResourceGraphSource, kql: str, snap: Snapshot,
 
 
 def collect(source: ResourceGraphSource, scope_uid: str, *,
-            max_pages: int = MAX_PAGES) -> Snapshot:
+            max_pages: int = MAX_PAGES, clock: Callable[[], float] = time.time) -> Snapshot:
     """Run every query in ``QUERIES`` against ``source`` for ``scope_uid``."""
     ref = cnapp_ref.parse_scope_uid(scope_uid)
     if ref.provider != "azure":
         raise ValueError(f"{scope_uid} is not an Azure scope")
-    snap = Snapshot(scope_uid=scope_uid)
+    snap = Snapshot(scope_uid=scope_uid, collected_at=float(clock()))
 
     try:
         subs, why = _read_all(source, SUBSCRIPTIONS_KQL, snap, max_pages)
@@ -225,6 +299,10 @@ def collect(source: ResourceGraphSource, scope_uid: str, *,
             f"covers the {len(snap.subscriptions)} subscription(s) this identity can see "
             f"under {scope_uid}; one it cannot read is invisible to Resource Graph")
 
+    if blind:
+        # The visibility read itself: what is scoped to "every subscription" (the Resource
+        # Manager reads of engine/azure_arm) must not run on a partial list as if whole.
+        snap.gaps["subscriptions"] = blind
     for name, q in QUERIES.items():
         if blind:
             snap.rows[name], snap.gaps[name] = [], blind
@@ -236,6 +314,10 @@ def collect(source: ResourceGraphSource, scope_uid: str, *,
             snap.denied[name] = getattr(e, "action", "") or q.action
         except ReadThrottled as e:
             rows, why = [], f"Resource Graph throttled the query after retries ({e})"
+        except ReadUnavailable as e:
+            # A table this cloud's Resource Graph does not hold (networkresources, in a
+            # sovereign cloud without Virtual Network Manager): that family's gap only.
+            rows, why = [], f"Resource Graph cannot answer this query here ({e})"
         snap.rows[name] = rows
         if why:
             snap.gaps[name] = why

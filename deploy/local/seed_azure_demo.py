@@ -82,7 +82,8 @@ def seed(svc) -> dict:
             return azure_plugin.AzureSession(
                 "public", scope_uid, rg, directory=FA.FakeGraph(estate.entra),
                 tenant_id=SA.TENANT, fic_source=FA.FakeFederatedCredentials(estate.fics),
-                container_source=FA.FakeBlobContainers(estate.containers))
+                container_source=FA.FakeBlobContainers(estate.containers),
+                arm_source=FA.FakeArm(FA.exposed_arm()))
         return k8s_plugin.open_session(conn, lambda ref: "", transport=api,
                                        scope_uid=scope_uid)
 

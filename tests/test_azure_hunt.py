@@ -270,14 +270,42 @@ def test_a_graph_permission_does_not_hide_a_direct_owner_path():
     assert "FAIL" in _status(a, "AZ-PATH-01") and "FAIL" in _status(a, "AZ-PATH-03")
 
 
-def test_a_role_held_through_a_group_is_named_in_the_pass():
-    """Access D4: group members are not read, so an Owner assignment to a group cannot be
-    followed; the PASS now says so instead of reading as complete."""
-    ra = F.role_assignment("grp-ops", F.OWNER, name="g")
+def _group_ra(gid="grp-ops", role=F.OWNER):
+    ra = F.role_assignment(gid, role, name=f"g-{gid}")
     ra["properties"]["principalType"] = "Group"
-    a = _analyze(_estate(assignments=[ra]))
+    return ra
+
+
+def test_a_role_held_through_a_group_whose_members_were_not_read_is_named_in_the_pass():
+    """Access D4: an Owner assignment to a group whose members were not read (a scan
+    below the connection's root reads no directory) cannot be followed; the PASS says so."""
+    a = _analyze(_estate(assignments=[_group_ra()]))
     (row,) = [r for r in a.rows if r[1] == "AZ-PATH-01"]
     assert row[0] == "PASS" and "1 role assignment(s) to groups were not followed" in row[3]
+
+
+@pytest.mark.parametrize("member", [
+    F.owner("pid-web", odata="servicePrincipal", name="web-mi"),
+])
+def test_a_role_held_through_a_group_is_followed_to_its_members(member):
+    """With GroupMember.Read.All the group's transitive members are read, and Azure
+    applies the group's role to each: vm-web's identity is Owner through grp-ops."""
+    d = F.good_entra_estate()
+    d[Dir.GROUP_MEMBERS] = {"group:grp-ops": [member]}
+    a = _analyze(_estate(assignments=[_group_ra()]), _directory_with(d, ["grp-ops"]))
+    assert _status(a, "AZ-PATH-01") == ["FAIL"]
+
+
+def test_a_group_whose_members_could_not_be_read_stays_unfollowed_and_named():
+    d = F.good_entra_estate()
+    a = _analyze(_estate(assignments=[_group_ra()]),
+                 _directory_with(d, ["grp-ops"], deny={Dir.GROUP_MEMBERS}))
+    (row,) = [r for r in a.rows if r[1] == "AZ-PATH-01"]
+    assert row[0] == "PASS" and "groups were not followed" in row[3]
+
+
+def _directory_with(estate, groups, **mode):
+    return Dir.collect(F.FakeGraph(estate, **mode), F.TENANT, groups=groups)
 
 
 def test_an_owner_who_may_be_admin_through_a_group_is_a_question_not_a_route():
@@ -287,9 +315,14 @@ def test_an_owner_who_may_be_admin_through_a_group_is_a_question_not_a_route():
     d["applications"][0]["passwordCredentials"] = []
     d[Dir.APP_FICS] = {"app-1": []}
     d["role_assignments"].append(F._ga("grp-admins", odata="group", name="Admins"))
-    a = _analyze(_estate(roles=()), _directory(d))
+    a = _analyze(_estate(roles=()), Dir.collect(F.FakeGraph(d, deny={Dir.GROUP_MEMBERS}),
+                                                F.TENANT))
     (row,) = [r for r in a.rows if r[1] == "AZ-PATH-03"]
     assert row[0] == "WARN" and "their members are not read" in row[3]
+    # Read, the group shows the owner IS an administrator, so owning gives nothing new.
+    d[Dir.GROUP_MEMBERS] = {"group:grp-admins": [F.owner("dev-1", "dev@contoso.com")]}
+    a = _analyze(_estate(roles=()), _directory(d))
+    assert _status(a, "AZ-PATH-03") == ["PASS"]
 
 
 def _mi_estate(fics, roles=(F.OWNER,)):
@@ -472,9 +505,25 @@ def test_global_administrator_held_by_a_group_is_a_question_for_both_checks():
     """Coverage D6: a group counted as one holder and as "a member user or a group"."""
     d = F.good_entra_estate()
     d["role_assignments"].append(F._ga("grp-admins", odata="group", name="Admins"))
-    rows, _ne, _den = E.evaluate(_directory(d))
+    rows, _ne, _den = E.evaluate(Dir.collect(F.FakeGraph(d, deny={Dir.GROUP_MEMBERS}),
+                                             F.TENANT))
     by = {r[1]: r[0] for r in rows if r[1] in ("AZ-ENT-02", "AZ-ENT-03")}
     assert by == {"AZ-ENT-02": "WARN", "AZ-ENT-03": "WARN"}
+
+
+def test_global_administrator_held_by_a_group_is_judged_by_its_members():
+    """Read, a group holding Global Administrator counts each member, and a service
+    principal or guest among them is AZ-ENT-03's FAIL."""
+    d = F.good_entra_estate()
+    d["role_assignments"].append(F._ga("grp-admins", odata="group", name="Admins"))
+    d[Dir.GROUP_MEMBERS] = {"group:grp-admins": [
+        F.owner(f"u{i}", f"u{i}@contoso.com") for i in range(3)] + [
+        F.owner("sp-x", odata="servicePrincipal", name="deployer")]}
+    rows, _ne, _den = E.evaluate(_directory(d))
+    by = {(r[1], r[0]) for r in rows if r[1] in ("AZ-ENT-02", "AZ-ENT-03")}
+    assert ("AZ-ENT-02", "FAIL") in by                    # 2 direct + 4 members = 6
+    (fail,) = [r for r in rows if r[1] == "AZ-ENT-03" and r[0] == "FAIL"]
+    assert "deployer" in fail[3] and "through group Admins" in fail[3]
 
 
 def test_unreported_entra_properties_are_warns_not_passes():
