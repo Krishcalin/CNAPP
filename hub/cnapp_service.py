@@ -759,6 +759,125 @@ class PlatformService:
                                                    scope_uid=scope_uid).v2()
                              for r in payload.get("results", [])]}
 
+    # ── the console's view of any scope (console v1) ─────────────────────────
+    # The per-account routes (/accounts/{id}/summary, /findings, /paths, /graph) read a
+    # stored AWS payload behind account_gate, which knows only the AWS registry. A
+    # non-AWS scope's payload has the same shape (the worker runs every provider's scan
+    # through serialize_scanner), so these four read it behind scope_gate. Each answers
+    # ``scanned``: a scope no scan has reached is a state the screen shows, never an
+    # empty estate and never a 404.
+
+    def _scope_head(self, scope_uid: str, payload: Optional[dict]) -> dict:
+        return {"scope_uid": scope_uid,
+                "provider": cnapp_ref.provider_of_scope(scope_uid),
+                "scanned": bool(payload)}
+
+    def scope_summary(self, scope_uid: str) -> dict:
+        """The Overview's slice of a scope's latest scan: ``get_account_summary``'s body
+        under a head that says whether there was one."""
+        p = self.results.get_latest(scope_uid)
+        head = self._scope_head(scope_uid, p)
+        return {**head, **self._summary_of(p)} if p else head
+
+    def scope_catalog(self, scope_uid: str) -> dict:
+        """The scope's finding catalog, each entry naming its provider and scope.
+
+        An AWS account's is exactly ``get_finding_catalog``'s, the display-only overlays
+        included, so a reader moving from the account route to this one loses nothing.
+        A non-AWS scope's is the stored catalog alone: the overlays (controls, EDR and
+        DSPM coverage, SAST, policies) read AWS shapes and would judge an Azure estate
+        by them."""
+        p = self.results.get_latest(scope_uid)
+        head = self._scope_head(scope_uid, p)
+        if not p:
+            return {**head, "findings": []}
+        entries = (self.get_finding_catalog(scope_uid) if head["provider"] == "aws"
+                   else list(p.get("finding_catalog", [])))
+        return {**head, "findings": [{**e, "provider": head["provider"],
+                                       "scope_uid": scope_uid} for e in entries]}
+
+    def scope_paths(self, scope_uid: str) -> dict:
+        """Every ranked attack path and choke point of the scope's latest scan. Uncapped,
+        like ``get_paths``: the summary carries the capped ten."""
+        p = self.results.get_latest(scope_uid)
+        return {**self._scope_head(scope_uid, p),
+                "attack_paths": list((p or {}).get("attack_paths", [])),
+                "choke_points": list((p or {}).get("choke_points", []))}
+
+    def scope_graph(self, scope_uid: str) -> dict:
+        p = self.results.get_latest(scope_uid)
+        return {**self._scope_head(scope_uid, p), "graph": (p or {}).get("graph_full")}
+
+    def clouds(self, *, workspace_id: Optional[str] = None) -> dict:
+        """Posture by cloud: every provider the workspace holds a scope for, how many
+        of its scopes a scan covers, and what the covered ones found.
+
+        A scope is COVERED when it or an ancestor holds a stored scan: an Azure tenant
+        scan reads every subscription its identity can see, and a subscription under
+        it is a scope of its own with no payload. The posture is the mean over the
+        stored scans and None where there is none. An unscanned cloud has no posture,
+        not a perfect one; ``aggregate_overview``'s 100.0 for an empty estate is the
+        AWS org view's own and is not repeated here."""
+        rows = self.list_scopes(workspace_id=workspace_id)
+        payloads = {s["scope_uid"]: self.results.get_latest(s["scope_uid"]) for s in rows}
+        by: Dict[str, dict] = {}
+        for s in rows:
+            prov = s["provider"]
+            c = by.setdefault(prov, {
+                "provider": prov, "scopes": 0, "scanned": 0, "covered": 0,
+                "summary": {"PASS": 0, "FAIL": 0, "WARN": 0, "INFO": 0},
+                "severity_counts": {"CRITICAL": 0, "HIGH": 0, "MEDIUM": 0, "LOW": 0},
+                "attack_paths": 0, "critical_attack_paths": 0, "coverage_incomplete": 0,
+                "_scores": [], "_crowns": set(), "_rows": []})
+            uid = s["scope_uid"]
+            p = payloads.get(uid)
+            above = (self.scopes.ancestors(uid)[1:]
+                     if self.scopes is not None and prov != "aws" else [])
+            covered = bool(p) or any(payloads.get(a) for a in above)
+            row = {"scope_uid": uid, "kind": s.get("kind"),
+                   "display_name": s.get("display_name") or "",
+                   "parent_uid": s.get("parent_uid"), "status": s.get("status"),
+                   "scanned": bool(p), "covered": covered,
+                   "posture_score": None, "posture_grade": None, "critical_paths": 0}
+            c["scopes"] += 1
+            c["covered"] += int(covered)
+            if p:
+                c["scanned"] += 1
+                for k in c["summary"]:
+                    c["summary"][k] += int((p.get("summary") or {}).get(k, 0) or 0)
+                for e in p.get("finding_catalog", []):
+                    sv = e.get("severity", "")
+                    if sv in c["severity_counts"]:
+                        c["severity_counts"][sv] += 1
+                paths = p.get("attack_paths", [])
+                crit = sum(1 for ap in paths if ap.get("severity") == "CRITICAL")
+                c["attack_paths"] += len(paths)
+                c["critical_attack_paths"] += crit
+                c["_crowns"].update(ap.get("terminal") for ap in paths
+                                    if ap.get("terminal_kind") == "data")
+                if p.get("posture_score") is not None:
+                    c["_scores"].append(p["posture_score"])
+                cov = p.get("coverage") or {}
+                if cov.get("complete") is False:
+                    c["coverage_incomplete"] += 1
+                row.update(posture_score=p.get("posture_score"),
+                           posture_grade=p.get("posture_grade"), critical_paths=crit)
+            c["_rows"].append(row)
+        out = []
+        for prov in sorted(by, key=cnapp_ref.PROVIDERS.index):
+            c = by[prov]
+            scores, crowns, srows = c.pop("_scores"), c.pop("_crowns"), c.pop("_rows")
+            c["posture_score"] = round(sum(scores) / len(scores), 1) if scores else None
+            c["crown_jewels_at_risk"] = len(crowns)
+            # Worst posture first among the scanned, then the unscanned, so the cap keeps
+            # what needs looking at.
+            srows.sort(key=lambda r: (not r["scanned"],
+                                      r["posture_score"] if r["posture_score"] is not None
+                                      else 101, r["scope_uid"]))
+            c.update(capped(srows, 12, "scopes_by_posture"))
+            out.append(c)
+        return {"providers": out, "computed_at": self.clock()}
+
     # ── scanning ──────────────────────────────────────────────────────────────
     def trigger_scan(self, account_ids: Optional[List[str]] = None, *, all: bool = False,
                      spec: ScanSpec = DEFAULT_SPEC, workspace_id: Optional[str] = None,
@@ -1442,6 +1561,13 @@ class PlatformService:
         p = self.results.get_latest(account_id)
         if not p:
             return None
+        return self._summary_of(p)
+
+    @staticmethod
+    def _summary_of(p: dict) -> dict:
+        """The summary body of one stored scan, for an AWS account or any other scope:
+        the payloads share a shape, because the worker runs every provider's scan
+        through serialize_scanner."""
         sev = {"CRITICAL": 0, "HIGH": 0, "MEDIUM": 0, "LOW": 0}
         for e in p.get("finding_catalog", []):
             s = e.get("severity", "")

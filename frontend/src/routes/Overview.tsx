@@ -9,7 +9,9 @@ import { SeverityChip, PathBadges, PathChain, ChokeRow } from '../components/pat
 import { DriftCard } from '../components/DriftCard'
 import { SEVERITIES, sevColor, scoreColor, gradeColor } from '../lib/format'
 import { serverCapNote } from '../lib/cap'
-import type { OrgOverview as TOrg, AccountSummary, AttackPath, IngestedVuln } from '../api/types'
+import type { OrgOverview as TOrg, AccountSummary, AttackPath, IngestedVuln, ScopeRow, Clouds, CloudRollup } from '../api/types'
+import { isAwsScope, scopeKindLabel, scopeLabel, PROVIDER_LABEL, KIND_LABEL, type Provider } from '../lib/scopes'
+import { NotScanned } from '../components/NotScanned'
 
 /** External-CVE reachability roll-up — renders only when the account has ingested
  *  scanner output, so it never adds noise to accounts with no external scans. */
@@ -39,7 +41,7 @@ function VulnRollup({ id }: { id: string }) {
 
 const scoreToGrade = (s: number) => (s >= 90 ? 'A' : s >= 80 ? 'B' : s >= 70 ? 'C' : s >= 60 ? 'D' : 'F')
 
-function Page({ title, sub, children }: { title: string; sub: string; children: ReactNode }) {
+function Page({ title, sub, children }: { title: string; sub: ReactNode; children: ReactNode }) {
   return (
     <div className="p-6 md:p-8 max-w-[1440px] mx-auto">
       <div className="mb-6">
@@ -202,12 +204,16 @@ function AccountsByPosture({ accounts }: { accounts: AcctRow[] }) {
 // ── ORG SCOPE ────────────────────────────────────────────────────────────────
 function OrgView() {
   const { data, loading, error } = useFetch(
-    () => Promise.all([api.orgOverview(), api.orgEdrCoverage().catch(() => null)]).then(([o, rt]) => ({ o, rt })), [])
+    () => Promise.all([api.orgOverview(), api.orgEdrCoverage().catch(() => null),
+                       // posture by cloud (console v1); absent on a hub that cannot answer it
+                       api.clouds().catch(() => null)])
+      .then(([o, rt, clouds]) => ({ o, rt, clouds })), [])
   if (loading) return <Loader />
   if (error) return <ErrorNote msg={error} />
   if (!data) return null
   const o: TOrg = data.o
   const rt = data.rt
+  const clouds: Clouds | null = data.clouds
   const grade = scoreToGrade(o.org_posture_score)
   const topChoke = o.top_choke_points[0]
   const cutPct = topChoke && topChoke.total_paths ? Math.round((topChoke.paths_severed / topChoke.total_paths) * 100) : 0
@@ -278,9 +284,80 @@ function OrgView() {
         </Card>
       </div>
 
+      {/* posture by cloud (console v1): shown once a second cloud is connected, so an
+          AWS-only estate's Overview is what it always was */}
+      {clouds && clouds.providers.some((p) => p.provider !== 'aws') && (
+        <div className="mb-4"><CloudsPanel clouds={clouds} /></div>
+      )}
+
       {/* accounts by posture */}
       <AccountsByPosture accounts={o.accounts} />
     </Page>
+  )
+}
+
+// ── posture by cloud (console v1) ────────────────────────────────────────────
+function CloudRow({ c }: { c: CloudRollup }) {
+  const { setScope } = useScope()
+  const label = PROVIDER_LABEL[c.provider as Provider] ?? c.provider
+  const score = c.posture_score
+  const tone = score == null ? 'var(--ink3)' : scoreColor(score)
+  const scopeTone = (s: { scanned: boolean; posture_score: number | null }) =>
+    s.scanned && s.posture_score != null ? scoreColor(s.posture_score) : 'var(--ink3)'
+  return (
+    <div className="rounded-xl border border-line bg-panel p-3.5 flex flex-col gap-3" style={{ borderLeftWidth: 3, borderLeftColor: tone }}>
+      <div className="flex items-center gap-3">
+        <div className="min-w-0 flex-1">
+          <div className="text-sm font-bold text-ink">{label}</div>
+          <div className="text-[11px] text-ink3">
+            {c.covered} of {c.scopes} scope{c.scopes === 1 ? '' : 's'} covered by a scan
+            {c.coverage_incomplete ? ` · ${c.coverage_incomplete} with incomplete coverage` : ''}
+          </div>
+        </div>
+        <div className="text-right shrink-0">
+          {score == null
+            ? <div className="text-xs font-semibold text-ink3">not scanned</div>
+            : <div className="text-2xl font-extrabold tabular-nums leading-none" style={{ color: tone }}>{score.toFixed(0)} <span className="text-sm">{scoreToGrade(score)}</span></div>}
+        </div>
+      </div>
+      {c.scanned > 0 && (
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+          <span><b className="text-ink">{c.summary.FAIL}</b> <span className="text-ink3">fail</span></span>
+          <span><b className="text-ink">{c.summary.WARN}</b> <span className="text-ink3">warn</span></span>
+          <span className="inline-flex items-center gap-1 font-semibold" style={{ color: c.critical_attack_paths ? 'var(--crit)' : 'var(--ink3)' }}>
+            <Waypoints size={11} />{c.critical_attack_paths} crit path{c.critical_attack_paths === 1 ? '' : 's'}
+          </span>
+          <span className="inline-flex items-center gap-1 text-ink3"><Gem size={11} />{c.crown_jewels_at_risk} crown at risk</span>
+        </div>
+      )}
+      <div className="flex flex-wrap gap-1.5 items-center">
+        {c.scopes_by_posture.map((s) => (
+          <button key={s.scope_uid} onClick={() => setScope(s.scope_uid)} title={s.scope_uid}
+            className="inline-flex items-center gap-1.5 rounded-md border border-line px-2 py-1 text-xs hover:bg-panel2 text-left">
+            <span className="h-1.5 w-1.5 rounded-full shrink-0" style={{ background: scopeTone(s) }} />
+            <span className="font-semibold text-ink truncate max-w-[12rem]">{s.display_name || s.scope_uid}</span>
+            <span className="text-ink3">{KIND_LABEL[s.kind] ?? s.kind}</span>
+            <span className="font-mono tabular-nums" style={{ color: scopeTone(s) }}>
+              {s.scanned ? (s.posture_score == null ? 'no score' : s.posture_score.toFixed(0)) : s.covered ? 'covered' : 'unscanned'}
+            </span>
+          </button>
+        ))}
+        {serverCapNote(c.scopes_by_posture.length, c.scopes_by_posture_total) && (
+          <span className="text-[11px] text-ink3">{serverCapNote(c.scopes_by_posture.length, c.scopes_by_posture_total)}</span>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function CloudsPanel({ clouds }: { clouds: Clouds }) {
+  return (
+    <Card>
+      <PanelHead title="Posture by cloud" to="/connections" cta="Connections" />
+      <div className="px-5 pb-5 grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-3">
+        {clouds.providers.map((c) => <CloudRow key={c.provider} c={c} />)}
+      </div>
+    </Card>
   )
 }
 
@@ -290,12 +367,56 @@ function AccountView({ id }: { id: string }) {
   if (loading) return <Loader />
   if (error) return <ErrorNote msg={error} />
   if (!data) return null
-  const s: AccountSummary = data
+  return (
+    <SummaryBody s={data} sub={`Account ${data.account} · ${data.region}`}
+      between={<><div className="mb-4"><VulnRollup id={id} /></div><div className="mb-4"><DriftCard account={id} /></div></>} />
+  )
+}
+
+// ── ANY OTHER SCOPE (console v1) ─────────────────────────────────────────────
+function ScopeView({ uid }: { uid: string }) {
+  const { data, loading, error } = useFetch(
+    () => Promise.all([api.scopeSummary(uid), api.listScopes().catch(() => [] as ScopeRow[])])
+      .then(([s, rows]) => ({ s, row: rows.find((r) => r.scope_uid === uid) ?? null })), [uid])
+  if (loading) return <Loader />
+  if (error) return <ErrorNote msg={error} />
+  if (!data) return null
+  const { s, row } = data
+  const caption = <>{scopeKindLabel(uid)} <b className="text-ink">{scopeLabel(row, uid)}</b> · <span className="font-mono text-xs">{uid}</span></>
+  if (!s.scanned) {
+    return <Page title="Security Overview" sub={caption}><NotScanned uid={uid} row={row} what="posture, findings or attack paths" /></Page>
+  }
+  return <SummaryBody s={s} sub={caption} before={<CoverageStrip s={s} />} />
+}
+
+/** What the scan did not see, above the grade it produced. Rendered only when the
+ *  coverage record says the scan was incomplete; the grade counts only what was observed. */
+function CoverageStrip({ s }: { s: AccountSummary }) {
+  const c = s.coverage
+  if (!c || c.complete) return null
+  const n = Object.keys(c.not_evaluated ?? {}).length
+  const unscanned = c.unscanned_regions?.length ?? 0
+  return (
+    <div className="flex items-center gap-3 rounded-2xl border border-line bg-panel px-5 py-3 mb-4" style={{ borderLeftWidth: 3, borderLeftColor: 'var(--med)' }}>
+      <CircleAlert size={16} className="shrink-0" style={{ color: 'var(--med)' }} />
+      <span className="text-sm text-ink">
+        Coverage incomplete: {n ? `${n} check${n === 1 ? '' : 's'} not evaluated` : 'the scan could not read everything it needed'}
+        {unscanned ? ` · ${unscanned} location${unscanned === 1 ? '' : 's'} unscanned` : ''}. The grade counts only what was observed.
+      </span>
+    </div>
+  )
+}
+
+/** The summary layout, shared by an AWS account and any other scope: the hub serves
+ *  both from one shape. `between` is what only an account has today (external CVEs,
+ *  drift); `before` sits above the grade. */
+function SummaryBody({ s, sub, before, between }: { s: AccountSummary; sub: ReactNode; before?: ReactNode; between?: ReactNode }) {
   const totalFindings = SEVERITIES.reduce((a, sv) => a + (s.severity_counts[sv] || 0), 0)
   const topChoke = s.choke_points[0]
 
   return (
-    <Page title="Security Overview" sub={`Account ${s.account} · ${s.region}`}>
+    <Page title="Security Overview" sub={sub}>
+      {before}
       <div className="grid grid-cols-1 lg:grid-cols-[auto_1fr_1.1fr] gap-4 mb-4">
         <Card className="p-5 flex items-center gap-5">
           <GradeDial score={s.posture_score} grade={s.posture_grade} />
@@ -348,8 +469,7 @@ function AccountView({ id }: { id: string }) {
         </Card>
       </div>
 
-      <div className="mb-4"><VulnRollup id={id} /></div>
-      <div className="mb-4"><DriftCard account={id} /></div>
+      {between}
 
       <div className="grid grid-cols-1 lg:grid-cols-[1.6fr_1fr] gap-4">
         <Card>
@@ -389,5 +509,5 @@ function AccountView({ id }: { id: string }) {
 
 export function Overview() {
   const { scope } = useScope()
-  return scope === 'org' ? <OrgView /> : <AccountView id={scope} />
+  return scope === 'org' ? <OrgView /> : isAwsScope(scope) ? <AccountView id={scope} /> : <ScopeView uid={scope} />
 }

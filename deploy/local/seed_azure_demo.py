@@ -18,7 +18,10 @@ What there is to look at:
     AZ-PATH-01..08 among them;
   * ``GET /api/org/cross-cloud/attack-paths``: path #5, a pod to its service account to a
     federated managed identity to Owner of a subscription.
-No console screen renders a non-AWS scope's findings yet; those two are API routes.
+In the console, pick the tenant or the cluster in the scope switcher: Overview, Findings,
+Attack Paths and Inventory read them, and the organization's Overview rolls them up under
+"Posture by cloud" (Platform slice 2). The sample console shows the same estate from
+fixtures scripts/gen_scope_samples.py wrote the same way.
 
 DEV ONLY. The two connections carry a placeholder credential reference this hub cannot
 resolve (the local stack has no secrets backend), accepted by a scope store opened here for

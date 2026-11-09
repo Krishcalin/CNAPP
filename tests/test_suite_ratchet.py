@@ -199,6 +199,7 @@ FLOORS = {
     "test_connector_sdp.py": 24,
     "test_console_node_parity.py": 13,
     "test_console_output_is_reachable.py": 10,
+    "test_console_scopes.py": 15,
     "test_controls.py": 15,
     "test_copilot.py": 18,
     "test_copilot_agent.py": 14,

@@ -1,0 +1,90 @@
+[
+  {
+    "scope_uid": "123456789012",
+    "provider": "aws",
+    "kind": "account",
+    "native_id": "123456789012",
+    "parent_uid": null,
+    "connection_id": null,
+    "display_name": "prod-payments",
+    "lifecycle": "in_scope",
+    "billable": true,
+    "status": "active"
+  },
+  {
+    "scope_uid": "234567890123",
+    "provider": "aws",
+    "kind": "account",
+    "native_id": "234567890123",
+    "parent_uid": null,
+    "connection_id": null,
+    "display_name": "staging-web",
+    "lifecycle": "in_scope",
+    "billable": true,
+    "status": "active"
+  },
+  {
+    "scope_uid": "345678901234",
+    "provider": "aws",
+    "kind": "account",
+    "native_id": "345678901234",
+    "parent_uid": null,
+    "connection_id": null,
+    "display_name": "sandbox-data",
+    "lifecycle": "in_scope",
+    "billable": true,
+    "status": "active"
+  },
+  {
+    "scope_uid": "456789012345",
+    "provider": "aws",
+    "kind": "account",
+    "native_id": "456789012345",
+    "parent_uid": null,
+    "connection_id": null,
+    "display_name": "dev-experiments",
+    "lifecycle": "in_scope",
+    "billable": true,
+    "status": "pending"
+  },
+  {
+    "scope_uid": "567890123456",
+    "provider": "aws",
+    "kind": "account",
+    "native_id": "567890123456",
+    "parent_uid": null,
+    "connection_id": null,
+    "display_name": "legacy-billing",
+    "lifecycle": "in_scope",
+    "billable": true,
+    "status": "denied"
+  },
+  {
+    "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+    "provider": "azure",
+    "kind": "tenant",
+    "native_id": "0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+    "parent_uid": null,
+    "connection_id": "conn-000000000001",
+    "display_name": "Contoso (demo tenant)",
+    "lifecycle": "in_scope",
+    "billable": true,
+    "first_seen_at": 1700000000,
+    "updated_at": 1700000000,
+    "status": "active"
+  },
+  {
+    "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+    "provider": "kubernetes",
+    "kind": "cluster",
+    "native_id": "6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+    "parent_uid": null,
+    "connection_id": "conn-000000000002",
+    "display_name": "demo-cluster (demo)",
+    "lifecycle": "in_scope",
+    "billable": true,
+    "first_seen_at": 1700000000,
+    "updated_at": 1700000000,
+    "status": "active"
+  }
+]

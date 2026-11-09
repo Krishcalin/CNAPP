@@ -8,6 +8,8 @@ import { useScope } from '../state/scope'
 import { useFetch } from '../lib/useFetch'
 import { api } from '../api/client'
 import { loadGraph } from '../lib/orgdata'
+import { isAwsScope, scopeCaption } from '../lib/scopes'
+import { NotScanned } from '../components/NotScanned'
 import { Card, Loader, ErrorNote, Empty, SevDot, Chip, StackBar } from '../components/ui'
 import { nodeMeta, shortLabel } from '../lib/nodes'
 import { sevColor, sevBg } from '../lib/format'
@@ -172,9 +174,15 @@ function Drawer({ r, onClose }: { r: Res; onClose: () => void }) {
 export function Inventory() {
   const { scope } = useScope()
   const isOrg = scope === 'org'
+  const aws = isOrg || isAwsScope(scope)
   const { data, loading, error } = useFetch(
-    () => Promise.all([loadGraph(scope), isOrg ? api.orgFindings() : api.findings(scope)])
-      .then(([g, f]) => ({ g, f: f as FindingCatalogEntry[] })), [scope])
+    () => (aws
+      ? Promise.all([loadGraph(scope), isOrg ? api.orgFindings() : api.findings(scope)])
+        .then(([g, f]) => ({ g, f: f as FindingCatalogEntry[], scanned: true }))
+      // any other scope (console v1): its own graph and catalog, and whether a scan has
+      // reached it at all -- an unscanned scope is not an empty inventory
+      : Promise.all([api.scopeGraph(scope), api.scopeCatalog(scope)])
+        .then(([g, c]) => ({ g: { nodes: g.graph?.nodes ?? [], edges: g.graph?.edges ?? [] }, f: c.findings, scanned: g.scanned }))), [scope])
   const [viewParam, setViewRaw] = useDeepLinkPanel('view')
   const view: 'list' | 'tree' = viewParam === 'tree' ? 'tree' : 'list'
   const setView = (v: 'list' | 'tree') => setViewRaw(v === 'list' ? null : 'tree')
@@ -198,7 +206,9 @@ export function Inventory() {
       const name = typeof n.name === 'string' ? n.name : shortLabel(n.id)
       const findings = byName.get(name) ?? []
       return {
-        id: n.id, kind: n.kind, name, region: parseRegion(n.id), account: String(n.account ?? ''),
+        // an ARN names its region; a resource of another cloud carries its location as a property
+        id: n.id, kind: n.kind, name, region: typeof n.location === 'string' && n.location ? n.location : parseRegion(n.id),
+        account: String(n.account ?? ''),
         crown: !!n.crown_jewel, count: findings.length,
         worst: findings.length ? worstOf(findings.map((f) => f.severity)) : '', findings,
       }
@@ -208,6 +218,7 @@ export function Inventory() {
   if (loading) return <Loader />
   if (error) return <ErrorNote msg={error} />
   if (!data) return null
+  if (!data.scanned) return <div className="p-6 md:p-8 max-w-[1440px] mx-auto"><NotScanned uid={scope} what="resources" /></div>
 
   // filtered set (search + severity + crown + with-findings + active kind)
   const ql = q.trim().toLowerCase()
@@ -282,7 +293,7 @@ export function Inventory() {
           </div>
         </div>
       </div>
-      <p className="text-ink2 text-sm mb-4">{isOrg ? 'Organization' : `Account ${scope}`} · {all.length} resources · {kinds.size} types · {crownCount} crown jewels · {flagged} with findings</p>
+      <p className="text-ink2 text-sm mb-4">{scopeCaption(scope)} · {all.length} resources · {kinds.size} types · {crownCount} crown jewels · {flagged} with findings</p>
 
       {/* ── summary ── */}
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3 mb-4">

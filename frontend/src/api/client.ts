@@ -18,7 +18,9 @@ import type {
   SensorFleet, RemediationLedger, Remediation, BreakGlass, AdmissionLedger,
   AidrView, OrgAidr, CustomFramework, CustomFrameworkCompliance,
   CorrelationRule, CorrelatedCases,
+  ScopeRow, ScopeSummary, ScopeCatalog, ScopePaths, ScopeGraph, Clouds,
 } from './types'
+import { providerOf } from '../lib/scopes'
 import { deriveCrosswalk } from '../lib/crosswalk'
 import { computeBlastRadius, cmpId } from '../lib/blast'
 import { computeExternalSurface, surfaceCounts } from '../lib/easm'
@@ -1005,6 +1007,22 @@ const patchApi = {
   },
 }
 
+// A scope view (console v1). The hub answers `scanned: false` for a scope no scan has
+// reached. In sample mode such a scope simply has no fixture file, so a missing or
+// non-JSON fixture is read as "not scanned" -- in sample mode ONLY, and only for those
+// two failures: on a live hub every failure still surfaces.
+async function scopeView<T>(uid: string, view: string, empty: object): Promise<T> {
+  const u = endpoint(`/scopes/${encodeURIComponent(uid)}/${view}`, `scope_${uid}_${view}.json`)
+  try {
+    return await get<T>(u)
+  } catch (e) {
+    const msg = String((e as Error)?.message ?? e)
+    if (SAMPLE && (/^404\b/.test(msg) || /JSON/i.test(msg)))
+      return { scope_uid: uid, provider: providerOf(uid), scanned: false, ...empty } as T
+    throw e
+  }
+}
+
 export const api = {
   ...connectorApi,
   ...complianceApi,
@@ -1031,6 +1049,14 @@ export const api = {
       : post<CopilotAnswer>(scope === 'org' ? '/org/copilot' : `/accounts/${scope}/copilot`, { question }),
   orgOverview: () => get<OrgOverview>(endpoint('/org/overview', 'org_overview.json')),
   listAccounts: () => get<Account[]>(endpoint('/accounts', 'accounts.json')),
+  // every cloud's scopes (console v1): the scope switcher, posture by cloud, and the
+  // per-scope Overview / Findings / Attack Paths / Inventory of a non-AWS scope.
+  listScopes: () => get<ScopeRow[]>(endpoint('/scopes', 'scopes.json')),
+  clouds: () => get<Clouds>(endpoint('/org/clouds', 'org_clouds.json')),
+  scopeSummary: (uid: string) => scopeView<ScopeSummary>(uid, 'summary', {}),
+  scopeCatalog: (uid: string) => scopeView<ScopeCatalog>(uid, 'catalog', { findings: [] }),
+  scopePaths: (uid: string) => scopeView<ScopePaths>(uid, 'paths', { attack_paths: [], choke_points: [] }),
+  scopeGraph: (uid: string) => scopeView<ScopeGraph>(uid, 'graph', { graph: null }),
   accountSummary: (id: string) =>
     get<AccountSummary>(endpoint(`/accounts/${id}/summary`, `account_${id}_summary.json`)),
   issues: (id: string) =>

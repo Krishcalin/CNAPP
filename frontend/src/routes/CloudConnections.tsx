@@ -8,6 +8,7 @@ import { useFetch } from '../lib/useFetch'
 import { useWorkspaceChoice } from '../lib/useWorkspace'
 import { TONE_STYLE, connectionTone, type AzureCloud } from '../lib/azureOnboarding'
 import { relTime } from '../lib/format'
+import { PROVIDER_LABEL, type Provider } from '../lib/scopes'
 
 /**
  * Cloud connections: every cloud other than AWS, which keeps its own onboarding
@@ -22,10 +23,6 @@ const CREDENTIAL_TONE: Record<string, { label: string; fg: string; bg: string }>
   keyless: { label: 'keyless', fg: 'var(--low)', bg: 'var(--lowbg)' },
   asymmetric: { label: 'certificate', fg: 'var(--ink2)', bg: 'var(--panel2)' },
   shared_secret: { label: 'shared secret', fg: 'var(--med)', bg: 'var(--medbg)' },
-}
-
-const PROVIDER_LABEL: Record<string, string> = {
-  azure: 'Azure', gcp: 'Google Cloud', oracle: 'Oracle Cloud', alibaba: 'Alibaba Cloud', kubernetes: 'Kubernetes',
 }
 
 function Row({ c, workspace, onChanged }: { c: Connection; workspace: string; onChanged: (c: Connection) => void }) {
@@ -55,7 +52,7 @@ function Row({ c, workspace, onChanged }: { c: Connection; workspace: string; on
           <div className="text-sm font-semibold text-ink truncate">{c.display_name || c.root_scope_uid}</div>
           <div className="font-mono text-[11px] text-ink3 truncate">{c.root_scope_uid}</div>
         </div>
-        <span className="text-xs text-ink3 hidden md:block w-32">{PROVIDER_LABEL[c.provider] ?? c.provider} · {c.environment}</span>
+        <span className="text-xs text-ink3 hidden md:block w-32">{PROVIDER_LABEL[c.provider as Provider] ?? c.provider} · {c.environment}</span>
         {cred && <span className="hidden sm:block"><Chip fg={cred.fg} bg={cred.bg}>{cred.label}</Chip></span>}
         <span className="text-xs text-ink3 w-20 text-right hidden lg:block">{relTime(c.updated_at)}</span>
         <span className="text-xs font-semibold px-2 py-0.5 rounded-full whitespace-nowrap" style={{ color: style.fg, background: style.bg }}>{tone.label}</span>
