@@ -796,6 +796,17 @@ Inventory name, folded as `THREAT_ON` and re-ranked with the GCP vocabulary over
 project admin; a finding on a path or on a classified store is an incident. A source of
 another cloud is refused. Pulling findings (google-cloud-securitycenter) is a D15 amendment
 for the owner; Artifact Analysis waits on it too.
+
+**Progress: GCP slice 6 (the reads beyond Cloud Asset Inventory).** `engine/gcp_reads.py`
+declares three GETs and `providers/gcp_client.ApiReadSource` sends nothing else: the
+effective organization policy (`getEffectivePolicy`, which settles every "not established"
+WARN the set-policy walk leaves), a project's Access Approval settings, and the Workspace
+directory's users (opt-in per connection, through domain-wide delegation on a key
+credential). `GCP-GOV-01..03` own CIS 2.16, 1.3 and 1.1.2; VPC Service Controls perimeters
+are collected (`GCP-VPCSC-01/02`) and credited on the graph as a CONDITION on reads from
+outside and on public settings inside, never on a database's public address. 373 checks;
+CIS 5.0.0 is 84 by a check, 8 blocked (1.1.1, 1.4, 2.2 wait on directory facts the API does
+not state; 2.15 Access Transparency has no API; 7.4 on Sensitive Data Protection).
 - **Onboarding and collection:**
   - The REST WIF broker with a session-name nonce pin.
   - The Cloud Asset Inventory collector, with a field-freshness contract: inputs to a CRITICAL path are re-read from the service API first.

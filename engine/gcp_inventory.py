@@ -184,6 +184,12 @@ FAMILIES: Dict[str, Family] = {f.name: f for f in (
     # trusts a shared public issuer with no attribute condition is an entry of its own.
     _fam("wif_providers", "workload identity pool providers",
          "iam.googleapis.com/WorkloadIdentityPoolProvider"),
+    # VPC Service Controls (engine/gcp_checks_governance, engine/gcp_graph): the perimeters
+    # as RESOURCE content, which the same cloudasset.viewer grant lists.
+    _fam("access_policies", "access policies", "accesscontextmanager.googleapis.com/AccessPolicy"),
+    _fam("access_levels", "access levels", "accesscontextmanager.googleapis.com/AccessLevel"),
+    _fam("service_perimeters", "VPC Service Controls perimeters",
+         "accesscontextmanager.googleapis.com/ServicePerimeter"),
 )}
 
 
@@ -226,13 +232,19 @@ class Snapshot:
     #: When the collection ran (epoch seconds). 0 means unknown: an age check is then NOT
     #: EVALUATED rather than judged against today.
     collected_at: float = 0.0
+    #: The declared API reads beyond CAI (``engine/gcp_reads``): read name -> one row per
+    #: target, ``{"target", "item" | "items"}`` or ``{"target", "gap"}``. A read absent
+    #: here did not run; a read in ``gaps`` ran and answered for no target.
+    reads: Dict[str, List[dict]] = field(default_factory=dict)
+    #: read name -> how many of its targets could not be read (the rest were).
+    partial: Dict[str, str] = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         return {"scope_uid": self.scope_uid, "rows": self.rows, "gaps": self.gaps,
                 "denied": self.denied, "projects": self.projects,
                 "project_ids": self.project_ids, "ancestors": self.ancestors,
                 "caveats": self.caveats, "calls": self.calls,
-                "collected_at": self.collected_at}
+                "collected_at": self.collected_at, "reads": self.reads, "partial": self.partial}
 
     @classmethod
     def from_dict(cls, d: Mapping) -> "Snapshot":
@@ -242,7 +254,9 @@ class Snapshot:
                    project_ids=dict(d.get("project_ids", {})),
                    ancestors={k: list(v) for k, v in d.get("ancestors", {}).items()},
                    caveats=list(d.get("caveats", [])), calls=int(d.get("calls", 0)),
-                   collected_at=float(d.get("collected_at", 0.0)))
+                   collected_at=float(d.get("collected_at", 0.0)),
+                   reads={k: list(v) for k, v in d.get("reads", {}).items()},
+                   partial=dict(d.get("partial", {})))
 
 
 def _read_all(source: AssetSource, parent: str, fam: Family, snap: Snapshot,

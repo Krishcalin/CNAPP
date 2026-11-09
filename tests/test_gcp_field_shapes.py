@@ -183,7 +183,9 @@ def _values_at(obj, path):
 # ── 3. the static sweep: keys in branches the fixtures never reach ───────────────────
 #: Keys the family modules use on their OWN dictionaries (verdicts, indexes, family names),
 #: which are not claims about Google's schemas.
-INTERNAL_KEYS = set(I.FAMILIES) | {"_hierarchy", "value", "snap", "status", "message", "resource"}
+INTERNAL_KEYS = set(I.FAMILIES) | {"_hierarchy", "value", "snap", "status", "message", "resource",
+                                   # the recorded API reads of engine/gcp_reads (snap.reads rows)
+                                   "item", "items", "gap", "target"}
 
 _FIELD = re.compile(r"^[a-z][A-Za-z0-9]*$")
 

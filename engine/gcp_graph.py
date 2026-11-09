@@ -52,6 +52,7 @@ from engine import cnapp_access as A
 from engine import cnapp_correlate as C
 from engine import cnapp_exposure as X
 from engine import gcp_common as G
+from engine import gcp_checks_governance as GOV
 from engine.aws_graph import SecurityGraph
 from engine.gcp_inventory import FAMILIES, AssetRecord, Snapshot
 
@@ -735,6 +736,9 @@ class Build:
     public_bindings: Dict[str, List[Tuple[str, str, str]]]   # project -> (member, role, node)
     #: hierarchy node (its IAM record id) -> the (member, role) a public member holds there
     public_nodes: Dict[str, List[Tuple[str, str]]] = field(default_factory=dict)
+    #: public store node -> the enforced VPC Service Controls perimeter that restricts its
+    #: service: the public setting is then not the whole story, and the row says so
+    perimetered: Dict[str, str] = field(default_factory=dict)
     kinds: Dict[str, str] = field(default_factory=dict)
 
 
@@ -919,7 +923,29 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
     crowns: Set[str] = set()
     public_stores: Dict[str, str] = {}
     public_sql: Dict[str, str] = {}
+    perimetered: Dict[str, str] = {}
     stores_by_project: Dict[Tuple[str, str], List[str]] = {}
+    store_perimeter: Dict[str, str] = {}
+
+    # VPC Service Controls: the ENFORCED perimeters by project and the services each
+    # restricts. A store inside a perimeter that restricts its service is reached from outside
+    # the perimeter only through an ingress rule, which is not read: the public setting and
+    # the outside identity's read are then CONDITIONED, never dropped and never clean.
+    perims = GOV.perimeters_by_project(inv.get("service_perimeters", []))
+
+    def perimeter_for(project: str, asset_type: str) -> str:
+        service = GOV.STORE_SERVICES.get(asset_type, "")
+        return next((n for n, svcs in perims.get(project, {}).items() if service in svcs), "")
+
+    def public_edge(nid: str, project: str, asset_type: str, how: str) -> None:
+        # A perimeter restricts a service's API. A bucket's or dataset's public read goes
+        # through that API; a connection to a Cloud SQL public address does not, so the
+        # perimeter conditions the first two and never the third.
+        perim = perimeter_for(project, asset_type) if asset_type != "sqladmin.googleapis.com/Instance" else ""
+        if perim:
+            perimetered[nid] = perim
+        g.add_edge(INTERNET, nid, "EXPOSED_TO", conditioned=bool(perim), via=how,
+                   **({"perimeter": perim} if perim else {}))
 
     # ── stores ──
     bucket_iam = {r.name: r for r in inv.get("bucket_iam", [])}
@@ -930,10 +956,11 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
             g.add_node(nid, K_BUCKET, crown_jewel=True, sensitivity=crown["sensitivity"])
             crowns.add(nid)
         stores_by_project.setdefault((b.project, K_BUCKET), []).append(nid)
+        store_perimeter[nid] = perimeter_for(b.project, b.asset_type)
         how = bucket_public(b, bucket_iam.get(b.name))
         if how:
             public_stores[nid] = how
-            g.add_edge(INTERNET, nid, "EXPOSED_TO", conditioned=False, via=how)
+            public_edge(nid, b.project, b.asset_type, how)
     for d in inv.get("bq_datasets", []):
         nid = node(d.id, K_DATASET, name=d.name, project=d.project)
         crown = _crown(G.prop(d, "labels"))
@@ -941,10 +968,11 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
             g.add_node(nid, K_DATASET, crown_jewel=True, sensitivity=crown["sensitivity"])
             crowns.add(nid)
         stores_by_project.setdefault((d.project, K_DATASET), []).append(nid)
+        store_perimeter[nid] = perimeter_for(d.project, d.asset_type)
         how = dataset_public(d)
         if how:
             public_stores[nid] = how
-            g.add_edge(INTERNET, nid, "EXPOSED_TO", conditioned=False, via=how)
+            public_edge(nid, d.project, d.asset_type, how)
     for s in inv.get("sql_instances", []):
         nid = node(s.id, K_SQL, name=s.name, project=s.project)
         crown = _crown(G.prop(s, "settings", "userLabels"))
@@ -952,10 +980,11 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
             g.add_node(nid, K_SQL, crown_jewel=True, sensitivity=crown["sensitivity"])
             crowns.add(nid)
         stores_by_project.setdefault((s.project, K_SQL), []).append(nid)
+        store_perimeter[nid] = perimeter_for(s.project, s.asset_type)
         wide = sql_public(s)
         if wide:
             public_sql[nid] = wide
-            g.add_edge(INTERNET, nid, "EXPOSED_TO", conditioned=False, via=f"public address, authorized {wide}")
+            public_edge(nid, s.project, s.asset_type, f"public address, authorized {wide}")
     for s in inv.get("secrets", []):
         nid = node(s.id, K_SECRET, name=s.name, project=s.project)
         crown = _crown(G.prop(s, "labels"))
@@ -963,6 +992,7 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
             g.add_node(nid, K_SECRET, crown_jewel=True, sensitivity=crown["sensitivity"])
             crowns.add(nid)
         stores_by_project.setdefault((s.project, K_SECRET), []).append(nid)
+        store_perimeter[nid] = perimeter_for(s.project, s.asset_type)
 
     # ── identities and their edges ──
     def caps_of(member: str, project: str, *, resource: Optional[str] = None
@@ -997,6 +1027,16 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
         if verdict.verdict != A.DROP:
             g.add_edge(src, dst, kind, conditioned=verdict.verdict == A.CONDITIONED,
                        unreadable=list(verdict.layers_unreadable), **props)
+
+    def read_edge(ident: str, store: str, conditioned: bool, cap: str) -> None:
+        """CAN_READ_DATA, conditioned as well when the store sits inside an enforced
+        perimeter that restricts its service and the identity's home project is outside
+        it: the read then needs an ingress rule, which is not read."""
+        perim = store_perimeter.get(store, "")
+        home = str(((g.node(ident) or {}).get("props") or {}).get("project") or "")
+        outside = bool(perim) and perim not in perims.get(home, {})
+        add_cap_edge(ident, store, "CAN_READ_DATA", conditioned or outside, capability=cap,
+                     **({"perimeter": perim} if outside else {}))
 
     def identity_edges(ident: str, member: str, project: str, label: str) -> None:
         """Every edge out of an identity (``member``, drawn as ``ident``) for one project."""
@@ -1041,8 +1081,7 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
                 continue
             for store in stores_by_project.get((project, kind), []):
                 if store in crowns:
-                    add_cap_edge(ident, store, "CAN_READ_DATA", caps[cap] or kind == K_SQL,
-                                 capability=cap)
+                    read_edge(ident, store, caps[cap] or kind == K_SQL, cap)
 
     def resource_edges(ident: str, member: str) -> None:
         """Edges from resource-level bindings: impersonation of one account, reads of one
@@ -1066,7 +1105,7 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
                         add_cap_edge(ident, sa_node(email), "CAN_ASSUME", h.conditioned,
                                      capability="act_as+deploy")
             elif target_kind in _STORE_KINDS and h.node in crowns and _READS[target_kind] in caps:
-                add_cap_edge(ident, h.node, "CAN_READ_DATA", h.conditioned, capability=_READS[target_kind])
+                read_edge(ident, h.node, h.conditioned, _READS[target_kind])
 
     drawn: Set[Tuple[str, str]] = set()
 
@@ -1212,7 +1251,7 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
     return Build(graph=g, admins=admins, crowns=crowns, exposed=exposed, maybe=maybe,
                  unknown=unknown, public_stores=public_stores, public_sql=public_sql,
                  wif_entries=wif_entries, wif_scoped=wif_scoped, public_bindings=public_bindings,
-                 public_nodes=public_nodes, kinds=kinds)
+                 public_nodes=public_nodes, perimetered=perimetered, kinds=kinds)
 
 
 def member_email(member: str) -> str:
@@ -1401,7 +1440,15 @@ def analyze(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
     if not gapped("GCP-PATH-04"):
         sub = []
         for store, how in sorted(b.public_stores.items()):
-            if store in b.crowns:
+            if store in b.perimetered:
+                # Inside an enforced perimeter that restricts the service, a public binding
+                # admits nothing from outside unless an ingress rule does, and the ingress
+                # rules are not read: not the finding, and not a clean either.
+                sub.append(("WARN", "GCP-PATH-04", store,
+                            f"NOT EVALUATED — {_named(g, store)} is public ({how}) but inside VPC "
+                            f"Service Controls perimeter {b.perimetered[store]}, which restricts its "
+                            f"service; whether an ingress rule admits the internet is not read"))
+            elif store in b.crowns:
                 sub.append(("FAIL", "GCP-PATH-04", store,
                             f"classified {_named(g, store)} is readable by anyone: {how}"))
             else:
@@ -1432,6 +1479,8 @@ def analyze(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
     # #7 public classified Cloud SQL (direct, authentication still stands)
     if not gapped("GCP-PATH-07"):
         sub = []
+        # A perimeter restricts the sqladmin API, not a TCP connection to the database's
+        # public address: the perimeter changes nothing here.
         for store, wide in sorted(b.public_sql.items()):
             if store in b.crowns:
                 sub.append(("FAIL", "GCP-PATH-07", store,

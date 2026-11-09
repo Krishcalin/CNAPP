@@ -27,8 +27,9 @@ from typing import Callable, Dict, List, Mapping, Tuple
 from engine import aws_checkdef as D
 from engine import aws_perm_ledger
 from engine import (gcp_checks_ai, gcp_checks_compute, gcp_checks_data, gcp_checks_gke,
-                    gcp_checks_iam, gcp_checks_logging, gcp_checks_network, gcp_checks_org,
-                    gcp_checks_serverless, gcp_checks_storage, gcp_checks_vuln, gcp_graph)
+                    gcp_checks_governance, gcp_checks_iam, gcp_checks_logging, gcp_checks_network,
+                    gcp_checks_org, gcp_checks_serverless, gcp_checks_storage, gcp_checks_vuln,
+                    gcp_graph)
 from engine.gcp_inventory import FAMILIES, AssetRecord, Snapshot, by_project, normalize
 
 RecordCheck = Callable[[AssetRecord], Tuple[str, str]]
@@ -41,7 +42,7 @@ PROJECT_CHECKS: Dict[str, Tuple[Tuple[str, ...], ProjectCheck]] = {}
 
 _MODULES = (gcp_checks_iam, gcp_checks_storage, gcp_checks_compute, gcp_checks_network,
             gcp_checks_data, gcp_checks_gke, gcp_checks_logging, gcp_checks_serverless,
-            gcp_checks_org, gcp_checks_ai, gcp_checks_vuln)
+            gcp_checks_org, gcp_checks_ai, gcp_checks_vuln, gcp_checks_governance)
 for _mod in _MODULES:
     _defs, _checks, _project = _mod.register()
     for _cid in _defs:

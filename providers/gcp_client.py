@@ -175,4 +175,118 @@ class AssetSource:
         raise ReadThrottled(str(last)[:200] if last else "retries exhausted")
 
 
-__all__ = ["AssetSource", "GcpClientError", "credential", "identity", "READ_SCOPE"]
+# ── the declared API reads beyond Cloud Asset Inventory (engine/gcp_reads) ───────────
+#: The Workspace directory read-only scope: an OAuth identifier the credential sends, not
+#: a host this module reaches (tests/test_zero_telemetry._SCOPE_IDENTIFIERS).
+DIRECTORY_SCOPE = "https://www.googleapis.com/auth/admin.directory.user.readonly"
+MAX_READ_PAGES = 200
+_RETRY_STATUS = {429, 500, 502, 503, 504}
+
+
+class ApiReadSource:
+    """``engine/gcp_reads.ReadSource`` over google-auth's authorized session: the GETs Cloud
+    Asset Inventory cannot answer (the effective organization policy, Access Approval
+    settings, the Workspace directory).
+
+    It sends ONLY the reads ``engine/gcp_reads.READS`` declares, with every parameter
+    matching the pattern declared for it, to the host the environment registers for the
+    read's role (``engine/cnapp_endpoints``; never a literal here). A next page is the
+    same URL with a token, on the same host. Errors are classified, never swallowed:
+    401/403 -> ``ReadDenied`` naming the permission, 429 and 5xx -> retried through the
+    token bucket then ``ReadThrottled``, 400/404 -> ``ReadUnavailable``."""
+
+    def __init__(self, cred, environment: str, *, reads=None, bucket: Optional[TokenBucket] = None,
+                 session=None):
+        from engine import gcp_reads
+        from google.auth.transport.requests import AuthorizedSession
+        self.env = _environment(environment)
+        self.environment = environment
+        self.reads = dict(reads if reads is not None else gcp_reads.READS)
+        self._validate = gcp_reads.validate_params
+        self._session = session if session is not None else AuthorizedSession(cred)
+        self._bucket = bucket or TokenBucket(*DEFAULT_BUCKET)
+
+    def host_for(self, read) -> str:
+        hosts = self.env.inventory if read.role == "inventory" else self.env.directory
+        for h in hosts:
+            if h.split(".", 1)[0] == read.host_prefix:
+                return h
+        raise GcpClientError(f"the {self.environment} environment registers no "
+                             f"{read.host_prefix} host for {read.role} reads; refusing")
+
+    def url(self, name: str, **params: str) -> str:
+        """The request URL, or GcpClientError when the read is not one that is declared."""
+        from urllib.parse import quote, urlencode
+        read = self.reads.get(name)
+        if read is None:
+            raise GcpClientError(f"{name!r} is not a declared read; refusing to send it")
+        problem = self._validate(read, params)
+        if problem:
+            raise GcpClientError(problem)
+        safe = {k: quote(str(v), safe="") for k, v in params.items()}
+        path = read.path.format(**safe)
+        query = {k: v.format(**safe) for k, v in read.query.items()}
+        host = self.host_for(read)
+        return f"https://{host}{path}" + (f"?{urlencode(query)}" if query else "")
+
+    def get(self, name: str, **params: str):
+        url = self.url(name, **params)
+        read = self.reads[name]
+        rows = []
+        token = None
+        for _ in range(MAX_READ_PAGES):
+            page_url = url + (("&" if "?" in url else "?") + f"pageToken={token}" if token else "")
+            body = self._fetch(page_url, read.permission)
+            if not read.listing:
+                return body if isinstance(body, dict) else {}
+            body = body if isinstance(body, dict) else {}
+            rows += [v for v in (body.get(read.items_key) or []) if isinstance(v, dict)]
+            token = body.get("nextPageToken")
+            if not token:
+                return rows
+        raise ReadUnavailable(f"still paging after {MAX_READ_PAGES} pages; the rest was not read")
+
+    def _fetch(self, url: str, permission: str):
+        last = None
+        for _ in range(RETRIES):
+            self._bucket.acquire()
+            resp = self._session.get(url, timeout=30)
+            status = int(getattr(resp, "status_code", 0) or 0)
+            if status in (401, 403):
+                raise ReadDenied(permission, _body_text(resp)[:200])
+            if status in (400, 404):
+                raise ReadUnavailable(_body_text(resp)[:200])
+            if status in _RETRY_STATUS:
+                last = f"HTTP {status}"
+                continue
+            if status >= 400:
+                raise ReadUnavailable(f"HTTP {status}: {_body_text(resp)[:160]}")
+            try:
+                return resp.json()
+            except ValueError:
+                raise ReadUnavailable("the answer was not JSON")
+        raise ReadThrottled(last or "retries exhausted")
+
+
+def _body_text(resp) -> str:
+    try:
+        return str(resp.text or "")
+    except Exception:            # noqa: BLE001 — a body that cannot be read is no reason to crash
+        return ""
+
+
+def workspace_source(cred, environment: str, subject: str, **kw) -> ApiReadSource:
+    """The Workspace directory read, opt-in per connection: a service-account key credential
+    with domain-wide delegation impersonating the admin ``subject``, under the read-only
+    directory scope. A credential that cannot delegate (federation) is refused."""
+    if not subject or not hasattr(cred, "with_subject"):
+        raise GcpClientError("the Workspace directory read needs a service-account key credential "
+                             "with domain-wide delegation and an admin subject to impersonate")
+    delegated = cred.with_subject(subject)
+    if hasattr(delegated, "with_scopes"):
+        delegated = delegated.with_scopes([DIRECTORY_SCOPE])
+    return ApiReadSource(delegated, environment, **kw)
+
+
+__all__ = ["ApiReadSource", "AssetSource", "DIRECTORY_SCOPE", "GcpClientError", "credential",
+           "identity", "READ_SCOPE", "workspace_source"]

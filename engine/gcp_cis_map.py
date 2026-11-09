@@ -55,9 +55,6 @@ BLOCKERS: Dict[str, str] = {
     "ACCESS_TRANSPARENCY_API": (
         "Access Transparency is an organization setting read only through its own API "
         "(not CAI); a direct read behind the GCP read allowlist, like the Azure ARM reads"),
-    "ACCESS_APPROVAL_API": (
-        "Access Approval settings are read only through accessapproval.googleapis.com, not "
-        "CAI; a direct read behind the GCP read allowlist"),
     "VPC_SC_ACCESS_POLICY": (
         "VPC Service Controls perimeters are the ACCESS_POLICY content type of Cloud Asset "
         "Inventory, which this slice does not collect yet (roadmap §6.2, exposure oracle)"),
@@ -106,8 +103,10 @@ RECOMMENDATIONS: Dict[str, _R] = {
     # ══ 1.1 Google organization resources ══════════════════════════════════════
     "1.1.1": ("Super-admin address is a shared mailbox, not one person's", L1, MANUAL,
               BLOCKED, (), "WORKSPACE_ADMIN_API"),
+    # Decided where the connection opts into the Workspace directory read (engine/gcp_reads):
+    # a super administrator who also holds a Cloud administrative role on the hierarchy.
     "1.1.2": ("Super-admin account is not used for Google Cloud administration", L1, MANUAL,
-              BLOCKED, (), "WORKSPACE_ADMIN_API"),
+              COVERED, ("GCP-GOV-03",), ""),
     "1.1.3": ("Folders structured by environment and sensitivity", L2, MANUAL, PROCESS, (),
               "how an organization arranges its folders is a design judgement; the "
               "hierarchy is read (snapshot ancestors) but no read can say it is right"),
@@ -120,8 +119,10 @@ RECOMMENDATIONS: Dict[str, _R] = {
     # ══ 1 Identity and Access Management ═══════════════════════════════════════
     "1.2": ("IAM members are corporate identities, not consumer accounts", L1, MANUAL,
             COVERED, ("GCP-IAM-04",), ""),
+    # Decided from the Workspace directory's isEnrolledIn2Sv per organizational unit, where
+    # the connection opts into that read; without it the check says what would make it run.
     "1.3": ("Multi-factor authentication enforced for every human account", L1, MANUAL,
-            BLOCKED, (), "WORKSPACE_ADMIN_API"),
+            COVERED, ("GCP-GOV-02",), ""),
     "1.4": ("Security-key enforcement for administrator accounts", L2, MANUAL, BLOCKED, (),
             "WORKSPACE_ADMIN_API"),
     "1.5": ("Service accounts carry only Google-managed keys", L1, AUTOMATED, COVERED,
@@ -181,7 +182,9 @@ RECOMMENDATIONS: Dict[str, _R] = {
              ("GCP-NET-12",), ""),
     "2.14": ("Cloud Asset Inventory API enabled", L1, AUTOMATED, COVERED, ("GCP-LOG-12",), ""),
     "2.15": ("Access Transparency enabled", L2, MANUAL, BLOCKED, (), "ACCESS_TRANSPARENCY_API"),
-    "2.16": ("Access Approval enabled", L2, MANUAL, BLOCKED, (), "ACCESS_APPROVAL_API"),
+    # Decided from the project's Access Approval settings, a declared read (engine/gcp_reads)
+    # under accessapproval.settings.get; a refused read is a WARN, never a pass.
+    "2.16": ("Access Approval enabled", L2, MANUAL, COVERED, ("GCP-GOV-01",), ""),
     "2.17": ("Request logging on HTTP(S) load balancer backends", L2, AUTOMATED,
             COVERED, ("GCP-NET-34",), ""),
     # ══ 3 Networking ═══════════════════════════════════════════════════════════

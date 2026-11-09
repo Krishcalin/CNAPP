@@ -307,6 +307,8 @@ _ISSUER_IDENTIFIERS = (
 #: cannot smuggle in a different path or host.
 _SCOPE_IDENTIFIERS = (
     "https://www.googleapis.com/auth/cloud-platform.read-only",   # providers/gcp_client.READ_SCOPE
+    # providers/gcp_client.DIRECTORY_SCOPE: the Workspace directory read, opt-in per connection
+    "https://www.googleapis.com/auth/admin.directory.user.readonly",
 )
 
 

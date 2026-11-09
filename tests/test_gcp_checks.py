@@ -209,10 +209,20 @@ def test_an_export_sink_inherited_from_the_organization_counts():
 
 
 def test_the_declarations_are_gcp_checks_with_cai_permissions_only():
+    """Every check reads through Cloud Asset Inventory, so the onboarding grant is
+    roles/cloudasset.viewer, with ONE declared exception: the reads of engine/gcp_reads
+    (the effective organization policy, Access Approval settings, the opt-in Workspace
+    directory), each a permission the declaration itself names. Nothing else may appear."""
+    from engine import gcp_reads
+    declared_reads = {r.permission for r in gcp_reads.READS.values()}
     for cid, d in C.DEFS.items():
         assert d.provider == "gcp" and cid.startswith("GCP-"), cid
         assert "gcloud " in d.remediation, cid
-        assert d.permissions and all(p.action.startswith("cloudasset.assets.list") for p in d.permissions), cid
+        assert d.permissions, cid
+        assert any(p.action.startswith("cloudasset.assets.list") for p in d.permissions), \
+            f"{cid}: every check reads at least one CAI listing"
+        assert all(p.action.startswith("cloudasset.assets.list") or p.action in declared_reads
+                   for p in d.permissions), f"{cid}: a permission outside CAI and the declared reads"
         assert set(d.compliance) >= set(D.FRAMEWORKS), cid
 
 

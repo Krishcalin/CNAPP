@@ -118,6 +118,10 @@ ASSET_SCHEMAS: Dict[str, Tuple[Candidate, ...]] = {
     "aiplatform.googleapis.com/NotebookRuntimeTemplate": (("aiplatform", "v1", "GoogleCloudAiplatformV1NotebookRuntimeTemplate"),),
     # VM Manager (OS Config v1): Google's per-instance CVE report.
     "osconfig.googleapis.com/VulnerabilityReport": (("osconfig", "v1", "VulnerabilityReport"),),
+    # VPC Service Controls (Access Context Manager v1), read as RESOURCE content.
+    "accesscontextmanager.googleapis.com/AccessPolicy": (("accesscontextmanager", "v1", "AccessPolicy"),),
+    "accesscontextmanager.googleapis.com/AccessLevel": (("accesscontextmanager", "v1", "AccessLevel"),),
+    "accesscontextmanager.googleapis.com/ServicePerimeter": (("accesscontextmanager", "v1", "ServicePerimeter"),),
 }
 
 #: The OS_INVENTORY content type is a google.cloud.osconfig.v1.Inventory on the instance.
@@ -130,6 +134,11 @@ OS_INVENTORY_SCHEMA: Candidate = ("osconfig", "v1", "Inventory")
 #: (api, version) -> the root schemas it must hold.
 EXTRA_DOCUMENTS: Dict[Tuple[str, str], Tuple[str, ...]] = {
     ("securitycenter", "v1"): ("Finding", "Resource"),
+    # The declared API reads of engine/gcp_reads: the effective organization policy, a
+    # project's Access Approval settings, and the Workspace directory's users.
+    ("orgpolicy", "v2"): ("GoogleCloudOrgpolicyV2Policy",),
+    ("accessapproval", "v1"): ("AccessApprovalSettings",),
+    ("admin", "directory_v1"): ("User", "Users"),
 }
 
 #: The IAM_POLICY content type is a google.iam.v1.Policy; the ORG_POLICY content type is

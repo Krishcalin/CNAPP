@@ -58,14 +58,14 @@ New in v5.0.0: 1.1.1, 1.1.2, 1.1.3, 1.1.4, 2.2, 3.8, 3.9, 6.6, 6.9. Nothing was 
 
 | Verdict | Recommendations |
 |---|---:|
-| covered | 75 |
+| covered | 78 |
 | narrowed | 6 |
-| blocked | 11 |
+| blocked | 8 |
 | process | 1 |
 | declined | 0 |
 | **total** | **93** |
 
-**81 of 93** are decided by a `GCP-` check that can FAIL on them; 6 of those are narrowed to the part a Cloud Asset Inventory read settles, and say what is left out. Every other recommendation says why it has no check: a blocked one names the capability it waits on, a process one is a human judgement.
+**84 of 93** are decided by a `GCP-` check that can FAIL on them; 6 of those are narrowed to the part a Cloud Asset Inventory read settles, and say what is left out. Every other recommendation says why it has no check: a blocked one names the capability it waits on, a process one is a human judgement.
 
 * **covered** — a named check decides it and can FAIL on it.
 * **narrowed** — a check decides a defensible subset and can FAIL; the note says what it leaves out.
@@ -75,9 +75,8 @@ New in v5.0.0: 1.1.1, 1.1.2, 1.1.3, 1.1.4, 2.2, 3.8, 3.9, 6.6, 6.9. Nothing was 
 
 ## What the blocked rows wait on
 
-* **WORKSPACE_ADMIN_API** (5): Cloud Identity / Google Workspace settings (super-admin accounts, 2-Step Verification and security-key enforcement, data sharing with Google Cloud) are not in Cloud Asset Inventory or any Google Cloud API; they need the Admin SDK Directory and Reports APIs, a separate consent and a separate egress host.
+* **WORKSPACE_ADMIN_API** (3): Cloud Identity / Google Workspace settings (super-admin accounts, 2-Step Verification and security-key enforcement, data sharing with Google Cloud) are not in Cloud Asset Inventory or any Google Cloud API; they need the Admin SDK Directory and Reports APIs, a separate consent and a separate egress host.
 * **ACCESS_TRANSPARENCY_API** (1): Access Transparency is an organization setting read only through its own API (not CAI); a direct read behind the GCP read allowlist, like the Azure ARM reads.
-* **ACCESS_APPROVAL_API** (1): Access Approval settings are read only through accessapproval.googleapis.com, not CAI; a direct read behind the GCP read allowlist.
 * **VPC_SC_ACCESS_POLICY** (1): VPC Service Controls perimeters are the ACCESS_POLICY content type of Cloud Asset Inventory, which this slice does not collect yet (roadmap §6.2, exposure oracle).
 * **SQL_DATA_PLANE** (1): a MySQL root user's password is database state, readable only by connecting to the instance, which is data access the charter routes to an opt-in role.
 * **DLP_CLASSIFICATION** (1): whether BigQuery data is classified is answered by Sensitive Data Protection profiles, the bought DSPM signal of roadmap §6.2.
@@ -90,7 +89,7 @@ New in v5.0.0: 1.1.1, 1.1.2, 1.1.3, 1.1.4, 2.2, 3.8, 3.9, 6.6, 6.9. Nothing was 
 | # | Level | Status | Verdict | Check | What OverWatch decides |
 |---|---|---|---|---|---|
 | 1.1.1 | 1 | Manual | blocked | — | Super-admin address is a shared mailbox, not one person's — waits on WORKSPACE_ADMIN_API |
-| 1.1.2 | 1 | Manual | blocked | — | Super-admin account is not used for Google Cloud administration — waits on WORKSPACE_ADMIN_API |
+| 1.1.2 | 1 | Manual | covered | `GCP-GOV-03` (HIGH) | Super-admin account is not used for Google Cloud administration |
 | 1.1.3 | 2 | Manual | process | — | Folders structured by environment and sensitivity — how an organization arranges its folders is a design judgement; the hierarchy is read (snapshot ancestors) but no read can say it is right |
 | 1.1.4 | 2 | Manual | narrowed | `GCP-ORG-01` (MEDIUM), `GCP-ORG-03` (MEDIUM), `GCP-ORG-05` (MEDIUM), `GCP-ORG-06` (MEDIUM), `GCP-ORG-07` (MEDIUM), `GCP-ORG-08` (MEDIUM), `GCP-ORG-09` (MEDIUM), `GCP-ORG-14` (MEDIUM) | Organization policies set centrally for the constraints that matter — decided for Google's secure-by-default constraints and the ones the other checks lean on; which further constraints count as central is the operator's |
 
@@ -99,7 +98,7 @@ New in v5.0.0: 1.1.1, 1.1.2, 1.1.3, 1.1.4, 2.2, 3.8, 3.9, 6.6, 6.9. Nothing was 
 | # | Level | Status | Verdict | Check | What OverWatch decides |
 |---|---|---|---|---|---|
 | 1.2 | 1 | Manual | covered | `GCP-IAM-04` (MEDIUM) | IAM members are corporate identities, not consumer accounts |
-| 1.3 | 1 | Manual | blocked | — | Multi-factor authentication enforced for every human account — waits on WORKSPACE_ADMIN_API |
+| 1.3 | 1 | Manual | covered | `GCP-GOV-02` (HIGH) | Multi-factor authentication enforced for every human account |
 | 1.4 | 2 | Manual | blocked | — | Security-key enforcement for administrator accounts — waits on WORKSPACE_ADMIN_API |
 | 1.5 | 1 | Automated | covered | `GCP-IAM-07` (MEDIUM) | Service accounts carry only Google-managed keys |
 | 1.6 | 1 | Automated | covered | `GCP-IAM-02` (HIGH) | No service account holds an administrative role |
@@ -135,7 +134,7 @@ New in v5.0.0: 1.1.1, 1.1.2, 1.1.3, 1.1.4, 2.2, 3.8, 3.9, 6.6, 6.9. Nothing was 
 | 2.13 | 1 | Automated | covered | `GCP-NET-12` (LOW) | Cloud DNS query logging on every VPC network |
 | 2.14 | 1 | Automated | covered | `GCP-LOG-12` (LOW) | Cloud Asset Inventory API enabled |
 | 2.15 | 2 | Manual | blocked | — | Access Transparency enabled — waits on ACCESS_TRANSPARENCY_API |
-| 2.16 | 2 | Manual | blocked | — | Access Approval enabled — waits on ACCESS_APPROVAL_API |
+| 2.16 | 2 | Manual | covered | `GCP-GOV-01` (MEDIUM) | Access Approval enabled |
 | 2.17 | 2 | Automated | covered | `GCP-NET-34` (LOW) | Request logging on HTTP(S) load balancer backends |
 
 ### 3 — Networking (12)

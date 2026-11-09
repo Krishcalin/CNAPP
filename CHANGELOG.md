@@ -6,6 +6,40 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added — GCP reads beyond Cloud Asset Inventory (Phase 2, slice 6)
+
+Three facts the checks need are not set anywhere a listing shows. Each is now one
+declared GET, enforced by the provider, recorded on the snapshot, and honest about not
+having run.
+
+- **`engine/gcp_reads.py`** (pure) — `READS` declares the effective organization policy
+  (`orgpolicy.policy.get`), a project's Access Approval settings
+  (`accessapproval.settings.get`) and the Workspace directory's users (the read-only
+  directory scope, opt-in per connection). `providers/gcp_client.ApiReadSource` sends only
+  a declared read whose parameters match their patterns, to the host the environment
+  registers for the read's role; errors are classified, never swallowed. Rows land on
+  `Snapshot.reads` (item or gap per target); a read that answered for nothing is a gap the
+  coverage ledger carries with its permission; a partial read says how many it missed.
+- **The effective policy settles "not established"**: `gcp_checks_org.set_verdict` walks the
+  set policies and, where nothing decides, the recorded `getEffectivePolicy` answer is
+  judged by `effective_verdict` through the module's own v1 rules (a spec with no rule is
+  the default; a conditioned rule decides nothing). Only the undecided targets are read.
+- **`engine/gcp_checks_governance.py`** — `GCP-GOV-01` Access Approval enrolled (CIS 2.16),
+  `GCP-GOV-02` 2-step verification per organizational unit (CIS 1.3), `GCP-GOV-03` a super
+  administrator who also administers Google Cloud (CIS 1.1.2); `GCP-VPCSC-01` a classified
+  store in no enforced perimeter restricting its service, `GCP-VPCSC-02` a dry-run-only
+  perimeter. 373 GCP checks; CIS 5.0.0 now 84 by a check, 8 blocked.
+- **VPC Service Controls on the graph**: an enforced perimeter restricting a store's service
+  conditions an outside identity's read and turns a public bucket or dataset inside it
+  into a `GCP-PATH-04` WARN (ingress rules are not read); a Cloud SQL public address is
+  untouched, because a perimeter restricts the API, not a TCP connection to the database.
+- New families `access_policies`, `access_levels`, `service_perimeters`; hosts
+  `orgpolicy.googleapis.com`, `accessapproval.googleapis.com` and (opt-in)
+  `admin.googleapis.com` in `cnapp_endpoints` and NETWORK.md; the Workspace read-only
+  scope exempted as an identifier in the telemetry guard. The CAI-only invariant became
+  "at least one CAI listing, and nothing but declared reads besides".
+- **AWS output:** the goldens moved in `crosswalk_version` only (the CIS-GCP counts).
+
 ### Added — GCP Security Command Center detections (Phase 2, slice 5)
 
 The first bought signal for GCP, as the CDR-lite pattern on the GCP access graph.
