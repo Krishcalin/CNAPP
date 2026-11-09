@@ -145,6 +145,28 @@ KINDS: Dict[str, KindInfo] = dict([
     _k("GceInstance", "gcp", "Compute", exploit_capable=True, remediation=(
         "Patch the exploitable CVE to its fixed version (gcloud compute os-config "
         "patch-jobs execute ...) or isolate the instance to break every path through it.")),
+    # gcp (Phase 2, GCP slice 4: the access graph, engine/gcp_graph.py)
+    _k("GcpServiceAccount", "gcp", "Identity", remediation=(
+        "Remove this service account's privileged role, or scope it to what its workload "
+        "manages (gcloud projects remove-iam-policy-binding ...).")),
+    _k("GcpWorkloadIdentityProvider", "gcp", "Entry", choke_eligible=False),
+    _k("GcpAnyUser", "gcp", "Entry", choke_eligible=False),
+    _k("CloudRunService", "gcp", "Function", remediation=(
+        "Require authentication on the service (remove the allUsers invoker binding) or run "
+        "it as a least-privilege service account (gcloud run services update ...).")),
+    _k("CloudFunction", "gcp", "Function", remediation=(
+        "Require authentication on the function or run it as a least-privilege service "
+        "account (gcloud functions deploy ... --no-allow-unauthenticated).")),
+    _k("GkeCluster", "gcp", "Compute", remediation=(
+        "Restrict the control plane to authorized networks or a private endpoint, and run node "
+        "pools as a minimal service account (gcloud container clusters update ...).")),
+    # Classified data terminals: direct public terminals when anyone can read them (a public
+    # bucket, a public dataset, a Cloud SQL address open to the internet).
+    _k("GcsBucket", "gcp", "DataStore", object_store=True, label="GCS",
+       public_crown_capable=True, choke_eligible=False),
+    _k("BigQueryDataset", "gcp", "DataStore", public_crown_capable=True, choke_eligible=False),
+    _k("CloudSqlInstance", "gcp", "DataStore", public_crown_capable=True, choke_eligible=False),
+    _k("GcpSecret", "gcp", "Secret"),
     # kubernetes (Phase 1, Kubernetes slice 3: the KIEM identity graph, engine/k8s_kiem.py)
     _k("KubePod", "kubernetes", "Pod"), _k("KubeServiceAccount", "kubernetes", "Identity"),
     _k("KubeUser", "kubernetes", "Identity"), _k("KubeGroup", "kubernetes", "Identity"),

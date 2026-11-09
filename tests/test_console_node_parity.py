@@ -80,6 +80,10 @@ KNOWN_KINDS = frozenset({
     "EntraServicePrincipal", "EntraUser",
     # GCP (Phase 2, GCP slice 3): a Compute Engine instance carrying its VM Manager CVEs.
     "GceInstance",
+    # GCP (Phase 2, GCP slice 4): the access graph engine/gcp_graph.py draws.
+    "GcpServiceAccount", "GcpWorkloadIdentityProvider", "GcpAnyUser",
+    "CloudRunService", "CloudFunction", "GkeCluster",
+    "GcsBucket", "BigQueryDataset", "CloudSqlInstance", "GcpSecret",
 })
 
 

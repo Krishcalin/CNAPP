@@ -180,6 +180,10 @@ FAMILIES: Dict[str, Family] = {f.name: f for f in (
          "osconfig.googleapis.com/VulnerabilityReport"),
     _fam("instance_os_inventory", "VM Manager OS inventories", "compute.googleapis.com/Instance",
          content_type=OS_INVENTORY),
+    # Workload identity federation providers (engine/gcp_graph, path #5): a provider that
+    # trusts a shared public issuer with no attribute condition is an entry of its own.
+    _fam("wif_providers", "workload identity pool providers",
+         "iam.googleapis.com/WorkloadIdentityPoolProvider"),
 )}
 
 

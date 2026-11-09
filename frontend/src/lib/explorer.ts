@@ -41,12 +41,14 @@ export interface Layout {
 // fall to the right in code-point order, so a new node kind never breaks the layout.
 const BAND_ORDER = [
   'InternetSource', 'ObservedCidr', 'AnyPrincipal', 'FederatedPrincipal',
+  'GcpWorkloadIdentityProvider', 'GcpAnyUser',
   'LoadBalancer', 'ApiGateway', 'CloudFrontDistribution', 'DanglingDNSRecord',
   'AzureLoadBalancer', 'AzureApplicationGateway',
-  'EC2Instance', 'GceInstance', 'LambdaFunction', 'ECSFargateTask', 'ECSTaskDefinition', 'KubePod',
+  'EC2Instance', 'GceInstance', 'LambdaFunction', 'CloudRunService', 'CloudFunction',
+  'ECSFargateTask', 'ECSTaskDefinition', 'KubePod', 'GkeCluster',
   'ECRImage', 'ECRRepository', 'SageMakerNotebook', 'BedrockAgent',
   'InstanceProfile', 'KubeServiceAccount', 'KubeUser', 'KubeGroup', 'ServicePrincipal',
-  'IAMUser', 'IAMRole', 'IAMPrincipal', 'EntraUser', 'EntraServicePrincipal',
+  'IAMUser', 'IAMRole', 'IAMPrincipal', 'GcpServiceAccount', 'EntraUser', 'EntraServicePrincipal',
   'Vulnerability', 'CodeWeakness', 'ThreatFinding', 'CdrDetection', 'ToxicFlow',
   'AdminCapability', 'KubeAdminCapability',
   'KMSKey', 'SecretsManagerSecret', 'Secret',
@@ -54,6 +56,7 @@ const BAND_ORDER = [
   'OpenSearchDomain', 'EFSFileSystem', 'FSxFileSystem', 'MemoryDBCluster',
   'KinesisStream', 'TimestreamTable', 'SageMakerDomain',
   'AzureStorageAccount', 'AzureKeyVault', 'AzureBlobContainer',
+  'GcsBucket', 'BigQueryDataset', 'CloudSqlInstance', 'GcpSecret',
 ]
 const bandRank = (kind: string): [number, string] => {
   const i = BAND_ORDER.indexOf(kind)

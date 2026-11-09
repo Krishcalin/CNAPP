@@ -45,6 +45,7 @@ ASSET_SCHEMAS: Dict[str, Tuple[Candidate, ...]] = {
     "iam.googleapis.com/ServiceAccount": (("iam", "v1", "ServiceAccount"),),
     "iam.googleapis.com/ServiceAccountKey": (("iam", "v1", "ServiceAccountKey"),),
     "iam.googleapis.com/Role": (("iam", "v1", "Role"),),
+    "iam.googleapis.com/WorkloadIdentityPoolProvider": (("iam", "v1", "WorkloadIdentityPoolProvider"),),
     "apikeys.googleapis.com/Key": (("apikeys", "v2", "V2Key"),),
     "essentialcontacts.googleapis.com/Contact": (("essentialcontacts", "v1", "GoogleCloudEssentialcontactsV1Contact"),),
     "serviceusage.googleapis.com/Service": (("serviceusage", "v1", "GoogleApiServiceusageV1Service"),),

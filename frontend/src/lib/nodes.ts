@@ -57,6 +57,17 @@ const META: Record<string, NodeMeta> = {
   NetworkInterface: { icon: Waypoints, label: 'Network interface', tone: 'var(--ink2)' },
   // GCP (Phase 2, GCP slice 3: VM Manager vulnerabilities on Compute Engine)
   GceInstance: { icon: Server, label: 'Compute Engine instance', tone: 'var(--info)' },
+  // GCP (Phase 2, GCP slice 4: the access graph)
+  GcpServiceAccount: { icon: IdCard, label: 'Service account', tone: 'var(--accent)' },
+  GcpWorkloadIdentityProvider: { icon: Fingerprint, label: 'Workload identity provider', tone: 'var(--ink2)' },
+  GcpAnyUser: { icon: Users, label: 'Anyone (allUsers)', tone: 'var(--crit)' },
+  CloudRunService: { icon: Zap, label: 'Cloud Run service', tone: 'var(--info)' },
+  CloudFunction: { icon: Zap, label: 'Cloud Function', tone: 'var(--info)' },
+  GkeCluster: { icon: Boxes, label: 'GKE cluster', tone: 'var(--info)' },
+  GcsBucket: { icon: Archive, label: 'Cloud Storage bucket', tone: 'var(--warn)' },
+  BigQueryDataset: { icon: Table2, label: 'BigQuery dataset', tone: 'var(--warn)' },
+  CloudSqlInstance: { icon: Database, label: 'Cloud SQL instance', tone: 'var(--warn)' },
+  GcpSecret: { icon: FileKey, label: 'Secret Manager secret', tone: 'var(--warn)' },
   // Azure (Phase 1, Azure slice 5)
   AzureVM: { icon: Server, label: 'Azure VM', tone: 'var(--info)' },
   AzureNetworkInterface: { icon: Waypoints, label: 'Azure network interface', tone: 'var(--ink2)' },

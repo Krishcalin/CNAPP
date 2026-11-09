@@ -1,0 +1,1479 @@
+"""The GCP access graph and the toxic paths (docs/MULTICLOUD_ROADMAP.md §6.2, Phase 2).
+
+Built the way the Azure one was (engine/azure_graph.py), on the three shared engines:
+exposure on ``cnapp_exposure`` (every gate must be open; an unreadable gate is undetermined,
+never closed-as-clean), access on ``cnapp_access`` (only a provable denial drops an edge, a
+condition downgrades it, an unreadable layer never drops), paths on ``cnapp_correlate`` with
+the GCP vocabulary from ``cnapp_kinds``. It extends the vulnerability graph of
+``gcp_checks_vuln`` (``GceInstance`` + ``HAS_VULN``), so a CVE on an exposed instance scores
+the path exactly as an Inspector finding scores an AWS one.
+
+What is drawn
+-------------
+* ``internet -EXPOSED_TO->`` a Compute Engine instance whose external address is admitted by
+  the firewall (hierarchical policies org -> folder -> network first, then VPC rules, lowest
+  priority number first, deny winning a tie, implied deny at the end), a Cloud Run service
+  or Cloud Function with a public invoker and open ingress, a GKE cluster whose control
+  plane is public with no authorized networks, a public bucket or BigQuery dataset, a Cloud
+  SQL instance with a public address and an internet-covering authorized network.
+* a workload ``-HAS_ROLE->`` its service account (conditioned when the instance's access
+  scopes leave out cloud-platform: the scopes are a ceiling, never a drop; always conditioned
+  from a GKE cluster, because reaching a node's identity needs a workload compromise first).
+* a service account ``-CAN_PRIVESC_TO->`` a project's admin terminal when a role it holds at
+  the project or an ancestor can rewrite the project's IAM (owner, the IAM-admin roles, a
+  custom role with ``resourcemanager.*.setIamPolicy``; ``iam.roles.update`` and
+  ``orgpolicy.policy.set`` conditioned), ``-CAN_ASSUME->`` another service account it can
+  impersonate (token creator, key creation unless the key-creation constraint is enforced,
+  act-as paired with a deploy permission, the Cloud Build and Deployment Manager defaults),
+  and ``-CAN_READ_DATA->`` a classified store (buckets, datasets, secrets, Cloud SQL) it can
+  read. Capabilities come from ``includedPermissions`` for custom roles and from a vendored
+  table for the predefined roles; a predefined role the table does not know is UNDETERMINED
+  and the path through it is a WARN, never a PASS and never an invented FAIL.
+* a workload identity federation provider that admits any token from a shared public
+  issuer (no ``attributeCondition``) is an entry of its own, ``-CAN_ASSUME->`` the service
+  accounts whose IAM binds its pool.
+* ``allUsers`` / ``allAuthenticatedUsers`` holding a role on the hierarchy is an entry of its
+  own (``GcpAnyUser``), reached from the internet.
+
+Classification is the shared label vocabulary (``aws_deepplane.is_crown_jewel_by_tags``),
+read off the store's labels. IAM deny policies are not read yet: every access decision
+carries that layer as UNREADABLE, and the path message says so.
+
+Pure: no SDK, no I/O.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Callable, Dict, FrozenSet, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
+
+from engine import aws_checkdef as D
+from engine import aws_deepplane
+from engine import cnapp_access as A
+from engine import cnapp_correlate as C
+from engine import cnapp_exposure as X
+from engine import gcp_common as G
+from engine.aws_graph import SecurityGraph
+from engine.gcp_inventory import FAMILIES, AssetRecord, Snapshot
+
+SECTION = "GCP-PATHS"
+VOCAB = C.vocabulary(("gcp",))
+
+# ── node kinds (engine/cnapp_kinds) ──────────────────────────────────────────────────
+K_INSTANCE = "GceInstance"
+K_SA = "GcpServiceAccount"
+K_WIF = "GcpWorkloadIdentityProvider"
+K_ANYONE = "GcpAnyUser"
+K_BUCKET = "GcsBucket"
+K_DATASET = "BigQueryDataset"
+K_SQL = "CloudSqlInstance"
+K_SECRET = "GcpSecret"
+K_RUN = "CloudRunService"
+K_FUNCTION = "CloudFunction"
+K_GKE = "GkeCluster"
+_WORKLOAD_KINDS = (K_INSTANCE, K_RUN, K_FUNCTION, K_GKE)
+_STORE_KINDS = (K_BUCKET, K_DATASET, K_SQL, K_SECRET)
+
+INTERNET = "internet"
+
+
+def sa_node(email: str) -> str:
+    return f"ow:gcp:sa:{str(email or '').lower()}"
+
+
+def admin_node(project: str) -> str:
+    return f"ow:gcp:admin:gcp.project.{project}"
+
+
+ANYONE = "ow:gcp:anyone"
+
+# ── check declarations ───────────────────────────────────────────────────────────────
+_PATHS = {"PCI-DSS": "1.3.1", "HIPAA": "164.312(a)(1)", "SOC2": "CC6.6", "NIST": "SC-7"}
+_DATA = {"PCI-DSS": "7.2.1", "HIPAA": "164.312(a)(1)", "SOC2": "CC6.1", "NIST": "AC-6"}
+_PUBLIC = {"PCI-DSS": "1.3.1", "HIPAA": "164.312(a)(1)", "SOC2": "CC6.1", "NIST": "AC-3"}
+_IDENTITY = {"PCI-DSS": "7.1.2", "HIPAA": "164.312(a)(1)", "SOC2": "CC6.3", "NIST": "AC-6"}
+
+_IAM = ("resource_manager_iam", "service_account_iam", "custom_roles", "service_accounts",
+        "org_policies", "projects")
+_VM = ("instances", "firewalls", "firewall_policies")
+_SERVERLESS = ("run_services", "run_service_iam", "functions", "function_iam")
+_STORES = ("buckets", "bucket_iam", "bq_datasets", "sql_instances", "secrets", "secret_iam")
+
+#: check -> the families whose gap makes it NOT EVALUATED
+INPUTS: Dict[str, Tuple[str, ...]] = {
+    "GCP-PATH-01": _VM + _IAM,
+    "GCP-PATH-02": _VM + _SERVERLESS + ("gke_clusters",) + _IAM + _STORES,
+    "GCP-PATH-03": _SERVERLESS + _IAM,
+    "GCP-PATH-04": ("buckets", "bucket_iam", "bq_datasets", "projects"),
+    "GCP-PATH-05": ("wif_providers",) + _IAM,
+    "GCP-PATH-06": ("gke_clusters",) + _IAM,
+    "GCP-PATH-07": ("sql_instances", "projects"),
+    "GCP-PATH-08": ("resource_manager_iam", "projects"),
+}
+
+
+def _perms(check: str, what: str) -> Tuple[D.Perm, ...]:
+    actions = sorted({FAMILIES[f].action for f in INPUTS[check]})
+    return tuple(D.Perm(a, f"{what}: the path is read through Cloud Asset Inventory and this "
+                           f"permission lists part of it; refused, the check is NOT EVALUATED, "
+                           f"never passed", provider="gcp") for a in actions)
+
+
+_DENY_NOTE = "IAM deny policies are not read yet"
+
+DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
+    D.CheckDef(
+        id="GCP-PATH-01", section=SECTION, severity="CRITICAL", compliance=_PATHS,
+        remediation="gcloud projects remove-iam-policy-binding <PROJECT> "
+                    "--member=serviceAccount:<SA> --role=<ROLE>",
+        risk="A Compute Engine instance reachable from the internet runs as a service account "
+             "that can make itself an administrator of a project: it holds owner, an IAM-admin "
+             "role or a custom role that can set the project's IAM policy, at the project or an "
+             "ancestor, or it can impersonate an account that does. Code execution on the "
+             "instance (an exploitable CVE, an application flaw, a stolen session) reads a token "
+             "from the metadata server, and that token is the project. This is the toxic "
+             "combination Wiz, Orca and Google's own threat reports name as the most common "
+             "route from one host to a whole project.",
+        impact="Compromise of the instance is compromise of the project.",
+        steps=("Remove the external address or narrow the firewall to the sources that need "
+               "the instance (gcloud compute instances delete-access-config ...).",
+               "Run the instance as a dedicated service account with only the roles its "
+               "workload needs; never a basic role (gcloud compute instances "
+               "set-service-account ... --scopes=...).",
+               "Leave the admin role to break-glass identities with no attached workload."),
+        permissions=_perms("GCP-PATH-01", "decide the internet-to-admin path"), provider="gcp"),
+    D.CheckDef(
+        id="GCP-PATH-02", section=SECTION, severity="HIGH", compliance=_DATA,
+        remediation="gcloud projects remove-iam-policy-binding <PROJECT> "
+                    "--member=serviceAccount:<SA> --role=roles/storage.objectViewer",
+        risk="A workload reachable from the internet (an exposed instance, a public Cloud Run "
+             "service or function, a cluster with a public control plane) runs as a service "
+             "account that can read a data store labelled as classified: a bucket, a BigQuery "
+             "dataset, a secret or a Cloud SQL instance. One flaw in the workload is one hop "
+             "from the data the labels say matters most, and the read leaves no trace the "
+             "workload's own logs would show. The classification is the operator's own "
+             "label vocabulary, never a guess from a name.",
+        impact="Exfiltration of classified data through a reachable workload.",
+        steps=("Scope the service account to the objects, datasets and secrets its workload "
+               "needs, never a project-wide reader role.",
+               "Where the workload does not need the internet, remove its exposure first; the "
+               "data path closes with it.",
+               "Keep the classification labels current: an unlabelled store is not watched."),
+        permissions=_perms("GCP-PATH-02", "decide the internet-to-classified-data path"),
+        provider="gcp"),
+    D.CheckDef(
+        id="GCP-PATH-03", section=SECTION, severity="CRITICAL", compliance=_PATHS,
+        remediation="gcloud run services remove-iam-policy-binding <SERVICE> --region=<REGION> "
+                    "--member=allUsers --role=roles/run.invoker",
+        risk="A Cloud Run service or Cloud Function that anyone may invoke (allUsers or "
+             "allAuthenticatedUsers holds the invoker role and ingress admits the internet) runs "
+             "as a service account that can make itself an administrator of a project, or "
+             "impersonate one that can. Serverless code is reached on every request; a request "
+             "that finds an injection, a deserialisation or an SSRF flaw holds the runtime "
+             "account's token, and with it the project. Google's Threat Horizons reports show "
+             "public serverless URLs abused at scale.",
+        impact="Compromise of the project through an unauthenticated request.",
+        steps=("Require authentication: remove the public invoker binding and put Identity-Aware "
+               "Proxy or an API gateway in front where the public must reach it.",
+               "Run the service as a dedicated account with least privilege, never the default "
+               "compute account (gcloud run services update <SERVICE> "
+               "--service-account=<SA>).",
+               "Set ingress to internal or internal-and-cloud-load-balancing where a load "
+               "balancer with Cloud Armor fronts it."),
+        permissions=_perms("GCP-PATH-03", "decide the public-serverless-to-admin path"),
+        provider="gcp"),
+    D.CheckDef(
+        id="GCP-PATH-04", section=SECTION, severity="CRITICAL", compliance=_PUBLIC,
+        remediation="gcloud storage buckets update gs://<BUCKET> --public-access-prevention",
+        risk="A Cloud Storage bucket or a BigQuery dataset that anyone on the internet can read "
+             "carries a label that classifies its data as sensitive. There is no path to "
+             "enumerate: the data is the first hop. Public buckets are found by scanners "
+             "within hours of appearing, and the label is the operator's own statement that "
+             "this one should never have been. Public access prevention on the bucket or the "
+             "project closes it regardless of any binding.",
+        impact="Classified data readable by anyone, without authentication.",
+        steps=("Remove the allUsers / allAuthenticatedUsers bindings and ACL entries, and enforce "
+               "public access prevention: gcloud storage buckets update gs://<BUCKET> "
+               "--public-access-prevention.",
+               "For a dataset, remove the allAuthenticatedUsers / allUsers access entries: "
+               "bq update --source <ACL_FILE> <PROJECT>:<DATASET>.",
+               "Enforce storage.publicAccessPrevention at the organization so no bucket can be "
+               "made public again."),
+        permissions=_perms("GCP-PATH-04", "decide the public classified store"), provider="gcp"),
+    D.CheckDef(
+        id="GCP-PATH-05", section=SECTION, severity="CRITICAL", compliance=_IDENTITY,
+        remediation="gcloud iam workload-identity-pools providers update-oidc <PROVIDER> "
+                    "--workload-identity-pool=<POOL> --location=global "
+                    "--attribute-condition=\"assertion.repository_owner=='<ORG>'\"",
+        risk="A workload identity federation provider trusts a shared public issuer (GitHub, "
+             "GitLab, Bitbucket, Terraform Cloud) with no attribute condition, and a service "
+             "account's IAM binds the whole pool. Any workflow in any repository on that issuer "
+             "can mint a token the provider accepts, exchange it for the service account, and "
+             "hold whatever the account holds: here, a role that makes it an administrator of a "
+             "project. This is the keyless path to the project, and it needs no credential "
+             "to leak.",
+        impact="Any tenant of the shared issuer can become the project's administrator.",
+        steps=("Add an attribute condition that pins the issuer's tenant: "
+               "assertion.repository_owner=='<ORG>' (GitHub), assertion.namespace_path "
+               "(GitLab).",
+               "Bind the service account to a specific principal or attribute "
+               "(principalSet://.../attribute.repository/<ORG>/<REPO>), never the whole pool.",
+               "Scope the service account the workflow deploys with; a deploy identity that is "
+               "owner is the finding's second half."),
+        permissions=_perms("GCP-PATH-05", "decide the federated-identity-to-admin path"),
+        provider="gcp"),
+    D.CheckDef(
+        id="GCP-PATH-06", section=SECTION, severity="HIGH", compliance=_PATHS,
+        remediation="gcloud container clusters update <CLUSTER> --location=<LOCATION> "
+                    "--enable-master-authorized-networks --master-authorized-networks=<CIDRS>",
+        risk="A GKE cluster's control plane is reachable from the internet with no authorized "
+             "networks, and its node pools run as a service account that can make itself an "
+             "administrator of a project, or impersonate one that can. A workload compromise "
+             "in the cluster reads the node's token from the metadata server unless the GKE "
+             "metadata server shields it, and the token is the project. The path carries a "
+             "condition (a workload in the cluster must be reached first), and it is reported "
+             "as such, never as a direct hop.",
+        impact="A cluster workload compromise becomes project compromise.",
+        steps=("Restrict the control plane: private endpoint, or authorized networks limited to "
+               "the operators' addresses.",
+               "Run node pools as a dedicated minimal service account and enable Workload "
+               "Identity with the GKE metadata server on every pool.",
+               "Never bind owner or an IAM-admin role to a node service account."),
+        permissions=_perms("GCP-PATH-06", "decide the public-cluster-to-admin path"),
+        provider="gcp"),
+    D.CheckDef(
+        id="GCP-PATH-07", section=SECTION, severity="HIGH", compliance=_PUBLIC,
+        remediation="gcloud sql instances patch <INSTANCE> --clear-authorized-networks "
+                    "--no-assign-ip",
+        risk="A Cloud SQL instance labelled as classified has a public address and an "
+             "authorized network that admits the whole internet. Authentication still stands "
+             "between the internet and the rows, so this is a network-reachable data terminal, "
+             "not an open one; it is reported for what it is. Every database on the public "
+             "internet is scanned and brute-forced continuously, and Cloud SQL's public address "
+             "with 0.0.0.0/0 is the configuration CIS 6.5 exists to forbid.",
+        impact="Classified data one credential away from the whole internet.",
+        steps=("Remove the internet-covering authorized network and, where possible, the "
+               "public address: gcloud sql instances patch <INSTANCE> "
+               "--clear-authorized-networks --no-assign-ip.",
+               "Reach the instance through private IP, the Cloud SQL Auth Proxy or Private "
+               "Service Connect, with IAM database authentication."),
+        permissions=_perms("GCP-PATH-07", "decide the public classified database"), provider="gcp"),
+    D.CheckDef(
+        id="GCP-PATH-08", section=SECTION, severity="CRITICAL", compliance=_IDENTITY,
+        remediation="gcloud projects remove-iam-policy-binding <PROJECT> --member=allUsers "
+                    "--role=<ROLE>",
+        risk="allUsers or allAuthenticatedUsers holds a role on a project, a folder or the "
+             "organization. allUsers is anyone on the internet; allAuthenticatedUsers is anyone "
+             "with a Google account, which is anyone. Whatever the role grants is granted to "
+             "the world: a reader role reads every store the role covers, a writer changes "
+             "them, an admin or owner role is the project. There is no path to trace because "
+             "the first hop is already inside.",
+        impact="A role granted to the world at the hierarchy level.",
+        steps=("Remove the binding: gcloud projects remove-iam-policy-binding <PROJECT> "
+               "--member=allUsers --role=<ROLE> (and for folders / the organization).",
+               "Enforce iam.allowedPolicyMemberDomains so public members can never be bound "
+               "again."),
+        permissions=_perms("GCP-PATH-08", "decide the public hierarchy binding"), provider="gcp"),
+)}
+
+
+# ── capabilities ─────────────────────────────────────────────────────────────────────
+ADMIN, ROLE_EDIT, ORGPOLICY = "admin", "role_edit", "orgpolicy"
+IMPERSONATE, KEY, ACT_AS, DEPLOY, BUILD, DM = "impersonate", "key", "act_as", "deploy", "build", "dm"
+READ_OBJECTS, READ_BQ, READ_SECRET, READ_SQL = "read_objects", "read_bq", "read_secret", "read_sql"
+_READS = {K_BUCKET: READ_OBJECTS, K_DATASET: READ_BQ, K_SECRET: READ_SECRET, K_SQL: READ_SQL}
+
+#: permission -> capability, for custom roles (includedPermissions) and the IAM module's
+#: ESCALATING_PERMISSIONS vocabulary.
+PERMISSION_CAPS: Dict[str, str] = {
+    "resourcemanager.projects.setIamPolicy": ADMIN, "resourcemanager.folders.setIamPolicy": ADMIN,
+    "resourcemanager.organizations.setIamPolicy": ADMIN,
+    "iam.roles.update": ROLE_EDIT, "orgpolicy.policy.set": ORGPOLICY,
+    "iam.serviceAccounts.getAccessToken": IMPERSONATE, "iam.serviceAccounts.signBlob": IMPERSONATE,
+    "iam.serviceAccounts.signJwt": IMPERSONATE, "iam.serviceAccounts.implicitDelegation": IMPERSONATE,
+    "iam.serviceAccounts.setIamPolicy": IMPERSONATE,
+    "iam.serviceAccountKeys.create": KEY, "iam.serviceAccounts.actAs": ACT_AS,
+    "compute.instances.create": DEPLOY, "compute.instances.setServiceAccount": DEPLOY,
+    "cloudfunctions.functions.create": DEPLOY, "cloudfunctions.functions.update": DEPLOY,
+    "run.services.create": DEPLOY, "run.services.update": DEPLOY, "cloudscheduler.jobs.create": DEPLOY,
+    "dataflow.jobs.create": DEPLOY, "dataproc.clusters.create": DEPLOY,
+    "composer.environments.create": DEPLOY,
+    "cloudbuild.builds.create": BUILD, "deploymentmanager.deployments.create": DM,
+    "storage.objects.get": READ_OBJECTS, "bigquery.tables.getData": READ_BQ,
+    "secretmanager.versions.access": READ_SECRET, "cloudsql.instances.connect": READ_SQL,
+}
+
+_ALL_CAPS = frozenset({ADMIN, IMPERSONATE, KEY, ACT_AS, DEPLOY, BUILD, DM, READ_OBJECTS, READ_BQ,
+                       READ_SECRET, READ_SQL})
+_NONE: FrozenSet[str] = frozenset()
+
+#: The predefined roles decided here. A predefined role absent from this table is
+#: UNDETERMINED: the path through it is a WARN that names the role, never a PASS.
+PREDEFINED_CAPS: Dict[str, FrozenSet[str]] = {
+    "roles/owner": _ALL_CAPS,
+    # editor: keys, act-as, every deploy and every read; it cannot set the project's IAM
+    "roles/editor": frozenset({KEY, ACT_AS, DEPLOY, BUILD, DM, READ_OBJECTS, READ_BQ, READ_SECRET,
+                               READ_SQL}),
+    "roles/viewer": frozenset({READ_OBJECTS, READ_BQ}),
+    "roles/browser": _NONE,
+    "roles/iam.securityAdmin": frozenset({ADMIN}),
+    "roles/resourcemanager.projectIamAdmin": frozenset({ADMIN}),
+    "roles/resourcemanager.folderAdmin": frozenset({ADMIN}),
+    "roles/resourcemanager.folderIamAdmin": frozenset({ADMIN}),
+    "roles/resourcemanager.organizationAdmin": frozenset({ADMIN}),
+    "roles/iam.roleAdmin": frozenset({ROLE_EDIT}),
+    "roles/iam.organizationRoleAdmin": frozenset({ROLE_EDIT}),
+    "roles/orgpolicy.policyAdmin": frozenset({ORGPOLICY}),
+    "roles/iam.serviceAccountTokenCreator": frozenset({IMPERSONATE}),
+    "roles/iam.workloadIdentityUser": frozenset({IMPERSONATE}),
+    "roles/iam.serviceAccountAdmin": frozenset({IMPERSONATE}),
+    "roles/iam.serviceAccountKeyAdmin": frozenset({KEY}),
+    "roles/iam.serviceAccountUser": frozenset({ACT_AS}),
+    "roles/iam.serviceAccountOpenIdTokenCreator": _NONE,     # an id token, not an API token
+    "roles/iam.serviceAccountViewer": _NONE, "roles/iam.securityReviewer": _NONE,
+    "roles/compute.admin": frozenset({DEPLOY}), "roles/compute.instanceAdmin": frozenset({DEPLOY}),
+    "roles/compute.instanceAdmin.v1": frozenset({DEPLOY}),
+    "roles/compute.viewer": _NONE, "roles/compute.networkAdmin": _NONE,
+    "roles/compute.securityAdmin": _NONE, "roles/compute.osLogin": _NONE,
+    "roles/compute.osAdminLogin": _NONE,
+    "roles/cloudfunctions.admin": frozenset({DEPLOY}), "roles/cloudfunctions.developer": frozenset({DEPLOY}),
+    "roles/cloudfunctions.invoker": _NONE, "roles/cloudfunctions.viewer": _NONE,
+    "roles/run.admin": frozenset({DEPLOY}), "roles/run.developer": frozenset({DEPLOY}),
+    "roles/run.invoker": _NONE, "roles/run.viewer": _NONE,
+    "roles/cloudbuild.builds.editor": frozenset({BUILD}), "roles/cloudbuild.builds.builder": _NONE,
+    "roles/cloudbuild.builds.viewer": _NONE,
+    "roles/deploymentmanager.editor": frozenset({DM}), "roles/deploymentmanager.viewer": _NONE,
+    "roles/storage.admin": frozenset({READ_OBJECTS}), "roles/storage.objectAdmin": frozenset({READ_OBJECTS}),
+    "roles/storage.objectViewer": frozenset({READ_OBJECTS}), "roles/storage.objectUser": frozenset({READ_OBJECTS}),
+    "roles/storage.legacyBucketReader": frozenset({READ_OBJECTS}),
+    "roles/storage.legacyBucketOwner": frozenset({READ_OBJECTS}),
+    "roles/storage.legacyObjectReader": frozenset({READ_OBJECTS}),
+    "roles/storage.legacyObjectOwner": frozenset({READ_OBJECTS}),
+    "roles/storage.objectCreator": _NONE, "roles/storage.legacyBucketWriter": frozenset({READ_OBJECTS}),
+    "roles/bigquery.admin": frozenset({READ_BQ}), "roles/bigquery.dataOwner": frozenset({READ_BQ}),
+    "roles/bigquery.dataEditor": frozenset({READ_BQ}), "roles/bigquery.dataViewer": frozenset({READ_BQ}),
+    "roles/bigquery.user": _NONE, "roles/bigquery.jobUser": _NONE, "roles/bigquery.metadataViewer": _NONE,
+    "roles/secretmanager.admin": frozenset({READ_SECRET}),
+    "roles/secretmanager.secretAccessor": frozenset({READ_SECRET}),
+    "roles/secretmanager.viewer": _NONE, "roles/secretmanager.secretVersionManager": _NONE,
+    "roles/cloudsql.admin": frozenset({READ_SQL}), "roles/cloudsql.editor": frozenset({READ_SQL}),
+    "roles/cloudsql.client": frozenset({READ_SQL}), "roles/cloudsql.instanceUser": frozenset({READ_SQL}),
+    "roles/cloudsql.viewer": _NONE,
+    "roles/logging.viewer": _NONE, "roles/logging.logWriter": _NONE, "roles/logging.admin": _NONE,
+    "roles/monitoring.viewer": _NONE, "roles/monitoring.metricWriter": _NONE,
+    "roles/monitoring.admin": _NONE, "roles/monitoring.editor": _NONE,
+    "roles/pubsub.publisher": _NONE, "roles/pubsub.subscriber": _NONE, "roles/pubsub.admin": _NONE,
+    "roles/pubsub.editor": _NONE, "roles/pubsub.viewer": _NONE,
+    "roles/cloudkms.admin": _NONE, "roles/cloudkms.cryptoKeyEncrypterDecrypter": _NONE,
+    "roles/cloudkms.viewer": _NONE,
+    "roles/artifactregistry.reader": _NONE, "roles/artifactregistry.writer": _NONE,
+    "roles/artifactregistry.admin": _NONE, "roles/artifactregistry.repoAdmin": _NONE,
+    "roles/container.admin": _NONE, "roles/container.developer": _NONE,
+    "roles/container.viewer": _NONE, "roles/container.clusterViewer": _NONE,
+    "roles/cloudasset.viewer": _NONE, "roles/cloudasset.owner": _NONE,
+    "roles/errorreporting.writer": _NONE, "roles/cloudtrace.agent": _NONE,
+    "roles/cloudprofiler.agent": _NONE, "roles/cloudtranslate.user": _NONE,
+    "roles/dns.admin": _NONE, "roles/dns.reader": _NONE,
+    "roles/serviceusage.serviceUsageConsumer": _NONE, "roles/serviceusage.serviceUsageViewer": _NONE,
+    "roles/servicenetworking.serviceAgent": _NONE,
+    "roles/essentialcontacts.viewer": _NONE, "roles/essentialcontacts.admin": _NONE,
+    "roles/billing.viewer": _NONE, "roles/billing.user": _NONE,
+    "roles/firebase.admin": _NONE, "roles/aiplatform.user": _NONE, "roles/aiplatform.viewer": _NONE,
+    "roles/notebooks.runner": _NONE, "roles/notebooks.viewer": _NONE,
+    "roles/datastore.user": _NONE, "roles/datastore.viewer": _NONE,
+    "roles/spanner.databaseReader": _NONE, "roles/spanner.viewer": _NONE,
+    "roles/bigtable.reader": _NONE, "roles/bigtable.user": _NONE,
+    "roles/redis.viewer": _NONE, "roles/file.viewer": _NONE,
+    "roles/composer.worker": frozenset({BUILD}), "roles/dataflow.developer": frozenset({BUILD}),
+    "roles/dataflow.worker": _NONE, "roles/dataproc.worker": _NONE, "roles/dataproc.editor": frozenset({DEPLOY}),
+}
+
+#: Shared public token issuers: a provider that trusts one with no attribute condition
+#: admits every tenant of the issuer.
+SHARED_ISSUERS = ("token.actions.githubusercontent.com", "gitlab.com", "bitbucket.org",
+                  "app.terraform.io", "accounts.google.com")
+
+
+def role_caps(role: str, customs: Mapping[str, AssetRecord]) -> Optional[FrozenSet[str]]:
+    """The capabilities a role confers; None when the role cannot be decided (a predefined
+    role not in the table, or a custom role whose definition is not in the snapshot)."""
+    if role in PREDEFINED_CAPS:
+        return PREDEFINED_CAPS[role]
+    rec = customs.get(role)
+    if rec is None:
+        return None
+    perms = G.prop(rec, "includedPermissions")
+    if perms is None or G.prop(rec, "deleted"):
+        return None if perms is None else _NONE
+    return frozenset(PERMISSION_CAPS[p] for p in (str(x) for x in perms) if p in PERMISSION_CAPS)
+
+
+# ── exposure: the firewall ───────────────────────────────────────────────────────────
+Interval = Tuple[int, int]
+_FULL: Dict[str, List[Interval]] = {"tcp": [(0, 65535)], "udp": [(0, 65535)]}
+_PROTO = {"tcp": "tcp", "6": "tcp", "udp": "udp", "17": "udp"}
+
+
+def _l4(entries: Iterable[Mapping]) -> Dict[str, List[Interval]]:
+    """A firewall rule's ``allowed`` / ``denied`` entries, or a policy rule's
+    ``layer4Configs``, as {tcp|udp: intervals}. ``all`` (or no protocol) is every port of
+    both; a protocol with no ports is every port of that protocol."""
+    out: Dict[str, List[Interval]] = {}
+    for e in entries or ():
+        proto = str(e.get("IPProtocol") or e.get("ipProtocol") or "").lower()
+        if proto in ("all", ""):
+            return {k: list(v) for k, v in _FULL.items()}
+        p = _PROTO.get(proto)
+        if p is None:
+            continue
+        ports = e.get("ports") or []
+        if not ports:
+            out.setdefault(p, []).append((0, 65535))
+            continue
+        for s in ports:
+            s = str(s)
+            lo, _, hi = s.partition("-")
+            if lo.isdigit():
+                out.setdefault(p, []).append((int(lo), int(hi) if hi.isdigit() else int(lo)))
+    return out
+
+
+def _last(url: str) -> str:
+    return str(url or "").rstrip("/").rsplit("/", 1)[-1]
+
+
+def _project_id_of(rec: AssetRecord) -> str:
+    """The project id a compute asset's CAI name carries (``.../projects/<id>/...``)."""
+    s = str(rec.id or "")
+    return s.split("/projects/", 1)[1].split("/", 1)[0] if "/projects/" in s else ""
+
+
+def _instance_networks(inst: AssetRecord) -> Set[str]:
+    return {_last(n.get("network")) for n in (G.prop(inst, "networkInterfaces") or []) if n.get("network")}
+
+
+def _instance_sas(inst: AssetRecord) -> List[Tuple[str, List[str]]]:
+    return [(str(s.get("email") or ""), [str(x) for x in (s.get("scopes") or [])])
+            for s in (G.prop(inst, "serviceAccounts") or []) if s.get("email")]
+
+
+def has_external_address(inst: AssetRecord) -> bool:
+    for nic in G.prop(inst, "networkInterfaces") or []:
+        if any(ac.get("natIP") for ac in (nic.get("accessConfigs") or [])):
+            return True
+        if any(ac.get("externalIpv6") for ac in (nic.get("ipv6AccessConfigs") or [])):
+            return True
+    return False
+
+
+def _vpc_rule_applies(rule: AssetRecord, inst: AssetRecord, networks: Set[str],
+                      sa_emails: Set[str]) -> bool:
+    # A VPC network is a project's: a rule in another project never governs this instance,
+    # whatever its network is called (a shared VPC rule lives in the host project, and its
+    # instance carries the host project's network URL, which still ends in the same name;
+    # that case is matched by the project the URL names below).
+    if rule.project and inst.project and rule.project != inst.project:
+        host = {str(n.get("network") or "").split("/projects/")[-1].split("/", 1)[0]
+                for n in (G.prop(inst, "networkInterfaces") or []) if "/projects/" in str(n.get("network") or "")}
+        if not host or rule.project not in host and _project_id_of(rule) not in host:
+            return False
+    if _last(G.prop(rule, "network")) not in networks:
+        return False
+    tags = set(G.prop(rule, "targetTags") or [])
+    sas = {str(s).lower() for s in (G.prop(rule, "targetServiceAccounts") or [])}
+    if not tags and not sas:
+        return True
+    inst_tags = set((G.prop(inst, "tags") or {}).get("items") or [])
+    return bool(tags & inst_tags) or bool(sas & sa_emails)
+
+
+def vpc_layer(firewalls: Sequence[AssetRecord], inst: AssetRecord) -> List[Tuple[int, str, Dict[str, List[Interval]]]]:
+    """The VPC firewall rules that admit or refuse the internet to ``inst``, as
+    (priority, action, l4), sorted. Only ingress rules whose source ranges cover the
+    internet take part: a rule from an internal range neither opens nor closes an internet
+    port."""
+    networks = _instance_networks(inst)
+    sas = {e.lower() for e, _ in _instance_sas(inst)}
+    out = []
+    for rule in firewalls:
+        if G.prop(rule, "disabled"):
+            continue
+        if str(G.prop(rule, "direction") or "INGRESS").upper() != "INGRESS":
+            continue
+        if not G.internet_covering([str(r) for r in (G.prop(rule, "sourceRanges") or [])]):
+            continue
+        if not _vpc_rule_applies(rule, inst, networks, sas):
+            continue
+        prio = int(G.prop(rule, "priority") or 1000)
+        if G.prop(rule, "allowed"):
+            out.append((prio, "allow", _l4(G.prop(rule, "allowed"))))
+        if G.prop(rule, "denied"):
+            out.append((prio, "deny", _l4(G.prop(rule, "denied"))))
+    return sorted(out, key=_rule_order)
+
+
+def _rule_order(rule: Tuple[int, str, Dict[str, List[Interval]]]) -> Tuple[int, int]:
+    """Lowest priority number first; at the same number a deny is evaluated before an
+    allow, which is how a deny wins the tie."""
+    return rule[0], 0 if rule[1] == "deny" else 1
+
+
+def _policy_targets(policy: AssetRecord) -> Set[str]:
+    return {str(a.get("attachmentTarget") or "") for a in (G.prop(policy, "associations") or [])}
+
+
+def policy_layers(policies: Sequence[AssetRecord], inst: AssetRecord, chain: Sequence[str]
+                  ) -> Tuple[List[List[Tuple[int, str, Dict[str, List[Interval]]]]], List[str]]:
+    """The hierarchical and network firewall policies that apply to ``inst``, in evaluation
+    order (the organization's, then each folder's from the top down, then the network's),
+    each as its sorted rules. Returns (layers, unreadable): a policy whose rules are not
+    stated is unreadable, and the gate it governs is undetermined."""
+    networks = _instance_networks(inst)
+    sas = {e.lower() for e, _ in _instance_sas(inst)}
+    order = list(reversed([a for a in chain if not a.startswith("projects/")]))   # org, then folders
+    layers: List[List[Tuple[int, str, Dict[str, List[Interval]]]]] = []
+    unreadable: List[str] = []
+
+    def rules_of(pol: AssetRecord):
+        rules = G.prop(pol, "rules")
+        if rules is None:
+            unreadable.append(_last(pol.id))
+            return None
+        out = []
+        for r in rules:
+            if r.get("disabled"):
+                continue
+            if str(r.get("direction") or "INGRESS").upper() != "INGRESS":
+                continue
+            match = r.get("match") or {}
+            if not G.internet_covering([str(s) for s in (match.get("srcIpRanges") or [])]):
+                continue
+            targets = {_last(t) for t in (r.get("targetResources") or [])}
+            if targets and not (targets & networks):
+                continue
+            tsas = {str(s).lower() for s in (r.get("targetServiceAccounts") or [])}
+            if tsas and not (tsas & sas):
+                continue
+            action = str(r.get("action") or "").lower()
+            if action not in ("allow", "deny", "goto_next"):
+                continue
+            l4 = _l4([{"IPProtocol": c.get("ipProtocol"), "ports": c.get("ports")}
+                      for c in (match.get("layer4Configs") or [])]) if action != "goto_next" else \
+                {k: list(v) for k, v in _FULL.items()}
+            out.append((int(r.get("priority") or 1000), action, l4))
+        return sorted(out, key=_rule_order)
+
+    for node in order:
+        for pol in policies:
+            if node in _policy_targets(pol):
+                rs = rules_of(pol)
+                if rs is not None:
+                    layers.append(rs)
+    for pol in policies:
+        # a network-attached policy governs the instance's network in the instance's project
+        same_project = not pol.project or not inst.project or pol.project == inst.project
+        if same_project and any(_last(t) in networks and "/networks/" in t for t in _policy_targets(pol)):
+            rs = rules_of(pol)
+            if rs is not None:
+                layers.append(rs)
+    return layers, unreadable
+
+
+def _covers(l4: Mapping[str, List[Interval]], proto: str, lo: int, hi: int) -> bool:
+    return any(a <= lo and hi <= b for a, b in l4.get(proto, ()))
+
+
+def decide_ports(layers: Sequence[Sequence[Tuple[int, str, Dict[str, List[Interval]]]]]
+                 ) -> Dict[str, List[Interval]]:
+    """The ports the internet reaches once every layer has spoken: within a layer the
+    lowest priority number decides and deny wins a tie; ``goto_next`` passes to the next
+    layer; nothing matching anywhere is the implied deny."""
+    out: Dict[str, List[Interval]] = {}
+    layers = [sorted(layer, key=_rule_order) for layer in layers]
+    for proto in ("tcp", "udp"):
+        points: Set[int] = {0, 65536}
+        for layer in layers:
+            for _p, _a, l4 in layer:
+                for lo, hi in l4.get(proto, ()):
+                    points.add(lo)
+                    points.add(hi + 1)
+        bounds = sorted(points)
+        opened: List[Interval] = []
+        for lo, nxt in zip(bounds, bounds[1:]):
+            hi = nxt - 1
+            verdict = "deny"
+            for layer in layers:
+                hit = next((a for _p, a, l4 in layer if _covers(l4, proto, lo, hi)), None)
+                if hit is None or hit == "goto_next":
+                    continue
+                verdict = hit
+                break
+            if verdict == "allow":
+                if opened and opened[-1][1] == lo - 1:
+                    opened[-1] = (opened[-1][0], hi)
+                else:
+                    opened.append((lo, hi))
+        if opened:
+            out[proto] = opened
+    return out
+
+
+def exposure_gates(inst: AssetRecord, firewalls: Sequence[AssetRecord],
+                   policies: Sequence[AssetRecord], chain: Sequence[str]) -> List[X.Gate]:
+    """The gates between the internet and ``inst``: an external address, and the firewall
+    (hierarchical policies then VPC rules) admitting a port from the internet."""
+    gates = [X.Gate("external-address", X.OPEN if has_external_address(inst) else X.CLOSED,
+                    ports=tuple((p, lo, hi) for p, (lo, hi) in (("tcp", (0, 65535)), ("udp", (0, 65535))))
+                    if has_external_address(inst) else None)]
+    layers, unreadable = policy_layers(policies, inst, chain)
+    if unreadable:
+        gates.append(X.Gate("firewall-policy", X.UNKNOWN,
+                            detail=f"rules not stated for policy {', '.join(unreadable)}"))
+        return gates
+    layers.append(vpc_layer(firewalls, inst))
+    allows = decide_ports(layers)
+    if not allows:
+        gates.append(X.Gate("firewall", X.CLOSED, detail="no ingress allow from the internet"))
+    else:
+        gates.append(X.Gate("firewall", X.OPEN, allows=allows))
+    return gates
+
+
+def exposure(inst: AssetRecord, firewalls: Sequence[AssetRecord], policies: Sequence[AssetRecord],
+             chain: Sequence[str]) -> X.ExposureVerdict:
+    return X.evaluate(exposure_gates(inst, firewalls, policies, chain))
+
+
+def _ports_text(ports) -> str:
+    if not ports:
+        return ""
+    if any(lo == 0 and hi == 65535 for _p, lo, hi in ports):
+        return "every port"
+    return ", ".join(f"{p}/{lo}" if lo == hi else f"{p}/{lo}-{hi}" for p, lo, hi in ports[:6]) + \
+        (" …" if len(ports) > 6 else "")
+
+
+# ── the hierarchy and the holdings ───────────────────────────────────────────────────
+def _hier_node(rec: AssetRecord) -> str:
+    """``organizations/N`` / ``folders/N`` / ``projects/N`` of a Resource Manager record."""
+    parts = rec.id.rstrip("/").split("/")
+    return "/".join(parts[-2:]) if len(parts) >= 2 else rec.id
+
+
+def project_chain(snap: Snapshot, project: str) -> List[str]:
+    return [f"projects/{project}"] + list(snap.ancestors.get(project, []))
+
+
+@dataclass(frozen=True)
+class Holding:
+    role: str
+    node: str            # a hierarchy node, or a resource's CAI id
+    conditioned: bool
+
+
+def hierarchy_holdings(records: Sequence[AssetRecord]) -> Dict[str, List[Holding]]:
+    """member -> the roles it holds on the hierarchy (projects, folders, organizations)."""
+    out: Dict[str, List[Holding]] = {}
+    for rec in records:
+        node = _hier_node(rec)
+        for b in rec.iam.get("bindings") or ():
+            role = str(b.get("role") or "")
+            cond = bool(b.get("condition"))
+            for m in b.get("members") or ():
+                out.setdefault(str(m), []).append(Holding(role, node, cond))
+    return out
+
+
+def resource_holdings(records: Sequence[AssetRecord]) -> Dict[str, List[Holding]]:
+    """member -> the roles it holds on individual resources (a service account, a bucket,
+    a secret), keyed by the resource's CAI id."""
+    out: Dict[str, List[Holding]] = {}
+    for rec in records:
+        for b in rec.iam.get("bindings") or ():
+            role = str(b.get("role") or "")
+            cond = bool(b.get("condition"))
+            for m in b.get("members") or ():
+                out.setdefault(str(m), []).append(Holding(role, rec.id, cond))
+    return out
+
+
+PUBLIC_MEMBERS = ("allUsers", "allAuthenticatedUsers")
+#: The member the GcpAnyUser entry is judged as: both public members at once.
+PUBLIC = "public"
+
+
+def key_creation_blocked(snap: Snapshot, org_policies: Sequence[AssetRecord], project: str) -> Optional[bool]:
+    """Is ``iam.disableServiceAccountKeyCreation`` enforced on the project or its nearest
+    ancestor that sets it? None when no visible node sets it."""
+    by_node: Dict[str, bool] = {}
+    for rec in org_policies:
+        for pol in rec.org_policy:
+            if str(pol.get("constraint") or "").endswith("iam.disableServiceAccountKeyCreation"):
+                bp = pol.get("booleanPolicy")
+                if isinstance(bp, Mapping):
+                    by_node[_hier_node(rec)] = bool(bp.get("enforced"))
+                elif pol.get("restoreDefault") is not None:
+                    by_node[_hier_node(rec)] = False
+    for node in project_chain(snap, project):
+        if node in by_node:
+            return by_node[node]
+    return None
+
+
+# ── the build ────────────────────────────────────────────────────────────────────────
+@dataclass
+class Build:
+    graph: SecurityGraph
+    admins: Dict[str, str]                       # project -> admin node
+    crowns: Set[str]                             # classified store nodes
+    exposed: Dict[str, str]                      # workload node -> how it is reached
+    maybe: Dict[str, str]                        # workload node -> why exposure is undetermined
+    unknown: Dict[str, str]                      # identity node -> the role nobody could decide
+    public_stores: Dict[str, str]                # store node -> how it is public
+    public_sql: Dict[str, str]                   # sql node -> the admitted range
+    wif_entries: Dict[str, str]                  # provider node -> why it admits anyone
+    wif_scoped: Dict[str, str]                   # provider node -> why it does not
+    public_bindings: Dict[str, List[Tuple[str, str, str]]]   # project -> (member, role, node)
+    #: hierarchy node (its IAM record id) -> the (member, role) a public member holds there
+    public_nodes: Dict[str, List[Tuple[str, str]]] = field(default_factory=dict)
+    kinds: Dict[str, str] = field(default_factory=dict)
+
+
+def _label_tags(labels: Optional[Mapping]) -> List[dict]:
+    return [{"Key": str(k), "Value": str(v)} for k, v in (labels or {}).items()]
+
+
+def _crown(labels: Optional[Mapping]) -> Optional[dict]:
+    return aws_deepplane.is_crown_jewel_by_tags(_label_tags(labels))
+
+
+def _public_read_binding(iam: Mapping, read_roles: Iterable[str]) -> Optional[str]:
+    roles = set(read_roles)
+    for role, member in G.public_roles(iam):
+        if role in roles:
+            return f"{member} as {role}"
+    return None
+
+
+_BUCKET_READ = {"roles/storage.objectViewer", "roles/storage.objectAdmin", "roles/storage.admin",
+                "roles/storage.legacyBucketReader", "roles/storage.legacyObjectReader",
+                "roles/storage.legacyBucketOwner", "roles/storage.legacyObjectOwner",
+                "roles/storage.objectUser", "roles/viewer", "roles/editor", "roles/owner"}
+_INVOKER = {"roles/run.invoker", "roles/cloudfunctions.invoker", "roles/run.admin",
+            "roles/cloudfunctions.admin", "roles/owner", "roles/editor"}
+
+
+def bucket_public(rec: AssetRecord, iam: Optional[AssetRecord]) -> Optional[str]:
+    """How anyone on the internet reads this bucket, or None. Public access prevention
+    closes it regardless of any binding or ACL."""
+    pap = str(G.prop(rec, "iamConfiguration", "publicAccessPrevention") or "").lower()
+    if pap == "enforced":
+        return None
+    if iam is not None and iam.iam:
+        how = _public_read_binding(iam.iam, _BUCKET_READ)
+        if how:
+            return how
+    for entry in G.prop(rec, "acl") or []:
+        if str(entry.get("entity") or "") in PUBLIC_MEMBERS:
+            return f"ACL {entry.get('entity')} as {entry.get('role')}"
+    return None
+
+
+def dataset_public(rec: AssetRecord) -> Optional[str]:
+    for entry in G.prop(rec, "access") or []:
+        if str(entry.get("specialGroup") or "") == "allAuthenticatedUsers":
+            return f"allAuthenticatedUsers as {entry.get('role')}"
+        if str(entry.get("iamMember") or "") in PUBLIC_MEMBERS:
+            return f"{entry.get('iamMember')} as {entry.get('role')}"
+    return None
+
+
+def sql_public(rec: AssetRecord) -> Optional[str]:
+    cfg = G.prop(rec, "settings", "ipConfiguration") or {}
+    if not cfg.get("ipv4Enabled"):
+        return None
+    wide = G.internet_covering([str(n.get("value") or "") for n in (cfg.get("authorizedNetworks") or [])])
+    return ", ".join(wide) if wide else None
+
+
+def _run_public(rec: AssetRecord, iam: Optional[AssetRecord]) -> Optional[str]:
+    ann = G.prop(rec, "metadata", "annotations") or {}
+    ingress = str(ann.get("run.googleapis.com/ingress") or "all").lower()
+    if ingress != "all":
+        return None
+    if iam is None or not iam.iam:
+        return None
+    return _public_read_binding(iam.iam, _INVOKER)
+
+
+def _function_gen2(rec: AssetRecord) -> bool:
+    return rec.asset_type == "cloudfunctions.googleapis.com/Function"
+
+
+def _function_public(rec: AssetRecord, iam: Optional[AssetRecord]) -> Optional[str]:
+    ingress = G.prop(rec, "serviceConfig", "ingressSettings") if _function_gen2(rec) \
+        else G.prop(rec, "ingressSettings")
+    if str(ingress or "ALLOW_ALL").upper() != "ALLOW_ALL":
+        return None
+    if iam is None or not iam.iam:
+        return None
+    return _public_read_binding(iam.iam, _INVOKER)
+
+
+def _default_compute_sa(project: str) -> str:
+    return f"{project}-compute@developer.gserviceaccount.com"
+
+
+def _function_sa(rec: AssetRecord, snap: Snapshot) -> str:
+    if _function_gen2(rec):
+        return str(G.prop(rec, "serviceConfig", "serviceAccountEmail") or _default_compute_sa(rec.project))
+    pid = snap.project_ids.get(rec.project, "")
+    return str(G.prop(rec, "serviceAccountEmail") or (f"{pid}@appspot.gserviceaccount.com" if pid
+                                                     else _default_compute_sa(rec.project)))
+
+
+def _run_sa(rec: AssetRecord) -> str:
+    return str(G.prop(rec, "spec", "template", "spec", "serviceAccountName") or _default_compute_sa(rec.project))
+
+
+def _gke_public(rec: AssetRecord) -> Optional[str]:
+    if G.prop(rec, "privateClusterConfig", "enablePrivateEndpoint") or \
+            G.prop(rec, "controlPlaneEndpointsConfig", "ipEndpointsConfig", "enablePublicEndpoint") is False:
+        return None
+    man = G.prop(rec, "masterAuthorizedNetworksConfig") or \
+        G.prop(rec, "controlPlaneEndpointsConfig", "ipEndpointsConfig", "authorizedNetworksConfig") or {}
+    if not man.get("enabled"):
+        return "a public control plane with no authorized networks"
+    blocks = [str(c.get("cidrBlock")) for c in man.get("cidrBlocks") or []]
+    if G.internet_covering(blocks):
+        return "a public control plane whose authorized networks admit the whole internet"
+    return None
+
+
+def _gke_sas(rec: AssetRecord) -> List[str]:
+    out = []
+    for p in G.prop(rec, "nodePools") or []:
+        sa = str((p.get("config") or {}).get("serviceAccount") or "default")
+        out.append(_default_compute_sa(rec.project) if sa == "default" else sa)
+    if not out and G.prop(rec, "autopilot", "enabled"):
+        out.append(_default_compute_sa(rec.project))
+    return sorted(set(out))
+
+
+def wif_admits_anyone(rec: AssetRecord) -> Tuple[Optional[str], Optional[str]]:
+    """(why it admits anyone, None) or (None, why it does not) for a workload identity pool
+    provider."""
+    if str(G.prop(rec, "state") or "ACTIVE").upper() != "ACTIVE":
+        return None, "the provider is not active"
+    cond = str(G.prop(rec, "attributeCondition") or "").strip()
+    if cond:
+        return None, f"an attribute condition pins the issuer's tenant ({cond[:60]})"
+    issuer = str(G.prop(rec, "oidc", "issuerUri") or "")
+    if G.prop(rec, "aws") is not None:
+        return None, "an AWS account provider admits one account"
+    host = issuer.split("//", 1)[-1].split("/", 1)[0].lower()
+    if any(host == s or host.endswith("." + s) for s in SHARED_ISSUERS):
+        return f"trusts the shared issuer {host} with no attribute condition", None
+    if not issuer:
+        return None, "no OIDC issuer stated"
+    return None, f"a private issuer ({host})"
+
+
+def _wif_pool(provider_name: str) -> str:
+    """``projects/N/locations/global/workloadIdentityPools/POOL`` of a provider name."""
+    name = str(provider_name or "")
+    return name.split("/providers/")[0]
+
+
+def _layers(outcome: str) -> List[A.Layer]:
+    return [A.Layer("iam-binding", A.GRANT, outcome),
+            A.Layer("deny-policies", A.SUBTRACTIVE, A.UNREADABLE)]
+
+
+def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
+          graph: Optional[SecurityGraph] = None) -> Build:
+    """The access graph over the normalised inventory, extending ``graph`` (the
+    vulnerability graph) when given."""
+    g = graph if graph is not None else SecurityGraph()
+    g.add_node(INTERNET, "InternetSource")
+    kinds: Dict[str, str] = {}
+
+    def node(nid: str, kind: str, **props) -> str:
+        g.add_node(nid, kind, **props)
+        kinds[nid] = kind
+        return nid
+
+    admins = {p: admin_node(p) for p in snap.projects}
+    for p, a in admins.items():
+        node(a, "AdminCapability", scope=f"gcp.project.{p}")
+
+    customs = {str(G.prop(r, "name") or ""): r for r in inv.get("custom_roles", [])}
+    hier = hierarchy_holdings(inv.get("resource_manager_iam", []))
+    sa_iam = {r.id: r for r in inv.get("service_account_iam", [])}
+    res = resource_holdings(inv.get("service_account_iam", []) + inv.get("bucket_iam", [])
+                            + inv.get("secret_iam", []))
+    sas_by_project: Dict[str, Set[str]] = {}
+    for r in inv.get("service_accounts", []):
+        email = str(G.prop(r, "email") or r.name).lower()
+        sas_by_project.setdefault(r.project, set()).add(email)
+    unknown: Dict[str, str] = {}
+    crowns: Set[str] = set()
+    public_stores: Dict[str, str] = {}
+    public_sql: Dict[str, str] = {}
+    stores_by_project: Dict[Tuple[str, str], List[str]] = {}
+
+    # ── stores ──
+    bucket_iam = {r.name: r for r in inv.get("bucket_iam", [])}
+    for b in inv.get("buckets", []):
+        nid = node(b.id, K_BUCKET, name=b.name, project=b.project)
+        crown = _crown(G.prop(b, "labels"))
+        if crown:
+            g.add_node(nid, K_BUCKET, crown_jewel=True, sensitivity=crown["sensitivity"])
+            crowns.add(nid)
+        stores_by_project.setdefault((b.project, K_BUCKET), []).append(nid)
+        how = bucket_public(b, bucket_iam.get(b.name))
+        if how:
+            public_stores[nid] = how
+            g.add_edge(INTERNET, nid, "EXPOSED_TO", conditioned=False, via=how)
+    for d in inv.get("bq_datasets", []):
+        nid = node(d.id, K_DATASET, name=d.name, project=d.project)
+        crown = _crown(G.prop(d, "labels"))
+        if crown:
+            g.add_node(nid, K_DATASET, crown_jewel=True, sensitivity=crown["sensitivity"])
+            crowns.add(nid)
+        stores_by_project.setdefault((d.project, K_DATASET), []).append(nid)
+        how = dataset_public(d)
+        if how:
+            public_stores[nid] = how
+            g.add_edge(INTERNET, nid, "EXPOSED_TO", conditioned=False, via=how)
+    for s in inv.get("sql_instances", []):
+        nid = node(s.id, K_SQL, name=s.name, project=s.project)
+        crown = _crown(G.prop(s, "settings", "userLabels"))
+        if crown:
+            g.add_node(nid, K_SQL, crown_jewel=True, sensitivity=crown["sensitivity"])
+            crowns.add(nid)
+        stores_by_project.setdefault((s.project, K_SQL), []).append(nid)
+        wide = sql_public(s)
+        if wide:
+            public_sql[nid] = wide
+            g.add_edge(INTERNET, nid, "EXPOSED_TO", conditioned=False, via=f"public address, authorized {wide}")
+    for s in inv.get("secrets", []):
+        nid = node(s.id, K_SECRET, name=s.name, project=s.project)
+        crown = _crown(G.prop(s, "labels"))
+        if crown:
+            g.add_node(nid, K_SECRET, crown_jewel=True, sensitivity=crown["sensitivity"])
+            crowns.add(nid)
+        stores_by_project.setdefault((s.project, K_SECRET), []).append(nid)
+
+    # ── identities and their edges ──
+    def caps_of(member: str, project: str, *, resource: Optional[str] = None
+                ) -> Tuple[Dict[str, bool], List[str]]:
+        """{capability: conditioned} ``member`` holds over ``project`` (hierarchy bindings
+        covering it, plus the public members' bindings) or over one ``resource``; and the
+        roles that could not be decided."""
+        chain = set(project_chain(snap, project))
+        out: Dict[str, bool] = {}
+        undecided: List[str] = []
+        holdings: List[Holding] = []
+        # A grant to allUsers / allAuthenticatedUsers is the public's, drawn once from the
+        # GcpAnyUser entry (``PUBLIC``); it is not folded into every identity, or no
+        # workload's own roles could ever be judged on their own.
+        members = list(PUBLIC_MEMBERS) if member == PUBLIC else [member]
+        for m in members:
+            if resource is None:
+                holdings += [h for h in hier.get(m, []) if h.node in chain]
+            else:
+                holdings += [h for h in res.get(m, []) if h.node == resource]
+        for h in holdings:
+            caps = role_caps(h.role, customs)
+            if caps is None:
+                undecided.append(h.role)
+                continue
+            for c in caps:
+                out[c] = out.get(c, True) and h.conditioned
+        return out, undecided
+
+    def add_cap_edge(src: str, dst: str, kind: str, conditioned: bool, **props) -> None:
+        verdict = A.decide(_layers(A.ALLOWS_COND if conditioned else A.ALLOWS))
+        if verdict.verdict != A.DROP:
+            g.add_edge(src, dst, kind, conditioned=verdict.verdict == A.CONDITIONED,
+                       unreadable=list(verdict.layers_unreadable), **props)
+
+    def identity_edges(ident: str, member: str, project: str, label: str) -> None:
+        """Every edge out of an identity (``member``, drawn as ``ident``) for one project."""
+        caps, undecided = caps_of(member, project)
+        if undecided:
+            unknown[ident] = (f"{label} holds role(s) {', '.join(sorted(set(undecided)))} whose "
+                              f"capabilities are not decided (not in the predefined table, or a "
+                              f"custom role not in the snapshot)")
+        admin = admins.get(project)
+        if admin:
+            if ADMIN in caps:
+                add_cap_edge(ident, admin, "CAN_PRIVESC_TO", caps[ADMIN], capability=ADMIN)
+            elif ROLE_EDIT in caps or ORGPOLICY in caps:
+                add_cap_edge(ident, admin, "CAN_PRIVESC_TO", True,
+                             capability=ROLE_EDIT if ROLE_EDIT in caps else ORGPOLICY)
+        # impersonation of every account in the project
+        targets = sas_by_project.get(project, set()) - {member_email(member)}
+        blocked = key_creation_blocked(snap, inv.get("org_policies", []), project)
+        for cap in (IMPERSONATE, KEY):
+            if cap not in caps:
+                continue
+            if cap == KEY and blocked:
+                continue         # the constraint is a ceiling that provably removes it
+            for t in sorted(targets):
+                add_cap_edge(ident, sa_node(t), "CAN_ASSUME", caps[cap], capability=cap)
+        if ACT_AS in caps and DEPLOY in caps:
+            for t in sorted(targets):
+                add_cap_edge(ident, sa_node(t), "CAN_ASSUME", caps[ACT_AS] or caps[DEPLOY],
+                             capability="act_as+deploy")
+        if BUILD in caps:
+            pid = snap.project_ids.get(project, "")
+            for t in ({f"{project}@cloudbuild.gserviceaccount.com"} |
+                      ({f"{pid}@cloudbuild.gserviceaccount.com"} if pid else set())) & targets:
+                add_cap_edge(ident, sa_node(t), "CAN_ASSUME", caps[BUILD], capability=BUILD)
+        if DM in caps:
+            t = f"{project}@cloudservices.gserviceaccount.com"
+            node(sa_node(t), K_SA, email=t, project=project, google_managed=True)
+            add_cap_edge(ident, sa_node(t), "CAN_ASSUME", caps[DM], capability=DM)
+        # classified data in the project
+        for kind, cap in _READS.items():
+            if cap not in caps:
+                continue
+            for store in stores_by_project.get((project, kind), []):
+                if store in crowns:
+                    add_cap_edge(ident, store, "CAN_READ_DATA", caps[cap] or kind == K_SQL,
+                                 capability=cap)
+
+    def resource_edges(ident: str, member: str) -> None:
+        """Edges from resource-level bindings: impersonation of one account, reads of one
+        bucket or secret."""
+        for h in res.get(member, []):
+            caps = role_caps(h.role, customs)
+            if caps is None:
+                unknown.setdefault(ident, f"{member} holds {h.role} on {h.node}, which is not decided")
+                continue
+            target_kind = kinds.get(h.node)
+            if h.node in sa_iam or h.node.startswith("//iam.googleapis.com/"):
+                email = _last(h.node)
+                if IMPERSONATE in caps or (KEY in caps and not key_creation_blocked(
+                        snap, inv.get("org_policies", []), sa_iam[h.node].project if h.node in sa_iam else "")):
+                    add_cap_edge(ident, sa_node(email), "CAN_ASSUME", h.conditioned,
+                                 capability=IMPERSONATE if IMPERSONATE in caps else KEY)
+                elif ACT_AS in caps:
+                    # act-as on one account escalates only with a deploy permission somewhere
+                    pcaps, _ = caps_of(member, sa_iam[h.node].project if h.node in sa_iam else "")
+                    if DEPLOY in pcaps:
+                        add_cap_edge(ident, sa_node(email), "CAN_ASSUME", h.conditioned,
+                                     capability="act_as+deploy")
+            elif target_kind in _STORE_KINDS and h.node in crowns and _READS[target_kind] in caps:
+                add_cap_edge(ident, h.node, "CAN_READ_DATA", h.conditioned, capability=_READS[target_kind])
+
+    drawn: Set[Tuple[str, str]] = set()
+
+    def service_account(email: str, project: str) -> str:
+        """The account's node, with its edges into EVERY project its hierarchy holdings
+        cover (an owner at the organization reaches every project beneath), drawn once."""
+        ident = node(sa_node(email), K_SA, email=email, project=project,
+                     default=G.is_default_service_account(email))
+        member = f"serviceAccount:{email}"
+        first = (ident, "*") not in drawn
+        drawn.add((ident, "*"))
+        for p in sorted(set(snap.projects) | {project}):
+            if p and (ident, p) not in drawn:
+                drawn.add((ident, p))
+                identity_edges(ident, member, p, f"service account {email}")
+        if first:
+            resource_edges(ident, member)
+        return ident
+
+    # every listed service account, so an impersonation target has its own edges
+    for r in inv.get("service_accounts", []):
+        service_account(str(G.prop(r, "email") or r.name).lower(), r.project)
+    # and every service account a binding names that the listing does not carry (another
+    # project's, a Google-managed agent, a listing that was truncated): drawn with the
+    # holdings this snapshot shows for it, in every project those holdings cover
+    numbers_by_id = {pid: num for num, pid in snap.project_ids.items()}
+    for member in sorted(set(hier) | set(res)):
+        if not member.startswith("serviceAccount:"):
+            continue
+        email = member_email(member)
+        if sa_node(email) in kinds:
+            continue
+        home = numbers_by_id.get(email.split("@", 1)[-1].split(".", 1)[0], "")
+        node(sa_node(email), K_SA, email=email, project=home,
+             default=G.is_default_service_account(email), listed=False)
+        for p in snap.projects:
+            if (sa_node(email), p) not in drawn:
+                drawn.add((sa_node(email), p))
+                identity_edges(sa_node(email), member, p, f"service account {email}")
+        resource_edges(sa_node(email), member)
+
+    # ── workloads ──
+    exposed: Dict[str, str] = {}
+    maybe: Dict[str, str] = {}
+    firewalls = inv.get("firewalls", [])
+    policies = inv.get("firewall_policies", [])
+    for inst in inv.get("instances", []):
+        nid = node(inst.id, K_INSTANCE, name=inst.name, project=inst.project)
+        v = exposure(inst, firewalls, policies, project_chain(snap, inst.project))
+        if v.reachable:
+            exposed[nid] = _ports_text(v.ports)
+            g.add_edge(INTERNET, nid, "EXPOSED_TO", conditioned=False, ports=exposed[nid])
+        elif v.undetermined:
+            maybe[nid] = f"its exposure could not be determined ({', '.join(v.undetermined)})"
+        for email, scopes in _instance_sas(inst):
+            ident = service_account(email.lower(), inst.project)
+            ceiling = not any(G.is_cloud_platform_scope(s) for s in scopes)
+            g.add_edge(nid, ident, "HAS_ROLE", conditioned=ceiling, via="instance metadata",
+                       scopes_ceiling=ceiling)
+    run_iam = {r.id: r for r in inv.get("run_service_iam", [])}
+    for svc in inv.get("run_services", []):
+        nid = node(svc.id, K_RUN, name=svc.name, project=svc.project)
+        how = _run_public(svc, run_iam.get(svc.id))
+        if how:
+            exposed[nid] = f"unauthenticated invoke ({how})"
+            g.add_edge(INTERNET, nid, "EXPOSED_TO", conditioned=False, via=how)
+        ident = service_account(_run_sa(svc).lower(), svc.project)
+        g.add_edge(nid, ident, "HAS_ROLE", conditioned=False, via="runtime service account")
+    fn_iam = {r.id: r for r in inv.get("function_iam", [])}
+    for fn in inv.get("functions", []):
+        nid = node(fn.id, K_FUNCTION, name=fn.name, project=fn.project)
+        how = _function_public(fn, fn_iam.get(fn.id))
+        if how:
+            exposed[nid] = f"unauthenticated invoke ({how})"
+            g.add_edge(INTERNET, nid, "EXPOSED_TO", conditioned=False, via=how)
+        ident = service_account(_function_sa(fn, snap).lower(), fn.project)
+        g.add_edge(nid, ident, "HAS_ROLE", conditioned=False, via="runtime service account")
+    for cl in inv.get("gke_clusters", []):
+        nid = node(cl.id, K_GKE, name=cl.name, project=cl.project)
+        how = _gke_public(cl)
+        if how:
+            exposed[nid] = how
+            g.add_edge(INTERNET, nid, "EXPOSED_TO", conditioned=False, via=how)
+        for email in _gke_sas(cl):
+            ident = service_account(email.lower(), cl.project)
+            g.add_edge(nid, ident, "HAS_ROLE", conditioned=True, via="node pool service account",
+                       reason="a workload in the cluster must be compromised first")
+
+    # ── federation entries ──
+    wif_entries: Dict[str, str] = {}
+    wif_scoped: Dict[str, str] = {}
+    for prov in inv.get("wif_providers", []):
+        why, not_why = wif_admits_anyone(prov)
+        nid = node(prov.id, K_WIF, name=prov.name, project=prov.project,
+                   issuer=str(G.prop(prov, "oidc", "issuerUri") or ""))
+        if why:
+            wif_entries[nid] = why
+            g.add_edge(INTERNET, nid, "EXPOSED_TO", conditioned=False, via=why)
+        else:
+            wif_scoped[nid] = not_why or ""
+            continue
+        pool = _wif_pool(G.prop(prov, "name"))
+        if not pool:
+            continue
+        pool_member = f"principalSet://iam.googleapis.com/{pool}/*"
+        for rec in inv.get("service_account_iam", []):
+            for b in rec.iam.get("bindings") or ():
+                caps = role_caps(str(b.get("role") or ""), customs)
+                if not caps or IMPERSONATE not in caps:
+                    continue
+                for m in b.get("members") or ():
+                    m = str(m)
+                    if m == pool_member:
+                        cond = bool(b.get("condition"))
+                    elif m.startswith(f"principalSet://iam.googleapis.com/{pool}/") or \
+                            m.startswith(f"principal://iam.googleapis.com/{pool}/"):
+                        cond = True       # scoped to an attribute or a subject
+                    else:
+                        continue
+                    email = _last(rec.id)
+                    ident = service_account(email.lower(), rec.project)
+                    add_cap_edge(nid, ident, "CAN_ASSUME", cond, capability="workload identity federation")
+
+    # ── the public as a principal ──
+    public_bindings: Dict[str, List[Tuple[str, str, str]]] = {}
+    for p in snap.projects:
+        chain = set(project_chain(snap, p))
+        rows = [(m, h.role, h.node) for m in PUBLIC_MEMBERS for h in hier.get(m, []) if h.node in chain]
+        if rows:
+            public_bindings[p] = sorted(rows)
+    public_nodes: Dict[str, List[Tuple[str, str]]] = {}
+    for rec in inv.get("resource_manager_iam", []):
+        hits = [(str(m), str(b.get("role") or "")) for b in (rec.iam.get("bindings") or ())
+                for m in (b.get("members") or ()) if str(m) in PUBLIC_MEMBERS]
+        if hits:
+            public_nodes[rec.id] = sorted(hits)
+    if any(m in hier for m in PUBLIC_MEMBERS):
+        node(ANYONE, K_ANYONE, name="allUsers / allAuthenticatedUsers")
+        g.add_edge(INTERNET, ANYONE, "EXPOSED_TO", conditioned=False, via="any Google account")
+        for p in public_bindings:
+            identity_edges(ANYONE, PUBLIC, p, "the public")
+
+    return Build(graph=g, admins=admins, crowns=crowns, exposed=exposed, maybe=maybe,
+                 unknown=unknown, public_stores=public_stores, public_sql=public_sql,
+                 wif_entries=wif_entries, wif_scoped=wif_scoped, public_bindings=public_bindings,
+                 public_nodes=public_nodes, kinds=kinds)
+
+
+def member_email(member: str) -> str:
+    return G.member_email(member).lower()
+
+
+# ── the analysis ─────────────────────────────────────────────────────────────────────
+@dataclass
+class Analysis:
+    graph: SecurityGraph
+    paths: List[C.AttackPath]
+    chokes: List[C.ChokePoint]
+    rows: List[Tuple[str, str, str, str]] = field(default_factory=list)   # status, id, resource, msg
+    not_evaluated: Dict[str, str] = field(default_factory=dict)
+    denied: Dict[str, str] = field(default_factory=dict)
+
+
+def _uncond(e) -> bool:
+    return not (e.get("props") or {}).get("conditioned")
+
+
+def _named(g: SecurityGraph, nid: str) -> str:
+    n = g.node(nid) or {}
+    return str((n.get("props") or {}).get("name") or (n.get("props") or {}).get("email") or nid)
+
+
+def _scope_of(g: SecurityGraph, admin: str) -> str:
+    return str(((g.node(admin) or {}).get("props") or {}).get("scope") or admin)
+
+
+def admin_routes(g: SecurityGraph, admins: Iterable[str], sources: Iterable[str]
+                 ) -> Dict[Tuple[str, str], bool]:
+    """{(source, admin): conditioned} for every admin each source reaches over the path
+    edges. Decided by reachability, never read off the ranked (capped) list: an unconditioned
+    route wins over a conditioned one."""
+    admins = set(admins)
+    out: Dict[Tuple[str, str], bool] = {}
+    for src in sorted(sources):
+        clean = set(g.reachable(src, VOCAB.path_edges, max_hops=64, edge_filter=_uncond)) & admins
+        any_ = set(g.reachable(src, VOCAB.path_edges, max_hops=64)) & admins
+        for a in any_:
+            out[(src, a)] = a not in clean
+    return out
+
+
+def _routes_rows(check: str, b: Build, g: SecurityGraph, kind: str, found, sources: Dict[str, str],
+                 what: str, none_pass: str, none_info: str, always_conditioned: bool = False
+                 ) -> List[Tuple[str, str, str, str]]:
+    rows = []
+    for src in sorted(sources):
+        hits = sorted(((a, c) for (s, a), c in found.items() if s == src), key=lambda x: x[0])
+        name = _named(g, src)
+        if hits:
+            for admin, cond in hits:
+                note = " (a hop on the path carries a condition)" if (cond or always_conditioned) else ""
+                rows.append(("FAIL", check, src,
+                             f"{name} is reachable from the internet ({sources[src]}), and its service "
+                             f"account {what} {_scope_of(g, admin)}{note}; {_DENY_NOTE}"))
+        elif src in b.unknown or any(n in b.unknown for n in g.reachable(src, VOCAB.path_edges, max_hops=64)):
+            why = b.unknown.get(src) or next(b.unknown[n] for n in g.reachable(src, VOCAB.path_edges, max_hops=64)
+                                             if n in b.unknown)
+            rows.append(("WARN", check, src, f"NOT EVALUATED — {name} is reachable from the internet and {why}"))
+        else:
+            rows.append(("PASS", check, src,
+                         f"{name} is reachable from the internet ({sources[src]}); its service account "
+                         f"reaches no project admin"))
+    for src, why in sorted(b.maybe.items()):
+        if b.kinds.get(src) != kind:
+            continue
+        hits = sorted(a for (s, a) in found if s == src)
+        if hits:
+            rows.append(("WARN", check, src,
+                         f"NOT EVALUATED — {_named(g, src)}'s service account {what} "
+                         f"{', '.join(_scope_of(g, a) for a in hits)}, but {why}"))
+    if rows:
+        return rows
+    if not any(k == kind for k in b.kinds.values()):
+        return [("INFO", check, "", none_info)]
+    return [("PASS", check, "", none_pass)]
+
+
+def analyze(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
+            graph: Optional[SecurityGraph] = None) -> Analysis:
+    """Every path check over the inventory, the ranked paths and the choke points."""
+    b = build(snap, inv, graph)
+    g = b.graph
+    kind_of = lambda n: b.kinds.get(n) or (g.node(n) or {}).get("kind")      # noqa: E731
+    scope = snap.scope_uid
+    rows: List[Tuple[str, str, str, str]] = []
+    not_eval: Dict[str, str] = {}
+    denied: Dict[str, str] = {}
+
+    def gapped(check: str) -> bool:
+        gs = [f for f in INPUTS[check] if f in snap.gaps]
+        if not gs:
+            return False
+        why = "; ".join(f"{f}: {snap.gaps[f]}" for f in gs)
+        rows.append(("INFO", check, scope, f"NOT EVALUATED — the path is missing {why}"))
+        not_eval[check] = why
+        refused = [snap.denied[f] for f in gs if f in snap.denied]
+        if refused:
+            denied[check] = refused[0]
+        return True
+
+    admins = set(b.admins.values())
+    exposed_by_kind = {k: {n: how for n, how in b.exposed.items() if b.kinds.get(n) == k}
+                       for k in _WORKLOAD_KINDS}
+    all_sources = set(b.exposed) | set(b.maybe) | set(b.wif_entries)
+    found = admin_routes(g, admins, all_sources)
+
+    def fix(rows_in):
+        return [(st, cid, r or scope, msg) for st, cid, r, msg in rows_in]
+
+    # #1 instances, #3 serverless, #6 clusters: internet -> workload -> identity -> admin
+    if not gapped("GCP-PATH-01"):
+        rows += fix(_routes_rows("GCP-PATH-01", b, g, K_INSTANCE, found, exposed_by_kind[K_INSTANCE],
+                                 "can make itself an administrator of",
+                                 "No internet-reachable Compute Engine instance runs as a service account "
+                                 "that can make itself a project administrator",
+                                 "No Compute Engine instances in scope"))
+    if not gapped("GCP-PATH-03"):
+        serverless = {**exposed_by_kind[K_RUN], **exposed_by_kind[K_FUNCTION]}
+        sub = _routes_rows("GCP-PATH-03", b, g, K_RUN, found, serverless,
+                           "can make itself an administrator of",
+                           "No publicly invocable Cloud Run service or Cloud Function runs as a service "
+                           "account that can make itself a project administrator",
+                           "No Cloud Run services or Cloud Functions in scope")
+        if sub and sub[0][0] == "INFO" and any(k == K_FUNCTION for k in b.kinds.values()):
+            sub = [("PASS", "GCP-PATH-03", "", "No publicly invocable Cloud Run service or Cloud Function "
+                    "runs as a service account that can make itself a project administrator")]
+        rows += fix(sub)
+    if not gapped("GCP-PATH-06"):
+        rows += fix(_routes_rows("GCP-PATH-06", b, g, K_GKE, found, exposed_by_kind[K_GKE],
+                                 "can make itself an administrator of",
+                                 "No GKE cluster with a public control plane runs node pools as a service "
+                                 "account that can make itself a project administrator",
+                                 "No GKE clusters in scope", always_conditioned=True))
+
+    # #2 internet -> workload -> identity -> classified store (reachability)
+    if not gapped("GCP-PATH-02"):
+        sub = []
+        reach_u = g.reachable(INTERNET, VOCAB.path_edges, max_hops=64, edge_filter=_uncond)
+        reach_a = g.reachable(INTERNET, VOCAB.path_edges, max_hops=64)
+        maybe_reach: Dict[str, str] = {}
+        for src, why in b.maybe.items():
+            for n in g.reachable(src, VOCAB.path_edges, max_hops=64):
+                maybe_reach.setdefault(n, f"{_named(g, src)} may reach it but {why}")
+        for store in sorted(b.crowns):
+            path = reach_u.get(store) or reach_a.get(store)
+            direct = store in b.public_stores or store in b.public_sql
+            if path and len(path) > 2:
+                workload = next((n for n in path if b.kinds.get(n) in _WORKLOAD_KINDS), None)
+                note = "" if store in reach_u else " (a hop on the path carries a condition)"
+                if workload is not None:
+                    who = (f"the service account of {_named(g, workload)}, which is reachable from "
+                           f"the internet")
+                elif ANYONE in path:
+                    who = "anyone: allUsers or allAuthenticatedUsers holds a reader role on the hierarchy"
+                else:
+                    who = f"{_named(g, path[1])}, which is reachable from the internet"
+                sub.append(("FAIL", "GCP-PATH-02", store,
+                            f"classified {_named(g, store)} can be read by {who}{note}; {_DENY_NOTE}"))
+            elif store in maybe_reach:
+                sub.append(("WARN", "GCP-PATH-02", store, f"NOT EVALUATED — {maybe_reach[store]}"))
+            elif not direct:
+                sub.append(("PASS", "GCP-PATH-02", store,
+                            f"classified {_named(g, store)} is read by no internet-reachable identity"))
+        # and each reachable workload whose identity reads no classified store: the per-
+        # workload PASS, beside the per-store FAIL (one identity may read many stores)
+        if b.crowns:
+            for src, how in sorted(b.exposed.items()):
+                if b.kinds.get(src) not in _WORKLOAD_KINDS:
+                    continue
+                reach = set(g.reachable(src, VOCAB.path_edges, max_hops=64))
+                if not (reach & b.crowns) and not any(n in b.unknown for n in reach | {src}):
+                    sub.append(("PASS", "GCP-PATH-02", src,
+                                f"{_named(g, src)} is reachable from the internet ({how}); its service "
+                                f"account reads no classified store"))
+        if not sub:
+            sub = [("INFO", "GCP-PATH-02", "", "No data store carries a classification label")] \
+                if not b.crowns else \
+                [("PASS", "GCP-PATH-02", "", "No internet-reachable identity reads a classified store")]
+        rows += fix(sub)
+
+    # #4 public classified store (direct)
+    if not gapped("GCP-PATH-04"):
+        sub = []
+        for store, how in sorted(b.public_stores.items()):
+            if store in b.crowns:
+                sub.append(("FAIL", "GCP-PATH-04", store,
+                            f"classified {_named(g, store)} is readable by anyone: {how}"))
+            else:
+                sub.append(("PASS", "GCP-PATH-04", store,
+                            f"{_named(g, store)} is public ({how}) but carries no classification label; "
+                            f"the exposure itself is reported by the storage and BigQuery checks"))
+        rows += fix(sub or [("PASS", "GCP-PATH-04", "", "No bucket or dataset is readable by anyone")])
+
+    # #5 federation that admits anyone -> identity -> admin
+    if not gapped("GCP-PATH-05"):
+        sub = []
+        for prov, why in sorted(b.wif_entries.items()):
+            hits = sorted(a for (s, a) in found if s == prov)
+            if hits:
+                for a in hits:
+                    note = " (the binding is scoped by attribute or subject)" if found[(prov, a)] else ""
+                    sub.append(("FAIL", "GCP-PATH-05", prov,
+                                f"{_named(g, prov)} {why}, and a service account bound to its pool can make "
+                                f"itself an administrator of {_scope_of(g, a)}{note}; {_DENY_NOTE}"))
+            else:
+                sub.append(("PASS", "GCP-PATH-05", prov,
+                            f"{_named(g, prov)} {why}, but no service account bound to its pool reaches a "
+                            f"project admin"))
+        for prov, why in sorted(b.wif_scoped.items()):
+            sub.append(("PASS", "GCP-PATH-05", prov, f"{_named(g, prov)}: {why}"))
+        rows += fix(sub or [("INFO", "GCP-PATH-05", "", "No workload identity pool providers in scope")])
+
+    # #7 public classified Cloud SQL (direct, authentication still stands)
+    if not gapped("GCP-PATH-07"):
+        sub = []
+        for store, wide in sorted(b.public_sql.items()):
+            if store in b.crowns:
+                sub.append(("FAIL", "GCP-PATH-07", store,
+                            f"classified {_named(g, store)} has a public address and authorizes {wide}; "
+                            f"only database authentication stands between the internet and the data"))
+            else:
+                sub.append(("PASS", "GCP-PATH-07", store,
+                            f"{_named(g, store)} has a public address authorizing {wide} but carries no "
+                            f"classification label; the exposure itself is reported by the Cloud SQL checks"))
+        rows += fix(sub or [("PASS", "GCP-PATH-07", "",
+                             "No Cloud SQL instance authorizes the whole internet on a public address")])
+
+    # #8 the public holding a role on a hierarchy node (an organization's or folder's binding
+    # is inherited by every project beneath; it is reported on the node that carries it)
+    if not gapped("GCP-PATH-08"):
+        sub = []
+        seen_nodes: Set[str] = set()
+        for rec in inv.get("resource_manager_iam", []):
+            if rec.id in seen_nodes:
+                continue
+            seen_nodes.add(rec.id)
+            hits = b.public_nodes.get(rec.id)
+            if hits:
+                below = sorted(p for p, rows_ in b.public_bindings.items()
+                               if any(n == _hier_node(rec) for _m, _r, n in rows_))
+                sub.append(("FAIL", "GCP-PATH-08", rec.id,
+                            "the public holds " + "; ".join(f"{m} as {r}" for m, r in hits)
+                            + (f"; inherited by project(s) {', '.join(below)}" if below else "")))
+            else:
+                sub.append(("PASS", "GCP-PATH-08", rec.id, "no public member holds a role on this node"))
+        rows += fix(sub or [("INFO", "GCP-PATH-08", "", "No IAM policies on the hierarchy in scope")])
+
+    # the ranked paths and the choke points
+    sources = {INTERNET} | set(b.wif_entries)
+    paths = C.enumerate_paths(g, sources, admins, set(b.crowns), _uncond,
+                              aws_deepplane.is_exploitable, lambda n: False, vocab=VOCAB)
+
+    def dominates(node_id, terminal):
+        reach = g.reachable(INTERNET, VOCAB.path_edges, max_hops=64,
+                            edge_filter=lambda e: e["src"] != node_id and e["dst"] != node_id)
+        return terminal not in reach
+    chokes = C.choke_points(paths, kind_of, label_of=lambda n: _named(g, n), vocab=VOCAB,
+                            dominates=dominates)
+    return Analysis(graph=g, paths=paths, chokes=chokes, rows=rows, not_evaluated=not_eval,
+                    denied=denied)

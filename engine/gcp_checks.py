@@ -28,7 +28,7 @@ from engine import aws_checkdef as D
 from engine import aws_perm_ledger
 from engine import (gcp_checks_ai, gcp_checks_compute, gcp_checks_data, gcp_checks_gke,
                     gcp_checks_iam, gcp_checks_logging, gcp_checks_network, gcp_checks_org,
-                    gcp_checks_serverless, gcp_checks_storage, gcp_checks_vuln)
+                    gcp_checks_serverless, gcp_checks_storage, gcp_checks_vuln, gcp_graph)
 from engine.gcp_inventory import FAMILIES, AssetRecord, Snapshot, by_project, normalize
 
 RecordCheck = Callable[[AssetRecord], Tuple[str, str]]
@@ -65,6 +65,11 @@ for _cid, (_fams, _fn) in PROJECT_CHECKS.items():
 for _cid in DEFS:
     if _cid not in CHECKS and _cid not in PROJECT_CHECKS:
         raise ValueError(f"{_cid} is declared and never evaluated")
+# The path checks are evaluated by the access graph (gcp_graph.analyze), not per record.
+for _cid in gcp_graph.DEFS:
+    if _cid in DEFS:
+        raise ValueError(f"{_cid} is declared by a family and by the access graph")
+DEFS.update(gcp_graph.DEFS)
 # Into the shared registry, so for_provider("gcp"), the generated maps and the evidence
 # pack see them. Once, here, because the family modules are joined only by this module.
 D.register(*DEFS.values())
@@ -208,11 +213,21 @@ def evaluate(snap: Snapshot, *, environment: str = "public", vuln_feed=None) -> 
                                  if not r.project and _under(r, chain)]
             for status, resource, message in check(project, per, snap):
                 results.append(_result(status, cid, resource, message))
-    # The instances and their CVEs, as the graph the hub stores (graph_full) and the
-    # access graph will extend. What the assessment could not do travels as a caveat.
+    # The instances and their CVEs (gcp_checks_vuln), extended into the access graph with
+    # the exposure, identity and data edges and the path checks (gcp_graph). What the
+    # assessment could not do travels as a caveat.
     graph = gcp_checks_vuln.build_graph(snap)
     for note in gcp_checks_vuln.notes(snap):
         if note not in snap.caveats:
             snap.caveats.append(note)
+    analysis = gcp_graph.analyze(snap, inv, graph)
+    for cid, why in analysis.not_evaluated.items():
+        if cid in analysis.denied:
+            cov.note_denied(cid, analysis.denied[cid])
+        else:
+            cov.not_evaluated[cid] = why
+    results += [_result(status, cid, resource, message)
+                for status, cid, resource, message in analysis.rows]
     return GcpScan(account=snap.scope_uid, region="global", results=results,
-                   _coverage=cov, snapshot=snap, graph=graph)
+                   _coverage=cov, snapshot=snap, graph=analysis.graph,
+                   attack_paths=tuple(analysis.paths), choke_points=tuple(analysis.chokes))
