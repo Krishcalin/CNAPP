@@ -162,15 +162,16 @@ def test_the_default_session_opener_hands_the_plugin_the_unmasked_connection(mon
 
 @pytest.mark.parametrize("target, says", [
     ("111111111111", "POST /scans"),
-    ("gcp.project.123456", "no gcp provider plugin"),
+    ("oracle.tenancy.ocid1.tenancy.oc1..aaaa", "no oracle provider plugin"),
 ])
 def test_a_scope_this_hub_cannot_scan_is_refused(target, says):
     svc, client, cid = _hub()
-    if target.startswith("gcp."):
+    if target.startswith("oracle."):
+        # Oracle Cloud has no plugin yet; GCP gained one in Phase 2, slice 1.
         svc.scopes._be.execute(
             "INSERT INTO cloud_connections(connection_id, workspace_id, provider, environment,"
             " root_scope_uid, auth_method, created_at, updated_at) VALUES"
-            " ('conn-0000000000ff','ws-a','gcp','public',?,'workload_identity_federation',1,1)",
+            " ('conn-0000000000ff','ws-a','oracle','oc1',?,'instance_principal',1,1)",
             (target,))
         ref = S.cnapp_ref.parse_scope_uid(target)
         svc.scopes._insert_scope(target, ref, parent_uid=None, connection_id="conn-0000000000ff",
