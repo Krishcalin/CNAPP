@@ -1,0 +1,1310 @@
+"""GCP identity checks: who holds what on the resource hierarchy, service accounts and
+their keys, custom roles, API keys and the project's essential contacts.
+
+Read from Cloud Asset Inventory: the IAM policies of organizations, folders and projects
+(``resource_manager_iam``), service accounts and their IAM (``service_accounts``,
+``service_account_iam``), user-managed keys (``service_account_keys``), ``custom_roles``,
+``api_keys``, ``essential_contacts`` and ``projects``.
+
+What these refuse to do: judge a member's humanity from its email (a group is a group; a
+consumer account is one whose domain is a public identity provider's), invent an age when
+CAI did not state ``validAfterTime``, or call a conditioned binding a plain one.
+"""
+from __future__ import annotations
+
+import re
+from typing import Dict, List, Tuple
+
+from engine import gcp_common as G
+from engine.gcp_inventory import AssetRecord, Snapshot, bindings
+
+SECTION = "GCP-IAM"
+
+CONSUMER_DOMAINS = ("gmail.com", "googlemail.com", "hotmail.com", "outlook.com", "yahoo.com",
+                    "icloud.com", "protonmail.com", "proton.me", "aol.com", "live.com")
+KEY_MAX_AGE_DAYS = 90
+API_KEY_MAX_AGE_DAYS = 90
+SA_USER_ROLES = ("roles/iam.serviceAccountUser", "roles/iam.serviceAccountTokenCreator")
+SA_ADMIN_ROLES = ("roles/iam.serviceAccountAdmin",)
+KMS_ADMIN = "roles/cloudkms.admin"
+KMS_CRYPTO = ("roles/cloudkms.cryptoKeyEncrypterDecrypter", "roles/cloudkms.cryptoKeyEncrypter",
+              "roles/cloudkms.cryptoKeyDecrypter")
+#: More owners than this on one node is a FAIL (GCP-IAM-17).
+OWNER_MAX_PRINCIPALS = 3
+#: Roles that write IAM policy or role definitions on the hierarchy: holders can grant
+#: themselves anything beneath, so they are owner-equivalent (GCP-IAM-23).
+IAM_WRITE_ROLES = ("roles/resourcemanager.projectIamAdmin", "roles/resourcemanager.folderIamAdmin",
+                   "roles/resourcemanager.organizationAdmin", "roles/iam.securityAdmin",
+                   "roles/iam.roleAdmin", "roles/iam.organizationRoleAdmin")
+#: Roles that mint a long-lived key for, or federate into, EVERY service account beneath
+#: the node they are bound on (GCP-IAM-35); the two CIS roles are GCP-IAM-03's.
+SA_CREDENTIAL_ROLES = ("roles/iam.serviceAccountKeyAdmin", "roles/iam.workloadIdentityUser",
+                       "roles/iam.serviceAccountOpenIdTokenCreator")
+#: Service-level administrative roles that inherit to every present and future project
+#: when bound on an organization or folder (GCP-IAM-34; SHA REDIS_ROLE_USED_ON_ORG).
+SERVICE_ADMIN_ROLES = ("roles/bigquery.admin", "roles/bigtable.admin", "roles/pubsub.admin",
+                       "roles/redis.admin", "roles/redis.editor", "roles/redis.viewer",
+                       "roles/storage.admin", "roles/spanner.admin", "roles/cloudsql.admin",
+                       "roles/secretmanager.admin", "roles/cloudkms.admin", "roles/compute.admin",
+                       "roles/container.admin")
+#: Member types that are people, groups of people or whole directories (not workloads).
+HUMAN_MEMBER_TYPES = ("user", "group", "domain", "principal", "principalSet")
+#: An API target of this service admits every Google Cloud API (SHA API_KEY_APIS_UNRESTRICTED).
+ALL_APIS_TARGET = "cloudapis.googleapis.com"
+CONTACT_CATEGORIES = ("LEGAL", "SUSPENSION", "TECHNICAL")
+
+
+# ── declarations ─────────────────────────────────────────────────────────────
+_D = [
+    G.define("GCP-IAM-01", SECTION, "CRITICAL", G.PUBLIC_DATA,
+             "gcloud projects remove-iam-policy-binding <PROJECT> --member=allUsers --role=<ROLE>",
+             "An organization, folder or project IAM policy grants a role to allUsers or "
+             "allAuthenticatedUsers. Every principal on the internet (or any Google account "
+             "at all) then holds that role on every resource beneath the node: a viewer role "
+             "lists and reads them, an editor or owner role changes them, and nothing further "
+             "is needed than a free Google account or no account. This is the broadest "
+             "exposure a GCP estate can have and it inherits downward through the hierarchy.",
+             "Everything under the node is readable or writable by anyone, depending on the role.",
+             ("List the bindings: gcloud projects get-iam-policy <PROJECT> --format=json and "
+              "search for allUsers and allAuthenticatedUsers.",
+              "Remove each public member: gcloud projects remove-iam-policy-binding <PROJECT> "
+              "--member=allUsers --role=<ROLE> (and allAuthenticatedUsers).",
+              "Set the organization policy iam.allowedPolicyMemberDomains so a public member "
+              "cannot be bound again, then re-run the scan."),
+             "resource_manager_iam", "read the IAM policies of the hierarchy"),
+    G.define("GCP-IAM-02", SECTION, "HIGH", G.LEAST_PRIV,
+             "gcloud projects remove-iam-policy-binding <PROJECT> "
+             "--member=serviceAccount:<SA> --role=roles/editor",
+             "A service account holds a primitive role (owner or editor) or an Admin role on "
+             "the project, folder or organization. A service account's token is reachable "
+             "from every workload that runs as it, from every principal that may impersonate "
+             "it and from any leaked key, so an administrative grant to it is an "
+             "administrative grant to all of those. The Compute Engine default service "
+             "account carries roles/editor by Google's own default, which is why this is "
+             "the single most exploited misconfiguration Google's threat reports record.",
+             "Compromise of any workload or key tied to the account is project-wide control.",
+             ("For each binding, decide which API permissions the workload actually calls "
+              "(Policy Analyzer / IAM recommender shows the used permissions).",
+              "Replace the primitive or Admin role with the narrowest predefined role, or a "
+              "custom role: gcloud projects add-iam-policy-binding ... --role=roles/<narrow>.",
+              "Remove the broad binding: gcloud projects remove-iam-policy-binding <PROJECT> "
+              "--member=serviceAccount:<SA> --role=roles/editor, and set the organization "
+              "policy iam.automaticIamGrantsForDefaultServiceAccounts to stop the default."),
+             "resource_manager_iam", "read the IAM policies of the hierarchy"),
+    G.define("GCP-IAM-03", SECTION, "HIGH", G.PRIV_USE,
+             "gcloud projects remove-iam-policy-binding <PROJECT> --member=user:<USER> "
+             "--role=roles/iam.serviceAccountUser",
+             "A user or group holds roles/iam.serviceAccountUser or "
+             "roles/iam.serviceAccountTokenCreator at the project, folder or organization "
+             "level. At that level the role applies to EVERY service account beneath it, so "
+             "the holder can run code as, or mint tokens for, any of them, including the ones "
+             "that hold owner or editor. It is the standard privilege-escalation route from a "
+             "developer identity to a project's most privileged service account, and it is "
+             "invisible in the service accounts' own policies.",
+             "Any holder can act as every service account in scope, including privileged ones.",
+             ("List who holds the two roles at the hierarchy level: gcloud projects "
+              "get-iam-policy <PROJECT> --flatten=bindings --filter=bindings.role:iam.serviceAccount*",
+              "Remove the hierarchy-level binding and grant the role on the specific service "
+              "account instead: gcloud iam service-accounts add-iam-policy-binding <SA> "
+              "--member=user:<USER> --role=roles/iam.serviceAccountUser.",
+              "Re-run the scan; the finding clears when no hierarchy node carries the role."),
+             "resource_manager_iam", "read the IAM policies of the hierarchy"),
+    G.define("GCP-IAM-04", SECTION, "MEDIUM", G.SHARED_CRED,
+             "gcloud projects remove-iam-policy-binding <PROJECT> --member=user:<USER>@gmail.com "
+             "--role=<ROLE>",
+             "An IAM binding on the hierarchy names a consumer account (gmail.com or another "
+             "public identity provider) rather than an identity in the organization's own "
+             "Cloud Identity or Workspace domain. The organization's password policy, MFA "
+             "enforcement, session controls, offboarding and audit of that identity do not "
+             "apply: when the person leaves, the account stays; when the account is phished, "
+             "the organization cannot reset it. Google's own guidance is corporate login "
+             "credentials only, enforced with the iam.allowedPolicyMemberDomains constraint.",
+             "A privileged identity sits outside every control the organization applies to its own.",
+             ("Identify each consumer member: gcloud projects get-iam-policy <PROJECT> "
+              "--flatten=bindings[].members --filter=bindings.members:gmail.com",
+              "Invite the person as a Cloud Identity user in the organization's domain and move "
+              "the grant: gcloud projects add-iam-policy-binding <PROJECT> --member=user:<CORP> "
+              "--role=<ROLE>, then remove the consumer binding.",
+              "Enforce iam.allowedPolicyMemberDomains with the organization's customer id so a "
+              "consumer account cannot be bound again."),
+             "resource_manager_iam", "read the IAM policies of the hierarchy"),
+    G.define("GCP-IAM-05", SECTION, "MEDIUM", G.LEAST_PRIV,
+             "gcloud projects remove-iam-policy-binding <PROJECT> --member=<MEMBER> "
+             "--role=roles/iam.serviceAccountAdmin",
+             "One principal holds both roles/iam.serviceAccountAdmin and "
+             "roles/iam.serviceAccountUser (or Token Creator) on the same hierarchy node. The "
+             "first lets it create service accounts and grant them roles; the second lets it "
+             "act as them. Together they are a self-contained escalation: create a service "
+             "account, bind it owner, run as it. Separation of duties keeps the two in "
+             "different hands so that no single compromised identity can complete the chain.",
+             "A single identity can mint and then use an owner-level service account.",
+             ("List principals holding both roles at the node.",
+              "Move service-account administration to a dedicated administrative group that "
+              "holds no serviceAccountUser or TokenCreator role, and remove the overlap.",
+              "Re-run the scan; the finding clears when no principal holds both."),
+             "resource_manager_iam", "read the IAM policies of the hierarchy"),
+    G.define("GCP-IAM-06", SECTION, "MEDIUM", G.LEAST_PRIV,
+             "gcloud projects remove-iam-policy-binding <PROJECT> --member=<MEMBER> "
+             "--role=roles/cloudkms.admin",
+             "One principal holds roles/cloudkms.admin together with a Cloud KMS "
+             "encrypter/decrypter role on the same hierarchy node. The admin role manages "
+             "keys and their IAM; the crypto role uses them. A single identity holding both "
+             "can grant itself the use of every key, decrypt every CMEK-protected dataset, "
+             "bucket and disk in scope, and then remove the trail. Separation of duties keeps "
+             "key administration apart from key use.",
+             "One identity can administer and use every encryption key in scope.",
+             ("List principals holding both roles/cloudkms.admin and a cryptoKey* role.",
+              "Split them: a key-administration group with roles/cloudkms.admin only, and "
+              "workload identities with the crypto role on the specific keys they use.",
+              "Remove the overlapping binding and re-run the scan."),
+             "resource_manager_iam", "read the IAM policies of the hierarchy"),
+    G.define("GCP-IAM-07", SECTION, "MEDIUM", G.CRED_ROTATION,
+             "gcloud iam service-accounts keys delete <KEY_ID> --iam-account=<SA>",
+             "A user-managed key exists for a service account. Unlike the Google-managed "
+             "keys behind attached identities and impersonation, a user-managed key is a "
+             "long-lived credential file that lives wherever someone copied it: a laptop, a "
+             "CI secret, a repository. Google's threat reports put leaked and stolen service "
+             "account keys among the leading causes of GCP compromise, and the key keeps "
+             "working until it is deleted whatever happens to the person who created it.",
+             "A portable, long-lived credential for the account exists outside Google's control.",
+             ("List the keys: gcloud iam service-accounts keys list --iam-account=<SA> "
+              "--managed-by=user.",
+              "Move the workload to an attached identity (Compute, GKE Workload Identity, Cloud "
+              "Run) or to Workload Identity Federation, then delete the key: gcloud iam "
+              "service-accounts keys delete <KEY_ID> --iam-account=<SA>.",
+              "Enforce the organization policy iam.disableServiceAccountKeyCreation so no new "
+              "key can be created."),
+             "service_account_keys", "list service account keys"),
+    G.define("GCP-IAM-08", SECTION, "MEDIUM", G.CRED_ROTATION,
+             "gcloud iam service-accounts keys create <NEW>.json --iam-account=<SA> "
+             "&& gcloud iam service-accounts keys delete <OLD_KEY_ID> --iam-account=<SA>",
+             f"A user-managed service account key is older than {KEY_MAX_AGE_DAYS} days. A key "
+             "that is never rotated is valid for every copy ever taken of it, so a leak at "
+             "any point in its life is exploitable today. Rotation bounds the window a "
+             "stolen key works in and forces the inventory of where the key is actually "
+             "used, which is how orphaned copies are found.",
+             "A credential leaked at any point since creation still works.",
+             ("Create a replacement key and deploy it to the workload: gcloud iam "
+              "service-accounts keys create <NEW>.json --iam-account=<SA>.",
+              "Delete the old key once the workload uses the new one: gcloud iam "
+              "service-accounts keys delete <OLD_KEY_ID> --iam-account=<SA>.",
+              "Prefer removing the key altogether (GCP-IAM-07) and automate rotation for the "
+              "ones that must remain."),
+             "service_account_keys", "list service account keys"),
+    G.define("GCP-IAM-09", SECTION, "CRITICAL", G.PUBLIC_DATA,
+             "gcloud iam service-accounts remove-iam-policy-binding <SA> --member=allUsers "
+             "--role=<ROLE>",
+             "A service account's own IAM policy grants a role to allUsers or "
+             "allAuthenticatedUsers. With roles/iam.serviceAccountUser or TokenCreator that "
+             "means anyone can run as the account or mint its tokens, and with "
+             "serviceAccountKeyAdmin anyone can create a key for it. The account's grants "
+             "on the project are then public grants, whatever the project policy says.",
+             "Anyone can act as the service account and inherit all of its access.",
+             ("Read the policy: gcloud iam service-accounts get-iam-policy <SA>.",
+              "Remove the public member: gcloud iam service-accounts "
+              "remove-iam-policy-binding <SA> --member=allUsers --role=<ROLE>.",
+              "Rotate or delete the account's keys and review its audit log for use."),
+             "service_account_iam", "read the IAM policies of service accounts"),
+    G.define("GCP-IAM-10", SECTION, "MEDIUM", G.LEAST_PRIV,
+             "gcloud iam roles update <ROLE> --project=<PROJECT> "
+             "--remove-permissions=iam.serviceAccounts.actAs",
+             "A custom role includes a permission that grants privilege escalation on its "
+             "own: setting IAM policy on the hierarchy or on service accounts, creating "
+             "service account keys, minting tokens, acting as service accounts, updating "
+             "roles, or creating Deployment Manager deployments or Cloud Build builds that "
+             "run as privileged default accounts. A custom role is usually created to be "
+             "narrower than a predefined one; one that carries an escalation permission is "
+             "a predefined admin role under another name, and it escapes the review that "
+             "roles/owner would receive.",
+             "Holders of the custom role can escalate to the project's most privileged identities.",
+             ("Read the role: gcloud iam roles describe <ROLE> --project=<PROJECT>.",
+              "Remove the escalating permissions: gcloud iam roles update <ROLE> "
+              "--project=<PROJECT> --remove-permissions=<PERMISSION>.",
+              "Where a holder legitimately needs them, grant the specific predefined role on "
+              "the specific resource instead."),
+             "custom_roles", "list custom roles and their permissions"),
+    G.define("GCP-IAM-11", SECTION, "MEDIUM", G.SHARED_CRED,
+             "gcloud services api-keys delete <KEY_ID>",
+             "An API key exists in the project. API keys identify a project, not a "
+             "principal: whoever holds the string gets the access, there is no user to "
+             "audit, and keys are routinely committed to code and embedded in mobile and "
+             "browser applications where anyone can read them. Google recommends standard "
+             "authentication (OAuth, service accounts) for every API that supports it; a key "
+             "should exist only for the few APIs that require one, and then restricted.",
+             "A project-wide bearer credential exists that no identity control governs.",
+             ("List the keys: gcloud services api-keys list --project=<PROJECT>.",
+              "For each key, identify the application using it and move it to OAuth or a "
+              "service account; delete the key: gcloud services api-keys delete <KEY_ID>.",
+              "Where a key must remain, apply GCP-IAM-12 and GCP-IAM-13 (restrictions and "
+              "rotation)."),
+             "api_keys", "list API keys"),
+    G.define("GCP-IAM-12", SECTION, "MEDIUM", G.LEAST_FUNC,
+             "gcloud services api-keys update <KEY_ID> --api-target=service=<SERVICE> "
+             "--allowed-referrers=<REFERRER>",
+             "An API key has no API target restriction, no application restriction, or an "
+             "application restriction that admits everything (a wildcard referrer or "
+             "0.0.0.0/0). An unrestricted key leaked from a web page or a mobile binary can "
+             "be used against every API the project has enabled, from anywhere, and the bill "
+             "and the data both belong to the project. Restricting the key to the one API and "
+             "the one origin it serves turns a leak into a nuisance instead of a breach.",
+             "A leaked key reaches every enabled API from anywhere.",
+             ("Describe the key: gcloud services api-keys describe <KEY_ID>.",
+              "Restrict it to the API it serves and the application that uses it: gcloud "
+              "services api-keys update <KEY_ID> --api-target=service=<SERVICE> and the "
+              "matching --allowed-referrers / --allowed-ips / --allowed-application option.",
+              "Re-run the scan; the finding clears when both restriction kinds are set and "
+              "neither admits everything."),
+             "api_keys", "list API keys"),
+    G.define("GCP-IAM-13", SECTION, "LOW", G.CRED_ROTATION,
+             "gcloud services api-keys create --display-name=<NAME> && gcloud services "
+             "api-keys delete <OLD_KEY_ID>",
+             f"An API key is older than {API_KEY_MAX_AGE_DAYS} days. An API key cannot be "
+             "scoped to a principal or protected by MFA, so its only lifetime control is "
+             "rotation. A key embedded in a client years ago is still valid today for anyone "
+             "who extracted it, and the project has no way to know how many copies exist. "
+             "Rotation bounds that exposure and forces the inventory of where the key lives.",
+             "A key leaked at any time since creation still works.",
+             ("Create a replacement key with the same restrictions and deploy it.",
+              "Delete the old key: gcloud services api-keys delete <OLD_KEY_ID>.",
+              "Automate the rotation, or remove the key in favour of OAuth (GCP-IAM-11)."),
+             "api_keys", "list API keys"),
+    G.define("GCP-IAM-14", SECTION, "LOW", G.MONITOR,
+             "gcloud essential-contacts create --email=<SECURITY@ORG> "
+             "--notification-categories=SECURITY --project=<PROJECT>",
+             "The project has no essential contact for the SECURITY notification category. "
+             "Google sends abuse notices, vulnerability disclosures and security advisories "
+             "about a project to its essential contacts; without one they go to the project "
+             "owners' individual mailboxes or nowhere. A compromised project whose owner has "
+             "left the company is the common way a Google abuse notice goes unread for months.",
+             "Security notices about the project may reach nobody.",
+             ("Create a contact for the security team's shared mailbox: gcloud "
+              "essential-contacts create --email=<SECURITY@ORG> "
+              "--notification-categories=SECURITY --project=<PROJECT>.",
+              "Prefer setting it once at the organization or folder, which every project "
+              "inherits.",
+              "Re-run the scan."),
+             "essential_contacts", "list essential contacts"),
+    # ── added from the IAM catalogue (opensource_dedup / commercial_controls / SHA) ──
+    G.define("GCP-IAM-15", SECTION, "MEDIUM", G.LEAST_PRIV,
+             "gcloud projects remove-iam-policy-binding <PROJECT> --member=group:<GROUP> "
+             "--role=roles/editor",
+             "A user, group or domain holds the basic role roles/editor on an organization, "
+             "folder or project. Editor carries create, modify and delete permissions on "
+             "nearly every service, including compute.instances.setMetadata (code execution "
+             "on any instance), cloudfunctions.functions.create and run.services.create (run "
+             "code as any service account the holder may act as) and storage.objects.delete. "
+             "Google's own guidance is that basic roles predate IAM and should not be used in "
+             "production; a phished editor is a project-wide attacker without a further step. "
+             "Service accounts holding editor are GCP-IAM-02's.",
+             "A compromised holder can read, change or destroy most resources under the node.",
+             ("List the editor bindings: gcloud projects get-iam-policy <PROJECT> "
+              "--flatten=bindings --filter=bindings.role:roles/editor.",
+              "Replace each with the predefined roles the holder's tasks need (Policy Analyzer "
+              "shows the permissions actually used), then remove the editor binding: gcloud "
+              "projects remove-iam-policy-binding <PROJECT> --member=<MEMBER> --role=roles/editor.",
+              "Re-run the scan; the finding clears when no human principal holds editor."),
+             "resource_manager_iam", "read the IAM policies of the hierarchy"),
+    G.define("GCP-IAM-16", SECTION, "HIGH", G.LEAST_PRIV,
+             "gcloud organizations remove-iam-policy-binding <ORG> --member=<MEMBER> "
+             "--role=roles/owner",
+             "roles/owner or roles/editor is bound on the ORGANIZATION or a FOLDER rather than "
+             "on a project. Hierarchy grants inherit downward, so the holder is owner or editor "
+             "of every project beneath the node today and of every project created there "
+             "tomorrow, including projects whose own policies look clean. An attacker who "
+             "compromises one such identity needs no privilege escalation: the organization-"
+             "level binding already is the estate. Service accounts with these roles are "
+             "reported by GCP-IAM-02; this check reports people, groups and domains.",
+             "One identity is owner or editor of every project under the node, present and future.",
+             ("List the hierarchy-level basic roles: gcloud organizations get-iam-policy <ORG> "
+              "--flatten=bindings --filter='bindings.role:(roles/owner OR roles/editor)' (and "
+              "gcloud resource-manager folders get-iam-policy <FOLDER>).",
+              "Grant roles/resourcemanager.organizationAdmin, folderAdmin or the specific "
+              "service roles the administrators need, and remove the basic role: gcloud "
+              "organizations remove-iam-policy-binding <ORG> --member=<MEMBER> --role=roles/owner.",
+              "Keep owner at the project level, held by a group, for the projects that need it."),
+             "resource_manager_iam", "read the IAM policies of the hierarchy"),
+    G.define("GCP-IAM-17", SECTION, "MEDIUM", G.PRIV_ACCOUNTS,
+             "gcloud projects remove-iam-policy-binding <PROJECT> --member=<MEMBER> --role=roles/owner",
+             f"More than {OWNER_MAX_PRINCIPALS} principals hold roles/owner on one organization, "
+             "folder or project. Every owner can grant any role to anyone, change audit "
+             "configuration and delete the node, so the number of owners is the number of "
+             "identities whose single compromise is total compromise. Owner counts grow because "
+             "nobody removes the previous team's grants; the extra owners are the ones with no "
+             "current reason to hold the role and the least attention paid to their credentials.",
+             "Several identities each carry total control of the node; the blast radius of any one "
+             "phished account is the whole node.",
+             ("List the owners: gcloud projects get-iam-policy <PROJECT> --flatten=bindings "
+              "--filter=bindings.role:roles/owner.",
+              "Move ownership to one administrative group with a reviewed membership, and remove "
+              "the individual owner bindings: gcloud projects remove-iam-policy-binding <PROJECT> "
+              "--member=<MEMBER> --role=roles/owner.",
+              "Give the former owners the predefined roles their work needs."),
+             "resource_manager_iam", "read the IAM policies of the hierarchy"),
+    G.define("GCP-IAM-18", SECTION, "LOW", G.PRIV_ACCOUNTS,
+             "gcloud projects remove-iam-policy-binding <PROJECT> --member='deleted:<MEMBER>' "
+             "--role=<ROLE>",
+             "An IAM policy on the hierarchy still binds a role to a deleted principal (a member "
+             "written deleted:user:..., deleted:serviceAccount:... or deleted:group:...). A "
+             "deleted service account can be undeleted for 30 days (gcloud iam service-accounts "
+             "undelete), and the moment it is, every binding kept here is live again for whoever "
+             "triggered the undelete; the binding also keeps counting against the policy's "
+             "member limit and makes every access review misstate who holds the role. Google "
+             "never reuses the deleted identity's uid for a new principal, so the finding is "
+             "about the dormant grant, not a name collision.",
+             "A dormant grant returns to life if the principal is undeleted, and reviews misread "
+             "the policy meanwhile.",
+             ("List the deleted members: gcloud projects get-iam-policy <PROJECT> "
+              "--flatten=bindings[].members --filter=bindings.members:deleted.",
+              "Remove each binding: gcloud projects remove-iam-policy-binding <PROJECT> "
+              "--member='deleted:serviceAccount:<SA>?uid=<UID>' --role=<ROLE>.",
+              "Re-run the scan."),
+             "resource_manager_iam", "read the IAM policies of the hierarchy"),
+    G.define("GCP-IAM-19", SECTION, "MEDIUM", G.AUTHZ,
+             "gcloud projects remove-iam-policy-binding <PROJECT> --member=domain:<DOMAIN> "
+             "--role=<ROLE>",
+             "An IAM binding on the hierarchy grants a role to a whole domain (domain:example.com). "
+             "Every account in that Google Workspace or Cloud Identity directory holds the role: "
+             "every new hire from their first minute, every contractor given a mailbox, every "
+             "shared or test account, and every account an attacker creates after phishing a "
+             "Workspace administrator. A domain grant cannot be reviewed as a membership because "
+             "it has none; it is the directory itself. Roles belong on groups whose membership "
+             "someone owns.",
+             "Everyone in the directory, present and future, holds the role under the node.",
+             ("List the domain members: gcloud projects get-iam-policy <PROJECT> "
+              "--flatten=bindings[].members --filter=bindings.members:domain.",
+              "Create a group for the people who need the role, grant it to the group and remove "
+              "the domain binding: gcloud projects remove-iam-policy-binding <PROJECT> "
+              "--member=domain:<DOMAIN> --role=<ROLE>.",
+              "Re-run the scan."),
+             "resource_manager_iam", "read the IAM policies of the hierarchy"),
+    G.define("GCP-IAM-20", SECTION, "LOW", G.PRIV_ACCOUNTS,
+             "gcloud projects remove-iam-policy-binding <PROJECT> --member=<MEMBER> --role=<ROLE> "
+             "--condition=<CONDITION>",
+             "A conditional IAM binding on the hierarchy carries a request.time expiry that has "
+             "already passed, and the binding is still in the policy. An expired time-bound grant "
+             "no longer authorises anything, but it is the grant most often re-armed in a hurry "
+             "by editing the timestamp, and editing it is a single setIamPolicy that reviews "
+             "rarely distinguish from housekeeping; removing the condition instead of the binding "
+             "turns a temporary grant into a permanent one. Stale conditional bindings also "
+             "consume the 1,500-member policy limit and hide the live grants among the dead ones.",
+             "A dead grant stays one edit away from becoming a live or permanent one, unnoticed.",
+             ("List conditional bindings: gcloud projects get-iam-policy <PROJECT> --format=json "
+              "and inspect bindings[].condition.expression for request.time.",
+              "Remove each expired binding, naming its condition: gcloud projects "
+              "remove-iam-policy-binding <PROJECT> --member=<MEMBER> --role=<ROLE> "
+              "--condition=expression=<EXPR>,title=<TITLE>.",
+              "Where access is still needed, grant it again with a new, short expiry and an owner."),
+             "resource_manager_iam", "read the IAM policies of the hierarchy"),
+    G.define("GCP-IAM-21", SECTION, "MEDIUM", G.PRIV_ACCOUNTS,
+             "gcloud projects remove-iam-policy-binding <PROJECT> --member=serviceAccount:<SA> "
+             "--role=<ROLE>",
+             "A service account is disabled but still holds roles on the organization, folder or "
+             "project. Disabling stops its tokens; it does not remove its grants, and anyone with "
+             "iam.serviceAccounts.enable (roles/iam.serviceAccountAdmin, roles/editor, "
+             "roles/owner) re-enables it in one call and inherits everything it held, including "
+             "roles that were never reviewed again once the account went dormant. A disabled, "
+             "privileged service account is a parked identity waiting for an attacker with a "
+             "lesser role to flip it on.",
+             "Re-enabling the account hands its full, unreviewed privilege to whoever does it.",
+             ("List the disabled accounts: gcloud iam service-accounts list --project=<PROJECT> "
+              "--filter=disabled:true.",
+              "Remove their bindings: gcloud projects remove-iam-policy-binding <PROJECT> "
+              "--member=serviceAccount:<SA> --role=<ROLE>, then delete the account if it is not "
+              "coming back: gcloud iam service-accounts delete <SA>.",
+              "Re-run the scan."),
+             "service_accounts", "list service accounts and their state"),
+    G.define("GCP-IAM-22", SECTION, "LOW", G.PRIV_ACCOUNTS,
+             "gcloud iam service-accounts disable <SA>",
+             "An enabled service account holds no role on any organization, folder or project "
+             "policy this scan read. An account nothing is granted to is usually one nothing uses "
+             "any more, and an unused identity is the one whose keys nobody rotates, whose "
+             "impersonation grants nobody reviews and whose audit log nobody reads, so a key "
+             "leaked from an old repository works unnoticed. Grants on individual resources "
+             "(buckets, datasets, secrets) are not examined here, so the finding is a review "
+             "candidate for disabling, not proof of disuse.",
+             "An unowned identity with possibly live credentials sits outside every review.",
+             ("Check the account's recent use: gcloud policy-intelligence query-activity "
+              "--activity-type=serviceAccountLastAuthentication --project=<PROJECT>.",
+              "Disable it first (reversible): gcloud iam service-accounts disable <SA>; delete it "
+              "after a quarantine period: gcloud iam service-accounts delete <SA>.",
+              "Where it is used through resource-level grants, record the owner and the grant."),
+             "service_accounts", "list service accounts and their state"),
+    G.define("GCP-IAM-23", SECTION, "MEDIUM", G.PRIV_USE,
+             "gcloud projects remove-iam-policy-binding <PROJECT> --member=<MEMBER> "
+             "--role=roles/iam.securityAdmin",
+             "A user, group or domain holds a role that writes IAM policy or role definitions on "
+             "the hierarchy (roles/iam.securityAdmin, roles/resourcemanager.projectIamAdmin, "
+             "folderIamAdmin, organizationAdmin, roles/iam.roleAdmin, organizationRoleAdmin). "
+             "setIamPolicy on a node lets the holder bind roles/owner to themselves, and "
+             "iam.roles.update lets them add any permission to a custom role they already hold, "
+             "so each of these is owner with one extra API call. They are often granted to "
+             "platform teams as a lesser alternative to owner, and reviewed as if they were.",
+             "The holder can grant themselves any role under the node in one call.",
+             ("List the holders: gcloud projects get-iam-policy <PROJECT> --flatten=bindings "
+              "--filter='bindings.role:(iam.securityAdmin OR projectIamAdmin OR roleAdmin)'.",
+              "Keep the role on one administrative group with reviewed membership, and remove it "
+              "from everyone else: gcloud projects remove-iam-policy-binding <PROJECT> "
+              "--member=<MEMBER> --role=<ROLE>.",
+              "Alert on SetIamPolicy by these principals (the GCP-LOG-04 metric covers owner)."),
+             "resource_manager_iam", "read the IAM policies of the hierarchy"),
+    G.define("GCP-IAM-24", SECTION, "MEDIUM", G.AUTHZ,
+             "gcloud projects remove-iam-policy-binding <PROJECT> "
+             "--member=serviceAccount:<SA>@<OTHER_PROJECT>.iam.gserviceaccount.com --role=<ROLE>",
+             "A project's IAM policy grants a role to a user-managed service account that lives in "
+             "a DIFFERENT project. The account is administered where it lives: that project's "
+             "owners can mint its keys, grant impersonation of it and attach it to workloads, and "
+             "none of that appears in this project's policy or audit log. Compromise of the other "
+             "project, which may be a sandbox with weaker controls or a project outside the "
+             "organization, becomes a role in this one. Google's service agents are excluded; "
+             "they are Google-managed identities, not cross-project grants.",
+             "This project's security is bounded by another project's, invisibly.",
+             ("List the foreign service accounts: gcloud projects get-iam-policy <PROJECT> "
+              "--flatten=bindings[].members --filter=bindings.members:iam.gserviceaccount.com and "
+              "compare the account's project with this one.",
+              "Create a service account in this project for the workload and grant it instead; "
+              "remove the cross-project binding: gcloud projects remove-iam-policy-binding "
+              "<PROJECT> --member=serviceAccount:<SA> --role=<ROLE>.",
+              "Enforce iam.disableCrossProjectServiceAccountUsage (GCP-ORG-18) for attachments."),
+             "resource_manager_iam", "read the IAM policies of the hierarchy"),
+    G.define("GCP-IAM-25", SECTION, "MEDIUM", G.LEAST_PRIV,
+             "gcloud iam service-accounts remove-iam-policy-binding <SA> --member=<MEMBER> "
+             "--role=roles/owner",
+             "A service account's own IAM policy grants roles/owner or roles/editor on the service "
+             "account resource. On a service account, owner includes every iam.serviceAccounts.* "
+             "permission: getAccessToken and signBlob (impersonate it), setIamPolicy (grant "
+             "impersonation to others), and iam.serviceAccountKeys.create (mint a long-lived key), "
+             "so the holder controls the account outright and can hand that control on. The "
+             "narrow roles (serviceAccountUser, TokenCreator) exist precisely so that this does "
+             "not have to be granted.",
+             "The holder can impersonate the account, mint its keys and grant others the same.",
+             ("Read the policy: gcloud iam service-accounts get-iam-policy <SA>.",
+              "Replace the basic role with the narrowest one the holder needs (serviceAccountUser "
+              "to attach, TokenCreator to impersonate) and remove it: gcloud iam service-accounts "
+              "remove-iam-policy-binding <SA> --member=<MEMBER> --role=roles/owner.",
+              "Re-run the scan."),
+             "service_account_iam", "read the IAM policies of service accounts"),
+    G.define("GCP-IAM-26", SECTION, "LOW", G.LEAST_FUNC,
+             "gcloud iam service-accounts disable <PROJECT_NUMBER>-compute@developer.gserviceaccount.com",
+             "A Google-created default service account (the Compute Engine "
+             "<number>-compute@developer.gserviceaccount.com or the App Engine "
+             "<project>@appspot.gserviceaccount.com account) is enabled. It is the identity "
+             "every instance, function and Cloud Run service receives when none is chosen, and "
+             "in an organization without iam.automaticIamGrantsForDefaultServiceAccounts it holds "
+             "roles/editor; an attacker who can create any workload in the project runs as it. "
+             "Google's guidance is to disable the default accounts where nothing depends on them, "
+             "so that an accidental attachment fails instead of succeeding with editor.",
+             "Any workload created without an explicit identity runs as a broadly privileged default.",
+             ("Confirm nothing uses the account: gcloud compute instances list "
+              "--filter='serviceAccounts.email:compute@developer' and the same for functions and "
+              "Cloud Run.",
+              "Disable it: gcloud iam service-accounts disable "
+              "<PROJECT_NUMBER>-compute@developer.gserviceaccount.com.",
+              "Where a workload needs it, give the workload a dedicated service account first."),
+             "service_accounts", "list service accounts and their state"),
+    G.define("GCP-IAM-27", SECTION, "HIGH", G.SHARED_CRED,
+             "gcloud iam service-accounts keys delete <KEY_ID> --iam-account=<SA>",
+             "A service account that holds roles/owner, roles/editor or an Admin role on the "
+             "hierarchy also has an active user-managed key. The two findings together are an "
+             "attack path: the key is a credential file that lives wherever it was copied (a "
+             "laptop, a CI secret, a repository), and whoever finds it is an administrator of the "
+             "project with no MFA, no device and no session to defeat. This is the combination "
+             "behind most of the GCP compromises Google's threat reports attribute to leaked "
+             "keys; either half alone is a lesser finding.",
+             "A single leaked file is administrative control of the project.",
+             ("List the account's keys: gcloud iam service-accounts keys list --iam-account=<SA> "
+              "--managed-by=user.",
+              "Move the workload to an attached identity or Workload Identity Federation and "
+              "delete the key: gcloud iam service-accounts keys delete <KEY_ID> --iam-account=<SA>; "
+              "if the key must stay, narrow the account's role (GCP-IAM-02).",
+              "Enforce iam.disableServiceAccountKeyCreation (GCP-ORG-01) so none is created again."),
+             "service_account_keys", "list service account keys"),
+    G.define("GCP-IAM-28", SECTION, "LOW", G.CRED_ROTATION,
+             "gcloud iam service-accounts keys delete <OLD_KEY_ID> --iam-account=<SA>",
+             "A service account has more than one active user-managed key. A second key is "
+             "usually the leftover of a rotation whose first half (create the new key) happened "
+             "and whose second half (delete the old one) did not, so the credential that rotation "
+             "was meant to retire is still valid wherever it was copied. It can also be a key "
+             "someone created for a side purpose and forgot. Every extra active key is another "
+             "long-lived credential for the same identity, with no owner and no inventory of "
+             "where it lives.",
+             "Retired or forgotten credentials for the account remain valid.",
+             ("List the keys with their creation times: gcloud iam service-accounts keys list "
+              "--iam-account=<SA> --managed-by=user.",
+              "Confirm the workload uses the newest key, then delete the others: gcloud iam "
+              "service-accounts keys delete <OLD_KEY_ID> --iam-account=<SA>.",
+              "Automate rotation so that deleting the old key is part of the same change."),
+             "service_account_keys", "list service account keys"),
+    G.define("GCP-IAM-29", SECTION, "MEDIUM", G.SHARED_CRED,
+             "gcloud services api-keys update <KEY_ID> --api-target=service=<SERVICE>",
+             "An API key is bound to a service account (serviceAccountEmail is set) and carries "
+             "no API target restriction. A bound key authenticates as the service account against "
+             "every Google API the project has enabled, with none of the controls a service "
+             "account key has: no expiry policy, no key-upload block, no Workload Identity "
+             "alternative, and it is the kind of string that ends up in client code. Google's own "
+             "iam.managed.disableServiceAccountApiKeyCreation constraint allows such a key only "
+             "when its API targets are non-empty and limited to an allowed set.",
+             "A bearer string is the service account, for every enabled API.",
+             ("Describe the key: gcloud services api-keys describe <KEY_ID> and note "
+              "serviceAccountEmail.",
+              "Restrict it to the one API it serves: gcloud services api-keys update <KEY_ID> "
+              "--api-target=service=<SERVICE>, or replace it with proper service account "
+              "authentication and delete it: gcloud services api-keys delete <KEY_ID>.",
+              "Enforce iam.managed.disableServiceAccountApiKeyCreation (GCP-ORG-40)."),
+             "api_keys", "list API keys"),
+    G.define("GCP-IAM-30", SECTION, "LOW", G.MONITOR,
+             "gcloud essential-contacts create --email=<OPS@ORG> "
+             "--notification-categories=LEGAL,SUSPENSION,TECHNICAL --project=<PROJECT>",
+             "The project has no essential contact for one or more of the LEGAL, SUSPENSION and "
+             "TECHNICAL categories (a contact subscribed to ALL counts). Google sends the notice "
+             "that a project is about to be suspended for abuse or non-payment to the SUSPENSION "
+             "contacts, legal process and policy notices to LEGAL, and outage and deprecation "
+             "notices to TECHNICAL; without a contact they go to project owners' mailboxes or "
+             "nowhere. A production project suspended because the suspension warning reached a "
+             "departed owner is the common outcome. SECURITY is GCP-IAM-14's.",
+             "Suspension, legal and technical notices about the project may reach nobody.",
+             ("List the contacts: gcloud essential-contacts list --project=<PROJECT>.",
+              "Create contacts for the missing categories on shared mailboxes: gcloud "
+              "essential-contacts create --email=<OPS@ORG> "
+              "--notification-categories=LEGAL,SUSPENSION,TECHNICAL --project=<PROJECT>.",
+              "Prefer setting them once at the organization or folder, which projects inherit."),
+             "essential_contacts", "list essential contacts"),
+    G.define("GCP-IAM-31", SECTION, "LOW", G.MONITOR,
+             "gcloud essential-contacts delete <CONTACT_ID> --project=<PROJECT>",
+             "An essential contact is an address in a consumer domain (gmail.com or another "
+             "public identity provider). Google's security, abuse and suspension notices about "
+             "the project go to a mailbox the organization does not control, cannot read when the "
+             "person is away or gone, cannot protect with its own MFA policy and cannot audit. If "
+             "the address was added by an intruder, it is a channel through which they learn of an "
+             "investigation first. The iam.allowedPolicyMemberDomains constraint does not cover "
+             "contacts; essentialcontacts.allowedContactDomains (GCP-ORG-16) does.",
+             "Notices about the project leave the organization's control.",
+             ("List the contacts: gcloud essential-contacts list --project=<PROJECT>.",
+              "Create a contact on an organization mailbox for the same categories, then delete "
+              "the consumer-domain one: gcloud essential-contacts delete <CONTACT_ID> "
+              "--project=<PROJECT>.",
+              "Enforce essentialcontacts.allowedContactDomains so one cannot be added again."),
+             "essential_contacts", "list essential contacts"),
+    G.define("GCP-IAM-32", SECTION, "LOW", G.MONITOR,
+             "gcloud essential-contacts update <CONTACT_ID> --email=<WORKING_ADDRESS> "
+             "--project=<PROJECT>",
+             "An essential contact's validationState is INVALID: Google's last notification to the "
+             "address bounced or was rejected. The contact still appears configured in every "
+             "listing and satisfies every presence check, but nothing sent to it arrives, so the "
+             "project has the appearance of a security or suspension contact and none of the "
+             "effect. Mailboxes go invalid when people leave and distribution lists are retired, "
+             "which is exactly when nobody is watching the project either.",
+             "Notices are being sent to an address that does not receive them.",
+             ("List the contacts with their state: gcloud essential-contacts list "
+              "--project=<PROJECT> --format='table(name,email,validationState)'.",
+              "Point the contact at a working shared mailbox: gcloud essential-contacts update "
+              "<CONTACT_ID> --email=<WORKING_ADDRESS> --project=<PROJECT>.",
+              "Re-run the scan after Google's next notification validates it."),
+             "essential_contacts", "list essential contacts"),
+    G.define("GCP-IAM-33", SECTION, "MEDIUM", G.LEAST_PRIV,
+             "gcloud iam roles update <ROLE> --project=<PROJECT> "
+             "--remove-permissions=storage.buckets.setIamPolicy",
+             "A custom role includes a resource-level setIamPolicy permission (storage.buckets."
+             "setIamPolicy, cloudkms.cryptoKeys.setIamPolicy, secretmanager.secrets.setIamPolicy, "
+             "pubsub.topics.setIamPolicy, bigquery.datasets.setIamPolicy, run.services."
+             "setIamPolicy and the rest of the family). The holder can grant themselves or anyone "
+             "any role on every resource of that type they can reach: a bucket viewer becomes a "
+             "bucket owner, a Cloud Run deployer makes a service public. A custom role is created "
+             "to be narrower than a predefined one; one carrying setIamPolicy is an admin role "
+             "that escapes the review the predefined admin role would receive. The hierarchy and "
+             "service-account forms are GCP-IAM-10's.",
+             "Holders can grant themselves full access to every resource of the affected type.",
+             ("Read the role: gcloud iam roles describe <ROLE> --project=<PROJECT>.",
+              "Remove the setIamPolicy permissions: gcloud iam roles update <ROLE> "
+              "--project=<PROJECT> --remove-permissions=<PERMISSION>.",
+              "Where a holder must manage access to specific resources, grant the predefined "
+              "admin role on those resources only."),
+             "custom_roles", "list custom roles and their permissions"),
+    G.define("GCP-IAM-34", SECTION, "MEDIUM", G.LEAST_PRIV,
+             "gcloud organizations remove-iam-policy-binding <ORG> --member=<MEMBER> "
+             "--role=roles/storage.admin",
+             "A service-level administrative role (storage.admin, bigquery.admin, cloudsql.admin, "
+             "secretmanager.admin, cloudkms.admin, compute.admin, container.admin, pubsub.admin, "
+             "bigtable.admin, spanner.admin or a Memorystore Redis role) is bound on the "
+             "ORGANIZATION or a FOLDER. It inherits into every project beneath, including the "
+             "ones created after the grant, so the holder administers every bucket, database, "
+             "secret or key in the estate from a binding no project's policy shows. Google's own "
+             "detector flags Redis roles at this level; the same inheritance applies to all of them.",
+             "One identity administers a whole service across every present and future project.",
+             ("List the hierarchy-level service roles: gcloud organizations get-iam-policy <ORG> "
+              "--flatten=bindings --filter=bindings.role:admin (and each folder).",
+              "Grant the role on the projects that need it and remove the hierarchy binding: "
+              "gcloud organizations remove-iam-policy-binding <ORG> --member=<MEMBER> --role=<ROLE>.",
+              "Re-run the scan."),
+             "resource_manager_iam", "read the IAM policies of the hierarchy"),
+    G.define("GCP-IAM-35", SECTION, "HIGH", G.PRIV_USE,
+             "gcloud projects remove-iam-policy-binding <PROJECT> --member=<MEMBER> "
+             "--role=roles/iam.serviceAccountKeyAdmin",
+             "A user, group or domain holds roles/iam.serviceAccountKeyAdmin, "
+             "roles/iam.workloadIdentityUser or roles/iam.serviceAccountOpenIdTokenCreator on "
+             "an organization, folder or project. At that level the role applies to EVERY service "
+             "account beneath: Key Admin mints a long-lived key for any of them (the "
+             "iam.serviceAccountKeys.create primitive), the other two mint tokens as any of them. "
+             "It is the same escalation GCP-IAM-03 reports for serviceAccountUser and "
+             "TokenCreator, through the roles CIS does not name, and a Key Admin leaves behind a "
+             "credential that outlives the grant.",
+             "Any holder can obtain credentials for every service account in scope, including "
+             "privileged ones.",
+             ("List the holders: gcloud projects get-iam-policy <PROJECT> --flatten=bindings "
+              "--filter='bindings.role:(serviceAccountKeyAdmin OR workloadIdentityUser OR "
+              "serviceAccountOpenIdTokenCreator)'.",
+              "Remove the hierarchy-level binding and grant the role on the specific service "
+              "account instead: gcloud iam service-accounts add-iam-policy-binding <SA> "
+              "--member=<MEMBER> --role=<ROLE>.",
+              "Audit the keys created while the grant stood: gcloud iam service-accounts keys list."),
+             "resource_manager_iam", "read the IAM policies of the hierarchy"),
+    G.define("GCP-IAM-36", SECTION, "LOW", G.PRIV_ACCOUNTS,
+             "gcloud projects remove-iam-policy-binding <PROJECT> --member=user:<USER> --role=<ROLE>",
+             "A privileged role (roles/owner, roles/editor, an Admin role or an IAM-writing role) "
+             "is bound directly to an individual user account rather than to a group. Direct "
+             "grants bypass the joiner-mover-leaver process that group membership follows: when "
+             "the person changes team the grant stays, when they leave it stays until someone "
+             "finds it, and no group owner reviews it. Access reviews that walk groups never see "
+             "it, so these are the grants that survive longest after they stopped being needed, "
+             "which is when the account behind them is least watched.",
+             "A privileged grant sits outside the membership process that would revoke it.",
+             ("List the direct user grants: gcloud projects get-iam-policy <PROJECT> "
+              "--flatten=bindings[].members --filter=bindings.members:user.",
+              "Add the user to the group that holds the role (or create one with an owner) and "
+              "remove the direct binding: gcloud projects remove-iam-policy-binding <PROJECT> "
+              "--member=user:<USER> --role=<ROLE>.",
+              "Re-run the scan."),
+             "resource_manager_iam", "read the IAM policies of the hierarchy"),
+]
+DEFS = {d.id: d for d in _D}
+
+
+# ── record checks ─────────────────────────────────────────────────────────────
+def _public_binding(rec: AssetRecord) -> Tuple[str, str]:
+    pub = G.public_roles(rec.iam)
+    if not rec.iam:
+        return "WARN", "IAM policy not stated by Cloud Asset Inventory"
+    if pub:
+        return "FAIL", "public member: " + ", ".join(f"{m} as {r}" for r, m in pub)
+    return "PASS", "no public member"
+
+
+def _sa_admin(rec: AssetRecord) -> Tuple[str, str]:
+    if not rec.iam:
+        return "WARN", "IAM policy not stated by Cloud Asset Inventory"
+    bad = [(role, m) for role, m, _c in bindings(rec.iam)
+           if m.startswith("serviceAccount:") and G.is_admin_role(role)]
+    if bad:
+        return "FAIL", "service accounts with administrative roles: " + ", ".join(
+            f"{G.member_email(m)} as {role}" for role, m in bad)
+    return "PASS", "no service account holds a primitive or Admin role"
+
+
+def _sa_user_at_node(rec: AssetRecord) -> Tuple[str, str]:
+    if not rec.iam:
+        return "WARN", "IAM policy not stated by Cloud Asset Inventory"
+    bad = [(role, m) for role, m, _c in bindings(rec.iam)
+           if role in SA_USER_ROLES and not m.startswith("serviceAccount:")]
+    if bad:
+        return "FAIL", "hierarchy-level grants: " + ", ".join(f"{m} as {role}" for role, m in bad)
+    return "PASS", "no user or group holds serviceAccountUser/TokenCreator at this node"
+
+
+def _consumer_accounts(rec: AssetRecord) -> Tuple[str, str]:
+    if not rec.iam:
+        return "WARN", "IAM policy not stated by Cloud Asset Inventory"
+    bad = sorted({m for _r, m, _c in bindings(rec.iam)
+                  if m.startswith("user:") and
+                  m.rsplit("@", 1)[-1].lower() in CONSUMER_DOMAINS})
+    if bad:
+        return "FAIL", "consumer accounts bound: " + ", ".join(bad)
+    return "PASS", "every user member is in a non-consumer domain"
+
+
+def _holds_both(rec: AssetRecord, first, second) -> List[str]:
+    held: Dict[str, set] = {}
+    for role, m, _c in bindings(rec.iam):
+        held.setdefault(m, set()).add(role)
+    return sorted(m for m, roles in held.items()
+                  if roles & set(first) and roles & set(second))
+
+
+def _sa_sod(rec: AssetRecord) -> Tuple[str, str]:
+    if not rec.iam:
+        return "WARN", "IAM policy not stated by Cloud Asset Inventory"
+    both = _holds_both(rec, SA_ADMIN_ROLES, SA_USER_ROLES)
+    if both:
+        return "FAIL", "hold both serviceAccountAdmin and a use role: " + ", ".join(both)
+    return "PASS", "service-account administration and use are held by different principals"
+
+
+def _kms_sod(rec: AssetRecord) -> Tuple[str, str]:
+    if not rec.iam:
+        return "WARN", "IAM policy not stated by Cloud Asset Inventory"
+    both = _holds_both(rec, (KMS_ADMIN,), KMS_CRYPTO)
+    if both:
+        return "FAIL", "hold both cloudkms.admin and a crypto role: " + ", ".join(both)
+    return "PASS", "KMS administration and key use are held by different principals"
+
+
+def _user_managed_key(rec: AssetRecord) -> Tuple[str, str]:
+    kind = str(G.prop(rec, "keyType") or "")
+    if not kind:
+        return "WARN", "keyType not stated"
+    if kind == "USER_MANAGED":
+        return "FAIL", "user-managed key" + (" (disabled)" if G.prop(rec, "disabled") else "")
+    return "PASS", f"{kind.lower().replace('_', '-')} key"
+
+
+def _make_key_age(collected_at_of):
+    def _key_age(rec: AssetRecord) -> Tuple[str, str]:
+        if str(G.prop(rec, "keyType") or "") != "USER_MANAGED":
+            return "PASS", "not a user-managed key"
+        days = G.age_days(str(G.prop(rec, "validAfterTime") or ""), collected_at_of())
+        if days is None:
+            return "WARN", "key age cannot be established (validAfterTime or collection time unknown)"
+        if days > KEY_MAX_AGE_DAYS:
+            return "FAIL", f"key is {int(days)} days old"
+        return "PASS", f"key is {int(days)} days old"
+    return _key_age
+
+
+ESCALATING_PERMISSIONS = {
+    "resourcemanager.projects.setIamPolicy", "resourcemanager.folders.setIamPolicy",
+    "resourcemanager.organizations.setIamPolicy", "iam.serviceAccounts.setIamPolicy",
+    "iam.serviceAccountKeys.create", "iam.serviceAccounts.getAccessToken",
+    "iam.serviceAccounts.signBlob", "iam.serviceAccounts.signJwt",
+    "iam.serviceAccounts.implicitDelegation", "iam.serviceAccounts.actAs",
+    "iam.roles.update", "iam.roles.create", "deploymentmanager.deployments.create",
+    "cloudbuild.builds.create", "orgpolicy.policy.set", "storage.hmacKeys.create",
+    "serviceusage.apiKeys.create", "serviceusage.apiKeys.list",
+}
+
+
+def _custom_role_escalates(rec: AssetRecord) -> Tuple[str, str]:
+    perms = G.prop(rec, "includedPermissions")
+    if perms is None:
+        return "WARN", "includedPermissions not stated"
+    if G.prop(rec, "deleted"):
+        return "PASS", "role is deleted"
+    bad = sorted(set(str(p) for p in perms) & ESCALATING_PERMISSIONS)
+    if bad:
+        return "FAIL", "escalating permissions: " + ", ".join(bad)
+    return "PASS", "no escalating permission"
+
+
+def _api_key_exists(rec: AssetRecord) -> Tuple[str, str]:
+    if G.prop(rec, "deleteTime"):
+        return "PASS", "key is deleted"
+    return "FAIL", "API key exists"
+
+
+def _api_key_restricted(rec: AssetRecord) -> Tuple[str, str]:
+    if G.prop(rec, "deleteTime"):
+        return "PASS", "key is deleted"
+    restr = G.prop(rec, "restrictions")
+    if restr is None:
+        return "FAIL", "no restrictions at all"
+    targets = restr.get("apiTargets") or []
+    app = {k: v for k, v in restr.items() if k.endswith("KeyRestrictions")}
+    problems = []
+    if not targets:
+        problems.append("no API target restriction")
+    elif any(str((t or {}).get("service") or "") == ALL_APIS_TARGET for t in targets):
+        problems.append(f"API target {ALL_APIS_TARGET} admits every Google Cloud API")
+    if not app:
+        problems.append("no application restriction")
+    for kind, v in app.items():
+        values = []
+        for key in ("allowedReferrers", "allowedIps", "allowedApplications", "allowedBundleIds"):
+            values += [str(x) for x in (v or {}).get(key) or []]
+        if any(x in ("*", "0.0.0.0/0", "::/0", "*/*", "http://*/*", "https://*/*") or x.startswith("*/")
+               for x in values):
+            problems.append(f"{kind} admits everything")
+    if problems:
+        return "FAIL", "; ".join(problems)
+    return "PASS", "API target and application restrictions set"
+
+
+def _make_api_key_age(collected_at_of):
+    def _api_key_age(rec: AssetRecord) -> Tuple[str, str]:
+        if G.prop(rec, "deleteTime"):
+            return "PASS", "key is deleted"
+        days = G.age_days(str(G.prop(rec, "createTime") or ""), collected_at_of())
+        if days is None:
+            return "WARN", "key age cannot be established (createTime or collection time unknown)"
+        if days > API_KEY_MAX_AGE_DAYS:
+            return "FAIL", f"key is {int(days)} days old"
+        return "PASS", f"key is {int(days)} days old"
+    return _api_key_age
+
+
+# ── members ──────────────────────────────────────────────────────────────────
+def _member_type(member: str) -> str:
+    """``user`` / ``group`` / ``domain`` / ``serviceAccount`` / ``deleted`` / ``principal`` /
+    ``principalSet``; a bare member (allUsers) is its own type."""
+    m = str(member)
+    if m.startswith("principalSet://"):
+        return "principalSet"
+    if m.startswith("principal://"):
+        return "principal"
+    return m.split(":", 1)[0] if ":" in m else m
+
+
+def _is_human(member: str) -> bool:
+    """A person, a group of people, a directory or a federated principal: anything that is
+    not a service account, a deleted principal or the public."""
+    return _member_type(member) in HUMAN_MEMBER_TYPES
+
+
+def _is_service_agent(email: str) -> bool:
+    """Google-managed identities: ``service-<n>@<svc>.iam.gserviceaccount.com``,
+    ``<n>@cloudservices.gserviceaccount.com``, the default accounts, and any address not
+    in a ``<project-id>.iam.gserviceaccount.com`` domain."""
+    e = str(email or "").lower()
+    if "@" not in e:
+        return True
+    local, domain = e.rsplit("@", 1)
+    if not domain.endswith(".iam.gserviceaccount.com"):
+        return True
+    if local.startswith("service-") and local[len("service-"):].isdigit():
+        return True
+    return domain.startswith("gcp-sa-") or local.isdigit()
+
+
+def _sa_project_id(email: str) -> str:
+    """The project id a user-managed service account lives in, from its address."""
+    domain = str(email or "").rsplit("@", 1)[-1].lower()
+    return domain[:-len(".iam.gserviceaccount.com")] \
+        if domain.endswith(".iam.gserviceaccount.com") else ""
+
+
+_TIME_BOUND = re.compile(r"request\.time\s*<=?\s*timestamp\(\s*[\"']([^\"']+)[\"']\s*\)")
+
+
+def _is_hierarchy_root(rec: AssetRecord) -> bool:
+    """An organization or folder node (no project) rather than a project node."""
+    return not rec.project
+
+
+# ── record checks on the hierarchy's IAM policies ────────────────────────────
+def _editor_to_humans(rec: AssetRecord) -> Tuple[str, str]:
+    if not rec.iam:
+        return "WARN", "IAM policy not stated by Cloud Asset Inventory"
+    bad = sorted({m for role, m, _c in bindings(rec.iam) if role == "roles/editor" and _is_human(m)})
+    if bad:
+        return "FAIL", "roles/editor held by: " + ", ".join(bad)
+    return "PASS", "no user, group or domain holds roles/editor"
+
+
+def _basic_role_at_root(rec: AssetRecord) -> Tuple[str, str]:
+    if not rec.iam:
+        return "WARN", "IAM policy not stated by Cloud Asset Inventory"
+    if not _is_hierarchy_root(rec):
+        return "PASS", "project node; owner and editor here are judged by GCP-IAM-15/17/36"
+    bad = sorted({f"{m} as {role}" for role, m, _c in bindings(rec.iam)
+                  if role in G.PRIMITIVE_ROLES and not m.startswith("serviceAccount:")})
+    if bad:
+        return "FAIL", "basic roles at the organization/folder level: " + ", ".join(bad)
+    return "PASS", "no owner or editor bound at this organization/folder node"
+
+
+def _too_many_owners(rec: AssetRecord) -> Tuple[str, str]:
+    if not rec.iam:
+        return "WARN", "IAM policy not stated by Cloud Asset Inventory"
+    owners = sorted({m for role, m, _c in bindings(rec.iam)
+                     if role == "roles/owner" and not m.startswith("deleted:")})
+    if len(owners) > OWNER_MAX_PRINCIPALS:
+        return "FAIL", f"{len(owners)} owners (limit {OWNER_MAX_PRINCIPALS}): " + ", ".join(owners)
+    return "PASS", f"{len(owners)} owner(s)"
+
+
+def _deleted_members(rec: AssetRecord) -> Tuple[str, str]:
+    if not rec.iam:
+        return "WARN", "IAM policy not stated by Cloud Asset Inventory"
+    bad = sorted({f"{m} as {role}" for role, m, _c in bindings(rec.iam) if m.startswith("deleted:")})
+    if bad:
+        return "FAIL", "bindings to deleted principals: " + ", ".join(bad)
+    return "PASS", "no binding to a deleted principal"
+
+
+def _domain_members(rec: AssetRecord) -> Tuple[str, str]:
+    if not rec.iam:
+        return "WARN", "IAM policy not stated by Cloud Asset Inventory"
+    bad = sorted({f"{m} as {role}" for role, m, _c in bindings(rec.iam) if m.startswith("domain:")})
+    if bad:
+        return "FAIL", "whole-domain grants: " + ", ".join(bad)
+    return "PASS", "no role is granted to a whole domain"
+
+
+def _make_expired_conditions(collected_at_of):
+    def _expired_conditions(rec: AssetRecord) -> Tuple[str, str]:
+        if not rec.iam:
+            return "WARN", "IAM policy not stated by Cloud Asset Inventory"
+        timed = []
+        for role, m, cond in bindings(rec.iam):
+            expr = str((cond or {}).get("expression") or "")
+            for stamp in _TIME_BOUND.findall(expr):
+                timed.append((role, m, stamp))
+        if not timed:
+            return "PASS", "no time-bound conditional binding"
+        now = collected_at_of()
+        if not now:
+            return "WARN", "time-bound bindings exist but the collection time is unknown"
+        expired = []
+        for role, m, stamp in timed:
+            days = G.age_days(stamp, now)
+            if days is None:
+                return "WARN", f"cannot read the expiry {stamp!r} on {m} as {role}"
+            if days > 0:
+                expired.append(f"{m} as {role} (expired {int(days)} days ago)")
+        if expired:
+            return "FAIL", "expired conditional bindings still present: " + ", ".join(sorted(expired))
+        return "PASS", f"{len(timed)} time-bound binding(s), none expired"
+    return _expired_conditions
+
+
+def _iam_write_to_humans(rec: AssetRecord) -> Tuple[str, str]:
+    if not rec.iam:
+        return "WARN", "IAM policy not stated by Cloud Asset Inventory"
+    bad = sorted({f"{m} as {role}" for role, m, _c in bindings(rec.iam)
+                  if role in IAM_WRITE_ROLES and _is_human(m)})
+    if bad:
+        return "FAIL", "IAM-writing roles held by: " + ", ".join(bad)
+    return "PASS", "no user, group or domain holds an IAM-writing role"
+
+
+def _make_cross_project_sa(project_ids_of):
+    def _cross_project_sa(rec: AssetRecord) -> Tuple[str, str]:
+        if not rec.iam:
+            return "WARN", "IAM policy not stated by Cloud Asset Inventory"
+        if _is_hierarchy_root(rec):
+            return "PASS", ("organization/folder node; a service account bound here is judged "
+                            "by GCP-IAM-02 and GCP-IAM-34")
+        sas = sorted({(role, G.member_email(m)) for role, m, _c in bindings(rec.iam)
+                      if m.startswith("serviceAccount:") and not _is_service_agent(G.member_email(m))})
+        if not sas:
+            return "PASS", "no user-managed service account is bound"
+        own = str(project_ids_of().get(rec.project) or "")
+        if not own:
+            return "WARN", "the project's id is not established, so the accounts' home cannot be compared"
+        known = set(project_ids_of().values())
+        foreign = []
+        for role, email in sas:
+            home = _sa_project_id(email)
+            if home and home != own.lower():
+                where = "in scope" if home in known else "not visible in this scan"
+                foreign.append(f"{email} as {role} (home project {home}, {where})")
+        if foreign:
+            return "FAIL", "cross-project service accounts: " + ", ".join(sorted(foreign))
+        return "PASS", "every bound user-managed service account lives in this project"
+    return _cross_project_sa
+
+
+def _service_admin_at_root(rec: AssetRecord) -> Tuple[str, str]:
+    if not rec.iam:
+        return "WARN", "IAM policy not stated by Cloud Asset Inventory"
+    if not _is_hierarchy_root(rec):
+        return "PASS", "project node; service administration at the project level is ordinary use"
+    bad = sorted({f"{m} as {role}" for role, m, _c in bindings(rec.iam) if role in SERVICE_ADMIN_ROLES})
+    if bad:
+        return "FAIL", "service-level admin roles at the organization/folder level: " + ", ".join(bad)
+    return "PASS", "no service-level admin role bound at this organization/folder node"
+
+
+def _sa_credential_roles_at_node(rec: AssetRecord) -> Tuple[str, str]:
+    if not rec.iam:
+        return "WARN", "IAM policy not stated by Cloud Asset Inventory"
+    bad = sorted({f"{m} as {role}" for role, m, _c in bindings(rec.iam)
+                  if role in SA_CREDENTIAL_ROLES and _is_human(m)})
+    if bad:
+        return "FAIL", "hierarchy-level credential roles: " + ", ".join(bad)
+    return "PASS", "no user or group holds a key-admin or federated-impersonation role at this node"
+
+
+def _privileged_direct_to_user(rec: AssetRecord) -> Tuple[str, str]:
+    if not rec.iam:
+        return "WARN", "IAM policy not stated by Cloud Asset Inventory"
+    bad = sorted({f"{m} as {role}" for role, m, _c in bindings(rec.iam)
+                  if m.startswith("user:") and (G.is_admin_role(role) or role in IAM_WRITE_ROLES)})
+    if bad:
+        return "FAIL", "privileged roles bound directly to users: " + ", ".join(bad)
+    return "PASS", "no privileged role is bound directly to an individual user"
+
+
+# ── record checks on service accounts, keys, contacts, roles ─────────────────
+def _sa_own_policy_basic_role(rec: AssetRecord) -> Tuple[str, str]:
+    if not rec.iam:
+        return "WARN", "IAM policy not stated by Cloud Asset Inventory"
+    bad = sorted({f"{m} as {role}" for role, m, _c in bindings(rec.iam) if role in G.PRIMITIVE_ROLES})
+    if bad:
+        return "FAIL", "basic roles on the service account itself: " + ", ".join(bad)
+    return "PASS", "no basic role on the service account's own policy"
+
+
+def _default_sa_enabled(rec: AssetRecord) -> Tuple[str, str]:
+    email = str(G.prop(rec, "email") or "")
+    if not email:
+        return "WARN", "email not stated"
+    if not G.is_default_service_account(email):
+        return "PASS", "not a default service account"
+    if G.prop(rec, "disabled"):
+        return "PASS", "default service account is disabled"
+    return "FAIL", f"default service account {email} is enabled"
+
+
+def _api_key_bound_to_sa(rec: AssetRecord) -> Tuple[str, str]:
+    if G.prop(rec, "deleteTime"):
+        return "PASS", "key is deleted"
+    sa = str(G.prop(rec, "serviceAccountEmail") or "")
+    if not sa:
+        return "PASS", "not bound to a service account"
+    targets = (G.prop(rec, "restrictions", default={}) or {}).get("apiTargets") or []
+    if not targets or any(str((t or {}).get("service") or "") == ALL_APIS_TARGET for t in targets):
+        return "FAIL", f"bound to {sa} with no API target restriction"
+    return "PASS", f"bound to {sa}, restricted to {len(targets)} API target(s)"
+
+
+def _consumer_contact(rec: AssetRecord) -> Tuple[str, str]:
+    email = str(G.prop(rec, "email") or "")
+    if not email or "@" not in email:
+        return "WARN", "contact email not stated"
+    if email.rsplit("@", 1)[-1].lower() in CONSUMER_DOMAINS:
+        return "FAIL", f"contact {email} is in a consumer domain"
+    return "PASS", "contact is in a non-consumer domain"
+
+
+def _contact_validation(rec: AssetRecord) -> Tuple[str, str]:
+    state = str(G.prop(rec, "validationState") or "")
+    if not state or state == "VALIDATION_STATE_UNSPECIFIED":
+        return "WARN", "validationState not stated"
+    if state == "INVALID":
+        return "FAIL", f"contact {G.prop(rec, 'email') or rec.name} is INVALID (notifications bounce)"
+    return "PASS", f"contact validation {state}"
+
+
+def _custom_role_resource_setiam(rec: AssetRecord) -> Tuple[str, str]:
+    perms = G.prop(rec, "includedPermissions")
+    if perms is None:
+        return "WARN", "includedPermissions not stated"
+    if G.prop(rec, "deleted"):
+        return "PASS", "role is deleted"
+    bad = sorted(str(p) for p in perms
+                 if str(p).endswith(".setIamPolicy") and str(p) not in ESCALATING_PERMISSIONS)
+    if bad:
+        return "FAIL", "resource-level setIamPolicy permissions: " + ", ".join(bad)
+    return "PASS", "no resource-level setIamPolicy permission"
+
+
+# The collection time and the project ids are per snapshot, so the checks that need
+# them are bound at evaluate time.
+_COLLECTED_AT = {"value": 0.0}
+_PROJECT_IDS: Dict[str, str] = {}
+
+
+def _collected_at() -> float:
+    return _COLLECTED_AT["value"]
+
+
+def _project_ids() -> Dict[str, str]:
+    return _PROJECT_IDS
+
+
+def bind(snap: Snapshot) -> None:
+    """Called by ``gcp_checks.evaluate`` before any check runs, so the age checks judge
+    against the snapshot's collection time rather than today's, and the cross-project
+    check knows which project id each project number is."""
+    _COLLECTED_AT["value"] = float(snap.collected_at or 0.0)
+    _PROJECT_IDS.clear()
+    _PROJECT_IDS.update({str(k): str(v) for k, v in (snap.project_ids or {}).items()})
+
+
+# ── project checks ───────────────────────────────────────────────────────────
+def _security_contact(project: str, inv, snap: Snapshot) -> List[Tuple[str, str, str]]:
+    contacts = inv.get("essential_contacts", []) + inv.get("_hierarchy", [])
+    resource = f"//cloudresourcemanager.googleapis.com/projects/{project}"
+    sec = [c for c in contacts
+           if "SECURITY" in [str(x) for x in (G.prop(c, "notificationCategorySubscriptions") or [])]
+           or "ALL" in [str(x) for x in (G.prop(c, "notificationCategorySubscriptions") or [])]]
+    if sec:
+        return [("PASS", resource, f"{len(sec)} SECURITY contact(s) | project {project}")]
+    return [("FAIL", resource, f"no essential contact for SECURITY | project {project}")]
+
+
+def _other_contacts(project: str, inv, snap: Snapshot) -> List[Tuple[str, str, str]]:
+    contacts = inv.get("essential_contacts", []) + inv.get("_hierarchy", [])
+    resource = f"//cloudresourcemanager.googleapis.com/projects/{project}"
+    covered = set()
+    for c in contacts:
+        cats = {str(x) for x in (G.prop(c, "notificationCategorySubscriptions") or [])}
+        covered |= set(CONTACT_CATEGORIES) if "ALL" in cats else cats
+    missing = [c for c in CONTACT_CATEGORIES if c not in covered]
+    if missing:
+        return [("FAIL", resource,
+                 f"no essential contact for {', '.join(missing)} | project {project}")]
+    return [("PASS", resource, f"LEGAL, SUSPENSION and TECHNICAL contacts present | project {project}")]
+
+
+def _bound_sa_emails(inv) -> set:
+    """Every service account email bound on the project's own IAM policy or on an
+    organization/folder policy in scope."""
+    out = set()
+    for r in inv.get("resource_manager_iam", []) + inv.get("_hierarchy", []):
+        if r.iam:
+            out |= {G.member_email(m).lower() for _role, m, _c in bindings(r.iam)
+                    if m.startswith("serviceAccount:")}
+    return out
+
+
+def _sa_roles(inv) -> Dict[str, set]:
+    out: Dict[str, set] = {}
+    for r in inv.get("resource_manager_iam", []) + inv.get("_hierarchy", []):
+        for role, m, _c in bindings(r.iam):
+            if m.startswith("serviceAccount:"):
+                out.setdefault(G.member_email(m).lower(), set()).add(role)
+    return out
+
+
+def _project_iam_stated(project: str, inv) -> bool:
+    return any(r.iam for r in inv.get("resource_manager_iam", []) if r.project == project)
+
+
+def _disabled_sa_bound(project: str, inv, snap: Snapshot) -> List[Tuple[str, str, str]]:
+    resource = f"//cloudresourcemanager.googleapis.com/projects/{project}"
+    disabled = sorted(str(G.prop(r, "email") or "").lower()
+                      for r in inv.get("service_accounts", []) if G.prop(r, "disabled"))
+    disabled = [e for e in disabled if e]
+    if not disabled:
+        return [("PASS", resource, f"no disabled service account | project {project}")]
+    if not _project_iam_stated(project, inv):
+        return [("WARN", resource,
+                 f"{len(disabled)} disabled service account(s) but the project's IAM policy is "
+                 f"not stated | project {project}")]
+    roles = _sa_roles(inv)
+    bad = [f"{e} ({', '.join(sorted(roles[e]))})" for e in disabled if e in roles]
+    if bad:
+        return [("FAIL", resource,
+                 f"disabled service accounts still bound: {'; '.join(bad)} | project {project}")]
+    return [("PASS", resource,
+             f"{len(disabled)} disabled service account(s), none still bound | project {project}")]
+
+
+def _sa_without_role(project: str, inv, snap: Snapshot) -> List[Tuple[str, str, str]]:
+    resource = f"//cloudresourcemanager.googleapis.com/projects/{project}"
+    enabled = sorted(str(G.prop(r, "email") or "").lower()
+                     for r in inv.get("service_accounts", []) if not G.prop(r, "disabled"))
+    enabled = [e for e in enabled if e]
+    if not enabled:
+        return [("PASS", resource, f"no enabled service account | project {project}")]
+    if not _project_iam_stated(project, inv):
+        return [("WARN", resource,
+                 f"{len(enabled)} enabled service account(s) but the project's IAM policy is "
+                 f"not stated | project {project}")]
+    bound = _bound_sa_emails(inv)
+    orphans = [e for e in enabled if e not in bound]
+    if orphans:
+        return [("FAIL", resource,
+                 f"enabled service accounts with no hierarchy-level role (resource-level grants "
+                 f"not examined): {', '.join(orphans)} | project {project}")]
+    return [("PASS", resource,
+             f"every enabled service account holds a role on the hierarchy | project {project}")]
+
+
+def _key_sa_email(rec: AssetRecord) -> str:
+    """The service account a key belongs to, from the asset name
+    ``.../serviceAccounts/<email>/keys/<id>`` (or the resource's own name)."""
+    for src in (rec.id, str(G.prop(rec, "name") or "")):
+        if "/serviceAccounts/" in src and "/keys/" in src:
+            return src.split("/serviceAccounts/", 1)[1].split("/keys/", 1)[0].lower()
+    return ""
+
+
+def _active_user_keys(inv) -> Dict[str, List[str]]:
+    out: Dict[str, List[str]] = {}
+    for r in inv.get("service_account_keys", []):
+        if str(G.prop(r, "keyType") or "") != "USER_MANAGED" or G.prop(r, "disabled"):
+            continue
+        email = _key_sa_email(r)
+        if email:
+            out.setdefault(email, []).append(r.name)
+    return out
+
+
+def _privileged_sa_with_key(project: str, inv, snap: Snapshot) -> List[Tuple[str, str, str]]:
+    resource = f"//cloudresourcemanager.googleapis.com/projects/{project}"
+    keys = _active_user_keys(inv)
+    if not keys:
+        return [("PASS", resource, f"no active user-managed key | project {project}")]
+    if not _project_iam_stated(project, inv):
+        return [("WARN", resource,
+                 f"user-managed keys exist for {len(keys)} account(s) but the project's IAM "
+                 f"policy is not stated | project {project}")]
+    roles = _sa_roles(inv)
+    bad = []
+    for email, ids in sorted(keys.items()):
+        admin = sorted(r for r in roles.get(email, ()) if G.is_admin_role(r))
+        if admin:
+            bad.append(f"{email} holds {', '.join(admin)} and has {len(ids)} active user-managed key(s)")
+    if bad:
+        return [("FAIL", resource, f"privileged service accounts with keys: {'; '.join(bad)} | "
+                                   f"project {project}")]
+    return [("PASS", resource,
+             f"no service account with a user-managed key holds an administrative role | "
+             f"project {project}")]
+
+
+def _multiple_user_keys(project: str, inv, snap: Snapshot) -> List[Tuple[str, str, str]]:
+    resource = f"//cloudresourcemanager.googleapis.com/projects/{project}"
+    keys = _active_user_keys(inv)
+    bad = [f"{email} ({len(ids)} keys)" for email, ids in sorted(keys.items()) if len(ids) > 1]
+    if bad:
+        return [("FAIL", resource,
+                 f"service accounts with more than one active user-managed key: {', '.join(bad)} | "
+                 f"project {project}")]
+    return [("PASS", resource,
+             f"no service account has more than one active user-managed key | project {project}")]
+
+
+CHECKS = {
+    "GCP-IAM-01": ("resource_manager_iam", _public_binding),
+    "GCP-IAM-02": ("resource_manager_iam", _sa_admin),
+    "GCP-IAM-03": ("resource_manager_iam", _sa_user_at_node),
+    "GCP-IAM-04": ("resource_manager_iam", _consumer_accounts),
+    "GCP-IAM-05": ("resource_manager_iam", _sa_sod),
+    "GCP-IAM-06": ("resource_manager_iam", _kms_sod),
+    "GCP-IAM-07": ("service_account_keys", _user_managed_key),
+    "GCP-IAM-08": ("service_account_keys", _make_key_age(_collected_at)),
+    "GCP-IAM-09": ("service_account_iam", _public_binding),
+    "GCP-IAM-10": ("custom_roles", _custom_role_escalates),
+    "GCP-IAM-11": ("api_keys", _api_key_exists),
+    "GCP-IAM-12": ("api_keys", _api_key_restricted),
+    "GCP-IAM-13": ("api_keys", _make_api_key_age(_collected_at)),
+    "GCP-IAM-15": ("resource_manager_iam", _editor_to_humans),
+    "GCP-IAM-16": ("resource_manager_iam", _basic_role_at_root),
+    "GCP-IAM-17": ("resource_manager_iam", _too_many_owners),
+    "GCP-IAM-18": ("resource_manager_iam", _deleted_members),
+    "GCP-IAM-19": ("resource_manager_iam", _domain_members),
+    "GCP-IAM-20": ("resource_manager_iam", _make_expired_conditions(_collected_at)),
+    "GCP-IAM-23": ("resource_manager_iam", _iam_write_to_humans),
+    "GCP-IAM-24": ("resource_manager_iam", _make_cross_project_sa(_project_ids)),
+    "GCP-IAM-25": ("service_account_iam", _sa_own_policy_basic_role),
+    "GCP-IAM-26": ("service_accounts", _default_sa_enabled),
+    "GCP-IAM-29": ("api_keys", _api_key_bound_to_sa),
+    "GCP-IAM-31": ("essential_contacts", _consumer_contact),
+    "GCP-IAM-32": ("essential_contacts", _contact_validation),
+    "GCP-IAM-33": ("custom_roles", _custom_role_resource_setiam),
+    "GCP-IAM-34": ("resource_manager_iam", _service_admin_at_root),
+    "GCP-IAM-35": ("resource_manager_iam", _sa_credential_roles_at_node),
+    "GCP-IAM-36": ("resource_manager_iam", _privileged_direct_to_user),
+}
+PROJECT_CHECKS = {
+    "GCP-IAM-14": (("essential_contacts",), _security_contact),
+    "GCP-IAM-21": (("service_accounts", "resource_manager_iam"), _disabled_sa_bound),
+    "GCP-IAM-22": (("service_accounts", "resource_manager_iam"), _sa_without_role),
+    "GCP-IAM-27": (("service_account_keys", "resource_manager_iam"), _privileged_sa_with_key),
+    "GCP-IAM-28": (("service_account_keys",), _multiple_user_keys),
+    "GCP-IAM-30": (("essential_contacts",), _other_contacts),
+}
+
+
+def register():
+    return DEFS, CHECKS, PROJECT_CHECKS

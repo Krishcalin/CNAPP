@@ -268,7 +268,65 @@ Azure China and Alibaba China come only on customer demand.
     - **Settings Resource Graph does not index are read through `engine/azure_arm.READS`.** It is the allowlist `providers/azure_client.ArmReadSource` enforces. To add one: declare the read (suffix, an api-version read from azure-rest-api-specs, the `.../read` action), script it in `tests/_fake_azure.FakeArm`, and name it in the check's `needs`. A read that never ran is a gap, never an empty answer.
     - The User Access Administrator id was wrong (`...4fb4-a5c3-7773c4a72abd`) in the access graph and two fixtures; it is Microsoft's `18d7d88d-d35e-4fb5-a5c3-7773c20a72d9` now.
     - An adversarial review's 9 defects and 6 smaller ones are fixed and pinned at the end of `tests/test_azure_cis.py`. NSG rules are judged per address family; an alert narrowed by any other condition does not count.
-- **Next:** see the roadmap's Phase 1 table.
+- **Phase 2, GCP slice 1 (CSPM):** done and merged.
+  The Google Cloud provider, built the way the Azure one was and on the same contract.
+  - **Transport (D15):** `providers/gcp_client.py` is the only place a Google SDK object is
+    built: `google-cloud-asset` and `google-auth`, pinned. Credentials are explicit (a
+    service-account key behind a secret ref, DEGRADED, or Workload Identity Federation
+    through an injected assertion); `google.auth.default` stays banned. The Asset API,
+    STS and IAM Credentials hosts come from `engine/cnapp_endpoints`, and the credential
+    asks for the read-only scope. `open_session` asserts the credential's service account
+    equals the connection's before anything is read.
+  - **Inventory:** `engine/gcp_inventory.py` reads Cloud Asset Inventory `ListAssets` for 71
+    families (RESOURCE, IAM_POLICY and ORG_POLICY content) under an organization, folder
+    or project. The project listing comes first; a scope that shows no project is blind
+    (every family a gap), because CAI answers an unreadable parent with nothing rather
+    than an error. Every page is followed; a denied family is NOT EVALUATED with the
+    `cloudasset.assets.list*` permission on the ledger; `collected_at` is stamped so age
+    checks replay the same way.
+  - **Checks:** 356 `GCP-` checks across ten family modules (`engine/gcp_checks_*.py`),
+    joined by `engine/gcp_checks.py`: IAM 36, organization policy 52, storage 14, compute
+    38, network 43, data (Cloud SQL, BigQuery, KMS, Secret Manager, Pub/Sub, Artifact
+    Registry, Memorystore, Dataproc, Spanner, Bigtable, Filestore, Composer) 80, GKE 33,
+    logging and monitoring 23, serverless 22, AI 15. Built from a catalogue of what
+    Prowler, CloudSploit, ScoutSuite, Steampipe, Prisma Cloud, Defender for Cloud and
+    Lacework check on GCP, Google's Security Health Analytics detectors and the
+    secure-by-default constraints. A record check returns PASS, FAIL or WARN, where
+    **WARN means the record does not state the fact** and is never an invented PASS; a
+    project check judges a project from several families (a metric AND its alert, an
+    audit config, an inherited org policy). Every check reads one CAI permission, so the
+    onboarding grant is `roles/cloudasset.viewer` and nothing else.
+  - **Organization policies are judged on the policies SET, not the effective policy:**
+    enforced at the project or nearest ancestor is PASS, explicitly not enforced is FAIL,
+    set nowhere visible is WARN "not established" (Google's default depends on the
+    organization's age). `getEffectivePolicy` is a later read.
+  - **To add a GCP check:** `G.define(...)` in its family module (`engine/gcp_common.py`
+    holds the compliance tuples; the id continues the family's numbering; the remediation
+    is a `gcloud` command; the risk text says how the defect is exploited), the check
+    function in the module's `CHECKS` or `PROJECT_CHECKS`, and a configured plus a
+    misconfigured fixture row in `tests/_fake_gcp.py` or a `tests/_fake_gcp_ext_*.py`
+    module (auto-discovered). `tests/test_gcp_plugin.py` requires every declared check to
+    both PASS and FAIL somewhere in the exposed estate. Never write a URL literal in
+    engine code: the zero-telemetry guard reads it as an egress host.
+  - **CIS Google Cloud Platform Foundation Benchmark 5.0.0** is mapped as data in
+    `engine/gcp_cis_map.py` (all 93 recommendations decided: 80 by a check, 12 blocked on a
+    named capability, 1 a process), `CIS-GCP` is a native framework, and
+    `docs/CIS_GCP_BENCHMARK.md` is GENERATED (`python scripts/cis_gcp_benchmark.py`). The
+    edition is 5.0.0 because two public mirrors (Prowler's `cis_5.0_gcp.json` and Tenable's
+    v5.0.0 audit files) agree on every number; `RENUMBERED` holds the v4.0.0 -> v5.0.0
+    moves. A check's `CIS-GCP` key comes from `gcp_cis_map.homes()` through
+    `gcp_common.define`, never a literal.
+  - **Adversarial review:** A read-only adversarial review of the catalogue then found one HIGH and nine MEDIUM defects (an audit configuration inherited from the organization read as absent, internet ranges split into two halves, a project `restoreDefault` read as undecided, Cloud SQL flags omitted by the API read as unstated and engine defaults failed, instance SSH and serial settings blind to project metadata, the CIS 2.4 reference filter rejected, a sink into the project's own bucket accepted, a sibling folder's records inherited, a hierarchical policy opening only HTTPS rated HIGH); all are fixed, each pinned in `tests/test_gcp_review_regressions.py`.
+  - **The AWS goldens moved by one field:** `crosswalk_version`, the digest of
+    `compliance/crosswalk.json`, because the framework catalogue gained `CIS-GCP`.
+  - **Not yet:** the GCP access graph and toxic paths (the research is in; `gcp_effperm`
+    on `cnapp_access` and exposure on `cnapp_exposure` are the next slice), the
+    `getEffectivePolicy` read, the ACCESS_POLICY (VPC Service Controls) and OS_INVENTORY
+    content types, Access Transparency / Access Approval (not in CAI), the Workspace
+    Admin SDK (MFA, super-admin), the REST WIF broker and the GCP onboarding console page,
+    and live validation (`scripts/validate_live.py --provider gcp` refuses until a sandbox
+    exists).
+- **Next:** see the roadmap's Phase 1 and Phase 2 tables.
 - **Decision #4 (D16):** one hub serves commercial, US Gov and China tenants. Sovereignty is per
   connection, so never build a client, cache a token or read an SDK default in a way that assumes the
   hub belongs to one partition.
@@ -1330,7 +1388,7 @@ python -m engine.aws_live_scanner [--region REGION] [--json FILE] [--html FILE] 
 
 ```bash
 pip install -r requirements-dev.txt              # boto3 is required even offline; use a venv
-python -m pytest tests/ -q -p no:randomly        # 7,682 tests (3 skip), no AWS credentials needed
+python -m pytest tests/ -q -p no:randomly        # 12,313 tests (11 skip, 1 xfail), no AWS credentials needed
 
 python tests/test_suite_ratchet.py --update      # after ADDING test functions: raise the floors
 python tests/test_aws_golden_parity.py --update  # after an INTENDED AWS output change only

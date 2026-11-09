@@ -6,6 +6,39 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added — Google Cloud provider (Phase 2, slice 1: CSPM over Cloud Asset Inventory)
+
+OverWatch scans Google Cloud. The provider follows the Azure one on the same contract:
+one client factory, one inventory module, pure check families, the plugin conformance
+suite, and a CIS mapping held as data.
+
+- **`providers/gcp_client.py` + `providers/gcp_plugin.py`** — the only place a Google SDK
+  object is built (`google-cloud-asset` 4.5.0, `google-auth` 2.62.1, pinned). Explicit
+  credentials only: a service-account key behind a secret ref (DEGRADED) or Workload
+  Identity Federation through an injected assertion; `google.auth.default` stays banned.
+  Hosts come from `engine/cnapp_endpoints`; the scope is read-only; the credential's
+  service account must equal the connection's before anything is read.
+- **`engine/gcp_inventory.py`** — Cloud Asset Inventory `ListAssets` over 71 asset families
+  (RESOURCE, IAM_POLICY, ORG_POLICY). Projects are established first and an unreadable
+  scope is blind rather than clean; every page is followed; a denied family is NOT
+  EVALUATED with the refused `cloudasset.assets.list*` permission on the coverage ledger.
+- **356 `GCP-` checks** across `engine/gcp_checks_{iam,org,storage,compute,network,data,
+  gke,logging,serverless,ai}.py`, built from a consolidated catalogue of what Prowler,
+  CloudSploit, ScoutSuite, Steampipe, Prisma Cloud, Defender for Cloud and Lacework check
+  on GCP, Google's Security Health Analytics detectors and its secure-by-default
+  organization-policy constraints. An unstated field is WARN, never PASS; organization
+  policies set nowhere visible are "not established"; every check costs one CAI permission.
+- **CIS Google Cloud Platform Foundation Benchmark 5.0.0** — all 93 recommendations
+  decided in `engine/gcp_cis_map.py` (80 by a check, 12 blocked on a named capability, 1 a
+  process), with the v4.0.0 → v5.0.0 renumbering register; `CIS-GCP` is a native
+  framework; `docs/CIS_GCP_BENCHMARK.md` is generated.
+- **Tests:** `tests/_fake_gcp.py` (a fake CAI that denies, throttles, truncates and pages)
+  plus auto-discovered `tests/_fake_gcp_ext_*.py` fixtures; `tests/test_gcp_*.py`. The
+  plugin test requires every declared check to both PASS and FAIL on the exposed estate.
+- **AWS output:** the goldens moved in one field, `crosswalk_version`, because the
+  framework catalogue gained `CIS-GCP`.
+- **Adversarial review:** A read-only adversarial review of the catalogue then found one HIGH and nine MEDIUM defects (an audit configuration inherited from the organization read as absent, internet ranges split into two halves, a project `restoreDefault` read as undecided, Cloud SQL flags omitted by the API read as unstated and engine defaults failed, instance SSH and serial settings blind to project metadata, the CIS 2.4 reference filter rejected, a sink into the project's own bucket accepted, a sibling folder's records inherited, a hierarchical policy opening only HTTPS rated HIGH); all are fixed, each pinned in `tests/test_gcp_review_regressions.py`.
+
 ### Added — "Update signatures": opt-in live refresh of the vuln signature DB
 
 The Vulnerabilities screen can now update OverWatch's vulnerability signature database

@@ -300,6 +300,14 @@ _XML_NAMESPACES = (
 _ISSUER_IDENTIFIERS = (
     "https://token.actions.githubusercontent.com",   # azure_federation.unreviewed (path #6)
 )
+#: OAuth 2.0 scopes (RFC 6749 §3.3) are IDENTIFIERS as well: Google names its scopes as
+#: URLs, the client library sends the string in the token request's body to the STS /
+#: token host that engine/cnapp_endpoints pins, and nothing ever connects to the scope's
+#: own host. Matched on the full URI, like the namespaces and issuers above, so a scope
+#: cannot smuggle in a different path or host.
+_SCOPE_IDENTIFIERS = (
+    "https://www.googleapis.com/auth/cloud-platform.read-only",   # providers/gcp_client.READ_SCOPE
+)
 
 
 def test_no_hardcoded_foreign_egress_host():
@@ -307,7 +315,7 @@ def test_no_hardcoded_foreign_egress_host():
     for f in _app_modules():
         src = _src(f)
         for m in re.finditer(r"https?://([A-Za-z0-9._\-]+)[^\s\"'<>)]*", src):
-            if m.group(0).rstrip("\"'") in _XML_NAMESPACES + _ISSUER_IDENTIFIERS:
+            if m.group(0).rstrip("\"'") in _XML_NAMESPACES + _ISSUER_IDENTIFIERS + _SCOPE_IDENTIFIERS:
                 continue
             found.setdefault(m.group(1), os.path.basename(f))
     foreign = {h: v for h, v in found.items() if not _host_ok(h)}

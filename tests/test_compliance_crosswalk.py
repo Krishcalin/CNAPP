@@ -79,8 +79,10 @@ def test_load_shipped_file_is_valid():
     # own API rather than any cloud's, with its family "container".
     # CIS-AZURE is a TWELFTH: the CIS Microsoft Azure Foundations Benchmark, cited only by
     # AZ- checks and only at the edition whose numbering could be verified (6.0.0).
+    # CIS-GCP is a THIRTEENTH: the CIS Google Cloud Platform Foundation Benchmark, cited
+    # only by GCP- checks, at 5.0.0 because two public mirrors agree on all 93 numbers.
     assert set(natives) == {"CIS", "CIS-COMPUTE", "CIS-DB", "CIS-AL2", "CIS-STORAGE",
-                            "CIS-EUC", "CIS-K8S", "CIS-AZURE",
+                            "CIS-EUC", "CIS-K8S", "CIS-AZURE", "CIS-GCP",
                             "PCI-DSS", "HIPAA", "SOC2", "NIST"}
     assert len(derived) >= 30                       # the breadth goal
     # every mapped NIST control is one of the 38 the product actually tags

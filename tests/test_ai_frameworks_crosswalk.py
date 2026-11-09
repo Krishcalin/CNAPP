@@ -186,4 +186,7 @@ def test_the_shipped_file_still_validates():
     # kube-bench's cfg/cis-2.0). Native, hand-tagged on the K8S- checks.
     # 50: +CIS-AZURE, the CIS Microsoft Azure Foundations Benchmark (edition 6.0.0, numbering
     # verified against three public sources). Native, hand-tagged on the AZ- checks.
-    assert len(frameworks) == 50
+    # 51: +CIS-GCP, the CIS Google Cloud Platform Foundation Benchmark (edition 5.0.0,
+    # numbering verified against two public mirrors). Native, cited by the GCP- checks
+    # through engine/gcp_cis_map, never as a literal.
+    assert len(frameworks) == 51

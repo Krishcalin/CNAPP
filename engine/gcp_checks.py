@@ -1,0 +1,207 @@
+"""The Google Cloud checks: what the GCP provider reports, and the shape the hub reads.
+
+The families (``engine/gcp_checks_*.py``) each declare their checks and the functions that
+judge them. This module joins them into one registry, runs them over a snapshot and produces
+a ``GcpScan`` shaped like the Azure one, so ``hub/cnapp_service.serialize_scanner`` and the
+v1 row project it unchanged.
+
+Two kinds of check:
+
+* a **record check** judges one asset: ``CHECKS[cid] = (family, fn)``, ``fn(record) ->
+  (status, message)``;
+* a **project check** judges a project as a whole from several families (a log metric AND
+  the alert on it, an audit configuration, a contact of a category): ``PROJECT_CHECKS[cid]
+  = (families, fn)``, ``fn(project, inv, snap) -> [(status, resource, message)]``, where
+  ``inv`` holds the records of exactly the declared families in that project.
+
+A check whose family has a gap is NOT EVALUATED, and the coverage ledger names the refused
+permission where there is one. A family that is empty is INFO, never PASS.
+
+Pure: no SDK, no I/O.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Callable, Dict, List, Mapping, Tuple
+
+from engine import aws_checkdef as D
+from engine import aws_perm_ledger
+from engine import (gcp_checks_ai, gcp_checks_compute, gcp_checks_data, gcp_checks_gke,
+                    gcp_checks_iam, gcp_checks_logging, gcp_checks_network, gcp_checks_org,
+                    gcp_checks_serverless, gcp_checks_storage)
+from engine.gcp_inventory import FAMILIES, AssetRecord, Snapshot, by_project, normalize
+
+RecordCheck = Callable[[AssetRecord], Tuple[str, str]]
+ProjectCheck = Callable[[str, Dict[str, List[AssetRecord]], Snapshot],
+                        List[Tuple[str, str, str]]]
+
+DEFS: Dict[str, D.CheckDef] = {}
+CHECKS: Dict[str, Tuple[str, RecordCheck]] = {}
+PROJECT_CHECKS: Dict[str, Tuple[Tuple[str, ...], ProjectCheck]] = {}
+
+_MODULES = (gcp_checks_iam, gcp_checks_storage, gcp_checks_compute, gcp_checks_network,
+            gcp_checks_data, gcp_checks_gke, gcp_checks_logging, gcp_checks_serverless,
+            gcp_checks_org, gcp_checks_ai)
+for _mod in _MODULES:
+    _defs, _checks, _project = _mod.register()
+    for _cid in _defs:
+        if _cid in DEFS:
+            raise ValueError(f"{_cid} is declared by two GCP families")
+    DEFS.update(_defs)
+    CHECKS.update(_checks)
+    PROJECT_CHECKS.update(_project)
+
+for _cid, (_fam, _fn) in CHECKS.items():
+    if _fam not in FAMILIES:
+        raise ValueError(f"{_cid} reads an unknown family {_fam!r}")
+    if _cid not in DEFS:
+        raise ValueError(f"{_cid} has a check function and no declaration")
+for _cid, (_fams, _fn) in PROJECT_CHECKS.items():
+    for _fam in _fams:
+        if _fam not in FAMILIES:
+            raise ValueError(f"{_cid} reads an unknown family {_fam!r}")
+    if _cid not in DEFS:
+        raise ValueError(f"{_cid} has a project check and no declaration")
+for _cid in DEFS:
+    if _cid not in CHECKS and _cid not in PROJECT_CHECKS:
+        raise ValueError(f"{_cid} is declared and never evaluated")
+# Into the shared registry, so for_provider("gcp"), the generated maps and the evidence
+# pack see them. Once, here, because the family modules are joined only by this module.
+D.register(*DEFS.values())
+
+
+@dataclass
+class GcpResult:
+    """Shaped like the AWS scanner's ``Result``."""
+    status: str
+    check_id: str
+    section: str
+    resource: str
+    message: str
+    severity: str = ""
+    compliance: Mapping = field(default_factory=dict)
+    remediation_cmd: str = ""
+
+
+_SEV_ORDER = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
+
+
+@dataclass
+class GcpScan:
+    """A run GCP scan, in the shape ``hub/cnapp_service.serialize_scanner`` reads.
+    ``account`` is the scope uid. GCP has no attack-path graph yet (a later slice)."""
+    account: str
+    region: str
+    results: List[GcpResult]
+    _coverage: aws_perm_ledger.CoverageManifest
+    snapshot: Snapshot
+    graph: object = None
+    attack_paths: Tuple = ()
+    choke_points: Tuple = ()
+
+    @property
+    def caveats(self) -> List[str]:
+        return list(self.snapshot.caveats) if self.snapshot is not None else []
+
+    def _build_finding_catalog(self) -> List[dict]:
+        seen: Dict[str, dict] = {}
+        for r in self.results:
+            if r.status not in ("FAIL", "WARN"):
+                continue
+            e = seen.get(r.check_id)
+            if e is None:
+                d = DEFS[r.check_id]
+                e = seen[r.check_id] = {
+                    "check_id": r.check_id, "section": r.section, "severity": r.severity,
+                    "status": r.status, "compliance": dict(d.compliance),
+                    "remediation_cmd": d.remediation, **d.as_detail(),
+                    "affected": [], "count": 0, "distinct": 0}
+            e["count"] += 1
+            if r.resource not in e["affected"]:
+                e["distinct"] += 1
+                if len(e["affected"]) < 25:
+                    e["affected"].append(r.resource)
+        return sorted(seen.values(),
+                      key=lambda x: (_SEV_ORDER.get(x["severity"], 4), x["check_id"]))
+
+
+def _result(status: str, cid: str, resource: str, message: str) -> GcpResult:
+    d = DEFS[cid]
+    if status == "FAIL":
+        return GcpResult(status, cid, d.section, resource, message, d.severity,
+                         dict(d.compliance), d.remediation)
+    if status == "WARN":
+        return GcpResult(status, cid, d.section, resource, message, "LOW", dict(d.compliance))
+    return GcpResult(status, cid, d.section, resource, message)
+
+
+def _under(rec: AssetRecord, chain) -> bool:
+    """Is a hierarchy record set ON one of these ancestors (``organizations/N``,
+    ``folders/N``)? The node a record is set on is the first of its own CAI ancestors
+    (its immediate container), or the node its name ends with. A sibling folder under
+    the same organization shares an ancestor with the project and still does not cover
+    it, which is why only the record's OWN node is compared."""
+    nodes = set(chain)
+    if rec.ancestors:
+        return rec.ancestors[0] in nodes
+    return any(rec.id.endswith("/" + a) for a in nodes)
+
+
+def _not_evaluated(cov, snap: Snapshot, cid: str, families: Tuple[str, ...]) -> str:
+    """The reason a check cannot run, recorded on the ledger; '' when it can."""
+    for fam in families:
+        if fam in snap.gaps:
+            action = snap.denied.get(fam)
+            if action:
+                cov.note_denied(cid, action)
+            else:
+                cov.not_evaluated[cid] = snap.gaps[fam]
+            return snap.gaps[fam]
+    return ""
+
+
+def evaluate(snap: Snapshot, *, environment: str = "public") -> GcpScan:
+    """Every record check over its family and every project check over each visible
+    project. A check whose family has a gap is NOT EVALUATED."""
+    inv = normalize(snap)
+    for mod in _MODULES:
+        if hasattr(mod, "bind"):
+            mod.bind(snap)
+    cov = aws_perm_ledger.CoverageManifest(
+        enumerated=sorted(f for f in snap.rows if f not in snap.gaps),
+        not_enumerable={f: snap.denied.get(f, why) for f, why in sorted(snap.gaps.items())})
+    results: List[GcpResult] = []
+    for cid, (family, check) in CHECKS.items():
+        why = _not_evaluated(cov, snap, cid, (family,))
+        if why:
+            results.append(_result("INFO", cid, snap.scope_uid, f"NOT EVALUATED — {why}"))
+            continue
+        records = inv.get(family, [])
+        if not records:
+            results.append(_result("INFO", cid, snap.scope_uid,
+                                   f"No {FAMILIES[family].noun} in scope"))
+            continue
+        for rec in records:
+            status, message = check(rec)
+            results.append(_result(status, cid, rec.id, f"{message} | {rec.name}"))
+    grouped = {fam: by_project(inv.get(fam, [])) for fam in FAMILIES}
+    for cid, (families, check) in PROJECT_CHECKS.items():
+        why = _not_evaluated(cov, snap, cid, families)
+        if why:
+            results.append(_result("INFO", cid, snap.scope_uid, f"NOT EVALUATED — {why}"))
+            continue
+        if not snap.projects:
+            results.append(_result("INFO", cid, snap.scope_uid, "No projects in scope"))
+            continue
+        for project in snap.projects:
+            per = {fam: grouped[fam].get(project, []) for fam in families}
+            # Hierarchy records (an organization's or folder's policy, sink or contact)
+            # carry no project; a project check sees the ones on ITS OWN ancestor chain
+            # as the inherited layer, never a sibling folder's.
+            chain = snap.ancestors.get(project, [])
+            per["_hierarchy"] = [r for fam in families for r in inv.get(fam, [])
+                                 if not r.project and _under(r, chain)]
+            for status, resource, message in check(project, per, snap):
+                results.append(_result(status, cid, resource, message))
+    return GcpScan(account=snap.scope_uid, region="global", results=results,
+                   _coverage=cov, snapshot=snap)

@@ -734,6 +734,26 @@ Carried forward to K8s P0, because pagination would break every recorded fixture
 ### Phase 2 · GCP + cross-cloud (≈64 ew, months 8–12)
 
 **GCP P0–P2 (40 ew → ~370 checks).** This was re-costed from 31 ew: its evaluator is as XL as Azure's.
+
+**Progress: GCP slice 1 (CSPM through Cloud Asset Inventory).** Built on `main` after the
+Azure CIS work; the research behind it (open-source and commercial catalogues, Google's
+detectors and constraints, 35 GCP attack paths) was consolidated first and the checks built
+from it.
+- **Client factory and inventory:** `providers/gcp_client.py` (explicit credentials, hosts
+  from the registry, read-only scope, identity asserted) and `engine/gcp_inventory.py`
+  (71 CAI families, projects first, every page followed, denied is a gap).
+- **356 `GCP-` checks** in ten family modules, each proven to PASS and FAIL on the fake
+  estate (`tests/_fake_gcp.py` + `tests/_fake_gcp_ext_*.py`), through the plugin
+  conformance suite (`tests/test_gcp_plugin.py`).
+- **CIS GCP Foundations 5.0.0** mapped in full (`engine/gcp_cis_map.py`, 80 of 93 decided
+  by a check, 12 blocked, 1 process); `CIS-GCP` registered; `docs/CIS_GCP_BENCHMARK.md`
+  generated.
+- **Not yet (the rest of P0–P2):** `gcp_effperm` and the escalation catalogue on
+  `cnapp_access`, the exposure oracle (hierarchical firewall policies, load balancers,
+  Cloud Armor, IAP, PSC), toxic paths #1–8, `getEffectivePolicy`, the ACCESS_POLICY and
+  OS_INVENTORY content types, the bought signals (SCC, Artifact Analysis, OS Config, SDP),
+  the REST WIF broker and onboarding console, the field-freshness re-read of CRITICAL
+  inputs, and GCP adversarial verification against a live sandbox.
 - **Onboarding and collection:**
   - The REST WIF broker with a session-name nonce pin.
   - The Cloud Asset Inventory collector, with a field-freshness contract: inputs to a CRITICAL path are re-read from the service API first.

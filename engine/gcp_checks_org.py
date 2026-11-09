@@ -1,0 +1,635 @@
+"""GCP organization-policy checks: the constraints Google itself enforces on new
+organizations (the security baseline), the ones whose Google-managed default already
+restricts, and the recommended ones an administrator has to set, judged on the policies
+set at the scanned scope.
+
+Read from Cloud Asset Inventory: ``org_policies`` (the ORG_POLICY content type on the
+organization, folders and projects: the policies SET at each node, in the v1 shape).
+
+HONESTY ABOUT WHAT THIS READS. CAI returns the policies set on each node, not the
+EFFECTIVE policy a project ends up with, and an absent policy is not proof the
+constraint is unenforced: Google's default for a constraint depends on when the
+organization was created (secure-by-default organizations get the baseline bundle
+enforced) or, for the "automatically enforced" constraints, restricts on its own, and
+``getEffectivePolicy`` is not read yet (docs/MULTICLOUD_ROADMAP.md §6.2). So:
+
+* a constraint ENFORCED at the project, or at an ancestor with nothing beneath that
+  turns it off, is PASS;
+* a constraint EXPLICITLY NOT ENFORCED (or a list constraint set to allow all, or a
+  Google-restricted default explicitly loosened) at the nearest node that sets it is FAIL;
+* a constraint set NOWHERE visible is WARN: "not established", never PASS and never FAIL.
+
+THREE TIERS, stated in every risk text, because "Google enforces this by default" is true
+of seven constraints and false of the rest:
+
+* ``BASELINE`` -- Google's security-baseline bundle, enforced on every organization
+  created since May 2024 (cloud.google.com/resource-manager/docs/secure-by-default-organizations
+  lists exactly these);
+* ``DEFAULT`` -- Google's managed default restricts even where no policy is set, so the
+  defect is an explicit policy that LOOSENS it;
+* ``RECOMMENDED`` -- Google's default leaves it off; it holds only where an administrator
+  set it.
+
+MANAGED TWINS. Google now publishes ``*.managed.*`` forms of several constraints beside
+the legacy names. A twin and its legacy name are ONE check here: the check passes if
+either is enforced at the deciding node (``TWINS``).
+
+Each row is reported per project, because that is where the effect lands.
+"""
+from __future__ import annotations
+
+from typing import Dict, List, Optional, Tuple
+
+from engine import gcp_common as G
+from engine.gcp_inventory import AssetRecord, Snapshot
+
+SECTION = "GCP-ORGPOLICY"
+
+BASELINE, DEFAULT, RECOMMENDED = "baseline", "default", "recommended"
+
+#: kind -- how a SET policy is read:
+#:   boolean      enforced -> PASS, not enforced -> FAIL
+#:   boolean_off  the INVERTED boolean: enforced is the defect (the constraint turns an
+#:                insecure default back on), not enforced -> PASS
+#:   deny_all     a list constraint whose secure form is "deny all values"
+#:   allow_list   a list constraint whose secure form is "allow only these values"
+#:   list         a list constraint where any restriction set (deny all, an allow list or
+#:                a deny list) is enforcement and "allow all" is the defect
+#:   loosen       a Google-restricted default: deny all / a deny list keep it, an allow
+#:                list or "allow all" is an explicit loosening
+#:   values       a single-value list constraint judged by VALUE_RULES (good / bad values)
+KINDS = ("boolean", "boolean_off", "deny_all", "allow_list", "list", "loosen", "values")
+
+#: (check id, constraint, kind, what it protects)
+CONSTRAINTS = {
+    "GCP-ORG-01": ("iam.disableServiceAccountKeyCreation", "boolean",
+                   "creation of user-managed service account keys"),
+    "GCP-ORG-02": ("iam.disableServiceAccountKeyUpload", "boolean",
+                   "upload of externally generated service account keys"),
+    "GCP-ORG-03": ("iam.automaticIamGrantsForDefaultServiceAccounts", "boolean",
+                   "the automatic roles/editor grant to default service accounts"),
+    "GCP-ORG-04": ("iam.allowedPolicyMemberDomains", "allow_list",
+                   "which identity domains may be bound in IAM policies"),
+    "GCP-ORG-05": ("storage.uniformBucketLevelAccess", "boolean",
+                   "uniform bucket-level access on new buckets"),
+    "GCP-ORG-06": ("storage.publicAccessPrevention", "boolean",
+                   "public access to Cloud Storage buckets"),
+    "GCP-ORG-07": ("compute.vmExternalIpAccess", "deny_all",
+                   "public IP addresses on Compute Engine instances"),
+    "GCP-ORG-08": ("compute.requireOsLogin", "boolean",
+                   "OS Login on every instance"),
+    "GCP-ORG-09": ("compute.skipDefaultNetworkCreation", "boolean",
+                   "creation of the default network in new projects"),
+    "GCP-ORG-10": ("compute.restrictProtocolForwardingCreationForTypes", "deny_all",
+                   "protocol-forwarding rules with external addresses"),
+    "GCP-ORG-11": ("compute.disableSerialPortAccess", "boolean",
+                   "interactive serial console access"),
+    "GCP-ORG-12": ("compute.requireShieldedVm", "boolean",
+                   "Shielded VM on every new instance"),
+    "GCP-ORG-13": ("compute.disableNestedVirtualization", "boolean",
+                   "nested virtualization"),
+    "GCP-ORG-14": ("sql.restrictPublicIp", "boolean",
+                   "public IP addresses on Cloud SQL instances"),
+    "GCP-ORG-15": ("sql.restrictAuthorizedNetworks", "boolean",
+                   "public authorized networks on Cloud SQL instances"),
+    "GCP-ORG-16": ("essentialcontacts.allowedContactDomains", "allow_list",
+                   "which domains may receive essential-contact notifications"),
+    "GCP-ORG-17": ("compute.disableGuestAttributesAccess", "boolean",
+                   "guest attributes reads from instance metadata"),
+    "GCP-ORG-18": ("iam.disableCrossProjectServiceAccountUsage", "boolean",
+                   "attaching a service account from another project"),
+    # ── added from the constraints catalogue (org_policy_constraints.md) ──────
+    "GCP-ORG-19": ("compute.restrictXpnProjectLienRemoval", "boolean",
+                   "removal of the lien that protects a Shared VPC host project"),
+    "GCP-ORG-20": ("compute.restrictSharedVpcSubnetworks", "list",
+                   "which Shared VPC subnetworks service projects may attach to"),
+    "GCP-ORG-21": ("compute.restrictVpcPeering", "list",
+                   "which VPC networks may be peered"),
+    "GCP-ORG-22": ("compute.restrictCloudNATUsage", "list",
+                   "which subnetworks may use Cloud NAT"),
+    "GCP-ORG-23": ("compute.restrictLoadBalancerCreationForTypes", "list",
+                   "which load balancer types may be created"),
+    "GCP-ORG-24": ("compute.disableInternetNetworkEndpointGroup", "boolean",
+                   "creation of internet network endpoint groups"),
+    "GCP-ORG-25": ("compute.setNewProjectDefaultToZonalDNSOnly", "boolean",
+                   "zonal-only internal DNS for new projects"),
+    "GCP-ORG-26": ("compute.disableVpcExternalIpv6", "boolean",
+                   "external IPv6 ranges on subnetworks"),
+    "GCP-ORG-27": ("compute.vmCanIpForward", "list",
+                   "IP forwarding on Compute Engine instances"),
+    "GCP-ORG-28": ("compute.restrictVpnPeerIPs", "list",
+                   "which peer addresses Cloud VPN tunnels may connect to"),
+    "GCP-ORG-29": ("compute.trustedImageProjects", "list",
+                   "which projects may supply boot images and disks"),
+    "GCP-ORG-30": ("gcp.resourceLocations", "list",
+                   "where location-bound resources may be created"),
+    "GCP-ORG-31": ("gcp.restrictServiceUsage", "list",
+                   "which Google Cloud services may be used"),
+    "GCP-ORG-32": ("gcp.restrictNonCmekServices", "list",
+                   "which services must protect new resources with a customer-managed key"),
+    "GCP-ORG-33": ("gcp.restrictCmekCryptoKeyProjects", "list",
+                   "which projects may supply customer-managed encryption keys"),
+    "GCP-ORG-34": ("gcp.restrictTLSVersion", "list",
+                   "which TLS versions Google APIs accept for the resources beneath"),
+    "GCP-ORG-35": ("gcp.detailedAuditLoggingMode", "boolean",
+                   "request and response bodies in Cloud Storage audit logs"),
+    "GCP-ORG-36": ("iam.serviceAccountKeyExpiryHours", "list",
+                   "the maximum lifetime of a new service account key"),
+    "GCP-ORG-37": ("iam.allowServiceAccountCredentialLifetimeExtension", "loosen",
+                   "twelve-hour access tokens for service accounts"),
+    "GCP-ORG-38": ("iam.workloadIdentityPoolProviders", "list",
+                   "which external identity providers may federate into Cloud IAM"),
+    "GCP-ORG-39": ("iam.workloadIdentityPoolAwsAccounts", "list",
+                   "which AWS accounts may federate into Cloud IAM"),
+    "GCP-ORG-40": ("iam.managed.disableServiceAccountApiKeyCreation", "boolean",
+                   "API keys bound to service accounts"),
+    "GCP-ORG-41": ("iam.serviceAccountKeyExposureResponse", "values",
+                   "what Google does when it finds a service account key exposed publicly"),
+    "GCP-ORG-42": ("storage.restrictAuthTypes", "list",
+                   "HMAC-signed and other legacy authentication to Cloud Storage"),
+    "GCP-ORG-43": ("storage.secureHttpTransport", "boolean",
+                   "unencrypted HTTP access to Cloud Storage"),
+    "GCP-ORG-44": ("cloudfunctions.allowedIngressSettings", "list",
+                   "which ingress settings a Cloud Function (1st gen) may have"),
+    "GCP-ORG-45": ("cloudfunctions.requireVPCConnector", "boolean",
+                   "a VPC connector on every Cloud Function (1st gen)"),
+    "GCP-ORG-46": ("run.allowedIngress", "list",
+                   "which ingress settings a Cloud Run service may have"),
+    "GCP-ORG-47": ("run.allowedVPCEgress", "list",
+                   "which VPC egress settings a Cloud Run service may have"),
+    "GCP-ORG-48": ("run.managed.requireInvokerIam", "boolean",
+                   "the IAM invoker check on Cloud Run services"),
+    "GCP-ORG-49": ("cloudkms.disableBeforeDestroy", "boolean",
+                   "destruction of key versions that are still enabled"),
+    "GCP-ORG-50": ("cloudbuild.disableCreateDefaultServiceAccount", "boolean",
+                   "creation of the legacy Cloud Build service account"),
+    "GCP-ORG-51": ("cloudbuild.useBuildServiceAccount", "boolean_off",
+                   "the legacy Cloud Build service account as the default build identity"),
+    "GCP-ORG-52": ("resourcemanager.allowedExportDestinations", "loosen",
+                   "moving projects and folders to another organization"),
+}
+
+#: The managed (v2) spelling Google now uses beside a legacy name. One check: enforced
+#: under either name is enforced. A managed boolean twin of a legacy list constraint
+#: (protocol forwarding) is read by its own shape, so the kind is not consulted for it.
+TWINS: Dict[str, Tuple[str, ...]] = {
+    "iam.disableServiceAccountKeyCreation": ("iam.managed.disableServiceAccountKeyCreation",),
+    "iam.disableServiceAccountKeyUpload": ("iam.managed.disableServiceAccountKeyUpload",),
+    "compute.restrictProtocolForwardingCreationForTypes":
+        ("compute.managed.restrictProtocolForwardingCreationForTypes",),
+    "essentialcontacts.allowedContactDomains": ("essentialcontacts.managed.allowedContactDomains",),
+    "iam.allowedPolicyMemberDomains": ("iam.managed.allowedPolicyMembers",),
+}
+
+#: Google's security-baseline bundle, as its page lists it (seven constraints, either
+#: spelling), and the constraints whose Google-managed default restricts on its own.
+TIER: Dict[str, str] = {
+    "iam.disableServiceAccountKeyCreation": BASELINE,
+    "iam.disableServiceAccountKeyUpload": BASELINE,
+    "iam.automaticIamGrantsForDefaultServiceAccounts": BASELINE,
+    "iam.allowedPolicyMemberDomains": BASELINE,
+    "essentialcontacts.allowedContactDomains": BASELINE,
+    "compute.restrictProtocolForwardingCreationForTypes": BASELINE,
+    "storage.uniformBucketLevelAccess": BASELINE,
+    "iam.disableCrossProjectServiceAccountUsage": DEFAULT,
+    "iam.allowServiceAccountCredentialLifetimeExtension": DEFAULT,
+    "iam.managed.disableServiceAccountApiKeyCreation": DEFAULT,
+    "iam.serviceAccountKeyExposureResponse": DEFAULT,
+    "cloudbuild.disableCreateDefaultServiceAccount": DEFAULT,
+    "cloudbuild.useBuildServiceAccount": DEFAULT,
+    "resourcemanager.allowedExportDestinations": DEFAULT,
+}
+
+#: (good values, bad values) for a ``values`` constraint.
+VALUE_RULES: Dict[str, Tuple[frozenset, frozenset]] = {
+    "iam.serviceAccountKeyExposureResponse": (frozenset({"DISABLE_KEY"}),
+                                              frozenset({"WAIT_FOR_ABUSE"})),
+}
+
+#: Severity and compliance where the generic MEDIUM / CM-6 would misstate the control.
+_META: Dict[str, Tuple[str, dict]] = {
+    "compute.restrictXpnProjectLienRemoval": ("LOW", G.CONFIG),
+    "compute.restrictSharedVpcSubnetworks": ("MEDIUM", G.NETWORK),
+    "compute.restrictVpcPeering": ("MEDIUM", G.NETWORK),
+    "compute.restrictCloudNATUsage": ("MEDIUM", G.NETWORK),
+    "compute.restrictLoadBalancerCreationForTypes": ("MEDIUM", G.NETWORK),
+    "compute.disableInternetNetworkEndpointGroup": ("MEDIUM", G.NETWORK),
+    "compute.setNewProjectDefaultToZonalDNSOnly": ("LOW", G.DNS),
+    "compute.disableVpcExternalIpv6": ("MEDIUM", G.NETWORK),
+    "compute.vmCanIpForward": ("MEDIUM", G.NETWORK),
+    "compute.restrictVpnPeerIPs": ("MEDIUM", G.NETWORK),
+    "compute.trustedImageProjects": ("MEDIUM", G.INTEGRITY),
+    "gcp.resourceLocations": ("LOW", G.CONFIG),
+    "gcp.restrictServiceUsage": ("MEDIUM", G.LEAST_FUNC),
+    "gcp.restrictNonCmekServices": ("MEDIUM", G.AT_REST),
+    "gcp.restrictCmekCryptoKeyProjects": ("MEDIUM", G.KEY_MGMT),
+    "gcp.restrictTLSVersion": ("MEDIUM", G.IN_TRANSIT),
+    "gcp.detailedAuditLoggingMode": ("LOW", G.LOGGING),
+    "iam.serviceAccountKeyExpiryHours": ("MEDIUM", G.CRED_ROTATION),
+    "iam.allowServiceAccountCredentialLifetimeExtension": ("MEDIUM", G.SHARED_CRED),
+    "iam.workloadIdentityPoolProviders": ("MEDIUM", G.SHARED_CRED),
+    "iam.workloadIdentityPoolAwsAccounts": ("MEDIUM", G.SHARED_CRED),
+    "iam.managed.disableServiceAccountApiKeyCreation": ("MEDIUM", G.SHARED_CRED),
+    "iam.serviceAccountKeyExposureResponse": ("MEDIUM", G.CRED_ROTATION),
+    "storage.restrictAuthTypes": ("MEDIUM", G.SHARED_CRED),
+    "storage.secureHttpTransport": ("MEDIUM", G.IN_TRANSIT),
+    "cloudfunctions.allowedIngressSettings": ("MEDIUM", G.NETWORK),
+    "cloudfunctions.requireVPCConnector": ("MEDIUM", G.NETWORK),
+    "run.allowedIngress": ("MEDIUM", G.NETWORK),
+    "run.allowedVPCEgress": ("MEDIUM", G.NETWORK),
+    "run.managed.requireInvokerIam": ("MEDIUM", G.AUTHZ),
+    "cloudkms.disableBeforeDestroy": ("LOW", G.KEY_MGMT),
+    "cloudbuild.disableCreateDefaultServiceAccount": ("MEDIUM", G.LEAST_PRIV),
+    "cloudbuild.useBuildServiceAccount": ("MEDIUM", G.LEAST_PRIV),
+    "resourcemanager.allowedExportDestinations": ("HIGH", G.CONFIG),
+}
+
+#: How the defect each constraint prevents is exploited, in a reviewer's terms.
+EXPLOIT: Dict[str, str] = {
+    "iam.disableServiceAccountKeyCreation":
+        "A user-managed key is a long-lived credential file; Google's threat reports put leaked "
+        "and stolen service account keys among the leading causes of GCP compromise, and the key "
+        "works until it is deleted. The legacy form also blocks Cloud Storage HMAC keys, which "
+        "the storage.hmacKeys.create escalation primitive mints for a more privileged account.",
+    "iam.disableServiceAccountKeyUpload":
+        "An uploaded public key lets whoever holds the matching private key sign tokens for the "
+        "service account indefinitely, with no Google-issued key material to find and revoke; "
+        "it is the persistence mechanism of choice once an attacker holds serviceAccountKeyAdmin.",
+    "iam.automaticIamGrantsForDefaultServiceAccounts":
+        "The Compute Engine and App Engine default service accounts receive roles/editor at "
+        "project creation unless this is enforced, so any workload attached to one, and any "
+        "identity that can create such a workload (deploymentmanager.deployments.create, "
+        "cloudbuild.builds.create), becomes project Editor.",
+    "iam.allowedPolicyMemberDomains":
+        "Without it a binding can name a consumer Gmail account or a principal in an attacker's "
+        "own organization; the organization's MFA, offboarding and session controls never apply "
+        "to that identity, and a single mistyped grant hands a role to a stranger.",
+    "storage.uniformBucketLevelAccess":
+        "Per-object ACLs are a second permission system that IAM review never sees; an ACL that "
+        "makes one object public, or grants a departed user's account, survives every IAM audit.",
+    "storage.publicAccessPrevention":
+        "A bucket made public by one binding or ACL is readable by the whole internet; this "
+        "constraint blocks allUsers and allAuthenticatedUsers at the control plane so a mistake "
+        "in a bucket policy cannot publish the data.",
+    "compute.vmExternalIpAccess":
+        "An instance with a public address is reachable from the internet as soon as a firewall "
+        "rule admits it; the sensitive-port and SSH/RDP exposures this scan reports all begin with "
+        "an external IP that nothing stopped being assigned.",
+    "compute.requireOsLogin":
+        "Without OS Login, SSH access is governed by metadata keys that anyone with "
+        "compute.instances.setMetadata can add, which is the project-wide lateral-movement "
+        "primitive; with it, access follows IAM and is revoked when the identity is.",
+    "compute.skipDefaultNetworkCreation":
+        "The default network ships with default-allow-ssh, default-allow-rdp and "
+        "default-allow-internal rules open to 0.0.0.0/0; every new project created without this "
+        "constraint starts with those rules in place.",
+    "compute.restrictProtocolForwardingCreationForTypes":
+        "An external protocol-forwarding rule exposes every port of its target instance to the "
+        "internet through a forwarding rule that firewall review of the instance does not show.",
+    "compute.disableSerialPortAccess":
+        "The interactive serial console is a login path that bypasses SSH, OS Login and the "
+        "network entirely; anyone with compute.instances.setMetadata can enable it and connect.",
+    "compute.requireShieldedVm":
+        "Without Secure Boot, vTPM and integrity monitoring a bootkit or tampered kernel on an "
+        "instance is undetectable, and a compromised image boots unchallenged.",
+    "compute.disableNestedVirtualization":
+        "Nested virtualization lets a workload run its own hypervisor and guests inside the "
+        "instance, outside the inventory, agent and logging the project applies to instances.",
+    "sql.restrictPublicIp":
+        "A Cloud SQL instance with a public address accepts connections from the internet on "
+        "3306/5432/1433, so the database is one leaked password away from exposure.",
+    "sql.restrictAuthorizedNetworks":
+        "Authorized networks are unproxied database access from arbitrary public ranges; the "
+        "0.0.0.0/0 entry this scan reports elsewhere is what this constraint prevents.",
+    "essentialcontacts.allowedContactDomains":
+        "An essential contact outside the organization's domains receives Google's abuse, "
+        "security and suspension notices; an attacker who adds one learns of an investigation "
+        "before the owner does, and a departed contractor keeps receiving them.",
+    "compute.disableGuestAttributesAccess":
+        "Guest attributes are written from inside the instance and read through the Compute API; "
+        "they carry whatever the guest publishes (hostnames, keys, tokens) to anyone with "
+        "compute.instances.getGuestAttributes.",
+    "iam.disableCrossProjectServiceAccountUsage":
+        "A service account attached to a workload in another project is controlled by that "
+        "project's administrators, so compromise of a less-governed project becomes a token for "
+        "the service account's own project.",
+    "compute.restrictXpnProjectLienRemoval":
+        "The lien is what stops a Shared VPC host project being deleted while service projects "
+        "depend on it; anyone with resourcemanager.projects.updateLiens in the project can remove "
+        "it and then delete the network every attached project runs on.",
+    "compute.restrictSharedVpcSubnetworks":
+        "Any service project may attach workloads to any shared subnet unless restricted, so a "
+        "compromised low-trust project places an instance inside the production network segment.",
+    "compute.restrictVpcPeering":
+        "A Network Admin in one project can peer its VPC with any other network they hold "
+        "permission on, joining two trust zones at layer 3 without a firewall change anyone "
+        "reviewed.",
+    "compute.restrictCloudNATUsage":
+        "Cloud NAT gives a private subnet an internet egress path; an unrestricted one lets a "
+        "workload in an isolated segment exfiltrate data or fetch tooling through a gateway "
+        "created in minutes.",
+    "compute.restrictLoadBalancerCreationForTypes":
+        "An external load balancer publishes a backend to the internet; without the constraint a "
+        "developer can front an internal service with a global external HTTP(S) load balancer and "
+        "no firewall rule on the backend ever shows it.",
+    "compute.disableInternetNetworkEndpointGroup":
+        "An internet NEG lets a load balancer in the project proxy traffic to any external "
+        "FQDN or IP, which is both an egress channel and a way to serve attacker-controlled "
+        "content from a trusted Google front end.",
+    "compute.setNewProjectDefaultToZonalDNSOnly":
+        "Global internal DNS names collide across zones and are the form the legacy metadata "
+        "server resolves for every instance; Google's constraint description says this one is "
+        "provisioned as part of the security baseline although the baseline page's table does "
+        "not list it, so it is treated here as recommended.",
+    "compute.disableVpcExternalIpv6":
+        "A dual-stack subnet with external IPv6 gives every instance on it a globally routable "
+        "address; IPv6 firewall rules are reviewed far less often than IPv4 ones and the "
+        "vmExternalIpAccess constraint does not cover IPv6.",
+    "compute.vmCanIpForward":
+        "An instance that forwards IP packets can act as a router or NAT between networks, "
+        "spoof source addresses and bridge segments the firewall design kept apart.",
+    "compute.restrictVpnPeerIPs":
+        "A Cloud VPN tunnel to an unapproved peer joins an outside network to the VPC at layer 3; "
+        "an attacker with compute.vpnTunnels.create brings their own network into the estate.",
+    "compute.trustedImageProjects":
+        "Instances boot from any image the creator can read, including public ones; a backdoored "
+        "community image or a typo-squatted project name becomes the root filesystem of a "
+        "production workload.",
+    "gcp.resourceLocations":
+        "Without it a resource can be created in any region, so data leaves the jurisdiction the "
+        "organization promised and lands where its monitoring, backups and incident response do "
+        "not reach.",
+    "gcp.restrictServiceUsage":
+        "Every enabled Google Cloud service is attack surface and an exfiltration channel; an "
+        "attacker who cannot use Cloud Storage can still stage data through a service nobody "
+        "monitors unless the allowed set is bounded.",
+    "gcp.restrictNonCmekServices":
+        "A resource created with Google-managed encryption cannot be cryptographically revoked; "
+        "with CMEK required, disabling the key renders every copy, snapshot and export of the "
+        "data unreadable at once.",
+    "gcp.restrictCmekCryptoKeyProjects":
+        "A CMEK key supplied from an arbitrary project is controlled by that project's "
+        "administrators, who can disable it to ransom the data or read it under key IAM nobody "
+        "in the data project reviews.",
+    "gcp.restrictTLSVersion":
+        "TLS 1.0 and 1.1 admit downgrade and padding-oracle attacks against the API traffic that "
+        "carries credentials and data; denying them here closes the path for every resource beneath.",
+    "gcp.detailedAuditLoggingMode":
+        "Without request and response bodies in Cloud Storage audit logs an investigation sees "
+        "that an object was read, not what metadata or ACL was set; regulated retention regimes "
+        "(SEC 17a-4, FINRA 4511) expect the detail.",
+    "iam.serviceAccountKeyExpiryHours":
+        "By default a created key never expires, so a key leaked years ago works today; a "
+        "bounded lifetime turns a stolen key into a short-lived one and forces rotation.",
+    "iam.allowServiceAccountCredentialLifetimeExtension":
+        "A twelve-hour access token survives twelve times longer in a log, a crash dump or a "
+        "stolen session than the one-hour default; allowing the extension for a service account "
+        "widens the window every leaked token works in.",
+    "iam.workloadIdentityPoolProviders":
+        "Workload Identity Federation lets an external identity provider mint Google credentials; "
+        "unbounded, a provider an attacker controls (or a GitHub repository they own) can be "
+        "configured as a trusted issuer.",
+    "iam.workloadIdentityPoolAwsAccounts":
+        "An AWS account federated into Cloud IAM exchanges its own roles for Google tokens; "
+        "unbounded, any AWS account, including an attacker's, can be configured as a trusted source.",
+    "iam.managed.disableServiceAccountApiKeyCreation":
+        "An API key bound to a service account is a bearer credential that acts as the account "
+        "against every API in its targets, with none of the rotation or expiry controls of a "
+        "service account key.",
+    "iam.serviceAccountKeyExposureResponse":
+        "Google scans public repositories for leaked keys; DISABLE_KEY stops a found key at once, "
+        "while WAIT_FOR_ABUSE leaves it valid until Google observes misuse, which is after the "
+        "attacker has used it.",
+    "storage.restrictAuthTypes":
+        "HMAC-signed requests authenticate with a long-lived secret that bypasses IAM Conditions "
+        "and Workload Identity; a leaked HMAC key reads and writes every bucket the account can.",
+    "storage.secureHttpTransport":
+        "The Cloud Storage XML API accepts plaintext HTTP by default, so object data and the "
+        "signature headers that authenticate the request cross the network readable.",
+    "cloudfunctions.allowedIngressSettings":
+        "A function with ingress ALLOW_ALL answers the internet directly; a leaked trigger URL "
+        "or an allUsers invoker binding becomes a public endpoint into the project.",
+    "cloudfunctions.requireVPCConnector":
+        "A function without a VPC connector reaches the internet directly from Google's network, "
+        "so a compromised dependency exfiltrates data through an egress nobody's firewall sees.",
+    "run.allowedIngress":
+        "A Cloud Run service with ingress all is a public HTTPS endpoint; restricting ingress to "
+        "internal or load-balancer traffic puts Cloud Armor and IAP in front of it.",
+    "run.allowedVPCEgress":
+        "A Cloud Run service without VPC egress sends outbound traffic straight to the internet, "
+        "outside the VPC firewall and flow logs; egress through the VPC is what makes an "
+        "exfiltration attempt visible.",
+    "run.managed.requireInvokerIam":
+        "With the invoker IAM check disabled a Cloud Run service answers anyone who reaches its "
+        "URL; this constraint stops the disabling flag being set on a new revision.",
+    "cloudkms.disableBeforeDestroy":
+        "An enabled key version destroyed by an attacker with cloudkms.cryptoKeyVersions.destroy "
+        "makes every CMEK-protected object unrecoverable after the scheduled window; requiring "
+        "disable first gives a day in which the loss is detected and reversed.",
+    "cloudbuild.disableCreateDefaultServiceAccount":
+        "The legacy Cloud Build service account holds broad project permissions; "
+        "cloudbuild.builds.create then runs attacker-controlled build steps as it, the classic "
+        "Rhino escalation.",
+    "cloudbuild.useBuildServiceAccount":
+        "Enforcing this constraint makes new builds run as the legacy, broadly privileged Cloud "
+        "Build service account by default, reopening the cloudbuild.builds.create escalation "
+        "Google closed; the secure state is NOT enforced.",
+    "resourcemanager.allowedExportDestinations":
+        "Google's default forbids moving a project to another organization; an allow list lets a "
+        "project, with its data, keys and service accounts, be moved into an organization the "
+        "owner does not control, which is wholesale exfiltration in one API call.",
+}
+
+_TIER_TEXT = {
+    BASELINE: ("This constraint is in Google's security-baseline (secure-by-default) bundle, "
+               "enforced automatically on every organization created since May 2024; an older "
+               "organization has to set it by hand."),
+    DEFAULT: ("Google's managed default already restricts this even where no policy is set, so "
+              "the defect is an explicit policy that loosens it; an absent policy still reads as "
+              "not established, because an ancestor outside this scan could carry the override."),
+    RECOMMENDED: ("This constraint is NOT in Google's secure-by-default set: Google's default "
+                  "leaves it off, so it holds only where an administrator set it."),
+}
+
+
+def tier(constraint: str) -> str:
+    return TIER.get(constraint, RECOMMENDED)
+
+
+def _remediation(constraint: str, kind: str) -> str:
+    base = "gcloud resource-manager org-policies"
+    if kind == "boolean":
+        return f"{base} enable-enforce {constraint} --organization=<ORG>"
+    if kind == "boolean_off":
+        return f"{base} disable-enforce {constraint} --organization=<ORG>"
+    if kind in ("deny_all", "loosen"):
+        return f"{base} deny {constraint} --organization=<ORG>"
+    if kind == "values":
+        good = sorted(VALUE_RULES[constraint][0])
+        return f"{base} allow {constraint} {good[0]} --organization=<ORG>"
+    return f"{base} allow {constraint} <VALUE> --organization=<ORG>"
+
+
+def _risk(constraint: str, kind: str, what: str) -> str:
+    state = ("it is explicitly enforced at the nearest node that sets it, which turns the "
+             "insecure default back on"
+             if kind == "boolean_off" else
+             "it is explicitly loosened at the nearest node that sets it, or set nowhere this "
+             "scan can see" if kind in ("loosen", "values") else
+             "it is explicitly off at the nearest node that sets it, or set nowhere this scan "
+             "can see")
+    return (f"The organization policy constraint {constraint} does not protect the project "
+            f"({state}). It governs {what}. {EXPLOIT[constraint]} {_TIER_TEXT[tier(constraint)]} "
+            f"A per-resource check can find each instance of the defect after the fact; the "
+            f"constraint is what stops the next one being created.")
+
+
+_D = []
+for _cid, (_constraint, _kind, _what) in CONSTRAINTS.items():
+    if _kind not in KINDS:
+        raise ValueError(f"{_cid}: unknown constraint kind {_kind!r}")
+    if _constraint not in EXPLOIT:
+        raise ValueError(f"{_cid}: {_constraint} has no exploitation text")
+    _sev, _comp = _META.get(_constraint, ("MEDIUM", G.CONFIG))
+    _fix = _remediation(_constraint, _kind)
+    _D.append(G.define(
+        _cid, SECTION, _sev, _comp, _fix,
+        _risk(_constraint, _kind, _what),
+        f"Nothing stops {_what} being configured insecurely in the project."
+        if _kind != "boolean_off" else
+        f"The project reopens {_what}, which Google's default had closed.",
+        (f"Set the constraint at the organization: {_fix}."
+         if _kind != "boolean_off" else
+         f"Remove or disable the enforcing policy at the node that sets it: {_fix}.",
+         "Grant exceptions at the folder or project that needs one, with a dated reason, "
+         "rather than leaving the constraint off everywhere.",
+         "Re-run the scan; a policy set nowhere reads as not established until it is set."),
+        "org_policies", "list organization policies"))
+DEFS = {d.id: d for d in _D}
+
+
+def _names(constraint: str) -> Tuple[str, ...]:
+    return (constraint,) + TWINS.get(constraint, ())
+
+
+def _node_policies(rec: AssetRecord, constraint: str) -> List[dict]:
+    """Every policy set at the node for the constraint or one of its managed twins."""
+    wanted = set()
+    for n in _names(constraint):
+        wanted.add(n)
+        wanted.add(f"constraints/{n}")
+    return [p for p in rec.org_policy if str(p.get("constraint") or "") in wanted]
+
+
+def _verdict(policy: dict, kind: str, constraint: str = "") -> Optional[bool]:
+    """True when the policy enforces, False when it explicitly does not, None when the
+    policy exists but says nothing decidable (e.g. only inheritFromParent)."""
+    if "restoreDefault" in policy:
+        # v1 restoreDefault: ignore the ancestors and apply Google's default for the
+        # constraint. For a constraint whose enforcement is the control, the default is
+        # unenforced (allow all); for one whose enforcement is the defect, the default is
+        # the secure state.
+        return kind in ("boolean_off", "loosen")
+    if "booleanPolicy" in policy:
+        enforced = bool((policy.get("booleanPolicy") or {}).get("enforced"))
+        return (not enforced) if kind == "boolean_off" else enforced
+    lp = policy.get("listPolicy")
+    if lp is not None:
+        all_values = str(lp.get("allValues") or "")
+        allowed = [str(v) for v in (lp.get("allowedValues") or ())]
+        denied = [str(v) for v in (lp.get("deniedValues") or ())]
+        if kind == "deny_all":
+            if all_values == "DENY":
+                return True
+            if all_values == "ALLOW":
+                return False
+            return None
+        if kind == "allow_list":
+            if all_values == "ALLOW":
+                return False
+            if allowed:
+                return True
+            return None
+        if kind == "list":
+            if all_values == "DENY":
+                return True
+            if all_values == "ALLOW":
+                return False
+            if allowed or denied:
+                return True
+            return None
+        if kind == "loosen":
+            if all_values == "DENY" or denied:
+                return True
+            if all_values == "ALLOW" or allowed:
+                return False
+            return None
+        if kind == "values":
+            good, bad = VALUE_RULES.get(constraint, (frozenset(), frozenset()))
+            if all_values == "ALLOW" or any(v in bad for v in allowed):
+                return False
+            if all_values == "DENY" or (allowed and all(v in good for v in allowed)) \
+                    or (denied and bad <= set(denied)):
+                return True
+            return None
+    return None
+
+
+def _policies_verdict(policies: List[dict], kind: str, constraint: str) -> Optional[bool]:
+    """One node's verdict over every policy set there for the constraint and its twins:
+    enforced under any name is enforced; otherwise an explicit loosening under any name
+    is the verdict; otherwise the node decides nothing."""
+    verdicts = [_verdict(p, kind, constraint) for p in policies]
+    if any(v is True for v in verdicts):
+        return True
+    if any(v is False for v in verdicts):
+        return False
+    return None
+
+
+def _constraint_check(cid: str):
+    constraint, kind, what = CONSTRAINTS[cid]
+    t = tier(constraint)
+
+    def check(project: str, inv, snap: Snapshot) -> List[Tuple[str, str, str]]:
+        resource = f"//cloudresourcemanager.googleapis.com/projects/{project}"
+        # One node may be reported as several records (CAI lists one asset per node, a
+        # replayed snapshot may not), so a node's policies are pooled before judging.
+        nodes = [("project", [r for r in inv.get("org_policies", []) if r.project == project])]
+        # nearest ancestor first, as CAI lists them
+        for anc in snap.ancestors.get(project, []):
+            nodes.append((anc, [r for r in inv.get("_hierarchy", [])
+                                if r.id.endswith("/" + anc) and not r.project]))
+        for where, recs in nodes:
+            policies = [p for r in recs for p in _node_policies(r, constraint)]
+            if not policies:
+                continue
+            v = _policies_verdict(policies, kind, constraint)
+            if v is True:
+                return [("PASS", resource, f"{constraint} enforced at {where} | project {project}")]
+            if v is False:
+                how = ("explicitly enforced (the insecure state)" if kind == "boolean_off" else
+                       "explicitly loosened" if kind in ("loosen", "values") else
+                       "explicitly not enforced")
+                return [("FAIL", resource, f"{constraint} {how} at {where} | project {project}")]
+            # undecidable at this node: keep walking up
+        if t == DEFAULT:
+            why = ("Google's managed default restricts it unless an ancestor overrides it, and "
+                   "no policy under this name is visible to this scan; the effective policy is "
+                   "not established")
+        else:
+            why = ("the effective policy is not established (Google's default depends on the "
+                   "organization's age)" if t == BASELINE else
+                   "the effective policy is not established (Google's default leaves it off)")
+        return [("WARN", resource,
+                 f"{constraint} is set nowhere this scan can see; {why} | project {project}")]
+    return check
+
+
+CHECKS: Dict[str, tuple] = {}
+PROJECT_CHECKS: Dict[str, tuple] = {cid: (("org_policies",), _constraint_check(cid))
+                                    for cid in CONSTRAINTS}
+
+
+def register():
+    return DEFS, CHECKS, PROJECT_CHECKS

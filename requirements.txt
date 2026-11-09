@@ -29,6 +29,16 @@ azure-mgmt-msi==7.1.0
 azure-mgmt-core==1.6.0
 azure-core==1.41.0
 msal==1.39.0
+# GOOGLE CLOUD (Phase 2, docs/MULTICLOUD_ROADMAP.md). The official client library, per D15:
+# imported ONLY by providers/gcp_*.py (tests/test_zero_telemetry.py Section B2), built ONLY by
+# the client factory providers/gcp_client.py, with explicit credentials (a key behind a secret
+# ref, or Workload Identity Federation; never google.auth.default), the Asset API host and the
+# STS / IAM Credentials hosts pinned from engine/cnapp_endpoints, and the read-only scope.
+# Everything the provider reads goes through Cloud Asset Inventory, so one library suffices.
+# google-auth is pinned too, because the universe-domain and token-endpoint guarantees rest
+# on its behaviour.
+google-cloud-asset==4.5.0
+google-auth==2.62.1
 # OPTIONAL (agentless EBS side-scan userspace fs parse). aws_sidescan_fs.DissectExtractor is
 # WIRED to these pure-Python readers; when present (+ a readable ext/xfs root), the flagship
 # EC2 VM side-scan reads real files for package/vuln/secret/malware scanning. Absent => it
