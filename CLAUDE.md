@@ -321,8 +321,8 @@ Azure China and Alibaba China come only on customer demand.
     `compliance/crosswalk.json`, because the framework catalogue gained `CIS-GCP`.
   - **Not yet:** the GCP access graph and toxic paths (the research is in; `gcp_effperm`
     on `cnapp_access` and exposure on `cnapp_exposure` are the next slice), the
-    `getEffectivePolicy` read, the ACCESS_POLICY (VPC Service Controls) and OS_INVENTORY
-    content types, Access Transparency / Access Approval (not in CAI), the Workspace
+    `getEffectivePolicy` read, the ACCESS_POLICY (VPC Service Controls) content type
+    (OS_INVENTORY landed in slice 3), Access Transparency / Access Approval (not in CAI), the Workspace
     Admin SDK (MFA, super-admin), the REST WIF broker and the GCP onboarding console page,
     and the live run itself (the validator is built; it needs a sandbox project).
 - **Phase 2, GCP slice 2 (field shapes and the live validator):** done.
@@ -350,6 +350,35 @@ Azure China and Alibaba China come only on customer demand.
     shapes seen (an undeclared `resource.version` FAILS), the field paths present on no
     record of their type, the WARN-only checks and the coverage ledger. The live run awaits
     a sandbox project; `tests/test_validate_live_gcp.py` pins everything else.
+- **Phase 2, GCP slice 3 (OS vulnerabilities from VM Manager):** done. Agentless CVEs on
+  Compute Engine instances from two Cloud Asset Inventory sources, under the same
+  `roles/cloudasset.viewer` grant (`cloudasset.assets.listOSInventories` is in it).
+  - **`engine/gcp_osvuln.py`** (pure): Google's **vulnerability reports**
+    (`osconfig.googleapis.com/VulnerabilityReport`, the Inspector analogue: exact package
+    and fix state) and the **OS inventory** (the `OS_INVENTORY` content type on the
+    instance) matched by OverWatch's own OSV pipeline (`aws_sidescan`: dpkg/rpm
+    comparators, EPSS, KEV, exploit sets). One row per CVE per instance; Google's row
+    wins, both sources are kept. **Stated limitation:** VM Manager reports binary package
+    names and OSV keys Linux advisories by source package, so the own match misses a CVE
+    on a binary named differently from its source (`libssl3` from `openssl`); the report
+    has no such gap. The note travels as a scan caveat.
+  - **`engine/gcp_checks_vuln.py`**: `GCP-VULN-01` (CRITICAL, a KEV CVE installed; WARN
+    "not established" with no bundle), `-02` (HIGH, CRITICAL/HIGH with a fix available),
+    `-03` (MEDIUM, updates pending; owns CIS GCP 4.12, unblocked), `-04` (LOW, no VM Manager
+    data at all: NOT covered, never clean). Project checks over `instances`,
+    `instance_os_inventory` and `vulnerability_reports`, joined by the instance's numeric
+    id or name. 360 GCP checks; CIS 5.0.0 is 81 by a check, 11 blocked.
+  - **The scan now has a graph.** A `GceInstance` node per instance (new kind in
+    `cnapp_kinds`, `nodes.ts`, `explorer.ts`, console parity) and a `HAS_VULN` edge per CVE
+    shaped exactly as the AWS side-scan's (`aws_sidescan.to_has_vuln_edges`,
+    `scan_source` = `vm-manager`, `os-inventory-osv` or both), so the shared path engine
+    scores them unchanged when the access graph joins (next slice).
+  - **The bundle reaches the plugin through the request.** `ScanRequest.vuln_bundle` and
+    `ScanSpec.vuln_bundle`; `cnapp_worker.run_scan_job` attaches the hub's bundle for a
+    non-AWS scope only, so every AWS spec is byte-identical. `tests/_fake_gcp_ext_vuln.py`
+    holds the fixtures and the harness bundle (one OSV record, one KEV CVE).
+  - **The AWS goldens moved by one field again** (`crosswalk_version`): the CIS-GCP
+    description now says 81 by a check and 11 blocked.
 - **Next:** see the roadmap's Phase 1 and Phase 2 tables.
 - **Decision #4 (D16):** one hub serves commercial, US Gov and China tenants. Sovereignty is per
   connection, so never build a client, cache a token or read an SDK default in a way that assumes the
@@ -1412,7 +1441,7 @@ python -m engine.aws_live_scanner [--region REGION] [--json FILE] [--html FILE] 
 
 ```bash
 pip install -r requirements-dev.txt              # boto3 is required even offline; use a venv
-python -m pytest tests/ -q -p no:randomly        # 12,332 tests (11 skip, 1 xfail), no AWS credentials needed
+python -m pytest tests/ -q -p no:randomly        # 12,353 tests (11 skip, 1 xfail), no AWS credentials needed
 
 python tests/test_suite_ratchet.py --update      # after ADDING test functions: raise the floors
 python tests/test_aws_golden_parity.py --update  # after an INTENDED AWS output change only

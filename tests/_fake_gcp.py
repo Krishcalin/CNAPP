@@ -68,7 +68,8 @@ class FakeAssets:
 
 # ── asset builders ───────────────────────────────────────────────────────────
 def asset(asset_type: str, name: str, data: Optional[dict] = None, *, iam: Optional[dict] = None,
-          org_policy: Optional[list] = None, project: str = PROJECT, location: str = "us-central1",
+          org_policy: Optional[list] = None, os_inventory: Optional[dict] = None,
+          project: str = PROJECT, location: str = "us-central1",
           ancestors: Optional[list] = None, update_time: str = "2025-12-31T00:00:00Z") -> dict:
     a = {"name": name, "assetType": asset_type, "updateTime": update_time,
          "ancestors": ancestors if ancestors is not None else
@@ -77,6 +78,8 @@ def asset(asset_type: str, name: str, data: Optional[dict] = None, *, iam: Optio
         a["iamPolicy"] = iam
     elif org_policy is not None:
         a["orgPolicy"] = org_policy
+    elif os_inventory is not None:
+        a["osInventory"] = os_inventory
     else:
         a["resource"] = {"data": data or {}, "location": location,
                          "parent": f"//cloudresourcemanager.googleapis.com/projects/{project}"

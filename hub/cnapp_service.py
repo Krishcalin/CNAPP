@@ -23,7 +23,7 @@ import secrets
 import time
 from collections import namedtuple
 from dataclasses import dataclass, field
-from typing import Callable, Dict, Iterable, List, Optional, Protocol
+from typing import Any, Callable, Dict, Iterable, List, Optional, Protocol
 
 from engine import aws_copilot
 from engine import aws_copilot_agent
@@ -98,6 +98,9 @@ class ScanSpec:
     #: from the job's account; None (a direct caller) means an AWS scan, the only kind
     #: there was before the plugin contract.
     scope_uid: Optional[str] = None
+    #: The hub's vulnerability bundle for a provider that matches an OS inventory itself
+    #: (GCP). The worker attaches it for non-AWS scopes; the AWS engine takes its own.
+    vuln_bundle: Optional[Any] = None
 
 
 DEFAULT_SPEC = ScanSpec()
@@ -340,7 +343,7 @@ def default_scan_runner(session, spec: ScanSpec):
     plugin = registry.for_scope(spec.scope_uid) if spec.scope_uid else registry.get("aws")
     return plugin.scan(session, cnapp_provider.ScanRequest(
         scope_uid=spec.scope_uid or "", region=spec.region, sections=spec.sections,
-        all_regions=spec.all_regions))
+        all_regions=spec.all_regions, vuln_bundle=spec.vuln_bundle))
 
 
 # ── the service ───────────────────────────────────────────────────────────────

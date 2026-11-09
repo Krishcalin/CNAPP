@@ -59,7 +59,8 @@ class Ledger:
             rec,
             data=self.wrap(rec.data, at, "data", ()),
             iam=self.wrap(rec.iam, at, "iam", ()),
-            org_policy=tuple(self.wrap(p, at, "org_policy", ()) for p in rec.org_policy))
+            org_policy=tuple(self.wrap(p, at, "org_policy", ()) for p in rec.org_policy),
+            os_inventory=self.wrap(rec.os_inventory, at, "os_inventory", ()))
 
     # ── reporting ────────────────────────────────────────────────────────────────
     def never_present(self) -> Dict[Key, int]:

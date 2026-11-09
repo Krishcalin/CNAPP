@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping, Optional
 
-from engine import gcp_checks, gcp_inventory
+from engine import gcp_checks, gcp_inventory, gcp_osvuln
 from engine.cnapp_provider import IdentityMismatch, ScanRequest
 
 
@@ -98,7 +98,10 @@ class GcpProvider:
 
     def scan(self, session: GcpSession, request: ScanRequest) -> gcp_checks.GcpScan:
         snap = gcp_inventory.collect(session.assets, request.scope_uid)
-        return gcp_checks.evaluate(snap, environment=session.environment)
+        # The hub's vulnerability bundle (OSV / EPSS / KEV), indexed once per scan, for the
+        # own OS-inventory match and the known-exploited verdict (engine/gcp_osvuln).
+        feed = gcp_osvuln.feed_from_bundle(request.vuln_bundle)
+        return gcp_checks.evaluate(snap, environment=session.environment, vuln_feed=feed)
 
 
 PROVIDER = GcpProvider()

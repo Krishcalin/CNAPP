@@ -64,9 +64,6 @@ BLOCKERS: Dict[str, str] = {
     "SQL_DATA_PLANE": (
         "a MySQL root user's password is database state, readable only by connecting to "
         "the instance, which is data access the charter routes to an opt-in role"),
-    "OS_INVENTORY": (
-        "installed OS updates are the OS_INVENTORY content type of Cloud Asset Inventory "
-        "(VM Manager), not collected yet; the bought OS Config signal of roadmap §6.2"),
     "DLP_CLASSIFICATION": (
         "whether BigQuery data is classified is answered by Sensitive Data Protection "
         "profiles, the bought DSPM signal of roadmap §6.2"),
@@ -223,7 +220,10 @@ RECOMMENDATIONS: Dict[str, _R] = {
     "4.10": ("App Engine enforces HTTPS", L2, MANUAL,
             COVERED, ("GCP-GAE-02",), ""),
     "4.11": ("Confidential Computing on", L2, AUTOMATED, COVERED, ("GCP-VM-10",), ""),
-    "4.12": ("Latest OS updates installed", L2, MANUAL, BLOCKED, (), "OS_INVENTORY"),
+    # Decided from VM Manager's OS inventory (an AVAILABLE_PACKAGE item is an update not
+    # installed). The recommendation reads "OS updates"; the inventory does not separate
+    # security updates from the rest, so every pending package counts.
+    "4.12": ("Latest OS updates installed", L2, MANUAL, COVERED, ("GCP-VULN-03",), ""),
     # ══ 5 Storage ══════════════════════════════════════════════════════════════
     "5.1": ("Buckets are not public", L1, AUTOMATED, COVERED, ("GCP-STG-01",), ""),
     "5.2": ("Uniform bucket-level access on", L2, AUTOMATED, COVERED, ("GCP-STG-02",), ""),

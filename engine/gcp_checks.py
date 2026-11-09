@@ -28,7 +28,7 @@ from engine import aws_checkdef as D
 from engine import aws_perm_ledger
 from engine import (gcp_checks_ai, gcp_checks_compute, gcp_checks_data, gcp_checks_gke,
                     gcp_checks_iam, gcp_checks_logging, gcp_checks_network, gcp_checks_org,
-                    gcp_checks_serverless, gcp_checks_storage)
+                    gcp_checks_serverless, gcp_checks_storage, gcp_checks_vuln)
 from engine.gcp_inventory import FAMILIES, AssetRecord, Snapshot, by_project, normalize
 
 RecordCheck = Callable[[AssetRecord], Tuple[str, str]]
@@ -41,7 +41,7 @@ PROJECT_CHECKS: Dict[str, Tuple[Tuple[str, ...], ProjectCheck]] = {}
 
 _MODULES = (gcp_checks_iam, gcp_checks_storage, gcp_checks_compute, gcp_checks_network,
             gcp_checks_data, gcp_checks_gke, gcp_checks_logging, gcp_checks_serverless,
-            gcp_checks_org, gcp_checks_ai)
+            gcp_checks_org, gcp_checks_ai, gcp_checks_vuln)
 for _mod in _MODULES:
     _defs, _checks, _project = _mod.register()
     for _cid in _defs:
@@ -89,7 +89,9 @@ _SEV_ORDER = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
 @dataclass
 class GcpScan:
     """A run GCP scan, in the shape ``hub/cnapp_service.serialize_scanner`` reads.
-    ``account`` is the scope uid. GCP has no attack-path graph yet (a later slice)."""
+    ``account`` is the scope uid. ``graph`` carries the Compute Engine instances with their
+    VM Manager CVEs (``engine/gcp_osvuln``); the access graph and the attack paths join it
+    in a later slice."""
     account: str
     region: str
     results: List[GcpResult]
@@ -160,10 +162,13 @@ def _not_evaluated(cov, snap: Snapshot, cid: str, families: Tuple[str, ...]) -> 
     return ""
 
 
-def evaluate(snap: Snapshot, *, environment: str = "public") -> GcpScan:
+def evaluate(snap: Snapshot, *, environment: str = "public", vuln_feed=None) -> GcpScan:
     """Every record check over its family and every project check over each visible
-    project. A check whose family has a gap is NOT EVALUATED."""
+    project. A check whose family has a gap is NOT EVALUATED. ``vuln_feed`` is the hub's
+    vulnerability bundle as ``gcp_osvuln.feed_from_bundle`` indexes it (None: no own OSV
+    match, and the known-exploited verdict is "not established")."""
     inv = normalize(snap)
+    gcp_checks_vuln.configure(vuln_feed)
     for mod in _MODULES:
         if hasattr(mod, "bind"):
             mod.bind(snap)
@@ -203,5 +208,11 @@ def evaluate(snap: Snapshot, *, environment: str = "public") -> GcpScan:
                                  if not r.project and _under(r, chain)]
             for status, resource, message in check(project, per, snap):
                 results.append(_result(status, cid, resource, message))
+    # The instances and their CVEs, as the graph the hub stores (graph_full) and the
+    # access graph will extend. What the assessment could not do travels as a caveat.
+    graph = gcp_checks_vuln.build_graph(snap)
+    for note in gcp_checks_vuln.notes(snap):
+        if note not in snap.caveats:
+            snap.caveats.append(note)
     return GcpScan(account=snap.scope_uid, region="global", results=results,
-                   _coverage=cov, snapshot=snap)
+                   _coverage=cov, snapshot=snap, graph=graph)

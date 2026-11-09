@@ -35,11 +35,16 @@ from engine import cnapp_ref
 from engine.cnapp_collect import Page, ReadDenied, ReadThrottled, ReadUnavailable
 
 RESOURCE, IAM_POLICY, ORG_POLICY = "RESOURCE", "IAM_POLICY", "ORG_POLICY"
+#: VM Manager's OS inventory (installed and available packages) for a Compute Engine
+#: instance. The asset is the instance; the content is the inventory, not the resource.
+OS_INVENTORY = "OS_INVENTORY"
 
-#: The permission CAI checks for each content type (cloudasset.assets.*).
+#: The permission CAI checks for each content type (cloudasset.assets.*). All four are
+#: in roles/cloudasset.viewer, so the onboarding grant is unchanged by any of them.
 ACTIONS = {RESOURCE: "cloudasset.assets.listResource",
            IAM_POLICY: "cloudasset.assets.listIamPolicy",
-           ORG_POLICY: "cloudasset.assets.listOrgPolicy"}
+           ORG_POLICY: "cloudasset.assets.listOrgPolicy",
+           OS_INVENTORY: "cloudasset.assets.listOSInventories"}
 
 MAX_PAGES = 500
 PAGE_SIZE = 1000
@@ -167,6 +172,14 @@ FAMILIES: Dict[str, Family] = {f.name: f for f in (
     _fam("vertex_datasets", "Vertex AI datasets", "aiplatform.googleapis.com/Dataset"),
     _fam("vertex_notebook_templates", "Vertex AI notebook runtime templates",
          "aiplatform.googleapis.com/NotebookRuntimeTemplate"),
+    # OS vulnerabilities on Compute Engine, agentless, from VM Manager (engine/gcp_osvuln):
+    # Google's own per-instance CVE verdicts, and the installed-package inventory for
+    # OverWatch's own OSV match. Both need the OS Config agent on the VM; an instance
+    # without either is reported as NOT covered, never as clean.
+    _fam("vulnerability_reports", "VM Manager vulnerability reports",
+         "osconfig.googleapis.com/VulnerabilityReport"),
+    _fam("instance_os_inventory", "VM Manager OS inventories", "compute.googleapis.com/Instance",
+         content_type=OS_INVENTORY),
 )}
 
 
@@ -338,6 +351,8 @@ class AssetRecord:
     org_policy: Tuple[Mapping, ...] = ()
     ancestors: Tuple[str, ...] = ()
     update_time: str = ""
+    #: VM Manager's inventory for an OS_INVENTORY family (CAI's ``osInventory``).
+    os_inventory: Mapping = field(default_factory=dict)
 
     @property
     def project_id(self) -> str:
@@ -362,7 +377,8 @@ def _record(r: Mapping) -> AssetRecord:
         location=str(res.get("location") or ""), data=res.get("data") or {},
         iam=r.get("iamPolicy") or {}, org_policy=tuple(r.get("orgPolicy") or ()),
         ancestors=tuple(str(a) for a in (r.get("ancestors") or ())),
-        update_time=str(r.get("updateTime") or ""))
+        update_time=str(r.get("updateTime") or ""),
+        os_inventory=r.get("osInventory") or {})
 
 
 def normalize(snap: Snapshot) -> Dict[str, List[AssetRecord]]:
