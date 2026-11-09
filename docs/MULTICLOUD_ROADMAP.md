@@ -764,6 +764,15 @@ Functions and Cloud Run checks reading shapes Cloud Asset Inventory does not ser
 offline over a saved snapshot, and reports record versions against the mapping, unconfirmed
 field reads and WARN-only checks. **Open: the live run needs a sandbox project the owner
 provisions.**
+
+**Progress: GCP slice 3 (OS vulnerabilities from VM Manager).** The first bought signal of
+§6.2 and the own match beside it, under the unchanged `roles/cloudasset.viewer` grant:
+Google's per-instance vulnerability reports (`osconfig.googleapis.com/VulnerabilityReport`)
+and the `OS_INVENTORY` content type matched through the AWS side-scan's OSV pipeline
+(`engine/gcp_osvuln.py`, `GCP-VULN-01..04`; CIS 4.12 unblocked). The scan now carries a
+graph: a `GceInstance` node per instance and `HAS_VULN` edges in the AWS shape, ready for
+the access graph to join. The own match's binary-versus-source package-name gap is stated
+on every result rather than papered over.
 - **Onboarding and collection:**
   - The REST WIF broker with a session-name nonce pin.
   - The Cloud Asset Inventory collector, with a field-freshness contract: inputs to a CRITICAL path are re-read from the service API first.

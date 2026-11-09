@@ -13,6 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import _fake_gcp as F                                                    # noqa: E402
+import _fake_gcp_ext_vuln as XV                                          # noqa: E402
 from _plugin_conformance import Outcome, violations                      # noqa: E402
 from engine import cnapp_provider, gcp_inventory                         # noqa: E402
 from engine.cnapp_collect import ReadDenied                              # noqa: E402
@@ -27,7 +28,9 @@ class GcpHarness:
         size = 1 if paged else 0
         src = F.FakeAssets(F.exposed_estate(), deny_all=deny, page_size=size)
         session = gcp_plugin.GcpSession("public", F.SCOPE, src, "scanner@acme-sec.iam.gserviceaccount.com")
-        sc = gcp_plugin.PROVIDER.scan(session, ScanRequest(scope_uid=F.SCOPE))
+        # The hub's vulnerability bundle rides on the request (cnapp_worker attaches it for
+        # a non-AWS scope); the fixture bundle holds one OSV record and one KEV CVE.
+        sc = gcp_plugin.PROVIDER.scan(session, ScanRequest(scope_uid=F.SCOPE, vuln_bundle=XV.BUNDLE))
         return Outcome(rows=frozenset((r.check_id, r.resource, r.status) for r in sc.results),
                        calls=tuple(src.calls), coverage_complete=sc._coverage.complete,
                        pages_split=src.split)

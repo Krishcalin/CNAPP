@@ -78,6 +78,8 @@ KNOWN_KINDS = frozenset({
     "AzureLoadBalancer", "AzureApplicationGateway",
     # Azure paths #3 and #6: Entra ID objects on the identity plane.
     "EntraServicePrincipal", "EntraUser",
+    # GCP (Phase 2, GCP slice 3): a Compute Engine instance carrying its VM Manager CVEs.
+    "GceInstance",
 })
 
 

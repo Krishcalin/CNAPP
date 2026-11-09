@@ -65,6 +65,8 @@ def _candidates(asset_type: str, root: str):
         return (DISC.IAM_POLICY_SCHEMA,)
     if root == "org_policy":
         return (DISC.ORG_POLICY_SCHEMA,)
+    if root == "os_inventory":
+        return (DISC.OS_INVENTORY_SCHEMA,)
     return DISC.ASSET_SCHEMAS[asset_type]
 
 

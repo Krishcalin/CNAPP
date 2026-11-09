@@ -6,6 +6,35 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added — GCP OS vulnerabilities from VM Manager (Phase 2, slice 3)
+
+Agentless CVEs on Compute Engine instances, from two Cloud Asset Inventory sources and
+under the same `roles/cloudasset.viewer` grant.
+
+- **`engine/gcp_osvuln.py`** (pure) — Google's **VM Manager vulnerability reports**
+  (`osconfig.googleapis.com/VulnerabilityReport`: exact package and fix state per CVE, the
+  Inspector analogue) and the **OS inventory** (the `OS_INVENTORY` content type on the
+  instance) matched by OverWatch's own OSV pipeline through `aws_sidescan` (dpkg/rpm
+  comparators, EPSS, KEV, exploit sets). One row per CVE per instance, Google's row
+  winning and both sources kept. The own match's limitation is stated on every result:
+  VM Manager reports binary package names and OSV keys Linux advisories by source
+  package, so a CVE on `libssl3` (source `openssl`) is matched by the report, not by the
+  inventory.
+- **`GCP-VULN-01..04`** (`engine/gcp_checks_vuln.py`): a known-exploited CVE installed
+  (CRITICAL; WARN "not established" when the hub has no bundle), a CRITICAL/HIGH CVE with
+  a fix available (HIGH), package updates pending (MEDIUM; owns CIS GCP 4.12, which was
+  blocked on this content type), and no VM Manager data at all (LOW: NOT covered, never
+  clean). 360 GCP checks; CIS 5.0.0 now 81 by a check, 11 blocked.
+- **The GCP scan carries a graph**: a `GceInstance` node per instance (a new kind in
+  `cnapp_kinds`, `frontend/src/lib/nodes.ts`, `explorer.ts` and the console parity test)
+  and a `HAS_VULN` edge per CVE shaped as the AWS side-scan's, with `scan_source`
+  naming `vm-manager`, `os-inventory-osv` or both.
+- **The hub's vulnerability bundle reaches a provider through the scan request**
+  (`ScanRequest.vuln_bundle`, `ScanSpec.vuln_bundle`); the worker attaches it for non-AWS
+  scopes only, so AWS specs are unchanged.
+- **AWS output:** the goldens moved in `crosswalk_version` only (the CIS-GCP description's
+  counts).
+
 ### Added — GCP field-shape ratchet and live validator (Phase 2, slice 2)
 
 The 356 GCP checks were proven against fixtures written by the same hand, so a misspelt

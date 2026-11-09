@@ -263,6 +263,7 @@ FLOORS = {
     "test_gcp_client.py": 12,
     "test_gcp_field_shapes.py": 8,
     "test_gcp_inventory.py": 13,
+    "test_gcp_osvuln.py": 20,
     "test_gcp_plugin.py": 10,
     "test_gcp_review_regressions.py": 19,
     "test_graph_from_dict.py": 9,

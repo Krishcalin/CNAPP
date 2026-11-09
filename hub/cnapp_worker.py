@@ -120,6 +120,13 @@ def run_scan_job(svc, job: dict, *, spec: ScanSpec = None) -> dict:
     # (cnapp_service.default_scan_runner -> cnapp_provider.ProviderRegistry.for_scope).
     if spec.scope_uid is None:
         spec = dataclasses.replace(spec, scope_uid=account_id)
+    # A non-AWS provider matches its OS inventory against the hub's vulnerability bundle
+    # itself (GCP, engine/gcp_osvuln), so the bundle rides on the spec. The AWS engine
+    # takes its bundle through its own arguments, and its spec stays byte-identical.
+    if spec.vuln_bundle is None and spec.scope_uid and callable(getattr(svc, "_vuln_bundle", None)):
+        from engine import cnapp_ref
+        if cnapp_ref.provider_of_scope(spec.scope_uid) != "aws":
+            spec = dataclasses.replace(spec, vuln_bundle=svc._vuln_bundle())
     now = svc.clock()
     if job.get("status") != "running":           # claimed jobs are already running
         svc.registry.record_scan_job(account_id, job_id, "running", now_epoch=now,

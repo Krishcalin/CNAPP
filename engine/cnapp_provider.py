@@ -33,6 +33,11 @@ class ScanRequest:
     region: str = "us-east-1"
     sections: Optional[Sequence[str]] = None
     all_regions: bool = True
+    #: The hub's vulnerability bundle (OSV records, EPSS, KEV, exploit sets), for a
+    #: provider that matches an OS inventory itself (GCP, engine/gcp_osvuln). None means
+    #: no own matching; Google's own vulnerability reports are still read. The AWS plugin
+    #: ignores it: the AWS engine takes its bundle through its own arguments.
+    vuln_bundle: Optional[Any] = None
 
 
 class Provider(Protocol):

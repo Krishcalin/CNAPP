@@ -115,7 +115,12 @@ ASSET_SCHEMAS: Dict[str, Tuple[Candidate, ...]] = {
     "aiplatform.googleapis.com/Model": (("aiplatform", "v1", "GoogleCloudAiplatformV1Model"),),
     "aiplatform.googleapis.com/Dataset": (("aiplatform", "v1", "GoogleCloudAiplatformV1Dataset"),),
     "aiplatform.googleapis.com/NotebookRuntimeTemplate": (("aiplatform", "v1", "GoogleCloudAiplatformV1NotebookRuntimeTemplate"),),
+    # VM Manager (OS Config v1): Google's per-instance CVE report.
+    "osconfig.googleapis.com/VulnerabilityReport": (("osconfig", "v1", "VulnerabilityReport"),),
 }
+
+#: The OS_INVENTORY content type is a google.cloud.osconfig.v1.Inventory on the instance.
+OS_INVENTORY_SCHEMA: Candidate = ("osconfig", "v1", "Inventory")
 
 #: The IAM_POLICY content type is a google.iam.v1.Policy; the ORG_POLICY content type is
 #: the legacy google.cloud.orgpolicy.v1.Policy. Both are schemas of Resource Manager v1.
@@ -129,7 +134,7 @@ def documents() -> Dict[Tuple[str, str], Tuple[str, ...]]:
     for cands in ASSET_SCHEMAS.values():
         for api, ver, schema in cands:
             out.setdefault((api, ver), set()).add(schema)
-    for api, ver, schema in (IAM_POLICY_SCHEMA, ORG_POLICY_SCHEMA):
+    for api, ver, schema in (IAM_POLICY_SCHEMA, ORG_POLICY_SCHEMA, OS_INVENTORY_SCHEMA):
         out.setdefault((api, ver), set()).add(schema)
     return {k: tuple(sorted(v)) for k, v in sorted(out.items())}
 

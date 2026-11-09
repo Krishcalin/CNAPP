@@ -140,6 +140,11 @@ KINDS: Dict[str, KindInfo] = dict([
     # public terminal (internet -EXPOSED_TO-> container), scored like a public S3 bucket.
     _k("AzureBlobContainer", "azure", "DataStore", object_store=True,
        label="Blob container", public_crown_capable=True, choke_eligible=False),
+    # gcp (Phase 2, GCP slice 3: OS vulnerabilities from VM Manager, engine/gcp_osvuln.py).
+    # The access graph (identities, exposure, data) joins it in a later slice.
+    _k("GceInstance", "gcp", "Compute", exploit_capable=True, remediation=(
+        "Patch the exploitable CVE to its fixed version (gcloud compute os-config "
+        "patch-jobs execute ...) or isolate the instance to break every path through it.")),
     # kubernetes (Phase 1, Kubernetes slice 3: the KIEM identity graph, engine/k8s_kiem.py)
     _k("KubePod", "kubernetes", "Pod"), _k("KubeServiceAccount", "kubernetes", "Identity"),
     _k("KubeUser", "kubernetes", "Identity"), _k("KubeGroup", "kubernetes", "Identity"),

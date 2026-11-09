@@ -58,14 +58,14 @@ New in v5.0.0: 1.1.1, 1.1.2, 1.1.3, 1.1.4, 2.2, 3.8, 3.9, 6.6, 6.9. Nothing was 
 
 | Verdict | Recommendations |
 |---|---:|
-| covered | 74 |
+| covered | 75 |
 | narrowed | 6 |
-| blocked | 12 |
+| blocked | 11 |
 | process | 1 |
 | declined | 0 |
 | **total** | **93** |
 
-**80 of 93** are decided by a `GCP-` check that can FAIL on them; 6 of those are narrowed to the part a Cloud Asset Inventory read settles, and say what is left out. Every other recommendation says why it has no check: a blocked one names the capability it waits on, a process one is a human judgement.
+**81 of 93** are decided by a `GCP-` check that can FAIL on them; 6 of those are narrowed to the part a Cloud Asset Inventory read settles, and say what is left out. Every other recommendation says why it has no check: a blocked one names the capability it waits on, a process one is a human judgement.
 
 * **covered** — a named check decides it and can FAIL on it.
 * **narrowed** — a check decides a defensible subset and can FAIL; the note says what it leaves out.
@@ -80,7 +80,6 @@ New in v5.0.0: 1.1.1, 1.1.2, 1.1.3, 1.1.4, 2.2, 3.8, 3.9, 6.6, 6.9. Nothing was 
 * **ACCESS_APPROVAL_API** (1): Access Approval settings are read only through accessapproval.googleapis.com, not CAI; a direct read behind the GCP read allowlist.
 * **VPC_SC_ACCESS_POLICY** (1): VPC Service Controls perimeters are the ACCESS_POLICY content type of Cloud Asset Inventory, which this slice does not collect yet (roadmap §6.2, exposure oracle).
 * **SQL_DATA_PLANE** (1): a MySQL root user's password is database state, readable only by connecting to the instance, which is data access the charter routes to an opt-in role.
-* **OS_INVENTORY** (1): installed OS updates are the OS_INVENTORY content type of Cloud Asset Inventory (VM Manager), not collected yet; the bought OS Config signal of roadmap §6.2.
 * **DLP_CLASSIFICATION** (1): whether BigQuery data is classified is answered by Sensitive Data Protection profiles, the bought DSPM signal of roadmap §6.2.
 * **FORWARDING_RULE_TARGETS** (1): Private Service Connect endpoints for Google APIs are forwarding rules whose target is the all-apis bundle; the forwarding_rules family is collected but the check that reads the target is not built yet.
 
@@ -171,7 +170,7 @@ New in v5.0.0: 1.1.1, 1.1.2, 1.1.3, 1.1.4, 2.2, 3.8, 3.9, 6.6, 6.9. Nothing was 
 | 4.9 | 2 | Automated | covered | `GCP-VM-08` (HIGH) | No public IP address on instances |
 | 4.10 | 2 | Manual | covered | `GCP-GAE-02` (LOW) | App Engine enforces HTTPS |
 | 4.11 | 2 | Automated | covered | `GCP-VM-10` (LOW) | Confidential Computing on |
-| 4.12 | 2 | Manual | blocked | — | Latest OS updates installed — waits on OS_INVENTORY |
+| 4.12 | 2 | Manual | covered | `GCP-VULN-03` (MEDIUM) | Latest OS updates installed |
 
 ### 5 — Storage (2)
 
