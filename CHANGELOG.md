@@ -6,6 +6,45 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added — GCP access graph and toxic paths (Phase 2, slice 4)
+
+The GCP scan now draws the access graph and reports the toxic combinations, on the three
+shared engines and extending the vulnerability graph of slice 3.
+
+- **`engine/gcp_graph.py`** (pure) — exposure on `cnapp_exposure` (an external address and
+  the firewall admitting a port from the internet: hierarchical policies organization →
+  folders → network first, then VPC rules, lowest priority number first, deny winning a
+  tie, `goto_next` passing down, the implied deny last; a rule matched to an instance by its
+  tags or service accounts within its own project; an unreadable policy makes the exposure
+  undetermined, never closed-as-clean), access on `cnapp_access` (custom roles by
+  `includedPermissions`, predefined roles by a vendored table, an unknown role
+  UNDETERMINED → WARN, conditions downgrade, deny policies UNREADABLE and said so, the
+  key-creation constraint a ceiling that removes the key edge, act-as escalating only with a
+  deploy permission, the public's grants drawn from one `GcpAnyUser` entry), paths on
+  `cnapp_correlate` with the GCP vocabulary. Classified stores by the shared label vocabulary.
+- **`GCP-PATH-01..08`**: an exposed instance whose account can make itself a project
+  administrator; an exposed workload whose account reads a classified store; a publicly
+  invocable Cloud Run service or function whose account reaches admin; a public classified
+  bucket or dataset; a federation provider admitting any token from a shared issuer, bound
+  to an owner account; a public GKE control plane whose node account reaches admin (always
+  conditioned); a public classified Cloud SQL instance; the public holding a role on a
+  hierarchy node. Decided by reachability, never off the ranked list; FAIL, WARN and PASS
+  rows per candidate. 368 GCP checks.
+- **The gate**: `tests/_synthetic_gcp.py` plants all eight paths as inputs, each in a project
+  of its own, beside 29 one-link-broken decoys; `tests/test_gcp_gate.py` requires the FAIL
+  rows to equal the planted set over 12 seeds, no undetermined path check, every ranked path
+  in a planted project, and un-breaking a decoy to plant its path. Building it found one
+  defect (a firewall rule matched instances by network name across projects) and
+  reclassified one shape (owner of another project is a cross-project path, not a decoy).
+- **New kinds** `GcpServiceAccount`, `GcpWorkloadIdentityProvider`, `GcpAnyUser`,
+  `CloudRunService`, `CloudFunction`, `GkeCluster`, `GcsBucket`, `BigQueryDataset`,
+  `CloudSqlInstance`, `GcpSecret`; new family `wif_providers`; `tests/test_gcp_graph.py`.
+- **Not drawn yet** (stated, never approximated): L7 fronts, Cloud Armor and IAP, deny
+  policies, group expansion, human principals, Scheduler/Dataflow/Composer deploy-as,
+  domain-wide delegation, the leaked-key and GKE RBAC paths of roadmap §6.2.
+- `GCP-RUN` ingress is read from the Knative annotation only (the field-shape ratchet caught
+  the v2 fallback the new fixtures reached).
+
 ### Added — GCP OS vulnerabilities from VM Manager (Phase 2, slice 3)
 
 Agentless CVEs on Compute Engine instances, from two Cloud Asset Inventory sources and

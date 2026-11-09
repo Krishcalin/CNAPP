@@ -248,15 +248,21 @@ def test_the_scan_graph_carries_instances_and_cves_in_the_aws_edge_shape():
     assert by[X.OSV_CVE]["scan_source"] == V.SOURCE_OSV
     assert set(kev) >= {"cve", "severity", "epss", "kev", "exploit_available", "fix_available",
                         "finding_arn", "fixed_version", "package", "installed_version", "scan_source"}
-    assert not [e for e in d["edges"] if e["source"] == GHOST]
+    # ghost-1 has no VM Manager data, so no CVE edge (the access graph may still draw its
+    # identity edge: that is a different fact)
+    assert not [e for e in d["edges"] if e["source"] == GHOST and e["kind"] == "HAS_VULN"]
 
 
 def test_the_limitation_and_the_blind_spot_travel_as_scan_caveats():
     scan = _scan(F.exposed_estate())
     assert any("binary package name" in c for c in scan.caveats)
     assert any("OS vulnerabilities NOT evaluated" in c for c in scan.caveats)
+    # with no instance at all, the access graph still holds the internet and the project's
+    # admin terminal, and nothing else: no instance node, no CVE, no edge
     empty = _scan({"projects": [F.project()]}, scope=F.SCOPE)
-    assert empty.graph is None
+    assert empty.graph is not None
+    assert not empty.graph.nodes("GceInstance") and not empty.graph.nodes("Vulnerability")
+    assert empty.graph.edges() == []
 
 
 # ── the plumbing ─────────────────────────────────────────────────────────────────────

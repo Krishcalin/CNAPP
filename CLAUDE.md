@@ -379,6 +379,57 @@ Azure China and Alibaba China come only on customer demand.
     holds the fixtures and the harness bundle (one OSV record, one KEV CVE).
   - **The AWS goldens moved by one field again** (`crosswalk_version`): the CIS-GCP
     description now says 81 by a check and 11 blocked.
+- **Phase 2, GCP slice 4 (the access graph and the toxic paths):** done. `engine/gcp_graph.py`
+  on the three shared engines, extending the vulnerability graph; `GCP-PATH-01..08`
+  evaluated by the graph, not per record (`gcp_checks` merges `gcp_graph.DEFS` after the
+  per-record validation). 368 GCP checks.
+  - **Exposure** (`cnapp_exposure`): an external address AND the firewall admitting a port
+    from an internet-covering range. Hierarchical policies first (organization, then each
+    folder down the chain, then the network's), then VPC rules; lowest priority number wins,
+    deny wins a tie, `goto_next` passes down, nothing matching is the implied deny
+    (`decide_ports`). A rule is matched to an instance by its tags or service accounts and
+    ONLY within the instance's project (a same-named network elsewhere is not its network).
+    A policy whose rules are not stated makes the exposure undetermined: a WARN on every
+    path through the instance, never a PASS. Public serverless is a public invoker AND open
+    ingress; a public control plane is one with no authorized networks or 0.0.0.0/0.
+  - **Identity** (`cnapp_access`): capabilities per role from `includedPermissions` for
+    custom roles (`PERMISSION_CAPS`) and from `PREDEFINED_CAPS` for predefined ones. **A
+    predefined role absent from the table is UNDETERMINED**: the path through it is a WARN
+    naming the role, never a PASS and never an invented FAIL. Add the role to the table
+    with its capabilities (or `_NONE`) rather than widening a guess. A binding covers a
+    project when its node is the project or an ancestor; a condition downgrades the edge;
+    IAM deny policies are not read yet and every decision carries that layer as UNREADABLE
+    (the messages say so). `iam.disableServiceAccountKeyCreation` enforced on the project or
+    its nearest ancestor removes the key-creation edge (a ceiling that provably removes it).
+    Act-as escalates only with a deploy permission; editor assumes every account in the
+    project. **A grant to `allUsers` / `allAuthenticatedUsers` is the public's alone**, drawn
+    from the `GcpAnyUser` entry, never folded into every identity (or no workload's own roles
+    could be judged).
+  - **Data**: classification by the shared label vocabulary (`aws_deepplane.is_crown_jewel_by_tags`
+    over labels). A public bucket (binding or ACL, unless public access prevention is
+    enforced), a public dataset and a Cloud SQL address authorizing the internet are direct
+    terminals; `CAN_READ_DATA` edges go to classified stores only.
+  - **Rows**: #1, #3, #6 decided by reachability per exposed workload (FAIL per admin reached,
+    PASS when its account reaches none, WARN when undetermined); #2 per classified store
+    reached plus a PASS per exposed workload whose account reads none; #4, #7 per public store;
+    #5 per provider; #8 per hierarchy node that carries IAM (an inherited binding is reported
+    on the node that holds it). Every FAIL/WARN/PASS is a row, so the conformance suite's
+    PASS-and-FAIL rule holds for path checks too.
+  - **The gate** (`tests/test_gcp_gate.py` over `tests/_synthetic_gcp.py`): all eight paths
+    planted as INPUTS, each in a project of its own, beside 29 decoys with one link broken;
+    the FAIL rows must equal the planted set exactly over 12 seeds, no path check may be
+    undetermined, every ranked path ends in a planted project, and un-breaking a decoy plants
+    its path. The gate reclassified one shape while being built: an account that is owner of
+    ANOTHER project is a cross-project path, not a decoy.
+  - **Not drawn yet**, stated rather than approximated: L7 fronts (a backend service's
+    members are not in CAI, so a load balancer never exposes an instance here), Cloud Armor
+    and IAP, IAM deny policies, group membership (a group holding a role is not expanded),
+    human principals (no internet entry), Cloud Scheduler / Dataflow / Composer deploy-as,
+    domain-wide delegation, and §6.2's leaked-key and GKE RBAC paths.
+  - New kinds: `GcpServiceAccount`, `GcpWorkloadIdentityProvider`, `GcpAnyUser`, `CloudRunService`,
+    `CloudFunction`, `GkeCluster`, `GcsBucket`, `BigQueryDataset`, `CloudSqlInstance`,
+    `GcpSecret` in `cnapp_kinds`, `nodes.ts`, `explorer.ts` and the console parity list. New
+    family `wif_providers` (`iam.googleapis.com/WorkloadIdentityPoolProvider`).
 - **Next:** see the roadmap's Phase 1 and Phase 2 tables.
 - **Decision #4 (D16):** one hub serves commercial, US Gov and China tenants. Sovereignty is per
   connection, so never build a client, cache a token or read an SDK default in a way that assumes the
@@ -1441,7 +1492,7 @@ python -m engine.aws_live_scanner [--region REGION] [--json FILE] [--html FILE] 
 
 ```bash
 pip install -r requirements-dev.txt              # boto3 is required even offline; use a venv
-python -m pytest tests/ -q -p no:randomly        # 12,353 tests (11 skip, 1 xfail), no AWS credentials needed
+python -m pytest tests/ -q -p no:randomly        # 12,444 tests (11 skip, 1 xfail), no AWS credentials needed
 
 python tests/test_suite_ratchet.py --update      # after ADDING test functions: raise the floors
 python tests/test_aws_golden_parity.py --update  # after an INTENDED AWS output change only

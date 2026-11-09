@@ -262,6 +262,8 @@ FLOORS = {
     "test_gcp_cis_map.py": 8,
     "test_gcp_client.py": 12,
     "test_gcp_field_shapes.py": 8,
+    "test_gcp_gate.py": 9,
+    "test_gcp_graph.py": 25,
     "test_gcp_inventory.py": 13,
     "test_gcp_osvuln.py": 20,
     "test_gcp_plugin.py": 10,

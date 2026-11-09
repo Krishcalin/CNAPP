@@ -773,6 +773,21 @@ and the `OS_INVENTORY` content type matched through the AWS side-scan's OSV pipe
 graph: a `GceInstance` node per instance and `HAS_VULN` edges in the AWS shape, ready for
 the access graph to join. The own match's binary-versus-source package-name gap is stated
 on every result rather than papered over.
+
+**Progress: GCP slice 4 (the access graph and the toxic paths).** `engine/gcp_graph.py` on
+`cnapp_exposure` (external address AND the firewall, hierarchical policies before VPC rules,
+lowest priority first, deny wins a tie, implied deny; undetermined when a policy's rules are
+not stated), `cnapp_access` (custom roles by permission, predefined roles by table, an unknown
+role UNDETERMINED, deny policies UNREADABLE and named, the key-creation constraint a ceiling)
+and `cnapp_correlate` with the GCP vocabulary. `GCP-PATH-01..08` decided by reachability; the
+gate (`tests/test_gcp_gate.py`, `tests/_synthetic_gcp.py`: eight paths and 29 decoys, each in
+a project of its own, 12 seeds) is green. Of §6.2's eight: #1 (exposed VM → privileged
+account → project), #3 (public serverless → account → data or admin), #5 (a provider with no
+attribute condition → owner) and #7 (a public classified bucket) are drawn; #2 (a leaked
+key's impersonation chain has no internet entry), #4 (GKE RBAC → workload identity needs the
+Kubernetes plane), #6 (Agent Runtime / Workbench) and #8 (domain-wide delegation) are not.
+**Not drawn yet:** L7 fronts (backend members are not in CAI), Cloud Armor, IAP, PSC, deny
+policies, group expansion.
 - **Onboarding and collection:**
   - The REST WIF broker with a session-name nonce pin.
   - The Cloud Asset Inventory collector, with a field-freshness contract: inputs to a CRITICAL path are re-read from the service API first.

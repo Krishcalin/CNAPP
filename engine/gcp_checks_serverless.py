@@ -440,7 +440,7 @@ def _fn_https(rec: AssetRecord) -> Tuple[str, str]:
 
 def _run_ingress(rec: AssetRecord) -> Tuple[str, str]:
     ann = (G.prop(rec, "metadata", "annotations") or {})
-    v = ann.get("run.googleapis.com/ingress") or G.prop(rec, "ingress")
+    v = ann.get("run.googleapis.com/ingress")      # the Knative v1 shape: an annotation
     if v is None:
         return "FAIL", "ingress not set (all by default)"
     s = str(v)
