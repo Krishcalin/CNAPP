@@ -411,14 +411,14 @@ def _public_invoker(rec: AssetRecord) -> Tuple[str, str]:
 
 
 def _fn_ingress(rec: AssetRecord) -> Tuple[str, str]:
-    v = G.prop(rec, "ingressSettings") or G.prop(rec, "serviceConfig", "ingressSettings")
+    v = _fn_field(rec, "ingressSettings")
     if v is None:
         return "FAIL", "ingress not set (ALLOW_ALL by default)"
     return ("FAIL", "ingress ALLOW_ALL") if str(v) == "ALLOW_ALL" else ("PASS", f"ingress {v}")
 
 
 def _fn_sa(rec: AssetRecord) -> Tuple[str, str]:
-    sa = G.prop(rec, "serviceAccountEmail") or G.prop(rec, "serviceConfig", "serviceAccountEmail")
+    sa = _fn_field(rec, "serviceAccountEmail")
     if sa is None:
         return "FAIL", "no service account set (default App Engine account)"
     if G.is_default_service_account(str(sa)):
@@ -427,11 +427,11 @@ def _fn_sa(rec: AssetRecord) -> Tuple[str, str]:
 
 
 def _fn_https(rec: AssetRecord) -> Tuple[str, str]:
-    trig = G.prop(rec, "httpsTrigger")
-    if trig is None and G.prop(rec, "serviceConfig") is None:
-        return "PASS", "not an HTTP-triggered function"
-    if trig is None:
+    if _fn_gen2(rec):
         return "PASS", "2nd-gen function (HTTPS only)"
+    trig = G.prop(rec, "httpsTrigger")
+    if trig is None:
+        return "PASS", "not an HTTP-triggered function"
     level = str(trig.get("securityLevel") or "")
     if level == "SECURE_ALWAYS":
         return "PASS", "HTTPS enforced"
@@ -448,8 +448,7 @@ def _run_ingress(rec: AssetRecord) -> Tuple[str, str]:
 
 
 def _run_sa(rec: AssetRecord) -> Tuple[str, str]:
-    sa = G.prop(rec, "spec", "template", "spec", "serviceAccountName") or \
-        G.prop(rec, "template", "serviceAccount")
+    sa = G.prop(rec, "spec", "template", "spec", "serviceAccountName")
     if not sa:
         return "FAIL", "no service account set (default compute account)"
     if G.is_default_service_account(str(sa)):
@@ -459,7 +458,7 @@ def _run_sa(rec: AssetRecord) -> Tuple[str, str]:
 
 def _run_binauthz(rec: AssetRecord) -> Tuple[str, str]:
     ann = (G.prop(rec, "metadata", "annotations") or {})
-    if ann.get("run.googleapis.com/binary-authorization") or G.prop(rec, "binaryAuthorization"):
+    if ann.get("run.googleapis.com/binary-authorization"):
         return "PASS", "Binary Authorization enforced"
     return "FAIL", "Binary Authorization not enforced"
 
@@ -484,15 +483,19 @@ def _cb_sa(rec: AssetRecord) -> Tuple[str, str]:
 
 # ── Cloud Functions (both generations) ────────────────────────────────────────
 def _fn_gen2(rec: AssetRecord) -> bool:
-    return G.prop(rec, "serviceConfig") is not None or \
-        rec.asset_type == "cloudfunctions.googleapis.com/Function"
+    """The asset type decides the shape. Cloud Asset Inventory serves a 1st-gen function,
+    and a 2nd-gen one seen through the v1 API, as ``CloudFunction`` in the v1 shape
+    (``ingressSettings`` at the top level), and a 2nd-gen function as ``Function`` in the
+    v2 shape (``serviceConfig.ingressSettings``). Probing the other generation's fields
+    on a record is a read the record's schema does not declare, which
+    ``tests/test_gcp_field_shapes.py`` refuses."""
+    return rec.asset_type == "cloudfunctions.googleapis.com/Function"
 
 
 def _fn_field(rec: AssetRecord, name: str):
     """A field that lives at the top level of a 1st-gen function and under
     ``serviceConfig`` on a 2nd-gen one."""
-    v = G.prop(rec, name)
-    return v if v is not None else G.prop(rec, "serviceConfig", name)
+    return G.prop(rec, "serviceConfig", name) if _fn_gen2(rec) else G.prop(rec, name)
 
 
 def _vpc_egress_verdict(connector, egress, *, all_values) -> Tuple[str, str]:
@@ -519,7 +522,7 @@ def _fn_secret_env(rec: AssetRecord) -> Tuple[str, str]:
 
 
 def _fn_runtime(rec: AssetRecord) -> Tuple[str, str]:
-    rt = str(G.prop(rec, "runtime") or G.prop(rec, "buildConfig", "runtime") or "")
+    rt = str((G.prop(rec, "buildConfig", "runtime") if _fn_gen2(rec) else G.prop(rec, "runtime")) or "")
     if not rt:
         return "WARN", "runtime not stated"
     if rt.lower() in DECOMMISSIONED_FUNCTION_RUNTIMES:
@@ -528,9 +531,7 @@ def _fn_runtime(rec: AssetRecord) -> Tuple[str, str]:
 
 
 def _fn_max_instances(rec: AssetRecord) -> Tuple[str, str]:
-    v = G.prop(rec, "maxInstances")
-    if v is None:
-        v = G.prop(rec, "serviceConfig", "maxInstanceCount")
+    v = G.prop(rec, "serviceConfig", "maxInstanceCount") if _fn_gen2(rec) else G.prop(rec, "maxInstances")
     if v is None:
         return "WARN", "maximum instances not stated (the platform default applies)"
     try:
@@ -547,23 +548,26 @@ def _run_template_annotations(rec: AssetRecord) -> Mapping:
 
 def _run_vpc_egress(rec: AssetRecord) -> Tuple[str, str]:
     ann = _run_template_annotations(rec)
+    # In the Knative v1 shape the VPC settings are revision-template annotations; the v2
+    # Admin API's template.vpcAccess never appears on a Cloud Asset Inventory record.
     connector = ann.get("run.googleapis.com/vpc-access-connector") or \
-        ann.get("run.googleapis.com/network-interfaces") or \
-        G.prop(rec, "template", "vpcAccess", "connector") or \
-        G.prop(rec, "template", "vpcAccess", "networkInterfaces")
-    egress = ann.get("run.googleapis.com/vpc-access-egress") or G.prop(rec, "template", "vpcAccess", "egress")
-    return _vpc_egress_verdict(connector, egress, all_values=("all-traffic", "ALL_TRAFFIC"))
+        ann.get("run.googleapis.com/network-interfaces")
+    egress = ann.get("run.googleapis.com/vpc-access-egress")
+    return _vpc_egress_verdict(connector, egress, all_values=("all-traffic",))
 
 
 def _run_containers(rec: AssetRecord) -> list:
-    return G.prop(rec, "spec", "template", "spec", "containers") or G.prop(rec, "template", "containers") or []
+    """Cloud Asset Inventory serves a Cloud Run service in the Knative v1 shape
+    (``spec.template.spec.containers``, a secret reference as ``env[].valueFrom``), never
+    the v2 Admin API shape (``template.containers``, ``valueSource``)."""
+    return G.prop(rec, "spec", "template", "spec", "containers") or []
 
 
 def _run_secret_env(rec: AssetRecord) -> Tuple[str, str]:
     literal = {}
     for c in _run_containers(rec):
         for e in (c or {}).get("env") or []:
-            if "value" in e and "valueFrom" not in e and "valueSource" not in e:
+            if "value" in e and "valueFrom" not in e:
                 literal[str(e.get("name"))] = e.get("value")
     if not _run_containers(rec):
         return "WARN", "container template not stated"

@@ -754,6 +754,16 @@ from it.
   OS_INVENTORY content types, the bought signals (SCC, Artifact Analysis, OS Config, SDP),
   the REST WIF broker and onboarding console, the field-freshness re-read of CRITICAL
   inputs, and GCP adversarial verification against a live sandbox.
+
+**Progress: GCP slice 2 (field shapes and the live validator).** The catalogue's accuracy
+on a real estate was unmeasured, and the fixtures could not measure it. Now every field
+path the checks read is resolved against Google's discovery documents
+(`tests/test_gcp_field_shapes.py`; 622 paths over 61 asset types), which found the Cloud
+Functions and Cloud Run checks reading shapes Cloud Asset Inventory does not serve.
+`scripts/validate_live.py --provider gcp` runs against a sandbox with an explicit key, or
+offline over a saved snapshot, and reports record versions against the mapping, unconfirmed
+field reads and WARN-only checks. **Open: the live run needs a sandbox project the owner
+provisions.**
 - **Onboarding and collection:**
   - The REST WIF broker with a session-name nonce pin.
   - The Cloud Asset Inventory collector, with a field-freshness contract: inputs to a CRITICAL path are re-read from the service API first.

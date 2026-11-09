@@ -6,6 +6,37 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added — GCP field-shape ratchet and live validator (Phase 2, slice 2)
+
+The 356 GCP checks were proven against fixtures written by the same hand, so a misspelt
+or misplaced field passed every test and would read as always-WARN or always-PASS on a
+real estate. This slice is the oracle the fixtures could not be.
+
+- **`tests/test_gcp_field_shapes.py`** records every field path the checks read while
+  evaluating the fixture estates (`tests/_gcp_fieldshape.py`, a recording dict/list that
+  behaves as the plain ones) and resolves each against Google's own API discovery
+  documents, condensed and vendored under `tests/gcp_discovery/` (35 documents, 473 KB,
+  pruned to the schemas the inventory reads; `tests/_gcp_discovery_refresh.py` re-fetches
+  them on a developer host). `tests/_gcp_discovery.ASSET_SCHEMAS` names the schema every
+  asset type's `resource.data` follows; a path is OK, UNKNOWN, MISMATCH (a scalar read as a
+  container) or OPAQUE (a free-form object), and an UNKNOWN or MISMATCH fails. A static
+  sweep covers the string keys in branches the fixtures do not reach, and fixture values
+  at enum-typed paths must be members of the enum. 622 paths over 61 asset types resolve.
+- **Found on the first run:** the Cloud Functions checks probed each generation's fields on
+  the other generation's record, and the Cloud Run checks read the v2 Admin API shape
+  (`template.*`, `env[].valueSource`, `binaryAuthorization`) on a record Cloud Asset
+  Inventory serves in the Knative v1 shape, where those fields never exist. The generation
+  is now decided by the asset type and Cloud Run is read in the v1 shape only.
+- **`scripts/validate_live.py --provider gcp`** no longer refuses. With `--gcp-scope` and an
+  explicit `--gcp-key-file` (never application-default credentials) it opens a session
+  through the plugin, probes, collects, runs the checks with every read recorded, and
+  reports the record shapes seen (`resource.version` / `discoveryName` against the
+  mapping: an undeclared version FAILS), the field paths present on no record of their
+  type, the checks that could only WARN, and the coverage ledger. `--gcp-snapshot-out`
+  saves the snapshot; `--gcp-replay` runs the same report offline. `tests/test_validate_live_gcp.py`
+  pins the refusal, the replay and the three planted cases.
+- Not done: the live run itself, which needs a sandbox project.
+
 ### Added — Google Cloud provider (Phase 2, slice 1: CSPM over Cloud Asset Inventory)
 
 OverWatch scans Google Cloud. The provider follows the Azure one on the same contract:
