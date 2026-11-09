@@ -324,8 +324,32 @@ Azure China and Alibaba China come only on customer demand.
     `getEffectivePolicy` read, the ACCESS_POLICY (VPC Service Controls) and OS_INVENTORY
     content types, Access Transparency / Access Approval (not in CAI), the Workspace
     Admin SDK (MFA, super-admin), the REST WIF broker and the GCP onboarding console page,
-    and live validation (`scripts/validate_live.py --provider gcp` refuses until a sandbox
-    exists).
+    and the live run itself (the validator is built; it needs a sandbox project).
+- **Phase 2, GCP slice 2 (field shapes and the live validator):** done.
+  - **Every field a GCP check reads must be a field Google's API declares.**
+    `tests/test_gcp_field_shapes.py` records every path the checks read over the fixture
+    estates (`tests/_gcp_fieldshape.py`) and resolves it against the condensed discovery
+    documents vendored in `tests/gcp_discovery/` (`tests/_gcp_discovery.py`). It is the GCP
+    twin of `tests/test_aws_api_contract.py`, and it exists because the fixtures and the
+    checks were written by the same hand: on its first run it found the Cloud Functions
+    checks probing the other generation's fields and the Cloud Run checks reading the v2
+    Admin API shape on a Knative v1 record.
+  - **To read a new field:** nothing, if the schema declares it. An UNKNOWN or MISMATCH
+    fails; `KNOWN_DIVERGENCES` takes a path CAI is known to serve differently, with a
+    reason, and a stale entry fails.
+  - **To add an asset type:** name its `(api, version, schema)` in
+    `tests/_gcp_discovery.ASSET_SCHEMAS` and run `python tests/_gcp_discovery_refresh.py`
+    on a connected machine (the only fetch; NETWORK.md's Dev-host row). Where CAI's version
+    is uncertain, list the candidates; the live validator confirms from `resource.version`.
+  - **Shapes are per asset type.** A 1st-gen function is `CloudFunction` in the v1 shape,
+    a 2nd-gen one is `Function` under `serviceConfig`; a Cloud Run service is the Knative
+    v1 Service (`spec.template.spec`, `env[].valueFrom`, settings as annotations). Never
+    probe one shape on the other's record.
+  - **`scripts/validate_live.py --provider gcp`** runs with `--gcp-scope` and an explicit
+    `--gcp-key-file`, or offline with `--gcp-replay <snapshot>`. It reports the record
+    shapes seen (an undeclared `resource.version` FAILS), the field paths present on no
+    record of their type, the WARN-only checks and the coverage ledger. The live run awaits
+    a sandbox project; `tests/test_validate_live_gcp.py` pins everything else.
 - **Next:** see the roadmap's Phase 1 and Phase 2 tables.
 - **Decision #4 (D16):** one hub serves commercial, US Gov and China tenants. Sovereignty is per
   connection, so never build a client, cache a token or read an SDK default in a way that assumes the
@@ -1388,7 +1412,7 @@ python -m engine.aws_live_scanner [--region REGION] [--json FILE] [--html FILE] 
 
 ```bash
 pip install -r requirements-dev.txt              # boto3 is required even offline; use a venv
-python -m pytest tests/ -q -p no:randomly        # 12,313 tests (11 skip, 1 xfail), no AWS credentials needed
+python -m pytest tests/ -q -p no:randomly        # 12,332 tests (11 skip, 1 xfail), no AWS credentials needed
 
 python tests/test_suite_ratchet.py --update      # after ADDING test functions: raise the floors
 python tests/test_aws_golden_parity.py --update  # after an INTENDED AWS output change only
