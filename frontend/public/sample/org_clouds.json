@@ -1,0 +1,170 @@
+{
+  "providers": [
+    {
+      "provider": "aws",
+      "scopes": 5,
+      "scanned": 3,
+      "covered": 3,
+      "summary": {
+        "PASS": 16,
+        "FAIL": 20,
+        "WARN": 6,
+        "INFO": 0
+      },
+      "severity_counts": {
+        "CRITICAL": 4,
+        "HIGH": 18,
+        "MEDIUM": 9,
+        "LOW": 6
+      },
+      "attack_paths": 4,
+      "critical_attack_paths": 3,
+      "coverage_incomplete": 1,
+      "posture_score": 61.3,
+      "crown_jewels_at_risk": 2,
+      "scopes_by_posture": [
+        {
+          "scope_uid": "123456789012",
+          "kind": "account",
+          "display_name": "prod-payments",
+          "parent_uid": null,
+          "status": "active",
+          "scanned": true,
+          "covered": true,
+          "posture_score": 0.0,
+          "posture_grade": "F",
+          "critical_paths": 3
+        },
+        {
+          "scope_uid": "234567890123",
+          "kind": "account",
+          "display_name": "staging-web",
+          "parent_uid": null,
+          "status": "active",
+          "scanned": true,
+          "covered": true,
+          "posture_score": 86.0,
+          "posture_grade": "B",
+          "critical_paths": 0
+        },
+        {
+          "scope_uid": "345678901234",
+          "kind": "account",
+          "display_name": "sandbox-data",
+          "parent_uid": null,
+          "status": "active",
+          "scanned": true,
+          "covered": true,
+          "posture_score": 98.0,
+          "posture_grade": "A",
+          "critical_paths": 0
+        },
+        {
+          "scope_uid": "456789012345",
+          "kind": "account",
+          "display_name": "dev-experiments",
+          "parent_uid": null,
+          "status": "pending",
+          "scanned": false,
+          "covered": false,
+          "posture_score": null,
+          "posture_grade": null,
+          "critical_paths": 0
+        },
+        {
+          "scope_uid": "567890123456",
+          "kind": "account",
+          "display_name": "legacy-billing",
+          "parent_uid": null,
+          "status": "denied",
+          "scanned": false,
+          "covered": false,
+          "posture_score": null,
+          "posture_grade": null,
+          "critical_paths": 0
+        }
+      ],
+      "scopes_by_posture_total": 5,
+      "scopes_by_posture_truncated": false
+    },
+    {
+      "provider": "azure",
+      "scopes": 1,
+      "scanned": 1,
+      "covered": 1,
+      "summary": {
+        "PASS": 97,
+        "FAIL": 1071,
+        "WARN": 587,
+        "INFO": 30
+      },
+      "severity_counts": {
+        "CRITICAL": 8,
+        "HIGH": 7,
+        "MEDIUM": 24,
+        "LOW": 49
+      },
+      "attack_paths": 3,
+      "critical_attack_paths": 3,
+      "coverage_incomplete": 0,
+      "posture_score": 0.0,
+      "crown_jewels_at_risk": 1,
+      "scopes_by_posture": [
+        {
+          "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+          "kind": "tenant",
+          "display_name": "Contoso (demo tenant)",
+          "parent_uid": null,
+          "status": "active",
+          "scanned": true,
+          "covered": true,
+          "posture_score": 0.0,
+          "posture_grade": "F",
+          "critical_paths": 3
+        }
+      ],
+      "scopes_by_posture_total": 1,
+      "scopes_by_posture_truncated": false
+    },
+    {
+      "provider": "kubernetes",
+      "scopes": 1,
+      "scanned": 1,
+      "covered": 1,
+      "summary": {
+        "PASS": 25,
+        "FAIL": 20,
+        "WARN": 2,
+        "INFO": 7
+      },
+      "severity_counts": {
+        "CRITICAL": 0,
+        "HIGH": 0,
+        "MEDIUM": 2,
+        "LOW": 5
+      },
+      "attack_paths": 0,
+      "critical_attack_paths": 0,
+      "coverage_incomplete": 0,
+      "posture_score": 79.5,
+      "crown_jewels_at_risk": 0,
+      "scopes_by_posture": [
+        {
+          "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+          "kind": "cluster",
+          "display_name": "demo-cluster (demo)",
+          "parent_uid": null,
+          "status": "active",
+          "scanned": true,
+          "covered": true,
+          "posture_score": 79.5,
+          "posture_grade": "C",
+          "critical_paths": 0
+        }
+      ],
+      "scopes_by_posture_total": 1,
+      "scopes_by_posture_truncated": false
+    }
+  ],
+  "computed_at": 1700000000
+}

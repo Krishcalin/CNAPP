@@ -1,0 +1,2461 @@
+{
+  "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+  "provider": "azure",
+  "scanned": true,
+  "graph": {
+    "directed": true,
+    "multigraph": false,
+    "nodes": [
+      {
+        "id": "internet",
+        "kind": "InternetSource"
+      },
+      {
+        "name": "data-7x3",
+        "account": "st703",
+        "account_id": "/subscriptions/00000000-0000-0007-0000-000000000002/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st703",
+        "access_level": "Blob",
+        "public": true,
+        "id": "/subscriptions/00000000-0000-0007-0000-000000000002/resourcegroups/rg/providers/microsoft.storage/storageaccounts/st703/blobservices/default/containers/data-7x3",
+        "kind": "AzureBlobContainer"
+      },
+      {
+        "name": "data-7x39",
+        "account": "st7039",
+        "account_id": "/subscriptions/00000000-0000-0007-0000-000000000012/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7039",
+        "access_level": "Container",
+        "public": true,
+        "crown_jewel": true,
+        "sensitivity": "confidential",
+        "classified_by": "DataClassification=Confidential",
+        "id": "/subscriptions/00000000-0000-0007-0000-000000000012/resourcegroups/rg/providers/microsoft.storage/storageaccounts/st7039/blobservices/default/containers/data-7x39",
+        "kind": "AzureBlobContainer"
+      },
+      {
+        "scope": "azure.sub.00000000-0000-0007-0000-000000000001",
+        "id": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000001",
+        "kind": "AdminCapability"
+      },
+      {
+        "scope": "azure.sub.00000000-0000-0007-0000-000000000002",
+        "id": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000002",
+        "kind": "AdminCapability"
+      },
+      {
+        "scope": "azure.sub.00000000-0000-0007-0000-000000000003",
+        "id": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000003",
+        "kind": "AdminCapability"
+      },
+      {
+        "scope": "azure.sub.00000000-0000-0007-0000-000000000004",
+        "id": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000004",
+        "kind": "AdminCapability"
+      },
+      {
+        "scope": "azure.sub.00000000-0000-0007-0000-000000000005",
+        "id": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000005",
+        "kind": "AdminCapability"
+      },
+      {
+        "scope": "azure.sub.00000000-0000-0007-0000-000000000006",
+        "id": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000006",
+        "kind": "AdminCapability"
+      },
+      {
+        "scope": "azure.sub.00000000-0000-0007-0000-000000000007",
+        "id": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000007",
+        "kind": "AdminCapability"
+      },
+      {
+        "scope": "azure.sub.00000000-0000-0007-0000-000000000008",
+        "id": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000008",
+        "kind": "AdminCapability"
+      },
+      {
+        "scope": "azure.sub.00000000-0000-0007-0000-000000000009",
+        "id": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000009",
+        "kind": "AdminCapability"
+      },
+      {
+        "scope": "azure.sub.00000000-0000-0007-0000-00000000000a",
+        "id": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000000a",
+        "kind": "AdminCapability"
+      },
+      {
+        "scope": "azure.sub.00000000-0000-0007-0000-00000000000b",
+        "id": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000000b",
+        "kind": "AdminCapability"
+      },
+      {
+        "scope": "azure.sub.00000000-0000-0007-0000-00000000000c",
+        "id": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000000c",
+        "kind": "AdminCapability"
+      },
+      {
+        "scope": "azure.sub.00000000-0000-0007-0000-00000000000d",
+        "id": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000000d",
+        "kind": "AdminCapability"
+      },
+      {
+        "scope": "azure.sub.00000000-0000-0007-0000-00000000000e",
+        "id": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000000e",
+        "kind": "AdminCapability"
+      },
+      {
+        "scope": "azure.sub.00000000-0000-0007-0000-00000000000f",
+        "id": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000000f",
+        "kind": "AdminCapability"
+      },
+      {
+        "scope": "azure.sub.00000000-0000-0007-0000-000000000010",
+        "id": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000010",
+        "kind": "AdminCapability"
+      },
+      {
+        "scope": "azure.sub.00000000-0000-0007-0000-000000000011",
+        "id": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000011",
+        "kind": "AdminCapability"
+      },
+      {
+        "scope": "azure.sub.00000000-0000-0007-0000-000000000012",
+        "id": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000012",
+        "kind": "AdminCapability"
+      },
+      {
+        "scope": "azure.sub.00000000-0000-0007-0000-000000000013",
+        "id": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000013",
+        "kind": "AdminCapability"
+      },
+      {
+        "scope": "azure.sub.00000000-0000-0007-0000-000000000014",
+        "id": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000014",
+        "kind": "AdminCapability"
+      },
+      {
+        "scope": "azure.sub.00000000-0000-0007-0000-000000000015",
+        "id": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000015",
+        "kind": "AdminCapability"
+      },
+      {
+        "scope": "azure.sub.00000000-0000-0007-0000-000000000016",
+        "id": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000016",
+        "kind": "AdminCapability"
+      },
+      {
+        "scope": "azure.sub.00000000-0000-0007-0000-000000000017",
+        "id": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000017",
+        "kind": "AdminCapability"
+      },
+      {
+        "scope": "azure.sub.00000000-0000-0007-0000-000000000018",
+        "id": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000018",
+        "kind": "AdminCapability"
+      },
+      {
+        "scope": "azure.sub.00000000-0000-0007-0000-000000000019",
+        "id": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000019",
+        "kind": "AdminCapability"
+      },
+      {
+        "scope": "azure.sub.00000000-0000-0007-0000-00000000001a",
+        "id": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000001a",
+        "kind": "AdminCapability"
+      },
+      {
+        "scope": "azure.sub.00000000-0000-0007-0000-00000000001b",
+        "id": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000001b",
+        "kind": "AdminCapability"
+      },
+      {
+        "scope": "azure.sub.00000000-0000-0007-0000-00000000001c",
+        "id": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000001c",
+        "kind": "AdminCapability"
+      },
+      {
+        "scope": "azure.sub.00000000-0000-0007-0000-00000000001d",
+        "id": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000001d",
+        "kind": "AdminCapability"
+      },
+      {
+        "scope": "azure.sub.00000000-0000-0007-0000-00000000001e",
+        "id": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000001e",
+        "kind": "AdminCapability"
+      },
+      {
+        "scope": "azure.sub.00000000-0000-0007-0000-00000000001f",
+        "id": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000001f",
+        "kind": "AdminCapability"
+      },
+      {
+        "scope": "azure.sub.00000000-0000-0007-0000-000000000020",
+        "id": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000020",
+        "kind": "AdminCapability"
+      },
+      {
+        "scope": "azure.sub.00000000-0000-0007-0000-000000000021",
+        "id": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000021",
+        "kind": "AdminCapability"
+      },
+      {
+        "scope": "azure.sub.00000000-0000-0007-0000-000000000022",
+        "id": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000022",
+        "kind": "AdminCapability"
+      },
+      {
+        "scope": "azure.sub.00000000-0000-0007-0000-000000000023",
+        "id": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000023",
+        "kind": "AdminCapability"
+      },
+      {
+        "scope": "azure.sub.00000000-0000-0007-0000-000000000024",
+        "id": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000024",
+        "kind": "AdminCapability"
+      },
+      {
+        "name": "nic-7x4",
+        "id": "/subscriptions/00000000-0000-0007-0000-000000000003/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x4",
+        "kind": "AzureNetworkInterface"
+      },
+      {
+        "name": "vm-7x4",
+        "id": "/subscriptions/00000000-0000-0007-0000-000000000003/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x4",
+        "kind": "AzureVM"
+      },
+      {
+        "name": "nic-7x9",
+        "id": "/subscriptions/00000000-0000-0007-0000-000000000006/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x9",
+        "kind": "AzureNetworkInterface"
+      },
+      {
+        "name": "vm-7x9",
+        "id": "/subscriptions/00000000-0000-0007-0000-000000000006/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x9",
+        "kind": "AzureVM"
+      },
+      {
+        "name": "nic-7x10",
+        "id": "/subscriptions/00000000-0000-0007-0000-000000000006/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x10",
+        "kind": "AzureNetworkInterface"
+      },
+      {
+        "name": "vm-7x10",
+        "id": "/subscriptions/00000000-0000-0007-0000-000000000006/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x10",
+        "kind": "AzureVM"
+      },
+      {
+        "name": "nic-7x15",
+        "id": "/subscriptions/00000000-0000-0007-0000-000000000008/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x15",
+        "kind": "AzureNetworkInterface"
+      },
+      {
+        "name": "vm-7x15",
+        "id": "/subscriptions/00000000-0000-0007-0000-000000000008/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x15",
+        "kind": "AzureVM"
+      },
+      {
+        "name": "nic-7x17",
+        "id": "/subscriptions/00000000-0000-0007-0000-000000000009/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x17",
+        "kind": "AzureNetworkInterface"
+      },
+      {
+        "name": "vm-7x17",
+        "id": "/subscriptions/00000000-0000-0007-0000-000000000009/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x17",
+        "kind": "AzureVM"
+      },
+      {
+        "name": "nic-7x19",
+        "id": "/subscriptions/00000000-0000-0007-0000-00000000000a/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x19",
+        "kind": "AzureNetworkInterface"
+      },
+      {
+        "name": "vm-7x19",
+        "id": "/subscriptions/00000000-0000-0007-0000-00000000000a/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x19",
+        "kind": "AzureVM"
+      },
+      {
+        "name": "nic-7x21",
+        "id": "/subscriptions/00000000-0000-0007-0000-00000000000b/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x21",
+        "kind": "AzureNetworkInterface"
+      },
+      {
+        "name": "vm-7x21",
+        "id": "/subscriptions/00000000-0000-0007-0000-00000000000b/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x21",
+        "kind": "AzureVM"
+      },
+      {
+        "name": "nic-7x22",
+        "id": "/subscriptions/00000000-0000-0007-0000-00000000000b/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x22",
+        "kind": "AzureNetworkInterface"
+      },
+      {
+        "name": "vm-7x22",
+        "id": "/subscriptions/00000000-0000-0007-0000-00000000000b/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x22",
+        "kind": "AzureVM"
+      },
+      {
+        "name": "nic-7x27",
+        "id": "/subscriptions/00000000-0000-0007-0000-00000000000d/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x27",
+        "kind": "AzureNetworkInterface"
+      },
+      {
+        "name": "vm-7x27",
+        "id": "/subscriptions/00000000-0000-0007-0000-00000000000d/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x27",
+        "kind": "AzureVM"
+      },
+      {
+        "name": "nic-7x31",
+        "id": "/subscriptions/00000000-0000-0007-0000-00000000000f/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x31",
+        "kind": "AzureNetworkInterface"
+      },
+      {
+        "name": "vm-7x31",
+        "id": "/subscriptions/00000000-0000-0007-0000-00000000000f/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x31",
+        "kind": "AzureVM"
+      },
+      {
+        "name": "nic-7x40",
+        "id": "/subscriptions/00000000-0000-0007-0000-000000000013/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x40",
+        "kind": "AzureNetworkInterface"
+      },
+      {
+        "name": "vm-7x40",
+        "id": "/subscriptions/00000000-0000-0007-0000-000000000013/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x40",
+        "kind": "AzureVM"
+      },
+      {
+        "name": "nic-7x42",
+        "id": "/subscriptions/00000000-0000-0007-0000-000000000014/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x42",
+        "kind": "AzureNetworkInterface"
+      },
+      {
+        "name": "vm-7x42",
+        "id": "/subscriptions/00000000-0000-0007-0000-000000000014/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x42",
+        "kind": "AzureVM"
+      },
+      {
+        "name": "nic-7x47",
+        "id": "/subscriptions/00000000-0000-0007-0000-000000000016/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x47",
+        "kind": "AzureNetworkInterface"
+      },
+      {
+        "name": "vm-7x47",
+        "id": "/subscriptions/00000000-0000-0007-0000-000000000016/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x47",
+        "kind": "AzureVM"
+      },
+      {
+        "name": "nic-7x49",
+        "id": "/subscriptions/00000000-0000-0007-0000-000000000017/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x49",
+        "kind": "AzureNetworkInterface"
+      },
+      {
+        "name": "vm-7x49",
+        "id": "/subscriptions/00000000-0000-0007-0000-000000000017/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x49",
+        "kind": "AzureVM"
+      },
+      {
+        "name": "nic-7x53",
+        "id": "/subscriptions/00000000-0000-0007-0000-000000000019/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x53",
+        "kind": "AzureNetworkInterface"
+      },
+      {
+        "name": "vm-7x53",
+        "id": "/subscriptions/00000000-0000-0007-0000-000000000019/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x53",
+        "kind": "AzureVM"
+      },
+      {
+        "name": "nic-7x54",
+        "id": "/subscriptions/00000000-0000-0007-0000-000000000019/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x54",
+        "kind": "AzureNetworkInterface"
+      },
+      {
+        "name": "vm-7x54",
+        "id": "/subscriptions/00000000-0000-0007-0000-000000000019/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x54",
+        "kind": "AzureVM"
+      },
+      {
+        "name": "nic-7x57",
+        "id": "/subscriptions/00000000-0000-0007-0000-00000000001a/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x57",
+        "kind": "AzureNetworkInterface"
+      },
+      {
+        "name": "vm-7x57",
+        "id": "/subscriptions/00000000-0000-0007-0000-00000000001a/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x57",
+        "kind": "AzureVM"
+      },
+      {
+        "name": "nic-7x59",
+        "id": "/subscriptions/00000000-0000-0007-0000-00000000001b/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x59",
+        "kind": "AzureNetworkInterface"
+      },
+      {
+        "name": "vm-7x59",
+        "id": "/subscriptions/00000000-0000-0007-0000-00000000001b/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x59",
+        "kind": "AzureVM"
+      },
+      {
+        "name": "nic-7x63",
+        "id": "/subscriptions/00000000-0000-0007-0000-00000000001d/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x63",
+        "kind": "AzureNetworkInterface"
+      },
+      {
+        "name": "vm-7x63",
+        "id": "/subscriptions/00000000-0000-0007-0000-00000000001d/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x63",
+        "kind": "AzureVM"
+      },
+      {
+        "name": "nic-7x66",
+        "id": "/subscriptions/00000000-0000-0007-0000-00000000001e/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x66",
+        "kind": "AzureNetworkInterface"
+      },
+      {
+        "name": "vm-7x66",
+        "id": "/subscriptions/00000000-0000-0007-0000-00000000001e/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x66",
+        "kind": "AzureVM"
+      },
+      {
+        "name": "nic-7x70",
+        "id": "/subscriptions/00000000-0000-0007-0000-000000000020/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x70",
+        "kind": "AzureNetworkInterface"
+      },
+      {
+        "name": "vm-7x70",
+        "id": "/subscriptions/00000000-0000-0007-0000-000000000020/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x70",
+        "kind": "AzureVM"
+      },
+      {
+        "name": "nic-7x71",
+        "id": "/subscriptions/00000000-0000-0007-0000-000000000020/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x71",
+        "kind": "AzureNetworkInterface"
+      },
+      {
+        "name": "vm-7x71",
+        "id": "/subscriptions/00000000-0000-0007-0000-000000000020/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x71",
+        "kind": "AzureVM"
+      },
+      {
+        "name": "nic-7x76",
+        "id": "/subscriptions/00000000-0000-0007-0000-000000000022/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x76",
+        "kind": "AzureNetworkInterface"
+      },
+      {
+        "name": "vm-7x76",
+        "id": "/subscriptions/00000000-0000-0007-0000-000000000022/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x76",
+        "kind": "AzureVM"
+      },
+      {
+        "principal_id": "pid-7x4",
+        "id": "ow:azure:principal:pid-7x4",
+        "kind": "AzureManagedIdentity"
+      },
+      {
+        "principal_id": "pid-7x9",
+        "id": "ow:azure:principal:pid-7x9",
+        "kind": "AzureManagedIdentity"
+      },
+      {
+        "principal_id": "pid-7x10",
+        "id": "ow:azure:principal:pid-7x10",
+        "kind": "AzureManagedIdentity"
+      },
+      {
+        "principal_id": "pid-7x15",
+        "id": "ow:azure:principal:pid-7x15",
+        "kind": "AzureManagedIdentity"
+      },
+      {
+        "principal_id": "pid-7x17",
+        "id": "ow:azure:principal:pid-7x17",
+        "kind": "AzureManagedIdentity"
+      },
+      {
+        "principal_id": "pid-7x19",
+        "id": "ow:azure:principal:pid-7x19",
+        "kind": "AzureManagedIdentity"
+      },
+      {
+        "principal_id": "pid-7x21",
+        "id": "ow:azure:principal:pid-7x21",
+        "kind": "AzureManagedIdentity"
+      },
+      {
+        "principal_id": "pid-7x22",
+        "id": "ow:azure:principal:pid-7x22",
+        "kind": "AzureManagedIdentity"
+      },
+      {
+        "principal_id": "pid-7x27",
+        "id": "ow:azure:principal:pid-7x27",
+        "kind": "AzureManagedIdentity"
+      },
+      {
+        "principal_id": "pid-7x31",
+        "id": "ow:azure:principal:pid-7x31",
+        "kind": "AzureManagedIdentity"
+      },
+      {
+        "principal_id": "pid-7x40",
+        "id": "ow:azure:principal:pid-7x40",
+        "kind": "AzureManagedIdentity"
+      },
+      {
+        "principal_id": "pid-7x42",
+        "id": "ow:azure:principal:pid-7x42",
+        "kind": "AzureManagedIdentity"
+      },
+      {
+        "principal_id": "pid-7x47",
+        "id": "ow:azure:principal:pid-7x47",
+        "kind": "AzureManagedIdentity"
+      },
+      {
+        "principal_id": "pid-7x49",
+        "id": "ow:azure:principal:pid-7x49",
+        "kind": "AzureManagedIdentity"
+      },
+      {
+        "principal_id": "pid-7x53",
+        "id": "ow:azure:principal:pid-7x53",
+        "kind": "AzureManagedIdentity"
+      },
+      {
+        "principal_id": "pid-7x54",
+        "id": "ow:azure:principal:pid-7x54",
+        "kind": "AzureManagedIdentity"
+      },
+      {
+        "principal_id": "pid-7x57",
+        "id": "ow:azure:principal:pid-7x57",
+        "kind": "AzureManagedIdentity"
+      },
+      {
+        "principal_id": "pid-7x59",
+        "id": "ow:azure:principal:pid-7x59",
+        "kind": "AzureManagedIdentity"
+      },
+      {
+        "principal_id": "pid-7x63",
+        "id": "ow:azure:principal:pid-7x63",
+        "kind": "AzureManagedIdentity"
+      },
+      {
+        "principal_id": "pid-7x66",
+        "id": "ow:azure:principal:pid-7x66",
+        "kind": "AzureManagedIdentity"
+      },
+      {
+        "principal_id": "pid-7x70",
+        "id": "ow:azure:principal:pid-7x70",
+        "kind": "AzureManagedIdentity"
+      },
+      {
+        "principal_id": "pid-7x71",
+        "id": "ow:azure:principal:pid-7x71",
+        "kind": "AzureManagedIdentity"
+      },
+      {
+        "principal_id": "pid-7x76",
+        "id": "ow:azure:principal:pid-7x76",
+        "kind": "AzureManagedIdentity"
+      },
+      {
+        "principal_id": "pid-7x1",
+        "name": "mi-7x1",
+        "resource_id": "/subscriptions/00000000-0000-0007-0000-000000000001/resourceGroups/rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/mi-7x1",
+        "client_id": "client-7x1",
+        "federated_subjects": [
+          {
+            "issuer": "https://token.actions.githubusercontent.com",
+            "subject": "repo:contoso/deploy-7x1:ref:refs/heads/main",
+            "fic_name": "gh-7x1",
+            "client_id": "client-7x1",
+            "identity_name": "mi-7x1",
+            "audiences": [
+              "api://AzureADTokenExchangeUSGov"
+            ]
+          }
+        ],
+        "id": "ow:azure:principal:pid-7x1",
+        "kind": "AzureManagedIdentity"
+      },
+      {
+        "principal_id": "pid-7x6",
+        "name": "mi-7x6",
+        "resource_id": "/subscriptions/00000000-0000-0007-0000-000000000004/resourceGroups/rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/mi-7x6",
+        "client_id": "client-7x6",
+        "federated_subjects": [
+          {
+            "issuer": "https://token.actions.githubusercontent.com",
+            "subject": "repo:contoso/deploy-7x6:pull_request",
+            "fic_name": "gh-7x6",
+            "client_id": "client-7x6",
+            "identity_name": "mi-7x6",
+            "audiences": [
+              "api://contoso-deploy"
+            ]
+          }
+        ],
+        "id": "ow:azure:principal:pid-7x6",
+        "kind": "AzureManagedIdentity"
+      },
+      {
+        "principal_id": "pid-7x13",
+        "name": "mi-7x13",
+        "resource_id": "/subscriptions/00000000-0000-0007-0000-000000000007/resourceGroups/rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/mi-7x13",
+        "client_id": "client-7x13",
+        "federated_subjects": [
+          {
+            "issuer": "https://oidc.example.invalid/synthetic-cluster",
+            "subject": "system:serviceaccount:app:wi-7x13",
+            "fic_name": "k8s-7x13",
+            "client_id": "client-7x13",
+            "identity_name": "mi-7x13",
+            "audiences": [
+              "api://AzureADTokenExchange"
+            ]
+          }
+        ],
+        "id": "ow:azure:principal:pid-7x13",
+        "kind": "AzureManagedIdentity"
+      },
+      {
+        "principal_id": "pid-7x25",
+        "name": "mi-7x25",
+        "resource_id": "/subscriptions/00000000-0000-0007-0000-00000000000c/resourceGroups/rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/mi-7x25",
+        "client_id": "client-7x25",
+        "id": "ow:azure:principal:pid-7x25",
+        "kind": "AzureManagedIdentity"
+      },
+      {
+        "principal_id": "pid-7x37",
+        "name": "mi-7x37",
+        "resource_id": "/subscriptions/00000000-0000-0007-0000-000000000011/resourceGroups/rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/mi-7x37",
+        "client_id": "client-7x37",
+        "federated_subjects": [
+          {
+            "issuer": "https://token.actions.githubusercontent.com",
+            "subject": "repo:contoso/deploy-7x37:pull_request",
+            "fic_name": "gh-7x37",
+            "client_id": "client-7x37",
+            "identity_name": "mi-7x37",
+            "audiences": [
+              "api://AzureADTokenExchangeUSGov"
+            ]
+          }
+        ],
+        "id": "ow:azure:principal:pid-7x37",
+        "kind": "AzureManagedIdentity"
+      },
+      {
+        "principal_id": "pid-7x44",
+        "name": "mi-7x44",
+        "resource_id": "/subscriptions/00000000-0000-0007-0000-000000000015/resourceGroups/rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/mi-7x44",
+        "client_id": "client-7x44",
+        "federated_subjects": [
+          {
+            "issuer": "https://oidc.example.invalid/another-cluster",
+            "subject": "system:serviceaccount:app:wi-7x44",
+            "fic_name": "k8s-7x44",
+            "client_id": "client-7x44",
+            "identity_name": "mi-7x44",
+            "audiences": [
+              "api://AzureADTokenExchange"
+            ]
+          }
+        ],
+        "id": "ow:azure:principal:pid-7x44",
+        "kind": "AzureManagedIdentity"
+      },
+      {
+        "principal_id": "pid-7x51",
+        "name": "mi-7x51",
+        "resource_id": "/subscriptions/00000000-0000-0007-0000-000000000018/resourceGroups/rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/mi-7x51",
+        "client_id": "client-7x51",
+        "federated_subjects": [
+          {
+            "issuer": "https://oidc.example.invalid/another-cluster",
+            "subject": "system:serviceaccount:app:wi-7x51",
+            "fic_name": "k8s-7x51",
+            "client_id": "client-7x51",
+            "identity_name": "mi-7x51",
+            "audiences": [
+              "api://AzureADTokenExchange"
+            ]
+          }
+        ],
+        "id": "ow:azure:principal:pid-7x51",
+        "kind": "AzureManagedIdentity"
+      },
+      {
+        "principal_id": "pid-7x63o",
+        "name": "mi-7x63o",
+        "resource_id": "/subscriptions/00000000-0000-0007-0000-00000000001d/resourceGroups/rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/mi-7x63o",
+        "client_id": "client-7x63o",
+        "id": "ow:azure:principal:pid-7x63o",
+        "kind": "AzureManagedIdentity"
+      },
+      {
+        "principal_id": "pid-7x68",
+        "name": "mi-7x68",
+        "resource_id": "/subscriptions/00000000-0000-0007-0000-00000000001f/resourceGroups/rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/mi-7x68",
+        "client_id": "client-7x68",
+        "federated_subjects": [
+          {
+            "issuer": "https://oidc.example.invalid/synthetic-cluster",
+            "subject": "system:serviceaccount:app:wi-7x68",
+            "fic_name": "k8s-7x68",
+            "client_id": "client-7x68",
+            "identity_name": "mi-7x68",
+            "audiences": [
+              "api://AzureADTokenExchange"
+            ]
+          }
+        ],
+        "id": "ow:azure:principal:pid-7x68",
+        "kind": "AzureManagedIdentity"
+      },
+      {
+        "principal_id": "pid-7x74",
+        "name": "mi-7x74",
+        "resource_id": "/subscriptions/00000000-0000-0007-0000-000000000021/resourceGroups/rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/mi-7x74",
+        "client_id": "client-7x74",
+        "federated_subjects": [
+          {
+            "issuer": "https://oidc.example.invalid/synthetic-cluster",
+            "subject": "system:serviceaccount:app:nobody-7x74",
+            "fic_name": "k8s-7x74",
+            "client_id": "client-7x74",
+            "identity_name": "mi-7x74",
+            "audiences": [
+              "api://AzureADTokenExchange"
+            ]
+          }
+        ],
+        "id": "ow:azure:principal:pid-7x74",
+        "kind": "AzureManagedIdentity"
+      },
+      {
+        "principal_id": "pid-7x76o",
+        "name": "mi-7x76o",
+        "resource_id": "/subscriptions/00000000-0000-0007-0000-000000000022/resourceGroups/rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/mi-7x76o",
+        "client_id": "client-7x76o",
+        "id": "ow:azure:principal:pid-7x76o",
+        "kind": "AzureManagedIdentity"
+      },
+      {
+        "principal_id": "sp-7x29",
+        "name": "sp-7x29",
+        "id": "ow:azure:principal:sp-7x29",
+        "kind": "EntraServicePrincipal"
+      },
+      {
+        "principal_id": "sp-7x35",
+        "name": "sp-7x35",
+        "id": "ow:azure:principal:sp-7x35",
+        "kind": "EntraServicePrincipal"
+      },
+      {
+        "principal_id": "sp-7x46",
+        "name": "sp-7x46",
+        "id": "ow:azure:principal:sp-7x46",
+        "kind": "EntraServicePrincipal"
+      },
+      {
+        "principal_id": "admin-1",
+        "name": "admin-1@contoso.com",
+        "id": "ow:azure:principal:admin-1",
+        "kind": "EntraUser"
+      },
+      {
+        "name": "st7017",
+        "crown_jewel": true,
+        "id": "/subscriptions/00000000-0000-0007-0000-000000000009/resourcegroups/rg/providers/microsoft.storage/storageaccounts/st7017",
+        "kind": "AzureStorageAccount"
+      },
+      {
+        "name": "kv-7x27",
+        "crown_jewel": true,
+        "id": "/subscriptions/00000000-0000-0007-0000-00000000000d/resourcegroups/rg/providers/microsoft.keyvault/vaults/kv-7x27",
+        "kind": "AzureKeyVault"
+      },
+      {
+        "name": "st7057",
+        "crown_jewel": true,
+        "id": "/subscriptions/00000000-0000-0007-0000-00000000001a/resourcegroups/rg/providers/microsoft.storage/storageaccounts/st7057",
+        "kind": "AzureStorageAccount"
+      },
+      {
+        "name": "kv-7x66",
+        "crown_jewel": true,
+        "id": "/subscriptions/00000000-0000-0007-0000-00000000001e/resourcegroups/rg/providers/microsoft.keyvault/vaults/kv-7x66",
+        "kind": "AzureKeyVault"
+      }
+    ],
+    "edges": [
+      {
+        "conditioned": false,
+        "auth": "anonymous",
+        "access_level": "Blob",
+        "source": "internet",
+        "target": "/subscriptions/00000000-0000-0007-0000-000000000002/resourcegroups/rg/providers/microsoft.storage/storageaccounts/st703/blobservices/default/containers/data-7x3",
+        "kind": "EXPOSED_TO"
+      },
+      {
+        "conditioned": false,
+        "auth": "anonymous",
+        "access_level": "Container",
+        "source": "internet",
+        "target": "/subscriptions/00000000-0000-0007-0000-000000000012/resourcegroups/rg/providers/microsoft.storage/storageaccounts/st7039/blobservices/default/containers/data-7x39",
+        "kind": "EXPOSED_TO"
+      },
+      {
+        "conditioned": false,
+        "ports": "tcp/22",
+        "source": "internet",
+        "target": "/subscriptions/00000000-0000-0007-0000-000000000003/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x4",
+        "kind": "EXPOSED_TO"
+      },
+      {
+        "conditioned": false,
+        "ports": "tcp/22",
+        "source": "internet",
+        "target": "/subscriptions/00000000-0000-0007-0000-000000000006/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x9",
+        "kind": "EXPOSED_TO"
+      },
+      {
+        "conditioned": false,
+        "ports": "tcp/22",
+        "source": "internet",
+        "target": "/subscriptions/00000000-0000-0007-0000-000000000009/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x17",
+        "kind": "EXPOSED_TO"
+      },
+      {
+        "conditioned": false,
+        "ports": "tcp/22",
+        "source": "internet",
+        "target": "/subscriptions/00000000-0000-0007-0000-00000000000a/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x19",
+        "kind": "EXPOSED_TO"
+      },
+      {
+        "conditioned": false,
+        "ports": "tcp/22",
+        "source": "internet",
+        "target": "/subscriptions/00000000-0000-0007-0000-00000000000f/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x31",
+        "kind": "EXPOSED_TO"
+      },
+      {
+        "conditioned": false,
+        "ports": "tcp/22",
+        "source": "internet",
+        "target": "/subscriptions/00000000-0000-0007-0000-000000000013/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x40",
+        "kind": "EXPOSED_TO"
+      },
+      {
+        "conditioned": false,
+        "ports": "tcp/22",
+        "source": "internet",
+        "target": "/subscriptions/00000000-0000-0007-0000-000000000017/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x49",
+        "kind": "EXPOSED_TO"
+      },
+      {
+        "conditioned": false,
+        "ports": "tcp/22",
+        "source": "internet",
+        "target": "/subscriptions/00000000-0000-0007-0000-000000000019/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x53",
+        "kind": "EXPOSED_TO"
+      },
+      {
+        "conditioned": false,
+        "ports": "tcp/22",
+        "source": "internet",
+        "target": "/subscriptions/00000000-0000-0007-0000-00000000001b/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x59",
+        "kind": "EXPOSED_TO"
+      },
+      {
+        "conditioned": false,
+        "ports": "tcp/22",
+        "source": "internet",
+        "target": "/subscriptions/00000000-0000-0007-0000-00000000001e/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x66",
+        "kind": "EXPOSED_TO"
+      },
+      {
+        "conditioned": false,
+        "ports": "tcp/22",
+        "source": "internet",
+        "target": "/subscriptions/00000000-0000-0007-0000-000000000020/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x70",
+        "kind": "EXPOSED_TO"
+      },
+      {
+        "conditioned": false,
+        "source": "/subscriptions/00000000-0000-0007-0000-000000000003/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x4",
+        "target": "/subscriptions/00000000-0000-0007-0000-000000000003/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x4",
+        "kind": "ATTACHED_TO"
+      },
+      {
+        "conditioned": false,
+        "source": "/subscriptions/00000000-0000-0007-0000-000000000006/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x9",
+        "target": "/subscriptions/00000000-0000-0007-0000-000000000006/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x9",
+        "kind": "ATTACHED_TO"
+      },
+      {
+        "conditioned": false,
+        "source": "/subscriptions/00000000-0000-0007-0000-000000000006/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x10",
+        "target": "/subscriptions/00000000-0000-0007-0000-000000000006/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x10",
+        "kind": "ATTACHED_TO"
+      },
+      {
+        "conditioned": false,
+        "source": "/subscriptions/00000000-0000-0007-0000-000000000008/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x15",
+        "target": "/subscriptions/00000000-0000-0007-0000-000000000008/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x15",
+        "kind": "ATTACHED_TO"
+      },
+      {
+        "conditioned": false,
+        "source": "/subscriptions/00000000-0000-0007-0000-000000000009/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x17",
+        "target": "/subscriptions/00000000-0000-0007-0000-000000000009/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x17",
+        "kind": "ATTACHED_TO"
+      },
+      {
+        "conditioned": false,
+        "source": "/subscriptions/00000000-0000-0007-0000-00000000000a/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x19",
+        "target": "/subscriptions/00000000-0000-0007-0000-00000000000a/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x19",
+        "kind": "ATTACHED_TO"
+      },
+      {
+        "conditioned": false,
+        "source": "/subscriptions/00000000-0000-0007-0000-00000000000b/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x21",
+        "target": "/subscriptions/00000000-0000-0007-0000-00000000000b/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x21",
+        "kind": "ATTACHED_TO"
+      },
+      {
+        "conditioned": false,
+        "source": "/subscriptions/00000000-0000-0007-0000-00000000000b/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x22",
+        "target": "/subscriptions/00000000-0000-0007-0000-00000000000b/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x22",
+        "kind": "ATTACHED_TO"
+      },
+      {
+        "conditioned": false,
+        "source": "/subscriptions/00000000-0000-0007-0000-00000000000d/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x27",
+        "target": "/subscriptions/00000000-0000-0007-0000-00000000000d/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x27",
+        "kind": "ATTACHED_TO"
+      },
+      {
+        "conditioned": false,
+        "source": "/subscriptions/00000000-0000-0007-0000-00000000000f/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x31",
+        "target": "/subscriptions/00000000-0000-0007-0000-00000000000f/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x31",
+        "kind": "ATTACHED_TO"
+      },
+      {
+        "conditioned": false,
+        "source": "/subscriptions/00000000-0000-0007-0000-000000000013/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x40",
+        "target": "/subscriptions/00000000-0000-0007-0000-000000000013/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x40",
+        "kind": "ATTACHED_TO"
+      },
+      {
+        "conditioned": false,
+        "source": "/subscriptions/00000000-0000-0007-0000-000000000014/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x42",
+        "target": "/subscriptions/00000000-0000-0007-0000-000000000014/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x42",
+        "kind": "ATTACHED_TO"
+      },
+      {
+        "conditioned": false,
+        "source": "/subscriptions/00000000-0000-0007-0000-000000000016/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x47",
+        "target": "/subscriptions/00000000-0000-0007-0000-000000000016/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x47",
+        "kind": "ATTACHED_TO"
+      },
+      {
+        "conditioned": false,
+        "source": "/subscriptions/00000000-0000-0007-0000-000000000017/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x49",
+        "target": "/subscriptions/00000000-0000-0007-0000-000000000017/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x49",
+        "kind": "ATTACHED_TO"
+      },
+      {
+        "conditioned": false,
+        "source": "/subscriptions/00000000-0000-0007-0000-000000000019/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x53",
+        "target": "/subscriptions/00000000-0000-0007-0000-000000000019/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x53",
+        "kind": "ATTACHED_TO"
+      },
+      {
+        "conditioned": false,
+        "source": "/subscriptions/00000000-0000-0007-0000-000000000019/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x54",
+        "target": "/subscriptions/00000000-0000-0007-0000-000000000019/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x54",
+        "kind": "ATTACHED_TO"
+      },
+      {
+        "conditioned": false,
+        "source": "/subscriptions/00000000-0000-0007-0000-00000000001a/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x57",
+        "target": "/subscriptions/00000000-0000-0007-0000-00000000001a/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x57",
+        "kind": "ATTACHED_TO"
+      },
+      {
+        "conditioned": false,
+        "source": "/subscriptions/00000000-0000-0007-0000-00000000001b/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x59",
+        "target": "/subscriptions/00000000-0000-0007-0000-00000000001b/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x59",
+        "kind": "ATTACHED_TO"
+      },
+      {
+        "conditioned": false,
+        "source": "/subscriptions/00000000-0000-0007-0000-00000000001d/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x63",
+        "target": "/subscriptions/00000000-0000-0007-0000-00000000001d/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x63",
+        "kind": "ATTACHED_TO"
+      },
+      {
+        "conditioned": false,
+        "source": "/subscriptions/00000000-0000-0007-0000-00000000001e/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x66",
+        "target": "/subscriptions/00000000-0000-0007-0000-00000000001e/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x66",
+        "kind": "ATTACHED_TO"
+      },
+      {
+        "conditioned": false,
+        "source": "/subscriptions/00000000-0000-0007-0000-000000000020/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x70",
+        "target": "/subscriptions/00000000-0000-0007-0000-000000000020/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x70",
+        "kind": "ATTACHED_TO"
+      },
+      {
+        "conditioned": false,
+        "source": "/subscriptions/00000000-0000-0007-0000-000000000020/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x71",
+        "target": "/subscriptions/00000000-0000-0007-0000-000000000020/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x71",
+        "kind": "ATTACHED_TO"
+      },
+      {
+        "conditioned": false,
+        "source": "/subscriptions/00000000-0000-0007-0000-000000000022/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x76",
+        "target": "/subscriptions/00000000-0000-0007-0000-000000000022/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x76",
+        "kind": "ATTACHED_TO"
+      },
+      {
+        "conditioned": false,
+        "via": "instance metadata",
+        "source": "/subscriptions/00000000-0000-0007-0000-000000000003/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x4",
+        "target": "ow:azure:principal:pid-7x4",
+        "kind": "HAS_ROLE"
+      },
+      {
+        "conditioned": false,
+        "roles": [
+          "c0ffee00-0000-4000-8000-00000000b001"
+        ],
+        "unreadable": [
+          "deny-assignments"
+        ],
+        "source": "ow:azure:principal:pid-7x4",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000003",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "via": "instance metadata",
+        "source": "/subscriptions/00000000-0000-0007-0000-000000000006/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x9",
+        "target": "ow:azure:principal:pid-7x9",
+        "kind": "HAS_ROLE"
+      },
+      {
+        "conditioned": false,
+        "via": "instance metadata",
+        "source": "/subscriptions/00000000-0000-0007-0000-000000000006/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x10",
+        "target": "ow:azure:principal:pid-7x10",
+        "kind": "HAS_ROLE"
+      },
+      {
+        "conditioned": false,
+        "via": "instance metadata",
+        "source": "/subscriptions/00000000-0000-0007-0000-000000000008/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x15",
+        "target": "ow:azure:principal:pid-7x15",
+        "kind": "HAS_ROLE"
+      },
+      {
+        "conditioned": false,
+        "roles": [
+          "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
+        ],
+        "unreadable": [
+          "deny-assignments"
+        ],
+        "source": "ow:azure:principal:pid-7x15",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000008",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "via": "instance metadata",
+        "source": "/subscriptions/00000000-0000-0007-0000-000000000009/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x17",
+        "target": "ow:azure:principal:pid-7x17",
+        "kind": "HAS_ROLE"
+      },
+      {
+        "conditioned": false,
+        "via": "instance metadata",
+        "source": "/subscriptions/00000000-0000-0007-0000-00000000000a/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x19",
+        "target": "ow:azure:principal:pid-7x19",
+        "kind": "HAS_ROLE"
+      },
+      {
+        "conditioned": false,
+        "via": "instance metadata",
+        "source": "/subscriptions/00000000-0000-0007-0000-00000000000b/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x21",
+        "target": "ow:azure:principal:pid-7x21",
+        "kind": "HAS_ROLE"
+      },
+      {
+        "conditioned": false,
+        "via": "instance metadata",
+        "source": "/subscriptions/00000000-0000-0007-0000-00000000000b/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x22",
+        "target": "ow:azure:principal:pid-7x22",
+        "kind": "HAS_ROLE"
+      },
+      {
+        "conditioned": false,
+        "roles": [
+          "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
+        ],
+        "unreadable": [
+          "deny-assignments"
+        ],
+        "source": "ow:azure:principal:pid-7x22",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000000b",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "run_command",
+        "source": "ow:azure:principal:pid-7x22",
+        "target": "/subscriptions/00000000-0000-0007-0000-00000000000b/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x21",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "via": "instance metadata",
+        "source": "/subscriptions/00000000-0000-0007-0000-00000000000d/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x27",
+        "target": "ow:azure:principal:pid-7x27",
+        "kind": "HAS_ROLE"
+      },
+      {
+        "conditioned": false,
+        "via": "instance metadata",
+        "source": "/subscriptions/00000000-0000-0007-0000-00000000000f/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x31",
+        "target": "ow:azure:principal:pid-7x31",
+        "kind": "HAS_ROLE"
+      },
+      {
+        "conditioned": false,
+        "via": "instance metadata",
+        "source": "/subscriptions/00000000-0000-0007-0000-000000000013/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x40",
+        "target": "ow:azure:principal:pid-7x40",
+        "kind": "HAS_ROLE"
+      },
+      {
+        "conditioned": false,
+        "via": "instance metadata",
+        "source": "/subscriptions/00000000-0000-0007-0000-000000000014/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x42",
+        "target": "ow:azure:principal:pid-7x42",
+        "kind": "HAS_ROLE"
+      },
+      {
+        "conditioned": false,
+        "roles": [
+          "c0ffee00-0000-4000-8000-00000000b001"
+        ],
+        "unreadable": [
+          "deny-assignments"
+        ],
+        "source": "ow:azure:principal:pid-7x42",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000014",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "via": "instance metadata",
+        "source": "/subscriptions/00000000-0000-0007-0000-000000000016/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x47",
+        "target": "ow:azure:principal:pid-7x47",
+        "kind": "HAS_ROLE"
+      },
+      {
+        "conditioned": false,
+        "roles": [
+          "18d7d88d-d35e-4fb5-a5c3-7773c20a72d9"
+        ],
+        "unreadable": [
+          "deny-assignments"
+        ],
+        "source": "ow:azure:principal:pid-7x47",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000016",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "via": "instance metadata",
+        "source": "/subscriptions/00000000-0000-0007-0000-000000000017/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x49",
+        "target": "ow:azure:principal:pid-7x49",
+        "kind": "HAS_ROLE"
+      },
+      {
+        "conditioned": false,
+        "via": "instance metadata",
+        "source": "/subscriptions/00000000-0000-0007-0000-000000000019/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x53",
+        "target": "ow:azure:principal:pid-7x53",
+        "kind": "HAS_ROLE"
+      },
+      {
+        "conditioned": false,
+        "via": "instance metadata",
+        "source": "/subscriptions/00000000-0000-0007-0000-000000000019/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x54",
+        "target": "ow:azure:principal:pid-7x54",
+        "kind": "HAS_ROLE"
+      },
+      {
+        "conditioned": false,
+        "via": "instance metadata",
+        "source": "/subscriptions/00000000-0000-0007-0000-00000000001a/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x57",
+        "target": "ow:azure:principal:pid-7x57",
+        "kind": "HAS_ROLE"
+      },
+      {
+        "conditioned": false,
+        "via": "instance metadata",
+        "source": "/subscriptions/00000000-0000-0007-0000-00000000001b/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x59",
+        "target": "ow:azure:principal:pid-7x59",
+        "kind": "HAS_ROLE"
+      },
+      {
+        "conditioned": false,
+        "via": "instance metadata",
+        "source": "/subscriptions/00000000-0000-0007-0000-00000000001d/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x63",
+        "target": "ow:azure:principal:pid-7x63",
+        "kind": "HAS_ROLE"
+      },
+      {
+        "conditioned": false,
+        "via": "instance metadata",
+        "source": "/subscriptions/00000000-0000-0007-0000-00000000001e/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x66",
+        "target": "ow:azure:principal:pid-7x66",
+        "kind": "HAS_ROLE"
+      },
+      {
+        "conditioned": false,
+        "via": "instance metadata",
+        "source": "/subscriptions/00000000-0000-0007-0000-000000000020/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x70",
+        "target": "ow:azure:principal:pid-7x70",
+        "kind": "HAS_ROLE"
+      },
+      {
+        "conditioned": false,
+        "via": "instance metadata",
+        "source": "/subscriptions/00000000-0000-0007-0000-000000000020/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x71",
+        "target": "ow:azure:principal:pid-7x71",
+        "kind": "HAS_ROLE"
+      },
+      {
+        "conditioned": false,
+        "roles": [
+          "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
+        ],
+        "unreadable": [
+          "deny-assignments"
+        ],
+        "source": "ow:azure:principal:pid-7x71",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000020",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "run_command",
+        "source": "ow:azure:principal:pid-7x71",
+        "target": "/subscriptions/00000000-0000-0007-0000-000000000020/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x70",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "via": "instance metadata",
+        "source": "/subscriptions/00000000-0000-0007-0000-000000000022/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x76",
+        "target": "ow:azure:principal:pid-7x76",
+        "kind": "HAS_ROLE"
+      },
+      {
+        "conditioned": false,
+        "roles": [
+          "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
+        ],
+        "unreadable": [
+          "deny-assignments"
+        ],
+        "source": "ow:azure:principal:pid-7x1",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000001",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "roles": [
+          "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
+        ],
+        "unreadable": [
+          "deny-assignments"
+        ],
+        "source": "ow:azure:principal:pid-7x25",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000000c",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "roles": [
+          "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
+        ],
+        "unreadable": [
+          "deny-assignments"
+        ],
+        "source": "ow:azure:principal:pid-7x37",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000011",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "roles": [
+          "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
+        ],
+        "unreadable": [
+          "deny-assignments"
+        ],
+        "source": "ow:azure:principal:pid-7x44",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000015",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "roles": [
+          "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
+        ],
+        "unreadable": [
+          "deny-assignments"
+        ],
+        "source": "ow:azure:principal:pid-7x51",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000018",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "roles": [
+          "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
+        ],
+        "unreadable": [
+          "deny-assignments"
+        ],
+        "source": "ow:azure:principal:pid-7x63o",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000001d",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "run_command",
+        "source": "ow:azure:principal:pid-7x63o",
+        "target": "/subscriptions/00000000-0000-0007-0000-00000000001d/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x63",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "roles": [
+          "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
+        ],
+        "unreadable": [
+          "deny-assignments"
+        ],
+        "source": "ow:azure:principal:pid-7x68",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000001f",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "roles": [
+          "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
+        ],
+        "unreadable": [
+          "deny-assignments"
+        ],
+        "source": "ow:azure:principal:pid-7x74",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000021",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "roles": [
+          "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
+        ],
+        "unreadable": [
+          "deny-assignments"
+        ],
+        "source": "ow:azure:principal:pid-7x76o",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000022",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "run_command",
+        "source": "ow:azure:principal:pid-7x76o",
+        "target": "/subscriptions/00000000-0000-0007-0000-000000000022/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x76",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x29",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000001",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x29",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000002",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x29",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000003",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x29",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000004",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x29",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000005",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x29",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000006",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x29",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000007",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x29",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000008",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x29",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000009",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x29",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000000a",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x29",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000000b",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x29",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000000c",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x29",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000000d",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x29",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000000e",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x29",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000000f",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x29",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000010",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x29",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000011",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x29",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000012",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x29",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000013",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x29",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000014",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x29",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000015",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x29",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000016",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x29",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000017",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x29",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000018",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x29",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000019",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x29",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000001a",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x29",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000001b",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x29",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000001c",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x29",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000001d",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x29",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000001e",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x29",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000001f",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x29",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000020",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x29",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000021",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x29",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000022",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x29",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000023",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x29",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000024",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "RoleManagement.ReadWrite.Directory",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x35",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000001",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "RoleManagement.ReadWrite.Directory",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x35",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000002",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "RoleManagement.ReadWrite.Directory",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x35",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000003",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "RoleManagement.ReadWrite.Directory",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x35",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000004",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "RoleManagement.ReadWrite.Directory",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x35",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000005",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "RoleManagement.ReadWrite.Directory",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x35",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000006",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "RoleManagement.ReadWrite.Directory",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x35",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000007",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "RoleManagement.ReadWrite.Directory",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x35",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000008",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "RoleManagement.ReadWrite.Directory",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x35",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000009",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "RoleManagement.ReadWrite.Directory",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x35",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000000a",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "RoleManagement.ReadWrite.Directory",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x35",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000000b",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "RoleManagement.ReadWrite.Directory",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x35",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000000c",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "RoleManagement.ReadWrite.Directory",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x35",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000000d",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "RoleManagement.ReadWrite.Directory",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x35",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000000e",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "RoleManagement.ReadWrite.Directory",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x35",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000000f",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "RoleManagement.ReadWrite.Directory",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x35",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000010",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "RoleManagement.ReadWrite.Directory",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x35",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000011",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "RoleManagement.ReadWrite.Directory",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x35",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000012",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "RoleManagement.ReadWrite.Directory",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x35",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000013",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "RoleManagement.ReadWrite.Directory",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x35",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000014",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "RoleManagement.ReadWrite.Directory",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x35",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000015",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "RoleManagement.ReadWrite.Directory",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x35",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000016",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "RoleManagement.ReadWrite.Directory",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x35",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000017",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "RoleManagement.ReadWrite.Directory",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x35",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000018",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "RoleManagement.ReadWrite.Directory",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x35",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000019",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "RoleManagement.ReadWrite.Directory",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x35",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000001a",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "RoleManagement.ReadWrite.Directory",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x35",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000001b",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "RoleManagement.ReadWrite.Directory",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x35",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000001c",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "RoleManagement.ReadWrite.Directory",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x35",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000001d",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "RoleManagement.ReadWrite.Directory",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x35",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000001e",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "RoleManagement.ReadWrite.Directory",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x35",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000001f",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "RoleManagement.ReadWrite.Directory",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x35",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000020",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "RoleManagement.ReadWrite.Directory",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x35",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000021",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "RoleManagement.ReadWrite.Directory",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x35",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000022",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "RoleManagement.ReadWrite.Directory",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x35",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000023",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "RoleManagement.ReadWrite.Directory",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x35",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000024",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x46",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000001",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x46",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000002",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x46",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000003",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x46",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000004",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x46",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000005",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x46",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000006",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x46",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000007",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x46",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000008",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x46",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000009",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x46",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000000a",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x46",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000000b",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x46",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000000c",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x46",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000000d",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x46",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000000e",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x46",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000000f",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x46",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000010",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x46",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000011",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x46",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000012",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x46",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000013",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x46",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000014",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x46",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000015",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x46",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000016",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x46",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000017",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x46",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000018",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x46",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000019",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x46",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000001a",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x46",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000001b",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x46",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000001c",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x46",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000001d",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x46",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000001e",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x46",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000001f",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x46",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000020",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x46",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000021",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x46",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000022",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x46",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000023",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "graph",
+        "permission": "AppRoleAssignment.ReadWrite.All",
+        "via": "Global Administrator, then elevated access (User Access Administrator at /)",
+        "source": "ow:azure:principal:sp-7x46",
+        "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000024",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "owner",
+        "owns": "application",
+        "source": "ow:azure:principal:admin-1",
+        "target": "ow:azure:principal:sp-7x29",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "owner",
+        "owns": "application",
+        "source": "ow:azure:principal:admin-1",
+        "target": "ow:azure:principal:sp-7x35",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "owner",
+        "owns": "application",
+        "source": "ow:azure:principal:admin-1",
+        "target": "ow:azure:principal:sp-7x46",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "listkeys",
+        "source": "ow:azure:principal:pid-7x17",
+        "target": "/subscriptions/00000000-0000-0007-0000-000000000009/resourcegroups/rg/providers/microsoft.storage/storageaccounts/st7017",
+        "kind": "CAN_READ_DATA"
+      },
+      {
+        "conditioned": false,
+        "capability": "run_command",
+        "source": "ow:azure:principal:pid-7x21",
+        "target": "/subscriptions/00000000-0000-0007-0000-00000000000b/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x22",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "kv_write",
+        "source": "ow:azure:principal:pid-7x27",
+        "target": "/subscriptions/00000000-0000-0007-0000-00000000000d/resourcegroups/rg/providers/microsoft.keyvault/vaults/kv-7x27",
+        "kind": "CAN_READ_DATA"
+      },
+      {
+        "conditioned": false,
+        "capability": "run_command",
+        "source": "ow:azure:principal:pid-7x53",
+        "target": "/subscriptions/00000000-0000-0007-0000-000000000019/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x54",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "listkeys",
+        "source": "ow:azure:principal:pid-7x57",
+        "target": "/subscriptions/00000000-0000-0007-0000-00000000001a/resourcegroups/rg/providers/microsoft.storage/storageaccounts/st7057",
+        "kind": "CAN_READ_DATA"
+      },
+      {
+        "conditioned": false,
+        "capability": "uami",
+        "source": "ow:azure:principal:pid-7x63",
+        "target": "ow:azure:principal:pid-7x63o",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "kv_write",
+        "source": "ow:azure:principal:pid-7x66",
+        "target": "/subscriptions/00000000-0000-0007-0000-00000000001e/resourcegroups/rg/providers/microsoft.keyvault/vaults/kv-7x66",
+        "kind": "CAN_READ_DATA"
+      },
+      {
+        "conditioned": false,
+        "capability": "run_command",
+        "source": "ow:azure:principal:pid-7x70",
+        "target": "/subscriptions/00000000-0000-0007-0000-000000000020/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x71",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "uami",
+        "source": "ow:azure:principal:pid-7x76",
+        "target": "ow:azure:principal:pid-7x76o",
+        "kind": "CAN_PRIVESC_TO"
+      },
+      {
+        "conditioned": false,
+        "capability": "run_command",
+        "source": "ow:azure:principal:pid-7x9",
+        "target": "/subscriptions/00000000-0000-0007-0000-000000000006/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x10",
+        "kind": "CAN_PRIVESC_TO"
+      }
+    ]
+  }
+}

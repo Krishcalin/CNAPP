@@ -548,7 +548,7 @@ Carried forward to K8s P0, because pagination would break every recorded fixture
 | K8s 1 | `k8s_core` / `k8s_source`: tri-state reads, a coverage ledger, pagination, cluster-UID ids | Done (below) |
 | K8s 2 | The generic connector, the KSPM port and the CIS Kubernetes crosswalk (edition 2.0; see below) | Done (below) |
 | K8s 3 | KIEM primitives, the AKS adapter and the Azure Workload Identity matcher | Done in part (below) |
-| Platform | Graph rows (v30) and the estate path job; console v1; compliance, first half | Graph rows and the estate job done (below) |
+| Platform | Graph rows (v30) and the estate path job; console v1; compliance, first half | Graph rows, the estate job and console v1 done (below); compliance, first half, not yet |
 | Azure CIS | CIS Microsoft Azure Foundations: every recommendation decided, the checks for the decidable ones, `CIS-AZURE` registered | Done (below) |
 
 **Progress: Azure slice 1** (branch `feat/phase1-azure-1`).
@@ -730,6 +730,15 @@ Carried forward to K8s P0, because pagination would break every recorded fixture
   - Two facts need a real tenant to settle:
     - whether a subscription-scoped Resource Graph query returns policy assignments and custom roles held at a management group (AZ-DEF-18 and AZ-RBAC-03 would FAIL where they are only held above the scanned scope);
     - blob versioning on hierarchical-namespace accounts, which AZ-STG-13 reports as undetermined meanwhile.
+
+**Progress: Platform slice 2, console v1** (branch `feat/phase1-console-v1`). The console shows every cloud's scopes.
+
+- **What was missing.** Every per-account screen read `/accounts/{id}/summary`, `/findings`, `/paths` and `/graph` behind `account_gate`, which knows only the AWS registry. A non-AWS scope's scan is stored in the same shape (the worker runs every provider through `serialize_scanner`) but was served only as flat v2 findings, so no screen could show an Azure tenant or a cluster; the demo seeder's docstring said so.
+- **Four scope views** (`GET /scopes/{uid}/summary`, `/catalog`, `/paths`, `/graph`; `PlatformService.scope_summary` and its siblings), behind `scope_gate` like the rest of `/scopes`, so the isolation walk in `tests/test_api_v2.py` reaches them unasked. Each begins with `scope_uid`, `provider` and `scanned`: a scope no scan has reached answers 200 with `scanned: false` and no numbers, never a 404 and never an empty estate. An AWS account reads the same through them as through its account routes (the summary body moved into `_summary_of`; its key order is pinned), so a screen moving over loses nothing. A non-AWS catalog is the stored catalog alone: the display-only overlays (controls, EDR and DSPM coverage, SAST, policies) read AWS shapes and would judge an Azure estate by them.
+- **Posture by cloud** (`GET /org/clouds`, `PlatformService.clouds`): per provider in the caller's workspace, the scopes, how many a scan covers (a scope under a scanned root is covered without a payload of its own), the fold of their summaries, severities and paths, and the mean posture over the stored scans. None where nobody scanned: an unscanned cloud has no posture, not a perfect one; `aggregate_overview`'s 100.0 for an empty estate is the AWS org view's own and is not repeated. Scopes are listed worst posture first, under a declared cap (`capped`).
+- **The console.** `frontend/src/lib/scopes.ts` is `cnapp_ref`'s scope-uid grammar (the prefix table, the kinds, the labels), held to it by `tests/test_console_scopes.py`. The scope switcher lists every cloud's scopes, grouped by provider, each root followed by its descendants, with the connection's status. Overview, Findings, Attack Paths and Inventory read a non-AWS scope through the scope views and render `NotScanned` in place of their data when the hub says `scanned: false`. Under a non-AWS scope every other screen shows a notice (`AppShell.ScopeGate`, over the explicit allowlist `SCOPE_AWARE_ROUTES`) instead of a request that would 404 and read as "no data". The org Overview gains a posture-by-cloud panel once a second cloud is connected; an AWS-only estate's Overview, the AWS strings, fixtures and routes are byte-identical.
+- **Sample mode.** `scripts/gen_scope_samples.py` scans the GA gate's synthetic estate (seed 7) and the fake cluster through the hub's real scope-scan path, as the demo seeder does, and writes the scope views and the cloud roll-up as fixtures; `--check` fails when they drift, and `tests/test_console_scopes.py` runs it. SAMPLE == LIVE by construction.
+- **Not yet:** a provider facet on the org-scope lists (Findings, Attack Paths and Inventory union the AWS accounts there); the cross-cloud view's `coverage` and `computed_at` on screen; a Kubernetes connect form and a scan button on Cloud Connections; blast radius and the Graph Explorer for a non-AWS node; and the rest of the AWS-only screens under a non-AWS scope, which `ScopeGate` names.
 
 ### Phase 2 · GCP + cross-cloud (≈64 ew, months 8–12)
 
@@ -1285,9 +1294,9 @@ Each follows the `aws_cis_*_map.py` pattern: mapping-as-data, renumbered and mis
 
 - **Data contract.** `provider`, `environment`, `scope_uid` and `scope_path` appear **only on v2 routes and non-AWS payloads**. AWS v1 payloads and fixtures stay byte-identical until contract v2 (decision #7).
 - **Navigation:**
-  - Cloud Connections, with a wizard per provider.
-  - A posture-by-cloud view and a unified inventory.
-  - A provider filter on every list.
+  - Cloud Connections, with a wizard per provider. *(Azure's consent wizard is built; a Kubernetes form is not.)*
+  - A posture-by-cloud view and a unified inventory. *(Built: Platform slice 2. The scope switcher lists every cloud's scopes; a non-AWS scope has its own Overview, Findings, Attack Paths and Inventory.)*
+  - A provider filter on every list. *(Not yet: the org-scope lists are AWS-only.)*
 - **Attack paths:**
   - One lane per provider.
   - A marker on every hop that crosses a trust boundary, with dashed lines for open ones.

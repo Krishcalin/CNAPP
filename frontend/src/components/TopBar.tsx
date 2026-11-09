@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Sparkles, Sun, Moon, ChevronDown, Building2, Check, Compass,
-         LogOut, ShieldUser, Menu } from 'lucide-react'
+         LogOut, ShieldUser, Menu, Cloud } from 'lucide-react'
 import { Link } from 'react-router'
 import { GlobalSearch } from './GlobalSearch'
 import { useScope } from '../state/scope'
@@ -12,15 +12,33 @@ import { useTour } from '../lib/tour/TourProvider'
 import { useDeepLinkPanel } from '../lib/deeplink'
 import { me, logout, type Me } from '../api/auth'
 import { DATA_MODE } from '../api/client'
-import type { Account } from '../api/types'
+import type { Account, ScopeRow } from '../api/types'
+import { groupScopes, isAwsScope, scopeLabel, statusTone, PROVIDER_LABEL, KIND_LABEL } from '../lib/scopes'
+
+function GroupHead({ label, count }: { label: string; count: number }) {
+  return (
+    <div className="px-2.5 pt-1.5 pb-1 text-[10px] font-bold uppercase tracking-wide text-ink3 flex items-center justify-between">
+      <span>{label}</span><span className="font-normal normal-case tabular-nums">{count}</span>
+    </div>
+  )
+}
 
 function ScopeSwitcher() {
   const { scope, setScope } = useScope()
   const { data: accounts } = useFetch(() => api.listAccounts(), [])
+  // Every cloud's scopes (console v1). AWS accounts keep the list they always had; the
+  // other clouds' scopes come from /scopes, grouped by cloud, each root followed by its
+  // descendants. A hub that cannot answer leaves the switcher exactly as it was.
+  const { data: scopes } = useFetch(() => api.listScopes().catch(() => [] as ScopeRow[]), [])
   const [open, setOpen] = useState(false)
   const list: Account[] = accounts ?? []
+  const groups = groupScopes((scopes ?? []).filter((s) => s.provider !== 'aws'))
+  const nOther = groups.reduce((n, g) => n + g.rows.length, 0)
   const current = scope === 'org' ? null : list.find((a) => a.account_id === scope)
-  const label = scope === 'org' ? 'Organization' : acctLabel(current?.alias, scope)
+  const currentRow = (scopes ?? []).find((s) => s.scope_uid === scope) ?? null
+  const foreign = scope !== 'org' && !isAwsScope(scope)
+  const label = scope === 'org' ? 'Organization' : foreign ? scopeLabel(currentRow, scope) : acctLabel(current?.alias, scope)
+  const Icon = foreign ? Cloud : Building2
 
   const pick = (s: string) => { setScope(s); setOpen(false) }
 
@@ -31,26 +49,27 @@ function ScopeSwitcher() {
         data-tour="scope-switcher"
         className="flex items-center gap-2 rounded-lg border border-line bg-panel2 px-3 py-1.5 text-sm font-semibold text-ink hover:border-accent/40 transition-colors"
       >
-        <Building2 size={15} className="text-ink3" />
+        <Icon size={15} className="text-ink3" />
         <span>{label}</span>
-        {scope !== 'org' && <span className="font-mono text-xs text-ink3">{scope}</span>}
+        {scope !== 'org' && <span className="font-mono text-xs text-ink3 max-w-[16rem] truncate">{scope}</span>}
         <ChevronDown size={14} className="text-ink3" />
       </button>
 
       {open && (
         <>
           <div className="fixed inset-0 z-20" onClick={() => setOpen(false)} />
-          <div className="absolute left-0 top-full mt-1.5 z-30 w-72 rounded-xl border border-line bg-panel shadow-lg p-1.5">
+          <div className="absolute left-0 top-full mt-1.5 z-30 w-80 max-h-[70vh] overflow-y-auto rounded-xl border border-line bg-panel shadow-lg p-1.5">
             <button
               onClick={() => pick('org')}
               className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm hover:bg-panel2 text-left"
             >
               <Building2 size={15} className="text-ink3" />
               <span className="font-semibold text-ink flex-1">Organization</span>
-              <span className="text-xs text-ink3">{list.length} accounts</span>
+              <span className="text-xs text-ink3">{list.length} accounts{nOther ? ` · ${nOther} scope${nOther === 1 ? '' : 's'}` : ''}</span>
               {scope === 'org' && <Check size={15} className="text-accent" />}
             </button>
             <div className="my-1 border-t border-line2" />
+            {nOther > 0 && <GroupHead label="AWS" count={list.length} />}
             {list.map((a) => {
               const tone = healthTone(a.health)
               return (
@@ -68,6 +87,31 @@ function ScopeSwitcher() {
                 </button>
               )
             })}
+            {groups.map((g) => (
+              <div key={g.provider}>
+                <div className="my-1 border-t border-line2" />
+                <GroupHead label={PROVIDER_LABEL[g.provider]} count={g.rows.length} />
+                {g.rows.map((r) => {
+                  const tone = statusTone(r.status)
+                  return (
+                    <button
+                      key={r.scope_uid}
+                      onClick={() => pick(r.scope_uid)}
+                      title={`${r.scope_uid} · ${tone.label}`}
+                      className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm hover:bg-panel2 text-left"
+                      style={{ paddingLeft: 10 + r.depth * 14 }}
+                    >
+                      <span className="h-2 w-2 rounded-full shrink-0" style={{ background: tone.fg }} />
+                      <span className="flex-1 min-w-0">
+                        <span className="font-semibold text-ink block truncate">{scopeLabel(r, r.scope_uid)}</span>
+                        <span className="text-[11px] text-ink3 block truncate">{KIND_LABEL[r.kind] ?? r.kind} · <span className="font-mono">{r.native_id}</span></span>
+                      </span>
+                      {scope === r.scope_uid && <Check size={15} className="text-accent" />}
+                    </button>
+                  )
+                })}
+              </div>
+            ))}
           </div>
         </>
       )}

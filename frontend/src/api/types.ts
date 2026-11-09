@@ -1069,7 +1069,65 @@ export interface FindingCatalogEntry {
   // aws_policy.policy_finding). Optional: not every producer declares yet.
   affected_total?: number
   affected_truncated?: boolean
+  // On the v2 scope routes only (/scopes/{uid}/catalog): which cloud and which scope
+  // the entry belongs to. An AWS v1 payload never carries them (decision #7).
+  provider?: string
+  scope_uid?: string
 }
+
+// ── every cloud's scopes: the hub's /scopes views (console v1) ───────────────
+/** One row of GET /scopes: a stored scope, or an AWS account projected as one. */
+export interface ScopeRow {
+  scope_uid: string
+  provider: string
+  kind: string
+  native_id: string
+  parent_uid: string | null
+  connection_id: string | null
+  display_name: string
+  lifecycle: string
+  billable: boolean
+  status: string | null       // the connection's status; an account's onboarding status
+  first_seen_at?: number
+  updated_at?: number
+}
+/** Every scope view begins with this. `scanned: false` is a state the screen shows:
+ *  a scope no scan has reached is neither a 404 nor an empty estate. */
+export interface ScopeHead { scope_uid: string; provider: string; scanned: boolean }
+export type ScopeSummary = (ScopeHead & { scanned: true } & AccountSummary) | (ScopeHead & { scanned: false })
+export type ScopeCatalog = ScopeHead & { findings: FindingCatalogEntry[] }
+export type ScopePaths = ScopeHead & { attack_paths: AttackPath[]; choke_points: ChokePoint[] }
+export type ScopeGraph = ScopeHead & { graph: GraphFull | null }
+/** GET /org/clouds: posture by cloud. A cloud nobody scanned has `posture_score: null`. */
+export interface CloudScopeRow {
+  scope_uid: string
+  kind: string
+  display_name: string
+  parent_uid: string | null
+  status: string | null
+  scanned: boolean
+  covered: boolean            // scanned itself, or under a scanned root
+  posture_score: number | null
+  posture_grade: string | null
+  critical_paths: number
+}
+export interface CloudRollup {
+  provider: string
+  scopes: number
+  scanned: number
+  covered: number
+  summary: StatusCount
+  severity_counts: Record<Severity, number>
+  attack_paths: number
+  critical_attack_paths: number
+  coverage_incomplete: number
+  posture_score: number | null
+  crown_jewels_at_risk: number
+  scopes_by_posture: CloudScopeRow[]
+  scopes_by_posture_total: number
+  scopes_by_posture_truncated: boolean
+}
+export interface Clouds { providers: CloudRollup[]; computed_at: number }
 
 // ── external-vuln ingest plane (SARIF/CycloneDX/SPDX) ────────────────────────
 export interface SastFinding {

@@ -494,6 +494,18 @@ Azure China and Alibaba China come only on customer demand.
   - The CAI-only invariant became: every check reads at least one CAI listing, and any
     other permission is one `gcp_reads.READS` declares (`tests/test_gcp_checks.py`).
     `tests/test_gcp_reads.py`, `tests/test_gcp_governance.py`; NETWORK.md regenerated.
+  - **Platform slice 2, console v1:** done, on branch `feat/phase1-console-v1`. The console shows every
+    cloud's scopes.
+    - `GET /scopes/{uid}/summary|catalog|paths|graph` and `GET /org/clouds` (`PlatformService.scope_summary`,
+      `scope_catalog`, `scope_paths`, `scope_graph`, `clouds`). A scope no scan has reached answers
+      `scanned: false`: never a 404, never an empty estate. An unscanned cloud's posture is None, never 100.
+    - `frontend/src/lib/scopes.ts` is `cnapp_ref`'s scope grammar; `tests/test_console_scopes.py` pins the
+      two together. Overview, Findings, Attack Paths and Inventory read a non-AWS scope; every other screen
+      shows `ScopeGate`'s notice under one. **To make a screen scope-aware:** branch on `isAwsScope(scope)`,
+      read the scope view, render `NotScanned` when `scanned` is false, then add its route to
+      `SCOPE_AWARE_ROUTES`. Never add a route there first.
+    - Sample fixtures for the Azure tenant and the cluster: `python scripts/gen_scope_samples.py`
+      (`--check` runs as a test). They are the hub's own answers over the GA gate's estate.
 - **Next:** see the roadmap's Phase 1 and Phase 2 tables.
 - **Decision #4 (D16):** one hub serves commercial, US Gov and China tenants. Sovereignty is per
   connection, so never build a client, cache a token or read an SDK default in a way that assumes the
@@ -1556,7 +1568,7 @@ python -m engine.aws_live_scanner [--region REGION] [--json FILE] [--html FILE] 
 
 ```bash
 pip install -r requirements-dev.txt              # boto3 is required even offline; use a venv
-python -m pytest tests/ -q -p no:randomly        # 12,484 tests (11 skip, 1 xfail), no AWS credentials needed
+python -m pytest tests/ -q -p no:randomly        # 12,500 tests (11 skip, 1 xfail), no AWS credentials needed
 
 python tests/test_suite_ratchet.py --update      # after ADDING test functions: raise the floors
 python tests/test_aws_golden_parity.py --update  # after an INTENDED AWS output change only
