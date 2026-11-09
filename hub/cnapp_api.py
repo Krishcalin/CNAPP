@@ -976,6 +976,36 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
     def scope_scans(scope_uid: str):
         return service.list_scope_scans(scope_uid)
 
+    # ── detections on a non-AWS scope (Security Command Center for GCP; engine/gcp_cdr) ──
+    # The scope twins of the /accounts/{id}/detections routes: the same service methods,
+    # keyed by the scope uid, behind the scope gate. The body is optional on the wire so a
+    # bodiless probe is a 400 and never a 422 that leaks whether the scope exists.
+    @app.post("/scopes/{scope_uid}/detections", dependencies=[Depends(scope_gate("analyst"))])
+    def scope_detections_ingest(scope_uid: str, body: Optional[DetectionReq] = None):
+        if body is None:
+            raise HTTPException(status_code=400, detail="a detection batch needs events and a source")
+        try:
+            return service.ingest_detection(scope_uid, events=body.events, source=body.source)
+        except ValueError as e:                     # unknown source, or a source of another cloud
+            raise HTTPException(status_code=400, detail=str(e))
+        except RuntimeError as e:                   # detection ingest requires a state store
+            raise HTTPException(status_code=503, detail=str(e))
+
+    @app.get("/scopes/{scope_uid}/detections", dependencies=[Depends(scope_gate("auditor"))])
+    def scope_detections_list(scope_uid: str, source: Optional[str] = None,
+                              incidents_only: bool = False, limit: int = 2000):
+        return service.list_detections(scope_uid, source=source,
+                                       incidents_only=incidents_only, limit=limit)
+
+    @app.get("/scopes/{scope_uid}/incidents", dependencies=[Depends(scope_gate("auditor"))])
+    def scope_incidents_list(scope_uid: str, limit: int = 200):
+        return service.list_incidents(scope_uid, limit=limit)
+
+    @app.post("/scopes/{scope_uid}/detections/refresh",
+              dependencies=[Depends(scope_gate("analyst"))])
+    def scope_detections_refresh(scope_uid: str):
+        return service.refresh_detection_escalation(scope_uid)
+
     @app.get("/scorecards")
     def scorecards(period: str = "", since_epoch: Optional[int] = None,
                    scope: Scope = Depends(require("auditor"))):

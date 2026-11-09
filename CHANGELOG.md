@@ -6,6 +6,29 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added — GCP Security Command Center detections (Phase 2, slice 5)
+
+The first bought signal for GCP, as the CDR-lite pattern on the GCP access graph.
+
+- **`engine/gcp_cdr.py`** (pure, no SDK) — `normalize_scc` keeps ACTIVE, unmuted Security
+  Command Center findings (bare `Finding` or the Pub/Sub `NotificationMessage` envelope)
+  as `cnapp_signals.Detection` rows (`source="scc"`, a `gcp` signal). The finding's
+  `resourceName` is a Cloud Asset Inventory full name, so the graph join is the id itself;
+  a service account resource maps to its identity node; a resource the scope's graph does
+  not hold is `unmapped`, never folded elsewhere and never dropped. `compute_verdicts`
+  folds `THREAT_ON` and re-runs the shared path engine with the GCP vocabulary over every
+  project admin and classified store; a finding on an internet-to-admin or
+  internet-to-data path, or on a classified store, is an incident. Verdict rows keep the
+  AWS shape, so the detection store, the incident routes and the console are unchanged.
+- **Hub:** `POST/GET /scopes/{uid}/detections`, `GET /scopes/{uid}/incidents`,
+  `POST /scopes/{uid}/detections/refresh` behind the scope gate (another tenant sees 404;
+  a bodiless probe is a 400). `PlatformService._detection_verdicts` picks the engine by the
+  scope's provider, and `ingest_detection` refuses a source of another cloud (GuardDuty on
+  a GCP scope, SCC on an AWS account) with a 400.
+- The normaliser's field reads are checked against the vendored `securitycenter.v1`
+  discovery document (`tests/_gcp_discovery.EXTRA_DOCUMENTS`); `tests/test_gcp_cdr.py`.
+- Not done: Artifact Analysis, and pulling SCC findings (a new SDK, the owner's D15 call).
+
 ### Added — GCP access graph and toxic paths (Phase 2, slice 4)
 
 The GCP scan now draws the access graph and reports the toxic combinations, on the three

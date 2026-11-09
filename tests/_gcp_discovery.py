@@ -123,6 +123,15 @@ ASSET_SCHEMAS: Dict[str, Tuple[Candidate, ...]] = {
 #: The OS_INVENTORY content type is a google.cloud.osconfig.v1.Inventory on the instance.
 OS_INVENTORY_SCHEMA: Candidate = ("osconfig", "v1", "Inventory")
 
+#: Documents read by something other than an inventory record: the Security Command
+#: Center finding the detection ingest normalises (engine/gcp_cdr), and the resource block
+#: of its Pub/Sub envelope (the envelope itself is a Pub/Sub message, not a REST schema;
+#: its two keys are allowlisted where the normaliser's reads are checked).
+#: (api, version) -> the root schemas it must hold.
+EXTRA_DOCUMENTS: Dict[Tuple[str, str], Tuple[str, ...]] = {
+    ("securitycenter", "v1"): ("Finding", "Resource"),
+}
+
 #: The IAM_POLICY content type is a google.iam.v1.Policy; the ORG_POLICY content type is
 #: the legacy google.cloud.orgpolicy.v1.Policy. Both are schemas of Resource Manager v1.
 IAM_POLICY_SCHEMA: Candidate = (*_CRM_V1, "Policy")
@@ -137,6 +146,8 @@ def documents() -> Dict[Tuple[str, str], Tuple[str, ...]]:
             out.setdefault((api, ver), set()).add(schema)
     for api, ver, schema in (IAM_POLICY_SCHEMA, ORG_POLICY_SCHEMA, OS_INVENTORY_SCHEMA):
         out.setdefault((api, ver), set()).add(schema)
+    for (api, ver), roots in EXTRA_DOCUMENTS.items():
+        out.setdefault((api, ver), set()).update(roots)
     return {k: tuple(sorted(v)) for k, v in sorted(out.items())}
 
 

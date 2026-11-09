@@ -430,6 +430,27 @@ Azure China and Alibaba China come only on customer demand.
     `CloudFunction`, `GkeCluster`, `GcsBucket`, `BigQueryDataset`, `CloudSqlInstance`,
     `GcpSecret` in `cnapp_kinds`, `nodes.ts`, `explorer.ts` and the console parity list. New
     family `wif_providers` (`iam.googleapis.com/WorkloadIdentityPoolProvider`).
+- **Phase 2, GCP slice 5 (Security Command Center detections, the first bought signal):** done.
+  `engine/gcp_cdr.py` and the `/scopes/{uid}/detections|incidents` routes.
+  - **PUSH-only, no SDK.** The operator exports Security Command Center findings to Pub/Sub
+    (the standard continuous export) and posts them as bare `Finding` objects or
+    `NotificationMessage` envelopes with `source="scc"`. Nothing here calls Google;
+    `cnapp_signals.SOURCES["scc"] = "gcp"`.
+  - **The join is the id.** A finding's `resourceName` is a Cloud Asset Inventory full name,
+    which is how the GCP graph keys its nodes; a service account resource maps to its
+    identity node. A resource the scope's graph does not hold is `unmapped`, never folded
+    onto another scope's node and never dropped. ACTIVE and unmuted findings only.
+  - **Escalation with the GCP vocabulary.** `compute_verdicts` folds `THREAT_ON` (the AWS
+    plane's edge, never a hop) and re-runs `cnapp_correlate` over every project admin and
+    classified store; the verdict rows are shaped as `aws_cdr`'s, so the detection store,
+    the incident routes and the console read them unchanged. `PlatformService._detection_verdicts`
+    picks the engine by the scope's provider (`cnapp_ref.provider_of_scope`).
+  - **A source belongs to a cloud.** `ingest_detection` refuses GuardDuty on a GCP scope and
+    SCC on an AWS account with a 400 rather than storing unmapped noise.
+  - **The normaliser's reads are checked against the vendored `securitycenter.v1` document**
+    (`_gcp_discovery.EXTRA_DOCUMENTS`), the same oracle the inventory checks answer to.
+  - Not done: Artifact Analysis (no CAI type; an SDK read later) and a pull of SCC findings
+    (needs `google-cloud-securitycenter`, a D15 amendment that is the owner's call).
 - **Next:** see the roadmap's Phase 1 and Phase 2 tables.
 - **Decision #4 (D16):** one hub serves commercial, US Gov and China tenants. Sovereignty is per
   connection, so never build a client, cache a token or read an SDK default in a way that assumes the
@@ -1492,7 +1513,7 @@ python -m engine.aws_live_scanner [--region REGION] [--json FILE] [--html FILE] 
 
 ```bash
 pip install -r requirements-dev.txt              # boto3 is required even offline; use a venv
-python -m pytest tests/ -q -p no:randomly        # 12,444 tests (11 skip, 1 xfail), no AWS credentials needed
+python -m pytest tests/ -q -p no:randomly        # 12,458 tests (11 skip, 1 xfail), no AWS credentials needed
 
 python tests/test_suite_ratchet.py --update      # after ADDING test functions: raise the floors
 python tests/test_aws_golden_parity.py --update  # after an INTENDED AWS output change only
