@@ -1,0 +1,468 @@
+{
+  "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+  "provider": "azure",
+  "scanned": true,
+  "account": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+  "region": "public",
+  "posture_score": 0.0,
+  "posture_grade": "F",
+  "summary": {
+    "PASS": 97,
+    "FAIL": 1071,
+    "WARN": 587,
+    "INFO": 30
+  },
+  "severity_counts": {
+    "CRITICAL": 8,
+    "HIGH": 7,
+    "MEDIUM": 24,
+    "LOW": 49
+  },
+  "compliance_scorecard": {
+    "CIS": {
+      "controls_total": 65,
+      "controls_passed": 65,
+      "controls_failed": 0,
+      "pass_rate": 100.0,
+      "failed_controls": []
+    },
+    "PCI-DSS": {
+      "controls_total": 68,
+      "controls_passed": 47,
+      "controls_failed": 21,
+      "pass_rate": 69.1,
+      "failed_controls": [
+        "1.3.1",
+        "10.1",
+        "10.2",
+        "10.4.1",
+        "10.5.3",
+        "11.5",
+        "11.5.2",
+        "12.10.1",
+        "12.5.1",
+        "2.2.1",
+        "4.1",
+        "6.3.3",
+        "6.5.1",
+        "7.1.1",
+        "7.2.1",
+        "7.2.2",
+        "8.2.2",
+        "8.2.4",
+        "8.3.1",
+        "8.3.9",
+        "8.6.3"
+      ]
+    },
+    "HIPAA": {
+      "controls_total": 30,
+      "controls_passed": 20,
+      "controls_failed": 10,
+      "pass_rate": 66.7,
+      "failed_controls": [
+        "164.308(a)(1)(ii)(A)",
+        "164.308(a)(1)(ii)(B)",
+        "164.308(a)(4)",
+        "164.308(a)(5)(ii)(D)",
+        "164.308(a)(7)",
+        "164.312(a)(1)",
+        "164.312(b)",
+        "164.312(c)(1)",
+        "164.312(d)",
+        "164.312(e)(1)"
+      ]
+    },
+    "SOC2": {
+      "controls_total": 18,
+      "controls_passed": 8,
+      "controls_failed": 10,
+      "pass_rate": 44.4,
+      "failed_controls": [
+        "A1.2",
+        "CC6.1",
+        "CC6.2",
+        "CC6.3",
+        "CC6.6",
+        "CC6.7",
+        "CC7.1",
+        "CC7.2",
+        "CC7.3",
+        "CC8.1"
+      ]
+    },
+    "NIST": {
+      "controls_total": 40,
+      "controls_passed": 19,
+      "controls_failed": 21,
+      "pass_rate": 47.5,
+      "failed_controls": [
+        "AC-2",
+        "AC-3",
+        "AC-6",
+        "AC-6(5)",
+        "AU-12",
+        "AU-2",
+        "AU-6",
+        "CM-5",
+        "CM-6",
+        "CM-8",
+        "CP-9",
+        "IA-2",
+        "IA-2(1)",
+        "IA-5(1)",
+        "RA-5",
+        "SC-5",
+        "SC-7",
+        "SC-8",
+        "SC-8(1)",
+        "SI-4",
+        "SI-7"
+      ]
+    }
+  },
+  "graph": {
+    "nodes": 127,
+    "edges": 199,
+    "node_kinds": {
+      "AdminCapability": 36,
+      "AzureBlobContainer": 2,
+      "AzureKeyVault": 2,
+      "AzureManagedIdentity": 34,
+      "AzureNetworkInterface": 23,
+      "AzureStorageAccount": 2,
+      "AzureVM": 23,
+      "EntraServicePrincipal": 3,
+      "EntraUser": 1,
+      "InternetSource": 1
+    },
+    "edge_kinds": {
+      "ATTACHED_TO": 23,
+      "CAN_PRIVESC_TO": 136,
+      "CAN_READ_DATA": 4,
+      "EXPOSED_TO": 13,
+      "HAS_ROLE": 23
+    }
+  },
+  "attack_paths": [
+    {
+      "entry": "internet",
+      "terminal": "/subscriptions/00000000-0000-0007-0000-000000000012/resourcegroups/rg/providers/microsoft.storage/storageaccounts/st7039/blobservices/default/containers/data-7x39",
+      "terminal_kind": "data",
+      "nodes": [
+        "internet",
+        "/subscriptions/00000000-0000-0007-0000-000000000012/resourcegroups/rg/providers/microsoft.storage/storageaccounts/st7039/blobservices/default/containers/data-7x39"
+      ],
+      "edges": [
+        [
+          "internet",
+          "/subscriptions/00000000-0000-0007-0000-000000000012/resourcegroups/rg/providers/microsoft.storage/storageaccounts/st7039/blobservices/default/containers/data-7x39",
+          "EXPOSED_TO"
+        ]
+      ],
+      "score": 100,
+      "severity": "CRITICAL",
+      "conditioned": false,
+      "vuln_pivot": false,
+      "kev": false,
+      "active_threat": false,
+      "direct_public_crown": true,
+      "hard_floor_applied": false,
+      "factors": {
+        "exposure": 1.0,
+        "exploitability": 1.0,
+        "privilege": 0.6,
+        "impact": 1.0,
+        "reach": 1.0,
+        "boost": 1.0
+      },
+      "driving_findings": [
+        "EXTACCESS-01",
+        "ATTACK-02"
+      ],
+      "rationale": "score 100 = exposure 1.00 x exploit 1.00 x impact 1.00 x reach 1.00 x boost 1.00"
+    },
+    {
+      "entry": "internet",
+      "terminal": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000003",
+      "terminal_kind": "admin",
+      "nodes": [
+        "internet",
+        "/subscriptions/00000000-0000-0007-0000-000000000003/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x4",
+        "/subscriptions/00000000-0000-0007-0000-000000000003/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x4",
+        "ow:azure:principal:pid-7x4",
+        "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000003"
+      ],
+      "edges": [
+        [
+          "internet",
+          "/subscriptions/00000000-0000-0007-0000-000000000003/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x4",
+          "EXPOSED_TO"
+        ],
+        [
+          "/subscriptions/00000000-0000-0007-0000-000000000003/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x4",
+          "/subscriptions/00000000-0000-0007-0000-000000000003/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x4",
+          "ATTACHED_TO"
+        ],
+        [
+          "/subscriptions/00000000-0000-0007-0000-000000000003/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x4",
+          "ow:azure:principal:pid-7x4",
+          "HAS_ROLE"
+        ],
+        [
+          "ow:azure:principal:pid-7x4",
+          "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000003",
+          "CAN_PRIVESC_TO"
+        ]
+      ],
+      "score": 80,
+      "severity": "CRITICAL",
+      "conditioned": false,
+      "vuln_pivot": false,
+      "kev": false,
+      "active_threat": false,
+      "direct_public_crown": false,
+      "hard_floor_applied": false,
+      "factors": {
+        "exposure": 0.9,
+        "exploitability": 1.0,
+        "privilege": 1.0,
+        "impact": 0.85,
+        "reach": 0.665,
+        "boost": 1.0
+      },
+      "driving_findings": [
+        "ATTACK-01"
+      ],
+      "rationale": "score 80 = exposure 0.90 x exploit 1.00 x impact 1.00 x reach 0.66 x boost 1.00"
+    },
+    {
+      "entry": "internet",
+      "terminal": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000020",
+      "terminal_kind": "admin",
+      "nodes": [
+        "internet",
+        "/subscriptions/00000000-0000-0007-0000-000000000020/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x70",
+        "/subscriptions/00000000-0000-0007-0000-000000000020/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x70",
+        "ow:azure:principal:pid-7x70",
+        "/subscriptions/00000000-0000-0007-0000-000000000020/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x71",
+        "ow:azure:principal:pid-7x71",
+        "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000020"
+      ],
+      "edges": [
+        [
+          "internet",
+          "/subscriptions/00000000-0000-0007-0000-000000000020/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x70",
+          "EXPOSED_TO"
+        ],
+        [
+          "/subscriptions/00000000-0000-0007-0000-000000000020/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x70",
+          "/subscriptions/00000000-0000-0007-0000-000000000020/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x70",
+          "ATTACHED_TO"
+        ],
+        [
+          "/subscriptions/00000000-0000-0007-0000-000000000020/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x70",
+          "ow:azure:principal:pid-7x70",
+          "HAS_ROLE"
+        ],
+        [
+          "ow:azure:principal:pid-7x70",
+          "/subscriptions/00000000-0000-0007-0000-000000000020/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x71",
+          "CAN_PRIVESC_TO"
+        ],
+        [
+          "/subscriptions/00000000-0000-0007-0000-000000000020/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x71",
+          "ow:azure:principal:pid-7x71",
+          "HAS_ROLE"
+        ],
+        [
+          "ow:azure:principal:pid-7x71",
+          "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000020",
+          "CAN_PRIVESC_TO"
+        ]
+      ],
+      "score": 80,
+      "severity": "CRITICAL",
+      "conditioned": false,
+      "vuln_pivot": false,
+      "kev": false,
+      "active_threat": false,
+      "direct_public_crown": false,
+      "hard_floor_applied": false,
+      "factors": {
+        "exposure": 0.9,
+        "exploitability": 1.0,
+        "privilege": 1.0,
+        "impact": 0.85,
+        "reach": 0.4655,
+        "boost": 1.0
+      },
+      "driving_findings": [
+        "ATTACK-01"
+      ],
+      "rationale": "score 80 = exposure 0.90 x exploit 1.00 x impact 1.00 x reach 0.47 x boost 1.00"
+    }
+  ],
+  "attack_paths_total": 3,
+  "attack_paths_truncated": false,
+  "choke_points": [
+    {
+      "node_id": "ow:azure:principal:pid-7x71",
+      "node_kind": "AzureManagedIdentity",
+      "label": "ow:azure:principal:pid-7x71",
+      "paths_severed": 1,
+      "total_paths": 3,
+      "weighted_score": 80.0,
+      "targets_fully_blocked": [
+        "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000020"
+      ],
+      "is_true_choke": true,
+      "remediation_hint": "Remove this managed identity's privileged role assignment, or scope it to what the workload manages (az role assignment delete ...)."
+    },
+    {
+      "node_id": "ow:azure:principal:pid-7x70",
+      "node_kind": "AzureManagedIdentity",
+      "label": "ow:azure:principal:pid-7x70",
+      "paths_severed": 1,
+      "total_paths": 3,
+      "weighted_score": 80.0,
+      "targets_fully_blocked": [
+        "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000020"
+      ],
+      "is_true_choke": true,
+      "remediation_hint": "Remove this managed identity's privileged role assignment, or scope it to what the workload manages (az role assignment delete ...)."
+    },
+    {
+      "node_id": "ow:azure:principal:pid-7x4",
+      "node_kind": "AzureManagedIdentity",
+      "label": "ow:azure:principal:pid-7x4",
+      "paths_severed": 1,
+      "total_paths": 3,
+      "weighted_score": 80.0,
+      "targets_fully_blocked": [
+        "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000003"
+      ],
+      "is_true_choke": true,
+      "remediation_hint": "Remove this managed identity's privileged role assignment, or scope it to what the workload manages (az role assignment delete ...)."
+    },
+    {
+      "node_id": "/subscriptions/00000000-0000-0007-0000-000000000020/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x70",
+      "node_kind": "AzureNetworkInterface",
+      "label": "/subscriptions/00000000-0000-0007-0000-000000000020/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x70",
+      "paths_severed": 1,
+      "total_paths": 3,
+      "weighted_score": 80.0,
+      "targets_fully_blocked": [
+        "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000020"
+      ],
+      "is_true_choke": true,
+      "remediation_hint": "Remove the public IP or restrict the NSG rules that admit the internet (az network nsg rule update ...)."
+    },
+    {
+      "node_id": "/subscriptions/00000000-0000-0007-0000-000000000020/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x71",
+      "node_kind": "AzureVM",
+      "label": "/subscriptions/00000000-0000-0007-0000-000000000020/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x71",
+      "paths_severed": 1,
+      "total_paths": 3,
+      "weighted_score": 80.0,
+      "targets_fully_blocked": [
+        "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000020"
+      ],
+      "is_true_choke": true,
+      "remediation_hint": "Patch or isolate this VM, or remove its managed identity's privileged role assignment (az role assignment delete ...)."
+    },
+    {
+      "node_id": "/subscriptions/00000000-0000-0007-0000-000000000020/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x70",
+      "node_kind": "AzureVM",
+      "label": "/subscriptions/00000000-0000-0007-0000-000000000020/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x70",
+      "paths_severed": 1,
+      "total_paths": 3,
+      "weighted_score": 80.0,
+      "targets_fully_blocked": [
+        "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000020"
+      ],
+      "is_true_choke": true,
+      "remediation_hint": "Patch or isolate this VM, or remove its managed identity's privileged role assignment (az role assignment delete ...)."
+    },
+    {
+      "node_id": "/subscriptions/00000000-0000-0007-0000-000000000003/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x4",
+      "node_kind": "AzureNetworkInterface",
+      "label": "/subscriptions/00000000-0000-0007-0000-000000000003/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x4",
+      "paths_severed": 1,
+      "total_paths": 3,
+      "weighted_score": 80.0,
+      "targets_fully_blocked": [
+        "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000003"
+      ],
+      "is_true_choke": true,
+      "remediation_hint": "Remove the public IP or restrict the NSG rules that admit the internet (az network nsg rule update ...)."
+    },
+    {
+      "node_id": "/subscriptions/00000000-0000-0007-0000-000000000003/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x4",
+      "node_kind": "AzureVM",
+      "label": "/subscriptions/00000000-0000-0007-0000-000000000003/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x4",
+      "paths_severed": 1,
+      "total_paths": 3,
+      "weighted_score": 80.0,
+      "targets_fully_blocked": [
+        "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000003"
+      ],
+      "is_true_choke": true,
+      "remediation_hint": "Patch or isolate this VM, or remove its managed identity's privileged role assignment (az role assignment delete ...)."
+    }
+  ],
+  "choke_points_total": 8,
+  "choke_points_truncated": false,
+  "coverage": {
+    "complete": true,
+    "scanned_regions": [],
+    "unscanned_regions": [],
+    "not_evaluated": {},
+    "missing_actions": [],
+    "enumerated": [
+      "acr",
+      "activity_alerts",
+      "ai_account",
+      "aks",
+      "app_gateway",
+      "app_insights",
+      "bastion",
+      "databricks",
+      "directory:app_federated_credentials",
+      "directory:applications",
+      "directory:authorization_policy",
+      "directory:conditional_access",
+      "directory:graph_grants",
+      "directory:graph_sp",
+      "directory:owners",
+      "directory:registration",
+      "directory:role_assignments",
+      "directory:security_defaults",
+      "directory:service_principals",
+      "easm",
+      "flow_logs",
+      "iot_hub",
+      "iot_security",
+      "keyvault",
+      "load_balancer",
+      "managed_identity",
+      "network_watcher",
+      "nic",
+      "nsg",
+      "policy_assignments",
+      "public_ip",
+      "role_assignments",
+      "role_definitions",
+      "security_admin",
+      "storage",
+      "update_assessments",
+      "vm",
+      "vnet",
+      "vpn_gateway",
+      "waf_policy",
+      "webapp"
+    ],
+    "not_enumerable": {}
+  },
+  "permission_ledger": null
+}

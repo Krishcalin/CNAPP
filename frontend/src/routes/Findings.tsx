@@ -12,6 +12,8 @@ import { Link } from 'react-router'
 import { pathLinks } from '../lib/deeplink'
 import type { PathLink } from '../lib/deeplink'
 import type { FindingCatalogEntry, OrgOverview, AccountSummary } from '../api/types'
+import { isAwsScope, scopeCaption } from '../lib/scopes'
+import { NotScanned } from '../components/NotScanned'
 
 type Source = 'all' | 'misconfig' | 'vuln' | 'data' | 'code'
 
@@ -106,15 +108,23 @@ export function FindingRow({ e, onPath, onOpen, dataTour }: { e: FindingCatalogE
 export function Findings() {
   const { scope } = useScope()
   const isOrg = scope === 'org'
-  const { data, loading, error } = useFetch<FindingCatalogEntry[]>(
-    () => (isOrg ? api.orgFindings() : api.findings(scope)), [scope])
+  const aws = isOrg || isAwsScope(scope)
+  // A non-AWS scope's catalog arrives with `scanned` (console v1): a scope no scan has
+  // reached is shown as one, never as a scope with no findings.
+  const catalog = useFetch<{ rows: FindingCatalogEntry[]; scanned: boolean }>(
+    () => (isOrg ? api.orgFindings().then((rows) => ({ rows, scanned: true }))
+      : aws ? api.findings(scope).then((rows) => ({ rows, scanned: true }))
+      : api.scopeCatalog(scope).then((c) => ({ rows: c.findings, scanned: c.scanned }))), [scope])
+  const data = catalog.data?.rows ?? null
+  const { loading, error } = catalog
   // check_id -> the highest-ranked path it drives, plus how many it drives in all.
   // Paths arrive ranked, so the FIRST path to claim a check is the one worth
   // opening; later ones only increment the count. Keeping the count is what lets
   // the marker avoid implying the linked path is the only one.
   const paths = useFetch<Record<string, PathLink>>(
     () => (isOrg ? api.orgOverview().then((o: OrgOverview) => o.top_attack_paths)
-      : api.accountSummary(scope).then((s: AccountSummary) => s.attack_paths))
+      : aws ? api.accountSummary(scope).then((s: AccountSummary) => s.attack_paths)
+      : api.scopePaths(scope).then((p) => p.attack_paths))
       .then(pathLinks), [scope])
 
   const [tab, setTab] = useState<Source>('all')
@@ -133,6 +143,9 @@ export function Findings() {
   if (loading) return <Loader />
   if (error) return <ErrorNote msg={error} />
   if (!data) return null
+  if (catalog.data && !catalog.data.scanned) {
+    return <div className="p-6 md:p-8 max-w-[1440px] mx-auto"><NotScanned uid={scope} what="findings" /></div>
+  }
 
   // resolve from the FULL catalog, not the filtered rows, so a deep link opens a
   // finding even when the active tab/severity/on-path filters would hide it.
@@ -175,7 +188,7 @@ export function Findings() {
         <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2">
           <CircleAlert size={22} className="text-accent" /> Findings
         </h1>
-        <p className="text-ink2 text-sm mt-1">{isOrg ? 'Organization' : `Account ${scope}`} · {filtered.length} of {data.length} findings</p>
+        <p className="text-ink2 text-sm mt-1">{scopeCaption(scope)} · {filtered.length} of {data.length} findings</p>
       </div>
 
       {/* source sub-tabs */}

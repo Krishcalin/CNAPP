@@ -13,7 +13,9 @@ import { sevColor } from '../lib/format'
 import { shortLabel } from '../lib/nodes'
 import { useDeepLinkPanel, pathId, matchPath } from '../lib/deeplink'
 import { capNote } from '../lib/cap'
-import type { OrgOverview, AccountSummary, AttackPath, ChokePoint, GraphFull, FindingCatalogEntry, OrgAttackPaths } from '../api/types'
+import type { OrgOverview, AccountSummary, AttackPath, ChokePoint, GraphFull, FindingCatalogEntry, OrgAttackPaths, ScopeSummary } from '../api/types'
+import { isAwsScope, scopeCaption } from '../lib/scopes'
+import { NotScanned } from '../components/NotScanned'
 
 // ── filter pill ───────────────────────────────────────────────────────────────
 function Toggle({ active, onClick, children, tone }: { active: boolean; onClick: () => void; children: ReactNode; tone?: string }) {
@@ -192,9 +194,10 @@ function CanvasHost({ path, account, onClose, onFocusNode }: {
   const { data } = useFetch<{ graph: GraphFull | null; catalog: FindingCatalogEntry[] | null }>(
     async () => {
       if (!account) return { graph: null, catalog: null }
+      // an account's graph and catalog, or any other scope's (console v1)
       const [graph, catalog] = await Promise.all([
-        api.graph(account).catch(() => null),
-        api.findings(account).catch(() => null),
+        (isAwsScope(account) ? api.graph(account) : api.scopeGraph(account).then((g) => g.graph)).catch(() => null),
+        (isAwsScope(account) ? api.findings(account) : api.scopeCatalog(account).then((c) => c.findings)).catch(() => null),
       ])
       return { graph, catalog }
     }, [account])
@@ -214,8 +217,8 @@ function CanvasHost({ path, account, onClose, onFocusNode }: {
 export function AttackPaths() {
   const { scope } = useScope()
   const isOrg = scope === 'org'
-  const { data, loading, error } = useFetch<OrgOverview | AccountSummary>(
-    () => (isOrg ? api.orgOverview() : api.accountSummary(scope)), [scope])
+  const { data, loading, error } = useFetch<OrgOverview | AccountSummary | ScopeSummary>(
+    () => (isOrg ? api.orgOverview() : isAwsScope(scope) ? api.accountSummary(scope) : api.scopeSummary(scope)), [scope])
   // Cross-account paths are an org-only picture (a path that spans accounts). Fetched
   // separately so the account-scoped view is unaffected; failure degrades to nothing.
   const xacct = useFetch<OrgAttackPaths | null>(
@@ -231,11 +234,16 @@ export function AttackPaths() {
   const [openId, setOpenId] = useDeepLinkPanel('path')
   // the blast-radius drill is a transient interaction (a node click), so it lives in local
   // state rather than the URL — {account, node} identifies the graph node to explode.
+  // Blast radius is an account route (/accounts/{id}/graph/blast-radius); a node of any
+  // other scope has none yet, so its click does nothing rather than ask for a 404.
   const [blast, setBlast] = useState<{ account: string; node: string } | null>(null)
 
   if (loading) return <Loader />
   if (error) return <ErrorNote msg={error} />
   if (!data) return null
+  if (!isOrg && !isAwsScope(scope) && !(data as ScopeSummary).scanned) {
+    return <div className="p-6 md:p-8 max-w-[1440px] mx-auto"><NotScanned uid={scope} what="attack paths" /></div>
+  }
 
   const paths: AttackPath[] = isOrg ? (data as OrgOverview).top_attack_paths : (data as AccountSummary).attack_paths
   const chokes: ChokePoint[] = isOrg ? (data as OrgOverview).top_choke_points : (data as AccountSummary).choke_points
@@ -262,7 +270,7 @@ export function AttackPaths() {
           <Waypoints size={22} className="text-accent" /> Attack Paths
         </h1>
         <p className="text-ink2 text-sm mt-1">
-          {isOrg ? 'Organization' : `Account ${scope}`} · {filtered.length} of {paths.length} ranked toxic-combination path{paths.length === 1 ? '' : 's'} · {nCrit} critical
+          {scopeCaption(scope)} · {filtered.length} of {paths.length} ranked toxic-combination path{paths.length === 1 ? '' : 's'} · {nCrit} critical
         </p>
       </div>
 
@@ -347,7 +355,7 @@ export function AttackPaths() {
           onFocusNode={
             // resolve the account for the per-account blast-radius query: an org path
             // carries its own account; in account scope it's the current scope.
-            (() => { const acct = open.account ?? (isOrg ? null : scope); return acct ? (node: string) => setBlast({ account: acct, node }) : undefined })()
+            (() => { const acct = open.account ?? (isOrg ? null : scope); return acct && isAwsScope(acct) ? (node: string) => setBlast({ account: acct, node }) : undefined })()
           }
         />
       )}
@@ -358,7 +366,7 @@ export function AttackPaths() {
           onClose={() => setCanvas(null)}
           onFocusNode={(() => {
             const acct = canvas.account ?? (isOrg ? null : scope)
-            return acct ? (node: string) => setBlast({ account: acct, node }) : undefined
+            return acct && isAwsScope(acct) ? (node: string) => setBlast({ account: acct, node }) : undefined
           })()}
         />
       )}

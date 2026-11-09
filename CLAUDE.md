@@ -268,6 +268,18 @@ Azure China and Alibaba China come only on customer demand.
     - **Settings Resource Graph does not index are read through `engine/azure_arm.READS`.** It is the allowlist `providers/azure_client.ArmReadSource` enforces. To add one: declare the read (suffix, an api-version read from azure-rest-api-specs, the `.../read` action), script it in `tests/_fake_azure.FakeArm`, and name it in the check's `needs`. A read that never ran is a gap, never an empty answer.
     - The User Access Administrator id was wrong (`...4fb4-a5c3-7773c4a72abd`) in the access graph and two fixtures; it is Microsoft's `18d7d88d-d35e-4fb5-a5c3-7773c20a72d9` now.
     - An adversarial review's 9 defects and 6 smaller ones are fixed and pinned at the end of `tests/test_azure_cis.py`. NSG rules are judged per address family; an alert narrowed by any other condition does not count.
+  - **Platform slice 2, console v1:** done, on branch `feat/phase1-console-v1`. The console shows every
+    cloud's scopes.
+    - `GET /scopes/{uid}/summary|catalog|paths|graph` and `GET /org/clouds` (`PlatformService.scope_summary`,
+      `scope_catalog`, `scope_paths`, `scope_graph`, `clouds`). A scope no scan has reached answers
+      `scanned: false`: never a 404, never an empty estate. An unscanned cloud's posture is None, never 100.
+    - `frontend/src/lib/scopes.ts` is `cnapp_ref`'s scope grammar; `tests/test_console_scopes.py` pins the
+      two together. Overview, Findings, Attack Paths and Inventory read a non-AWS scope; every other screen
+      shows `ScopeGate`'s notice under one. **To make a screen scope-aware:** branch on `isAwsScope(scope)`,
+      read the scope view, render `NotScanned` when `scanned` is false, then add its route to
+      `SCOPE_AWARE_ROUTES`. Never add a route there first.
+    - Sample fixtures for the Azure tenant and the cluster: `python scripts/gen_scope_samples.py`
+      (`--check` runs as a test). They are the hub's own answers over the GA gate's estate.
 - **Next:** see the roadmap's Phase 1 table.
 - **Decision #4 (D16):** one hub serves commercial, US Gov and China tenants. Sovereignty is per
   connection, so never build a client, cache a token or read an SDK default in a way that assumes the

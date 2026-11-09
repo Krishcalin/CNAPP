@@ -634,6 +634,12 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
     def org_overview(scope: Scope = Depends(require("auditor"))):
         return service.org_overview(workspace_id=scope.workspace_id)
 
+    @app.get("/org/clouds")
+    def org_clouds(scope: Scope = Depends(require("auditor"))):
+        """Posture by cloud for the caller's workspace: every provider with scopes, how
+        many a scan covers, and the posture of the covered ones."""
+        return service.clouds(workspace_id=scope.workspace_id)
+
     @app.get("/org/findings")
     def org_findings(scope: Scope = Depends(require("auditor"))):
         return service.org_findings(workspace_id=scope.workspace_id)
@@ -958,6 +964,25 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
     @app.get("/scopes/{scope_uid}/findings", dependencies=[Depends(scope_gate("auditor"))])
     def scope_findings(scope_uid: str):
         return service.scope_findings(scope_uid)
+
+    # The console's view of any scope (console v1), behind scope_gate like the route
+    # above. Each answers 200 with ``scanned: false`` for a scope no scan has reached:
+    # "never looked" is a state the screen shows, not a 404 and not an empty estate.
+    @app.get("/scopes/{scope_uid}/summary", dependencies=[Depends(scope_gate("auditor"))])
+    def scope_summary(scope_uid: str):
+        return service.scope_summary(scope_uid)
+
+    @app.get("/scopes/{scope_uid}/catalog", dependencies=[Depends(scope_gate("auditor"))])
+    def scope_catalog(scope_uid: str):
+        return service.scope_catalog(scope_uid)
+
+    @app.get("/scopes/{scope_uid}/paths", dependencies=[Depends(scope_gate("auditor"))])
+    def scope_paths(scope_uid: str):
+        return service.scope_paths(scope_uid)
+
+    @app.get("/scopes/{scope_uid}/graph", dependencies=[Depends(scope_gate("auditor"))])
+    def scope_graph(scope_uid: str):
+        return service.scope_graph(scope_uid)
 
     @app.post("/scopes/{scope_uid}/scans", status_code=202)
     def scan_scope(scope_uid: str, scope: Scope = Depends(scope_gate("admin"))):
