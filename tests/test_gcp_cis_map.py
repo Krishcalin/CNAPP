@@ -78,8 +78,12 @@ def test_every_owned_recommendation_names_a_registered_gcp_check_that_cites_it()
 
 def test_every_owning_check_can_fail_in_the_exposed_estate():
     import _fake_gcp as F
-    from engine import gcp_inventory as I
+    import _fake_gcp_ext_reads as XR
+    from engine import gcp_inventory as I, gcp_reads
     snap = I.collect(F.FakeAssets(F.exposed_estate()), F.ORG_SCOPE, clock=lambda: F.COLLECTED_AT)
+    # the owning checks of 1.1.2, 1.3 and 2.16 decide from the declared reads beyond CAI,
+    # answered here by the scripted fake the plugin harness scans with
+    gcp_reads.collect_all(XR.exposed_reads(), snap, workspace=XR.exposed_reads(), customer=XR.CUSTOMER)
     failing = {r.check_id for r in gcp_checks.evaluate(snap).results if r.status == "FAIL"}
     never = sorted(c for c in M.homes() if c not in failing)
     assert never == [], f"owning checks that never FAIL on the exposed estate: {never}"

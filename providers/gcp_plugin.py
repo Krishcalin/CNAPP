@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping, Optional
 
-from engine import gcp_checks, gcp_inventory, gcp_osvuln
+from engine import gcp_checks, gcp_inventory, gcp_osvuln, gcp_reads
 from engine.cnapp_provider import IdentityMismatch, ScanRequest
 
 
@@ -20,12 +20,19 @@ class GcpSession:
     scope_uid: str
     assets: gcp_inventory.AssetSource
     service_account_email: str = ""
+    #: The declared API reads beyond CAI (engine/gcp_reads): None leaves them unrun, and
+    #: their checks say so rather than pass.
+    reads: Optional[Any] = None
+    #: The Workspace directory read, only when the connection opted in (a customer id and
+    #: an admin subject in its trust binding, on a service-account key credential).
+    workspace: Optional[Any] = None
+    workspace_customer: str = ""
 
 
 def open_session(connection: Mapping[str, Any], secret_reader: Callable[[str], str], *,
                  assertion: Optional[Callable[[], str]] = None, bucket=None,
                  credential=None, scope_uid: Optional[str] = None,
-                 assets=None) -> GcpSession:
+                 assets=None, reads=None, workspace=None) -> GcpSession:
     """A session for a stored GCP connection (a ``cloud_connections`` row with its
     ``credential_ref`` and ``trust_binding``). The secret is resolved here, used to build
     the credential, and never kept on the session.
@@ -51,15 +58,27 @@ def open_session(connection: Mapping[str, Any], secret_reader: Callable[[str], s
     scope_uid = scope_uid or connection["root_scope_uid"]
     if assets is None:
         assets = gcp_client.AssetSource(cred, env, bucket=bucket)
+    if reads is None:
+        reads = gcp_client.ApiReadSource(cred, env, bucket=bucket)
+    # The Workspace directory is read only where the connection opted in: a customer id and
+    # the admin subject the scanner account may impersonate (domain-wide delegation), on a
+    # key credential. Anything less leaves the read unrun and its checks saying so.
+    customer = str(trust.get("workspace_customer_id") or "")
+    subject = str(trust.get("workspace_admin_subject") or "")
+    if workspace is None and customer and subject and method == "service_account_key":
+        workspace = gcp_client.workspace_source(cred, env, subject, bucket=bucket)
     return GcpSession(environment=env, scope_uid=scope_uid, assets=assets,
-                      service_account_email=expected)
+                      service_account_email=expected, reads=reads, workspace=workspace,
+                      workspace_customer=customer if workspace is not None else "")
 
 
 class GcpProvider:
     name = "gcp"
     #: The engine/cnapp_endpoints roles this plugin calls, which NETWORK.md reports as
-    #: "Called today": STS and IAM Credentials for tokens, Cloud Asset Inventory for reads.
-    endpoint_roles = ("token", "inventory")
+    #: "Called today": STS and IAM Credentials for tokens; Cloud Asset Inventory, Organization
+    #: Policy and Access Approval for reads; the Workspace directory only where a connection
+    #: opted in.
+    endpoint_roles = ("token", "inventory", "directory")
 
     def open_session(self, connection, secret_reader, **kwargs) -> GcpSession:
         return open_session(connection, secret_reader, **kwargs)
@@ -98,6 +117,10 @@ class GcpProvider:
 
     def scan(self, session: GcpSession, request: ScanRequest) -> gcp_checks.GcpScan:
         snap = gcp_inventory.collect(session.assets, request.scope_uid)
+        # The declared reads beyond CAI (the effective organization policy, Access Approval,
+        # the opted-in Workspace directory), recorded on the snapshot for the checks.
+        gcp_reads.collect_all(session.reads, snap, workspace=session.workspace,
+                              customer=session.workspace_customer)
         # The hub's vulnerability bundle (OSV / EPSS / KEV), indexed once per scan, for the
         # own OS-inventory match and the known-exploited verdict (engine/gcp_osvuln).
         feed = gcp_osvuln.feed_from_bundle(request.vuln_bundle)

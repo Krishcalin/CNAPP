@@ -1,0 +1,164 @@
+"""Fixture rows and scripted reads for the governance slice (engine/gcp_reads,
+engine/gcp_checks_governance): VPC Service Controls perimeters as inventory rows, and the
+declared API reads (the effective organization policy, Access Approval settings, the
+Workspace directory) answered by ``FakeReads``.
+
+``HARDENED``: one enforced perimeter around the production project restricting BigQuery
+and Secret Manager (not storage, so the base estate's public-bucket findings stand), an
+access policy, and reads that answer "enforced", "enrolled", "every user on 2-step".
+``EXPOSED``: a dry-run-only perimeter around the other project, a classified dataset inside
+the production perimeter (the PASS of GCP-VPCSC-01), reads that answer "not enrolled" for
+the other project, a user without 2-step verification, and a super administrator who also
+holds owner on the organization (the base estate binds user:someone@gmail.com).
+"""
+from __future__ import annotations
+
+import copy
+import os
+import sys
+from typing import Dict, Iterable, List, Mapping, Optional
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import _fake_gcp as F                                                    # noqa: E402
+from engine import gcp_reads                                             # noqa: E402
+from engine.cnapp_collect import ReadDenied, ReadThrottled, ReadUnavailable   # noqa: E402
+
+POLICY = "accessPolicies/123456"
+PROD_PERIMETER = f"{POLICY}/servicePerimeters/prod"
+DEV_PERIMETER = f"{POLICY}/servicePerimeters/dev-dry-run"
+CUSTOMER = "C01abcdef"
+CLASSIFIED = {"data_classification": "confidential"}
+
+
+# ── inventory rows ───────────────────────────────────────────────────────────────────
+def access_policy() -> dict:
+    return F.asset("accesscontextmanager.googleapis.com/AccessPolicy",
+                   f"//accesscontextmanager.googleapis.com/{POLICY}",
+                   {"name": POLICY, "parent": f"organizations/{F.ORG}", "title": "acme", "etag": "e1"},
+                   project="", location="global")
+
+
+def perimeter(name: str, projects: Iterable[str], services: Iterable[str], *, enforced: bool = True) -> dict:
+    cfg = {"resources": [f"projects/{p}" for p in projects], "restrictedServices": list(services),
+           "vpcAccessibleServices": {"enableRestriction": True, "allowedServices": ["RESTRICTED-SERVICES"]}}
+    data = {"name": name, "title": name.rsplit("/", 1)[-1], "perimeterType": "PERIMETER_TYPE_REGULAR",
+            "etag": "e2"}
+    if enforced:
+        data["status"] = cfg
+    else:
+        data["spec"] = cfg
+        data["useExplicitDryRunSpec"] = True
+    return F.asset("accesscontextmanager.googleapis.com/ServicePerimeter",
+                   f"//accesscontextmanager.googleapis.com/{name}", data, project="", location="global")
+
+
+def classified_dataset(name: str) -> dict:
+    a = F.bq_dataset(name)
+    a["resource"]["data"]["labels"] = dict(CLASSIFIED)
+    return a
+
+
+# ── read answers ─────────────────────────────────────────────────────────────────────
+def effective_policy(constraint: str, *, enforce: Optional[bool] = None, allow_all: bool = False,
+                     deny_all: bool = False, allowed: Iterable[str] = (), condition: str = "",
+                     project: str = F.PROJECT) -> dict:
+    rule: Dict[str, object] = {}
+    if enforce is not None:
+        rule["enforce"] = enforce
+    if allow_all:
+        rule["allowAll"] = True
+    if deny_all:
+        rule["denyAll"] = True
+    if allowed:
+        rule["values"] = {"allowedValues": list(allowed)}
+    if condition:
+        rule["condition"] = {"expression": condition}
+    return {"name": f"projects/{project}/policies/{constraint}", "etag": "e3",
+            "spec": {"etag": "e4", "rules": [rule] if rule else [], "updateTime": "2026-01-01T00:00:00Z"}}
+
+
+def approval_settings(project: str, *, enrolled: bool = True, inherited: bool = False) -> dict:
+    s = {"name": f"projects/{project}/accessApprovalSettings",
+         "notificationEmails": ["security@acme.com"] if enrolled or inherited else [],
+         "enrolledServices": [{"cloudProduct": "all", "enrollmentLevel": "BLOCK_ALL"}] if enrolled else [],
+         "enrolledAncestor": inherited, "ancestorsEnrolledServices": []}
+    return s
+
+
+def user(email: str, *, two_step: bool = True, enforced: bool = True, admin: bool = False,
+         suspended: bool = False, archived: bool = False, ou: str = "/") -> dict:
+    return {"kind": "admin#directory#user", "id": str(abs(hash(email)) % 10**15), "primaryEmail": email,
+            "name": {"fullName": email.split("@")[0]}, "isAdmin": admin, "isDelegatedAdmin": False,
+            "isEnrolledIn2Sv": two_step, "isEnforcedIn2Sv": enforced and two_step,
+            "suspended": suspended, "archived": archived, "customerId": CUSTOMER,
+            "lastLoginTime": "2026-01-01T00:00:00Z", "orgUnitPath": ou}
+
+
+class FakeReads:
+    """``gcp_reads.ReadSource`` over scripted answers: ``{read name: {target key: answer}}``,
+    where an answer is the payload, or an exception class to raise. A target with no script
+    is ``ReadUnavailable`` (never a silent empty answer); ``default`` supplies an answer for
+    any unscripted target of a read."""
+
+    def __init__(self, scripted: Optional[Mapping[str, Mapping[str, object]]] = None, *,
+                 default: Optional[Mapping[str, object]] = None, deny: Iterable[str] = (),
+                 deny_all: bool = False, throttle: Iterable[str] = ()):
+        self.scripted = {k: dict(v) for k, v in (scripted or {}).items()}
+        self.default = dict(default or {})
+        self.deny, self.deny_all, self.throttle = set(deny), deny_all, set(throttle)
+        self.calls: List[str] = []
+
+    def get(self, name: str, **params: str):
+        read = gcp_reads.READS[name]
+        problem = gcp_reads.validate_params(read, params)
+        if problem:
+            raise AssertionError(f"the fake was asked for an undeclared read: {problem}")
+        key = gcp_reads.target_key(name, params)
+        self.calls.append(f"{name}:{key}")
+        if self.deny_all or name in self.deny:
+            raise ReadDenied(read.permission, "scripted")
+        if name in self.throttle:
+            raise ReadThrottled("scripted")
+        answer = self.scripted.get(name, {}).get(key, self.default.get(name, ReadUnavailable))
+        if isinstance(answer, type) and issubclass(answer, Exception):
+            raise answer(read.permission if answer is ReadDenied else "scripted")
+        return copy.deepcopy(answer)
+
+
+def hardened_reads() -> FakeReads:
+    """Every effective policy enforced, every project enrolled, every user on 2-step."""
+    return FakeReads(
+        {"access_approval_settings": {F.PROJECT: approval_settings(F.PROJECT)},
+         "workspace_users": {CUSTOMER: [user("alice@acme.com", admin=True), user("bob@acme.com")]}},
+        default={"effective_org_policy": effective_policy("x", enforce=True)})
+
+
+def exposed_reads() -> FakeReads:
+    """The hardened answers, plus the other project not enrolled, a user without 2-step
+    verification, and a super administrator who is also owner on the organization."""
+    r = hardened_reads()
+    r.scripted["access_approval_settings"][F.DEV] = approval_settings(F.DEV, enrolled=False)
+    r.scripted["workspace_users"][CUSTOMER] += [user("carol@acme.com", two_step=False, ou="/contractors"),
+                                                user("someone@gmail.com", admin=True)]
+    return r
+
+
+def _hardened() -> Dict[str, List[dict]]:
+    return {"access_policies": [access_policy()],
+            "service_perimeters": [perimeter(PROD_PERIMETER, [F.PROJECT],
+                                             ["bigquery.googleapis.com", "secretmanager.googleapis.com"])]}
+
+
+def _exposed() -> Dict[str, List[dict]]:
+    return {"service_perimeters": [perimeter(DEV_PERIMETER, [F.DEV], ["storage.googleapis.com"], enforced=False)],
+            # inside the production perimeter, which restricts BigQuery: GCP-VPCSC-01's PASS
+            "bq_datasets": [classified_dataset("pii-analytics")]}
+
+
+def _per_family(build) -> Dict[str, object]:
+    return {fam: (lambda fam=fam: copy.deepcopy(build()[fam])) for fam in build()}
+
+
+HARDENED = _per_family(_hardened)
+EXPOSED = _per_family(_exposed)

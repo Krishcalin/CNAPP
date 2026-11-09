@@ -451,6 +451,49 @@ Azure China and Alibaba China come only on customer demand.
     (`_gcp_discovery.EXTRA_DOCUMENTS`), the same oracle the inventory checks answer to.
   - Not done: Artifact Analysis (no CAI type; an SDK read later) and a pull of SCC findings
     (needs `google-cloud-securitycenter`, a D15 amendment that is the owner's call).
+- **Phase 2, GCP slice 6 (the reads beyond Cloud Asset Inventory):** done. `engine/gcp_reads.py`,
+  `engine/gcp_checks_governance.py`, `providers/gcp_client.ApiReadSource`. 373 GCP checks;
+  CIS 5.0.0 is 84 by a check (78 covered, 6 narrowed), 8 blocked, 1 process.
+  - **The declaration is the allowlist.** `gcp_reads.READS` names three GETs: the effective
+    organization policy (`orgpolicy.googleapis.com`, `orgpolicy.policy.get`), a project's
+    Access Approval settings (`accessapproval.googleapis.com`, `accessapproval.settings.get`)
+    and the Workspace directory's users (`admin.googleapis.com`, the read-only directory
+    scope). `ApiReadSource` (google-auth's `AuthorizedSession`) sends a read only when its
+    name is declared and every parameter matches its pattern (a project is digits; a
+    constraint is one the organization-policy checks judge; a customer is `my_customer` or
+    a `C…` id), to the host the environment registers for the read's role, never a literal.
+    401/403 → `ReadDenied` naming the permission, 429/5xx → retried then `ReadThrottled`,
+    400/404 → `ReadUnavailable`. **To add a read:** declare it in `READS`, script it in
+    `tests/_fake_gcp_ext_reads.FakeReads`, vendor its schema (`_gcp_discovery.EXTRA_DOCUMENTS`).
+  - **Recorded on the snapshot** (`Snapshot.reads`, `Snapshot.partial`): one row per target,
+    item or gap; a read that answered for nothing is a gap the coverage ledger carries
+    with its permission; a partial read says how many targets it missed. A read that did
+    not run (no source on the session, the live validator today) leaves its checks
+    WARN saying what would make it run.
+  - **The effective organization policy settles "not established".**
+    `gcp_checks_org.verdict_from_set_policies` is the set-policy walk (not named `set_*`:
+    the D11 mutation guard reads that prefix as a write); where it decides nothing the
+    check consults the recorded
+    `getEffectivePolicy` row and judges it through `effective_verdict` (each unconditioned
+    v2 rule becomes a v1 policy; a spec with no rule is the constraint's default; a rule
+    under a condition decides nothing). Only the "not established" targets are read.
+  - **The Workspace directory is opt-in per connection**: `trust_binding.workspace_customer_id`
+    and `workspace_admin_subject` on a service-account key connection (domain-wide
+    delegation; federation cannot delegate and the opt-in is ignored). `GCP-GOV-02` judges
+    2-step verification per organizational unit (CIS 1.3), `GCP-GOV-03` a super administrator
+    who also holds a Cloud administrative role (CIS 1.1.2); `GCP-GOV-01` Access Approval
+    enrollment (CIS 2.16). 1.1.1, 1.4 and 2.2 stay blocked (the directory API does not state
+    them); 2.15 Access Transparency has no API.
+  - **VPC Service Controls** as inventory (`access_policies`, `access_levels`,
+    `service_perimeters`): `GCP-VPCSC-01` a classified store in no enforced perimeter
+    restricting its service, `GCP-VPCSC-02` a dry-run-only perimeter. The graph credits a
+    perimeter as a CONDITION: an outside identity's read of a store inside one is
+    conditioned, a public bucket or dataset inside one is `GCP-PATH-04` WARN (its ingress
+    rules are not read), and a Cloud SQL public address is untouched (a perimeter restricts
+    the API, not a TCP connection to the database).
+  - The CAI-only invariant became: every check reads at least one CAI listing, and any
+    other permission is one `gcp_reads.READS` declares (`tests/test_gcp_checks.py`).
+    `tests/test_gcp_reads.py`, `tests/test_gcp_governance.py`; NETWORK.md regenerated.
 - **Next:** see the roadmap's Phase 1 and Phase 2 tables.
 - **Decision #4 (D16):** one hub serves commercial, US Gov and China tenants. Sovereignty is per
   connection, so never build a client, cache a token or read an SDK default in a way that assumes the
@@ -1513,7 +1556,7 @@ python -m engine.aws_live_scanner [--region REGION] [--json FILE] [--html FILE] 
 
 ```bash
 pip install -r requirements-dev.txt              # boto3 is required even offline; use a venv
-python -m pytest tests/ -q -p no:randomly        # 12,458 tests (11 skip, 1 xfail), no AWS credentials needed
+python -m pytest tests/ -q -p no:randomly        # 12,484 tests (11 skip, 1 xfail), no AWS credentials needed
 
 python tests/test_suite_ratchet.py --update      # after ADDING test functions: raise the floors
 python tests/test_aws_golden_parity.py --update  # after an INTENDED AWS output change only

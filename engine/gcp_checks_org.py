@@ -38,7 +38,7 @@ Each row is reported per project, because that is where the effect lands.
 """
 from __future__ import annotations
 
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Mapping, Optional, Tuple
 
 from engine import gcp_common as G
 from engine.gcp_inventory import AssetRecord, Snapshot
@@ -587,32 +587,115 @@ def _policies_verdict(policies: List[dict], kind: str, constraint: str) -> Optio
     return None
 
 
+def verdict_from_set_policies(project: str, inv, snap: Snapshot, cid: str
+                ) -> Optional[Tuple[bool, str]]:
+    """The verdict the policies SET decide for ``project`` on check ``cid``: (True, node)
+    when the nearest node that says anything enforces, (False, node) when it explicitly
+    does not, None when no visible node decides (the "not established" case, which the
+    effective-policy read of ``engine/gcp_reads`` exists to settle)."""
+    constraint, kind, _what = CONSTRAINTS[cid]
+    # One node may be reported as several records (CAI lists one asset per node, a
+    # replayed snapshot may not), so a node's policies are pooled before judging.
+    nodes = [("project", [r for r in inv.get("org_policies", []) if r.project == project])]
+    # nearest ancestor first, as CAI lists them
+    for anc in snap.ancestors.get(project, []):
+        nodes.append((anc, [r for r in inv.get("_hierarchy", [])
+                            if r.id.endswith("/" + anc) and not r.project]))
+    for where, recs in nodes:
+        policies = [p for r in recs for p in _node_policies(r, constraint)]
+        if not policies:
+            continue
+        v = _policies_verdict(policies, kind, constraint)
+        if v is not None:
+            return v, where
+        # undecidable at this node: keep walking up
+    return None
+
+
+def _how(kind: str) -> str:
+    return ("explicitly enforced (the insecure state)" if kind == "boolean_off" else
+            "explicitly loosened" if kind in ("loosen", "values") else
+            "explicitly not enforced")
+
+
+def _effective_row(snap: Snapshot, project: str, constraint: str) -> Optional[dict]:
+    """The recorded effective-policy read for (project, constraint) (``engine/gcp_reads``
+    records it on ``snap.reads``), or None when the read did not run."""
+    rows = (getattr(snap, "reads", None) or {}).get("effective_org_policy")
+    if rows is None:
+        return None
+    key = f"{project}/{constraint}"
+    return next((r for r in rows if r.get("target") == key), None)
+
+
+def effective_verdict(policy: Mapping, kind: str, constraint: str = "") -> Optional[bool]:
+    """A v2 effective policy (``getEffectivePolicy``) -> the check's verdict, through this
+    module's own v1 rules: each unconditioned rule becomes a v1 policy and
+    ``_policies_verdict`` judges them. A policy whose spec sets no rule is the constraint's
+    default: not enforced for a boolean, allow all for a list. A rule under a condition
+    decides nothing."""
+    spec = policy.get("spec") if isinstance(policy.get("spec"), Mapping) else {}
+    rules = [r for r in (spec.get("rules") or []) if isinstance(r, Mapping)]
+    v1: List[dict] = []
+    for r in rules:
+        if r.get("condition"):
+            continue
+        if "enforce" in r:
+            v1.append({"booleanPolicy": {"enforced": bool(r.get("enforce"))}})
+            continue
+        lp: Dict[str, object] = {}
+        if r.get("allowAll"):
+            lp["allValues"] = "ALLOW"
+        if r.get("denyAll"):
+            lp["allValues"] = "DENY"
+        values = r.get("values") if isinstance(r.get("values"), Mapping) else {}
+        if values.get("allowedValues"):
+            lp["allowedValues"] = [str(v) for v in values["allowedValues"]]
+        if values.get("deniedValues"):
+            lp["deniedValues"] = [str(v) for v in values["deniedValues"]]
+        if lp:
+            v1.append({"listPolicy": lp})
+    if not rules:
+        v1.append({"booleanPolicy": {"enforced": False}} if kind in ("boolean", "boolean_off")
+                  else {"listPolicy": {"allValues": "ALLOW"}})
+    if not v1:
+        return None
+    return _policies_verdict(v1, kind, constraint)
+
+
+_effective_verdict = effective_verdict
+
+
 def _constraint_check(cid: str):
     constraint, kind, what = CONSTRAINTS[cid]
     t = tier(constraint)
 
     def check(project: str, inv, snap: Snapshot) -> List[Tuple[str, str, str]]:
         resource = f"//cloudresourcemanager.googleapis.com/projects/{project}"
-        # One node may be reported as several records (CAI lists one asset per node, a
-        # replayed snapshot may not), so a node's policies are pooled before judging.
-        nodes = [("project", [r for r in inv.get("org_policies", []) if r.project == project])]
-        # nearest ancestor first, as CAI lists them
-        for anc in snap.ancestors.get(project, []):
-            nodes.append((anc, [r for r in inv.get("_hierarchy", [])
-                                if r.id.endswith("/" + anc) and not r.project]))
-        for where, recs in nodes:
-            policies = [p for r in recs for p in _node_policies(r, constraint)]
-            if not policies:
-                continue
-            v = _policies_verdict(policies, kind, constraint)
-            if v is True:
+        decided = verdict_from_set_policies(project, inv, snap, cid)
+        if decided is not None:
+            v, where = decided
+            if v:
                 return [("PASS", resource, f"{constraint} enforced at {where} | project {project}")]
-            if v is False:
-                how = ("explicitly enforced (the insecure state)" if kind == "boolean_off" else
-                       "explicitly loosened" if kind in ("loosen", "values") else
-                       "explicitly not enforced")
-                return [("FAIL", resource, f"{constraint} {how} at {where} | project {project}")]
-            # undecidable at this node: keep walking up
+            return [("FAIL", resource, f"{constraint} {_how(kind)} at {where} | project {project}")]
+        # Nothing set anywhere this scan can see. The effective policy, where it was read
+        # (engine/gcp_reads, orgpolicy.policy.get), is Google's own answer and settles it.
+        row = _effective_row(snap, project, constraint)
+        if row is not None:
+            if "item" in row:
+                v = _effective_verdict(row["item"], kind, constraint)
+                if v is True:
+                    return [("PASS", resource, f"{constraint} enforced by the effective policy "
+                                               f"(getEffectivePolicy) | project {project}")]
+                if v is False:
+                    return [("FAIL", resource, f"{constraint} {_how(kind)} by the effective policy "
+                                               f"(getEffectivePolicy) | project {project}")]
+                return [("WARN", resource, f"{constraint} is set nowhere this scan can see, and the "
+                                           f"effective policy decides it only under a condition "
+                                           f"| project {project}")]
+            return [("WARN", resource, f"{constraint} is set nowhere this scan can see, and the "
+                                       f"effective policy could not be read: {row.get('gap')} "
+                                       f"| project {project}")]
         if t == DEFAULT:
             why = ("Google's managed default restricts it unless an ancestor overrides it, and "
                    "no policy under this name is visible to this scan; the effective policy is "
