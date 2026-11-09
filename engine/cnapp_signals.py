@@ -59,6 +59,7 @@ SOURCES = {
     "cloudtrail": "aws",
     "cloudtrail-ai": "aws",
     "ueba": "aws",                 # baselined from CloudTrail and VPC flow logs
+    "scc": "gcp",                  # Security Command Center findings (engine/gcp_cdr)
     "owned-sensor": SHARED,
     "falco": SHARED,
     "crowdstrike": SHARED,

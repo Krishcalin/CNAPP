@@ -43,6 +43,9 @@ from engine import aws_threatintel
 from engine import aws_ingest
 from engine import aws_cdr
 from engine import aws_cdr_incident
+from engine import cnapp_ref
+from engine import cnapp_signals
+from engine import gcp_cdr
 from engine import aws_dataflow
 from engine import aws_dspm
 from engine import aws_ciem
@@ -2912,6 +2915,7 @@ class PlatformService:
     _CDR_NORMALIZERS = {"guardduty": aws_cdr.normalize_guardduty,
                         "securityhub": aws_cdr.normalize_asff,
                         "cloudtrail": aws_cdr.normalize_cloudtrail_anomaly,
+                        "scc": gcp_cdr.normalize_scc,
                         **aws_edr.NORMALIZERS, **aws_malware.NORMALIZERS,
                         **aws_sensor.NORMALIZERS}
 
@@ -2928,6 +2932,14 @@ class PlatformService:
         norm = self._CDR_NORMALIZERS.get(source)
         if norm is None:
             raise ValueError(f"unknown detection source {source!r}")
+        # A detection source belongs to a cloud (cnapp_signals.SOURCES): GuardDuty findings
+        # posted to a GCP scope, or Security Command Center findings to an AWS account, would
+        # resolve onto nothing and read as unmapped noise rather than as the mistake they are.
+        provider = self._scope_provider(account_id)
+        owner = cnapp_signals.SOURCES.get(source)
+        if owner not in (None, getattr(cnapp_signals, "SHARED", "shared"), provider):
+            raise ValueError(f"detection source {source!r} is a {owner} signal; {account_id} is a "
+                             f"{provider} scope")
         raw = events if isinstance(events, list) else [events]
         detections, notes = [], []
         if source == "cloudtrail":
@@ -2961,10 +2973,8 @@ class PlatformService:
                             seen.add(d.id)
                 except Exception as e:                   # noqa: BLE001 — never fail the batch
                     notes.append(f"runtime rule pack failed: {e}")
-        graph_dict = self.get_graph(account_id)
         # cross-account ARN -> ValueError -> 400 (one account can't fold onto another's node)
-        verdicts, incidents, _ = aws_cdr.compute_detection_verdicts(
-            graph_dict, detections, account=account_id)
+        verdicts, incidents, _ = self._detection_verdicts(account_id, detections)
         with state._be.transaction():
             for v in verdicts.values():
                 state.upsert_cdr_detection(account_id, v, now)
@@ -3010,6 +3020,25 @@ class PlatformService:
                 "anomaly_types": sorted({a.anomaly_type for a in anomalies}),
                 "incident_count": len(incidents),
                 **capped(incidents, 20, "incidents")}
+
+    @staticmethod
+    def _scope_provider(account_id: str) -> str:
+        """The cloud an account or scope id belongs to; anything that is not a scope uid is
+        an AWS account (the only kind there was before the plugin contract)."""
+        try:
+            return cnapp_ref.provider_of_scope(account_id)
+        except ValueError:
+            return "aws"
+
+    def _detection_verdicts(self, account_id: str, detections):
+        """Fold detections onto the stored graph and rank them by reachability, with the
+        engine the scope's graph was drawn for: the frozen AWS enumerator for an AWS
+        account, the shared engine with the GCP vocabulary (every project admin a
+        terminal) for a GCP scope."""
+        graph_dict = self.get_graph(account_id)
+        if self._scope_provider(account_id) == "gcp":
+            return gcp_cdr.compute_verdicts(graph_dict, detections)
+        return aws_cdr.compute_detection_verdicts(graph_dict, detections, account=account_id)
 
     def list_detections(self, account_id: str, **filters) -> List[dict]:
         # Reads fail OPEN: no state store yet = nothing streamed (empty), never a 500.
@@ -3150,11 +3179,10 @@ class PlatformService:
                     band=r.get("band") or "Unknown", node_kind=r.get("node_kind"),
                     node_key=r.get("node_key"),      # restored so unmapped GuardDuty/EC2/IAM
                     resource_arn=(r["node_id"]       # detections can re-map once the graph grows
-                                  if str(r.get("node_id") or "").startswith("arn:") else None))
+                                  if str(r.get("node_id") or "").startswith(("arn:", "//", "ow:"))
+                                  else None))
                 for r in rows]
-        graph_dict = self.get_graph(account_id)
-        verdicts, incidents, _ = aws_cdr.compute_detection_verdicts(
-            graph_dict, dets, account=account_id)
+        verdicts, incidents, _ = self._detection_verdicts(account_id, dets)
         now = self.clock()
         with state._be.transaction():
             for v in verdicts.values():

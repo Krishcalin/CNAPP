@@ -788,6 +788,14 @@ key's impersonation chain has no internet entry), #4 (GKE RBAC → workload iden
 Kubernetes plane), #6 (Agent Runtime / Workbench) and #8 (domain-wide delegation) are not.
 **Not drawn yet:** L7 fronts (backend members are not in CAI), Cloud Armor, IAP, PSC, deny
 policies, group expansion.
+
+**Progress: GCP slice 5 (Security Command Center detections).** The first bought signal,
+push-only: findings exported to Pub/Sub are posted to `/scopes/{uid}/detections`,
+normalised (`engine/gcp_cdr.py`, no SDK), joined to the graph by their own Cloud Asset
+Inventory name, folded as `THREAT_ON` and re-ranked with the GCP vocabulary over every
+project admin; a finding on a path or on a classified store is an incident. A source of
+another cloud is refused. Pulling findings (google-cloud-securitycenter) is a D15 amendment
+for the owner; Artifact Analysis waits on it too.
 - **Onboarding and collection:**
   - The REST WIF broker with a session-name nonce pin.
   - The Cloud Asset Inventory collector, with a field-freshness contract: inputs to a CRITICAL path are re-read from the service API first.
