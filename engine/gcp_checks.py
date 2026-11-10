@@ -222,6 +222,9 @@ def evaluate(snap: Snapshot, *, environment: str = "public", vuln_feed=None) -> 
         if note not in snap.caveats:
             snap.caveats.append(note)
     analysis = gcp_graph.analyze(snap, inv, graph)
+    for note in analysis.caveats:
+        if note not in snap.caveats:
+            snap.caveats.append(note)
     for cid, why in analysis.not_evaluated.items():
         if cid in analysis.denied:
             cov.note_denied(cid, analysis.denied[cid])

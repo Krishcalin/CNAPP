@@ -113,10 +113,15 @@ def _client_error(code):
 
 
 def test_assume_role_refusal_denies():
+    """A refusal denies once a second account proves the hub's own identity works
+    (review R-54: alone, the same AccessDenied could be the hub's policy)."""
     def refused(aid):
-        raise _client_error("AccessDenied")
+        if aid == ACCT:
+            raise _client_error("AccessDenied")
+        return FakeSession(aid)
     svc, reg = _svc(session_factory=refused)
     _active(reg, ACCT)
+    _active(reg, "111111111111")                          # the control
     jid = svc.trigger_scan([ACCT])[0]
     term = run_scan_job(svc, reg.get_scan_job(jid))
     assert term["status"] == "error" and "assume role" in term["error"]

@@ -84,6 +84,26 @@ export function assessedControls(c: Pick<ComplianceFramework, 'controls_passed' 
   return c.controls_passed + c.controls_failed
 }
 
+export type FrameworkRate =
+  | { assessed: false; text: 'not evaluated'; detail: string }
+  | { assessed: true; pct: number; text: string; detail: string }
+
+// What a framework card shows as its figure: the pass rate over the ASSESSED controls,
+// or "not evaluated" when none was, with the line that says what each side counts.
+// The Overview's compliance mini-card printed pass_rate as a percentage even when
+// nothing was assessed (the R-17 residual). Same rule as routes/Compliance.tsx.
+export function frameworkRate(c: Pick<ComplianceFramework,
+  'controls_passed' | 'controls_failed' | 'pass_rate' | 'controls_not_evaluated'>): FrameworkRate {
+  const assessed = assessedControls(c)
+  const ne = c.controls_not_evaluated ?? 0
+  const tail = ne ? ` · ${ne} not evaluated` : ''
+  if (!assessed) return { assessed: false, text: 'not evaluated', detail: `0 assessed controls${tail}` }
+  return {
+    assessed: true, pct: c.pass_rate, text: `${c.pass_rate.toFixed(0)}%`,
+    detail: `${c.controls_passed}/${assessed} assessed controls · ${c.controls_failed} failing${tail}`,
+  }
+}
+
 // Org roll-up of per-account scorecards. pass_rate is passed / ASSESSED, the same
 // rule as the backend's _merge_scorecard: a control nobody could evaluate is neither
 // a pass nor a failure, so it is carried in controls_not_evaluated instead.

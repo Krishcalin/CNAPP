@@ -608,18 +608,47 @@ def parse_sarif(doc: dict, doc_id: str = "") -> ParsedDoc:
 
 
 # ── CycloneDX 1.5/1.6 ────────────────────────────────────────────────────────
+#: How deep ``components[]`` may nest (review R-84). Real SBOMs nest assemblies a few
+#: levels; the walk below is iterative, so this is a declared validation limit rather
+#: than a stack guard. Deeper is a ValueError naming the limit, which the ingest routes
+#: answer with a 400. Before, the walk recursed once per level, and a ~2000-deep SBOM
+#: posted by an ingest-tier token raised RecursionError out of ``parse_document``.
+MAX_COMPONENT_DEPTH = 100
+
+_END = object()
+
+
+def _cdx_walk(components):
+    """Yield EVERY component dict (top-level + nested), regardless of bom-ref — the full
+    SBOM set for the snapshot. (``_cdx_index`` is bom-ref-keyed and drops ref-less rows.)
+
+    Pre-order, as the recursive walk was, over an explicit stack of iterators."""
+    if not isinstance(components, list):
+        return
+    stack = [iter(components)]
+    while stack:
+        c = next(stack[-1], _END)
+        if c is _END:
+            stack.pop()
+            continue
+        if not isinstance(c, dict):
+            continue                                      # soft-fail on a malformed row
+        yield c
+        kids = c.get("components")
+        if isinstance(kids, list) and kids:
+            if len(stack) >= MAX_COMPONENT_DEPTH:
+                raise ValueError(
+                    f"CycloneDX components nest deeper than {MAX_COMPONENT_DEPTH} levels "
+                    f"(the ingest limit, aws_ingest.MAX_COMPONENT_DEPTH)")
+            stack.append(iter(kids))
+
+
 def _cdx_index(components: List[dict]) -> Dict[str, dict]:
     idx: Dict[str, dict] = {}
-
-    def walk(clist):
-        for c in clist or []:
-            if not isinstance(c, dict):
-                continue                                  # soft-fail on a malformed row
-            ref = c.get("bom-ref")
-            if ref:
-                idx.setdefault(ref, c)
-            walk(c.get("components"))
-    walk(components)
+    for c in _cdx_walk(components):
+        ref = c.get("bom-ref")
+        if ref:
+            idx.setdefault(ref, c)
     return idx
 
 
@@ -720,15 +749,6 @@ def _component_of(name: str, version: str, purl: Optional[str], license_raw: Opt
     return Component(name=name, version=version, purl=purl,
                      purl_identity=purl_identity(purl, name, eco),
                      ecosystem=eco, origin=origin, license_raw=license_raw)
-
-
-def _cdx_walk(components):
-    """Yield EVERY component dict (top-level + nested), regardless of bom-ref — the full
-    SBOM set for the snapshot. (``_cdx_index`` is bom-ref-keyed and drops ref-less rows.)"""
-    for c in components or []:
-        if isinstance(c, dict):
-            yield c
-            yield from _cdx_walk(c.get("components"))
 
 
 def _cdx_components(components_iter) -> List[Component]:

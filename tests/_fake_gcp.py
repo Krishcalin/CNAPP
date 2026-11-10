@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import sys
 import os
-from typing import Dict, Iterable, List, Optional, Sequence
+from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -585,10 +585,20 @@ def bq_table(dataset: str, name: str, *,
                  location="us")
 
 
-def secret(name: str, *, rotation: bool = True, cmek: bool = True) -> dict:
-    data = {"name": f"projects/{PROJECT}/secrets/{name}",
-            "replication": {"automatic": ({"customerManagedEncryption": {"kmsKeyName": "projects/p/k"}}
-                                          if cmek else {})}}
+def secret(name: str, *, rotation: bool = True, cmek: bool = True,
+           replicas: Optional[Sequence[Tuple[str, bool]]] = None) -> dict:
+    """``replicas``: user-managed replication, (location, under a customer-managed key)
+    per replica; otherwise automatic replication under ``cmek``."""
+    if replicas is not None:
+        replication = {"userManaged": {"replicas": [
+            dict({"location": loc},
+                 **({"customerManagedEncryption": {"kmsKeyName": f"projects/p/locations/{loc}/k"}}
+                    if key else {}))
+            for loc, key in replicas]}}
+    else:
+        replication = {"automatic": ({"customerManagedEncryption": {"kmsKeyName": "projects/p/k"}}
+                                     if cmek else {})}
+    data = {"name": f"projects/{PROJECT}/secrets/{name}", "replication": replication}
     if rotation:
         data["rotation"] = {"rotationPeriod": "7776000s", "nextRotationTime": "2026-03-01T00:00:00Z"}
     return asset("secretmanager.googleapis.com/Secret",
@@ -873,11 +883,18 @@ def exposed_estate() -> Dict[str, List[dict]]:
         ("roles/iam.serviceAccountTokenCreator", "allAuthenticatedUsers")))
     e["custom_roles"].append(custom_role("escalator", "iam.serviceAccountKeys.create", "storage.buckets.list"))
     e["api_keys"].append(api_key("k-open", create_time="2024-01-01T00:00:00Z"))
+    # R-72: two halves of the internet, neither of them /0
+    e["api_keys"].append(api_key("k-split", restrictions={
+        "apiTargets": [{"service": "maps.googleapis.com"}],
+        "serverKeyRestrictions": {"allowedIps": ["0.0.0.0/1", "128.0.0.0/1"]}}))
     e["enabled_services"].append(in_project(enabled_service("cloudasset.googleapis.com", state="DISABLED"), DEV))
     e["buckets"].append(bucket("acme-public", ubla=False, pap="inherited", versioning=False,
                                log_bucket=None, kms=None, retention_locked=False, lifecycle=False,
                                soft_delete_seconds=0, labels={}, acl_public=True, website=True))
     e["buckets"].append(bucket("acme-selflog", log_bucket="acme-selflog", lifecycle=False))
+    # R-74: inherited in a project whose storage.publicAccessPrevention is explicitly off
+    # (acme-public is inherited too, under acme-prod's enforced policy: a PASS)
+    e["buckets"].append(in_project(bucket("acme-dev-inherit", pap="inherited"), DEV))
     e["bucket_iam"].append(bucket_iam("acme-public", ("roles/storage.objectViewer", "allUsers"),
                                       ("roles/storage.objectCreator", "allAuthenticatedUsers")))
     e["compute_projects"].append(compute_project(oslogin="FALSE", number=DEV, project_id=DEV_ID))
@@ -924,6 +941,8 @@ def exposed_estate() -> Dict[str, List[dict]]:
     e["kms_keys"].append(kms_key("stale", rotation=None))
     e["kms_key_iam"].append(kms_key_iam("stale", ("roles/cloudkms.cryptoKeyDecrypter", "allUsers")))
     e["secrets"].append(secret("legacy-token", rotation=False, cmek=False))
+    # R-73: one replica of two under a customer-managed key
+    e["secrets"].append(secret("half-cmek", replicas=(("us-central1", True), ("europe-west1", False))))
     e["secret_iam"].append(secret_iam("legacy-token", ("roles/secretmanager.secretAccessor", "allUsers")))
     e["pubsub_topics"].append(topic("open-events", kms=None))
     e["pubsub_topic_iam"].append(topic_iam("open-events", ("roles/pubsub.publisher", "allUsers")))

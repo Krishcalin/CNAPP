@@ -206,14 +206,20 @@ def add_auth_routes(api, store, workspaces):
         and showing them apart is how somebody grants a role to a principal who
         cannot sign in.
         """
-        _require_ws_admin(cookie, workspace_id)
+        principal = _require_ws_admin(cookie, workspace_id)
         roles = {}
         for member in workspaces.list_members(workspace_id):
             roles[str(member.get("principal", "")).lower()] = member.get("role")
         out = []
         for user in store.list_users():
+            uname = str(user.get("username", "")).lower()
+            # SECURITY (M3): a workspace admin sees only the members of THAT workspace,
+            # not the whole instance's user directory (username + email + activity of
+            # every other tenant). A platform superadmin sees everyone.
+            if not principal.is_superadmin and uname not in roles:
+                continue
             row = dict(user)
-            row["role"] = roles.get(str(user.get("username", "")).lower())
+            row["role"] = roles.get(uname)
             out.append(row)
         return out
 

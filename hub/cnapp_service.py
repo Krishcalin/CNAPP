@@ -601,6 +601,13 @@ class PlatformService:
         init = cnapp_onboarding.init_onboarding(
             account_id, region, id_gen=self.id_gen, secret_writer=self.secret_writer,
             hub_role_arn=self.hub_role_arn, cfn_template_url=self.cfn_template_url)
+        # FIRST BINDING (review R-57): anything already stored against this id was pushed
+        # while it belonged to no workspace, so it is not this tenant's data. Dropped
+        # before the account becomes theirs; the ingest routes now refuse an unbound or
+        # inactive account (account_accepts_ingest), so nothing new can be planted.
+        if (self.workspaces is not None and self.state is not None
+                and self.workspaces.workspace_of_account(account_id) is None):
+            self.state.purge_ingest(account_id)
         with self.registry._be.transaction():
             self.registry.upsert_account(
                 account_id, now_epoch=now, alias=alias, onboarding_method=method,
@@ -665,6 +672,33 @@ class PlatformService:
                                        is_superadmin=is_superadmin)
         acct_ws = self.workspaces.workspace_of_account(account_id) or DEFAULT_WORKSPACE
         return acct_ws == workspace_id
+
+    def account_accepts_ingest(self, account_id: str, *, workspace_id: Optional[str] = None,
+                               is_superadmin: bool = False) -> bool:
+        """May a caller scoped to ``workspace_id`` WRITE externally supplied data (an SBOM,
+        a SARIF report, a detection, sensor telemetry) keyed on this account? Stricter than
+        ``account_in_scope`` (review R-57): the account must be onboarded and ``active``,
+        and BOUND to the caller's workspace. The read gate's "an unbound account counts as
+        ws-default" is exactly what let a ws-default ingest token seed CVE rows against an
+        account id nobody had onboarded yet, which then surfaced as findings in whichever
+        workspace onboarded it. A superadmin may write to any active, bound account. A
+        single-tenant hub (no WorkspaceStore) keeps its old behaviour: with one tenant there
+        is nobody else for a pre-seeded row to surface to. The API maps False to a 404."""
+        if self.workspaces is None or (workspace_id is None and not is_superadmin):
+            return self.account_in_scope(account_id, workspace_id=workspace_id,
+                                         is_superadmin=is_superadmin)
+        if (cnapp_ref.is_scope_uid(account_id)
+                and cnapp_ref.provider_of_scope(account_id) != "aws"):
+            # Another cloud's scope is created bound to its workspace (cnapp_scopes).
+            return self.scope_in_scope(account_id, workspace_id=workspace_id,
+                                       is_superadmin=is_superadmin)
+        acct = self.registry.get_account(account_id)
+        if not acct or acct.get("onboarding_status") != "active":
+            return False
+        bound = self.workspaces.workspace_of_account(account_id)
+        if bound is None:
+            return False
+        return is_superadmin or bound == workspace_id
 
     def connector_in_scope(self, connector_id: str, *, workspace_id: Optional[str] = None,
                            is_superadmin: bool = False) -> bool:
@@ -1283,7 +1317,8 @@ class PlatformService:
         drift = self.state.classify_and_diff(
             account_id, scan_id, ts, rows, region=HOSTED_REGION,
             global_sections=als.AWSLiveScanner.GLOBAL_SECTIONS,
-            not_evaluated=((payload.get("coverage") or {}).get("not_evaluated") or {}))
+            not_evaluated=((payload.get("coverage") or {}).get("not_evaluated") or {}),
+            empty_inventory_covers=als.EMPTY_INVENTORY_COVERS)
         self.state.record_posture(account_id, scan_id, drift)
         return drift
 
@@ -3195,6 +3230,11 @@ class PlatformService:
             for ev in raw:
                 try:
                     d = norm(ev)
+                except gcp_cdr.MalformedEnvelope as e:
+                    # A Pub/Sub push delivery that does not decode: refuse the batch (400) so
+                    # Pub/Sub retries or dead-letters it. A 200 with nothing normalised would
+                    # make Pub/Sub acknowledge, and lose, the finding.
+                    raise ValueError(f"undecodable {source} push delivery: {e}") from e
                 except Exception as e:                   # malformed row -> note, never crash
                     notes.append(f"skipped malformed {source} event: {e}")
                     continue
@@ -3292,14 +3332,27 @@ class PlatformService:
             self.state.list_cdr_detections(account_id, incidents_only=True, limit=limit))
 
     def org_incidents(self, limit: int = 200, *, workspace_id: Optional[str] = None) -> List[dict]:
-        """Org-wide ranked incidents, each row account-tagged + ATT&CK-labelled (SOC view)."""
+        """Org-wide ranked incidents, each row account-tagged + ATT&CK-labelled (SOC view).
+
+        Every cloud's (review R-77): the active AWS accounts AND the workspace's non-AWS
+        scopes, whose detections are stored under the scope uid. A scope is listed by
+        ``ScopeStore.list_scopes``, which decides membership by the nearest bound
+        ancestor exactly as ``scope_in_scope`` gates ``/scopes/{uid}/incidents``, so a
+        caller never sees another workspace's scope here either. A scope the operator
+        excluded, or that is gone, is left out, as an inactive account is."""
         if self.state is None:
             return []
+        ws = self._scoped_ws(workspace_id)
+        owners = [(a["account_id"], "aws") for a in
+                  self.registry.list_accounts(onboarding_status="active", workspace_id=ws)]
+        if self.scopes is not None:
+            owners += [(s["scope_uid"], s["provider"]) for s in self.scopes.list_scopes(ws)
+                       if s.get("lifecycle") not in ("excluded", "gone")]
         out: List[dict] = []
-        for a in self.registry.list_accounts(onboarding_status="active", workspace_id=self._scoped_ws(workspace_id)):
-            for r in self.state.list_cdr_detections(a["account_id"], incidents_only=True,
-                                                     limit=limit):
-                r["account"] = a["account_id"]
+        for owner, provider in owners:
+            for r in self.state.list_cdr_detections(owner, incidents_only=True, limit=limit):
+                r["account"] = owner
+                r["provider"] = provider
                 out.append(r)
         out.sort(key=lambda r: -(r.get("priority_score") or 0))
         return aws_cdr_incident.attach_attack(out[:limit])
@@ -3417,8 +3470,10 @@ class PlatformService:
                     id=r["detection_id"], source=r["source"], type=r.get("type") or "",
                     title=r.get("title") or "", severity=r.get("severity") or 0.0,
                     band=r.get("band") or "Unknown", node_kind=r.get("node_kind"),
-                    node_key=r.get("node_key"),      # restored so unmapped GuardDuty/EC2/IAM
-                    resource_arn=(r["node_id"]       # detections can re-map once the graph grows
+                    # restored so unmapped GuardDuty/EC2/IAM detections, and SCC findings (whose
+                    # node_key is the resource's CAI name), re-map once the graph grows
+                    node_key=r.get("node_key"),
+                    resource_arn=(r["node_id"]
                                   if str(r.get("node_id") or "").startswith(("arn:", "//", "ow:"))
                                   else None))
                 for r in rows]

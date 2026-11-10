@@ -155,6 +155,25 @@ def _principal_values(stmt: Mapping) -> Dict[str, List[str]]:
     return out
 
 
+def _has_external_id(cond: Mapping) -> bool:
+    """True iff a Condition ENFORCES sts:ExternalId with a POSITIVE test. A Null test
+    (which requires the key be ABSENT) or a negated operator does NOT guard — the old
+    substring scan over str(cond) wrongly treated both as a guard and suppressed a real
+    confused-deputy exposure (NHI-04). Nor does ...IfExists: a caller who sends no
+    ExternalId satisfies it, which is exactly the caller the guard exists to stop
+    (review R-70; the same rule as aws_effperm._EQ_OPS, R-10)."""
+    if not isinstance(cond, Mapping):
+        return False
+    for op, kv in cond.items():
+        op_l = str(op).lower()
+        if ("null" in op_l or "notequals" in op_l or "notlike" in op_l
+                or op_l.endswith("ifexists")):
+            continue
+        if isinstance(kv, Mapping) and any(str(k).lower() == "sts:externalid" for k in kv):
+            return True
+    return False
+
+
 def classify_principal(principal: Optional[Mapping]) -> dict:
     """Machine, human, or honestly unknown -- with every signal that fed the verdict.
 
@@ -320,9 +339,11 @@ def nhi_findings(principal: Optional[Mapping], *,
                       "against the raw AssumeRolePolicyDocument to evaluate it."})
     if known and readable:
         for stmt in _trust_statements(p.get("trust_policy")):
+            if str(stmt.get("Effect", "Allow")).lower() != "allow":
+                continue                  # a Deny of an external account is a guard, not a finding
             princ = _principal_values(stmt)
             cond = stmt.get("Condition") or {}
-            has_ext_id = "sts:ExternalId" in str(cond)
+            has_ext_id = _has_external_id(cond)
             for arn in princ.get("AWS", []):
                 m = re.search(r"arn:aws[a-z-]*:iam::(\d{12}):", str(arn))
                 acct = m.group(1) if m else (str(arn) if str(arn).isdigit() else None)
@@ -334,6 +355,8 @@ def nhi_findings(principal: Optional[Mapping], *,
                         external_account=acct)
 
     for stmt in _trust_statements(p.get("trust_policy")):
+        if str(stmt.get("Effect", "Allow")).lower() != "allow":
+            continue                      # NHI-05 is about over-permissive Allow trust, not Deny
         princ = _principal_values(stmt)
         cond_text = str(stmt.get("Condition") or {})
         if not readable and princ.get("Federated"):

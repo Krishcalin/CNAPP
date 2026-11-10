@@ -15,6 +15,7 @@
  * dash, because a dash reads as zero or as nothing to see.
  */
 import type { AccountSummary, OrgOverview } from '../api/types'
+import { gradeColor, scoreColor } from './format'
 
 /** engine/aws_riskscore.POSTURE_COVERAGE_FLOOR as a percentage. Pinned to the engine by
  *  tests/test_console_scopes.py, so the reason the console states is the engine's rule. */
@@ -63,6 +64,63 @@ export function accountPosture(
     ? `Provisional: ${plural(pc.checks_not_evaluated, 'check')} not evaluated (${pc.coverage_pct}% coverage).`
     : null
   return { state: 'graded', score, grade: s.posture_grade, note }
+}
+
+// ── an account row on the Overview (R-62) ───────────────────────────────────────
+// The org overview lists only accounts with a stored scan (cnapp_service.org_overview
+// drops the rest), so a null score in a row is a scan that carries no posture score.
+// It used to render as an em-dash on a card with a perfect score's green border
+// (scoreColor(score ?? 100)), and the grade distribution, which iterated A-F only,
+// dropped it. It is "not scored" now, in neutral ink with its reason, and the
+// distribution counts it in a bucket of its own.
+
+/** The distribution bucket of an account that carries no posture score. */
+export const NOT_SCORED = 'not-scored'
+const NEUTRAL = 'var(--ink3)'
+const GRADE_ORDER = ['A', 'B', 'C', 'D', 'F'] as const
+
+export type AccountRowView = {
+  state: 'scored' | 'unscored'
+  /** the distribution bucket: a grade letter, or NOT_SCORED */
+  bucket: string
+  /** the badge text: the grade letter, or 'n/s' */
+  badge: string
+  /** the figure: the score, or 'not scored' */
+  label: string
+  tone: string
+  reason: string | null
+  /** the score bar; empty when there is no score, rather than a bar that reads as zero */
+  bar: { value: number; color: string }[]
+}
+
+export function accountRowPosture(score: number | null | undefined): AccountRowView {
+  if (score == null) {
+    return {
+      state: 'unscored', bucket: NOT_SCORED, badge: 'n/s', label: 'not scored', tone: NEUTRAL,
+      reason: 'Its latest scan carries no posture score, so there is nothing to grade.', bar: [],
+    }
+  }
+  const grade = scoreToGrade(score)
+  const tone = scoreColor(score)
+  return {
+    state: 'scored', bucket: grade, badge: grade, label: score.toFixed(0), tone, reason: null,
+    bar: [{ value: score, color: tone }, { value: 100 - score, color: 'var(--line)' }],
+  }
+}
+
+export type GradeBucket = { key: string; label: string; count: number; color: string }
+
+/** Accounts per grade, A to F, then the unscored: every account is counted once. */
+export function gradeDistribution(accounts: { posture_score: number | null }[]): GradeBucket[] {
+  const n: Record<string, number> = {}
+  for (const a of accounts) {
+    const b = accountRowPosture(a.posture_score).bucket
+    n[b] = (n[b] ?? 0) + 1
+  }
+  const out: GradeBucket[] = GRADE_ORDER.filter((g) => n[g])
+    .map((g) => ({ key: g, label: `grade ${g}`, count: n[g], color: gradeColor(g) }))
+  if (n[NOT_SCORED]) out.push({ key: NOT_SCORED, label: 'not scored', count: n[NOT_SCORED], color: NEUTRAL })
+  return out
 }
 
 /** The organisation's posture, from the org overview. */

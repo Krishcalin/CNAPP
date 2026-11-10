@@ -419,7 +419,11 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
           "Remove the escalating grant from the old account, or set "
           "automountServiceAccountToken: false where the token is not needed.",
           "Re-scan and confirm the pod no longer runs as an escalating account.")),
-    _def("K8S-WI-01", "K8S-KIEM", "LOW", None, _LEAST, ("serviceaccounts",),
+    # The RBAC reads are K8S-WI-01's as well: its rows are built with the identity graph
+    # (k8s_kiem.analyze), which needs them, and that graph is what the cross-cloud join
+    # draws the path to the cloud identity on. Declaring only service accounts left the
+    # check with no row at all when RBAC was refused (review 2026-11-09, R-52).
+    _def("K8S-WI-01", "K8S-KIEM", "LOW", None, _LEAST, _RBAC + ("serviceaccounts",),
          "kubectl get serviceaccount <SA> -n <NS> -o "
          "jsonpath='{.metadata.annotations}'",
          "A service account is annotated to federate with a cloud identity (Azure "

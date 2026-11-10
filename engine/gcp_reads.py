@@ -95,11 +95,14 @@ def target_key(name: str, params: Mapping[str, str]) -> str:
 
 
 def validate_params(read: ApiRead, params: Mapping[str, str]) -> Optional[str]:
-    """Why ``params`` are not what ``read`` declares, or None."""
+    """Why ``params`` are not what ``read`` declares, or None. A value must match its
+    pattern WHOLE: ``re.match`` with a trailing ``$`` also accepts the value followed by a
+    newline (``"123\\n"``), so the declaration would not be the exact allowlist it claims
+    to be (R-76)."""
     for p, pattern in read.params.items():
         if p not in params:
             return f"{read.name}: missing parameter {p!r}"
-        if not re.match(pattern, str(params[p])):
+        if not re.fullmatch(pattern, str(params[p])):
             return f"{read.name}: parameter {p}={str(params[p])[:60]!r} is not an accepted value"
     extra = sorted(set(params) - set(read.params))
     if extra:

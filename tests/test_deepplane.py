@@ -14,8 +14,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.aws_deepplane import (
     parse_inspector_finding, finding_kev, is_exploitable, vuln_finding_id,
-    is_crown_jewel, role_can_read_bucket, map_guardduty_finding, severity_band,
-    classify_external_access, EPSS_HIGH,
+    is_crown_jewel, role_can_read_bucket, role_can_read_store, map_guardduty_finding,
+    severity_band, classify_external_access, EPSS_HIGH,
 )
 
 
@@ -433,6 +433,61 @@ class TestFlagshipAttackPath(unittest.TestCase):
         with patch("builtins.print"):
             sc2._correlate_flagship(g2)
         self.assertFalse([r for r in sc2.results if r.check_id == "ATTACK-02"])
+
+
+# ── review R-42: NotAction, read through the real policy parser ──────────────
+def _parsed(*stmts):
+    """Statements exactly as the scanner hands them to the matchers."""
+    from engine.aws_live_scanner import AWSLiveScanner
+    return AWSLiveScanner._policy_to_statements(
+        {"Version": "2012-10-17", "Statement": list(stmts)})
+
+
+_CROWN = "arn:aws:s3:::crown-data"
+_ALLOW_READ = {"Effect": "Allow", "Action": "s3:GetObject", "Resource": _CROWN + "/*"}
+
+
+def test_r42_allow_notaction_getobject_is_not_a_getobject_grant():
+    s = _parsed({"Effect": "Allow", "NotAction": "s3:GetObject", "Resource": "*"})
+    assert role_can_read_bucket(s, _CROWN) is None
+
+
+def test_r42_allow_notaction_of_something_else_does_grant():
+    s = _parsed({"Effect": "Allow", "NotAction": "iam:*", "Resource": "*"})
+    assert role_can_read_bucket(s, _CROWN) == {"conditioned": False}
+
+
+def test_r42_deny_notaction_guardrail_blocks_the_read():
+    # the classic guardrail: deny everything except ec2 and iam
+    s = _parsed(_ALLOW_READ, {"Effect": "Deny", "NotAction": ["ec2:*", "iam:*"],
+                              "Resource": "*"})
+    assert role_can_read_bucket(s, _CROWN) is None
+
+
+def test_r42_deny_notaction_that_exempts_the_read_leaves_it():
+    s = _parsed(_ALLOW_READ, {"Effect": "Deny", "NotAction": ["s3:*"], "Resource": "*"})
+    assert role_can_read_bucket(s, _CROWN) == {"conditioned": False}
+
+
+def test_r42_a_region_guardrail_conditions_the_read_rather_than_erasing_it():
+    # Honouring NotAction must not turn the commonest guardrail into a mass drop.
+    s = _parsed(_ALLOW_READ, {"Effect": "Deny", "NotAction": ["iam:*", "sts:*"],
+                              "Resource": "*", "Condition": {"StringNotEquals": {
+                                  "aws:RequestedRegion": ["us-east-1"]}}})
+    assert role_can_read_bucket(s, _CROWN) == {"conditioned": True}
+
+
+def test_r42_store_matcher_honours_notaction_too():
+    arn = "arn:aws:dynamodb:us-east-1:111111111111:table/crown"
+    ra = {"dynamodb:getitem", "dynamodb:query", "dynamodb:scan"}
+    assert role_can_read_store(
+        _parsed({"Effect": "Allow", "NotAction": "dynamodb:*", "Resource": "*"}),
+        arn, ra) is None
+    assert role_can_read_store(
+        _parsed({"Effect": "Allow", "Action": "dynamodb:*", "Resource": "*"},
+                {"Effect": "Deny", "NotAction": "iam:*", "Resource": "*"}),
+        arn, ra) is None
+
 
 
 if __name__ == "__main__":

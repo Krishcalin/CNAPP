@@ -9,8 +9,11 @@
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { accountPosture, orgPosture, scoreToGrade, POSTURE_COVERAGE_FLOOR_PCT } from './posture'
-import { gradeColor } from './format'
+import {
+  accountPosture, orgPosture, scoreToGrade, POSTURE_COVERAGE_FLOOR_PCT,
+  accountRowPosture, gradeDistribution, NOT_SCORED,
+} from './posture'
+import { gradeColor, scoreColor } from './format'
 import type { AccountSummary, OrgOverview, PostureCoverage } from '../api/types'
 
 const SAMPLE = path.resolve(__dirname, '../../public/sample')
@@ -110,5 +113,70 @@ describe('R-37: a withheld grade is neutral and carries its reason', () => {
   it('the shipped AWS sample keeps its F and its incomplete coverage record', () => {
     expect(accountPosture(base)).toMatchObject({ state: 'graded', grade: 'F' })
     expect(base.coverage?.complete).toBe(false)
+  })
+})
+
+/**
+ * R-62: on the Overview, an account with no posture score was a card with an em-dash
+ * and the border of a perfect score (scoreColor(score ?? 100)), and the grade
+ * distribution iterated A-F only, so the account vanished from it.
+ *
+ * The org overview lists only accounts with a stored scan (cnapp_service.org_overview
+ * drops the rest), so a null score there is a scan that carries no posture score: the
+ * card says "not scored", with the reason, and the distribution counts it.
+ */
+describe('R-62 an account card with no posture score', () => {
+  it('renders the reason in neutral ink, never a dash and never a perfect-score tone', () => {
+    const v = accountRowPosture(null)
+    expect(v.state).toBe('unscored')
+    expect(v.tone).toBe('var(--ink3)')
+    expect(v.tone).not.toBe(scoreColor(100))
+    expect(v.label).toBe('not scored')
+    expect(v.reason).toMatch(/no posture score/)
+    expect(`${v.label} ${v.reason} ${v.badge}`).not.toMatch(/—/)
+    expect(v.bucket).toBe(NOT_SCORED)
+    expect(v.bar).toEqual([])     // no bar, rather than an empty one that reads as zero
+  })
+
+  it('undefined is treated as null', () => {
+    expect(accountRowPosture(undefined).state).toBe('unscored')
+  })
+
+  it('a scored account keeps its grade, tone and bar', () => {
+    const v = accountRowPosture(86)
+    expect(v).toMatchObject({ state: 'scored', bucket: 'B', badge: 'B', label: '86', tone: scoreColor(86) })
+    expect(v.bar.map((p) => p.value)).toEqual([86, 14])
+    expect(accountRowPosture(0)).toMatchObject({ state: 'scored', bucket: 'F', label: '0' })
+  })
+})
+
+describe('R-62 the grade distribution counts every account', () => {
+  const rows = (scores: (number | null)[]) => scores.map((posture_score) => ({ posture_score }))
+
+  it('an unscored account is its own bucket, never omitted and never an A', () => {
+    const d = gradeDistribution(rows([95, 86, null, 10, null]))
+    expect(d.map((b) => [b.key, b.count])).toEqual([['A', 1], ['B', 1], ['F', 1], [NOT_SCORED, 2]])
+    expect(d.reduce((n, b) => n + b.count, 0)).toBe(5)
+    const ns = d.find((b) => b.key === NOT_SCORED)!
+    expect(ns.color).toBe('var(--ink3)')
+    expect(ns.label).toBe('not scored')
+  })
+
+  it('all unscored: one bucket, the whole estate', () => {
+    expect(gradeDistribution(rows([null, null]))).toEqual([
+      { key: NOT_SCORED, label: 'not scored', count: 2, color: 'var(--ink3)' },
+    ])
+  })
+
+  it('the shipped sample is all scored, and every account is counted', () => {
+    const o = read<OrgOverview>('org_overview.json')
+    expect(gradeDistribution(o.accounts).reduce((n, b) => n + b.count, 0)).toBe(o.accounts.length)
+  })
+
+  it('Overview reads the account card and the distribution from these helpers', () => {
+    const src = fs.readFileSync(path.resolve(__dirname, '../routes/Overview.tsx'), 'utf8')
+    expect(src).toMatch(/accountRowPosture\(/)
+    expect(src).toMatch(/gradeDistribution\(/)
+    expect(src).not.toMatch(/scoreColor\(score \?\? 100\)/)
   })
 })

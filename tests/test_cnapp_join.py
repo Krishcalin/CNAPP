@@ -36,13 +36,14 @@ SA_NODE = f"k8s:{F.UID}:app:ServiceAccount:wi"
 MI_NODE = "ow:azure:principal:pid-wi"
 
 
-def _cluster_graph(*, issuer=ISSUER, sa_name="wi", client_id="client-xyz", injected=True):
+def _cluster_graph(*, issuer=ISSUER, sa_name="wi", client_id="client-xyz", injected=True,
+                   uid=F.UID):
     objects = {"clusterroles": [], "clusterrolebindings": [], "roles": [], "rolebindings": [],
                "serviceaccounts": [F.sa(sa_name, "app", wi_client_id=client_id)],
                "pods": [F.pod("wi-pod", "app", sa=sa_name,
                               volumes=[F.projected_token()] if injected else [])]}
     a = k8s_kiem.analyze(S.Collection(items=objects),
-                         S.ClusterInfo(uid=F.UID, version="v1.30", distro="generic"), issuer)
+                         S.ClusterInfo(uid=uid, version="v1.30", distro="generic"), issuer)
     return a.graph.to_dict()
 
 
@@ -106,6 +107,41 @@ def test_an_unread_issuer_joins_the_exact_subject_as_a_conditioned_edge():
     assert edge.conditioned and "issuer" in edge.condition
     (path,) = res.paths
     assert path.conditioned
+
+
+# ── review 2026-11-09, R-53: two clusters claiming one issuer ────────────────
+# Which cluster IS an issuer is the cluster's own claim (its discovery document), and any
+# cluster can be configured with another's --service-account-issuer. The cloud accepts the
+# signing keys of one of them, so neither claim is evidence on its own.
+OTHER_SCOPE = f"k8s.cluster.{F.OTHER_UID}"
+OTHER_SA = f"k8s:{F.OTHER_UID}:app:ServiceAccount:wi"
+
+
+def test_r53_two_clusters_claiming_one_issuer_are_both_joined_conditioned():
+    res = J.analyze({CLUSTER_SCOPE: _cluster_graph(),
+                     OTHER_SCOPE: _cluster_graph(uid=F.OTHER_UID, issuer=ISSUER.upper()),
+                     A.SCOPE: _azure_graph()})
+    assert sorted(e.service_account for e in res.wi_edges) == sorted([SA_NODE, OTHER_SA]), \
+        "neither edge is dropped"
+    for edge in res.wi_edges:
+        assert edge.conditioned
+        assert "2 connected clusters" in edge.condition and ISSUER in edge.condition.lower()
+        assert F.UID in edge.condition and F.OTHER_UID in edge.condition
+        (e,) = res.graph.out_edges(edge.service_account, {"CAN_ASSUME"})
+        assert e["props"]["conditioned"] is True and e["props"]["condition"] == edge.condition
+    assert len(res.paths) == 2 and all(p.conditioned for p in res.paths)
+
+
+def test_r53_an_issuer_exactly_one_cluster_holds_stays_unconditioned():
+    """A second connected cluster with its own issuer contests nothing."""
+    res = J.analyze({CLUSTER_SCOPE: _cluster_graph(),
+                     OTHER_SCOPE: _cluster_graph(uid=F.OTHER_UID,
+                                                 issuer="https://oidc.other.invalid/cluster"),
+                     A.SCOPE: _azure_graph()})
+    (edge,) = res.wi_edges
+    assert edge.service_account == SA_NODE and not edge.conditioned
+    (path,) = res.paths
+    assert not path.conditioned
 
 
 def test_an_annotation_is_never_the_evidence():
@@ -205,6 +241,96 @@ def test_a_token_for_another_audience_does_not_compose_with_the_trust():
                                                        audiences=["api://AKSIdentityBinding"])])})
     (path,) = res.paths
     assert path.conditioned is True
+
+
+# ── review 2026-11-09, R-79: the audience is a property of (pod, identity) ─────
+# Whether a pod's token can be exchanged for an identity depends on the pod (which
+# audiences it projects) AND on that identity's credential (which audiences it accepts).
+# Pooling the accepted audiences per service account let a pod projecting one credential's
+# audience reach another identity, whose credential accepts only a different one, as proven.
+CUSTOM = "api://my-custom-audience"
+STD_MI, CUSTOM_MI = "ow:azure:principal:pid-std", "ow:azure:principal:pid-custom"
+
+
+def _pod_graph(pods, issuer=ISSUER):
+    objects = {"clusterroles": [], "clusterrolebindings": [], "roles": [], "rolebindings": [],
+               "serviceaccounts": [F.sa("wi", "app")],
+               "pods": [F.pod(name, "app", sa="wi",
+                              volumes=[F.projected_token(audience=a, name=f"t{i}")
+                                       for i, a in enumerate(auds)])
+                        for name, auds in pods]}
+    a = k8s_kiem.analyze(S.Collection(items=objects),
+                         S.ClusterInfo(uid=F.UID, version="v1.30", distro="generic"), issuer)
+    return a.graph.to_dict()
+
+
+def _two_identities(std_role=A.OWNER, custom_role=A.OWNER):
+    estate = {"vm": [], "nic": [], "public_ip": [], "nsg": [], "vnet": [],
+              "role_assignments": [A.role_assignment("pid-std", std_role, name="std"),
+                                   A.role_assignment("pid-custom", custom_role, name="custom")],
+              "role_definitions": [],
+              "managed_identity": [A.managed_identity("mi-std", principal="pid-std"),
+                                   A.managed_identity("mi-custom", principal="pid-custom")]}
+    snap = I.collect(A.FakeResourceGraph(estate), A.SCOPE)
+    I.collect_federated_credentials(A.FakeFederatedCredentials({
+        "mi-std": [A.fic("k8s", ISSUER, SUBJECT)],
+        "mi-custom": [A.fic("k8s", ISSUER, SUBJECT, audiences=(CUSTOM,))]}), snap)
+    return azure_graph.analyze(snap).graph.to_dict()
+
+
+def _verdicts(res):
+    """{(pod, identity): conditioned} over every reported path, unconditioned winning."""
+    out = {}
+    for p in res.paths:
+        mi = next(n for n in p.nodes if n in (STD_MI, CUSTOM_MI))
+        key = (p.nodes[0].rsplit(":", 1)[-1], mi)
+        out[key] = out.get(key, True) and p.conditioned
+    return out
+
+
+def test_r79_a_pod_projecting_one_audience_does_not_reach_the_other_identity_as_proven():
+    """The reviewer's case: the pod projects the standard exchange audience; the identity
+    that reaches the admin accepts only a custom one."""
+    res = J.analyze({CLUSTER_SCOPE: _pod_graph([("wi-pod", [F.WI_AUDIENCE])]),
+                     A.SCOPE: _two_identities(std_role=A.READER)})
+    (path,) = res.paths
+    assert CUSTOM_MI in path.nodes and path.conditioned, "its token cannot be exchanged there"
+    (e,) = [e for e in res.graph.out_edges(SA_NODE, {"CAN_ASSUME"}) if e["dst"] == CUSTOM_MI]
+    assert e["props"]["conditioned"] is True and CUSTOM in e["props"]["condition"]
+    (std,) = [e for e in res.graph.out_edges(SA_NODE, {"CAN_ASSUME"}) if e["dst"] == STD_MI]
+    assert std["props"]["conditioned"] is False, "the identity it CAN reach stays proven"
+    (has_role,) = res.graph.out_edges(f"k8s:{F.UID}:app:Pod:wi-pod", {"HAS_ROLE"})
+    assert has_role["props"]["conditioned"] is False
+    by_mi = {e.managed_identity: e for e in res.wi_edges}
+    assert by_mi[CUSTOM_MI].conditioned and CUSTOM in by_mi[CUSTOM_MI].condition
+    assert not by_mi[STD_MI].conditioned
+
+
+def test_r79_two_pods_with_crossed_audiences_each_reach_only_their_own_identity():
+    """No per-account or per-identity flag can say this: pod-a can use the standard
+    credential and not the custom one, pod-b the reverse."""
+    res = J.analyze({CLUSTER_SCOPE: _pod_graph([("pod-a", [F.WI_AUDIENCE]),
+                                                ("pod-b", [CUSTOM])]),
+                     A.SCOPE: _two_identities()})
+    assert _verdicts(res) == {("pod-a", STD_MI): False, ("pod-a", CUSTOM_MI): True,
+                              ("pod-b", STD_MI): True, ("pod-b", CUSTOM_MI): False}
+
+
+def test_r79_a_pod_projecting_both_audiences_reaches_both_identities():
+    res = J.analyze({CLUSTER_SCOPE: _pod_graph([("both", [F.WI_AUDIENCE, CUSTOM]),
+                                                ("none", [None])]),
+                     A.SCOPE: _two_identities()})
+    assert _verdicts(res) == {("both", STD_MI): False, ("both", CUSTOM_MI): False,
+                              ("none", STD_MI): True, ("none", CUSTOM_MI): True}
+
+
+def test_r79_the_audience_condition_keeps_the_issuer_condition():
+    """An unread issuer (R-26) and an audience the pod does not project are two reasons;
+    the edge says both rather than the later one overwriting the first."""
+    res = J.analyze({CLUSTER_SCOPE: _pod_graph([("wi-pod", [F.WI_AUDIENCE])], issuer=None),
+                     A.SCOPE: _two_identities(std_role=A.READER)})
+    (e,) = [e for e in res.graph.out_edges(SA_NODE, {"CAN_ASSUME"}) if e["dst"] == CUSTOM_MI]
+    assert "issuer" in e["props"]["condition"] and CUSTOM in e["props"]["condition"]
 
 
 def test_the_join_does_not_alter_the_clusters_stored_graph():

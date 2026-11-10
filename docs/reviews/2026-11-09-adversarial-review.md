@@ -3,9 +3,28 @@
 > **Status (2026-11-10).** All 8 CRITICAL (R-01..R-08) and all 32 HIGH (R-09..R-40) findings are
 > fixed, each with a regression test that fails on the pre-fix code. The fixes are in the merge of
 > `fix/review-highs` into `main`, which carries `fix/review-criticals`.
-> The 30 MEDIUM and 24 LOW findings (R-41..R-94) are still open.
+> All 30 MEDIUM findings (R-41..R-70) are fixed on `fix/review-mediums`. All 24 LOW findings
+> (R-71..R-94) are fixed on `fix/review-lows`, which is stacked on it. Each fix has a regression
+> test. **Every one of the 94 findings is now fixed.**
 >
-> Three fixes deliberately leave something behind:
+> The LOW batch found the rest of R-04. 146 failure rows raised from `except` handlers carried
+> no NOT EVALUATED marker, and a few wrote the marker in another letter case. Each still counted
+> as coverage, so a failed listing could still resolve open findings. All 146 rows are now
+> marked, the store matches the marker in any letter case, and a static ratchet keeps new
+> failure rows marked.
+>
+> Fixing R-54 turned up one defect the review missed. `build_service` never wired validation's
+> seams, so the onboarding wizard's Validate step denied the account it was validating. It is
+> fixed on the same branch.
+>
+> Three MEDIUM fixes go beyond the finding's own text:
+> - **R-42** makes a conditioned Deny condition a data edge rather than drop it. Otherwise
+>   honouring NotAction would let a region guardrail erase every data edge in the account.
+> - **R-58** refuses every private connector destination by default. `CNAPP_CONNECTOR_PRIVATE_HOSTS`
+>   lets an operator name an internal Jira or ServiceDesk Plus.
+> - **R-57** purges ingest rows planted against an account before its first workspace binding.
+>
+> Three CRITICAL/HIGH fixes deliberately leave something behind:
 > - **R-09** is fixed in the shared path engine (`cnapp_correlate`). The byte-frozen `aws_correlate`
 >   keeps the defect for per-account AWS rankings.
 > - **R-39** disables "Raise ticket" and "Waive" in live mode, because the hub has no endpoint for

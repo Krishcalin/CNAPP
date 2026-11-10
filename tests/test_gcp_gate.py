@@ -173,6 +173,73 @@ def found_minus_planted(rows, e):
     return _fails(_scan_rows(rows)) - e.planted
 
 
+def _vm_and_number(rows, suffix):
+    vm = next(r["name"] for r in rows["instances"] if r["name"].endswith(suffix))
+    return vm, vm.split("/projects/", 1)[1].split("/", 1)[0]
+
+
+def _copy(rows):
+    return {k: [dict(r) for r in v] for k, v in rows.items()}
+
+
+def _with_data(row, **changes):
+    row["resource"] = dict(row["resource"])
+    row["resource"]["data"] = {**row["resource"]["data"], **changes}
+
+
+def test_r45_unbreaking_the_before_classic_decoy_plants_the_path():
+    # review finding R-45: unstate the order and Google's default (VPC rules first) admits it
+    e = SG.build(1)
+    rows = _copy(e.rows)
+    vm, number = _vm_and_number(rows, "/p1-netpol-before-vm")
+    net = next(r for r in rows["networks"] if f"/projects/{number}/" in r["name"])
+    net["resource"] = dict(net["resource"])
+    net["resource"]["data"] = {k: v for k, v in net["resource"]["data"].items()
+                               if k != "networkFirewallPolicyEnforcementOrder"}
+    assert found_minus_planted(rows, e) == {("GCP-PATH-01", vm)}
+
+
+def test_r46_unbreaking_the_own_network_target_decoy_plants_the_path():
+    # review finding R-46: the same deny aimed at another project's ``prod`` does not apply
+    e = SG.build(8)
+    rows = _copy(e.rows)
+    vm, _number = _vm_and_number(rows, "/p1-target-own-net-vm")
+    pol = next(r for r in rows["firewall_policies"] if r["name"].endswith("/p1_target_own_net-pol"))
+    rule = dict(pol["resource"]["data"]["rules"][0])
+    rule["targetResources"] = [f"{SG.API}/projects/syn-somewhere-else/global/networks/prod"]
+    _with_data(pol, rules=[rule])
+    assert found_minus_planted(rows, e) == {("GCP-PATH-01", vm)}
+
+
+def test_r46_unbreaking_the_ipv4_only_rule_decoy_plants_the_path():
+    e = SG.build(10)
+    rows = _copy(e.rows)
+    vm, number = _vm_and_number(rows, "/p1-ipv6-v4-rule-vm")
+    fw = next(r for r in rows["firewalls"] if f"/projects/{number}/" in r["name"])
+    _with_data(fw, sourceRanges=["::/0"])
+    assert found_minus_planted(rows, e) == {("GCP-PATH-01", vm)}
+
+
+def test_r46_unbreaking_the_first_interface_rule_decoy_plants_the_path():
+    e = SG.build(0)
+    rows = _copy(e.rows)
+    vm, number = _vm_and_number(rows, "/p1-nic1-nic0-rule-vm")
+    fw = next(r for r in rows["firewalls"] if f"/projects/{number}/" in r["name"])
+    _with_data(fw, network="global/networks/dmz")
+    assert found_minus_planted(rows, e) == {("GCP-PATH-01", vm)}
+
+
+def test_r48_unbreaking_the_folder_enforced_access_prevention_decoy_plants_the_path():
+    # review finding R-48: the folder's organization policy is the one link; lift it and the
+    # bucket's public binding is a public classified store again
+    e = SG.build(5)
+    rows = _copy(e.rows)
+    bkt = next(r["name"] for r in rows["buckets"] if "p4-pap-org-bucket" in r["name"])
+    folder = next(r for r in rows["org_policies"] if "/folders/" in r["name"])
+    folder["orgPolicy"] = [{**p, "booleanPolicy": {"enforced": False}} for p in folder["orgPolicy"]]
+    assert found_minus_planted(rows, e) == {("GCP-PATH-04", bkt)}
+
+
 def test_unbreaking_the_direct_pool_condition_plants_the_path():
     # review finding R-06: the pool bound directly on the project, no service account between
     e = SG.build(11)

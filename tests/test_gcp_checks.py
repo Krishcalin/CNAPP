@@ -61,7 +61,9 @@ CASES = [
     ("GCP-STG-01", F.bucket_iam("b", ("roles/storage.objectViewer", "group:a@acme.com")), F.bucket_iam("b", ("roles/storage.objectViewer", PUB)),
      F.asset("storage.googleapis.com/Bucket", "//storage.googleapis.com/b", iam={})),
     ("GCP-STG-02", F.bucket("b"), F.bucket("b", ubla=False), F.bucket("b", ubla=None)),
-    ("GCP-STG-03", F.bucket("b"), F.bucket("b", pap="inherited"), F.bucket("b", pap=None)),
+    # GCP-STG-03 is not here: an ``inherited`` bucket is judged by its project's organization
+    # policy (R-74), which a one-family snapshot cannot hold, so its PASS / FAIL / WARN are in
+    # tests/test_gcp_review_lows.py with the policies that decide them.
     ("GCP-STG-04", F.bucket("b"), F.bucket("b", versioning=False), None),
     ("GCP-STG-05", F.bucket("b"), F.bucket("b", log_bucket=None), None),
     ("GCP-STG-06", F.bucket("b"), F.bucket("b", kms=None), None),

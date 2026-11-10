@@ -10,7 +10,9 @@ The planted shapes:
      is read by nobody reachable).
   #3 a publicly invocable Cloud Run service whose account is project IAM admin (and one whose
      account holds nothing).
-  #4 a public bucket labelled confidential (the base estate's public bucket is unlabelled).
+  #4 a public bucket labelled confidential, in the project that does not enforce public
+     access prevention (the base estate's public bucket is unlabelled, and sits under a
+     project that enforces it).
   #5 a GitHub provider with no attribute condition whose pool is bound to an owner account
      (and a pinned provider).
   #6 a cluster with a public control plane and no authorized networks whose node pool runs
@@ -109,11 +111,16 @@ def _exposed() -> Dict[str, List[dict]]:
         # compute account, which the base estate binds to editor on the ORGANIZATION and
         # attaches to an exposed instance: the graph finds what the fixture's author did not
         # intend, which is the point of it. web-public-1's log-writer-only account is the PASS.
+        # #4 is acme-leak, in acme-dev: a bucket's ``inherited`` public access prevention is
+        # the project's organization policy, which acme-dev explicitly does not enforce. In
+        # acme-prod, which enforces it, the base estate's public-ACL bucket grants nothing
+        # (R-48); the near-miss is dev-open, public beside acme-leak but unlabelled.
         "buckets": [classified_bucket("acme-pii"), F.in_project(classified_bucket("dev-pii"), F.DEV),
-                    # #4 and its near-miss (the base estate's public bucket is unlabelled)
-                    classified_bucket("acme-leak", public=True)],
+                    F.in_project(classified_bucket("acme-leak", public=True), F.DEV),
+                    F.in_project(F.bucket("dev-open", pap="inherited"), F.DEV)],
         "secrets": [F.in_project(classified_secret("dev-pii-key"), F.DEV)],
-        "bucket_iam": [F.bucket_iam("acme-leak", ("roles/storage.objectViewer", "allUsers"))],
+        "bucket_iam": [F.in_project(F.bucket_iam("acme-leak", ("roles/storage.objectViewer", "allUsers")), F.DEV),
+                       F.in_project(F.bucket_iam("dev-open", ("roles/storage.objectViewer", "allUsers")), F.DEV)],
         # #3 and its near-miss
         "run_services": [F.run_service("public-admin", sa=IAMADMIN_SA, ingress=None),
                          F.run_service("public-web", sa=WEB_SA, ingress=None)],

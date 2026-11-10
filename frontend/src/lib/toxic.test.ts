@@ -104,3 +104,20 @@ describe('toxicTier', () => {
     expect(toxicTier(2).sev).toBe('MEDIUM')
   })
 })
+
+describe('toxicRisks production shape (internet-entry paths)', () => {
+  it('groups per resource by the first hop (not one internet blob) and marks exposed', () => {
+    // Every production path enters at the literal "internet" node. L5: these must
+    // group per RESOURCE (the first hop), not collapse onto one "::internet" blob.
+    // L4: the exposed factor fires off the internet origin, not only direct_public_crown.
+    const paths = [
+      path({ entry: 'internet', nodes: ['internet', 'i-web', 'db'], terminal: 'db',
+             terminal_kind: 'data', kev: true, score: 80 }),
+      path({ entry: 'internet', nodes: ['internet', 'i-api', 'role-admin'], terminal: 'role-admin',
+             terminal_kind: 'admin', score: 70 }),
+    ]
+    const { risks } = toxicRisks(paths, { minFactors: 1 })
+    expect(new Set(risks.map((r) => r.resource))).toEqual(new Set(['i-web', 'i-api']))
+    expect(risks.every((r) => r.factors.exposed)).toBe(true)
+  })
+})

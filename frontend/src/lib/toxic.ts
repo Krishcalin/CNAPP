@@ -70,7 +70,11 @@ const worstSeverity = (a: string, b: string) => ((SEV_RANK[a] ?? 9) <= (SEV_RANK
 /** The five toxic properties a single path evidences. */
 export function pathFactors(p: AttackPath): Record<ToxicFactorKey, boolean> {
   return {
-    exposed: !!p.direct_public_crown,
+    // Exposed when the path originates at the internet (every enumerated path does,
+    // and the exposure engine already proved reachability) OR is a direct public-crown
+    // hit. Keying only on direct_public_crown left the common internet->compute->data
+    // chain un-flagged, so it never reached 5/5 and the "exposed -> data" tile read 0.
+    exposed: p.nodes?.[0] === 'internet' || !!p.direct_public_crown,
     exploitable: !!p.kev || !!p.vuln_pivot || !!p.active_threat,
     sensitiveData: p.terminal_kind === 'data',
     privilege: p.terminal_kind === 'admin',
@@ -89,7 +93,12 @@ export function toxicRisks(paths: AttackPath[],
   const byResource = new Map<string, AttackPath[]>()
   for (const p of paths || []) {
     if (!p || !p.entry) continue
-    const key = `${p.account ?? ''}::${p.entry}`
+    // Group per RESOURCE, not per entry. Every PRODUCTION path enters at the literal
+    // "internet" node, so keying on p.entry collapsed the whole account onto one blob;
+    // there, the first hop after internet is the exposed resource this risk is about.
+    // (A non-"internet" entry — synthetic/single-account — stays its own resource id.)
+    const anchor = p.entry === 'internet' ? (p.nodes?.[1] ?? p.entry) : p.entry
+    const key = `${p.account ?? ''}::${anchor}`
     const arr = byResource.get(key)
     if (arr) arr.push(p)
     else byResource.set(key, [p])
@@ -109,7 +118,7 @@ export function toxicRisks(paths: AttackPath[],
 
     const top = ps.reduce((a, b) => (b.score > a.score ? b : a))
     risks.push({
-      resource: top.entry,
+      resource: top.entry === 'internet' ? (top.nodes?.[1] ?? top.entry) : top.entry,
       account: top.account,
       factors: union,
       factorCount,

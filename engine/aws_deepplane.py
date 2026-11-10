@@ -138,6 +138,48 @@ def _actions_match(action_patterns, action: str) -> bool:
     return any(fnmatch(action, p) for p in action_patterns)
 
 
+def _stmt_matches_action(st: dict, action: str) -> bool:
+    """Does this statement apply to ``action``? ``NotAction`` means every action EXCEPT
+    the listed ones (review R-42).
+
+    The parser over-approximates ``Allow NotAction`` to ``actions={'*'}`` and gives a
+    ``Deny NotAction`` no actions at all, keeping the real list in ``not_actions``, so
+    reading only ``actions`` got both wrong: ``Allow NotAction s3:GetObject`` read as a
+    GetObject grant, and the classic ``Deny NotAction [ec2:*, iam:*]`` guardrail was
+    never applied to a data read."""
+    not_actions = st.get("not_actions") or set()
+    if not_actions:
+        return not _actions_match(not_actions, action)
+    return _actions_match(st.get("actions") or set(), action)
+
+
+def _decide_read(statements: List[dict], applies) -> Optional[Dict]:
+    """Allow/Deny decision shared by the data-read matchers.
+
+    ``applies(st)`` says whether a statement covers the read (action AND resource). An
+    unconditional Deny wins and drops the edge. A CONDITIONED Deny only conditions it:
+    the commonest NotAction Deny is a region guardrail (``Condition StringNotEquals
+    aws:RequestedRegion``), and dropping on it would erase every data edge of an account
+    that has one. That is the rule aws_effperm applies to escalation edges (R-05)."""
+    allow = deny_uncond = deny_cond = False
+    conditioned_all = True
+    for st in statements:
+        if not applies(st):
+            continue
+        if st.get("effect") == "Deny":
+            if st.get("condition"):
+                deny_cond = True
+            else:
+                deny_uncond = True
+        elif st.get("effect") == "Allow":
+            allow = True
+            if not st.get("condition"):
+                conditioned_all = False
+    if deny_uncond or not allow:
+        return None                                # Deny precedence / no grant
+    return {"conditioned": conditioned_all or deny_cond}
+
+
 def role_can_read_bucket(statements: List[dict], bucket_arn: str) -> Optional[Dict]:
     """Decide whether a principal's effective identity statements grant OBJECT read
     on a bucket, and return `{conditioned: bool}` or None.
@@ -159,26 +201,13 @@ def role_can_read_bucket(statements: List[dict], bucket_arn: str) -> Optional[Di
         # a malformed empty Resource must not read as "all objects".
         return any(p == "*" or fnmatch(probe, p) for p in (patterns or set()))
 
-    allow = deny = False
-    conditioned_all = True
-    for st in statements:
-        if not _actions_match(st.get("actions", set()), READ):
-            continue
-        if not _covers(st.get("resources")):
-            continue
+    def _applies(st) -> bool:
         # NotResource guardrail: `Allow s3:GetObject NotResource crown/*` grants
         # everything EXCEPT the crown jewel — so if the probe is excluded, no read.
-        if _covers(st.get("not_resources")):
-            continue
-        if st.get("effect") == "Deny":
-            deny = True
-        elif st.get("effect") == "Allow":
-            allow = True
-            if not st.get("condition"):
-                conditioned_all = False
-    if deny or not allow:
-        return None                                # Deny precedence / no grant
-    return {"conditioned": conditioned_all}
+        return (_stmt_matches_action(st, READ) and _covers(st.get("resources"))
+                and not _covers(st.get("not_resources")))
+
+    return _decide_read(statements, _applies)
 
 
 # ─── Phase 7 DSPM: tag-driven crown jewels + non-S3 CAN_READ_DATA ─────────────
@@ -281,27 +310,12 @@ def role_can_read_store(statements: List[dict], resource_arn: str,
     def _covers(patterns) -> bool:
         return any(p == "*" or fnmatch(probe, p) for p in (patterns or set()))
 
-    def _grants(st_actions) -> bool:
-        return any(_actions_match(st_actions, ra) for ra in read_actions)
+    def _applies(st) -> bool:
+        return (any(_stmt_matches_action(st, ra) for ra in read_actions)
+                and _covers(st.get("resources"))
+                and not _covers(st.get("not_resources")))  # NotResource excludes the store
 
-    allow = deny = False
-    conditioned_all = True
-    for st in statements:
-        if not _grants(st.get("actions", set())):
-            continue
-        if not _covers(st.get("resources")):
-            continue
-        if _covers(st.get("not_resources")):          # NotResource excludes the store -> no read
-            continue
-        if st.get("effect") == "Deny":
-            deny = True
-        elif st.get("effect") == "Allow":
-            allow = True
-            if not st.get("condition"):
-                conditioned_all = False
-    if deny or not allow:
-        return None                                   # Deny precedence / no grant
-    return {"conditioned": conditioned_all}
+    return _decide_read(statements, _applies)
 
 
 # ─── GuardDuty → THREAT_ON ───────────────────────────────────────────────────

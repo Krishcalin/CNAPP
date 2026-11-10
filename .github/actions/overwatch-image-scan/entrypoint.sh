@@ -22,18 +22,61 @@ case "$OW_HUB_URL" in
   *) echo "::error::hub-url must be https://"; exit 1 ;;
 esac
 
-# Install Trivy (single static binary) if it isn't already available.
+# Install Trivy (single static binary) if it isn't already available — from the release
+# TARBALL at a pinned version, verified against a sha256 the workflow pins, never by piping
+# a script from a moving branch into sh (review R-89: that ran whatever `main` held at the
+# time, with the runner's token and the hub's bearer token in the environment).
+# FAIL CLOSED: no checksum, a malformed one, or a mismatch refuses to install, and nothing
+# from the download is executed or kept.
 if ! command -v trivy >/dev/null 2>&1; then
-  echo "Installing Trivy v${OW_TRIVY_VERSION}…"
-  curl -sSfL --proto '=https' --max-redirs 3 \
-    https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh \
-    | sh -s -- -b /usr/local/bin "v${OW_TRIVY_VERSION}"
+  OW_TRIVY_VERSION="${OW_TRIVY_VERSION:-}"; OW_TRIVY_SHA256="${OW_TRIVY_SHA256:-}"
+  if ! printf '%s' "$OW_TRIVY_VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+    echo "::error::trivy-version must be an exact release (e.g. 0.58.1), not '${OW_TRIVY_VERSION}'"; exit 1
+  fi
+  OW_TRIVY_SHA256="$(printf '%s' "$OW_TRIVY_SHA256" | tr '[:upper:]' '[:lower:]')"
+  if ! printf '%s' "$OW_TRIVY_SHA256" | grep -Eq '^[0-9a-f]{64}$'; then
+    echo "::error::Trivy is not on PATH and trivy-sha256 is not set. Pin the sha256 of" \
+         "the release tarball for this runner (from trivy_${OW_TRIVY_VERSION}_checksums.txt" \
+         "on the v${OW_TRIVY_VERSION} release), or install Trivy before this step. Refusing" \
+         "to install an unverified binary."
+    exit 1
+  fi
+  case "$(uname -s)/$(uname -m)" in
+    Linux/x86_64)                TRIVY_PLATFORM="Linux-64bit" ;;
+    Linux/aarch64|Linux/arm64)   TRIVY_PLATFORM="Linux-ARM64" ;;
+    Darwin/x86_64)               TRIVY_PLATFORM="macOS-64bit" ;;
+    Darwin/arm64)                TRIVY_PLATFORM="macOS-ARM64" ;;
+    *) echo "::error::no Trivy release tarball for $(uname -s)/$(uname -m)"; exit 1 ;;
+  esac
+  TRIVY_TGZ_NAME="trivy_${OW_TRIVY_VERSION}_${TRIVY_PLATFORM}.tar.gz"
+  TRIVY_DIR="$(mktemp -d)"
+  echo "Installing Trivy v${OW_TRIVY_VERSION} (${TRIVY_TGZ_NAME}, sha256-pinned)…"
+  # GitHub serves release assets through one redirect to its asset host: redirects stay
+  # https-only and bounded, and the pinned checksum is what makes the bytes trustworthy.
+  curl -sSfL --proto '=https' --proto-redir '=https' --max-redirs 3 \
+    -o "${TRIVY_DIR}/${TRIVY_TGZ_NAME}" \
+    "https://github.com/aquasecurity/trivy/releases/download/v${OW_TRIVY_VERSION}/${TRIVY_TGZ_NAME}"
+  if command -v sha256sum >/dev/null 2>&1; then
+    TRIVY_GOT="$(sha256sum "${TRIVY_DIR}/${TRIVY_TGZ_NAME}" | cut -d' ' -f1)"
+  elif command -v shasum >/dev/null 2>&1; then
+    TRIVY_GOT="$(shasum -a 256 "${TRIVY_DIR}/${TRIVY_TGZ_NAME}" | cut -d' ' -f1)"
+  else
+    rm -rf "$TRIVY_DIR"; echo "::error::no sha256sum/shasum to verify Trivy with"; exit 1
+  fi
+  if [ "$TRIVY_GOT" != "$OW_TRIVY_SHA256" ]; then
+    rm -rf "$TRIVY_DIR"
+    echo "::error::Trivy tarball checksum MISMATCH (expected ${OW_TRIVY_SHA256}, got ${TRIVY_GOT}); refusing to install"
+    exit 1
+  fi
+  tar -xzf "${TRIVY_DIR}/${TRIVY_TGZ_NAME}" -C "$TRIVY_DIR" trivy
+  chmod 0755 "${TRIVY_DIR}/trivy"
+  export PATH="${TRIVY_DIR}:${PATH}"
 fi
 
 # Scan the already-built image → one CycloneDX doc (components + Trivy's CVEs). Posted to
 # the inventory lane, the hub owns the SBOM snapshot AND re-derives its own reachable CVEs.
 SBOM="$(mktemp)"; BODY="$(mktemp)"; RESP="$(mktemp)"
-trap 'rm -f "$SBOM" "$BODY" "$RESP"' EXIT
+trap 'rm -f "$SBOM" "$BODY" "$RESP"; rm -rf "${TRIVY_DIR:-}"' EXIT
 TRIVY_ARGS=(image --quiet --format cyclonedx --scanners vuln,license --output "$SBOM")
 if [ "${OW_OFFLINE}" = "true" ]; then
   TRIVY_ARGS+=(--skip-db-update --skip-java-db-update --offline-scan)

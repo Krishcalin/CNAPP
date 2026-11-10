@@ -285,7 +285,9 @@ def _issuer_note(iss: Optional[Issuer]) -> str:
 def analyze(col: Collection, cluster: ClusterInfo, issuer=None) -> KiemAnalysis:
     """The identity graph, its in-cluster paths to cluster-admin, and the KIEM rows. Safe
     to call with incomplete reads: it builds nothing a missing read would make up, and the
-    caller marks the dependent checks NOT EVALUATED. ``issuer`` is the cluster's OpenID
+    caller marks the dependent checks NOT EVALUATED: every row here, K8S-WI-01's included,
+    is built after the RBAC reads, so each of the three checks declares them (review
+    2026-11-09, R-52). ``issuer`` is the cluster's OpenID
     issuer: a ``k8s_source.Issuer`` (``read_issuer``), the issuer string, or None when it
     was not read."""
     iss = as_issuer(issuer)

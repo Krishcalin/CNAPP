@@ -97,6 +97,7 @@ def test_every_field_the_normaliser_reads_is_in_the_security_command_center_sche
                 and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)):
             keys.add(node.args[0].value)
     keys -= set(CDR.ENVELOPE_KEYS)
+    keys -= set(CDR.PUSH_KEYS)       # Pub/Sub's push delivery around the envelope, not a finding
     keys -= {"kind", "props"}        # graph node fields, read off the SecurityGraph, not a finding
     unknown = sorted(k for k in keys if k not in declared)
     assert unknown == [], f"keys no Security Command Center schema declares: {unknown}"

@@ -30,8 +30,14 @@ shows up as SBOM drift the next time you look.
 | `token` | yes | Ingest-scoped bearer token. Pass from **`secrets`**. |
 | `target-resource` | no | ECR image ref / ARN to bind the SBOM to a graph node. |
 | `workspace-id` | no | Sent as `X-Workspace-Id` (multi-tenant / MSSP hubs). |
-| `trivy-version` | no | Trivy version to install if not on PATH (default `0.58.1`). |
+| `trivy-version` | no | Exact Trivy release to install if not on PATH (default `0.58.1`). |
+| `trivy-sha256` | when Trivy is not on PATH | sha256 of the `trivy_<version>_<platform>.tar.gz` release asset for your runner, from that release's `trivy_<version>_checksums.txt`. No default: without it the Action refuses to install Trivy, and a mismatch fails the step. |
 | `offline` | no | Air-gapped mode: skip Trivy's DB refresh (`true`/`false`). |
+
+**How Trivy is installed.** If `trivy` is already on `PATH` (a pinned setup step, a
+runner image that ships it), it is used as is. Otherwise the Action downloads the release
+tarball for exactly `trivy-version` over HTTPS, checks it against `trivy-sha256`, and only
+then unpacks it into a temporary directory. It never pipes an install script into `sh`.
 
 ## Usage
 
@@ -51,6 +57,8 @@ jobs:
           hub-url: ${{ vars.OVERWATCH_HUB_URL }}
           token: ${{ secrets.OVERWATCH_INGEST_TOKEN }}
           target-resource: 123456789012.dkr.ecr.us-east-1.amazonaws.com/app:${{ github.sha }}
+          trivy-version: "0.58.1"
+          trivy-sha256: ${{ vars.TRIVY_0_58_1_LINUX_64BIT_SHA256 }}
 ```
 
 The Action POSTs to `POST {hub-url}/api/accounts/{account-id}/ingest` with body

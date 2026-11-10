@@ -385,11 +385,14 @@ Azure China and Alibaba China come only on customer demand.
   evaluated by the graph, not per record (`gcp_checks` merges `gcp_graph.DEFS` after the
   per-record validation). 368 GCP checks.
   - **Exposure** (`cnapp_exposure`): an external address AND the firewall admitting a port
-    from an internet-covering range. Hierarchical policies first (organization, then each
-    folder down the chain, then the network's), then VPC rules; lowest priority number wins,
-    deny wins a tie, `goto_next` passes down, nothing matching is the implied deny
-    (`decide_ports`). A rule is matched to an instance by its tags or service accounts and
-    ONLY within the instance's project (a same-named network elsewhere is not its network).
+    from an internet-covering range, judged per interface and per address family (R-46).
+    Hierarchical policies first (organization, then each folder down the chain), then the
+    network's policies and VPC rules in the network's `networkFirewallPolicyEnforcementOrder`
+    (VPC rules first unless it says `BEFORE_CLASSIC_FIREWALL`; an order not in hand is
+    undetermined where the two disagree, R-45); lowest priority number wins, deny wins a tie,
+    `goto_next` passes down, nothing matching is the implied deny (`decide`). A rule is
+    matched by its tags or service accounts and by its network's project AND name, never
+    the name alone; a `targetSecureTags` rule is undetermined (tag bindings are not in CAI).
     A policy whose rules are not stated makes the exposure undetermined: a WARN on every
     path through the instance, never a PASS. Public serverless is a public invoker AND open
     ingress; a public control plane is one with no authorized networks or 0.0.0.0/0.
@@ -408,8 +411,9 @@ Azure China and Alibaba China come only on customer demand.
     could be judged).
   - **Data**: classification by the shared label vocabulary (`aws_deepplane.is_crown_jewel_by_tags`
     over labels). A public bucket (binding or ACL, unless public access prevention is
-    enforced), a public dataset and a Cloud SQL address authorizing the internet are direct
-    terminals; `CAN_READ_DATA` edges go to classified stores only.
+    enforced on the bucket, or, for `inherited`, by the organization policy GCP-ORG-06 reads;
+    not established is a WARN, R-48), a public dataset and a Cloud SQL address authorizing
+    the internet are direct terminals; `CAN_READ_DATA` edges go to classified stores only.
   - **Rows**: #1, #3, #6 decided by reachability per exposed workload (FAIL per admin reached,
     PASS when its account reaches none, WARN when undetermined); #2 per classified store
     reached plus a PASS per exposed workload whose account reads none; #4, #7 per public store;

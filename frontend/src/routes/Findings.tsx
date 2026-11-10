@@ -164,7 +164,9 @@ export function Findings() {
 
   const pathBy = paths.data?.links ?? {}
   // the markers' own completeness: null when every ranked path is held
-  const markerNote = paths.data ? partialPathsNote(paths.data.set, 'On-path markers') : null
+  // and a failed path fetch is said: with no markers, every finding reads as on no path
+  const markerNote = paths.error ? `On-path markers are unavailable: the attack paths did not load (${paths.error}).`
+    : paths.data ? partialPathsNote(paths.data.set, 'On-path markers') : null
   const linkFor = (e: FindingCatalogEntry): PathLink | null => pathBy[e.check_id] ?? null
   const isOnPath = (e: FindingCatalogEntry) => linkFor(e) !== null
   const counts: Record<Source, number> = { all: data.length, misconfig: 0, vuln: 0, data: 0, code: 0 }

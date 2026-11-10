@@ -31,9 +31,17 @@ inputs:
     required: false
     default: ""
   trivy-version:
-    description: "Trivy version to install when not already on PATH."
+    description: "Exact Trivy release to install when not already on PATH (the release tarball, never install.sh)."
     required: false
     default: "0.58.1"
+  trivy-sha256:
+    description: >-
+      REQUIRED to install Trivy (when it is not already on PATH): the sha256 of the
+      trivy_<version>_<platform>.tar.gz release asset for this runner, copied from that
+      release's trivy_<version>_checksums.txt. Deliberately no default — the action refuses
+      to install an unverified binary, and fails closed on a mismatch.
+    required: false
+    default: ""
   offline:
     description: "Air-gapped mode: skip Trivy's vuln-DB refresh (use a pre-cached DB)."
     required: false
@@ -84,6 +92,7 @@ runs:
         OW_TARGET: ${{ inputs.target-resource }}
         OW_WORKSPACE: ${{ inputs.workspace-id }}
         OW_TRIVY_VERSION: ${{ inputs.trivy-version }}
+        OW_TRIVY_SHA256: ${{ inputs.trivy-sha256 }}
         OW_OFFLINE: ${{ inputs.offline }}
         OW_FAIL_ON: ${{ inputs.fail-on }}
         OW_ENVIRONMENT: ${{ inputs.environment }}

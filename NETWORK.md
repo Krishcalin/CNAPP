@@ -3,7 +3,11 @@
 **OverWatch makes ZERO telemetry, analytics, phone-home, or crash-reporting calls.**
 Nothing about your estate ever leaves. There is no Sentry / PostHog / Mixpanel / Segment /
 Datadog / usage beacon anywhere in the codebase — enforced by `tests/test_zero_telemetry.py`
-(the tripwire fails CI the moment such a call is added).
+(the tripwire fails CI the moment such a call is added). It reads source statically: it sees
+static and constant-name dynamic imports, asyncio's and an event loop's socket calls, and hosts
+written as literals or assembled from fixed parts (f-strings, concatenation, `urlunsplit`). It
+is a tripwire, not a sandbox: a name computed at run time is beyond it, and code review is the
+control for that.
 
 There is ONE operator-opt-in, off-by-default INGRESS seam: the "update signatures" button.
 With `CNAPP_VULNDB_LIVE_FETCH=1`, a connected hub may pull PUBLIC vulnerability feeds over HTTPS

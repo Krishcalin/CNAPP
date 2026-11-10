@@ -12,6 +12,7 @@ CAI did not state ``validAfterTime``, or call a conditioned binding a plain one.
 """
 from __future__ import annotations
 
+import ipaddress
 import re
 from typing import Dict, List, Optional, Tuple
 
@@ -798,6 +799,45 @@ def _api_key_exists(rec: AssetRecord) -> Tuple[str, str]:
     return "FAIL", "API key exists"
 
 
+#: The widest IP allowlist a server key may carry and still count as a restriction, as a
+#: prefix length per address family: the UNION of its ranges may hold no more addresses
+#: than one such block (R-72). A /16 of IPv4 (the old class B) and a /48 of IPv6 (RFC 6177's
+#: end-site assignment) are the largest blocks one site is normally given. A wider union
+#: is not "our egress addresses": it takes in other organisations' space, a hosting
+#: provider's customers among them, and any of them can rent an address inside it. The
+#: union is what matters, because 0.0.0.0/1 + 128.0.0.0/1 is the whole internet in two
+#: entries none of which is /0.
+API_KEY_IP_WIDEST = {4: 16, 6: 48}
+
+
+def ip_allowlist_problem(ips) -> Tuple[Optional[str], List[str]]:
+    """(why the allowlist is not a restriction, or None; the entries that are not an
+    address or a range). Judged on the union of the ranges per address family."""
+    nets: Dict[int, list] = {4: [], 6: []}
+    unread: List[str] = []
+    for raw in ips or ():
+        x = str(raw).strip()
+        if x == "*":
+            return "admits every address", unread
+        try:
+            n = ipaddress.ip_network(x, strict=False)
+        except ValueError:
+            unread.append(x)
+            continue
+        nets[n.version].append(n)
+    for version, members in nets.items():
+        if not members:
+            continue
+        if G.internet_covering([str(n) for n in members]):
+            return f"IPv{version} ranges {', '.join(map(str, members))} together admit every address", unread
+        total = sum(n.num_addresses for n in ipaddress.collapse_addresses(members))
+        widest = API_KEY_IP_WIDEST[version]
+        if total > 2 ** ((32 if version == 4 else 128) - widest):
+            return (f"IPv{version} ranges admit {total} addresses, more than one /{widest}: not a "
+                    f"restriction to one site's addresses", unread)
+    return None, unread
+
+
 def _api_key_restricted(rec: AssetRecord) -> Tuple[str, str]:
     if G.prop(rec, "deleteTime"):
         return "PASS", "key is deleted"
@@ -807,6 +847,7 @@ def _api_key_restricted(rec: AssetRecord) -> Tuple[str, str]:
     targets = restr.get("apiTargets") or []
     app = {k: v for k, v in restr.items() if k.endswith("KeyRestrictions")}
     problems = []
+    unread: List[str] = []
     if not targets:
         problems.append("no API target restriction")
     elif any(str((t or {}).get("service") or "") == ALL_APIS_TARGET for t in targets):
@@ -815,13 +856,22 @@ def _api_key_restricted(rec: AssetRecord) -> Tuple[str, str]:
         problems.append("no application restriction")
     for kind, v in app.items():
         values = []
-        for key in ("allowedReferrers", "allowedIps", "allowedApplications", "allowedBundleIds"):
+        for key in ("allowedReferrers", "allowedApplications", "allowedBundleIds"):
             values += [str(x) for x in (v or {}).get(key) or []]
-        if any(x in ("*", "0.0.0.0/0", "::/0", "*/*", "http://*/*", "https://*/*") or x.startswith("*/")
+        if any(x in ("*", "*/*", "http://*/*", "https://*/*") or x.startswith("*/")
                for x in values):
             problems.append(f"{kind} admits everything")
+        ips = (v or {}).get("allowedIps") or []
+        if ips:
+            why, bad = ip_allowlist_problem(ips)
+            unread += bad
+            if why:
+                problems.append(f"{kind} allowedIps {why}")
     if problems:
         return "FAIL", "; ".join(problems)
+    if unread:
+        return "WARN", (f"allowedIps entries not understood as an address or a range: "
+                        f"{', '.join(unread)}; whether the restriction holds is not established")
     return "PASS", "API target and application restrictions set"
 
 

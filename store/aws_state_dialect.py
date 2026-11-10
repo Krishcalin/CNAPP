@@ -290,6 +290,14 @@ POSTGRES_DDL: List[str] = [
        last_validated_epoch BIGINT NOT NULL, last_validated_iso TEXT NOT NULL, next_due_epoch BIGINT NOT NULL,
        PRIMARY KEY(account, role_arn))""",
     "CREATE INDEX IF NOT EXISTS ix_conn_due ON connection_health(next_due_epoch)",
+    # v33 (review R-54): the hub's own side of a connection. Twin of aws_state.HUB_HEALTH_DDL.
+    """CREATE TABLE IF NOT EXISTS hub_health(
+       component TEXT PRIMARY KEY,
+       status TEXT NOT NULL CHECK(status IN ('ok','failing')),
+       detail TEXT,
+       failing_since BIGINT,
+       consecutive_failures INTEGER NOT NULL DEFAULT 0,
+       updated_epoch BIGINT NOT NULL)""",
     # ── connector framework (Phase-2 workflow plane) — sqlite twins in aws_state._DDL.
     # Only diff: *_at/*_epoch are BIGINT here and AUTOINCREMENT -> IDENTITY. ─────────
     """CREATE TABLE IF NOT EXISTS connectors(
@@ -913,6 +921,15 @@ def sqlite_needs_scan_job_heartbeat(conn) -> bool:
         return False
     cols = {r[1] for r in conn.execute("PRAGMA table_info(scan_jobs)").fetchall()}
     return "heartbeat_at" not in cols
+
+
+def sqlite_needs_hub_health(conn) -> bool:
+    """True when the v33 hub_health table is absent (review R-54). Keyed on the stored
+    schema rather than the version stamp, so a database stamped v33 by another branch's
+    migration still gets the table."""
+    return conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='hub_health'"
+    ).fetchone() is None
 
 
 def sqlite_needs_aidr_ingest_entitlement(conn) -> bool:

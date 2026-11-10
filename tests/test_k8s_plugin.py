@@ -165,6 +165,51 @@ def test_the_plugin_is_registered_for_cluster_scopes():
     assert provider_registry().for_scope(ROOT_UID) is P.PROVIDER
 
 
+# ── review 2026-11-09, R-52: every check answers under every denial ──────────
+# A check with no row is indistinguishable from a check that never existed. K8S-WI-01
+# declared that it read only service accounts, yet its rows were built behind the RBAC
+# reads; with RBAC refused and service accounts readable it said nothing at all, and the
+# coverage ledger did not name it either.
+_RBAC = ("clusterroles", "clusterrolebindings", "roles", "rolebindings")
+_DENIALS = [(n,) for n in sorted(S.RESOURCES)] + [_RBAC, tuple(sorted(S.RESOURCES))]
+
+
+def _wi_exposed():
+    return F.merge(F.exposed_cluster(),
+                   {"serviceaccounts": [F.sa("wi", "app", wi_client_id="client-wi")]})
+
+
+def _evaluate(**server):
+    from engine import k8s_checks as K
+    t = F.FakeApiServer(_wi_exposed(), **server)
+    return K.evaluate(S.collect(t), S.discover(t), issuer=S.read_issuer(t))
+
+
+@pytest.mark.parametrize("how", ["deny", "unavailable"])
+@pytest.mark.parametrize("names", _DENIALS,
+                         ids=lambda d: "all" if len(d) > len(_RBAC) else "+".join(d))
+def test_r52_every_check_answers_under_every_denial(names, how):
+    from engine import k8s_checks as K
+    sc = _evaluate(**{how: names})
+    silent = sorted(set(K.CHECKS) - {r.check_id for r in sc.results})
+    assert silent == [], f"no row at all from {silent} with {names} {how}"
+
+
+def test_r52_wi_01_is_not_evaluated_when_rbac_is_refused_and_service_accounts_are_read():
+    sc = _evaluate(deny=_RBAC)
+    (row,) = [r for r in sc.results if r.check_id == "K8S-WI-01"]
+    assert row.status == "INFO" and row.message.startswith("NOT EVALUATED")
+    assert "clusterroles" in row.message
+    assert "K8S-WI-01" in sc._coverage.not_evaluated
+    assert not sc._coverage.complete
+
+
+def test_r52_wi_01_still_reports_the_annotation_when_every_read_completes():
+    (row,) = [r for r in _evaluate().results if r.check_id == "K8S-WI-01"]
+    assert row.status == "INFO" and "app/wi" in row.message
+    assert not row.message.startswith("NOT EVALUATED")
+
+
 # ── the reader role customers apply ──────────────────────────────────────────
 def _manifest():
     yaml = pytest.importorskip("yaml")

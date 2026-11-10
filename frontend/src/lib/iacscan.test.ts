@@ -95,6 +95,19 @@ describe('scanIac standalone security-group rules (H4)', () => {
   })
 })
 
+describe('the PR gate on unparseable input (M5)', () => {
+  it('blocks — never passes — a template it could not parse (e.g. YAML CloudFormation)', () => {
+    const res = scanIac('Resources:\n  Bucket:\n    Type: AWS::S3::Bucket')   // YAML, not JSON
+    expect(res.error).toBeTruthy()
+    expect(res.gate.verdict).toBe('block')
+  })
+  it('prComment says the template could not be scanned, not "passed"', () => {
+    const md = prComment(scanIac('not json at all'))
+    expect(md).toMatch(/could not be scanned/i)
+    expect(md).not.toMatch(/passed/)
+  })
+})
+
 describe('the PR gate', () => {
   it('blocks on HIGH+ by default but a MEDIUM-only change passes', () => {
     const tf = { resource: { aws_ebs_volume: { v: { encrypted: false } } } }  // MEDIUM only

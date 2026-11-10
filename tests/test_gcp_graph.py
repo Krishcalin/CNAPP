@@ -327,7 +327,11 @@ def test_every_planted_path_fails_and_every_near_miss_passes_in_the_exposed_esta
     # instance; web-public-1's log-writer-only account reads none of them
     assert p2["acme-pii"] == "FAIL" and p2["dev-pii-key"] == "FAIL" and p2["web-public-1"] == "PASS"
     p4 = _by_resource(exposed, "GCP-PATH-04")
-    assert p4["acme-leak"] == "FAIL" and p4["acme-public"] == "PASS"
+    # acme-leak sits in acme-dev, which explicitly does not enforce public access prevention;
+    # acme-public's public ACL is in acme-prod, whose organization policy enforces it, so it
+    # grants nothing and is no public store at all (R-48: it was a PASS row only because the
+    # constraint was ignored); dev-open, public beside acme-leak but unlabelled, is the near-miss
+    assert p4["acme-leak"] == "FAIL" and "acme-public" not in p4 and p4["dev-open"] == "PASS"
     p5 = _by_resource(exposed, "GCP-PATH-05")
     assert p5["github-any"] == "FAIL" and p5["github-pinned"] == "PASS"
     p7 = _by_resource(exposed, "GCP-PATH-07")

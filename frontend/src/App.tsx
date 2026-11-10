@@ -4,6 +4,7 @@ import AuthGate from './components/AuthGate'
 import Roles from './routes/Roles'
 import Security from './routes/Security'
 import { ScopeProvider } from './state/scope'
+import { WorkspaceProvider } from './state/workspace'
 import { AppShell } from './components/AppShell'
 import { Overview } from './routes/Overview'
 import { AttackPaths } from './routes/AttackPaths'
@@ -63,7 +64,9 @@ export default function App() {
         <TourProvider>
           <Routes>
             <Route path="/login" element={<Login />} />
-            <Route element={<AuthGate><AppShell /></AuthGate>}>
+            {/* WorkspaceProvider sits inside AuthGate (it reads /auth/me) and around the
+                shell, so no screen reads before its workspace is known (R-60). */}
+            <Route element={<AuthGate><WorkspaceProvider><AppShell /></WorkspaceProvider></AuthGate>}>
               <Route path="/" element={<Overview />} />
               <Route path="/attack-paths" element={<AttackPaths />} />
             <Route path="/toxic-risks" element={<ToxicRisks />} />

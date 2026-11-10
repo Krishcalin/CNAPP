@@ -281,7 +281,9 @@ export function scanIac(text: string, policy: IacGatePolicy = DEFAULT_GATE): Iac
   return {
     provider, resources, findings, error,
     gate: {
-      verdict: blockedBy.length ? 'block' : 'pass',
+      // A template that could not be parsed was NOT scanned, so it must not pass the
+      // gate (YAML CloudFormation has no bundled parser, for one). Fail closed.
+      verdict: error || blockedBy.length ? 'block' : 'pass',
       policy, blockedBy, counts, resourcesScanned: resources.length,
     },
   }
@@ -290,6 +292,10 @@ export function scanIac(text: string, policy: IacGatePolicy = DEFAULT_GATE): Iac
 /** The comment a CI job would post back on the pull request. */
 export function prComment(result: IacScanResult): string {
   const g = result.gate
+  if (result.error) {
+    return `### ❌ OverWatch IaC gate: BLOCKED\nThe template could not be scanned: ${result.error}\n` +
+      `A template that cannot be parsed is not a pass — fix the input (e.g. supply JSON) and re-run.`
+  }
   const head = g.verdict === 'block'
     ? `### ❌ OverWatch IaC gate: BLOCKED\n${g.blockedBy.length} finding(s) at or above ${g.policy.blockSeverity} must be fixed before merge.`
     : `### ✅ OverWatch IaC gate: passed\nScanned ${g.resourcesScanned} resource(s); nothing at or above ${g.policy.blockSeverity}.`

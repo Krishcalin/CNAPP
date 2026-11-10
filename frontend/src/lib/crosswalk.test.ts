@@ -1,7 +1,9 @@
 // Review R-17: a control nobody could evaluate was counted as passed. Every one of these
 // folds used `passed = total - failed`, so a scan that could assess nothing read 100%.
 import { describe, expect, it } from 'vitest'
-import { assessedControls, deriveCrosswalk, mergeScorecard } from './crosswalk'
+import fs from 'node:fs'
+import path from 'node:path'
+import { assessedControls, deriveCrosswalk, mergeScorecard, frameworkRate } from './crosswalk'
 import type { ComplianceScorecard, CrosswalkData } from '../api/types'
 
 const card = (passed: number, failed: number, notEval: number, failedIds: string[] = [], notEvalIds: string[] = []) => ({
@@ -47,5 +49,30 @@ describe('R-17 compliance folds do not count not-evaluated controls as passed', 
     expect(out.X.not_evaluated_controls).toEqual(['x.2'])
     expect(out.X.controls_passed).toBe(1)           // x.3 only
     expect(out.X.pass_rate).toBe(50)                // 1 of 2 assessed
+  })
+})
+
+// The R-17 residual: the Overview's compliance mini-card still printed pass_rate as a
+// percentage when nothing in the framework was assessed. frameworkRate is what both the
+// Overview and the Compliance screen render.
+describe('R-17 residual: a framework nothing assessed renders "not evaluated", never a percentage', () => {
+  it('no assessed control: not evaluated, with the count that could not be', () => {
+    const r = frameworkRate(card(0, 0, 12))
+    expect(r.assessed).toBe(false)
+    expect(r.text).toBe('not evaluated')
+    expect(r.text).not.toMatch(/%/)
+    expect(r.detail).toBe('0 assessed controls · 12 not evaluated')
+  })
+
+  it('an assessed framework keeps its rate over what was assessed', () => {
+    const r = frameworkRate(card(3, 1, 6))
+    expect(r).toMatchObject({ assessed: true, text: '75%', pct: 75 })
+    expect(r.detail).toBe('3/4 assessed controls · 1 failing · 6 not evaluated')
+  })
+
+  it('the Overview mini-card reads frameworkRate, not pass_rate directly', () => {
+    const src = fs.readFileSync(path.resolve(__dirname, '../routes/Overview.tsx'), 'utf8')
+    expect(src).toMatch(/frameworkRate\(/)
+    expect(src).not.toMatch(/c\.pass_rate\.toFixed/)
   })
 })

@@ -102,6 +102,62 @@ def test_a_gate_cannot_both_open_and_narrow_ports():
         G.Gate("x", "maybe")
 
 
+# ── R-88 (2026-11-09 review): no port-carrying gate is ever silently skipped ──────
+def test_r88_an_empty_filter_is_closed_wherever_it_stands():
+    """``allows={}`` is "the filter admits nothing". Before the fix it was ignored when it
+    came before the opening gate, or when there was no opening gate at all, and the
+    chain came out reachable."""
+    for chain in ((_entry(), _acl({}), _filter([("tcp", 22, 22)])),
+                  (_entry(), _acl({"tcp": [], "udp": []}), _filter([("tcp", 22, 22)])),
+                  (_entry(), _acl({})),
+                  (_entry(), _route(), _acl({"tcp": []}))):
+        v = G.evaluate(chain)
+        assert not v.reachable and v.blocking_gate == "acl" and v.ports == (), (chain, v)
+
+
+def test_r88_a_filter_before_the_opening_gate_still_narrows():
+    v = G.evaluate((_entry(), _acl({"tcp": [(443, 443)]}), _filter([("tcp", 22, 22)])))
+    assert not v.reachable and v.blocking_gate == "acl"
+    v = G.evaluate((_entry(), _acl({"tcp": [(0, 1000)]}), _filter([("tcp", 0, 65535)])))
+    assert v.reachable and v.ports == (("tcp", 0, 1000),)
+
+
+def test_r88_a_second_opening_gate_intersects_the_first():
+    lb = G.Gate("lb", O, ports=(("tcp", 80, 80),))
+    nsg = G.Gate("nsg", O, ports=(("tcp", 443, 443),))
+    v = G.evaluate((_entry(), lb, nsg))
+    assert not v.reachable and v.blocking_gate == "nsg" and v.ports == ()
+    wide = G.Gate("nsg", O, ports=(("tcp", 500, 2000), ("udp", 0, 65535)))
+    v = G.evaluate((_entry(), G.Gate("lb", O, ports=(("tcp", 0, 1000),)), wide, _acl(ANY)))
+    assert v.reachable and v.ports == (("tcp", 500, 1000),)
+
+
+def test_r88_a_filter_with_no_opening_gate_is_the_port_model():
+    """With no gate opening ports, the resource is open on every port, and the filters
+    are what is left of that: never ``ports=None``, which would discard the filter."""
+    v = G.evaluate((_entry(), _acl({"tcp": [(443, 443)], "udp": []})))
+    assert v.reachable and v.ports == (("tcp", 443, 443),)
+    v = G.evaluate((_entry(), _acl({"tcp": [(0, 1000)]}), _acl({"tcp": [(500, 2000)]})))
+    assert v.reachable and v.ports == (("tcp", 500, 1000),)
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"ports": "tcp/22"},
+    {"ports": (("tcp", 22),)},
+    {"ports": ((6, 22, 22),)},
+    {"ports": (("tcp", "22", "22"),)},
+    {"ports": {"tcp": [(22, 22)]}},
+    {"allows": [("tcp", 22, 22)]},
+    {"allows": {"tcp": [(22,)]}},
+    {"allows": {"tcp": "22-22"}},
+    {"allows": {6: [(22, 22)]}},
+    {"allows": {"tcp": [(True, 22)]}},
+], ids=lambda k: repr(k))
+def test_r88_a_gate_shape_the_evaluator_does_not_understand_raises(kwargs):
+    with pytest.raises(ValueError):
+        G.Gate("x", O, **kwargs)
+
+
 # ── differential: the pre-F10 four-gate AND, verbatim ────────────────────────
 def _legacy_compute_exposure(eni, route_table, nacl, sg_ip_permissions):
     result = {}

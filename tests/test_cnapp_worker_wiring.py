@@ -122,12 +122,17 @@ def _refusal(code="AccessDenied"):
 def test_a_real_assume_role_refusal_still_denies():
     """The negative control. Making the case above non-denying must not disable the
     signal for the case denial is FOR: we reached AWS and were refused, which is a
-    fact about the customer's trust policy."""
-    def refusing(_aid):
-        raise _refusal("AccessDenied")
+    fact about the customer's trust policy. Since review R-54 that is established
+    against a second account the hub CAN reach (the control); a refusal with no
+    control is presumed the hub's own (tests/test_review_mediums_hub.py)."""
+    def refusing(aid):
+        if aid == ACCT:
+            raise _refusal("AccessDenied")
+        return FakeSession(aid)
 
     svc, reg = _svc(session_factory=refusing)
     _active(reg)
+    _active(reg, "111111111111")                          # the control
     jid = svc.trigger_scan([ACCT])[0]
 
     term = cnapp_worker.run_scan_job(svc, reg.get_scan_job(jid))
@@ -180,10 +185,12 @@ def test_a_transient_credential_check_failure_does_not_deny():
 
 def test_a_refused_credential_check_denies():
     """The negative control for the test above: STS answering AccessDenied IS a
-    statement about their trust policy."""
+    statement about their trust policy, once a second account the hub can verify
+    rules out the hub's own STS endpoint policy (review R-54)."""
     svc, reg = _svc(session_factory=lambda aid: _BrokenSession(
-        _refusal("AccessDenied")))
+        _refusal("AccessDenied")) if aid == ACCT else FakeSession(aid))
     _active(reg)
+    _active(reg, "111111111111")                          # the control
     jid = svc.trigger_scan([ACCT])[0]
 
     term = cnapp_worker.run_scan_job(svc, reg.get_scan_job(jid))
@@ -422,3 +429,83 @@ def test_cnapp_worker_is_no_longer_an_unreached_module():
     from tests.test_unreached_modules import ENTRY_POINTS, UNREACHED
     assert "cnapp_worker" not in UNREACHED
     assert "cnapp_worker" in ENTRY_POINTS
+
+
+# ── validation's seams (found while fixing review R-54) ─────────────────────
+
+def test_build_service_wires_the_validation_seams(tmp_path, monkeypatch):
+    """build_service() passed neither assume_role_fn nor client_factory, so every
+    POST /accounts/{id}/validate raised TypeError inside validate_connection, read it
+    as a refusal, and marked the account it was onboarding as denied."""
+    from hub import cnapp_server
+
+    monkeypatch.setenv("CNAPP_DB_URL", "sqlite:///%s" % (tmp_path / "ow.db"))
+    svc = cnapp_server.build_service()
+    assert callable(svc.assume_role_fn) and callable(svc.client_factory)
+
+
+def test_the_validation_seams_make_the_documented_calls(monkeypatch):
+    """The wired seams honour cnapp_validate's contract: AssumeRole with the
+    ExternalId and session name, then clients on the temporary credentials."""
+    import sys
+    import types
+    from hub import cnapp_server
+
+    calls = []
+
+    class _Sts:
+        def assume_role(self, **kw):
+            calls.append(("assume_role", kw))
+            return {"Credentials": {"AccessKeyId": "AK", "SecretAccessKey": "SK",
+                                    "SessionToken": "ST"}}
+
+    def client(service, **kw):
+        calls.append(("client", service, kw))
+        return _Sts() if service == "sts" else object()
+
+    monkeypatch.setitem(sys.modules, "boto3", types.SimpleNamespace(client=client))
+    assume, factory = cnapp_server._validation_seams()
+    creds = assume("arn:aws:iam::111111111111:role/R", "ext-1", "cnapp-onboard-validate",
+                   "eu-west-1")
+    assert creds["AccessKeyId"] == "AK"
+    assert ("assume_role", {"RoleArn": "arn:aws:iam::111111111111:role/R",
+                            "RoleSessionName": "cnapp-onboard-validate",
+                            "ExternalId": "ext-1"}) in calls
+    factory(creds, "ec2", "eu-west-1")
+    assert calls[-1] == ("client", "ec2", {"region_name": "eu-west-1",
+                                           "aws_access_key_id": "AK",
+                                           "aws_secret_access_key": "SK",
+                                           "aws_session_token": "ST"})
+
+
+def test_validate_no_longer_denies_an_account_on_an_unwired_seam():
+    """The failure itself, pinned at the service: with the seams wired, a working role
+    validates HEALTHY and the account goes active rather than denied."""
+    import time as _t
+    from hub import cnapp_registry, cnapp_service
+    from store import cnapp_backend
+
+    reg = cnapp_registry.AccountRegistry(cnapp_backend.backend_for("sqlite:///:memory:"))
+    now = int(_t.time())
+    reg.upsert_account("111111111111", now_epoch=now,
+                       role_arn="arn:aws:iam::111111111111:role/CnappScannerRole",
+                       external_id_ref=None)
+
+    class _Client:
+        def get_caller_identity(self):
+            return {"Account": "111111111111"}
+
+        def describe_regions(self, **kw):
+            return {"Regions": []}
+
+    svc = cnapp_service.PlatformService(
+        registry=reg, results=cnapp_service.InMemoryResultStore(),
+        hub_role_arn="", cfn_template_url="",
+        secret_writer=lambda *a, **k: None, secret_reader=lambda *a, **k: None,
+        assume_role_fn=lambda *a: {"AccessKeyId": "AK", "SecretAccessKey": "SK",
+                                   "SessionToken": "ST"},
+        client_factory=lambda creds, service, region: _Client(),
+        clock=lambda: now)
+    out = svc.validate_account("111111111111")
+    assert out["health"] == "healthy", out
+    assert reg.get_account("111111111111")["onboarding_status"] == "active"

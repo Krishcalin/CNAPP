@@ -138,7 +138,9 @@ def _edit_block(block: str, resource_type: str, fix_key: str) -> Tuple[Optional[
             edited = block.replace('["0.0.0.0/0"]', '["10.0.0.0/8"] # TODO scope to the intended source range')
             edited = edited.replace('"0.0.0.0/0"', '"10.0.0.0/8" # TODO scope to the intended source range') \
                 if edited == block else edited
-            return edited, "replace the 0.0.0.0/0 ingress CIDR with a scoped range"
+            return edited, ("narrows EVERY 0.0.0.0/0 ingress in this block to 10.0.0.0/8; "
+                            "re-open in review any rule that is intentionally public "
+                            "(e.g. 443 on an ALB) — the edit cannot tell which is which")
         return None, "the open 0.0.0.0/0 rule is not inline on this resource (likely a separate aws_security_group_rule)"
 
     if fix_key == "encrypt_at_rest":
@@ -430,7 +432,8 @@ def _match_resource(resource: str, candidate: Dict, index):
     """Map a finding's resource string to an IaC resource via aws_codetocloud. The
     live type is inferred from the fix category (S3 fixes -> aws_s3_bucket, etc.);
     tags are unavailable from a finding string so matching rides T1/T4/T5 tiers."""
-    live_type = _live_type_for(candidate.get("fix_key", ""), resource)
+    live_type = _live_type_for(candidate.get("fix_key", ""), resource,
+                               candidate.get("check_id", ""))
     return aws_codetocloud.match_to_iac(resource, live_type, {}, index)
 
 
@@ -439,14 +442,23 @@ def _match_resource(resource: str, candidate: Dict, index):
 _FIX_LIVE_TYPE = {
     "s3_block_public": "S3", "sg_scope_ingress": "SecurityGroup",
     "iam_boundary": "IAMRole", "iam_scope_data": "IAMRole",
-    "disable_public_access": "RDS",
 }
 
+# ``disable_public_access`` is shared by RDS-02 (RDS), RS-02 (Redshift) and OSR-04
+# (OpenSearch). Only RDS has a CANON mapping, and OpenSearch public access is not a
+# simple ``publicly_accessible`` toggle, so forcing all three to "RDS" patched a
+# Redshift/OpenSearch finding onto an unrelated aws_db_instance block. Key the type
+# on the originating check: the non-RDS services resolve to a type with no CANON
+# entry, so the matcher returns no match (advisory) rather than the wrong resource.
+_DISABLE_PUBLIC_TYPE = {"RDS-02": "RDS", "RS-02": "Redshift", "OSR-04": "OpenSearch"}
 
-def _live_type_for(fix_key: str, resource: str) -> str:
+
+def _live_type_for(fix_key: str, resource: str, check_id: str = "") -> str:
     """A live-resource type hint keyed to aws_codetocloud.CANON. encrypt_at_rest
     spans S3/RDS/EBS, so infer from the resource string (EBS has no CANON entry, so
     it stays unmatched -> advisory, which is the honest outcome)."""
+    if fix_key == "disable_public_access":
+        return _DISABLE_PUBLIC_TYPE.get(check_id, "")
     t = _FIX_LIVE_TYPE.get(fix_key)
     if t:
         return t

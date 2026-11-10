@@ -234,6 +234,21 @@ function row(node: GNode): WqlRow {
   return { id, kind, label: (node.name as string) || seg(id), props }
 }
 
+/**
+ * The limit a query runs with (its own, clamped to WQL_MAX_LIMIT, else the default), or
+ * null when it does not parse. `count` is min(matches, limit), so a result whose count
+ * reaches this number may have been cut — the Query screen says so against THIS limit,
+ * not a fixed 500 that is wrong for every query that sets its own.
+ */
+export function effectiveLimit(obj: unknown): number | null {
+  try { return parse(obj).limit } catch { return null }
+}
+
+/** True when a result of `count` rows may be a cut of a longer match list. */
+export function limitReached(count: number, limit: number | null): boolean {
+  return limit != null && count >= limit
+}
+
 export function evaluate(obj: unknown, graph: GraphFull): WqlResult {
   const q = parse(obj)
   let candidates: GNode[]

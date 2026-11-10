@@ -10,8 +10,9 @@ from __future__ import annotations
 
 from typing import Tuple
 
+from engine import gcp_checks_org as ORG
 from engine import gcp_common as G
-from engine.gcp_inventory import AssetRecord
+from engine.gcp_inventory import AssetRecord, Snapshot, normalize
 
 SECTION = "GCP-STORAGE"
 
@@ -51,10 +52,13 @@ _D = [
              "gcloud storage buckets update gs://<BUCKET> --public-access-prevention",
              "Public access prevention is not enforced on the bucket. Enforced, it refuses any "
              "IAM binding or ACL that would make the bucket or its objects public, whoever "
-             "makes it and whatever the intent. Inherited means the bucket relies on an "
-             "organization policy that may or may not be set above it; this check reads the "
-             "bucket's own setting because that is what protects it when the policy is "
-             "absent, exempted or later removed.",
+             "makes it and whatever the intent. Inherited means the bucket relies on the "
+             "organization policy storage.publicAccessPrevention on its project or an "
+             "ancestor; this check judges that policy as GCP-ORG-06 does, so an inherited "
+             "bucket under an enforced policy passes, one under a policy explicitly not "
+             "enforced fails, and one whose policy this scan cannot establish is a WARN. "
+             "Enforcing it on the bucket as well is what still protects it if the policy "
+             "is later removed or exempted.",
              "A single misplaced binding can publish the bucket's objects.",
              ("Check: gcloud storage buckets describe gs://<BUCKET> "
               "--format='value(iamConfiguration.publicAccessPrevention)'.",
@@ -247,12 +251,51 @@ def _ubla(rec: AssetRecord) -> Tuple[str, str]:
                   unstated="iamConfiguration.uniformBucketLevelAccess not stated")
 
 
+# STG-03 judges an ``inherited`` bucket by its project's organization policy, so it needs
+# the snapshot; bound at evaluate time, as the logging checks bind theirs.
+_SNAPSHOT: dict = {"snap": None, "org_policies": None}
+
+
+def bind(snap: Snapshot) -> None:
+    """Called by ``gcp_checks.evaluate`` before any check runs."""
+    _SNAPSHOT["snap"] = snap
+    _SNAPSHOT["org_policies"] = None
+
+
+def _org_policies(snap: Snapshot) -> list:
+    """The snapshot's organization policies as records, normalised once per bind."""
+    if _SNAPSHOT["org_policies"] is None:
+        only = Snapshot(scope_uid=snap.scope_uid, rows={"org_policies": snap.rows.get("org_policies", [])})
+        _SNAPSHOT["org_policies"] = list(normalize(only).get("org_policies", []))
+    return _SNAPSHOT["org_policies"]
+
+
 def _pap(rec: AssetRecord) -> Tuple[str, str]:
+    """Enforced on the bucket: PASS. ``inherited`` (``unspecified`` is its former name):
+    the bucket takes ``storage.publicAccessPrevention`` from its project's chain, judged by
+    the organization-policy walk and the recorded effective policy that GCP-ORG-06 and the
+    access graph use (R-74): enforced there is a PASS, explicitly not enforced a FAIL, not
+    established a WARN."""
     v = G.prop(rec, "iamConfiguration", "publicAccessPrevention")
     if v is None:
         return "WARN", "iamConfiguration.publicAccessPrevention not stated"
-    return ("PASS", "public access prevention enforced") if str(v) == "enforced" else \
-        ("FAIL", f"public access prevention is {v}")
+    if str(v) == "enforced":
+        return "PASS", "public access prevention enforced"
+    if str(v) not in ("inherited", "unspecified"):
+        return "FAIL", f"public access prevention is {v}"
+    snap = _SNAPSHOT["snap"]
+    if snap is None:
+        return "WARN", (f"public access prevention is {v}, and the organization policy it inherits "
+                        f"was not available to this check")
+    if "org_policies" in snap.gaps:
+        return "WARN", (f"public access prevention is {v}, and the organization policies could not "
+                        f"be read: {snap.gaps['org_policies']}")
+    enforced, how = ORG.public_access_prevention(snap, _org_policies(snap), rec.project)
+    if enforced is True:
+        return "PASS", f"public access prevention is {v}: {how}"
+    if enforced is False:
+        return "FAIL", f"public access prevention is {v}, and {how}"
+    return "WARN", f"public access prevention is {v}, and {how}"
 
 
 def _versioning(rec: AssetRecord) -> Tuple[str, str]:

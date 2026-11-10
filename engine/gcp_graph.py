@@ -11,11 +11,20 @@ the path exactly as an Inspector finding scores an AWS one.
 What is drawn
 -------------
 * ``internet -EXPOSED_TO->`` a Compute Engine instance whose external address is admitted by
-  the firewall (hierarchical policies org -> folder -> network first, then VPC rules, lowest
-  priority number first, deny winning a tie, implied deny at the end), a Cloud Run service
+  the firewall, judged per interface and per address family (the rules of THAT interface's
+  network, matched by project and name, from ranges of THAT family): hierarchical policies
+  org -> folder first, then the network's policies and the VPC rules in the network's
+  ``networkFirewallPolicyEnforcementOrder`` (VPC rules first unless it says
+  BEFORE_CLASSIC_FIREWALL); lowest priority number first, deny winning a tie, implied deny
+  at the end. A rule targeting secure tags, or an order whose network record is not in
+  hand, leaves the ports it decides undetermined, never assumed. A Cloud Run service
   or Cloud Function with a public invoker and open ingress, a GKE cluster whose control
   plane is public with no authorized networks, a public bucket or BigQuery dataset, a Cloud
-  SQL instance with a public address and an internet-covering authorized network.
+  SQL instance with a public address and an internet-covering authorized network. A bucket
+  whose public access prevention is ``inherited`` takes it from the organization policy
+  on its project or nearest ancestor, judged as GCP-ORG-06 judges it: enforced, the public
+  grant is void and nothing is drawn; not established, the edge is conditioned and the row
+  a WARN.
 * a workload ``-HAS_ROLE->`` its service account (conditioned when the instance's access
   scopes leave out cloud-platform: the scopes are a ceiling, never a drop; always conditioned
   from a GKE cluster, because reaching a node's identity needs a workload compromise first).
@@ -60,6 +69,7 @@ Pure: no SDK, no I/O.
 """
 from __future__ import annotations
 
+import ipaddress
 import re
 from dataclasses import dataclass, field
 from typing import Callable, Dict, FrozenSet, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
@@ -71,6 +81,7 @@ from engine import cnapp_correlate as C
 from engine import cnapp_exposure as X
 from engine import gcp_common as G
 from engine import gcp_checks_governance as GOV
+from engine import gcp_checks_org as ORG
 from engine.aws_graph import SecurityGraph
 from engine.gcp_inventory import FAMILIES, AssetRecord, Snapshot
 
@@ -499,8 +510,60 @@ def _project_id_of(rec: AssetRecord) -> str:
     return s.split("/projects/", 1)[1].split("/", 1)[0] if "/projects/" in s else ""
 
 
-def _instance_networks(inst: AssetRecord) -> Set[str]:
-    return {_last(n.get("network")) for n in (G.prop(inst, "networkInterfaces") or []) if n.get("network")}
+_NETWORK = re.compile(r"(?:^|/)projects/([^/]+)/global/networks/([^/?#]+)")
+NetKey = FrozenSet[Tuple[str, str]]
+
+
+def _alias(ids: Optional[Mapping[str, str]]) -> Dict[str, str]:
+    """A project's number -> id and id -> number, so a URL naming either matches."""
+    out: Dict[str, str] = {}
+    for num, pid in (ids or {}).items():
+        if num and pid:
+            out[str(num)] = str(pid)
+            out[str(pid)] = str(num)
+    return out
+
+
+def _net_keys(url, rec: Optional[AssetRecord], alias: Mapping[str, str]) -> NetKey:
+    """A VPC network as the (project, name) pairs that name it, the project by id and by
+    number where either is known (R-46): two networks are the same network only when their
+    pairs meet, never because they share a name. A URL that names no project
+    (``global/networks/prod``) is a network of ``rec``'s own project."""
+    s = str(url or "").strip().rstrip("/")
+    if not s:
+        return frozenset()
+    own = {t for t in ((rec.project, _project_id_of(rec)) if rec is not None else ()) if t}
+    m = _NETWORK.search(s)
+    if m:
+        tokens, name = {m.group(1)}, m.group(2)
+        if tokens & own:
+            tokens |= own
+    else:
+        tokens, name = set(own), _last(s)
+    tokens |= {alias[t] for t in list(tokens) if t in alias}
+    return frozenset((t, name) for t in tokens)
+
+
+@dataclass(frozen=True)
+class Nic:
+    """One network interface: its network, and the address families it has an external
+    address in. GCP judges the firewall per interface (the rules of THAT interface's
+    network) and per family (an IPv4 range never admits an IPv6 address)."""
+    name: str
+    network: NetKey
+    families: Tuple[int, ...]
+
+
+def instance_nics(inst: AssetRecord, alias: Optional[Mapping[str, str]] = None) -> List[Nic]:
+    out = []
+    for i, nic in enumerate(G.prop(inst, "networkInterfaces") or []):
+        fams = []
+        if any(ac.get("natIP") for ac in (nic.get("accessConfigs") or [])):
+            fams.append(4)
+        if any(ac.get("externalIpv6") for ac in (nic.get("ipv6AccessConfigs") or [])):
+            fams.append(6)
+        out.append(Nic(f"nic{i}", _net_keys(nic.get("network"), inst, alias or {}), tuple(fams)))
+    return out
 
 
 def _instance_sas(inst: AssetRecord) -> List[Tuple[str, List[str]]]:
@@ -509,26 +572,35 @@ def _instance_sas(inst: AssetRecord) -> List[Tuple[str, List[str]]]:
 
 
 def has_external_address(inst: AssetRecord) -> bool:
-    for nic in G.prop(inst, "networkInterfaces") or []:
-        if any(ac.get("natIP") for ac in (nic.get("accessConfigs") or [])):
-            return True
-        if any(ac.get("externalIpv6") for ac in (nic.get("ipv6AccessConfigs") or [])):
-            return True
-    return False
+    return any(n.families for n in instance_nics(inst))
 
 
-def _vpc_rule_applies(rule: AssetRecord, inst: AssetRecord, networks: Set[str],
-                      sa_emails: Set[str]) -> bool:
-    # A VPC network is a project's: a rule in another project never governs this instance,
-    # whatever its network is called (a shared VPC rule lives in the host project, and its
-    # instance carries the host project's network URL, which still ends in the same name;
-    # that case is matched by the project the URL names below).
-    if rule.project and inst.project and rule.project != inst.project:
-        host = {str(n.get("network") or "").split("/projects/")[-1].split("/", 1)[0]
-                for n in (G.prop(inst, "networkInterfaces") or []) if "/projects/" in str(n.get("network") or "")}
-        if not host or rule.project not in host and _project_id_of(rule) not in host:
-            return False
-    if _last(G.prop(rule, "network")) not in networks:
+def _of_family(ranges: Iterable, family: int) -> List[str]:
+    """The source ranges of one address family (``*`` is both)."""
+    out = []
+    for r in ranges or ():
+        s = str(r).strip()
+        if s == "*":
+            out.append(s)
+            continue
+        try:
+            if ipaddress.ip_network(s, strict=False).version == family:
+                out.append(s)
+        except ValueError:
+            continue
+    return out
+
+
+def _from_internet(ranges: Iterable, family: int) -> bool:
+    return bool(G.internet_covering(_of_family(ranges, family)))
+
+
+def _vpc_rule_applies(rule: AssetRecord, inst: AssetRecord, nic: Nic, sa_emails: Set[str],
+                      alias: Mapping[str, str]) -> bool:
+    # A rule governs the interface whose network IS the rule's network: same name in
+    # another project is another network (a shared VPC rule lives in the host project and
+    # names its network there; the interface's URL names the host project too).
+    if not (_net_keys(G.prop(rule, "network"), rule, alias) & nic.network):
         return False
     tags = set(G.prop(rule, "targetTags") or [])
     sas = {str(s).lower() for s in (G.prop(rule, "targetServiceAccounts") or [])}
@@ -538,12 +610,26 @@ def _vpc_rule_applies(rule: AssetRecord, inst: AssetRecord, networks: Set[str],
     return bool(tags & inst_tags) or bool(sas & sa_emails)
 
 
-def vpc_layer(firewalls: Sequence[AssetRecord], inst: AssetRecord) -> List[Tuple[int, str, Dict[str, List[Interval]]]]:
-    """The VPC firewall rules that admit or refuse the internet to ``inst``, as
-    (priority, action, l4), sorted. Only ingress rules whose source ranges cover the
-    internet take part: a rule from an internal range neither opens nor closes an internet
-    port."""
-    networks = _instance_networks(inst)
+def _first_nic(inst: AssetRecord, alias: Mapping[str, str]) -> Optional[Nic]:
+    nics = instance_nics(inst, alias)
+    return nics[0] if nics else None
+
+
+def vpc_layer(firewalls: Sequence[AssetRecord], inst: AssetRecord, nic: Optional[Nic] = None,
+              family: int = 4, ids: Optional[Mapping[str, str]] = None
+              ) -> List[Tuple[int, str, Dict[str, List[Interval]]]]:
+    """The VPC firewall rules that admit or refuse the internet to one interface of
+    ``inst`` (``nic0`` unless given) in one address family (IPv4 unless given), as
+    (priority, action, l4), sorted. Only ingress rules whose source ranges of that family
+    cover the internet take part: a rule from an internal range neither opens nor closes
+    an internet port."""
+    alias = _alias(ids)
+    nic = nic if nic is not None else _first_nic(inst, alias)
+    return _vpc_rules(firewalls, inst, nic, family, alias) if nic is not None else []
+
+
+def _vpc_rules(firewalls: Sequence[AssetRecord], inst: AssetRecord, nic: Nic, family: int,
+               alias: Mapping[str, str]) -> List[Tuple[int, str, Dict[str, List[Interval]]]]:
     sas = {e.lower() for e, _ in _instance_sas(inst)}
     out = []
     for rule in firewalls:
@@ -551,9 +637,9 @@ def vpc_layer(firewalls: Sequence[AssetRecord], inst: AssetRecord) -> List[Tuple
             continue
         if str(G.prop(rule, "direction") or "INGRESS").upper() != "INGRESS":
             continue
-        if not G.internet_covering([str(r) for r in (G.prop(rule, "sourceRanges") or [])]):
+        if not _from_internet(G.prop(rule, "sourceRanges") or [], family):
             continue
-        if not _vpc_rule_applies(rule, inst, networks, sas):
+        if not _vpc_rule_applies(rule, inst, nic, sas, alias):
             continue
         prio = _priority(G.prop(rule, "priority"))
         if G.prop(rule, "allowed"):
@@ -570,136 +656,297 @@ def _priority(value) -> int:
     return 1000 if value is None or value == "" else int(value)
 
 
-def _rule_order(rule: Tuple[int, str, Dict[str, List[Interval]]]) -> Tuple[int, int]:
+def _rule_order(rule: Tuple) -> Tuple[int, int]:
     """Lowest priority number first; at the same number a deny is evaluated before an
     allow, which is how a deny wins the tie."""
     return rule[0], 0 if rule[1] == "deny" else 1
+
+
+def _maybe(rule: Tuple) -> bool:
+    """A rule whose applicability to the instance is undetermined carries a fourth
+    element, True: it may or may not take part (R-46, ``targetSecureTags``)."""
+    return len(rule) > 3 and bool(rule[3])
 
 
 def _policy_targets(policy: AssetRecord) -> Set[str]:
     return {str(a.get("attachmentTarget") or "") for a in (G.prop(policy, "associations") or [])}
 
 
-def policy_layers(policies: Sequence[AssetRecord], inst: AssetRecord, chain: Sequence[str]
-                  ) -> Tuple[List[List[Tuple[int, str, Dict[str, List[Interval]]]]], List[str]]:
-    """The hierarchical and network firewall policies that apply to ``inst``, in evaluation
-    order (the organization's, then each folder's from the top down, then the network's),
-    each as its sorted rules. Returns (layers, unreadable): a policy whose rules are not
-    stated is unreadable, and the gate it governs is undetermined."""
-    networks = _instance_networks(inst)
+def _policy_rules(pol: AssetRecord, nic: Nic, sas: Set[str], family: int,
+                  alias: Mapping[str, str]) -> Optional[List[Tuple]]:
+    """One policy's rules that take part for the interface in the family, sorted; None
+    when the policy's rules are not stated."""
+    rules = G.prop(pol, "rules")
+    if rules is None:
+        return None
+    out: List[Tuple] = []
+    for r in rules:
+        if r.get("disabled"):
+            continue
+        if str(r.get("direction") or "INGRESS").upper() != "INGRESS":
+            continue
+        match = r.get("match") or {}
+        if not _from_internet(match.get("srcIpRanges") or [], family):
+            continue
+        # targetResources names networks by URL: matched by project AND name (R-46)
+        targets = [t for t in (r.get("targetResources") or []) if t]
+        if targets and not any(_net_keys(t, pol, alias) & nic.network for t in targets):
+            continue
+        tsas = {str(s).lower() for s in (r.get("targetServiceAccounts") or [])}
+        if tsas and not (tsas & sas):
+            continue
+        # targetSecureTags: the rule applies to an instance bound to one of its EFFECTIVE
+        # tags. An instance's tag bindings are not in its Cloud Asset Inventory record, so
+        # whether it applies is undetermined, never assumed either way. A rule whose tags
+        # are all INEFFECTIVE is ignored by GCP.
+        tags = [t for t in (r.get("targetSecureTags") or []) if isinstance(t, Mapping)]
+        maybe = False
+        if tags:
+            if all(str(t.get("state") or "").upper() == "INEFFECTIVE" for t in tags):
+                continue
+            maybe = True
+        action = str(r.get("action") or "").lower()
+        if action not in ("allow", "deny", "goto_next"):
+            continue
+        l4 = _l4([{"IPProtocol": c.get("ipProtocol"), "ports": c.get("ports")}
+                  for c in (match.get("layer4Configs") or [])]) if action != "goto_next" else \
+            {k: list(v) for k, v in _FULL.items()}
+        out.append((_priority(r.get("priority")), action, l4) + ((True,) if maybe else ()))
+    return sorted(out, key=_rule_order)
+
+
+def _is_network_attached(pol: AssetRecord, nic: Nic, alias: Mapping[str, str]) -> bool:
+    return any("/networks/" in t and _net_keys(t, pol, alias) & nic.network for t in _policy_targets(pol))
+
+
+def hierarchical_layers(policies: Sequence[AssetRecord], inst: AssetRecord, chain: Sequence[str],
+                        nic: Nic, family: int, alias: Mapping[str, str]
+                        ) -> Tuple[List[List[Tuple]], List[str]]:
+    """The organization's policy, then each folder's from the top down: always evaluated
+    first, whatever the network's enforcement order."""
     sas = {e.lower() for e, _ in _instance_sas(inst)}
-    order = list(reversed([a for a in chain if not a.startswith("projects/")]))   # org, then folders
-    layers: List[List[Tuple[int, str, Dict[str, List[Interval]]]]] = []
+    layers: List[List[Tuple]] = []
     unreadable: List[str] = []
-
-    def rules_of(pol: AssetRecord):
-        rules = G.prop(pol, "rules")
-        if rules is None:
-            unreadable.append(_last(pol.id))
-            return None
-        out = []
-        for r in rules:
-            if r.get("disabled"):
-                continue
-            if str(r.get("direction") or "INGRESS").upper() != "INGRESS":
-                continue
-            match = r.get("match") or {}
-            if not G.internet_covering([str(s) for s in (match.get("srcIpRanges") or [])]):
-                continue
-            targets = {_last(t) for t in (r.get("targetResources") or [])}
-            if targets and not (targets & networks):
-                continue
-            tsas = {str(s).lower() for s in (r.get("targetServiceAccounts") or [])}
-            if tsas and not (tsas & sas):
-                continue
-            action = str(r.get("action") or "").lower()
-            if action not in ("allow", "deny", "goto_next"):
-                continue
-            l4 = _l4([{"IPProtocol": c.get("ipProtocol"), "ports": c.get("ports")}
-                      for c in (match.get("layer4Configs") or [])]) if action != "goto_next" else \
-                {k: list(v) for k, v in _FULL.items()}
-            out.append((_priority(r.get("priority")), action, l4))
-        return sorted(out, key=_rule_order)
-
-    for node in order:
+    for node in reversed([a for a in chain if not a.startswith("projects/")]):
         for pol in policies:
             if node in _policy_targets(pol):
-                rs = rules_of(pol)
-                if rs is not None:
+                rs = _policy_rules(pol, nic, sas, family, alias)
+                if rs is None:
+                    unreadable.append(_last(pol.id))
+                else:
                     layers.append(rs)
+    return layers, unreadable
+
+
+def network_policy_layers(policies: Sequence[AssetRecord], inst: AssetRecord, nic: Nic, family: int,
+                          alias: Mapping[str, str]) -> Tuple[List[List[Tuple]], List[str]]:
+    """The network firewall policies attached to the interface's network (that network,
+    in that project: never one of the same name elsewhere)."""
+    sas = {e.lower() for e, _ in _instance_sas(inst)}
+    layers: List[List[Tuple]] = []
+    unreadable: List[str] = []
     for pol in policies:
-        # a network-attached policy governs the instance's network in the instance's project
-        same_project = not pol.project or not inst.project or pol.project == inst.project
-        if same_project and any(_last(t) in networks and "/networks/" in t for t in _policy_targets(pol)):
-            rs = rules_of(pol)
-            if rs is not None:
+        if _is_network_attached(pol, nic, alias):
+            rs = _policy_rules(pol, nic, sas, family, alias)
+            if rs is None:
+                unreadable.append(_last(pol.id))
+            else:
                 layers.append(rs)
     return layers, unreadable
+
+
+def policy_layers(policies: Sequence[AssetRecord], inst: AssetRecord, chain: Sequence[str],
+                  nic: Optional[Nic] = None, family: int = 4, ids: Optional[Mapping[str, str]] = None
+                  ) -> Tuple[List[List[Tuple]], List[str]]:
+    """The hierarchical policies (organization, then folders from the top down) and then
+    the network's, each as its sorted rules, for one interface (``nic0`` unless given) in
+    one family (IPv4 unless given). Where the VPC rules sit among them is the network's
+    enforcement order, which ``firewall_stacks`` decides. Returns (layers, unreadable): a
+    policy whose rules are not stated is unreadable, and the gate it governs is
+    undetermined."""
+    alias = _alias(ids)
+    nic = nic if nic is not None else _first_nic(inst, alias)
+    if nic is None:
+        return [], []
+    hier, u1 = hierarchical_layers(policies, inst, chain, nic, family, alias)
+    net, u2 = network_policy_layers(policies, inst, nic, family, alias)
+    return hier + net, u1 + u2
+
+
+BEFORE_CLASSIC = "BEFORE_CLASSIC_FIREWALL"
+AFTER_CLASSIC = "AFTER_CLASSIC_FIREWALL"
+
+
+def enforcement_order(nic: Nic, networks: Optional[Sequence[AssetRecord]],
+                      alias: Mapping[str, str]) -> Optional[str]:
+    """The interface's network's ``networkFirewallPolicyEnforcementOrder`` (R-45): Google's
+    default, AFTER_CLASSIC_FIREWALL, when the network's record does not state it; None when
+    the record is not in hand (the listing was not read, or does not carry the network),
+    which leaves the order undetermined rather than assumed."""
+    if networks is None:
+        return None
+    for n in networks:
+        if _net_keys(n.id, n, alias) & nic.network:
+            stated = str(G.prop(n, "networkFirewallPolicyEnforcementOrder") or "").upper()
+            return BEFORE_CLASSIC if stated == BEFORE_CLASSIC else AFTER_CLASSIC
+    return None
 
 
 def _covers(l4: Mapping[str, List[Interval]], proto: str, lo: int, hi: int) -> bool:
     return any(a <= lo and hi <= b for a, b in l4.get(proto, ()))
 
 
-def decide_ports(layers: Sequence[Sequence[Tuple[int, str, Dict[str, List[Interval]]]]]
-                 ) -> Dict[str, List[Interval]]:
+_DENIED = frozenset(("deny",))
+
+
+def _outcomes(layers: Sequence[Sequence[Tuple]], proto: str, lo: int, hi: int) -> FrozenSet[str]:
+    """The verdicts one port segment can end in: within a layer the first rule that covers
+    it decides (``goto_next`` hands it to the next layer); a rule whose applicability is
+    undetermined may decide or be passed over, so both are possible; nothing matching
+    anywhere is the implied deny. Walked from the end, so it is linear in the rules."""
+    nxt = _DENIED
+    for layer in reversed(layers):
+        cur = nxt
+        for r in reversed(layer):
+            if not _covers(r[2], proto, lo, hi):
+                continue
+            hit = nxt if r[1] == "goto_next" else frozenset((r[1],))
+            cur = (hit | cur) if _maybe(r) else hit
+        nxt = cur
+    return nxt
+
+
+def _extend(out: List[Interval], lo: int, hi: int) -> None:
+    if out and out[-1][1] == lo - 1:
+        out[-1] = (out[-1][0], hi)
+    else:
+        out.append((lo, hi))
+
+
+def decide(stacks: Sequence[Sequence[Sequence[Tuple]]]
+           ) -> Tuple[Dict[str, List[Interval]], Dict[str, List[Interval]]]:
+    """(open, undetermined) ports over one or more possible evaluation orders (``stacks``,
+    each a list of layers): a port is open when every order and every undetermined rule
+    admits it, undetermined when some do and some do not."""
+    stacks = [[sorted(layer, key=_rule_order) for layer in layers] for layers in stacks]
+    opened: Dict[str, List[Interval]] = {}
+    unsure: Dict[str, List[Interval]] = {}
+    for proto in ("tcp", "udp"):
+        points: Set[int] = {0, 65536}
+        for layers in stacks:
+            for layer in layers:
+                for r in layer:
+                    for lo, hi in r[2].get(proto, ()):
+                        points.add(lo)
+                        points.add(hi + 1)
+        bounds = sorted(points)
+        o: List[Interval] = []
+        u: List[Interval] = []
+        for lo, nxt in zip(bounds, bounds[1:]):
+            hi = nxt - 1
+            outs: Set[str] = set()
+            for layers in stacks:
+                outs |= _outcomes(layers, proto, lo, hi)
+            if outs == {"allow"}:
+                _extend(o, lo, hi)
+            elif "allow" in outs:
+                _extend(u, lo, hi)
+        if o:
+            opened[proto] = o
+        if u:
+            unsure[proto] = u
+    return opened, unsure
+
+
+def decide_ports(layers: Sequence[Sequence[Tuple]]) -> Dict[str, List[Interval]]:
     """The ports the internet reaches once every layer has spoken: within a layer the
     lowest priority number decides and deny wins a tie; ``goto_next`` passes to the next
     layer; nothing matching anywhere is the implied deny."""
-    out: Dict[str, List[Interval]] = {}
-    layers = [sorted(layer, key=_rule_order) for layer in layers]
-    for proto in ("tcp", "udp"):
-        points: Set[int] = {0, 65536}
-        for layer in layers:
-            for _p, _a, l4 in layer:
-                for lo, hi in l4.get(proto, ()):
-                    points.add(lo)
-                    points.add(hi + 1)
-        bounds = sorted(points)
-        opened: List[Interval] = []
-        for lo, nxt in zip(bounds, bounds[1:]):
-            hi = nxt - 1
-            verdict = "deny"
-            for layer in layers:
-                hit = next((a for _p, a, l4 in layer if _covers(l4, proto, lo, hi)), None)
-                if hit is None or hit == "goto_next":
-                    continue
-                verdict = hit
-                break
-            if verdict == "allow":
-                if opened and opened[-1][1] == lo - 1:
-                    opened[-1] = (opened[-1][0], hi)
-                else:
-                    opened.append((lo, hi))
-        if opened:
-            out[proto] = opened
-    return out
+    return decide([layers])[0]
+
+
+def firewall_stacks(hier: List[List[Tuple]], net: List[List[Tuple]], vpc: List[Tuple],
+                    order: Optional[str]) -> List[List[List[Tuple]]]:
+    """The evaluation order(s) of one interface's firewall (R-45): the hierarchical
+    policies always first; then the network's policies before the VPC rules
+    (BEFORE_CLASSIC_FIREWALL) or after them (AFTER_CLASSIC_FIREWALL, Google's default).
+    An undetermined order is both, and a port the two orders disagree on is undetermined."""
+    before = hier + net + [vpc]
+    after = hier + [vpc] + net
+    if not any(net) or order == AFTER_CLASSIC:
+        return [after]
+    if order == BEFORE_CLASSIC:
+        return [before]
+    return [before, after]
+
+
+def _firewall_gates(inst: AssetRecord, nic: Nic, family: int, firewalls: Sequence[AssetRecord],
+                    policies: Sequence[AssetRecord], chain: Sequence[str],
+                    networks: Optional[Sequence[AssetRecord]], alias: Mapping[str, str]) -> List[X.Gate]:
+    hier, u1 = hierarchical_layers(policies, inst, chain, nic, family, alias)
+    net, u2 = network_policy_layers(policies, inst, nic, family, alias)
+    if u1 or u2:
+        return [X.Gate("firewall-policy", X.UNKNOWN,
+                       detail=f"rules not stated for policy {', '.join(u1 + u2)}")]
+    vpc = _vpc_rules(firewalls, inst, nic, family, alias)
+    order = enforcement_order(nic, networks, alias) if any(net) else AFTER_CLASSIC
+    opened, unsure = decide(firewall_stacks(hier, net, vpc, order))
+    if opened:
+        return [X.Gate("firewall", X.OPEN, allows=opened)]
+    if not unsure:
+        return [X.Gate("firewall", X.CLOSED, detail="no ingress allow from the internet")]
+    gates = []
+    if any(_maybe(r) for layer in hier + net for r in layer):
+        gates.append(X.Gate("firewall-secure-tags", X.UNKNOWN,
+                            detail="a firewall policy rule targets secure tags, and the instance's tag "
+                                   "bindings are not in its inventory record"))
+    if order is None:
+        gates.append(X.Gate("firewall-policy-order", X.UNKNOWN,
+                            detail=f"the enforcement order of network {_net_name(nic)} is not read"))
+    return gates or [X.Gate("firewall", X.UNKNOWN, detail="the firewall's verdict is undetermined")]
+
+
+def _net_name(nic: Nic) -> str:
+    return sorted(f"{p}/{n}" for p, n in nic.network)[0] if nic.network else nic.name
 
 
 def exposure_gates(inst: AssetRecord, firewalls: Sequence[AssetRecord],
-                   policies: Sequence[AssetRecord], chain: Sequence[str]) -> List[X.Gate]:
-    """The gates between the internet and ``inst``: an external address, and the firewall
-    (hierarchical policies then VPC rules) admitting a port from the internet."""
-    gates = [X.Gate("external-address", X.OPEN if has_external_address(inst) else X.CLOSED,
-                    ports=tuple((p, lo, hi) for p, (lo, hi) in (("tcp", (0, 65535)), ("udp", (0, 65535))))
-                    if has_external_address(inst) else None)]
-    layers, unreadable = policy_layers(policies, inst, chain)
-    if unreadable:
-        gates.append(X.Gate("firewall-policy", X.UNKNOWN,
-                            detail=f"rules not stated for policy {', '.join(unreadable)}"))
-        return gates
-    layers.append(vpc_layer(firewalls, inst))
-    allows = decide_ports(layers)
-    if not allows:
-        gates.append(X.Gate("firewall", X.CLOSED, detail="no ingress allow from the internet"))
-    else:
-        gates.append(X.Gate("firewall", X.OPEN, allows=allows))
-    return gates
+                   policies: Sequence[AssetRecord], chain: Sequence[str],
+                   networks: Optional[Sequence[AssetRecord]] = None,
+                   ids: Optional[Mapping[str, str]] = None) -> List[List[X.Gate]]:
+    """The gate chain of every way in to ``inst``: one per interface and address family it
+    has an external address in (R-46), each the address and then that interface's
+    firewall in that family (hierarchical policies, then the network's policies and VPC
+    rules in the network's enforcement order, R-45). ``networks`` is the VPC network
+    listing (None: not read, so an enforcement order that matters is undetermined);
+    ``ids`` maps project numbers to ids."""
+    alias = _alias(ids)
+    chains: List[List[X.Gate]] = []
+    for nic in instance_nics(inst, alias):
+        for fam in nic.families:
+            entry = X.Gate("external-address", X.OPEN, ports=(("tcp", 0, 65535), ("udp", 0, 65535)),
+                           detail=f"{nic.name} IPv{fam}")
+            chains.append([entry] + _firewall_gates(inst, nic, fam, firewalls, policies, chain,
+                                                    networks, alias))
+    return chains or [[X.Gate("external-address", X.CLOSED, detail="no interface has an external address")]]
+
+
+def _merge(verdicts: Sequence[X.ExposureVerdict]) -> X.ExposureVerdict:
+    """Reachable when any way in is, on the union of their ports; otherwise undetermined
+    when a way in could not be decided (and no closed gate decided it), else closed."""
+    open_ = [v for v in verdicts if v.reachable]
+    if open_:
+        ports = sorted({p for v in open_ for p in (v.ports or ())})
+        return X.ExposureVerdict(True, tuple(ports) or None, None)
+    unknown = tuple(dict.fromkeys(n for v in verdicts if v.blocking_gate is None for n in v.undetermined))
+    return X.ExposureVerdict(False, None, None if unknown else
+                             next((v.blocking_gate for v in verdicts), None), unknown)
 
 
 def exposure(inst: AssetRecord, firewalls: Sequence[AssetRecord], policies: Sequence[AssetRecord],
-             chain: Sequence[str]) -> X.ExposureVerdict:
-    return X.evaluate(exposure_gates(inst, firewalls, policies, chain))
+             chain: Sequence[str], networks: Optional[Sequence[AssetRecord]] = None,
+             ids: Optional[Mapping[str, str]] = None) -> X.ExposureVerdict:
+    return _merge([X.evaluate(c) for c in exposure_gates(inst, firewalls, policies, chain, networks, ids)])
 
 
 def _ports_text(ports) -> str:
@@ -846,6 +1093,12 @@ def key_creation_blocked(snap: Snapshot, org_policies: Sequence[AssetRecord], pr
     return None
 
 
+#: Public access prevention set by organization policy (R-48) is decided in one place,
+#: ``gcp_checks_org.public_access_prevention``, which GCP-STG-03 asks too (R-74).
+PAP_CONSTRAINT = ORG.PAP_CONSTRAINT
+public_access_prevention = ORG.public_access_prevention
+
+
 # ── the build ────────────────────────────────────────────────────────────────────────
 @dataclass
 class Build:
@@ -870,6 +1123,12 @@ class Build:
     wif_direct: Dict[str, List[str]] = field(default_factory=dict)
     #: federated principal node -> the (role, hierarchy node) bindings it holds directly
     pool_bindings: Dict[str, List[Tuple[str, str]]] = field(default_factory=dict)
+    #: identity node (in ``unknown``) -> where its undecided roles apply: project numbers,
+    #: resource ids, or ``*`` for everywhere. A PASS about a store there is not established.
+    unknown_scope: Dict[str, Set[str]] = field(default_factory=dict)
+    #: public bucket -> why public access prevention is not established for it (R-48): the
+    #: public binding may be void, so the store is a WARN, never a FAIL and never a PASS
+    pap_unknown: Dict[str, str] = field(default_factory=dict)
 
 
 def _label_tags(labels: Optional[Mapping]) -> List[dict]:
@@ -1059,6 +1318,16 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
         if uid:
             sa_by_uid[uid] = email
     unknown: Dict[str, str] = {}
+    unknown_scope: Dict[str, Set[str]] = {}
+
+    def record_unknown(ident: str, where: str, why: str, *, replace: bool = False) -> None:
+        """Record that ``ident`` holds a role nobody could decide, applying at ``where`` (a
+        project number, a resource id, or ``*``)."""
+        if replace:
+            unknown[ident] = why
+        else:
+            unknown.setdefault(ident, why)
+        unknown_scope.setdefault(ident, set()).add(where or "*")
 
     def account_of(rec_id: str) -> Tuple[str, bool]:
         """(email, resolved) of the account a service-account IAM record names. Cloud Asset
@@ -1077,8 +1346,8 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
         roles cannot be read, so whatever reaches it is undetermined, never a PASS."""
         nid = sa_node(uid)
         node(nid, K_SA, unique_id=uid, project=project, listed=False)
-        unknown.setdefault(nid, f"service account {uid} is named only by a unique id no listed "
-                                f"account carries, so its roles are not established")
+        record_unknown(nid, "*", f"service account {uid} is named only by a unique id no listed "
+                                 f"account carries, so its roles are not established")
         return nid
     crowns: Set[str] = set()
     public_stores: Dict[str, str] = {}
@@ -1097,17 +1366,28 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
         service = GOV.STORE_SERVICES.get(asset_type, "")
         return next((n for n, svcs in perims.get(project, {}).items() if service in svcs), "")
 
-    def public_edge(nid: str, project: str, asset_type: str, how: str) -> None:
+    def public_edge(nid: str, project: str, asset_type: str, how: str, pap_unsettled: str = "") -> None:
         # A perimeter restricts a service's API. A bucket's or dataset's public read goes
         # through that API; a connection to a Cloud SQL public address does not, so the
-        # perimeter conditions the first two and never the third.
+        # perimeter conditions the first two and never the third. A bucket whose public
+        # access prevention is not established is conditioned the same way (R-48).
         perim = perimeter_for(project, asset_type) if asset_type != "sqladmin.googleapis.com/Instance" else ""
         if perim:
             perimetered[nid] = perim
-        g.add_edge(INTERNET, nid, "EXPOSED_TO", conditioned=bool(perim), via=how,
-                   **({"perimeter": perim} if perim else {}))
+        g.add_edge(INTERNET, nid, "EXPOSED_TO", conditioned=bool(perim or pap_unsettled), via=how,
+                   **({"perimeter": perim} if perim else {}),
+                   **({"public_access_prevention": pap_unsettled} if pap_unsettled else {}))
 
     # ── stores ──
+    # Public access prevention set by organization policy (R-48), one verdict per project.
+    pap_of: Dict[str, Tuple[Optional[bool], str]] = {}
+
+    def pap(project: str) -> Tuple[Optional[bool], str]:
+        if project not in pap_of:
+            pap_of[project] = public_access_prevention(snap, inv.get("org_policies", []), project)
+        return pap_of[project]
+
+    pap_unknown: Dict[str, str] = {}
     bucket_iam = {r.name: r for r in inv.get("bucket_iam", [])}
     for b in inv.get("buckets", []):
         nid = node(b.id, K_BUCKET, name=b.name, project=b.project)
@@ -1119,8 +1399,15 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
         store_perimeter[nid] = perimeter_for(b.project, b.asset_type)
         how = bucket_public(b, bucket_iam.get(b.name))
         if how:
+            # The bucket says ``inherited``: the constraint on its project or nearest
+            # ancestor decides. Enforced, the public binding grants nothing.
+            enforced, why = pap(b.project)
+            if enforced is True:
+                continue
             public_stores[nid] = how
-            public_edge(nid, b.project, b.asset_type, how)
+            if enforced is None:
+                pap_unknown[nid] = why
+            public_edge(nid, b.project, b.asset_type, how, why if enforced is None else "")
     for d in inv.get("bq_datasets", []):
         nid = node(d.id, K_DATASET, name=d.name, project=d.project)
         crown = _crown(G.prop(d, "labels"))
@@ -1202,9 +1489,10 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
         """Every edge out of an identity (``member``, drawn as ``ident``) for one project."""
         caps, undecided = caps_of(member, project)
         if undecided:
-            unknown[ident] = (f"{label} holds role(s) {', '.join(sorted(set(undecided)))} whose "
-                              f"capabilities are not decided (not in the predefined table, or a "
-                              f"custom role not in the snapshot)")
+            record_unknown(ident, project,
+                           f"{label} holds role(s) {', '.join(sorted(set(undecided)))} whose "
+                           f"capabilities are not decided (not in the predefined table, or a "
+                           f"custom role not in the snapshot)", replace=True)
         admin = admins.get(project)
         if admin:
             if ADMIN in caps:
@@ -1258,7 +1546,7 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
                 continue
             caps = role_caps(h.role, customs)
             if caps is None:
-                unknown.setdefault(ident, f"{member} holds {h.role} on {h.node}, which is not decided")
+                record_unknown(ident, h.node, f"{member} holds {h.role} on {h.node}, which is not decided")
                 continue
             target_kind = kinds.get(h.node)
             if h.node in sa_iam or h.node.startswith("//iam.googleapis.com/"):
@@ -1325,13 +1613,18 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
     maybe: Dict[str, str] = {}
     firewalls = inv.get("firewalls", [])
     policies = inv.get("firewall_policies", [])
+    # the networks' enforcement order (R-45); a listing that was not read leaves it open
+    networks = None if "networks" in snap.gaps else inv.get("networks", [])
     for inst in inv.get("instances", []):
         nid = node(inst.id, K_INSTANCE, name=inst.name, project=inst.project)
-        v = exposure(inst, firewalls, policies, project_chain(snap, inst.project))
+        v = exposure(inst, firewalls, policies, project_chain(snap, inst.project), networks,
+                     snap.project_ids)
         if v.reachable:
             exposed[nid] = _ports_text(v.ports)
             g.add_edge(INTERNET, nid, "EXPOSED_TO", conditioned=False, ports=exposed[nid])
-        elif v.undetermined:
+        elif v.undetermined and v.blocking_gate is None:
+            # undetermined only when no closed gate decided it: an instance with no
+            # external address is not exposed, whatever its firewall says (R-47)
             maybe[nid] = f"its exposure could not be determined ({', '.join(v.undetermined)})"
         for email, scopes in _instance_sas(inst):
             ident = service_account(email.lower(), inst.project)
@@ -1474,7 +1767,8 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
                  unknown=unknown, public_stores=public_stores, public_sql=public_sql,
                  wif_entries=wif_entries, wif_scoped=wif_scoped, public_bindings=public_bindings,
                  public_nodes=public_nodes, perimetered=perimetered, kinds=kinds,
-                 wif_direct=wif_direct, pool_bindings=pool_bindings)
+                 wif_direct=wif_direct, pool_bindings=pool_bindings, unknown_scope=unknown_scope,
+                 pap_unknown=pap_unknown)
 
 
 def member_email(member: str) -> str:
@@ -1490,6 +1784,25 @@ class Analysis:
     rows: List[Tuple[str, str, str, str]] = field(default_factory=list)   # status, id, resource, msg
     not_evaluated: Dict[str, str] = field(default_factory=dict)
     denied: Dict[str, str] = field(default_factory=dict)
+    #: what the ranked paths and choke points could not cover, for the scan's caveats
+    caveats: List[str] = field(default_factory=list)
+
+
+def path_caveat(stats: Mapping) -> Optional[str]:
+    """The caveat a cut-short path enumeration owes the scan (R-75), or None when it ran to
+    completion. The path checks above are decided by reachability and are whole either
+    way; it is the RANKED list and the choke points drawn from it that are partial."""
+    reasons = [f"the {budget} budget ran out" for budget in ("step", "path")
+               if stats.get(f"{budget}_budget_exhausted")]
+    if stats.get("pair_cap_hit"):
+        reasons.append(f"{stats.get('capped_pairs', 0)} entry/terminal pair(s) had more than "
+                       f"{C.PER_PAIR_CAP} routes and only the highest-ranked were kept")
+    if not reasons:
+        return None
+    return ("The ranked attack paths and the choke points are partial: "
+            + "; ".join(reasons) + ". More paths exist than are listed, and a choke point's "
+            "count covers only the paths listed; the GCP-PATH rows are decided by reachability "
+            "and are not affected.")
 
 
 def _uncond(e) -> bool:
@@ -1549,6 +1862,14 @@ def _routes_rows(check: str, b: Build, g: SecurityGraph, kind: str, found, sourc
             rows.append(("WARN", check, src,
                          f"NOT EVALUATED — {_named(g, src)}'s service account {what} "
                          f"{', '.join(_scope_of(g, a) for a in hits)}, but {why}"))
+            continue
+        # Its exposure is undetermined AND whether its account reaches an admin is too: the
+        # summary PASS below would claim both facts (R-47).
+        reach = sorted(set(g.reachable(src, VOCAB.path_edges, max_hops=64)) | {src})
+        unk = next((b.unknown[n] for n in reach if n in b.unknown), None)
+        if unk:
+            rows.append(("WARN", check, src,
+                         f"NOT EVALUATED — {_named(g, src)}: {why}, and {unk}"))
     if rows:
         return rows
     if not any(k == kind for k in b.kinds.values()):
@@ -1622,6 +1943,19 @@ def analyze(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
         for src, why in b.maybe.items():
             for n in g.reachable(src, VOCAB.path_edges, max_hops=64):
                 maybe_reach.setdefault(n, f"{_named(g, src)} may reach it but {why}")
+        # An identity the internet reaches (or may reach) holding a role nobody could
+        # decide may read a store where that role applies: no PASS for the store (R-47).
+        undecided_near = sorted(n for n in set(reach_a) | set(maybe_reach) | set(b.maybe)
+                                if n in b.unknown)
+
+        def undecided_reader(store: str) -> Optional[str]:
+            project = str(((g.node(store) or {}).get("props") or {}).get("project") or "")
+            for n in undecided_near:
+                scope = b.unknown_scope.get(n) or {"*"}
+                if "*" in scope or store in scope or (project and project in scope):
+                    return f"{_named(g, n)} is reachable from the internet and {b.unknown[n]}"
+            return None
+
         for store in sorted(b.crowns):
             path = reach_u.get(store) or reach_a.get(store)
             direct = store in b.public_stores or store in b.public_sql
@@ -1643,7 +1977,13 @@ def analyze(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
                             f"classified {_named(g, store)} can be read by {who}{note}; {_DENY_NOTE}"))
             elif store in maybe_reach:
                 sub.append(("WARN", "GCP-PATH-02", store, f"NOT EVALUATED — {maybe_reach[store]}"))
-            elif not direct:
+            elif direct:
+                continue
+            elif undecided_reader(store):
+                sub.append(("WARN", "GCP-PATH-02", store,
+                            f"NOT EVALUATED — whether classified {_named(g, store)} is read from the "
+                            f"internet is not decided: {undecided_reader(store)}"))
+            else:
                 sub.append(("PASS", "GCP-PATH-02", store,
                             f"classified {_named(g, store)} is read by no internet-reachable identity"))
         # and each reachable workload whose identity reads no classified store: the per-
@@ -1658,8 +1998,10 @@ def analyze(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
                                 f"{_named(g, src)} is reachable from the internet ({how}); its service "
                                 f"account reads no classified store"))
         if not sub:
+            open_ = next((undecided_reader(s) for s in sorted(b.crowns) if undecided_reader(s)), None)
             sub = [("INFO", "GCP-PATH-02", "", "No data store carries a classification label")] \
                 if not b.crowns else \
+                [("WARN", "GCP-PATH-02", "", f"NOT EVALUATED — {open_}")] if open_ else \
                 [("PASS", "GCP-PATH-02", "", "No internet-reachable identity reads a classified store")]
         rows += fix(sub)
 
@@ -1675,6 +2017,12 @@ def analyze(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
                             f"NOT EVALUATED — {_named(g, store)} is public ({how}) but inside VPC "
                             f"Service Controls perimeter {b.perimetered[store]}, which restricts its "
                             f"service; whether an ingress rule admits the internet is not read"))
+            elif store in b.pap_unknown and store in b.crowns:
+                # The bucket inherits public access prevention and nobody could read whether
+                # the organization policy enforces it: the binding may grant nothing (R-48).
+                sub.append(("WARN", "GCP-PATH-04", store,
+                            f"NOT EVALUATED — classified {_named(g, store)} has a public grant ({how}) "
+                            f"and inherits public access prevention, but {b.pap_unknown[store]}"))
             elif store in b.crowns:
                 sub.append(("FAIL", "GCP-PATH-04", store,
                             f"classified {_named(g, store)} is readable by anyone: {how}"))
@@ -1772,8 +2120,11 @@ def analyze(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
 
     # the ranked paths and the choke points
     sources = {INTERNET} | set(b.wif_entries)
+    stats: dict = {}
     paths = C.enumerate_paths(g, sources, admins, set(b.crowns), _uncond,
-                              aws_deepplane.is_exploitable, lambda n: False, vocab=VOCAB)
+                              aws_deepplane.is_exploitable, lambda n: False, vocab=VOCAB,
+                              stats=stats)
+    caveat = path_caveat(stats)
 
     def dominates(node_id, terminal):
         reach = g.reachable(INTERNET, VOCAB.path_edges, max_hops=64,
@@ -1782,4 +2133,4 @@ def analyze(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
     chokes = C.choke_points(paths, kind_of, label_of=lambda n: _named(g, n), vocab=VOCAB,
                             dominates=dominates)
     return Analysis(graph=g, paths=paths, chokes=chokes, rows=rows, not_evaluated=not_eval,
-                    denied=denied)
+                    denied=denied, caveats=[caveat] if caveat else [])

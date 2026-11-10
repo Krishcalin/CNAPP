@@ -12,6 +12,7 @@ import type {
   ExternalSurface, ImageAssurance, ThreatIntelView, AttackPath, FindingCatalogEntry,
   CopilotAnswer, CopilotToolCall,
 } from '../api/types'
+import { ofTotal } from './cap'
 
 const SEV_RANK: Record<string, number> = { CRITICAL: 4, HIGH: 3, MEDIUM: 2, LOW: 1, INFO: 0 }
 
@@ -92,7 +93,8 @@ function composeFindings(rows: FindingCatalogEntry[]): [string, string[]] {
   const fail = (rows ?? []).filter((d) => d.status === 'FAIL' || d.status === 'WARN')
     .sort((a, b) => (SEV_RANK[b.severity] || 0) - (SEV_RANK[a.severity] || 0))
   if (!fail.length) return ['', []]        // defer to canned/RAG, like the Python composer
-  const lines = [`Top ${Math.min(fail.length, 8)} open finding(s):`]
+  // "Top 8 of 37", not "Top 8": the answer lists a cut and says how big the whole was
+  const lines = [`Top ${ofTotal(Math.min(fail.length, 8), fail.length)} open finding(s):`]
   for (const d of top(fail, 8)) lines.push(`- **${d.check_id}** (${d.severity}): ${(d.risk || '').split('. ')[0] || d.section}`)
   return [lines.join('\n'), top(fail, 8).map((d) => d.check_id)]
 }

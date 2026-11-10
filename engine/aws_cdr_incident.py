@@ -55,7 +55,7 @@ def load_map(path: Optional[str] = None) -> dict:
         for tid in spec.get("techniques", []):
             if tid not in techs:
                 raise CdrMapError(f"category {cat} references unknown technique {tid}")
-    for classifier in ("guardduty_threatpurpose", "cloudtrail_signal", "ueba_type", "source_default", "title_keyword"):
+    for classifier in ("guardduty_threatpurpose", "cloudtrail_signal", "ueba_type", "source_default", "title_keyword", "runtime_signal"):
         for key, cat in (m.get(classifier) or {}).items():
             if cat not in cats:
                 raise CdrMapError(f"{classifier}[{key}] references unknown category {cat}")

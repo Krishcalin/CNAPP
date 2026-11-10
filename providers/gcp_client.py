@@ -191,9 +191,10 @@ class ApiReadSource:
     It sends ONLY the reads ``engine/gcp_reads.READS`` declares, with every parameter
     matching the pattern declared for it, to the host the environment registers for the
     read's role (``engine/cnapp_endpoints``; never a literal here). A next page is the
-    same URL with a token, on the same host. Errors are classified, never swallowed:
-    401/403 -> ``ReadDenied`` naming the permission, 429 and 5xx -> retried through the
-    token bucket then ``ReadThrottled``, 400/404 -> ``ReadUnavailable``."""
+    same URL with the token URL-encoded, on the same host. A redirect is never followed.
+    Errors are classified, never swallowed: 401/403 -> ``ReadDenied`` naming the
+    permission, 429 and 5xx -> retried through the token bucket then ``ReadThrottled``,
+    400/404 and any 3xx -> ``ReadUnavailable``."""
 
     def __init__(self, cred, environment: str, *, reads=None, bucket: Optional[TokenBucket] = None,
                  session=None):
@@ -223,9 +224,13 @@ class ApiReadSource:
         problem = self._validate(read, params)
         if problem:
             raise GcpClientError(problem)
-        safe = {k: quote(str(v), safe="") for k, v in params.items()}
-        path = read.path.format(**safe)
-        query = {k: v.format(**safe) for k, v in read.query.items()}
+        # Each value is encoded exactly once, for where it goes (R-76): a path segment by
+        # ``quote`` (``/`` included, so it stays one segment), a query value by
+        # ``urlencode``, as the page token is. Quoting first and then urlencoding the query
+        # sent ``%250A`` for a newline: the server decoded it to a literal ``%0A``.
+        raw = {k: str(v) for k, v in params.items()}
+        path = read.path.format(**{k: quote(v, safe="") for k, v in raw.items()})
+        query = {k: v.format(**raw) for k, v in read.query.items()}
         host = self.host_for(read)
         return f"https://{host}{path}" + (f"?{urlencode(query)}" if query else "")
 
@@ -234,8 +239,11 @@ class ApiReadSource:
         read = self.reads[name]
         rows = []
         token = None
+        from urllib.parse import urlencode
         for _ in range(MAX_READ_PAGES):
-            page_url = url + (("&" if "?" in url else "?") + f"pageToken={token}" if token else "")
+            # the token is the server's opaque string: encoded, so it cannot add a parameter
+            page_url = url + (("&" if "?" in url else "?") + urlencode({"pageToken": str(token)})
+                              if token else "")
             body = self._fetch(page_url, read.permission)
             if not read.listing:
                 return body if isinstance(body, dict) else {}
@@ -250,8 +258,14 @@ class ApiReadSource:
         last = None
         for _ in range(RETRIES):
             self._bucket.acquire()
-            resp = self._session.get(url, timeout=30)
+            # A redirect is never followed: the declared read names its host and its target,
+            # and a 3xx (from the service or from a proxy in between) would record another
+            # resource's answer, or another host's, as this target's.
+            resp = self._session.get(url, timeout=30, allow_redirects=False)
             status = int(getattr(resp, "status_code", 0) or 0)
+            if 300 <= status < 400 or getattr(resp, "history", None):
+                raise ReadUnavailable(f"HTTP {status}: the read was redirected; a declared read "
+                                      f"is answered only by its own URL, so it is refused")
             if status in (401, 403):
                 raise ReadDenied(permission, _body_text(resp)[:200])
             if status in (400, 404):

@@ -435,6 +435,15 @@ def test_sidescan_failopen_unsupported_rpmdb():
     assert any("not decodable" in n for n in res.notes)
 
 
+def test_sidescan_amazon_linux_has_an_explicit_no_feed_note():
+    """M8: Amazon Linux advisories live in ALAS, not OSV, so an AL host has no feed to
+    match against. It must say so explicitly rather than read as clean — AL2/AL2023 is
+    the default EC2 distro, so a silent pass there is the worst case."""
+    ext = ss.DictExtractor({"/etc/os-release": b'ID="amzn"\nVERSION_ID="2023"\n'})
+    res = ss.sidescan_filesystem(ext, ss.OSVFeed.from_records([]), {}, set())
+    assert any("Amazon Linux" in n for n in res.notes)
+
+
 # ── detect_fs magic-byte sniffer (avoids false-clean on encrypted/unknown fs) ─
 def _reader(blob):
     return lambda off, length: blob[off:off + length]

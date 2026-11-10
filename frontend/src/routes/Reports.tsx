@@ -5,6 +5,7 @@ import { useFetch } from '../lib/useFetch'
 import { api } from '../api/client'
 import { Card, Loader, ErrorNote } from '../components/ui'
 import { crossAccountFindings, exposureReport, buildExecHtml } from '../lib/reports'
+import { toCsv } from '../lib/csv'
 import type { OrgOverview, AccountSummary, FindingCatalogEntry, AccountCompliance, GraphFull } from '../api/types'
 
 const SECTIONS = [
@@ -24,11 +25,12 @@ function download(name: string, text: string, type: string) {
   a.href = url; a.download = name; a.click()
   URL.revokeObjectURL(url)
 }
-function toCsv(findings: FindingCatalogEntry[]): string {
-  const esc = (v: string) => `"${String(v).replace(/"/g, '""')}"`
+// Every cell goes through lib/csv, which neutralises a value a spreadsheet would run as a
+// formula: `affected` is the scanned account's own resource names (an EC2 Name tag) (R-63).
+function findingsCsv(findings: FindingCatalogEntry[]): string {
   const head = ['check_id', 'section', 'severity', 'distinct', 'frameworks', 'affected']
-  const rows = findings.map((f) => [f.check_id, f.section, f.severity, String(f.distinct), Object.keys(f.compliance).join('|'), f.affected.join('|')])
-  return [head, ...rows].map((r) => r.map(esc).join(',')).join('\n')
+  const rows = findings.map((f) => [f.check_id, f.section, f.severity, f.distinct, Object.keys(f.compliance).join('|'), f.affected.join('|')])
+  return toCsv([head, ...rows])
 }
 
 interface RepData { o: OrgOverview | null; s: AccountSummary | null; f: FindingCatalogEntry[]; c: AccountCompliance | null; g: GraphFull | null }
@@ -140,7 +142,7 @@ export function Reports() {
             <button onClick={() => download(`overwatch-${stamp}.json`, buildJson(), 'application/json')} className="flex items-center gap-2 rounded-lg border border-line bg-panel px-4 py-2.5 text-sm font-semibold text-ink hover:border-accent/40">
               <FileJson size={16} className="text-accent" /> JSON report <Download size={14} className="ml-auto text-ink3" />
             </button>
-            <button onClick={() => download(`overwatch-${stamp}-findings.csv`, toCsv(data.f), 'text/csv')} className="flex items-center gap-2 rounded-lg border border-line bg-panel px-4 py-2.5 text-sm font-semibold text-ink hover:border-accent/40">
+            <button onClick={() => download(`overwatch-${stamp}-findings.csv`, findingsCsv(data.f), 'text/csv')} className="flex items-center gap-2 rounded-lg border border-line bg-panel px-4 py-2.5 text-sm font-semibold text-ink hover:border-accent/40">
               <FileSpreadsheet size={16} className="text-accent" /> Findings CSV <Download size={14} className="ml-auto text-ink3" />
             </button>
             <button onClick={openExecHtml} className="flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold text-white ow-grad hover:opacity-90">

@@ -121,6 +121,22 @@ _OCID = re.compile(r"ocid1\.[A-Za-z0-9_\-]+(?:\.[A-Za-z0-9_\-]*){2,}")          
 _GUID = re.compile(r"(?<![0-9a-fA-F\-])[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
                    r"[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(?![0-9a-fA-F\-])")            # Entra/Azure ids
 _ALI_UID = re.compile(r"(?<!\d)(\d{16})(?!\d)")                                  # Alibaba account
+# IPv6 too — the initialize instructions promise IP pseudonyms, and findings carry v6
+# (SG rules, ENIs, the IPv6 IMDS). The lookarounds keep it off mid-identifier "::"
+# (e.g. a C++ "std::x" or an already-pseudonymised token).
+_IPV6 = re.compile(
+    r"(?<![\w:.])"
+    r"(?:(?:[A-Fa-f0-9]{1,4}:){7}[A-Fa-f0-9]{1,4}"
+    r"|(?:[A-Fa-f0-9]{1,4}:){1,7}:"
+    r"|(?:[A-Fa-f0-9]{1,4}:){1,6}:[A-Fa-f0-9]{1,4}"
+    r"|(?:[A-Fa-f0-9]{1,4}:){1,5}(?::[A-Fa-f0-9]{1,4}){1,2}"
+    r"|(?:[A-Fa-f0-9]{1,4}:){1,4}(?::[A-Fa-f0-9]{1,4}){1,3}"
+    r"|(?:[A-Fa-f0-9]{1,4}:){1,3}(?::[A-Fa-f0-9]{1,4}){1,4}"
+    r"|(?:[A-Fa-f0-9]{1,4}:){1,2}(?::[A-Fa-f0-9]{1,4}){1,5}"
+    r"|[A-Fa-f0-9]{1,4}:(?::[A-Fa-f0-9]{1,4}){1,6}"
+    r"|:(?::[A-Fa-f0-9]{1,4}){1,7}"
+    r"|::)"
+    r"(?![\w:.])")
 
 
 class Redactor:
@@ -167,6 +183,7 @@ class Redactor:
         s = _ALI_UID.sub(lambda m: self._pseudo("uid", m.group(1)), s)
         s = _ACCOUNT.sub(lambda m: self._pseudo("acct", m.group(1)), s)
         s = _IPV4.sub(lambda m: self._pseudo("ip", m.group(1)), s)
+        s = _IPV6.sub(lambda m: self._pseudo("ip", m.group(0)), s)
         return s
 
     def walk(self, obj: Any) -> Any:

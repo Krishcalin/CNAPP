@@ -25,11 +25,19 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import threading
-from typing import Callable, Optional
+from typing import Callable, List, NamedTuple, Optional, Set
 
 from engine import cnapp_provider
-from hub import cnapp_onboarding, cnapp_registry
+from hub import cnapp_onboarding, cnapp_registry, cnapp_validate
 from hub.cnapp_service import ScanSpec, provider_registry, serialize_scanner
+
+#: The hub_health component a refusal of the hub's own AWS call is recorded against.
+HUB_ASSUME_ROLE = "aws.assume_role"
+#: How many other active accounts the worker tries, at most, to confirm that the hub's
+#: own identity still works before it believes one account's refusal (review R-54).
+CONTROL_PROBES = 2
+#: How many denied accounts one tick re-validates, at most.
+REVALIDATE_PER_TICK = 50
 
 
 #: Error codes that mean AWS ANSWERED AND SAID NO. Only these justify marking a
@@ -69,16 +77,29 @@ def _is_refusal(exc) -> bool:
     return (code or type(exc).__name__) in _REFUSAL_CODES
 
 
-def _pre_validate(session, account_id: str):
-    """Confirm the assumed session actually points at ``account_id``.
+class _Outcome(NamedTuple):
+    """What building and checking one account's session established.
 
-    Returns ``(reason, deny)`` — ``(None, False)`` on success. Fails CLOSED: an
+    ``kind`` is ``ok``, ``mismatch`` (the session landed in another account: a fact
+    about the customer's configuration), ``refused`` (AWS answered no, which reads the
+    same whether the customer's trust policy or the hub's own policy said it) or
+    ``transient`` (nothing was learned)."""
+    kind: str
+    reason: str = ""
+    code: str = ""
+    observed: str = ""
+    session: object = None
+
+
+def _pre_validate(session, account_id: str) -> _Outcome:
+    """Confirm the assumed session actually points at ``account_id``. Fails CLOSED: an
     empty or unknown observed account is a failure, never a pass.
 
-    THE TWO FAILURES ARE NOT THE SAME FACT. A session that authenticates into the
-    WRONG account is a statement about the customer's configuration and denies. An
-    STS call that could not complete says nothing about them at all, so it fails the
-    job and leaves their onboarding status alone.
+    THE FAILURES ARE NOT THE SAME FACT. A session that authenticates into the WRONG
+    account is a statement about the customer's configuration (``mismatch``). An STS
+    call that could not complete says nothing about them at all (``transient``). A
+    refused one (``refused``) may be either side's policy: a VPC endpoint policy on the
+    hub's STS endpoint refuses every account's check at once.
     """
     try:
         sts = session.client("sts")
@@ -86,12 +107,164 @@ def _pre_validate(session, account_id: str):
     except (KeyboardInterrupt, SystemExit):
         raise
     except Exception as e:                           # noqa: BLE001
-        return (f"credential check failed: {type(e).__name__}: {e}",
-                _is_refusal(e))
+        return _Outcome("refused" if _is_refusal(e) else "transient",
+                        f"credential check failed: {type(e).__name__}: {e}",
+                        cnapp_validate._error_code(e))
     if observed != account_id:
-        return (f"assumed session is account {observed or '<unknown>'}, "
-                f"expected {account_id}", True)
-    return None, False
+        return _Outcome("mismatch", f"assumed session is account {observed or '<unknown>'}, "
+                        f"expected {account_id}", "AccountMismatch", observed)
+    return _Outcome("ok", observed=observed, session=session)
+
+
+def _open_verified(svc, account_id: str) -> _Outcome:
+    """Assume ``account_id``'s role and confirm the session's identity. Never raises for
+    an AWS failure; the outcome says what was learned."""
+    try:
+        session = svc.session_factory(account_id)
+    except (KeyboardInterrupt, SystemExit):
+        raise
+    except Exception as e:                            # noqa: BLE001
+        return _Outcome("refused" if _is_refusal(e) else "transient",
+                        f"could not assume role: {type(e).__name__}: {e}",
+                        cnapp_validate._error_code(e))
+    return _pre_validate(session, account_id)
+
+
+class _Refusal(NamedTuple):
+    account_id: str
+    reason: str
+    code: str
+
+
+@dataclasses.dataclass
+class Refusals:
+    """One drain's evidence about AWS refusing the hub (review R-54).
+
+    ``verified``: accounts whose session the hub built and verified in this drain, so
+    proof that the hub's own identity can assume roles. ``refused``: accounts whose
+    refusal is not yet believed. ``settled``: what ``_settle_refusals`` decided."""
+    verified: Set[str] = dataclasses.field(default_factory=set)
+    refused: List[_Refusal] = dataclasses.field(default_factory=list)
+    settled: Optional[dict] = None
+
+
+def _record_connection(svc, account_id: str, acct: dict, out: _Outcome, now: int) -> None:
+    """Write what the worker learned about a connection into ``connection_health``, the
+    table ``health_due`` schedules re-validation from. A denial is recorded as
+    unauthorized, so its next check backs off on ``cnapp_validate.cadence``; best-effort,
+    because bookkeeping must never fail the job or the tick."""
+    record = getattr(svc.registry, "record_health", None)
+    if not callable(record):
+        return
+    health = {"ok": cnapp_validate.ConnectionHealth.HEALTHY,
+              "transient": cnapp_validate.ConnectionHealth.VALIDATING}.get(
+        out.kind, cnapp_validate.ConnectionHealth.UNAUTHORIZED)
+    role_arn = (acct or {}).get("role_arn") or f"arn:aws:iam::{account_id}:role/" \
+        f"{cnapp_onboarding.ROLE_NAME}"
+    detail = out.reason or "the scan worker assumed the role and confirmed the account"
+    result = cnapp_validate.ValidationResult(
+        expected_account_id=account_id, role_arn=role_arn, region="us-east-1",
+        org_mode=False, observed_account_id=out.observed or None, health=health,
+        ok=out.kind == "ok", summary=detail,
+        checks=[cnapp_validate.CheckResult(
+            "assume_role", "ok" if out.kind == "ok" else "fail", detail,
+            error_code=out.code or None)])
+    try:
+        record(account_id, role_arn, result, now)
+    except (KeyboardInterrupt, SystemExit):
+        raise
+    except Exception:                                 # noqa: BLE001
+        pass
+
+
+def _record_hub(svc, *, ok: bool, detail: str) -> Optional[dict]:
+    record = getattr(svc.registry, "record_hub_health", None)
+    if not callable(record):
+        return None
+    try:
+        return record(HUB_ASSUME_ROLE, ok=ok, detail=detail, now_epoch=svc.clock())
+    except (KeyboardInterrupt, SystemExit):
+        raise
+    except Exception:                                 # noqa: BLE001
+        return None
+
+
+def _deny(svc, account_id: str, out: _Outcome) -> bool:
+    """Deny an account that is still active, and give it a re-validation date."""
+    acct = svc.registry.get_account(account_id)
+    if not acct or acct.get("onboarding_status") != "active":
+        return False
+    now = svc.clock()
+    svc.registry.set_onboarding_status(account_id, "denied", now)
+    _record_connection(svc, account_id, acct, out, now)
+    return True
+
+
+def _probe_control(svc, exclude: Set[str]):
+    """Try to build and verify a session for an active account outside ``exclude``, the
+    most recently scanned first. Returns ``(account_id or None, [what each try found])``."""
+    try:
+        accounts = svc.registry.list_accounts(onboarding_status="active")
+    except (KeyboardInterrupt, SystemExit):
+        raise
+    except Exception:                                 # noqa: BLE001
+        return None, []
+    candidates = sorted((a for a in accounts if a["account_id"] not in exclude),
+                        key=lambda a: (-(a.get("last_scan_at") or 0), a["account_id"]))
+    probed = []
+    for a in candidates[:CONTROL_PROBES]:
+        out = _open_verified(svc, a["account_id"])
+        probed.append({"account_id": a["account_id"], "outcome": out.kind})
+        if out.kind == "ok":
+            return a["account_id"], probed
+    return None, probed
+
+
+def _settle_refusals(svc, ledger: Refusals) -> Optional[dict]:
+    """Decide whose fault this drain's refusals were (review R-54).
+
+    THE RULE. ``AccessDenied`` on ``sts:AssumeRole`` is byte-identical whether the
+    customer's trust policy refused the hub or the hub's own identity policy (or an SCP
+    over the hub, or its STS endpoint policy) refused the call. So one account's refusal
+    is believed only against a CONTROL: a second, independent account whose session the
+    hub built and verified, in this drain or by a probe now. That proves the hub's own
+    side works at the same moment, and the refusal is the account's. Without a control,
+    because every account tried was refused or there is no other account, the refusal
+    is presumed to be the hub's: no account is denied, the jobs have already failed, the
+    problem is recorded in ``hub_health``, and the accounts stay active, so the scheduler
+    tries them again on a later tick after the failed-scan backoff.
+
+    The asymmetry is the one ``_is_refusal`` states: an account wrongly denied stops being
+    scanned, while a refusal wrongly retried fails again in the open. A denial made here
+    is also not final: it writes a ``connection_health`` row, and ``revalidate_denied``
+    retries it on the backoff, so an account denied by a hub fault the control could not
+    see (a hub policy that excludes only some accounts) comes back by itself."""
+    if not ledger.refused:
+        if ledger.verified:
+            cur = (svc.registry.hub_health(HUB_ASSUME_ROLE)
+                   if callable(getattr(svc.registry, "hub_health", None)) else [])
+            if cur and cur[0].get("status") == "failing":
+                _record_hub(svc, ok=True, detail="the hub assumed and verified a role again")
+        return None
+    refused = {r.account_id for r in ledger.refused}
+    control = next(iter(sorted(ledger.verified - refused)), None)
+    probed: list = []
+    if control is None:
+        control, probed = _probe_control(svc, refused)
+    if control is None:
+        tried = len(refused) + len(probed)
+        detail = (f"AWS refused the hub for every account it tried ({tried}), so the hub's "
+                  f"own identity could not be confirmed. Presumed a hub-side fault: check the "
+                  f"hub role's identity policy, any SCP over the hub account and the STS "
+                  f"endpoint policy. No account was denied; each is retried on a later tick.")
+        return {"hub_fault": True, "refused": sorted(refused), "denied": [],
+                "control": None, "probed": probed,
+                "hub_health": _record_hub(svc, ok=False, detail=detail)}
+    denied = [r.account_id for r in ledger.refused
+              if _deny(svc, r.account_id, _Outcome("refused", r.reason, r.code))]
+    _record_hub(svc, ok=True, detail=f"the hub's identity was confirmed against {control}")
+    return {"hub_fault": False, "refused": sorted(refused), "denied": denied,
+            "control": control, "probed": probed}
 
 
 def _persist_sidescan_sboms(svc, account_id: str, sc) -> None:
@@ -136,7 +309,8 @@ def _holds_job(svc, job_id: str, lost: Optional[threading.Event]) -> bool:
 
 
 def run_scan_job(svc, job: dict, *, spec: ScanSpec = None,
-                 lease: Optional[threading.Event] = None) -> dict:
+                 lease: Optional[threading.Event] = None,
+                 refusals: Optional[Refusals] = None) -> dict:
     """Execute one scan job end-to-end and persist its outcome. Returns the terminal
     job record. Never raises for an expected AWS/engine failure — those become a
     FAILED job. ``job`` is a scan_jobs row dict ({job_id, account_id, ...}).
@@ -148,7 +322,12 @@ def run_scan_job(svc, job: dict, *, spec: ScanSpec = None,
     the newest scan (resolving what the second scan had found), notified, flipped the
     failed job back to ``done`` and stamped ``last_scan_at``. Now every such write is
     preceded by ``_holds_job``, and the terminal record only finishes a RUNNING job.
-    ``lease`` is the flag ``_lease`` sets when a renewal finds the job gone."""
+    ``lease`` is the flag ``_lease`` sets when a renewal finds the job gone.
+
+    A REFUSAL IS NOT BELIEVED ON ITS OWN (review R-54). AWS refusing the hub fails the
+    job, but whether the account is denied is decided by ``_settle_refusals`` against a
+    second account: once per drain when ``refusals`` is the drain's ledger, or right
+    here when the job runs alone."""
     spec = spec or ScanSpec()
     account_id = job["account_id"]
     job_id = job["job_id"]
@@ -174,14 +353,21 @@ def run_scan_job(svc, job: dict, *, spec: ScanSpec = None,
         """The job is no longer ours: report what the platform recorded, change nothing."""
         return svc.registry.get_scan_job(job_id)
 
-    def fail(reason: str, *, deny: bool = False) -> dict:
+    def fail(reason: str, *, deny: Optional[_Outcome] = None,
+             refused: Optional[_Outcome] = None) -> dict:
         end = svc.clock()
         applied = svc.registry.record_scan_job(account_id, job_id, "error", now_epoch=end,
                                                finished_at=end, error=reason[:500])
         # A job the reaper already failed is another worker's account now: what this
         # worker saw does not change the account's onboarding status.
-        if deny and applied is not False:
-            svc.registry.set_onboarding_status(account_id, "denied", end)
+        if applied is not False:
+            if deny is not None:
+                _deny(svc, account_id, deny)
+            elif refused is not None:
+                ledger = refusals if refusals is not None else Refusals()
+                ledger.refused.append(_Refusal(account_id, refused.reason, refused.code))
+                if refusals is None:                  # alone: settle against a probe now
+                    ledger.settled = _guarded(lambda: _settle_refusals(svc, ledger))
         return svc.registry.get_scan_job(job_id)
 
     # 0. re-check the account is still active (it may have been disabled/denied
@@ -205,21 +391,20 @@ def run_scan_job(svc, job: dict, *, spec: ScanSpec = None,
         return fail("hub misconfigured: no session_factory is wired, so no role "
                     "can be assumed; the account's onboarding status is unchanged")
 
-    # 1. build the assumed-role session
-    try:
-        session = svc.session_factory(account_id)
-    except (KeyboardInterrupt, SystemExit):
-        raise
-    except Exception as e:                            # noqa: BLE001
-        # deny ONLY if AWS refused us. A throttle or a network blip is our problem
-        # or nobody's, and denying on it removes the account from every future scan.
-        return fail(f"could not assume role: {type(e).__name__}: {e}",
-                    deny=_is_refusal(e))
-
-    # 2. pre-validate creds before the (expensive) scan
-    reason, deny = _pre_validate(session, account_id)
-    if reason:
-        return fail(reason, deny=deny)
+    # 1-2. build the assumed-role session and confirm its identity before the
+    #      (expensive) scan. A throttle or a network blip is our problem or nobody's and
+    #      denies nothing; a session in the WRONG account is the customer's configuration
+    #      and denies; an AWS refusal is believed only against a second account (R-54).
+    out = _open_verified(svc, account_id)
+    if out.kind == "mismatch":
+        return fail(out.reason, deny=out)
+    if out.kind == "refused":
+        return fail(out.reason, refused=out)
+    if out.kind != "ok":
+        return fail(out.reason)
+    if refusals is not None:
+        refusals.verified.add(account_id)
+    session = out.session
 
     # 3. run the engine, trapping its sys.exit(2) (but never KeyboardInterrupt)
     try:
@@ -459,26 +644,80 @@ def run_scope_job(svc, job: dict) -> dict:
                              findings_count=payload.get("summary", {}).get("FAIL", 0))
 
 
-def drain_once(svc, *, spec: ScanSpec = None, limit: int = 100) -> list:
+def drain_once(svc, *, spec: ScanSpec = None, limit: int = 100,
+               refusals: Optional[Refusals] = None) -> list:
     """Run queued jobs until both queues are empty or ``limit`` have run: AWS scan jobs
     first, then scans of other clouds' scopes. Each job is CLAIMED atomically before it
     runs, so any number of worker processes may drain one Postgres queue at once without
     two of them scanning the same scope, and each runs under a lease its worker renews
     (``_lease``). Single-threaded within a process, so it stays deterministic to test; a
-    hub scales scanning by running more worker processes (SQLite: one)."""
+    hub scales scanning by running more worker processes (SQLite: one).
+
+    The AWS refusals of the whole drain are settled together at the end
+    (``_settle_refusals``), so the accounts the drain DID reach are the control that
+    tells a refused account apart from a refusing hub; the decision lands on
+    ``refusals.settled`` when the caller passes the ledger."""
+    ledger = refusals if refusals is not None else Refusals()
     done = []
     while len(done) < limit:
         job = svc.claim_next_job()
         if job is not None:
             with _lease(lambda: svc.registry.heartbeat(job["job_id"], svc.clock())) as lost:
-                done.append(run_scan_job(svc, job, spec=spec, lease=lost))
+                done.append(run_scan_job(svc, job, spec=spec, lease=lost, refusals=ledger))
             continue
         scan = svc.claim_next_scope_scan()
         if scan is None:
             break
         with _lease(lambda: svc.scopes.heartbeat_scan(scan["job_id"], svc.clock())):
             done.append(run_scope_job(svc, scan))
+    ledger.settled = _guarded(lambda: _settle_refusals(svc, ledger))
     return done
+
+
+def _guarded(step: Callable[[], Optional[dict]]) -> Optional[dict]:
+    """Run a bookkeeping step of the tick. A failure there must not cost the tick its
+    scans, and it fails safe: an account that could not be denied stays active."""
+    try:
+        return step()
+    except (KeyboardInterrupt, SystemExit):
+        raise
+    except Exception as e:                            # noqa: BLE001
+        return {"error": f"{type(e).__name__}: {e}"}
+
+
+def revalidate_denied(svc, *, limit: int = REVALIDATE_PER_TICK) -> dict:
+    """Re-validate the denied accounts whose connection is due (``health_due``), plus
+    any denied account with no connection row yet (denied before v33). A session the
+    hub can build and verify again makes the account ``active``; anything else records
+    the attempt, which pushes the next one out on ``cnapp_validate.cadence``.
+
+    WHY. ``denied`` used to be permanent: it drops the account from ``scans_due`` and
+    ``trigger_scan``, and nothing ever looked at it again, so each account needed a
+    human ``POST /accounts/{id}/validate`` (review R-54). This never denies anything; it
+    can only bring an account back, so a refusal it sees cannot do more harm."""
+    reg = svc.registry
+    if not callable(getattr(svc, "session_factory", None)) \
+            or not callable(getattr(reg, "health_due", None)):
+        return {"restored": [], "still_denied": [],
+                "skipped": "no session_factory is wired, so no role can be assumed"}
+    due = [r["account"] for r in reg.health_due(svc.clock(), onboarding_status="denied")]
+    if callable(getattr(reg, "denied_without_health", None)):
+        due += reg.denied_without_health()
+    restored, still = [], []
+    for aid in dict.fromkeys(due):
+        if len(restored) + len(still) >= limit:
+            break
+        acct = reg.get_account(aid)
+        if not acct or acct.get("onboarding_status") != "denied":
+            continue
+        out = _open_verified(svc, aid)
+        _record_connection(svc, aid, acct, out, svc.clock())
+        if out.kind == "ok":
+            reg.set_onboarding_status(aid, "active", svc.clock())
+            restored.append(aid)
+        else:
+            still.append(aid)
+    return {"restored": restored, "still_denied": still}
 
 
 def scheduler_tick(svc, *, spec: ScanSpec = None, limit: int = 100,
@@ -489,16 +728,23 @@ def scheduler_tick(svc, *, spec: ScanSpec = None, limit: int = 100,
     drives it directly. Lapsed leases are reaped FIRST: a dead worker's job becomes a
     failed scan, so its account is no longer blocked and is scheduled again once the
     usual retry backoff for a failed scan has passed. ``enqueue=False`` (``--drain-only``)
-    reaps and drains but schedules nothing, for a worker beside another scheduler."""
+    reaps and drains but schedules nothing, for a worker beside another scheduler.
+
+    The scheduler also re-validates the denied accounts that are due
+    (``revalidate_denied``) before it schedules, so one brought back is scanned in the
+    same tick, and reports how the drain's AWS refusals were settled (``refusals``)."""
     reaped = svc.reap_stale_jobs()
     reaped_estates = svc.estate_store.reap(svc.clock())
+    revalidated = _guarded(lambda: revalidate_denied(svc)) if enqueue else None
     enqueued = svc.schedule_due_scans() if enqueue else []
-    ran = drain_once(svc, spec=spec, limit=limit)
+    ledger = Refusals()
+    ran = drain_once(svc, spec=spec, limit=limit, refusals=ledger)
     # After the scans: recompute the estates they changed, under a lease each, so the
     # estate pages find them warm (hub/cnapp_estate).
     estates = svc.run_estate_jobs(lease=_lease)
     return {"reaped": reaped, "reaped_estates": reaped_estates, "enqueued": enqueued,
-            "ran": ran, "estates": estates}
+            "ran": ran, "estates": estates, "revalidated": revalidated,
+            "refusals": ledger.settled}
 
 
 def meter_marketplace_usage(svc, *, now_epoch: Optional[int] = None,
@@ -598,6 +844,9 @@ def run_forever(svc, *, spec: ScanSpec = None, interval: int = 300,
             totals["ran"] += len(out["ran"])
             log("tick %d: enqueued %d, ran %d"
                 % (n, len(out["enqueued"]), len(out["ran"])))
+            if (out.get("refusals") or {}).get("hub_fault"):
+                log("tick %d: AWS refused the hub for every account it tried; presumed "
+                    "the hub's own fault, no account denied (see hub_health)" % n)
         except (KeyboardInterrupt, SystemExit):
             raise
         except Exception as e:                        # noqa: BLE001
@@ -672,12 +921,17 @@ def main(argv=None) -> int:
               "ran %(ran)d, %(errors)d failed tick(s)" % totals)
         return 0
 
+    ledger = Refusals()
     if args.drain_only:
-        ran = drain_once(svc, limit=args.limit)
+        ran = drain_once(svc, limit=args.limit, refusals=ledger)
         enqueued = []
     else:
         out = scheduler_tick(svc, limit=args.limit)
         enqueued, ran = out["enqueued"], out["ran"]
+        ledger.settled = out.get("refusals")
+    if (ledger.settled or {}).get("hub_fault"):
+        print("AWS refused the hub for every account it tried; presumed the hub's own "
+              "fault, no account denied (see hub_health)")
 
     # A cron/CronJob deployment gets one tick per invocation, so the hour-rate-limit
     # in run_forever has nothing to do here: the cron schedule IS the cadence, and
