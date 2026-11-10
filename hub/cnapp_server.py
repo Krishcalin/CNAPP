@@ -38,13 +38,15 @@ Environment:
   CNAPP_POLICIES         Policies (policy-as-code custom rules) as a JSON list, or a path to a
                          JSON file — read-only, config-driven, optional. Shape:
                          [{id,name,match:{op?,graph?,finding?},severity?,pack?}]. Fail-safe (bad → none).
-  CNAPP_REGISTRIES       Non-AWS registry connectors (GHCR/Docker Hub/Harbor/ACR) to agentlessly
-                         pull + side-scan, as a JSON list or a path to a JSON file — config-driven,
-                         optional, disabled-by-default. Shape: [{connector_id,type,host?,auth?,
-                         username?,secret_ref?,images?,repositories?,workspace_id?}]. Only a
-                         member of its workspace_id (absent = ws-default) may list or scan a
-                         registry. Fail-safe (bad → none); a secret is a secretsmanager://|ssm://
-                         REF, never plaintext.
+  CNAPP_REGISTRIES       Non-AWS registry connectors (GHCR/Docker Hub/Harbor/ACR/GAR/Quay/
+                         Artifactory/Nexus/MSR-DTR/generic) to agentlessly pull + side-scan, as a
+                         JSON list or a path to a JSON file — config-driven, optional,
+                         disabled-by-default. Shape: [{connector_id,type,host?,auth?,username?,
+                         secret_ref?,images?,repositories?,discover?,max_repositories?,include?,
+                         exclude?,config?,workspace_id?}]. Only a member of its workspace_id
+                         (absent = ws-default) may list or scan a registry. Fail-safe per entry: a
+                         bad entry never pulls and is listed disabled with its config_error; a
+                         secret is a secretsmanager://|ssm:// REF, never plaintext.
   CNAPP_SCANNER_ROLE_NAME  spoke role the worker assumes per account (default
                          ``CnappScannerRole``); must match the onboarding template.
   AWS_REGION             region for the AssumeRole call the scan executor makes
