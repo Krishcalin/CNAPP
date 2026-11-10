@@ -18,7 +18,9 @@ by construction.
 PLANTED (the scan must report exactly these FAIL rows; #5 is a cross-cloud path):
   #1  AZ-PATH-01  an exposed VM whose identity (system- or user-assigned) can assign roles:
                   Owner, User Access Administrator or a custom role, at the subscription or
-                  its management group.
+                  its management group. Exposed through its own public IP, or a Standard
+                  load balancer: an inbound NAT rule bound to its backend pool, or a rule
+                  on a frontend that takes its address from a public IP prefix.
   #2  AZ-PATH-02  an exposed VM whose identity holds listKeys (a custom role, or Contributor)
                   over a shared-key storage account, at the account or its resource group.
   #3  AZ-PATH-03  a service principal with an escalating Graph permission, controlled
@@ -26,7 +28,8 @@ PLANTED (the scan must report exactly these FAIL rows; #5 is a cross-cloud path)
                   an exposed VM whose managed identity holds the permission.
   #4  AZ-PATH-04  an exposed VM whose identity holds vaults/write over an access-policy vault.
   #5  cross-cloud a pod -> its service account -> a managed identity whose federated
-                  credential names that account on the cluster's issuer -> Owner.
+                  credential names that account on the cluster's issuer -> Owner. The
+                  account is in an application namespace or in kube-system.
   #6  AZ-PATH-06  a managed identity or app registration whose federated credential admits
                   GitHub pull_request tokens (or a claims-matching expression), and is Owner.
   #7  AZ-PATH-07  an exposed VM whose identity can run commands on a second VM whose
@@ -80,6 +83,10 @@ DECOYS = {
     "p1_rg_owner": "#1 whose Owner is at a resource group, not the subscription",
     "p1_deny_first": "#1 whose NSG denies the port at a higher priority than it allows it",
     "p1_standard_no_nsg": "#1 behind a Standard public IP with no NSG, which admits nothing",
+    "p1_internal_lb": "#1 behind a load balancer whose NAT rule to its pool is on a private "
+                      "frontend",
+    "p1_nat_other_pool": "#1 behind a load balancer whose pool NAT rule targets another "
+                         "backend pool",
     "p2_no_shared_key": "#2 on an account with shared-key access disabled",
     "p2_other_rg": "#2 whose listKeys role is scoped to another resource group",
     "p2_unexposed": "#2 from a VM with no public IP",
@@ -121,6 +128,10 @@ class Estate:
     #: the VMs an engine admin path may start from (#1, #7 and #3's exposed form)
     admin_entries: Set[str] = field(default_factory=set)
     shapes: Dict[str, int] = field(default_factory=dict)
+    #: how each planted #1 VM is reached: public_ip, nat_pool or prefix
+    fronts: Dict[str, int] = field(default_factory=dict)
+    #: the namespace of each planted #5 service account: app or kube-system
+    namespaces: Dict[str, int] = field(default_factory=dict)
 
     def scan(self):
         """The full Azure scan (resources, the directory, federated credentials and
@@ -182,10 +193,38 @@ class _Builder:
             F.role_assignment(principal, role, scope, name=f"ra-{self._id()}"))
 
     # ── workloads ───────────────────────────────────────────────────────────
-    def _vm(self, sub, tag, *, exposed=True, network="open", identity="system") -> str:
+    def _front(self, sub, tag, cfg, front: str) -> None:
+        """Put the ip configuration behind a Standard load balancer instead of a public IP
+        of its own, in the backend pool ``pool``. ``front`` is how the load balancer
+        forwards SSH to it:
+
+          * ``nat_pool``: an inbound NAT rule bound to the backend POOL (API 2021-08-01's
+            form: a frontend port range, one port per member, to backend port 22; the ip
+            configuration names only the pool), on a public frontend;
+          * ``prefix``: a load-balancing rule on a frontend that takes its address from a
+            public IP PREFIX rather than a public IP;
+          * ``internal`` (a decoy): the pool NAT rule, on a private frontend;
+          * ``other_pool`` (a decoy): the pool NAT rule, bound to another backend pool."""
+        lb = f"lb-{tag}"
+        frontend = {"nat_pool": f"pip-{lb}", "other_pool": f"pip-{lb}", "internal": None,
+                    "prefix": ("prefix", f"pfx-{tag}")}[front]
+        target = "spare" if front == "other_pool" else "pool"
+        kw = {"rules": [("fe", "pool", "Tcp", 22, 22)]} if front == "prefix" else \
+            {"pool_nats": [("ssh", "fe", target, "Tcp", 50000, 50099, 22)]}
+        self.rg["load_balancer"].append(F.load_balancer(
+            lb, frontends={"fe": frontend}, pools=("pool", "spare"), sub=sub, rg=RG, **kw))
+        if isinstance(frontend, str):
+            self.rg["public_ip"].append(self._row(sub, F.PIP_T, frontend,
+                                                  sku={"name": "Standard"}))
+        cfg["loadBalancerBackendAddressPools"] = [
+            {"id": F.lb_id(lb, "backendAddressPools", "pool", sub=sub, rg=RG)}]
+
+    def _vm(self, sub, tag, *, exposed=True, network="open", identity="system",
+            front: Optional[str] = None) -> str:
         """A VM with a managed identity; returns that identity's principal id. ``network``
         is how an exposed VM is reached: an NSG that admits SSH, an NSG whose higher-
-        priority rule denies it, or a Standard public IP with no NSG at all."""
+        priority rule denies it, or a Standard public IP with no NSG at all. ``front``, when
+        set, reaches it through a load balancer instead of a public IP (``_front``)."""
         pid = f"pid-{tag}"
         vnet, nic, vm, pip, nsg = (f"vnet-{tag}", f"nic-{tag}", f"vm-{tag}", f"pip-{tag}",
                                    f"nsg-{tag}")
@@ -196,8 +235,12 @@ class _Builder:
         props = {"ipConfigurations": [{"name": "ipconfig1", "properties": cfg}],
                  "virtualMachine": {"id": F.rid(F.VM_T, vm, sub=sub, rg=RG)}}
         if exposed:
-            cfg["publicIPAddress"] = {"id": F.rid(F.PIP_T, pip, sub=sub, rg=RG)}
-            self.rg["public_ip"].append(self._row(sub, F.PIP_T, pip, sku={"name": "Standard"}))
+            if front:
+                self._front(sub, tag, cfg, front)
+            else:
+                cfg["publicIPAddress"] = {"id": F.rid(F.PIP_T, pip, sub=sub, rg=RG)}
+                self.rg["public_ip"].append(self._row(sub, F.PIP_T, pip,
+                                                      sku={"name": "Standard"}))
             if network != "no_nsg":
                 rules = [F.rule("ssh", port="22")]
                 rules[0]["properties"]["priority"] = 200
@@ -262,8 +305,15 @@ class _Builder:
         exposed = decoy != "p1_unexposed"
         network = {"p1_deny_first": "deny_first", "p1_standard_no_nsg": "no_nsg"}.get(
             decoy, "open")
+        # The VM's way in: its own public IP, or a load balancer in front of it (review
+        # 2026-11-09 R-32, R-33: a NAT rule bound to the backend pool, and a frontend from
+        # a public IP prefix, were both read as no way in at all).
+        front = {"p1_internal_lb": "internal", "p1_nat_other_pool": "other_pool"}.get(decoy)
+        if decoy is None:
+            front = self.rng.choice((None, None, "nat_pool", "prefix"))
+            self.e.fronts[front or "public_ip"] = self.e.fronts.get(front or "public_ip", 0) + 1
         pid = self._vm(sub, tag, exposed=exposed, network=network,
-                       identity=self.rng.choice(("system", "user")))
+                       identity=self.rng.choice(("system", "user")), front=front)
         role = self.rng.choice((OWNER, UAA, ASSIGNER, "takeover"))
         scope = self.rng.choice((f"/subscriptions/{sub}",
                                  f"/providers/Microsoft.Management/managementGroups/{mg}"))
@@ -351,12 +401,17 @@ class _Builder:
         tag = self._id()
         pid = self._managed_identity(sub, tag)
         sa = f"wi-{tag}"
-        self.cluster["serviceaccounts"].append(K.sa(sa, "app", wi_client_id=f"client-{tag}"))
-        self.cluster["pods"].append(K.pod(f"pod-{tag}", "app", sa=sa,
+        # An add-on in a system namespace (KEDA, a CSI driver) federates like any workload
+        # (review 2026-11-09, R-22: kube-* accounts were skipped, so the join saw nothing).
+        ns = self.rng.choice(("app", "app", "kube-system"))
+        self.cluster["serviceaccounts"].append(K.sa(sa, ns, wi_client_id=f"client-{tag}"))
+        self.cluster["pods"].append(K.pod(f"pod-{tag}", ns, sa=sa,
                                           volumes=[K.projected_token()]))
-        subject = f"system:serviceaccount:app:{sa}"
+        subject = f"system:serviceaccount:{ns}:{sa}"
         if decoy == "p5_other_subject":
-            subject = f"system:serviceaccount:app:nobody-{tag}"
+            subject = f"system:serviceaccount:{ns}:nobody-{tag}"
+        if decoy is None:
+            self.e.namespaces[ns] = self.e.namespaces.get(ns, 0) + 1
         issuer = OTHER_ISSUER if decoy == "p5_other_issuer" else ISSUER
         if decoy != "p5_annotation_only":
             self.fics[f"mi-{tag}"] = [F.fic(f"k8s-{tag}", issuer, subject)]

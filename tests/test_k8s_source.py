@@ -435,6 +435,7 @@ def test_the_issuer_is_read_from_the_discovery_document():
     KS.Response(200, {"issuer": "   "}),
 ])
 def test_an_unreadable_issuer_is_none_rather_than_a_guess(response):
-    """The issuer only lets the workload-identity join MATCH; without it the join draws
-    nothing, which is why a refusal here must not fail the scan."""
+    """The issuer only lets the workload-identity join MATCH; without it the join can only
+    condition what it draws, which is why a refusal here must not fail the scan
+    (``read_issuer`` says which of unread and absent it was)."""
     assert KS.oidc_issuer(lambda path, params: response) is None

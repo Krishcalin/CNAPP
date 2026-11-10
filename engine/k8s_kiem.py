@@ -10,9 +10,16 @@ full control:
   * ``bind`` / ``escalate`` on roles — grant yourself a bigger role;
   * ``impersonate`` users, groups or service accounts — act as one who is already admin;
   * ``create`` pods — run a pod as any service account in the namespace, on any node;
+  * write a workload controller (Deployment, DaemonSet, StatefulSet, ReplicaSet, Job,
+    CronJob, ReplicationController) — the controller creates that pod on the writer's
+    behalf;
+  * ``update``/``patch`` pods — swap a running pod's image, and run as its account;
   * ``create`` on ``pods/exec`` or ``pods/attach`` — run commands in an existing pod;
   * ``update``/``patch`` ``pods/ephemeralcontainers`` — inject a container into a running pod;
-  * read Secrets — read every token and credential the namespace holds;
+  * read Secrets — read every token and credential the namespace holds; ``update`` or
+    ``patch`` reads them too, since the API server answers with the stored Secret;
+  * ``create`` Secrets — mint a service-account token Secret for any account in the
+    namespace (CONDITIONED: the token must still be read back);
   * ``create`` ``serviceaccounts/token`` — mint a token for any service account;
   * ``nodes/proxy`` — reach the kubelet API and run on the node;
   * approve CertificateSigningRequests — mint a client certificate for any identity;
@@ -30,7 +37,10 @@ subject travel on the graph so that join can match them.
 NEVER FALSE-CLEAN. The graph is built only from reads that completed; when an RBAC, pod or
 service-account read is missing the dependent checks are NOT EVALUATED by the caller
 (``engine/k8s_checks``) and no graph is built, so a refused read is never a clean cluster.
-Kubernetes' own components are excluded, exactly as the slice-2 checks exclude them.
+Kubernetes' own components are excluded, exactly as the slice-2 checks exclude them; the
+``system:`` POPULATION groups are not components (``k8s_core.is_system_subject``), and a
+grant to ``system:serviceaccounts`` (or a namespace's, or ``system:authenticated``) is
+carried by every service account it covers, so their pods are followed like any other.
 
 Pure: no I/O.
 """
@@ -42,7 +52,8 @@ from typing import Dict, List, Optional, Set, Tuple
 from engine import aws_deepplane, cnapp_correlate as C
 from engine import k8s_core as K
 from engine.aws_graph import SecurityGraph
-from engine.k8s_source import ClusterInfo, Collection, cluster_scope_uid
+from engine.k8s_source import (ISSUER_READ, ClusterInfo, Collection, Issuer, as_issuer,
+                               cluster_scope_uid)
 
 Row = Tuple[str, str, str]            # (status, resource, message)
 
@@ -54,17 +65,36 @@ _WRITE = {"create", "update", "patch", "delete", "deletecollection"}
 WI_CLIENT_ANNOTATION = "azure.workload.identity/client-id"
 WI_TENANT_ANNOTATION = "azure.workload.identity/tenant-id"
 
-#: (label, verbs, ((apiGroup, resource), ...)). Each is a route from the grant to
-#: cluster-admin; the resources mirror the K8S-RBAC checks' own targets.
-PRIMITIVES: Tuple[Tuple[str, Set[str], Tuple[Tuple[str, str], ...]], ...] = (
+#: The controllers that create pods on their caller's behalf. Writing one is choosing a pod
+#: template, service account included, exactly as creating the pod is.
+WORKLOAD_CONTROLLERS: Tuple[Tuple[str, str], ...] = (
+    ("apps", "deployments"), ("apps", "daemonsets"), ("apps", "statefulsets"),
+    ("apps", "replicasets"), ("batch", "jobs"), ("batch", "cronjobs"),
+    ("", "replicationcontrollers"))
+
+#: (label, verbs, ((apiGroup, resource), ...)[, condition]). Each is a route from the grant
+#: to cluster-admin; the resources mirror the K8S-RBAC checks' own targets. A primitive
+#: with a ``condition`` needs one more step before it is control, so even cluster-wide it
+#: is a CONDITIONED edge, and the condition says which step.
+PRIMITIVES: Tuple[tuple, ...] = (
     ("bind or escalate roles", {"bind", "escalate"},
      (("rbac.authorization.k8s.io", "clusterroles"), ("rbac.authorization.k8s.io", "roles"))),
     ("impersonate identities", {"impersonate"},
      (("", "users"), ("", "groups"), ("", "serviceaccounts"))),
     ("create pods as any service account", {"create"}, (("", "pods"),)),
+    # Review 2026-11-09, R-20: the routes to a pod that do not say "create pods".
+    ("create or change workloads that run pods as any service account",
+     {"create", "update", "patch"}, WORKLOAD_CONTROLLERS),
+    ("replace the image of running pods", {"update", "patch"}, (("", "pods"),)),
     ("run commands in pods", {"create"}, (("", "pods/exec"), ("", "pods/attach"))),
     ("inject ephemeral containers", {"update", "patch"}, (("", "pods/ephemeralcontainers"),)),
     ("read Secrets", {"get", "list", "watch"}, (("", "secrets"),)),
+    # An update or patch answers with the stored Secret, data included, so it reads as
+    # surely as a get does.
+    ("rewrite Secrets, which returns their values", {"update", "patch"}, (("", "secrets"),)),
+    ("create service-account token Secrets", {"create"}, (("", "secrets"),),
+     "the API server writes the minted token into the new Secret, which the creator must "
+     "still read back"),
     ("mint service-account tokens", {"create"}, (("", "serviceaccounts/token"),)),
     ("reach the kubelet API", _ANY, (("", "nodes/proxy"),)),
     ("approve certificate requests", {"update", "patch"},
@@ -94,6 +124,23 @@ class _Reach:
     vias: Dict[str, Set[str]] = field(default_factory=dict)   # primitive -> {scope, ...}
     cluster: bool = False                                     # any grant is cluster-wide
     admin: bool = False                                       # already cluster-admin
+    #: a cluster-wide grant reaches cluster-admin with no further step
+    direct: bool = False
+    #: the further steps the conditioned primitives need, by primitive
+    conditions: Dict[str, str] = field(default_factory=dict)
+    #: False when the subject reaches only as a member of a group (or under its user name)
+    named: bool = True
+    #: the groups (or user name) it holds the reach through
+    through: Set[str] = field(default_factory=set)
+
+    def absorb(self, other: "_Reach", via: str) -> None:
+        for primitive, scopes in other.vias.items():
+            self.vias.setdefault(primitive, set()).update(scopes)
+        self.cluster |= other.cluster
+        self.admin |= other.admin
+        self.direct |= other.direct
+        self.conditions.update(other.conditions)
+        self.through.add(via)
 
 
 def reach_admin(crs, crbs, roles, rbs) -> Dict[tuple, _Reach]:
@@ -103,7 +150,7 @@ def reach_admin(crs, crbs, roles, rbs) -> Dict[tuple, _Reach]:
     crbs, rbs = K.operator_bindings(crbs), K.operator_bindings(rbs)
     out: Dict[tuple, _Reach] = {}
 
-    def _note(subject, primitive, scope):
+    def _note(subject, primitive, scope, condition=None):
         if K.is_system_subject(subject):
             return
         key = K._subject_key(subject)
@@ -113,17 +160,49 @@ def reach_admin(crs, crbs, roles, rbs) -> Dict[tuple, _Reach]:
         r.vias.setdefault(primitive, set()).add(scope)
         if scope == "cluster":
             r.cluster = True
+            if condition:
+                r.conditions[primitive] = condition
+            else:
+                r.direct = True
 
     ev = K.evaluate_rbac(crs, crbs, roles, rbs)
     for a in ev["cluster_admin"]:
         if not K.is_system_subject(a["subject"]):
             _note(a["subject"], "cluster-admin", "cluster")
             out[K._subject_key(a["subject"])].admin = True
-    for label, verbs, targets in PRIMITIVES:
+    for label, verbs, targets, *condition in PRIMITIVES:
         for group, resource in targets:
             for g in K.subjects_granted(crs, crbs, roles, rbs, verbs, group, resource):
-                _note(g["subject"], label, g["scope"])
+                _note(g["subject"], label, g["scope"], condition[0] if condition else None)
     return out
+
+
+def _inherit(reach: Dict[tuple, _Reach], accounts) -> None:
+    """Give each service account the reach of the groups it belongs to, and of a binding
+    that names it as a user (``system:serviceaccount:<ns>:<name>``): a binding to
+    ``system:serviceaccounts`` is a binding to every pod's identity, and the pods running
+    as those accounts carry it (review 2026-11-09, R-21). Accounts of the system namespaces
+    stay components, as their direct grants do."""
+    by_name: Dict[tuple, List[_Reach]] = {}
+    for (kind, _ns, name), r in reach.items():
+        if kind in ("Group", "User"):
+            by_name.setdefault((kind, name), []).append(r)
+    if not by_name:
+        return
+    for ns, name in sorted(accounts, key=lambda a: (str(a[0]), str(a[1]))):
+        if not ns or not name or K.is_system_namespace(ns):
+            continue
+        key = ("ServiceAccount", ns, name)
+        holders = [("Group", g) for g in K.service_account_groups(ns)] + \
+                  [("User", f"{K.SA_USER_PREFIX}{ns}:{name}")]
+        for holder in holders:
+            for src in by_name.get(holder, ()):
+                r = reach.get(key)
+                if r is None:
+                    r = reach[key] = _Reach(subject={"kind": "ServiceAccount",
+                                                     "namespace": ns, "name": name},
+                                            named=False)
+                r.absorb(src, holder[1])
 
 
 @dataclass
@@ -173,19 +252,44 @@ def pod_tokens(pod: dict, sa: Optional[dict]) -> Tuple[bool, List[str]]:
     return api, sorted(exchange)
 
 
-def _wi_props(sa: dict, uid: str, ns: str, name: str, issuer: Optional[str]) -> Optional[dict]:
+def _issuer_props(iss: Optional[Issuer]) -> dict:
+    """What a service-account node carries about the cluster's issuer, for the join: the
+    issuer when it was read, and otherwise why it was not (so the join can say why an edge
+    it draws on the subject alone is conditioned)."""
+    out = {"cluster_issuer": iss.issuer if iss is not None else None}
+    if iss is not None and iss.state != ISSUER_READ:
+        out.update(issuer_state=iss.state, issuer_reason=iss.reason)
+    return out
+
+
+def _wi_props(sa: dict, uid: str, ns: str, name: str,
+              iss: Optional[Issuer]) -> Optional[dict]:
     ann = ((sa.get("metadata") or {}).get("annotations")) or {}
     client_id = ann.get(WI_CLIENT_ANNOTATION)
     if not client_id:
         return None
     return {"azure_client_id": client_id, "azure_tenant_id": ann.get(WI_TENANT_ANNOTATION),
-            "wi_subject": f"system:serviceaccount:{ns}:{name}", "cluster_issuer": issuer}
+            "wi_subject": f"system:serviceaccount:{ns}:{name}", **_issuer_props(iss)}
 
 
-def analyze(col: Collection, cluster: ClusterInfo, issuer: Optional[str] = None) -> KiemAnalysis:
+def _issuer_note(iss: Optional[Issuer]) -> str:
+    """K8S-WI-01's word on an issuer the scan did not establish."""
+    if iss is not None and iss.state == ISSUER_READ:
+        return ""
+    why = iss.reason if iss is not None else "was not read"
+    return (f". The cluster's OpenID issuer {why}, so a federated credential naming this "
+            f"exact subject is joined as a CONDITIONED path: whether its issuer is this "
+            f"cluster's is not established")
+
+
+def analyze(col: Collection, cluster: ClusterInfo, issuer=None) -> KiemAnalysis:
     """The identity graph, its in-cluster paths to cluster-admin, and the KIEM rows. Safe
     to call with incomplete reads: it builds nothing a missing read would make up, and the
-    caller marks the dependent checks NOT EVALUATED."""
+    caller marks the dependent checks NOT EVALUATED. ``issuer`` is the cluster's OpenID
+    issuer: a ``k8s_source.Issuer`` (``read_issuer``), the issuer string, or None when it
+    was not read."""
+    iss = as_issuer(issuer)
+    issuer_text = iss.issuer if iss is not None else None
     rbac_ok = all(col.get(n) is not None for n in
                   ("clusterroles", "clusterrolebindings", "roles", "rolebindings"))
     sa_ok = col.get("serviceaccounts") is not None
@@ -199,23 +303,34 @@ def analyze(col: Collection, cluster: ClusterInfo, issuer: Optional[str] = None)
                              ("clusterroles", "clusterrolebindings", "roles", "rolebindings"))
     reach = reach_admin(crs, crbs, roles, rbs)
     sas = _service_accounts(col) if sa_ok else {}
+    accounts = set(sas)
+    if pods_ok:
+        accounts |= {((p.get("metadata") or {}).get("namespace"), K.pod_service_account(p))
+                     for p in col.get("pods") or []}
+    _inherit(reach, accounts)
     # An account whose pod projects a token for an explicit audience can be exchanged with
     # any cloud credential that names it, annotated or not: workload identity's annotations
     # are optional, and the annotation is never the evidence (decision #6). Such accounts
     # carry the subject and issuer the cross-scope join matches on, like annotated ones.
+    # The system namespaces are included: an add-on there (KEDA, a CSI driver, external-dns)
+    # federates like any workload, and who a pod can become in the cloud is not a question
+    # of whether the operator can harden the control plane (review 2026-11-09, R-22).
     exchange_sas: Set[tuple] = set()
     if pods_ok:
         for p in col.get("pods") or []:
             ns = (p.get("metadata") or {}).get("namespace")
             sa_name = K.pod_service_account(p)
-            if not K.is_system_namespace(ns) and pod_tokens(p, sas.get((ns, sa_name)))[1]:
+            if pod_tokens(p, sas.get((ns, sa_name)))[1]:
                 exchange_sas.add((ns, sa_name))
 
     g = SecurityGraph()
     admin = _admin_id(uid)
-    g.add_node(admin, "KubeAdminCapability", cluster_uid=uid, distro=cluster.distro,
-               scope=cluster_scope_uid(uid), issuer=issuer,
-               label=f"cluster-admin ({uid})")
+    admin_props = {"cluster_uid": uid, "distro": cluster.distro,
+                   "scope": cluster_scope_uid(uid), "issuer": issuer_text,
+                   "label": f"cluster-admin ({uid})"}
+    if iss is not None and iss.state != ISSUER_READ:
+        admin_props.update(issuer_state=iss.state, issuer_reason=iss.reason)
+    g.add_node(admin, "KubeAdminCapability", **admin_props)
     cluster_id = _obj_id(uid, "Cluster", None, uid)
 
     def _subject_node(subject: dict) -> str:
@@ -225,38 +340,44 @@ def analyze(col: Collection, cluster: ClusterInfo, issuer: Optional[str] = None)
         nid = _obj_id(uid, kind, ns, name)
         props = {"name": name, "namespace": ns}
         if kind == "ServiceAccount":
-            wi = _wi_props(sas.get((ns, name), {}), uid, ns, name, issuer)
+            wi = _wi_props(sas.get((ns, name), {}), uid, ns, name, iss)
             if wi:
                 props.update(wi)
             elif (ns, name) in exchange_sas:
                 props.update(wi_subject=f"system:serviceaccount:{ns}:{name}",
-                             cluster_issuer=issuer)
+                             **_issuer_props(iss))
         g.add_node(nid, _SUBJECT_KIND.get(kind, "KubeUser"), **props)
         return nid
 
-    # The escalation edges (and the K8S-KIEM-01 rows for non-admin escalators).
+    # The escalation edges (and the K8S-KIEM-01 rows for non-admin escalators). A grant
+    # that reaches cluster-admin only after a further step is conditioned however wide.
     node_of: Dict[tuple, str] = {}
     for key, r in reach.items():
         nid = node_of[key] = _subject_node(r.subject)
-        g.add_edge(nid, admin, "CAN_PRIVESC_TO", conditioned=not r.cluster,
-                   primitives=sorted(r.vias), via=_vias_text(r))
-        if not r.admin:
+        props = {"conditioned": not r.direct, "primitives": sorted(r.vias),
+                 "via": _vias_text(r)}
+        if r.through:
+            props["through"] = sorted(r.through)
+        if r.cluster and not r.direct and r.conditions:
+            props["condition"] = "; ".join(f"{p}: {c}" for p, c in sorted(r.conditions.items()))
+        g.add_edge(nid, admin, "CAN_PRIVESC_TO", **props)
+        if r.named and not r.admin:
             scope = "cluster-wide" if r.cluster else "within a namespace"
+            step = (f"; one step remains: {props['condition']}" if "condition" in props
+                    else "")
             out.rows["subject"].append((
                 "FAIL", nid,
                 f"{K.subject_label(r.subject)} can escalate to cluster-admin {scope} "
-                f"({_vias_text(r)})"))
+                f"({_vias_text(r)}{step})"))
     out.rows["subject"] = out.rows["subject"] or [
         ("PASS", cluster_id, "No operator-granted subject can escalate to cluster-admin")]
 
     # Service-account nodes for workload-identity annotations (hints for the join), and
-    # the K8S-WI-01 rows.
+    # the K8S-WI-01 rows. The system namespaces are read too (see exchange_sas).
     wi_keys: Set[tuple] = set()
     if sa_ok:
         for (ns, name), sa in sorted(sas.items()):
-            if K.is_system_namespace(ns):
-                continue
-            wi = _wi_props(sa, uid, ns, name, issuer)
+            wi = _wi_props(sa, uid, ns, name, iss)
             if not wi:
                 continue
             wi_keys.add(("ServiceAccount", ns, name))
@@ -265,15 +386,16 @@ def analyze(col: Collection, cluster: ClusterInfo, issuer: Optional[str] = None)
                 "INFO", nid,
                 f"ServiceAccount {ns}/{name} is annotated for Azure workload identity "
                 f"(client id {wi['azure_client_id']}); OverWatch confirms the trust and "
-                f"the path to the cloud identity when the Azure tenant is connected"))
+                f"the path to the cloud identity when the Azure tenant is connected"
+                f"{_issuer_note(iss)}"))
         out.rows["wi"] = out.rows["wi"] or [
             ("PASS", cluster_id, "No service account is annotated for cloud workload identity")]
 
     # Pods whose service account can escalate (K8S-KIEM-02) or carries a cloud identity:
     # compromising the pod inherits that reach. Each gets a pod node and a HAS_ROLE edge so
     # the graph carries pod -> SA -> admin (and, after the join, -> cloud identity).
-    # A system namespace's accounts are never in ``interesting`` (they are system subjects,
-    # and the workload-identity pass skips them), so its pods drop out at the key test.
+    # A system namespace's accounts carry no in-cluster reach (they are system subjects), so
+    # its pods are here only for a cloud identity, and are never K8S-KIEM-02 rows.
     interesting = {k for k in reach if k[0] == "ServiceAccount"} | wi_keys | {
         ("ServiceAccount", ns, name) for ns, name in exchange_sas}
     if pods_ok:
@@ -296,6 +418,8 @@ def analyze(col: Collection, cluster: ClusterInfo, issuer: Optional[str] = None)
             r = reach.get(key)
             if r is not None and api:
                 how = "holds cluster-admin" if r.admin else f"can escalate ({_vias_text(r)})"
+                if r.through:
+                    how += f" through {', '.join(sorted(r.through))}"
                 out.rows["pod"].append((
                     "FAIL", pod_id,
                     f"Pod {ns}/{meta.get('name')} runs as service account {sa_name}, which "

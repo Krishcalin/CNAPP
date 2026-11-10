@@ -358,13 +358,55 @@ def operator_bindings(bindings: Optional[List[dict]]) -> List[dict]:
     return [b for b in bindings or [] if not is_rbac_default(b)]
 
 
+#: ``system:`` groups that are not components but POPULATIONS: every service account
+#: (every pod's identity), every node's kubelet, every bootstrap-token holder. A grant to
+#: one is a grant to each member, and an operator chose to make it.
+POPULATION_GROUPS = frozenset({"system:serviceaccounts", "system:nodes",
+                               "system:bootstrappers"})
+#: The prefix of the per-namespace service-account groups and of a service account's own
+#: user name, as the API server authenticates its token.
+SA_GROUP_PREFIX = "system:serviceaccounts:"
+SA_USER_PREFIX = "system:serviceaccount:"
+
+
+def service_account_user(name: str) -> Optional[Tuple[str, str]]:
+    """``(namespace, name)`` when a User subject names a service account
+    (``system:serviceaccount:<ns>:<name>``, which RBAC matches exactly as the account),
+    else None."""
+    if not str(name or "").startswith(SA_USER_PREFIX):
+        return None
+    parts = str(name)[len(SA_USER_PREFIX):].split(":")
+    return (parts[0], parts[1]) if len(parts) == 2 and all(parts) else None
+
+
+def service_account_groups(namespace: str) -> Tuple[str, ...]:
+    """The groups every service account in ``namespace`` belongs to when its token is
+    authenticated: all service accounts, the namespace's, and every authenticated caller."""
+    return ("system:serviceaccounts", f"{SA_GROUP_PREFIX}{namespace}",
+            "system:authenticated")
+
+
 def is_system_subject(s: dict) -> bool:
     """A Kubernetes component, not something an operator granted: ``system:`` users and
-    groups, and ServiceAccounts in the system namespaces."""
+    groups, and ServiceAccounts in the system namespaces.
+
+    Not every ``system:`` name is a component. The anonymous and authenticated groups, the
+    POPULATION groups (every service account, a namespace's service accounts, every node,
+    every bootstrap token) and a service account named as a user are who an operator's
+    binding reaches, so they are subjects like any other; only a population or account
+    of the system namespaces stays a component (review 2026-11-09, R-21)."""
     name = str(s.get("name") or "")
     if s.get("kind") == "ServiceAccount":
         return is_system_namespace(s.get("namespace"))
-    return name.startswith("system:") and name not in ANON_GROUPS
+    if name in ANON_GROUPS or name in POPULATION_GROUPS or \
+            name.startswith("system:bootstrappers:"):
+        return False
+    if name.startswith(SA_GROUP_PREFIX):
+        return is_system_namespace(name[len(SA_GROUP_PREFIX):])
+    account = service_account_user(name)
+    if account is not None:
+        return is_system_namespace(account[0])
+    return name.startswith("system:")
 
 
 def subject_label(s: dict) -> str:

@@ -23,12 +23,11 @@
         "Re-scan and confirm AZ-ENT-08 passes."
       ],
       "affected": [
-        "sp-7x29",
-        "sp-7x35",
-        "sp-7x46"
+        "sp-7x28",
+        "pid-7x43"
       ],
-      "count": 3,
-      "distinct": 3,
+      "count": 2,
+      "distinct": 2,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -52,7 +51,7 @@
         "Re-scan and confirm AZ-PATH-01 passes."
       ],
       "affected": [
-        "/subscriptions/00000000-0000-0007-0000-000000000003/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x4"
+        "/subscriptions/00000000-0000-0007-0000-000000000005/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x9"
       ],
       "count": 1,
       "distinct": 1,
@@ -79,7 +78,7 @@
         "Close the VM's internet exposure, and re-scan."
       ],
       "affected": [
-        "/subscriptions/00000000-0000-0007-0000-000000000009/resourcegroups/rg/providers/microsoft.storage/storageaccounts/st7017"
+        "/subscriptions/00000000-0000-0007-0000-00000000000e/resourcegroups/rg/providers/microsoft.storage/storageaccounts/st7026"
       ],
       "count": 1,
       "distinct": 1,
@@ -106,7 +105,7 @@
         "Re-scan and confirm AZ-PATH-03 passes."
       ],
       "affected": [
-        "ow:azure:principal:sp-7x35"
+        "ow:azure:principal:pid-7x43"
       ],
       "count": 1,
       "distinct": 1,
@@ -133,7 +132,7 @@
         "Close the VM's internet exposure, and re-scan."
       ],
       "affected": [
-        "/subscriptions/00000000-0000-0007-0000-00000000001e/resourcegroups/rg/providers/microsoft.keyvault/vaults/kv-7x66"
+        "/subscriptions/00000000-0000-0007-0000-000000000025/resourcegroups/rg/providers/microsoft.keyvault/vaults/kv-7x72"
       ],
       "count": 1,
       "distinct": 1,
@@ -160,7 +159,7 @@
         "Re-scan and confirm AZ-PATH-06 passes."
       ],
       "affected": [
-        "ow:azure:principal:pid-7x37"
+        "ow:azure:principal:pid-7x49"
       ],
       "count": 1,
       "distinct": 1,
@@ -187,7 +186,7 @@
         "Close the first VM's internet exposure, and re-scan."
       ],
       "affected": [
-        "/subscriptions/00000000-0000-0007-0000-000000000020/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x70"
+        "/subscriptions/00000000-0000-0007-0000-000000000029/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x84"
       ],
       "count": 1,
       "distinct": 1,
@@ -214,7 +213,7 @@
         "Review the account's logs for anonymous reads of the container, then re-scan and confirm AZ-PATH-08 passes."
       ],
       "affected": [
-        "/subscriptions/00000000-0000-0007-0000-000000000012/resourcegroups/rg/providers/microsoft.storage/storageaccounts/st7039/blobservices/default/containers/data-7x39"
+        "/subscriptions/00000000-0000-0007-0000-00000000001b/resourcegroups/rg/providers/microsoft.storage/storageaccounts/st7053/blobservices/default/containers/data-7x53"
       ],
       "count": 1,
       "distinct": 1,
@@ -323,8 +322,8 @@
         "/subscriptions/00000000-0000-0007-0000-000000000018",
         "/subscriptions/00000000-0000-0007-0000-000000000019"
       ],
-      "count": 36,
-      "distinct": 36,
+      "count": 41,
+      "distinct": 41,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -349,20 +348,23 @@
         "Re-scan and confirm AZ-NSG-01 passes."
       ],
       "affected": [
-        "/subscriptions/00000000-0000-0007-0000-000000000003/resourceGroups/rg/providers/Microsoft.Network/networkSecurityGroups/nsg-7x4",
-        "/subscriptions/00000000-0000-0007-0000-000000000006/resourceGroups/rg/providers/Microsoft.Network/networkSecurityGroups/nsg-7x9",
-        "/subscriptions/00000000-0000-0007-0000-000000000009/resourceGroups/rg/providers/Microsoft.Network/networkSecurityGroups/nsg-7x17",
-        "/subscriptions/00000000-0000-0007-0000-00000000000a/resourceGroups/rg/providers/Microsoft.Network/networkSecurityGroups/nsg-7x19",
-        "/subscriptions/00000000-0000-0007-0000-00000000000f/resourceGroups/rg/providers/Microsoft.Network/networkSecurityGroups/nsg-7x31",
-        "/subscriptions/00000000-0000-0007-0000-000000000013/resourceGroups/rg/providers/Microsoft.Network/networkSecurityGroups/nsg-7x40",
-        "/subscriptions/00000000-0000-0007-0000-000000000017/resourceGroups/rg/providers/Microsoft.Network/networkSecurityGroups/nsg-7x49",
-        "/subscriptions/00000000-0000-0007-0000-000000000019/resourceGroups/rg/providers/Microsoft.Network/networkSecurityGroups/nsg-7x53",
-        "/subscriptions/00000000-0000-0007-0000-00000000001b/resourceGroups/rg/providers/Microsoft.Network/networkSecurityGroups/nsg-7x59",
-        "/subscriptions/00000000-0000-0007-0000-00000000001e/resourceGroups/rg/providers/Microsoft.Network/networkSecurityGroups/nsg-7x66",
-        "/subscriptions/00000000-0000-0007-0000-000000000020/resourceGroups/rg/providers/Microsoft.Network/networkSecurityGroups/nsg-7x70"
+        "/subscriptions/00000000-0000-0007-0000-000000000003/resourceGroups/rg/providers/Microsoft.Network/networkSecurityGroups/nsg-7x6",
+        "/subscriptions/00000000-0000-0007-0000-000000000005/resourceGroups/rg/providers/Microsoft.Network/networkSecurityGroups/nsg-7x9",
+        "/subscriptions/00000000-0000-0007-0000-000000000006/resourceGroups/rg/providers/Microsoft.Network/networkSecurityGroups/nsg-7x11",
+        "/subscriptions/00000000-0000-0007-0000-000000000008/resourceGroups/rg/providers/Microsoft.Network/networkSecurityGroups/nsg-7x14",
+        "/subscriptions/00000000-0000-0007-0000-00000000000e/resourceGroups/rg/providers/Microsoft.Network/networkSecurityGroups/nsg-7x26",
+        "/subscriptions/00000000-0000-0007-0000-000000000011/resourceGroups/rg/providers/Microsoft.Network/networkSecurityGroups/nsg-7x33",
+        "/subscriptions/00000000-0000-0007-0000-000000000012/resourceGroups/rg/providers/Microsoft.Network/networkSecurityGroups/nsg-7x35",
+        "/subscriptions/00000000-0000-0007-0000-000000000013/resourceGroups/rg/providers/Microsoft.Network/networkSecurityGroups/nsg-7x38",
+        "/subscriptions/00000000-0000-0007-0000-000000000015/resourceGroups/rg/providers/Microsoft.Network/networkSecurityGroups/nsg-7x41",
+        "/subscriptions/00000000-0000-0007-0000-000000000016/resourceGroups/rg/providers/Microsoft.Network/networkSecurityGroups/nsg-7x43",
+        "/subscriptions/00000000-0000-0007-0000-00000000001c/resourceGroups/rg/providers/Microsoft.Network/networkSecurityGroups/nsg-7x54",
+        "/subscriptions/00000000-0000-0007-0000-000000000025/resourceGroups/rg/providers/Microsoft.Network/networkSecurityGroups/nsg-7x72",
+        "/subscriptions/00000000-0000-0007-0000-000000000028/resourceGroups/rg/providers/Microsoft.Network/networkSecurityGroups/nsg-7x80",
+        "/subscriptions/00000000-0000-0007-0000-000000000029/resourceGroups/rg/providers/Microsoft.Network/networkSecurityGroups/nsg-7x84"
       ],
-      "count": 11,
-      "distinct": 11,
+      "count": 14,
+      "distinct": 14,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -387,42 +389,10 @@
         "Re-scan and confirm AZ-RBAC-01 passes."
       ],
       "affected": [
-        "/subscriptions/00000000-0000-0007-0000-000000000016/providers/Microsoft.Authorization/roleAssignments/ra-7x48"
+        "/subscriptions/00000000-0000-0007-0000-00000000000c/providers/Microsoft.Authorization/roleAssignments/ra-7x21"
       ],
       "count": 1,
       "distinct": 1,
-      "provider": "azure",
-      "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
-    },
-    {
-      "check_id": "AZ-STG-01",
-      "section": "AZ-STORAGE",
-      "severity": "HIGH",
-      "status": "FAIL",
-      "compliance": {
-        "PCI-DSS": "1.3.1",
-        "HIPAA": "164.312(a)(1)",
-        "SOC2": "CC6.1",
-        "NIST": "AC-3",
-        "CIS-AZURE": "9.3.8"
-      },
-      "remediation_cmd": "az storage account update --name <ACCOUNT> --resource-group <RG> --allow-blob-public-access false",
-      "risk": "The storage account permits anonymous access to blob containers. With this setting on, any container whose own access level is Blob or Container serves its objects to anyone on the internet without a credential, and nothing at the account level stops a container from being switched to that level later.",
-      "impact": "Data in any container set to public access can be listed or read anonymously.",
-      "steps": [
-        "Confirm no workload depends on anonymous reads (static websites use a separate endpoint and are not affected).",
-        "Set allowBlobPublicAccess to false on the account.",
-        "Re-scan and confirm AZ-STG-01 passes."
-      ],
-      "affected": [
-        "/subscriptions/00000000-0000-0007-0000-000000000002/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st703",
-        "/subscriptions/00000000-0000-0007-0000-00000000000e/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7030",
-        "/subscriptions/00000000-0000-0007-0000-000000000012/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7039",
-        "/subscriptions/00000000-0000-0007-0000-000000000023/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7079",
-        "/subscriptions/00000000-0000-0007-0000-000000000024/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7080"
-      ],
-      "count": 5,
-      "distinct": 5,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -446,8 +416,8 @@
         "Re-scan and confirm AZ-STG-06 passes."
       ],
       "affected": [
-        "/subscriptions/00000000-0000-0007-0000-000000000002/resourcegroups/rg/providers/microsoft.storage/storageaccounts/st703/blobservices/default/containers/data-7x3",
-        "/subscriptions/00000000-0000-0007-0000-000000000012/resourcegroups/rg/providers/microsoft.storage/storageaccounts/st7039/blobservices/default/containers/data-7x39"
+        "/subscriptions/00000000-0000-0007-0000-000000000007/resourcegroups/rg/providers/microsoft.storage/storageaccounts/st7013/blobservices/default/containers/data-7x13",
+        "/subscriptions/00000000-0000-0007-0000-00000000001b/resourcegroups/rg/providers/microsoft.storage/storageaccounts/st7053/blobservices/default/containers/data-7x53"
       ],
       "count": 2,
       "distinct": 2,
@@ -500,8 +470,8 @@
         "/subscriptions/00000000-0000-0007-0000-000000000018",
         "/subscriptions/00000000-0000-0007-0000-000000000019"
       ],
-      "count": 36,
-      "distinct": 36,
+      "count": 41,
+      "distinct": 41,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -552,8 +522,8 @@
         "/subscriptions/00000000-0000-0007-0000-000000000018",
         "/subscriptions/00000000-0000-0007-0000-000000000019"
       ],
-      "count": 36,
-      "distinct": 36,
+      "count": 41,
+      "distinct": 41,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -658,11 +628,10 @@
         "Re-scan and confirm AZ-ENT-07 passes."
       ],
       "affected": [
-        "appid-7x35",
-        "appid-7x36"
+        "appid-7x48"
       ],
-      "count": 2,
-      "distinct": 2,
+      "count": 1,
+      "distinct": 1,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -715,12 +684,13 @@
         "Re-scan and confirm AZ-KV-01 passes."
       ],
       "affected": [
-        "/subscriptions/00000000-0000-0007-0000-00000000000d/resourceGroups/rg/providers/Microsoft.KeyVault/vaults/kv-7x27",
-        "/subscriptions/00000000-0000-0007-0000-00000000001b/resourceGroups/rg/providers/Microsoft.KeyVault/vaults/kv-7x59",
-        "/subscriptions/00000000-0000-0007-0000-00000000001e/resourceGroups/rg/providers/Microsoft.KeyVault/vaults/kv-7x66"
+        "/subscriptions/00000000-0000-0007-0000-000000000003/resourceGroups/rg/providers/Microsoft.KeyVault/vaults/kv-7x6",
+        "/subscriptions/00000000-0000-0007-0000-000000000018/resourceGroups/rg/providers/Microsoft.KeyVault/vaults/kv-7x46",
+        "/subscriptions/00000000-0000-0007-0000-00000000001a/resourceGroups/rg/providers/Microsoft.KeyVault/vaults/kv-7x51",
+        "/subscriptions/00000000-0000-0007-0000-000000000025/resourceGroups/rg/providers/Microsoft.KeyVault/vaults/kv-7x72"
       ],
-      "count": 3,
-      "distinct": 3,
+      "count": 4,
+      "distinct": 4,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -745,11 +715,12 @@
         "Re-scan and confirm AZ-KV-02 passes."
       ],
       "affected": [
-        "/subscriptions/00000000-0000-0007-0000-00000000000d/resourceGroups/rg/providers/Microsoft.KeyVault/vaults/kv-7x27",
-        "/subscriptions/00000000-0000-0007-0000-00000000001e/resourceGroups/rg/providers/Microsoft.KeyVault/vaults/kv-7x66"
+        "/subscriptions/00000000-0000-0007-0000-000000000018/resourceGroups/rg/providers/Microsoft.KeyVault/vaults/kv-7x46",
+        "/subscriptions/00000000-0000-0007-0000-00000000001a/resourceGroups/rg/providers/Microsoft.KeyVault/vaults/kv-7x51",
+        "/subscriptions/00000000-0000-0007-0000-000000000025/resourceGroups/rg/providers/Microsoft.KeyVault/vaults/kv-7x72"
       ],
-      "count": 2,
-      "distinct": 2,
+      "count": 3,
+      "distinct": 3,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -773,12 +744,13 @@
         "Re-scan and confirm AZ-KV-03 passes."
       ],
       "affected": [
-        "/subscriptions/00000000-0000-0007-0000-00000000000d/resourceGroups/rg/providers/Microsoft.KeyVault/vaults/kv-7x27",
-        "/subscriptions/00000000-0000-0007-0000-00000000001b/resourceGroups/rg/providers/Microsoft.KeyVault/vaults/kv-7x59",
-        "/subscriptions/00000000-0000-0007-0000-00000000001e/resourceGroups/rg/providers/Microsoft.KeyVault/vaults/kv-7x66"
+        "/subscriptions/00000000-0000-0007-0000-000000000003/resourceGroups/rg/providers/Microsoft.KeyVault/vaults/kv-7x6",
+        "/subscriptions/00000000-0000-0007-0000-000000000018/resourceGroups/rg/providers/Microsoft.KeyVault/vaults/kv-7x46",
+        "/subscriptions/00000000-0000-0007-0000-00000000001a/resourceGroups/rg/providers/Microsoft.KeyVault/vaults/kv-7x51",
+        "/subscriptions/00000000-0000-0007-0000-000000000025/resourceGroups/rg/providers/Microsoft.KeyVault/vaults/kv-7x72"
       ],
-      "count": 3,
-      "distinct": 3,
+      "count": 4,
+      "distinct": 4,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -803,12 +775,13 @@
         "Re-scan and confirm AZ-KV-08 passes."
       ],
       "affected": [
-        "/subscriptions/00000000-0000-0007-0000-00000000000d/resourceGroups/rg/providers/Microsoft.KeyVault/vaults/kv-7x27",
-        "/subscriptions/00000000-0000-0007-0000-00000000001b/resourceGroups/rg/providers/Microsoft.KeyVault/vaults/kv-7x59",
-        "/subscriptions/00000000-0000-0007-0000-00000000001e/resourceGroups/rg/providers/Microsoft.KeyVault/vaults/kv-7x66"
+        "/subscriptions/00000000-0000-0007-0000-000000000003/resourceGroups/rg/providers/Microsoft.KeyVault/vaults/kv-7x6",
+        "/subscriptions/00000000-0000-0007-0000-000000000018/resourceGroups/rg/providers/Microsoft.KeyVault/vaults/kv-7x46",
+        "/subscriptions/00000000-0000-0007-0000-00000000001a/resourceGroups/rg/providers/Microsoft.KeyVault/vaults/kv-7x51",
+        "/subscriptions/00000000-0000-0007-0000-000000000025/resourceGroups/rg/providers/Microsoft.KeyVault/vaults/kv-7x72"
       ],
-      "count": 3,
-      "distinct": 3,
+      "count": 4,
+      "distinct": 4,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -858,8 +831,8 @@
         "/subscriptions/00000000-0000-0007-0000-000000000018",
         "/subscriptions/00000000-0000-0007-0000-000000000019"
       ],
-      "count": 36,
-      "distinct": 36,
+      "count": 41,
+      "distinct": 41,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -883,12 +856,13 @@
         "Re-scan and confirm AZ-MON-04 passes."
       ],
       "affected": [
-        "/subscriptions/00000000-0000-0007-0000-00000000000d/resourceGroups/rg/providers/Microsoft.KeyVault/vaults/kv-7x27",
-        "/subscriptions/00000000-0000-0007-0000-00000000001b/resourceGroups/rg/providers/Microsoft.KeyVault/vaults/kv-7x59",
-        "/subscriptions/00000000-0000-0007-0000-00000000001e/resourceGroups/rg/providers/Microsoft.KeyVault/vaults/kv-7x66"
+        "/subscriptions/00000000-0000-0007-0000-000000000003/resourceGroups/rg/providers/Microsoft.KeyVault/vaults/kv-7x6",
+        "/subscriptions/00000000-0000-0007-0000-000000000018/resourceGroups/rg/providers/Microsoft.KeyVault/vaults/kv-7x46",
+        "/subscriptions/00000000-0000-0007-0000-00000000001a/resourceGroups/rg/providers/Microsoft.KeyVault/vaults/kv-7x51",
+        "/subscriptions/00000000-0000-0007-0000-000000000025/resourceGroups/rg/providers/Microsoft.KeyVault/vaults/kv-7x72"
       ],
-      "count": 3,
-      "distinct": 3,
+      "count": 4,
+      "distinct": 4,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -912,32 +886,34 @@
         "Re-scan and confirm AZ-NET-05 passes."
       ],
       "affected": [
-        "/subscriptions/00000000-0000-0007-0000-000000000003/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x4/subnets/web",
-        "/subscriptions/00000000-0000-0007-0000-000000000006/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x9/subnets/web",
-        "/subscriptions/00000000-0000-0007-0000-000000000006/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x10/subnets/web",
-        "/subscriptions/00000000-0000-0007-0000-000000000008/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x15/subnets/web",
-        "/subscriptions/00000000-0000-0007-0000-000000000009/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x17/subnets/web",
-        "/subscriptions/00000000-0000-0007-0000-00000000000a/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x19/subnets/web",
-        "/subscriptions/00000000-0000-0007-0000-00000000000b/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x21/subnets/web",
-        "/subscriptions/00000000-0000-0007-0000-00000000000b/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x22/subnets/web",
-        "/subscriptions/00000000-0000-0007-0000-00000000000d/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x27/subnets/web",
-        "/subscriptions/00000000-0000-0007-0000-00000000000f/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x31/subnets/web",
-        "/subscriptions/00000000-0000-0007-0000-000000000013/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x40/subnets/web",
-        "/subscriptions/00000000-0000-0007-0000-000000000014/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x42/subnets/web",
-        "/subscriptions/00000000-0000-0007-0000-000000000016/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x47/subnets/web",
-        "/subscriptions/00000000-0000-0007-0000-000000000017/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x49/subnets/web",
-        "/subscriptions/00000000-0000-0007-0000-000000000019/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x53/subnets/web",
-        "/subscriptions/00000000-0000-0007-0000-000000000019/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x54/subnets/web",
-        "/subscriptions/00000000-0000-0007-0000-00000000001a/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x57/subnets/web",
-        "/subscriptions/00000000-0000-0007-0000-00000000001b/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x59/subnets/web",
-        "/subscriptions/00000000-0000-0007-0000-00000000001d/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x63/subnets/web",
-        "/subscriptions/00000000-0000-0007-0000-00000000001e/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x66/subnets/web",
-        "/subscriptions/00000000-0000-0007-0000-000000000020/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x70/subnets/web",
-        "/subscriptions/00000000-0000-0007-0000-000000000020/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x71/subnets/web",
-        "/subscriptions/00000000-0000-0007-0000-000000000022/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x76/subnets/web"
+        "/subscriptions/00000000-0000-0007-0000-000000000002/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x3/subnets/web",
+        "/subscriptions/00000000-0000-0007-0000-000000000003/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x6/subnets/web",
+        "/subscriptions/00000000-0000-0007-0000-000000000005/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x9/subnets/web",
+        "/subscriptions/00000000-0000-0007-0000-000000000006/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x11/subnets/web",
+        "/subscriptions/00000000-0000-0007-0000-000000000008/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x14/subnets/web",
+        "/subscriptions/00000000-0000-0007-0000-00000000000c/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x20/subnets/web",
+        "/subscriptions/00000000-0000-0007-0000-00000000000d/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x22/subnets/web",
+        "/subscriptions/00000000-0000-0007-0000-00000000000d/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x23/subnets/web",
+        "/subscriptions/00000000-0000-0007-0000-00000000000e/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x26/subnets/web",
+        "/subscriptions/00000000-0000-0007-0000-000000000010/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x31/subnets/web",
+        "/subscriptions/00000000-0000-0007-0000-000000000011/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x33/subnets/web",
+        "/subscriptions/00000000-0000-0007-0000-000000000012/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x35/subnets/web",
+        "/subscriptions/00000000-0000-0007-0000-000000000013/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x38/subnets/web",
+        "/subscriptions/00000000-0000-0007-0000-000000000015/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x41/subnets/web",
+        "/subscriptions/00000000-0000-0007-0000-000000000016/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x43/subnets/web",
+        "/subscriptions/00000000-0000-0007-0000-000000000018/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x46/subnets/web",
+        "/subscriptions/00000000-0000-0007-0000-00000000001a/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x51/subnets/web",
+        "/subscriptions/00000000-0000-0007-0000-00000000001c/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x54/subnets/web",
+        "/subscriptions/00000000-0000-0007-0000-00000000001d/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x56/subnets/web",
+        "/subscriptions/00000000-0000-0007-0000-000000000020/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x62/subnets/web",
+        "/subscriptions/00000000-0000-0007-0000-000000000024/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x70/subnets/web",
+        "/subscriptions/00000000-0000-0007-0000-000000000025/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x72/subnets/web",
+        "/subscriptions/00000000-0000-0007-0000-000000000026/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x74/subnets/web",
+        "/subscriptions/00000000-0000-0007-0000-000000000026/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x75/subnets/web",
+        "/subscriptions/00000000-0000-0007-0000-000000000028/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x80/subnets/web"
       ],
-      "count": 23,
-      "distinct": 23,
+      "count": 28,
+      "distinct": 28,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -1015,8 +991,8 @@
         "/subscriptions/00000000-0000-0007-0000-000000000018",
         "/subscriptions/00000000-0000-0007-0000-000000000019"
       ],
-      "count": 36,
-      "distinct": 36,
+      "count": 41,
+      "distinct": 41,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -1041,48 +1017,13 @@
         "Rotate both account keys, then re-scan and confirm AZ-STG-04 passes."
       ],
       "affected": [
-        "/subscriptions/00000000-0000-0007-0000-000000000009/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7017",
-        "/subscriptions/00000000-0000-0007-0000-00000000000a/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7019",
-        "/subscriptions/00000000-0000-0007-0000-00000000001a/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7057"
+        "/subscriptions/00000000-0000-0007-0000-000000000008/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7014",
+        "/subscriptions/00000000-0000-0007-0000-00000000000e/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7026",
+        "/subscriptions/00000000-0000-0007-0000-000000000015/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7041",
+        "/subscriptions/00000000-0000-0007-0000-000000000020/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7062"
       ],
-      "count": 3,
-      "distinct": 3,
-      "provider": "azure",
-      "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
-    },
-    {
-      "check_id": "AZ-STG-05",
-      "section": "AZ-STORAGE",
-      "severity": "MEDIUM",
-      "status": "FAIL",
-      "compliance": {
-        "PCI-DSS": "1.3.1",
-        "HIPAA": "164.312(e)(1)",
-        "SOC2": "CC6.6",
-        "NIST": "SC-7",
-        "CIS-AZURE": "9.3.2.3"
-      },
-      "remediation_cmd": "az storage account update --name <ACCOUNT> --resource-group <RG> --default-action Deny",
-      "risk": "The account's firewall default action is Allow and public network access is not disabled, so its endpoints accept connections from every network on the internet. Authorization still applies, but a leaked key or SAS works from anywhere, and the account is reachable for password-spraying and enumeration.",
-      "impact": "A leaked credential for the account is usable from any network.",
-      "steps": [
-        "Add virtual-network rules, IP rules or a private endpoint for the clients that need access.",
-        "Set the network rule set's default action to Deny.",
-        "Re-scan and confirm AZ-STG-05 passes."
-      ],
-      "affected": [
-        "/subscriptions/00000000-0000-0007-0000-000000000002/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st703",
-        "/subscriptions/00000000-0000-0007-0000-000000000005/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st708",
-        "/subscriptions/00000000-0000-0007-0000-000000000009/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7017",
-        "/subscriptions/00000000-0000-0007-0000-00000000000a/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7019",
-        "/subscriptions/00000000-0000-0007-0000-00000000000f/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7031",
-        "/subscriptions/00000000-0000-0007-0000-000000000012/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7039",
-        "/subscriptions/00000000-0000-0007-0000-00000000001a/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7057",
-        "/subscriptions/00000000-0000-0007-0000-000000000023/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7079",
-        "/subscriptions/00000000-0000-0007-0000-000000000024/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7080"
-      ],
-      "count": 9,
-      "distinct": 9,
+      "count": 4,
+      "distinct": 4,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -1107,19 +1048,20 @@
         "Re-scan and confirm AZ-STG-07 passes."
       ],
       "affected": [
-        "/subscriptions/00000000-0000-0007-0000-000000000002/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st703",
-        "/subscriptions/00000000-0000-0007-0000-000000000005/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st708",
-        "/subscriptions/00000000-0000-0007-0000-000000000009/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7017",
-        "/subscriptions/00000000-0000-0007-0000-00000000000a/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7019",
-        "/subscriptions/00000000-0000-0007-0000-00000000000e/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7030",
-        "/subscriptions/00000000-0000-0007-0000-00000000000f/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7031",
-        "/subscriptions/00000000-0000-0007-0000-000000000012/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7039",
-        "/subscriptions/00000000-0000-0007-0000-00000000001a/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7057",
-        "/subscriptions/00000000-0000-0007-0000-000000000023/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7079",
-        "/subscriptions/00000000-0000-0007-0000-000000000024/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7080"
+        "/subscriptions/00000000-0000-0007-0000-000000000004/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st708",
+        "/subscriptions/00000000-0000-0007-0000-000000000006/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7011",
+        "/subscriptions/00000000-0000-0007-0000-000000000007/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7013",
+        "/subscriptions/00000000-0000-0007-0000-000000000008/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7014",
+        "/subscriptions/00000000-0000-0007-0000-00000000000a/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7018",
+        "/subscriptions/00000000-0000-0007-0000-00000000000b/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7019",
+        "/subscriptions/00000000-0000-0007-0000-00000000000e/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7026",
+        "/subscriptions/00000000-0000-0007-0000-000000000014/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7040",
+        "/subscriptions/00000000-0000-0007-0000-000000000015/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7041",
+        "/subscriptions/00000000-0000-0007-0000-00000000001b/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7053",
+        "/subscriptions/00000000-0000-0007-0000-000000000020/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7062"
       ],
-      "count": 10,
-      "distinct": 10,
+      "count": 11,
+      "distinct": 11,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -1143,19 +1085,20 @@
         "Re-scan and confirm AZ-STG-08 passes."
       ],
       "affected": [
-        "/subscriptions/00000000-0000-0007-0000-000000000002/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st703",
-        "/subscriptions/00000000-0000-0007-0000-000000000005/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st708",
-        "/subscriptions/00000000-0000-0007-0000-000000000009/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7017",
-        "/subscriptions/00000000-0000-0007-0000-00000000000a/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7019",
-        "/subscriptions/00000000-0000-0007-0000-00000000000e/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7030",
-        "/subscriptions/00000000-0000-0007-0000-00000000000f/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7031",
-        "/subscriptions/00000000-0000-0007-0000-000000000012/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7039",
-        "/subscriptions/00000000-0000-0007-0000-00000000001a/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7057",
-        "/subscriptions/00000000-0000-0007-0000-000000000023/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7079",
-        "/subscriptions/00000000-0000-0007-0000-000000000024/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7080"
+        "/subscriptions/00000000-0000-0007-0000-000000000004/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st708",
+        "/subscriptions/00000000-0000-0007-0000-000000000006/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7011",
+        "/subscriptions/00000000-0000-0007-0000-000000000007/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7013",
+        "/subscriptions/00000000-0000-0007-0000-000000000008/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7014",
+        "/subscriptions/00000000-0000-0007-0000-00000000000a/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7018",
+        "/subscriptions/00000000-0000-0007-0000-00000000000b/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7019",
+        "/subscriptions/00000000-0000-0007-0000-00000000000e/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7026",
+        "/subscriptions/00000000-0000-0007-0000-000000000014/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7040",
+        "/subscriptions/00000000-0000-0007-0000-000000000015/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7041",
+        "/subscriptions/00000000-0000-0007-0000-00000000001b/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7053",
+        "/subscriptions/00000000-0000-0007-0000-000000000020/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7062"
       ],
-      "count": 10,
-      "distinct": 10,
+      "count": 11,
+      "distinct": 11,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -1180,19 +1123,20 @@
         "Re-scan and confirm AZ-STG-09 passes."
       ],
       "affected": [
-        "/subscriptions/00000000-0000-0007-0000-000000000002/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st703",
-        "/subscriptions/00000000-0000-0007-0000-000000000005/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st708",
-        "/subscriptions/00000000-0000-0007-0000-000000000009/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7017",
-        "/subscriptions/00000000-0000-0007-0000-00000000000a/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7019",
-        "/subscriptions/00000000-0000-0007-0000-00000000000e/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7030",
-        "/subscriptions/00000000-0000-0007-0000-00000000000f/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7031",
-        "/subscriptions/00000000-0000-0007-0000-000000000012/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7039",
-        "/subscriptions/00000000-0000-0007-0000-00000000001a/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7057",
-        "/subscriptions/00000000-0000-0007-0000-000000000023/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7079",
-        "/subscriptions/00000000-0000-0007-0000-000000000024/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7080"
+        "/subscriptions/00000000-0000-0007-0000-000000000004/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st708",
+        "/subscriptions/00000000-0000-0007-0000-000000000006/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7011",
+        "/subscriptions/00000000-0000-0007-0000-000000000007/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7013",
+        "/subscriptions/00000000-0000-0007-0000-000000000008/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7014",
+        "/subscriptions/00000000-0000-0007-0000-00000000000a/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7018",
+        "/subscriptions/00000000-0000-0007-0000-00000000000b/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7019",
+        "/subscriptions/00000000-0000-0007-0000-00000000000e/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7026",
+        "/subscriptions/00000000-0000-0007-0000-000000000014/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7040",
+        "/subscriptions/00000000-0000-0007-0000-000000000015/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7041",
+        "/subscriptions/00000000-0000-0007-0000-00000000001b/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7053",
+        "/subscriptions/00000000-0000-0007-0000-000000000020/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7062"
       ],
-      "count": 10,
-      "distinct": 10,
+      "count": 11,
+      "distinct": 11,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -1216,19 +1160,20 @@
         "Re-scan and confirm AZ-STG-10 passes."
       ],
       "affected": [
-        "/subscriptions/00000000-0000-0007-0000-000000000002/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st703",
-        "/subscriptions/00000000-0000-0007-0000-000000000005/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st708",
-        "/subscriptions/00000000-0000-0007-0000-000000000009/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7017",
-        "/subscriptions/00000000-0000-0007-0000-00000000000a/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7019",
-        "/subscriptions/00000000-0000-0007-0000-00000000000e/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7030",
-        "/subscriptions/00000000-0000-0007-0000-00000000000f/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7031",
-        "/subscriptions/00000000-0000-0007-0000-000000000012/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7039",
-        "/subscriptions/00000000-0000-0007-0000-00000000001a/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7057",
-        "/subscriptions/00000000-0000-0007-0000-000000000023/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7079",
-        "/subscriptions/00000000-0000-0007-0000-000000000024/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7080"
+        "/subscriptions/00000000-0000-0007-0000-000000000004/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st708",
+        "/subscriptions/00000000-0000-0007-0000-000000000006/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7011",
+        "/subscriptions/00000000-0000-0007-0000-000000000007/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7013",
+        "/subscriptions/00000000-0000-0007-0000-000000000008/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7014",
+        "/subscriptions/00000000-0000-0007-0000-00000000000a/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7018",
+        "/subscriptions/00000000-0000-0007-0000-00000000000b/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7019",
+        "/subscriptions/00000000-0000-0007-0000-00000000000e/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7026",
+        "/subscriptions/00000000-0000-0007-0000-000000000014/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7040",
+        "/subscriptions/00000000-0000-0007-0000-000000000015/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7041",
+        "/subscriptions/00000000-0000-0007-0000-00000000001b/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7053",
+        "/subscriptions/00000000-0000-0007-0000-000000000020/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7062"
       ],
-      "count": 10,
-      "distinct": 10,
+      "count": 11,
+      "distinct": 11,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -1252,19 +1197,20 @@
         "Re-scan and confirm AZ-STG-11 passes."
       ],
       "affected": [
-        "/subscriptions/00000000-0000-0007-0000-000000000002/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st703",
-        "/subscriptions/00000000-0000-0007-0000-000000000005/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st708",
-        "/subscriptions/00000000-0000-0007-0000-000000000009/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7017",
-        "/subscriptions/00000000-0000-0007-0000-00000000000a/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7019",
-        "/subscriptions/00000000-0000-0007-0000-00000000000e/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7030",
-        "/subscriptions/00000000-0000-0007-0000-00000000000f/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7031",
-        "/subscriptions/00000000-0000-0007-0000-000000000012/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7039",
-        "/subscriptions/00000000-0000-0007-0000-00000000001a/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7057",
-        "/subscriptions/00000000-0000-0007-0000-000000000023/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7079",
-        "/subscriptions/00000000-0000-0007-0000-000000000024/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7080"
+        "/subscriptions/00000000-0000-0007-0000-000000000004/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st708",
+        "/subscriptions/00000000-0000-0007-0000-000000000006/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7011",
+        "/subscriptions/00000000-0000-0007-0000-000000000007/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7013",
+        "/subscriptions/00000000-0000-0007-0000-000000000008/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7014",
+        "/subscriptions/00000000-0000-0007-0000-00000000000a/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7018",
+        "/subscriptions/00000000-0000-0007-0000-00000000000b/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7019",
+        "/subscriptions/00000000-0000-0007-0000-00000000000e/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7026",
+        "/subscriptions/00000000-0000-0007-0000-000000000014/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7040",
+        "/subscriptions/00000000-0000-0007-0000-000000000015/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7041",
+        "/subscriptions/00000000-0000-0007-0000-00000000001b/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7053",
+        "/subscriptions/00000000-0000-0007-0000-000000000020/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7062"
       ],
-      "count": 10,
-      "distinct": 10,
+      "count": 11,
+      "distinct": 11,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -1288,19 +1234,20 @@
         "Re-scan and confirm AZ-STG-12 passes."
       ],
       "affected": [
-        "/subscriptions/00000000-0000-0007-0000-000000000002/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st703",
-        "/subscriptions/00000000-0000-0007-0000-000000000005/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st708",
-        "/subscriptions/00000000-0000-0007-0000-000000000009/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7017",
-        "/subscriptions/00000000-0000-0007-0000-00000000000a/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7019",
-        "/subscriptions/00000000-0000-0007-0000-00000000000e/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7030",
-        "/subscriptions/00000000-0000-0007-0000-00000000000f/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7031",
-        "/subscriptions/00000000-0000-0007-0000-000000000012/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7039",
-        "/subscriptions/00000000-0000-0007-0000-00000000001a/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7057",
-        "/subscriptions/00000000-0000-0007-0000-000000000023/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7079",
-        "/subscriptions/00000000-0000-0007-0000-000000000024/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7080"
+        "/subscriptions/00000000-0000-0007-0000-000000000004/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st708",
+        "/subscriptions/00000000-0000-0007-0000-000000000006/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7011",
+        "/subscriptions/00000000-0000-0007-0000-000000000007/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7013",
+        "/subscriptions/00000000-0000-0007-0000-000000000008/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7014",
+        "/subscriptions/00000000-0000-0007-0000-00000000000a/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7018",
+        "/subscriptions/00000000-0000-0007-0000-00000000000b/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7019",
+        "/subscriptions/00000000-0000-0007-0000-00000000000e/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7026",
+        "/subscriptions/00000000-0000-0007-0000-000000000014/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7040",
+        "/subscriptions/00000000-0000-0007-0000-000000000015/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7041",
+        "/subscriptions/00000000-0000-0007-0000-00000000001b/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7053",
+        "/subscriptions/00000000-0000-0007-0000-000000000020/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7062"
       ],
-      "count": 10,
-      "distinct": 10,
+      "count": 11,
+      "distinct": 11,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -1350,8 +1297,8 @@
         "/subscriptions/00000000-0000-0007-0000-000000000018",
         "/subscriptions/00000000-0000-0007-0000-000000000019"
       ],
-      "count": 36,
-      "distinct": 36,
+      "count": 41,
+      "distinct": 41,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -1401,8 +1348,8 @@
         "/subscriptions/00000000-0000-0007-0000-000000000018",
         "/subscriptions/00000000-0000-0007-0000-000000000019"
       ],
-      "count": 36,
-      "distinct": 36,
+      "count": 41,
+      "distinct": 41,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -1452,8 +1399,8 @@
         "/subscriptions/00000000-0000-0007-0000-000000000018",
         "/subscriptions/00000000-0000-0007-0000-000000000019"
       ],
-      "count": 36,
-      "distinct": 36,
+      "count": 41,
+      "distinct": 41,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -1503,8 +1450,8 @@
         "/subscriptions/00000000-0000-0007-0000-000000000018",
         "/subscriptions/00000000-0000-0007-0000-000000000019"
       ],
-      "count": 36,
-      "distinct": 36,
+      "count": 41,
+      "distinct": 41,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -1554,8 +1501,8 @@
         "/subscriptions/00000000-0000-0007-0000-000000000018",
         "/subscriptions/00000000-0000-0007-0000-000000000019"
       ],
-      "count": 36,
-      "distinct": 36,
+      "count": 41,
+      "distinct": 41,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -1605,8 +1552,8 @@
         "/subscriptions/00000000-0000-0007-0000-000000000018",
         "/subscriptions/00000000-0000-0007-0000-000000000019"
       ],
-      "count": 36,
-      "distinct": 36,
+      "count": 41,
+      "distinct": 41,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -1656,8 +1603,8 @@
         "/subscriptions/00000000-0000-0007-0000-000000000018",
         "/subscriptions/00000000-0000-0007-0000-000000000019"
       ],
-      "count": 36,
-      "distinct": 36,
+      "count": 41,
+      "distinct": 41,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -1707,8 +1654,8 @@
         "/subscriptions/00000000-0000-0007-0000-000000000018",
         "/subscriptions/00000000-0000-0007-0000-000000000019"
       ],
-      "count": 36,
-      "distinct": 36,
+      "count": 41,
+      "distinct": 41,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -1758,8 +1705,8 @@
         "/subscriptions/00000000-0000-0007-0000-000000000018",
         "/subscriptions/00000000-0000-0007-0000-000000000019"
       ],
-      "count": 36,
-      "distinct": 36,
+      "count": 41,
+      "distinct": 41,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -1809,8 +1756,8 @@
         "/subscriptions/00000000-0000-0007-0000-000000000018",
         "/subscriptions/00000000-0000-0007-0000-000000000019"
       ],
-      "count": 36,
-      "distinct": 36,
+      "count": 41,
+      "distinct": 41,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -1860,8 +1807,8 @@
         "/subscriptions/00000000-0000-0007-0000-000000000018",
         "/subscriptions/00000000-0000-0007-0000-000000000019"
       ],
-      "count": 36,
-      "distinct": 36,
+      "count": 41,
+      "distinct": 41,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -1911,8 +1858,8 @@
         "/subscriptions/00000000-0000-0007-0000-000000000018",
         "/subscriptions/00000000-0000-0007-0000-000000000019"
       ],
-      "count": 36,
-      "distinct": 36,
+      "count": 41,
+      "distinct": 41,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -1962,8 +1909,8 @@
         "/subscriptions/00000000-0000-0007-0000-000000000018",
         "/subscriptions/00000000-0000-0007-0000-000000000019"
       ],
-      "count": 36,
-      "distinct": 36,
+      "count": 41,
+      "distinct": 41,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -2013,8 +1960,8 @@
         "/subscriptions/00000000-0000-0007-0000-000000000018",
         "/subscriptions/00000000-0000-0007-0000-000000000019"
       ],
-      "count": 36,
-      "distinct": 36,
+      "count": 41,
+      "distinct": 41,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -2064,8 +2011,8 @@
         "/subscriptions/00000000-0000-0007-0000-000000000018",
         "/subscriptions/00000000-0000-0007-0000-000000000019"
       ],
-      "count": 36,
-      "distinct": 36,
+      "count": 41,
+      "distinct": 41,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -2115,8 +2062,8 @@
         "/subscriptions/00000000-0000-0007-0000-000000000018",
         "/subscriptions/00000000-0000-0007-0000-000000000019"
       ],
-      "count": 36,
-      "distinct": 36,
+      "count": 41,
+      "distinct": 41,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -2166,8 +2113,8 @@
         "/subscriptions/00000000-0000-0007-0000-000000000018",
         "/subscriptions/00000000-0000-0007-0000-000000000019"
       ],
-      "count": 36,
-      "distinct": 36,
+      "count": 41,
+      "distinct": 41,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -2217,8 +2164,8 @@
         "/subscriptions/00000000-0000-0007-0000-000000000018",
         "/subscriptions/00000000-0000-0007-0000-000000000019"
       ],
-      "count": 36,
-      "distinct": 36,
+      "count": 41,
+      "distinct": 41,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -2268,8 +2215,8 @@
         "/subscriptions/00000000-0000-0007-0000-000000000018",
         "/subscriptions/00000000-0000-0007-0000-000000000019"
       ],
-      "count": 36,
-      "distinct": 36,
+      "count": 41,
+      "distinct": 41,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -2319,8 +2266,8 @@
         "/subscriptions/00000000-0000-0007-0000-000000000018",
         "/subscriptions/00000000-0000-0007-0000-000000000019"
       ],
-      "count": 36,
-      "distinct": 36,
+      "count": 41,
+      "distinct": 41,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -2370,8 +2317,8 @@
         "/subscriptions/00000000-0000-0007-0000-000000000018",
         "/subscriptions/00000000-0000-0007-0000-000000000019"
       ],
-      "count": 36,
-      "distinct": 36,
+      "count": 41,
+      "distinct": 41,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -2421,8 +2368,8 @@
         "/subscriptions/00000000-0000-0007-0000-000000000018",
         "/subscriptions/00000000-0000-0007-0000-000000000019"
       ],
-      "count": 36,
-      "distinct": 36,
+      "count": 41,
+      "distinct": 41,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -2472,8 +2419,8 @@
         "/subscriptions/00000000-0000-0007-0000-000000000018",
         "/subscriptions/00000000-0000-0007-0000-000000000019"
       ],
-      "count": 36,
-      "distinct": 36,
+      "count": 41,
+      "distinct": 41,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -2523,8 +2470,8 @@
         "/subscriptions/00000000-0000-0007-0000-000000000018",
         "/subscriptions/00000000-0000-0007-0000-000000000019"
       ],
-      "count": 36,
-      "distinct": 36,
+      "count": 41,
+      "distinct": 41,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -2574,8 +2521,8 @@
         "/subscriptions/00000000-0000-0007-0000-000000000018",
         "/subscriptions/00000000-0000-0007-0000-000000000019"
       ],
-      "count": 36,
-      "distinct": 36,
+      "count": 41,
+      "distinct": 41,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -2625,8 +2572,8 @@
         "/subscriptions/00000000-0000-0007-0000-000000000018",
         "/subscriptions/00000000-0000-0007-0000-000000000019"
       ],
-      "count": 36,
-      "distinct": 36,
+      "count": 41,
+      "distinct": 41,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -2676,8 +2623,8 @@
         "/subscriptions/00000000-0000-0007-0000-000000000018",
         "/subscriptions/00000000-0000-0007-0000-000000000019"
       ],
-      "count": 36,
-      "distinct": 36,
+      "count": 41,
+      "distinct": 41,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -2727,8 +2674,8 @@
         "/subscriptions/00000000-0000-0007-0000-000000000018",
         "/subscriptions/00000000-0000-0007-0000-000000000019"
       ],
-      "count": 36,
-      "distinct": 36,
+      "count": 41,
+      "distinct": 41,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -2778,8 +2725,8 @@
         "/subscriptions/00000000-0000-0007-0000-000000000018",
         "/subscriptions/00000000-0000-0007-0000-000000000019"
       ],
-      "count": 36,
-      "distinct": 36,
+      "count": 41,
+      "distinct": 41,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -2829,8 +2776,8 @@
         "/subscriptions/00000000-0000-0007-0000-000000000018",
         "/subscriptions/00000000-0000-0007-0000-000000000019"
       ],
-      "count": 36,
-      "distinct": 36,
+      "count": 41,
+      "distinct": 41,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -2882,12 +2829,13 @@
         "Re-scan and confirm AZ-KV-09 passes."
       ],
       "affected": [
-        "/subscriptions/00000000-0000-0007-0000-00000000000d/resourceGroups/rg/providers/Microsoft.KeyVault/vaults/kv-7x27",
-        "/subscriptions/00000000-0000-0007-0000-00000000001b/resourceGroups/rg/providers/Microsoft.KeyVault/vaults/kv-7x59",
-        "/subscriptions/00000000-0000-0007-0000-00000000001e/resourceGroups/rg/providers/Microsoft.KeyVault/vaults/kv-7x66"
+        "/subscriptions/00000000-0000-0007-0000-000000000003/resourceGroups/rg/providers/Microsoft.KeyVault/vaults/kv-7x6",
+        "/subscriptions/00000000-0000-0007-0000-000000000018/resourceGroups/rg/providers/Microsoft.KeyVault/vaults/kv-7x46",
+        "/subscriptions/00000000-0000-0007-0000-00000000001a/resourceGroups/rg/providers/Microsoft.KeyVault/vaults/kv-7x51",
+        "/subscriptions/00000000-0000-0007-0000-000000000025/resourceGroups/rg/providers/Microsoft.KeyVault/vaults/kv-7x72"
       ],
-      "count": 3,
-      "distinct": 3,
+      "count": 4,
+      "distinct": 4,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -2911,32 +2859,34 @@
         "Re-scan and confirm AZ-MON-06 passes."
       ],
       "affected": [
-        "/subscriptions/00000000-0000-0007-0000-000000000003/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x4",
-        "/subscriptions/00000000-0000-0007-0000-000000000006/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x9",
-        "/subscriptions/00000000-0000-0007-0000-000000000006/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x10",
-        "/subscriptions/00000000-0000-0007-0000-000000000008/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x15",
-        "/subscriptions/00000000-0000-0007-0000-000000000009/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x17",
-        "/subscriptions/00000000-0000-0007-0000-00000000000a/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x19",
-        "/subscriptions/00000000-0000-0007-0000-00000000000b/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x21",
-        "/subscriptions/00000000-0000-0007-0000-00000000000b/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x22",
-        "/subscriptions/00000000-0000-0007-0000-00000000000d/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x27",
-        "/subscriptions/00000000-0000-0007-0000-00000000000f/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x31",
-        "/subscriptions/00000000-0000-0007-0000-000000000013/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x40",
-        "/subscriptions/00000000-0000-0007-0000-000000000014/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x42",
-        "/subscriptions/00000000-0000-0007-0000-000000000016/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x47",
-        "/subscriptions/00000000-0000-0007-0000-000000000017/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x49",
-        "/subscriptions/00000000-0000-0007-0000-000000000019/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x53",
-        "/subscriptions/00000000-0000-0007-0000-000000000019/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x54",
-        "/subscriptions/00000000-0000-0007-0000-00000000001a/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x57",
-        "/subscriptions/00000000-0000-0007-0000-00000000001b/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x59",
-        "/subscriptions/00000000-0000-0007-0000-00000000001d/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x63",
-        "/subscriptions/00000000-0000-0007-0000-00000000001e/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x66",
-        "/subscriptions/00000000-0000-0007-0000-000000000020/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x70",
-        "/subscriptions/00000000-0000-0007-0000-000000000020/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x71",
-        "/subscriptions/00000000-0000-0007-0000-000000000022/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x76"
+        "/subscriptions/00000000-0000-0007-0000-000000000002/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x3",
+        "/subscriptions/00000000-0000-0007-0000-000000000003/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x6",
+        "/subscriptions/00000000-0000-0007-0000-000000000005/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x9",
+        "/subscriptions/00000000-0000-0007-0000-000000000006/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x11",
+        "/subscriptions/00000000-0000-0007-0000-000000000008/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x14",
+        "/subscriptions/00000000-0000-0007-0000-00000000000c/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x20",
+        "/subscriptions/00000000-0000-0007-0000-00000000000d/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x22",
+        "/subscriptions/00000000-0000-0007-0000-00000000000d/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x23",
+        "/subscriptions/00000000-0000-0007-0000-00000000000e/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x26",
+        "/subscriptions/00000000-0000-0007-0000-000000000010/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x31",
+        "/subscriptions/00000000-0000-0007-0000-000000000011/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x33",
+        "/subscriptions/00000000-0000-0007-0000-000000000012/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x35",
+        "/subscriptions/00000000-0000-0007-0000-000000000013/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x38",
+        "/subscriptions/00000000-0000-0007-0000-000000000015/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x41",
+        "/subscriptions/00000000-0000-0007-0000-000000000016/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x43",
+        "/subscriptions/00000000-0000-0007-0000-000000000018/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x46",
+        "/subscriptions/00000000-0000-0007-0000-00000000001a/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x51",
+        "/subscriptions/00000000-0000-0007-0000-00000000001c/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x54",
+        "/subscriptions/00000000-0000-0007-0000-00000000001d/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x56",
+        "/subscriptions/00000000-0000-0007-0000-000000000020/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x62",
+        "/subscriptions/00000000-0000-0007-0000-000000000024/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x70",
+        "/subscriptions/00000000-0000-0007-0000-000000000025/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x72",
+        "/subscriptions/00000000-0000-0007-0000-000000000026/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x74",
+        "/subscriptions/00000000-0000-0007-0000-000000000026/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x75",
+        "/subscriptions/00000000-0000-0007-0000-000000000028/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x80"
       ],
-      "count": 23,
-      "distinct": 23,
+      "count": 28,
+      "distinct": 28,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -2986,8 +2936,8 @@
         "/subscriptions/00000000-0000-0007-0000-000000000018",
         "/subscriptions/00000000-0000-0007-0000-000000000019"
       ],
-      "count": 36,
-      "distinct": 36,
+      "count": 41,
+      "distinct": 41,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -3011,28 +2961,33 @@
         "Re-scan and confirm AZ-NET-02 passes."
       ],
       "affected": [
+        "/subscriptions/00000000-0000-0007-0000-000000000002/providers/Microsoft.Network/locations/eastus",
         "/subscriptions/00000000-0000-0007-0000-000000000003/providers/Microsoft.Network/locations/eastus",
+        "/subscriptions/00000000-0000-0007-0000-000000000005/providers/Microsoft.Network/locations/eastus",
         "/subscriptions/00000000-0000-0007-0000-000000000006/providers/Microsoft.Network/locations/eastus",
         "/subscriptions/00000000-0000-0007-0000-000000000008/providers/Microsoft.Network/locations/eastus",
-        "/subscriptions/00000000-0000-0007-0000-000000000009/providers/Microsoft.Network/locations/eastus",
-        "/subscriptions/00000000-0000-0007-0000-00000000000a/providers/Microsoft.Network/locations/eastus",
-        "/subscriptions/00000000-0000-0007-0000-00000000000b/providers/Microsoft.Network/locations/eastus",
+        "/subscriptions/00000000-0000-0007-0000-00000000000c/providers/Microsoft.Network/locations/eastus",
         "/subscriptions/00000000-0000-0007-0000-00000000000d/providers/Microsoft.Network/locations/eastus",
-        "/subscriptions/00000000-0000-0007-0000-00000000000f/providers/Microsoft.Network/locations/eastus",
+        "/subscriptions/00000000-0000-0007-0000-00000000000e/providers/Microsoft.Network/locations/eastus",
+        "/subscriptions/00000000-0000-0007-0000-000000000010/providers/Microsoft.Network/locations/eastus",
+        "/subscriptions/00000000-0000-0007-0000-000000000011/providers/Microsoft.Network/locations/eastus",
+        "/subscriptions/00000000-0000-0007-0000-000000000012/providers/Microsoft.Network/locations/eastus",
         "/subscriptions/00000000-0000-0007-0000-000000000013/providers/Microsoft.Network/locations/eastus",
-        "/subscriptions/00000000-0000-0007-0000-000000000014/providers/Microsoft.Network/locations/eastus",
+        "/subscriptions/00000000-0000-0007-0000-000000000015/providers/Microsoft.Network/locations/eastus",
         "/subscriptions/00000000-0000-0007-0000-000000000016/providers/Microsoft.Network/locations/eastus",
-        "/subscriptions/00000000-0000-0007-0000-000000000017/providers/Microsoft.Network/locations/eastus",
-        "/subscriptions/00000000-0000-0007-0000-000000000019/providers/Microsoft.Network/locations/eastus",
+        "/subscriptions/00000000-0000-0007-0000-000000000018/providers/Microsoft.Network/locations/eastus",
         "/subscriptions/00000000-0000-0007-0000-00000000001a/providers/Microsoft.Network/locations/eastus",
-        "/subscriptions/00000000-0000-0007-0000-00000000001b/providers/Microsoft.Network/locations/eastus",
+        "/subscriptions/00000000-0000-0007-0000-00000000001c/providers/Microsoft.Network/locations/eastus",
         "/subscriptions/00000000-0000-0007-0000-00000000001d/providers/Microsoft.Network/locations/eastus",
-        "/subscriptions/00000000-0000-0007-0000-00000000001e/providers/Microsoft.Network/locations/eastus",
         "/subscriptions/00000000-0000-0007-0000-000000000020/providers/Microsoft.Network/locations/eastus",
-        "/subscriptions/00000000-0000-0007-0000-000000000022/providers/Microsoft.Network/locations/eastus"
+        "/subscriptions/00000000-0000-0007-0000-000000000024/providers/Microsoft.Network/locations/eastus",
+        "/subscriptions/00000000-0000-0007-0000-000000000025/providers/Microsoft.Network/locations/eastus",
+        "/subscriptions/00000000-0000-0007-0000-000000000026/providers/Microsoft.Network/locations/eastus",
+        "/subscriptions/00000000-0000-0007-0000-000000000028/providers/Microsoft.Network/locations/eastus",
+        "/subscriptions/00000000-0000-0007-0000-000000000029/providers/Microsoft.Network/locations/eastus"
       ],
-      "count": 19,
-      "distinct": 19,
+      "count": 24,
+      "distinct": 24,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -3057,28 +3012,33 @@
         "Re-scan and confirm AZ-NET-06 passes."
       ],
       "affected": [
+        "/subscriptions/00000000-0000-0007-0000-000000000002",
         "/subscriptions/00000000-0000-0007-0000-000000000003",
+        "/subscriptions/00000000-0000-0007-0000-000000000005",
         "/subscriptions/00000000-0000-0007-0000-000000000006",
         "/subscriptions/00000000-0000-0007-0000-000000000008",
-        "/subscriptions/00000000-0000-0007-0000-000000000009",
-        "/subscriptions/00000000-0000-0007-0000-00000000000a",
-        "/subscriptions/00000000-0000-0007-0000-00000000000b",
+        "/subscriptions/00000000-0000-0007-0000-00000000000c",
         "/subscriptions/00000000-0000-0007-0000-00000000000d",
-        "/subscriptions/00000000-0000-0007-0000-00000000000f",
+        "/subscriptions/00000000-0000-0007-0000-00000000000e",
+        "/subscriptions/00000000-0000-0007-0000-000000000010",
+        "/subscriptions/00000000-0000-0007-0000-000000000011",
+        "/subscriptions/00000000-0000-0007-0000-000000000012",
         "/subscriptions/00000000-0000-0007-0000-000000000013",
-        "/subscriptions/00000000-0000-0007-0000-000000000014",
+        "/subscriptions/00000000-0000-0007-0000-000000000015",
         "/subscriptions/00000000-0000-0007-0000-000000000016",
-        "/subscriptions/00000000-0000-0007-0000-000000000017",
-        "/subscriptions/00000000-0000-0007-0000-000000000019",
+        "/subscriptions/00000000-0000-0007-0000-000000000018",
         "/subscriptions/00000000-0000-0007-0000-00000000001a",
-        "/subscriptions/00000000-0000-0007-0000-00000000001b",
+        "/subscriptions/00000000-0000-0007-0000-00000000001c",
         "/subscriptions/00000000-0000-0007-0000-00000000001d",
-        "/subscriptions/00000000-0000-0007-0000-00000000001e",
         "/subscriptions/00000000-0000-0007-0000-000000000020",
-        "/subscriptions/00000000-0000-0007-0000-000000000022"
+        "/subscriptions/00000000-0000-0007-0000-000000000024",
+        "/subscriptions/00000000-0000-0007-0000-000000000025",
+        "/subscriptions/00000000-0000-0007-0000-000000000026",
+        "/subscriptions/00000000-0000-0007-0000-000000000028",
+        "/subscriptions/00000000-0000-0007-0000-000000000029"
       ],
-      "count": 19,
-      "distinct": 19,
+      "count": 24,
+      "distinct": 24,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -3102,32 +3062,34 @@
         "Re-scan and confirm AZ-NET-07 passes."
       ],
       "affected": [
-        "/subscriptions/00000000-0000-0007-0000-000000000003/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x4",
-        "/subscriptions/00000000-0000-0007-0000-000000000006/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x9",
-        "/subscriptions/00000000-0000-0007-0000-000000000006/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x10",
-        "/subscriptions/00000000-0000-0007-0000-000000000008/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x15",
-        "/subscriptions/00000000-0000-0007-0000-000000000009/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x17",
-        "/subscriptions/00000000-0000-0007-0000-00000000000a/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x19",
-        "/subscriptions/00000000-0000-0007-0000-00000000000b/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x21",
-        "/subscriptions/00000000-0000-0007-0000-00000000000b/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x22",
-        "/subscriptions/00000000-0000-0007-0000-00000000000d/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x27",
-        "/subscriptions/00000000-0000-0007-0000-00000000000f/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x31",
-        "/subscriptions/00000000-0000-0007-0000-000000000013/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x40",
-        "/subscriptions/00000000-0000-0007-0000-000000000014/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x42",
-        "/subscriptions/00000000-0000-0007-0000-000000000016/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x47",
-        "/subscriptions/00000000-0000-0007-0000-000000000017/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x49",
-        "/subscriptions/00000000-0000-0007-0000-000000000019/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x53",
-        "/subscriptions/00000000-0000-0007-0000-000000000019/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x54",
-        "/subscriptions/00000000-0000-0007-0000-00000000001a/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x57",
-        "/subscriptions/00000000-0000-0007-0000-00000000001b/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x59",
-        "/subscriptions/00000000-0000-0007-0000-00000000001d/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x63",
-        "/subscriptions/00000000-0000-0007-0000-00000000001e/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x66",
-        "/subscriptions/00000000-0000-0007-0000-000000000020/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x70",
-        "/subscriptions/00000000-0000-0007-0000-000000000020/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x71",
-        "/subscriptions/00000000-0000-0007-0000-000000000022/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x76"
+        "/subscriptions/00000000-0000-0007-0000-000000000002/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x3",
+        "/subscriptions/00000000-0000-0007-0000-000000000003/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x6",
+        "/subscriptions/00000000-0000-0007-0000-000000000005/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x9",
+        "/subscriptions/00000000-0000-0007-0000-000000000006/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x11",
+        "/subscriptions/00000000-0000-0007-0000-000000000008/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x14",
+        "/subscriptions/00000000-0000-0007-0000-00000000000c/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x20",
+        "/subscriptions/00000000-0000-0007-0000-00000000000d/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x22",
+        "/subscriptions/00000000-0000-0007-0000-00000000000d/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x23",
+        "/subscriptions/00000000-0000-0007-0000-00000000000e/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x26",
+        "/subscriptions/00000000-0000-0007-0000-000000000010/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x31",
+        "/subscriptions/00000000-0000-0007-0000-000000000011/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x33",
+        "/subscriptions/00000000-0000-0007-0000-000000000012/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x35",
+        "/subscriptions/00000000-0000-0007-0000-000000000013/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x38",
+        "/subscriptions/00000000-0000-0007-0000-000000000015/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x41",
+        "/subscriptions/00000000-0000-0007-0000-000000000016/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x43",
+        "/subscriptions/00000000-0000-0007-0000-000000000018/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x46",
+        "/subscriptions/00000000-0000-0007-0000-00000000001a/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x51",
+        "/subscriptions/00000000-0000-0007-0000-00000000001c/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x54",
+        "/subscriptions/00000000-0000-0007-0000-00000000001d/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x56",
+        "/subscriptions/00000000-0000-0007-0000-000000000020/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x62",
+        "/subscriptions/00000000-0000-0007-0000-000000000024/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x70",
+        "/subscriptions/00000000-0000-0007-0000-000000000025/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x72",
+        "/subscriptions/00000000-0000-0007-0000-000000000026/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x74",
+        "/subscriptions/00000000-0000-0007-0000-000000000026/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x75",
+        "/subscriptions/00000000-0000-0007-0000-000000000028/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet-7x80"
       ],
-      "count": 23,
-      "distinct": 23,
+      "count": 28,
+      "distinct": 28,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -3177,8 +3139,39 @@
         "/subscriptions/00000000-0000-0007-0000-000000000018",
         "/subscriptions/00000000-0000-0007-0000-000000000019"
       ],
-      "count": 36,
-      "distinct": 36,
+      "count": 41,
+      "distinct": 41,
+      "provider": "azure",
+      "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
+    },
+    {
+      "check_id": "AZ-STG-01",
+      "section": "AZ-STORAGE",
+      "severity": "LOW",
+      "status": "WARN",
+      "compliance": {
+        "PCI-DSS": "1.3.1",
+        "HIPAA": "164.312(a)(1)",
+        "SOC2": "CC6.1",
+        "NIST": "AC-3",
+        "CIS-AZURE": "9.3.8"
+      },
+      "remediation_cmd": "az storage account update --name <ACCOUNT> --resource-group <RG> --allow-blob-public-access false",
+      "risk": "The storage account permits anonymous access to blob containers. With this setting on, any container whose own access level is Blob or Container serves its objects to anyone on the internet without a credential, and nothing at the account level stops a container from being switched to that level later.",
+      "impact": "Data in any container set to public access can be listed or read anonymously.",
+      "steps": [
+        "Confirm no workload depends on anonymous reads (static websites use a separate endpoint and are not affected).",
+        "Set allowBlobPublicAccess to false on the account.",
+        "Re-scan and confirm AZ-STG-01 passes."
+      ],
+      "affected": [
+        "/subscriptions/00000000-0000-0007-0000-000000000004/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st708",
+        "/subscriptions/00000000-0000-0007-0000-000000000007/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7013",
+        "/subscriptions/00000000-0000-0007-0000-000000000014/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7040",
+        "/subscriptions/00000000-0000-0007-0000-00000000001b/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7053"
+      ],
+      "count": 4,
+      "distinct": 4,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -3203,19 +3196,20 @@
         "Re-scan and confirm AZ-STG-02 passes."
       ],
       "affected": [
-        "/subscriptions/00000000-0000-0007-0000-000000000002/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st703",
-        "/subscriptions/00000000-0000-0007-0000-000000000005/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st708",
-        "/subscriptions/00000000-0000-0007-0000-000000000009/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7017",
-        "/subscriptions/00000000-0000-0007-0000-00000000000a/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7019",
-        "/subscriptions/00000000-0000-0007-0000-00000000000e/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7030",
-        "/subscriptions/00000000-0000-0007-0000-00000000000f/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7031",
-        "/subscriptions/00000000-0000-0007-0000-000000000012/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7039",
-        "/subscriptions/00000000-0000-0007-0000-00000000001a/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7057",
-        "/subscriptions/00000000-0000-0007-0000-000000000023/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7079",
-        "/subscriptions/00000000-0000-0007-0000-000000000024/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7080"
+        "/subscriptions/00000000-0000-0007-0000-000000000004/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st708",
+        "/subscriptions/00000000-0000-0007-0000-000000000006/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7011",
+        "/subscriptions/00000000-0000-0007-0000-000000000007/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7013",
+        "/subscriptions/00000000-0000-0007-0000-000000000008/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7014",
+        "/subscriptions/00000000-0000-0007-0000-00000000000a/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7018",
+        "/subscriptions/00000000-0000-0007-0000-00000000000b/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7019",
+        "/subscriptions/00000000-0000-0007-0000-00000000000e/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7026",
+        "/subscriptions/00000000-0000-0007-0000-000000000014/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7040",
+        "/subscriptions/00000000-0000-0007-0000-000000000015/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7041",
+        "/subscriptions/00000000-0000-0007-0000-00000000001b/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7053",
+        "/subscriptions/00000000-0000-0007-0000-000000000020/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7062"
       ],
-      "count": 10,
-      "distinct": 10,
+      "count": 11,
+      "distinct": 11,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -3240,16 +3234,54 @@
         "Re-scan and confirm AZ-STG-03 passes."
       ],
       "affected": [
-        "/subscriptions/00000000-0000-0007-0000-000000000002/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st703",
-        "/subscriptions/00000000-0000-0007-0000-000000000005/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st708",
-        "/subscriptions/00000000-0000-0007-0000-000000000009/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7017",
-        "/subscriptions/00000000-0000-0007-0000-00000000000a/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7019",
-        "/subscriptions/00000000-0000-0007-0000-00000000000e/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7030",
-        "/subscriptions/00000000-0000-0007-0000-00000000000f/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7031",
-        "/subscriptions/00000000-0000-0007-0000-000000000012/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7039",
-        "/subscriptions/00000000-0000-0007-0000-00000000001a/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7057",
-        "/subscriptions/00000000-0000-0007-0000-000000000023/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7079",
-        "/subscriptions/00000000-0000-0007-0000-000000000024/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7080"
+        "/subscriptions/00000000-0000-0007-0000-000000000004/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st708",
+        "/subscriptions/00000000-0000-0007-0000-000000000006/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7011",
+        "/subscriptions/00000000-0000-0007-0000-000000000007/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7013",
+        "/subscriptions/00000000-0000-0007-0000-000000000008/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7014",
+        "/subscriptions/00000000-0000-0007-0000-00000000000a/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7018",
+        "/subscriptions/00000000-0000-0007-0000-00000000000b/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7019",
+        "/subscriptions/00000000-0000-0007-0000-00000000000e/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7026",
+        "/subscriptions/00000000-0000-0007-0000-000000000014/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7040",
+        "/subscriptions/00000000-0000-0007-0000-000000000015/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7041",
+        "/subscriptions/00000000-0000-0007-0000-00000000001b/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7053",
+        "/subscriptions/00000000-0000-0007-0000-000000000020/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7062"
+      ],
+      "count": 11,
+      "distinct": 11,
+      "provider": "azure",
+      "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
+    },
+    {
+      "check_id": "AZ-STG-05",
+      "section": "AZ-STORAGE",
+      "severity": "LOW",
+      "status": "WARN",
+      "compliance": {
+        "PCI-DSS": "1.3.1",
+        "HIPAA": "164.312(e)(1)",
+        "SOC2": "CC6.6",
+        "NIST": "SC-7",
+        "CIS-AZURE": "9.3.2.3"
+      },
+      "remediation_cmd": "az storage account update --name <ACCOUNT> --resource-group <RG> --default-action Deny",
+      "risk": "The account's firewall default action is Allow and public network access is not disabled, so its endpoints accept connections from every network on the internet. Authorization still applies, but a leaked key or SAS works from anywhere, and the account is reachable for password-spraying and enumeration.",
+      "impact": "A leaked credential for the account is usable from any network.",
+      "steps": [
+        "Add virtual-network rules, IP rules or a private endpoint for the clients that need access.",
+        "Set the network rule set's default action to Deny.",
+        "Re-scan and confirm AZ-STG-05 passes."
+      ],
+      "affected": [
+        "/subscriptions/00000000-0000-0007-0000-000000000006/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7011",
+        "/subscriptions/00000000-0000-0007-0000-000000000007/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7013",
+        "/subscriptions/00000000-0000-0007-0000-000000000008/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7014",
+        "/subscriptions/00000000-0000-0007-0000-00000000000a/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7018",
+        "/subscriptions/00000000-0000-0007-0000-00000000000b/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7019",
+        "/subscriptions/00000000-0000-0007-0000-00000000000e/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7026",
+        "/subscriptions/00000000-0000-0007-0000-000000000014/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7040",
+        "/subscriptions/00000000-0000-0007-0000-000000000015/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7041",
+        "/subscriptions/00000000-0000-0007-0000-00000000001b/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7053",
+        "/subscriptions/00000000-0000-0007-0000-000000000020/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7062"
       ],
       "count": 10,
       "distinct": 10,
@@ -3276,19 +3308,20 @@
         "Re-scan and confirm AZ-STG-13 passes."
       ],
       "affected": [
-        "/subscriptions/00000000-0000-0007-0000-000000000002/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st703",
-        "/subscriptions/00000000-0000-0007-0000-000000000005/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st708",
-        "/subscriptions/00000000-0000-0007-0000-000000000009/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7017",
-        "/subscriptions/00000000-0000-0007-0000-00000000000a/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7019",
-        "/subscriptions/00000000-0000-0007-0000-00000000000e/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7030",
-        "/subscriptions/00000000-0000-0007-0000-00000000000f/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7031",
-        "/subscriptions/00000000-0000-0007-0000-000000000012/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7039",
-        "/subscriptions/00000000-0000-0007-0000-00000000001a/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7057",
-        "/subscriptions/00000000-0000-0007-0000-000000000023/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7079",
-        "/subscriptions/00000000-0000-0007-0000-000000000024/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7080"
+        "/subscriptions/00000000-0000-0007-0000-000000000004/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st708",
+        "/subscriptions/00000000-0000-0007-0000-000000000006/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7011",
+        "/subscriptions/00000000-0000-0007-0000-000000000007/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7013",
+        "/subscriptions/00000000-0000-0007-0000-000000000008/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7014",
+        "/subscriptions/00000000-0000-0007-0000-00000000000a/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7018",
+        "/subscriptions/00000000-0000-0007-0000-00000000000b/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7019",
+        "/subscriptions/00000000-0000-0007-0000-00000000000e/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7026",
+        "/subscriptions/00000000-0000-0007-0000-000000000014/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7040",
+        "/subscriptions/00000000-0000-0007-0000-000000000015/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7041",
+        "/subscriptions/00000000-0000-0007-0000-00000000001b/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7053",
+        "/subscriptions/00000000-0000-0007-0000-000000000020/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7062"
       ],
-      "count": 10,
-      "distinct": 10,
+      "count": 11,
+      "distinct": 11,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -3312,12 +3345,13 @@
         "Rotate both keys, then re-scan and confirm AZ-STG-14 passes."
       ],
       "affected": [
-        "/subscriptions/00000000-0000-0007-0000-000000000009/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7017",
-        "/subscriptions/00000000-0000-0007-0000-00000000000a/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7019",
-        "/subscriptions/00000000-0000-0007-0000-00000000001a/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7057"
+        "/subscriptions/00000000-0000-0007-0000-000000000008/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7014",
+        "/subscriptions/00000000-0000-0007-0000-00000000000e/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7026",
+        "/subscriptions/00000000-0000-0007-0000-000000000015/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7041",
+        "/subscriptions/00000000-0000-0007-0000-000000000020/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7062"
       ],
-      "count": 3,
-      "distinct": 3,
+      "count": 4,
+      "distinct": 4,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -3342,12 +3376,13 @@
         "Re-scan and confirm AZ-STG-15 passes."
       ],
       "affected": [
-        "/subscriptions/00000000-0000-0007-0000-000000000009/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7017",
-        "/subscriptions/00000000-0000-0007-0000-00000000000a/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7019",
-        "/subscriptions/00000000-0000-0007-0000-00000000001a/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7057"
+        "/subscriptions/00000000-0000-0007-0000-000000000008/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7014",
+        "/subscriptions/00000000-0000-0007-0000-00000000000e/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7026",
+        "/subscriptions/00000000-0000-0007-0000-000000000015/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7041",
+        "/subscriptions/00000000-0000-0007-0000-000000000020/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7062"
       ],
-      "count": 3,
-      "distinct": 3,
+      "count": 4,
+      "distinct": 4,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -3372,19 +3407,20 @@
         "Re-scan and confirm AZ-STG-16 passes."
       ],
       "affected": [
-        "/subscriptions/00000000-0000-0007-0000-000000000002/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st703",
-        "/subscriptions/00000000-0000-0007-0000-000000000005/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st708",
-        "/subscriptions/00000000-0000-0007-0000-000000000009/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7017",
-        "/subscriptions/00000000-0000-0007-0000-00000000000a/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7019",
-        "/subscriptions/00000000-0000-0007-0000-00000000000e/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7030",
-        "/subscriptions/00000000-0000-0007-0000-00000000000f/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7031",
-        "/subscriptions/00000000-0000-0007-0000-000000000012/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7039",
-        "/subscriptions/00000000-0000-0007-0000-00000000001a/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7057",
-        "/subscriptions/00000000-0000-0007-0000-000000000023/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7079",
-        "/subscriptions/00000000-0000-0007-0000-000000000024/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7080"
+        "/subscriptions/00000000-0000-0007-0000-000000000004/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st708",
+        "/subscriptions/00000000-0000-0007-0000-000000000006/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7011",
+        "/subscriptions/00000000-0000-0007-0000-000000000007/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7013",
+        "/subscriptions/00000000-0000-0007-0000-000000000008/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7014",
+        "/subscriptions/00000000-0000-0007-0000-00000000000a/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7018",
+        "/subscriptions/00000000-0000-0007-0000-00000000000b/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7019",
+        "/subscriptions/00000000-0000-0007-0000-00000000000e/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7026",
+        "/subscriptions/00000000-0000-0007-0000-000000000014/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7040",
+        "/subscriptions/00000000-0000-0007-0000-000000000015/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7041",
+        "/subscriptions/00000000-0000-0007-0000-00000000001b/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7053",
+        "/subscriptions/00000000-0000-0007-0000-000000000020/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7062"
       ],
-      "count": 10,
-      "distinct": 10,
+      "count": 11,
+      "distinct": 11,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -3409,19 +3445,20 @@
         "Re-scan and confirm AZ-STG-17 passes."
       ],
       "affected": [
-        "/subscriptions/00000000-0000-0007-0000-000000000002/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st703",
-        "/subscriptions/00000000-0000-0007-0000-000000000005/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st708",
-        "/subscriptions/00000000-0000-0007-0000-000000000009/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7017",
-        "/subscriptions/00000000-0000-0007-0000-00000000000a/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7019",
-        "/subscriptions/00000000-0000-0007-0000-00000000000e/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7030",
-        "/subscriptions/00000000-0000-0007-0000-00000000000f/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7031",
-        "/subscriptions/00000000-0000-0007-0000-000000000012/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7039",
-        "/subscriptions/00000000-0000-0007-0000-00000000001a/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7057",
-        "/subscriptions/00000000-0000-0007-0000-000000000023/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7079",
-        "/subscriptions/00000000-0000-0007-0000-000000000024/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7080"
+        "/subscriptions/00000000-0000-0007-0000-000000000004/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st708",
+        "/subscriptions/00000000-0000-0007-0000-000000000006/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7011",
+        "/subscriptions/00000000-0000-0007-0000-000000000007/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7013",
+        "/subscriptions/00000000-0000-0007-0000-000000000008/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7014",
+        "/subscriptions/00000000-0000-0007-0000-00000000000a/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7018",
+        "/subscriptions/00000000-0000-0007-0000-00000000000b/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7019",
+        "/subscriptions/00000000-0000-0007-0000-00000000000e/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7026",
+        "/subscriptions/00000000-0000-0007-0000-000000000014/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7040",
+        "/subscriptions/00000000-0000-0007-0000-000000000015/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7041",
+        "/subscriptions/00000000-0000-0007-0000-00000000001b/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7053",
+        "/subscriptions/00000000-0000-0007-0000-000000000020/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7062"
       ],
-      "count": 10,
-      "distinct": 10,
+      "count": 11,
+      "distinct": 11,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -3445,19 +3482,20 @@
         "Re-scan and confirm AZ-STG-18 passes."
       ],
       "affected": [
-        "/subscriptions/00000000-0000-0007-0000-000000000002/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st703",
-        "/subscriptions/00000000-0000-0007-0000-000000000005/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st708",
-        "/subscriptions/00000000-0000-0007-0000-000000000009/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7017",
-        "/subscriptions/00000000-0000-0007-0000-00000000000a/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7019",
-        "/subscriptions/00000000-0000-0007-0000-00000000000e/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7030",
-        "/subscriptions/00000000-0000-0007-0000-00000000000f/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7031",
-        "/subscriptions/00000000-0000-0007-0000-000000000012/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7039",
-        "/subscriptions/00000000-0000-0007-0000-00000000001a/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7057",
-        "/subscriptions/00000000-0000-0007-0000-000000000023/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7079",
-        "/subscriptions/00000000-0000-0007-0000-000000000024/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7080"
+        "/subscriptions/00000000-0000-0007-0000-000000000004/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st708",
+        "/subscriptions/00000000-0000-0007-0000-000000000006/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7011",
+        "/subscriptions/00000000-0000-0007-0000-000000000007/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7013",
+        "/subscriptions/00000000-0000-0007-0000-000000000008/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7014",
+        "/subscriptions/00000000-0000-0007-0000-00000000000a/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7018",
+        "/subscriptions/00000000-0000-0007-0000-00000000000b/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7019",
+        "/subscriptions/00000000-0000-0007-0000-00000000000e/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7026",
+        "/subscriptions/00000000-0000-0007-0000-000000000014/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7040",
+        "/subscriptions/00000000-0000-0007-0000-000000000015/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7041",
+        "/subscriptions/00000000-0000-0007-0000-00000000001b/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7053",
+        "/subscriptions/00000000-0000-0007-0000-000000000020/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7062"
       ],
-      "count": 10,
-      "distinct": 10,
+      "count": 11,
+      "distinct": 11,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -3482,19 +3520,20 @@
         "Re-scan and confirm AZ-STG-19 passes."
       ],
       "affected": [
-        "/subscriptions/00000000-0000-0007-0000-000000000002/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st703",
-        "/subscriptions/00000000-0000-0007-0000-000000000005/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st708",
-        "/subscriptions/00000000-0000-0007-0000-000000000009/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7017",
-        "/subscriptions/00000000-0000-0007-0000-00000000000a/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7019",
-        "/subscriptions/00000000-0000-0007-0000-00000000000e/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7030",
-        "/subscriptions/00000000-0000-0007-0000-00000000000f/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7031",
-        "/subscriptions/00000000-0000-0007-0000-000000000012/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7039",
-        "/subscriptions/00000000-0000-0007-0000-00000000001a/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7057",
-        "/subscriptions/00000000-0000-0007-0000-000000000023/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7079",
-        "/subscriptions/00000000-0000-0007-0000-000000000024/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7080"
+        "/subscriptions/00000000-0000-0007-0000-000000000004/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st708",
+        "/subscriptions/00000000-0000-0007-0000-000000000006/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7011",
+        "/subscriptions/00000000-0000-0007-0000-000000000007/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7013",
+        "/subscriptions/00000000-0000-0007-0000-000000000008/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7014",
+        "/subscriptions/00000000-0000-0007-0000-00000000000a/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7018",
+        "/subscriptions/00000000-0000-0007-0000-00000000000b/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7019",
+        "/subscriptions/00000000-0000-0007-0000-00000000000e/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7026",
+        "/subscriptions/00000000-0000-0007-0000-000000000014/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7040",
+        "/subscriptions/00000000-0000-0007-0000-000000000015/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7041",
+        "/subscriptions/00000000-0000-0007-0000-00000000001b/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7053",
+        "/subscriptions/00000000-0000-0007-0000-000000000020/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7062"
       ],
-      "count": 10,
-      "distinct": 10,
+      "count": 11,
+      "distinct": 11,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -3519,19 +3558,20 @@
         "Re-scan and confirm AZ-STG-20 passes."
       ],
       "affected": [
-        "/subscriptions/00000000-0000-0007-0000-000000000002/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st703",
-        "/subscriptions/00000000-0000-0007-0000-000000000005/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st708",
-        "/subscriptions/00000000-0000-0007-0000-000000000009/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7017",
-        "/subscriptions/00000000-0000-0007-0000-00000000000a/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7019",
-        "/subscriptions/00000000-0000-0007-0000-00000000000e/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7030",
-        "/subscriptions/00000000-0000-0007-0000-00000000000f/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7031",
-        "/subscriptions/00000000-0000-0007-0000-000000000012/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7039",
-        "/subscriptions/00000000-0000-0007-0000-00000000001a/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7057",
-        "/subscriptions/00000000-0000-0007-0000-000000000023/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7079",
-        "/subscriptions/00000000-0000-0007-0000-000000000024/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7080"
+        "/subscriptions/00000000-0000-0007-0000-000000000004/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st708",
+        "/subscriptions/00000000-0000-0007-0000-000000000006/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7011",
+        "/subscriptions/00000000-0000-0007-0000-000000000007/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7013",
+        "/subscriptions/00000000-0000-0007-0000-000000000008/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7014",
+        "/subscriptions/00000000-0000-0007-0000-00000000000a/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7018",
+        "/subscriptions/00000000-0000-0007-0000-00000000000b/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7019",
+        "/subscriptions/00000000-0000-0007-0000-00000000000e/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7026",
+        "/subscriptions/00000000-0000-0007-0000-000000000014/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7040",
+        "/subscriptions/00000000-0000-0007-0000-000000000015/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7041",
+        "/subscriptions/00000000-0000-0007-0000-00000000001b/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7053",
+        "/subscriptions/00000000-0000-0007-0000-000000000020/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7062"
       ],
-      "count": 10,
-      "distinct": 10,
+      "count": 11,
+      "distinct": 11,
       "provider": "azure",
       "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
     },
@@ -3555,11 +3595,11 @@
         "Re-scan and confirm AZ-STG-21 passes."
       ],
       "affected": [
-        "/subscriptions/00000000-0000-0007-0000-000000000005/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st708",
-        "/subscriptions/00000000-0000-0007-0000-00000000000e/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7030",
-        "/subscriptions/00000000-0000-0007-0000-000000000012/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7039",
-        "/subscriptions/00000000-0000-0007-0000-000000000023/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7079",
-        "/subscriptions/00000000-0000-0007-0000-000000000024/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7080"
+        "/subscriptions/00000000-0000-0007-0000-000000000004/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st708",
+        "/subscriptions/00000000-0000-0007-0000-00000000000a/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7018",
+        "/subscriptions/00000000-0000-0007-0000-00000000000b/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7019",
+        "/subscriptions/00000000-0000-0007-0000-000000000014/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7040",
+        "/subscriptions/00000000-0000-0007-0000-00000000001b/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/st7053"
       ],
       "count": 5,
       "distinct": 5,

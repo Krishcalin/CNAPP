@@ -11,10 +11,17 @@ federated credential trusts it — so a path can run from a foothold pod, throug
 account, to the managed identity, to Owner of a subscription.
 
 THE EDGE IS AUTHORITATIVE FROM THE CLOUD SIDE (decision #6). It is drawn only when a managed
-identity carries a federated credential whose issuer equals the cluster's OpenID issuer and
-whose subject equals ``system:serviceaccount:<namespace>:<name>`` — the service account's
-own subject. The pod's annotation is never the evidence; a service account whose cluster
-issuer was not read matches nothing, so a gap yields no edge rather than a wrong one.
+identity carries a federated credential whose subject equals
+``system:serviceaccount:<namespace>:<name>`` — the service account's own subject — and whose
+issuer equals the cluster's OpenID issuer. The pod's annotation is never the evidence.
+
+AN UNREAD ISSUER IS A CONDITION, NOT A NO. Hardening guides remove the binding that lets a
+token read the discovery document, so a cluster's issuer is often not read. The cloud still
+states the trust for this exact subject; only whether this cluster is the issuer it names is
+unknown. So a service account whose cluster issuer was not established is joined to a
+credential naming its exact subject by a CONDITIONED edge, saying why — unless the issuer
+that credential names is one another connected cluster is known to hold (review 2026-11-09,
+R-26). A read issuer that differs draws nothing, as before.
 
 This is the deliberately small join the full stitcher (Phase 2) grows from: it crosses
 scopes, never workspaces, and the hub replaces it with the estate path job later. The
@@ -38,9 +45,11 @@ class WorkloadIdentityEdge:
     """One stitched pod-to-cloud trust, for the evidence and the report."""
     service_account: str      # the KubeServiceAccount node
     managed_identity: str     # the AzureManagedIdentity node
-    issuer: str
+    issuer: str               # the cluster's issuer, or the credential's when it was not read
     subject: str
     fic_name: str
+    conditioned: bool = False
+    condition: str = ""
 
 
 def union_scope_graphs(graphs: Mapping[str, dict]) -> SecurityGraph:
@@ -54,6 +63,10 @@ def union_scope_graphs(graphs: Mapping[str, dict]) -> SecurityGraph:
     return g
 
 
+def _low(value) -> str:
+    return str(value or "").strip().lower()
+
+
 def _wi_trusts(g: SecurityGraph) -> List:
     out = []
     for n in g.nodes("AzureManagedIdentity"):
@@ -65,7 +78,9 @@ def _wi_trusts(g: SecurityGraph) -> List:
 def stitch_workload_identity(g: SecurityGraph) -> List[WorkloadIdentityEdge]:
     """Add a ``CAN_ASSUME`` edge from each Kubernetes ServiceAccount to the Azure managed
     identity whose federated credential trusts it, and return the edges as evidence. A
-    matched trust is exact and cloud-authoritative, so the edge is unconditioned.
+    trust matched on the cluster's read issuer and the exact subject is cloud-authoritative,
+    so the edge is unconditioned; one matched on the exact subject while the cluster's
+    issuer was not established is CONDITIONED, and says why.
 
     THE POD MUST HOLD A TOKEN THE TRUST ACCEPTS. A credential names the audiences it
     accepts; a pod's default token carries the API server's audience, which it does not.
@@ -75,23 +90,41 @@ def stitch_workload_identity(g: SecurityGraph) -> List[WorkloadIdentityEdge]:
     trusts = _wi_trusts(g)
     if not trusts:
         return []
+    # The issuers a connected cluster is known to hold. A credential naming one of them
+    # trusts THAT cluster, so a cluster whose own issuer was not read is not its match.
+    claimed = {_low((n.get("props") or {}).get("issuer"))
+               for n in g.nodes("KubeAdminCapability")} - {""}
     edges: List[WorkloadIdentityEdge] = []
     accepted: Dict[str, set] = {}
     for sa in g.nodes("KubeServiceAccount"):
         props = sa.get("props") or {}
         issuer, subject = props.get("cluster_issuer"), props.get("wi_subject")
-        if not issuer or not subject:
+        if not subject:
             continue
         for mi_id, t in trusts:
-            if (str(t.get("issuer", "")).strip().lower() == str(issuer).strip().lower()
-                    and t.get("subject") == subject):
-                g.add_edge(sa["id"], mi_id, "CAN_ASSUME", conditioned=False,
-                           basis="azure-workload-identity", fic_name=t.get("fic_name"))
-                accepted.setdefault(sa["id"], set()).update(
-                    t.get("audiences") or azure_federation.TOKEN_EXCHANGE_AUDIENCES)
-                edges.append(WorkloadIdentityEdge(
-                    service_account=sa["id"], managed_identity=mi_id, issuer=str(issuer),
-                    subject=subject, fic_name=str(t.get("fic_name") or "")))
+            if t.get("subject") != subject:
+                continue
+            condition = ""
+            if issuer:
+                if _low(t.get("issuer")) != _low(issuer):
+                    continue
+            elif _low(t.get("issuer")) in claimed:
+                continue
+            else:
+                condition = (f"the cluster's OpenID issuer "
+                             f"{props.get('issuer_reason') or 'was not read'}, so whether "
+                             f"{t.get('issuer')}, which this credential trusts, is this "
+                             f"cluster's issuer is not established")
+            extra = {"condition": condition} if condition else {}
+            g.add_edge(sa["id"], mi_id, "CAN_ASSUME", conditioned=bool(condition),
+                       basis="azure-workload-identity", fic_name=t.get("fic_name"), **extra)
+            accepted.setdefault(sa["id"], set()).update(
+                t.get("audiences") or azure_federation.TOKEN_EXCHANGE_AUDIENCES)
+            edges.append(WorkloadIdentityEdge(
+                service_account=sa["id"], managed_identity=mi_id,
+                issuer=str(issuer or t.get("issuer") or ""), subject=subject,
+                fic_name=str(t.get("fic_name") or ""), conditioned=bool(condition),
+                condition=condition))
     for e in list(g.edges("HAS_ROLE")):
         auds = accepted.get(e["dst"])
         if auds and not set(e["props"].get("exchange_audiences") or ()) & auds:

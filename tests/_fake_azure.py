@@ -229,37 +229,70 @@ LB_T = "Microsoft.Network/loadBalancers"
 AGW_T = "Microsoft.Network/applicationGateways"
 
 
-def lb_id(lb, child, name):
-    return f"{rid(LB_T, lb)}/{child}/{name}"
+def lb_id(lb, child, name, sub=SUB, rg="rg-app"):
+    return f"{rid(LB_T, lb, sub=sub, rg=rg)}/{child}/{name}"
+
+
+PREFIX_T = "Microsoft.Network/publicIPPrefixes"
+
+
+def _frontend_props(fe, sub=SUB, rg="rg-app"):
+    """``fe`` is a public IP name, None for a private frontend, ``("prefix", name)`` for a
+    frontend that takes its address from a public IP prefix (ARM's ``publicIPPrefix``,
+    with ``publicIPAddress`` absent), or ``("unreported",)`` for one whose record states
+    no address of either kind."""
+    if fe is None:
+        return {"privateIPAddress": "10.0.9.9"}
+    if isinstance(fe, tuple) and fe[0] == "prefix":
+        return {"publicIPPrefix": {"id": rid(PREFIX_T, fe[1], sub=sub, rg=rg)}}
+    if isinstance(fe, tuple) and fe[0] == "unreported":
+        return {}
+    return {"publicIPAddress": {"id": rid(PIP_T, fe, sub=sub, rg=rg)}}
 
 
 def load_balancer(name, *, sku="Standard", frontends=None, pools=("pool",), rules=(),
-                  nats=()):
-    """``frontends``: frontend name -> public IP name (None for a private frontend).
+                  nats=(), pool_nats=(), sub=SUB, rg="rg-app"):
+    """``frontends``: frontend name -> public IP name (None for a private frontend; see
+    ``_frontend_props`` for a public IP prefix and an unreported frontend).
     ``rules``: (frontend, pool, protocol, frontend port, backend port).
-    ``nats``: (name, frontend, protocol, frontend port, backend port)."""
+    ``nats``: (name, frontend, protocol, frontend port, backend port), each bound to one ip
+    configuration (the ip configuration names the rule).
+    ``pool_nats``: (name, frontend, pool, protocol, first frontend port, last frontend
+    port, backend port): an inbound NAT rule bound to a backend POOL, the shape API
+    2021-08-01 added and the portal now creates (``backendAddressPool`` with
+    ``frontendPortRangeStart``/``End``; the ip configurations name only the pool)."""
     frontends = frontends if frontends is not None else {"fe": "pip-lb"}
+
+    def child(kind, n):
+        return {"id": lb_id(name, kind, n, sub=sub, rg=rg)}
+
     props = {
         "frontendIPConfigurations": [
-            {"id": lb_id(name, "frontendIPConfigurations", fe), "name": fe,
-             "properties": ({"publicIPAddress": {"id": rid(PIP_T, pip)}} if pip
-                            else {"privateIPAddress": "10.0.9.9"})}
+            {**child("frontendIPConfigurations", fe), "name": fe,
+             "properties": _frontend_props(pip, sub=sub, rg=rg)}
             for fe, pip in frontends.items()],
-        "backendAddressPools": [{"id": lb_id(name, "backendAddressPools", p), "name": p}
+        "backendAddressPools": [{**child("backendAddressPools", p), "name": p}
                                 for p in pools],
         "loadBalancingRules": [
-            {"id": lb_id(name, "loadBalancingRules", f"r{i}"), "name": f"r{i}", "properties": {
-                "frontendIPConfiguration": {"id": lb_id(name, "frontendIPConfigurations", fe)},
-                "backendAddressPool": {"id": lb_id(name, "backendAddressPools", pool)},
+            {**child("loadBalancingRules", f"r{i}"), "name": f"r{i}", "properties": {
+                "frontendIPConfiguration": child("frontendIPConfigurations", fe),
+                "backendAddressPool": child("backendAddressPools", pool),
                 "protocol": proto, "frontendPort": fport, "backendPort": bport}}
             for i, (fe, pool, proto, fport, bport) in enumerate(rules)],
         "inboundNatRules": [
-            {"id": lb_id(name, "inboundNatRules", n), "name": n, "properties": {
-                "frontendIPConfiguration": {"id": lb_id(name, "frontendIPConfigurations", fe)},
+            {**child("inboundNatRules", n), "name": n, "properties": {
+                "frontendIPConfiguration": child("frontendIPConfigurations", fe),
                 "protocol": proto, "frontendPort": fport, "backendPort": bport}}
-            for n, fe, proto, fport, bport in nats],
+            for n, fe, proto, fport, bport in nats] + [
+            {**child("inboundNatRules", n), "name": n, "properties": {
+                "frontendIPConfiguration": child("frontendIPConfigurations", fe),
+                "backendAddressPool": child("backendAddressPools", pool),
+                "protocol": proto, "frontendPortRangeStart": first,
+                "frontendPortRangeEnd": last, "backendPort": bport}}
+            for n, fe, pool, proto, first, last, bport in pool_nats],
     }
-    return _row(LB_T, name, sku={"name": sku} if sku else {}, properties=props)
+    return _row(LB_T, name, sub=sub, rg=rg, sku={"name": sku} if sku else {},
+                properties=props)
 
 
 def agw_id(agw, child, name):

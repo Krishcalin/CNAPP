@@ -1859,7 +1859,10 @@ class PlatformService:
             res = cnapp_join.analyze(part)
             edges += [{"service_account": e.service_account,
                        "managed_identity": e.managed_identity, "issuer": e.issuer,
-                       "subject": e.subject, "fic_name": e.fic_name} for e in res.wi_edges]
+                       "subject": e.subject, "fic_name": e.fic_name,
+                       "conditioned": e.conditioned,
+                       **({"condition": e.condition} if e.condition else {})}
+                      for e in res.wi_edges]
             paths += res.paths
             complete = complete and res.coverage["complete"]
             truncated += res.coverage["truncated"]

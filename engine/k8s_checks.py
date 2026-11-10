@@ -143,13 +143,16 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
          ("Replace each '*' with the API groups, resources and verbs the role's users need.",
           "Bind the narrowed role and remove the wildcard one.",
           "Re-scan and confirm the role no longer appears.")),
-    _grant("K8S-RBAC-05", "5.1.4", "create pods",
+    _grant("K8S-RBAC-05", "5.1.4", "create pods, directly or through a workload controller",
            "run any image, with any service account in the namespace, and mount its "
            "token", "MEDIUM",
            "kubectl create role deployer --verb=get,list --resource=pods -n <NS>",
            "Creating a pod is choosing what runs with which service account: a pod can "
            "mount any service account in its namespace and so act with that account's "
-           "grants. "),
+           "grants. Writing a Deployment, DaemonSet, StatefulSet, ReplicaSet, Job, CronJob "
+           "or ReplicationController is the same choice, since the controller creates the "
+           "pod from its template, and updating a running pod swaps the image that runs "
+           "with its account. "),
     _grant("K8S-RBAC-06", "5.1.8", "bind, escalate or impersonate",
            "grant themselves any role, or act as any user, group or service account",
            "HIGH",
@@ -389,12 +392,16 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
          "kubectl get clusterrolebindings,rolebindings -A -o wide",
          "A subject outside the Kubernetes system components holds an escalation "
          "primitive — binding or escalating roles, impersonating identities, creating "
-         "pods, running commands in pods, injecting ephemeral containers, reading "
-         "Secrets, minting service-account tokens, reaching the kubelet API, approving "
-         "certificate requests, writing admission webhooks, or creating host-mounting "
+         "pods or writing the workload controllers that create them, replacing a running "
+         "pod's image, running commands in pods, injecting ephemeral containers, reading "
+         "or rewriting Secrets, creating service-account token Secrets, minting "
+         "service-account tokens, reaching the kubelet API, approving certificate "
+         "requests, writing admission webhooks, or creating host-mounting "
          "PersistentVolumes. Each is a documented route from a narrow grant to full "
          "control of the cluster, so the subject is effectively cluster-admin whether or "
-         "not any binding says so, and a token stolen from it is too.",
+         "not any binding says so, and a token stolen from it is too. A group that is a "
+         "population (every service account, a namespace's, every node) is such a "
+         "subject, and every member holds what it holds.",
          "Whoever holds the subject's credentials can become cluster-admin.",
          _PRIVILEGE_STEPS),
     _def("K8S-KIEM-02", "K8S-KIEM", "HIGH", None, _LEAST,
@@ -599,23 +606,32 @@ def _rbac_wildcard(ctx: _Ctx) -> List[Row]:
 
 def _granted(verbs: Set[str], targets: Tuple[Tuple[str, str], ...], what: str):
     """A check that some non-system subject holds ``verbs`` on any of ``targets``."""
+    return _granted_any(((verbs, targets, what),), what)
+
+
+def _granted_any(specs, what: str):
+    """A check that some non-system subject holds any of several grants, each
+    ``(verbs, targets, label)``: one row per subject and binding, naming every grant it
+    holds through that binding."""
     def check(ctx: _Ctx) -> List[Row]:
         crs, crbs, roles, rbs = ctx.rbac()
         admins = _cluster_admins(ctx)
-        seen, rows = set(), []
-        for group, resource in targets:
-            for g in C.subjects_granted(crs, _operator_bindings(crbs), roles,
-                                        _operator_bindings(rbs), verbs, group, resource):
-                s = g["subject"]
-                if C.is_system_subject(s) or C._subject_key(s) in admins:
-                    continue                # admins are K8S-RBAC-02's; components are not findings
-                key = (C._subject_key(s), g["binding"], g["scope"])
-                if key in seen:
-                    continue
-                seen.add(key)
-                rows.append(("FAIL", _binding_id(ctx, g),
-                             f"{C.subject_label(s)} can {what} through {g['binding']} "
-                             f"({g['role']}, {g['scope']})"))
+        found: Dict[tuple, Tuple[dict, List[str]]] = {}
+        for verbs, targets, label in specs:
+            for group, resource in targets:
+                for g in C.subjects_granted(crs, _operator_bindings(crbs), roles,
+                                            _operator_bindings(rbs), verbs, group, resource):
+                    s = g["subject"]
+                    if C.is_system_subject(s) or C._subject_key(s) in admins:
+                        continue            # admins are K8S-RBAC-02's; components are not findings
+                    key = (C._subject_key(s), g["binding"], g["scope"])
+                    labels = found.setdefault(key, (g, []))[1]
+                    if label not in labels:
+                        labels.append(label)
+        rows = [("FAIL", _binding_id(ctx, g),
+                 f"{C.subject_label(g['subject'])} can {' and '.join(labels)} through "
+                 f"{g['binding']} ({g['role']}, {g['scope']})")
+                for g, labels in found.values()]
         return rows or [("PASS", ctx.cluster_id, f"No operator-granted subject can {what}")]
     return check
 
@@ -754,7 +770,14 @@ CHECKS: Dict[str, Callable[[_Ctx], List[Row]]] = {
     "K8S-RBAC-02": _rbac_admin,
     "K8S-RBAC-03": _granted({"get", "list", "watch"}, (("", "secrets"),), "read Secrets"),
     "K8S-RBAC-04": _rbac_wildcard,
-    "K8S-RBAC-05": _granted({"create"}, (("", "pods"),), "create pods"),
+    # Review 2026-11-09, R-20: a workload controller creates the pod its writer chose, and
+    # an update swaps a running pod's image; both are "create pods" by another name.
+    "K8S-RBAC-05": _granted_any(
+        (({"create"}, (("", "pods"),), "create pods"),
+         ({"create", "update", "patch"}, k8s_kiem.WORKLOAD_CONTROLLERS,
+          "create or change workload controllers"),
+         ({"update", "patch"}, (("", "pods"),), "change running pods")),
+        "create pods, directly or through a workload controller"),
     "K8S-RBAC-06": _privesc,
     "K8S-RBAC-07": _granted({"create"}, (("", "persistentvolumes"),),
                             "create PersistentVolumes"),
@@ -797,18 +820,27 @@ CHECKS: Dict[str, Callable[[_Ctx], List[Row]]] = {
 }
 
 
-def evaluate(col: Collection, cluster: ClusterInfo, *,
-             issuer: Optional[str] = None) -> K8sScan:
+def evaluate(col: Collection, cluster: ClusterInfo, *, issuer=None) -> K8sScan:
     """Every check over ``col``. A check whose reads did not all complete is NOT
     EVALUATED, and the coverage ledger names the refused grant where there was one.
-    ``issuer`` is the cluster's OpenID issuer (``k8s_source.oidc_issuer``), carried onto
-    the KIEM graph so the workload-identity join can match it."""
-    from engine.k8s_source import cluster_scope_uid
+    ``issuer`` is the cluster's OpenID issuer (``k8s_source.read_issuer``, or the issuer
+    string), carried onto the KIEM graph so the workload-identity join can match it. An
+    issuer read that was refused, throttled or failed is a gap on the ledger: the join
+    can then only condition the paths it draws (review 2026-11-09, R-26)."""
+    from engine.k8s_source import ISSUER_PATH, as_issuer, cluster_scope_uid
     ctx = _Ctx(col, cluster)
-    ctx.kiem = k8s_kiem.analyze(col, cluster, issuer)
+    iss = as_issuer(issuer)
+    ctx.kiem = k8s_kiem.analyze(col, cluster, iss)
     cov = aws_perm_ledger.CoverageManifest(
         enumerated=sorted(col.items),
         not_enumerable={n: col.denied.get(n, why) for n, why in sorted(col.not_evaluated.items())})
+    if iss is not None and iss.unread:
+        if iss.denied:
+            cov.note_denied("K8S-WI-01", iss.denied, scope="the cluster's OpenID issuer")
+        else:
+            cov.not_evaluated["K8S-WI-01"] = (
+                f"GET {ISSUER_PATH} {iss.reason}: the cluster's OpenID issuer, which the "
+                f"workload-identity join matches a cloud trust on, NOT established")
     results: List[K8sResult] = []
     for cid, check in CHECKS.items():
         gaps = [n for n in READS[cid] if col.get(n) is None]

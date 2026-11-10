@@ -9,7 +9,8 @@ cross-cloud path it completes (Azure toxic path #5, the workload-identity varian
 What they pin:
   * the edge is drawn ONLY when the cloud-side federated credential matches the service
     account's own issuer and subject — the pod's annotation is never the evidence;
-  * a mismatched issuer, a mismatched subject, or an unread issuer draws nothing;
+  * a mismatched issuer or a mismatched subject draws nothing, and an unread issuer
+    draws the exact subject's edge CONDITIONED;
   * single-scope paths are not returned (each scope's own screen has them);
   * the union is deterministic and leaves the stored graphs unmodified.
 """
@@ -87,13 +88,24 @@ def test_the_cross_cloud_path_runs_from_the_pod_to_the_subscriptions_owner():
 
 @pytest.mark.parametrize("cluster_kwargs", [
     {"issuer": "https://oidc.other.invalid/cluster"},   # another cluster's issuer
-    {"issuer": None},                                   # the issuer could not be read
     {"sa_name": "other"},                               # a different service account
 ])
 def test_a_trust_that_does_not_match_draws_nothing(cluster_kwargs):
     res = J.analyze({CLUSTER_SCOPE: _cluster_graph(**cluster_kwargs),
                      A.SCOPE: _azure_graph()})
     assert res.wi_edges == [] and res.paths == []
+
+
+def test_an_unread_issuer_joins_the_exact_subject_as_a_conditioned_edge():
+    """This was a parameter of the test above ("the issuer could not be read" -> nothing),
+    which pinned the false-clean review 2026-11-09 reported as R-26: the cloud states the
+    trust for this exact subject, and only whether this cluster is the issuer it names is
+    unknown. So the edge is drawn, conditioned, and says why."""
+    res = J.analyze({CLUSTER_SCOPE: _cluster_graph(issuer=None), A.SCOPE: _azure_graph()})
+    (edge,) = res.wi_edges
+    assert edge.conditioned and "issuer" in edge.condition
+    (path,) = res.paths
+    assert path.conditioned
 
 
 def test_an_annotation_is_never_the_evidence():
