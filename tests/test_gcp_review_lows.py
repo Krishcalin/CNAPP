@@ -210,12 +210,20 @@ def test_r74_the_exposed_estate_passes_the_enforced_project_and_fails_the_other(
 
 
 # ── R-75: a cut-short path enumeration is a caveat on the scan ──────────────────────────
+# The graph now ranks its paths one connected component at a time
+# (cnapp_estate.enumerate_estate) and states the cut with cnapp_estate.ranked_caveat
+# (review follow-up P0.10); the caveat's full wording is pinned in
+# tests/test_review_followups.py. What R-75 pins stays here: a cut-short scan says so.
 def test_r75_the_caveat_names_what_cut_the_enumeration_short():
-    assert GG.path_caveat({"step_budget_exhausted": False, "path_budget_exhausted": False,
-                           "pair_cap_hit": False, "capped_pairs": 0}) is None
-    assert "step budget" in GG.path_caveat({"step_budget_exhausted": True})
-    assert "path budget" in GG.path_caveat({"path_budget_exhausted": True})
-    msg = GG.path_caveat({"pair_cap_hit": True, "capped_pairs": 3})
+    from engine import cnapp_estate as E
+
+    def ran(*truncations, capped=0):
+        return E.EstatePaths(paths=[], components=1, searched=1, capped_pairs=capped,
+                             truncated=[E.Truncation("c", 10, t) for t in truncations])
+    assert E.ranked_caveat([ran()], 0) is None
+    assert "step budget" in E.ranked_caveat([ran("the step budget ran out")], 0)
+    assert "path budget" in E.ranked_caveat([ran("the path budget ran out")], 0)
+    msg = E.ranked_caveat([ran("3 entry/terminal pair(s) had more than 25 routes", capped=3)], 0)
     assert "3 entry/terminal pair(s)" in msg and str(CC.PER_PAIR_CAP) in msg and "partial" in msg
 
 
@@ -224,18 +232,23 @@ def _partial(scan):
 
 
 def test_r75_a_scan_whose_enumeration_was_cut_short_says_so(monkeypatch):
-    seen = {}
+    seen = []
     real = CC.enumerate_paths
 
     def spy(*a, **kw):
         out = real(*a, **kw)
-        seen.update(kw.get("stats") or {})
+        seen.append(dict(kw.get("stats") or {}))
         return out
     monkeypatch.setattr(CC, "enumerate_paths", spy)
     scan = C.evaluate(_exposed_snapshot())
-    assert scan.attack_paths and "pair_cap_hit" in seen, "the graph must ask for the stats"
+    assert scan.attack_paths and seen and all("pair_cap_hit" in s for s in seen), \
+        "the graph must ask for the stats"
     # the exposed estate has entry/terminal pairs with more routes than the cap keeps
-    assert seen["pair_cap_hit"] and _partial(scan) == [GG.path_caveat(seen)]
+    capped = sum(s["capped_pairs"] for s in seen)
+    assert capped and len(_partial(scan)) == 1, scan.caveats
+    msg = _partial(scan)[0]
+    assert f"{capped} entry/terminal pair(s) had more than {CC.PER_PAIR_CAP} routes" in msg
+    assert "GCP-PATH rows are decided by reachability" in msg
     rows = sorted((r.check_id, r.resource, r.status) for r in scan.results if r.check_id.startswith("GCP-PATH-"))
     monkeypatch.setattr(CC, "STEP_BUDGET", 1)
     cut = C.evaluate(_exposed_snapshot())

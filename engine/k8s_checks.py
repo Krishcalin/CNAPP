@@ -475,6 +475,9 @@ class K8sScan:
     _perm_ledger: Optional[object] = None
     attack_paths: Tuple = ()
     choke_points: Tuple = ()
+    #: what the scan says it could not cover (the identity graph's ranked paths, when
+    #: their search was cut short); the hub stores it with the scan
+    caveats: Tuple[str, ...] = ()
 
     def _build_finding_catalog(self) -> List[dict]:
         seen: Dict[str, dict] = {}
@@ -869,4 +872,4 @@ def evaluate(col: Collection, cluster: ClusterInfo, *, issuer=None) -> K8sScan:
     return K8sScan(account=cluster_scope_uid(cluster.uid), region=cluster.distro,
                    results=results, _coverage=cov, cluster=cluster, collection=col,
                    graph=ctx.kiem.graph, attack_paths=tuple(ctx.kiem.paths),
-                   choke_points=tuple(ctx.kiem.chokes))
+                   choke_points=tuple(ctx.kiem.chokes), caveats=tuple(ctx.kiem.caveats))

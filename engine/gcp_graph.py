@@ -78,6 +78,7 @@ from engine import aws_checkdef as D
 from engine import aws_deepplane
 from engine import cnapp_access as A
 from engine import cnapp_correlate as C
+from engine import cnapp_estate
 from engine import cnapp_exposure as X
 from engine import gcp_common as G
 from engine import gcp_checks_governance as GOV
@@ -1788,23 +1789,6 @@ class Analysis:
     caveats: List[str] = field(default_factory=list)
 
 
-def path_caveat(stats: Mapping) -> Optional[str]:
-    """The caveat a cut-short path enumeration owes the scan (R-75), or None when it ran to
-    completion. The path checks above are decided by reachability and are whole either
-    way; it is the RANKED list and the choke points drawn from it that are partial."""
-    reasons = [f"the {budget} budget ran out" for budget in ("step", "path")
-               if stats.get(f"{budget}_budget_exhausted")]
-    if stats.get("pair_cap_hit"):
-        reasons.append(f"{stats.get('capped_pairs', 0)} entry/terminal pair(s) had more than "
-                       f"{C.PER_PAIR_CAP} routes and only the highest-ranked were kept")
-    if not reasons:
-        return None
-    return ("The ranked attack paths and the choke points are partial: "
-            + "; ".join(reasons) + ". More paths exist than are listed, and a choke point's "
-            "count covers only the paths listed; the GCP-PATH rows are decided by reachability "
-            "and are not affected.")
-
-
 def _uncond(e) -> bool:
     return not (e.get("props") or {}).get("conditioned")
 
@@ -2118,13 +2102,17 @@ def analyze(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
                 sub.append(("PASS", "GCP-PATH-08", rec.id, "no public member holds a role on this node"))
         rows += fix(sub or [("INFO", "GCP-PATH-08", "", "No IAM policies on the hierarchy in scope")])
 
-    # the ranked paths and the choke points
+    # the ranked paths and the choke points: one connected component at a time, so one
+    # project's clique of owner accounts cannot spend the budget the rest of the estate
+    # needs, and what the list could not cover is a caveat (R-75)
     sources = {INTERNET} | set(b.wif_entries)
-    stats: dict = {}
-    paths = C.enumerate_paths(g, sources, admins, set(b.crowns), _uncond,
-                              aws_deepplane.is_exploitable, lambda n: False, vocab=VOCAB,
-                              stats=stats)
-    caveat = path_caveat(stats)
+    res = cnapp_estate.enumerate_estate(g, sources, admins, set(b.crowns), _uncond,
+                                        aws_deepplane.is_exploitable, lambda n: False,
+                                        vocab=VOCAB)
+    paths = res.paths[:C.TOP_N]
+    caveat = cnapp_estate.ranked_caveat(
+        [res], len(paths), "the GCP-PATH rows are decided by reachability and are not "
+                           "affected")
 
     def dominates(node_id, terminal):
         reach = g.reachable(INTERNET, VOCAB.path_edges, max_hops=64,

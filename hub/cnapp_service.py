@@ -853,11 +853,14 @@ class PlatformService:
 
     def scope_paths(self, scope_uid: str) -> dict:
         """Every ranked attack path and choke point of the scope's latest scan. Uncapped,
-        like ``get_paths``: the summary carries the capped ten."""
+        like ``get_paths``: the summary carries the capped ten. The scan's caveats ride
+        along when it has any: a scan whose path search was cut short says so in them
+        (``cnapp_estate.ranked_caveat``), and a list without them reads as complete."""
         p = self.results.get_latest(scope_uid)
         return {**self._scope_head(scope_uid, p),
                 "attack_paths": list((p or {}).get("attack_paths", [])),
-                "choke_points": list((p or {}).get("choke_points", []))}
+                "choke_points": list((p or {}).get("choke_points", [])),
+                **({"caveats": list(p["caveats"])} if (p or {}).get("caveats") else {})}
 
     def scope_graph(self, scope_uid: str) -> dict:
         p = self.results.get_latest(scope_uid)
@@ -3271,7 +3274,19 @@ class PlatformService:
                               if v["mapping_status"] == "resolved"),
                 "incident_count": len(incidents),
                 **capped(incidents, 20, "incidents"),
+                **self._reachability_summary(verdicts),
                 "notes": notes, "top": state.list_cdr_detections(account_id, limit=10)}
+
+    @staticmethod
+    def _reachability_summary(verdicts: Dict[str, dict]) -> dict:
+        """How many verdicts the bounded path search could not settle, from an engine
+        that says so (``reachability_complete``, gcp_cdr). Absent for an engine that
+        does not report it: a count of zero there would be a claim nobody checked."""
+        if not any("reachability_complete" in v for v in verdicts.values()):
+            return {}
+        open_ = sorted(v["id"] for v in verdicts.values()
+                       if v.get("reachability_complete") is False)
+        return {"reachability": {"complete": not open_, **capped(open_, 20, "unsettled")}}
 
     def ingest_malware(self, account_id: str, *, source: str, events) -> dict:
         """Ingest a malware-scan finding batch (GuardDuty Malware Protection / ClamAV / YARA) →
@@ -3490,7 +3505,8 @@ class PlatformService:
         with state._be.transaction():
             for v in verdicts.values():
                 state.upsert_cdr_detection(account_id, v, now)
-        return {"reevaluated": len(verdicts), "incident_count": len(incidents)}
+        return {"reevaluated": len(verdicts), "incident_count": len(incidents),
+                **self._reachability_summary(verdicts)}
 
     def _detection_finding_entries(self, account_id: str) -> List[dict]:
         """Two synthetic finding_catalog entries from the account's escalated CDR

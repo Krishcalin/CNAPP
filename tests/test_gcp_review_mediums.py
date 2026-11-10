@@ -400,7 +400,9 @@ def test_r51_an_unmapped_finding_re_maps_on_refresh_once_the_scan_lands(graph_di
     assert row["mapping_status"] == "unmapped" and row["node_key"] == BASTION
     results.put(F.ORG_SCOPE, {"account": F.ORG_SCOPE, "graph_full": graph_dict, "attack_paths": [],
                               "finding_catalog": [], "results": []})
-    assert svc.refresh_detection_escalation(F.ORG_SCOPE) == {"reevaluated": 1, "incident_count": 1}
+    refreshed = svc.refresh_detection_escalation(F.ORG_SCOPE)
+    assert {k: refreshed[k] for k in ("reevaluated", "incident_count")} == {
+        "reevaluated": 1, "incident_count": 1}
     row = svc.list_detections(F.ORG_SCOPE)[0]
     assert row["mapping_status"] == "resolved" and row["node_id"] == BASTION and row["incident"]
 

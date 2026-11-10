@@ -18,7 +18,10 @@ Nothing here calls Google; no SDK is imported.
   vocabulary over every admin terminal in the scope, and escalates a detection on an
   internet-to-admin or internet-to-classified-data path, or directly on a classified
   store, to an incident. With no ``internet`` node (no scan yet) reachability collapses
-  honestly and detections rank by their own band.
+  honestly and detections rank by their own band. The search is bounded per connected
+  component (``cnapp_estate.paths_through``); a reachable node it could not settle is
+  ``reachability_complete: False`` with the reason, and escalated rather than read as
+  off-path.
 
 The verdict rows are shaped as ``aws_cdr.compute_detection_verdicts`` shapes them, so the
 hub's detection store, the incident routes and the console read them unchanged.
@@ -28,11 +31,10 @@ from __future__ import annotations
 import base64
 import binascii
 import json
-from collections import defaultdict
 from typing import Dict, List, Mapping, Optional, Tuple
 
 from engine import aws_cdr, aws_correlate, aws_deepplane, cnapp_correlate as C, cnapp_signals
-from engine import gcp_graph
+from engine import cnapp_estate, gcp_graph
 from engine.aws_graph import SecurityGraph
 
 Detection = cnapp_signals.Detection
@@ -156,25 +158,28 @@ def compute_verdicts(graph_dict: Optional[dict], detections: List[Detection]
     admins = {n["id"] for n in g.nodes("AdminCapability")}
     crowns = set(C.crown_nodes(g))
     threatened = {e["dst"] for e in g.edges("THREAT_ON")}
-    paths: List = []
+    through = cnapp_estate.Through()
     reach_internet: set = set()
     if g.node("internet") is not None:
-        paths = C.enumerate_paths(g, _entries(g), admins, crowns, gcp_graph._uncond,
-                                  aws_deepplane.is_exploitable, lambda nid: nid in threatened,
-                                  vocab=gcp_graph.VOCAB)
+        # Only the paths through a node a detection fired on, one component at a time
+        # (cnapp_estate.paths_through). One whole-graph call returned the top 200 paths,
+        # and kept 25 routes per (entry, admin): a detection on any other path's node
+        # read as "not on a path", and was never an incident.
+        through = cnapp_estate.paths_through(
+            g, _entries(g), admins, crowns, {node_id for _d, node_id, _k, _s in resolved},
+            gcp_graph._uncond, aws_deepplane.is_exploitable, lambda nid: nid in threatened,
+            vocab=gcp_graph.VOCAB)
         reach_internet = set(g.reachable("internet", gcp_graph.VOCAB.path_edges, max_hops=64))
-
-    node_paths: Dict[str, list] = defaultdict(list)
-    for p in paths:
-        for nid in p.nodes:
-            node_paths[nid].append(p)
 
     verdicts: Dict[str, dict] = {}
     incidents: List[dict] = []
     for det, node_id, node_kind, status in resolved:
         if det.id in verdicts:
             continue
-        ps = node_paths.get(node_id, [])
+        ps = through.paths.get(node_id, [])
+        # Unsettled matters only where a path could exist: no path from the internet
+        # passes a node the internet does not reach.
+        unsettled = through.unsettled.get(node_id) if node_id in reach_internet else None
         on_path = bool(ps)
         hits_crown = node_id in crowns
         reaches_crown = any(p.terminal_kind == "data" for p in ps)
@@ -185,7 +190,9 @@ def compute_verdicts(graph_dict: Optional[dict], detections: List[Detection]
             score, driving = max(aws_cdr._band_score(det.band), 55), None
         else:
             score, driving = aws_cdr._band_score(det.band), None
-        incident = on_path or hits_crown
+        # A reachable node the bounded search could not settle is escalated, not read as
+        # off-path: an incomplete search never de-escalates a detection.
+        incident = on_path or hits_crown or (unsettled is not None and not ps)
         v = {
             "id": det.id, "source": det.source, "type": det.type, "title": det.title,
             "node_id": node_id, "node_kind": node_kind, "node_key": det.node_key,
@@ -195,6 +202,7 @@ def compute_verdicts(graph_dict: Optional[dict], detections: List[Detection]
             "hits_crown_node": hits_crown, "reachable_from_internet": node_id in reach_internet,
             "priority_score": score, "priority_band": aws_correlate._severity(score),
             "driving_path": driving, "incident": incident,
+            "reachability_complete": unsettled is None, "reachability_note": unsettled,
             "first_seen": det.first_seen,
         }
         verdicts[det.id] = v

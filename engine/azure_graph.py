@@ -42,7 +42,7 @@ from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 from engine import aws_checkdef as D
 from engine import (aws_deepplane, azure_directory as Dir, azure_entra as E,
                     azure_federation, azure_public_data as PD, cnapp_access as A,
-                    cnapp_correlate as C, cnapp_exposure as X)
+                    cnapp_correlate as C, cnapp_estate, cnapp_exposure as X)
 from engine.aws_graph import SecurityGraph
 from engine.azure_inventory import FIC_ACTION, QUERIES, ResourceRecord, Snapshot, normalize
 
@@ -934,6 +934,8 @@ class Analysis:
     denied: Dict[str, str] = field(default_factory=dict)
     #: check -> the surface a denial cost it, when it cost only part of what it reads
     denied_scope: Dict[str, str] = field(default_factory=dict)
+    #: what the ranked paths and choke points could not cover, for the scan's caveats
+    caveats: List[str] = field(default_factory=list)
 
 
 def _identities(vm: ResourceRecord) -> List[str]:
@@ -1731,24 +1733,27 @@ def analyze(snap: Snapshot, directory: Optional[Dir.DirectorySnapshot] = None) -
     not_eval.update(wi_ne)
     denied.update(wi_denied)
     base_ok = not gapped("AZ-PATH-01")
-    admin_paths, data_paths = [], []
-    # Path #8's terminals are enumerated on their own, so they neither share the admin
-    # search's budget nor depend on the VM graph being complete.
+    # The ranked list is searched one connected component at a time
+    # (cnapp_estate.enumerate_estate), never in one call over the tenant: one call ran out
+    # of budget, or kept only the top 200, and said nothing. What it could not cover is a
+    # caveat on the scan. Path #8's terminals are enumerated on their own, so they
+    # neither share the admin search's budget nor depend on the VM graph being complete.
+    searches: List[cnapp_estate.EstatePaths] = []
     crowns = {n["id"] for n in g.nodes("AzureBlobContainer")
               if (n.get("props") or {}).get("crown_jewel")}
     if crowns:
-        data_paths = C.enumerate_paths(g, {"internet"}, set(), crowns, _uncond,
-                                       aws_deepplane.is_exploitable, lambda n: False,
-                                       vocab=VOCAB)
+        searches.append(cnapp_estate.enumerate_estate(
+            g, {"internet"}, set(), crowns, _uncond, aws_deepplane.is_exploitable,
+            lambda n: False, vocab=VOCAB))
 
     def dominates(node, terminal):
         reach = g.reachable("internet", VOCAB.path_edges, max_hops=64,
                             edge_filter=lambda e: e["src"] != node and e["dst"] != node)
         return terminal not in reach
     if base_ok:
-        admin_paths = C.enumerate_paths(g, {"internet"}, set(admins), set(), _uncond,
-                                        aws_deepplane.is_exploitable, lambda n: False,
-                                        vocab=VOCAB)
+        searches.append(cnapp_estate.enumerate_estate(
+            g, {"internet"}, set(admins), set(), _uncond, aws_deepplane.is_exploitable,
+            lambda n: False, vocab=VOCAB))
         reach_u = g.reachable("internet", VOCAB.path_edges, max_hops=64, edge_filter=_uncond)
         reach_a = g.reachable("internet", VOCAB.path_edges, max_hops=64)
         # What a VM whose exposure could not be determined WOULD reach: a path through it
@@ -1816,7 +1821,11 @@ def analyze(snap: Snapshot, directory: Optional[Dir.DirectorySnapshot] = None) -
         gapped("AZ-PATH-02"); gapped("AZ-PATH-04"); gapped("AZ-PATH-07")
         if directory is not None:
             gapped("AZ-PATH-03"); gapped("AZ-PATH-06")
-    paths = C.rank(admin_paths + data_paths)[:C.TOP_N]
+    paths = cnapp_estate.total_order(p for s in searches for p in s.paths)[:C.TOP_N]
     chokes = C.choke_points(paths, kind_of, vocab=VOCAB, dominates=dominates)
+    caveat = cnapp_estate.ranked_caveat(
+        searches, len(paths), "the AZ-PATH rows are decided by reachability and are not "
+                              "affected")
     return Analysis(g, paths, chokes, rows=rows + wi_rows, not_evaluated=not_eval,
-                    denied=denied, denied_scope=denied_scope)
+                    denied=denied, denied_scope=denied_scope,
+                    caveats=[caveat] if caveat else [])

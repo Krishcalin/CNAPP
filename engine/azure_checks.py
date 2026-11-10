@@ -538,6 +538,10 @@ def evaluate(snap: Snapshot, *, environment: str = "public",
             status, message = check(rec)
             results.append(_result(status, cid, rec.id, f"{message} | {rec.name}"))
     paths = azure_graph.analyze(snap, directory)
+    # What the ranked attack paths could not cover travels with the scan, as GCP's does.
+    for note in paths.caveats:
+        if note not in snap.caveats:
+            snap.caveats.append(note)
     for cid, why in paths.not_evaluated.items():
         if cid in paths.denied:
             cov.note_denied(cid, paths.denied[cid], scope=paths.denied_scope.get(cid))

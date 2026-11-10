@@ -36,6 +36,26 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
   need the region the rows do not carry, so a read denied in us-east-1 also holds open a
   clean eu-west-1 evaluation of the same check. That conservative choice is now
   documented on `coverage_exclusions` and pinned for the CLI and hosted folds.
+- **Path searches are bounded per connected component and say what they could not
+  settle.** The GCP detection engine (`gcp_cdr.compute_verdicts`) and the Azure, GCP and
+  Kubernetes scans' ranked lists (`azure_graph`, `gcp_graph`, `k8s_kiem`) each made ONE
+  `cnapp_correlate.enumerate_paths` call over the whole graph, against the Platform
+  slice 1 rule. It kept the top 200 paths and 25 routes per (entry, admin) and ran out of
+  budget without a word: thirty detections on thirty instances reaching one project
+  admin left five off-path and never incidents, and a project whose accounts impersonate
+  each other spent the budget another project's detection needed.
+  - `cnapp_estate.paths_through` searches only the components holding a detected node,
+    each on its own budget, recording only routes through a detected node; a component
+    whose pair cap was hit is re-searched node by node (up to `REFINE_LIMIT`). A node it
+    still cannot settle is `reachability_complete: false` with a `reachability_note`, and
+    a reachable one is escalated rather than read as off-path. The hub's ingest and
+    refresh responses carry a `reachability` summary.
+  - The scans rank with `cnapp_estate.enumerate_estate`, list the top 200, and state a
+    cut-short search or a capped list with `cnapp_estate.ranked_caveat`, carried as a scan
+    caveat (Azure and Kubernetes gained `caveats`, as GCP had since R-75) and served by
+    `GET /scopes/{uid}/paths`. The path checks are decided by reachability and unchanged.
+  - A ratchet in `tests/test_review_followups.py` fails any engine, hub or provider module
+    that calls `cnapp_correlate.enumerate_paths` outside `cnapp_estate`.
 
 ## [Unreleased]
 

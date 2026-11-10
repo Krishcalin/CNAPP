@@ -16,19 +16,35 @@ test that fails on the code before its fix.
   region the scanner started in, so a later single-region scan of that region resolved
   findings in regions it never looked at; and a sweep whose region list could not be
   read ran in one region but still claimed the whole sweep's partition.
+* Unbounded path searches: the GCP detection engine, and the Azure, GCP and Kubernetes
+  scans' ranked lists, each made ONE ``enumerate_paths`` call over the whole graph. It
+  kept the top 200 paths and 25 routes per (entry, admin), and ran out of budget, without
+  a word: a detection on any other path's node was never an incident, and a scan's list
+  read as complete. They now search through ``engine/cnapp_estate`` and say what the
+  search could not settle.
 """
 import json
 import os
+import re
 import sys
 from types import SimpleNamespace
 
 import pytest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, ROOT)
+sys.path.insert(0, HERE)
 
 from engine import aws_live_scanner as als                               # noqa: E402
 from engine import aws_perm_ledger                                       # noqa: E402
 from engine import aws_sidescan as ss                                    # noqa: E402
+from engine import cnapp_correlate as CC                                 # noqa: E402
+from engine import cnapp_estate as EST                                   # noqa: E402
+from engine import cnapp_signals                                         # noqa: E402
+from engine import gcp_cdr                                               # noqa: E402
+from engine import gcp_graph as GG                                       # noqa: E402
+from engine.aws_graph import SecurityGraph                               # noqa: E402
 from hub import cnapp_service                                            # noqa: E402
 from hub import cnapp_validate                                           # noqa: E402
 from store import aws_state                                              # noqa: E402
@@ -305,3 +321,240 @@ def test_a_scanner_whose_region_list_is_refused_says_so():
     assert als.lifecycle_region(sc) == aws_state.ALL_REGIONS
     sc.all_regions_scan = False
     assert als.lifecycle_region(sc) == "us-east-1"
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Bounded, honest path searches: the GCP detection engine
+# ═══════════════════════════════════════════════════════════════════════════════
+def _vm(project, i):
+    return f"//compute.googleapis.com/projects/{project}/zones/z/instances/vm-{i:02d}"
+
+
+def _project(g, project, n, *, clique=False):
+    """``n`` internet-exposed instances in ``project``, each with its own service account
+    that can escalate to the project's admin; with ``clique``, every account can also
+    impersonate every other (an editor's reach), the shape that burns a search budget."""
+    admin = GG.admin_node(project)
+    g.add_node(admin, "AdminCapability", scope=f"gcp.project.{project}")
+    sas = []
+    for i in range(n):
+        vm, sa = _vm(project, i), GG.sa_node(f"sa-{i:02d}@{project}.iam.gserviceaccount.com")
+        g.add_node(vm, GG.K_INSTANCE)
+        g.add_node(sa, GG.K_SA)
+        g.add_edge("internet", vm, "EXPOSED_TO", conditioned=False)
+        g.add_edge(vm, sa, "HAS_ROLE", conditioned=False)
+        g.add_edge(sa, admin, "CAN_PRIVESC_TO", conditioned=False)
+        sas.append(sa)
+    if clique:
+        for a in sas:
+            for b in sas:
+                if a != b:
+                    g.add_edge(a, b, "CAN_ASSUME", conditioned=False)
+
+
+def _graph(*projects):
+    g = SecurityGraph()
+    g.add_node("internet", "InternetSource")
+    for project, n, *opts in projects:
+        _project(g, project, n, **(opts[0] if opts else {}))
+    return g.to_dict()
+
+
+def _det(resource, i=0):
+    return cnapp_signals.Detection(id=f"scc:f{i}-{resource}", source="scc", type="Malware",
+                                   title="Malware", severity=7.5, band="High",
+                                   node_key=resource, resource_arn=resource)
+
+
+def test_every_detection_of_a_capped_pair_is_on_its_attack_path():
+    """30 exposed instances reach one project admin: one (internet, admin) pair with 30
+    routes, and a detection on every instance. The whole-graph call kept 25 routes, so
+    five detections read as off-path and were never incidents. (One detection alone
+    survived the cap: its threat boost ranks its route first. Thirty boost thirty.)"""
+    graph = _graph(("p-a", 30))
+    v, incidents, _ = gcp_cdr.compute_verdicts(
+        graph, [_det(_vm("p-a", i), i) for i in range(30)])
+    assert len(incidents) == 30
+    assert all(r["on_attack_path"] and r["reachability_complete"] for r in v.values())
+    last = next(r for r in v.values() if r["node_id"] == _vm("p-a", 29))
+    assert last["driving_path"].startswith("internet -> " + _vm("p-a", 29))
+
+
+def test_past_the_refine_limit_an_unfound_detection_is_unsettled_and_escalated(monkeypatch):
+    monkeypatch.setattr(EST, "REFINE_LIMIT", 2)
+    graph = _graph(("p-a", 30))
+    v, incidents, _ = gcp_cdr.compute_verdicts(
+        graph, [_det(_vm("p-a", i), i) for i in range(30)])
+    by_vm = {r["node_id"]: r for r in v.values()}
+    # the five the shared search lost: two searched on their own and found, three not
+    for i in (25, 26):
+        assert by_vm[_vm("p-a", i)]["on_attack_path"]
+        assert by_vm[_vm("p-a", i)]["reachability_complete"]
+    for i in (27, 28, 29):
+        row = by_vm[_vm("p-a", i)]
+        assert not row["on_attack_path"] and not row["reachability_complete"]
+        assert row["incident"], "an unsettled reachable detection is escalated, never dropped"
+        assert "not searched on its own (the limit is 2" in row["reachability_note"]
+    assert len(incidents) == 30
+
+
+def test_one_projects_clique_does_not_starve_another_projects_detection(monkeypatch):
+    """Project a- holds a clique of mutually impersonating accounts, met first; project b-
+    one exposed instance. One whole-graph walk spent its budget in a- and never reached
+    b-; each component searched alone, b-'s detection is on its path."""
+    monkeypatch.setattr(CC, "STEP_BUDGET", 2000)
+    graph = _graph(("a-clique", 8, {"clique": True}), ("b-plain", 1))
+    v, _, _ = gcp_cdr.compute_verdicts(graph, [_det(_vm("b-plain", 0))])
+    (row,) = v.values()
+    assert row["on_attack_path"] and row["incident"] and row["reachability_complete"]
+
+
+def test_a_cut_short_search_leaves_a_reachable_detection_unsettled(monkeypatch):
+    """The budget ran out before the walk reached the detected instance: it read as
+    off-path, silently, and was not an incident."""
+    monkeypatch.setattr(CC, "STEP_BUDGET", 2)
+    graph = _graph(("p-a", 3))
+    v, incidents, _ = gcp_cdr.compute_verdicts(graph, [_det(_vm("p-a", 2))])
+    (row,) = v.values()
+    assert row["incident"] and incidents == [row], "never de-escalated by a cut search"
+    assert not row["on_attack_path"] and not row["reachability_complete"]
+    assert "step budget ran out" in row["reachability_note"]
+
+
+def test_an_unreachable_detection_is_settled_without_a_search():
+    private = "//compute.googleapis.com/projects/p-a/zones/z/instances/private"
+    g = SecurityGraph.from_dict(_graph(("p-a", 1)))
+    g.add_node(private, GG.K_INSTANCE)
+    v, incidents, _ = gcp_cdr.compute_verdicts(g.to_dict(), [_det(private)])
+    (row,) = v.values()
+    assert not row["on_attack_path"] and not row["incident"] and row["reachability_complete"]
+    assert row["reachability_note"] is None and incidents == []
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Bounded, honest path searches: the scans' ranked lists
+# ═══════════════════════════════════════════════════════════════════════════════
+def _owners_in_one_subscription(n):
+    import _fake_azure as F
+    from engine import azure_inventory as I
+    estate = F.exposed_estate()
+    estate["vm"] = [F.vm(f"vm-{i}", nics=[f"nic-{i}"], principal=f"pid-{i}") for i in range(n)]
+    estate["nic"] = [F.nic(f"nic-{i}", vm_name=f"vm-{i}", public_ip="pip-std",
+                           subnet=F.subnet_id("vnet-app", "web"), nsg_name="nsg-open")
+                     for i in range(n)]
+    estate["role_assignments"] = [F.role_assignment(f"pid-{i}", F.OWNER) for i in range(n)]
+    return I.collect(F.FakeResourceGraph(estate), F.SCOPE)
+
+
+def _partial(caveats):
+    return [c for c in caveats if c.startswith("The ranked attack paths")]
+
+
+def test_an_azure_tenant_whose_path_search_was_capped_says_so():
+    """Thirty Owners in one subscription: the VM-to-VM run-command routes overflow the
+    25-route cap. The ranked list kept the top routes and said nothing."""
+    from engine import azure_checks, azure_graph
+    a = azure_graph.analyze(_owners_in_one_subscription(30))
+    (msg,) = _partial(a.caveats)
+    assert f"had more than {CC.PER_PAIR_CAP} routes" in msg
+    assert "the AZ-PATH rows are decided by reachability" in msg
+    assert len({r[2] for r in a.rows if r[1] == "AZ-PATH-01" and r[0] == "FAIL"}) == 30
+    scan = azure_checks.evaluate(_owners_in_one_subscription(30))
+    assert _partial(scan.caveats) == [msg]
+    assert _partial(cnapp_service.serialize_scanner(scan)["caveats"]) == [msg]
+
+
+def test_an_azure_tenant_whose_search_ran_out_of_budget_says_so(monkeypatch):
+    from engine import azure_graph
+    monkeypatch.setattr(CC, "STEP_BUDGET", 3)
+    a = azure_graph.analyze(_owners_in_one_subscription(3))
+    (msg,) = _partial(a.caveats)
+    assert "the step budget ran out in 1 of 1 connected component(s) searched" in msg
+
+
+def test_a_small_azure_tenant_carries_no_path_caveat():
+    from engine import azure_graph
+    a = azure_graph.analyze(_owners_in_one_subscription(2))
+    assert a.paths and _partial(a.caveats) == []
+
+
+def _cluster(n_pods):
+    import _fake_k8s as F
+    from engine.k8s_source import ClusterInfo, Collection
+    col = Collection(items={
+        "clusterroles": [F.cluster_role("secret-reader", F.rule([""], ["secrets"], ["list"]))],
+        "clusterrolebindings": [F.crb("reader", "secret-reader", F.svc_account("reader", "app"))],
+        "roles": [], "rolebindings": [], "serviceaccounts": [F.sa("reader", "app")],
+        "pods": [F.pod(f"api-{i:03d}", "app", sa="reader") for i in range(n_pods)]})
+    return col, ClusterInfo(uid=F.UID, version="v1.30.4", distro="generic")
+
+
+def _kiem(n_pods):
+    from engine import k8s_kiem
+    col, info = _cluster(n_pods)
+    return k8s_kiem.analyze(col, info, "https://oidc.example.invalid/cluster")
+
+
+def test_a_cluster_with_more_footholds_than_the_list_holds_says_so():
+    """250 pods run as an account that can read every Secret: 250 ways to take the
+    cluster over. The list kept 200 and read as complete."""
+    a = _kiem(250)
+    assert len(a.paths) == CC.TOP_N
+    (msg,) = _partial(a.caveats)
+    assert f"250 paths were found and the {CC.TOP_N} highest-ranked are listed" in msg
+    assert "the K8S-KIEM rows are decided from the RBAC grants" in msg
+    assert len([r for r in a.rows["pod"] if r[0] == "FAIL"]) == 250
+
+
+def test_a_cluster_whose_search_ran_out_of_budget_says_so(monkeypatch):
+    assert _partial(_kiem(3).caveats) == []
+    monkeypatch.setattr(CC, "STEP_BUDGET", 1)
+    (msg,) = _partial(_kiem(3).caveats)
+    assert "step budget ran out" in msg
+
+
+def test_the_cluster_scan_carries_the_kiem_caveat_to_the_hub():
+    from engine import k8s_checks
+    scan = k8s_checks.evaluate(*_cluster(CC.TOP_N + 1))
+    (msg,) = _partial(scan.caveats)
+    assert cnapp_service.serialize_scanner(scan)["caveats"] == [msg]
+    assert len(scan.attack_paths) == CC.TOP_N
+
+
+def test_the_caveat_is_none_for_a_whole_search_and_names_every_cut():
+    whole = EST.EstatePaths(paths=[], components=3, searched=2)
+    assert EST.ranked_caveat([whole], 0) is None
+    cut = EST.EstatePaths(paths=[object()] * 5, components=4, searched=3, capped_pairs=2,
+                          truncated=[EST.Truncation("a", 40, "the step budget ran out"),
+                                     EST.Truncation("b", 9, "the path budget ran out; 2 "
+                                                    "entry/terminal pair(s) had more than "
+                                                    "25 routes; the highest-scoring were "
+                                                    "kept")])
+    msg = EST.ranked_caveat([cut], 3, "the rows are not affected")
+    assert msg.startswith("The ranked attack paths and the choke points are partial: ")
+    assert ("the step budget ran out in 1 of 3 connected component(s) searched (the "
+            "largest of 40 nodes)") in msg
+    assert "the path budget ran out in 1 of 3" in msg
+    assert f"2 entry/terminal pair(s) had more than {CC.PER_PAIR_CAP} routes" in msg
+    assert "5 paths were found and the 3 highest-ranked are listed" in msg
+    assert msg.endswith("; the rows are not affected.")
+
+
+# ── the rule, as a ratchet ───────────────────────────────────────────────────
+_WHOLE_GRAPH_CALL = re.compile(r"\b(?:C|CC|cnapp_correlate)\.enumerate_paths\(")
+
+
+def test_no_engine_calls_the_shared_path_engine_over_a_whole_graph():
+    """CLAUDE.md, Platform slice 1: path search goes through engine/cnapp_estate, never one
+    ``cnapp_correlate.enumerate_paths`` call over a graph. The frozen ``aws_correlate`` is
+    the AWS scanner's own engine and not this rule's subject."""
+    offenders = []
+    for layer in ("engine", "hub", "providers"):
+        for name in sorted(os.listdir(os.path.join(ROOT, layer))):
+            if not name.endswith(".py") or name in ("cnapp_estate.py", "cnapp_correlate.py"):
+                continue
+            with open(os.path.join(ROOT, layer, name), encoding="utf-8") as fh:
+                for n, line in enumerate(fh, 1):
+                    if _WHOLE_GRAPH_CALL.search(line):
+                        offenders.append(f"{layer}/{name}:{n}")
+    assert offenders == [], offenders
