@@ -10,7 +10,7 @@ import type {
   TrendRow, DriftDigest, DigestDelivery, MttrStat,
   IngestedVuln, IngestDoc, IngestResult, SastFinding, VulnDbStatus,
   SbomSubject, SbomSnapshot, SbomComponent, SbomDiffData, LicenseFinding, VexStatementRow, SbomEstate,
-  RegistryRepo, RegistryImage, RegistryConnectorRow, OciImageRow,
+  RegistryRepo, RegistryImage, RegistryConnectorRow, OciImageRow, RegistryScanResult,
   CopilotAnswer, BlastRadius, Project, ProjectDetail, ControlRow, OrgAttackPaths, MitreCoverage,
   EdrCoverage, OrgEdrCoverage, RuntimeIncident, IncidentDetail, DataInventory, OrgDataInventory, DataSharing, DataMovement, PolicyRow,
   CiemView, OrgCiemView, CodeRemediationView,
@@ -611,10 +611,10 @@ const sbomApi = {
   },
   // scan is an admin, live-only action (a real agentless pull). In sample mode it resolves the
   // canned image rows so the screen is demoable without a hub.
-  scanRegistry: async (connectorId: string): Promise<{ images: OciImageRow[]; notes: string[] }> => {
-    if (!SAMPLE) return post<{ images: OciImageRow[]; notes: string[] }>(safePath`/registries/${connectorId}/scan`, {})
+  scanRegistry: async (connectorId: string): Promise<RegistryScanResult> => {
+    if (!SAMPLE) return post<RegistryScanResult>(safePath`/registries/${connectorId}/scan`, {})
     const all = await get<OciImageRow[]>('/sample/registry_connector_images.json').catch(() => [])
-    return { images: all.filter((i) => i.connector_id === connectorId), notes: [] }
+    return { images: all.filter((i) => i.connector_id === connectorId), notes: [], gaps: [], complete: true }
   },
 }
 

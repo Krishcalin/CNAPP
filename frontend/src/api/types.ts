@@ -1528,6 +1528,12 @@ export interface RegistryConnectorRow {
   repositories: string[]
   newest_n: number
   max_image_bytes?: number | null
+  // P0.7: discovery, routing layout and the realm pin are configuration, shown as such.
+  discover?: boolean
+  layout?: string | null
+  // A connector the configuration REJECTED is listed disabled with its reason, rather
+  // than vanishing from the screen.
+  config_error?: string
   last_scan: {
     scanned_epoch: number
     images: number
@@ -1535,7 +1541,25 @@ export interface RegistryConnectorRow {
     critical: number
     high: number
     notes: string[]
+    gaps?: number          // enumeration shortfalls: an empty result with a gap is "could not look"
   } | null
+}
+
+// One enumeration shortfall of a registry scan (a refused or truncated catalog, a failed
+// tag listing, an unreadable credential).
+export interface RegistryScanGap {
+  connector_id: string
+  stage: string
+  target: string
+  reason: string
+}
+
+export interface RegistryScanResult {
+  connector_id?: string
+  images: OciImageRow[]
+  notes: string[]
+  gaps?: RegistryScanGap[]
+  complete?: boolean
 }
 
 // One pulled non-AWS registry image (source-agnostic; mirrors RegistryImage + provenance).

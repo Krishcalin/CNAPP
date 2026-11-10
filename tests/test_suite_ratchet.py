@@ -201,7 +201,7 @@ FLOORS = {
     "test_connector_sdp.py": 24,
     "test_connectors_siem.py": 27,
     "test_connectors_ticketing.py": 38,
-    "test_console_connector_types.py": 3,
+    "test_console_connector_types.py": 4,
     "test_console_node_parity.py": 13,
     "test_console_output_is_reachable.py": 10,
     "test_console_scopes.py": 17,

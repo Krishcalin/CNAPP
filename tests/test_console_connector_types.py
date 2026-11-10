@@ -51,3 +51,13 @@ def test_the_status_sync_toggle_is_offered_exactly_where_the_hub_accepts_it():
         if "STATUS_SYNC" in body:
             with_toggle.add(name)
     assert with_toggle == set(C._TICKETING)
+
+
+def test_the_registries_screen_labels_every_registry_kind():
+    """A kind the hub accepts but the screen cannot name shows as a generic "OCI Registry",
+    which is how the five P0.7 kinds first shipped."""
+    from hub import aws_registry_kinds as K
+    src = _read("frontend", "src", "routes", "Registries.tsx")
+    block = src.split("const TYPE_TONE", 1)[1].split("\n}", 1)[0]
+    keys = set(re.findall(r"^\s{2}([a-z]+): \{", block, flags=re.M))
+    assert set(K.KINDS) | set(K.ALIASES) <= keys, sorted((set(K.KINDS) | set(K.ALIASES)) - keys)

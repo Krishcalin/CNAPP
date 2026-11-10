@@ -6,39 +6,6 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased — AccuKnox parity
 
-### Added — named registry kinds and include/exclude patterns (P0.7)
-
-- **Five more registry `type`s over the one Registry v2 Bearer dance** — `gar` (Google Artifact
-  Registry), `quay`, `artifactory` (alias `jfrog`), `nexus` and `dtr` (alias `msr`). Their vendor
-  rules are data in the new pure module `hub/aws_registry_kinds.py`: host rules
-  (`LOCATION-docker.pkg.dev`), accepted usernames (`_json_key` / `_json_key_base64` /
-  `oauth2accesstoken`; Quay robots `namespace+robot`), Artifactory and Nexus layouts
-  (`config.layout`; the API path before `/v2/` is `api_base`), and whether a catalog exists.
-  GAR needed no RS256 signing after all: the registry's own token realm takes the key as a Basic
-  password, so the earlier deferral is gone. A GAR key is shape-checked before it is sent.
-- **The token realm is pinned for the named kinds** to the registry's own hostname (plus any
-  `config.realm_hosts`): a challenge naming another host is refused before the credential is
-  built. The original kinds keep their learned realm; `config.realm_hosts` pins them too.
-- **Repository discovery** (`"discover": true`) through `/v2/_catalog`, paged by `Link` on the
-  registry's own host, bounded by `max_repositories`, every name validated before it goes into a
-  URL. Refused at load where the vendor documents no catalog (GAR, GHCR, Docker Hub, Nexus
-  path routing). Tag listings now page too, drop invalid tag names, and report failures.
-- **Gaps instead of empty cleans.** A refused, missing, truncated, anonymous or empty catalog, a
-  failed tag listing and an unreadable credential are each a `gaps` entry on the scan, which
-  reports `complete: false` (and `last_scan.gaps`).
-- **`include` / `exclude` patterns** — `{"repositories": [...], "tags": [...]}` regexes,
-  `re.fullmatch` over `repository` and `repository:tag`, compiled at load. Tag patterns apply
-  before the `newest_n` cut; explicit `images` are never filtered; exclude wins. A pattern that
-  can backtrack catastrophically (nested or ambiguous repetition, alternation in a repetition, a
-  backreference, more than 3 wide repetitions or 6 optional parts) is refused with a message
-  naming it. An include pattern that matched nothing is reported in the scan's notes.
-- **A rejected connector is listed, not dropped**: `GET /registries` shows it disabled with its
-  `config_error`, scoped to its own workspace (a malformed binding only to an unscoped view).
-- Fixed on the way: a registry image's `image_uri` was cut at a `host:port` colon, and a
-  non-object `config` or a string `images` crashed or mis-parsed the load.
-
-## [Unreleased]
-
 ### Added — AccuKnox parity P0.1 / P0.2: ticketing, chat, email and SIEM connectors
 
 Eleven more destinations on the existing render → request → interpret seams
@@ -109,6 +76,39 @@ Eleven more destinations on the existing render → request → interpret seams
   `EDR-02`) counted as covered only while present, so once the last reachable CVE was
   patched their tickets could never resolve. They are covered whenever their plane was read.
 - **ServiceDesk Plus digests** raised on every scan (`render_digest` had no SDP branch).
+
+### Added — named registry kinds and include/exclude patterns (P0.7)
+
+- **Five more registry `type`s over the one Registry v2 Bearer dance** — `gar` (Google Artifact
+  Registry), `quay`, `artifactory` (alias `jfrog`), `nexus` and `dtr` (alias `msr`). Their vendor
+  rules are data in the new pure module `hub/aws_registry_kinds.py`: host rules
+  (`LOCATION-docker.pkg.dev`), accepted usernames (`_json_key` / `_json_key_base64` /
+  `oauth2accesstoken`; Quay robots `namespace+robot`), Artifactory and Nexus layouts
+  (`config.layout`; the API path before `/v2/` is `api_base`), and whether a catalog exists.
+  GAR needed no RS256 signing after all: the registry's own token realm takes the key as a Basic
+  password, so the earlier deferral is gone. A GAR key is shape-checked before it is sent.
+- **The token realm is pinned for the named kinds** to the registry's own hostname (plus any
+  `config.realm_hosts`): a challenge naming another host is refused before the credential is
+  built. The original kinds keep their learned realm; `config.realm_hosts` pins them too.
+- **Repository discovery** (`"discover": true`) through `/v2/_catalog`, paged by `Link` on the
+  registry's own host, bounded by `max_repositories`, every name validated before it goes into a
+  URL. Refused at load where the vendor documents no catalog (GAR, GHCR, Docker Hub, Nexus
+  path routing). Tag listings now page too, drop invalid tag names, and report failures.
+- **Gaps instead of empty cleans.** A refused, missing, truncated, anonymous or empty catalog, a
+  failed tag listing and an unreadable credential are each a `gaps` entry on the scan, which
+  reports `complete: false` (and `last_scan.gaps`).
+- **`include` / `exclude` patterns** — `{"repositories": [...], "tags": [...]}` regexes,
+  `re.fullmatch` over `repository` and `repository:tag`, compiled at load. Tag patterns apply
+  before the `newest_n` cut; explicit `images` are never filtered; exclude wins. A pattern that
+  can backtrack catastrophically (nested or ambiguous repetition, alternation in a repetition, a
+  backreference, more than 3 wide repetitions or 6 optional parts) is refused with a message
+  naming it. An include pattern that matched nothing is reported in the scan's notes.
+- **A rejected connector is listed, not dropped**: `GET /registries` shows it disabled with its
+  `config_error`, scoped to its own workspace (a malformed binding only to an unscoped view).
+- Fixed on the way: a registry image's `image_uri` was cut at a `host:port` colon, and a
+  non-object `config` or a string `images` crashed or mis-parsed the load.
+
+## [Unreleased]
 
 ### Added — GCP reads beyond Cloud Asset Inventory (Phase 2, slice 6)
 
