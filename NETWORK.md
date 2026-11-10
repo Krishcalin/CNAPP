@@ -35,7 +35,9 @@ Every outbound connection made by OverWatch falls into exactly one of three clas
 |-------|------|-------------------|-------------|---------|----------------|
 | AWS | The scan (describe/list/get + read-only CloudTrail `LookupEvents` + CloudWatch Logs Insights) | `aws_live_scanner.py` (lazy `import boto3`), `trail_reader`/`flow_read` seams | AWS service endpoints | on (the product) | **via VPC endpoints only** |
 | Azure | The scan: a token from Entra ID, then read-only Azure Resource Graph queries and read-only Microsoft Graph reads of the directory | `providers/azure_client.py` (the only file that builds an Azure SDK client) | the connection's environment: its login, Resource Manager and Microsoft Graph hosts (table below) | only for an Azure connection you create | reach those three hosts, or leave Azure unconnected |
-| Seam | Outbound connector notifications (Jira / Slack / PagerDuty / Splunk / webhook) | `cnapp_connectors.default_http_post` (`cnapp_connectors.py`) | operator's ticketing/SIEM host | **connectors `enabled=0`** | unused (leave disabled) |
+| Seam | Outbound connector notifications over HTTPS (Jira / ServiceDesk Plus / ServiceNow / Freshservice / ConnectWise / GitHub Issues / Slack / Microsoft Teams / PagerDuty / Splunk / Sentinel / Sumo Logic / Elastic / webhook), plus the opt-in ticket-status read-back (`config.status_sync`, read-only GETs, hourly) | `cnapp_connectors.default_http_post` (`cnapp_connectors.py`) | operator's ticketing/SIEM host; GitHub's `api.github.com` unless an Enterprise `api_url` is set; for Sentinel also the Entra token authority of the connection's sovereign cloud (`engine/cnapp_endpoints`: `login.microsoftonline.com` / `.us` / `.chinacloudapi.cn`) | **connectors `enabled=0`** | unused (leave disabled), or an internal tracker/SIEM vouched for in `CNAPP_CONNECTOR_PRIVATE_HOSTS` |
+| Seam | Email connector (SMTP) | `cnapp_connectors.default_smtp_send` (`cnapp_connectors.py`) | operator's SMTP relay (implicit TLS, or STARTTLS that the server must advertise; plaintext refused) | **connectors `enabled=0`** | internal relay vouched for in `CNAPP_CONNECTOR_PRIVATE_HOSTS` |
+| Seam | Syslog / QRadar connectors (RFC 5425 syslog over TLS; CEF, LEEF or JSON) | `cnapp_connectors.default_syslog_send` (`cnapp_connectors.py`) | operator's syslog collector, TCP 6514 by default (plaintext refused) | **connectors `enabled=0`** | internal collector vouched for in `CNAPP_CONNECTOR_PRIVATE_HOSTS` |
 | Seam | Kubernetes API reads for KSPM/KIEM (Layer B) | `aws_kube.default_k8s_get` (`aws_kube.py`) | operator's EKS API endpoint | **opt-in** | unused, or in-VPC EKS |
 | Seam | Container-image layer fetch (agentless image side-scan) | `aws_sidescan_image.fetch_ecr_layers` (injected `http_get`) | operator's ECR | **opt-in** | in-VPC ECR endpoint |
 | Seam | ECR **registry** layer-blob GET (Slice-5 Tier-B; the shipped default `http_get`) | `aws_layer_fetch.http_get` (`aws_layer_fetch.py`) | operator's ECR (presigned S3 URL) | **opt-in** (`--side-scan-images` + `CnappImageLayerPull` grant) | in-VPC S3/ECR endpoint |
@@ -81,6 +83,11 @@ provider's official SDK; `<region>` is the region a call targets.
   cloud-metadata blocked (`_is_blocked_host` rejects `169.254.169.254`,
   `metadata.google.internal`, link-local), and **no cross-host redirects**
   (`_NoCrossHost`) — an SSRF-hardened, operator-pointed sink.
+- **Email and syslog egress (`default_smtp_send`, `default_syslog_send`)**: the same host
+  guard as above, **TLS mandatory and verified** (TLS 1.2 minimum; an operator CA bundle
+  may replace the system store for an internal collector, never disable verification);
+  SMTP credentials are sent only after the TLS upgrade, and a server that does not
+  advertise STARTTLS is refused rather than spoken to in plaintext.
 - **Kubernetes egress (`default_k8s_get`)**: TLS **pinned to the cluster's own CA**
   (`ssl.create_default_context(cadata=…)`), **read-only GET**, fails open (returns
   `None`) on any error.

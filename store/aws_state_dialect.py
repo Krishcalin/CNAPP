@@ -18,6 +18,8 @@ from __future__ import annotations
 
 from typing import Callable, Dict, List, Optional, Tuple
 
+from store.aws_state import CONNECTOR_TYPES, connector_type_check
+
 
 class StateBackendUnavailable(RuntimeError):
     """A requested state backend (e.g. postgresql://) cannot be served — the
@@ -302,7 +304,7 @@ POSTGRES_DDL: List[str] = [
     # Only diff: *_at/*_epoch are BIGINT here and AUTOINCREMENT -> IDENTITY. ─────────
     """CREATE TABLE IF NOT EXISTS connectors(
        connector_id TEXT PRIMARY KEY,
-       type TEXT NOT NULL CHECK(type IN ('jira','slack','pagerduty','splunk','webhook','sdp')),
+       type TEXT NOT NULL """ + connector_type_check() + """,
        name TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 0,
        config_json TEXT NOT NULL DEFAULT '{}', secret_ref TEXT, created_by TEXT,
        last_test_at BIGINT, last_test_status TEXT, last_test_detail TEXT,
@@ -348,6 +350,21 @@ POSTGRES_DDL: List[str] = [
     "CREATE UNIQUE INDEX IF NOT EXISTS ix_digest_dedup ON digest_log(connector_id, digest_key)",
     "CREATE INDEX IF NOT EXISTS ix_digest_acct ON digest_log(account)",
     "CREATE INDEX IF NOT EXISTS ix_digest_created ON digest_log(created_at)",
+    # v34 (AccuKnox parity P0.1): a ticket's state read back from the operator's tracker.
+    # Twin of aws_state.TICKET_STATUS_DDL; an annotation only, never a resolution.
+    """CREATE TABLE IF NOT EXISTS ticket_status(
+       connector_id TEXT NOT NULL REFERENCES connectors(connector_id),
+       dedup_key TEXT NOT NULL,
+       external_ref TEXT NOT NULL,
+       account TEXT NOT NULL,
+       check_id TEXT,
+       state TEXT NOT NULL DEFAULT 'unknown'
+         CHECK(state IN ('open','in_progress','resolved','closed','unknown')),
+       raw_status TEXT,
+       synced_at BIGINT NOT NULL,
+       error TEXT,
+       PRIMARY KEY(connector_id, dedup_key))""",
+    "CREATE INDEX IF NOT EXISTS ix_ticket_acct ON ticket_status(account)",
     # ── external-vuln ingest plane — sqlite twins in aws_state._DDL ───────────────
     """CREATE TABLE IF NOT EXISTS ingest_docs(
        doc_id TEXT PRIMARY KEY, account TEXT NOT NULL,
@@ -768,10 +785,10 @@ POSTGRES_ALTERS: List[str] = [
     # keeps the five-type CHECK, so an 'sdp' connector cannot be created at all.
     # DROP ... IF EXISTS then ADD is idempotent and needs no probe -- unlike the
     # sqlite side, Postgres can drop a CHECK in place, so there is no table
-    # rebuild and nothing for connector_rules to cascade off.
+    # rebuild and nothing for connector_rules to cascade off. Generated from
+    # aws_state.CONNECTOR_TYPES, so a new type widens every existing database.
     "ALTER TABLE connectors DROP CONSTRAINT IF EXISTS connectors_type_check",
-    "ALTER TABLE connectors ADD CONSTRAINT connectors_type_check "
-    "CHECK (type IN ('jira','slack','pagerduty','splunk','webhook','sdp'))",
+    "ALTER TABLE connectors ADD CONSTRAINT connectors_type_check " + connector_type_check(),
     # v32: one queued-or-running job per account / scope, after failing duplicates (R-31).
     # Last, so scan_jobs.heartbeat_at (v28, above) exists for the de-duplication's ranking.
     *(postgres_outstanding_job_upgrade(t, k, i) for t, k, i in OUTSTANDING_JOB_INDEXES),
@@ -805,7 +822,7 @@ SQLITE_CONNECTOR_TYPE_REBUILD: List[str] = [
     """CREATE TABLE connectors__sdp(
        connector_id TEXT PRIMARY KEY,
        type TEXT NOT NULL
-         CHECK(type IN ('jira','slack','pagerduty','splunk','webhook','sdp')),
+         """ + connector_type_check() + """,
        name TEXT NOT NULL,
        enabled INTEGER NOT NULL DEFAULT 0,
        config_json TEXT NOT NULL DEFAULT '{}',
@@ -827,20 +844,33 @@ SQLITE_CONNECTOR_TYPE_REBUILD: List[str] = [
 
 
 def sqlite_needs_connector_type_upgrade(conn) -> bool:
-    """True when the live table still refuses the 'sdp' connector type.
+    """True when the live table refuses ANY type in ``aws_state.CONNECTOR_TYPES``.
 
     Same reasoning as the role upgrade below: CREATE TABLE IF NOT EXISTS never
     touches an existing table, so a database created before ServiceDesk Plus
     keeps the old five-type CHECK however it is stamped. The symptom is a
     connector that cannot be created, reported -- before this was fixed -- as a
     NAME COLLISION, because sqlite3.IntegrityError covers both.
+
+    The probe used to look for 'sdp' alone, which would have left every later type
+    refused by a database that already had ServiceDesk Plus. It now asks for every
+    type, so each new one triggers the rebuild exactly once.
     """
     row = conn.execute(
         "SELECT sql FROM sqlite_master WHERE type='table' "
         "AND name='connectors'").fetchone()
     if not row or not row[0]:
         return False                       # table not created yet; DDL covers it
-    return "'sdp'" not in row[0]
+    return any("'%s'" % t not in row[0] for t in CONNECTOR_TYPES)
+
+
+def sqlite_needs_ticket_status(conn) -> bool:
+    """True when the v34 ticket_status table is absent. Keyed on the stored schema,
+    like ``sqlite_needs_hub_health``, so a database stamped v34 by another branch's
+    migration still gets it."""
+    return conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='ticket_status'"
+    ).fetchone() is None
 
 
 def sqlite_needs_role_upgrade(conn) -> bool:

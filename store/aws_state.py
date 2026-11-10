@@ -40,8 +40,30 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 # account / scope can hold only one queued-or-running scan job (review R-31).
 # v33: hub_health, where a refusal the HUB caused is recorded instead of denying every
 # customer account it touched (review R-54). Created on every open when absent.
-SCHEMA_VERSION = 33
+# v34 (AccuKnox parity P0.1/P0.2): eleven more connector types (the connectors CHECK is
+# now generated from CONNECTOR_TYPES) and ticket_status, the read-back of a ticket's
+# state from the operator's own tracker. Both are applied on any open that finds them
+# missing, whatever the version stamp says.
+SCHEMA_VERSION = 34
 KEY_VERSION = 1
+
+#: Every connector type the hub can route findings to, and the ONE place the list lives.
+#: The sqlite and Postgres CHECK constraints, the migration probe that widens an existing
+#: table, the API's request model and ``cnapp_connectors`` all derive from it. A literal
+#: copy anywhere else is how ServiceDesk Plus came to be refused by databases created
+#: before it existed (the connector-type rebuild in ``aws_state_dialect``).
+CONNECTOR_TYPES: Tuple[str, ...] = (
+    "jira", "slack", "pagerduty", "splunk", "webhook", "sdp",
+    # P0.1 ticketing + notification
+    "servicenow", "freshservice", "connectwise", "github", "teams", "email",
+    # P0.2 SIEM
+    "syslog", "qradar", "sentinel", "sumologic", "elastic",
+)
+
+
+def connector_type_check() -> str:
+    """The ``CHECK(type IN (...))`` clause both dialects put on ``connectors.type``."""
+    return "CHECK(type IN (%s))" % ",".join("'%s'" % t for t in CONNECTOR_TYPES)
 
 #: The workspace every pre-tenancy row belongs to (hub/cnapp_service.DEFAULT_WORKSPACE; the
 #: store imports nothing from the hub, so the literal is repeated here and in cnapp_backend).
@@ -598,7 +620,7 @@ CREATE INDEX IF NOT EXISTS ix_conn_due ON connection_health(next_due_epoch);
 -- Managed by cnapp_connectors.ConnectorStore. BIGINT twins in POSTGRES_DDL.
 CREATE TABLE IF NOT EXISTS connectors(
   connector_id TEXT PRIMARY KEY,
-  type TEXT NOT NULL CHECK(type IN ('jira','slack','pagerduty','splunk','webhook','sdp')),
+  type TEXT NOT NULL __CONNECTOR_TYPE_CHECK__,
   name TEXT NOT NULL,
   enabled INTEGER NOT NULL DEFAULT 0,
   config_json TEXT NOT NULL DEFAULT '{}',
@@ -1026,6 +1048,32 @@ CREATE TABLE IF NOT EXISTS hub_health(
   updated_epoch INTEGER NOT NULL);
 """
 _DDL += HUB_HEALTH_DDL
+
+#: v34 (AccuKnox parity P0.1): what the operator's ticket tracker says about a ticket a
+#: connector filed. One row per delivered ticket, keyed like the ledger row it reads back.
+#:
+#: It is an ANNOTATION and nothing else. A ticket closed in ServiceNow does not resolve a
+#: finding, does not free the notification ledger row and does not enter the lifecycle
+#: store: resolution stays coverage-gated, verified by a rescan that no longer sees the
+#: finding (review R-04's doctrine). What this table makes visible is the disagreement --
+#: "ticket closed, finding still present" -- which is the useful thing to know.
+TICKET_STATUS_DDL = """
+CREATE TABLE IF NOT EXISTS ticket_status(
+  connector_id TEXT NOT NULL REFERENCES connectors(connector_id),
+  dedup_key TEXT NOT NULL,
+  external_ref TEXT NOT NULL,
+  account TEXT NOT NULL,
+  check_id TEXT,
+  state TEXT NOT NULL DEFAULT 'unknown'
+    CHECK(state IN ('open','in_progress','resolved','closed','unknown')),
+  raw_status TEXT,
+  synced_at INTEGER NOT NULL,
+  error TEXT,
+  PRIMARY KEY(connector_id, dedup_key));
+CREATE INDEX IF NOT EXISTS ix_ticket_acct ON ticket_status(account);
+"""
+_DDL += TICKET_STATUS_DDL
+_DDL = _DDL.replace("__CONNECTOR_TYPE_CHECK__", connector_type_check())
 
 
 # ── upsert column sets (Phase 9: routed through the Backend abstraction) ──────

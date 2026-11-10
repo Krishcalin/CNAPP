@@ -37,6 +37,8 @@ import { findingInProject, severityCounts, type ProjectMatch } from '../lib/proj
 import type { PatchDataset } from '../lib/patch'
 import { safePath, pathSegment } from '../lib/urlpath'
 import { workspaceHeaders } from '../lib/workspace'
+import { annotateTickets, type StoredTicket } from '../lib/tickets'
+import type { AccountTickets } from './types'
 
 const MODE = (import.meta.env.VITE_DATA_SOURCE as string) ?? 'sample'
 const API_BASE = (import.meta.env.VITE_API_BASE as string) ?? '/api'
@@ -123,8 +125,8 @@ function mockValidate(id: string, orgMode: boolean): ValidationResult {
 
 // ── sample-mode connector store (default mode has no backend, so CRUD is an ────
 // in-memory mock seeded from a fixture — the screen is fully interactive offline).
-interface SampleDB { conns: Connector[]; rules: ConnectorRule[]; deliveries: Delivery[]; seeded: boolean }
-const S: SampleDB = { conns: [], rules: [], deliveries: [], seeded: false }
+interface SampleDB { conns: Connector[]; rules: ConnectorRule[]; deliveries: Delivery[]; tickets: StoredTicket[]; seeded: boolean }
+const S: SampleDB = { conns: [], rules: [], deliveries: [], tickets: [], seeded: false }
 const nowEpoch = () => Math.floor(Date.now() / 1000)
 const newId = (p: string) => p + randHex(6)
 
@@ -132,11 +134,12 @@ async function seed(): Promise<void> {
   if (S.seeded) return
   S.seeded = true
   try {
-    const f = await get<{ connectors: Connector[]; rules: ConnectorRule[]; deliveries: Delivery[] }>(
+    const f = await get<{ connectors: Connector[]; rules: ConnectorRule[]; deliveries: Delivery[]; tickets?: StoredTicket[] }>(
       '/sample/connectors.json')
     S.conns = f.connectors ?? []
     S.rules = f.rules ?? []
     S.deliveries = f.deliveries ?? []
+    S.tickets = f.tickets ?? []
   } catch { /* no fixture → start empty */ }
 }
 
@@ -266,6 +269,25 @@ const connectorApi = {
   listDeliveries: async (id?: string): Promise<Delivery[]> => {
     if (!SAMPLE) return get<Delivery[]>(`${API_BASE}${id ? safePath`/connectors/${id}/deliveries` : '/notifications'}`)
     await seed(); return S.deliveries.filter((d) => !id || d.connector_id === id).map((d) => ({ ...d }))
+  },
+  // Ticket status read-back: what the operator's tracker says about each ticket, beside the
+  // finding. In sample mode the fixture's rows are joined to the sample catalog the same
+  // way the hub joins them (lib/tickets.annotateTickets).
+  accountTickets: async (accountId: string): Promise<AccountTickets> => {
+    if (!SAMPLE) return get<AccountTickets>(API_BASE + safePath`/accounts/${accountId}/tickets`)
+    await seed()
+    const present = new Set<string>()
+    try {
+      const cat = await get<{ finding_catalog?: { check_id: string }[] }>(
+        `${SAMPLE_DIR}account_${accountId}_findings.json`)
+      for (const e of cat.finding_catalog ?? []) present.add(e.check_id)
+    } catch { /* no catalog for this account → nothing is present */ }
+    return annotateTickets(accountId, S.tickets.filter((t) => t.account === accountId), S.conns, present)
+  },
+  syncTickets: async (): Promise<{ connectors: number; synced: number; errors: number }> => {
+    if (!SAMPLE) return post('/tickets/sync', {})
+    await seed()
+    return { connectors: S.conns.filter((c) => c.enabled && c.config?.status_sync).length, synced: 0, errors: 0 }
   },
 }
 
