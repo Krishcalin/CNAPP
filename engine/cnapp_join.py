@@ -23,6 +23,12 @@ credential naming its exact subject by a CONDITIONED edge, saying why — unless
 that credential names is one another connected cluster is known to hold (review 2026-11-09,
 R-26). A read issuer that differs draws nothing, as before.
 
+A READ ISSUER IS STILL A CLAIM. The discovery document is the cluster's own statement, and
+any cluster can be configured with another's issuer (a dev cluster cloned from prod's
+configuration); the cloud accepts the signing keys of one. So when more than one connected
+cluster claims the issuer a credential names, every claimant's edge is CONDITIONED, naming
+the clusters — never dropped, never proven (review 2026-11-09, R-53).
+
 This is the deliberately small join the full stitcher (Phase 2) grows from: it crosses
 scopes, never workspaces, and the hub replaces it with the estate path job later. The
 scoring and choke-point engine is the shared one — a cross-cloud path is ranked like any
@@ -79,8 +85,10 @@ def stitch_workload_identity(g: SecurityGraph) -> List[WorkloadIdentityEdge]:
     """Add a ``CAN_ASSUME`` edge from each Kubernetes ServiceAccount to the Azure managed
     identity whose federated credential trusts it, and return the edges as evidence. A
     trust matched on the cluster's read issuer and the exact subject is cloud-authoritative,
-    so the edge is unconditioned; one matched on the exact subject while the cluster's
-    issuer was not established is CONDITIONED, and says why.
+    so the edge is unconditioned — when that cluster is the only connected one claiming the
+    issuer; with two or more claimants each one's edge is CONDITIONED (R-53). One matched
+    on the exact subject while the cluster's issuer was not established is CONDITIONED,
+    and says why.
 
     THE POD MUST HOLD A TOKEN THE TRUST ACCEPTS. A credential names the audiences it
     accepts; a pod's default token carries the API server's audience, which it does not.
@@ -90,10 +98,15 @@ def stitch_workload_identity(g: SecurityGraph) -> List[WorkloadIdentityEdge]:
     trusts = _wi_trusts(g)
     if not trusts:
         return []
-    # The issuers a connected cluster is known to hold. A credential naming one of them
-    # trusts THAT cluster, so a cluster whose own issuer was not read is not its match.
-    claimed = {_low((n.get("props") or {}).get("issuer"))
-               for n in g.nodes("KubeAdminCapability")} - {""}
+    # The issuers a connected cluster is known to hold, and which clusters claim each. A
+    # credential naming one of them trusts THAT cluster, so a cluster whose own issuer was
+    # not read is not its match.
+    claims: Dict[str, List[str]] = {}
+    for n in g.nodes("KubeAdminCapability"):
+        p = n.get("props") or {}
+        if _low(p.get("issuer")):
+            claims.setdefault(_low(p.get("issuer")), []).append(
+                str(p.get("cluster_uid") or n["id"]))
     edges: List[WorkloadIdentityEdge] = []
     accepted: Dict[str, set] = {}
     for sa in g.nodes("KubeServiceAccount"):
@@ -108,7 +121,18 @@ def stitch_workload_identity(g: SecurityGraph) -> List[WorkloadIdentityEdge]:
             if issuer:
                 if _low(t.get("issuer")) != _low(issuer):
                     continue
-            elif _low(t.get("issuer")) in claimed:
+                # Which cluster IS an issuer is the cluster's own claim, and any cluster
+                # can be configured with another's issuer. When more than one connected
+                # cluster claims it, the cloud accepts the keys of only one, so each
+                # claimant's edge is conditioned and none is dropped (review 2026-11-09,
+                # R-53).
+                holders = sorted(set(claims.get(_low(issuer), ())))
+                if len(holders) > 1:
+                    condition = (f"{len(holders)} connected clusters ({', '.join(holders)}) "
+                                 f"claim the OpenID issuer {t.get('issuer')}, and the cloud "
+                                 f"accepts the signing keys of only one, so whether this "
+                                 f"cluster's tokens are accepted is not established")
+            elif _low(t.get("issuer")) in claims:
                 continue
             else:
                 condition = (f"the cluster's OpenID issuer "
