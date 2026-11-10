@@ -464,5 +464,19 @@
     ],
     "not_enumerable": {}
   },
-  "permission_ledger": null
+  "permission_ledger": null,
+  "posture_coverage": {
+    "posture_score": 0.0,
+    "posture_grade": "F",
+    "posture_grade_provisional": false,
+    "posture_grade_withheld": false,
+    "checks_evaluated": 126,
+    "checks_not_evaluated": 0,
+    "coverage_pct": 100.0,
+    "unassessed_penalty": 0.0,
+    "unassessed_penalty_is_lower_bound": false,
+    "unassessed_unknown_severity": 0,
+    "worst_case_score": 0.0,
+    "caveat": ""
+  }
 }

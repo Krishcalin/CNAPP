@@ -155,7 +155,11 @@
    "rationale": "score 19 = exposure 0.90 x exploit 0.74 x impact 1.00 x reach 0.28 x boost 1.00 [capped: condition-guarded hop]"
   }
  ],
+ "attack_paths_total": 1,
+ "attack_paths_truncated": false,
  "choke_points": [],
+ "choke_points_total": 0,
+ "choke_points_truncated": false,
  "coverage": {
   "complete": true,
   "scanned_regions": [

@@ -192,9 +192,38 @@ def test_org_overview_aggregates_active_accounts():
 
 
 def test_aggregate_overview_pure_empty():
+    # This test used to pin org_posture_score == 100.0 for an empty estate: the defect
+    # R-36 names, since the console draws 100.0 as grade A. An estate nobody scanned has
+    # no posture, and says why.
     ov = aggregate_overview([])
-    assert ov["accounts_scanned"] == 0 and ov["org_posture_score"] == 100.0
+    assert ov["accounts_scanned"] == 0 and ov["org_posture_score"] is None
+    assert ov["org_posture_reason"] == "no account has a completed scan"
     assert ov["critical_attack_paths"] == 0
+
+
+def test_r36_an_org_with_no_scored_account_has_no_posture_and_says_why():
+    """R-36: zero scanned accounts rendered as grade A, 100.0."""
+    svc, reg = _svc()
+    # onboarded and active, but no scan has completed: nothing to average
+    reg.upsert_account("111111111111", now_epoch=1)
+    reg.set_onboarding_status("111111111111", "active", 2)
+    ov = svc.org_overview()
+    assert ov["accounts_scanned"] == 0
+    assert ov["org_posture_score"] is None, "an unscanned organisation is not a perfect one"
+    assert ov["org_posture_reason"]
+
+    # scanned, but the stored scan carries no posture score: still no number to report
+    svc.results.put("111111111111", {"account": "111111111111", "summary": {},
+                                     "attack_paths": [], "choke_points": []})
+    ov = svc.org_overview()
+    assert ov["accounts_scanned"] == 1 and ov["org_posture_score"] is None
+    assert ov["org_posture_reason"] == "no scanned account carries a posture score"
+
+    # one scored account: a real mean, and no reason, because nothing is withheld
+    svc.results.put("111111111111", {"account": "111111111111", "posture_score": 72.0,
+                                     "summary": {}, "attack_paths": [], "choke_points": []})
+    ov = svc.org_overview()
+    assert ov["org_posture_score"] == 72.0 and ov["org_posture_reason"] is None
 
 
 # ── regression: re-onboarding an existing account REUSES its ExternalId ───────

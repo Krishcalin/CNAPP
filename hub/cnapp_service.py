@@ -837,8 +837,8 @@ class PlatformService:
         scan reads every subscription its identity can see, and a subscription under
         it is a scope of its own with no payload. The posture is the mean over the
         stored scans and None where there is none. An unscanned cloud has no posture,
-        not a perfect one; ``aggregate_overview``'s 100.0 for an empty estate is the
-        AWS org view's own and is not repeated here."""
+        not a perfect one, exactly as ``aggregate_overview`` reports no posture for an
+        AWS estate with no scored account."""
         rows = self.list_scopes(workspace_id=workspace_id)
         payloads = {s["scope_uid"]: self.results.get_latest(s["scope_uid"]) for s in rows}
         by: Dict[str, dict] = {}
@@ -1608,6 +1608,10 @@ class PlatformService:
             # A grade rendered without it is a grade whose denominator is unknown.
             "coverage": p.get("coverage"),
             "permission_ledger": p.get("permission_ledger"),
+            # Why posture_grade is None when it is (R-37): serialize_scanner withholds
+            # the letter below the coverage floor and records the qualification here.
+            # Without it the console could only draw a letterless dial and say nothing.
+            "posture_coverage": p.get("posture_coverage"),
         }
 
     def patch_overview(self, account_id: str) -> Optional[dict]:
@@ -4901,15 +4905,26 @@ def aggregate_overview(payloads: List[dict]) -> dict:
     all_chokes.sort(key=lambda x: -float(x.get("weighted_score", 0)))
     n_critical = sum(1 for ap in all_paths if ap.get("severity") == "CRITICAL")
     scores = [a["posture_score"] for a in accounts if a["posture_score"] is not None]
+    # No scored account means no posture, not a perfect one. This used to be 100.0, which
+    # the console drew as grade A for an organisation nobody had scanned yet (R-36). The
+    # withheld figure travels with its reason, so a reader is told why there is no number
+    # rather than shown a blank they could read as zero.
+    if scores:
+        org_score, org_reason = round(sum(scores) / len(scores), 1), None
+    elif not payloads:
+        org_score, org_reason = None, "no account has a completed scan"
+    else:
+        org_score, org_reason = None, "no scanned account carries a posture score"
     return {
         "accounts_scanned": len(payloads),
         "summary": totals,
-        "org_posture_score": round(sum(scores) / len(scores), 1) if scores else 100.0,
+        "org_posture_score": org_score,
         "critical_attack_paths": n_critical,
         "crown_jewels_at_risk": len(crown_terminals),
         "accounts": sorted(accounts, key=lambda a: -(a["critical_paths"] or 0)),
         **capped(all_paths, 10, "top_attack_paths"),
         **capped(all_chokes, 10, "top_choke_points"),
+        "org_posture_reason": org_reason,
     }
 
 

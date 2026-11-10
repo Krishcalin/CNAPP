@@ -67,17 +67,23 @@ export function Empty({ icon, children }: { icon?: ReactNode; children: ReactNod
   )
 }
 
-/** Conic-gradient posture dial (0–100 → A–F), matching the exported report component. */
-export function GradeDial({ score, grade, size = 128 }: { score: number; grade: string; size?: number }) {
+/** Conic-gradient posture dial (0–100 → A–F), matching the exported report component.
+ *
+ *  A null grade is a grade the hub WITHHELD and a null score is a posture nobody
+ *  measured. Both render neutral and say so in words: the ring used to take the F's red
+ *  and the letter slot went blank. The reason itself sits beside the dial (lib/posture). */
+export function GradeDial({ score, grade, size = 128 }: { score: number | null; grade: string | null; size?: number }) {
   const color = gradeColor(grade)
-  const deg = Math.max(0, Math.min(360, Math.round((score / 100) * 360)))
+  const deg = score == null ? 0 : Math.max(0, Math.min(360, Math.round((score / 100) * 360)))
   const ring = Math.round(size * 0.09)
   return (
     <div className="relative shrink-0" style={{ width: size, height: size }}>
       <div className="rounded-full h-full w-full" style={{ background: `conic-gradient(${color} ${deg}deg, var(--line) ${deg}deg)` }} />
-      <div className="absolute rounded-full bg-panel flex flex-col items-center justify-center" style={{ inset: ring }}>
-        <div className="font-mono font-extrabold leading-none" style={{ fontSize: size * 0.34, color }}>{grade}</div>
-        <div className="font-mono text-ink3 mt-1 tabular-nums" style={{ fontSize: size * 0.1 }}>{score.toFixed(0)}/100</div>
+      <div className="absolute rounded-full bg-panel flex flex-col items-center justify-center text-center" style={{ inset: ring }}>
+        {grade
+          ? <div className="font-mono font-extrabold leading-none" style={{ fontSize: size * 0.34, color }}>{grade}</div>
+          : <div className="font-semibold leading-tight text-ink3" style={{ fontSize: size * 0.11 }}>{score == null ? 'not scored' : 'grade withheld'}</div>}
+        {score != null && <div className="font-mono text-ink3 mt-1 tabular-nums" style={{ fontSize: size * 0.1 }}>{score.toFixed(0)}/100</div>}
       </div>
     </div>
   )
