@@ -192,7 +192,7 @@ FLOORS = {
     "test_cnapp_signals.py": 8,
     "test_cnapp_validate.py": 12,
     "test_cnapp_worker.py": 16,
-    "test_cnapp_worker_wiring.py": 20,
+    "test_cnapp_worker_wiring.py": 23,
     "test_code_remediation.py": 11,
     "test_code_to_cloud.py": 11,
     "test_codetocloud.py": 18,

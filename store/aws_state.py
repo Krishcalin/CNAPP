@@ -1492,7 +1492,7 @@ class StateStore:
         return {t: n for t, n in removed.items() if n}
 
     # ── external-vuln ingest plane (v5) ───────────────────────────────────────
-    _INGV_OWNED_COLS =["account", "node_id", "cve", "node_kind", "package",
+    _INGV_OWNED_COLS = ["account", "node_id", "cve", "node_kind", "package",
                         "installed_version", "fixed_version", "severity", "cvss_base",
                         "epss", "kev", "exploit_available", "sources_json", "suppressed",
                         "mapping_status", "first_ingested_epoch", "last_seen_epoch", "doc_id"]

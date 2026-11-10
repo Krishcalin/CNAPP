@@ -176,6 +176,37 @@ def _marketplace_client_factory():
     return factory
 
 
+def _validation_seams():
+    """``assume_role_fn`` / ``client_factory`` for ``PlatformService.validate_account``, in
+    ``cnapp_validate``'s boto3-free contract.
+
+    THE DEFECT THESE CLOSE. ``build_service`` never passed either, so every
+    ``POST /accounts/{id}/validate`` called ``None(...)`` inside ``validate_connection``,
+    whose deliberately broad ``except`` read the TypeError as a refusal: the verdict was
+    UNAUTHORIZED and ``validate_account`` marked the account ``denied``. The onboarding
+    wizard's Validate step denied the account it was onboarding. Found while fixing review
+    R-54; the same shape as the ``session_factory`` gap below.
+
+    Read-only apart from ``sts:AssumeRole`` itself, the same calls the scan's session
+    factory makes. boto3 is imported per call, so building the service imports nothing."""
+    def assume_role_fn(role_arn, external_id, session_name, region):
+        import boto3                                    # noqa: WPS433
+        kwargs = {"RoleArn": role_arn, "RoleSessionName": session_name}
+        if external_id:
+            kwargs["ExternalId"] = external_id
+        return boto3.client("sts", region_name=region).assume_role(**kwargs)["Credentials"]
+
+    def client_factory(creds, service, region):
+        import boto3                                    # noqa: WPS433
+        if creds is None:                               # the hub's own identity
+            return boto3.client(service, region_name=region)
+        return boto3.client(service, region_name=region,
+                            aws_access_key_id=creds["AccessKeyId"],
+                            aws_secret_access_key=creds["SecretAccessKey"],
+                            aws_session_token=creds["SessionToken"])
+    return assume_role_fn, client_factory
+
+
 def build_service():
     """Construct the PlatformService from env. Multi-tenant + metered; fail-closed auth
     is applied at the API layer, not here."""
@@ -205,6 +236,7 @@ def build_service():
     # Resolved ONCE, which is what _secret_seams' docstring already promised: it was
     # called twice below, so build_from_env ran twice per build.
     secret_writer, secret_reader = _secret_seams()
+    assume_role_fn, client_factory = _validation_seams()
     svc = cnapp_service.PlatformService(
         registry=reg,
         # Persisted, so a hub restart no longer blanks every screen that renders a
@@ -230,6 +262,10 @@ def build_service():
             role_name=os.environ.get("CNAPP_SCANNER_ROLE_NAME", "CnappScannerRole"),
             region=(os.environ.get("AWS_REGION")
                     or os.environ.get("AWS_DEFAULT_REGION") or "us-east-1")),
+        # THE SEAMS VALIDATION RUNS ON (POST /accounts/{id}/validate). Left None, every
+        # Validate read the TypeError as a refusal and denied the account (_validation_seams).
+        assume_role_fn=assume_role_fn,
+        client_factory=client_factory,
         state=aws_state.StateStore(be),
         # Threat-intel feed: CNAPP_THREAT_INTEL points at an operator feed (optionally
         # Ed25519-signed via CNAPP_THREAT_INTEL_PUBKEY, mounted read-only); unset uses
