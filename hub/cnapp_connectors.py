@@ -873,12 +873,90 @@ def _scrub(text: Optional[str], *secrets: Optional[str]) -> Optional[str]:
     return out
 
 
+#: Operator opt-in: host names a connector may reach although they resolve to a PRIVATE
+#: address -- a Jira or ServiceDesk Plus inside the corporate network. Comma-separated,
+#: exact host names. Without it every private destination is refused, which is right for
+#: a hub serving several tenants and would silently break a single-tenant hub whose
+#: ticketing system is internal. It never opens loopback, link-local (where the cloud
+#: metadata services live), multicast, unspecified or a metadata name.
+PRIVATE_HOSTS_ENV = "CNAPP_CONNECTOR_PRIVATE_HOSTS"
+_METADATA_HOSTS = ("metadata.google.internal", "metadata.goog", "metadata", "localhost")
+_AWS_IMDS_V6 = "fd00:ec2::254"
+
+
+def _private_hosts() -> set:
+    import os
+    raw = os.environ.get(PRIVATE_HOSTS_ENV, "")
+    return {h.strip().lower().rstrip(".") for h in raw.split(",") if h.strip()}
+
+
+def _embedded_v4(ip) -> list:
+    """The IPv4 addresses an IPv6 address delivers to (mapped, 6to4, Teredo, NAT64 and
+    IPv4-compatible), as aws_layer_fetch judges them."""
+    import ipaddress
+    if ip.version != 6:
+        return []
+    out = [v for v in (ip.ipv4_mapped, ip.sixtofour, *(ip.teredo or ())) if v is not None]
+    if ip in ipaddress.IPv6Network("64:ff9b::/96") or int(ip) >> 32 == 0:
+        out.append(ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF))
+    return out
+
+
+def _never_reachable(ip) -> bool:
+    """Never a connector destination, whatever the operator vouches for."""
+    from engine import aws_layer_fetch
+    if (ip.is_loopback or ip.is_link_local or ip.is_unspecified or ip.is_multicast
+            or str(ip) in (aws_layer_fetch.ALIBABA_IMDS, _AWS_IMDS_V6)):
+        return True
+    return any(_never_reachable(v4) for v4 in _embedded_v4(ip))
+
+
 def _is_blocked_host(host: str) -> bool:
-    host = (host or "").strip("[]").lower()
-    if host in ("169.254.169.254", "metadata.google.internal"):
+    """Block SSRF to internal targets (review R-58).
+
+    The guard used to refuse only the literal IMDS address and ``169.254.*``, so
+    ``fd00:ec2::254``, ``::ffff:169.254.169.254``, ``100.100.100.200`` (Alibaba's metadata
+    service), RFC1918 and loopback all reached the socket. Now:
+
+      * the host is judged by the same rule as the registry egress seam
+        (``aws_layer_fetch.is_ssrf_target`` / ``ip_refused``): anything not globally
+        routable, in any literal encoding, with IPv4 carried inside IPv6 unwrapped;
+      * a DNS name is RESOLVED and every address it resolves to is judged, so a public
+        name pointing at a private address is caught too;
+      * a host listed in ``CNAPP_CONNECTOR_PRIVATE_HOSTS`` may resolve to a private
+        address, but never to a loopback, link-local or metadata one.
+
+    A name that does not resolve is not blocked: the request itself fails and nothing
+    leaks. (A name resolved here and again by urllib can in principle answer differently;
+    that DNS-rebinding window is not closed by this guard.)"""
+    import ipaddress
+    import socket
+    from engine import aws_layer_fetch
+    raw = (host or "").strip()
+    h = raw.strip("[]").lower().rstrip(".")
+    if not h or h in _METADATA_HOSTS or h.endswith(".localhost"):
         return True
-    if host.startswith("169.254."):        # link-local / IMDS range
+    vouched = h in _private_hosts()
+    if not vouched and aws_layer_fetch.is_ssrf_target(raw):
         return True
+    candidates = set()
+    try:
+        candidates.add(ipaddress.ip_address(h))          # a literal IPv4/IPv6
+    except ValueError:
+        try:
+            infos = socket.getaddrinfo(h, None)
+        except Exception:
+            return False      # cannot resolve: the request itself will fail — nothing to leak
+        for info in infos:
+            try:
+                candidates.add(ipaddress.ip_address(str(info[4][0]).split("%")[0]))
+            except ValueError:
+                return True   # an address we cannot judge is never a destination
+    for ip in candidates:
+        if _never_reachable(ip):
+            return True
+        if not vouched and aws_layer_fetch.ip_refused(ip):
+            return True
     return False
 
 
@@ -897,7 +975,8 @@ def default_http_post(url: str, *, headers: Dict[str, str], json_body: dict = No
     if p.scheme != "https":
         raise ValueError("connector endpoints must be https")
     if _is_blocked_host(p.hostname or ""):
-        raise ValueError("blocked endpoint host (link-local / instance metadata)")
+        raise ValueError("blocked endpoint host (internal, link-local or instance metadata; "
+                         f"an internal ticketing host can be allowed via {PRIVATE_HOSTS_ENV})")
 
     body = data if data is not None else (
         json.dumps(json_body).encode("utf-8") if json_body is not None else None)

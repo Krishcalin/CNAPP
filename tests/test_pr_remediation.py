@@ -141,6 +141,27 @@ def test_patch_unknown_control_is_advisory():
     assert "no safe automatic source edit" in p["reason"]
 
 
+def test_redshift_public_access_finding_is_not_patched_onto_an_rds_block():
+    """H3 regression: RS-02 (Redshift) and OSR-04 (OpenSearch) share the
+    disable_public_access fix key with RDS-02, but only RDS has a CANON mapping.
+    They must resolve to an advisory (no match), never a deliverable diff against
+    the unrelated aws_db_instance block — which would edit the wrong resource and
+    mark the real exposure resolved."""
+    prov = {"repo": "r", "ref": "main"}
+    # RDS-02 still produces a real fix against the RDS block (legit path intact)
+    rds = prr.plan([finding("RDS-02", ["acme-db"])], IAC, prov, account="123456789012")
+    rds_props = [p for p in rds["proposals"] if p["check_id"] == "RDS-02"]
+    assert rds_props and rds_props[0]["deliverable"] is True
+
+    # RS-02 (Redshift) must NOT be force-matched onto the RDS block
+    rs = prr.plan([finding("RS-02", ["my-redshift-cluster-xyz"])], IAC, prov,
+                  account="123456789012")
+    rs_props = [p for p in rs["proposals"] if p["check_id"] == "RS-02"]
+    assert rs_props, "RS-02 should still be listed as a finding"
+    assert all(not p["deliverable"] for p in rs_props), "no deliverable diff for Redshift"
+    assert all(p["provenance"] is None for p in rs_props), "must match no RDS resource"
+
+
 def test_patch_block_not_found():
     p = prr.synthesize_patch(TF_MAIN, "main.tf", "terraform",
                              "aws_db_instance", "does_not_exist", "disable_public_access")

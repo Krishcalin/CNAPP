@@ -126,6 +126,13 @@ def _is_ssrf_target(host: str) -> bool:
     return False                                   # a normal DNS hostname → allowed (TLS-verified)
 
 
+#: The same judgement, for the hub's connector egress guard (review R-58), so the two SSRF
+#: guards this product ships cannot drift apart. Pure functions: nothing here makes a call.
+is_ssrf_target = _is_ssrf_target
+ip_refused = _ip_refused
+ALIBABA_IMDS = _ALIBABA_IMDS
+
+
 def _host_allowed(url: str, allowed_hosts: Optional[Iterable[str]]) -> bool:
     """HTTPS + host in the per-call allowlist (or the ``.amazonaws.com`` default for ECR).
 

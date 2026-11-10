@@ -46,6 +46,18 @@ def test_new_region_and_service_and_ip():
     assert "new-region" in types and "new-service" in types and "new-source-ip" in types
 
 
+def test_analyze_without_split_epoch_still_detects_deviations():
+    """M6: on the default API path (no split_epoch) analyze() once compared the window
+    against ITSELF, so deviations could never fire — a silent all-clear. It must derive a
+    split from the window's own event times (baseline = earlier events)."""
+    base = [_ct(f"Describe{i}", hour=10) for i in range(6)]      # earlier, normal
+    recent = [_ct("RunInstances", region="eu-west-1", hour=16),  # later, deviant
+              _ct("CreateUser", svc="iam.amazonaws.com", hour=16),
+              _ct("GetObject", svc="s3.amazonaws.com", ip="198.51.100.9", hour=16)]
+    types = {a.anomaly_type for a in ueba.analyze(base + recent, [], split_epoch=None)}
+    assert {"new-region", "new-service", "new-source-ip"} <= types
+
+
 def test_off_hours():
     base = ueba.build_principal_baseline(_baseline())
     a = ueba.detect_cloudtrail_anomalies([_ct("DescribeX", hour=3)], base)

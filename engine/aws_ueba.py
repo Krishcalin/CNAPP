@@ -278,11 +278,18 @@ def analyze(cloudtrail: List[dict], flow: List[dict], *, split_epoch: Optional[i
 
 def _split(events: List[dict], split_epoch: Optional[int], time_key: str = "eventTime"):
     if split_epoch is None:
-        return events, events                 # no split → baseline is the whole window, recent too
+        # No explicit split point (the default API path): derive one from the window's
+        # OWN event times so the baseline is genuinely EARLIER events, never the same
+        # events being judged. Returning (events, events) self-compared, which made
+        # new-region / new-service / new-source-ip / off-hours impossible to ever fire.
+        stamps = sorted({e for e in (_epoch(ev.get(time_key)) for ev in events)
+                         if e is not None})
+        if len(stamps) < 2:
+            return events, []                 # too few distinct timestamps: baseline only
+        split_epoch = stamps[len(stamps) // 2]
     base, rec = [], []
     for ev in events:
-        t = ev.get(time_key)
-        ep = _epoch(t)
+        ep = _epoch(ev.get(time_key))
         (rec if (ep is not None and ep >= split_epoch) else base).append(ev)
     return base, rec
 

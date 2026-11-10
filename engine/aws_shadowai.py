@@ -133,7 +133,7 @@ def undeclared_creators(found: Optional[Dict[str, dict]],
     out = []
     for who, row in sorted((found or {}).items()):
         low = who.lower()
-        if any(low == a or low.endswith("/" + a) or a in low for a in allow):
+        if any(low == a or low.endswith("/" + a) for a in allow):
             continue
         out.append(row)
     return out

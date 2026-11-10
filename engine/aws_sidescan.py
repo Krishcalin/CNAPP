@@ -2094,6 +2094,16 @@ def sidescan_filesystem(ext: FilesystemExtractor, feed: Optional[OSVFeed],
             packages = collect_inventory(ext, osr)
         except Unsupported as e:
             notes.append(f"package DB not decodable ({e}) — OS inventory skipped for this host")
+    elif osr.id == "amzn":
+        # Amazon Linux advisories are ALAS, NOT published to OSV, so there is no feed to
+        # match against. Inventory the host anyway, but say so explicitly — otherwise an
+        # AL2/AL2023 host (the default EC2 distro) reads as clean when it was never checked.
+        notes.append(f"no OS-vulnerability feed for Amazon Linux {osr.version_id} "
+                     f"(ALAS is not in OSV) — OS packages inventoried but not CVE-matched")
+        try:
+            packages = collect_inventory(ext, osr)
+        except Unsupported as e:
+            notes.append(f"package DB not decodable ({e}) — OS inventory skipped for this host")
     else:
         try:
             packages = collect_inventory(ext, osr)

@@ -358,3 +358,35 @@ def test_ws_admin_cannot_reset_a_member_who_also_belongs_to_another_workspace(hu
                           added_by=ROOT_USER, now_epoch=now)
     assert alice.post("/api/auth/users/dave@shared.example/password",
                       json={"workspace_id": "ws-a"}).status_code == 200
+
+
+def test_r65_list_users_shows_only_members_to_a_workspace_admin(hub):
+    """Review R-65 (audit M3): GET /auth/users returned EVERY account on the instance to
+    any workspace admin (cross-tenant directory enumeration: username, email, activity).
+    A workspace admin now sees only members of their own workspace; a superadmin still
+    sees everyone."""
+    import time
+    app, store, workspaces = hub
+    now = int(time.time())
+    pw = "AVeryLongPassword12"
+    workspaces.create_workspace("ws-a", now_epoch=now)
+    workspaces.create_workspace("ws-b", now_epoch=now)
+    store.create_new_user("alice@a.example", pw)
+    workspaces.add_member("ws-a", "alice@a.example", role="admin",
+                          added_by=ROOT_USER, now_epoch=now)
+    store.create_new_user("carol@b.example", pw)          # another tenant's user
+    workspaces.add_member("ws-b", "carol@b.example", role="auditor",
+                          added_by=ROOT_USER, now_epoch=now)
+
+    alice = TestClient(app)
+    assert alice.post("/api/auth/login", json={
+        "username": "alice@a.example", "password": pw}).status_code == 200
+    names = {r["username"] for r in
+             alice.get("/api/auth/users", params={"workspace_id": "ws-a"}).json()}
+    assert "alice@a.example" in names
+    assert "carol@b.example" not in names                 # another tenant is not disclosed
+
+    # the platform superadmin still sees the whole directory
+    root_names = {r["username"] for r in
+                  _admin(app).get("/api/auth/users", params={"workspace_id": "ws-a"}).json()}
+    assert "carol@b.example" in root_names
