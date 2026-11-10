@@ -52,6 +52,10 @@ ENTRY_POINTS = {
     "cnapp_worker": "the hosted scan-queue drainer \u2014 `python -m hub.cnapp_worker`, "
                     "run by a cron/CronJob; also imported by cnapp_server.build_service "
                     "for its session factory",
+    "cnapp_pipeline_audit": "the CI/CD pipeline auditor (P1.7) \u2014 its own CLI, run by "
+                            "FILE PATH from .github/actions/overwatch-pipeline-audit on a "
+                            "customer's runner; its SARIF reaches the hub through the SAST "
+                            "ingest lane, so the hub never imports it",
 }
 
 #: The debt, and it is EMPTY. It held four modules — real, tested, documented code

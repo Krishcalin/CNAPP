@@ -394,6 +394,7 @@ FLOORS = {
     "test_phase7_l7.py": 29,
     "test_phase8_winvuln.py": 40,
     "test_phase_minus1_defects.py": 22,
+    "test_pipeline_audit.py": 27,
     "test_plugin_conformance.py": 6,
     "test_policy.py": 15,
     "test_policy_service.py": 12,

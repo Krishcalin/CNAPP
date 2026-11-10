@@ -45,6 +45,26 @@ Eleven more destinations on the existing render → request → interpret seams
   look for `'sdp'` alone and would have refused every later type on a database that
   already had ServiceDesk Plus.
 
+### Added — CI/CD pipeline auditor (AccuKnox parity P1.7)
+
+- **`engine/cnapp_pipeline_audit.py`** — static analysis of GitHub Actions workflows and
+  composite actions, GitLab CI and Jenkinsfiles: 17 rules (`GHA-01..10`, `GL-01..04`,
+  `JK-01..03`) covering `pull_request_target` pwn requests, script injection through
+  `${{ github.event.* }}`, unpinned actions and includes, write tokens where untrusted input
+  reaches, self-hosted runners on pull requests, artifact poisoning, credential leaks and
+  pipe-to-shell installs. YAML is read as nodes (exact line numbers; the `on:` key is not
+  YAML 1.1's boolean `True`). A file it cannot parse is a coverage gap and the CLI exits 2:
+  an incomplete audit is never a pass. Facts that live in repository settings are reported
+  as "not established" rather than guessed.
+- **SARIF into the hub's SAST lane** (`aws_ingest._SAST_TOOLS` names the tool), so pipeline
+  findings appear under `/accounts/{id}/sast` with their CWE and line.
+- **`.github/actions/overwatch-pipeline-audit`** — a shell-only action that runs the auditor
+  by path and posts through the SAST action's hardened `sarif-file` mode.
+- **Its first run was over this repository**, and it found two workflows with no
+  `permissions:` block and seven tag-pinned actions. Both workflows now declare
+  `contents: read`, every action is pinned to a commit SHA, and
+  `test_overwatchs_own_pipelines_are_clean` keeps it that way.
+
 ### Fixed — connector resolution (AccuKnox parity P0.10)
 
 - **False resolve.** `resolve_stale` treated a finding that was still present but no
