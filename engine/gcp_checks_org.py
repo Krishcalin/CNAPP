@@ -618,7 +618,7 @@ def _how(kind: str) -> str:
             "explicitly not enforced")
 
 
-def _effective_row(snap: Snapshot, project: str, constraint: str) -> Optional[dict]:
+def effective_row(snap: Snapshot, project: str, constraint: str) -> Optional[dict]:
     """The recorded effective-policy read for (project, constraint) (``engine/gcp_reads``
     records it on ``snap.reads``), or None when the read did not run."""
     rows = (getattr(snap, "reads", None) or {}).get("effective_org_policy")
@@ -680,7 +680,7 @@ def _constraint_check(cid: str):
             return [("FAIL", resource, f"{constraint} {_how(kind)} at {where} | project {project}")]
         # Nothing set anywhere this scan can see. The effective policy, where it was read
         # (engine/gcp_reads, orgpolicy.policy.get), is Google's own answer and settles it.
-        row = _effective_row(snap, project, constraint)
+        row = effective_row(snap, project, constraint)
         if row is not None:
             if "item" in row:
                 v = _effective_verdict(row["item"], kind, constraint)

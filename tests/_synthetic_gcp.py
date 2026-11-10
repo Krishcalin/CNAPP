@@ -20,11 +20,16 @@ PLANTED (the scan must report exactly these FAIL rows):
                    one admitted by an allow at priority 0 over a deny at 500 (R-13); one whose
                    account impersonates an owner through an IAM record named by unique id
                    (R-11); one whose account may create builds as an owner Cloud Build agent
-                   (R-12).
+                   (R-12); one whose network firewall policy denies the port but runs after
+                   the VPC rules, Google's default order (R-45); one whose folder policy
+                   denies the port on ANOTHER project's network of the same name, one
+                   reached over IPv6 only, and one reached on its second interface (R-46).
   #2  GCP-PATH-02  such an instance whose account can read a classified bucket (never admin),
                    also through a dataset's own access list and a bucket's ACLs (R-14).
   #3  GCP-PATH-03  a Cloud Run service anyone may invoke whose account is project IAM admin.
-  #4  GCP-PATH-04  a public bucket labelled as classified.
+  #4  GCP-PATH-04  a public bucket labelled as classified, in a project whose organization
+                   policy explicitly does not enforce public access prevention (R-48: where
+                   nothing says so, the bucket is a WARN, not this path).
   #5  GCP-PATH-05  a GitHub provider with no attribute condition whose pool is bound to an
                    owner account; and (p5_direct) one whose pool itself is owner of the
                    project, bound directly with no account between (review finding R-06);
@@ -51,6 +56,7 @@ from engine import gcp_inventory as I
 ORG = F.ORG
 SCOPE = F.ORG_SCOPE
 INTERNET = ("0.0.0.0/0",)
+API = "https://www.googleapis.com/compute/v1"
 CLASSIFIED = {"data_classification": "restricted"}
 
 PLANTED_SHAPES = ("p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8")
@@ -74,6 +80,14 @@ DECOYS = {
                     "account that holds no capability (R-11)",
     "p1_cloudbuild_plain": "#1 whose account may create builds but whose Cloud Build agent holds no "
                            "capability (R-12)",
+    "p1_netpol_before": "#1 whose network firewall policy denies the port and whose network evaluates "
+                        "it BEFORE the VPC rules that allow it (R-45)",
+    "p1_target_own_net": "#1 whose folder policy denies the port on a target network that is the "
+                         "instance's own, named by URL (R-46)",
+    "p1_ipv6_v4_rule": "#1 whose external address is IPv6 only and whose allow rule admits IPv4 "
+                       "ranges only (R-46)",
+    "p1_nic1_nic0_rule": "#1 whose external address is on its second interface and whose allow rule "
+                         "governs only the first interface's network (R-46)",
     "p2_unlabelled": "#2 whose bucket carries no classification label",
     "p2_dataset_other": "#2 whose dataset's own access list names another account, not the workload's (R-14)",
     "p2_bucket_acl_uniform": "#2 whose bucket ACL names the workload's account under uniform bucket-level "
@@ -84,6 +98,8 @@ DECOYS = {
     "p3_internal": "#3 whose service admits internal traffic only",
     "p3_plain": "#3 whose account holds a role with no capability",
     "p4_pap": "#4 with public access prevention enforced",
+    "p4_pap_org": "#4 whose bucket inherits public access prevention from a folder whose "
+                  "organization policy enforces it (R-48)",
     "p4_unlabelled": "#4 with no classification label",
     "p4_private": "#4 whose bucket has no public binding or ACL",
     "p5_condition": "#5 whose provider carries an attribute condition",
@@ -126,7 +142,7 @@ class _Builder:
                                             "service_account_iam": [], "buckets": [], "bucket_iam": [],
                                             "run_services": [], "run_service_iam": [], "wif_providers": [],
                                             "gke_clusters": [], "sql_instances": [], "custom_roles": [],
-                                            "bq_datasets": []}
+                                            "bq_datasets": [], "networks": [], "org_policies": []}
         self.planted: Set[Tuple[str, str]] = set()
         self.planted_projects: Set[str] = set()
         self.shapes: Dict[str, int] = {}
@@ -170,18 +186,50 @@ class _Builder:
         self.rows["resource_manager_iam"].append(a)
         return a
 
+    def org_policy(self, node: str, chain: List[str], constraint: str, *, enforced: bool) -> None:
+        """A boolean organization policy set on a project (``node`` is its number) or on a
+        folder (``node`` is ``folders/N``)."""
+        pol = [{"constraint": f"constraints/{constraint}", "booleanPolicy": {"enforced": enforced}}]
+        if node.startswith("folders/"):
+            a = F.asset("cloudresourcemanager.googleapis.com/Folder", f"//cloudresourcemanager.googleapis.com/{node}",
+                        org_policy=pol, project="", ancestors=[node, f"organizations/{ORG}"])
+        else:
+            a = F.asset(F.PROJECT_TYPE, f"//cloudresourcemanager.googleapis.com/projects/{node}",
+                        org_policy=pol, project=node, ancestors=list(chain))
+        self.rows["org_policies"].append(a)
+
+    def network(self, number: str, chain: List[str], name: str = "prod", *, order: str = "") -> None:
+        """A VPC network record; ``order`` is its networkFirewallPolicyEnforcementOrder, and
+        an empty one leaves the field out (Google's default)."""
+        a = F.network(name)
+        if order:
+            a["resource"]["data"]["networkFirewallPolicyEnforcementOrder"] = order
+        self.add("networks", a, number, chain)
+
     # ── shapes ──
     def instance(self, label: str, number: str, chain: List[str], sa: str, *, public: bool = True,
-                 tags=("web",)) -> dict:
+                 tags=("web",), ipv6: bool = False, nic1: str = "") -> dict:
+        """``ipv6`` gives nic0 an external IPv6 address; ``nic1`` adds a second interface on
+        that network, with the external IPv4 address."""
         a = F.instance(f"{label.replace('_', '-')}-vm", sa=sa, public_ip=public,
                        scopes=("https://www.googleapis.com/auth/cloud-platform",))
-        a["resource"]["data"]["tags"] = {"items": list(tags)}
+        d = a["resource"]["data"]
+        d["tags"] = {"items": list(tags)}
+        if ipv6:
+            d["networkInterfaces"][0]["stackType"] = "IPV4_IPV6"
+            d["networkInterfaces"][0]["ipv6AccessConfigs"] = [
+                {"type": "DIRECT_IPV6", "externalIpv6": "2600:1900:4000::1", "externalIpv6PrefixLength": 96}]
+        if nic1:
+            d["networkInterfaces"].append({"network": f"global/networks/{nic1}",
+                                           "subnetwork": f"regions/us-central1/subnetworks/{nic1}",
+                                           "networkIP": "10.9.0.5",
+                                           "accessConfigs": [{"type": "ONE_TO_ONE_NAT", "natIP": "34.9.0.5"}]})
         return self.add("instances", a, number, chain)
 
     def rule(self, label: str, number: str, chain: List[str], *, sources=INTERNET, ports=("443",),
-             priority: int = 1000, deny: bool = False, target_tags=None) -> dict:
+             priority: int = 1000, deny: bool = False, target_tags=None, network: str = "prod") -> dict:
         a = F.firewall(f"{label.replace('_', '-')}-{'deny' if deny else 'allow'}-{priority}", sources=sources,
-                       allowed=() if deny else ({"IPProtocol": "tcp", "ports": list(ports)},))
+                       allowed=() if deny else ({"IPProtocol": "tcp", "ports": list(ports)},), network=network)
         d = a["resource"]["data"]
         d["priority"] = priority
         if deny:
@@ -279,32 +327,54 @@ def build(seed: int = 0) -> Estate:
            internal_source=False, other_tag=False, role="roles/owner", owner_elsewhere=False,
            rule_elsewhere=False, custom=False, empty_folder_owner=False, allow_priority=1000,
            deny_at: Optional[int] = None, via_uid: Optional[str] = None,
-           cloudbuild: Optional[str] = None):
+           cloudbuild: Optional[str] = None, deny_targets: Optional[str] = None,
+           netpol: Optional[str] = None, ipv6=False, sources=INTERNET, nic1="", rule_network="prod"):
         folder = f"9{b.n:05d}" if folder_deny else None
         number, pid, chain = b.project(label, folder=folder)
         sa = b.sa(label, number, chain)
-        inst = b.instance(label, number, chain, sa, public=public)
+        inst = b.instance(label, number, chain, sa, public=public, ipv6=ipv6, nic1=nic1)
         if rule:
             if rule_elsewhere:
                 other, _p, ochain = b.project(label + "_net")
                 b.rule(label, other, ochain)
             else:
-                b.rule(label, number, chain, sources=("10.0.0.0/8",) if internal_source else INTERNET,
-                       target_tags=["db"] if other_tag else None, priority=allow_priority)
+                b.rule(label, number, chain, sources=("10.0.0.0/8",) if internal_source else sources,
+                       target_tags=["db"] if other_tag else None, priority=allow_priority,
+                       network=rule_network)
         if deny_first:
             deny_at = 900
         if deny_at is not None:
             b.rule(label, number, chain, priority=deny_at, deny=True)
         if folder_deny:
+            deny = {"priority": 100, "action": "deny", "direction": "INGRESS",
+                    "match": {"srcIpRanges": ["0.0.0.0/0"],
+                              "layer4Configs": [{"ipProtocol": "tcp", "ports": ["443"]}]}}
+            if deny_targets is not None:
+                # R-46: the deny names ONE network by URL; "own" is this project's prod,
+                # anything else another project's network that is also called prod
+                target = number if deny_targets == "own" else deny_targets
+                deny["targetResources"] = [f"{API}/projects/{target}/global/networks/prod"]
             pol = F.asset("compute.googleapis.com/FirewallPolicy",
                           f"//compute.googleapis.com/locations/global/firewallPolicies/{label}-pol",
                           {"name": label, "shortName": label,
                            "associations": [{"attachmentTarget": f"folders/{folder}"}],
+                           "rules": [deny]},
+                          project="", location="global")
+            pol["ancestors"] = [f"folders/{folder}", f"organizations/{ORG}"]
+            b.rows["firewall_policies"].append(pol)
+        if netpol is not None:
+            # R-45: a network firewall policy denying the port the VPC rule allows; whether it
+            # speaks first is the network's enforcement order (``netpol``; "" = unstated)
+            b.network(number, chain, order=netpol)
+            pol = F.asset("compute.googleapis.com/FirewallPolicy",
+                          f"//compute.googleapis.com/projects/{number}/global/firewallPolicies/{label}-netpol",
+                          {"name": f"{label}-netpol", "shortName": f"{label}-netpol",
+                           "associations": [{"attachmentTarget": f"{API}/projects/{number}/global/networks/prod"}],
                            "rules": [{"priority": 100, "action": "deny", "direction": "INGRESS",
                                       "match": {"srcIpRanges": ["0.0.0.0/0"],
                                                 "layer4Configs": [{"ipProtocol": "tcp", "ports": ["443"]}]}}]},
-                          project="", location="global")
-            pol["ancestors"] = [f"folders/{folder}", f"organizations/{ORG}"]
+                          project=number, location="global")
+            pol["ancestors"] = list(chain)
             b.rows["firewall_policies"].append(pol)
         if custom:
             cr = F.custom_role("iam-setter", "resourcemanager.projects.setIamPolicy")
@@ -371,6 +441,18 @@ def build(seed: int = 0) -> Estate:
     # R-12: the Cloud Build agent is derived from the project number, never listed
     p1("p1_cloudbuild", plant=True, cloudbuild="roles/owner")
     p1("p1_cloudbuild_plain", plant=False, cloudbuild="roles/cloudbuild.builds.builder")
+    # R-45: a network firewall policy runs AFTER the VPC rules unless the network says BEFORE
+    p1("p1_netpol_after", plant=True, netpol="")
+    p1("p1_netpol_before", plant=False, netpol="BEFORE_CLASSIC_FIREWALL")
+    # R-46: a policy rule's targetResources is a network URL, project and name
+    p1("p1_target_other_net", plant=True, folder_deny=True, deny_targets="syn-elsewhere")
+    p1("p1_target_own_net", plant=False, folder_deny=True, deny_targets="own")
+    # R-46: each address family is judged on its own
+    p1("p1_ipv6", plant=True, public=False, ipv6=True, sources=("::/0",))
+    p1("p1_ipv6_v4_rule", plant=False, public=False, ipv6=True, sources=INTERNET)
+    # R-46: each interface is judged by its own network's rules
+    p1("p1_nic1", plant=True, public=False, nic1="dmz", rule_network="dmz")
+    p1("p1_nic1_nic0_rule", plant=False, public=False, nic1="dmz", rule_network="prod")
 
     # ── #2: exposed instance -> reader account -> classified bucket ──
     def p2(label: str, *, plant: bool, classified=True, role="roles/storage.objectViewer", public=True):
@@ -427,8 +509,16 @@ def build(seed: int = 0) -> Estate:
     p3("p3_plain", plant=False, role="roles/logging.logWriter")
 
     # ── #4: public classified bucket ──
-    def p4(label: str, *, plant: bool, classified=True, public=True, pap="inherited"):
-        number, pid, chain = b.project(label)
+    def p4(label: str, *, plant: bool, classified=True, public=True, pap="inherited", org_pap="off"):
+        # A bucket's ``inherited`` public access prevention is the organization policy on its
+        # project or nearest ancestor (R-48): "off" sets it explicitly not enforced on the
+        # project, "folder_on" enforces it on a folder above (and sets nothing on the project).
+        folder = f"7{b.n:05d}" if org_pap == "folder_on" else None
+        number, pid, chain = b.project(label, folder=folder)
+        if org_pap == "off":
+            b.org_policy(number, chain, "storage.publicAccessPrevention", enforced=False)
+        elif org_pap == "folder_on":
+            b.org_policy(f"folders/{folder}", chain, "storage.publicAccessPrevention", enforced=True)
         store = b.bucket(label, number, chain, classified=classified, public=public, pap=pap)
         if plant:
             b.plant("GCP-PATH-04", store, number)
@@ -436,6 +526,7 @@ def build(seed: int = 0) -> Estate:
 
     p4("p4", plant=True)
     p4("p4_pap", plant=False, pap="enforced")
+    p4("p4_pap_org", plant=False, org_pap="folder_on")
     p4("p4_unlabelled", plant=False, classified=False)
     p4("p4_private", plant=False, public=False)
 
