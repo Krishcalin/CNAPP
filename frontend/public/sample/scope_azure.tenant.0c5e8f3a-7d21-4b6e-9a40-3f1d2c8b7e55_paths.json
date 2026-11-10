@@ -2617,5 +2617,8 @@
       "is_true_choke": false,
       "remediation_hint": "Patch or isolate this VM, or remove its managed identity's privileged role assignment (az role assignment delete ...)."
     }
+  ],
+  "caveats": [
+    "covers the 41 subscription(s) this identity can see under azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55; one it cannot read is invisible to Resource Graph"
   ]
 }

@@ -139,13 +139,14 @@ def test_cadence_table_and_backoff_cap():
     assert cadence(ConnectionHealth.HEALTHY) == 6 * 3600
     assert cadence(ConnectionHealth.DEGRADED) == 3600
     assert cadence(ConnectionHealth.VALIDATING) == 60
-    # UNAUTHORIZED backs off monotonically and never exceeds the 24h cap; the
-    # exponent saturates at 6 (900 * 2**6 = 57600), so it plateaus there.
+    # UNAUTHORIZED backs off monotonically and saturates AT the 24h cap. This test
+    # used to pin a plateau at 900 * 2**6 = 16h, below the documented cap; the cap
+    # binds now (tests/test_review_followups.py walks it through the registry).
     seq = [cadence(ConnectionHealth.UNAUTHORIZED, n) for n in range(0, 10)]
     assert seq[0] == 15 * 60
     assert all(seq[i] <= seq[i + 1] for i in range(len(seq) - 1))
-    assert max(seq) <= 24 * 3600
-    assert seq[6] == seq[9]                         # saturated (exponent capped at 6)
+    assert max(seq) == 24 * 3600
+    assert seq[7] == seq[9] == 24 * 3600            # saturated at the cap
 
 
 def test_error_code_extraction_without_botocore():

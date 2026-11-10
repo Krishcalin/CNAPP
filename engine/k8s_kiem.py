@@ -49,7 +49,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Set, Tuple
 
-from engine import aws_deepplane, cnapp_correlate as C
+from engine import aws_deepplane, cnapp_correlate as C, cnapp_estate
 from engine import k8s_core as K
 from engine.aws_graph import SecurityGraph
 from engine.k8s_source import (ISSUER_READ, ClusterInfo, Collection, Issuer, as_issuer,
@@ -213,6 +213,8 @@ class KiemAnalysis:
     #: logical check -> its rows. Keys: "subject" (K8S-KIEM-01), "pod" (K8S-KIEM-02),
     #: "wi" (K8S-WI-01).
     rows: Dict[str, List[Row]] = field(default_factory=dict)
+    #: what the ranked paths and choke points could not cover, for the scan's caveats
+    caveats: List[str] = field(default_factory=list)
 
 
 def _vias_text(r: _Reach) -> str:
@@ -436,12 +438,20 @@ def analyze(col: Collection, cluster: ClusterInfo, issuer=None) -> KiemAnalysis:
 
     # In-cluster paths: each workload pod holding an API token is a possible foothold (one
     # with only an exchange token cannot call the API, so it reaches no in-cluster power).
+    # Searched one connected component at a time (cnapp_estate), never in one call over
+    # the cluster: that call kept the top 200 of however many pods could take the
+    # cluster over, and ran out of budget, without a word. The cut is a scan caveat.
     sources = {e["src"] for e in g.edges("HAS_ROLE") if e["props"].get("api_token")}
     crowns = frozenset(C.crown_nodes(g)) - {admin}
-    paths = C.enumerate_paths(
+    res = cnapp_estate.enumerate_estate(
         g, sources, {admin}, crowns,
         lambda e: not e["props"].get("conditioned"),
         aws_deepplane.is_exploitable, lambda n: False, vocab=_VOCAB)
+    paths = res.paths[:C.TOP_N]
+    caveat = cnapp_estate.ranked_caveat(
+        [res], len(paths), "the K8S-KIEM rows are decided from the RBAC grants and are not "
+                           "affected")
+    out.caveats = [caveat] if caveat else []
     out.graph = g
     out.paths = paths
     out.chokes = C.choke_points(paths, lambda n: (g.node(n) or {}).get("kind"),

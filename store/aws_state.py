@@ -160,6 +160,24 @@ NOT_EVALUATED_MARK = "NOT EVALUATED"
 #: ``FAIL <SECTION>`` (check_id == section) with this message. The rows the section
 #: emitted before it raised are a PARTIAL evaluation of its checks.
 SECTION_ABORT_PREFIX = "Unhandled error in section"
+#: The lifecycle partition of a scan that swept EVERY enabled region: the hosted fold
+#: (``cnapp_service.HOSTED_REGION``) and the CLI's ``--all-regions``
+#: (``aws_live_scanner.lifecycle_region``). Result rows carry no region, so a sweep's
+#: regional findings are filed under this label rather than under the region the
+#: scanner started in; filed there, a later scan of that one region resolved findings in
+#: regions it never looked at. A sweep's coverage reaches EVERY regional partition,
+#: because it looked at every region (``_covers``); a one-region scan's reaches only its
+#: own, and never this one, because it cannot tell which of a sweep's findings are its.
+#: A sweep that could not list the regions ran in one, and is filed as a one-region scan.
+ALL_REGIONS = "all"
+
+
+def _covers(coverage_region: str, finding_region: str) -> bool:
+    """Whether a scan's coverage under ``coverage_region`` speaks for a finding filed
+    under ``finding_region``: its own partition, and for a full sweep every regional
+    partition (never ``global``, which global sections own)."""
+    return (coverage_region == finding_region
+            or (coverage_region == ALL_REGIONS and finding_region != "global"))
 
 
 def _field(r, name: str) -> str:
@@ -198,7 +216,12 @@ def coverage_exclusions(results: Sequence, not_evaluated: Optional[Iterable] = N
         generic resource ("ec2", "all-buckets", "coverage"), and a hosted fold merges
         regions, so a per-resource exclusion would still resolve the region it missed.
         The cost is conservative (a marker that recurs holds that check's other
-        findings open until it clears), never a false resolve;
+        findings open until it clears), never a false resolve. It is per SCAN, not per
+        region: a result row carries no region, so in a multi-region sweep a read
+        denied in us-east-1 also holds open the findings of a clean eu-west-1
+        evaluation of the same check. Resolving those would need the region the
+        rows do not carry, and would resolve us-east-1's with them
+        (tests/test_review_followups.py pins it);
       * every check of a section that aborted part-way (``FAIL <SECTION>``): the rows it
         emitted before raising cover a prefix of its resources, not all of them.
     """
@@ -1180,7 +1203,9 @@ class StateStore:
         (IAM, S3, …); their findings are stored under a stable ``'global'`` region
         so they resolve regardless of which region label the scan carried. All
         other findings keep the scan's ``region`` (region-gated resolve, so a
-        single-region scan never mass-resolves another region's findings).
+        single-region scan never mass-resolves another region's findings). A scan
+        that swept every region passes ``ALL_REGIONS``; its coverage reaches every
+        regional partition, a one-region scan's only its own (``_covers``).
 
         ``not_evaluated`` - the scan's coverage ledger (``coverage.not_evaluated``, or
         any iterable of check ids). Those checks, any check with a NOT-EVALUATED marker
@@ -1282,12 +1307,23 @@ class StateStore:
             # re-observe. The coverage join is what prevents a partial scan from
             # mass-resolving checks it never ran.
             resolved = []
-            open_rows = self._be.query_all(
+            open_rows = list(self._be.query_all(
                 "SELECT f.finding_key, f.severity FROM findings f "
                 "JOIN scan_coverage sc ON sc.scan_id=? AND sc.account=f.account "
                 "AND sc.region=f.region AND sc.check_id=f.check_id "
                 "WHERE f.account=? AND f.status='open'",
-                (scan_id, account))
+                (scan_id, account)))
+            if region == ALL_REGIONS:
+                # A sweep also speaks for the findings a one-region scan filed under its
+                # own region (``_covers``). A separate query, so every other scan's join,
+                # and its order, is exactly what it was.
+                open_rows += self._be.query_all(
+                    "SELECT f.finding_key, f.severity FROM findings f "
+                    "JOIN scan_coverage sc ON sc.scan_id=? AND sc.account=f.account "
+                    "AND sc.region=? AND sc.check_id=f.check_id "
+                    "WHERE f.account=? AND f.status='open' AND f.region<>? "
+                    "AND f.region<>'global'",
+                    (scan_id, ALL_REGIONS, account, ALL_REGIONS))
             for orow in open_rows:
                 k = orow["finding_key"]
                 if k in cur:
@@ -1307,8 +1343,10 @@ class StateStore:
                         "SELECT finding_key, severity, region, check_id FROM findings "
                         "WHERE account=? AND status='open'", (account,)):
                     k = orow["finding_key"]
-                    if (k in cur or k in done
-                            or (orow["region"], orow["check_id"]) not in vacuous):
+                    decided = ((orow["region"], orow["check_id"]) in vacuous
+                               or (_covers(ALL_REGIONS, orow["region"])
+                                   and (ALL_REGIONS, orow["check_id"]) in vacuous))
+                    if k in cur or k in done or not decided:
                         continue
                     self._be.execute(
                         "UPDATE findings SET status='resolved', resolved_epoch=?, "

@@ -108,6 +108,57 @@ Eleven more destinations on the existing render → request → interpret seams
 - Fixed on the way: a registry image's `image_uri` was cut at a `host:port` colon, and a
   non-object `config` or a string `images` crashed or mis-parsed the load.
 
+### Fixed — follow-ups from the 2026-11-09 review (P0.10)
+
+- **The connection re-validation backoff reaches its documented 24 h cap.**
+  `hub/cnapp_validate.cadence` clamped the UNAUTHORIZED exponent at 6, so a refused
+  connection plateaued at 900 s x 2^6 = 16 h: the defect R-81 fixed in the scan backoff,
+  left behind in its sibling. The clamp is now 7 and the cap binds from the 7th
+  consecutive refusal. `tests/test_review_followups.py` walks the registry's own backoff
+  to the cap; the old test that pinned the 16 h plateau now pins the cap.
+- **A deep npm v1 lockfile is inventoried whole, or the scan says why not.**
+  `aws_sidescan.parse_package_lock` recursed once per nested `dependencies` level
+  (lockfileVersion 1). At ~1,000 levels it raised RecursionError and the side-scan dropped
+  every package of the file; deeper than `json.loads` reads, it swallowed the decoder's
+  RecursionError and returned an empty inventory with no note, so the file read as a
+  project with no dependencies (R-84's defect class, in the side-scan). The walk is now
+  iterative and pre-order, as before, and a document too deep to decode is a ValueError
+  the side-scan records as a note naming the file.
+- **Cross-region coverage: a sweep and a one-region scan no longer resolve each other's
+  findings.** Result rows carry no region, so the lifecycle store files a scan's findings
+  under the label the scan passes. `--all-regions` passed the region the scanner started
+  in, so a later single-region scan of that region resolved findings in regions it never
+  looked at, while a sweep could not resolve what a scan of another region had filed. A
+  sweep is now filed under `aws_state.ALL_REGIONS` (the hosted fold's `HOSTED_REGION`), and
+  its coverage reaches every regional partition. A sweep whose region list could not be
+  read ran in one region: the scanner now says so on its coverage manifest
+  (`not_enumerable["regions"]`), and both folds file it as a one-region scan
+  (`aws_live_scanner.lifecycle_region`; `PlatformService.record_lifecycle`). NOT EVALUATED
+  markers still exclude their check from the whole scan: per-region granularity would
+  need the region the rows do not carry, so a read denied in us-east-1 also holds open a
+  clean eu-west-1 evaluation of the same check. That conservative choice is now
+  documented on `coverage_exclusions` and pinned for the CLI and hosted folds.
+- **Path searches are bounded per connected component and say what they could not
+  settle.** The GCP detection engine (`gcp_cdr.compute_verdicts`) and the Azure, GCP and
+  Kubernetes scans' ranked lists (`azure_graph`, `gcp_graph`, `k8s_kiem`) each made ONE
+  `cnapp_correlate.enumerate_paths` call over the whole graph, against the Platform
+  slice 1 rule. It kept the top 200 paths and 25 routes per (entry, admin) and ran out of
+  budget without a word: thirty detections on thirty instances reaching one project
+  admin left five off-path and never incidents, and a project whose accounts impersonate
+  each other spent the budget another project's detection needed.
+  - `cnapp_estate.paths_through` searches only the components holding a detected node,
+    each on its own budget, recording only routes through a detected node; a component
+    whose pair cap was hit is re-searched node by node (up to `REFINE_LIMIT`). A node it
+    still cannot settle is `reachability_complete: false` with a `reachability_note`, and
+    a reachable one is escalated rather than read as off-path. The hub's ingest and
+    refresh responses carry a `reachability` summary.
+  - The scans rank with `cnapp_estate.enumerate_estate`, list the top 200, and state a
+    cut-short search or a capped list with `cnapp_estate.ranked_caveat`, carried as a scan
+    caveat (Azure and Kubernetes gained `caveats`, as GCP had since R-75) and served by
+    `GET /scopes/{uid}/paths`. The path checks are decided by reachability and unchanged.
+  - A ratchet in `tests/test_review_followups.py` fails any engine, hub or provider module
+    that calls `cnapp_correlate.enumerate_paths` outside `cnapp_estate`.
+
 ## [Unreleased]
 
 ### Added — GCP reads beyond Cloud Asset Inventory (Phase 2, slice 6)

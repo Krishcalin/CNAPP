@@ -1400,10 +1400,25 @@ def _asdict_text(data) -> str:
 
 
 def parse_package_lock(data) -> List[Package]:
-    """npm package-lock.json / npm-shrinkwrap.json (lockfileVersion 1 vs 2/3)."""
+    """npm package-lock.json / npm-shrinkwrap.json (lockfileVersion 1 vs 2/3).
+
+    lockfileVersion 1 nests ``dependencies`` once per node_modules level. The walk is
+    iterative over an explicit stack, so a decodable document is inventoried WHOLE at
+    any depth: it is already in memory, bounded by the side-scan's per-file byte cap,
+    and the walk is linear in it. Before, it recursed once per level, and a deep
+    lockfile raised RecursionError, which the side-scan caught and turned into "every
+    package of this file dropped".
+
+    A document nested deeper than ``json.loads`` itself can read is a ValueError saying
+    so, which ``collect_app_packages`` records as a scan note. It used to be swallowed
+    into an empty list, so the file read as a project with no dependencies. Text that
+    is not JSON at all still yields nothing, as before."""
     out: List[Package] = []
     try:
         d = json.loads(_asdict_text(data))
+    except RecursionError:
+        raise ValueError("the lockfile nests deeper than the JSON decoder reads; none of "
+                         "its packages were inventoried") from None
     except Exception:
         return out
     seen = set()
@@ -1423,14 +1438,20 @@ def parse_package_lock(data) -> List[Package]:
                     else meta.get("name"))
             add(name, meta.get("version"))
     else:
-        def walk(deps):
-            if not isinstance(deps, dict):
-                return
-            for name, node in deps.items():
-                if isinstance(node, dict):
-                    add(name, node.get("version"))
-                    walk(node.get("dependencies"))
-        walk(d.get("dependencies"))
+        # Pre-order, as the recursive walk was, over an explicit stack of iterators.
+        deps = d.get("dependencies")
+        stack = [iter(deps.items())] if isinstance(deps, dict) else []
+        while stack:
+            item = next(stack[-1], None)
+            if item is None:
+                stack.pop()
+                continue
+            name, node = item
+            if isinstance(node, dict):
+                add(name, node.get("version"))
+                kids = node.get("dependencies")
+                if isinstance(kids, dict) and kids:
+                    stack.append(iter(kids.items()))
     return out
 
 
