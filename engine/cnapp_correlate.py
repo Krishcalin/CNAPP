@@ -16,7 +16,20 @@ copy of its enumeration and choke-point logic with two things lifted out:
 Scoring is NOT copied: ``AttackPath``, ``ChokePoint``, ``WEIGHTS``, the hop / budget caps
 and ``rank`` are imported from ``aws_correlate`` itself, so the two engines cannot drift
 on what a path is worth. tests/test_cnapp_correlate.py runs both on the golden graphs and
-on randomised graphs and requires identical results for ``vocabulary(("aws",))``.
+on randomised graphs and requires identical results for ``vocabulary(("aws",))`` wherever
+the frozen engine's per-pair cap was not reached.
+
+ONE DELIBERATE DIFFERENCE: WHICH ROUTES A FULL PAIR KEEPS (review R-09). Both engines keep
+at most ``PER_PAIR_CAP`` routes per (entry, terminal). The frozen engine keeps the FIRST
+ones its depth-first walk meets, and out-edges are walked in (kind, dst) order, so
+``CAN_ASSUME`` detours are met before a direct ``CAN_PRIVESC_TO``: 25 conditioned detours
+filled the cap and the one unconditioned escalation — the path that scores 80 CRITICAL —
+was never recorded, leaving 24 LOW at the top. This engine keeps the HIGHEST-RANKED
+routes per pair instead (``rank``'s key, ties to the one met first), so a cap can only
+ever drop a pair's weaker alternatives. Below the cap the two are identical. A pair that
+overflowed is reported in ``stats`` (``pair_cap_hit`` / ``capped_pairs``) either way,
+because the dropped alternatives still matter to a choke-point count.
+``aws_correlate`` is frozen and keeps the defect for the per-account AWS scan.
 
 Pure/stdlib, like the original: the graph predicates are injected.
 """
@@ -221,11 +234,17 @@ def enumerate_paths(g, sources, admin_ids, crown_ids,
     ``ENUM_BUDGET`` on materialised paths, which N separate calls each had to
     themselves; it trips only on graphs far denser than real estates.
 
+    A pair that has more routes than ``PER_PAIR_CAP`` keeps its highest-ranked ones
+    (``rank``'s order, ties going to the route met first), never merely the first ones
+    met: the walk's edge order is not a ranking, and keeping the first 25 dropped the
+    one unconditioned escalation behind 25 conditioned detours (review R-09).
+
     ``stats``, when given, is filled with what the call cost and whether a budget cut
-    it short (``step_budget_exhausted`` / ``path_budget_exhausted``). A cut-short call
-    returns fewer paths than exist and cannot say so in its return value, so a caller
-    that must never read a truncated result as complete (``engine/cnapp_estate``) asks.
-    It changes nothing about what is returned.
+    it short (``step_budget_exhausted`` / ``path_budget_exhausted``), and whether any
+    pair had more routes than the cap keeps (``pair_cap_hit``, ``capped_pairs``). A
+    cut-short call returns fewer paths than exist and cannot say so in its return
+    value, so a caller that must never read a truncated result as complete
+    (``engine/cnapp_estate``) asks. It changes nothing about what is returned.
 
     ``keep``, when given, is asked about each path's node sequence BEFORE it is recorded,
     so a view that wants only some paths (the estate's cross-account ones) does not let
@@ -239,11 +258,16 @@ def enumerate_paths(g, sources, admin_ids, crown_ids,
     if not targets or not sources:
         if stats is not None:
             stats.update(steps=0, materialised=0, step_budget_exhausted=False,
-                         path_budget_exhausted=False)
+                         path_budget_exhausted=False, pair_cap_hit=False, capped_pairs=0)
         return []
     path_edges = vocab.path_edges
-    paths: List[AttackPath] = []
-    pair_counts: Dict[Tuple[str, str], int] = defaultdict(int)
+    # Per (entry, terminal): the recorded routes as [rank key, order met, path]. The
+    # rank key is ``rank``'s with the terminal left out (it is the pair's own), so a
+    # full pair can tell whether a new route outranks its weakest one.
+    pairs: Dict[Tuple[str, str], List[list]] = defaultdict(list)
+    recorded = [0]                 # routes held across all pairs (ENUM_BUDGET counts these)
+    met = [0]                      # a sequence number per recorded route, in walk order
+    capped: set = set()            # pairs that met more routes than PER_PAIR_CAP keeps
     budget = [STEP_BUDGET]
     runs_image_src = {e["src"] for e in g.edges("RUNS_IMAGE")}
     sorted_out: Dict[str, list] = {}
@@ -259,8 +283,28 @@ def enumerate_paths(g, sources, admin_ids, crown_ids,
             sorted_out[node] = s
         return s
 
+    def record(k, entry, nxt, kind, cond2, threat2, dpc):
+        held = pairs[k]
+        full = len(held) >= PER_PAIR_CAP
+        if full:
+            capped.add(k)
+            # The weakest held route: the worst rank key, and among equals the one met
+            # last, which is the one a stable ``rank`` puts last.
+            weakest = max(range(len(held)), key=lambda i: (held[i][0], held[i][1]))
+            if cond2 and held[weakest][0][0] < -WEIGHTS["cap_conditioned"]:
+                return  # a conditioned route scores at most the cap: it cannot outrank
+        p = _make_path(entry, nxt, kind, list(npath), list(epath), list(hf),
+                       cond2, threat2, dpc, g, vocab)
+        key = _pair_key(p)
+        if not full:
+            held.append([key, met[0], p])
+            recorded[0] += 1
+        elif key < held[weakest][0]:
+            held[weakest] = [key, met[0], p]
+        met[0] += 1
+
     def dfs(node, entry, cond, exp, threat):
-        if budget[0] < 0 or len(epath) >= max_hops or len(paths) >= ENUM_BUDGET:
+        if budget[0] < 0 or len(epath) >= max_hops or recorded[0] >= ENUM_BUDGET:
             return
         for e in souts(node):
             budget[0] -= 1
@@ -288,12 +332,8 @@ def enumerate_paths(g, sources, admin_ids, crown_ids,
             if nxt in targets:
                 kind = targets[nxt]
                 dpc = is_direct_public_crown(epath, g, vocab)
-                k = (entry, nxt)
-                if (kind == "admin" or ex or dpc) and pair_counts[k] < PER_PAIR_CAP \
-                        and (keep is None or keep(tuple(npath))):
-                    paths.append(_make_path(entry, nxt, kind, list(npath), list(epath),
-                                            list(hf), cond2, threat2, dpc, g, vocab))
-                    pair_counts[k] += 1
+                if (kind == "admin" or ex or dpc) and (keep is None or keep(tuple(npath))):
+                    record((entry, nxt), entry, nxt, kind, cond2, threat2, dpc)
             dfs(nxt, entry, cond2, ex, threat2)
             visited.discard(nxt)
             npath.pop()
@@ -308,10 +348,20 @@ def enumerate_paths(g, sources, admin_ids, crown_ids,
         epath.clear(); hf.clear()
         dfs(s, s, False, False, node_has_threat(s))
     if stats is not None:
-        stats.update(steps=STEP_BUDGET - max(budget[0], 0), materialised=len(paths),
+        stats.update(steps=STEP_BUDGET - max(budget[0], 0), materialised=recorded[0],
                      step_budget_exhausted=budget[0] < 0,
-                     path_budget_exhausted=len(paths) >= ENUM_BUDGET)
+                     path_budget_exhausted=recorded[0] >= ENUM_BUDGET,
+                     pair_cap_hit=bool(capped), capped_pairs=len(capped))
+    # In the order the walk met them, so ``rank`` (a stable sort) breaks its ties exactly
+    # as it would over the frozen engine's append order.
+    paths = [p for _key, _met, p in sorted((h for held in pairs.values() for h in held),
+                                           key=lambda h: h[1])]
     return rank(paths)[:top_n]
+
+
+def _pair_key(p: AttackPath) -> Tuple[int, float, int]:
+    """``rank``'s sort key without the terminal, which every route of a pair shares."""
+    return (-p.score, -p.impact, len(p.edges))
 
 
 # ─── choke points ────────────────────────────────────────────────────────────

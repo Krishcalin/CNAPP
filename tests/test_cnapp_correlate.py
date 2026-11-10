@@ -5,11 +5,18 @@ The roadmap's ratchet: a differential test against the FROZEN aws_correlate on t
 golden graphs and on randomised graphs. For the AWS vocabulary the two engines must be
 indistinguishable; with a set of admin terminals the neutral engine must equal the union
 of one frozen call per terminal.
+
+With one deliberate exception (review R-09): where an (entry, terminal) pair has more
+routes than PER_PAIR_CAP keeps, the frozen engine keeps the first ones its walk meets and
+this one keeps the highest-ranked. There the differential does not relax to "anything
+goes": the oracle is the frozen engine with its cap lifted, cut to each pair's best
+PER_PAIR_CAP routes, and below the cap the frozen engine itself is still the oracle.
 """
 import json
 import os
 import random
 import sys
+from collections import Counter
 
 import pytest
 
@@ -42,6 +49,38 @@ def _run_neutral(g, admins, vocab=C.AWS):
 
 def _kind_of(g):
     return lambda n: (g.node(n) or {}).get("kind")
+
+
+def _frozen_uncapped(g, admin, crowns, monkeypatch):
+    """Every route the FROZEN engine finds with its per-pair cap lifted, ranked. The
+    walk is the same walk (the cap only decides what is recorded), so this is the
+    population a cap that keeps the best routes must choose from."""
+    threatened = {e["dst"] for e in g.edges("THREAT_ON")}
+    with monkeypatch.context() as m:
+        m.setattr(ref, "PER_PAIR_CAP", 10 ** 9)
+        full = ref.enumerate_paths(g, {"internet"}, admin, crowns, _uncond,
+                                   aws_deepplane.is_exploitable, lambda n: n in threatened,
+                                   top_n=10 ** 9)
+    assert len(full) < C.ENUM_BUDGET, "the uncapped oracle hit the path budget"
+    return full
+
+
+def _overflows(paths) -> bool:
+    counts = Counter((p.entry, p.terminal) for p in paths)
+    return any(n > C.PER_PAIR_CAP for n in counts.values())
+
+
+def _best_per_pair(ranked):
+    """The first PER_PAIR_CAP routes of each pair in a ranked list. ``rank`` is a stable
+    sort, so these are each pair's highest-ranked routes, ties going to the one the walk
+    met first, and they stay in ranked order."""
+    seen, out = Counter(), []
+    for p in ranked:
+        k = (p.entry, p.terminal)
+        if seen[k] < C.PER_PAIR_CAP:
+            out.append(p)
+            seen[k] += 1
+    return out
 
 
 # ── the vocabulary is the frozen constants, derived ──────────────────────────
@@ -107,28 +146,56 @@ def _random_graph(rng, accounts=1):
 
 
 @pytest.mark.parametrize("seed", range(120))
-def test_one_admin_terminal_matches_the_frozen_engine(seed):
+def test_one_admin_terminal_matches_the_frozen_engine(seed, monkeypatch):
     g = _random_graph(random.Random(seed))
     admin = g.nodes("AdminCapability")[0]["id"]
     want, got = _run_ref(g, admin), _run_neutral(g, {admin})
-    assert got == want, f"seed {seed}: the neutral engine diverged from aws_correlate"
+    full = _frozen_uncapped(g, admin, ref.crown_nodes(g), monkeypatch)
+    if _overflows(full):
+        # R-09: the frozen engine kept the first routes it met; this one keeps the best.
+        assert got == _best_per_pair(full)[:C.TOP_N], f"seed {seed}"
+    else:
+        assert got == want, f"seed {seed}: the neutral engine diverged from aws_correlate"
+        assert want == _best_per_pair(full)[:C.TOP_N], "below the cap the oracle IS frozen"
     kind_of = _kind_of(g)
-    assert C.choke_points(got, kind_of) == ref.choke_points(want, kind_of)
-    assert C.minimal_cut(got, kind_of) == ref.minimal_cut(want, kind_of)
+    assert C.choke_points(got, kind_of) == ref.choke_points(got, kind_of)
+    assert C.minimal_cut(got, kind_of) == ref.minimal_cut(got, kind_of)
 
 
 @pytest.mark.parametrize("seed", range(60))
-def test_a_set_of_admin_terminals_equals_one_frozen_call_per_terminal(seed):
+def test_a_set_of_admin_terminals_equals_one_frozen_call_per_terminal(seed, monkeypatch):
     g = _random_graph(random.Random(1000 + seed), accounts=3)
     admins = sorted(n["id"] for n in g.nodes("AdminCapability"))
-    union = []
+    union, full = [], []
     for i, a in enumerate(admins):
         threatened = {e["dst"] for e in g.edges("THREAT_ON")}
+        crowns = ref.crown_nodes(g) if i == 0 else []
         union += ref.enumerate_paths(
-            g, {"internet"}, a, ref.crown_nodes(g) if i == 0 else [], _uncond,
+            g, {"internet"}, a, crowns, _uncond,
             aws_deepplane.is_exploitable, lambda n: n in threatened)
+        full += _frozen_uncapped(g, a, crowns, monkeypatch)
     assert len(union) < C.ENUM_BUDGET, "the shared path budget tripped; widen the generator"
-    assert _run_neutral(g, set(admins)) == ref.rank(union)[:C.TOP_N]
+    got = _run_neutral(g, set(admins))
+    if _overflows(full):
+        assert got == _best_per_pair(ref.rank(full))[:C.TOP_N], f"seed {1000 + seed}"
+    else:
+        assert got == ref.rank(union)[:C.TOP_N]
+        assert got == _best_per_pair(ref.rank(full))[:C.TOP_N]
+
+
+def test_the_differential_reaches_the_per_pair_cap_on_some_seeds(monkeypatch):
+    """Without this, the capped branch above could go unexercised and the oracle with
+    it. Measured when written: seeds 1003, 1018, 1033 and 1044 overflow a pair."""
+    hit = []
+    for seed in range(60):
+        g = _random_graph(random.Random(1000 + seed), accounts=3)
+        admins = sorted(n["id"] for n in g.nodes("AdminCapability"))
+        full = []
+        for i, a in enumerate(admins):
+            full += _frozen_uncapped(g, a, ref.crown_nodes(g) if i == 0 else [], monkeypatch)
+        if _overflows(full):
+            hit.append(seed)
+    assert hit, "no randomised graph reaches PER_PAIR_CAP; widen the generator"
 
 
 @pytest.mark.parametrize("estate", ["empty", "exposed"])
@@ -162,3 +229,93 @@ def test_a_non_aws_object_store_is_scored_as_a_public_crown():
     assert _run_ref(g, None) == [], "the frozen engine misses it (the reason F8 exists)"
     (p,) = _run_neutral(g, set(), vocab=gcp)
     assert p.direct_public_crown and p.terminal == bucket and p.severity == "CRITICAL"
+
+
+# ── R-09: a full pair keeps its best routes, and says it was full ───────────
+def _detour_graph(conditioned_detours, unconditioned_detours=0):
+    """internet -> ENI -> EC2 -> profile -> role/app, which escalates straight to admin
+    (unconditioned), plus detours role/app -CAN_ASSUME-> role/detour -CAN_PRIVESC_TO->
+    admin. CAN_ASSUME sorts before CAN_PRIVESC_TO, so the walk meets every detour before
+    the direct escalation; an unconditioned detour (``a-*``) sorts before a conditioned
+    one (``b-*``)."""
+    g = SecurityGraph()
+    acct = "111111111111"
+    role, admin = f"arn:aws:iam::{acct}:role/app", f"capability:admin:{acct}"
+    g.add_node("internet", "InternetSource")
+    g.add_node("eni-1", "NetworkInterface")
+    g.add_node("i-1", "EC2Instance")
+    g.add_node("ip-1", "InstanceProfile")
+    g.add_node(role, "IAMRole", account=acct)
+    g.add_node(admin, "AdminCapability", account=acct)
+    g.add_edge("internet", "eni-1", "EXPOSED_TO")
+    g.add_edge("eni-1", "i-1", "ATTACHED_TO")
+    g.add_edge("i-1", "ip-1", "HAS_INSTANCE_PROFILE")
+    g.add_edge("ip-1", role, "HAS_ROLE")
+    g.add_edge(role, admin, "CAN_PRIVESC_TO", conditioned=False)
+    for prefix, n, cond in (("a", unconditioned_detours, False),
+                            ("b", conditioned_detours, True)):
+        for i in range(n):
+            r = f"arn:aws:iam::{acct}:role/{prefix}-detour-{i:02d}"
+            g.add_node(r, "IAMRole", account=acct)
+            g.add_edge(role, r, "CAN_ASSUME", has_condition=cond)
+            g.add_edge(r, admin, "CAN_PRIVESC_TO", conditioned=False)
+    return g, admin, role
+
+
+def _neutral(g, admin, stats=None):
+    return C.enumerate_paths(g, {"internet"}, {admin}, set(), _uncond,
+                             aws_deepplane.is_exploitable, lambda n: False, stats=stats)
+
+
+def _frozen(g, admin):
+    return ref.enumerate_paths(g, {"internet"}, admin, set(), _uncond,
+                               aws_deepplane.is_exploitable, lambda n: False)
+
+
+def test_r09_the_direct_escalation_survives_a_pair_full_of_conditioned_detours():
+    g, admin, role = _detour_graph(conditioned_detours=30)
+    stats = {}
+    paths = _neutral(g, admin, stats)
+    top = paths[0]
+    assert (top.score, top.severity, top.conditioned) == (80, "CRITICAL", False)
+    assert top.nodes[-2:] == (role, admin), "the direct escalation itself"
+    assert len(paths) == C.PER_PAIR_CAP, "the cap still bounds the pair"
+    assert stats["pair_cap_hit"] is True and stats["capped_pairs"] == 1
+    # The frozen engine, which every per-account AWS scan still runs, keeps the defect:
+    # 25 detours met first fill the pair and the direct path is never recorded.
+    frozen = _frozen(g, admin)
+    assert (frozen[0].score, frozen[0].severity, frozen[0].conditioned) == (24, "LOW", True)
+    assert not any(p.nodes[-2:] == (role, admin) for p in frozen)
+
+
+def test_r09_a_pair_at_exactly_the_cap_is_not_capped_and_matches_the_frozen_engine():
+    g, admin, role = _detour_graph(conditioned_detours=C.PER_PAIR_CAP - 1)
+    stats = {}
+    paths = _neutral(g, admin, stats)
+    assert len(paths) == C.PER_PAIR_CAP
+    assert stats["pair_cap_hit"] is False and stats["capped_pairs"] == 0
+    assert paths == _frozen(g, admin)
+
+
+@pytest.mark.parametrize("uncond, cond", [(0, 30), (25, 10), (30, 30), (12, 40)])
+def test_r09_a_full_pair_keeps_exactly_its_highest_ranked_routes(uncond, cond, monkeypatch):
+    """Against the oracle: the frozen engine with its cap lifted, cut to each pair's
+    best PER_PAIR_CAP. (25, 10) fills the pair with unconditioned routes before any
+    conditioned one arrives, so the conditioned ones are refused without being scored,
+    and the shorter direct route still displaces the last-met detour."""
+    g, admin, role = _detour_graph(conditioned_detours=cond, unconditioned_detours=uncond)
+    got = _neutral(g, admin)
+    full = _frozen_uncapped(g, admin, set(), monkeypatch)
+    assert _overflows(full)
+    assert got == _best_per_pair(full)[:C.TOP_N]
+    assert any(p.nodes[-2:] == (role, admin) for p in got)
+    # and never worse than the frozen engine's choice, route for route
+    keys = lambda ps: sorted((-p.score, -p.impact, len(p.edges)) for p in ps)  # noqa: E731
+    assert all(a <= b for a, b in zip(keys(got), keys(_frozen(g, admin))))
+
+
+def test_r09_an_empty_search_reports_no_cap_hit():
+    stats = {}
+    assert C.enumerate_paths(SecurityGraph(), {"internet"}, set(), set(), _uncond,
+                             aws_deepplane.is_exploitable, lambda n: False, stats=stats) == []
+    assert stats["pair_cap_hit"] is False and stats["capped_pairs"] == 0
