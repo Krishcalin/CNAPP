@@ -243,12 +243,59 @@ class AccountRegistry:
             pass
         return {k: v for k, v in zip(CONN_COLS, vals)}
 
-    def health_due(self, now_epoch: int) -> List[Dict]:
+    def health_due(self, now_epoch: int, *,
+                   onboarding_status: Optional[str] = None) -> List[Dict]:
         """Every connection due for re-validation (next_due_epoch <= now), soonest
-        first — the scheduler's whole query."""
+        first, optionally only those of accounts in one onboarding status.
+        ``cnapp_worker.revalidate_denied`` reads the denied ones on every tick, so a
+        denied account is retried on the ``cadence`` backoff instead of never (R-54)."""
+        if onboarding_status is None:
+            return [dict(r) for r in self._all(
+                "SELECT * FROM connection_health WHERE next_due_epoch<=? "
+                "ORDER BY next_due_epoch", (int(now_epoch),))]
         return [dict(r) for r in self._all(
-            "SELECT * FROM connection_health WHERE next_due_epoch<=? ORDER BY next_due_epoch",
-            (int(now_epoch),))]
+            "SELECT ch.* FROM connection_health ch JOIN accounts a "
+            "ON a.account_id=ch.account AND a.onboarding_status=? "
+            "WHERE ch.next_due_epoch<=? ORDER BY ch.next_due_epoch, ch.account",
+            (onboarding_status, int(now_epoch)))]
+
+    def denied_without_health(self) -> List[str]:
+        """Denied accounts that have no connection_health row, and so no re-validation
+        date. Before v33 the worker denied without writing one, so an account denied by
+        an earlier hub-side fault is retried once from here and is on the backoff after."""
+        return [r["account_id"] for r in self._all(
+            "SELECT a.account_id FROM accounts a WHERE a.onboarding_status='denied' "
+            "AND NOT EXISTS (SELECT 1 FROM connection_health ch "
+            "WHERE ch.account=a.account_id) ORDER BY a.account_id")]
+
+    # ── the hub's own side of a connection (v33, review R-54) ─────────────────
+    def record_hub_health(self, component: str, *, ok: bool, detail: Optional[str],
+                          now_epoch: int) -> Dict:
+        """Record whether a hub-side component works. A failure keeps the time it began
+        and counts consecutive failing observations; a success clears both."""
+        with self._be.serialized(), self._be.transaction():
+            prev = self._be.query_one("SELECT * FROM hub_health WHERE component=?",
+                                      (component,))
+            prev = dict(prev) if prev else {}
+            if ok:
+                row = [component, "ok", detail, None, 0, int(now_epoch)]
+            else:
+                failing = prev.get("status") == "failing"
+                row = [component, "failing", detail,
+                       prev.get("failing_since") if failing else int(now_epoch),
+                       (int(prev.get("consecutive_failures") or 0) if failing else 0) + 1,
+                       int(now_epoch)]
+            cols = ["component", "status", "detail", "failing_since",
+                    "consecutive_failures", "updated_epoch"]
+            self._be.upsert("hub_health", cols, ["component"], cols[1:], row)
+        return dict(zip(cols, row))
+
+    def hub_health(self, component: Optional[str] = None) -> List[Dict]:
+        """The recorded hub-side health, one row per component."""
+        if component is not None:
+            return [dict(r) for r in self._all(
+                "SELECT * FROM hub_health WHERE component=?", (component,))]
+        return [dict(r) for r in self._all("SELECT * FROM hub_health ORDER BY component")]
 
     def scans_due(self, now_epoch: int, *, workspace_id: Optional[str] = None) -> List[Dict]:
         """Active, healthily-connected accounts with a scan cadence whose interval has

@@ -30,6 +30,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import sqlite3
 from collections import namedtuple
 from datetime import datetime, timezone
@@ -37,7 +38,9 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 # v32: the admission ledger is keyed by (workspace_id, cluster) (review R-29), and an
 # account / scope can hold only one queued-or-running scan job (review R-31).
-SCHEMA_VERSION = 32
+# v33: hub_health, where a refusal the HUB caused is recorded instead of denying every
+# customer account it touched (review R-54). Created on every open when absent.
+SCHEMA_VERSION = 33
 KEY_VERSION = 1
 
 #: The workspace every pre-tenancy row belongs to (hub/cnapp_service.DEFAULT_WORKSPACE; the
@@ -70,12 +73,59 @@ def finding_key(check_id: str, resource: str) -> str:
     return f"{check_id}|{canonicalize_resource(resource)}"
 
 
-def _fingerprint(severity: str, message: str) -> str:
-    """Hash of the mutable finding attributes — a change means config drift on an
-    existing exposure (severity bump / policy widened), emitted as MUTATED rather
-    than resolve+recreate."""
-    h = hashlib.sha1(f"{severity or ''}||{message or ''}".encode("utf-8", "replace"))
-    return h.hexdigest()
+#: The fingerprint scheme. A stored fingerprint without this prefix was computed by the
+#: v1 scheme (``sha1(severity||message)``), and is RE-BASELINED on the next scan rather
+#: than compared, because the two schemes hash different text (review R-55).
+FINGERPRINT_VERSION = "v2"
+
+#: Volatile quantities in a finding's prose, replaced before the message is hashed:
+#:  * a timestamp (an ISO-8601 date, with or without a time);
+#:  * a duration: a number tied to a time unit ("is 212 days old", "stopped for 34
+#:    days", "unused 50d", "age=120d", "expires in 23d", "90-day"). The engine states
+#:    ages this way, measured against the scan's own clock, so the text moves on every
+#:    scan of an unchanged estate. A configured duration is normalised with them
+#:    ("retention=3d"): a retention that changes and still fails is not MUTATED, but its
+#:    severity or status changing still is, and that is the drift a digest is for;
+#:  * a tally in the engine's "N thing(s)" idiom ("3 package update(s) available").
+#: A bare number stays (a port, a CIDR, a version, an account id, a CVE id, an AZ such
+#: as "us-east-1d"): that is what the finding is about, and changing it is drift.
+_VOLATILE = [
+    (re.compile(r"\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?"
+                r"(?:Z|[+-]\d{2}:?\d{2})?)?\b"), "<time>"),
+    (re.compile(r"(?<![-\w.])\d+(?:\.\d+)?(?:\s*|-)(?:years?|yrs?|y|months?|weeks?|w|"
+                r"days?|d|hours?|hrs?|h|minutes?|mins?|min|m|seconds?|secs?|s)\b",
+                re.IGNORECASE), "<age>"),
+    (re.compile(r"\b\d+(?=\s+(?:[\w-]+\s+){0,2}[\w-]+\(s\))"), "<n>"),
+]
+
+
+def normalize_message(message: str) -> str:
+    """A finding's message with its volatile quantities replaced (see ``_VOLATILE``)."""
+    text = message or ""
+    for pattern, token in _VOLATILE:
+        text = pattern.sub(token, text)
+    return text
+
+
+def _fingerprint(severity: str, message: str, result_status: str = "") -> str:
+    """Hash of what a finding IS: its severity, its status (FAIL/WARN) and its message
+    with the volatile quantities normalised away. A change means config drift on an
+    existing exposure (severity bump, policy widened), emitted as MUTATED rather than
+    resolve+recreate.
+
+    WHY NORMALISED (review R-55). The message is the only place a check states the
+    substance of its finding (which ports, which principals, which volumes), so a
+    severity-and-status-only fingerprint would miss real drift. But many messages also
+    say how OLD the thing is ("is 212 days old", "stopped for 34 days"), and that text
+    changes on every scan of an unchanged estate: every such finding was MUTATED on
+    every scan, and a digest set to ``only_on_material_change`` fired every time."""
+    raw = f"{severity or ''}||{result_status or ''}||{normalize_message(message)}"
+    return f"{FINGERPRINT_VERSION}:" + hashlib.sha1(
+        raw.encode("utf-8", "replace")).hexdigest()
+
+
+def _is_current_fingerprint(fp: Optional[str]) -> bool:
+    return bool(fp) and str(fp).startswith(FINGERPRINT_VERSION + ":")
 
 
 #: The phrase every engine NOT-EVALUATED marker carries ("NOT EVALUATED - <reason>",
@@ -885,6 +935,24 @@ CREATE TABLE IF NOT EXISTS scan_results(
 
 """
 
+#: v33 (review R-54): the health of the HUB's own side of a connection, one row per
+#: component (``aws.assume_role``). An ``AccessDenied`` from ``sts:AssumeRole`` reads the
+#: same whether the customer's trust policy or the hub's own identity policy refused it.
+#: When every account the worker tries is refused, the worker records the problem here,
+#: against the hub, and leaves every customer's onboarding status alone. Kept as its own
+#: script so ``cnapp_backend.migrate`` can create it on any open that finds it missing,
+#: whatever the stored version stamp says.
+HUB_HEALTH_DDL = """
+CREATE TABLE IF NOT EXISTS hub_health(
+  component TEXT PRIMARY KEY,
+  status TEXT NOT NULL CHECK(status IN ('ok','failing')),
+  detail TEXT,
+  failing_since INTEGER,
+  consecutive_failures INTEGER NOT NULL DEFAULT 0,
+  updated_epoch INTEGER NOT NULL);
+"""
+_DDL += HUB_HEALTH_DDL
+
 
 # ── upsert column sets (Phase 9: routed through the Backend abstraction) ──────
 # scans: the 13 columns record_scan writes. The 5 drift counters are OMITTED from
@@ -1031,7 +1099,7 @@ class StateStore:
         with self._be.transaction():
             new_keys, reopened, mutated = [], [], []
             for k, r in cur.items():
-                fp = _fingerprint(r.severity, r.message)
+                fp = _fingerprint(r.severity, r.message, r.status)
                 row = self._be.query_one(
                     "SELECT status, fingerprint, first_seen_epoch, first_seen_iso, "
                     "first_seen_scan FROM findings WHERE account=? AND finding_key=?",
@@ -1069,7 +1137,11 @@ class StateStore:
                         (scan_id, ts.epoch, ts.iso, r.severity, r.message, r.status,
                          scan_id, fp, _region_of(r), account, k))
                     self._event(account, k, scan_id, ts.epoch, "open", "STILL_OPEN", r.severity)
-                    if row["fingerprint"] and row["fingerprint"] != fp:
+                    # A fingerprint from an older scheme hashes different text, so it is
+                    # re-baselined (overwritten above), never compared: the first scan
+                    # after an upgrade must not report every open finding as drift.
+                    if (_is_current_fingerprint(row["fingerprint"])
+                            and row["fingerprint"] != fp):
                         mutated.append(k)
                         self._event(account, k, scan_id, ts.epoch, "open", "MUTATED",
                                     r.severity, note="config drift")
@@ -1390,8 +1462,37 @@ class StateStore:
             "AND collected_epoch >= ?", (account, arn, fresh_after_epoch))
         return dict(row) if row else None
 
+    #: Every table a push-ingest route writes, keyed on the account (review R-57). The
+    #: SBOM snapshot children are cleared through their snapshot, not listed here.
+    INGEST_TABLES = ("ingested_vulns", "ingest_docs", "sast_findings", "vex_statements",
+                     "sbom_snapshots", "cdr_detections", "edr_sensors", "owned_sensors",
+                     "dspm_content", "aidr_decisions")
+
+    def purge_ingest(self, account: str) -> Dict[str, int]:
+        """Delete every push-ingested row keyed on ``account``; returns the rows removed
+        per table. The hub calls it when an account is bound to a workspace for the
+        FIRST time (``PlatformService.init_onboarding``): whatever is stored against it
+        then was written while it belonged to no tenant, by whoever held an ingest token
+        and guessed the id, and must not surface as the new owner's findings (review
+        R-57). One choke point rather than a filter on every read path, because a read
+        path that forgot the filter would reopen the hole."""
+        removed: Dict[str, int] = {}
+        snaps = "SELECT snapshot_id FROM sbom_snapshots WHERE account=?"
+        with self._be.transaction():
+            for child in ("sbom_snapshot_cves", "sbom_components"):
+                removed[child] = int(self._be.scalar(
+                    f"SELECT COUNT(*) FROM {child} WHERE snapshot_id IN ({snaps})",
+                    (account,)) or 0)
+                self._be.execute(f"DELETE FROM {child} WHERE snapshot_id IN ({snaps})",
+                                 (account,))
+            for table in self.INGEST_TABLES:
+                removed[table] = int(self._be.scalar(
+                    f"SELECT COUNT(*) FROM {table} WHERE account=?", (account,)) or 0)
+                self._be.execute(f"DELETE FROM {table} WHERE account=?", (account,))
+        return {t: n for t, n in removed.items() if n}
+
     # ── external-vuln ingest plane (v5) ───────────────────────────────────────
-    _INGV_OWNED_COLS = ["account", "node_id", "cve", "node_kind", "package",
+    _INGV_OWNED_COLS =["account", "node_id", "cve", "node_kind", "package",
                         "installed_version", "fixed_version", "severity", "cvss_base",
                         "epss", "kev", "exploit_available", "sources_json", "suppressed",
                         "mapping_status", "first_ingested_epoch", "last_seen_epoch", "doc_id"]

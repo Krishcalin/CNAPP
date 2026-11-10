@@ -48,6 +48,20 @@ except Exception as _e:                              # pragma: no cover - deploy
 _ROLE_RANK = dict(cnapp_workspace.ROLE_RANK)
 DEFAULT_WORKSPACE = "ws-default"
 
+#: The most rows one response of a list route carries (review R-56). Every ``limit``
+#: query parameter is declared ``ge=1`` (zero, a negative or a non-integer is a 422:
+#: SQLite reads ``LIMIT -5`` as "no limit", so ``?limit=-5`` used to return every row)
+#: and is then clamped to this, so a larger request gets the maximum rather than the
+#: whole store serialised in one call.
+LIST_LIMIT_MAX = 5000
+#: The forensics timeline pages live CloudTrail ``LookupEvents``, so its ceiling is lower.
+TIMELINE_LIMIT_MAX = 1000
+
+
+def _clamp(limit: int, ceiling: int = LIST_LIMIT_MAX) -> int:
+    """``limit`` (already validated >= 1) held to ``ceiling``."""
+    return min(int(limit), ceiling)
+
 
 def _authorize(principal_role: str, min_role: str) -> bool:
     return _ROLE_RANK.get(principal_role, 0) >= _ROLE_RANK.get(min_role, 99)
@@ -154,14 +168,21 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
             return principal
         return dep
 
-    def account_gate(min_role: str):
+    def account_gate(min_role: str, *, ingest: bool = False):
         """Role gate + tenant isolation for an account-scoped route: the caller must have
         ``min_role`` in the resolved workspace AND the ``{account_id}`` must belong to that
         workspace (or the caller is a superadmin). A cross-tenant / unknown account ⇒ 404
-        (existence-hiding), never 403 — a tenant must not even learn another's account exists."""
+        (existence-hiding), never 403 — a tenant must not even learn another's account exists.
+
+        ``ingest=True`` is the gate for a route that WRITES externally supplied data keyed
+        on the account (review R-57): the account must also be onboarded, active and bound
+        to the caller's workspace (``account_accepts_ingest``). The read gate counts an
+        unbound account as ws-default, which let a ws-default ingest token seed CVEs and
+        detections against an account id another workspace onboarded later."""
         def dep(account_id: str, scope: Scope = Depends(require(min_role))):
-            if not service.account_in_scope(account_id, workspace_id=scope.workspace_id,
-                                            is_superadmin=scope.principal.is_superadmin):
+            check = service.account_accepts_ingest if ingest else service.account_in_scope
+            if not check(account_id, workspace_id=scope.workspace_id,
+                         is_superadmin=scope.principal.is_superadmin):
                 raise HTTPException(status_code=404, detail="account not found")
             return scope
         return dep
@@ -1021,13 +1042,13 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
 
     @app.get("/scopes/{scope_uid}/detections", dependencies=[Depends(scope_gate("auditor"))])
     def scope_detections_list(scope_uid: str, source: Optional[str] = None,
-                              incidents_only: bool = False, limit: int = 2000):
+                              incidents_only: bool = False, limit: int = Query(2000, ge=1)):
         return service.list_detections(scope_uid, source=source,
-                                       incidents_only=incidents_only, limit=limit)
+                                       incidents_only=incidents_only, limit=_clamp(limit))
 
     @app.get("/scopes/{scope_uid}/incidents", dependencies=[Depends(scope_gate("auditor"))])
-    def scope_incidents_list(scope_uid: str, limit: int = 200):
-        return service.list_incidents(scope_uid, limit=limit)
+    def scope_incidents_list(scope_uid: str, limit: int = Query(200, ge=1)):
+        return service.list_incidents(scope_uid, limit=_clamp(limit))
 
     @app.post("/scopes/{scope_uid}/detections/refresh",
               dependencies=[Depends(scope_gate("analyst"))])
@@ -1107,7 +1128,8 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
         return service.org_copilot_answer(body.question, workspace_id=scope.workspace_id)
 
     # ── external-vuln ingest + reachability-ranked inventory ──────────────────
-    @app.post("/accounts/{account_id}/ingest", dependencies=[Depends(account_gate("ingest"))])
+    @app.post("/accounts/{account_id}/ingest",
+              dependencies=[Depends(account_gate("ingest", ingest=True))])
     def ingest(account_id: str, body: IngestReq):
         try:
             return service.ingest_document(
@@ -1119,7 +1141,7 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
             raise HTTPException(status_code=503, detail=str(e))
 
     @app.post("/accounts/{account_id}/ingest/gate",
-              dependencies=[Depends(account_gate("ingest"))])
+              dependencies=[Depends(account_gate("ingest", ingest=True))])
     def ingest_gate(account_id: str, body: ImageGateReq):
         # Image-assurance CI gate: ingest the SBOM then return a pass/fail verdict the
         # pipeline exits on. The HTTP call always succeeds (200); the gate decision is
@@ -1155,10 +1177,11 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
     def vulns(account_id: str, min_band: Optional[str] = None, kev: Optional[bool] = None,
               on_path: Optional[bool] = None, source: Optional[str] = None,
               node: Optional[str] = None, include_suppressed: bool = True,
-              sort: str = "priority", limit: int = 2000):
+              sort: str = "priority", limit: int = Query(2000, ge=1)):
         return service.list_vulns(
             account_id, min_band=min_band, kev=kev, on_path=on_path, source=source,
-            node=node, include_suppressed=include_suppressed, sort=sort, limit=limit)
+            node=node, include_suppressed=include_suppressed, sort=sort,
+            limit=_clamp(limit))
 
     @app.get("/accounts/{account_id}/vulns/{cve}", dependencies=[Depends(account_gate("auditor"))])
     def vuln_detail(account_id: str, cve: str):
@@ -1168,8 +1191,8 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
         return rows
 
     @app.get("/accounts/{account_id}/ingest/docs", dependencies=[Depends(account_gate("auditor"))])
-    def ingest_docs(account_id: str, limit: int = 200):
-        return service.list_ingest_docs(account_id, limit)
+    def ingest_docs(account_id: str, limit: int = Query(200, ge=1)):
+        return service.list_ingest_docs(account_id, _clamp(limit))
 
     @app.get("/accounts/{account_id}/sast", dependencies=[Depends(account_gate("auditor"))])
     def sast_findings(account_id: str, min_band: Optional[str] = None,
@@ -1244,10 +1267,10 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
 
     @app.get("/org/vulns")
     def org_vulns(min_band: Optional[str] = None, kev: Optional[bool] = None,
-                  on_path: Optional[bool] = None, limit: int = 2000,
+                  on_path: Optional[bool] = None, limit: int = Query(2000, ge=1),
                   scope: Scope = Depends(require("auditor"))):
-        return service.org_vulns(min_band=min_band, kev=kev, on_path=on_path, limit=limit,
-                                 workspace_id=scope.workspace_id)
+        return service.org_vulns(min_band=min_band, kev=kev, on_path=on_path,
+                                 limit=_clamp(limit), workspace_id=scope.workspace_id)
 
     # ── vuln signature DB: status (read) + opt-in live refresh (platform action) ────
     # The signature DB (OSV/EPSS/KEV) is platform-global — a refresh reaches the public
@@ -1272,7 +1295,8 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
             raise HTTPException(status_code=502, detail=f"signature refresh failed: {e}")
 
     # ── CDR-lite: streaming detection ingest + reachability-ranked incidents ────
-    @app.post("/accounts/{account_id}/detections", dependencies=[Depends(account_gate("analyst"))])
+    @app.post("/accounts/{account_id}/detections",
+              dependencies=[Depends(account_gate("analyst", ingest=True))])
     def detections_ingest(account_id: str, body: DetectionReq):
         try:
             return service.ingest_detection(account_id, events=body.events, source=body.source)
@@ -1283,13 +1307,13 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
 
     @app.get("/accounts/{account_id}/detections", dependencies=[Depends(account_gate("auditor"))])
     def detections_list(account_id: str, source: Optional[str] = None,
-                        incidents_only: bool = False, limit: int = 2000):
+                        incidents_only: bool = False, limit: int = Query(2000, ge=1)):
         return service.list_detections(account_id, source=source,
-                                       incidents_only=incidents_only, limit=limit)
+                                       incidents_only=incidents_only, limit=_clamp(limit))
 
     @app.get("/accounts/{account_id}/incidents", dependencies=[Depends(account_gate("auditor"))])
-    def incidents_list(account_id: str, limit: int = 200):
-        return service.list_incidents(account_id, limit=limit)
+    def incidents_list(account_id: str, limit: int = Query(200, ge=1)):
+        return service.list_incidents(account_id, limit=_clamp(limit))
 
     @app.get("/accounts/{account_id}/incidents/{incident_id:path}",
              dependencies=[Depends(account_gate("auditor"))])
@@ -1305,11 +1329,13 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
         return service.refresh_detection_escalation(account_id)
 
     @app.get("/org/incidents")
-    def org_incidents(limit: int = 200, scope: Scope = Depends(require("auditor"))):
-        return service.org_incidents(limit=limit, workspace_id=scope.workspace_id)
+    def org_incidents(limit: int = Query(200, ge=1),
+                      scope: Scope = Depends(require("auditor"))):
+        return service.org_incidents(limit=_clamp(limit), workspace_id=scope.workspace_id)
 
     # ── EDR / runtime-sensor ingest + coverage (push-ingest at the machine 'ingest' tier) ──
-    @app.post("/accounts/{account_id}/edr/ingest", dependencies=[Depends(account_gate("ingest"))])
+    @app.post("/accounts/{account_id}/edr/ingest",
+              dependencies=[Depends(account_gate("ingest", ingest=True))])
     def edr_ingest(account_id: str, body: EdrIngestReq):
         try:
             return service.ingest_edr(account_id, vendor=body.vendor,
@@ -1333,7 +1359,7 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
     # ── owned eBPF runtime sensor (opt-in SKU; enroll/telemetry at the 'ingest' tier) ──
     @app.post("/accounts/{account_id}/sensor/enroll")
     def sensor_enroll(account_id: str, body: SensorEnrollReq,
-                      scope: Scope = Depends(account_gate("ingest"))):
+                      scope: Scope = Depends(account_gate("ingest", ingest=True))):
         # SKU-gated: the service raises PermissionError (→403) unless the workspace has
         # the owned-sensor entitlement enabled (off by default).
         try:
@@ -1346,7 +1372,7 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
 
     @app.post("/accounts/{account_id}/sensor/telemetry")
     def sensor_telemetry(account_id: str, body: SensorTelemetryReq,
-                         scope: Scope = Depends(account_gate("ingest"))):
+                         scope: Scope = Depends(account_gate("ingest", ingest=True))):
         try:
             return service.ingest_owned_sensor(account_id, workspace_id=scope.workspace_id,
                                                sensors=body.sensors, detections=body.detections)
@@ -1485,7 +1511,8 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
             raise HTTPException(status_code=503, detail=str(e))
 
     # ── malware-finding ingest (GuardDuty Malware Protection / ClamAV / YARA; ingest tier) ──
-    @app.post("/accounts/{account_id}/malware/ingest", dependencies=[Depends(account_gate("ingest"))])
+    @app.post("/accounts/{account_id}/malware/ingest",
+              dependencies=[Depends(account_gate("ingest", ingest=True))])
     def malware_ingest(account_id: str, body: MalwareIngestReq):
         try:
             return service.ingest_malware(account_id, source=body.source, events=body.events)
@@ -1495,7 +1522,8 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
             raise HTTPException(status_code=503, detail=str(e))
 
     # ── UEBA-lite: behavioural anomaly over a CloudTrail + flow-log window (ingest tier) ──
-    @app.post("/accounts/{account_id}/behavior/ingest", dependencies=[Depends(account_gate("ingest"))])
+    @app.post("/accounts/{account_id}/behavior/ingest",
+              dependencies=[Depends(account_gate("ingest", ingest=True))])
     def behavior_ingest(account_id: str, body: BehaviorIngestReq):
         try:
             return service.ingest_behavior(account_id, cloudtrail=body.cloudtrail,
@@ -1556,7 +1584,7 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
     # ── deep-content DSPM (opt-in scoped sampler; P2 #4a) ────────────────────────
     @app.post("/accounts/{account_id}/dspm/content")
     def dspm_content_ingest(account_id: str, body: DspmContentReq,
-                            scope: Scope = Depends(account_gate("ingest"))):
+                            scope: Scope = Depends(account_gate("ingest", ingest=True))):
         # The scoped sampler (machine 'ingest' tier) read object bytes, classified them
         # LOCALLY, and pushes the sanitized per-datastore classifications. SKU-gated (403 if
         # off). The hub stores the result only — never raw content.
@@ -1585,7 +1613,7 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
     # ── AI-runtime-detection VERDICT lane (opt-in, content-blind; P2 #4b) ────────
     @app.post("/accounts/{account_id}/ai-detections/ingest")
     def ai_detections_ingest(account_id: str, body: AidrIngestReq,
-                             scope: Scope = Depends(account_gate("ingest"))):
+                             scope: Scope = Depends(account_gate("ingest", ingest=True))):
         # A sibling AI-runtime detector (machine 'ingest' tier) pushes verdicts; the hub reads
         # only the verdict fields (content is counted, never read) and records them. SKU-gated.
         doc = {"schema": body.schema_ or "overwatch.ai-detection/v1", "detections": body.detections}
@@ -1632,8 +1660,9 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
     # ── cloud-forensics timeline (viewer; read-only CloudTrail, correlated) ─────
     @app.get("/accounts/{account_id}/forensics/timeline",
              dependencies=[Depends(account_gate("auditor"))])
-    def forensics_timeline(account_id: str, resource: str, limit: int = 200):
-        return service.forensics_timeline(account_id, resource, limit=limit)
+    def forensics_timeline(account_id: str, resource: str, limit: int = Query(200, ge=1)):
+        return service.forensics_timeline(account_id, resource,
+                                          limit=_clamp(limit, TIMELINE_LIMIT_MAX))
 
     # ── compliance breadth (viewer; reference data + derived scorecards) ───────
     @app.get("/compliance/frameworks", dependencies=[Depends(require("auditor"))])

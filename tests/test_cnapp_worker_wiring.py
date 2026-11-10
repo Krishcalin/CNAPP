@@ -122,12 +122,17 @@ def _refusal(code="AccessDenied"):
 def test_a_real_assume_role_refusal_still_denies():
     """The negative control. Making the case above non-denying must not disable the
     signal for the case denial is FOR: we reached AWS and were refused, which is a
-    fact about the customer's trust policy."""
-    def refusing(_aid):
-        raise _refusal("AccessDenied")
+    fact about the customer's trust policy. Since review R-54 that is established
+    against a second account the hub CAN reach (the control); a refusal with no
+    control is presumed the hub's own (tests/test_review_mediums_hub.py)."""
+    def refusing(aid):
+        if aid == ACCT:
+            raise _refusal("AccessDenied")
+        return FakeSession(aid)
 
     svc, reg = _svc(session_factory=refusing)
     _active(reg)
+    _active(reg, "111111111111")                          # the control
     jid = svc.trigger_scan([ACCT])[0]
 
     term = cnapp_worker.run_scan_job(svc, reg.get_scan_job(jid))
@@ -180,10 +185,12 @@ def test_a_transient_credential_check_failure_does_not_deny():
 
 def test_a_refused_credential_check_denies():
     """The negative control for the test above: STS answering AccessDenied IS a
-    statement about their trust policy."""
+    statement about their trust policy, once a second account the hub can verify
+    rules out the hub's own STS endpoint policy (review R-54)."""
     svc, reg = _svc(session_factory=lambda aid: _BrokenSession(
-        _refusal("AccessDenied")))
+        _refusal("AccessDenied")) if aid == ACCT else FakeSession(aid))
     _active(reg)
+    _active(reg, "111111111111")                          # the control
     jid = svc.trigger_scan([ACCT])[0]
 
     term = cnapp_worker.run_scan_job(svc, reg.get_scan_job(jid))
