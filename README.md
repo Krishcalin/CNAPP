@@ -785,8 +785,7 @@ repositories?,workspace_id?}]`, JSON or file path; disabled-by-default; a creden
 workspace, `ws-default` when unset, and only that workspace lists or scans it) and `aws_registry_oci.py` speaks the standard Docker
 Registry v2 **Bearer-realm token dance** — one adapter covers GHCR, Docker Hub, Harbor, and ACR
 (including ACR's service-principal, which authenticates as plain Basic), so there is no
-per-registry auth code; GCR / Artifact Registry is deferred (its OAuth needs RS256 signing, absent
-from the pure-Python air-gap wheelhouse). The pull reuses the SAME hardened egress file
+per-registry auth code. The pull reuses the SAME hardened egress file
 (`aws_layer_fetch.registry_request` / `registry_blob_get`) — so the zero-telemetry allowlist does
 **not** grow — under a **per-call host allowlist** (the config host + the auth realm learned at
 runtime; never "any https"); a blob 3xx is followed only to a non-SSRF-target HTTPS host
@@ -799,6 +798,36 @@ credential can never travel to a third-party registry. Results are **display-onl
 or the frozen attack-path graph). Routes `GET /registries`, `GET /registries/images`,
 `POST /registries/{id}/scan` (admin); a **Registries** console screen (`aws_registry_connectors.py`
 config layer; `frontend/src/routes/Registries.tsx`).
+
+**Named registry kinds and include/exclude patterns (P0.7).** Five more `type`s ride the same
+dance, each with its vendor's rules held as data in `hub/aws_registry_kinds.py`:
+
+| `type` | Host | Credentials | Discovery (`"discover": true`) |
+|---|---|---|---|
+| `gar` | `LOCATION-docker.pkg.dev` (required) | `username` `_json_key` (key file), `_json_key_base64` or `oauth2accesstoken` (60-minute token), or `auth: token` with an access token; a key is shape-checked before it is sent | refused: Google documents no `/v2/_catalog`; list `PROJECT/REPOSITORY/IMAGE` paths in `repositories` |
+| `quay` | `quay.io` by default, or Red Hat Quay | anonymous, or a robot account `namespace+robot` | `/v2/_catalog`, the repositories the credential can read |
+| `artifactory` (`jfrog`) | required | anonymous or Basic (user + password / access token) | the REST "List Docker Repositories" under `/artifactory/api/docker/<repo_key>` |
+| `nexus` | required (with the connector port, for the port layout) | anonymous or Basic (Docker Bearer Token Realm enabled) | `/v2/_catalog` (port and repository layouts) |
+| `dtr` (`msr`) | required | anonymous or Basic | `/v2/_catalog`, which MSR/DTR serves to an administrator |
+
+`config.layout` picks Artifactory's access method (`repository_path` with `config.repo_key`, the
+default; `api` for `/artifactory/api/docker/<repo_key>/v2/`; `host` for subdomain/port routing)
+and Nexus's (`port`, the default; `repository` for `/repository/<repo_name>/v2/`; `path` for
+3.83+ path-based routing). For the named kinds the token realm is **pinned to the registry's
+own hostname**: a challenge naming another realm host is refused before the credential is built
+(Artifactory behind a proxy can name its base-URL host in `config.realm_hosts`).
+
+`include` / `exclude` are `{"repositories": [...], "tags": [...]}` regex lists, compiled when the
+connector loads. A pattern must match the **whole** name (`re.fullmatch`): repository patterns see
+`team/app` and filter *discovered* repositories; tag patterns see `team/app:v1.2` and filter
+enumerated tags *before* the `newest_n` cut; explicit `images` are never filtered; exclude wins.
+A bad pattern, or one that can backtrack catastrophically (nested or ambiguous repetition, a
+backreference, too many wide repetitions), rejects the connector with a message naming it
+(`include.tags[0] …`), and the rejected connector is listed disabled with its `config_error`.
+An include pattern that matched nothing is reported in the scan's notes. Every way enumeration
+falls short — a refused, missing, truncated or empty catalog, a tag listing that failed, an
+unreadable credential — is a `gaps` entry on the scan, which then reports `complete: false`: an
+empty result with a gap means "could not look", never "nothing there".
 
 ### Shared Postgres state
 

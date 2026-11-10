@@ -808,11 +808,12 @@ def test_kube_seam_is_ca_pinned_and_readonly():
 
 # ── E. Batch 6: the non-AWS registry pull adapters are PURE; the egress stays tight ──
 def test_registry_modules_are_pure():
-    """aws_registry_oci + aws_registry_connectors are the non-AWS registry PULL adapters. They must
+    """aws_registry_oci + aws_registry_connectors are the non-AWS registry PULL adapters, and
+    aws_registry_kinds (P0.7) is the named-kind table and pattern compiler they consult. They must
     take the http seams by INJECTION (from aws_layer_fetch) and never hold a network primitive of
     their own — so they are outside EGRESS_ALLOWLIST. (The generic sweep in
     test_network_primitives_are_allowlisted also enforces this; this pins the intent by name.)"""
-    for mod in ("aws_registry_oci.py", "aws_registry_connectors.py"):
+    for mod in ("aws_registry_oci.py", "aws_registry_connectors.py", "aws_registry_kinds.py"):
         assert mod not in EGRESS_ALLOWLIST                  # they are NOT egress files
         for node in ast.walk(ast.parse(_src(module_path(mod)), mod)):
             for m in _imported_modules(node):

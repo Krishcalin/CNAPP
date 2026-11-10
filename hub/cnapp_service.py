@@ -542,7 +542,11 @@ class PlatformService:
         # allowlisted file); the two seams below default-bind to it lazily so tests inject fakes and
         # never touch a socket. Results are cached in-memory (last scan), never fed to the posture
         # score or the frozen attack-path graph.
-        self.registry_connectors = aws_registry_connectors.load_connectors(registry_connectors or [])
+        # Entries the configuration rejects are kept beside the live ones WITH their error, so a
+        # bad regex or an unknown kind is listed as not scanning rather than silently dropped.
+        self.registry_connector_rejections: List[dict] = []
+        self.registry_connectors = aws_registry_connectors.load_connectors(
+            registry_connectors or [], rejected=self.registry_connector_rejections)
         self._registry_request = registry_request
         self._registry_blob_get = registry_blob_get
         self._registry_scan_cache: Dict[str, dict] = {}
@@ -2940,8 +2944,26 @@ class PlatformService:
                  "ok": sum(1 for im in cached["images"] if im["ok"]),
                  "critical": sum(im["critical"] for im in cached["images"]),
                  "high": sum(im["high"] for im in cached["images"]),
+                 "gaps": len(cached.get("gaps", [])),
                  **capped(cached["notes"], 20, "notes")}
                 if cached else None)
+            out.append(row)
+        # A connector the configuration rejected (a bad regex, an unknown kind, a host the kind
+        # refuses) is listed disabled WITH its error, so the operator learns why it is not
+        # scanning instead of watching it vanish. Scoped like a live connector; a malformed
+        # workspace binding is shown only to an unscoped view, never widened to a tenant.
+        ws = self._scoped_ws(workspace_id)
+        live = {rc.connector_id for rc in self.registry_connectors}
+        listed = set(live)
+        for r in self.registry_connector_rejections:
+            row = aws_registry_connectors.mask_rejection(r)
+            if row["connector_id"] in listed:
+                continue                              # a twin of a live id is never a second row
+            if ws is not None and (not r["binding_ok"]
+                                   or (r["workspace_id"] or DEFAULT_WORKSPACE) != ws):
+                continue
+            listed.add(row["connector_id"])
+            row["last_scan"] = None
             out.append(row)
         return out
 
@@ -2954,18 +2976,31 @@ class PlatformService:
         connector returns an empty result rather than an error (safe-by-default)."""
         rc = self._get_registry_connector(connector_id)
         if rc is None or not rc.enabled:
-            return {"connector_id": connector_id, "images": [], "notes": [
-                "unknown connector" if rc is None else "connector disabled"], "scanned_epoch": self.clock()}
+            why = "connector disabled"
+            if rc is None:
+                rej = next((r for r in self.registry_connector_rejections
+                            if r["connector_id"] == connector_id), None)
+                why = (f"connector rejected by its configuration: {rej['error']}" if rej
+                       else "unknown connector")
+            return {"connector_id": connector_id, "images": [], "notes": [why], "gaps": [],
+                    "complete": False, "scanned_epoch": self.clock()}
         bundle = self._vuln_bundle()
         feed = self._osv_feed(bundle)
         notes: List[str] = []
+        gaps: List[dict] = []
+        enumeration: dict = {}
         results = aws_registry_connectors.scan_connector(
             rc, request=(request or self.registry_request),
             blob_get=(blob_get or self.registry_blob_get),
             secret_reader=self.secret_reader, feed=feed, epss=bundle["epss"],
-            kev=bundle["kev"], exploits=bundle["exploits"], notes=notes)
+            kev=bundle["kev"], exploits=bundle["exploits"], notes=notes, gaps=gaps,
+            stats=enumeration)
         images = [aws_registry_connectors.registry_image_view(rc, ref, res) for ref, res in results]
+        # ``complete`` is False whenever enumeration fell short (a refused or empty catalog, a
+        # failed tag listing, an unreadable credential): an empty ``images`` with a gap is "we
+        # could not look", never "there is nothing there".
         entry = {"connector_id": connector_id, "images": images, "notes": notes,
+                 "gaps": gaps, "complete": not gaps, "enumeration": enumeration,
                  "scanned_epoch": self.clock()}
         self._registry_scan_cache[connector_id] = entry
         return entry

@@ -39,7 +39,7 @@ Every outbound connection made by OverWatch falls into exactly one of three clas
 | Seam | Kubernetes API reads for KSPM/KIEM (Layer B) | `aws_kube.default_k8s_get` (`aws_kube.py`) | operator's EKS API endpoint | **opt-in** | unused, or in-VPC EKS |
 | Seam | Container-image layer fetch (agentless image side-scan) | `aws_sidescan_image.fetch_ecr_layers` (injected `http_get`) | operator's ECR | **opt-in** | in-VPC ECR endpoint |
 | Seam | ECR **registry** layer-blob GET (Slice-5 Tier-B; the shipped default `http_get`) | `aws_layer_fetch.http_get` (`aws_layer_fetch.py`) | operator's ECR (presigned S3 URL) | **opt-in** (`--side-scan-images` + `CnappImageLayerPull` grant) | in-VPC S3/ECR endpoint |
-| Seam | **Non-AWS OCI registry** pull (GHCR / Docker Hub / Harbor / ACR — token dance + manifest + layer blob) | `aws_layer_fetch.registry_request` / `registry_blob_get` (`aws_layer_fetch.py`); pure adapters `aws_registry_oci.py` + `aws_registry_connectors.py` | operator's registry host (config) + its auth realm/blob-store (learned at runtime) | **opt-in** (a `CNAPP_REGISTRIES` connector, `enabled` + a `secretsmanager://`\|`ssm://` cred ref) | in-VPC / self-hosted registry |
+| Seam | **Non-AWS OCI registry** pull (GHCR / Docker Hub / Harbor / ACR / Google Artifact Registry / Quay / JFrog Artifactory / Sonatype Nexus / Mirantis MSR (DTR) — token dance + optional `/v2/_catalog` + tag list + manifest + layer blob) | `aws_layer_fetch.registry_request` / `registry_blob_get` (`aws_layer_fetch.py`); pure adapters `aws_registry_oci.py` + `aws_registry_connectors.py` + `aws_registry_kinds.py` | operator's registry host (config) + its auth realm/blob-store (learned at runtime) | **opt-in** (a `CNAPP_REGISTRIES` connector, `enabled` + a `secretsmanager://`\|`ssm://` cred ref) | in-VPC / self-hosted registry |
 | Seam | Lambda artifact fetch (function zip + layer zips → `LMB-07`) | `aws_sidescan_lambda.fetch_lambda_artifact` (injected `http_get`; the shipped default is `aws_layer_fetch.http_get`, the same allowlisted egress the ECR layer pull uses — no new seam) | operator's AWS (presigned S3 URL) | **opt-in** (`--side-scan-lambda`) | in-VPC S3 endpoint |
 | Seam | Grounded copilot LLM | `PlatformService(copilot_llm=…)` (`cnapp_service.py`) | operator's LLM endpoint | **`None` → offline extractive** | unused, or in-VPC model |
 | Seam | AWS Marketplace metering (optional) | `cnapp_marketplace_metering` → `marketplacemetering:MeterUsage` | AWS (metering) | **opt-in, off by default** | unused (use a contract/private-offer SKU) |
@@ -90,10 +90,14 @@ provider's official SDK; `<region>` is the region a call targets.
   `LayerFetchError` so the caller fail-CLOSES the image (never a partial rootfs). Off unless
   **both** `--side-scan-images` and the opt-in `CnappImageLayerPull` grant are present.
 - **Non-AWS OCI registry pull (`aws_layer_fetch.registry_request` / `registry_blob_get`)**:
-  the SAME hardened primitive, generalized for GHCR/Docker Hub/Harbor/ACR. **HTTPS-only**,
+  the SAME hardened primitive, generalized for GHCR/Docker Hub/Harbor/ACR and (P0.7) Google
+  Artifact Registry, Quay, JFrog Artifactory, Sonatype Nexus and Mirantis MSR/DTR. **HTTPS-only**,
   TLS-verified, byte-capped, short-read fail-closed — and a **per-call host allowlist** (built
   ONLY from the operator-configured registry host + the auth realm host read from the
-  `WWW-Authenticate` challenge; **never "any https"**). A `/v2/…/blobs/…` GET may 3xx to the
+  `WWW-Authenticate` challenge; **never "any https"**). For the five named kinds the realm is
+  **pinned** to the registry's own hostname (plus any `config.realm_hosts` the operator names):
+  a challenge naming any other realm is refused before the credential is built. Catalog and tag
+  listings follow `Link` pages only on the registry's own host. A `/v2/…/blobs/…` GET may 3xx to the
   registry's own blob store (unknowable in advance, exactly like ECR's presigned-S3 redirect),
   followed ONLY to an HTTPS host that is **not** an SSRF target — IMDS / cloud-metadata /
   loopback / link-local / any private / reserved / unspecified address are refused
@@ -103,7 +107,8 @@ provider's official SDK; `<region>` is the region a call targets.
   `inet_aton` accepts — integer, hex, octal, short forms such as `127.1` or `169.254.43518` — is
   refused outright rather than decoded, so no parser difference can reopen it), and the
   `Authorization` header is stripped on any cross-host hop. There is **no hardcoded registry host**
-  in the egress file. The pull adapters (`aws_registry_oci`, `aws_registry_connectors`) are
+  in the egress file. The pull adapters (`aws_registry_oci`, `aws_registry_connectors`, and the
+  kind table `aws_registry_kinds`) are
   **pure** — they take these seams by injection and hold no network primitive. Off unless a
   `CNAPP_REGISTRIES` connector is configured, `enabled`, and an admin triggers the scan.
 - **Network primitives** (`urllib.request`, `ssl`, `socket`, `http.client`, …) may be
