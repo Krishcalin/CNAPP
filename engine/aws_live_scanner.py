@@ -53,7 +53,7 @@ from collections import defaultdict
 from datetime import datetime, timezone, date, timedelta
 from pathlib import Path
 from dataclasses import dataclass, field
-from typing import List, Dict, Optional, Set
+from typing import List, Dict, Optional, Set, Tuple
 
 try:
     import boto3
@@ -2524,6 +2524,49 @@ def evaluate_privesc_scoped(statements: List[Dict], boundary: Optional[List[Dict
                                  or v == aws_effperm.CONDITIONED,
                                  "effperm": v})
     return findings
+
+
+# ─── Empty inventories (review R-80) ─────────────────────────────────────────
+#: The check id of an "empty listing" row ("No Lambda functions in this region") ->
+#: the checks that run only over that listing, so an empty listing decides them
+#: vacuously. ``aws_state.vacuous_coverage`` reads it: without it a finding on the last
+#: function of a region stayed open forever after the function was deleted, because
+#: the section returned after its one INFO row and the other checks never covered.
+#:
+#: Each entry is held to a static proof (tests/test_r80_empty_inventory.py): the row
+#: is an INFO/WARN in the empty grammar FOLLOWED BY ``return``, and every covered id is
+#: emitted only after it in the same method and nowhere else in this module.
+#:
+#: Deliberately absent, because the listing can be empty after a read that failed and
+#: said nothing: IAMPE-01 (``_get_iam_principals`` swallows the GAAD error into []),
+#: SNS-01 (``_topics`` returns on any error), AGC-00 (non-denied list errors become []),
+#: ENC-03 (per-key ``except: pass``), EB-01 and LSAIL-06 (non-denied errors return
+#: silently). ECS-01 too: the task-definition checks it skips read an inventory that
+#: exists without any cluster. A site that does not return (RDS, Aurora, Route 53,
+#: ElastiCache, Neptune, ...) goes on to read other inventories and is not listed.
+EMPTY_INVENTORY_COVERS: Dict[str, Tuple[str, ...]] = {
+    "AL2-00":   ("AL2-02", "AL2-03"),
+    "SSM-01":   ("SSM-02",),
+    "GLC-01":   ("GLC-02", "GLC-03"),
+    "SQS-01":   ("SQS-02", "SQS-03", "SQS-04"),
+    "CFN-01":   ("CFN-02", "CFN-03", "CFN-04", "CFN-05", "CFN-06"),
+    "AGT-01":   ("AGT-02", "AGT-04", "AGT-05"),
+    "LMB-01":   ("LMB-02", "LMB-03", "LMB-04", "LMB-05", "LMB-06", "LMB-08", "LMB-09"),
+    "EKS-01":   ("EKS-02", "EKS-03", "EKS-04", "EKS-05", "EKS-06", "EKS-07"),
+    "SEC-01":   ("SEC-02", "SEC-03", "SEC-04"),
+    "OSR-01":   ("OSR-02", "OSR-03", "OSR-04", "OSR-05", "OSR-06", "OSR-07"),
+    "DDB-01":   ("DDB-02", "DDB-03", "DDB-04", "DDB-05"),
+    "SFN-01":   ("SFN-02", "SFN-03"),
+    "APIGW-01": ("APIGW-02", "APIGW-03", "APIGW-04"),
+    "ELB-01":   ("ELB-02", "ELB-03", "ELB-04", "ELB-05", "ELB-07", "ELB-08"),
+    "CLB-01":   ("CLB-02",),
+    "EFS-01":   ("EFS-02", "EFS-03"),
+    "ACM-01":   ("ACM-02", "ACM-03", "ACM-04", "ACM-05"),
+    "MDB-01":   ("MDB-03", "MDB-04", "MDB-05", "MDB-06", "MDB-07"),
+    "TS-01":    ("TS-02",),
+    "COG-01":   ("COG-02", "COG-03", "COG-04"),
+    "AGW2-01":  ("AGW2-02", "AGW2-03"),
+}
 
 
 # ─── Risk scoring ────────────────────────────────────────────────────────────
@@ -22610,7 +22653,8 @@ def _process_state(store, scanner, args, scan_epoch: int) -> List:
                                     region=scanner.region,
                                     global_sections=AWSLiveScanner.GLOBAL_SECTIONS,
                                     not_evaluated=getattr(getattr(scanner, "_coverage", None),
-                                                          "not_evaluated", None))
+                                                          "not_evaluated", None),
+                                    empty_inventory_covers=EMPTY_INVENTORY_COVERS)
     store.record_posture(acct, scan_id, drift)
 
     trend = store.trend(acct)

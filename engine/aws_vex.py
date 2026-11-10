@@ -102,6 +102,12 @@ def parse_openvex(doc: dict) -> List[VexStatement]:
     return out
 
 
+#: How deep a CSAF ``product_tree.branches`` may nest (vendor / product name / version
+#: is three levels in practice). Deeper is a ValueError naming the limit (review R-84).
+MAX_BRANCH_DEPTH = 64
+_END = object()
+
+
 def _csaf_product_index(tree: dict) -> Dict[str, Optional[str]]:
     """product_id → purl (or None) from full_product_names + nested branches."""
     idx: Dict[str, Optional[str]] = {}
@@ -111,12 +117,25 @@ def _csaf_product_index(tree: dict) -> Dict[str, Optional[str]]:
             purl = (fpn.get("product_identification_helper") or {}).get("purl")
             idx[fpn["product_id"]] = purl
 
-    def walk(branches):
-        for b in branches or []:
-            take(b.get("product"))
-            walk(b.get("branches"))
-
-    walk(tree.get("branches"))
+    # Iterative, with a declared depth bound (review R-84): the recursive walk raised
+    # RecursionError on a deeply nested product tree posted by an ingest-tier token.
+    top = tree.get("branches")
+    stack = [(iter(top), 1)] if isinstance(top, list) else []
+    while stack:
+        b = next(stack[-1][0], _END)
+        if b is _END:
+            stack.pop()
+            continue
+        if not isinstance(b, dict):
+            continue
+        take(b.get("product"))
+        kids, depth = b.get("branches"), stack[-1][1]
+        if isinstance(kids, list) and kids:
+            if depth >= MAX_BRANCH_DEPTH:
+                raise ValueError(f"CSAF product_tree branches nest deeper than "
+                                 f"{MAX_BRANCH_DEPTH} levels (the ingest limit, "
+                                 f"aws_vex.MAX_BRANCH_DEPTH)")
+            stack.append((iter(kids), depth + 1))
     for fpn in tree.get("full_product_names") or []:
         take(fpn)
     for rel in tree.get("relationships") or []:              # composite ids (Red Hat CSAF shape)

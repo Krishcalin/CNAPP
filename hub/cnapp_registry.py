@@ -60,7 +60,11 @@ _ACCOUNT_HEALTHS = {"unknown", "validating", "healthy", "degraded", "unauthorize
 # connection re-validation) so a persistently-broken account is not re-scanned every
 # tick forever — which would defeat the cadence, amplify cost, and trip AWS throttling.
 _SCAN_RETRY_BASE = 900          # 15 min after the first failure
-_SCAN_RETRY_CAP = 86400         # capped at 24h
+_SCAN_RETRY_CAP = 86400         # capped at 24h, reached from the 8th consecutive failure
+# The exponent is clamped only to keep the arithmetic bounded. It must clamp ABOVE the
+# cap (900 * 2**7 = 115200 > 86400) so the cap is what binds: clamped at 6 the backoff
+# plateaued at 900 * 2**6 = 16h and the documented 24h was unreachable (review R-81).
+_SCAN_RETRY_MAX_EXP = 7
 
 
 class AccountRegistry:
@@ -350,7 +354,8 @@ class AccountRegistry:
             if j["status"] != "error":
                 break
             n += 1
-        backoff = min(_SCAN_RETRY_BASE * (2 ** min(n - 1, 6)), _SCAN_RETRY_CAP)
+        backoff = min(_SCAN_RETRY_BASE * (2 ** min(n - 1, _SCAN_RETRY_MAX_EXP)),
+                      _SCAN_RETRY_CAP)
         return int(jobs[0]["finished_at"]) + backoff
 
     # ── scan jobs ─────────────────────────────────────────────────────────────

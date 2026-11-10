@@ -104,8 +104,29 @@ def _principal_from_role(role: str) -> Principal:
                      is_superadmin=False)
 
 
-def create_app(service, *, current_role=lambda: "", current_principal=None):
+#: The operator opt-in for the interactive API docs (review R-82).
+API_DOCS_ENV = "CNAPP_API_DOCS"
+
+
+def _api_docs_enabled(api_docs: Optional[bool]) -> bool:
+    if api_docs is not None:
+        return bool(api_docs)
+    import os
+    return (os.environ.get(API_DOCS_ENV) or "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def create_app(service, *, current_role=lambda: "", current_principal=None,
+               api_docs: Optional[bool] = None):
     """Build the FastAPI app bound to a PlatformService.
+
+    API DOCS ARE OFF BY DEFAULT (review R-82). FastAPI serves ``/openapi.json``,
+    ``/docs`` and ``/redoc`` to anyone, outside every dependency: a full map of the
+    control plane (every admin route, every body schema) handed to an unauthenticated
+    caller. The console never reads them. ``api_docs=True`` (or ``CNAPP_API_DOCS=1``)
+    serves them again, and even then only to an authenticated principal, because the
+    opt-in is "an operator wants the docs", not "the docs should be public". The UI
+    pages load Swagger/ReDoc from FastAPI's default CDN, which is a further reason they
+    are an operator's opt-in in a zero-telemetry product.
 
     Auth hooks (both optional, both fail-closed):
     - ``current_principal`` (preferred, multi-tenant): a dependency returning a
@@ -126,7 +147,8 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
             " Install with: pip install 'fastapi[standard]'")
 
     app = FastAPI(title="KIZEN CNAPP", version="1.0.0",
-                  description="Hosted multi-account CNAPP control plane")
+                  description="Hosted multi-account CNAPP control plane",
+                  openapi_url=None, docs_url=None, redoc_url=None)
 
     # The effective principal dependency: the injected hook (may carry its own sub-deps)
     # or the legacy-role shim. Registered AS a dependency so FastAPI resolves it per-request.
@@ -2112,11 +2134,43 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
     def admin_usage_reconcile():
         return service.reconcile_usage()
 
+    if _api_docs_enabled(api_docs):
+        _serve_api_docs(app, _effective_principal)
     return app
 
 
+def _serve_api_docs(app, effective_principal):
+    """The opt-in docs, each behind an authenticated principal (see ``create_app``)."""
+    from fastapi import Request
+    from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
+
+    def authenticated(principal: Principal = Depends(effective_principal)):
+        if not (principal.is_superadmin or principal.workspaces()):
+            raise HTTPException(status_code=401, detail="authentication required")
+        return principal
+
+    gate = [Depends(authenticated)]
+
+    @app.get("/openapi.json", include_in_schema=False, dependencies=gate)
+    def openapi_schema():
+        return app.openapi()
+
+    @app.get("/docs", include_in_schema=False, dependencies=gate)
+    def swagger_docs(request: Request):
+        base = request.scope.get("root_path", "")
+        return get_swagger_ui_html(openapi_url=base + "/openapi.json",
+                                   title=app.title + " - API docs")
+
+    @app.get("/redoc", include_in_schema=False, dependencies=gate)
+    def redoc_docs(request: Request):
+        base = request.scope.get("root_path", "")
+        return get_redoc_html(openapi_url=base + "/openapi.json",
+                              title=app.title + " - API docs")
+
+
 def create_hosted_app(service, *, static_dir: Optional[str] = None, current_role=lambda: "",
-                      current_principal=None, configure_api=None):
+                      current_principal=None, configure_api=None,
+                      api_docs: Optional[bool] = None):
     """Production single-deployable: the JSON API under ``/api`` and (if the React
     build exists) the SPA at ``/`` with a history-API fallback so client-side deep
     links resolve to index.html. The pure API stays reachable/testable via
@@ -2127,14 +2181,18 @@ def create_hosted_app(service, *, static_dir: Optional[str] = None, current_role
     from fastapi.staticfiles import StaticFiles
     from starlette.responses import FileResponse
 
-    api = create_app(service, current_role=current_role, current_principal=current_principal)
+    api = create_app(service, current_role=current_role, current_principal=current_principal,
+                     api_docs=api_docs)
     # Optional hook to add routes to the API sub-app BEFORE it is mounted — used by
     # the local-authn provider to put /api/auth/* alongside the rest of the API.
     # A callback rather than a router argument so this file stays ignorant of what
     # authentication scheme (if any) a deployment chose.
     if configure_api is not None:
         configure_api(api)
-    root = FastAPI(title="OverWatch CNAPP", version="1.0.0")
+    # The root holds only the mount and the SPA: no docs of its own, ever (R-82). The
+    # opt-in docs live on the API sub-app, at /api/docs, behind authentication.
+    root = FastAPI(title="OverWatch CNAPP", version="1.0.0",
+                   openapi_url=None, docs_url=None, redoc_url=None)
     root.mount("/api", api)
 
     if static_dir and os.path.isdir(static_dir):

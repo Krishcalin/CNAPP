@@ -109,11 +109,21 @@ def category_of(spdx_id: str) -> str:
     return "unknown"
 
 
-def normalize_spdx(raw: Optional[str]) -> Tuple[str, str]:
+#: How deep an OR/AND expression may nest (review R-84). Real expressions nest two or
+#: three levels; the normalizer recurses once per level, and an SBOM component's license
+#: is uploaded by an ingest-tier token, so an unbounded expression was a RecursionError
+#: inside the ingest transaction. Deeper is a ValueError naming the limit (a 400).
+MAX_EXPRESSION_DEPTH = 32
+
+
+def normalize_spdx(raw: Optional[str], _depth: int = 0) -> Tuple[str, str]:
     """(raw license string) → (canonical spdx id, category). Handles NOASSERTION/None,
     WITH-exceptions, deprecated ids, and OR/AND expressions."""
     if raw is None:
         return ("UNKNOWN", "unknown")
+    if _depth > MAX_EXPRESSION_DEPTH:
+        raise ValueError(f"license expression nests deeper than {MAX_EXPRESSION_DEPTH} "
+                         f"levels (the ingest limit, aws_license.MAX_EXPRESSION_DEPTH)")
     s = str(raw).strip()
     if not s or s.upper() in _NULL:
         return ("UNKNOWN", "unknown")
@@ -121,10 +131,12 @@ def normalize_spdx(raw: Optional[str]) -> Tuple[str, str]:
         s = s[1:-1].strip()
     or_parts = _split_top(s, "OR")
     if len(or_parts) > 1:
-        return min((normalize_spdx(a) for a in or_parts), key=lambda t: _RANK.get(t[1], 5))
+        return min((normalize_spdx(a, _depth + 1) for a in or_parts),
+                   key=lambda t: _RANK.get(t[1], 5))
     and_parts = _split_top(s, "AND")
     if len(and_parts) > 1:
-        return max((normalize_spdx(a) for a in and_parts), key=lambda t: _RANK.get(t[1], 5))
+        return max((normalize_spdx(a, _depth + 1) for a in and_parts),
+                   key=lambda t: _RANK.get(t[1], 5))
     fid = _fold_id(s)
     return (fid, category_of(fid))
 

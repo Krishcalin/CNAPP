@@ -191,6 +191,74 @@ def coverage_exclusions(results: Sequence, not_evaluated: Optional[Iterable] = N
     return excl
 
 
+#: The engine's grammar for a listing that SUCCEEDED and came back empty: "No Lambda
+#: functions in this region", "No EFS file systems found". Only an INFO/WARN row in this
+#: form is read as one; a FAIL ("No AWS Config recorders found") is a finding about the
+#: thing that is missing, never a statement that an inventory is empty.
+EMPTY_INVENTORY_RE = re.compile(r"^No\s.*?(?:\sfound\b|\sin this region\b)")
+
+
+def is_empty_inventory(r) -> bool:
+    """A row stating the scan LISTED an inventory and found it empty (review R-80)."""
+    return (_field(r, "status") in ("INFO", "WARN") and not is_not_evaluated(r)
+            and bool(EMPTY_INVENTORY_RE.match(_field(r, "message"))))
+
+
+def vacuous_coverage(results: Sequence, covers, unevaluated: Iterable = ()) -> set:
+    """The check ids an empty inventory decided without emitting a row of their own.
+
+    Review R-80. Most sections answer an empty listing with ONE row ("No Lambda
+    functions in this region", under LMB-01) and return, so every other check that
+    iterates that listing emits nothing. Coverage is per check id present, so those
+    checks were never covered, and a finding on the last function of a region stayed
+    open forever after the function was deleted.
+
+    ``covers`` is the engine's declaration (``aws_live_scanner.EMPTY_INVENTORY_COVERS``,
+    passed in like ``global_sections``; the store never imports the engine): the check
+    id of an empty-listing row -> the checks that only ever run over that listing. It
+    is a declaration rather than a family-prefix rule because a prefix is not an
+    inventory: "No RDS instances" says nothing about RDS snapshots, and several
+    sections read a second inventory whose failures are silent.
+
+    An empty listing counts only when nothing in the scan says the listing, or any
+    check it would decide, went unread. The group (the row's own check id plus what it
+    covers) contributes nothing when, anywhere in the scan:
+      * a member is in ``unevaluated`` (``coverage_exclusions``: the ledger, a NOT
+        EVALUATED marker, an aborted section);
+      * a member carries a "not evaluated" row in any letter case (several engine
+        markers are written "NOT evaluated" or "not evaluated");
+      * the row's section aborted;
+      * a row of the same check id names the same generic resource ("eks", "elb") and
+        is NOT itself an empty listing. That is how a listing that failed in another
+        region reads in a hosted fold, which merges regions: an unmarked
+        ``WARN EKS-01 eks <error>`` beside ``INFO EKS-01 eks No EKS clusters`` means
+        one region could not list, so the empty one cannot speak for the account.
+    Returns ``{(section, check_id)}``."""
+    if not covers:
+        return set()
+    excl = set(unevaluated or ())
+    aborted = {_field(r, "section") for r in results if is_section_abort(r)}
+    groups = {}
+    for r in results:
+        cid = _field(r, "check_id")
+        if cid in covers and is_empty_inventory(r):
+            groups.setdefault((_field(r, "section"), cid), set()).add(_field(r, "resource"))
+    if not groups:
+        return set()
+    marked = {_field(r, "check_id") for r in results
+              if "not evaluated" in _field(r, "message").lower()}
+    out = set()
+    for (section, cid), resources in groups.items():
+        members = {cid} | set(covers[cid])
+        if section in aborted or members & excl or members & marked:
+            continue
+        if any(_field(r, "check_id") == cid and _field(r, "resource") in resources
+               and not is_empty_inventory(r) for r in results):
+            continue
+        out |= {(section, c) for c in covers[cid]}
+    return out
+
+
 def severity_counts(results: Sequence) -> Dict[str, int]:
     """Count FAIL results by severity for a scan-summary row."""
     c = {"crit": 0, "high": 0, "med": 0, "low": 0, "info": 0}
@@ -1048,7 +1116,8 @@ class StateStore:
     def classify_and_diff(self, account: str, scan_id: str, ts: ScanTs,
                           results: Sequence, region: str = "global",
                           global_sections: Optional[set] = None,
-                          not_evaluated: Optional[Iterable] = None) -> Dict:
+                          not_evaluated: Optional[Iterable] = None,
+                          empty_inventory_covers=None) -> Dict:
         """Fold this scan's FAIL/WARN results into the lifecycle table and return
         a drift dict: ``{new, resolved, reopened, mutated, still_open,
         suppressed, suppressed_count, posture_delta}``.
@@ -1066,6 +1135,12 @@ class StateStore:
         (``coverage_exclusions``). Marker rows are not findings either: a "could not
         evaluate" WARN neither opens a finding nor overwrites a real one under the same
         key.
+
+        ``empty_inventory_covers`` - the engine's map of empty-listing rows to the checks
+        they decide (``vacuous_coverage``). A listing positively observed empty resolves
+        the open findings of those checks; it is NOT written to ``scan_coverage``, whose
+        per-scan count is the trend's coverage denominator and must not swing with how
+        many findings happened to be open.
 
         Deterministic & idempotent: re-running an unchanged scan yields empty
         new/resolved/reopened/mutated (only STILL_OPEN events)."""
@@ -1093,6 +1168,9 @@ class StateStore:
                for r in results
                if getattr(r, "check_id", "") and r.check_id not in unevaluated}
         self.record_coverage(scan_id, account, cov)
+        vacuous = {("global" if sec in gsecs else region, cid)
+                   for sec, cid in vacuous_coverage(results, empty_inventory_covers,
+                                                    unevaluated)}
 
         # One atomic transaction (BEGIN IMMEDIATE on sqlite / a psycopg txn on PG);
         # transaction() commits on clean exit, rolls back + re-raises on error.
@@ -1166,6 +1244,26 @@ class StateStore:
                     (ts.epoch, scan_id, account, k))
                 resolved.append(k)
                 self._event(account, k, scan_id, ts.epoch, "open", "RESOLVED", orow["severity"])
+            # An inventory listed and found empty decides the checks that iterate it
+            # (review R-80), so their open findings resolve too. Recorded with a note so
+            # the event says the resource is gone rather than that it was fixed.
+            if vacuous:
+                done = set(resolved)
+                for orow in self._be.query_all(
+                        "SELECT finding_key, severity, region, check_id FROM findings "
+                        "WHERE account=? AND status='open'", (account,)):
+                    k = orow["finding_key"]
+                    if (k in cur or k in done
+                            or (orow["region"], orow["check_id"]) not in vacuous):
+                        continue
+                    self._be.execute(
+                        "UPDATE findings SET status='resolved', resolved_epoch=?, "
+                        "last_scan_id=? WHERE account=? AND finding_key=?",
+                        (ts.epoch, scan_id, account, k))
+                    resolved.append(k)
+                    done.add(k)
+                    self._event(account, k, scan_id, ts.epoch, "open", "RESOLVED",
+                                orow["severity"], note="empty inventory")
 
             # Suppression overlay (live waivers) — logged once per scan, finding
             # stays 'open'.

@@ -1317,7 +1317,8 @@ class PlatformService:
         drift = self.state.classify_and_diff(
             account_id, scan_id, ts, rows, region=HOSTED_REGION,
             global_sections=als.AWSLiveScanner.GLOBAL_SECTIONS,
-            not_evaluated=((payload.get("coverage") or {}).get("not_evaluated") or {}))
+            not_evaluated=((payload.get("coverage") or {}).get("not_evaluated") or {}),
+            empty_inventory_covers=als.EMPTY_INVENTORY_COVERS)
         self.state.record_posture(account_id, scan_id, drift)
         return drift
 
@@ -3331,14 +3332,27 @@ class PlatformService:
             self.state.list_cdr_detections(account_id, incidents_only=True, limit=limit))
 
     def org_incidents(self, limit: int = 200, *, workspace_id: Optional[str] = None) -> List[dict]:
-        """Org-wide ranked incidents, each row account-tagged + ATT&CK-labelled (SOC view)."""
+        """Org-wide ranked incidents, each row account-tagged + ATT&CK-labelled (SOC view).
+
+        Every cloud's (review R-77): the active AWS accounts AND the workspace's non-AWS
+        scopes, whose detections are stored under the scope uid. A scope is listed by
+        ``ScopeStore.list_scopes``, which decides membership by the nearest bound
+        ancestor exactly as ``scope_in_scope`` gates ``/scopes/{uid}/incidents``, so a
+        caller never sees another workspace's scope here either. A scope the operator
+        excluded, or that is gone, is left out, as an inactive account is."""
         if self.state is None:
             return []
+        ws = self._scoped_ws(workspace_id)
+        owners = [(a["account_id"], "aws") for a in
+                  self.registry.list_accounts(onboarding_status="active", workspace_id=ws)]
+        if self.scopes is not None:
+            owners += [(s["scope_uid"], s["provider"]) for s in self.scopes.list_scopes(ws)
+                       if s.get("lifecycle") not in ("excluded", "gone")]
         out: List[dict] = []
-        for a in self.registry.list_accounts(onboarding_status="active", workspace_id=self._scoped_ws(workspace_id)):
-            for r in self.state.list_cdr_detections(a["account_id"], incidents_only=True,
-                                                     limit=limit):
-                r["account"] = a["account_id"]
+        for owner, provider in owners:
+            for r in self.state.list_cdr_detections(owner, incidents_only=True, limit=limit):
+                r["account"] = owner
+                r["provider"] = provider
                 out.append(r)
         out.sort(key=lambda r: -(r.get("priority_score") or 0))
         return aws_cdr_incident.attach_attack(out[:limit])

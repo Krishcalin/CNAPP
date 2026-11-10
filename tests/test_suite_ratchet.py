@@ -85,7 +85,7 @@ def _modules() -> dict:
 # Generated, never typed by hand: python tests/test_suite_ratchet.py --update
 FLOORS = {
     "test_account_routes_scope_isolation.py": 5,
-    "test_action_contract.py": 5,
+    "test_action_contract.py": 9,
     "test_admission.py": 20,
     "test_agency.py": 20,
     "test_agency_wiring.py": 18,
@@ -400,6 +400,7 @@ FLOORS = {
     "test_projects.py": 11,
     "test_published_figures.py": 8,
     "test_qr.py": 9,
+    "test_r80_empty_inventory.py": 17,
     "test_rbac_roles.py": 26,
     "test_rbp_data_hop.py": 12,
     "test_rcp_data_hop.py": 11,
@@ -418,6 +419,7 @@ FLOORS = {
     "test_remediation_cli_verbs.py": 10,
     "test_remediation_parity.py": 8,
     "test_remediation_write.py": 12,
+    "test_review_lows_hub.py": 15,
     "test_review_mediums_hub.py": 25,
     "test_riskscore.py": 59,
     "test_runtime_rules.py": 17,
