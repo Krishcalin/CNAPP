@@ -8,6 +8,7 @@ import { useFetch } from '../lib/useFetch'
 import { api } from '../api/client'
 import { Card, Loader, ErrorNote, Empty, SevDot } from '../components/ui'
 import { useDeepLinkPanel } from '../lib/deeplink'
+import { capNote } from '../lib/cap'
 import type { Connector, ConnectorRule, ConnectorType, Delivery, TestResult, PreviewHit } from '../api/types'
 
 // ── per-type metadata: label, accent, config fields, and the secret's name ──────
@@ -254,7 +255,7 @@ function RulesPanel({ connector, previewAccount, accountScoped }:
   { connector: Connector; previewAccount: string; accountScoped: boolean }) {
   const [nonce, setNonce] = useState(0)
   const bump = useCallback(() => setNonce((n) => n + 1), [])
-  const { data: rules, loading } = useFetch<ConnectorRule[]>(() => api.listRules(connector.connector_id), [connector.connector_id, nonce])
+  const { data: rules, loading, error: rulesError } = useFetch<ConnectorRule[]>(() => api.listRules(connector.connector_id), [connector.connector_id, nonce])
   const [adding, setAdding] = useState(false)
   const [preview, setPreview] = useState<PreviewHit[] | null>(null)
   const [previewing, setPreviewing] = useState(false)
@@ -277,6 +278,7 @@ function RulesPanel({ connector, previewAccount, accountScoped }:
       </div>
       {adding && <RuleEditor connectorId={connector.connector_id} onDone={() => { setAdding(false); bump() }} />}
       {loading ? <div className="text-xs text-ink3 py-2">Loading rules…</div>
+        : rulesError ? <ErrorNote msg={`This connector's rules did not load: ${rulesError}`} />
         : !rules || rules.length === 0 ? <div className="text-xs text-ink3 py-2">No rules — this connector won’t fire until you add one.</div>
         : (
           <div className="flex flex-col gap-1.5">
@@ -300,6 +302,9 @@ function RulesPanel({ connector, previewAccount, accountScoped }:
             {preview.filter((p) => p.connector_id === connector.connector_id).slice(0, 12).map((p, i) => (
               <span key={i} className="font-mono rounded px-1.5 py-0.5" style={{ background: 'var(--panel)', color: 'var(--ink2)' }}>{p.check_id}</span>
             ))}
+            {capNote(12, preview.filter((p) => p.connector_id === connector.connector_id).length) && (
+              <span className="text-ink3">{capNote(12, preview.filter((p) => p.connector_id === connector.connector_id).length)}</span>
+            )}
             {preview.filter((p) => p.connector_id === connector.connector_id).length === 0 && <span className="text-ink3">no current findings match</span>}
           </div>
         </div>

@@ -11,7 +11,7 @@ import { sevColor } from '../lib/format'
 import {
   QUERY_KINDS, QUICK_PREDS, QUERY_EXAMPLES, composeQuery, prettyQuery,
 } from '../lib/querybuilder'
-import type { WqlResult, WqlRow } from '../lib/wql'
+import { effectiveLimit, limitReached, type WqlResult, type WqlRow } from '../lib/wql'
 import type { ControlRow, PolicyRow } from '../api/types'
 
 const errString = (e: unknown): string => (e instanceof Error ? e.message : String(e))
@@ -111,6 +111,9 @@ export function Query() {
   const [preds, setPreds] = useState<Set<string>>(new Set())
   const [combine, setCombine] = useState<'and' | 'or'>('and')
   const [result, setResult] = useState<WqlResult | null>(null)
+  // the limit the shown result ran with: count is min(matches, limit), so reaching it
+  // means the list may have been cut (a fixed 500 was right only for the default)
+  const [ranLimit, setRanLimit] = useState<number | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [running, setRunning] = useState(false)
 
@@ -135,7 +138,9 @@ export function Query() {
       setErr(`Invalid JSON — ${errString(e)}`); setRunning(false); return
     }
     try {
-      setResult(await api.graphQuery(account, query))
+      const r = await api.graphQuery(account, query)
+      setRanLimit(effectiveLimit(query))
+      setResult(r)
     } catch (e) {
       setErr(errString(e))
     } finally {
@@ -264,7 +269,9 @@ export function Query() {
               <Card className="p-4">
                 <div className="flex items-center gap-2 mb-3">
                   <span className="text-sm font-bold text-ink">{result.count} result{result.count === 1 ? '' : 's'}</span>
-                  {result.count >= 500 && <span className="text-[11px] text-ink3">(capped)</span>}
+                  {limitReached(result.count, ranLimit) && (
+                    <span className="text-[11px] text-ink3">(limit of {ranLimit} reached — more nodes may match; raise "limit" to see them)</span>
+                  )}
                   <span className="flex-1" />
                   <SevDot sev={result.count ? 'HIGH' : 'LOW'} />
                 </div>

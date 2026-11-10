@@ -6,6 +6,7 @@ import { useFetch } from '../lib/useFetch'
 import { api } from '../api/client'
 import { Loader, ErrorNote, Empty, Chip } from './ui'
 import { nodeMeta } from '../lib/nodes'
+import { ofTotal } from '../lib/cap'
 import type { BlastRow } from '../api/types'
 
 const VIZ_CAP = 6 // nodes drawn per side; the lists below show every row
@@ -109,6 +110,13 @@ export function BlastRadius({ account, node, onClose }: { account: string; node:
                   <Background gap={16} size={1} color="var(--line)" />
                 </ReactFlow>
               </div>
+              {/* the graph draws VIZ_CAP per side; say so where the cut is, not only in the lists */}
+              {(data.reached_by.length > VIZ_CAP || data.reaches.length > VIZ_CAP) && (
+                <p className="text-xs text-ink3 -mt-2">
+                  The graph draws {ofTotal(Math.min(VIZ_CAP, data.reached_by.length), data.reached_by.length)} sources
+                  {' '}and {ofTotal(Math.min(VIZ_CAP, data.reaches.length), data.reaches.length)} targets; the lists below show every one.
+                </p>
+              )}
               <p className="text-xs text-ink3 -mt-2">
                 Reachability over attack edges only (exposure, trust, privilege-escalation, data access) — the same edge universe that scores attack paths. Vulnerability, image and threat annotations are excluded.
               </p>

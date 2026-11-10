@@ -192,7 +192,7 @@ function PathDetail({ p, chokes, onClose, onFocusNode, onExpand }: { p: AttackPa
 function CanvasHost({ path, account, onClose, onFocusNode }: {
   path: AttackPath; account: string | null; onClose: () => void; onFocusNode?: (nodeId: string) => void
 }) {
-  const { data } = useFetch<{ graph: GraphFull | null; catalog: FindingCatalogEntry[] | null }>(
+  const { data, loading } = useFetch<{ graph: GraphFull | null; catalog: FindingCatalogEntry[] | null }>(
     async () => {
       if (!account) return { graph: null, catalog: null }
       // an account's graph and catalog, or any other scope's (console v1)
@@ -202,12 +202,25 @@ function CanvasHost({ path, account, onClose, onFocusNode }: {
       ])
       return { graph, catalog }
     }, [account])
+  // R-86: while the fetch runs, the canvas would read "graph could not be loaded" and
+  // an empty catalog as a loaded one, so it is not drawn until there is an answer.
+  if (loading) {
+    return (
+      <div className="fixed inset-0 z-50 bg-canvas grid place-items-center" role="dialog" aria-modal="true" aria-busy="true">
+        <div className="flex flex-col items-center gap-3">
+          <Loader label="Loading the graph and evidence for this path…" />
+          <button onClick={onClose} className="text-xs font-semibold text-ink3 hover:text-ink">Close</button>
+        </div>
+      </div>
+    )
+  }
   return (
     <AttackPathCanvas
       path={path}
       graph={data?.graph ?? null}
       catalog={data?.catalog ?? []}
-      catalogLoaded={data ? data.catalog !== null : true}
+      // a fetch that failed outright (data null) loaded no catalog either
+      catalogLoaded={data != null && data.catalog !== null}
       onClose={onClose}
       onFocusNode={onFocusNode}
     />
@@ -226,9 +239,10 @@ export function AttackPaths() {
       accountPaths: api.paths, scopePaths: api.scopePaths,
     }), [scope])
   // Cross-account paths are an org-only picture (a path that spans accounts). Fetched
-  // separately so the account-scoped view is unaffected; failure degrades to nothing.
+  // separately so the account-scoped view is unaffected. A failure is stated beside the
+  // worklist: rendering nothing would read as "no path spans two accounts".
   const xacct = useFetch<OrgAttackPaths | null>(
-    () => (isOrg ? api.orgAttackPaths().catch(() => null) : Promise.resolve(null)), [scope])
+    () => (isOrg ? api.orgAttackPaths() : Promise.resolve(null)), [scope])
 
   const [canvas, setCanvas] = useState<AttackPath | null>(null)
   const [sev, setSev] = useState<Set<string>>(new Set())
@@ -310,6 +324,9 @@ export function AttackPaths() {
       <div className="grid grid-cols-1 lg:grid-cols-[1.7fr_1fr] gap-4">
         {/* worklist */}
         <div className="flex flex-col gap-3">
+          {isOrg && xacct.error && (
+            <ErrorNote msg={`Cross-account paths did not load, so no path spanning two accounts is shown here: ${xacct.error}`} />
+          )}
           {isOrg && xacct.data && xacct.data.paths.length > 0 && (
             <Card className="p-0 border-accent/40">
               <div className="px-5 pt-4 pb-3 border-b border-line flex items-center gap-2">

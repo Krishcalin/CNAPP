@@ -189,7 +189,9 @@ function AccountData({ inv }: { inv: DataInventory }) {
 
 // ── sharing exposure: cross-account + public sensitive-data access ──────────────
 function SharingCard({ org, scope }: { org: boolean; scope: string }) {
-  const { data } = useFetch<DataSharing>(() => (org ? api.orgDataSharing() : api.dataSharing(scope)), [scope, org])
+  const { data, error } = useFetch<DataSharing>(() => (org ? api.orgDataSharing() : api.dataSharing(scope)), [scope, org])
+  // absent, this card reads as "nothing is shared" — so a failed fetch says so instead
+  if (error) return <ErrorNote msg={`Sharing exposure did not load: ${error}`} />
   if (!data || data.totals.sensitive_stores === 0) return null
   const t = data.totals
   const flagged = data.stores.filter((s) => s.shared_public || s.shared_cross_account)
@@ -244,7 +246,9 @@ function SharingCard({ org, scope }: { org: boolean; scope: string }) {
 
 // ── data-movement lineage: sensitive data moving between stores/accounts ────────
 function MovementCard({ org, scope }: { org: boolean; scope: string }) {
-  const { data } = useFetch<DataMovement>(() => (org ? api.orgDataMovement() : api.dataMovement(scope)), [scope, org])
+  const { data, error } = useFetch<DataMovement>(() => (org ? api.orgDataMovement() : api.dataMovement(scope)), [scope, org])
+  // absent, this card reads as "no sensitive data moves" — so a failed fetch says so instead
+  if (error) return <ErrorNote msg={`Data movement did not load: ${error}`} />
   if (!data || data.totals.flows === 0) return null
   const t = data.totals
   const shown = data.flows.slice(0, 20)

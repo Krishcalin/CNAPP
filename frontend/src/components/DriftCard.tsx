@@ -2,7 +2,7 @@ import { type ReactNode } from 'react'
 import { TrendingUp, TrendingDown, Minus, Waypoints, Clock, Timer } from 'lucide-react'
 import { useFetch } from '../lib/useFetch'
 import { api } from '../api/client'
-import { Card, Loader } from './ui'
+import { Card, Loader, ErrorNote } from './ui'
 import { sevColor, scoreColor } from '../lib/format'
 import { formatDuration, normalizeSeries, burndownTrend } from '../lib/mttr'
 import type { TrendRow, MttrStat } from '../api/types'
@@ -65,9 +65,19 @@ function DeltaTileText({ label, value, tone, icon }: { label: string; value: str
 
 /** "What changed since last scan" — drift counts + posture-delta + trend sparkline for one account. */
 export function DriftCard({ account }: { account: string }) {
-  const { data: trend, loading } = useFetch<TrendRow[]>(() => api.trend(account), [account])
-  const { data: mttr } = useFetch<MttrStat>(() => api.mttr(account), [account])
+  const { data: trend, loading, error } = useFetch<TrendRow[]>(() => api.trend(account), [account])
+  const { data: mttr, error: mttrError } = useFetch<MttrStat>(() => api.mttr(account), [account])
   if (loading) return <Card className="p-5"><Loader label="Loading drift…" /></Card>
+  // A failed trend fetch is said, not hidden: rendering nothing reads as "no drift",
+  // and before R-86 the hook still held the previous account's trend to show here.
+  if (error) {
+    return (
+      <Card className="p-5">
+        <div className="text-sm font-bold text-ink mb-3">What changed since last scan</div>
+        <ErrorNote msg={`The posture trend for this account did not load: ${error}`} />
+      </Card>
+    )
+  }
   if (!trend || trend.length === 0) return null
   const cur = trend[trend.length - 1]
   const delta = cur.delta ?? 0
@@ -110,6 +120,9 @@ export function DriftCard({ account }: { account: string }) {
       </div>
 
       {/* Mean time to remediate + SLA breaches */}
+      {mttrError && (
+        <div className="mt-4"><ErrorNote msg={`Time to remediate did not load: ${mttrError}`} /></div>
+      )}
       {mttr && (
         <div className="grid grid-cols-2 gap-2 mt-4">
           <DeltaTileText label="median time to remediate" value={formatDuration(mttr.median_seconds)}

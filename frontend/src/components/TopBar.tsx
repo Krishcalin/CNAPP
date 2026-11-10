@@ -26,7 +26,7 @@ function GroupHead({ label, count }: { label: string; count: number }) {
 
 function ScopeSwitcher() {
   const { scope, setScope } = useScope()
-  const { data: accounts } = useFetch(() => api.listAccounts(), [])
+  const { data: accounts, error: accountsError } = useFetch(() => api.listAccounts(), [])
   // Every cloud's scopes (console v1). AWS accounts keep the list they always had; the
   // other clouds' scopes come from /scopes, grouped by cloud, each root followed by its
   // descendants. A hub that cannot answer leaves the switcher exactly as it was.
@@ -66,10 +66,14 @@ function ScopeSwitcher() {
             >
               <Building2 size={15} className="text-ink3" />
               <span className="font-semibold text-ink flex-1">Organization</span>
-              <span className="text-xs text-ink3">{list.length} accounts{nOther ? ` · ${nOther} scope${nOther === 1 ? '' : 's'}` : ''}</span>
+              <span className="text-xs text-ink3">{accountsError ? 'accounts unavailable' : `${list.length} accounts`}{nOther ? ` · ${nOther} scope${nOther === 1 ? '' : 's'}` : ''}</span>
               {scope === 'org' && <Check size={15} className="text-accent" />}
             </button>
             <div className="my-1 border-t border-line2" />
+            {/* an empty list here would read as "no account is onboarded" */}
+            {accountsError && (
+              <div className="px-2.5 py-2 text-xs" style={{ color: 'var(--crit)' }}>The account list did not load: {accountsError}</div>
+            )}
             {nOther > 0 && <GroupHead label="AWS" count={list.length} />}
             {list.map((a) => {
               const tone = healthTone(a.health)
