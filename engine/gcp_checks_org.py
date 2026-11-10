@@ -44,7 +44,7 @@ Each row is reported per project, because that is where the effect lands.
 """
 from __future__ import annotations
 
-from typing import Dict, List, Mapping, Optional, Tuple
+from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 from engine import gcp_common as G
 from engine.gcp_inventory import AssetRecord, Snapshot
@@ -852,6 +852,41 @@ def _constraint_check(cid: str):
         return [("WARN", resource,
                  f"{constraint} is set nowhere this scan can see; {why} | project {project}")]
     return check
+
+
+PAP_CONSTRAINT = "storage.publicAccessPrevention"
+
+
+def public_access_prevention(snap: Snapshot, org_policies: Sequence[AssetRecord], project: str
+                             ) -> Tuple[Optional[bool], str]:
+    """Does ``storage.publicAccessPrevention`` protect the project's buckets? A bucket
+    whose own setting is ``inherited`` takes it from here, and the Cloud Storage API
+    reports only the bucket's own value. Judged exactly as GCP-ORG-06 judges it: the
+    policies SET (the project, then the nearest ancestor that decides), then the recorded
+    effective policy. (True, how) enforced, (False, how) explicitly not enforced,
+    (None, why) not established. The one place this is decided: the access graph (R-48)
+    and GCP-STG-03 (R-74) both ask it."""
+    cid = next(c for c, (con, _k, _w) in CONSTRAINTS.items() if con == PAP_CONSTRAINT)
+    per = {"org_policies": [r for r in org_policies if r.project == project],
+           "_hierarchy": [r for r in org_policies if not r.project]}
+    decided = verdict_from_set_policies(project, per, snap, cid)
+    if decided is not None:
+        v, where = decided
+        return v, f"{PAP_CONSTRAINT} is {'enforced' if v else 'explicitly not enforced'} at {where}"
+    row = effective_row(snap, project, PAP_CONSTRAINT)
+    if row is not None and "item" in row:
+        v = effective_verdict(row["item"], "boolean", PAP_CONSTRAINT)
+        if v is not None:
+            return v, (f"{PAP_CONSTRAINT} is {'enforced' if v else 'not enforced'} by the effective "
+                       f"policy (getEffectivePolicy)")
+        return None, (f"{PAP_CONSTRAINT} is set nowhere this scan can see, and the effective policy "
+                      f"decides it only under a condition")
+    if row is not None:
+        return None, (f"{PAP_CONSTRAINT} is set nowhere this scan can see, and the effective policy "
+                      f"could not be read: {row.get('gap')}")
+    return None, (f"{PAP_CONSTRAINT} is set nowhere this scan can see on project {project} or its "
+                  f"ancestors, and the effective policy was not read (Google's default depends on the "
+                  f"organization's age)")
 
 
 CHECKS: Dict[str, tuple] = {}

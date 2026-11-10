@@ -1192,12 +1192,21 @@ def _secret_rotation(rec: AssetRecord) -> Tuple[str, str]:
 
 
 def _secret_cmek(rec: AssetRecord) -> Tuple[str, str]:
+    """Every copy of the secret's payload under a customer-managed key (R-73): with
+    user-managed replication each replica carries its own key, and one replica under a
+    Google-managed key holds the same bytes as the others."""
     rep = G.prop(rec, "replication") or {}
-    auto = (rep.get("automatic") or {}).get("customerManagedEncryption")
-    user = [r for r in ((rep.get("userManaged") or {}).get("replicas") or [])
-            if r.get("customerManagedEncryption")]
-    if auto or user:
+    if (rep.get("automatic") or {}).get("customerManagedEncryption"):
         return "PASS", "customer-managed key"
+    replicas = [r for r in ((rep.get("userManaged") or {}).get("replicas") or [])
+                if isinstance(r, dict)]
+    if replicas:
+        plain = [str(r.get("location") or f"replica {i + 1}")
+                 for i, r in enumerate(replicas) if not r.get("customerManagedEncryption")]
+        if plain:
+            return "FAIL", (f"replica(s) {', '.join(plain)} of {len(replicas)} under Google-managed "
+                            f"encryption only")
+        return "PASS", f"customer-managed key on all {len(replicas)} replica(s)"
     return "FAIL", "Google-managed encryption only"
 
 

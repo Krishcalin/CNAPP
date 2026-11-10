@@ -278,6 +278,7 @@ FLOORS = {
     "test_gcp_osvuln.py": 25,
     "test_gcp_plugin.py": 10,
     "test_gcp_reads.py": 12,
+    "test_gcp_review_lows.py": 18,
     "test_gcp_review_mediums.py": 22,
     "test_gcp_review_regressions.py": 19,
     "test_graph_from_dict.py": 9,

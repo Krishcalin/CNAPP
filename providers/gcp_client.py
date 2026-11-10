@@ -224,9 +224,13 @@ class ApiReadSource:
         problem = self._validate(read, params)
         if problem:
             raise GcpClientError(problem)
-        safe = {k: quote(str(v), safe="") for k, v in params.items()}
-        path = read.path.format(**safe)
-        query = {k: v.format(**safe) for k, v in read.query.items()}
+        # Each value is encoded exactly once, for where it goes (R-76): a path segment by
+        # ``quote`` (``/`` included, so it stays one segment), a query value by
+        # ``urlencode``, as the page token is. Quoting first and then urlencoding the query
+        # sent ``%250A`` for a newline: the server decoded it to a literal ``%0A``.
+        raw = {k: str(v) for k, v in params.items()}
+        path = read.path.format(**{k: quote(v, safe="") for k, v in raw.items()})
+        query = {k: v.format(**raw) for k, v in read.query.items()}
         host = self.host_for(read)
         return f"https://{host}{path}" + (f"?{urlencode(query)}" if query else "")
 

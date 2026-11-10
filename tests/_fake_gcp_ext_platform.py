@@ -210,6 +210,15 @@ def sink_to(name: str, destination: str) -> dict:
     return a
 
 
+def sink_with_exclusions(name: str, destination: str, *exclusions, number: str = F.PROJECT) -> dict:
+    """An export sink with an empty filter and the given exclusions (R-71), in ``number``."""
+    a = sink_to(name, destination)
+    if number != F.PROJECT:
+        a = F.in_project(a, number)
+    _data(a)["exclusions"] = [dict(e) for e in exclusions]
+    return a
+
+
 def log_bucket_cmek(name: str = "audit") -> dict:
     a = F.log_bucket(name)
     _data(a)["cmekSettings"] = {"kmsKeyName": KMS}
@@ -276,7 +285,11 @@ def _exposed() -> Dict[str, List[dict]]:
         "cloudbuild_triggers": [build_trigger_platform("any-branch", hardened=False)],
         "log_sinks": [default_sink(exclusions=({"name": "drop-gcs", "filter": 'resource.type="gcs_bucket"'},),
                                    number=F.DEV, project_id=F.DEV_ID),
-                      sink_to("to-elsewhere", "pubsub.googleapis.com/projects/somebody-elses-project/topics/logs")],
+                      sink_to("to-elsewhere", "pubsub.googleapis.com/projects/somebody-elses-project/topics/logs"),
+                      # R-71: no filter, and an exclusion that drops every audit log
+                      sink_with_exclusions("dev-export", "storage.googleapis.com/acme-dev-audit",
+                                           {"name": "no-audit", "filter": 'logName:"cloudaudit.googleapis.com"'},
+                                           number=F.DEV)],
         "log_buckets": [F.in_project(F.log_bucket("_Default", retention_days=30, locked=False), F.DEV)],
         "notebook_instances": [notebook_platform("ds-shared", hardened=False)],
         "vertex_models": [vertex_model("legacy-scoring", kms=None)],

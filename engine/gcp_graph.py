@@ -1093,38 +1093,10 @@ def key_creation_blocked(snap: Snapshot, org_policies: Sequence[AssetRecord], pr
     return None
 
 
-PAP_CONSTRAINT = "storage.publicAccessPrevention"
-
-
-def public_access_prevention(snap: Snapshot, org_policies: Sequence[AssetRecord], project: str
-                             ) -> Tuple[Optional[bool], str]:
-    """Does ``storage.publicAccessPrevention`` protect the project's buckets (R-48)? A bucket
-    whose own setting is ``inherited`` takes it from here, and the Cloud Storage API
-    reports only the bucket's own value. Judged exactly as GCP-ORG-06 judges it: the
-    policies SET (the project, then the nearest ancestor that decides), then the recorded
-    effective policy. (True, how) enforced, (False, how) explicitly not enforced,
-    (None, why) not established."""
-    cid = next(c for c, (con, _k, _w) in ORG.CONSTRAINTS.items() if con == PAP_CONSTRAINT)
-    per = {"org_policies": [r for r in org_policies if r.project == project],
-           "_hierarchy": [r for r in org_policies if not r.project]}
-    decided = ORG.verdict_from_set_policies(project, per, snap, cid)
-    if decided is not None:
-        v, where = decided
-        return v, f"{PAP_CONSTRAINT} is {'enforced' if v else 'explicitly not enforced'} at {where}"
-    row = ORG.effective_row(snap, project, PAP_CONSTRAINT)
-    if row is not None and "item" in row:
-        v = ORG.effective_verdict(row["item"], "boolean", PAP_CONSTRAINT)
-        if v is not None:
-            return v, (f"{PAP_CONSTRAINT} is {'enforced' if v else 'not enforced'} by the effective "
-                       f"policy (getEffectivePolicy)")
-        return None, (f"{PAP_CONSTRAINT} is set nowhere this scan can see, and the effective policy "
-                      f"decides it only under a condition")
-    if row is not None:
-        return None, (f"{PAP_CONSTRAINT} is set nowhere this scan can see, and the effective policy "
-                      f"could not be read: {row.get('gap')}")
-    return None, (f"{PAP_CONSTRAINT} is set nowhere this scan can see on project {project} or its "
-                  f"ancestors, and the effective policy was not read (Google's default depends on the "
-                  f"organization's age)")
+#: Public access prevention set by organization policy (R-48) is decided in one place,
+#: ``gcp_checks_org.public_access_prevention``, which GCP-STG-03 asks too (R-74).
+PAP_CONSTRAINT = ORG.PAP_CONSTRAINT
+public_access_prevention = ORG.public_access_prevention
 
 
 # ── the build ────────────────────────────────────────────────────────────────────────
@@ -1812,6 +1784,25 @@ class Analysis:
     rows: List[Tuple[str, str, str, str]] = field(default_factory=list)   # status, id, resource, msg
     not_evaluated: Dict[str, str] = field(default_factory=dict)
     denied: Dict[str, str] = field(default_factory=dict)
+    #: what the ranked paths and choke points could not cover, for the scan's caveats
+    caveats: List[str] = field(default_factory=list)
+
+
+def path_caveat(stats: Mapping) -> Optional[str]:
+    """The caveat a cut-short path enumeration owes the scan (R-75), or None when it ran to
+    completion. The path checks above are decided by reachability and are whole either
+    way; it is the RANKED list and the choke points drawn from it that are partial."""
+    reasons = [f"the {budget} budget ran out" for budget in ("step", "path")
+               if stats.get(f"{budget}_budget_exhausted")]
+    if stats.get("pair_cap_hit"):
+        reasons.append(f"{stats.get('capped_pairs', 0)} entry/terminal pair(s) had more than "
+                       f"{C.PER_PAIR_CAP} routes and only the highest-ranked were kept")
+    if not reasons:
+        return None
+    return ("The ranked attack paths and the choke points are partial: "
+            + "; ".join(reasons) + ". More paths exist than are listed, and a choke point's "
+            "count covers only the paths listed; the GCP-PATH rows are decided by reachability "
+            "and are not affected.")
 
 
 def _uncond(e) -> bool:
@@ -2129,8 +2120,11 @@ def analyze(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
 
     # the ranked paths and the choke points
     sources = {INTERNET} | set(b.wif_entries)
+    stats: dict = {}
     paths = C.enumerate_paths(g, sources, admins, set(b.crowns), _uncond,
-                              aws_deepplane.is_exploitable, lambda n: False, vocab=VOCAB)
+                              aws_deepplane.is_exploitable, lambda n: False, vocab=VOCAB,
+                              stats=stats)
+    caveat = path_caveat(stats)
 
     def dominates(node_id, terminal):
         reach = g.reachable(INTERNET, VOCAB.path_edges, max_hops=64,
@@ -2139,4 +2133,4 @@ def analyze(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
     chokes = C.choke_points(paths, kind_of, label_of=lambda n: _named(g, n), vocab=VOCAB,
                             dominates=dominates)
     return Analysis(graph=g, paths=paths, chokes=chokes, rows=rows, not_evaluated=not_eval,
-                    denied=denied)
+                    denied=denied, caveats=[caveat] if caveat else [])

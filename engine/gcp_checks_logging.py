@@ -181,8 +181,9 @@ _D = [
     G.define("GCP-LOG-02", SECTION, "MEDIUM", G.LOG_PROTECT,
              "gcloud logging sinks create <SINK> <DESTINATION> --include-children "
              "--organization=<ORG>",
-             "No log sink exports every log entry (a sink with an empty filter) from the "
-             "project or from an ancestor that includes it. Cloud Logging's own buckets hold "
+             "No log sink exports every log entry (a sink with an empty filter and no "
+             "exclusion that drops an audit log) from the project or from an ancestor that "
+             "includes it. Cloud Logging's own buckets hold "
              "logs for a default 30 days, in the project that generated them, under the "
              "project's own IAM; an attacker who owns the project can delete them or wait "
              "them out. A sink to a destination outside the project (a central log bucket, "
@@ -486,24 +487,59 @@ def _leaves_project(destination: str, project: str, project_id: str) -> bool:
     return True
 
 
+def _sink_exclusions(sink: AssetRecord, ids: Tuple[str, ...]) -> Tuple[str, str, str]:
+    """(verdict, exclusion, why) over a sink's ACTIVE exclusions: 'drops' when one drops
+    audit entries, else 'unsure' when one may, else 'spares' (no active exclusion, or
+    none that touches an audit log)."""
+    unsure: Optional[Tuple[str, str, str]] = None
+    for e in G.prop(sink, "exclusions") or []:
+        if not isinstance(e, Mapping) or e.get("disabled"):
+            continue
+        verdict, why = exclusion_verdict(str(e.get("filter") or ""), ids)
+        name = str(e.get("name") or "?")
+        if verdict == "drops":
+            return "drops", name, why
+        if verdict == "unsure" and unsure is None:
+            unsure = ("unsure", name, why)
+    return unsure or ("spares", "", "")
+
+
 def _export_all(project: str, inv, snap: Snapshot):
     """A sink with an empty filter to a destination OUTSIDE the project, on the project
     itself or on an ancestor with includeChildren. A sink into the project's own bucket
-    or dataset keeps the logs where the attacker already has control."""
+    or dataset keeps the logs where the attacker already has control. An empty filter is
+    not the whole story: a sink's exclusions are applied after it, so one that drops an
+    audit log leaves that trail in the project (R-71), and one whose effect on the audit
+    logs cannot be judged makes the row a WARN, never a PASS."""
     resource = f"//cloudresourcemanager.googleapis.com/projects/{project}"
     pid = snap.project_ids.get(project, "")
+    ids = (project, pid)
     own = [s for s in inv.get("log_sinks", []) if not str(G.prop(s, "filter") or "").strip()
            and not G.prop(s, "disabled")
            and _leaves_project(G.prop(s, "destination"), project, pid)]
-    if own:
-        return [("PASS", resource, f"sink {own[0].name} exports all logs to "
-                                   f"{G.prop(own[0], 'destination')} | project {project}")]
     inherited = [s for s in inv.get("_hierarchy", [])
                  if not str(G.prop(s, "filter") or "").strip() and G.prop(s, "includeChildren")
                  and not G.prop(s, "disabled")]
-    if inherited:
-        return [("PASS", resource, f"ancestor sink {inherited[0].name} exports all logs with "
-                                   f"includeChildren | project {project}")]
+    judged = [(s, False, _sink_exclusions(s, ids)) for s in own] + \
+             [(s, True, _sink_exclusions(s, ids)) for s in inherited]
+    for s, ancestor, (verdict, _e, _why) in judged:
+        if verdict != "spares":
+            continue
+        if ancestor:
+            return [("PASS", resource, f"ancestor sink {s.name} exports all logs with "
+                                       f"includeChildren | project {project}")]
+        return [("PASS", resource, f"sink {s.name} exports all logs to "
+                                   f"{G.prop(s, 'destination')} | project {project}")]
+    for s, ancestor, (verdict, excl, why) in judged:
+        if verdict == "unsure":
+            return [("WARN", resource,
+                     f"{'ancestor ' if ancestor else ''}sink {s.name} has no filter, but whether its "
+                     f"exclusion {excl} drops audit logs is not established: {why} | project {project}")]
+    if judged:
+        s, ancestor, (_v, excl, why) = judged[0]
+        return [("FAIL", resource,
+                 f"{'ancestor ' if ancestor else ''}sink {s.name} has no filter, but its exclusion "
+                 f"{excl} drops audit logs ({why}); no sink exports every audit entry | project {project}")]
     return [("FAIL", resource, f"no sink exports every log entry | project {project}")]
 
 
@@ -704,6 +740,29 @@ class _Entry:
             return True
         return assume.get(("term", t))
 
+    def log_id(self, name: str) -> bool:
+        """``LOG_ID("...")``: is this entry in that log?"""
+        return name.lower() == _ACTIVITY_LOG
+
+
+class _AuditStreamEntry(_Entry):
+    """ANY entry of one Cloud Audit Logs stream, for judging an exclusion rather than a
+    metric: only what every entry of the stream carries is pinned (its log name and its
+    payload type). Every other field (the method, the principal, the resource, the
+    severity) differs from entry to entry, so a comparison on it is undetermined (None),
+    never a guess either way."""
+
+    def __init__(self, stream: str, project_ids: Tuple[str, ...]):
+        self.stream = f"cloudaudit.googleapis.com/{stream}"
+        self.fields = {_norm("protoPayload.@type"): ["type.googleapis.com/google.cloud.audit.AuditLog"]}
+        self.vague = set()
+        self.log_names = [f"projects/{p}/logs/{self.stream.replace('/', s)}".lower()
+                          for p in project_ids if p for s in ("%2F", "/")] or \
+                         [f"logs/{self.stream}".lower()]
+
+    def log_id(self, name: str) -> bool:
+        return name.lower() == self.stream
+
 
 def _eval(node, entry: _Entry, assume: Mapping) -> Optional[bool]:
     tag = node[0]
@@ -719,7 +778,7 @@ def _eval(node, entry: _Entry, assume: Mapping) -> Optional[bool]:
     if tag == "term":
         return entry.term(node[1], assume)
     if tag == "logid":
-        return node[1].lower() == _ACTIVITY_LOG
+        return entry.log_id(node[1])
     return entry.compare(node[1], node[2], node[3], assume)
 
 
@@ -783,6 +842,37 @@ def filter_coverage(filter_text: str, events, project_ids: Tuple[str, ...] = ()
         return "unsure", (f"whether it matches {', '.join(unsure)} depends on text in the entry "
                           f"that this scan cannot see")
     return "covers", ""
+
+
+#: Every Cloud Audit Logs stream: what an export sink exists to carry out of the project.
+AUDIT_STREAMS = ("activity", "data_access", "system_event", "policy")
+
+
+def exclusion_verdict(filter_text: str, project_ids: Tuple[str, ...] = ()) -> Tuple[str, str]:
+    """Does a sink exclusion drop audit-log entries (R-71)? ('drops', why) when it matches
+    every entry of some audit stream, ('spares', '') when it provably matches none of any
+    stream (a log name or a payload no audit entry has), ('unsure', why) otherwise: a
+    filter that cannot be read, or whose match on an audit entry depends on a field that
+    varies per entry (a resource type, a method, a severity, a sample), is not judged."""
+    if not (filter_text or "").strip():
+        return "drops", "its filter is empty, so it drops every entry"
+    try:
+        tree = parse_filter(filter_text)
+        hits, unsure = [], []
+        for stream in AUDIT_STREAMS:
+            r = _eval(tree, _AuditStreamEntry(stream, project_ids), {})
+            if r is True:
+                hits.append(stream)
+            elif r is None:
+                unsure.append(stream)
+    except FilterUnparsed as e:
+        return "unsure", f"its filter could not be read with confidence: {e}"
+    if hits:
+        return "drops", f"it drops every entry of the {', '.join(hits)} audit log(s)"
+    if unsure:
+        return "unsure", (f"whether it drops entries of the {', '.join(unsure)} audit log(s) "
+                          f"depends on fields that vary per entry")
+    return "spares", ""
 
 
 def _alerted(name: str, alert_filters: List[str]) -> bool:
