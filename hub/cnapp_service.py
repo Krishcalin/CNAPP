@@ -88,7 +88,7 @@ _LR = namedtuple("_LR", "status check_id section resource message severity")
 
 ROLE_NAME = "CnappScannerRole"
 SLA_DAYS = 30                # open-finding SLA window for MTTR / drift-digest breaches
-HOSTED_REGION = "all"        # byte-stable lifecycle partition label for a full multi-region hosted scan
+HOSTED_REGION = aws_state.ALL_REGIONS   # 'all': the lifecycle partition of a full multi-region hosted scan
 
 
 # ── scan spec + result store protocol ────────────────────────────────────────
@@ -1305,19 +1305,27 @@ class PlatformService:
         record_posture). Region is pinned to ``HOSTED_REGION`` ('all') for a full
         multi-region hosted scan — a byte-stable coverage partition, never
         ``payload['region']`` (the engine mutates self.region during iteration).
+        The one exception is a sweep whose region list could not be read
+        (``als.REGION_LIST_UNREAD`` on its coverage): it ran in its own region only,
+        and is filed as a one-region scan of it, so it cannot resolve the findings
+        of regions it never looked at (``als.lifecycle_region``, the CLI's twin).
         Returns the drift dict."""
         from engine import aws_live_scanner as als
         ts = aws_state.make_scan_ts(scan_epoch)
         rows = [_LR(r.get("status", ""), r.get("check_id", ""), r.get("section", ""),
                     r.get("resource", ""), r.get("message", ""), r.get("severity", ""))
                 for r in payload.get("results", [])]
+        coverage = payload.get("coverage") or {}
+        region = HOSTED_REGION
+        if als.REGION_LIST_UNREAD in (coverage.get("not_enumerable") or {}):
+            region = str(payload.get("region") or "unswept")
         counts = aws_state.severity_counts(rows)
         self.state.record_scan(account_id, scan_id, ts, payload.get("posture_score", 0.0),
-                               counts, region=HOSTED_REGION, scanner_version=als.VERSION)
+                               counts, region=region, scanner_version=als.VERSION)
         drift = self.state.classify_and_diff(
-            account_id, scan_id, ts, rows, region=HOSTED_REGION,
+            account_id, scan_id, ts, rows, region=region,
             global_sections=als.AWSLiveScanner.GLOBAL_SECTIONS,
-            not_evaluated=((payload.get("coverage") or {}).get("not_evaluated") or {}),
+            not_evaluated=(coverage.get("not_evaluated") or {}),
             empty_inventory_covers=als.EMPTY_INVENTORY_COVERS)
         self.state.record_posture(account_id, scan_id, drift)
         return drift

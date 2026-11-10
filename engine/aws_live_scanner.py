@@ -3413,8 +3413,17 @@ class AWSLiveScanner:
                 r["RegionName"]
                 for r in ec2.describe_regions()["Regions"]
             ]
-        except Exception:
+        except Exception as e:
             self._all_regions = [self.region]
+            # Under --all-regions the sweep is now ONE region. Said on the coverage
+            # manifest, because the lifecycle folds read it there (lifecycle_region):
+            # unsaid, a one-region sweep resolved every other region's findings.
+            if getattr(self, "all_regions_scan", False) and \
+                    getattr(self, "_coverage", None) is not None:
+                self._coverage.not_enumerable[REGION_LIST_UNREAD] = (
+                    f"ec2:DescribeRegions failed ({type(e).__name__}): the enabled "
+                    f"regions could not be listed, so regional sections ran in "
+                    f"{self.region} only")
         return self._all_regions
 
     # ══════════════════════════════════════════════════════════════════════════
@@ -22609,6 +22618,26 @@ def _parse_expires(when: Optional[str], created_epoch: int) -> Optional[int]:
     return int(dt.timestamp())
 
 
+#: The coverage manifest's ``not_enumerable`` key for an --all-regions sweep whose
+#: enabled-region list could not be read (``_get_all_regions`` fell back to one region).
+REGION_LIST_UNREAD = "regions"
+
+
+def lifecycle_region(scanner) -> str:
+    """The state store's region partition for this scan's regional findings.
+
+    Result rows carry no region, so the store files a scan's findings under the label
+    the scan passes. A sweep of every region is ``aws_state.ALL_REGIONS``: filed under
+    the region the scanner started in (as it was), a later scan of that region alone
+    resolved findings in regions it never looked at. A sweep that could not list the
+    regions ran in one, and is filed as a one-region scan of it."""
+    cov = getattr(scanner, "_coverage", None)
+    unread = REGION_LIST_UNREAD in (getattr(cov, "not_enumerable", None) or {})
+    if getattr(scanner, "all_regions_scan", False) and not unread:
+        return aws_state.ALL_REGIONS
+    return scanner.region
+
+
 def _default_state_path() -> str:
     xdg = os.environ.get("XDG_STATE_HOME")
     if xdg:
@@ -22647,10 +22676,11 @@ def _process_state(store, scanner, args, scan_epoch: int) -> List:
     # the scan path itself stays stateless.
     scanner._emit_mcp_drift(store, ts, scan_id)
     counts = aws_state.severity_counts(scanner.results)
+    region = lifecycle_region(scanner)
     store.record_scan(acct, scan_id, ts, compute_risk_score(scanner.results),
-                      counts, region=scanner.region, scanner_version=VERSION)
+                      counts, region=region, scanner_version=VERSION)
     drift = store.classify_and_diff(acct, scan_id, ts, scanner.results,
-                                    region=scanner.region,
+                                    region=region,
                                     global_sections=AWSLiveScanner.GLOBAL_SECTIONS,
                                     not_evaluated=getattr(getattr(scanner, "_coverage", None),
                                                           "not_evaluated", None),
@@ -22682,7 +22712,7 @@ def _process_state(store, scanner, args, scan_epoch: int) -> List:
               f"{args.sla_days}d SLA{RESET}")
 
     gating, suppressed = store.filter_suppressed(acct, scanner.results, scan_epoch,
-                                                 region=scanner.region)
+                                                 region=region)
     if suppressed:
         # A waiver is an accepted-risk GATING decision, not a remediation, so the
         # posture score legitimately stays depressed (the risk still exists).

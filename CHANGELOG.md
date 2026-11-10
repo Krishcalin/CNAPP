@@ -22,6 +22,20 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
   project with no dependencies (R-84's defect class, in the side-scan). The walk is now
   iterative and pre-order, as before, and a document too deep to decode is a ValueError
   the side-scan records as a note naming the file.
+- **Cross-region coverage: a sweep and a one-region scan no longer resolve each other's
+  findings.** Result rows carry no region, so the lifecycle store files a scan's findings
+  under the label the scan passes. `--all-regions` passed the region the scanner started
+  in, so a later single-region scan of that region resolved findings in regions it never
+  looked at, while a sweep could not resolve what a scan of another region had filed. A
+  sweep is now filed under `aws_state.ALL_REGIONS` (the hosted fold's `HOSTED_REGION`), and
+  its coverage reaches every regional partition. A sweep whose region list could not be
+  read ran in one region: the scanner now says so on its coverage manifest
+  (`not_enumerable["regions"]`), and both folds file it as a one-region scan
+  (`aws_live_scanner.lifecycle_region`; `PlatformService.record_lifecycle`). NOT EVALUATED
+  markers still exclude their check from the whole scan: per-region granularity would
+  need the region the rows do not carry, so a read denied in us-east-1 also holds open a
+  clean eu-west-1 evaluation of the same check. That conservative choice is now
+  documented on `coverage_exclusions` and pinned for the CLI and hosted folds.
 
 ## [Unreleased]
 
