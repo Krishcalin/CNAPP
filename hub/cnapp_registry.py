@@ -27,7 +27,7 @@ Design invariants
 from __future__ import annotations
 
 import json
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from store.aws_state import make_scan_ts
 from hub.cnapp_validate import ConnectionHealth, cadence, scan_interval
@@ -42,12 +42,11 @@ ACCT_UPDATE = ["alias", "org_id", "onboarding_method", "role_arn", "external_id_
 
 JOB_COLS = ["job_id", "account_id", "status", "started_at", "finished_at",
             "findings_count", "error"]
-JOB_UPDATE = ["status", "finished_at", "findings_count", "error"]
 # started_at is set once, when the job starts (claim_next_job, or a direct "running"
-# record), and the terminal done/error record does not carry it. A plain
-# EXCLUDED.started_at would null it on every finished job, which it did, so the
-# newest-first job list and every job duration were wrong.
-JOB_KEEP = {"started_at": "COALESCE(EXCLUDED.started_at, scan_jobs.started_at)"}
+# record), and the terminal done/error record does not touch it. An upsert of
+# EXCLUDED.started_at once nulled it on every finished job, so the newest-first job
+# list and every job duration were wrong; record_scan_job now UPDATEs only the columns
+# a transition owns.
 
 CONN_COLS = ["account", "role_arn", "region", "org_mode", "health", "observed_account",
              "last_error_code", "last_detail", "consecutive_failures",
@@ -253,8 +252,10 @@ class AccountRegistry:
 
     def scans_due(self, now_epoch: int, *, workspace_id: Optional[str] = None) -> List[Dict]:
         """Active, healthily-connected accounts with a scan cadence whose interval has
-        elapsed since ``last_scan_at`` — and which have NO queued/running job (the SQL
-        NOT EXISTS is the no-double-enqueue guard). next-due is DERIVED from
+        elapsed since ``last_scan_at`` — and which have NO queued/running job. The SQL
+        NOT EXISTS only filters; it is a read, so two schedulers can both pass it. The
+        no-double-enqueue guard is the v32 partial unique index that ``enqueue_scan_job``
+        yields to (review R-31). next-due is DERIVED from
         ``last_scan_at + interval`` (a pure function of a static interval), so no
         ``next_scan_due`` column / ALTER on the hot accounts table is needed. A
         never-scanned scheduled account is due now."""
@@ -309,20 +310,81 @@ class AccountRegistry:
     def record_scan_job(self, account_id: str, job_id: str, status: str, *,
                         now_epoch: int, started_at: Optional[int] = None,
                         finished_at: Optional[int] = None, findings_count: int = 0,
-                        error: Optional[str] = None) -> None:
-        """Insert/advance a scan job (atomic with the account stamp). On a
-        SUCCESSFUL terminal status (done) the parent account's last_scan_at is
-        stamped — last_scan_at means 'last successful scan', so a failing scan does
-        NOT refresh it (an errored attempt is visible on the job row itself)."""
-        vals = [job_id, account_id, status, started_at, finished_at,
-                int(findings_count or 0), error]
+                        error: Optional[str] = None) -> bool:
+        """Insert/advance a scan job (atomic with the account stamp), and say whether the
+        write applied. On a SUCCESSFUL terminal status (done) the parent account's
+        last_scan_at is stamped — last_scan_at means 'last successful scan', so a failing
+        scan does NOT refresh it (an errored attempt is visible on the job row itself).
+
+        EVERY TRANSITION IS GUARDED BY THE STATE IT LEAVES (review R-30). This used to be
+        an unconditional upsert, so a worker whose job the reaper had already failed
+        turned it back to ``done`` when it woke, and stamped ``last_scan_at`` from a scan
+        the platform had called failed while another worker scanned the account again.
+
+          * ``queued`` only creates a job: never over an existing job_id, and never while
+            the account has a queued or running job (``enqueue_scan_job``, R-31).
+          * ``running`` only advances a QUEUED job (or creates one in a single step).
+          * ``done`` / ``error`` only finish a RUNNING job (or record one in a single step).
+
+        A refused write returns False and changes nothing, last_scan_at included. There is
+        no separate lease owner: a job enters ``running`` once, by the compare-and-set out
+        of ``queued`` (``claim_next`` or here), and nothing returns a scan job to
+        ``queued``, so its job_id while it is running IS the lease."""
+        now = int(now_epoch)
         with self._be.transaction():
-            self._be.upsert("scan_jobs", JOB_COLS, ["job_id"], JOB_UPDATE, vals,
-                            reset_cols=JOB_KEEP)
+            if status in ("done", "error"):
+                res = self._be.execute(
+                    "UPDATE scan_jobs SET status=?, finished_at=?, findings_count=?, error=? "
+                    "WHERE job_id=? AND status='running'",
+                    (status, finished_at, int(findings_count or 0), error, job_id))
+            elif status == "running":
+                res = self._be.execute(
+                    "UPDATE scan_jobs SET status='running', "
+                    "started_at=COALESCE(?, started_at) WHERE job_id=? AND status='queued'",
+                    (started_at, job_id))
+            elif status == "queued":
+                res = None
+            else:
+                raise ValueError(f"invalid scan job status {status!r}")
+            if res is None or res.rowcount != 1:
+                # Nothing to advance: record the job in one step only when it does not
+                # exist. ON CONFLICT DO NOTHING (no target) also yields to the partial unique
+                # index, so a second outstanding job for the account is never created.
+                res = self._be.execute(
+                    "INSERT INTO scan_jobs(%s) VALUES(%s) ON CONFLICT DO NOTHING"
+                    % (", ".join(JOB_COLS), ", ".join("?" * len(JOB_COLS))),
+                    (job_id, account_id, status, started_at, finished_at,
+                     int(findings_count or 0), error))
+                if res.rowcount != 1:
+                    return False
             if status == "done":
-                stamp = int(finished_at if finished_at is not None else now_epoch)
+                stamp = int(finished_at if finished_at is not None else now)
                 self._be.execute("UPDATE accounts SET last_scan_at=?, updated_at=? "
-                                 "WHERE account_id=?", (stamp, int(now_epoch), account_id))
+                                 "WHERE account_id=?", (stamp, now, account_id))
+        return True
+
+    def enqueue_scan_job(self, account_id: str, job_id: str, *,
+                         now_epoch: int) -> Tuple[str, bool]:
+        """Queue a scan of ``account_id`` unless one is already queued or running, and
+        return ``(job_id, created)``: the new job, or the outstanding one.
+
+        THE GUARD IS THE DATABASE (review R-31). The scheduler's ``NOT EXISTS`` read, and
+        ``trigger_scan``'s absence of any read, let two schedulers (every ``--interval``
+        worker is one) or two API calls queue two jobs for one account, and the workers
+        claimed and scanned both. A partial unique index on
+        ``scan_jobs(account_id) WHERE status IN ('queued','running')`` (schema v32) now
+        refuses the second, and this treats the refusal as "already queued"."""
+        for _ in range(3):
+            if self.record_scan_job(account_id, job_id, "queued", now_epoch=now_epoch):
+                return job_id, True
+            row = self._one("SELECT job_id FROM scan_jobs WHERE account_id=? AND status IN "
+                            "('queued','running') ORDER BY job_id LIMIT 1", (account_id,))
+            if row is not None:
+                return dict(row)["job_id"], False
+            if self.get_scan_job(job_id) is not None:
+                raise ValueError(f"scan job id {job_id!r} is already used")
+            # the outstanding job finished between the refused insert and the read: retry
+        raise RuntimeError(f"could not queue a scan of {account_id}")
 
     def get_scan_job(self, job_id: str) -> Optional[Dict]:
         row = self._one("SELECT * FROM scan_jobs WHERE job_id=?", (job_id,))

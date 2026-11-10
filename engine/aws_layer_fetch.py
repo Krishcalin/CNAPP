@@ -61,48 +61,69 @@ def _is_https(url: str) -> bool:
 _METADATA_NAMES = ("localhost", "metadata.google.internal", "metadata.goog", "metadata")
 _ALIBABA_IMDS = "100.100.100.200"                  # RFC6598 shared space; explicit belt-and-suspenders
 
+#: One dot-separated label of an all-numeric host: decimal / octal digits, or ``0x`` hex. A host
+#: made only of these is an IPv4 literal to ``inet_aton`` (glibc, musl, BSD, WinSock), never a DNS
+#: name a registry could own (no TLD is all-numeric).
+_NUMERIC_LABEL = re.compile(r"0x[0-9a-f]*|[0-9]*")
+#: The NAT64 well-known prefix (RFC 6052): a translator delivers ``64:ff9b::a.b.c.d`` to a.b.c.d.
+_NAT64_WKP = ipaddress.IPv6Network("64:ff9b::/96")
 
-def _decode_ip(host: str):
-    """Interpret ``host`` as an IP LITERAL in any of the forms a resolver would accept — dotted
-    IPv4, IPv6, IPv4-mapped IPv6 (``::ffff:127.0.0.1``), a bare decimal integer (``2130706433``),
-    or hex (``0x7f000001``) — returning an ``ipaddress`` object, else None. Textual matching alone
-    is not enough: ``getaddrinfo`` maps all of these to the same address, so an SSRF filter must
-    normalise before deciding (a dotted-decimal-only blocklist is trivially bypassed)."""
-    h = (host or "").strip().strip("[]")
-    if not h:
-        return None
-    try:
-        return ipaddress.ip_address(h)
-    except ValueError:
-        pass
-    if re.fullmatch(r"[0-9]+", h):                 # bare decimal integer IPv4 (e.g. 2130706433)
-        try:
-            return ipaddress.ip_address(int(h))
-        except (ValueError, ipaddress.AddressValueError):
-            return None
-    if re.fullmatch(r"0[xX][0-9a-fA-F]+", h):      # hex integer (e.g. 0x7f000001)
-        try:
-            return ipaddress.ip_address(int(h, 16))
-        except (ValueError, ipaddress.AddressValueError):
-            return None
-    return None
+
+def _ip_refused(ip) -> bool:
+    """An address a blob redirect must not reach: anything not globally routable (private,
+    shared, loopback, link-local, reserved, unspecified, documentation) or multicast, plus the
+    Alibaba metadata address. An IPv6 address is ALSO judged by every IPv4 address it carries
+    (IPv4-mapped, IPv4-compatible, NAT64, 6to4, Teredo), because the network delivers it there."""
+    if (not ip.is_global or ip.is_private or ip.is_loopback or ip.is_link_local
+            or ip.is_reserved or ip.is_unspecified or ip.is_multicast
+            or str(ip) == _ALIBABA_IMDS):
+        return True
+    if isinstance(ip, ipaddress.IPv6Address):
+        embedded = [ip.ipv4_mapped, ip.sixtofour, *(ip.teredo or ())]
+        low32 = ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
+        if ip in _NAT64_WKP or int(ip) >> 32 == 0:      # NAT64, or IPv4-compatible ::a.b.c.d
+            embedded.append(low32)
+        return any(v4 is not None and _ip_refused(v4) for v4 in embedded)
+    return False
 
 
 def _is_ssrf_target(host: str) -> bool:
     """Hosts a blob-redirect must NEVER reach: cloud metadata + link-local + loopback + any
     private/reserved/unspecified address, in ANY literal encoding. (The operator-configured
     registry host itself is allowlisted per-call and exempt from this — a self-hosted Harbor may
-    legitimately be internal; only UNTRUSTED redirect targets are checked.)"""
-    h = (host or "").strip().strip("[]").lower()
-    if not h or h in _METADATA_NAMES:
+    legitimately be internal; only UNTRUSTED redirect targets are checked.)
+
+    NON-CANONICAL NUMERIC HOSTS ARE REFUSED OUTRIGHT (review R-34). ``inet_aton`` reads
+    ``0251.0376.0251.0376`` (octal), ``0xa9.0xfe.0xa9.0xfe`` (hex), ``169.254.43518`` (short) and
+    ``127.1`` as 169.254.169.254 / 127.0.0.1, and ``getaddrinfo`` connects there, while
+    ``ipaddress`` refuses all four — so this guard used to wave them through as DNS names. Decoding
+    them here would mean copying one C library's parser and trusting that the resolver this
+    process actually links agrees with the copy; implementations differ in exactly these corners
+    (octal, overflow, short forms, trailing junk). Refusing every all-numeric host except the
+    canonical dotted quad removes the parser differential instead of chasing its spellings, and
+    costs nothing real: no blob store is reached through ``0x08.0x08.0x08.0x08``. A canonical
+    quad, and any IPv6 literal, is judged by its address (``_ip_refused``)."""
+    raw = host or ""
+    if any(ord(c) <= 0x20 or ord(c) == 0x7F for c in raw):
+        return True                                # whitespace/control: inet_aton stops early
+    h = raw.lower()
+    bracketed = h.startswith("[") and h.endswith("]")
+    if bracketed:
+        h = h[1:-1]
+    h = h.rstrip(".")                              # "localhost." / "169.254.169.254." are the same host
+    if not h or h in _METADATA_NAMES or h.endswith(".localhost"):
         return True
-    ip = _decode_ip(h)
-    if ip is None:
-        return False                               # a normal DNS hostname → allowed (TLS-verified)
-    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
-        ip = ip.ipv4_mapped                        # unwrap ::ffff:a.b.c.d to the embedded IPv4
-    return bool(ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved
-                or ip.is_unspecified or ip.is_multicast or str(ip) == _ALIBABA_IMDS)
+    if bracketed or ":" in h:                      # an IPv6 literal (a DNS name never holds a colon)
+        try:
+            return _ip_refused(ipaddress.IPv6Address(h))
+        except ValueError:
+            return True                            # an unparseable literal is never followed
+    if all(_NUMERIC_LABEL.fullmatch(label) for label in h.split(".")):
+        try:
+            return _ip_refused(ipaddress.IPv4Address(h))   # strict: canonical dotted quad only
+        except ValueError:
+            return True                            # octal / hex / short / integer form: refused
+    return False                                   # a normal DNS hostname → allowed (TLS-verified)
 
 
 def _host_allowed(url: str, allowed_hosts: Optional[Iterable[str]]) -> bool:

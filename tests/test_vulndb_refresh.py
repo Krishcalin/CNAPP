@@ -235,3 +235,106 @@ def test_service_single_feed_refresh():
     feeds = {f["key"]: f for f in out["feeds"]}
     assert feeds["kev"]["provenance"] == "live"
     assert "CVE-KEV" in svc._vuln_bundle()["kev"]
+
+
+# ── R-35 (2026-11-09 review): the warm start verifies, and "signed" means verified ──────
+_R35_SEED = bytes.fromhex("5a" * 32)
+
+
+def _r35_signed_feed(tmp_path):
+    out = str(tmp_path / "feed.json")
+    st = R.VulnDbRefresher(fetcher=_fake_fetcher([["CVE-1", "CVE-2"]]), out_path=out,
+                           sign_key_hex=_R35_SEED.hex(), clock=lambda: 1).refresh()
+    assert st["signed"] is True
+    return out
+
+
+def _r35_restart(out, **kw):
+    kw.setdefault("sign_key_hex", _R35_SEED.hex())
+    return R.VulnDbRefresher(fetcher=_fake_fetcher([["CVE-X"]]), out_path=out, **kw)
+
+
+def _r35_rejected(r):
+    st = r.status()
+    assert r.bundle_callable() is None
+    assert st["has_signatures"] is False and st["signed"] is False
+    assert st["record_count"] == 0 and st["last_error"]
+    return st
+
+
+def test_r35_signed_feed_warm_starts_verified(tmp_path):
+    r = _r35_restart(_r35_signed_feed(tmp_path))
+    st = r.status()
+    assert {x["id"] for x in r.bundle_callable()["records"]} == {"CVE-1", "CVE-2"}
+    assert st["signed"] is True and st["last_error"] is None
+
+
+def test_r35_tampered_persisted_feed_is_refused_on_warm_start(tmp_path):
+    out = _r35_signed_feed(tmp_path)
+    blank = {"records": [], "kev": [], "epss": {}, "exploits": [], "nvd": {}, "cwe": {}}
+    with open(out, "wb") as fh:                    # a hub-local file write blanks the CVE engine
+        fh.write(json.dumps(blank, sort_keys=True, separators=(",", ":")).encode())
+    st = _r35_rejected(_r35_restart(out))
+    assert "REJECTED" in st["last_error"]
+
+
+def test_r35_persisted_feed_without_a_signature_is_refused(tmp_path):
+    out = _r35_signed_feed(tmp_path)
+    os.remove(out + ".sig")
+    _r35_rejected(_r35_restart(out))
+
+
+def test_r35_pinned_public_key_alone_verifies_the_feed(tmp_path):
+    """A process that only reads the feed (the worker) pins the PUBLIC key and holds no seed."""
+    out = _r35_signed_feed(tmp_path)
+    pub = aws_ed25519.publickey(_R35_SEED)
+    r = _r35_restart(out, sign_key_hex=None, pubkey=pub.hex())
+    assert r.bundle_callable() is not None and r.status()["signed"] is True
+    (tmp_path / "pin.pub").write_text(pub.hex() + "\n")
+    assert _r35_restart(out, sign_key_hex=None, pubkey=str(tmp_path / "pin.pub")).status()["signed"]
+    other = aws_ed25519.publickey(bytes.fromhex("6b" * 32))
+    _r35_rejected(_r35_restart(out, sign_key_hex=None, pubkey=other.hex()))
+    _r35_rejected(_r35_restart(out, sign_key_hex=None, pubkey="ab" * 31 + "c"))   # unresolvable
+
+
+def test_r35_signing_failure_is_reported_and_not_signed(tmp_path):
+    out = str(tmp_path / "feed.json")
+    (tmp_path / "feed.json.sig").write_text("00" * 64)        # a stale signature from before
+    r = R.VulnDbRefresher(fetcher=_fake_fetcher([["CVE-1"]]), out_path=out,
+                          sign_key_hex="deadbeef")            # 4 bytes: cannot sign
+    st = r.refresh()
+    assert st["signed"] is False and "CNAPP_VULNDB_SIGN_KEY" in (st["last_error"] or "")
+    assert st["record_count"] == 1                            # the fresh bundle is still served
+    assert not os.path.exists(out + ".sig")                   # no stale signature beside it
+    _r35_rejected(_r35_restart(out, sign_key_hex="deadbeef"))
+
+
+def test_r35_sign_key_that_is_not_the_pinned_key_is_not_signed(tmp_path):
+    out = str(tmp_path / "feed.json")
+    other = aws_ed25519.publickey(bytes.fromhex("6b" * 32))
+    r = R.VulnDbRefresher(fetcher=_fake_fetcher([["CVE-1"]]), out_path=out,
+                          sign_key_hex=_R35_SEED.hex(), pubkey=other.hex())
+    st = r.refresh()
+    assert st["signed"] is False and "does not match" in st["last_error"]
+
+
+def test_r35_unsigned_deployment_loads_and_says_unsigned(tmp_path):
+    """No key at all: the persisted feed loads as before, and is reported as UNSIGNED."""
+    out = str(tmp_path / "feed.json")
+    st = R.VulnDbRefresher(fetcher=_fake_fetcher([["CVE-1"]]), out_path=out).refresh()
+    assert st["signed"] is False and st["last_error"] is None
+    r = _r35_restart(out, sign_key_hex=None)
+    assert r.bundle_callable() is not None
+    assert r.status()["signed"] is False and r.status()["last_error"] is None
+    # an in-memory refresh with a key but nowhere to persist is not signed either
+    mem = R.VulnDbRefresher(fetcher=_fake_fetcher([["CVE-1"]]), sign_key_hex=_R35_SEED.hex())
+    assert mem.refresh()["signed"] is False
+
+
+def test_r35_from_env_pins_the_public_key(tmp_path):
+    out = _r35_signed_feed(tmp_path)
+    pub = aws_ed25519.publickey(_R35_SEED).hex()
+    env = {"CNAPP_VULNDB_LIVE_FETCH": "1", "CNAPP_VULNDB_OUT": out}
+    assert R.from_env({**env, "CNAPP_VULNDB_PUBKEY": pub}).status()["signed"] is True
+    wrong = aws_ed25519.publickey(bytes.fromhex("6b" * 32)).hex()
+    _r35_rejected(R.from_env({**env, "CNAPP_VULNDB_PUBKEY": wrong}))

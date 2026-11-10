@@ -298,6 +298,16 @@ class SqliteBackend(Backend):
         if aws_state_dialect.sqlite_needs_scan_job_heartbeat(self.raw):
             self.raw.execute("ALTER TABLE scan_jobs ADD COLUMN heartbeat_at INTEGER")
             self.raw.commit()
+        # v32: at most one queued-or-running job per account / scope (review R-31). The
+        # duplicates a live database may hold are failed first, in the SAME transaction as
+        # the index (BEGIN IMMEDIATE keeps another process from adding one in between).
+        # Keyed on the stored schema, so a database stamped v32 without it still gets it.
+        for table, key, index in aws_state_dialect.OUTSTANDING_JOB_INDEXES:
+            if aws_state_dialect.sqlite_needs_outstanding_job_index(self.raw, table, index):
+                with self._txn_cm(self.raw):
+                    self.raw.execute(aws_state_dialect.outstanding_job_dedup_sql(table, key))
+                    self.raw.execute(
+                        aws_state_dialect.outstanding_job_index_sql(table, key, index))
         # Widen the connectors type CHECK for ServiceDesk Plus. Same
         # stored-schema test as the role upgrade, and for the same reason.
         if aws_state_dialect.sqlite_needs_connector_type_upgrade(self.raw):

@@ -903,7 +903,9 @@ class PlatformService:
     def trigger_scan(self, account_ids: Optional[List[str]] = None, *, all: bool = False,
                      spec: ScanSpec = DEFAULT_SPEC, workspace_id: Optional[str] = None,
                      is_superadmin: bool = False) -> List[str]:
-        """Enqueue scan jobs for ACTIVE accounts only. Returns the new job ids.
+        """Enqueue scan jobs for ACTIVE accounts only. Returns one job id per account: the
+        new job, or the one already queued or running for it — an account has at most one
+        outstanding scan, so asking again joins it rather than scanning twice (review R-31).
         (The worker drains the queue; this never blocks on a scan.) Tenant-scoped: an
         ``all`` sweep covers only the caller's workspace; explicit ids outside the
         caller's workspace are silently skipped (never scan another tenant's account)."""
@@ -923,9 +925,10 @@ class PlatformService:
         now = self.clock()
         job_ids = []
         for aid in targets:
-            jid = self.job_id_gen()
-            self.registry.record_scan_job(aid, jid, "queued", now_epoch=now)
-            job_ids.append(jid)
+            jid, _created = self.registry.enqueue_scan_job(aid, self.job_id_gen(),
+                                                          now_epoch=now)
+            if jid not in job_ids:
+                job_ids.append(jid)
         return job_ids
 
     def get_scan_job(self, job_id: str) -> Optional[dict]:
@@ -1153,17 +1156,23 @@ class PlatformService:
 
     def schedule_due_scans(self, *, workspace_id: Optional[str] = None) -> List[str]:
         """Enqueue a scan for every active account whose cadence has elapsed and which
-        has no queued/running job. Returns the new job ids. The whole read+enqueue is
-        one transaction so a concurrent tick can't double-enqueue (single-process).
-        ``workspace_id`` scopes the sweep to one tenant (None => every tenant — the
-        platform cron); the filter only engages when a WorkspaceStore is wired."""
+        has no queued/running job. Returns the new job ids. ``workspace_id`` scopes the
+        sweep to one tenant (None => every tenant — the platform cron); the filter only
+        engages when a WorkspaceStore is wired.
+
+        A concurrent tick cannot double-enqueue: the transaction only made the read and
+        the inserts atomic in ONE process, and every ``--interval`` worker schedules. On
+        Postgres two ticks both passed the ``NOT EXISTS`` read. The v32 partial unique
+        index refuses the second job, and an account another tick queued first is simply
+        not reported as enqueued here (review R-31)."""
         now = self.clock()
         job_ids: List[str] = []
         with self.registry._be.transaction():
             for a in self.registry.scans_due(now, workspace_id=self._scoped_ws(workspace_id)):
-                jid = self.job_id_gen()
-                self.registry.record_scan_job(a["account_id"], jid, "queued", now_epoch=now)
-                job_ids.append(jid)
+                jid, created = self.registry.enqueue_scan_job(
+                    a["account_id"], self.job_id_gen(), now_epoch=now)
+                if created:
+                    job_ids.append(jid)
         return job_ids
 
     # ── lifecycle / drift readers (fail-open when no state store) ────────────────

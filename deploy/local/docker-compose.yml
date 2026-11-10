@@ -80,8 +80,11 @@ services:
   # database or the schema they migrate to. It needs no port: nothing calls it.
   #
   # More scanning means more workers on the same Postgres: each job is claimed with
-  # FOR UPDATE SKIP LOCKED, so no two workers scan the same account. To try it, drop
-  # container_name and run `docker compose up -d --scale worker=3`.
+  # FOR UPDATE SKIP LOCKED, and an account can hold only one queued-or-running job (a
+  # unique index since schema v32), so no two workers scan the same account even though
+  # every --interval worker also schedules. Add --drain-only to all but one of them if
+  # you want a single scheduler. To try it, drop container_name and run
+  # `docker compose up -d --scale worker=3`.
   worker:
     build:
       context: ../..

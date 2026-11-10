@@ -21,7 +21,9 @@ Environment:
                          KEV / FIRST.org EPSS / OSV over HTTPS (public INGRESS; off by default;
                          superadmin-gated). Unset keeps the offline signed-bundle-only path.
                          Optional mirrors: CNAPP_VULNDB_OSV_BASE / _EPSS_URL / _KEV_URL; persist
-                         the refreshed DB with CNAPP_VULNDB_OUT (+ sign via CNAPP_VULNDB_SIGN_KEY).
+                         the refreshed DB with CNAPP_VULNDB_OUT (+ sign via CNAPP_VULNDB_SIGN_KEY;
+                         pin the public key with CNAPP_VULNDB_PUBKEY, and a signed feed that
+                         fails to verify is not loaded at start).
   CNAPP_THREAT_INTEL     Threat-intel feed path (CVE->actor/campaign/ransomware + IOC;
                          mounted read-only; optional; Ed25519 via CNAPP_THREAT_INTEL_PUBKEY).
                          Unset uses the curated default pack in engine/.

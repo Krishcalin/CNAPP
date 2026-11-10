@@ -35,7 +35,9 @@ from collections import namedtuple
 from datetime import datetime, timezone
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
-SCHEMA_VERSION = 32  # v32: admission ledger keyed by (workspace_id, cluster) (review R-29)
+# v32: the admission ledger is keyed by (workspace_id, cluster) (review R-29), and an
+# account / scope can hold only one queued-or-running scan job (review R-31).
+SCHEMA_VERSION = 32
 KEY_VERSION = 1
 
 #: The workspace every pre-tenancy row belongs to (hub/cnapp_service.DEFAULT_WORKSPACE; the
@@ -345,6 +347,8 @@ CREATE TABLE IF NOT EXISTS scope_jobs(
   findings_count INTEGER NOT NULL DEFAULT 0, error TEXT);
 CREATE INDEX IF NOT EXISTS ix_scope_job_scope ON scope_jobs(scope_uid, queued_at);
 CREATE INDEX IF NOT EXISTS ix_scope_job_status ON scope_jobs(status);
+-- v32: ux_scope_job_outstanding, UNIQUE(scope_uid) WHERE status IN ('queued','running'),
+-- created by cnapp_backend.migrate after de-duplication, like ux_scan_job_outstanding.
 
 -- v29: an admin-consent request (hub/cnapp_consent.py). `state` is the nonce the consent
 -- redirect carries back; it is the ONLY thing that binds a tenant to a workspace, so it is
@@ -447,6 +451,11 @@ CREATE TABLE IF NOT EXISTS scan_jobs(
   heartbeat_at INTEGER);
 CREATE INDEX IF NOT EXISTS ix_job_acct ON scan_jobs(account_id, started_at);
 CREATE INDEX IF NOT EXISTS ix_job_status ON scan_jobs(status);
+-- v32 (review R-31): ux_scan_job_outstanding, UNIQUE(account_id) WHERE status IN
+-- ('queued','running'), so two schedulers can never queue two scans of one account. It
+-- is NOT created here: on a database that already holds such duplicates this script would
+-- fail. cnapp_backend.migrate fails all but one of them, then creates it (both tables,
+-- see aws_state_dialect.OUTSTANDING_JOB_INDEXES).
 
 CREATE TABLE IF NOT EXISTS connection_health(
   account TEXT NOT NULL, role_arn TEXT NOT NULL, region TEXT NOT NULL DEFAULT 'us-east-1',

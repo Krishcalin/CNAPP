@@ -109,10 +109,46 @@ def _persist_sidescan_sboms(svc, account_id: str, sc) -> None:
             pass
 
 
-def run_scan_job(svc, job: dict, *, spec: ScanSpec = None) -> dict:
+def _holds_job(svc, job_id: str, lost: Optional[threading.Event]) -> bool:
+    """True while this worker still owns ``job_id``: its lease has not been seen to fail,
+    and renewing it now succeeds (the job is still ``running``).
+
+    Called immediately before each thing a finished scan writes outside the job row (the
+    stored result, the lifecycle fold, SBOM snapshots, notifications). A successful
+    renewal moves the job's heartbeat to now, so a reaper on a consistent clock cannot fail
+    it for another full lease, far longer than any of those writes. A registry with no
+    lease (a test double) holds every job.
+
+    A renewal that RAISES cannot confirm the job is still ours, so it counts as lost:
+    storing a result the platform may have handed to another worker is the worse mistake.
+    The job is then reaped after its lease and the account scheduled again."""
+    if lost is not None and lost.is_set():
+        return False
+    beat = getattr(svc.registry, "heartbeat", None)
+    if not callable(beat):
+        return True
+    try:
+        return beat(job_id, svc.clock()) is not False
+    except (KeyboardInterrupt, SystemExit):
+        raise
+    except Exception:                                 # noqa: BLE001
+        return False
+
+
+def run_scan_job(svc, job: dict, *, spec: ScanSpec = None,
+                 lease: Optional[threading.Event] = None) -> dict:
     """Execute one scan job end-to-end and persist its outcome. Returns the terminal
     job record. Never raises for an expected AWS/engine failure — those become a
-    FAILED job. ``job`` is a scan_jobs row dict ({job_id, account_id, ...})."""
+    FAILED job. ``job`` is a scan_jobs row dict ({job_id, account_id, ...}).
+
+    A WORKER THAT HAS LOST ITS JOB WRITES NOTHING (review R-30). When the reaper fails a
+    job whose heartbeats stopped landing (a DB partition, a frozen pod, a skewed clock),
+    the account is scheduled again and another worker scans it. The first worker used to
+    finish anyway: it stored its older payload as "latest", folded it into the lifecycle as
+    the newest scan (resolving what the second scan had found), notified, flipped the
+    failed job back to ``done`` and stamped ``last_scan_at``. Now every such write is
+    preceded by ``_holds_job``, and the terminal record only finishes a RUNNING job.
+    ``lease`` is the flag ``_lease`` sets when a renewal finds the job gone."""
     spec = spec or ScanSpec()
     account_id = job["account_id"]
     job_id = job["job_id"]
@@ -129,14 +165,22 @@ def run_scan_job(svc, job: dict, *, spec: ScanSpec = None) -> dict:
             spec = dataclasses.replace(spec, vuln_bundle=svc._vuln_bundle())
     now = svc.clock()
     if job.get("status") != "running":           # claimed jobs are already running
-        svc.registry.record_scan_job(account_id, job_id, "running", now_epoch=now,
-                                     started_at=now)
+        if svc.registry.record_scan_job(account_id, job_id, "running", now_epoch=now,
+                                        started_at=now) is False:
+            # Not queued any more: another worker claimed it, or it already ended.
+            return svc.registry.get_scan_job(job_id)
+
+    def lost() -> dict:
+        """The job is no longer ours: report what the platform recorded, change nothing."""
+        return svc.registry.get_scan_job(job_id)
 
     def fail(reason: str, *, deny: bool = False) -> dict:
         end = svc.clock()
-        svc.registry.record_scan_job(account_id, job_id, "error", now_epoch=end,
-                                     finished_at=end, error=reason[:500])
-        if deny:
+        applied = svc.registry.record_scan_job(account_id, job_id, "error", now_epoch=end,
+                                               finished_at=end, error=reason[:500])
+        # A job the reaper already failed is another worker's account now: what this
+        # worker saw does not change the account's onboarding status.
+        if deny and applied is not False:
             svc.registry.set_onboarding_status(account_id, "denied", end)
         return svc.registry.get_scan_job(job_id)
 
@@ -189,7 +233,9 @@ def run_scan_job(svc, job: dict, *, spec: ScanSpec = None) -> dict:
 
     # 4. persist results + stamp the account's last_scan_at (terminal 'done').
     #    Capture the PREVIOUS payload first (for the digest's compliance delta) before
-    #    results.put overwrites it.
+    #    results.put overwrites it. Only while the job is still ours (R-30).
+    if not _holds_job(svc, job_id, lease):
+        return lost()
     try:
         prev_payload = svc.results.get_latest(account_id) if getattr(svc, "state", None) else None
         payload = serialize_scanner(sc)
@@ -207,6 +253,8 @@ def run_scan_job(svc, job: dict, *, spec: ScanSpec = None) -> dict:
     became_reachable: list = []
     scan_epoch = svc.clock()
     if getattr(svc, "state", None) is not None:
+        if not _holds_job(svc, job_id, lease):
+            return lost()
         try:
             drift = svc.record_lifecycle(account_id, payload, scan_id=job_id, scan_epoch=scan_epoch)
         except (KeyboardInterrupt, SystemExit):
@@ -224,7 +272,12 @@ def run_scan_job(svc, job: dict, *, spec: ScanSpec = None) -> dict:
 
     # 4.7 best-effort: persist any registry-pulled image SBOMs (Slice-5 Tier B) as durable
     #     snapshots so diff / license / VEX apply. Read-only (works off the pulled SBOM +
-    #     stored graph); a persistence error must NEVER fail a 'done' job.
+    #     stored graph); a persistence error must NEVER fail a 'done' job. 4.7 and 4.8
+    #     write snapshots, so they too run only while the job is still ours.
+    if (getattr(svc, "state", None) is not None
+            and (getattr(sc, "registry_sboms", None) or getattr(sc, "sidescan_sboms", None))
+            and not _holds_job(svc, job_id, lease)):
+        return lost()
     if getattr(svc, "state", None) is not None and getattr(sc, "registry_sboms", None):
         for _sbom in sc.registry_sboms:
             try:
@@ -245,6 +298,8 @@ def run_scan_job(svc, job: dict, *, spec: ScanSpec = None) -> dict:
     #    drift dict) one drift-digest per scan. A dead/slow receiver or any notify error
     #    must NEVER fail a completed job, so each is wrapped + swallowed.
     if getattr(svc, "connectors", None) is not None:
+        if not _holds_job(svc, job_id, lease):
+            return lost()
         try:
             svc.notify_account(account_id)
         except (KeyboardInterrupt, SystemExit):
@@ -261,8 +316,9 @@ def run_scan_job(svc, job: dict, *, spec: ScanSpec = None) -> dict:
                 pass
 
     end = svc.clock()
-    svc.registry.record_scan_job(account_id, job_id, "done", now_epoch=end,
-                                 finished_at=end, findings_count=findings)
+    if svc.registry.record_scan_job(account_id, job_id, "done", now_epoch=end,
+                                    finished_at=end, findings_count=findings) is False:
+        return lost()                                 # reaped while finishing: not a scan
     # 6. best-effort: meter the completed scan (billable account.active gauge). Wrapped +
     #    swallowed like the connector block — metering must NEVER fail a completed job.
     if getattr(svc, "metering", None) is not None:
@@ -279,22 +335,31 @@ def run_scan_job(svc, job: dict, *, spec: ScanSpec = None) -> dict:
 @contextlib.contextmanager
 def _lease(beat: Callable[[], object], every: Optional[float] = None):
     """Renew a claimed job's lease every ``every`` seconds while the block runs, from a
-    daemon thread, because a scan is one long blocking call. A failed renewal is
-    swallowed: a heartbeat must never fail the scan it is keeping alive. The reaper
-    (``cnapp_registry.reap_stale``) fails a job whose renewals stopped."""
+    daemon thread, because a scan is one long blocking call. The reaper
+    (``cnapp_registry.reap_stale``) fails a job whose renewals stopped.
+
+    Yields a ``threading.Event`` that is SET once a renewal reports the job is no longer
+    running (``beat()`` returned False: the reaper failed it). Renewal stops then, and the
+    job's runner checks the flag before it writes anything (review R-30); a lost lease used
+    to be swallowed here, so a reaped worker carried on as if nothing had happened. A
+    renewal that RAISES (a dropped connection) says nothing about the job and is still
+    swallowed: a heartbeat must never fail the scan it is keeping alive."""
     every = cnapp_registry.HEARTBEAT_SECONDS if every is None else every
     stop = threading.Event()
+    lost = threading.Event()
 
     def renew():
         while not stop.wait(every):
             try:
-                beat()
+                if beat() is False:
+                    lost.set()
+                    return
             except Exception:                         # noqa: BLE001
                 pass
     t = threading.Thread(target=renew, name="overwatch-lease", daemon=True)
     t.start()
     try:
-        yield
+        yield lost
     finally:
         stop.set()
         t.join(timeout=5)
@@ -375,6 +440,8 @@ def run_scope_job(svc, job: dict) -> dict:
         sc = plugin.scan(session, cnapp_provider.ScanRequest(scope_uid=scope_uid,
                                                              vuln_bundle=bundle))
         payload = serialize_scanner(sc)
+        if not store.heartbeat_scan(job_id, svc.clock()):   # reaped mid-scan: write nothing (R-30)
+            return store.get_scan(job_id)
         svc.results.put(scope_uid, payload)
         _request_estate(svc, scope_uid)
     except (KeyboardInterrupt, SystemExit):
@@ -403,8 +470,8 @@ def drain_once(svc, *, spec: ScanSpec = None, limit: int = 100) -> list:
     while len(done) < limit:
         job = svc.claim_next_job()
         if job is not None:
-            with _lease(lambda: svc.registry.heartbeat(job["job_id"], svc.clock())):
-                done.append(run_scan_job(svc, job, spec=spec))
+            with _lease(lambda: svc.registry.heartbeat(job["job_id"], svc.clock())) as lost:
+                done.append(run_scan_job(svc, job, spec=spec, lease=lost))
             continue
         scan = svc.claim_next_scope_scan()
         if scan is None:
@@ -414,16 +481,18 @@ def drain_once(svc, *, spec: ScanSpec = None, limit: int = 100) -> list:
     return done
 
 
-def scheduler_tick(svc, *, spec: ScanSpec = None, limit: int = 100) -> dict:
+def scheduler_tick(svc, *, spec: ScanSpec = None, limit: int = 100,
+                   enqueue: bool = True) -> dict:
     """One continuous-scanning tick: enqueue every account whose cadence is due, then
     drain the queue. Driven by an external cron (k8s CronJob / systemd timer) or
     ``POST /scans/schedule-tick``. Deterministic under the injected clock, so a test
     drives it directly. Lapsed leases are reaped FIRST: a dead worker's job becomes a
     failed scan, so its account is no longer blocked and is scheduled again once the
-    usual retry backoff for a failed scan has passed."""
+    usual retry backoff for a failed scan has passed. ``enqueue=False`` (``--drain-only``)
+    reaps and drains but schedules nothing, for a worker beside another scheduler."""
     reaped = svc.reap_stale_jobs()
     reaped_estates = svc.estate_store.reap(svc.clock())
-    enqueued = svc.schedule_due_scans()
+    enqueued = svc.schedule_due_scans() if enqueue else []
     ran = drain_once(svc, spec=spec, limit=limit)
     # After the scans: recompute the estates they changed, under a lease each, so the
     # estate pages find them warm (hub/cnapp_estate).
@@ -499,11 +568,16 @@ def make_session_factory(registry, secret_reader, *, role_name: str = "CnappScan
 # ── the process ─────────────────────────────────────────────────────────────
 def run_forever(svc, *, spec: ScanSpec = None, interval: int = 300,
                 limit: int = 100, ticks: Optional[int] = None,
-                sleep=None, log=print) -> dict:
+                sleep=None, log=print, drain_only: bool = False) -> dict:
     """Tick, sleep, repeat. ``ticks`` bounds the loop so a test can drive it, and
     ``sleep`` is injected for the same reason — an unbounded loop with a real
     ``time.sleep`` is not testable, and an untested worker loop is how this module
     came to have no caller at all.
+
+    ``drain_only`` is ``--drain-only``: each tick reaps and drains but schedules nothing.
+    The loop used to ignore the flag, so every ``--interval`` replica was a scheduler
+    (review R-31). Several schedulers are safe now (the v32 index refuses a second
+    outstanding job), but an operator who asked for one scheduler gets one.
 
     A tick that raises does NOT kill the worker: the whole point of this process is
     to outlive individual failures, and ``run_scan_job`` already converts expected
@@ -519,7 +593,7 @@ def run_forever(svc, *, spec: ScanSpec = None, interval: int = 300,
     while ticks is None or n < ticks:
         n += 1
         try:
-            out = scheduler_tick(svc, spec=spec, limit=limit)
+            out = scheduler_tick(svc, spec=spec, limit=limit, enqueue=not drain_only)
             totals["enqueued"] += len(out["enqueued"])
             totals["ran"] += len(out["ran"])
             log("tick %d: enqueued %d, ran %d"
@@ -592,7 +666,8 @@ def main(argv=None) -> int:
         return 1
 
     if args.interval > 0:
-        totals = run_forever(svc, interval=args.interval, limit=args.limit)
+        totals = run_forever(svc, interval=args.interval, limit=args.limit,
+                             drain_only=args.drain_only)
         print("stopped after %(ticks)d tick(s): enqueued %(enqueued)d, "
               "ran %(ran)d, %(errors)d failed tick(s)" % totals)
         return 0

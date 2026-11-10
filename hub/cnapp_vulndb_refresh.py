@@ -12,7 +12,10 @@ Posture (see engine/aws_vulnfeed_fetch for the full rationale):
   * The refresh itself is gated at the API as a platform-superadmin action (it reaches the
     internet and updates a platform-global signature DB shared by every workspace).
   * Optional on-disk persistence (+ Ed25519 signature) so a refreshed DB survives a hub
-    restart and can be pinned/verified exactly like a build-host bundle.
+    restart and can be pinned/verified exactly like a build-host bundle. With signing
+    configured the warm start VERIFIES the persisted feed against the pinned public key and
+    refuses it on a missing or bad signature, and ``status()["signed"]`` is True only for a
+    signature that holds (review R-35).
 
 Feed catalogue + per-feed refresh
 ---------------------------------
@@ -121,6 +124,7 @@ class VulnDbRefresher:
                  ecosystems: Optional[set] = None,
                  out_path: Optional[str] = None,
                  sign_key_hex: Optional[str] = None,
+                 pubkey: Optional[str] = None,
                  fetcher: Optional[Callable[..., aws_vulnfeed_fetch.FetchResult]] = None,
                  clock: Callable[[], float] = time.time):
         self._sources = sources
@@ -139,9 +143,47 @@ class VulnDbRefresher:
         self._sources_detail: list = []        # last manifest's per-source list (back-compat)
         self._last_error: Optional[str] = None
         self._refreshing = False
+        # True only while the bundle held carries a signature that holds: verified against the
+        # pinned key on warm start, or signed by this hub with the pinned key when persisted.
+        # It used to be ``bool(sign_key_hex)``, which reported a tampered, unverified or
+        # never-signed feed as signed (review R-35).
+        self._signed = False
+        self._pin, self._signing_key_pub, self._key_error = self._resolve_keys(pubkey)
+        # Signing is configured (a seed or a pinned key): a persisted feed must then verify
+        # before it is loaded, so nothing on disk is trusted on the strength of a file write.
+        self._verify_required = bool(self._sign_key_hex or (pubkey or "").strip())
+        self._last_error = self._key_error
         # Warm-start from a previously persisted feed so a hub restart does not blank the
         # signature DB until the next manual refresh.
         self._load_persisted()
+
+    def _resolve_keys(self, pubkey_spec: Optional[str]):
+        """The PINNED public key a persisted feed must verify against, the public half of the
+        signing seed, and the configuration problem with them (or None).
+
+        The pin is ``CNAPP_VULNDB_PUBKEY`` when the operator gives one (a hex key or a ``.pub``
+        path, parsed by ``aws_vulndb.resolve_pubkey`` exactly as ``--vuln-db-pubkey`` is), else
+        the public half of ``CNAPP_VULNDB_SIGN_KEY``: the hub verifies what it signed itself."""
+        spec = (pubkey_spec or "").strip() or None
+        pinned = aws_vulndb.resolve_pubkey(spec) if spec else None
+        if pinned is not None and len(pinned) != 32:
+            pinned = None
+        own = None
+        problems = []
+        if spec and pinned is None:
+            problems.append("CNAPP_VULNDB_PUBKEY does not resolve to a 32-byte Ed25519 public "
+                            "key (need 64 hex characters or a readable .pub file)")
+        if self._sign_key_hex:
+            try:
+                own = aws_ed25519.publickey(bytes.fromhex(self._sign_key_hex))
+            except Exception:
+                problems.append("CNAPP_VULNDB_SIGN_KEY is not a 32-byte Ed25519 seed in hex, "
+                                "so nothing this hub persists can be signed")
+        if pinned is not None and own is not None and own != pinned:
+            problems.append("CNAPP_VULNDB_SIGN_KEY does not match CNAPP_VULNDB_PUBKEY: a feed "
+                            "this hub signs would be rejected at its next start")
+        pin = pinned if spec else own
+        return pin, own, ("; ".join(problems) or None)
 
     # -- the seam the service consumes: vuln_bundle=refresher.bundle_callable --------
     def bundle_callable(self) -> Optional[dict]:
@@ -172,9 +214,10 @@ class VulnDbRefresher:
             with self._lock:
                 self._apply(result, want)
                 self._triggered_by = triggered_by or ""
-                if self._out_path:
-                    self._persist()
-                self._last_error = None
+                # A fresh fetch held only in memory carries no signature; a persisted one is
+                # signed only if _persist says so, and its failure is the error the UI shows.
+                self._signed = False
+                self._last_error = self._persist() if self._out_path else None
             return self.status()
         except Exception as e:
             with self._lock:
@@ -244,7 +287,7 @@ class VulnDbRefresher:
                 "has_signatures": self._current is not None,
                 "last_error": self._last_error,
                 "persist_path": self._out_path,
-                "signed": bool(self._sign_key_hex),
+                "signed": self._signed,
                 "fetched_at_epoch": self._fetched_at,
                 "record_count": len(cur.get("records", [])),
                 "epss_count": len(cur.get("epss", {})),
@@ -257,36 +300,76 @@ class VulnDbRefresher:
             }
 
     # -- persistence (optional) ----------------------------------------------------
-    def _persist(self) -> str:
-        """Write the feed as reproducible compact JSON (+ a detached Ed25519 ``.sig`` and a
-        manifest) to ``out_path``. Mirrors scripts/overwatch_vulndb.py so a live-refreshed DB is
-        byte-identical in shape to a build-host bundle and verifiable with the same pubkey."""
+    def _persist(self) -> Optional[str]:
+        """Write the feed as reproducible compact JSON (+ a detached Ed25519 ``.sig``) to
+        ``out_path``. Mirrors scripts/overwatch_vulndb.py so a live-refreshed DB is
+        byte-identical in shape to a build-host bundle and verifiable with the same pubkey.
+
+        Returns None, or the reason the persisted copy is NOT signed by the pinned key. A
+        signing failure still does not fail the refresh (the bundle in memory is fresh), but it
+        is reported rather than swallowed, ``signed`` stays False, and no stale ``.sig`` is left
+        beside the new feed."""
         data = json.dumps(self._current, sort_keys=True, separators=(",", ":"),
                           ensure_ascii=True).encode("utf-8")
         tmp = self._out_path + ".tmp"
         with open(tmp, "wb") as fh:
             fh.write(data)
         os.replace(tmp, self._out_path)              # atomic swap (never a half-written feed)
-        if self._sign_key_hex:
-            try:
-                seed = bytes.fromhex(self._sign_key_hex)
-                sig = aws_ed25519.sign(seed, data)
-                with open(self._out_path + ".sig", "w", encoding="utf-8") as fh:
-                    fh.write(sig.hex() + "\n")
-            except Exception:
-                pass                                 # a signing failure must not fail the refresh
-        return self._out_path
+        sig_path = self._out_path + ".sig"
+        if not self._sign_key_hex:
+            self._discard(sig_path)                  # an older signature covers other bytes
+            if self._verify_required:
+                return ("feed persisted UNSIGNED: no CNAPP_VULNDB_SIGN_KEY, so the pinned "
+                        "CNAPP_VULNDB_PUBKEY will reject it at the next start")
+            return None
+        try:
+            sig = aws_ed25519.sign(bytes.fromhex(self._sign_key_hex), data)
+            with open(sig_path + ".tmp", "w", encoding="utf-8") as fh:
+                fh.write(sig.hex() + "\n")
+            os.replace(sig_path + ".tmp", sig_path)
+        except Exception as e:                       # noqa: BLE001
+            self._discard(sig_path)
+            return (f"feed persisted UNSIGNED: CNAPP_VULNDB_SIGN_KEY could not sign it "
+                    f"({type(e).__name__}); it will be rejected at the next start")
+        if self._pin is None or self._signing_key_pub != self._pin:
+            return self._key_error or "feed signed with a key that is not the pinned one"
+        self._signed = True
+        return None
+
+    @staticmethod
+    def _discard(path: str) -> None:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
 
     def _load_persisted(self) -> None:
+        """Warm-start from the persisted feed. When signing is configured the feed is loaded
+        ONLY if ``<out_path>.sig`` verifies against the pinned key (``aws_vulndb.verify_detached``,
+        the check ``--vuln-db-pubkey`` runs): a tampered feed, or one with no signature, is
+        refused and the reason is ``last_error`` (review R-35). A deployment that signs nothing
+        loads its unsigned feed as before, and reports it unsigned."""
         if not self._out_path or not os.path.exists(self._out_path):
             return
         try:
             with open(self._out_path, "rb") as fh:
                 raw = fh.read()
+            if self._verify_required:
+                if self._pin is None:
+                    self._last_error = ("persisted feed NOT loaded: it cannot be verified ("
+                                        + (self._key_error or "no usable public key") + ")")
+                    return
+                if not aws_vulndb.verify_detached(raw, self._out_path + ".sig", self._pin):
+                    self._last_error = (
+                        "persisted feed REJECTED: " + os.path.basename(self._out_path)
+                        + ".sig is missing or does not verify against the pinned Ed25519 key; "
+                        "refresh the signatures to rebuild it")
+                    return
             feed = json.loads(raw.decode("utf-8"))
             if not isinstance(feed, dict):
                 return
             self._current = feed
+            self._signed = self._verify_required
             self._feed_sha256 = hashlib.sha256(raw).hexdigest()
             fetched_at = int(os.path.getmtime(self._out_path))
             mpath = self._out_path + ".manifest.json"
@@ -337,6 +420,12 @@ def from_env(env: Optional[dict] = None,
       CNAPP_VULNDB_LIVE_FETCH   "1"/"true" to enable (otherwise returns None).
       CNAPP_VULNDB_OUT          optional path to persist the refreshed feed (survives restart).
       CNAPP_VULNDB_SIGN_KEY     optional Ed25519 private-seed hex to sign the persisted feed.
+                                Once set, a persisted feed is loaded at start ONLY if its .sig
+                                verifies (fail-closed).
+      CNAPP_VULNDB_PUBKEY       optional pinned Ed25519 PUBLIC key (64 hex chars or a .pub
+                                path) the persisted feed must verify against; defaults to the
+                                public half of CNAPP_VULNDB_SIGN_KEY. Set it alone on a process
+                                that only reads the feed (a worker), so it holds no private key.
       CNAPP_VULNDB_OSV_BASE     optional OSV mirror base URL.
       CNAPP_VULNDB_EPSS_URL     optional EPSS mirror URL.
       CNAPP_VULNDB_KEV_URL      optional KEV mirror URL.
@@ -364,5 +453,6 @@ def from_env(env: Optional[dict] = None,
         sources=sources,
         out_path=(e.get("CNAPP_VULNDB_OUT") or None),
         sign_key_hex=(e.get("CNAPP_VULNDB_SIGN_KEY") or None),
+        pubkey=(e.get("CNAPP_VULNDB_PUBKEY") or None),
         fetcher=fetcher,
     )

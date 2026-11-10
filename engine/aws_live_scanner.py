@@ -21395,17 +21395,10 @@ class AWSLiveScanner:
     def _resolve_vuln_db_pubkey(self) -> Optional[bytes]:
         """The operator's Ed25519 feed-signing PUBLIC key, from --vuln-db-pubkey: either a
         64-char hex string or a path to a .pub file. None => signature checking is off (the
-        feed loads unsigned, as before). Returns None on any malformed key (fail-safe)."""
-        pk = self.vuln_db_pubkey
-        if not pk:
-            return None
-        try:
-            raw = pk.strip()
-            if len(raw) == 64 and all(c in "0123456789abcdefABCDEF" for c in raw):
-                return bytes.fromhex(raw)
-            return bytes.fromhex(open(pk, encoding="utf-8").read().strip())
-        except Exception:
-            return None
+        feed loads unsigned, as before). Returns None on any malformed key (fail-safe).
+        The parsing is ``aws_vulndb.resolve_pubkey``, which the hub's warm start shares."""
+        from engine import aws_vulndb
+        return aws_vulndb.resolve_pubkey(self.vuln_db_pubkey)
 
     def _do_load_vuln_db(self):
         if not self.vuln_db_path:
@@ -21425,13 +21418,9 @@ class AWSLiveScanner:
                               "--vuln-db-pubkey is set but could not be resolved (need a 64-char "
                               "hex key or a readable .pub file); feed REJECTED (fail-closed)")
                     return None
-                from engine import aws_ed25519
+                from engine import aws_vulndb
                 sig_path = self.vuln_db_path + ".sig"
-                try:
-                    sig = bytes.fromhex(open(sig_path, encoding="utf-8").read().strip())
-                except Exception:
-                    sig = b""
-                if not aws_ed25519.verify(pub, raw, sig):
+                if not aws_vulndb.verify_detached(raw, sig_path, pub):
                     self._add("WARN", "CWPP-04", "SIDESCAN", "vuln-db",
                               f"--vuln-db signature verification FAILED for {self.vuln_db_path} "
                               f"(need {os.path.basename(sig_path)} signed by the --vuln-db-pubkey "

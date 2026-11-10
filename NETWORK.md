@@ -93,8 +93,11 @@ provider's official SDK; `<region>` is the region a call targets.
   registry's own blob store (unknowable in advance, exactly like ECR's presigned-S3 redirect),
   followed ONLY to an HTTPS host that is **not** an SSRF target — IMDS / cloud-metadata /
   loopback / link-local / any private / reserved / unspecified address are refused
-  (`_is_ssrf_target`, which normalises IP-literal encodings — IPv4-mapped IPv6, integer, hex,
-  `0.0.0.0`, `::` — via `ipaddress`, so a dotted-decimal-only blocklist cannot be evaded), and the
+  (`_is_ssrf_target`: an IPv6 literal is judged by its own address AND every IPv4 it embeds —
+  mapped, compatible, NAT64, 6to4, Teredo — and an all-numeric host is followed only as a
+  canonical dotted quad that is globally routable. Every other numeric spelling the resolver's
+  `inet_aton` accepts — integer, hex, octal, short forms such as `127.1` or `169.254.43518` — is
+  refused outright rather than decoded, so no parser difference can reopen it), and the
   `Authorization` header is stripped on any cross-host hop. There is **no hardcoded registry host**
   in the egress file. The pull adapters (`aws_registry_oci`, `aws_registry_connectors`) are
   **pure** — they take these seams by injection and hold no network primitive. Off unless a
