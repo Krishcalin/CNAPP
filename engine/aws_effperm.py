@@ -60,7 +60,7 @@ Statement shape (produced by ``aws_live_scanner._policy_to_statements``)::
 from __future__ import annotations
 
 import fnmatch
-from typing import Dict, Iterable, List, Optional, Set
+from typing import Dict, Iterable, List, Optional, Set, Tuple
 
 from engine import cnapp_access
 
@@ -192,6 +192,24 @@ def eval_scope(action: str, statements: List[Dict],
     and one that may or may not cover them counts as a conditioned Deny (see
     ``_deny_reach``). Without ``targets`` a resource-scoped Deny is conditioned.
     """
+    ed, edc, al, alc = _scope_flags(action, statements, targets)
+    if ed:
+        return EXPLICIT_DENY          # unconditional deny always wins
+    if al:
+        return ALLOWED                # unconditional allow present
+    if alc:
+        return ALLOWED_COND           # only conditioned allow
+    if edc:
+        return EXPLICIT_DENY_COND     # only conditioned deny, no allow -> gated block
+    return IMPLICIT_DENY              # nothing matched -> deny-by-default
+
+
+def _scope_flags(action: str, statements: List[Dict],
+                 targets: Optional[Iterable[str]] = None) -> Tuple[bool, bool, bool, bool]:
+    """``(unconditional deny, conditioned deny, unconditional allow, conditioned allow)``
+    present for ``action`` in one scope. ``eval_scope`` reduces them to one verdict by
+    precedence; ``pivot_layers`` also needs the conditioned Deny that verdict hides when
+    an Allow sits beside it (review R-87)."""
     a = action.lower()
     tset = _lower_set(targets) if targets is not None else None
     ed = edc = al = alc = False
@@ -212,15 +230,7 @@ def eval_scope(action: str, statements: List[Dict],
                 alc = True
             else:
                 al = True
-    if ed:
-        return EXPLICIT_DENY          # unconditional deny always wins
-    if al:
-        return ALLOWED                # unconditional allow present
-    if alc:
-        return ALLOWED_COND           # only conditioned allow
-    if edc:
-        return EXPLICIT_DENY_COND     # only conditioned deny, no allow -> gated block
-    return IMPLICIT_DENY              # nothing matched -> deny-by-default
+    return ed, edc, al, alc
 
 
 def eval_scp_level(action: str, level_docs: List[List[Dict]],
@@ -254,19 +264,33 @@ def eval_scp_level(action: str, level_docs: List[List[Dict]],
 # The verdict is no longer computed here: the AWS chain is mapped onto cnapp_access
 # layers and the SHARED decide() turns it into KEEP / CONDITIONED / DROP, so every
 # cloud's evaluator inherits the same invariants. What stays AWS-specific is the
-# mapping, and the mapping is the old precedence, verbatim:
+# mapping, and the mapping is the old precedence plus one correction:
 #   * identity is SUBTRACTIVE: only an unconditional explicit Deny prunes (a
 #     conditioned identity Deny never did, and still does not);
 #   * the boundary is a CEILING: a conditioned-deny-only boundary grants nothing, so it
 #     maps to NO_GRANT ("boundary_implicit_deny"), never to a conditioned deny;
-#   * each SCP level is a CEILING.
-# tests/test_cnapp_access.py keeps the pre-F9 implementation and checks the two agree on
-# randomised chains, and the 32-case truth table in tests/test_effperm.py still holds.
+#   * each SCP level is a CEILING;
+#   * (review 2026-11-09, R-87) a conditioned Deny that would otherwise cover the action
+#     DOWNGRADES: on the identity it is DENIES_COND, and a ceiling that allows the action
+#     only beside one (in the same policy, or in another SCP of the same level) is
+#     ALLOWS_COND. The scope verdict hides such a Deny behind the Allow, which made the
+#     pivot KEEP — a proven edge where the Condition may block it. cnapp_access invariant
+#     3: a condition downgrades, never drops, and never vanishes.
+# tests/test_cnapp_access.py keeps the pre-F9 implementation (with the R-87 correction
+# stated in it) and checks the two agree on randomised chains, and the truth table in
+# tests/test_effperm.py still holds.
 _CEILING_OUTCOME = {
     ALLOWED: cnapp_access.ALLOWS, ALLOWED_COND: cnapp_access.ALLOWS_COND,
     IMPLICIT_DENY: cnapp_access.NO_GRANT, EXPLICIT_DENY: cnapp_access.DENIES,
     EXPLICIT_DENY_COND: cnapp_access.NO_GRANT,
 }
+
+
+def _ceiling(verdict: str, cond_deny: bool) -> str:
+    """A ceiling's layer outcome: its verdict, downgraded when an Allow is all that stands
+    between the action and a conditioned Deny (R-87)."""
+    out = _CEILING_OUTCOME[verdict]
+    return cnapp_access.ALLOWS_COND if out == cnapp_access.ALLOWS and cond_deny else out
 
 
 def pivot_layers(
@@ -282,20 +306,23 @@ def pivot_layers(
     reaches). None means "what the identity's own grant for the action covers"."""
     if targets is None:
         targets = pivot_targets(action, identity_stmts)
-    ident = eval_scope(action, identity_stmts, targets)
+    i_ed, i_edc, _al, _alc = _scope_flags(action, identity_stmts, targets)
     layers = [cnapp_access.Layer(
         "identity", cnapp_access.SUBTRACTIVE,
-        cnapp_access.DENIES if ident == EXPLICIT_DENY else cnapp_access.NOT_APPLICABLE,
+        cnapp_access.DENIES if i_ed else
+        cnapp_access.DENIES_COND if i_edc else cnapp_access.NOT_APPLICABLE,
         "explicit_deny")]
     if boundary is not None:
         b = eval_scope(action, boundary, targets)
         layers.append(cnapp_access.Layer(
-            "boundary", cnapp_access.CEILING, _CEILING_OUTCOME[b],
+            "boundary", cnapp_access.CEILING,
+            _ceiling(b, _scope_flags(action, boundary, targets)[1]),
             "boundary_explicit_deny" if b == EXPLICIT_DENY else "boundary_implicit_deny"))
     for i, level in enumerate(scp_levels or ()):
         s = eval_scp_level(action, level, targets)
+        cond_deny = any(_scope_flags(action, scp, targets)[1] for scp in level or ())
         layers.append(cnapp_access.Layer(
-            f"scp[{i}]", cnapp_access.CEILING, _CEILING_OUTCOME[s],
+            f"scp[{i}]", cnapp_access.CEILING, _ceiling(s, cond_deny),
             "scp_explicit_deny" if s == EXPLICIT_DENY else "scp_no_allow"))
     return layers
 
@@ -319,9 +346,9 @@ def pivot_effective(
       (management account, non-org, or unreadable) -> fail open.
 
     Fail-open guarantee: with ``boundary is None`` AND no ``scp_levels`` the
-    function returns ``KEEP`` (or ``CONDITIONED`` only if the identity grant was
-    already conditioned by the caller) and can never return ``DROP`` — identical
-    to pre-Phase-5 behavior.
+    function returns ``KEEP`` (or ``CONDITIONED`` when a conditioned identity Deny
+    may cover the action, R-87) and can never return ``DROP`` unless the identity
+    itself denies the action unconditionally — as before Phase 5.
     """
     return cnapp_access.decide(
         pivot_layers(action, identity_stmts, boundary, scp_levels, targets)).verdict

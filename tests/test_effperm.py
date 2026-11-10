@@ -466,3 +466,51 @@ def test_r10_a_value_list_means_any_of_them():
     pol = [rp_stmt("Allow", ["s3:GetObject"], aws=["*"], wildcard=True, condition=cond)]
     assert _rp("s3:getobject", pol, org="o-b") != ep.DROP   # was read as o-a only
     assert _rp("s3:getobject", pol, org="o-c") == ep.DROP
+
+
+# ── R-87 (2026-11-09 review): a conditioned Deny beside an Allow downgrades ──────
+# A Deny under a Condition we cannot evaluate offline may or may not apply to the
+# caller. Beside an unconditional Allow it contributed nothing (KEEP), so a pivot the
+# Condition may block was reported as proven. cnapp_access invariant 3: a condition
+# downgrades and never drops; it does not vanish either.
+_UNLESS_ADMIN = {"StringNotEquals": {"aws:PrincipalArn": "arn:aws:iam::1:role/Admin"}}
+
+
+def test_r87_full_access_beside_a_conditioned_deny_scp_in_one_level_is_conditioned():
+    level = [_full_access_scp(), [stmt("Deny", ["iam:PassRole"], condition=_UNLESS_ADMIN)]]
+    assert ep.pivot_effective("iam:passrole", ALLOW_PASSROLE, None, [level]) == ep.CONDITIONED
+    assert ep.drop_reason("iam:passrole", ALLOW_PASSROLE, None, [level]) is None
+
+
+def test_r87_an_allow_and_a_conditioned_deny_in_one_scp_is_conditioned():
+    scp = [[[stmt("Allow", ["*"]), stmt("Deny", ["iam:PassRole"], condition=_UNLESS_ADMIN)]]]
+    assert ep.pivot_effective("iam:passrole", ALLOW_PASSROLE, None, scp) == ep.CONDITIONED
+
+
+def test_r87_a_boundary_allow_beside_a_conditioned_deny_is_conditioned():
+    boundary = [stmt("Allow", ["*"]), stmt("Deny", ["iam:PassRole"], condition=_UNLESS_ADMIN)]
+    assert ep.pivot_effective("iam:passrole", ALLOW_PASSROLE, boundary, None) == ep.CONDITIONED
+
+
+def test_r87_an_identity_conditioned_deny_downgrades_and_never_drops():
+    ident = ALLOW_PASSROLE + [stmt("Deny", ["iam:PassRole"], condition=_UNLESS_ADMIN)]
+    assert ep.pivot_effective("iam:passrole", ident, None, None) == ep.CONDITIONED
+    assert ep.drop_reason("iam:passrole", ident, None, None) is None
+
+
+def test_r87_a_conditioned_deny_of_another_action_changes_nothing():
+    other = stmt("Deny", ["s3:*"], condition=_UNLESS_ADMIN)
+    assert ep.pivot_effective("iam:passrole", ALLOW_PASSROLE + [other]) == ep.KEEP
+    assert ep.pivot_effective("iam:passrole", ALLOW_PASSROLE,
+                              [stmt("Allow", ["*"]), other], None) == ep.KEEP
+    assert ep.pivot_effective("iam:passrole", ALLOW_PASSROLE, None,
+                              [[_full_access_scp(), [other]]]) == ep.KEEP
+
+
+def test_r87_an_unconditional_deny_still_wins_over_a_conditioned_one():
+    level = [_full_access_scp(), [stmt("Deny", ["iam:PassRole"], condition=_UNLESS_ADMIN)],
+             [stmt("Deny", ["iam:PassRole"])]]
+    assert ep.pivot_effective("iam:passrole", ALLOW_PASSROLE, None, [level]) == ep.DROP
+    # and a ceiling holding only a conditioned Deny still grants nothing (adversarial rank 6)
+    boundary = [stmt("Deny", ["iam:PassRole"], condition=_UNLESS_ADMIN)]
+    assert ep.pivot_effective("iam:passrole", ALLOW_PASSROLE, boundary, None) == ep.DROP
