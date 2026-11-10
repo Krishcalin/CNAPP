@@ -372,6 +372,12 @@ def _scope_svc(bundle):
         def finish_scan(self, job_id, status, **k):
             return {"job_id": job_id, "status": status, **k}
 
+        def heartbeat_scan(self, job_id, now):
+            return True        # the lease still holds (run_scope_job checks it, review R-30)
+
+        def get_scan(self, job_id):
+            return {"job_id": job_id, "status": "error", "error": "lease lost"}
+
     class Results(dict):
         def put(self, key, payload):
             self[key] = payload

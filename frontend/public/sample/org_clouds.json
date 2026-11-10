@@ -119,7 +119,7 @@
           "scanned": true,
           "covered": true,
           "posture_score": 0.0,
-          "posture_grade": "F",
+          "posture_grade": null,
           "critical_paths": 44
         }
       ],

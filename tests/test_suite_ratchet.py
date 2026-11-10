@@ -357,7 +357,7 @@ FLOORS = {
     "test_phase3_appdeps.py": 29,
     "test_phase3_fargate.py": 21,
     "test_phase3_flowlog.py": 31,
-    "test_phase3_kspm_kiem.py": 30,
+    "test_phase3_kspm_kiem.py": 34,
     "test_phase4_containers.py": 28,
     "test_phase4_ecr.py": 11,
     "test_phase4_fixes.py": 17,
