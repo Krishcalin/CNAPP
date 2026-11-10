@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 
 from hub import cnapp_onboarding
 from hub import cnapp_workspace
+from store.aws_state import CONNECTOR_TYPES as _CONNECTOR_TYPES
 from typing import Dict, List, Optional, Union
 # NOTE: deliberately NO `from __future__ import annotations` here — with PEP 563
 # the route annotations become strings and FastAPI's get_type_hints cannot resolve
@@ -239,7 +240,8 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
         schedule: str = "off"       # off | hourly | daily | weekly | interval:<seconds>
 
     class ConnectorReq(BaseModel):
-        type: str = Field(pattern=r"^(jira|slack|pagerduty|splunk|webhook|sdp)$")
+        # Derived from the one list (store.aws_state.CONNECTOR_TYPES), like the CHECKs.
+        type: str = Field(pattern=r"^(%s)$" % "|".join(_CONNECTOR_TYPES))
         name: str
         config: dict = Field(default_factory=dict)
         secret: Optional[str] = None       # one-time plaintext; stored ONLY as a ref
@@ -1996,6 +1998,20 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
     def deliveries(connector_id: str, account: Optional[str] = None,
                    status: Optional[str] = None):
         return service.list_deliveries(connector_id, account=account, status=status)
+
+    # ── ticket status read-back (P0.1): annotates a finding, never resolves one ─
+    @app.post("/tickets/sync")
+    def sync_tickets(limit: int = Query(200, ge=1, le=2000),
+                     scope: Scope = Depends(require("admin"))):
+        return service.sync_ticket_status(workspace_id=scope.workspace_id, limit=limit)
+
+    @app.get("/accounts/{account_id}/tickets", dependencies=[Depends(account_gate("auditor"))])
+    def account_tickets(account_id: str):
+        return service.account_tickets(account_id)
+
+    @app.get("/connectors/{connector_id}/tickets", dependencies=[Depends(connector_gate("viewer"))])
+    def connector_tickets(connector_id: str):
+        return service._require_connectors().list_ticket_status(connector_id=connector_id)
 
     @app.get("/notifications")
     def notifications(account: Optional[str] = None, status: Optional[str] = None,

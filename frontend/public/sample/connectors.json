@@ -41,6 +41,20 @@
       "last_test_detail": null,
       "created_at": 1752820000,
       "updated_at": 1752820000
+    },
+    {
+      "connector_id": "conn-sn01",
+      "type": "servicenow",
+      "name": "ServiceNow — SecOps",
+      "enabled": true,
+      "config": { "instance_url": "https://acme.service-now.com", "username": "overwatch", "table": "incident", "assignment_group": "Cloud Security", "status_sync": true },
+      "secret_configured": true,
+      "created_by": "you",
+      "last_test_at": 1752901000,
+      "last_test_status": "ok",
+      "last_test_detail": "authenticated; can read table incident",
+      "created_at": 1752830000,
+      "updated_at": 1752901000
     }
   ],
   "rules": [
@@ -91,5 +105,16 @@
       "status": "failed", "http_status": 404, "error": "channel_not_found", "external_ref": null,
       "created_at": 1752900600, "sent_at": null
     }
+  ],
+  "tickets": [
+    { "connector_id": "conn-sn01", "account": "123456789012", "check_id": "ATTACK-01",
+      "external_ref": "9d385017c611228701d22104cc95c371", "state": "in_progress",
+      "raw_status": "In Progress", "synced_at": 1752990000, "error": null },
+    { "connector_id": "conn-sn01", "account": "123456789012", "check_id": "IAM-02",
+      "external_ref": "a8f1c2e4b7d3e6f5a1b2c3d4e5f6a7b8", "state": "closed",
+      "raw_status": "Closed", "synced_at": 1752990000, "error": null },
+    { "connector_id": "conn-sn01", "account": "123456789012", "check_id": "S3-99",
+      "external_ref": "f0e1d2c3b4a5968778695a4b3c2d1e0f", "state": "open",
+      "raw_status": "New", "synced_at": 1752990000, "error": null }
   ]
 }

@@ -89,6 +89,11 @@ _LR = namedtuple("_LR", "status check_id section resource message severity")
 ROLE_NAME = "CnappScannerRole"
 SLA_DAYS = 30                # open-finding SLA window for MTTR / drift-digest breaches
 HOSTED_REGION = "all"        # byte-stable lifecycle partition label for a full multi-region hosted scan
+#: The check ids the hub synthesises from the ingest plane (_ingested_finding_entries) and
+#: the detection plane (_detection_finding_entries). Covered whenever those planes were
+#: read, present or not, so their connector tickets can resolve (P0.10).
+_SYNTHETIC_PLANE_CHECKS = ("VULN-ING-KEV", "VULN-ING", "THREAT-ING-KEV", "THREAT-ING",
+                           "MAL-01", "MAL-02", "MAL-03", "EDR-02")
 
 
 # ── scan spec + result store protocol ────────────────────────────────────────
@@ -391,6 +396,8 @@ class PlatformService:
                  marketplace_client: Optional[Callable] = None,
                  remediation_executor: Optional[Callable] = None,
                  vcs_pr_opener: Optional[Callable] = None,
+                 smtp_send: Optional[Callable] = None,
+                 syslog_send: Optional[Callable] = None,
                  clock: Callable[[], int] = None):
         import time
         # Optional grounded-copilot LLM seam (system, question, context) -> str. None (default)
@@ -480,6 +487,9 @@ class PlatformService:
         self._threat_intel_pubkey = threat_intel_pubkey
         self._threat_intel_cache = None
         self._http_post = http_post             # None -> lazy urllib default (see http_post)
+        # P0.1/P0.2: the email (SMTP) and syslog-over-TLS seams, beside http_post.
+        self._smtp_send = smtp_send
+        self._syslog_send = syslog_send
         # ── Projects (LBI/MBI/HBI business-impact grouping) ───────────────────
         # Read-only, config-driven resource groupings ({id,name,tier,match:{accounts,resource_globs}}).
         # DISPLAY-ONLY: a project rolls up its EXISTING findings; the tier NEVER feeds the posture
@@ -555,6 +565,20 @@ class PlatformService:
         if self._http_post is None:
             self._http_post = cc.default_http_post
         return self._http_post
+
+    @property
+    def smtp_send(self):
+        """The email seam (implicit TLS or mandatory STARTTLS); lazily the smtplib impl."""
+        if self._smtp_send is None:
+            self._smtp_send = cc.default_smtp_send
+        return self._smtp_send
+
+    @property
+    def syslog_send(self):
+        """The syslog-over-TLS seam (RFC 5425); lazily the socket impl."""
+        if self._syslog_send is None:
+            self._syslog_send = cc.default_syslog_send
+        return self._syslog_send
 
     def _role_arn(self, account_id: str) -> str:
         return f"arn:aws:iam::{account_id}:role/{ROLE_NAME}"
@@ -4482,6 +4506,12 @@ class PlatformService:
         In a multi-tenant hub the connector is BOUND to the caller's workspace in the
         same transaction (single-tenant / no WorkspaceStore ⇒ unbound, global)."""
         store = self._require_connectors()
+        # Validate BEFORE the secret is written: a config that cannot work must not leave
+        # an orphaned credential in the secret store (P0.1/P0.2 types are checked in full).
+        cc.validate_config(type, config or {})
+        if cc.requires_secret(type) and not secret:
+            raise ValueError(f"a {type} connector needs its secret to deliver anything; "
+                             "supply it when creating the connector")
         now = self.clock()
         cid = self.connector_id_gen()
         ref = cc.store_secret(cid, secret, secret_writer=self.secret_writer) if secret else None
@@ -4531,8 +4561,11 @@ class PlatformService:
                         config: Optional[dict] = None) -> dict:
         """Partial update of NON-secret fields only. Never accepts/rotates the secret."""
         store = self._require_connectors()
-        if not store.get_connector(connector_id):
+        existing = store.get_connector(connector_id)
+        if not existing:
             raise KeyError(f"connector {connector_id} not found")
+        if config is not None:
+            cc.validate_config(existing.type, config)
         store.upsert_connector(connector_id, now_epoch=self.clock(), name=name, config=config)
         return cc.ConnectorStore._mask_connector(store.get_connector(connector_id))
 
@@ -4564,7 +4597,8 @@ class PlatformService:
             raise KeyError(f"connector {connector_id} not found")
         now = self.clock()
         res = cc.test_ping(c, http_post=self.http_post, secret_reader=self.secret_reader,
-                           now_epoch=now)
+                           now_epoch=now, smtp_send=self.smtp_send,
+                           syslog_send=self.syslog_send)
         store.record_test(connector_id, "ok" if res.ok else "failed",
                           res.detail or res.error or "", now)
         return {"ok": res.ok, "http_status": res.http_status, "detail": res.detail,
@@ -4623,6 +4657,14 @@ class PlatformService:
                     if r.get("check_id") and r.get("check_id") not in unevaluated}
         coverage |= {(account_id, f.check_id) for f in findings
                      if f.check_id not in unevaluated}
+        # The ingest and detection planes are EVALUATED whenever the state store is wired:
+        # the two reads above ran (an error would have raised out of here). Their
+        # synthetic checks used to count as covered only while PRESENT, so once the last
+        # reachable CVE was patched or the last incident cleared, the check was "not
+        # inspected" forever and its ticket could never auto-resolve (a false-open).
+        if self.state is not None:
+            coverage |= {(account_id, cid) for cid in _SYNTHETIC_PLANE_CHECKS
+                         if cid not in unevaluated}
         return findings, coverage
 
     def _ingested_finding_entries(self, account_id: str) -> List[dict]:
@@ -4686,9 +4728,47 @@ class PlatformService:
         findings, coverage = self._enriched_findings(account_id)
         res = cc.run_rules(store, findings, coverage, http_post=self.http_post,
                            secret_reader=self.secret_reader, now_epoch=self.clock(),
-                           hub_base=self.hub_base, workspace_id=self._account_ws(account_id))
+                           hub_base=self.hub_base, workspace_id=self._account_ws(account_id),
+                           smtp_send=self.smtp_send, syslog_send=self.syslog_send)
         return {"sent": res.sent, "suppressed": res.suppressed, "resolved": res.resolved,
                 "failed": res.failed, "digested": res.digested}
+
+    # ── ticket status read-back (P0.1) — annotates, never resolves ──────────────
+    def sync_ticket_status(self, *, workspace_id: Optional[str] = None,
+                           limit: int = 200) -> dict:
+        """Read back the state of delivered tickets for every opted-in ticketing
+        connector (``config.status_sync``) in the workspace. Read-only toward the
+        tracker; writes only ticket_status."""
+        store = self._require_connectors()
+        return cc.sync_ticket_status(store, http_post=self.http_post,
+                                     secret_reader=self.secret_reader, now_epoch=self.clock(),
+                                     workspace_id=self._scoped_ws(workspace_id), limit=limit)
+
+    def account_tickets(self, account_id: str) -> dict:
+        """The tickets OverWatch filed for an account, each beside its finding.
+
+        ``finding_present`` is read from the latest scan's catalog; ``discrepancy`` names
+        a disagreement between the tracker and the scan. Nothing here changes a finding:
+        a closed ticket on a present finding is reported, not obeyed."""
+        store = self._require_connectors()
+        ws = self._account_ws(account_id)
+        conns = {c.connector_id: c for c in store.list_connectors(workspace_id=ws)}
+        p = self.results.get_latest(account_id) or {}
+        present = {e.get("check_id") for e in p.get("finding_catalog", []) or []}
+        rows = []
+        for r in store.list_ticket_status(account=account_id, workspace_id=ws):
+            c = conns.get(r["connector_id"])
+            if c is None:
+                continue
+            fp = r.get("check_id") in present
+            rows.append({"connector_id": r["connector_id"], "connector_name": c.name,
+                         "connector_type": c.type, "check_id": r.get("check_id"),
+                         "external_ref": r.get("external_ref"), "state": r.get("state"),
+                         "raw_status": r.get("raw_status"), "synced_at": r.get("synced_at"),
+                         "error": r.get("error"), "finding_present": fp,
+                         "discrepancy": cc.ticket_discrepancy(r.get("state") or "", fp)})
+        return {"account": account_id, "scanned": bool(p), "tickets": rows,
+                "discrepancies": sum(1 for x in rows if x["discrepancy"])}
 
     def list_deliveries(self, connector_id: Optional[str] = None, *,
                        account: Optional[str] = None, status: Optional[str] = None,
@@ -4733,7 +4813,8 @@ class PlatformService:
                                     became_reachable=became_reachable)
         res = cc.run_digest(self.connectors, digest, http_post=self.http_post,
                             secret_reader=self.secret_reader, now_epoch=self.clock(),
-                            hub_base=self.hub_base, workspace_id=self._account_ws(account_id))
+                            hub_base=self.hub_base, workspace_id=self._account_ws(account_id),
+                            smtp_send=self.smtp_send, syslog_send=self.syslog_send)
         return {"digested": res.digested, "failed": res.failed}
 
     def preview_digest(self, account_id: str) -> Optional[dict]:

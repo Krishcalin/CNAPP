@@ -407,6 +407,9 @@ _ALLOWED_HOSTS = {
     "console.aws.amazon.com", "signin.aws.amazon.com", "sts.",
     # operator opt-in connector renderer targets (only hit when that connector is enabled)
     "slack.com", "events.pagerduty.com", "events.eu.pagerduty.com",
+    # GitHub Issues connector default API (P0.1); GitHub Enterprise Server replaces it with
+    # the operator's own api_url. Reached only when a github connector is enabled.
+    "api.github.com",
     # defensive literal (BLOCKED by the SSRF guard), placeholders, and self-references
     "169.254.169.254",          # IMDS — blocked in _is_blocked_host, never a destination
     "overwatch.local",          # sample/placeholder host
@@ -460,6 +463,13 @@ _SCOPE_IDENTIFIERS = (
     "https://www.googleapis.com/auth/cloud-platform.read-only",   # providers/gcp_client.READ_SCOPE
     # providers/gcp_client.DIRECTORY_SCOPE: the Workspace directory read, opt-in per connection
     "https://www.googleapis.com/auth/admin.directory.user.readonly",
+    # hub/cnapp_connectors._SENTINEL_SCOPES (AccuKnox parity P0.2): the Azure Monitor Logs
+    # Ingestion API scope per sovereign cloud, sent in the body of the Entra token request.
+    # The token authority comes from engine/cnapp_endpoints; the ingestion host is the
+    # operator's own data collection endpoint. Nothing connects to monitor.azure.*.
+    "https://monitor.azure.com//.default",
+    "https://monitor.azure.us//.default",
+    "https://monitor.azure.cn//.default",
 )
 
 

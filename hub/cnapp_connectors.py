@@ -38,6 +38,27 @@ Security invariants (load-bearing)
 * **Webhook SSRF guard + byte-stable signing** — webhook URLs are https-only and
   the IMDS address is always blocked; the envelope is serialized ONCE and those
   exact bytes are both HMAC-signed and posted.
+
+AccuKnox parity P0.1 / P0.2 (v34)
+---------------------------------
+Eleven more destinations, on the same render → request → interpret seams:
+
+* ticketing — ServiceNow (Table API), Freshservice (v2), ConnectWise Manage (REST 3.0),
+  GitHub Issues; plus Microsoft Teams (Workflows webhook, Adaptive Card) and email;
+* SIEM — syslog over TLS (RFC 5424 + RFC 5425 framing, CEF / LEEF / JSON), QRadar
+  (LEEF over the same transport), Microsoft Sentinel (Logs Ingestion API), Sumo Logic
+  (HTTP source) and Elastic (document index API).
+
+Two of them are not HTTP. Email (SMTP) and syslog get their own injected seams,
+``smtp_send`` and ``syslog_send``, beside ``http_post``; both refuse plaintext (implicit
+TLS or a STARTTLS the server must advertise) and judge the host with the same SSRF guard.
+Every endpoint is the operator's own and comes from configuration or the secret; the only
+fixed hosts are GitHub's public API default and the Entra token authority, which comes
+from ``engine.cnapp_endpoints`` per sovereign environment (D16), never a literal.
+
+Ticket STATUS can be read back (``sync_ticket_status``) for the six ticketing types. It
+annotates a finding — "ticket closed, finding still present" — and never resolves one:
+resolution stays coverage-gated, verified by a rescan (review R-04's doctrine).
 """
 
 from __future__ import annotations
@@ -45,7 +66,9 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import html
 import json
+import re
 import urllib.parse
 import string
 from dataclasses import dataclass, field, replace
@@ -53,6 +76,7 @@ from datetime import datetime, timezone
 from typing import Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 from store.aws_state import finding_key
+from store.aws_state import CONNECTOR_TYPES
 from store.aws_state import _glob as _glob            # fnmatchcase; NEVER pushed into SQL
 from hub.cnapp_onboarding import _RESOLVABLE_SCHEMES, SecretReader, SecretWriter
 
@@ -60,8 +84,20 @@ from hub.cnapp_onboarding import _RESOLVABLE_SCHEMES, SecretReader, SecretWriter
 # leaf (importing aws_remediate would drag the whole scanner/correlate graph in,
 # defeating "offline-testable"). Kept identical in value on purpose.
 _SEV_ORDER = {"CRITICAL": 5, "HIGH": 4, "MEDIUM": 3, "LOW": 2, "INFO": 1, "": 0}
-_CONNECTOR_TYPES = ("jira", "slack", "pagerduty", "splunk", "webhook", "sdp")
+#: The one list (store.aws_state.CONNECTOR_TYPES); the CHECK constraints derive from it too.
+_CONNECTOR_TYPES = CONNECTOR_TYPES
 _AFFECTED_CAP = 20              # truncate affected[] in a message body → "and K more"
+
+#: Connector types that create a ticket or a record someone works. These are the types
+#: whose ticket status can be read back (``sync_ticket_status``).
+_TICKETING = ("sdp", "jira", "servicenow", "freshservice", "connectwise", "github")
+#: Chat destinations: a message, not a record.
+_CHAT = ("slack", "teams")
+#: Security-analytics destinations: an event, not a message anyone reads one at a time.
+_SIEM = ("splunk", "syslog", "qradar", "sentinel", "sumologic", "elastic")
+#: Types delivered over SMTP and over a syslog TLS stream rather than HTTP.
+_SMTP_TYPES = ("email",)
+_SYSLOG_TYPES = ("syslog", "qradar")
 
 
 class _SafeMap:
@@ -305,6 +341,41 @@ def _affected_lines(f: EnrichedFinding) -> Tuple[List[str], int]:
     return shown, more
 
 
+def _finding_link(f: EnrichedFinding, hub_base: str) -> str:
+    return (f"{hub_base.rstrip('/')}/findings/{f.check_id}?account={f.account}"
+            if hub_base else "")
+
+
+def _plain_lines(f: EnrichedFinding, hub_base: str = "") -> List[str]:
+    """The plain-text ticket body ServiceDesk Plus has always carried, shared now by
+    ServiceNow, ConnectWise and email so the four cannot drift apart."""
+    shown, more = _affected_lines(f)
+    lines: List[str] = []
+    if f.risk:
+        lines += ["RISK", f.risk, ""]
+    if f.impact:
+        lines += ["BUSINESS IMPACT", f.impact, ""]
+    if f.steps:
+        lines.append("REMEDIATION")
+        lines += ["%d. %s" % (i, s) for i, s in enumerate(f.steps[:20], 1)]
+        lines.append("")
+    if f.remediation_cmd:
+        lines += ["COMMAND", f.remediation_cmd[:1500], ""]
+    lines.append("AFFECTED (%d distinct)" % f.distinct)
+    lines += list(shown)
+    if more:
+        lines.append("... and %d more" % more)
+    lines += ["", "Account: %s" % f.account, "Check: %s" % f.check_id,
+              "Section: %s" % f.section,
+              "On attack path: %s" % ("yes" if f.on_attack_path else "no")]
+    if f.compliance:
+        lines.append("Compliance: %s" % ", ".join(
+            "%s %s" % (k, v) for k, v in sorted(f.compliance.items())))
+    if hub_base:
+        lines += ["", "Open in OverWatch: %s" % _finding_link(f, hub_base)]
+    return lines
+
+
 _JIRA_PRIORITY = {"CRITICAL": "Highest", "HIGH": "High", "MEDIUM": "Medium",
                   "LOW": "Low", "INFO": "Lowest"}
 
@@ -375,6 +446,10 @@ def render_jira(connector: Connector, f: EnrichedFinding, *, template: str = Non
     prio = _JIRA_PRIORITY.get(sev)
     if prio and cfg.get("set_priority", True):
         body["fields"]["priority"] = {"name": prio}
+    # P0.1: custom-field mapping (customfield_NNNNN → a template, a per-severity value,
+    # or a literal such as {"value": "High"} for a select list).
+    if cfg.get("field_map"):
+        _apply_field_map(body["fields"], cfg["field_map"], f, protected=_JIRA_PROTECTED)
     return body
 
 
@@ -535,32 +610,7 @@ def render_sdp(connector: Connector, f: EnrichedFinding, *,
     """
     cfg = connector.config or {}
     sev = (f.severity or "").upper()
-    shown, more = _affected_lines(f)
-
-    lines: List[str] = []
-    if f.risk:
-        lines += ["RISK", f.risk, ""]
-    if f.impact:
-        lines += ["BUSINESS IMPACT", f.impact, ""]
-    if f.steps:
-        lines.append("REMEDIATION")
-        lines += ["%d. %s" % (i, s) for i, s in enumerate(f.steps[:20], 1)]
-        lines.append("")
-    if f.remediation_cmd:
-        lines += ["COMMAND", f.remediation_cmd[:1500], ""]
-    lines.append("AFFECTED (%d distinct)" % f.distinct)
-    lines += list(shown)
-    if more:
-        lines.append("... and %d more" % more)
-    lines += ["", "Account: %s" % f.account, "Check: %s" % f.check_id,
-              "Section: %s" % f.section,
-              "On attack path: %s" % ("yes" if f.on_attack_path else "no")]
-    if f.compliance:
-        lines.append("Compliance: %s" % ", ".join(
-            "%s %s" % (k, v) for k, v in sorted(f.compliance.items())))
-    if hub_base:
-        lines += ["", "Open in OverWatch: %s/findings/%s?account=%s"
-                  % (hub_base.rstrip("/"), f.check_id, f.account)]
+    lines = _plain_lines(f, hub_base)
 
     subject = (_safe_format(template, _tmpl_params(f)) if template
                else "[%s] %s - %s (%s)" % (sev or "FINDING", f.check_id,
@@ -620,9 +670,814 @@ def render_webhook(connector: Connector, f: EnrichedFinding, *, event_id: str,
                       ensure_ascii=False).encode("utf-8")
 
 
+# ═══════════════════════════════════════════════════════════════════════════════
+#  AccuKnox parity P0.1 / P0.2 — configuration validation
+# ═══════════════════════════════════════════════════════════════════════════════
+class ConnectorConfigError(ValueError):
+    """A connector configuration that cannot work. Raised when the operator SAVES it,
+    so a missing base URL is a 400 on create rather than a delivery that fails at 3am
+    and is noticed a week later."""
+
+
+_GUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+_FIELD_ID = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,99}$")
+_EMAIL = re.compile(r"^[^@\s,;<>\"()\[\]\\]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?"
+                    r"\.[A-Za-z]{2,63}$")
+_HOSTNAME = re.compile(r"^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+                       r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$")
+_SN_TABLE = re.compile(r"^[a-z][a-z0-9_]{0,79}$")
+_GH_REPO = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]{1,100}$")
+_GH_LOGIN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
+_ES_INDEX = re.compile(r"^[a-z0-9][a-z0-9._-]{0,254}$")
+_DCR_ID = re.compile(r"^dcr-[0-9a-f]{32}$")
+_SENTINEL_STREAM = re.compile(r"^Custom-[A-Za-z0-9_]{1,200}$")
+_CW_PATH = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_./-]{0,99}$")
+_SYSLOG_HOSTNAME = re.compile(r"^[!-~]{1,255}$")      # RFC 5424 HOSTNAME: PRINTUSASCII
+_SEVERITIES = ("CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO")
+
+#: Keys OverWatch writes itself; a field map that overwrote them would break the ticket
+#: (project, issue type) or its de-duplication (ServiceNow's correlation id).
+_JIRA_PROTECTED = ("project", "issuetype", "summary", "description")
+_SN_PROTECTED = ("short_description", "description", "correlation_id",
+                 "correlation_display", "impact", "urgency")
+
+
+def _https_url(cfg: Dict, key: str, problems: List[str], *, required: bool = True) -> None:
+    v = cfg.get(key)
+    if v in (None, ""):
+        if required:
+            problems.append(f"{key} is required")
+        return
+    if not isinstance(v, str):
+        problems.append(f"{key} must be a string")
+        return
+    p = urllib.parse.urlsplit(v)
+    if p.scheme != "https" or not p.hostname:
+        problems.append(f"{key} must be an https:// URL (plaintext endpoints are refused)")
+        return
+    if p.username or p.password:
+        problems.append(f"{key} must not carry credentials; they belong in the secret")
+    if p.query or p.fragment:
+        problems.append(f"{key} must not carry a query string or fragment")
+
+
+def _str_opt(cfg: Dict, key: str, problems: List[str], *, maxlen: int = 255,
+             required: bool = False, pattern=None, what: str = "") -> None:
+    v = cfg.get(key)
+    if v in (None, ""):
+        if required:
+            problems.append(f"{key} is required")
+        return
+    if not isinstance(v, str) or len(v) > maxlen or "\r" in v or "\n" in v:
+        problems.append(f"{key} must be a single-line string of at most {maxlen} characters")
+        return
+    if pattern is not None and not pattern.match(v):
+        problems.append(f"{key} is not a valid {what or key}")
+
+
+def _port(cfg: Dict, key: str, problems: List[str]) -> None:
+    v = cfg.get(key)
+    if v is None:
+        return
+    if isinstance(v, bool) or not isinstance(v, int) or not 1 <= v <= 65535:
+        problems.append(f"{key} must be a port number between 1 and 65535")
+
+
+def _check_field_map(fm, problems: List[str], *, protected: Sequence[str] = ()) -> None:
+    """``field_map`` = {field_id: value}. A string value is a template over the finding
+    (``${severity}``, ``${check_id}``, ``${account}``, …); ``{"by_severity": {...}}`` picks
+    a value per severity and omits the field for a severity it does not name; anything
+    else (a number, an object such as ``{"value": "High"}`` for a select list) is sent as
+    given."""
+    if fm is None:
+        return
+    if not isinstance(fm, dict):
+        problems.append("field_map must be an object of field id -> value")
+        return
+    if len(fm) > 50:
+        problems.append("field_map holds at most 50 fields")
+    for k, v in fm.items():
+        if not isinstance(k, str) or not _FIELD_ID.match(k):
+            problems.append(f"field_map key {k!r} is not a field id")
+            continue
+        if k in protected:
+            problems.append(f"field_map may not set {k!r}: OverWatch writes that field itself")
+        if isinstance(v, dict) and "by_severity" in v:
+            bs = v.get("by_severity")
+            if set(v) != {"by_severity"}:
+                problems.append(f"field_map[{k!r}] mixes by_severity with other keys")
+            if (not isinstance(bs, dict) or not bs
+                    or any(s not in _SEVERITIES for s in bs)):
+                problems.append(f"field_map[{k!r}].by_severity must map one or more of "
+                                f"{', '.join(_SEVERITIES)} to a value")
+    try:
+        if len(json.dumps(fm)) > 8000:
+            problems.append("field_map is too large (at most 8,000 characters of JSON)")
+    except (TypeError, ValueError):
+        problems.append("field_map must be plain JSON")
+
+
+def _str_list(cfg: Dict, key: str, problems: List[str], *, maxn: int, item_pattern=None,
+              item_max: int = 255, required: bool = False, what: str = "") -> None:
+    v = cfg.get(key)
+    if v in (None, "", []):
+        if required:
+            problems.append(f"{key} is required")
+        return
+    if isinstance(v, str):
+        v = [v]
+    if not isinstance(v, list) or not all(isinstance(x, str) for x in v):
+        problems.append(f"{key} must be a list of strings")
+        return
+    if len(v) > maxn:
+        problems.append(f"{key} holds at most {maxn} entries")
+    for x in v:
+        if (len(x) > item_max or "\r" in x or "\n" in x
+                or (item_pattern is not None and not item_pattern.match(x))):
+            problems.append(f"{key} entry {x[:80]!r} is not a valid {what or 'value'}")
+
+
+def validate_config(connector_type: str, config: Optional[Dict]) -> None:
+    """PURE. Raise :class:`ConnectorConfigError` listing EVERY problem with a connector
+    configuration, or return None.
+
+    The six original types keep their old latitude (an empty config saves, and fails on
+    delivery) so that nothing configured before this existed is refused on its next
+    edit; the only rule added for them is the Jira ``field_map``. Every new type is
+    validated in full."""
+    t = (connector_type or "").lower()
+    cfg = config or {}
+    if not isinstance(cfg, dict):
+        raise ConnectorConfigError("config must be an object")
+    p: List[str] = []
+    if "status_sync" in cfg and not isinstance(cfg["status_sync"], bool):
+        p.append("status_sync must be true or false")
+    if cfg.get("status_sync") and t not in _TICKETING:
+        p.append(f"status_sync applies to ticketing connectors ({', '.join(_TICKETING)}), "
+                 f"not {t}")
+    if t == "jira":
+        _check_field_map(cfg.get("field_map"), p, protected=_JIRA_PROTECTED)
+    elif t == "servicenow":
+        _https_url(cfg, "instance_url", p)
+        _str_opt(cfg, "table", p, maxlen=80, pattern=_SN_TABLE, what="ServiceNow table name")
+        auth = cfg.get("auth", "basic")
+        if auth not in ("basic", "oauth"):
+            p.append("auth must be 'basic' (username + password secret) or 'oauth' "
+                     "(a bearer-token secret)")
+        if auth == "basic":
+            _str_opt(cfg, "username", p, required=True)
+        for k in ("assignment_group", "caller_id", "category", "subcategory"):
+            _str_opt(cfg, k, p)
+        _check_field_map(cfg.get("field_map"), p, protected=_SN_PROTECTED)
+    elif t == "freshservice":
+        _https_url(cfg, "base_url", p)
+        _str_opt(cfg, "requester_email", p, required=True, pattern=_EMAIL,
+                 what="email address (Freshservice requires a requester)")
+        if cfg.get("group_id") is not None and (isinstance(cfg["group_id"], bool)
+                                                or not isinstance(cfg["group_id"], int)):
+            p.append("group_id must be an integer")
+        _str_opt(cfg, "category", p)
+        _check_field_map(cfg.get("field_map"), p)
+    elif t == "connectwise":
+        _https_url(cfg, "site_url", p)
+        api_path = cfg.get("api_path")
+        if api_path is not None and (not isinstance(api_path, str) or ".." in api_path
+                                     or not _CW_PATH.match(api_path)):
+            p.append("api_path must be a relative path such as v4_6_release/apis/3.0")
+        for k in ("company_id", "public_key", "board", "company_identifier"):
+            _str_opt(cfg, k, p, required=True)
+        _str_opt(cfg, "client_id", p, required=True, pattern=_GUID,
+                 what="ConnectWise clientId (a GUID from the developer portal)")
+        pm = cfg.get("priority_map")
+        if pm is not None and (not isinstance(pm, dict)
+                               or any(k not in _SEVERITIES or not isinstance(v, str)
+                                      for k, v in pm.items())):
+            p.append("priority_map must map severities to ConnectWise priority names")
+    elif t == "github":
+        _https_url(cfg, "api_url", p, required=False)
+        _str_opt(cfg, "repo", p, required=True, pattern=_GH_REPO, what="owner/repository")
+        _str_list(cfg, "labels", p, maxn=20, item_max=50, what="label")
+        _str_list(cfg, "assignees", p, maxn=10, item_pattern=_GH_LOGIN, what="GitHub login")
+    elif t == "teams":
+        pass                                      # the secret IS the Workflows webhook URL
+    elif t == "email":
+        _str_opt(cfg, "smtp_host", p, required=True, pattern=_HOSTNAME, what="host name")
+        _port(cfg, "smtp_port", p)
+        sec = cfg.get("security", "starttls")
+        if sec not in ("starttls", "tls"):
+            p.append("security must be 'starttls' or 'tls'; plaintext SMTP is refused")
+        _str_opt(cfg, "from_addr", p, required=True, pattern=_EMAIL, what="email address")
+        _str_list(cfg, "to", p, maxn=50, item_pattern=_EMAIL, required=True,
+                  what="email address")
+        _str_opt(cfg, "username", p)
+    elif t in _SYSLOG_TYPES:
+        _str_opt(cfg, "host", p, required=True, pattern=_HOSTNAME, what="host name")
+        _port(cfg, "port", p)
+        fmt = cfg.get("format", "leef" if t == "qradar" else "cef")
+        if t == "qradar" and fmt != "leef":
+            p.append("a QRadar connector sends LEEF; use a syslog connector for CEF or JSON")
+        elif fmt not in ("cef", "leef", "json"):
+            p.append("format must be 'cef', 'leef' or 'json'")
+        if cfg.get("tls") is False:
+            p.append("syslog is sent over TLS only (RFC 5425); plaintext syslog is refused")
+        fac = cfg.get("facility")
+        if fac is not None and (isinstance(fac, bool) or not isinstance(fac, int)
+                                or not 0 <= fac <= 23):
+            p.append("facility must be an integer between 0 and 23")
+        _str_opt(cfg, "hostname", p, pattern=_SYSLOG_HOSTNAME,
+                 what="syslog HOSTNAME (printable ASCII, no spaces)")
+        ca = cfg.get("ca_pem")
+        if ca is not None and (not isinstance(ca, str) or len(ca) > 65536
+                               or "-----BEGIN CERTIFICATE-----" not in ca):
+            p.append("ca_pem must be a PEM certificate bundle")
+    elif t == "sentinel":
+        from engine import cnapp_endpoints
+        env = cfg.get("environment", "public")
+        if env not in cnapp_endpoints.names("azure"):
+            p.append("environment must be one of %s"
+                     % ", ".join(cnapp_endpoints.names("azure")))
+        _str_opt(cfg, "tenant_id", p, required=True, pattern=_GUID, what="tenant id (GUID)")
+        _str_opt(cfg, "client_id", p, required=True, pattern=_GUID,
+                 what="application (client) id (GUID)")
+        _https_url(cfg, "dce_endpoint", p)
+        _str_opt(cfg, "dcr_immutable_id", p, required=True, pattern=_DCR_ID,
+                 what="data collection rule immutable id (dcr-<32 hex>)")
+        _str_opt(cfg, "stream_name", p, required=True, pattern=_SENTINEL_STREAM,
+                 what="custom stream name (Custom-<name>)")
+    elif t == "sumologic":
+        _str_opt(cfg, "category", p, maxlen=1024)
+        _str_opt(cfg, "source_name", p)
+    elif t == "elastic":
+        _https_url(cfg, "base_url", p)
+        _str_opt(cfg, "index", p, pattern=_ES_INDEX,
+                 what="index or data stream name (lower case)")
+        if cfg.get("op_type", "index") not in ("index", "create"):
+            p.append("op_type must be 'index' (an index or alias) or 'create' (a data stream)")
+    if p:
+        raise ConnectorConfigError("; ".join(p))
+
+
+#: P0.1/P0.2 types that cannot deliver anything without their secret: it is the endpoint
+#: itself (Teams, Sumo Logic) or the only credential (the rest). Email and syslog are not
+#: here: an internal relay may take mail without AUTH, and syslog authenticates the
+#: SERVER with TLS. The six original types keep their old latitude.
+_SECRET_REQUIRED = ("servicenow", "freshservice", "connectwise", "github", "teams",
+                    "sentinel", "sumologic", "elastic")
+
+
+def requires_secret(connector_type: str) -> bool:
+    return (connector_type or "").lower() in _SECRET_REQUIRED
+
+
+# ── field-map application (pure) ─────────────────────────────────────────────
+_OMIT = object()
+
+
+def _field_value(v, f: EnrichedFinding):
+    if isinstance(v, str):
+        return _safe_format(v, _tmpl_params(f))
+    if isinstance(v, dict) and set(v) == {"by_severity"} and isinstance(v["by_severity"], dict):
+        return v["by_severity"].get((f.severity or "").upper(), _OMIT)
+    return v
+
+
+def _apply_field_map(target: Dict, field_map, f: EnrichedFinding, *,
+                     protected: Sequence[str] = ()) -> None:
+    """Write the operator's field map into a payload. Protected keys are skipped here
+    as well as refused at validation, because a Jira connector saved before the
+    validation existed can still hold one."""
+    if not isinstance(field_map, dict):
+        return
+    for k, v in field_map.items():
+        if k in protected or not isinstance(k, str) or not _FIELD_ID.match(k):
+            continue
+        val = _field_value(v, f)
+        if val is not _OMIT:
+            target[k] = val
+
+
+def _event_kind(event_action: str) -> str:
+    return "overwatch.finding.resolved" if event_action == "resolve" else "overwatch.finding"
+
+
+def _one_line(s: str) -> str:
+    return " ".join(str(s or "").split())
+
+
+# ── ServiceNow (Table API) ───────────────────────────────────────────────────
+#: impact/urgency (1 high .. 3 low); ServiceNow's priority lookup turns the pair into
+#: P1 (1,1) · P2 (1,2) · P3 (2,2) · P4 (2,3) · P5 (3,3).
+_SN_IMPACT_URGENCY = {"CRITICAL": ("1", "1"), "HIGH": ("1", "2"), "MEDIUM": ("2", "2"),
+                      "LOW": ("2", "3"), "INFO": ("3", "3")}
+_SN_DESCRIPTION_CAP = 4000        # incident.description's default max_length
+
+
+def _sn_table(cfg: Dict) -> str:
+    t = cfg.get("table") or "incident"
+    return t if _SN_TABLE.match(t) else "incident"
+
+
+def render_servicenow(connector: Connector, f: EnrichedFinding, *, template: str = None,
+                      hub_base: str = "") -> dict:
+    """PURE. A Table API record. ``correlation_id`` carries the finding identity, so a
+    ServiceNow operator can de-duplicate on it the way OverWatch's ledger does."""
+    cfg = connector.config or {}
+    sev = connector_severity(connector, f)
+    impact, urgency = _SN_IMPACT_URGENCY.get(sev, ("3", "3"))
+    short = (_safe_format(template, _tmpl_params(f)) if template
+             else f"[OverWatch] {sev} {f.check_id} · {_title(f)} (acct {f.account})")
+    desc = "\n".join(_plain_lines(f, hub_base))
+    if len(desc) > _SN_DESCRIPTION_CAP:
+        note = "\n... (truncated; the full finding is in OverWatch)"
+        desc = desc[:_SN_DESCRIPTION_CAP - len(note)] + note
+    body: Dict[str, object] = {
+        "short_description": _one_line(short)[:160],
+        "description": desc,
+        "impact": impact, "urgency": urgency,
+        "correlation_id": f"overwatch:{f.account}:{f.check_id}"[:100],
+        "correlation_display": "OverWatch",
+    }
+    for key in ("assignment_group", "caller_id", "category", "subcategory"):
+        if cfg.get(key):
+            body[key] = str(cfg[key])
+    _apply_field_map(body, cfg.get("field_map"), f, protected=_SN_PROTECTED)
+    return body
+
+
+# ── Freshservice (API v2) ────────────────────────────────────────────────────
+_FS_PRIORITY = {"CRITICAL": 4, "HIGH": 3, "MEDIUM": 2, "LOW": 1, "INFO": 1}   # 4 = Urgent
+_FS_STATUS_OPEN = 2
+
+
+def _html_body(f: EnrichedFinding, hub_base: str = "") -> str:
+    """Freshservice renders the description as HTML, so every value is escaped: a
+    resource name is customer data and must not become markup in an agent's browser."""
+    e = html.escape
+    shown, more = _affected_lines(f)
+    out: List[str] = []
+    if f.risk:
+        out.append(f"<h3>Risk</h3><p>{e(f.risk)}</p>")
+    if f.impact:
+        out.append(f"<h3>Business impact</h3><p>{e(f.impact)}</p>")
+    if f.steps:
+        out.append("<h3>Remediation</h3><ol>" +
+                   "".join(f"<li>{e(s)}</li>" for s in f.steps[:20]) + "</ol>")
+    if f.remediation_cmd:
+        out.append(f"<pre>{e(f.remediation_cmd[:1500])}</pre>")
+    items = "".join(f"<li>{e(r)}</li>" for r in shown)
+    if more:
+        items += f"<li>... and {more} more</li>"
+    out.append(f"<h3>Affected ({f.distinct} distinct)</h3><ul>{items}</ul>")
+    facts = [("Account", f.account), ("Check", f.check_id), ("Section", f.section),
+             ("On attack path", "yes" if f.on_attack_path else "no")]
+    if f.compliance:
+        facts.append(("Compliance", ", ".join(f"{k} {v}" for k, v in sorted(f.compliance.items()))))
+    out.append("<p>" + "<br>".join(f"<b>{e(k)}:</b> {e(v)}" for k, v in facts) + "</p>")
+    link = _finding_link(f, hub_base)
+    if link:
+        out.append(f'<p><a href="{e(link, quote=True)}">Open in OverWatch</a></p>')
+    return "".join(out)
+
+
+def _tag(s: str) -> str:
+    return _jira_label(s)[:32]
+
+
+def render_freshservice(connector: Connector, f: EnrichedFinding, *, template: str = None,
+                        hub_base: str = "") -> dict:
+    """PURE. A v2 ticket. Freshservice requires a requester, a status and a priority."""
+    cfg = connector.config or {}
+    sev = connector_severity(connector, f)
+    subject = (_safe_format(template, _tmpl_params(f)) if template
+               else f"[OverWatch] {sev} {f.check_id} · {_title(f)} (acct {f.account})")
+    tags = ["overwatch", _tag(f"sev-{sev.lower()}"), _tag(f"acct-{f.account}")]
+    if f.on_attack_path:
+        tags.append("attack-path")
+    body: Dict[str, object] = {
+        "subject": _one_line(subject)[:255],
+        "description": _html_body(f, hub_base),
+        "email": cfg.get("requester_email", ""),
+        "priority": _FS_PRIORITY.get(sev, 2),
+        "status": _FS_STATUS_OPEN,
+        "tags": tags,
+    }
+    if cfg.get("group_id") is not None:
+        body["group_id"] = int(cfg["group_id"])
+    if cfg.get("category"):
+        body["category"] = str(cfg["category"])
+    custom: Dict[str, object] = {}
+    _apply_field_map(custom, cfg.get("field_map"), f)
+    if custom:
+        body["custom_fields"] = custom
+    return body
+
+
+# ── ConnectWise Manage / PSA (REST 3.0) ──────────────────────────────────────
+_CW_DEFAULT_PATH = "v4_6_release/apis/3.0"
+
+
+def _cw_base(cfg: Dict) -> str:
+    path = (cfg.get("api_path") or _CW_DEFAULT_PATH).strip("/")
+    return f"{(cfg.get('site_url') or '').rstrip('/')}/{path}"
+
+
+def render_connectwise(connector: Connector, f: EnrichedFinding, *, template: str = None,
+                       hub_base: str = "") -> dict:
+    """PURE. A service ticket. ``summary`` is limited to 100 characters by ConnectWise.
+    Priority names are per-instance, so a priority is sent only when the operator mapped
+    one; an unmapped severity leaves the board's default rather than inventing a name."""
+    cfg = connector.config or {}
+    sev = connector_severity(connector, f)
+    summary = (_safe_format(template, _tmpl_params(f)) if template
+               else f"[OverWatch] {sev} {f.check_id} acct {f.account}")
+    body: Dict[str, object] = {
+        "summary": _one_line(summary)[:100],
+        "initialDescription": "\n".join(_plain_lines(f, hub_base)),
+        "board": {"name": cfg.get("board", "")},
+        "company": {"identifier": cfg.get("company_identifier", "")},
+    }
+    pname = (cfg.get("priority_map") or {}).get(sev)
+    if pname:
+        body["priority"] = {"name": pname}
+    return body
+
+
+# ── GitHub Issues ────────────────────────────────────────────────────────────
+_GH_DEFAULT_API = "https://api.github.com"
+
+
+def _gh_api(cfg: Dict) -> str:
+    return (cfg.get("api_url") or _GH_DEFAULT_API).rstrip("/")
+
+
+def _md_fence(text: str, lang: str = "") -> str:
+    """A fenced block that the text cannot close early: the fence is one backtick longer
+    than the longest backtick run inside it."""
+    runs = [len(m) for m in re.findall(r"`+", text or "")]
+    fence = "`" * max(3, (max(runs) + 1) if runs else 3)
+    return f"{fence}{lang}\n{text}\n{fence}"
+
+
+def render_github(connector: Connector, f: EnrichedFinding, *, template: str = None,
+                  hub_base: str = "") -> dict:
+    """PURE. An issue. Resource names and the account are customer data and go inside a
+    code fence, where GitHub renders no @mention and no link: a bucket called
+    ``@security-team`` must not page anyone."""
+    cfg = connector.config or {}
+    sev = connector_severity(connector, f)
+    title = (_safe_format(template, _tmpl_params(f)) if template
+             else f"[OverWatch] {sev} {f.check_id}: {_title(f)}")
+    shown, more = _affected_lines(f)
+    parts: List[str] = [f"<!-- overwatch:{f.check_id} -->",
+                        f"**Severity:** {sev} · **Section:** {f.section} · "
+                        f"**On attack path:** {'yes' if f.on_attack_path else 'no'}"]
+    parts.append("**Account**\n" + _md_fence(f.account))
+    if f.risk:
+        parts.append(f"### Risk\n{f.risk}")
+    if f.impact:
+        parts.append(f"### Business impact\n{f.impact}")
+    if f.steps:
+        parts.append("### Remediation\n" + "\n".join(
+            f"{i}. {s}" for i, s in enumerate(f.steps[:20], 1)))
+    if f.remediation_cmd:
+        parts.append(_md_fence(f.remediation_cmd[:1500], "bash"))
+    aff = "\n".join(shown) + (f"\n... and {more} more" if more else "")
+    parts.append(f"### Affected ({f.distinct} distinct)\n" + _md_fence(aff))
+    if f.compliance:
+        parts.append("**Compliance:** " + ", ".join(
+            f"{k} {v}" for k, v in sorted(f.compliance.items())))
+    link = _finding_link(f, hub_base)
+    if link:
+        parts.append(f"[Open in OverWatch]({link})")
+    labels = ["overwatch", f"severity:{sev.lower()}"]
+    if f.on_attack_path:
+        labels.append("attack-path")
+    labels += [str(x) for x in (cfg.get("labels") or []) if x not in labels]
+    body: Dict[str, object] = {"title": _one_line(title)[:256],
+                               "body": "\n\n".join(parts)[:60000], "labels": labels[:20]}
+    if cfg.get("assignees"):
+        body["assignees"] = list(cfg["assignees"])[:10]
+    return body
+
+
+# ── Microsoft Teams (Workflows webhook + Adaptive Card) ──────────────────────
+def _teams_message(card_body: List[dict], actions: List[dict]) -> dict:
+    card: Dict[str, object] = {"type": "AdaptiveCard", "version": "1.4", "body": card_body,
+                               "msteams": {"width": "Full"}}
+    if actions:
+        card["actions"] = actions
+    return {"type": "message", "attachments": [{
+        "contentType": "application/vnd.microsoft.card.adaptive",
+        "contentUrl": None, "content": card}]}
+
+
+def render_teams(connector: Connector, f: EnrichedFinding, *, template: str = None,
+                 hub_base: str = "") -> dict:
+    """PURE. The message shape a Teams Workflows "post to a channel when a webhook
+    request is received" flow accepts. (The Office 365 connector webhooks this replaces
+    are retired by Microsoft; their MessageCard format is not sent.)"""
+    emoji = _SLACK_EMOJI.get(f.severity, "⚪")
+    shown, more = _affected_lines(f)
+    head = (_safe_format(template, _tmpl_params(f)) if template
+            else f"{emoji} {f.severity} · {f.check_id}")
+    facts = [{"title": "Section", "value": f.section or "—"},
+             {"title": "Account", "value": f.account},
+             {"title": "Status", "value": f.status},
+             {"title": "On attack path", "value": "Yes" if f.on_attack_path else "No"},
+             {"title": "Affected", "value": f"{f.distinct} resource(s)" +
+              (f", +{more} more" if more else "")}]
+    if f.compliance:
+        facts.append({"title": "Compliance", "value": " · ".join(
+            f"{k} {v}" for k, v in list(f.compliance.items())[:6])})
+    body: List[dict] = [
+        {"type": "TextBlock", "size": "Medium", "weight": "Bolder", "wrap": True,
+         "text": _one_line(head)[:300]},
+        {"type": "FactSet", "facts": facts}]
+    if f.risk:
+        body.append({"type": "TextBlock", "wrap": True, "text": f"Risk: {f.risk[:2000]}"})
+    link = _finding_link(f, hub_base)
+    actions = ([{"type": "Action.OpenUrl", "title": "View in OverWatch", "url": link}]
+               if link else [])
+    return _teams_message(body, actions)
+
+
+# ── Email (SMTP; the message is built here, the seam only carries it) ────────
+def _email_to(cfg: Dict) -> List[str]:
+    to = cfg.get("to") or []
+    return [to] if isinstance(to, str) else [str(x) for x in to]
+
+
+def _build_email(cfg: Dict, *, subject: str, lines: List[str], event_id: str,
+                 now_epoch: int, headers: Dict[str, str]) -> bytes:
+    """PURE + deterministic: the Date and Message-ID come from the inputs, never the
+    clock or the host name, so a retry re-sends the same message."""
+    from email.message import EmailMessage
+    from email.policy import SMTP as _SMTP_POLICY
+    from email.utils import formatdate
+    msg = EmailMessage(policy=_SMTP_POLICY)
+    msg["Subject"] = _one_line(subject)[:200]
+    msg["From"] = cfg.get("from_addr", "")
+    msg["To"] = ", ".join(_email_to(cfg))
+    msg["Date"] = formatdate(int(now_epoch), usegmt=True)
+    domain = (cfg.get("from_addr", "") or "overwatch.invalid").rsplit("@", 1)[-1]
+    local = re.sub(r"[^A-Za-z0-9._-]", "", event_id or "ow") or "ow"
+    msg["Message-ID"] = f"<{local}.{int(now_epoch)}@{domain}>"
+    msg["Auto-Submitted"] = "auto-generated"          # RFC 3834: no auto-replies to this
+    for k, v in headers.items():
+        msg[k] = _one_line(v)[:200]
+    msg.set_content("\n".join(lines) + "\n")
+    return msg.as_bytes()
+
+
+def render_email(connector: Connector, f: EnrichedFinding, *, event_id: str, now_epoch: int,
+                 template: str = None, hub_base: str = "", event_action: str = "trigger"
+                 ) -> bytes:
+    """PURE. The RFC 5322 message, CRLF line endings, ready for SMTP DATA."""
+    cfg = connector.config or {}
+    sev = connector_severity(connector, f)
+    if event_action == "resolve":
+        subject = f"[OverWatch] RESOLVED {f.check_id} (acct {f.account})"
+        lines = [f"{f.check_id} is no longer present in the latest scan of account "
+                 f"{f.account}.", "",
+                 "OverWatch closes a finding only when a rescan that covered the check no "
+                 "longer sees it."]
+        link = _finding_link(f, hub_base)
+        if link:
+            lines += ["", f"Open in OverWatch: {link}"]
+    else:
+        subject = (_safe_format(template, _tmpl_params(f)) if template
+                   else f"[OverWatch] {sev} {f.check_id} · {_title(f)} (acct {f.account})")
+        lines = _plain_lines(f, hub_base)
+    return _build_email(cfg, subject=subject, lines=lines, event_id=event_id,
+                        now_epoch=now_epoch,
+                        headers={"X-OverWatch-Check": f.check_id,
+                                 "X-OverWatch-Account": f.account,
+                                 "X-OverWatch-Severity": sev})
+
+
+# ── syslog over TLS: RFC 5424 header, RFC 5425 octet-counted frame ───────────
+_SYSLOG_SEV = {"CRITICAL": 2, "HIGH": 3, "MEDIUM": 4, "LOW": 5, "INFO": 6}
+_SIEM_SEV10 = {"CRITICAL": 10, "HIGH": 8, "MEDIUM": 5, "LOW": 3, "INFO": 1}
+_SYSLOG_DEFAULT_PORT = 6514           # RFC 5425
+_SYSLOG_DEFAULT_FACILITY = 13         # log audit
+_EVENT_VERSION = "1"                  # the overwatch/v1 event schema, not the product version
+_SIEM_TEXT_CAP = 1023
+
+
+def _cef_header(s) -> str:
+    return str(s).replace("\\", "\\\\").replace("|", "\\|").replace("\r", " ").replace("\n", " ")
+
+
+def _cef_value(s) -> str:
+    return (str(s).replace("\\", "\\\\").replace("=", "\\=")
+            .replace("\r", "\\r").replace("\n", "\\n"))
+
+
+def _leef_value(s) -> str:
+    """LEEF has no escape for its delimiter, so a tab or line break inside a value is
+    replaced rather than escaped; it would otherwise split the attribute."""
+    return re.sub(r"[\t\r\n]+", " ", str(s))
+
+
+def _finding_attrs(f: EnrichedFinding, *, event_id: str, now_epoch: int,
+                   event_action: str, hub_base: str) -> List[Tuple[str, str]]:
+    shown, more = _affected_lines(f)
+    aff = ", ".join(shown) + (f" (+{more} more)" if more else "")
+    comp = "; ".join(f"{k} {v}" for k, v in sorted((f.compliance or {}).items()))
+    return [("account", f.account), ("check", f.check_id), ("section", f.section),
+            ("status", f.status), ("action", event_action), ("event_id", event_id),
+            ("on_path", "true" if f.on_attack_path else "false"),
+            ("count", str(f.count)), ("distinct", str(f.distinct)),
+            ("compliance", comp[:_SIEM_TEXT_CAP]), ("affected", aff[:_SIEM_TEXT_CAP]),
+            ("link", _finding_link(f, hub_base)), ("msg", (f.risk or "")[:_SIEM_TEXT_CAP]),
+            ("rt", str(int(now_epoch) * 1000))]
+
+
+def cef_event(f: EnrichedFinding, *, event_id: str, now_epoch: int,
+              event_action: str = "trigger", hub_base: str = "") -> str:
+    """PURE. ArcSight CEF:0. Header fields escape ``\\`` and ``|``; extension values
+    escape ``\\`` and ``=`` and encode line breaks, per the CEF specification."""
+    sev = (f.severity or "INFO").upper()
+    a = dict(_finding_attrs(f, event_id=event_id, now_epoch=now_epoch,
+                            event_action=event_action, hub_base=hub_base))
+    name = f"Resolved: {f.check_id}" if event_action == "resolve" else _title(f)
+    ext = [("rt", a["rt"]), ("externalId", a["event_id"]), ("act", a["action"]),
+           ("cat", a["section"]), ("cs1Label", "accountId"), ("cs1", a["account"]),
+           ("cs2Label", "status"), ("cs2", a["status"]),
+           ("cs3Label", "compliance"), ("cs3", a["compliance"]),
+           ("cs4Label", "onAttackPath"), ("cs4", a["on_path"]),
+           ("cs5Label", "affected"), ("cs5", a["affected"]),
+           ("cs6Label", "link"), ("cs6", a["link"]),
+           ("cn1Label", "distinctResources"), ("cn1", a["distinct"]),
+           ("cnt", a["count"]), ("msg", a["msg"])]
+    ext = [(k, v) for k, v in ext if v != ""]
+    head = "|".join(_cef_header(x) for x in (
+        "CEF:0", "OverWatch", "CNAPP", _EVENT_VERSION, f.check_id, name[:512],
+        _SIEM_SEV10.get(sev, 1)))
+    return head + "|" + " ".join(f"{k}={_cef_value(v)}" for k, v in ext)
+
+
+def leef_event(f: EnrichedFinding, *, event_id: str, now_epoch: int,
+               event_action: str = "trigger", hub_base: str = "") -> str:
+    """PURE. IBM LEEF 2.0, tab-delimited (declared as ``x09`` in the header). ``devTime``
+    is epoch milliseconds, which QRadar reads when no ``devTimeFormat`` is given."""
+    sev = (f.severity or "INFO").upper()
+    a = dict(_finding_attrs(f, event_id=event_id, now_epoch=now_epoch,
+                            event_action=event_action, hub_base=hub_base))
+    attrs = [("devTime", a["rt"]), ("sev", str(_SIEM_SEV10.get(sev, 1))),
+             ("cat", a["section"]), ("eventAction", a["action"]),
+             ("externalId", a["event_id"]), ("accountId", a["account"]),
+             ("checkId", a["check"]), ("status", a["status"]),
+             ("onAttackPath", a["on_path"]), ("count", a["count"]),
+             ("distinctResources", a["distinct"]), ("compliance", a["compliance"]),
+             ("affected", a["affected"]), ("link", a["link"]), ("msg", a["msg"])]
+    attrs = [(k, v) for k, v in attrs if v != ""]
+    event_id_field = re.sub(r"[^A-Za-z0-9._:-]", "_", f.check_id or "finding")
+    head = f"LEEF:2.0|OverWatch|CNAPP|{_EVENT_VERSION}|{event_id_field}|x09|"
+    return head + "\t".join(f"{k}={_leef_value(v)}" for k, v in attrs)
+
+
+def syslog_frame(connector: Connector, msg: str, *, severity: str, now_epoch: int,
+                 msgid: str = "finding") -> bytes:
+    """PURE. ``<PRI>1 TIMESTAMP HOSTNAME APP-NAME PROCID MSGID SD MSG`` (RFC 5424), framed
+    with RFC 5425 octet counting (``LEN SP MSG``) — the exact bytes that go on the wire."""
+    cfg = connector.config or {}
+    fac = cfg.get("facility", _SYSLOG_DEFAULT_FACILITY)
+    pri = int(fac) * 8 + _SYSLOG_SEV.get((severity or "INFO").upper(), 6)
+    host = cfg.get("hostname") or "overwatch"
+    line = f"<{pri}>1 {_iso(now_epoch)} {host} overwatch - {msgid} - {msg}"
+    raw = line.encode("utf-8")
+    return f"{len(raw)} ".encode("ascii") + raw
+
+
+def _syslog_format(connector: Connector) -> str:
+    cfg = connector.config or {}
+    return "leef" if connector.type == "qradar" else cfg.get("format", "cef")
+
+
+def render_syslog(connector: Connector, f: EnrichedFinding, *, event_id: str, now_epoch: int,
+                  event_action: str = "trigger", hub_base: str = "") -> bytes:
+    fmt = _syslog_format(connector)
+    if fmt == "leef":
+        msg = leef_event(f, event_id=event_id, now_epoch=now_epoch,
+                         event_action=event_action, hub_base=hub_base)
+    elif fmt == "json":
+        msg = render_webhook(connector, f, event_id=event_id, now_epoch=now_epoch,
+                             hub_base=hub_base,
+                             type_override=_event_kind(event_action)).decode("utf-8")
+    else:
+        msg = cef_event(f, event_id=event_id, now_epoch=now_epoch,
+                        event_action=event_action, hub_base=hub_base)
+    return syslog_frame(connector, msg, severity=f.severity, now_epoch=now_epoch,
+                        msgid="finding-resolved" if event_action == "resolve" else "finding")
+
+
+# ── Microsoft Sentinel (Azure Monitor Logs Ingestion API) ────────────────────
+#: The custom stream every OverWatch record matches. The data collection rule the
+#: operator deploys must declare exactly these columns (deploy/sentinel ships one, and
+#: a test holds the two together); a record with a column the stream lacks is dropped
+#: by Azure without an error, which is the quietest way for this connector to break.
+SENTINEL_STREAM_COLUMNS: Tuple[Tuple[str, str], ...] = (
+    ("TimeGenerated", "datetime"), ("EventType", "string"), ("EventId", "string"),
+    ("Account", "string"), ("CheckId", "string"), ("Section", "string"),
+    ("Severity", "string"), ("Status", "string"), ("OnAttackPath", "boolean"),
+    ("Count", "int"), ("DistinctResources", "int"), ("Title", "string"),
+    ("Risk", "string"), ("Impact", "string"), ("Remediation", "string"),
+    ("Compliance", "dynamic"), ("Affected", "dynamic"), ("AffectedMore", "int"),
+    ("Link", "string"), ("Details", "dynamic"),
+)
+_SENTINEL_API_VERSION = "2023-01-01"
+#: The Logs Ingestion API's OAuth scope per sovereign cloud. Scopes are IDENTIFIERS
+#: sent in the token request body, never connected to (tests/test_zero_telemetry
+#: _SCOPE_IDENTIFIERS). The token AUTHORITY comes from engine.cnapp_endpoints.
+_SENTINEL_SCOPES = {
+    "public": "https://monitor.azure.com//.default",
+    "usgov": "https://monitor.azure.us//.default",
+    "china": "https://monitor.azure.cn//.default",
+}
+
+
+def _sentinel_record(*, now_epoch: int, event_type: str, event_id: str, account: str,
+                     **cols) -> dict:
+    rec = {"TimeGenerated": _iso(now_epoch), "EventType": event_type, "EventId": event_id,
+           "Account": account, "CheckId": "", "Section": "", "Severity": "", "Status": "",
+           "OnAttackPath": False, "Count": 0, "DistinctResources": 0, "Title": "",
+           "Risk": "", "Impact": "", "Remediation": "", "Compliance": {}, "Affected": [],
+           "AffectedMore": 0, "Link": "", "Details": {}}
+    rec.update(cols)
+    return rec
+
+
+def render_sentinel(connector: Connector, f: EnrichedFinding, *, event_id: str,
+                    now_epoch: int, event_action: str = "trigger", hub_base: str = ""
+                    ) -> bytes:
+    """PURE. The JSON ARRAY the Logs Ingestion API takes, serialized once."""
+    shown, more = _affected_lines(f)
+    rec = _sentinel_record(
+        now_epoch=now_epoch, event_type=_event_kind(event_action), event_id=event_id,
+        account=f.account, CheckId=f.check_id, Section=f.section, Severity=f.severity,
+        Status=f.status, OnAttackPath=bool(f.on_attack_path), Count=int(f.count),
+        DistinctResources=int(f.distinct), Title=_title(f), Risk=f.risk, Impact=f.impact,
+        Remediation=f.remediation_cmd, Compliance=dict(f.compliance or {}),
+        Affected=shown, AffectedMore=more, Link=_finding_link(f, hub_base))
+    return json.dumps([rec], separators=(",", ":"), sort_keys=True,
+                      ensure_ascii=False).encode("utf-8")
+
+
+# ── Sumo Logic (HTTP Logs source) ────────────────────────────────────────────
+def render_sumologic(connector: Connector, f: EnrichedFinding, *, event_id: str,
+                     now_epoch: int, event_action: str = "trigger", hub_base: str = ""
+                     ) -> bytes:
+    """PURE. The same overwatch/v1 envelope the webhook sends, unsigned: the source's
+    URL is the credential."""
+    return render_webhook(connector, f, event_id=event_id, now_epoch=now_epoch,
+                          hub_base=hub_base, type_override=_event_kind(event_action))
+
+
+# ── Elastic (document API) ───────────────────────────────────────────────────
+_ES_DEFAULT_INDEX = "overwatch-findings"
+
+
+def _es_doc_id(event_id: str, fingerprint: str, event_action: str) -> str:
+    """One document per delivery STATE: a retry of the same delivery writes the same id
+    (idempotent), an escalation (new fingerprint) or a resolve writes a new one."""
+    return f"{event_id or 'ow'}:{(fingerprint or 'na')[:12]}:{event_action}"
+
+
+def render_elastic(connector: Connector, f: EnrichedFinding, *, event_id: str,
+                   now_epoch: int, event_action: str = "trigger", fingerprint: str = "",
+                   hub_base: str = "") -> dict:
+    """PURE. An ECS-shaped document; ``event.id`` is the document id."""
+    shown, more = _affected_lines(f)
+    sev = (f.severity or "INFO").upper()
+    return {
+        "@timestamp": _iso(now_epoch),
+        "message": f"{sev} {f.check_id}: {_title(f)}",
+        "event": {"kind": "state", "category": ["configuration"], "type": ["info"],
+                  "action": event_action, "id": _es_doc_id(event_id, fingerprint, event_action),
+                  "dataset": _event_kind(event_action), "severity": _SEV_ORDER.get(sev, 0)},
+        "rule": {"id": f.check_id, "name": _title(f), "category": f.section},
+        "cloud": {"account": {"id": f.account}},
+        "observer": {"vendor": "OverWatch", "product": "CNAPP"},
+        "overwatch": {"check_id": f.check_id, "section": f.section, "severity": f.severity,
+                      "status": f.status, "on_attack_path": bool(f.on_attack_path),
+                      "count": f.count, "distinct": f.distinct, "affected": shown,
+                      "affected_more": more, "compliance": dict(f.compliance or {}),
+                      "risk": f.risk, "impact": f.impact,
+                      "remediation_cmd": f.remediation_cmd, "steps": f.steps[:20],
+                      "link": _finding_link(f, hub_base)},
+    }
+
+
 RENDERERS = {"jira": render_jira, "slack": render_slack, "pagerduty": render_pagerduty,
              "sdp": render_sdp,
-             "splunk": render_splunk, "webhook": render_webhook}
+             "splunk": render_splunk, "webhook": render_webhook,
+             "servicenow": render_servicenow, "freshservice": render_freshservice,
+             "connectwise": render_connectwise, "github": render_github,
+             "teams": render_teams, "email": render_email,
+             "syslog": render_syslog, "qradar": render_syslog,
+             "sentinel": render_sentinel, "sumologic": render_sumologic,
+             "elastic": render_elastic}
 
 
 def connector_severity(connector: Connector, f: EnrichedFinding, *,
@@ -652,6 +1507,32 @@ def render(connector: Connector, f: EnrichedFinding, *, template: str = None,
                           now_epoch=now_epoch)
     if t == "webhook":
         return render_webhook(connector, f, event_id=event_id, now_epoch=now_epoch,
+                              hub_base=hub_base)
+    if t == "servicenow":
+        return render_servicenow(connector, f, template=template, hub_base=hub_base)
+    if t == "freshservice":
+        return render_freshservice(connector, f, template=template, hub_base=hub_base)
+    if t == "connectwise":
+        return render_connectwise(connector, f, template=template, hub_base=hub_base)
+    if t == "github":
+        return render_github(connector, f, template=template, hub_base=hub_base)
+    if t == "teams":
+        return render_teams(connector, f, template=template, hub_base=hub_base)
+    if t == "email":
+        return render_email(connector, f, event_id=event_id, now_epoch=now_epoch,
+                            template=template, hub_base=hub_base, event_action=event_action)
+    if t in _SYSLOG_TYPES:
+        return render_syslog(connector, f, event_id=event_id, now_epoch=now_epoch,
+                             event_action=event_action, hub_base=hub_base)
+    if t == "sentinel":
+        return render_sentinel(connector, f, event_id=event_id, now_epoch=now_epoch,
+                               event_action=event_action, hub_base=hub_base)
+    if t == "sumologic":
+        return render_sumologic(connector, f, event_id=event_id, now_epoch=now_epoch,
+                                event_action=event_action, hub_base=hub_base)
+    if t == "elastic":
+        return render_elastic(connector, f, event_id=event_id, now_epoch=now_epoch,
+                              event_action=event_action, fingerprint=fingerprint,
                               hub_base=hub_base)
     raise ValueError(f"unknown connector type {t!r}")
 
@@ -683,6 +1564,93 @@ def _pd_host(cfg: Dict) -> str:
     return ("https://events.eu.pagerduty.com/v2/enqueue"
             if (cfg.get("region", "us") == "eu")
             else "https://events.pagerduty.com/v2/enqueue")
+
+
+def _basic(user: str, password: str) -> str:
+    return "Basic " + base64.b64encode(f"{user}:{password}".encode("utf-8")).decode("ascii")
+
+
+def _sn_auth(cfg: Dict, secret: Optional[str]) -> str:
+    if cfg.get("auth") == "oauth":
+        return f"Bearer {secret or ''}"
+    return _basic(cfg.get("username", ""), secret or "")
+
+
+def _cw_headers(cfg: Dict, secret: Optional[str]) -> Dict[str, str]:
+    """ConnectWise authenticates ``<companyId>+<publicKey>:<privateKey>`` and refuses a
+    request without the integrator ``clientId`` header (required since 2019)."""
+    return {**_JSON_HDR,
+            "Authorization": _basic(f"{cfg.get('company_id', '')}+{cfg.get('public_key', '')}",
+                                    secret or ""),
+            "clientId": cfg.get("client_id", "")}
+
+
+def _gh_headers(secret: Optional[str]) -> Dict[str, str]:
+    return {"Accept": "application/vnd.github+json", "Content-Type": "application/json",
+            "Authorization": f"Bearer {secret or ''}", "X-GitHub-Api-Version": "2022-11-28",
+            "User-Agent": "OverWatch-Connector/1"}
+
+
+def _sentinel_ingest_url(cfg: Dict) -> str:
+    dce = (cfg.get("dce_endpoint") or "").rstrip("/")
+    return (f"{dce}/dataCollectionRules/{cfg.get('dcr_immutable_id', '')}/streams/"
+            f"{cfg.get('stream_name', '')}?api-version={_SENTINEL_API_VERSION}")
+
+
+def sentinel_token_request(cfg: Dict, client_secret: Optional[str]) -> HttpRequest:
+    """PURE. The Entra client-credentials token request. The authority host comes from
+    ``engine.cnapp_endpoints`` for the connection's sovereign environment, so a US
+    Government workspace is never sent to the commercial authority (D16)."""
+    from engine import cnapp_endpoints
+    env_name = cfg.get("environment") or "public"
+    host = cnapp_endpoints.get("azure", env_name).token[0]
+    body = urllib.parse.urlencode({
+        "client_id": cfg.get("client_id", ""), "client_secret": client_secret or "",
+        "scope": _SENTINEL_SCOPES.get(env_name, _SENTINEL_SCOPES["public"]),
+        "grant_type": "client_credentials"}).encode("utf-8")
+    return HttpRequest("POST", f"https://{host}/{cfg.get('tenant_id', '')}/oauth2/v2.0/token",
+                       {"Content-Type": "application/x-www-form-urlencoded",
+                        "Accept": "application/json"}, raw_body=body)
+
+
+class ConnectorAuthError(RuntimeError):
+    """The destination refused the credential before any finding was sent."""
+
+
+#: (connector, tenant, client, environment, sha256(secret)) -> (access token, expiry epoch).
+#: Bounded; a rotated secret hashes differently and so never reuses an old token.
+_TOKEN_CACHE: Dict[Tuple[str, ...], Tuple[str, int]] = {}
+_TOKEN_CACHE_MAX = 256
+
+
+def _sentinel_token(connector: Connector, client_secret: Optional[str], http_post: HttpPost,
+                    now_epoch: int) -> str:
+    cfg = connector.config or {}
+    key = (connector.connector_id, str(cfg.get("tenant_id", "")), str(cfg.get("client_id", "")),
+           str(cfg.get("environment") or "public"),
+           hashlib.sha256((client_secret or "").encode("utf-8")).hexdigest())
+    hit = _TOKEN_CACHE.get(key)
+    if hit and hit[1] > int(now_epoch) + 60:
+        return hit[0]
+    req = sentinel_token_request(cfg, client_secret)
+    resp = http_post(req.url, headers=req.headers, json_body=None, data=req.raw_body,
+                     timeout=req.timeout)
+    j = _try_json(resp.text) or {}
+    token = j.get("access_token")
+    if resp.status_code != 200 or not token:
+        raise ConnectorAuthError(
+            "Entra token request failed: HTTP %d %s %s" % (
+                resp.status_code, j.get("error") or "",
+                str(j.get("error_description") or "")[:300]))
+    ttl = int(j.get("expires_in") or 0)
+    if ttl > 120:
+        if len(_TOKEN_CACHE) >= _TOKEN_CACHE_MAX:
+            try:                      # another worker thread may have emptied it meanwhile
+                _TOKEN_CACHE.pop(next(iter(_TOKEN_CACHE)), None)
+            except (StopIteration, RuntimeError):
+                pass
+        _TOKEN_CACHE[key] = (token, int(now_epoch) + ttl)
+    return token
 
 
 def request_for(connector: Connector, payload: Union[dict, bytes], secret: Optional[str],
@@ -754,6 +1722,46 @@ def request_for(connector: Connector, payload: Union[dict, bytes], secret: Optio
                             "webhook-signature": f"v1,{sig}",
                             "X-Hub-Signature-256": f"sha256={gh}"})
         return HttpRequest("POST", cfg.get("url", ""), headers, raw_body=raw)
+    if t == "servicenow":
+        url = f"{(cfg.get('instance_url') or '').rstrip('/')}/api/now/table/{_sn_table(cfg)}"
+        return HttpRequest("POST", url, {**_JSON_HDR, "Authorization": _sn_auth(cfg, secret)},
+                           json_body=payload)
+    if t == "freshservice":
+        # Freshservice takes the API key as the basic-auth USER with any password.
+        return HttpRequest("POST", f"{(cfg.get('base_url') or '').rstrip('/')}/api/v2/tickets",
+                           {**_JSON_HDR, "Authorization": _basic(secret or "", "X")},
+                           json_body=payload)
+    if t == "connectwise":
+        return HttpRequest("POST", f"{_cw_base(cfg)}/service/tickets",
+                           _cw_headers(cfg, secret), json_body=payload)
+    if t == "github":
+        return HttpRequest("POST", f"{_gh_api(cfg)}/repos/{cfg.get('repo', '')}/issues",
+                           _gh_headers(secret), json_body=payload)
+    if t == "teams":
+        # The secret IS the Workflows webhook URL (it carries its own signature).
+        return HttpRequest("POST", secret or "", dict(_JSON_HDR), json_body=payload)
+    if t == "sentinel":
+        # ``secret`` here is the ACCESS TOKEN: dispatch exchanged the client secret for
+        # it (sentinel_token_request) before calling this.
+        raw = payload if isinstance(payload, bytes) else json.dumps(payload).encode("utf-8")
+        return HttpRequest("POST", _sentinel_ingest_url(cfg),
+                           {"Content-Type": "application/json",
+                            "Authorization": f"Bearer {secret or ''}"}, raw_body=raw)
+    if t == "sumologic":
+        raw = payload if isinstance(payload, bytes) else json.dumps(payload).encode("utf-8")
+        headers = {"Content-Type": "application/json",
+                   "X-Sumo-Category": _one_line(cfg.get("category") or "security/overwatch"),
+                   "X-Sumo-Name": _one_line(cfg.get("source_name") or "overwatch"),
+                   "X-Sumo-Host": "overwatch"}
+        return HttpRequest("POST", secret or "", headers, raw_body=raw)   # the URL is the secret
+    if t == "elastic":
+        op = "_create" if cfg.get("op_type") == "create" else "_doc"
+        doc_id = urllib.parse.quote(str(((payload or {}).get("event") or {}).get("id", "")),
+                                    safe="")
+        index = cfg.get("index") or _ES_DEFAULT_INDEX
+        url = f"{(cfg.get('base_url') or '').rstrip('/')}/{index}/{op}/{doc_id}"
+        return HttpRequest("PUT", url, {**_JSON_HDR, "Authorization": f"ApiKey {secret or ''}"},
+                           json_body=payload)
     raise ValueError(f"unknown connector type {t!r}")
 
 
@@ -833,6 +1841,82 @@ def interpret_response(connector: Connector, resp: HttpResp) -> DispatchResult:
         if 200 <= sc < 300:
             return DispatchResult(True, sc, detail="delivered")
         return DispatchResult(False, sc, error=(text.strip()[:200] or f"HTTP {sc}"))
+    if t == "servicenow":
+        j = _try_json(text) or {}
+        r = j.get("result") if isinstance(j.get("result"), dict) else {}
+        if sc in (200, 201) and r.get("sys_id"):
+            sys_id, number = str(r["sys_id"]), str(r.get("number") or r["sys_id"])
+            base = (cfg.get("instance_url") or "").rstrip("/")
+            url = (f"{base}/nav_to.do?uri=" +
+                   urllib.parse.quote(f"{_sn_table(cfg)}.do?sys_id={sys_id}", safe="")
+                   if base else "")
+            return DispatchResult(True, sc, external_ref=sys_id,
+                                  detail=f"{number} {url}".strip())
+        e = j.get("error") if isinstance(j.get("error"), dict) else {}
+        msg = "; ".join(str(x) for x in (e.get("message"), e.get("detail")) if x)
+        return DispatchResult(False, sc, error=msg or f"HTTP {sc}")
+    if t == "freshservice":
+        j = _try_json(text) or {}
+        tk = j.get("ticket") if isinstance(j.get("ticket"), dict) else {}
+        if sc == 201 and tk.get("id") is not None:
+            tid = str(tk["id"])
+            base = (cfg.get("base_url") or "").rstrip("/")
+            return DispatchResult(True, sc, external_ref=tid,
+                                  detail=f"{base}/helpdesk/tickets/{tid}" if base else tid)
+        errs = [f"{x.get('field', '')}: {x.get('message', '')}".strip(": ")
+                for x in (j.get("errors") or []) if isinstance(x, dict)]
+        msg = "; ".join([str(j.get("description") or j.get("message") or "")] + errs).strip("; ")
+        return DispatchResult(False, sc, error=msg or f"HTTP {sc}")
+    if t == "connectwise":
+        j = _try_json(text) or {}
+        if sc in (200, 201) and j.get("id") is not None:
+            return DispatchResult(True, sc, external_ref=str(j["id"]),
+                                  detail=f"ticket #{j['id']}")
+        errs = [str(x.get("message") or x.get("code") or "")
+                for x in (j.get("errors") or []) if isinstance(x, dict)]
+        msg = "; ".join([str(j.get("message") or j.get("code") or "")] + errs).strip("; ")
+        return DispatchResult(False, sc, error=msg or f"HTTP {sc}")
+    if t == "github":
+        j = _try_json(text) or {}
+        if sc == 201 and j.get("number") is not None:
+            return DispatchResult(True, sc, external_ref=str(j["number"]),
+                                  detail=str(j.get("html_url") or f"#{j['number']}"))
+        if sc == 410:
+            return DispatchResult(False, sc, error="issues are disabled on this repository")
+        errs = [str(x.get("message") or x.get("code") or "")
+                for x in (j.get("errors") or []) if isinstance(x, dict)]
+        msg = "; ".join([str(j.get("message") or "")] + errs).strip("; ")
+        return DispatchResult(False, sc, error=msg or f"HTTP {sc}")
+    if t == "teams":
+        # A Workflows webhook answers 202 Accepted. The retired Office 365 connector
+        # answered 200 "1", and reported some failures INSIDE a 200 as text -- so a
+        # 200 counts only with an empty body or that literal "1".
+        body = text.strip()
+        if sc == 202 or (sc == 200 and body in ("", "1")):
+            return DispatchResult(True, sc, detail="accepted by the Teams workflow")
+        return DispatchResult(False, sc, error=body[:200] or f"HTTP {sc}")
+    if t == "sentinel":
+        if sc in (200, 204):
+            return DispatchResult(True, sc, detail="accepted by the Logs Ingestion API")
+        j = _try_json(text) or {}
+        e = j.get("error") if isinstance(j.get("error"), dict) else {}
+        msg = ": ".join(str(x) for x in (e.get("code"), e.get("message")) if x)
+        return DispatchResult(False, sc, error=msg or text.strip()[:200] or f"HTTP {sc}")
+    if t == "sumologic":
+        if 200 <= sc < 300:
+            return DispatchResult(True, sc, detail="accepted by the Sumo Logic source")
+        return DispatchResult(False, sc, error=text.strip()[:200] or f"HTTP {sc}")
+    if t == "elastic":
+        j = _try_json(text) or {}
+        if sc in (200, 201) and j.get("result") in ("created", "updated"):
+            return DispatchResult(True, sc, external_ref=j.get("_id"), detail=j["result"])
+        if sc == 409 and "version_conflict_engine_exception" in text:
+            # op_type=create on a document id already written: the delivery landed
+            # before (the retry case), which is exactly what the deterministic id is for.
+            return DispatchResult(True, sc, detail="already indexed (idempotent create)")
+        e = j.get("error") if isinstance(j.get("error"), dict) else {}
+        msg = ": ".join(str(x) for x in (e.get("type"), e.get("reason")) if x)
+        return DispatchResult(False, sc, error=msg or text.strip()[:200] or f"HTTP {sc}")
     return DispatchResult(False, sc, error=f"unknown connector type {connector.type!r}")
 
 
@@ -1004,32 +2088,154 @@ def default_http_post(url: str, *, headers: Dict[str, str], json_body: dict = No
         return HttpResp(e.code, txt)
 
 
+#: smtp_send(*, host, port, security, username, password, from_addr, to_addrs, message,
+#:           timeout) -> {refused_address: reason}; raises on a transport failure.
+SmtpSend = Callable[..., Dict[str, str]]
+#: syslog_send(*, host, port, frames, ca_pem, timeout) -> bytes written; raises on failure.
+SyslogSend = Callable[..., int]
+
+
+def _tls_context(ca_pem: Optional[str] = None):
+    """A verifying TLS client context (hostname + chain); an operator CA bundle replaces
+    the system store for an internal collector, it never disables verification."""
+    import ssl
+    ctx = ssl.create_default_context(cadata=ca_pem) if ca_pem else ssl.create_default_context()
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    return ctx
+
+
+def default_smtp_send(*, host: str, port: int, security: str, username: Optional[str],
+                      password: Optional[str], from_addr: str, to_addrs: List[str],
+                      message: bytes, timeout: float = 10.0) -> Dict[str, str]:
+    """Production SMTP seam. TLS is mandatory: ``tls`` is implicit TLS (465) and
+    ``starttls`` upgrades the session and FAILS if the server does not advertise
+    STARTTLS (smtplib raises), so a stripped STARTTLS never degrades to plaintext. The
+    credential is sent only after the upgrade. The host is judged by the connector
+    SSRF guard first. Never touched by offline tests."""
+    import smtplib
+    if security not in ("tls", "starttls"):
+        raise ValueError("plaintext SMTP is refused")
+    if _is_blocked_host(host):
+        raise ValueError("blocked SMTP host (internal, link-local or instance metadata; "
+                         f"an internal relay can be allowed via {PRIVATE_HOSTS_ENV})")
+    ctx = _tls_context()
+    if security == "tls":
+        client = smtplib.SMTP_SSL(host, port, timeout=timeout, context=ctx)
+    else:
+        client = smtplib.SMTP(host, port, timeout=timeout)
+    try:
+        if security == "starttls":
+            client.ehlo()
+            client.starttls(context=ctx)
+            client.ehlo()
+        if username:
+            client.login(username, password or "")
+        refused = client.sendmail(from_addr, to_addrs, message)
+        return {str(k): str(v) for k, v in (refused or {}).items()}
+    finally:
+        try:
+            client.quit()
+        except Exception:                              # noqa: BLE001
+            pass
+
+
+def default_syslog_send(*, host: str, port: int, frames: List[bytes],
+                        ca_pem: Optional[str] = None, timeout: float = 8.0) -> int:
+    """Production syslog-over-TLS seam (RFC 5425). The frames are written to a verified
+    TLS stream; syslog has no application-level acknowledgement, so success means the
+    collector's TCP stack took the bytes, and the caller reports exactly that."""
+    import socket
+    if _is_blocked_host(host):
+        raise ValueError("blocked syslog host (internal, link-local or instance metadata; "
+                         f"an internal collector can be allowed via {PRIVATE_HOSTS_ENV})")
+    ctx = _tls_context(ca_pem)
+    sent = 0
+    with socket.create_connection((host, int(port)), timeout=timeout) as raw:
+        with ctx.wrap_socket(raw, server_hostname=host) as tls:
+            for frame in frames:
+                tls.sendall(frame)
+                sent += len(frame)
+    return sent
+
+
 def _resolve_secret(connector: Connector, secret_reader: SecretReader) -> Optional[str]:
     if not connector.secret_ref:
         return None
     return secret_reader(connector.secret_ref)
 
 
+def _deliver_non_http(connector: Connector, payload: bytes, secret: Optional[str], *,
+                      smtp_send: Optional[SmtpSend], syslog_send: Optional[SyslogSend]
+                      ) -> DispatchResult:
+    """Hand an already-rendered email or syslog frame to its transport seam."""
+    cfg = connector.config or {}
+    if connector.type in _SMTP_TYPES:
+        if smtp_send is None:
+            return DispatchResult(False, 0, error="no SMTP transport is wired on this hub",
+                                  detail="skipped")
+        security = cfg.get("security", "starttls")
+        port = int(cfg.get("smtp_port") or (465 if security == "tls" else 587))
+        to = _email_to(cfg)
+        refused = smtp_send(host=cfg.get("smtp_host", ""), port=port, security=security,
+                            username=cfg.get("username") or None, password=secret,
+                            from_addr=cfg.get("from_addr", ""), to_addrs=to,
+                            message=payload, timeout=10.0)
+        if refused:
+            return DispatchResult(False, 0, error="recipient(s) refused: " + "; ".join(
+                f"{k} ({v})" for k, v in sorted(refused.items())))
+        return DispatchResult(True, 0, detail=f"accepted by {cfg.get('smtp_host')} for "
+                                              f"{len(to)} recipient(s)")
+    if syslog_send is None:
+        return DispatchResult(False, 0, error="no syslog transport is wired on this hub",
+                              detail="skipped")
+    host, port = cfg.get("host", ""), int(cfg.get("port") or _SYSLOG_DEFAULT_PORT)
+    n = syslog_send(host=host, port=port, frames=[payload], ca_pem=cfg.get("ca_pem"),
+                    timeout=8.0)
+    return DispatchResult(True, 0, detail=f"{n} bytes written to {host}:{port} over TLS "
+                                          f"(syslog has no application-level acknowledgement)")
+
+
+def _send(connector: Connector, payload, secret: Optional[str], *, http_post: HttpPost,
+          smtp_send: Optional[SmtpSend], syslog_send: Optional[SyslogSend],
+          event_id: str, now_epoch: int) -> Tuple[DispatchResult, Optional[str]]:
+    """One delivery through the right seam. Returns the result and any SECOND credential
+    that was resolved on the way (Sentinel's access token), so the caller scrubs it too."""
+    if connector.type in _SMTP_TYPES or connector.type in _SYSLOG_TYPES:
+        return _deliver_non_http(connector, payload, secret, smtp_send=smtp_send,
+                                 syslog_send=syslog_send), None
+    token = None
+    cred = secret
+    if connector.type == "sentinel":
+        token = _sentinel_token(connector, secret, http_post, now_epoch)
+        cred = token
+    req = request_for(connector, payload, cred, event_id=event_id, now_epoch=now_epoch)
+    kw = {} if req.method == "POST" else {"method": req.method}
+    resp = http_post(req.url, headers=req.headers, json_body=req.json_body,
+                     data=req.raw_body, timeout=req.timeout, **kw)
+    return interpret_response(connector, resp), token
+
+
 def dispatch(connector: Connector, f: EnrichedFinding, *, http_post: HttpPost,
              secret_reader: SecretReader, now_epoch: int, event_id: str = "",
              event_action: str = "trigger", template: str = None, fingerprint: str = "",
-             hub_base: str = "") -> DispatchResult:
+             hub_base: str = "", smtp_send: Optional[SmtpSend] = None,
+             syslog_send: Optional[SyslogSend] = None) -> DispatchResult:
     """Impure boundary, fully injected. SAFE-BY-DEFAULT gate: a no-op unless the
     connector is enabled. render → resolve secret transiently → request_for →
-    http_post EXACTLY once → interpret_response. The secret lives only in the local
-    frame; only http_status/external_ref/scrubbed-error are returned."""
+    http_post EXACTLY once → interpret_response (email and syslog go through their own
+    seams instead of http_post). The secret lives only in the local frame; only
+    http_status/external_ref/scrubbed-error are returned."""
     if not connector.enabled:
         return DispatchResult(False, 0, error="connector disabled", detail="skipped")
-    secret = None
+    secret = token = None
     try:
         payload = render(connector, f, template=template, event_id=event_id,
                          now_epoch=now_epoch, event_action=event_action,
                          fingerprint=fingerprint, hub_base=hub_base)
         secret = _resolve_secret(connector, secret_reader)
-        req = request_for(connector, payload, secret, event_id=event_id, now_epoch=now_epoch)
-        resp = http_post(req.url, headers=req.headers, json_body=req.json_body,
-                         data=req.raw_body, timeout=req.timeout)
-        res = interpret_response(connector, resp)
+        res, token = _send(connector, payload, secret, http_post=http_post,
+                           smtp_send=smtp_send, syslog_send=syslog_send,
+                           event_id=event_id, now_epoch=now_epoch)
         # Jira priority may be locked by the project scheme → retry once without it.
         if (connector.type == "jira" and not res.ok and _looks_like_priority_error(res.error)
                 and isinstance(payload, dict)):
@@ -1038,9 +2244,10 @@ def dispatch(connector: Connector, f: EnrichedFinding, *, http_post: HttpPost,
             resp = http_post(req.url, headers=req.headers, json_body=req.json_body,
                              data=req.raw_body, timeout=req.timeout)
             res = interpret_response(connector, resp)
-        return replace(res, error=_scrub(res.error, secret), detail=_scrub(res.detail, secret) or "")
+        return replace(res, error=_scrub(res.error, secret, token),
+                       detail=_scrub(res.detail, secret, token) or "")
     except Exception as e:                              # noqa: BLE001
-        return DispatchResult(False, 0, error=_scrub(f"{type(e).__name__}: {e}", secret),
+        return DispatchResult(False, 0, error=_scrub(f"{type(e).__name__}: {e}", secret, token),
                               detail="dispatch error")
 
 
@@ -1050,10 +2257,56 @@ def _looks_like_priority_error(err: Optional[str]) -> bool:
                                 or "unknown" in e)
 
 
+def _probe_request(connector: Connector, secret: Optional[str]) -> Optional[HttpRequest]:
+    """PURE. The read-only request that proves a ticketing connector's credential and
+    reachability WITHOUT filing a ticket. None for types whose test sends a real
+    (clearly labelled) test event instead."""
+    t, cfg = connector.type, (connector.config or {})
+    if t == "servicenow":
+        url = (f"{(cfg.get('instance_url') or '').rstrip('/')}/api/now/table/{_sn_table(cfg)}"
+               "?sysparm_limit=1&sysparm_fields=sys_id")
+        return HttpRequest("GET", url, {"Accept": "application/json",
+                                        "Authorization": _sn_auth(cfg, secret)})
+    if t == "freshservice":
+        return HttpRequest("GET", f"{(cfg.get('base_url') or '').rstrip('/')}/api/v2/tickets"
+                                  "?per_page=1",
+                           {"Accept": "application/json",
+                            "Authorization": _basic(secret or "", "X")})
+    if t == "connectwise":
+        return HttpRequest("GET", f"{_cw_base(cfg)}/system/info", _cw_headers(cfg, secret))
+    if t == "github":
+        return HttpRequest("GET", f"{_gh_api(cfg)}/repos/{cfg.get('repo', '')}",
+                           _gh_headers(secret))
+    return None
+
+
+def _interpret_probe(connector: Connector, resp: HttpResp) -> DispatchResult:
+    t, cfg = connector.type, (connector.config or {})
+    j = _try_json(resp.text) or {}
+    if resp.status_code != 200:
+        return DispatchResult(False, resp.status_code,
+                              error=(resp.text or "").strip()[:200] or f"HTTP {resp.status_code}")
+    if t == "servicenow":
+        return DispatchResult(True, 200, detail=f"authenticated; can read table {_sn_table(cfg)}")
+    if t == "freshservice":
+        return DispatchResult(True, 200, detail="authenticated; can read tickets")
+    if t == "connectwise":
+        return DispatchResult(True, 200, detail=f"authenticated; ConnectWise "
+                                                f"{j.get('version', 'version unknown')}")
+    if t == "github":
+        if j.get("has_issues") is False:
+            return DispatchResult(False, 200, error="issues are disabled on this repository")
+        return DispatchResult(True, 200, detail=f"repository {j.get('full_name', '?')} readable; "
+                                                f"permission to open issues is confirmed by the "
+                                                f"first delivery")
+    return DispatchResult(True, 200, detail="ok")
+
+
 def test_ping(connector: Connector, *, http_post: HttpPost, secret_reader: SecretReader,
-              now_epoch: int) -> DispatchResult:
-    """The one harmless 'test'. Exactly one logical round-trip through http_post;
-    contacts only the operator tool, zero scanned AWS accounts. Requires the
+              now_epoch: int, smtp_send: Optional[SmtpSend] = None,
+              syslog_send: Optional[SyslogSend] = None) -> DispatchResult:
+    """The one harmless 'test'. Exactly one logical round-trip through the connector's
+    seam; contacts only the operator tool, zero scanned AWS accounts. Requires the
     connector to be enabled (safe-by-default)."""
     if not connector.enabled:
         return DispatchResult(False, 0, error="enable the connector before testing",
@@ -1062,6 +2315,13 @@ def test_ping(connector: Connector, *, http_post: HttpPost, secret_reader: Secre
     secret = None
     try:
         secret = _resolve_secret(connector, secret_reader)
+        probe = _probe_request(connector, secret)
+        if probe is not None:          # GET only: a credential test must not file a ticket
+            resp = http_post(probe.url, method="GET", headers=probe.headers, json_body=None,
+                             data=None, timeout=probe.timeout)
+            res = _interpret_probe(connector, resp)
+            return replace(res, error=_scrub(res.error, secret),
+                           detail=_scrub(res.detail, secret) or "")
         if t == "jira":       # GET /myself — creates nothing, proves creds + reachability
             site = cfg.get("site", "").rstrip("/")
             basic = base64.b64encode(f"{cfg.get('email','')}:{secret or ''}".encode()).decode("ascii")
@@ -1086,7 +2346,7 @@ def test_ping(connector: Connector, *, http_post: HttpPost, secret_reader: Secre
                       json_body=_payload, data=None, timeout=8.0)
             return trg
         return dispatch(connector, f, http_post=http_post, secret_reader=secret_reader,
-                        now_epoch=now_epoch)
+                        now_epoch=now_epoch, smtp_send=smtp_send, syslog_send=syslog_send)
     except Exception as e:                              # noqa: BLE001
         return DispatchResult(False, 0, error=_scrub(f"{type(e).__name__}: {e}", secret),
                               detail="test error")
@@ -1163,8 +2423,8 @@ def _event_id(connector_id: str, identity: str) -> str:
 #  line and is recorded on the rule rather than assumed away.
 # ═══════════════════════════════════════════════════════════════════════════════
 
-#: Connector types that create a ticket or a record someone works.
-_TICKETING = ("sdp", "jira")
+# _TICKETING / _CHAT / _SIEM are defined at the top of the module. Each rule names the
+# destinations it suits; a new ticketing type gets the same five rules Jira does.
 
 BASELINE_RULES: Tuple[Dict, ...] = (
     {
@@ -1192,7 +2452,7 @@ BASELINE_RULES: Tuple[Dict, ...] = (
         "name": "Console user without MFA",
         "spec": {"check_globs": ["IAM-04"], "min_severity": "MEDIUM",
                  "priority": 40},
-        "suits": ("sdp", "jira", "slack"),
+        "suits": _TICKETING + _CHAT,
         "gap": "",
     },
     {
@@ -1201,7 +2461,7 @@ BASELINE_RULES: Tuple[Dict, ...] = (
         "name": "Root account used (CISO alert)",
         "spec": {"check_globs": ["IAM-07"], "min_severity": "LOW",
                  "priority": 1},
-        "suits": ("sdp", "jira", "slack", "pagerduty", "splunk"),
+        "suits": _TICKETING + _CHAT + ("pagerduty", "email") + _SIEM,
         "gap": ("the rule matches; the <=5-minute alert window depends on scan "
                 "cadence, which OW2-PER-002 permits to be 24 hours"),
     },
@@ -1518,6 +2778,7 @@ class ConnectorStore:
         # NO cascade, so its rows MUST be cleared first or (with PRAGMA foreign_keys=ON)
         # the connector delete raises FOREIGN KEY constraint failed and half-deletes.
         with self._be.transaction():
+            self._be.execute("DELETE FROM ticket_status WHERE connector_id=?", (connector_id,))
             self._be.execute("DELETE FROM digest_log WHERE connector_id=?", (connector_id,))
             self._be.execute("DELETE FROM notification_log WHERE connector_id=?", (connector_id,))
             self._be.execute("DELETE FROM connector_rules WHERE connector_id=?", (connector_id,))
@@ -1737,6 +2998,54 @@ class ConnectorStore:
         sql += " ORDER BY created_at DESC, id DESC"
         return [dict(r) for r in self._be.query_all(sql, params)]
 
+    # ── ticket status read-back (P0.1) — an annotation, never a resolution ─────
+    def tickets_to_sync(self, connector_id: str, *, limit: int) -> List[dict]:
+        """Delivered tickets of one connector, least recently synced first (never-synced
+        first of all), so a capped run still reaches every ticket over successive runs."""
+        rows = self._be.query_all(
+            "SELECT n.connector_id, n.dedup_key, n.external_ref, n.account, n.check_id, "
+            "t.synced_at AS synced_at FROM notification_log n LEFT JOIN ticket_status t "
+            "ON t.connector_id = n.connector_id AND t.dedup_key = n.dedup_key "
+            "WHERE n.connector_id=? AND n.status='sent' AND n.external_ref IS NOT NULL "
+            "AND n.external_ref <> ''", (connector_id,))
+        out = [dict(r) for r in rows]
+        out.sort(key=lambda r: (r.get("synced_at") is not None, r.get("synced_at") or 0,
+                                r.get("dedup_key")))
+        return out[:max(0, int(limit))]
+
+    def record_ticket_status(self, row: dict, status: "TicketStatus", now_epoch: int) -> None:
+        """Upsert what the tracker said. A failed read keeps the last KNOWN state and
+        records the error beside it, so a tracker outage never reads as a state change."""
+        prev = self._be.query_one(
+            "SELECT state, raw_status FROM ticket_status WHERE connector_id=? AND dedup_key=?",
+            (row["connector_id"], row["dedup_key"]))
+        if status.error is not None and prev is not None:
+            state, raw = prev["state"], prev["raw_status"]
+        else:
+            state, raw = status.state, status.raw
+        cols = ["connector_id", "dedup_key", "external_ref", "account", "check_id", "state",
+                "raw_status", "synced_at", "error"]
+        vals = [row["connector_id"], row["dedup_key"], str(row["external_ref"]),
+                row.get("account") or "", row.get("check_id"), state, (raw or "")[:200],
+                int(now_epoch), (status.error or None) and str(status.error)[:300]]
+        self._be.upsert("ticket_status", cols, ["connector_id", "dedup_key"],
+                        ["external_ref", "account", "check_id", "state", "raw_status",
+                         "synced_at", "error"], vals)
+
+    def list_ticket_status(self, *, account: str = None, connector_id: str = None,
+                           workspace_id: str = None) -> List[dict]:
+        sql, params, clauses = "SELECT * FROM ticket_status", [], []
+        if account:
+            clauses.append("account=?"); params.append(account)
+        if connector_id:
+            clauses.append("connector_id=?"); params.append(connector_id)
+        if workspace_id is not None:
+            clauses.append(self._WS_FILTER); params.append(workspace_id)
+        if clauses:
+            sql += " WHERE " + " AND ".join(clauses)
+        sql += " ORDER BY account, check_id, connector_id"
+        return [dict(r) for r in self._be.query_all(sql, params)]
+
     @staticmethod
     def _mask_connector(c: Connector) -> dict:
         """The ONLY shape any GET/LIST route returns — secret_ref popped →
@@ -1839,9 +3148,26 @@ def _is_unique_violation(e: Exception) -> bool:
 # ═══════════════════════════════════════════════════════════════════════════════
 #  Orchestrator — run_rules (impure, admin-only, all seams injected)
 # ═══════════════════════════════════════════════════════════════════════════════
+def present_dedup_keys(connector_ids: Sequence[str],
+                       findings: Sequence[EnrichedFinding]) -> set:
+    """PURE. The ledger keys of every finding PRESENT in this scan, for every connector.
+
+    ``resolve_stale`` frees a ledger row whose key is absent from this set. It used to be
+    built from the rule engine's ACTIONS, so a finding that was still there but no longer
+    routed -- its rule disabled or deleted, its connector switched off, its severity now
+    under the rule's floor, its status FAIL -> WARN -- read as fixed. The ticket was marked
+    resolved (with a "resolved" notification where the rule asked for one), and the next
+    time the finding matched, a second "reopened" ticket was filed for a defect nobody had
+    touched. Presence is a fact about the scan, not about routing."""
+    idents = {finding_identity(f) for f in findings}
+    return {dedup_key(cid, ident) for cid in set(connector_ids) for ident in idents}
+
+
 def run_rules(store: ConnectorStore, findings: Sequence[EnrichedFinding],
               scan_coverage: set, *, http_post: HttpPost, secret_reader: SecretReader,
-              now_epoch: int, hub_base: str = "", workspace_id: str = None) -> RunResult:
+              now_epoch: int, hub_base: str = "", workspace_id: str = None,
+              smtp_send: Optional[SmtpSend] = None,
+              syslog_send: Optional[SyslogSend] = None) -> RunResult:
     """Impure orchestrator (called by the worker after results.put, or a manual
     /notify). Load enabled rules + connectors; match across findings; plan against
     the ledger snapshot; then per send-action: claim/bump → dispatch →
@@ -1861,7 +3187,9 @@ def run_rules(store: ConnectorStore, findings: Sequence[EnrichedFinding],
 
     involved = {a.connector_id for a in actions} | {c for c in connectors}
     snapshot = store.ledger_snapshot(list(involved))
-    present = {a.dedup_key for a in actions}
+    open_rows = store.open_rows(workspace_id=workspace_id)
+    present = present_dedup_keys(set(connectors) | {r.connector_id for r in open_rows},
+                                 findings)
 
     send_actions, upserts = plan(actions, snapshot, now_epoch=now_epoch, rules_by_id=rules_by_id)
     ups_by_key = {u.action.dedup_key: u for u in upserts}
@@ -1887,15 +3215,17 @@ def run_rules(store: ConnectorStore, findings: Sequence[EnrichedFinding],
             continue
         res = dispatch(c, a.finding, http_post=http_post, secret_reader=secret_reader,
                        now_epoch=now_epoch, event_id=a.event_id, template=a.template,
-                       fingerprint=a.fingerprint, hub_base=hub_base)
+                       fingerprint=a.fingerprint, hub_base=hub_base,
+                       smtp_send=smtp_send, syslog_send=syslog_send)
         results.append(res)
         if res.ok:
             store.mark_sent(nid, res, now_epoch); sent += 1
         else:
             store.mark_failed(nid, res, now_epoch); failed += 1
 
-    # 2. coverage-gated auto-resolve (scoped to the workspace's connectors)
-    open_rows = store.open_rows(workspace_id=workspace_id)
+    # 2. coverage-gated auto-resolve (scoped to the workspace's connectors). Rows the
+    #    sends above just claimed are open and their findings present, so reading the
+    #    open set before the sends loses nothing.
     res_actions, freed = resolve_stale(open_rows, present, scan_coverage, rules_by_id,
                                        now_epoch=now_epoch)
     for dk in freed:
@@ -1909,7 +3239,7 @@ def run_rules(store: ConnectorStore, findings: Sequence[EnrichedFinding],
         rf = _resolve_finding(a)
         res = dispatch(c, rf, http_post=http_post, secret_reader=secret_reader,
                        now_epoch=now_epoch, event_id=a.event_id, event_action="resolve",
-                       hub_base=hub_base)
+                       hub_base=hub_base, smtp_send=smtp_send, syslog_send=syslog_send)
         results.append(res)
         if res.ok:
             resolved += 1
@@ -2133,9 +3463,79 @@ def render_webhook_digest(connector: Connector, digest: dict, *, event_id: str,
     return json.dumps(envelope, separators=(",", ":"), sort_keys=True, ensure_ascii=False).encode("utf-8")
 
 
+def _digest_lines(digest: dict) -> List[str]:
+    """The plain-text digest body every ticketing and email destination shares."""
+    c = digest.get("counts") or {}
+    lines = [digest.get("headline", "OverWatch drift digest"), "",
+             f"New {c.get('new', 0)} · Resolved {c.get('resolved', 0)} · Reopened "
+             f"{c.get('reopened', 0)} · Mutated {c.get('mutated', 0)} · Still open "
+             f"{c.get('still_open', 0)}",
+             f"Posture {_digest_posture_str(digest)}"]
+    for title, key in (("NEWLY EXPOSED ON AN ATTACK PATH", "newly_on_path"),
+                       ("NEW", "newly_exposed"), ("RESOLVED", "resolved_wins"),
+                       ("REOPENED", "reopened")):
+        rows = digest.get(key) or []
+        if rows:
+            lines += ["", title] + [f"- {x.get('check_id', '')} ({x.get('severity', '')})"
+                                    for x in rows[:15]]
+    sla = digest.get("sla") or {}
+    if sla.get("open_over_sla") is not None:
+        lines += ["", f"Open past SLA: {sla['open_over_sla']}"]
+    if digest.get("mttr_days_mean") is not None:
+        lines.append(f"Mean time to remediate: {digest['mttr_days_mean']} days")
+    for d in (digest.get("compliance_delta") or [])[:10]:
+        lines.append(f"Compliance {d.get('framework')}: "
+                     f"{float(d.get('pass_rate_delta') or 0):+} pass rate"
+                     + (f", newly failing {', '.join(d.get('newly_failed_controls')[:8])}"
+                        if d.get("newly_failed_controls") else ""))
+    if digest.get("link"):
+        lines += ["", f"Open in OverWatch: {digest['link']}"]
+    return lines
+
+
+def _digest_severity(digest: dict) -> str:
+    d = digest.get("posture_delta") or 0
+    return "HIGH" if d < -10 else "MEDIUM" if d < 0 else "INFO"
+
+
+def _digest_siem_event(connector: Connector, digest: dict, *, event_id: str,
+                       now_epoch: int) -> str:
+    """One CEF / LEEF / JSON event for a digest, in the connector's syslog format."""
+    c = digest.get("counts") or {}
+    sev = _digest_severity(digest)
+    fmt = _syslog_format(connector)
+    if fmt == "json":
+        return render_webhook_digest(connector, digest, event_id=event_id,
+                                     now_epoch=now_epoch).decode("utf-8")
+    nums = [("newFindings", c.get("new", 0)), ("resolvedFindings", c.get("resolved", 0)),
+            ("reopenedFindings", c.get("reopened", 0)),
+            ("postureDelta", digest.get("posture_delta") if digest.get("posture_delta")
+             is not None else "")]
+    if fmt == "leef":
+        attrs = [("devTime", str(int(now_epoch) * 1000)), ("sev", str(_SIEM_SEV10[sev])),
+                 ("cat", "drift-digest"), ("externalId", event_id),
+                 ("accountId", digest.get("account", ""))] + [(k, str(v)) for k, v in nums]
+        attrs.append(("msg", digest.get("headline", "")[:_SIEM_TEXT_CAP]))
+        return ("LEEF:2.0|OverWatch|CNAPP|%s|DRIFT-DIGEST|x09|" % _EVENT_VERSION
+                + "\t".join(f"{k}={_leef_value(v)}" for k, v in attrs if v != ""))
+    ext = [("rt", str(int(now_epoch) * 1000)), ("externalId", event_id), ("cat", "drift-digest"),
+           ("cs1Label", "accountId"), ("cs1", digest.get("account", "")),
+           ("cn1Label", "newFindings"), ("cn1", c.get("new", 0)),
+           ("cn2Label", "resolvedFindings"), ("cn2", c.get("resolved", 0)),
+           ("cn3Label", "reopenedFindings"), ("cn3", c.get("reopened", 0)),
+           ("msg", digest.get("headline", "")[:_SIEM_TEXT_CAP])]
+    if digest.get("posture_delta") is not None:
+        ext += [("cfp1Label", "postureDelta"), ("cfp1", digest["posture_delta"])]
+    head = "|".join(_cef_header(x) for x in ("CEF:0", "OverWatch", "CNAPP", _EVENT_VERSION,
+                                            "DRIFT-DIGEST", digest.get("headline", "")[:512],
+                                            _SIEM_SEV10[sev]))
+    return head + "|" + " ".join(f"{k}={_cef_value(v)}" for k, v in ext if v != "")
+
+
 def render_digest(connector: Connector, digest: dict, *, event_id: str = "", now_epoch: int = 0,
                   hub_base: str = "") -> Union[dict, bytes]:
-    t = connector.type
+    t, cfg = connector.type, (connector.config or {})
+    headline = digest.get("headline", "OverWatch drift digest")
     if t == "slack":
         return render_slack_digest(connector, digest, hub_base=hub_base)
     if t == "jira":
@@ -2146,28 +3546,110 @@ def render_digest(connector: Connector, digest: dict, *, event_id: str = "", now
         return render_splunk_digest(connector, digest)
     if t == "webhook":
         return render_webhook_digest(connector, digest, event_id=event_id, now_epoch=now_epoch)
+    if t == "sdp":
+        # Was missing: a ServiceDesk Plus connector that opted into digests raised here
+        # on every scan and logged a failed delivery each time.
+        req: Dict[str, object] = {"subject": _one_line(headline)[:250],
+                                  "description": "\n".join(_digest_lines(digest)),
+                                  "priority": {"name": cfg.get("priority") or "Low"}}
+        for fld, key in (("group", "group"), ("category", "category"),
+                         ("requester", "requester"), ("technician", "technician")):
+            if cfg.get(key):
+                req[fld] = {"name": cfg[key]}
+        return {"request": req}
+    if t == "servicenow":
+        body: Dict[str, object] = {
+            "short_description": _one_line(headline)[:160],
+            "description": "\n".join(_digest_lines(digest))[:_SN_DESCRIPTION_CAP],
+            "impact": "3", "urgency": "3", "correlation_display": "OverWatch",
+            "correlation_id": f"overwatch:digest:{digest.get('account')}:"
+                              f"{digest.get('window_id')}"[:100]}
+        for key in ("assignment_group", "caller_id", "category", "subcategory"):
+            if cfg.get(key):
+                body[key] = str(cfg[key])
+        return body
+    if t == "freshservice":
+        body = {"subject": _one_line(headline)[:255],
+                "description": "<pre>" + html.escape("\n".join(_digest_lines(digest))) + "</pre>",
+                "email": cfg.get("requester_email", ""), "priority": 1,
+                "status": _FS_STATUS_OPEN, "tags": ["overwatch", "drift-digest"]}
+        if cfg.get("group_id") is not None:
+            body["group_id"] = int(cfg["group_id"])
+        return body
+    if t == "connectwise":
+        return {"summary": _one_line(headline)[:100],
+                "initialDescription": "\n".join(_digest_lines(digest)),
+                "board": {"name": cfg.get("board", "")},
+                "company": {"identifier": cfg.get("company_identifier", "")}}
+    if t == "github":
+        return {"title": _one_line(headline)[:256],
+                "body": _md_fence("\n".join(_digest_lines(digest))),
+                "labels": ["overwatch", "drift-digest"]}
+    if t == "teams":
+        c = digest.get("counts") or {}
+        facts = [{"title": k, "value": str(v)} for k, v in (
+            ("New", c.get("new", 0)), ("Resolved", c.get("resolved", 0)),
+            ("Reopened", c.get("reopened", 0)), ("Posture", _digest_posture_str(digest)))]
+        blocks: List[dict] = [{"type": "TextBlock", "size": "Medium", "weight": "Bolder",
+                               "wrap": True, "text": _one_line(headline)[:300]},
+                              {"type": "FactSet", "facts": facts}]
+        onpath = digest.get("newly_on_path") or []
+        if onpath:
+            blocks.append({"type": "TextBlock", "wrap": True, "text": "Newly exposed on an "
+                           "attack path: " + ", ".join(x.get("check_id", "") for x in onpath[:8])})
+        actions = ([{"type": "Action.OpenUrl", "title": "View in OverWatch",
+                     "url": digest["link"]}] if digest.get("link") else [])
+        return _teams_message(blocks, actions)
+    if t == "email":
+        return _build_email(cfg, subject=f"[OverWatch] {headline}", lines=_digest_lines(digest),
+                            event_id=event_id, now_epoch=now_epoch,
+                            headers={"X-OverWatch-Account": str(digest.get("account", "")),
+                                     "X-OverWatch-Digest": str(digest.get("window_id", ""))})
+    if t in _SYSLOG_TYPES:
+        return syslog_frame(connector, _digest_siem_event(connector, digest, event_id=event_id,
+                                                          now_epoch=now_epoch),
+                            severity=_digest_severity(digest), now_epoch=now_epoch,
+                            msgid="digest")
+    if t == "sentinel":
+        rec = _sentinel_record(now_epoch=now_epoch, event_type="overwatch.drift_digest",
+                               event_id=event_id, account=str(digest.get("account", "")),
+                               Title=headline, Severity=_digest_severity(digest),
+                               Link=digest.get("link", ""), Details=digest)
+        return json.dumps([rec], separators=(",", ":"), sort_keys=True,
+                          ensure_ascii=False).encode("utf-8")
+    if t == "sumologic":
+        return render_webhook_digest(connector, digest, event_id=event_id, now_epoch=now_epoch)
+    if t == "elastic":
+        return {"@timestamp": _iso(now_epoch), "message": headline,
+                "event": {"kind": "state", "category": ["configuration"], "type": ["info"],
+                          "action": "digest", "id": event_id or "ow_dig",
+                          "dataset": "overwatch.drift_digest"},
+                "cloud": {"account": {"id": digest.get("account", "")}},
+                "observer": {"vendor": "OverWatch", "product": "CNAPP"},
+                "overwatch": digest}
     raise ValueError(f"unknown connector type {t!r}")
 
 
 def dispatch_digest(connector: Connector, digest: dict, *, http_post: HttpPost,
                     secret_reader: SecretReader, now_epoch: int, event_id: str = "",
-                    hub_base: str = "") -> DispatchResult:
+                    hub_base: str = "", smtp_send: Optional[SmtpSend] = None,
+                    syslog_send: Optional[SyslogSend] = None) -> DispatchResult:
     """Impure boundary — reuses request_for / interpret_response / _resolve_secret /
     _scrub unchanged (they are per-type + payload-shape-agnostic), so the SSRF guard,
     byte-stable webhook signing, and secret-scrubbing all carry over."""
     if not connector.enabled:
         return DispatchResult(False, 0, error="connector disabled", detail="skipped")
-    secret = None
+    secret = token = None
     try:
         payload = render_digest(connector, digest, event_id=event_id, now_epoch=now_epoch, hub_base=hub_base)
         secret = _resolve_secret(connector, secret_reader)
-        req = request_for(connector, payload, secret, event_id=event_id, now_epoch=now_epoch)
-        resp = http_post(req.url, headers=req.headers, json_body=req.json_body,
-                         data=req.raw_body, timeout=req.timeout)
-        res = interpret_response(connector, resp)
-        return replace(res, error=_scrub(res.error, secret), detail=_scrub(res.detail, secret) or "")
+        res, token = _send(connector, payload, secret, http_post=http_post,
+                           smtp_send=smtp_send, syslog_send=syslog_send,
+                           event_id=event_id, now_epoch=now_epoch)
+        return replace(res, error=_scrub(res.error, secret, token),
+                       detail=_scrub(res.detail, secret, token) or "")
     except Exception as e:                              # noqa: BLE001
-        return DispatchResult(False, 0, error=_scrub(f"{type(e).__name__}: {e}", secret),
+        return DispatchResult(False, 0, error=_scrub(f"{type(e).__name__}: {e}", secret, token),
                               detail="digest dispatch error")
 
 
@@ -2181,7 +3663,8 @@ def _digest_opt_in(c: Connector, account: str) -> bool:
 
 def run_digest(store: ConnectorStore, digest: dict, *, http_post: HttpPost,
                secret_reader: SecretReader, now_epoch: int, hub_base: str = "",
-               workspace_id: str = None) -> RunResult:
+               workspace_id: str = None, smtp_send: Optional[SmtpSend] = None,
+               syslog_send: Optional[SyslogSend] = None) -> RunResult:
     """Impure orchestrator (sibling to run_rules). For each enabled connector that
     opts into digests (config.digest.enabled): apply the material/min_new gates, then
     claim-then-send exactly once per (connector, account, window). ``workspace_id`` scopes
@@ -2202,10 +3685,209 @@ def run_digest(store: ConnectorStore, digest: dict, *, http_post: HttpPost,
             continue                                    # window already sent → idempotent skip
         eid = "ow_dig_" + hashlib.sha1(dk.encode()).hexdigest()[:16]
         res = dispatch_digest(c, digest, http_post=http_post, secret_reader=secret_reader,
-                              now_epoch=now_epoch, event_id=eid, hub_base=hub_base)
+                              now_epoch=now_epoch, event_id=eid, hub_base=hub_base,
+                              smtp_send=smtp_send, syslog_send=syslog_send)
         results.append(res)
         if res.ok:
             store.mark_digest_sent(nid, res, now_epoch); digested += 1
         else:
             store.mark_digest_failed(nid, res, now_epoch); failed += 1
     return RunResult(digested=digested, failed=failed, results=results)
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+#  Ticket status read-back (AccuKnox parity P0.1) — "bidirectional" done honestly
+#
+#  OverWatch READS the state of the tickets it filed, on the connector egress it
+#  already has. What it does with the answer is deliberately small: it records it
+#  (ticket_status) so the console can show a ticket next to its finding and flag a
+#  disagreement. It never resolves a finding, never frees the ledger row and never
+#  writes to the lifecycle store: a ticket closed as "won't fix" or closed by a bulk
+#  clean-up says nothing about whether the misconfiguration is still there, and only
+#  a rescan can say that (review R-04).
+# ═══════════════════════════════════════════════════════════════════════════════
+TICKET_STATES = ("open", "in_progress", "resolved", "closed", "unknown")
+
+
+@dataclass(frozen=True)
+class TicketStatus:
+    state: str                         # one of TICKET_STATES
+    raw: str = ""                      # the tracker's own status label, for display
+    error: Optional[str] = None        # set when the read itself failed
+
+
+def status_request(connector: Connector, external_ref: str,
+                   secret: Optional[str]) -> HttpRequest:
+    """PURE. The read-only GET for one ticket's status."""
+    t, cfg = connector.type, (connector.config or {})
+    ref = urllib.parse.quote(str(external_ref), safe="")
+    if t == "jira":
+        site = cfg.get("site", "").rstrip("/")
+        return HttpRequest("GET", f"{site}/rest/api/3/issue/{ref}?fields=status,resolution",
+                           {"Accept": "application/json",
+                            "Authorization": _basic(cfg.get("email", ""), secret or "")})
+    if t == "sdp":
+        headers = {"Accept": "application/vnd.manageengine.sdp.v3+json"}
+        if (cfg.get("deployment") or "onprem") == "cloud":
+            headers["Authorization"] = f"Zoho-oauthtoken {secret or ''}"
+        else:
+            headers["authtoken"] = secret or ""
+        return HttpRequest("GET", f"{_sdp_url(cfg)}/{ref}", headers)
+    if t == "servicenow":
+        url = (f"{(cfg.get('instance_url') or '').rstrip('/')}/api/now/table/{_sn_table(cfg)}/"
+               f"{ref}?sysparm_fields=state,number&sysparm_display_value=all")
+        return HttpRequest("GET", url, {"Accept": "application/json",
+                                        "Authorization": _sn_auth(cfg, secret)})
+    if t == "freshservice":
+        return HttpRequest("GET", f"{(cfg.get('base_url') or '').rstrip('/')}/api/v2/tickets/{ref}",
+                           {"Accept": "application/json",
+                            "Authorization": _basic(secret or "", "X")})
+    if t == "connectwise":
+        return HttpRequest("GET", f"{_cw_base(cfg)}/service/tickets/{ref}",
+                           _cw_headers(cfg, secret))
+    if t == "github":
+        return HttpRequest("GET", f"{_gh_api(cfg)}/repos/{cfg.get('repo', '')}/issues/{ref}",
+                           _gh_headers(secret))
+    raise ValueError(f"{t!r} connectors do not file tickets; there is no status to read")
+
+
+#: ServiceNow incident.state values (the out-of-box choice list).
+_SN_INCIDENT_STATE = {"1": "open", "2": "in_progress", "3": "in_progress",
+                      "6": "resolved", "7": "closed", "8": "closed"}
+#: Display labels, for tables whose numeric states differ (Security Incident Response,
+#: custom tables). A label not listed is "unknown" with the label kept, never a guess.
+_LABEL_STATE = {
+    "new": "open", "open": "open", "draft": "open",
+    "in progress": "in_progress", "work in progress": "in_progress", "on hold": "in_progress",
+    "onhold": "in_progress", "pending": "in_progress", "analysis": "in_progress",
+    "contain": "in_progress", "eradicate": "in_progress", "recover": "in_progress",
+    "review": "in_progress", "assigned": "in_progress",
+    "resolved": "resolved", "completed": "resolved",
+    "closed": "closed", "canceled": "closed", "cancelled": "closed",
+    "closed complete": "closed", "closed incomplete": "closed", "closed skipped": "closed",
+}
+_FS_STATUS = {2: "open", 3: "in_progress", 4: "resolved", 5: "closed"}
+
+
+def interpret_status(connector: Connector, resp: HttpResp) -> TicketStatus:
+    """PURE. Map the tracker's answer onto TICKET_STATES. A status the map does not know
+    is ``unknown`` with the raw label kept: inventing "open" or "closed" for a workflow
+    state OverWatch has never seen would be the guess this module refuses elsewhere."""
+    t = connector.type
+    sc = resp.status_code
+    if sc == 404:
+        return TicketStatus("unknown", "", error="ticket not found (deleted, moved, or no "
+                                                 "longer visible to the connector's account)")
+    if sc != 200:
+        return TicketStatus("unknown", "", error=(resp.text or "").strip()[:200] or f"HTTP {sc}")
+    j = _try_json(resp.text) or {}
+    if t == "jira":
+        fields = j.get("fields") or {}
+        st = fields.get("status") or {}
+        cat = ((st.get("statusCategory") or {}).get("key") or "").lower()
+        raw = str(st.get("name") or "")
+        if cat == "new":
+            return TicketStatus("open", raw)
+        if cat == "indeterminate":
+            return TicketStatus("in_progress", raw)
+        if cat == "done":
+            return TicketStatus("resolved" if fields.get("resolution") else "closed", raw)
+        return TicketStatus("unknown", raw)
+    if t == "sdp":
+        rs = j.get("response_status") or {}
+        if isinstance(rs, list):
+            rs = rs[0] if rs else {}
+        if rs.get("status_code") not in (None, _SDP_OK):
+            return TicketStatus("unknown", "", error=f"SDP {rs.get('status_code')}")
+        raw = str(((j.get("request") or {}).get("status") or {}).get("name") or "")
+        return TicketStatus(_LABEL_STATE.get(raw.strip().lower(), "unknown"), raw)
+    if t == "servicenow":
+        r = j.get("result") if isinstance(j.get("result"), dict) else {}
+        st = r.get("state")
+        value = str((st.get("value") if isinstance(st, dict) else st) or "")
+        label = str(st.get("display_value") if isinstance(st, dict) else "") or value
+        if _sn_table(connector.config or {}) == "incident" and value in _SN_INCIDENT_STATE:
+            return TicketStatus(_SN_INCIDENT_STATE[value], label)
+        return TicketStatus(_LABEL_STATE.get(label.strip().lower(), "unknown"), label)
+    if t == "freshservice":
+        tk = j.get("ticket") if isinstance(j.get("ticket"), dict) else {}
+        code = tk.get("status")
+        return TicketStatus(_FS_STATUS.get(code, "unknown"), str(code if code is not None else ""))
+    if t == "connectwise":
+        raw = str((j.get("status") or {}).get("name") or "")
+        if j.get("closedFlag") is True:
+            return TicketStatus("closed", raw)
+        low = raw.lower().lstrip(">").strip()
+        if _LABEL_STATE.get(low) in ("open", "in_progress"):
+            return TicketStatus(_LABEL_STATE[low], raw)
+        # Not closed (ConnectWise says so explicitly) and in a board status OverWatch
+        # does not recognise: open is the one claim the data supports.
+        return TicketStatus("open", raw)
+    if t == "github":
+        state = str(j.get("state") or "")
+        reason = str(j.get("state_reason") or "")
+        if state == "open":
+            return TicketStatus("open", "open")
+        if state == "closed":
+            return TicketStatus("resolved" if reason == "completed" else "closed",
+                                f"closed ({reason})" if reason else "closed")
+        return TicketStatus("unknown", state)
+    return TicketStatus("unknown", "", error=f"{t!r} has no ticket status")
+
+
+def sync_ticket_status(store: ConnectorStore, *, http_post: HttpPost,
+                       secret_reader: SecretReader, now_epoch: int,
+                       workspace_id: str = None, limit: int = 200) -> dict:
+    """Impure orchestrator. For each ENABLED ticketing connector that opted in with
+    ``config.status_sync``, read back up to ``limit`` tickets in total (least recently
+    synced first) and record what the tracker says. Read-only toward the tracker; it
+    writes ticket_status and nothing else. Returns counts per outcome."""
+    out = {"connectors": 0, "synced": 0, "errors": 0}
+    budget = max(0, int(limit))
+    for c in store.list_connectors(workspace_id=workspace_id):
+        if budget <= 0:
+            break
+        if not c.enabled or c.type not in _TICKETING or not (c.config or {}).get("status_sync"):
+            continue
+        out["connectors"] += 1
+        rows = store.tickets_to_sync(c.connector_id, limit=budget)
+        budget -= len(rows)
+        secret = None
+        try:
+            secret = _resolve_secret(c, secret_reader)
+        except Exception as e:                          # noqa: BLE001
+            for row in rows:
+                out["errors"] += 1
+                store.record_ticket_status(row, TicketStatus(
+                    "unknown", error=f"secret unavailable: {type(e).__name__}"), now_epoch)
+            continue
+        for row in rows:
+            try:
+                req = status_request(c, row["external_ref"], secret)
+                resp = http_post(req.url, method="GET", headers=req.headers, json_body=None,
+                                 data=None, timeout=req.timeout)
+                st = interpret_status(c, resp)
+            except Exception as e:                      # noqa: BLE001
+                st = TicketStatus("unknown", error=f"{type(e).__name__}: {e}")
+            if st.error:
+                st = replace(st, error=_scrub(st.error, secret))
+                out["errors"] += 1
+            else:
+                out["synced"] += 1
+            store.record_ticket_status(row, st, now_epoch)
+    return out
+
+
+def ticket_discrepancy(ticket_state: str, finding_present: bool) -> Optional[str]:
+    """PURE. The disagreement worth showing, or None.
+
+    * ``ticket_closed_finding_open`` -- the tracker says done, the latest scan still sees
+      the finding. The common, useful case: closed as won't-fix, closed by a bulk
+      clean-up, or fixed in one place and not another.
+    * ``finding_resolved_ticket_open`` -- a rescan no longer sees it and the ticket is
+      still open: somebody can close it."""
+    if ticket_state in ("resolved", "closed") and finding_present:
+        return "ticket_closed_finding_open"
+    if ticket_state in ("open", "in_progress") and not finding_present:
+        return "finding_resolved_ticket_open"
+    return None

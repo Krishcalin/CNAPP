@@ -641,7 +641,33 @@ export interface ValidationResult {
 }
 
 // ── connector framework (Settings) — masked shapes; a secret is NEVER returned ──
-export type ConnectorType = 'jira' | 'slack' | 'pagerduty' | 'splunk' | 'webhook' | 'sdp'
+// Mirrors store/aws_state.CONNECTOR_TYPES (tests/test_console_connector_types.py holds them equal).
+export type ConnectorType =
+  | 'jira' | 'slack' | 'pagerduty' | 'splunk' | 'webhook' | 'sdp'
+  | 'servicenow' | 'freshservice' | 'connectwise' | 'github' | 'teams' | 'email'
+  | 'syslog' | 'qradar' | 'sentinel' | 'sumologic' | 'elastic'
+
+// ── ticket status read-back (GET /accounts/{id}/tickets) — annotates, never resolves ──
+export type TicketState = 'open' | 'in_progress' | 'resolved' | 'closed' | 'unknown'
+export interface TicketRow {
+  connector_id: string
+  connector_name: string
+  connector_type: ConnectorType
+  check_id: string | null
+  external_ref: string
+  state: TicketState
+  raw_status: string | null
+  synced_at: number
+  error: string | null
+  finding_present: boolean
+  discrepancy: 'ticket_closed_finding_open' | 'finding_resolved_ticket_open' | null
+}
+export interface AccountTickets {
+  account: string
+  scanned: boolean
+  tickets: TicketRow[]
+  discrepancies: number
+}
 
 // The masked connector (cnapp_connectors.ConnectorStore._mask_connector): the API
 // exposes `secret_configured` (bool), never the secret ref or value.

@@ -6,6 +6,57 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added — AccuKnox parity P0.1 / P0.2: ticketing, chat, email and SIEM connectors
+
+Eleven more destinations on the existing render → request → interpret seams
+(`hub/cnapp_connectors.py`), schema **v34**, from `docs/ACCUKNOX_PARITY_PLAN.md`.
+
+- **Ticketing** — ServiceNow (Table API; impact/urgency from severity, `correlation_id`
+  carries the finding identity; a 200 without a `sys_id` is a failure, because an
+  instance behind SSO answers 200 with its login page), Freshservice (v2; the HTML
+  description escapes every resource name), ConnectWise Manage (REST 3.0 with the
+  mandatory `clientId` header) and GitHub Issues (customer data inside code fences, so a
+  bucket named `@team` pings nobody; Enterprise via `api_url`). Their connection tests are
+  read-only GETs: a credential test never files a ticket.
+- **Chat and email** — Microsoft Teams through a Workflows webhook (Adaptive Card; the
+  retired Office 365 connector reported failures inside a 200, so only 202, an empty 200
+  or `1` is success) and email over SMTP (implicit TLS or a STARTTLS the server must
+  advertise; plaintext refused; deterministic message so a retry sends the same bytes).
+- **SIEM** — syslog over TLS (RFC 5424 + RFC 5425 octet counting in BYTES; CEF, LEEF 2.0
+  or JSON), IBM QRadar (LEEF), Microsoft Sentinel (Logs Ingestion API; the Entra authority
+  comes from `engine/cnapp_endpoints` per sovereign cloud, the token is cached and both the
+  client secret and the token are scrubbed from errors; `deploy/sentinel/overwatch-dcr.json`
+  declares exactly the columns sent, held together by a test because Azure drops an
+  undeclared column without an error), Sumo Logic (HTTP source) and Elastic (ECS document,
+  one id per delivery state: a retry is idempotent, an escalation or resolve is a new
+  document; `op_type=create` for data streams).
+- **Jira custom-field mapping** (`field_map`: a template, a per-severity choice or a
+  literal), also for ServiceNow fields and Freshservice `custom_fields`.
+- **Ticket status read-back** (`config.status_sync`, hourly in the worker, `POST
+  /tickets/sync`, `GET /accounts/{id}/tickets`, a console Tickets tab) for the six
+  ticketing types. It **annotates** a finding — "ticket closed, finding still present" —
+  and never resolves one: resolution stays coverage-gated, verified by a rescan.
+- **Configuration is validated when it is saved** (`validate_config`), before the secret
+  is written, so a connector that cannot work is a 400 rather than a failed delivery. The
+  six original types keep their old latitude.
+- **One connector-type list** (`store.aws_state.CONNECTOR_TYPES`) now generates both CHECK
+  constraints, the migration probe, the API pattern and the engine's list; the console's
+  union is held to it by `tests/test_console_connector_types.py`. The sqlite probe used to
+  look for `'sdp'` alone and would have refused every later type on a database that
+  already had ServiceDesk Plus.
+
+### Fixed — connector resolution (AccuKnox parity P0.10)
+
+- **False resolve.** `resolve_stale` treated a finding that was still present but no
+  longer ROUTED (rule disabled or deleted, connector switched off, severity under the
+  floor, FAIL → WARN) as fixed: the ticket was resolved, a resolve notification could go
+  out, and the next match filed a second "reopened" ticket. Presence is now read from the
+  scan (`present_dedup_keys`), not from routing.
+- **False open.** The hub's synthetic checks (`VULN-ING*`, `THREAT-ING*`, `MAL-0x`,
+  `EDR-02`) counted as covered only while present, so once the last reachable CVE was
+  patched their tickets could never resolve. They are covered whenever their plane was read.
+- **ServiceDesk Plus digests** raised on every scan (`render_digest` had no SDP branch).
+
 ### Added — GCP reads beyond Cloud Asset Inventory (Phase 2, slice 6)
 
 Three facts the checks need are not set anywhere a listing shows. Each is now one

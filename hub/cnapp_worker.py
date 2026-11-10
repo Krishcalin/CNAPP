@@ -747,6 +747,27 @@ def scheduler_tick(svc, *, spec: ScanSpec = None, limit: int = 100,
             "refusals": ledger.settled}
 
 
+def sync_tickets(svc, *, log=None) -> Optional[dict]:
+    """Hourly read-back of ticket state from the operators' trackers (AccuKnox parity
+    P0.1). Only connectors that opted in (``config.status_sync``) are read, so a hub with
+    none does nothing at all. Fail-open like metering: a tracker outage must never stop
+    scanning. The result annotates findings and never resolves one."""
+    if getattr(svc, "connectors", None) is None:
+        return None
+    try:
+        out = svc.sync_ticket_status()
+    except (KeyboardInterrupt, SystemExit):
+        raise
+    except Exception as e:                                # noqa: BLE001
+        if log:
+            log("ticket status sync FAILED: %s: %s" % (type(e).__name__, e))
+        return {"error": "%s: %s" % (type(e).__name__, e)}
+    if log and out.get("connectors"):
+        log("ticket status: %d synced, %d errors across %d connector(s)"
+            % (out.get("synced", 0), out.get("errors", 0), out.get("connectors", 0)))
+    return out
+
+
 def meter_marketplace_usage(svc, *, now_epoch: Optional[int] = None,
                             log=None) -> Optional[dict]:
     """Emit one hourly AWS Marketplace ``MeterUsage`` record, if this deployment is a
@@ -836,6 +857,7 @@ def run_forever(svc, *, spec: ScanSpec = None, interval: int = 300,
     totals = {"ticks": 0, "enqueued": 0, "ran": 0, "errors": 0, "metered": 0}
     n = 0
     metered_hour = None
+    synced_hour = None
     while ticks is None or n < ticks:
         n += 1
         try:
@@ -869,6 +891,11 @@ def run_forever(svc, *, spec: ScanSpec = None, interval: int = 300,
                         % (emitted.get("dimension"), emitted.get("quantity"),
                            " (duplicate hour, no-op)" if emitted.get("duplicate")
                            else ""))
+        # Ticket status read-back, also hourly: trackers rate-limit, and a ticket's state
+        # does not need minute-level freshness to annotate a finding.
+        if _hour_of(now) != synced_hour:
+            sync_tickets(svc, log=log)
+            synced_hour = _hour_of(now)
         totals["ticks"] = n
         if ticks is None or n < ticks:
             sleep(interval)
