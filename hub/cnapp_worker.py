@@ -358,8 +358,22 @@ def run_scope_job(svc, job: dict) -> dict:
         raise
     except Exception as e:                            # noqa: BLE001
         return fail(f"could not open a session: {type(e).__name__}: {e}", health=health_of(e))
+    # A non-AWS plugin matches its OS inventory against the hub's vulnerability bundle
+    # itself (GCP, engine/gcp_osvuln), so the bundle rides on the request: this queue is
+    # the only path a scope scan takes, and without it the own match never runs. A bundle
+    # the hub cannot load is the hub's fault, not the connection's: the scan runs without
+    # it, and the CVE checks say "not established" rather than the job failing.
+    bundle = None
+    if callable(getattr(svc, "_vuln_bundle", None)):
+        try:
+            bundle = svc._vuln_bundle()
+        except (KeyboardInterrupt, SystemExit):
+            raise
+        except Exception:                             # noqa: BLE001
+            bundle = None
     try:
-        sc = plugin.scan(session, cnapp_provider.ScanRequest(scope_uid=scope_uid))
+        sc = plugin.scan(session, cnapp_provider.ScanRequest(scope_uid=scope_uid,
+                                                             vuln_bundle=bundle))
         payload = serialize_scanner(sc)
         svc.results.put(scope_uid, payload)
         _request_estate(svc, scope_uid)

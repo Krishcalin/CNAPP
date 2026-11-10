@@ -27,6 +27,8 @@ SANDBOX = "222222222222"
 SANDBOX_ID = "acme-sandbox"
 SANDBOX_DEFAULT_SA = f"{SANDBOX}-compute@developer.gserviceaccount.com"
 SANDBOX_ADMIN_SA = f"deploy-admin@{SANDBOX_ID}.iam.gserviceaccount.com"
+#: its unique id: Cloud Asset Inventory names a ServiceAccountKey by THIS, never the email (R-11)
+SANDBOX_ADMIN_UID = "104857600000000000001"
 SANDBOX_DISABLED_SA = f"old-batch@{SANDBOX_ID}.iam.gserviceaccount.com"
 SANDBOX_ORPHAN_SA = f"orphan@{SANDBOX_ID}.iam.gserviceaccount.com"
 CROSS_PROJECT_SA = "deploy@acme-prod.iam.gserviceaccount.com"
@@ -160,14 +162,15 @@ def _exposed() -> Dict[str, List[dict]]:
         "projects": [F.project(SANDBOX, SANDBOX_ID)],
         "resource_manager_iam": [sandbox_iam],
         "service_accounts": [
-            F.in_project(F.service_account(SANDBOX_ADMIN_SA), SANDBOX),
+            F.in_project(F.service_account(SANDBOX_ADMIN_SA, unique_id=SANDBOX_ADMIN_UID), SANDBOX),
             F.in_project(F.service_account(SANDBOX_DISABLED_SA, disabled=True), SANDBOX),
             F.in_project(F.service_account(SANDBOX_ORPHAN_SA), SANDBOX),
             F.in_project(F.service_account(SANDBOX_DEFAULT_SA), SANDBOX),
         ],
+        # Named as Cloud Asset Inventory names them: by the account's unique id (R-11).
         "service_account_keys": [
-            F.in_project(F.sa_key(SANDBOX_ADMIN_SA, "k1"), SANDBOX),
-            F.in_project(F.sa_key(SANDBOX_ADMIN_SA, "k2"), SANDBOX),
+            F.in_project(F.sa_key(SANDBOX_ADMIN_SA, "k1", unique_id=SANDBOX_ADMIN_UID), SANDBOX),
+            F.in_project(F.sa_key(SANDBOX_ADMIN_SA, "k2", unique_id=SANDBOX_ADMIN_UID), SANDBOX),
         ],
         "service_account_iam": [F.service_account_iam("legacy@acme-prod.iam.gserviceaccount.com",
                                                       ("roles/editor", "group:legacy-ops@acme.com"))],

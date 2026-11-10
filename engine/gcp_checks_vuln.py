@@ -127,6 +127,9 @@ def _cves(ms, limit: int = 5) -> str:
 
 _NOT_COVERED = ("OS vulnerabilities NOT evaluated: no VM Manager OS inventory and no "
                 "vulnerability report (OS Config agent absent or VM Manager off)")
+_NO_CVE_SOURCE = ("installed-package CVEs not established: VM Manager reports an OS inventory "
+                  "but no vulnerability report, and the own OSV match did not run (no OSV "
+                  "records in the hub's vulnerability bundle, or an OS it cannot match)")
 
 
 def _kev(project: str, inv, snap: Snapshot) -> List[Tuple[str, str, str]]:
@@ -135,15 +138,20 @@ def _kev(project: str, inv, snap: Snapshot) -> List[Tuple[str, str, str]]:
         if not a.covered:
             out.append(("WARN", a.instance_id, _NOT_COVERED))
             continue
+        if not a.cves_established:
+            out.append(("WARN", a.instance_id, _NO_CVE_SOURCE))
+            continue
         kev = a.kev()
         if kev:
             out.append(("FAIL", a.instance_id,
                         f"{len(kev)} known-exploited CVE(s) installed: {_cves(kev)} "
                         f"[{'; '.join(sorted({s for m in kev for s in a.sources.get(m.cve, ())}))}]"))
-        elif a.matches and _FEED["value"] is None:
+        elif a.matches and (_FEED["value"] is None or not _FEED["value"].kev):
+            why = ("no vulnerability bundle configured on the hub" if _FEED["value"] is None
+                   else "the hub's vulnerability bundle carries no KEV catalogue")
             out.append(("WARN", a.instance_id,
                         f"{len(a.matches)} CVE(s) installed; exploited-in-the-wild status not "
-                        f"established (no vulnerability bundle configured on the hub)"))
+                        f"established ({why})"))
         else:
             out.append(("PASS", a.instance_id,
                         f"no known-exploited CVE among {len(a.matches)} installed-package CVE(s)"))
@@ -155,6 +163,9 @@ def _fixable(project: str, inv, snap: Snapshot) -> List[Tuple[str, str, str]]:
     for a in _assessments(project, inv):
         if not a.covered:
             out.append(("WARN", a.instance_id, _NOT_COVERED))
+            continue
+        if not a.cves_established:
+            out.append(("WARN", a.instance_id, _NO_CVE_SOURCE))
             continue
         fix = a.fixable_high()
         if fix:

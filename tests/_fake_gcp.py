@@ -118,25 +118,31 @@ def full_audit() -> list:
         {"logType": "ADMIN_READ"}, {"logType": "DATA_READ"}, {"logType": "DATA_WRITE"}]}]
 
 
-def service_account(email: str, *, disabled: bool = False) -> dict:
+def service_account(email: str, *, disabled: bool = False, unique_id: str = "") -> dict:
     sid = email.split("@")[0]
     return asset("iam.googleapis.com/ServiceAccount",
                  f"//iam.googleapis.com/projects/{PROJECT_ID}/serviceAccounts/{email}",
-                 {"email": email, "uniqueId": f"1{abs(hash(sid)) % 10**15}", "disabled": disabled,
+                 {"email": email, "uniqueId": unique_id or f"1{abs(hash(sid)) % 10**15}", "disabled": disabled,
                   "projectId": PROJECT_ID}, location="global")
 
 
-def service_account_iam(email: str, *bindings) -> dict:
+def service_account_iam(email: str, *bindings, unique_id: str = "") -> dict:
+    """An account's IAM policy. ``unique_id`` names the record by the account's unique id,
+    the other name form Cloud Asset Inventory documents for the asset (review finding R-11)."""
     return asset("iam.googleapis.com/ServiceAccount",
-                 f"//iam.googleapis.com/projects/{PROJECT_ID}/serviceAccounts/{email}",
+                 f"//iam.googleapis.com/projects/{PROJECT_ID}/serviceAccounts/{unique_id or email}",
                  iam=iam_policy(*bindings))
 
 
 def sa_key(email: str, key_id: str, *, user_managed: bool = True,
-           valid_after: str = "2025-12-01T00:00:00Z", disabled: bool = False) -> dict:
+           valid_after: str = "2025-12-01T00:00:00Z", disabled: bool = False, unique_id: str = "") -> dict:
+    """A key. ``unique_id`` names the account by its unique id, the form Cloud Asset
+    Inventory actually uses for a ServiceAccountKey asset (review finding R-11): the key
+    then joins its account only through the account listing's ``uniqueId``."""
+    acct = unique_id or email
     return asset("iam.googleapis.com/ServiceAccountKey",
-                 f"//iam.googleapis.com/projects/{PROJECT_ID}/serviceAccounts/{email}/keys/{key_id}",
-                 {"name": f"projects/{PROJECT_ID}/serviceAccounts/{email}/keys/{key_id}",
+                 f"//iam.googleapis.com/projects/{PROJECT_ID}/serviceAccounts/{acct}/keys/{key_id}",
+                 {"name": f"projects/{PROJECT_ID}/serviceAccounts/{acct}/keys/{key_id}",
                   "keyType": "USER_MANAGED" if user_managed else "SYSTEM_MANAGED",
                   "validAfterTime": valid_after, "validBeforeTime": "9999-12-31T23:59:59Z",
                   "keyAlgorithm": "KEY_ALG_RSA_2048", "disabled": disabled}, location="global")

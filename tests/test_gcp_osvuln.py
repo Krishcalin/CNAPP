@@ -324,3 +324,108 @@ def test_the_worker_attaches_the_hub_bundle_for_a_gcp_scope_and_not_for_aws():
     assert gcp and gcp[-1].vuln_bundle is X.BUNDLE
     assert aws and all(s.vuln_bundle is None for s in aws)
     assert cnapp_service.ScanSpec().vuln_bundle is None
+
+
+# ── R-19 (2026-11-09 review): no CVE source ran, so no CVE verdict ───────────────────
+INV_ONLY = f"//compute.googleapis.com/projects/{F.PROJECT_ID}/zones/{X.ZONE}/instances/inv-only-1"
+
+
+def test_r19_an_inventory_with_no_report_and_no_bundle_is_not_established_never_clean():
+    # Inventory, no vulnerability report, no bundle: nothing could have named a CVE.
+    for feed in (None, V.VulnFeed(osv=None, epss={}, kev=frozenset({X.KEV_CVE}), exploits=frozenset())):
+        scan = _scan(F.exposed_estate(), feed=feed)
+        for cid in ("GCP-VULN-01", "GCP-VULN-02"):
+            st, _r, msg = _rows(scan, cid, INV_ONLY)[0]
+            assert st == "WARN" and "not established" in msg, (cid, feed, st, msg)
+        # the inventory still decides what it can state: coverage and pending updates
+        assert _rows(scan, "GCP-VULN-03", INV_ONLY)[0][0] == "PASS"
+        assert _rows(scan, "GCP-VULN-04", INV_ONLY)[0][0] == "PASS"
+    # An OS the own match cannot read is no CVE source either, bundle or not.
+    inst = _rec(F.instance("inv-only-1"))
+    cos = V.assess(inst, _rec(X.os_inventory("inv-only-1", short_name="cos", version="117")), None, FEED)
+    assert cos.covered and not cos.cves_established
+
+
+def test_r19_with_the_bundle_the_own_match_states_the_inventory_only_cves():
+    scan = _scan(F.exposed_estate(), feed=FEED)
+    st, _r, msg = _rows(scan, "GCP-VULN-02", INV_ONLY)[0]
+    assert st == "FAIL" and X.OSV_CVE in msg
+    st, _r, msg = _rows(scan, "GCP-VULN-01", INV_ONLY)[0]
+    assert st == "PASS" and "among 1 installed-package CVE" in msg
+
+
+def _scope_svc(bundle):
+    """The least of a PlatformService run_scope_job touches, scanning the exposed fake estate
+    through the real GCP plugin (picked by the real provider registry from the scope)."""
+    from providers import gcp_plugin
+
+    class Store:
+        def get_scope(self, uid):
+            return {"scope_uid": uid, "connection_id": "c1"}
+
+        def connection_for_scan(self, cid):
+            return {"connection_id": cid, "status": "active"}
+
+        def set_connection_health(self, *a, **k):
+            pass
+
+        def finish_scan(self, job_id, status, **k):
+            return {"job_id": job_id, "status": status, **k}
+
+    class Results(dict):
+        def put(self, key, payload):
+            self[key] = payload
+
+    class Svc:
+        scopes = Store()
+        results = Results()
+        clock = staticmethod(lambda: 1.0)
+
+        def scope_session_factory(self, plugin, conn, scope_uid):
+            return gcp_plugin.GcpSession("public", scope_uid, F.FakeAssets(F.exposed_estate()))
+
+        def _vuln_bundle(self):
+            return bundle() if callable(bundle) else bundle
+    return Svc()
+
+
+def test_r19_the_scope_queue_attaches_the_hub_bundle_so_the_own_match_runs():
+    from hub import cnapp_worker
+    svc = _scope_svc(X.BUNDLE)
+    out = cnapp_worker.run_scope_job(svc, {"job_id": "j1", "scope_uid": F.SCOPE})
+    assert out["status"] == "done", out
+    rows = {(r["check_id"], r["resource"]): r for r in svc.results[F.SCOPE]["results"]}
+    assert rows[("GCP-VULN-02", INV_ONLY)]["status"] == "FAIL"
+    assert rows[("GCP-VULN-01", LEGACY)]["status"] == "FAIL", "the KEV set reached the checks"
+
+
+def test_r19_a_hub_with_no_bundle_configured_is_no_bundle_never_an_empty_kev_pass():
+    # cnapp_service._vuln_bundle() answers this all-empty shape when nothing is configured;
+    # now that the scope queue attaches it, it must read as "no bundle", not as a KEV
+    # catalogue that happens to list nothing.
+    from hub import cnapp_worker
+    empty = {"records": [], "epss": {}, "kev": set(), "exploits": set(), "nvd": {}, "cwe": {}}
+    assert V.feed_from_bundle(empty) is None
+    svc = _scope_svc(empty)
+    assert cnapp_worker.run_scope_job(svc, {"job_id": "j1", "scope_uid": F.SCOPE})["status"] == "done"
+    rows = {(r["check_id"], r["resource"]): r for r in svc.results[F.SCOPE]["results"]}
+    assert rows[("GCP-VULN-01", LEGACY)]["status"] == "WARN"
+    assert "not established" in rows[("GCP-VULN-01", LEGACY)]["message"]
+    # and a bundle of OSV records with no KEV catalogue cannot settle exploited-in-the-wild
+    records_only = {"records": X.BUNDLE["records"], "kev": set()}
+    scan = _scan(F.exposed_estate(), feed=V.feed_from_bundle(records_only))
+    st, _r, msg = _rows(scan, "GCP-VULN-01", INV_ONLY)[0]
+    assert st == "WARN" and "no KEV catalogue" in msg, (st, msg)
+
+
+def test_r19_a_bundle_the_hub_cannot_load_scans_without_it_and_says_not_established():
+    from hub import cnapp_worker
+
+    def broken():
+        raise OSError("bundle unreadable")
+    svc = _scope_svc(broken)
+    out = cnapp_worker.run_scope_job(svc, {"job_id": "j1", "scope_uid": F.SCOPE})
+    assert out["status"] == "done", out
+    rows = {(r["check_id"], r["resource"]): r for r in svc.results[F.SCOPE]["results"]}
+    assert rows[("GCP-VULN-02", INV_ONLY)]["status"] == "WARN"
+    assert rows[("GCP-VULN-01", LEGACY)]["status"] == "WARN"

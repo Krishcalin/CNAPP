@@ -135,6 +135,44 @@ def test_unbreaking_the_federation_condition_plants_the_path():
     assert found - e.planted == {("GCP-PATH-05", prov["name"])}
 
 
+def test_r13_unbreaking_the_priority_0_deny_decoy_plants_the_path():
+    # review finding R-13: the deny at priority 0 is what closes it, not a deny "at 1000"
+    e = SG.build(2)
+    rows = {k: list(v) for k, v in e.rows.items()}
+    rows["firewalls"] = [r for r in rows["firewalls"] if not r["name"].endswith("/p1-prio0-deny-deny-0")]
+    vm = next(r["name"] for r in rows["instances"] if r["name"].endswith("/p1-prio0-deny-vm"))
+    assert found_minus_planted(rows, e) == {("GCP-PATH-01", vm)}
+
+
+def test_r12_unbreaking_the_cloud_build_decoy_plants_the_path():
+    # review finding R-12: the agent is never listed; giving it owner plants the path
+    e = SG.build(4)
+    rows = {k: [dict(r) for r in v] for k, v in e.rows.items()}
+    vm = next(r["name"] for r in rows["instances"] if r["name"].endswith("/p1-cloudbuild-plain-vm"))
+    number = vm.split("/projects/", 1)[1].split("/", 1)[0]
+    pol = next(r for r in rows["resource_manager_iam"] if r["name"].endswith(f"/projects/{number}"))
+    pol["iamPolicy"] = {**pol["iamPolicy"], "bindings": [
+        {**bd, "role": "roles/owner"} if bd["role"] == "roles/cloudbuild.builds.builder" else bd
+        for bd in pol["iamPolicy"]["bindings"]]}
+    assert found_minus_planted(rows, e) == {("GCP-PATH-01", vm)}
+
+
+def test_r14_unbreaking_the_uniform_access_acl_decoy_plants_the_path():
+    # review finding R-14: uniform bucket-level access is the one link that voids the ACL
+    e = SG.build(6)
+    rows = {k: [dict(r) for r in v] for k, v in e.rows.items()}
+    bkt = next(r for r in rows["buckets"] if "p2-bucket-acl-uniform-bucket" in r["name"])
+    bkt["resource"] = dict(bkt["resource"])
+    bkt["resource"]["data"] = dict(bkt["resource"]["data"])
+    bkt["resource"]["data"]["iamConfiguration"] = {"publicAccessPrevention": "inherited",
+                                                   "uniformBucketLevelAccess": {"enabled": False}}
+    assert found_minus_planted(rows, e) == {("GCP-PATH-02", bkt["name"])}
+
+
+def found_minus_planted(rows, e):
+    return _fails(_scan_rows(rows)) - e.planted
+
+
 def test_unbreaking_the_direct_pool_condition_plants_the_path():
     # review finding R-06: the pool bound directly on the project, no service account between
     e = SG.build(11)

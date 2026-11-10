@@ -3,8 +3,9 @@ VM Manager OS inventories (the OS_INVENTORY content type on an instance) and VM 
 vulnerability reports, plus the instances they describe. ``HARDENED`` covers every
 instance the hardened estate already has (an inventory with nothing pending and an empty
 report), so no hardened instance is a blind spot; ``EXPOSED`` adds an instance with a
-known-exploited CVE, pending updates and an OSV-matchable package, and one with no VM
-Manager data at all. Loaded by ``_fake_gcp._extensions``.
+known-exploited CVE, pending updates and an OSV-matchable package, one with an inventory
+but no vulnerability report, and one with no VM Manager data at all. Loaded by
+``_fake_gcp._extensions``.
 
 ``BUNDLE`` is the vulnerability bundle the plugin harness scans with: one OSV record and
 a KEV set, so the known-exploited and own-match paths are exercised offline.
@@ -122,12 +123,18 @@ def _hardened() -> Dict[str, List[dict]]:
 
 def _exposed() -> Dict[str, List[dict]]:
     return {
-        "instances": [instance_with_id("legacy-1", LEGACY_ID), F.instance("ghost-1")],
+        "instances": [instance_with_id("legacy-1", LEGACY_ID), F.instance("ghost-1"),
+                      F.instance("inv-only-1")],
         # legacy-1: Google's report names it by numeric id and carries a KEV CVE with a fix;
         # its inventory runs the OSV-affected openssl and has updates pending.
         "instance_os_inventory": [os_inventory("legacy-1", installed=(("openssl", VULNERABLE, "amd64"),
                                                                        ("curl", "7.88.1-10", "amd64")),
-                                               available=3)],
+                                               available=3),
+                                  # inv-only-1 (R-19): an inventory and NO report, the common
+                                  # shape where VM Manager's vulnerability reporting is off.
+                                  # Only the own OSV match can state its CVEs; with no bundle,
+                                  # nothing can, and "0 CVEs" must not read as clean.
+                                  os_inventory("inv-only-1", installed=(("openssl", VULNERABLE, "amd64"),))],
         "vulnerability_reports": [vulnerability_report(LEGACY_ID, [(KEV_CVE, "CRITICAL", 9.8, "openssl", True),
                                                                    ("CVE-2023-0099", "MEDIUM", 5.3, "curl", False)])],
         # ghost-1 has neither: NOT covered, never clean.

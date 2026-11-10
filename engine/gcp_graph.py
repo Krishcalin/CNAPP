@@ -24,11 +24,17 @@ What is drawn
   custom role with ``resourcemanager.*.setIamPolicy``; ``iam.roles.update`` and
   ``orgpolicy.policy.set`` conditioned), ``-CAN_ASSUME->`` another service account it can
   impersonate (token creator, key creation unless the key-creation constraint is enforced,
-  act-as paired with a deploy permission, the Cloud Build and Deployment Manager defaults),
-  and ``-CAN_READ_DATA->`` a classified store (buckets, datasets, secrets, Cloud SQL) it can
-  read. Capabilities come from ``includedPermissions`` for custom roles and from a vendored
-  table for the predefined roles; a predefined role the table does not know is UNDETERMINED
-  and the path through it is a WARN, never a PASS and never an invented FAIL.
+  act-as paired with a deploy permission, the Cloud Build and Deployment Manager defaults,
+  both derived from the project number because a Google-managed agent is never in the
+  account listing), and ``-CAN_READ_DATA->`` a classified store (buckets, datasets, secrets,
+  Cloud SQL) it can read, through an IAM binding, a dataset's own ``access[]`` entry or a
+  bucket's ACL (read as the legacy role it equals; nothing under uniform bucket-level
+  access). An account's IAM record may name it by email or by unique id; an id joins through
+  the listing's ``uniqueId``, and one nothing listed carries is undetermined, never a phantom
+  account that reaches nothing. Capabilities come from ``includedPermissions`` for custom
+  roles and from a vendored table for the predefined roles; a predefined role the table does
+  not know is UNDETERMINED and the path through it is a WARN, never a PASS and never an
+  invented FAIL.
 * a workload identity federation provider that admits any token from a shared public
   issuer (no ``attributeCondition``) is an entry of its own, ``-CAN_ASSUME->`` the service
   accounts whose IAM binds its pool.
@@ -549,12 +555,19 @@ def vpc_layer(firewalls: Sequence[AssetRecord], inst: AssetRecord) -> List[Tuple
             continue
         if not _vpc_rule_applies(rule, inst, networks, sas):
             continue
-        prio = int(G.prop(rule, "priority") or 1000)
+        prio = _priority(G.prop(rule, "priority"))
         if G.prop(rule, "allowed"):
             out.append((prio, "allow", _l4(G.prop(rule, "allowed"))))
         if G.prop(rule, "denied"):
             out.append((prio, "deny", _l4(G.prop(rule, "denied"))))
     return sorted(out, key=_rule_order)
+
+
+def _priority(value) -> int:
+    """A rule's priority, 1000 (the API's default) only when it is ABSENT. Priority 0 is
+    legal and the highest precedence there is; ``value or 1000`` read it as 1000 and
+    inverted the verdict both ways (R-13)."""
+    return 1000 if value is None or value == "" else int(value)
 
 
 def _rule_order(rule: Tuple[int, str, Dict[str, List[Interval]]]) -> Tuple[int, int]:
@@ -605,7 +618,7 @@ def policy_layers(policies: Sequence[AssetRecord], inst: AssetRecord, chain: Seq
             l4 = _l4([{"IPProtocol": c.get("ipProtocol"), "ports": c.get("ports")}
                       for c in (match.get("layer4Configs") or [])]) if action != "goto_next" else \
                 {k: list(v) for k, v in _FULL.items()}
-            out.append((int(r.get("priority") or 1000), action, l4))
+            out.append((_priority(r.get("priority")), action, l4))
         return sorted(out, key=_rule_order)
 
     for node in order:
@@ -745,6 +758,74 @@ def resource_holdings(records: Sequence[AssetRecord]) -> Dict[str, List[Holding]
 PUBLIC_MEMBERS = ("allUsers", "allAuthenticatedUsers")
 #: The member the GcpAnyUser entry is judged as: both public members at once.
 PUBLIC = "public"
+
+#: BigQuery's basic dataset roles, as the IAM roles BigQuery documents them as equal to.
+_BQ_BASIC = {"READER": "roles/bigquery.dataViewer", "WRITER": "roles/bigquery.dataEditor",
+             "OWNER": "roles/bigquery.dataOwner"}
+#: Cloud Storage ACL roles, as the legacy IAM roles Cloud Storage documents them as equal to:
+#: a bucket ACL entry and a default object ACL entry (what new objects are readable by).
+_ACL_BUCKET = {"READER": "roles/storage.legacyBucketReader", "WRITER": "roles/storage.legacyBucketWriter",
+               "OWNER": "roles/storage.legacyBucketOwner"}
+_ACL_OBJECT = {"READER": "roles/storage.legacyObjectReader", "OWNER": "roles/storage.legacyObjectOwner"}
+
+
+def _email_member(email: str) -> str:
+    """An email named outside an IAM binding (a dataset's ``userByEmail``, an ACL's
+    ``user-<email>``) as the IAM member it is: a service account or a user."""
+    e = str(email or "").strip().lower()
+    return f"serviceAccount:{e}" if e.endswith(".gserviceaccount.com") else f"user:{e}"
+
+
+def dataset_access_holdings(records: Sequence[AssetRecord]) -> Dict[str, List[Holding]]:
+    """member -> the roles a dataset's own ``access[]`` list grants it (R-14): the ordinary
+    way BigQuery access is granted, and not an IAM binding CAI lists separately. An entry
+    for a special group, a domain, a view, a routine or another dataset names no single
+    identity; a public entry is ``dataset_public``'s."""
+    out: Dict[str, List[Holding]] = {}
+    for rec in records:
+        for e in G.prop(rec, "access") or []:
+            if not isinstance(e, Mapping):
+                continue
+            raw = str(e.get("role") or "")
+            role = _BQ_BASIC.get(raw.upper(), raw)
+            if e.get("userByEmail"):
+                member = _email_member(e.get("userByEmail"))
+            elif e.get("groupByEmail"):
+                member = f"group:{str(e.get('groupByEmail')).strip().lower()}"
+            elif e.get("iamMember"):
+                member = str(e.get("iamMember"))
+            else:
+                continue
+            if not role or member in PUBLIC_MEMBERS:
+                continue
+            out.setdefault(member, []).append(Holding(role, rec.id, bool(e.get("condition"))))
+    return out
+
+
+def bucket_acl_holdings(records: Sequence[AssetRecord]) -> Dict[str, List[Holding]]:
+    """member -> the legacy roles a bucket's ACL and default object ACL grant it (R-14).
+    Under uniform bucket-level access ACLs grant nothing. ``allUsers`` is
+    ``bucket_public``'s; a project convenience entity is the project's own roles."""
+    out: Dict[str, List[Holding]] = {}
+    for rec in records:
+        if G.prop(rec, "iamConfiguration", "uniformBucketLevelAccess", "enabled") is True:
+            continue
+        for key, table in (("acl", _ACL_BUCKET), ("defaultObjectAcl", _ACL_OBJECT)):
+            for e in G.prop(rec, key) or []:
+                if not isinstance(e, Mapping):
+                    continue
+                role = table.get(str(e.get("role") or "").upper())
+                entity = str(e.get("entity") or "")
+                kind, _, who = entity.partition("-")
+                if not role or kind not in ("user", "group"):
+                    continue
+                if "@" not in who:                       # user-<id> / group-<id>
+                    who = str(e.get("email") or "")
+                if not who:
+                    continue
+                member = _email_member(who) if kind == "user" else f"group:{who.strip().lower()}"
+                out.setdefault(member, []).append(Holding(role, rec.id, False))
+    return out
 
 
 def key_creation_blocked(snap: Snapshot, org_policies: Sequence[AssetRecord], project: str) -> Optional[bool]:
@@ -964,11 +1045,41 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
     sa_iam = {r.id: r for r in inv.get("service_account_iam", [])}
     res = resource_holdings(inv.get("service_account_iam", []) + inv.get("bucket_iam", [])
                             + inv.get("secret_iam", []))
+    # and the grants a store's own record carries rather than an IAM policy (R-14)
+    for extra in (dataset_access_holdings(inv.get("bq_datasets", [])),
+                  bucket_acl_holdings(inv.get("buckets", []))):
+        for m, hs in extra.items():
+            res.setdefault(m, []).extend(hs)
     sas_by_project: Dict[str, Set[str]] = {}
+    sa_by_uid: Dict[str, str] = {}
     for r in inv.get("service_accounts", []):
         email = str(G.prop(r, "email") or r.name).lower()
         sas_by_project.setdefault(r.project, set()).add(email)
+        uid = str(G.prop(r, "uniqueId") or "")
+        if uid:
+            sa_by_uid[uid] = email
     unknown: Dict[str, str] = {}
+
+    def account_of(rec_id: str) -> Tuple[str, bool]:
+        """(email, resolved) of the account a service-account IAM record names. Cloud Asset
+        Inventory names the asset ``.../serviceAccounts/<EMAIL>`` OR ``.../<UNIQUE_ID>``
+        (R-11); an id joins its account through the listing's ``uniqueId``. An id the
+        listing does not carry is returned unresolved, never drawn as if it were an email."""
+        tail = _last(rec_id).lower()
+        if "@" in tail:
+            return tail, True
+        if tail in sa_by_uid:
+            return sa_by_uid[tail], True
+        return tail, False
+
+    def unresolved_account(uid: str, project: str) -> str:
+        """The node for an account known only by a unique id nothing listed carries: its
+        roles cannot be read, so whatever reaches it is undetermined, never a PASS."""
+        nid = sa_node(uid)
+        node(nid, K_SA, unique_id=uid, project=project, listed=False)
+        unknown.setdefault(nid, f"service account {uid} is named only by a unique id no listed "
+                                f"account carries, so its roles are not established")
+        return nid
     crowns: Set[str] = set()
     public_stores: Dict[str, str] = {}
     public_sql: Dict[str, str] = {}
@@ -1116,10 +1227,15 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
                 add_cap_edge(ident, sa_node(t), "CAN_ASSUME", caps[ACT_AS] or caps[DEPLOY],
                              capability="act_as+deploy")
         if BUILD in caps:
-            pid = snap.project_ids.get(project, "")
-            for t in ({f"{project}@cloudbuild.gserviceaccount.com"} |
-                      ({f"{pid}@cloudbuild.gserviceaccount.com"} if pid else set())) & targets:
-                add_cap_edge(ident, sa_node(t), "CAN_ASSUME", caps[BUILD], capability=BUILD)
+            # The legacy Cloud Build account is a Google-managed service agent named by the
+            # project NUMBER: it never appears in the account listing, so it is derived, not
+            # looked up (R-12). Drawn through ``service_account`` so its own holdings (owner,
+            # commonly) are drawn too, once.
+            t = f"{project}@cloudbuild.gserviceaccount.com"
+            if t != member_email(member):
+                cb = service_account(t, project)
+                node(cb, K_SA, google_managed=True)
+                add_cap_edge(ident, cb, "CAN_ASSUME", caps[BUILD], capability=BUILD)
         if DM in caps:
             t = f"{project}@cloudservices.gserviceaccount.com"
             node(sa_node(t), K_SA, email=t, project=project, google_managed=True)
@@ -1146,16 +1262,20 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
                 continue
             target_kind = kinds.get(h.node)
             if h.node in sa_iam or h.node.startswith("//iam.googleapis.com/"):
-                email = _last(h.node)
+                email, resolved = account_of(h.node)
+                home = sa_iam[h.node].project if h.node in sa_iam else ""
+
+                def target() -> str:
+                    return sa_node(email) if resolved else unresolved_account(email, home)
                 if IMPERSONATE in caps or (KEY in caps and not key_creation_blocked(
-                        snap, inv.get("org_policies", []), sa_iam[h.node].project if h.node in sa_iam else "")):
-                    add_cap_edge(ident, sa_node(email), "CAN_ASSUME", h.conditioned,
+                        snap, inv.get("org_policies", []), home)):
+                    add_cap_edge(ident, target(), "CAN_ASSUME", h.conditioned,
                                  capability=IMPERSONATE if IMPERSONATE in caps else KEY)
                 elif ACT_AS in caps:
                     # act-as on one account escalates only with a deploy permission somewhere
-                    pcaps, _ = caps_of(member, sa_iam[h.node].project if h.node in sa_iam else "")
+                    pcaps, _ = caps_of(member, home)
                     if DEPLOY in pcaps:
-                        add_cap_edge(ident, sa_node(email), "CAN_ASSUME", h.conditioned,
+                        add_cap_edge(ident, target(), "CAN_ASSUME", h.conditioned,
                                      capability="act_as+deploy")
             elif target_kind in _STORE_KINDS and h.node in crowns and _READS[target_kind] in caps:
                 read_edge(ident, h.node, h.conditioned, _READS[target_kind])
@@ -1289,8 +1409,9 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
                         cond = True       # scoped to an attribute or a subject
                     else:
                         continue
-                    email = _last(rec.id)
-                    ident = service_account(email.lower(), rec.project)
+                    email, resolved = account_of(rec.id)
+                    ident = service_account(email, rec.project) if resolved \
+                        else unresolved_account(email, rec.project)
                     add_cap_edge(nid, ident, "CAN_ASSUME", cond, capability="workload identity federation")
 
     # ── workload identity pool members bound DIRECTLY (direct resource access) ──
