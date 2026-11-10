@@ -448,6 +448,8 @@ FLOORS = {
     "test_siem_correlate.py": 13,
     "test_sla.py": 35,
     "test_spa_build_mode.py": 7,
+    "test_sso.py": 64,
+    "test_sso_oidc.py": 35,
     "test_state.py": 22,
     "test_state_dialect.py": 17,
     "test_supplychain_parsers.py": 9,

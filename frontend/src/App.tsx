@@ -33,6 +33,7 @@ import { CustomFrameworks } from './routes/CustomFrameworks'
 import { Remediation } from './routes/Remediation'
 import { Reports } from './routes/Reports'
 import { Settings } from './routes/Settings'
+import { SsoSettings } from './routes/SsoSettings'
 import { Coverage } from './routes/Coverage'
 import { Placeholder } from './routes/Placeholder'
 import { CategoryDashboard } from './routes/CategoryDashboard'
@@ -100,6 +101,7 @@ export default function App() {
               <Route path="/coverage" element={<Coverage />} />
               <Route path="/settings" element={<Settings />} />
               <Route path="/roles" element={<Roles />} />
+              <Route path="/sso" element={<SsoSettings />} />
               <Route path="/security" element={<Security />} />
               <Route path="/projects" element={<Projects />} />
               <Route path="/projects/:id" element={<ProjectView />} />

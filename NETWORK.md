@@ -41,6 +41,7 @@ Every outbound connection made by OverWatch falls into exactly one of three clas
 | Seam | ECR **registry** layer-blob GET (Slice-5 Tier-B; the shipped default `http_get`) | `aws_layer_fetch.http_get` (`aws_layer_fetch.py`) | operator's ECR (presigned S3 URL) | **opt-in** (`--side-scan-images` + `CnappImageLayerPull` grant) | in-VPC S3/ECR endpoint |
 | Seam | **Non-AWS OCI registry** pull (GHCR / Docker Hub / Harbor / ACR — token dance + manifest + layer blob) | `aws_layer_fetch.registry_request` / `registry_blob_get` (`aws_layer_fetch.py`); pure adapters `aws_registry_oci.py` + `aws_registry_connectors.py` | operator's registry host (config) + its auth realm/blob-store (learned at runtime) | **opt-in** (a `CNAPP_REGISTRIES` connector, `enabled` + a `secretsmanager://`\|`ssm://` cred ref) | in-VPC / self-hosted registry |
 | Seam | Lambda artifact fetch (function zip + layer zips → `LMB-07`) | `aws_sidescan_lambda.fetch_lambda_artifact` (injected `http_get`; the shipped default is `aws_layer_fetch.http_get`, the same allowlisted egress the ECR layer pull uses — no new seam) | operator's AWS (presigned S3 URL) | **opt-in** (`--side-scan-lambda`) | in-VPC S3 endpoint |
+| Seam | **Single sign-on** (OpenID Connect discovery document, JWKS, token endpoint) | `cnapp_sso.default_http` (`cnapp_sso.py`), which sends through `aws_layer_fetch.registry_request` — no new egress file | the customer's identity provider: the issuer a superadmin configured, and the JWKS / token hosts that issuer's own discovery document names | **inert** until a superadmin enables a provider | an internal IdP (Keycloak, ADFS, Okta behind a proxy), its host named in `CNAPP_SSO_PRIVATE_HOSTS` |
 | Seam | Grounded copilot LLM | `PlatformService(copilot_llm=…)` (`cnapp_service.py`) | operator's LLM endpoint | **`None` → offline extractive** | unused, or in-VPC model |
 | Seam | AWS Marketplace metering (optional) | `cnapp_marketplace_metering` → `marketplacemetering:MeterUsage` | AWS (metering) | **opt-in, off by default** | unused (use a contract/private-offer SKU) |
 | Data | OSV / EPSS / KEV vulnerability bundle | `--vuln-db <path>` / injected `vuln_bundle` (`aws_live_scanner.py`, `cnapp_service.py`) | **local file — NEVER internet-fetched** | `None` → enrichment empty (honest) | mounted read-only from disk; build + sign with `scripts/overwatch_vulndb.py`, verify in-boundary via `--vuln-db-pubkey` |
@@ -106,6 +107,22 @@ provider's official SDK; `<region>` is the region a call targets.
   in the egress file. The pull adapters (`aws_registry_oci`, `aws_registry_connectors`) are
   **pure** — they take these seams by injection and hold no network primitive. Off unless a
   `CNAPP_REGISTRIES` connector is configured, `enabled`, and an admin triggers the scan.
+- **Single sign-on (`cnapp_sso.default_http`)**: the hub fetches the identity provider's
+  discovery document and JWKS and posts to its token endpoint, nothing else. **HTTPS-only**,
+  TLS verified, byte-capped (256 KiB), timed out, and a **one-host allowlist** per call
+  (`aws_layer_fetch.registry_request`): a 3xx to any other host is not followed, so the
+  token request and its client secret cannot be bounced elsewhere. Before any packet the
+  host passes the connector seam's SSRF guard (`cnapp_connectors._is_blocked_host`: every
+  literal encoding and every resolved address judged): a private-network IdP is refused
+  unless its exact host name is in **`CNAPP_SSO_PRIVATE_HOSTS`** (a host vouched only in
+  `CNAPP_CONNECTOR_PRIVATE_HOSTS` does not count), and loopback, link-local and metadata
+  addresses are refused even then. No IdP host is written in the code: the issuer comes
+  from configuration, the other two hosts from that issuer's discovery document. The
+  residual is the connector seam's: a name resolved for the check may resolve differently
+  for the connection (DNS rebinding), which TLS verification against the name narrows.
+  The browser's callback URL carries the authorization code and state, so a proxy's
+  access log will hold them; the code is useless without the PKCE verifier, which is
+  derived from an HttpOnly cookie the log never sees, and the state is single-use.
 - **Network primitives** (`urllib.request`, `ssl`, `socket`, `http.client`, …) may be
   imported by **only four files** — `aws_kube.py`, `cnapp_connectors.py`,
   `aws_layer_fetch.py` (Batch 6's non-AWS registry egress reuses `aws_layer_fetch.py` — the

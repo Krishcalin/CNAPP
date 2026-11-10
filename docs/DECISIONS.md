@@ -33,6 +33,7 @@ without a guard drifts; that is the whole lesson of this codebase's Phase 0.
 | **D13** | Build the inbound connectors vendor-neutral? | **Taken** — yes, per the shipped precedent | `tests/test_decisions_d11_d13.py` |
 | **D15** | How does OverWatch talk to non-AWS clouds? | **Taken** — the official SDKs, confined per provider | Section B2, `tests/test_zero_telemetry.py` |
 | **D16** | One hub per sovereign partition, or one for all? | **Taken** — one hub serves commercial, US Gov and China tenants | `tests/test_decisions.py` |
+| **D24** | SAML 2.0 needs an XML-signature library: add one, or stay OIDC-only? | **Open** — OIDC built; SAML refused until decided | `tests/test_sso.py` (`sso_idp.protocol` admits `oidc` only) |
 
 None of these decisions left the product in a broken or dishonest state while they were
 open. D2 and D4 were questions about whether to *add* something, and the answer to each
@@ -658,3 +659,72 @@ also be able to reach every partition it serves: NETWORK.md lists each partition
 - **Not UK Government or the AWS European Sovereign Cloud.** The owner named commercial,
   US Gov and China. OCI's UK Government realm (oc4) and the AWS European Sovereign Cloud
   are not yet built, and are decided when they are.
+
+---
+
+## D24 · SAML 2.0 needs an XML-signature library: add one, or stay OIDC-only? — **OPEN**
+
+*Numbered after the D17–D23 the AccuKnox parity plan reserves; renumber on merge if
+needed.*
+
+**The ask.** P0.3 of `docs/ACCUKNOX_PARITY_PLAN.md`: single sign-on through OIDC *and*
+SAML 2.0. OIDC is built (`hub/cnapp_oidc.py`, `hub/cnapp_sso.py`): authorization-code
+flow with PKCE, signature checks through `cryptography`, explicit group-to-role
+mappings, fail-closed. SAML is not, and should not be until this is decided.
+
+**Why it is a decision and not a slice.** Verifying a SAML response is XML Signature
+over **Exclusive XML Canonicalization 1.0**, with reference URIs and transforms, plus the
+signature-*wrapping* defences: the element the code goes on to read must be the very
+element the signature covers. Python's standard library has neither (its
+`ElementTree.canonicalize` is C14N 2.0, a different algorithm), and the hub's wheelhouse
+has `cryptography` (the primitives) but no XML-signature implementation. Writing one
+from scratch is how SAML libraries have historically been broken: XML signature wrapping,
+and the 2018 comment-truncation class (one `NameID` read two ways by the verifier and
+the consumer) that hit python-saml, ruby-saml and others. That is not code to write
+without a vetted library, so none was written.
+
+**The options.**
+
+| | Option | Cost | Reach |
+|---|---|---|---|
+| A | Pin **`signxml`** (pure Python over `lxml` + `cryptography`) in `requirements.txt` | `lxml` is a binary wheel (libxml2/libxslt) to add to the offline wheelhouse, per architecture; one more parser in the hub | SAML-only IdPs, directly |
+| B | Pin **`python3-saml` + `xmlsec`** | needs the `libxmlsec1` C library in the runtime image, not just a wheel; heaviest | same as A, with a fuller SAML stack |
+| C | **Stay OIDC-only** | nothing | Okta, Entra ID, Auth0 and Google all speak OIDC. A SAML-only IdP (older ADFS, some Shibboleth and government federations) is bridged on the customer's side by an OIDC broker such as Keycloak or Dex, which this hub then trusts like any other issuer |
+
+**Recommendation: C now, A on the first customer who cannot broker.** Option A keeps the
+dependency pure-Python apart from `lxml`, and `signxml.XMLVerifier().verify()` returns the
+signed subtree, which is the property that defeats wrapping when the code consumes only
+what it returns.
+
+**The design, if A is chosen** (so the decision is about the dependency, not the shape):
+- SP-initiated only; an unsolicited (IdP-initiated) response is refused. HTTP-POST
+  binding to `/auth/saml/{idp_id}/acs`.
+- `InResponseTo` must equal the stored request id, and RelayState carries the same
+  single-use, browser-bound state as OIDC. The ACS is a cross-site POST, which a
+  SameSite=Lax cookie does not ride on, so the binding moves to a short-lived
+  `SameSite=None; Secure` cookie used for nothing else.
+- Signature by a certificate **pinned in the IdP configuration**; `KeyInfo` in the
+  message is never trusted. RSA-SHA256 or stronger; SHA-1 refused. The *Assertion* must be
+  signed, exactly one Assertion, and only the subtree the verifier returns is read.
+- `Issuer` equals the configured entity id; `Destination` and `Recipient` equal the ACS
+  URL; `AudienceRestriction` holds our entity id; `NotBefore`/`NotOnOrAfter` with the same
+  bounded skew as OIDC.
+- Identity is (IdP entity id, persistent `NameID`), digested under the `sso:` prefix
+  exactly as OIDC's (issuer, sub). Attributes feed the same mapping rules; the same
+  unverifiable-claim refusals and the same "no mapping, no session" apply. No mapping can
+  grant superadmin, by the same CHECK.
+- Schema: `sso_idp.protocol`'s CHECK widens to `'saml'` (a SQLite table rebuild, as
+  `SQLITE_ROLE_REBUILD` does for roles) and a `sso_saml` table holds the entity id, SSO
+  URL and signing certificates. SAML needs **no egress**: metadata is pasted, not fetched,
+  which suits an air-gapped hub better than OIDC does.
+
+**A related fact the owner should know.** OIDC verifies signatures with `cryptography`,
+which `requirements.txt` does not pin directly: it arrives as a dependency of the pinned
+`azure-identity`, `msal` and `google-auth`. If those ever stop requiring it, every SSO
+sign-in fails closed (`crypto_unavailable`), and
+`test_cryptography_reaches_the_hub_through_a_pinned_requirement` fails first. Pinning
+`cryptography` directly is a one-line change and is recommended; it was left to the owner
+because adding a dependency is a decision here.
+
+**What enforces the current answer.** `sso_idp.protocol` admits `'oidc'` only, by CHECK,
+and `test_saml_is_refused_until_d24_is_decided` in `tests/test_sso.py` holds it.

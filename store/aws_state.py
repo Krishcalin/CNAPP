@@ -40,7 +40,9 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 # account / scope can hold only one queued-or-running scan job (review R-31).
 # v33: hub_health, where a refusal the HUB caused is recorded instead of denying every
 # customer account it touched (review R-54). Created on every open when absent.
-SCHEMA_VERSION = 33
+# v34: single sign-on (hub/cnapp_sso.py, P0.3): sso_idp, sso_group_mapping, sso_identity,
+# sso_login_state, sso_policy. Created on every open when absent, like hub_health.
+SCHEMA_VERSION = 34
 KEY_VERSION = 1
 
 #: The workspace every pre-tenancy row belongs to (hub/cnapp_service.DEFAULT_WORKSPACE; the
@@ -1026,6 +1028,78 @@ CREATE TABLE IF NOT EXISTS hub_health(
   updated_epoch INTEGER NOT NULL);
 """
 _DDL += HUB_HEALTH_DDL
+
+#: v34 (P0.3, hub/cnapp_sso.py): single sign-on. Kept as its own script, like
+#: HUB_HEALTH_DDL, so ``cnapp_backend.migrate`` creates it on any open that finds it
+#: missing whatever the stored version stamp says (another branch may stamp v34 too).
+#:
+#:   sso_idp            an OpenID Connect provider. The client secret is a REFERENCE
+#:                      (``secretsmanager://`` / ``ssm://``), never the value.
+#:   sso_group_mapping  an IdP claim value -> one role in one workspace. The role CHECK
+#:                      admits the four workspace roles and nothing else: no mapping can
+#:                      grant platform superadmin, by schema as well as by code.
+#:   sso_identity       (issuer, subject) -> the local username. ``sub`` is unique only
+#:                      per issuer, so the issuer is part of the key: re-pointing a
+#:                      provider at another tenant can never hand one tenant's subject
+#:                      another tenant's account.
+#:   sso_login_state    one row per sign-in in flight, keyed by the state's FINGERPRINT
+#:                      and bound to the browser by the binding token's fingerprint. The
+#:                      PKCE verifier and nonce are derived from the binding, never
+#:                      stored, so a copy of this table finishes nobody's sign-in.
+#:   sso_policy         one row: whether password sign-in is limited to break-glass
+#:                      accounts.
+SSO_DDL = """
+CREATE TABLE IF NOT EXISTS sso_idp(
+  idp_id TEXT PRIMARY KEY,
+  protocol TEXT NOT NULL DEFAULT 'oidc' CHECK(protocol IN ('oidc')),
+  display_name TEXT NOT NULL DEFAULT '',
+  issuer TEXT NOT NULL,
+  client_id TEXT NOT NULL,
+  client_secret_ref TEXT NOT NULL,
+  token_auth_method TEXT NOT NULL DEFAULT 'client_secret_basic'
+       CHECK(token_auth_method IN ('client_secret_basic','client_secret_post')),
+  redirect_uri TEXT NOT NULL,
+  scopes TEXT NOT NULL DEFAULT '',
+  groups_claim TEXT NOT NULL DEFAULT 'groups',
+  allowed_algs TEXT NOT NULL DEFAULT 'RS256',
+  clock_skew_seconds INTEGER NOT NULL DEFAULT 120,
+  enabled INTEGER NOT NULL DEFAULT 0,
+  created_by TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS sso_group_mapping(
+  mapping_id INTEGER PRIMARY KEY AUTOINCREMENT,
+  idp_id TEXT NOT NULL REFERENCES sso_idp(idp_id),
+  claim TEXT NOT NULL,
+  value TEXT NOT NULL,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(workspace_id),
+  role TEXT NOT NULL CHECK(role IN ('auditor','ingest','analyst','admin')),
+  created_by TEXT, created_at INTEGER NOT NULL,
+  UNIQUE(idp_id, claim, value, workspace_id));
+CREATE INDEX IF NOT EXISTS ix_sso_map_idp ON sso_group_mapping(idp_id);
+CREATE TABLE IF NOT EXISTS sso_identity(
+  issuer TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  idp_id TEXT NOT NULL,
+  username TEXT NOT NULL UNIQUE,
+  created_at INTEGER NOT NULL, last_login_at INTEGER,
+  PRIMARY KEY(issuer, subject));
+CREATE INDEX IF NOT EXISTS ix_sso_ident_idp ON sso_identity(idp_id);
+CREATE TABLE IF NOT EXISTS sso_login_state(
+  state_fp TEXT PRIMARY KEY,
+  idp_id TEXT NOT NULL,
+  binding_fp TEXT NOT NULL,
+  return_to TEXT NOT NULL DEFAULT '/',
+  source TEXT,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS ix_sso_state_exp ON sso_login_state(expires_at);
+CREATE INDEX IF NOT EXISTS ix_sso_state_src ON sso_login_state(source);
+CREATE TABLE IF NOT EXISTS sso_policy(
+  policy_id INTEGER PRIMARY KEY CHECK(policy_id = 1),
+  sso_required INTEGER NOT NULL DEFAULT 0,
+  break_glass_json TEXT NOT NULL DEFAULT '[]',
+  updated_by TEXT, updated_at INTEGER NOT NULL);
+"""
+_DDL += SSO_DDL
 
 
 # ── upsert column sets (Phase 9: routed through the Backend abstraction) ──────

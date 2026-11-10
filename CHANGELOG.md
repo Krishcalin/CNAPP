@@ -4,6 +4,40 @@ All notable changes to the **AWS Live Security Scanner** (`aws_live_scanner.py`)
 are documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and the project aims to follow [Semantic Versioning](https://semver.org/).
 
+## Unreleased — AccuKnox parity
+
+### Added — single sign-on through OpenID Connect (P0.3)
+
+- **OIDC authorization-code flow with PKCE (S256)** for Okta, Entra ID, Auth0, Google and
+  any conforming provider, including an internal one on an air-gapped network
+  (`hub/cnapp_oidc.py`, `hub/cnapp_sso.py`, `hub/cnapp_sso_api.py`). The state is
+  single-use and bound to the browser by an HttpOnly cookie; the nonce and PKCE verifier
+  are derived from that cookie, so the database holds only fingerprints. ID tokens are
+  verified with `cryptography` (RS256, ES256): the algorithm comes from our allowlist
+  (`none` and HMAC refused), the key from the provider's JWKS (a token naming its own key
+  is refused), `iss` exact, `aud`/`azp`, `exp`/`iat`/`nbf` under a bounded skew, `nonce`.
+  An unknown `kid` triggers at most one JWKS refetch a minute.
+- **Explicit group → workspace-role mappings.** No mapping, no session; roles the IdP
+  granted are re-synced at every sign-in and withdrawn when the group goes; a mapping
+  can never grant platform superadmin (validation and a table CHECK). Identity is
+  (issuer, subject) under a reserved `sso:` username prefix, so an email claim can never
+  sign anyone in as an existing local account; claims users can edit are refused as
+  mapping keys, and `email` counts only when verified.
+- **Break-glass.** A superadmin can require SSO for everyone except named local accounts,
+  only with a provider enabled and a superadmin among the break-glass accounts. The R-03
+  throttle still applies; the "SSO required" reply comes only after both factors are
+  proven and counts as a failure, so it is not a username oracle.
+- **Egress**: the IdP is reached through the existing allowlisted
+  `aws_layer_fetch.registry_request` (HTTPS, TLS verified, one-host allowlist, byte cap)
+  behind the connector SSRF guard; a private-network IdP must be named in
+  `CNAPP_SSO_PRIVATE_HOSTS`. No new egress file; NETWORK.md lists the destination.
+- **Schema v34**: `sso_idp`, `sso_group_mapping`, `sso_identity`, `sso_login_state`,
+  `sso_policy` (SQLite and Postgres twins; created on any open that finds them missing).
+- **Console**: "Sign in with …" buttons and SSO error sentences on the sign-in page, and
+  a Single Sign-On screen (`/sso`) for providers, mappings and the break-glass policy.
+- **Not built**: SAML 2.0, which needs an XML-signature library (owner decision D24 in
+  `docs/DECISIONS.md`), and SCIM provisioning.
+
 ## [Unreleased]
 
 ### Added — GCP reads beyond Cloud Asset Inventory (Phase 2, slice 6)

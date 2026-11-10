@@ -16,6 +16,8 @@ export interface Me {
   is_superadmin: boolean
   must_change_password: boolean
   memberships: Record<string, string>
+  /** Signed in through single sign-on: no password here, and no TOTP to manage. */
+  sso?: boolean
 }
 
 /** The signed-in user, or null when unauthenticated. Never throws on a 401 —
@@ -49,6 +51,9 @@ async function authError(r: Response, fallback: string): Promise<Error> {
     if (d && typeof d === 'object' && d.error === 'totp_required') {
       return new TotpRequired(typeof d.message === 'string' ? d.message : undefined)
     }
+    // `sso_required` (single sign-on is required for this account) carries its own
+    // sentence; it is reached only with the right password, like totp_required.
+    if (d && typeof d === 'object' && typeof d.message === 'string') return new Error(d.message)
     if (typeof d === 'string') return new Error(d)
   } catch {
     /* a non-JSON error body is still a failure */
