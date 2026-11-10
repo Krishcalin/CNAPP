@@ -58,6 +58,11 @@ _CADENCE_DEGRADED = 3600
 _CADENCE_VALIDATING = 60
 _CADENCE_UNAUTH_BASE = 15 * 60
 _CADENCE_MAX = 24 * 3600
+# The exponent is clamped only to keep the arithmetic bounded, and it must clamp ABOVE
+# the cap (900 * 2**7 = 115200 > 86400) so the cap is what binds. Clamped at 6, the
+# UNAUTHORIZED backoff plateaued at 900 * 2**6 = 16 h and the documented 24 h was
+# unreachable: the defect review R-81 fixed in the scan backoff (cnapp_registry).
+_CADENCE_UNAUTH_MAX_EXP = 7
 
 
 class ConnectionHealth(str, Enum):
@@ -166,7 +171,8 @@ def _taxonomy(code: str, *, key: Optional[str] = None):
 
 def cadence(health: ConnectionHealth, consecutive_failures: int = 0) -> int:
     """Seconds until the next scheduled re-validation for a given verdict.
-    UNAUTHORIZED backs off exponentially (capped at 24h) so a permanently-broken
+    UNAUTHORIZED backs off exponentially, doubling from 15 min per consecutive
+    failure and held at the 24 h cap from the 7th, so a permanently-broken
     connection is not re-probed every minute forever."""
     if health == ConnectionHealth.HEALTHY:
         return _CADENCE_HEALTHY
@@ -175,7 +181,8 @@ def cadence(health: ConnectionHealth, consecutive_failures: int = 0) -> int:
     if health == ConnectionHealth.VALIDATING:
         return _CADENCE_VALIDATING
     # UNAUTHORIZED
-    exp = _CADENCE_UNAUTH_BASE * (2 ** min(max(consecutive_failures, 0), 6))
+    exp = _CADENCE_UNAUTH_BASE * (
+        2 ** min(max(consecutive_failures, 0), _CADENCE_UNAUTH_MAX_EXP))
     return min(exp, _CADENCE_MAX)
 
 

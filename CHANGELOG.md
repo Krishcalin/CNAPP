@@ -4,6 +4,17 @@ All notable changes to the **AWS Live Security Scanner** (`aws_live_scanner.py`)
 are documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and the project aims to follow [Semantic Versioning](https://semver.org/).
 
+## Unreleased — AccuKnox parity
+
+### Fixed — follow-ups from the 2026-11-09 review (P0.10)
+
+- **The connection re-validation backoff reaches its documented 24 h cap.**
+  `hub/cnapp_validate.cadence` clamped the UNAUTHORIZED exponent at 6, so a refused
+  connection plateaued at 900 s x 2^6 = 16 h: the defect R-81 fixed in the scan backoff,
+  left behind in its sibling. The clamp is now 7 and the cap binds from the 7th
+  consecutive refusal. `tests/test_review_followups.py` walks the registry's own backoff
+  to the cap; the old test that pinned the 16 h plateau now pins the cap.
+
 ## [Unreleased]
 
 ### Added — GCP reads beyond Cloud Asset Inventory (Phase 2, slice 6)
