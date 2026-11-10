@@ -9386,8 +9386,13 @@ class AWSLiveScanner:
                       f"{subj.get('kind')}/{subj.get('name')} — over-broad RBAC. | {cname}")
         for ca in ev["cluster_admin"]:
             subj = ca["subject"] or {}
-            if str(subj.get("name", "")).startswith("system:"):
-                continue                                  # built-in controllers are expected
+            sname = str(subj.get("name", ""))
+            # Built-in controllers are expected; every other system: name is a population an
+            # operator chose to grant (review R-21): system:serviceaccounts is every pod,
+            # system:nodes every kubelet. The anonymous/authenticated groups are KSPM-01's.
+            if sname in k8s_core.ANON_GROUPS or \
+                    (sname.startswith("system:") and k8s_core.is_system_subject(subj)):
+                continue
             self._add("FAIL", "KSPM-03", "EKS", f"{cname}/{ca['binding']}",
                       f"EKS '{cname}': ClusterRoleBinding '{ca['binding']}' grants CLUSTER-ADMIN to "
                       f"{subj.get('kind')}/{subj.get('name')} (ns {subj.get('namespace')}) — "
