@@ -654,6 +654,15 @@ class PlatformService:
         ``ws-default``. The API maps a False here to a 404 (existence-hiding)."""
         if is_superadmin or workspace_id is None or self.workspaces is None:
             return True
+        # Every /accounts/{id} route is a twin of a /scopes/{uid} route once {id} is
+        # another cloud's scope uid, and such a uid never has a workspace_accounts
+        # row: the legacy "unbound counts as ws-default" fallback below handed any
+        # ws-default member another tenant's Azure / GCP / Kubernetes scope, read and
+        # write. A non-AWS scope is gated exactly as /scopes/ gates it.
+        if (cnapp_ref.is_scope_uid(account_id)
+                and cnapp_ref.provider_of_scope(account_id) != "aws"):
+            return self.scope_in_scope(account_id, workspace_id=workspace_id,
+                                       is_superadmin=is_superadmin)
         acct_ws = self.workspaces.workspace_of_account(account_id) or DEFAULT_WORKSPACE
         return acct_ws == workspace_id
 
@@ -749,7 +758,12 @@ class PlatformService:
             return True
         if self.scopes is None:
             return False
-        return (self.scopes.workspace_of_scope(scope_uid) or DEFAULT_WORKSPACE) == workspace_id
+        # A non-AWS scope exists only through a connection, and a connection is always
+        # bound to the workspace that made it. A scope with no bound ancestor is
+        # therefore nobody's: never ws-default's, or a ws-default member could write
+        # detections onto a scope uid before the tenant who owns it connects it.
+        owner = self.scopes.workspace_of_scope(scope_uid)
+        return owner is not None and owner == workspace_id
 
     def scope_findings(self, scope_uid: str) -> dict:
         """The scope's latest findings as provider-neutral v2 findings (F7).
@@ -1257,8 +1271,10 @@ class PlatformService:
         counts = aws_state.severity_counts(rows)
         self.state.record_scan(account_id, scan_id, ts, payload.get("posture_score", 0.0),
                                counts, region=HOSTED_REGION, scanner_version=als.VERSION)
-        drift = self.state.classify_and_diff(account_id, scan_id, ts, rows, region=HOSTED_REGION,
-                                             global_sections=als.AWSLiveScanner.GLOBAL_SECTIONS)
+        drift = self.state.classify_and_diff(
+            account_id, scan_id, ts, rows, region=HOSTED_REGION,
+            global_sections=als.AWSLiveScanner.GLOBAL_SECTIONS,
+            not_evaluated=((payload.get("coverage") or {}).get("not_evaluated") or {}))
         self.state.record_posture(account_id, scan_id, drift)
         return drift
 
@@ -3699,7 +3715,17 @@ class PlatformService:
         p = self.results.get_latest(account_id)
         if p is None:
             return None
-        files = {str(k): str(v) for k, v in (files or {}).items()}
+        def _safe_key(k: str) -> bool:
+            # SECURITY (C1 defence-in-depth): never store a key that could escape
+            # the temp dir when the IaC is later materialised by
+            # aws_pr_remediation._index_from_files. Reject absolute, drive-qualified
+            # and ``..`` keys; the write site drops them too, but the repo should
+            # not carry them in the first place.
+            kk = str(k).replace("\\", "/")
+            return bool(kk) and not kk.startswith("/") \
+                and ".." not in kk.split("/") \
+                and not (len(kk) >= 2 and kk[1] == ":")
+        files = {str(k): str(v) for k, v in (files or {}).items() if _safe_key(k)}
         p["iac_source"] = {"repo": str(repo or ""), "ref": str(ref or "main"), "files": files}
         self.results.put(account_id, p)
         return {"account": account_id, "repo": repo, "ref": ref or "main",
@@ -4421,9 +4447,15 @@ class PlatformService:
         # CDR-lite: escalated live detections ride the same on_attack_path rule engine
         for e in self._detection_finding_entries(account_id):
             findings.append(cc.to_finding(e, account_id, True))
-        coverage = {(account_id, r.get("check_id")) for r in p.get("results", [])
-                    if r.get("check_id")}
-        coverage |= {(account_id, f.check_id) for f in findings}
+        # The same exclusions the lifecycle fold applies (aws_state.coverage_exclusions):
+        # a check the scan could not evaluate must not auto-resolve its ticket.
+        results = p.get("results", []) or []
+        unevaluated = aws_state.coverage_exclusions(
+            results, (p.get("coverage") or {}).get("not_evaluated") or {})
+        coverage = {(account_id, r.get("check_id")) for r in results
+                    if r.get("check_id") and r.get("check_id") not in unevaluated}
+        coverage |= {(account_id, f.check_id) for f in findings
+                     if f.check_id not in unevaluated}
         return findings, coverage
 
     def _ingested_finding_entries(self, account_id: str) -> List[dict]:

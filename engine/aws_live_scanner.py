@@ -2135,11 +2135,41 @@ def resource_scope(statements: List[Dict], action: str):
     return ("resource-scoped", sorted(allow_res))
 
 
+def _unconditional_wide_deny(st: Dict) -> bool:
+    """A Deny that removes its actions outright: no Condition, on every resource.
+
+    Review R-05: a Deny scoped to some resources, or gated by a Condition ("deny all
+    unless the call comes from the corporate range"), does NOT remove the action from
+    the principal. Treating it as if it did erased real escalation paths before the
+    effective-permissions solver was consulted; those denies now go to the solver
+    (aws_effperm), which drops a pivot only when a Deny covers every resource the
+    grant reaches, and otherwise marks it conditioned."""
+    return (st["effect"] == "Deny" and not st.get("condition")
+            and "*" in (st.get("resources") or {"*"}) and not st.get("not_resources"))
+
+
+def _pivot_deny_limited(statements: List[Dict], pivot: str) -> bool:
+    """True when a Deny reaches the pivot only partly: under a Condition, or for some of
+    the resources the grant covers. The path is then a WARN to verify, never dropped."""
+    targets = aws_effperm.pivot_targets(pivot, statements)
+    for st in statements:
+        if st["effect"] != "Deny" or not _stmt_actions_match(st, pivot):
+            continue
+        if _unconditional_wide_deny(st):
+            continue
+        reach = aws_effperm._deny_reach(st, targets)
+        if reach == aws_effperm._NONE and not st.get("condition"):
+            continue
+        return True
+    return False
+
+
 def _has_full_admin(statements: List[Dict]) -> bool:
     """True only for Action '*' on Resource '*' (real admin), not Action '*' scoped
-    to a single resource. An explicit Deny '*'/'*' revokes it."""
-    deny_all = any(st["effect"] == "Deny" and "*" in st["actions"]
-                   and "*" in (st["resources"] or {"*"}) for st in statements)
+    to a single resource. An unconditional explicit Deny '*'/'*' revokes it; one gated
+    by a Condition does not (review R-05)."""
+    deny_all = any(_unconditional_wide_deny(st) and "*" in st["actions"]
+                   for st in statements)
     if deny_all:
         return False
     return any(st["effect"] == "Allow" and "*" in st["actions"]
@@ -2445,7 +2475,9 @@ def evaluate_privesc_scoped(statements: List[Dict], boundary: Optional[List[Dict
         if v != aws_effperm.DROP:
             return [{**IAM_PRIVESC_FULL_ADMIN, "scope": "account-wide",
                      "scope_arns": None, "pivot": "*",
-                     "conditioned": _pivot_conditioned(statements, "*") or v == aws_effperm.CONDITIONED,
+                     "conditioned": _pivot_conditioned(statements, "*")
+                     or _pivot_deny_limited(statements, "*")
+                     or v == aws_effperm.CONDITIONED,
                      "effperm": v}]
         # Ceiling caps the '*' megapivot — record it, then fall through to find
         # the granular pivots (iam:AttachUserPolicy, PassRole, …) that survive.
@@ -2455,8 +2487,8 @@ def evaluate_privesc_scoped(statements: List[Dict], boundary: Optional[List[Dict
     for st in statements:
         if st["effect"] == "Allow":
             allow |= st["actions"]
-        elif st["effect"] == "Deny":
-            deny |= st["actions"]
+        elif _unconditional_wide_deny(st):
+            deny |= st["actions"]          # scoped / conditioned denies: see the solver
 
     findings = []
     for rule in IAM_PRIVESC_RULES:
@@ -2473,6 +2505,7 @@ def evaluate_privesc_scoped(statements: List[Dict], boundary: Optional[List[Dict
             findings.append({**rule, "scope": label, "scope_arns": arns,
                              "pivot": pivot,
                              "conditioned": _pivot_conditioned(statements, pivot)
+                             or _pivot_deny_limited(statements, pivot)
                              or v == aws_effperm.CONDITIONED,
                              "effperm": v})
 
@@ -2487,6 +2520,7 @@ def evaluate_privesc_scoped(statements: List[Dict], boundary: Optional[List[Dict
                 findings.append({**IAM_PRIVESC_ASSUMEROLE, "scope": label,
                                  "scope_arns": None, "pivot": "sts:assumerole",
                                  "conditioned": _pivot_conditioned(statements, "sts:assumerole")
+                                 or _pivot_deny_limited(statements, "sts:assumerole")
                                  or v == aws_effperm.CONDITIONED,
                                  "effperm": v})
     return findings
@@ -16899,14 +16933,17 @@ class AWSLiveScanner:
         # Trust → CAN_ASSUME edges (a source principal whose own boundary/SCP
         # provably denies sts:AssumeRole cannot actually assume, so its edge is
         # dropped; a Condition-gated one is marked has_condition).
-        def _assume_verdict(src_arn: str):
+        def _assume_verdict(src_arn: str, role_arn: str):
             """Ceiling verdict for an ENUMERATED in-account source principal, else
-            None (external/wildcard/service/:root -> we lack its policy -> keep)."""
+            None (external/wildcard/service/:root -> we lack its policy -> keep).
+            The target is the role being assumed: a Deny on some other role does
+            not stop this edge (review R-05)."""
             src = arn_map.get(src_arn)
             if src is None:
                 return None
             return aws_effperm.pivot_effective(
-                "sts:assumerole", src["statements"], src.get("boundary"), scp)
+                "sts:assumerole", src["statements"], src.get("boundary"), scp,
+                targets={role_arn})
 
         for p in principals:
             if p["type"] != "role":
@@ -16925,14 +16962,15 @@ class AWSLiveScanner:
                     acct = _account_of(src_arn)
                     external = bool(acct) and bool(self.account) and acct != self.account
                     node_kind = "AWSAccount" if src_arn.endswith(":root") else "IAMPrincipalRef"
-                    verdict = _assume_verdict(src_arn)
+                    verdict = _assume_verdict(src_arn, role_arn)
                     if verdict == aws_effperm.DROP:
                         self._pruned_edges.append(
                             {"principal": src_arn, "edge": "CAN_ASSUME",
                              "target": role_arn, "pivot": "sts:assumerole",
                              "reason": aws_effperm.drop_reason(
                                  "sts:assumerole", arn_map[src_arn]["statements"],
-                                 arn_map[src_arn].get("boundary"), scp)})
+                                 arn_map[src_arn].get("boundary"), scp,
+                                 targets={role_arn})})
                         continue
                     edge_cond = cond or verdict == aws_effperm.CONDITIONED
                     g.add_node(src_arn, node_kind, account=acct, external=external or None)
@@ -22470,7 +22508,9 @@ def _process_state(store, scanner, args, scan_epoch: int) -> List:
                       counts, region=scanner.region, scanner_version=VERSION)
     drift = store.classify_and_diff(acct, scan_id, ts, scanner.results,
                                     region=scanner.region,
-                                    global_sections=AWSLiveScanner.GLOBAL_SECTIONS)
+                                    global_sections=AWSLiveScanner.GLOBAL_SECTIONS,
+                                    not_evaluated=getattr(getattr(scanner, "_coverage", None),
+                                                          "not_evaluated", None))
     store.record_posture(acct, scan_id, drift)
 
     trend = store.trend(acct)

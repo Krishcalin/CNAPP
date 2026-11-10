@@ -60,6 +60,7 @@ const META: Record<string, NodeMeta> = {
   // GCP (Phase 2, GCP slice 4: the access graph)
   GcpServiceAccount: { icon: IdCard, label: 'Service account', tone: 'var(--accent)' },
   GcpWorkloadIdentityProvider: { icon: Fingerprint, label: 'Workload identity provider', tone: 'var(--ink2)' },
+  GcpFederatedPrincipal: { icon: UserCheck, label: 'Workload identity pool member', tone: 'var(--accent)' },
   GcpAnyUser: { icon: Users, label: 'Anyone (allUsers)', tone: 'var(--crit)' },
   CloudRunService: { icon: Zap, label: 'Cloud Run service', tone: 'var(--info)' },
   CloudFunction: { icon: Zap, label: 'Cloud Function', tone: 'var(--info)' },

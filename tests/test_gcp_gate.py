@@ -81,7 +81,8 @@ def test_the_choke_points_name_nodes_a_fix_can_touch(run):
     _, scan = run
     assert scan.choke_points
     for c in scan.choke_points:
-        assert c.node_kind in ("GceInstance", "GcpServiceAccount", "CloudRunService", "GkeCluster"), c.node_kind
+        assert c.node_kind in ("GceInstance", "GcpServiceAccount", "GcpFederatedPrincipal",
+                               "CloudRunService", "GkeCluster"), c.node_kind
         assert c.remediation_hint
 
 
@@ -128,6 +129,17 @@ def test_unbreaking_the_federation_condition_plants_the_path():
     e = SG.build(9)
     rows = {k: [dict(r) for r in v] for k, v in e.rows.items()}
     prov = next(r for r in rows["wif_providers"] if "p5-condition-pool" in r["name"])
+    prov["resource"] = dict(prov["resource"])
+    prov["resource"]["data"] = {k: v for k, v in prov["resource"]["data"].items() if k != "attributeCondition"}
+    found = _fails(_scan_rows(rows))
+    assert found - e.planted == {("GCP-PATH-05", prov["name"])}
+
+
+def test_unbreaking_the_direct_pool_condition_plants_the_path():
+    # review finding R-06: the pool bound directly on the project, no service account between
+    e = SG.build(11)
+    rows = {k: [dict(r) for r in v] for k, v in e.rows.items()}
+    prov = next(r for r in rows["wif_providers"] if "p5-direct-condition-pool" in r["name"])
     prov["resource"] = dict(prov["resource"])
     prov["resource"]["data"] = {k: v for k, v in prov["resource"]["data"].items() if k != "attributeCondition"}
     found = _fails(_scan_rows(rows))

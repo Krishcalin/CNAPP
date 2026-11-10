@@ -277,6 +277,51 @@ def test_match_vulns_not_affected_when_patched():
     assert ss.match_vulns(inv, feed, {}, set()) == []
 
 
+def test_match_vulns_matches_real_osv_ubuntu_ecosystem_string():
+    """C4 regression: the real OSV feed publishes 'Ubuntu:22.04:LTS', but os-release
+    yields 'Ubuntu:22.04'. Byte-exact matching returned ZERO CVEs for Ubuntu hosts
+    (and RHEL/SUSE) while the suite stayed green because its own fixtures used the
+    code's string on both sides. The canonical key must match the real feed string
+    while keeping other releases distinct."""
+    osr = ss.parse_os_release(b"ID=ubuntu\nVERSION_ID=22.04\n")
+    inv = ss.parse_dpkg_status(DPKG, osr)
+    feed = ss.OSVFeed.from_records([
+        _osv("CVE-2024-0001", "Ubuntu:22.04:LTS", "openssl", "0", "3.0.2-0ubuntu1.15"),
+    ])
+    assert [m.cve for m in ss.match_vulns(inv, feed, {}, set())] == ["CVE-2024-0001"], \
+        "real-world OSV 'Ubuntu:22.04:LTS' must match a 22.04 host"
+    # a DIFFERENT release must NOT match (no cross-release false positive)
+    other = ss.OSVFeed.from_records([
+        _osv("CVE-2024-0003", "Ubuntu:20.04:LTS", "openssl", "0", "3.0.2-0ubuntu1.15"),
+    ])
+    assert ss.match_vulns(inv, other, {}, set()) == []
+
+
+def test_eco_key_canonicalises_real_osv_variants():
+    """Unit coverage for _eco_key across the feed's real OS-ecosystem forms."""
+    k = ss._eco_key
+    # same distro + release, different feed suffix/variant -> MATCH
+    assert k("Ubuntu:22.04") == k("Ubuntu:22.04:LTS") == k("Ubuntu:Pro:22.04:LTS")
+    assert k("Red Hat:9") == k("Red Hat:rhel_eus:9.2::appstream")
+    assert k("openSUSE:Leap:15.4") == k("openSUSE:Leap 15.4")
+    # different release -> DISTINCT (no cross-release false positive)
+    assert k("Ubuntu:22.04") != k("Ubuntu:20.04:LTS")
+    assert k("Red Hat:8") != k("Red Hat:rhel_eus:9.2::appstream")
+    # suffix-free distros that already matched keep matching
+    assert k("Debian:12") == k("Debian:12") and k("Alpine:v3.18") == k("Alpine:v3.18")
+    # language ecosystems reduce to family, behaviour unchanged
+    assert k("PyPI") == "pypi" and k("npm") == "npm" and k("crates.io") == "crates.io"
+
+
+def test_an_affected_entry_with_no_ecosystem_never_matches():
+    """Review R-07 follow-up: canonicalising both sides to "" must not turn an entry
+    with no ecosystem into a match for a package with none (a name-only match)."""
+    rec = _osv("CVE-2024-0009", "", "openssl", "0", "9.9.9")
+    pkg = ss.Package(name="openssl", version="1.0.0", arch="amd64", source="openssl",
+                     source_version="1.0.0", ecosystem="", purl="", origin="dpkg")
+    assert ss._record_affects(rec, pkg, ss.dpkg_vercmp)[0] is False
+
+
 def test_match_vulns_dedup_source_binary():
     osr = ss.parse_os_release(b"ID=ubuntu\nVERSION_ID=22.04\n")
     inv = ss.parse_dpkg_status(DPKG, osr)

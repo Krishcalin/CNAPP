@@ -76,6 +76,32 @@ def _cookie_secure(request) -> bool:
     return request.url.scheme == "https"
 
 
+def _client_source(request) -> Optional[str]:
+    """The client address the sign-in throttle keys on (review R-03).
+
+    The socket peer by default. Behind a reverse proxy every request has the proxy's
+    address, so set CNAPP_AUTH_SOURCE_HEADER to the header that proxy writes (for
+    example ``X-Forwarded-For``) and its FIRST value is used instead. That is opt-in
+    on purpose: a header is only as trustworthy as the proxy that sets it, and only
+    the operator knows there is one."""
+    header = (os.environ.get("CNAPP_AUTH_SOURCE_HEADER") or "").strip()
+    if header and request is not None:
+        value = (request.headers.get(header) or "").split(",")[0].strip()
+        if value:
+            return value[:64]
+    client = getattr(request, "client", None) if request is not None else None
+    return getattr(client, "host", None) or None
+
+
+def _throttled(exc) -> HTTPException:
+    """The single reply to a throttled attempt. It says nothing about the credential."""
+    minutes = max(1, -(-int(exc.retry_after) // 60))
+    return HTTPException(
+        status_code=429, headers={"Retry-After": str(int(exc.retry_after))},
+        detail=f"too many failed sign-in attempts; try again in {minutes} minute"
+               f"{'' if minutes == 1 else 's'}")
+
+
 def session_principal_dependency(store, workspaces):
     """Build the `current_principal` dependency for `cnapp_api.create_app`.
 
@@ -134,6 +160,41 @@ def add_auth_routes(api, store, workspaces):
             raise HTTPException(status_code=403,
                                 detail="requires workspace admin")
         return principal
+
+    def _require_can_manage_user(cookie: Optional[str], workspace_id: str,
+                                 username: str) -> Principal:
+        """Authorise managing (password reset / enable-disable) a local account.
+
+        SECURITY (C2): being admin of ``workspace_id`` is NOT sufficient. Usernames
+        are instance-wide, so without this a workspace admin could reset or disable
+        the platform superadmin or any OTHER tenant's users (the path param is not
+        tied to the body's workspace). A superadmin may manage anyone; a workspace
+        admin may manage only a member of THAT workspace who is not themselves a
+        platform admin.
+        """
+        actor = _require_ws_admin(cookie, workspace_id)
+        if actor.is_superadmin:
+            return actor
+        uname = (username or "").strip().lower()
+        members = {str(m.get("principal", "")).lower()
+                   for m in workspaces.list_members(workspace_id)}
+        if uname not in members:
+            raise HTTPException(status_code=403,
+                                detail="user is not a member of this workspace")
+        if workspaces.is_platform_admin(uname):
+            raise HTTPException(status_code=403,
+                                detail="requires platform superadmin")
+        # The account is instance-wide, so whoever controls its password controls
+        # EVERY workspace it belongs to. Resetting a user who is also a member of
+        # a workspace this admin does not administer would hand that workspace
+        # to them. Never name the other workspace: the caller is not in it.
+        foreign = [ws for ws in workspaces.principal_memberships(uname)
+                   if actor.role_in(ws) != "admin"]
+        if foreign:
+            raise HTTPException(status_code=403,
+                                detail="user also belongs to a workspace you do not "
+                                       "administer; ask a platform superadmin")
+        return actor
 
     @api.get("/auth/users")
     def list_users(cookie: Optional[str] = Header(default=None, alias="Cookie"),
@@ -231,7 +292,7 @@ def add_auth_routes(api, store, workspaces):
                         body: dict = Body(...)):
         """Enable or disable an account. Disabling closes its sessions."""
         workspace_id = str(body.get("workspace_id") or "ws-default").strip()
-        actor = _require_ws_admin(cookie, workspace_id)
+        actor = _require_can_manage_user(cookie, workspace_id, username)
         status = str(body.get("status") or "").strip()
         if status not in ("active", "disabled"):
             raise HTTPException(status_code=400,
@@ -257,7 +318,7 @@ def add_auth_routes(api, store, workspaces):
         theatre.
         """
         workspace_id = str((body or {}).get("workspace_id") or "ws-default").strip()
-        _require_ws_admin(cookie, workspace_id)
+        _require_can_manage_user(cookie, workspace_id, username)
         if store.get_user(username) is None:
             raise HTTPException(status_code=404, detail="no such user")
         password = cnapp_authn.issue_initial_password()
@@ -273,7 +334,10 @@ def add_auth_routes(api, store, workspaces):
         try:
             token = store.authenticate(str(body.get("username") or ""),
                                        str(body.get("password") or ""),
-                                       totp_code=str(body.get("totp_code") or ""))
+                                       totp_code=str(body.get("totp_code") or ""),
+                                       source=_client_source(request))
+        except cnapp_authn.Throttled as exc:
+            raise _throttled(exc)
         except cnapp_authn.SecondFactorRequired:
             # A DIFFERENT reply, and safe to give: the password has already been
             # proven correct, so this discloses nothing to anyone who could not
@@ -327,7 +391,7 @@ def add_auth_routes(api, store, workspaces):
                 "is_superadmin": p.is_superadmin, "memberships": p.memberships}
 
     @api.post("/auth/password")
-    def change_password(body: dict = Body(...)):
+    def change_password(request: Request, body: dict = Body(...)):
         """Change a password using CREDENTIALS, not a session.
 
         Deliberately not session-authenticated, because the change-password form
@@ -346,7 +410,10 @@ def add_auth_routes(api, store, workspaces):
             # Full re-authentication, second factor included. This is the whole
             # check; everything below it is bookkeeping.
             store.authenticate(username, str(body.get("current_password") or ""),
-                               totp_code=str(body.get("totp_code") or ""))
+                               totp_code=str(body.get("totp_code") or ""),
+                               source=_client_source(request))
+        except cnapp_authn.Throttled as exc:
+            raise _throttled(exc)
         except cnapp_authn.SecondFactorRequired:
             raise HTTPException(status_code=401, detail={
                 "error": "totp_required",
@@ -399,7 +466,8 @@ def add_auth_routes(api, store, workspaces):
         return {"enabled": True, "recovery_codes": codes}
 
     @api.post("/auth/totp/disable")
-    def totp_disable(cookie: Optional[str] = Header(default=None, alias="Cookie"),
+    def totp_disable(request: Request,
+                     cookie: Optional[str] = Header(default=None, alias="Cookie"),
                      body: dict = Body(...)):
         """Turning the second factor OFF re-proves BOTH factors.
 
@@ -412,7 +480,10 @@ def add_auth_routes(api, store, workspaces):
             raise HTTPException(status_code=401, detail="not authenticated")
         try:
             store.authenticate(p.subject, str(body.get("password") or ""),
-                               totp_code=str(body.get("totp_code") or ""))
+                               totp_code=str(body.get("totp_code") or ""),
+                               source=_client_source(request))
+        except cnapp_authn.Throttled as exc:
+            raise _throttled(exc)
         except (cnapp_authn.AuthError, cnapp_authn.SecondFactorRequired):
             raise HTTPException(status_code=403,
                                 detail="password and current code are required")

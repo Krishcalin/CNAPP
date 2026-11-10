@@ -184,3 +184,24 @@ def test_hub_excludes_single_account_paths():
     for p in out["paths"]:
         accts = {xa._account_of(n) for n in p["nodes"] if xa._account_of(n)}
         assert len(accts) > 1, f"single-account path leaked into cross-account result: {p['nodes']}"
+
+
+def test_hub_surfaces_cross_account_admin_takeover_into_a_non_first_account():
+    """C3 regression: each account contributes its OWN capability:admin:<account>
+    node. org_attack_paths once registered only the first (lowest-sorted) account's
+    admin node as a terminal, so 'dev foothold -> assume into prod -> become PROD
+    admin' — the account-takeover crown jewel — was never enumerated for any account
+    but the first. Give DEV an admin node (what the old next() would pick) and make
+    the reachable takeover land on PROD's admin node instead.
+    """
+    import json
+    dev = json.loads(json.dumps(_dev_graph()))
+    dev["nodes"].append({"id": f"capability:admin:{DEV}", "kind": "AdminCapability"})
+    prod = json.loads(json.dumps(_prod_graph()))
+    prod["nodes"].append({"id": f"capability:admin:{PROD}", "kind": "AdminCapability"})
+    prod["edges"].append({"source": PROD_ROLE, "target": f"capability:admin:{PROD}",
+                          "kind": "CAN_PRIVESC_TO", "conditioned": False})
+    out = _svc_with({DEV: dev, PROD: prod}).org_attack_paths()
+    admin_paths = [p for p in out["paths"]
+                   if f"capability:admin:{PROD}" in p["nodes"] and DEV_INST in p["nodes"]]
+    assert admin_paths, "cross-account admin-takeover into the non-first account was dropped"

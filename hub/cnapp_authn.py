@@ -70,6 +70,52 @@ class SecondFactorRequired(Exception):
     """
 
 
+class Throttled(Exception):
+    """Too many failed sign-ins for this account or this client: refused BEFORE the
+    credential is looked at, so the reply is the same whether it was right or wrong.
+    ``retry_after`` is in seconds."""
+
+    def __init__(self, retry_after: int):
+        super().__init__("too many failed sign-in attempts")
+        self.retry_after = max(1, int(retry_after))
+
+
+# ── sign-in throttle (review R-03) ────────────────────────────────────────────
+# Before this, nothing limited attempts: six wrong TOTP codes then a right one signed
+# in, so the 6-digit code could be guessed online, and the "totp_required" reply
+# confirmed a guessed password for any 2FA account at the speed of the endpoint. Every
+# failure now counts, the "totp_required" reply included, so confirming a password on
+# a 2FA account costs exactly what guessing one costs on any other account.
+#
+#   * per account: MAX_FAILURES_PER_USER in FAILURE_WINDOW_SECONDS locks it for
+#     LOCK_SECONDS, doubling with each consecutive lock up to LOCK_MAX_SECONDS. Unknown
+#     usernames are throttled the same way, so the reply never reveals existence. A
+#     successful sign-in, or an administrator's password reset, clears it.
+#   * per client address: MAX_FAILURES_PER_SOURCE locks the address for LOCK_SECONDS,
+#     without escalation, which stops spraying one password across many accounts while
+#     bounding what a shared proxy address can cost everyone behind it.
+#
+# The account lock is the usual trade-off: anyone can lock an account for a while by
+# failing on purpose. The cap keeps that to hours, never permanent, and the lock never
+# outlasts an administrator's reset.
+MAX_FAILURES_PER_USER = 5
+MAX_FAILURES_PER_SOURCE = 50
+FAILURE_WINDOW_SECONDS = 15 * 60
+LOCK_SECONDS = 15 * 60
+LOCK_MAX_SECONDS = 4 * 3600
+#: Consecutive account locks are forgotten after this long without one.
+STRIKE_MEMORY_SECONDS = 24 * 3600
+
+
+def _user_key(username: str) -> str:
+    return "user:" + (username or "").strip().lower()
+
+
+def _source_key(source: Optional[str]) -> Optional[str]:
+    s = (source or "").strip()
+    return ("src:" + s.lower()) if s else None
+
+
 class UserStore:
     """Users and sessions. All timestamps are integer epoch seconds, matching every
     other table in this schema."""
@@ -154,6 +200,9 @@ class UserStore:
             "WHERE username=?",
             (aws_authn.hash_password(password), self._now(),
              (username or "").strip().lower()))
+        # A new password lifts the account's sign-in lock: an administrator's reset
+        # is how a locked-out user gets back in (review R-03).
+        self.clear_failures(username)
         if revoke_sessions:
             self.close_all_sessions(username)
 
@@ -192,14 +241,88 @@ class UserStore:
             self.close_all_sessions(username)
 
     # ── authentication ───────────────────────────────────────────────────────
+    # -- sign-in throttle -------------------------------------------------------
+    def _throttle_row(self, key: str):
+        r = self._be.query_one("SELECT * FROM app_auth_throttle WHERE key=?", (key,))
+        return dict(r) if r else None
+
+    def check_throttle(self, username: str, source: Optional[str] = None) -> None:
+        """Raise ``Throttled`` if the account or the client is locked."""
+        now = self._now()
+        for key in (_user_key(username), _source_key(source)):
+            if not key:
+                continue
+            row = self._throttle_row(key)
+            if row and int(row["locked_until"]) > now:
+                raise Throttled(int(row["locked_until"]) - now)
+
+    def _note_failure(self, key: str, limit: int, escalate: bool) -> None:
+        now = self._now()
+        with self._be.transaction():
+            row = self._throttle_row(key)
+            if row is None:
+                row = {"failures": 0, "window_start": now, "locked_until": 0, "strikes": 0,
+                       "updated_at": now}
+            failures, start = int(row["failures"]), int(row["window_start"])
+            strikes = int(row["strikes"])
+            if now - int(row["updated_at"]) > STRIKE_MEMORY_SECONDS:
+                strikes = 0
+            if now - start > FAILURE_WINDOW_SECONDS:
+                failures, start = 0, now
+            failures += 1
+            locked_until = int(row["locked_until"])
+            if failures >= limit:
+                step = LOCK_SECONDS * (2 ** min(strikes, 8)) if escalate else LOCK_SECONDS
+                locked_until = now + min(step, LOCK_MAX_SECONDS)
+                strikes = strikes + 1 if escalate else 0
+                failures, start = 0, now
+            self._be.upsert(
+                "app_auth_throttle",
+                ["key", "failures", "window_start", "locked_until", "strikes", "updated_at"],
+                ["key"], ["failures", "window_start", "locked_until", "strikes", "updated_at"],
+                (key, failures, start, locked_until, strikes, now))
+
+    def note_failure(self, username: str, source: Optional[str] = None) -> None:
+        # Failures against made-up usernames each leave a row, so spraying random names
+        # would grow the table forever. A row idle past STRIKE_MEMORY_SECONDS and not
+        # locked holds nothing: its window expired and its strikes are forgotten, so
+        # deleting it changes no decision.
+        now = self._now()
+        self._be.execute("DELETE FROM app_auth_throttle WHERE updated_at<? AND locked_until<=?",
+                         (now - STRIKE_MEMORY_SECONDS, now))
+        self._note_failure(_user_key(username), MAX_FAILURES_PER_USER, escalate=True)
+        skey = _source_key(source)
+        if skey:
+            self._note_failure(skey, MAX_FAILURES_PER_SOURCE, escalate=False)
+
+    def clear_failures(self, username: str) -> None:
+        """Forget an account's failures and lock (a successful sign-in, an admin reset).
+        A client address's count is left alone: one good sign-in from an address must
+        not reset the spraying budget of everything else behind it."""
+        self._be.execute("DELETE FROM app_auth_throttle WHERE key=?", (_user_key(username),))
+
     def authenticate(self, username: str, password: str, *,
-                     totp_code: str = "") -> str:
+                     totp_code: str = "", source: Optional[str] = None) -> str:
         """Verify a credential and open a session. Returns the bearer token.
 
         Every failure raises the SAME `AuthError` with the same message. A distinct
         "no such user" reply is a username oracle: it turns a login form into a
         directory an attacker can enumerate before they start guessing passwords.
+
+        Throttled (review R-03): a locked account or client is refused with
+        ``Throttled`` before anything is verified, and every failure counts, the
+        ``SecondFactorRequired`` reply included. ``source`` is the client address.
         """
+        self.check_throttle(username, source)
+        try:
+            token = self._authenticate(username, password, totp_code=totp_code)
+        except (AuthError, SecondFactorRequired):
+            self.note_failure(username, source)
+            raise
+        self.clear_failures(username)
+        return token
+
+    def _authenticate(self, username: str, password: str, *, totp_code: str = "") -> str:
         user = self.get_user(username)
         if user is None or user.get("status") != "active":
             # Still burn the work factor. Returning early on an unknown user makes

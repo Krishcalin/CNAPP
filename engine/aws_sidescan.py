@@ -1064,6 +1064,45 @@ def cmp_for(origin: str) -> Callable[[str, str], int]:
     return dpkg_vercmp
 
 
+# ── ecosystem canonicalisation (OSV feed strings vs os-release strings) ──────
+# OSV publishes OS ecosystems with suffixes/variants that the os-release parser
+# does not emit: the feed's "Ubuntu:22.04:LTS" / "Ubuntu:Pro:18.04:LTS" vs our
+# "Ubuntu:22.04"; "Red Hat:rhel_eus:9.2::appstream" vs our "Red Hat:9";
+# "openSUSE:Leap 15.4" vs our "openSUSE:Leap:15.4". Matching on byte-exact equality
+# therefore returned ZERO OS CVEs for Ubuntu / RHEL / SUSE (Debian / Alpine / Rocky
+# / Alma are suffix-free and happened to match). Canonicalise BOTH sides to
+# "<family>:<release>" so they match on distro + release while staying distinct
+# ACROSS releases; language ecosystems (no release) reduce to their family.
+_ECO_FAMILY_ALIAS = {
+    "redhat": "red hat",
+    "suse linux enterprise": "suse",
+    "sles": "suse",
+}
+# families whose OSV release is major-scoped (the CPE/stream form carries a minor
+# that the os-release major must still match): collapse the release to its major.
+_ECO_MAJOR_ONLY = {"red hat", "rocky linux", "almalinux", "centos",
+                   "amazon linux", "fedora", "suse"}
+
+
+def _eco_key(eco: str) -> str:
+    """Canonical ecosystem key, applied identically to the installed package and
+    the OSV record so byte-level feed variants still match. See the note above:
+    exact-equality was a systemic OS-CVE false-negative (Ubuntu / RHEL / SUSE)."""
+    if not eco:
+        return ""
+    fam, sep, rest = str(eco).strip().partition(":")
+    fam = _ECO_FAMILY_ALIAS.get(fam.strip().lower(), fam.strip().lower())
+    if not sep:
+        return fam                                  # language ecosystem, no release
+    m = re.search(r"\d+(?:\.\d+)*", rest)
+    if not m:
+        return fam
+    ver = m.group(0)
+    if fam in _ECO_MAJOR_ONLY:
+        ver = ver.split(".")[0]
+    return f"{fam}:{ver}"
+
+
 # ── OSV feed + affected-range evaluation ─────────────────────────────────────
 class OSVFeed:
     """Index of OSV records by (ecosystem, name) and by purl."""
@@ -1083,7 +1122,7 @@ class OSVFeed:
                 eco = pkg.get("ecosystem", "")
                 name = pkg.get("name", "")
                 if eco and name:
-                    feed._by_name.setdefault((eco, name.lower()), []).append(rec)
+                    feed._by_name.setdefault((_eco_key(eco), name.lower()), []).append(rec)
                 purl = pkg.get("purl")
                 if purl:
                     feed._by_purl.setdefault(purl, []).append(rec)
@@ -1092,7 +1131,7 @@ class OSVFeed:
     def query(self, ecosystem: str, name: str, purl: Optional[str] = None) -> List[dict]:
         out: List[dict] = []
         seen = set()
-        for rec in self._by_name.get((ecosystem, (name or "").lower()), []):
+        for rec in self._by_name.get((_eco_key(ecosystem), (name or "").lower()), []):
             if id(rec) not in seen:
                 seen.add(id(rec))
                 out.append(rec)
@@ -1277,7 +1316,10 @@ def _record_affects(rec: dict, pkg: Package, cmp) -> Tuple[bool, Optional[str]]:
     the explicit `versions` list."""
     for aff in rec.get("affected", []):
         p = aff.get("package", {})
-        if p.get("ecosystem") != pkg.ecosystem:
+        # An entry or a package with no ecosystem never matches: canonicalising
+        # both to "" must not turn "unknown" into "the same".
+        eco = _eco_key(p.get("ecosystem"))
+        if not eco or eco != _eco_key(pkg.ecosystem):
             continue
         aname = (p.get("name") or "").lower()
         if aname not in (pkg.name.lower(), (pkg.source or "").lower()):

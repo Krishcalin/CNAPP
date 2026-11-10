@@ -651,6 +651,14 @@ POSTGRES_DDL: List[str] = [
        requested_at BIGINT NOT NULL, started_at BIGINT, heartbeat_at BIGINT,
        finished_at BIGINT, error TEXT)""",
     """CREATE INDEX IF NOT EXISTS ix_estate_job_status ON estate_jobs(status)""",
+    # v31: failed sign-ins (hub/cnapp_authn.py). Twin of the sqlite DDL.
+    """CREATE TABLE IF NOT EXISTS app_auth_throttle(
+       key TEXT PRIMARY KEY,
+       failures BIGINT NOT NULL DEFAULT 0,
+       window_start BIGINT NOT NULL,
+       locked_until BIGINT NOT NULL DEFAULT 0,
+       strikes BIGINT NOT NULL DEFAULT 0,
+       updated_at BIGINT NOT NULL)""",
 ]
 
 

@@ -150,6 +150,12 @@ KINDS: Dict[str, KindInfo] = dict([
         "Remove this service account's privileged role, or scope it to what its workload "
         "manages (gcloud projects remove-iam-policy-binding ...).")),
     _k("GcpWorkloadIdentityProvider", "gcp", "Entry", choke_eligible=False),
+    # a workload identity pool's principals bound directly on the hierarchy or a resource
+    # (direct resource access): an identity, and a fix point (remove the binding).
+    _k("GcpFederatedPrincipal", "gcp", "Identity", remediation=(
+        "Remove the role this workload identity pool holds directly, or narrow the member to "
+        "one repository's principal set and add an attribute condition to the pool's "
+        "providers (gcloud projects remove-iam-policy-binding ... --member=principalSet://...).")),
     _k("GcpAnyUser", "gcp", "Entry", choke_eligible=False),
     _k("CloudRunService", "gcp", "Function", remediation=(
         "Require authentication on the service (remove the allUsers invoker binding) or run "

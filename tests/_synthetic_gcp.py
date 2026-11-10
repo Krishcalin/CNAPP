@@ -21,7 +21,8 @@ PLANTED (the scan must report exactly these FAIL rows):
   #3  GCP-PATH-03  a Cloud Run service anyone may invoke whose account is project IAM admin.
   #4  GCP-PATH-04  a public bucket labelled as classified.
   #5  GCP-PATH-05  a GitHub provider with no attribute condition whose pool is bound to an
-                   owner account.
+                   owner account; and (p5_direct) one whose pool itself is owner of the
+                   project, bound directly with no account between (review finding R-06).
   #6  GCP-PATH-06  a cluster with a public control plane and no authorized networks whose
                    node pool runs as an owner account.
   #7  GCP-PATH-07  a Cloud SQL instance with a public address, 0.0.0.0/0 authorized, and a
@@ -75,6 +76,8 @@ DECOYS = {
     "p5_private_issuer": "#5 whose provider trusts a private issuer",
     "p5_plain": "#5 whose bound account holds no role",
     "p5_unbound": "#5 whose pool is bound to no account",
+    "p5_direct_condition": "#5 whose pool is owner directly but whose provider carries an attribute condition",
+    "p5_direct_plain": "#5 whose pool is bound directly to a role with no capability",
     "p6_authorized": "#6 whose control plane admits authorized networks only",
     "p6_private": "#6 whose control plane endpoint is private",
     "p6_plain": "#6 whose node account holds nothing",
@@ -348,13 +351,18 @@ def build(seed: int = 0) -> Estate:
 
     # ── #5: federation admitting anyone -> owner account ──
     def p5(label: str, *, plant: bool, condition="", issuer="https://token.actions.githubusercontent.com",
-           role="roles/owner", bind=True):
+           role="roles/owner", bind=True, direct=False):
         number, pid, chain = b.project(label)
-        sa = b.sa(label, number, chain)
-        prov, pool = b.wif(label, number, chain, condition=condition, issuer=issuer)
-        if bind:
-            b.bind_pool(sa, pool, number, chain)
-        b.iam(number, chain, (role, f"serviceAccount:{sa}"))
+        if direct:
+            # direct resource access: the pool's own principals hold the role, no account between
+            prov, pool = b.wif(label, number, chain, condition=condition, issuer=issuer)
+            b.iam(number, chain, (role, f"principalSet://iam.googleapis.com/{pool}/*"))
+        else:
+            sa = b.sa(label, number, chain)
+            prov, pool = b.wif(label, number, chain, condition=condition, issuer=issuer)
+            if bind:
+                b.bind_pool(sa, pool, number, chain)
+            b.iam(number, chain, (role, f"serviceAccount:{sa}"))
         if plant:
             b.plant("GCP-PATH-05", prov, number)
         b.shape(label)
@@ -364,6 +372,9 @@ def build(seed: int = 0) -> Estate:
     p5("p5_private_issuer", plant=False, issuer="https://oidc.corp.example")
     p5("p5_plain", plant=False, role="roles/logging.logWriter")
     p5("p5_unbound", plant=False, bind=False)
+    p5("p5_direct", plant=True, direct=True)
+    p5("p5_direct_condition", plant=False, direct=True, condition="assertion.repository_owner=='acme'")
+    p5("p5_direct_plain", plant=False, direct=True, role="roles/logging.logWriter")
 
     # ── #6: public control plane -> owner node account ──
     def p6(label: str, *, plant: bool, authorized=(), private_endpoint=False, role="roles/owner"):
