@@ -12,7 +12,8 @@ import { serverCapNote } from '../lib/cap'
 import type { OrgOverview as TOrg, AccountSummary, AttackPath, IngestedVuln, ScopeRow, Clouds, CloudRollup } from '../api/types'
 import { isAwsScope, scopeKindLabel, scopeLabel, PROVIDER_LABEL, KIND_LABEL, type Provider } from '../lib/scopes'
 import { NotScanned } from '../components/NotScanned'
-import { accountPosture, orgPosture, scoreToGrade, type PostureView } from '../lib/posture'
+import { accountPosture, orgPosture, scoreToGrade, accountRowPosture, gradeDistribution, type PostureView } from '../lib/posture'
+import { frameworkRate } from '../lib/crosswalk'
 import { rankedCount, serverCapped } from '../lib/pathset'
 
 /** External-CVE reachability roll-up — renders only when the account has ingested
@@ -120,31 +121,33 @@ function PanelHead({ title, to, cta }: { title: string; to?: string; cta?: strin
 }
 
 // ── accounts by posture (inventory-style: distribution + filters + score-coded cards) ──
-const GRADES = ['A', 'B', 'C', 'D', 'F'] as const
 type AcctRow = { account: string; region: string; posture_score: number | null; critical_paths: number }
 
-function GradeBadge({ grade }: { grade: string }) {
-  const c = gradeColor(grade)
-  return <span className="h-6 w-6 rounded-md grid place-items-center text-xs font-extrabold shrink-0" style={{ color: c, background: 'var(--panel2)' }}>{grade}</span>
+function GradeBadge({ text, color }: { text: string; color: string }) {
+  return <span className="h-6 min-w-6 px-1 rounded-md grid place-items-center text-xs font-extrabold shrink-0" style={{ color, background: 'var(--panel2)' }}>{text}</span>
 }
 
+// A card with no posture score says so, in neutral ink with its reason: never a dash,
+// never the green of a perfect score (R-62).
 function AccountCard({ a, onOpen }: { a: AcctRow; onOpen: () => void }) {
-  const score = a.posture_score
-  const grade = score == null ? '—' : scoreToGrade(score)
-  const tone = scoreColor(score ?? 100)
+  const v = accountRowPosture(a.posture_score)
   return (
     <button onClick={onOpen}
       className="group text-left rounded-xl border border-line bg-panel hover:bg-panel2 transition-colors p-3 flex flex-col gap-2.5"
-      style={{ borderLeftWidth: 3, borderLeftColor: tone }}>
+      style={{ borderLeftWidth: 3, borderLeftColor: v.tone }}>
       <div className="flex items-center gap-2.5">
-        <GradeBadge grade={grade} />
+        <GradeBadge text={v.badge} color={v.state === 'scored' ? gradeColor(v.badge) : v.tone} />
         <div className="min-w-0 flex-1">
           <div className="font-mono text-sm font-bold text-ink truncate">{a.account}</div>
           <div className="text-[11px] text-ink3">{a.region}</div>
         </div>
-        <div className="text-2xl font-extrabold tabular-nums leading-none shrink-0" style={{ color: tone }}>{score == null ? '—' : score.toFixed(0)}</div>
+        {v.state === 'scored'
+          ? <div className="text-2xl font-extrabold tabular-nums leading-none shrink-0" style={{ color: v.tone }}>{v.label}</div>
+          : <div className="text-sm font-bold leading-none shrink-0" style={{ color: v.tone }}>{v.label}</div>}
       </div>
-      <StackBar parts={[{ value: score ?? 0, color: tone }, { value: 100 - (score ?? 0), color: 'var(--line)' }]} />
+      {v.state === 'scored'
+        ? <StackBar parts={v.bar} />
+        : <div className="text-[11px] text-ink2 leading-snug">{v.reason}</div>}
       <div className="flex items-center gap-2 text-[11px]">
         <span className="inline-flex items-center gap-1 font-semibold" style={{ color: a.critical_paths ? 'var(--crit)' : 'var(--ink3)' }}>
           <Waypoints size={11} />{a.critical_paths} crit path{a.critical_paths === 1 ? '' : 's'}
@@ -162,11 +165,8 @@ function AccountsByPosture({ accounts }: { accounts: AcctRow[] }) {
   const [sortBy, setSortBy] = useState<'score' | 'paths'>('score')
 
   const atRiskOf = (a: AcctRow) => (a.posture_score != null && a.posture_score < 70) || a.critical_paths > 0
-  const dist = useMemo(() => {
-    const d: Record<string, number> = {}
-    for (const a of accounts) { const g = a.posture_score == null ? '—' : scoreToGrade(a.posture_score); d[g] = (d[g] ?? 0) + 1 }
-    return d
-  }, [accounts])
+  // every account is counted, an unscored one in a bucket of its own (R-62)
+  const dist = useMemo(() => gradeDistribution(accounts), [accounts])
   const riskCount = accounts.filter(atRiskOf).length
   const pathCount = accounts.filter((a) => a.critical_paths > 0).length
 
@@ -188,10 +188,10 @@ function AccountsByPosture({ accounts }: { accounts: AcctRow[] }) {
       {/* grade distribution */}
       <div className="px-5 pb-3">
         <div className="flex items-center gap-4">
-          <div className="flex-1"><StackBar height={9} parts={GRADES.filter((g) => dist[g]).map((g) => ({ value: dist[g], color: gradeColor(g) }))} /></div>
+          <div className="flex-1"><StackBar height={9} parts={dist.map((b) => ({ value: b.count, color: b.color }))} /></div>
           <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-ink3">
-            {GRADES.filter((g) => dist[g]).map((g) => (
-              <span key={g} className="inline-flex items-center gap-1"><i className="h-2 w-2 rounded-sm inline-block" style={{ background: gradeColor(g) }} /><b className="text-ink2">{dist[g]}</b> grade {g}</span>
+            {dist.map((b) => (
+              <span key={b.key} className="inline-flex items-center gap-1"><i className="h-2 w-2 rounded-sm inline-block" style={{ background: b.color }} /><b className="text-ink2">{b.count}</b> {b.label}</span>
             ))}
           </div>
         </div>
@@ -513,16 +513,23 @@ function SummaryBody({ s, sub, before, between }: { s: AccountSummary; sub: Reac
         <Card>
           <PanelHead title="Compliance" to="/compliance" />
           <div className="px-5 pb-5 flex flex-col gap-3">
-            {Object.entries(s.compliance_scorecard).map(([fw, c]) => (
-              <Link to="/compliance" key={fw} className="block group">
-                <div className="flex items-center justify-between mb-1">
-                  <span className="text-sm font-semibold text-ink flex items-center gap-1.5"><ShieldCheck size={13} className="text-ink3" />{fw}</span>
-                  <span className="font-mono text-xs tabular-nums" style={{ color: scoreColor(c.pass_rate) }}>{c.pass_rate.toFixed(0)}%</span>
-                </div>
-                <StackBar parts={[{ value: c.controls_passed, color: scoreColor(c.pass_rate) }, { value: c.controls_failed, color: 'var(--line)' }]} />
-                <div className="text-[11px] text-ink3 mt-1">{c.controls_passed}/{c.controls_total} controls · {c.controls_failed} failing</div>
-              </Link>
-            ))}
+            {/* a framework nothing assessed has no pass rate: "not evaluated", as on the
+                Compliance screen, never 0% or 100% (R-17) */}
+            {Object.entries(s.compliance_scorecard).map(([fw, c]) => {
+              const r = frameworkRate(c)
+              return (
+                <Link to="/compliance" key={fw} className="block group">
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="text-sm font-semibold text-ink flex items-center gap-1.5"><ShieldCheck size={13} className="text-ink3" />{fw}</span>
+                    {r.assessed
+                      ? <span className="font-mono text-xs tabular-nums" style={{ color: scoreColor(r.pct) }}>{r.text}</span>
+                      : <span className="text-xs font-semibold text-ink3">{r.text}</span>}
+                  </div>
+                  {r.assessed && <StackBar parts={[{ value: c.controls_passed, color: scoreColor(r.pct) }, { value: c.controls_failed, color: 'var(--line)' }]} />}
+                  <div className="text-[11px] text-ink3 mt-1">{r.detail}</div>
+                </Link>
+              )
+            })}
             {topChoke && (
               <div className="rounded-xl px-4 py-3 mt-1" style={{ background: 'var(--accentdim)' }}>
                 <div className="text-xs font-bold text-accent flex items-center gap-1.5"><CircleAlert size={13} />Fastest win</div>

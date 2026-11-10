@@ -35,25 +35,41 @@ import { policiesForAccount, rollupPolicies, type PolicyDef } from '../lib/polic
 import { pickCopilotAnswer } from '../lib/copilot'
 import { findingInProject, severityCounts, type ProjectMatch } from '../lib/projects'
 import type { PatchDataset } from '../lib/patch'
+import { safePath, pathSegment } from '../lib/urlpath'
+import { workspaceHeaders } from '../lib/workspace'
 
 const MODE = (import.meta.env.VITE_DATA_SOURCE as string) ?? 'sample'
 const API_BASE = (import.meta.env.VITE_API_BASE as string) ?? '/api'
 export const DATA_MODE = MODE
 const SAMPLE = MODE !== 'live'
 
+// Both arguments are already-built paths (safePath / a literal), so they are joined as-is.
 function endpoint(livePath: string, sampleFile: string): string {
-  return MODE === 'live' ? `${API_BASE}${livePath}` : `/sample/${sampleFile}`
+  return MODE === 'live' ? API_BASE + livePath : SAMPLE_DIR + sampleFile
+}
+const SAMPLE_DIR = '/sample/'
+
+// The workspace every hub call names (R-60). Set by state/workspace.tsx from the user's
+// memberships and `?ws=`; null means "the hub decides", which is right for a user with
+// one workspace and is what the console always did.
+let ACTIVE_WORKSPACE: string | null = null
+export function setRequestWorkspace(ws: string | null): void { ACTIVE_WORKSPACE = ws }
+
+/** Headers for a request: the workspace rides on every hub call, never on a fixture read. */
+function withWorkspace(u: string, h: Record<string, string>): Record<string, string> {
+  return SAMPLE || u.startsWith(SAMPLE_DIR) ? h : { ...h, ...workspaceHeaders(ACTIVE_WORKSPACE) }
 }
 
 async function get<T>(u: string): Promise<T> {
-  const r = await fetch(u, { headers: { Accept: 'application/json' } })
+  const r = await fetch(u, { headers: withWorkspace(u, { Accept: 'application/json' }) })
   if (!r.ok) throw new Error(`${r.status} ${r.statusText}`)
   return (await r.json()) as T
 }
 
 async function send<T>(method: string, livePath: string, body?: unknown): Promise<T> {
-  const r = await fetch(`${API_BASE}${livePath}`, {
-    method, headers: { 'Content-Type': 'application/json' },
+  const u = API_BASE + livePath
+  const r = await fetch(u, {
+    method, headers: withWorkspace(u, { 'Content-Type': 'application/json' }),
     body: body === undefined ? undefined : JSON.stringify(body),
   })
   if (!r.ok) throw new Error(`${r.status} ${r.statusText}`)
@@ -159,24 +175,24 @@ const connectorApi = {
     S.conns.push(c); return { ...c }
   },
   updateConnector: async (id: string, b: { name?: string; config?: Record<string, unknown> }): Promise<Connector> => {
-    if (!SAMPLE) return put<Connector>(`/connectors/${id}`, b)
+    if (!SAMPLE) return put<Connector>(safePath`/connectors/${id}`, b)
     await seed(); const c = S.conns.find((x) => x.connector_id === id)!
     if (b.name !== undefined) c.name = b.name
     if (b.config !== undefined) c.config = b.config
     c.updated_at = nowEpoch(); return { ...c }
   },
   enableConnector: async (id: string, enabled: boolean): Promise<Connector> => {
-    if (!SAMPLE) return post<Connector>(`/connectors/${id}/enable`, { enabled })
+    if (!SAMPLE) return post<Connector>(safePath`/connectors/${id}/enable`, { enabled })
     await seed(); const c = S.conns.find((x) => x.connector_id === id)!
     c.enabled = enabled; c.updated_at = nowEpoch(); return { ...c }
   },
   rotateSecret: async (id: string, secret: string): Promise<Connector> => {
-    if (!SAMPLE) return post<Connector>(`/connectors/${id}/rotate-secret`, { secret })
+    if (!SAMPLE) return post<Connector>(safePath`/connectors/${id}/rotate-secret`, { secret })
     await seed(); const c = S.conns.find((x) => x.connector_id === id)!
     c.secret_configured = true; c.updated_at = nowEpoch(); return { ...c }
   },
   testConnector: async (id: string): Promise<TestResult> => {
-    if (!SAMPLE) return post<TestResult>(`/connectors/${id}/test`, {})
+    if (!SAMPLE) return post<TestResult>(safePath`/connectors/${id}/test`, {})
     await seed(); const c = S.conns.find((x) => x.connector_id === id)!
     const ok = c.enabled && c.secret_configured
     c.last_test_at = nowEpoch(); c.last_test_status = ok ? 'ok' : 'failed'
@@ -184,33 +200,33 @@ const connectorApi = {
     return { ok, http_status: ok ? 200 : 0, detail: c.last_test_detail, error: ok ? null : c.last_test_detail, external_ref: null }
   },
   deleteConnector: async (id: string): Promise<void> => {
-    if (!SAMPLE) { await del(`/connectors/${id}`); return }
+    if (!SAMPLE) { await del(safePath`/connectors/${id}`); return }
     await seed(); S.conns = S.conns.filter((c) => c.connector_id !== id)
     S.rules = S.rules.filter((r) => r.connector_id !== id)
   },
   listRules: async (id: string): Promise<ConnectorRule[]> => {
-    if (!SAMPLE) return get<ConnectorRule[]>(`${API_BASE}/connectors/${id}/rules`)
+    if (!SAMPLE) return get<ConnectorRule[]>(API_BASE + safePath`/connectors/${id}/rules`)
     await seed(); return S.rules.filter((r) => r.connector_id === id).map((r) => ({ ...r }))
   },
   createRule: async (id: string, spec: Partial<ConnectorRule>): Promise<ConnectorRule> => {
-    if (!SAMPLE) return post<ConnectorRule>(`/connectors/${id}/rules`, { spec })
+    if (!SAMPLE) return post<ConnectorRule>(safePath`/connectors/${id}/rules`, { spec })
     await seed(); const r = blankRule(id, (S.rules.reduce((m, x) => Math.max(m, x.id), 0) + 1), spec)
     S.rules.push(r); return { ...r }
   },
   updateRule: async (id: string, ruleId: number, spec: Partial<ConnectorRule>): Promise<ConnectorRule> => {
-    if (!SAMPLE) return put<ConnectorRule>(`/connectors/${id}/rules/${ruleId}`, { spec })
+    if (!SAMPLE) return put<ConnectorRule>(safePath`/connectors/${id}/rules/${ruleId}`, { spec })
     await seed(); const r = S.rules.find((x) => x.id === ruleId)!
     Object.assign(r, spec); return { ...r }
   },
   deleteRule: async (id: string, ruleId: number): Promise<void> => {
-    if (!SAMPLE) { await del(`/connectors/${id}/rules/${ruleId}`); return }
+    if (!SAMPLE) { await del(safePath`/connectors/${id}/rules/${ruleId}`); return }
     await seed(); S.rules = S.rules.filter((r) => r.id !== ruleId)
   },
   previewRules: async (accountId: string): Promise<PreviewHit[]> => {
     if (!SAMPLE) return post<PreviewHit[]>('/connectors/rules/preview', { account_id: accountId })
     await seed()
     const findings = await get<FindingCatalogEntry[]>(
-      endpoint(`/accounts/${accountId}/findings`, `account_${accountId}_findings.json`)).catch(() => [])
+      endpoint(safePath`/accounts/${accountId}/findings`, safePath`account_${accountId}_findings.json`)).catch(() => [])
     // Ported from backend rule_matches (cnapp_connectors.py) so Preview doesn't
     // over-report. on_attack_path is not in the findings fixture, so a rule that
     // gates on it is treated as "any" here (the live backend applies it exactly).
@@ -235,7 +251,7 @@ const connectorApi = {
     return hits
   },
   notifyAccount: async (accountId: string): Promise<{ sent: number; suppressed: number; resolved: number; failed: number; digested: number }> => {
-    if (!SAMPLE) return post('/accounts/' + accountId + '/notify', {})
+    if (!SAMPLE) return post(safePath`/accounts/${accountId}/notify`, {})
     const hits = await connectorApi.previewRules(accountId)
     const fresh = hits.filter((h) => !S.deliveries.some(
       (d) => d.connector_id === h.connector_id && d.account === h.account && d.check_id === h.check_id))
@@ -248,7 +264,7 @@ const connectorApi = {
     return { sent: fresh.length, suppressed: hits.length - fresh.length, resolved: 0, failed: 0, digested: 0 }
   },
   listDeliveries: async (id?: string): Promise<Delivery[]> => {
-    if (!SAMPLE) return get<Delivery[]>(`${API_BASE}${id ? `/connectors/${id}/deliveries` : '/notifications'}`)
+    if (!SAMPLE) return get<Delivery[]>(`${API_BASE}${id ? safePath`/connectors/${id}/deliveries` : '/notifications'}`)
     await seed(); return S.deliveries.filter((d) => !id || d.connector_id === id).map((d) => ({ ...d }))
   },
 }
@@ -268,7 +284,7 @@ const complianceApi = {
     return { crosswalk_version: cw.schema, spine: cw.spine, frameworks: cw.frameworks }
   },
   crosswalkEdges: async (framework?: string): Promise<CrosswalkEdge[]> => {
-    if (!SAMPLE) return get(`${API_BASE}/compliance/crosswalk${framework ? `?framework=${framework}` : ''}`)
+    if (!SAMPLE) return get(API_BASE + '/compliance/crosswalk' + (framework ? `?framework=${encodeURIComponent(framework)}` : ''))
     const cw = await crosswalkData()
     const meta = new Map(cw.frameworks.map((f) => [f.id, f]))
     const rows: CrosswalkEdge[] = []
@@ -283,10 +299,10 @@ const complianceApi = {
       const q = new URLSearchParams()
       if (opts?.minConfidence) q.set('min_confidence', opts.minConfidence)
       if (opts?.frameworks?.length) q.set('frameworks', opts.frameworks.join(','))
-      return get(`${API_BASE}/accounts/${id}/compliance${q.toString() ? `?${q}` : ''}`)
+      return get(API_BASE + safePath`/accounts/${id}/compliance` + (q.toString() ? `?${q}` : ''))
     }
     const [summary, cw] = await Promise.all([
-      get<AccountSummary>(`/sample/account_${id}_summary.json`), crosswalkData()])
+      get<AccountSummary>(safePath`/sample/account_${id}_summary.json`), crosswalkData()])
     let derived = deriveCrosswalk(summary.compliance_scorecard, cw, opts?.minConfidence)
     if (opts?.frameworks?.length) {
       const keep = new Set(opts.frameworks)
@@ -319,7 +335,7 @@ function synthTrend(id: string, score: number): TrendRow[] {
 
 const schedulingApi = {
   setSchedule: async (id: string, schedule: string): Promise<{ account_id: string; scan_schedule: string }> => {
-    if (!SAMPLE) return put(`/accounts/${id}/schedule`, { schedule })   // backend route is PUT
+    if (!SAMPLE) return put(safePath`/accounts/${id}/schedule`, { schedule })   // backend route is PUT
     _sched[id] = schedule
     return { account_id: id, scan_schedule: schedule }
   },
@@ -329,12 +345,12 @@ const schedulingApi = {
   },
   getSchedule: (id: string): string => _sched[id] ?? 'off',
   trend: async (id: string): Promise<TrendRow[]> => {
-    if (!SAMPLE) return get<TrendRow[]>(`${API_BASE}/accounts/${id}/trend`)
-    const s = await get<AccountSummary>(`/sample/account_${id}_summary.json`).catch(() => null)
+    if (!SAMPLE) return get<TrendRow[]>(API_BASE + safePath`/accounts/${id}/trend`)
+    const s = await get<AccountSummary>(safePath`/sample/account_${id}_summary.json`).catch(() => null)
     return s ? synthTrend(id, s.posture_score) : []
   },
   mttr: async (id: string): Promise<MttrStat> => {
-    if (!SAMPLE) return get<MttrStat>(`${API_BASE}/accounts/${id}/mttr`)
+    if (!SAMPLE) return get<MttrStat>(API_BASE + safePath`/accounts/${id}/mttr`)
     // sample: a deterministic, plausible remediation cadence (median ~3d, 2 findings over SLA)
     return {
       resolved_count: 14, mean_seconds: 4.2 * 86400, median_seconds: 3 * 86400,
@@ -346,15 +362,15 @@ const schedulingApi = {
     }
   },
   drift: async (id: string): Promise<TrendRow | Record<string, never>> => {
-    if (!SAMPLE) return get(`${API_BASE}/accounts/${id}/drift`)
+    if (!SAMPLE) return get(API_BASE + safePath`/accounts/${id}/drift`)
     const t = await schedulingApi.trend(id)
     return t.length ? t[t.length - 1] : {}
   },
   digestPreview: async (id: string): Promise<DriftDigest | null> => {
-    if (!SAMPLE) return post(`/accounts/${id}/digest/preview`, {})
+    if (!SAMPLE) return post(safePath`/accounts/${id}/digest/preview`, {})
     const [s, findings] = await Promise.all([
-      get<AccountSummary>(`/sample/account_${id}_summary.json`).catch(() => null),
-      get<FindingCatalogEntry[]>(`/sample/account_${id}_findings.json`).catch(() => [] as FindingCatalogEntry[])])
+      get<AccountSummary>(safePath`/sample/account_${id}_summary.json`).catch(() => null),
+      get<FindingCatalogEntry[]>(safePath`/sample/account_${id}_findings.json`).catch(() => [] as FindingCatalogEntry[])])
     if (!s) return null
     const t = await schedulingApi.trend(id)
     const cur = t[t.length - 1]
@@ -365,11 +381,11 @@ const schedulingApi = {
       counts: { new: 3, resolved: 1, reopened: 0, mutated: 0, still_open: findings.length, suppressed: 0 },
       sev_delta: {}, material_change: true, newly_exposed: newly, newly_on_path: newly.filter((_, i) => i === 0),
       resolved_wins: [], reopened: [], sla: { open_over_sla: 2, sla_days: 30 }, mttr_days_mean: 4.2,
-      compliance_delta: null, headline: `Drift · acct ${id} · +3 new · -1 resolved`, link: `/accounts/${id}`,
+      compliance_delta: null, headline: `Drift · acct ${id} · +3 new · -1 resolved`, link: safePath`/accounts/${id}`,
     }
   },
   listDigests: async (connectorId?: string): Promise<DigestDelivery[]> => {
-    if (!SAMPLE) return get<DigestDelivery[]>(`${API_BASE}${connectorId ? `/connectors/${connectorId}/digests` : '/digests'}`)
+    if (!SAMPLE) return get<DigestDelivery[]>(`${API_BASE}${connectorId ? safePath`/connectors/${connectorId}/digests` : '/digests'}`)
     return []       // sample: digests are produced by scans; none pre-seeded
   },
 }
@@ -393,7 +409,7 @@ const vulnApi = {
   // The whole sample vuln set is one account-tagged fixture; filter it per scope.
   _allVulns: () => get<IngestedVuln[]>('/sample/vulns.json').catch(() => [] as IngestedVuln[]),
   listVulns: async (id: string, q: VulnQuery = {}): Promise<IngestedVuln[]> => {
-    if (!SAMPLE) return get<IngestedVuln[]>(`${API_BASE}/accounts/${id}/vulns${vulnQS(q)}`)
+    if (!SAMPLE) return get<IngestedVuln[]>(API_BASE + safePath`/accounts/${id}/vulns` + vulnQS(q))
     let rows = (await vulnApi._allVulns()).filter((r) => r.account === id)
     if (q.include_suppressed === false) rows = rows.filter((r) => !r.suppressed)
     if (q.kev !== undefined) rows = rows.filter((r) => r.kev === q.kev)
@@ -401,15 +417,15 @@ const vulnApi = {
     return rows.sort((a, b) => b.priority_score - a.priority_score)
   },
   orgVulns: async (q: VulnQuery = {}): Promise<IngestedVuln[]> => {
-    if (!SAMPLE) return get<IngestedVuln[]>(`${API_BASE}/org/vulns${vulnQS(q)}`)
+    if (!SAMPLE) return get<IngestedVuln[]>(API_BASE + '/org/vulns' + vulnQS(q))
     return (await vulnApi._allVulns()).sort((a, b) => b.priority_score - a.priority_score)
   },
   getVuln: async (id: string, cve: string): Promise<IngestedVuln[]> => {
-    if (!SAMPLE) return get<IngestedVuln[]>(`${API_BASE}/accounts/${id}/vulns/${cve}`)
+    if (!SAMPLE) return get<IngestedVuln[]>(API_BASE + safePath`/accounts/${id}/vulns/${cve}`)
     return (await vulnApi._allVulns()).filter((r) => r.account === id && r.cve === cve)
   },
   listIngestDocs: async (id: string): Promise<IngestDoc[]> => {
-    if (!SAMPLE) return get<IngestDoc[]>(`${API_BASE}/accounts/${id}/ingest/docs`)
+    if (!SAMPLE) return get<IngestDoc[]>(API_BASE + safePath`/accounts/${id}/ingest/docs`)
     return []
   },
   // SAST findings (CodeQL/Semgrep). Live reads the hub; sample derives them from the
@@ -423,9 +439,9 @@ const vulnApi = {
       if (q.cwe) p.set('cwe', q.cwe)
       if (q.tool) p.set('tool', q.tool)
       const qs = p.toString()
-      return get<SastFinding[]>(`${API_BASE}/accounts/${id}/sast${qs ? `?${qs}` : ''}`)
+      return get<SastFinding[]>(API_BASE + safePath`/accounts/${id}/sast` + (qs ? `?${qs}` : ''))
     }
-    const g = await get<GraphFull>(`/sample/account_${id}_graph.json`).catch(() => null)
+    const g = await get<GraphFull>(safePath`/sample/account_${id}_graph.json`).catch(() => null)
     if (!g) return []
     const owner = new Map<string, string>()  // weakness node id -> owning resource id
     for (const e of g.edges) if (e.kind === 'HAS_WEAKNESS') owner.set(e.target, e.source)
@@ -455,7 +471,7 @@ const vulnApi = {
     return out.sort((a, b) => b.priority_score - a.priority_score)
   },
   ingest: async (id: string, doc: unknown, target_resource?: string): Promise<IngestResult> => {
-    if (!SAMPLE) return post<IngestResult>(`/accounts/${id}/ingest`, { doc, target_resource })
+    if (!SAMPLE) return post<IngestResult>(safePath`/accounts/${id}/ingest`, { doc, target_resource })
     // sample mode: accept + echo a plausible result (no persistence)
     return { doc_id: 'sha256:' + randHex(8), resolved_node: target_resource ?? 'ingest:image:demo',
              node_kind: 'ECRImage', mapping_status: target_resource ? 'resolved' : 'unmapped',
@@ -463,7 +479,7 @@ const vulnApi = {
              newly_reachable_kev: [], top: [] }
   },
   refreshVulns: async (id: string): Promise<{ became_reachable: unknown[]; became_unreachable: unknown[] }> => {
-    if (!SAMPLE) return post(`/accounts/${id}/vulns/refresh`, {})
+    if (!SAMPLE) return post(safePath`/accounts/${id}/vulns/refresh`, {})
     return { became_reachable: [], became_unreachable: [] }
   },
 
@@ -483,7 +499,7 @@ const vulnApi = {
     if (SAMPLE) return Promise.reject(new Error(
       'Signature update runs on the hub (opt-in live fetch); sample mode is read-only.'))
     const q = feed ? `?feed=${encodeURIComponent(feed)}` : ''
-    return post<VulnDbStatus>(`/org/vulndb/refresh${q}`, {})
+    return post<VulnDbStatus>('/org/vulndb/refresh' + q, {})
   },
 }
 
@@ -504,11 +520,11 @@ const EMPTY_ESTATE: SbomEstate = {
 }
 const sbomApi = {
   sbomSubjects: async (id: string): Promise<SbomSubject[]> => {
-    if (!SAMPLE) return get<SbomSubject[]>(`${API_BASE}/accounts/${id}/sbom/subjects`)
+    if (!SAMPLE) return get<SbomSubject[]>(API_BASE + safePath`/accounts/${id}/sbom/subjects`)
     return get<SbomSubject[]>('/sample/sbom_subjects.json').catch(() => [])
   },
   sbomSnapshots: async (id: string, subject?: string): Promise<SbomSnapshot[]> => {
-    if (!SAMPLE) return get<SbomSnapshot[]>(`${API_BASE}/accounts/${id}/sbom/snapshots${subject ? `?subject=${encodeURIComponent(subject)}` : ''}`)
+    if (!SAMPLE) return get<SbomSnapshot[]>(API_BASE + safePath`/accounts/${id}/sbom/snapshots` + (subject ? `?subject=${encodeURIComponent(subject)}` : ''))
     const all = await get<SbomSnapshot[]>('/sample/sbom_snapshots.json').catch(() => [])
     return subject ? all.filter((s) => s.subject_key === subject) : all
   },
@@ -518,7 +534,8 @@ const sbomApi = {
       if (opts.from) q.set('from', opts.from)
       if (opts.to) q.set('to', opts.to)
       if (opts.subject) q.set('subject', opts.subject)
-      const r = await fetch(`${API_BASE}/accounts/${id}/sbom/diff${q.toString() ? `?${q}` : ''}`, { headers: { Accept: 'application/json' } })
+      const u = API_BASE + safePath`/accounts/${id}/sbom/diff` + (q.toString() ? `?${q}` : '')
+      const r = await fetch(u, { headers: withWorkspace(u, { Accept: 'application/json' }) })
       return r.ok ? ((await r.json()) as SbomDiffData) : null
     }
     return get<SbomDiffData>('/sample/sbom_diff.json').catch(() => null)
@@ -528,23 +545,23 @@ const sbomApi = {
       const q = new URLSearchParams()
       if (opts.snapshot) q.set('snapshot', opts.snapshot)
       if (opts.license) q.set('license', opts.license)
-      return get<SbomComponent[]>(`${API_BASE}/accounts/${id}/components${q.toString() ? `?${q}` : ''}`)
+      return get<SbomComponent[]>(API_BASE + safePath`/accounts/${id}/components` + (q.toString() ? `?${q}` : ''))
     }
     let rows = await get<SbomComponent[]>('/sample/components.json').catch(() => [])
     if (opts.license) rows = rows.filter((c) => c.license_category === opts.license)
     return rows
   },
   licenseFindings: async (id: string): Promise<LicenseFinding[]> => {
-    if (!SAMPLE) return get<LicenseFinding[]>(`${API_BASE}/accounts/${id}/license-findings`)
+    if (!SAMPLE) return get<LicenseFinding[]>(API_BASE + safePath`/accounts/${id}/license-findings`)
     return get<LicenseFinding[]>('/sample/license_findings.json').catch(() => [])
   },
   vexStatements: async (id: string): Promise<VexStatementRow[]> => {
-    if (!SAMPLE) return get<VexStatementRow[]>(`${API_BASE}/accounts/${id}/vex`)
+    if (!SAMPLE) return get<VexStatementRow[]>(API_BASE + safePath`/accounts/${id}/vex`)
     return get<VexStatementRow[]>('/sample/vex.json').catch(() => [])
   },
   // ── estate-wide SBOM detection coverage (which running workloads have a detected SBOM) ──
   sbomEstate: async (id: string): Promise<SbomEstate> => {
-    if (!SAMPLE) return get<SbomEstate>(`${API_BASE}/accounts/${id}/sbom/estate`)
+    if (!SAMPLE) return get<SbomEstate>(API_BASE + safePath`/accounts/${id}/sbom/estate`)
     return get<SbomEstate>('/sample/sbom_estate.json').catch(() => EMPTY_ESTATE)
   },
   orgSbomEstate: async (): Promise<SbomEstate> => {
@@ -552,11 +569,11 @@ const sbomApi = {
     return get<SbomEstate>('/sample/sbom_estate_org.json').catch(() => EMPTY_ESTATE)
   },
   registryRepos: async (id: string): Promise<RegistryRepo[]> => {
-    if (!SAMPLE) return get<RegistryRepo[]>(`${API_BASE}/accounts/${id}/registry/repos`)
+    if (!SAMPLE) return get<RegistryRepo[]>(API_BASE + safePath`/accounts/${id}/registry/repos`)
     return get<RegistryRepo[]>('/sample/registry_repos.json').catch(() => [])
   },
   registryImages: async (id: string, repo?: string): Promise<RegistryImage[]> => {
-    if (!SAMPLE) return get<RegistryImage[]>(`${API_BASE}/accounts/${id}/registry/images${repo ? `?repo=${encodeURIComponent(repo)}` : ''}`)
+    if (!SAMPLE) return get<RegistryImage[]>(API_BASE + safePath`/accounts/${id}/registry/images` + (repo ? `?repo=${encodeURIComponent(repo)}` : ''))
     const all = await get<RegistryImage[]>('/sample/registry_images.json').catch(() => [])
     return repo ? all.filter((im) => im.repository === repo || im.image_uri === repo) : all
   },
@@ -566,14 +583,14 @@ const sbomApi = {
     return get<RegistryConnectorRow[]>('/sample/registries.json').catch(() => [])
   },
   registryConnectorImages: async (connectorId?: string): Promise<OciImageRow[]> => {
-    if (!SAMPLE) return get<OciImageRow[]>(`${API_BASE}/registries/images${connectorId ? `?connector_id=${encodeURIComponent(connectorId)}` : ''}`)
+    if (!SAMPLE) return get<OciImageRow[]>(API_BASE + '/registries/images' + (connectorId ? `?connector_id=${encodeURIComponent(connectorId)}` : ''))
     const all = await get<OciImageRow[]>('/sample/registry_connector_images.json').catch(() => [])
     return connectorId ? all.filter((i) => i.connector_id === connectorId) : all
   },
   // scan is an admin, live-only action (a real agentless pull). In sample mode it resolves the
   // canned image rows so the screen is demoable without a hub.
   scanRegistry: async (connectorId: string): Promise<{ images: OciImageRow[]; notes: string[] }> => {
-    if (!SAMPLE) return post<{ images: OciImageRow[]; notes: string[] }>(`/registries/${encodeURIComponent(connectorId)}/scan`, {})
+    if (!SAMPLE) return post<{ images: OciImageRow[]; notes: string[] }>(safePath`/registries/${connectorId}/scan`, {})
     const all = await get<OciImageRow[]>('/sample/registry_connector_images.json').catch(() => [])
     return { images: all.filter((i) => i.connector_id === connectorId), notes: [] }
   },
@@ -617,7 +634,7 @@ async function sampleProjectFindings(match: ProjectMatch): Promise<FindingCatalo
   // org_findings all-accounts sweep, else such a project is silently empty in sample mode.
   const accts = (match.accounts && match.accounts.length) ? match.accounts : SAMPLE_ACCOUNTS
   const lists = await Promise.all(accts.map((a) =>
-    get<FindingCatalogEntry[]>(`/sample/account_${a}_findings.json`).catch(() => [])
+    get<FindingCatalogEntry[]>(safePath`/sample/account_${a}_findings.json`).catch(() => [])
       .then((fs) => fs.map((f) => ({ ...f, account: a })))))
   return lists.flat().filter((f) => findingInProject(f, match))
 }
@@ -632,7 +649,7 @@ const projectsApi = {
     }))
   },
   projectSummary: async (id: string): Promise<ProjectDetail> => {
-    if (!SAMPLE) return get<ProjectDetail>(`${API_BASE}/projects/${encodeURIComponent(id)}`)
+    if (!SAMPLE) return get<ProjectDetail>(API_BASE + safePath`/projects/${id}`)
     const defs = await get<ProjectDef[]>('/sample/projects.json').catch(() => [] as ProjectDef[])
     const d = defs.find((p) => p.id === id)
     if (!d) throw new Error('404 project not found')
@@ -653,7 +670,7 @@ async function sampleControls(): Promise<ControlDef[]> {
 async function sampleControlFindings(accountId: string): Promise<FindingCatalogEntry[]> {
   const defs = await sampleControls()
   if (!defs.length) return []
-  const g = await get<GraphFull>(`/sample/account_${accountId}_graph.json`).catch(() => null)
+  const g = await get<GraphFull>(safePath`/sample/account_${accountId}_graph.json`).catch(() => null)
   return g ? controlsForAccount(defs, accountId, g) : []
 }
 const controlsApi = {
@@ -662,7 +679,7 @@ const controlsApi = {
     const defs = await sampleControls()
     if (!defs.length) return []
     const accts = await Promise.all(SAMPLE_ACCOUNTS.map(async (account) => ({
-      account, graph: await get<GraphFull>(`/sample/account_${account}_graph.json`).catch(() => null),
+      account, graph: await get<GraphFull>(safePath`/sample/account_${account}_graph.json`).catch(() => null),
     })))
     return rollupControls(defs, accts.filter((a): a is { account: string; graph: GraphFull } => a.graph !== null))
   },
@@ -676,15 +693,15 @@ const customFrameworksApi = {
     SAMPLE ? [] : get<CustomFramework[]>(`${API_BASE}/compliance/custom-frameworks`),
   accountCustomCompliance: async (id: string): Promise<CustomFrameworkCompliance> =>
     SAMPLE ? { account: id, frameworks: [] }
-      : get<CustomFrameworkCompliance>(`${API_BASE}/accounts/${id}/compliance/custom`),
+      : get<CustomFrameworkCompliance>(API_BASE + safePath`/accounts/${id}/compliance/custom`),
   orgCustomCompliance: async (): Promise<CustomFrameworkCompliance> =>
     SAMPLE ? { frameworks: [] } : get<CustomFrameworkCompliance>(`${API_BASE}/org/compliance/custom`),
   createCustomFramework: (body: Partial<CustomFramework>): Promise<CustomFramework> =>
     SAMPLE ? WRITE_ONLY('Framework authoring') : post(`/compliance/custom-frameworks`, body),
   updateCustomFramework: (id: string, body: Partial<CustomFramework>): Promise<CustomFramework> =>
-    SAMPLE ? WRITE_ONLY('Framework edit') : put(`/compliance/custom-frameworks/${id}`, body),
+    SAMPLE ? WRITE_ONLY('Framework edit') : put(safePath`/compliance/custom-frameworks/${id}`, body),
   deleteCustomFramework: (id: string): Promise<void> =>
-    SAMPLE ? WRITE_ONLY('Framework delete') : send<void>('DELETE', `/compliance/custom-frameworks/${id}`),
+    SAMPLE ? WRITE_ONLY('Framework delete') : send<void>('DELETE', safePath`/compliance/custom-frameworks/${id}`),
 }
 
 // SIEM correlation lane (P2 #4d). Rules + correlated cases read live-or-empty (the lane is a
@@ -694,15 +711,15 @@ const correlationApi = {
   listCorrelationRules: async (): Promise<CorrelationRule[]> =>
     SAMPLE ? [] : get<CorrelationRule[]>(`${API_BASE}/correlation-rules`),
   accountCorrelated: async (id: string): Promise<CorrelatedCases> =>
-    SAMPLE ? { ...EMPTY_CASES, account: id } : get<CorrelatedCases>(`${API_BASE}/accounts/${id}/correlated`),
+    SAMPLE ? { ...EMPTY_CASES, account: id } : get<CorrelatedCases>(API_BASE + safePath`/accounts/${id}/correlated`),
   orgCorrelated: async (): Promise<CorrelatedCases> =>
     SAMPLE ? EMPTY_CASES : get<CorrelatedCases>(`${API_BASE}/org/correlated`),
   createCorrelationRule: (body: Partial<CorrelationRule>): Promise<CorrelationRule> =>
     SAMPLE ? WRITE_ONLY('Correlation-rule authoring') : post(`/correlation-rules`, body),
   updateCorrelationRule: (id: string, body: Partial<CorrelationRule>): Promise<CorrelationRule> =>
-    SAMPLE ? WRITE_ONLY('Correlation-rule edit') : put(`/correlation-rules/${id}`, body),
+    SAMPLE ? WRITE_ONLY('Correlation-rule edit') : put(safePath`/correlation-rules/${id}`, body),
   deleteCorrelationRule: (id: string): Promise<void> =>
-    SAMPLE ? WRITE_ONLY('Correlation-rule delete') : send<void>('DELETE', `/correlation-rules/${id}`),
+    SAMPLE ? WRITE_ONLY('Correlation-rule delete') : send<void>('DELETE', safePath`/correlation-rules/${id}`),
 }
 
 // ── Policies (policy-as-code; read-only). Same SAMPLE discipline as Controls, but a policy
@@ -716,8 +733,8 @@ async function samplePolicies(): Promise<PolicyDef[]> {
 }
 async function _sampleAccountPolicyInputs(account: string): Promise<{ account: string; graph: GraphFull | null; catalog: FindingCatalogEntry[] }> {
   const [graph, catalog] = await Promise.all([
-    get<GraphFull>(`/sample/account_${account}_graph.json`).catch(() => null),
-    get<FindingCatalogEntry[]>(`/sample/account_${account}_findings.json`).catch(() => [] as FindingCatalogEntry[])])
+    get<GraphFull>(safePath`/sample/account_${account}_graph.json`).catch(() => null),
+    get<FindingCatalogEntry[]>(safePath`/sample/account_${account}_findings.json`).catch(() => [] as FindingCatalogEntry[])])
   return { account, graph, catalog }
 }
 async function samplePolicyFindings(account: string): Promise<FindingCatalogEntry[]> {
@@ -745,11 +762,11 @@ const MALWARE_SOURCES = new Set(['guardduty-malware', 'clamav', 'yara'])        
 const _covCache: Record<string, EdrCoverage | null> = {}
 async function sampleCoverage(id: string): Promise<EdrCoverage | null> {
   if (!(id in _covCache))
-    _covCache[id] = await get<EdrCoverage>(`/sample/account_${id}_edr_coverage.json`).catch(() => null)
+    _covCache[id] = await get<EdrCoverage>(safePath`/sample/account_${id}_edr_coverage.json`).catch(() => null)
   return _covCache[id]
 }
 async function sampleEdrFindings(id: string): Promise<FindingCatalogEntry[]> {
-  return get<FindingCatalogEntry[]>(`/sample/account_${id}_edr_findings.json`).catch(() => [])
+  return get<FindingCatalogEntry[]>(safePath`/sample/account_${id}_edr_findings.json`).catch(() => [])
 }
 // stamp runtime_monitored=true on the covered nodes (the sensor->node join was done in Python
 // and baked into coverage.monitored, so the client only sets a bool — SAMPLE==LIVE holds).
@@ -760,7 +777,7 @@ async function stampRuntimeMonitored(id: string, g: GraphFull): Promise<void> {
 }
 const edrApi = {
   edrCoverage: async (id: string): Promise<EdrCoverage> => {
-    if (!SAMPLE) return get<EdrCoverage>(`${API_BASE}/accounts/${id}/edr/coverage`)
+    if (!SAMPLE) return get<EdrCoverage>(API_BASE + safePath`/accounts/${id}/edr/coverage`)
     return (await sampleCoverage(id)) ?? { overall: { monitored: 0, total: 0, pct: null }, per_kind: {}, gaps: [] }
   },
   orgEdrCoverage: async (): Promise<OrgEdrCoverage> => {
@@ -772,29 +789,31 @@ const edrApi = {
   // also carries cloud (GuardDuty/ASFF/CloudTrail) + malware incidents, which are labeled elsewhere.
   runtimeIncidents: async (id: string): Promise<RuntimeIncident[]> => {
     const rows = !SAMPLE
-      ? await get<RuntimeIncident[]>(`${API_BASE}/accounts/${id}/incidents`)
-      : await get<RuntimeIncident[]>(`/sample/account_${id}_incidents.json`).catch(() => [])
+      ? await get<RuntimeIncident[]>(API_BASE + safePath`/accounts/${id}/incidents`)
+      : await get<RuntimeIncident[]>(safePath`/sample/account_${id}_incidents.json`).catch(() => [])
     return rows.filter((r) => RUNTIME_SOURCES.has(r.source))
   },
   // malware incidents (guardduty-malware / clamav / yara) for the Runtime malware lane.
   malwareIncidents: async (id: string): Promise<RuntimeIncident[]> => {
     if (!SAMPLE) {
-      const rows = await get<RuntimeIncident[]>(`${API_BASE}/accounts/${id}/incidents`)
+      const rows = await get<RuntimeIncident[]>(API_BASE + safePath`/accounts/${id}/incidents`)
       return rows.filter((r) => MALWARE_SOURCES.has(r.source))
     }
-    return get<RuntimeIncident[]>(`/sample/account_${id}_malware_incidents.json`).catch(() => [])
+    return get<RuntimeIncident[]>(safePath`/sample/account_${id}_malware_incidents.json`).catch(() => [])
   },
   // One incident enriched to CDR parity (ATT&CK + timeline + containment runbook). Live
   // hits the read-only hub route; sample resolves the already-enriched fixture row (the
   // SAME engine produced both — aws_cdr_incident.enrich_incident — so sample == live).
   incidentDetail: async (id: string, incidentId: string): Promise<IncidentDetail> => {
     if (!SAMPLE) {
-      const seg = incidentId.split('/').map(encodeURIComponent).join('/')  // keep ARN slashes for the :path route
-      return get<IncidentDetail>(`${API_BASE}/accounts/${id}/incidents/${seg}`)
+      // keep the ARN's slashes for the hub's :path route, each part one encoded segment
+      // (pathSegment refuses an empty or dot segment, which would leave the route)
+      const seg = incidentId.split('/').map(pathSegment).join('/')
+      return get<IncidentDetail>(API_BASE + safePath`/accounts/${id}/incidents/` + seg)
     }
     const all = [
-      ...await get<RuntimeIncident[]>(`/sample/account_${id}_incidents.json`).catch(() => []),
-      ...await get<RuntimeIncident[]>(`/sample/account_${id}_malware_incidents.json`).catch(() => []),
+      ...await get<RuntimeIncident[]>(safePath`/sample/account_${id}_incidents.json`).catch(() => []),
+      ...await get<RuntimeIncident[]>(safePath`/sample/account_${id}_malware_incidents.json`).catch(() => []),
     ]
     const row = all.find((r) => r.detection_id === incidentId)
     if (!row || !row.timeline) throw new Error('404 no such incident')
@@ -810,8 +829,8 @@ const EMPTY_FLEET: SensorFleet = {
 }
 const sensorsApi = {
   sensors: async (id: string): Promise<SensorFleet> => {
-    if (!SAMPLE) return get<SensorFleet>(`${API_BASE}/accounts/${id}/sensors`)
-    return get<SensorFleet>(`/sample/account_${id}_sensors.json`).catch(() => EMPTY_FLEET)
+    if (!SAMPLE) return get<SensorFleet>(API_BASE + safePath`/accounts/${id}/sensors`)
+    return get<SensorFleet>(safePath`/sample/account_${id}_sensors.json`).catch(() => EMPTY_FLEET)
   },
   orgSensors: async (): Promise<SensorFleet> => {
     if (!SAMPLE) return get<SensorFleet>(`${API_BASE}/org/sensors`)
@@ -826,20 +845,20 @@ const WRITE_ONLY = (what: string) => Promise.reject(new Error(
   `${what} runs on the hub (opt-in write-mode); sample mode is read-only.`))
 const remediationApi = {
   remediations: async (id: string): Promise<RemediationLedger> => {
-    if (!SAMPLE) return get<RemediationLedger>(`${API_BASE}/accounts/${id}/remediations`)
-    return get<RemediationLedger>(`/sample/account_${id}_remediations.json`)
+    if (!SAMPLE) return get<RemediationLedger>(API_BASE + safePath`/accounts/${id}/remediations`)
+    return get<RemediationLedger>(safePath`/sample/account_${id}_remediations.json`)
       .catch(() => ({ remediations: [], write_executor_wired: false }))
   },
   remediationPlan: (id: string): Promise<unknown> =>
-    SAMPLE ? WRITE_ONLY('Remediation planning') : post(`/accounts/${id}/remediation/plan`, {}),
+    SAMPLE ? WRITE_ONLY('Remediation planning') : post(safePath`/accounts/${id}/remediation/plan`, {}),
   approveRemediation: (id: string, rid: string, bg: BreakGlass): Promise<Remediation> =>
-    SAMPLE ? WRITE_ONLY('Approval') : post(`/accounts/${id}/remediation/${rid}/approve`, { break_glass: bg }),
+    SAMPLE ? WRITE_ONLY('Approval') : post(safePath`/accounts/${id}/remediation/${rid}/approve`, { break_glass: bg }),
   applyRemediation: (id: string, rid: string): Promise<Remediation> =>
-    SAMPLE ? WRITE_ONLY('Apply') : post(`/accounts/${id}/remediation/${rid}/apply`, {}),
+    SAMPLE ? WRITE_ONLY('Apply') : post(safePath`/accounts/${id}/remediation/${rid}/apply`, {}),
   revertRemediation: (id: string, rid: string): Promise<Remediation> =>
-    SAMPLE ? WRITE_ONLY('Revert') : post(`/accounts/${id}/remediation/${rid}/revert`, {}),
+    SAMPLE ? WRITE_ONLY('Revert') : post(safePath`/accounts/${id}/remediation/${rid}/revert`, {}),
   setRemediationWrite: (ws: string, enabled: boolean): Promise<unknown> =>
-    SAMPLE ? WRITE_ONLY('Entitlement change') : put(`/workspaces/${ws}/entitlements/remediation-write`, { enabled }),
+    SAMPLE ? WRITE_ONLY('Entitlement change') : put(safePath`/workspaces/${ws}/entitlements/remediation-write`, { enabled }),
 }
 
 // K8s admission webhook (P2 #3). The decisions ledger reads sample-or-live; the
@@ -854,7 +873,7 @@ const admissionApi = {
     }))
   },
   setAdmissionWebhook: (ws: string, enabled: boolean): Promise<unknown> =>
-    SAMPLE ? WRITE_ONLY('Entitlement change') : put(`/workspaces/${ws}/entitlements/admission-webhook`, { enabled }),
+    SAMPLE ? WRITE_ONLY('Entitlement change') : put(safePath`/workspaces/${ws}/entitlements/admission-webhook`, { enabled }),
 }
 
 // AI-runtime-detection verdict lane (P2 #4b). The verdict stream + roll-up read
@@ -867,8 +886,8 @@ const EMPTY_AIDR: AidrView = {
 }
 const aidrApi = {
   aiDetections: async (id: string): Promise<AidrView> => {
-    if (!SAMPLE) return get<AidrView>(`${API_BASE}/accounts/${id}/ai-detections`)
-    return get<AidrView>(`/sample/account_${id}_ai_detections.json`).catch(() => EMPTY_AIDR)
+    if (!SAMPLE) return get<AidrView>(API_BASE + safePath`/accounts/${id}/ai-detections`)
+    return get<AidrView>(safePath`/sample/account_${id}_ai_detections.json`).catch(() => EMPTY_AIDR)
   },
   orgAiDetections: async (): Promise<OrgAidr> => {
     if (!SAMPLE) return get<OrgAidr>(`${API_BASE}/org/ai-detections`)
@@ -876,27 +895,27 @@ const aidrApi = {
       .catch(() => ({ overall: { total: 0, reached_model: 0, blocked: 0, block_rate: null }, accounts: [] }))
   },
   setAidrEntitlement: (ws: string, enabled: boolean): Promise<unknown> =>
-    SAMPLE ? WRITE_ONLY('Entitlement change') : put(`/workspaces/${ws}/entitlements/ai-detections`, { enabled }),
+    SAMPLE ? WRITE_ONLY('Entitlement change') : put(safePath`/workspaces/${ws}/entitlements/ai-detections`, { enabled }),
 }
 
 // ── DSPM: sensitive-data inventory (read-only over the stored graph) ───────────
 const dataApi = {
   dataInventory: async (id: string): Promise<DataInventory> => {
-    if (!SAMPLE) return get<DataInventory>(`${API_BASE}/accounts/${id}/data/inventory`)
-    return get<DataInventory>(`/sample/account_${id}_data_inventory.json`)
+    if (!SAMPLE) return get<DataInventory>(API_BASE + safePath`/accounts/${id}/data/inventory`)
+    return get<DataInventory>(safePath`/sample/account_${id}_data_inventory.json`)
       .catch(() => ({ total: 0, exposed: 0, unencrypted: 0, by_type: {}, by_tier: {}, stores: [], classification_gaps: [] }))
   },
   dataSharing: async (id: string): Promise<DataSharing> => {
-    if (!SAMPLE) return get<DataSharing>(`${API_BASE}/accounts/${id}/data/sharing`)
-    return get<DataSharing>(`/sample/account_${id}_data_sharing.json`).catch(() => EMPTY_SHARING)
+    if (!SAMPLE) return get<DataSharing>(API_BASE + safePath`/accounts/${id}/data/sharing`)
+    return get<DataSharing>(safePath`/sample/account_${id}_data_sharing.json`).catch(() => EMPTY_SHARING)
   },
   orgDataSharing: async (): Promise<DataSharing> => {
     if (!SAMPLE) return get<DataSharing>(`${API_BASE}/org/data/sharing`)
     return get<DataSharing>('/sample/data_sharing_org.json').catch(() => EMPTY_SHARING)
   },
   dataMovement: async (id: string): Promise<DataMovement> => {
-    if (!SAMPLE) return get<DataMovement>(`${API_BASE}/accounts/${id}/data/movement`)
-    return get<DataMovement>(`/sample/account_${id}_data_movement.json`).catch(() => EMPTY_MOVEMENT)
+    if (!SAMPLE) return get<DataMovement>(API_BASE + safePath`/accounts/${id}/data/movement`)
+    return get<DataMovement>(safePath`/sample/account_${id}_data_movement.json`).catch(() => EMPTY_MOVEMENT)
   },
   orgDataMovement: async (): Promise<DataMovement> => {
     if (!SAMPLE) return get<DataMovement>(`${API_BASE}/org/data/movement`)
@@ -916,8 +935,8 @@ const EMPTY_CIEM: CiemView = {
 }
 const ciemApi = {
   ciem: async (id: string): Promise<CiemView> => {
-    if (!SAMPLE) return get<CiemView>(`${API_BASE}/accounts/${id}/ciem`)
-    return get<CiemView>(`/sample/account_${id}_ciem.json`).catch(() => EMPTY_CIEM)
+    if (!SAMPLE) return get<CiemView>(API_BASE + safePath`/accounts/${id}/ciem`)
+    return get<CiemView>(safePath`/sample/account_${id}_ciem.json`).catch(() => EMPTY_CIEM)
   },
   orgCiem: async (): Promise<OrgCiemView> => {
     if (!SAMPLE) return get<OrgCiemView>(`${API_BASE}/org/ciem`)
@@ -933,14 +952,14 @@ const EMPTY_CODE: CodeRemediationView = {
 }
 const codeApi = {
   codeRemediations: async (id: string): Promise<CodeRemediationView> => {
-    if (!SAMPLE) return get<CodeRemediationView>(`${API_BASE}/accounts/${id}/code-remediations`)
-    return get<CodeRemediationView>(`/sample/account_${id}_code_remediations.json`).catch(() => EMPTY_CODE)
+    if (!SAMPLE) return get<CodeRemediationView>(API_BASE + safePath`/accounts/${id}/code-remediations`)
+    return get<CodeRemediationView>(safePath`/sample/account_${id}_code_remediations.json`).catch(() => EMPTY_CODE)
   },
   // Opening the PR is a live, opt-in write (off by default). Sample mode has no hub
   // to open against, so it reports the would-open intent rather than faking a URL.
   openCodeRemediationPr: async (id: string, proposalId: string): Promise<unknown> => {
     if (SAMPLE) return Promise.resolve({ status: 'sample', detail: 'Opening a PR is a live-mode, opt-in action.' })
-    return post<unknown>(`/accounts/${id}/code-remediations/${encodeURIComponent(proposalId)}/pr`, {})
+    return post<unknown>(safePath`/accounts/${id}/code-remediations/${proposalId}/pr`, {})
   },
 }
 
@@ -961,10 +980,10 @@ const fr2Api = {
     post<Application>('/applications', body),
 
   updateApplication: (id: string, body: Partial<ApplicationInput>): Promise<Application> =>
-    put<Application>(`/applications/${encodeURIComponent(id)}`, body),
+    put<Application>(safePath`/applications/${id}`, body),
 
   deleteApplication: (id: string): Promise<void> =>
-    send<void>('DELETE', `/applications/${encodeURIComponent(id)}`),
+    send<void>('DELETE', safePath`/applications/${id}`),
 
   scorecards: (): Promise<ScorecardPack> =>
     SAMPLE
@@ -983,14 +1002,14 @@ const fr2Api = {
 // bundled map, so the offline console shows the SAME alignment the hub computes.
 async function fetchMitreCoverage(scope: string, lens: 'attack' | 'd3fend'): Promise<MitreCoverage> {
   if (!SAMPLE) {
-    const path = scope === 'org' ? `/org/${lens}` : `/accounts/${scope}/${lens}`
+    const path = scope === 'org' ? safePath`/org/${lens}` : safePath`/accounts/${scope}/${lens}`
     return get<MitreCoverage>(`${API_BASE}${path}`)
   }
-  const map = await get<MitreAttackMap>(`/sample/${lens === 'attack' ? 'attack_map' : 'd3fend_map'}.json`)
+  const map = await get<MitreAttackMap>(lens === 'attack' ? '/sample/attack_map.json' : '/sample/d3fend_map.json')
   const findings = scope === 'org'
     ? (await Promise.all(SAMPLE_ACCOUNTS.map((a) =>
-        get<FindingCatalogEntry[]>(`/sample/account_${a}_findings.json`).catch(() => [] as FindingCatalogEntry[])))).flat()
-    : await get<FindingCatalogEntry[]>(`/sample/account_${scope}_findings.json`).catch(() => [] as FindingCatalogEntry[])
+        get<FindingCatalogEntry[]>(safePath`/sample/account_${a}_findings.json`).catch(() => [] as FindingCatalogEntry[])))).flat()
+    : await get<FindingCatalogEntry[]>(safePath`/sample/account_${scope}_findings.json`).catch(() => [] as FindingCatalogEntry[])
   return mitreRollup(findings, map)
 }
 
@@ -1001,7 +1020,7 @@ async function fetchMitreCoverage(scope: string, lens: 'attack' | 'd3fend'): Pro
 const patchApi = {
   patchOverview: async (scope: string): Promise<PatchDataset> => {
     if (!SAMPLE)
-      return get<PatchDataset>(scope === 'org' ? `${API_BASE}/org/patch` : `${API_BASE}/accounts/${scope}/patch`)
+      return get<PatchDataset>(scope === 'org' ? `${API_BASE}/org/patch` : API_BASE + safePath`/accounts/${scope}/patch`)
     const ds = await get<PatchDataset>('/sample/patch_org.json').catch(() => ({ as_of_epoch: 0, instances: [] }))
     return scope === 'org' ? ds : { ...ds, instances: ds.instances.filter((i) => i.account === scope) }
   },
@@ -1012,7 +1031,7 @@ const patchApi = {
 // non-JSON fixture is read as "not scanned" -- in sample mode ONLY, and only for those
 // two failures: on a live hub every failure still surfaces.
 async function scopeView<T>(uid: string, view: string, empty: object): Promise<T> {
-  const u = endpoint(`/scopes/${encodeURIComponent(uid)}/${view}`, `scope_${uid}_${view}.json`)
+  const u = endpoint(safePath`/scopes/${uid}/${view}`, safePath`scope_${uid}_${view}.json`)
   try {
     return await get<T>(u)
   } catch (e) {
@@ -1046,7 +1065,7 @@ export const api = {
   ...patchApi,
   copilot: (scope: string, question: string): Promise<CopilotAnswer> =>
     SAMPLE ? sampleAgenticCopilot(scope, question)
-      : post<CopilotAnswer>(scope === 'org' ? '/org/copilot' : `/accounts/${scope}/copilot`, { question }),
+      : post<CopilotAnswer>(scope === 'org' ? '/org/copilot' : safePath`/accounts/${scope}/copilot`, { question }),
   orgOverview: () => get<OrgOverview>(endpoint('/org/overview', 'org_overview.json')),
   listAccounts: () => get<Account[]>(endpoint('/accounts', 'accounts.json')),
   // every cloud's scopes (console v1): the scope switcher, posture by cloud, and the
@@ -1058,13 +1077,13 @@ export const api = {
   scopePaths: (uid: string) => scopeView<ScopePaths>(uid, 'paths', { attack_paths: [], choke_points: [] }),
   scopeGraph: (uid: string) => scopeView<ScopeGraph>(uid, 'graph', { graph: null }),
   accountSummary: (id: string) =>
-    get<AccountSummary>(endpoint(`/accounts/${id}/summary`, `account_${id}_summary.json`)),
+    get<AccountSummary>(endpoint(safePath`/accounts/${id}/summary`, safePath`account_${id}_summary.json`)),
   issues: (id: string) =>
-    get<Finding[]>(endpoint(`/accounts/${id}/issues`, `account_${id}_issues.json`)),
+    get<Finding[]>(endpoint(safePath`/accounts/${id}/issues`, safePath`account_${id}_issues.json`)),
   paths: (id: string) =>
-    get<AttackPath[]>(endpoint(`/accounts/${id}/paths`, `account_${id}_paths.json`)),
+    get<AttackPath[]>(endpoint(safePath`/accounts/${id}/paths`, safePath`account_${id}_paths.json`)),
   graph: (id: string) =>
-    get<GraphFull>(endpoint(`/accounts/${id}/graph`, `account_${id}_graph.json`)),
+    get<GraphFull>(endpoint(safePath`/accounts/${id}/graph`, safePath`account_${id}_graph.json`)),
   // Signed compliance evidence bundle. LIVE-ONLY BY DESIGN: signing happens on the hub,
   // where the key lives. There is no sample fixture because a fake signature that
   // verified would teach exactly the wrong lesson about what the artifact means.
@@ -1072,22 +1091,22 @@ export const api = {
     if (SAMPLE) return Promise.reject(new Error(
       'Signed evidence bundles are a live-mode feature: the signature is produced by the ' +
       'hub, which holds the key. Sample mode has no hub to sign with.'))
-    return get<unknown>(`${API_BASE}/accounts/${id}/evidence-bundle`)
+    return get<unknown>(API_BASE + safePath`/accounts/${id}/evidence-bundle`)
   },
   // blast radius of a graph node — live hits the read-only hub route; sample BFSes the
   // account's graph fixture client-side (same shape via computeBlastRadius).
   blastRadius: async (id: string, node: string, maxHops = 8): Promise<BlastRadius> => {
     if (!SAMPLE)
-      return get<BlastRadius>(`${API_BASE}/accounts/${id}/graph/blast-radius?node=${encodeURIComponent(node)}&max_hops=${maxHops}`)
-    const g = await get<GraphFull>(`/sample/account_${id}_graph.json`)
+      return get<BlastRadius>(API_BASE + safePath`/accounts/${id}/graph/blast-radius` + `?node=${encodeURIComponent(node)}&max_hops=${maxHops}`)
+    const g = await get<GraphFull>(safePath`/sample/account_${id}_graph.json`)
     return computeBlastRadius(g, node, maxHops)
   },
   // WQL query over the account's graph — live POSTs the typed query to the read-only hub route;
   // sample runs the byte-identical wql.ts engine over the graph fixture (SAMPLE==LIVE by the
   // shared parity fixture). A malformed query throws the same way either mode (WQLError → 400).
   graphQuery: async (id: string, query: unknown): Promise<WqlResult> => {
-    if (!SAMPLE) return post<WqlResult>(`/accounts/${id}/graph/query`, { query })
-    const g = await get<GraphFull>(`/sample/account_${id}_graph.json`)
+    if (!SAMPLE) return post<WqlResult>(safePath`/accounts/${id}/graph/query`, { query })
+    const g = await get<GraphFull>(safePath`/sample/account_${id}_graph.json`)
     await stampRuntimeMonitored(id, g)   // runtime_monitored overlay (mirrors the live hub)
     applyDspm(g)                          // data_types / sensitivity_tier overlay (mirrors the hub)
     return evalWql(query, g)
@@ -1095,9 +1114,9 @@ export const api = {
   // findings — live already overlays Controls server-side; sample folds the control WARN
   // entries in client-side (same controls.ts engine) so the Findings screen matches.
   findings: async (id: string): Promise<FindingCatalogEntry[]> => {
-    if (!SAMPLE) return get<FindingCatalogEntry[]>(`${API_BASE}/accounts/${id}/findings`)
+    if (!SAMPLE) return get<FindingCatalogEntry[]>(API_BASE + safePath`/accounts/${id}/findings`)
     const [base, ctrl, edr, pol] = await Promise.all([
-      get<FindingCatalogEntry[]>(`/sample/account_${id}_findings.json`),
+      get<FindingCatalogEntry[]>(safePath`/sample/account_${id}_findings.json`),
       sampleControlFindings(id), sampleEdrFindings(id), samplePolicyFindings(id)])
     return [...base, ...ctrl, ...edr, ...pol]
   },
@@ -1126,18 +1145,18 @@ export const api = {
   // hub route; sample re-derives it from the account's graph + paths fixtures via the
   // parity-mirrored easm.ts (same shape as cnapp_service.get_external_surface).
   externalSurface: async (id: string): Promise<ExternalSurface> => {
-    if (!SAMPLE) return get<ExternalSurface>(`${API_BASE}/accounts/${id}/external-surface`)
+    if (!SAMPLE) return get<ExternalSurface>(API_BASE + safePath`/accounts/${id}/external-surface`)
     const [g, p] = await Promise.all([
-      get<GraphFull>(`/sample/account_${id}_graph.json`).catch(() => null),
-      get<AttackPath[]>(`/sample/account_${id}_paths.json`).catch(() => [] as AttackPath[])])
+      get<GraphFull>(safePath`/sample/account_${id}_graph.json`).catch(() => null),
+      get<AttackPath[]>(safePath`/sample/account_${id}_paths.json`).catch(() => [] as AttackPath[])])
     return computeExternalSurface(g, p)
   },
   orgExternalSurface: async (): Promise<ExternalSurface> => {
     if (!SAMPLE) return get<ExternalSurface>(`${API_BASE}/org/external-surface`)
     const per = await Promise.all(SAMPLE_ACCOUNTS.map(async (a) => {
       const [g, p] = await Promise.all([
-        get<GraphFull>(`/sample/account_${a}_graph.json`).catch(() => null),
-        get<AttackPath[]>(`/sample/account_${a}_paths.json`).catch(() => [] as AttackPath[])])
+        get<GraphFull>(safePath`/sample/account_${a}_graph.json`).catch(() => null),
+        get<AttackPath[]>(safePath`/sample/account_${a}_paths.json`).catch(() => [] as AttackPath[])])
       return computeExternalSurface(g, p).assets.map((x) => ({ ...x, account: a }))
     }))
     const assets = per.flat().sort((a, b) => b.max_path_score - a.max_path_score)
@@ -1148,7 +1167,7 @@ export const api = {
   // each registry image's pass/fail from the registry-image + vulns fixtures via the
   // parity-mirrored imageassurance.ts (same shape as cnapp_service.image_assurance).
   imageAssurance: async (id: string): Promise<ImageAssurance> => {
-    if (!SAMPLE) return get<ImageAssurance>(`${API_BASE}/accounts/${id}/image-assurance`)
+    if (!SAMPLE) return get<ImageAssurance>(API_BASE + safePath`/accounts/${id}/image-assurance`)
     const [imgs, vulns] = await Promise.all([
       get<RegistryImage[]>(`/sample/registry_images.json`).catch(() => [] as RegistryImage[]),
       get<IngestedVuln[]>(`/sample/vulns.json`).catch(() => [] as IngestedVuln[])])
@@ -1166,11 +1185,11 @@ export const api = {
   // re-derives the view from the curated pack + vulns + graph fixtures via the
   // parity-mirrored threatintel.ts (same shape as cnapp_service.threat_intel).
   threatIntel: async (id: string): Promise<ThreatIntelView> => {
-    if (!SAMPLE) return get<ThreatIntelView>(`${API_BASE}/accounts/${id}/threat-intel`)
+    if (!SAMPLE) return get<ThreatIntelView>(API_BASE + safePath`/accounts/${id}/threat-intel`)
     const [feed, allVulns, graph] = await Promise.all([
       get<unknown>('/sample/threat_intel.json').catch(() => ({})),
       get<IngestedVuln[]>('/sample/vulns.json').catch(() => [] as IngestedVuln[]),
-      get<GraphFull>(`/sample/account_${id}_graph.json`).catch(() => null)])
+      get<GraphFull>(safePath`/sample/account_${id}_graph.json`).catch(() => null)])
     const vulns = allVulns.filter((v) => !v.account || v.account === id)
     return computeThreatIntel(feed, vulns, graph)
   },
@@ -1180,7 +1199,7 @@ export const api = {
       get<unknown>('/sample/threat_intel.json').catch(() => ({})),
       get<IngestedVuln[]>('/sample/vulns.json').catch(() => [] as IngestedVuln[]),
       Promise.all(SAMPLE_ACCOUNTS.map((a) =>
-        get<GraphFull>(`/sample/account_${a}_graph.json`).catch(() => null)))])
+        get<GraphFull>(safePath`/sample/account_${a}_graph.json`).catch(() => null)))])
     const merged: GraphFull | null = graphs.some(Boolean)
       ? { directed: true, multigraph: false,
           nodes: graphs.flatMap((g) => g?.nodes ?? []), edges: [] }
@@ -1199,7 +1218,7 @@ export const api = {
   validate: (id: string, orgMode = false) =>
     SAMPLE
       ? new Promise<ValidationResult>((res) => setTimeout(() => res(mockValidate(id, orgMode)), 1300))
-      : post<ValidationResult>(`/accounts/${id}/validate?org_mode=${orgMode}`, {}),
+      : post<ValidationResult>(safePath`/accounts/${id}/validate` + `?org_mode=${orgMode}`, {}),
   triggerScan: (ids: string[]) =>
     SAMPLE
       ? Promise.resolve({ job_ids: ids.map(() => 'job-' + randHex(8)) })

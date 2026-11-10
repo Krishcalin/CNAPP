@@ -333,6 +333,16 @@ def test_the_console_scope_grammar_is_cnapp_refs():
     for _prefix, (_provider, ks) in cnapp_ref._SCOPE_PREFIX.items():
         assert set(ks) <= named, f"lib/scopes.ts names no label for {set(ks) - named}"
     assert "account" in named
+    # R-61: the console refuses a `?scope=` the hub's parse_scope_uid would refuse, so
+    # its kinds-per-prefix table and its native-id rule are cnapp_ref's
+    kinds_table = re.search(r"const SCOPE_KINDS[^=]*=\s*{(.*?)\n}", ts, re.S)
+    assert kinds_table, "lib/scopes.ts has no SCOPE_KINDS table"
+    per_prefix = {p: tuple(re.findall(r"'(\w+)'", ks))
+                  for p, ks in re.findall(r"(\w+):\s*\[([^\]]*)\]", kinds_table.group(1))}
+    assert per_prefix == {prefix: tuple(ks) for prefix, (_p, ks) in cnapp_ref._SCOPE_PREFIX.items()}
+    native = re.search(r"const NATIVE_ID = /(.+)/\n", ts)
+    # the same class: cnapp_ref escapes its trailing '-', the console (lint) does not
+    assert native and native.group(1) == cnapp_ref._NATIVE.pattern.replace("\\-]", "-]")
 
 
 def _generator():

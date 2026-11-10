@@ -31,9 +31,45 @@ export const KIND_LABEL: Record<string, string> = {
   tenancy: 'tenancy', compartment: 'compartment', rd: 'resource directory', cluster: 'cluster',
 }
 
+/** Dotted uid prefix -> the scope kinds it may carry (cnapp_ref._SCOPE_PREFIX). */
+export const SCOPE_KINDS: Record<string, readonly string[]> = {
+  azure: ['tenant', 'mg', 'sub'],
+  gcp: ['org', 'folder', 'project'],
+  oracle: ['tenancy', 'compartment'],
+  ali: ['rd', 'folder', 'account'],
+  k8s: ['cluster'],
+}
+
+/** A URL-safe native id (cnapp_ref._NATIVE, there written `:\-`): GUIDs, project numbers, OCIDs, UIDs. */
+export const NATIVE_ID = /^[A-Za-z0-9._:-]+$/
+
 const AWS_ACCOUNT = /^\d{12}$/
 
 export const isAwsScope = (scope: string): boolean => AWS_ACCOUNT.test(scope)
+
+/**
+ * Whether a `?scope=` value is a scope at all: 'org', a 12-digit AWS account, or a uid
+ * cnapp_ref.parse_scope_uid would accept (a known prefix, a kind that prefix carries,
+ * a URL-safe native id). Anything else is refused where it is read, because the scope
+ * is spliced into API paths (R-61): `111111111111/notify?` is not an account.
+ */
+export function isValidScope(scope: string): boolean {
+  if (scope === 'org' || AWS_ACCOUNT.test(scope)) return true
+  const i = scope.indexOf('.')
+  const j = scope.indexOf('.', i + 1)
+  if (i < 0 || j < 0) return false
+  const prefix = scope.slice(0, i)
+  // own keys only: '__proto__.x.y' or 'constructor.x.y' is not a prefix
+  if (!Object.prototype.hasOwnProperty.call(SCOPE_KINDS, prefix)) return false
+  return SCOPE_KINDS[prefix].includes(scope.slice(i + 1, j)) && NATIVE_ID.test(scope.slice(j + 1))
+}
+
+/** The scope a `?scope=` value selects: absent is the organization, and an invalid value
+ *  falls back to it, naming what was refused so the console can say so. */
+export function resolveScopeParam(raw: string | null): { scope: string; rejected: string | null } {
+  if (raw == null || raw === '') return { scope: 'org', rejected: null }
+  return isValidScope(raw) ? { scope: raw, rejected: null } : { scope: 'org', rejected: raw }
+}
 
 /** The provider of a `?scope=` value, or null for 'org' and anything that is not a scope uid. */
 export function providerOf(scope: string): Provider | null {

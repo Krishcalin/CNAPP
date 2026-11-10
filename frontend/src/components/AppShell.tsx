@@ -1,10 +1,12 @@
 import { useState, type ReactNode } from 'react'
 import { Link, Outlet, useLocation } from 'react-router'
-import { ArrowRight, Building2, ScanSearch } from 'lucide-react'
+import { ArrowRight, Building2, ScanSearch, TriangleAlert } from 'lucide-react'
 import { Sidebar } from './Sidebar'
 import { TopBar } from './TopBar'
 import { Card } from './ui'
 import { useScope } from '../state/scope'
+import { useWorkspace } from '../state/workspaceContext'
+import { ALL_WORKSPACES } from '../lib/workspace'
 import { providerOf, scopeKindLabel, SCOPE_AWARE_ROUTES } from '../lib/scopes'
 
 /**
@@ -43,6 +45,42 @@ function ScopeGate({ children }: { children: ReactNode }) {
   )
 }
 
+/**
+ * A link whose `?scope=` or `?ws=` was refused says so (R-60, R-61). The console shows
+ * the organization (or the workspace already in force) instead, and names the refused
+ * value as text, so a crafted link is seen for what it is rather than silently obeyed
+ * or silently dropped.
+ */
+function LinkNotices() {
+  const { rejected: badScope, setScope } = useScope()
+  const { rejected: badWs, dismissRejected, active } = useWorkspace()
+  if (!badScope && !badWs) return null
+  return (
+    <div className="px-6 md:px-8 pt-4 max-w-[1440px] mx-auto flex flex-col gap-2" role="status">
+      {badScope && (
+        <div className="rounded-xl border px-4 py-2.5 text-sm flex items-start gap-2.5" style={{ borderColor: 'var(--high)', background: 'var(--highbg)' }}>
+          <TriangleAlert size={16} className="mt-0.5 shrink-0" style={{ color: 'var(--high)' }} />
+          <div className="flex-1 min-w-0 text-ink2">
+            This link's scope <code className="font-mono text-ink break-all">{badScope}</code> is not an account id or a
+            scope, so it was not used. Showing the organization.
+          </div>
+          <button onClick={() => setScope('org')} className="text-xs font-semibold text-accent shrink-0">Dismiss</button>
+        </div>
+      )}
+      {badWs && (
+        <div className="rounded-xl border px-4 py-2.5 text-sm flex items-start gap-2.5" style={{ borderColor: 'var(--high)', background: 'var(--highbg)' }}>
+          <TriangleAlert size={16} className="mt-0.5 shrink-0" style={{ color: 'var(--high)' }} />
+          <div className="flex-1 min-w-0 text-ink2">
+            This link names the workspace <code className="font-mono text-ink break-all">{badWs}</code>, which you cannot
+            read, so it was not used. {active ? <>Showing <b className="text-ink">{active === ALL_WORKSPACES ? 'all workspaces' : active}</b>.</> : 'Showing your workspace.'}
+          </div>
+          <button onClick={dismissRejected} className="text-xs font-semibold text-accent shrink-0">Dismiss</button>
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function AppShell() {
   const [navOpen, setNavOpen] = useState(false)
   return (
@@ -51,6 +89,7 @@ export function AppShell() {
       <div className="flex-1 flex flex-col min-w-0">
         <TopBar onMenu={() => setNavOpen(true)} />
         <main className="flex-1 overflow-y-auto">
+          <LinkNotices />
           <ScopeGate><Outlet /></ScopeGate>
         </main>
       </div>

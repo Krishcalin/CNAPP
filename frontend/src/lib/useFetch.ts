@@ -15,7 +15,9 @@ export function useFetch<T>(fn: () => Promise<T>, deps: unknown[]): Async<T> {
     let alive = true
     setLoading(true)
     setError(null)
-    fn()
+    // a request the API layer refuses while building it (lib/urlpath.safePath) throws
+    // synchronously; run fn inside the promise so it lands as an error, not a crash
+    new Promise<T>((resolve) => resolve(fn()))
       .then((d) => alive && (setData(d), setLoading(false)))
       .catch((e) => alive && (setError(String(e?.message ?? e)), setLoading(false)))
     return () => {

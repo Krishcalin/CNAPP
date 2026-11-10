@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Sparkles, Sun, Moon, ChevronDown, Building2, Check, Compass,
-         LogOut, ShieldUser, Menu, Cloud } from 'lucide-react'
+         LogOut, ShieldUser, Menu, Cloud, Layers } from 'lucide-react'
 import { Link } from 'react-router'
 import { GlobalSearch } from './GlobalSearch'
 import { useScope } from '../state/scope'
+import { useWorkspace } from '../state/workspaceContext'
 import { useFetch } from '../lib/useFetch'
 import { api } from '../api/client'
 import { applyTheme, isDark } from '../lib/theme'
@@ -111,6 +112,55 @@ function ScopeSwitcher() {
                   )
                 })}
               </div>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
+/**
+ * The workspace every screen reads (R-60). Shown only when there is a choice: a user
+ * in one workspace sees what they always saw, with no control that does nothing. The
+ * active workspace is always named, so a multi-workspace view is never read as "the
+ * organization" without saying whose.
+ */
+function WorkspaceSwitcher() {
+  const { options, active, setWorkspace } = useWorkspace()
+  const [open, setOpen] = useState(false)
+  if (options.length < 2) return null
+  const current = options.find((o) => o.id === active)
+  const label = current?.label ?? active ?? 'Workspace'
+  return (
+    <div className="relative">
+      <button
+        onClick={() => setOpen((o) => !o)}
+        aria-label={`Workspace: ${label}`}
+        title="The workspace every screen reads"
+        className="flex items-center gap-2 rounded-lg border border-line bg-panel2 px-3 py-1.5 text-sm font-semibold text-ink hover:border-accent/40 transition-colors"
+      >
+        <Layers size={15} className="text-ink3" />
+        <span className="max-w-[12rem] truncate">{label}</span>
+        <ChevronDown size={14} className="text-ink3" />
+      </button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-20" onClick={() => setOpen(false)} />
+          <div className="absolute left-0 top-full mt-1.5 z-30 w-72 max-h-[70vh] overflow-y-auto rounded-xl border border-line bg-panel shadow-lg p-1.5">
+            <GroupHead label="Workspace" count={options.length} />
+            {options.map((o) => (
+              <button
+                key={o.id}
+                onClick={() => { setOpen(false); if (o.id !== active) setWorkspace(o.id) }}
+                className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm hover:bg-panel2 text-left"
+              >
+                <span className="flex-1 min-w-0">
+                  <span className="font-semibold text-ink block truncate">{o.label}</span>
+                  {o.role && <span className="text-[11px] text-ink3">{o.role}</span>}
+                </span>
+                {o.id === active && <Check size={15} className="text-accent" />}
+              </button>
             ))}
           </div>
         </>
@@ -269,6 +319,7 @@ export function TopBar({ onMenu }: { onMenu?: () => void }) {
       <button onClick={onMenu} aria-label="Open navigation" className="lg:hidden h-9 w-9 -ml-1 grid place-items-center rounded-lg border border-line bg-panel2 text-ink2 hover:text-ink shrink-0">
         <Menu size={16} />
       </button>
+      <WorkspaceSwitcher />
       <ScopeSwitcher />
 
       <GlobalSearch />
