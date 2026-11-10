@@ -138,7 +138,9 @@ def _edit_block(block: str, resource_type: str, fix_key: str) -> Tuple[Optional[
             edited = block.replace('["0.0.0.0/0"]', '["10.0.0.0/8"] # TODO scope to the intended source range')
             edited = edited.replace('"0.0.0.0/0"', '"10.0.0.0/8" # TODO scope to the intended source range') \
                 if edited == block else edited
-            return edited, "replace the 0.0.0.0/0 ingress CIDR with a scoped range"
+            return edited, ("narrows EVERY 0.0.0.0/0 ingress in this block to 10.0.0.0/8; "
+                            "re-open in review any rule that is intentionally public "
+                            "(e.g. 443 on an ALB) — the edit cannot tell which is which")
         return None, "the open 0.0.0.0/0 rule is not inline on this resource (likely a separate aws_security_group_rule)"
 
     if fix_key == "encrypt_at_rest":

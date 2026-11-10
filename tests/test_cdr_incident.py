@@ -16,6 +16,24 @@ def test_map_loads_and_validates():
     assert m["categories"] and m["techniques"] and m["tactics"]
 
 
+def test_runtime_signal_mappings_are_validated(tmp_path):
+    """L7: a runtime_signal pointing at an undefined category must be rejected like the
+    other classifiers. It was omitted from the fail-loud validation, so a bad runtime
+    mapping would silently degrade owned-sensor detections to uncategorized."""
+    import json
+    bad = {"tactics": [{"id": "TA0001"}],
+           "techniques": {"T1": {"tactics": ["TA0001"]}},
+           "categories": {"c1": {"techniques": ["T1"]}},
+           "runtime_signal": {"sig": "NO_SUCH_CATEGORY"}}
+    p = tmp_path / "bad_map.json"
+    p.write_text(json.dumps(bad), encoding="utf-8")
+    try:
+        ci.load_map(path=str(p))
+        assert False, "load_map should have rejected the bad runtime_signal mapping"
+    except ci.CdrMapError:
+        pass
+
+
 # ── classification ───────────────────────────────────────────────────────────
 def test_classify_guardduty_threatpurpose():
     assert ci.classify_detection(type_="CryptoCurrency:EC2/BitcoinTool.B!DNS", source="guardduty") == "cryptomining"

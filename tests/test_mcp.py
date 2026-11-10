@@ -409,3 +409,11 @@ def test_the_documented_scanner_flags_exist():
     assert used, "no scanner command found in docs/MCP.md to check"
     missing = used - known
     assert not missing, f"docs/MCP.md uses flags the scanner does not define: {missing}"
+
+
+def test_redactor_pseudonymises_ipv6():
+    """L1: the initialize instructions promise IP pseudonyms, and findings carry IPv6
+    (SG rules, ENIs, the IPv6 IMDS fd00:ec2::254). Only IPv4 was being redacted."""
+    out = M.Redactor(enabled=True).text("peer fd00:ec2::254 and 2001:db8::1 over ::/0")
+    assert "fd00:ec2::254" not in out and "2001:db8::1" not in out
+    assert out.count("ip-") >= 2

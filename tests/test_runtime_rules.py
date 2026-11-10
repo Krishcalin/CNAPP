@@ -46,6 +46,13 @@ def test_imds_credential_theft_and_agent_exemption():
     assert "runtime:imds-credential-theft" not in _sigs(ok)
 
 
+def test_imds_credential_theft_over_ipv6():
+    """L8: IMDS is reachable over IPv6 (fd00:ec2::254) too; keying only on the IPv4
+    link-local missed a process harvesting role creds over v6."""
+    hit = R.run([_ev("net_connect", name="python3", raddr="fd00:ec2::254")])
+    assert "runtime:imds-credential-theft" in _sigs(hit)
+
+
 def test_sensitive_file_read():
     assert "runtime:sensitive-file-read" in _sigs(R.run([_ev("file_read", path="/etc/shadow")]))
     assert "runtime:sensitive-file-read" in _sigs(R.run([_ev("file_open", path="/home/ec2-user/.aws/credentials")]))
