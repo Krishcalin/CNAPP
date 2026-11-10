@@ -1103,6 +1103,17 @@ def _eco_key(eco: str) -> str:
     return f"{fam}:{ver}"
 
 
+def _name_key(eco: str, name: str) -> str:
+    """Canonical package-name key for matching. PyPI is matched with PEP 503
+    normalisation (collapse runs of '.', '_', '-' and lowercase): the lockfile
+    parsers already normalise INSTALLED names this way, but OSV record names keep
+    the dotted form, so 'zope.interface' (feed) never matched 'zope-interface'
+    (installed). Every other ecosystem keeps its name lowercased-but-verbatim."""
+    if _eco_key(eco) == "pypi":
+        return _pep503(name)
+    return (name or "").lower()
+
+
 # ── OSV feed + affected-range evaluation ─────────────────────────────────────
 class OSVFeed:
     """Index of OSV records by (ecosystem, name) and by purl."""
@@ -1122,7 +1133,7 @@ class OSVFeed:
                 eco = pkg.get("ecosystem", "")
                 name = pkg.get("name", "")
                 if eco and name:
-                    feed._by_name.setdefault((_eco_key(eco), name.lower()), []).append(rec)
+                    feed._by_name.setdefault((_eco_key(eco), _name_key(eco, name)), []).append(rec)
                 purl = pkg.get("purl")
                 if purl:
                     feed._by_purl.setdefault(purl, []).append(rec)
@@ -1131,7 +1142,7 @@ class OSVFeed:
     def query(self, ecosystem: str, name: str, purl: Optional[str] = None) -> List[dict]:
         out: List[dict] = []
         seen = set()
-        for rec in self._by_name.get((_eco_key(ecosystem), (name or "").lower()), []):
+        for rec in self._by_name.get((_eco_key(ecosystem), _name_key(ecosystem, name)), []):
             if id(rec) not in seen:
                 seen.add(id(rec))
                 out.append(rec)
@@ -1321,8 +1332,9 @@ def _record_affects(rec: dict, pkg: Package, cmp) -> Tuple[bool, Optional[str]]:
         eco = _eco_key(p.get("ecosystem"))
         if not eco or eco != _eco_key(pkg.ecosystem):
             continue
-        aname = (p.get("name") or "").lower()
-        if aname not in (pkg.name.lower(), (pkg.source or "").lower()):
+        aname = _name_key(pkg.ecosystem, p.get("name"))
+        if aname not in (_name_key(pkg.ecosystem, pkg.name),
+                         _name_key(pkg.ecosystem, pkg.source)):
             continue
         for rng in aff.get("ranges", []):
             rtype = rng.get("type")

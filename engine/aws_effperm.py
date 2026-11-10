@@ -459,25 +459,49 @@ _ORG_COND_KEYS = ("aws:principalorgid",)
 _ACCT_COND_KEYS = ("aws:principalaccount", "aws:sourceaccount", "kms:calleraccount")
 
 
-def _condition_scope_value(condition: Optional[Dict]) -> Optional[tuple]:
-    """Extract a single ('org'|'account', value) scope from a Condition, or None.
-    Only equality operators with a scalar value are resolved; anything else returns
-    None (undecidable offline)."""
+# The operators whose meaning on a single-valued key is "the key equals this value"
+# (and its negation). An explicit allow-list, because matching on the substring
+# "equals" read StringNotEquals and ArnNotEquals as equality (review R-10): an Allow
+# "StringNotEquals aws:PrincipalOrgID o-other" then excluded exactly the callers it
+# grants, and the data-perimeter Deny "StringNotEquals aws:PrincipalOrgID o-mine"
+# applied to the org's own callers and skipped everyone outside it.
+# ...IfExists is absent on purpose: with the key missing it evaluates TRUE, so it
+# scopes nothing. ForAllValues: is absent too, for the same reason.
+_EQ_OPS = frozenset({"stringequals", "stringequalsignorecase", "arnequals",
+                     "foranyvalue:stringequals", "foranyvalue:stringequalsignorecase"})
+_NEQ_OPS = frozenset({"stringnotequals", "stringnotequalsignorecase", "arnnotequals"})
+
+
+def _condition_scope(condition: Optional[Dict]) -> Optional[tuple]:
+    """Extract a single ``('org'|'account', values, negated)`` scope from a Condition,
+    or None. ``values`` is the frozenset the key is compared with (a list in a policy
+    means "any of these"). Only the operators in ``_EQ_OPS`` / ``_NEQ_OPS`` with
+    string values are resolved; anything else returns None (undecidable offline)."""
     if not condition or not isinstance(condition, dict):
         return None
     for op, kv in condition.items():
-        if not isinstance(kv, dict) or "equals" not in str(op).lower():
+        op_l = str(op).lower()
+        if not isinstance(kv, dict) or (op_l not in _EQ_OPS and op_l not in _NEQ_OPS):
             continue
         for key, val in kv.items():
             k = str(key).lower()
-            value = val[0] if isinstance(val, (list, tuple)) and val else val
-            if not isinstance(value, str):
+            vals = list(val) if isinstance(val, (list, tuple)) else [val]
+            if not vals or not all(isinstance(v, str) for v in vals):
                 continue
             if k in _ORG_COND_KEYS:
-                return ("org", value)
+                return ("org", frozenset(vals), op_l in _NEQ_OPS)
             if k in _ACCT_COND_KEYS:
-                return ("account", value)
+                return ("account", frozenset(vals), op_l in _NEQ_OPS)
     return None
+
+
+def _condition_scope_value(condition: Optional[Dict]) -> Optional[tuple]:
+    """The POSITIVE single-value ``('org'|'account', value)`` scope of a Condition, or
+    None. A negated operator is not a positive scope (see ``_condition_scope``)."""
+    scope = _condition_scope(condition)
+    if scope is None or scope[2] or len(scope[1]) != 1:
+        return None
+    return (scope[0], next(iter(scope[1])))
 
 
 def principal_matches(
@@ -510,15 +534,14 @@ def principal_matches(
     # 2. Wildcard principal: a public grant. If gated by an org/account Condition it
     #    covers the caller only when the caller provably satisfies it.
     if princ.get("wildcard") or "*" in arns:
-        scope = _condition_scope_value(princ.get("condition"))
+        scope = _condition_scope(princ.get("condition"))
         if scope is None:
             return True if not princ.get("has_condition") else None
-        kind, value = scope
-        if kind == "org" and caller_org_id is not None:
-            return caller_org_id == value
-        if kind == "account":
-            return acct == value
-        return None                        # condition we cannot resolve offline
+        kind, values, negated = scope
+        mine = caller_org_id if kind == "org" else (acct or None)
+        if mine is None:
+            return None                    # condition we cannot resolve offline
+        return (mine not in values) if negated else (mine in values)
 
     # 3. A specific principal set that does not list the caller.
     return False

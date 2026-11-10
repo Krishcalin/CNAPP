@@ -13,6 +13,7 @@ from unittest.mock import MagicMock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.aws_live_scanner import AWSLiveScanner
+from test_live_scanner import _install_delegating_paginator
 
 
 class _GAADPaginator:
@@ -48,7 +49,9 @@ def _scanner_with(iam, account="123456789012", org=None, extra=None):
 
     def _client(service, region=None):
         key = f"{service}:{region or sc.region}"
-        return clients.get(key, MagicMock())
+        c = clients.get(key, MagicMock())
+        _install_delegating_paginator(c)       # EKS/etc. now read via get_paginator
+        return c
     sc._client = _client
     return sc
 

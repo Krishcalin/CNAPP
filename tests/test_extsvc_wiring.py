@@ -23,6 +23,7 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine import aws_live_scanner as A
+from test_live_scanner import _install_delegating_paginator
 
 from _layout import module_path
 
@@ -40,7 +41,11 @@ def _scanner(client=None):
     with patch("engine.aws_live_scanner.HAS_BOTO3", True):
         s = A.AWSLiveScanner(region="us-east-1", verbose=False, sections=["IOT"])
         s.account = "123456789012"
-    s._client = lambda svc, region=None: client if client is not None else MagicMock()
+    def _client(svc, region=None):
+        c = client if client is not None else MagicMock()
+        _install_delegating_paginator(c)       # newly-paginated reads (e.g. EMR) read via get_paginator
+        return c
+    s._client = _client
     s._is_access_denied = lambda e: "AccessDenied" in str(e)
     return s
 

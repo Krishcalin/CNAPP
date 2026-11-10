@@ -2149,6 +2149,15 @@ class PlatformService:
         return {str(e.get("check_id")) for e in cat
                 if e.get("check_id") and str(e.get("status") or "").upper() in ("FAIL", "WARN")}
 
+    def _evaluated_check_ids(self, account_id: str) -> set:
+        """check_ids of the account's findings that were actually ASSESSED (status
+        PASS, FAIL or WARN). A custom-framework control whose check ids are all absent
+        from this set was NOT evaluated and must not be scored as passed."""
+        cat = self.get_finding_catalog(account_id)
+        return {str(e.get("check_id")) for e in cat
+                if e.get("check_id")
+                and str(e.get("status") or "").upper() in ("PASS", "FAIL", "WARN")}
+
     def _known_check_ids(self) -> set:
         try:
             from engine.aws_live_scanner import CHECK_SEVERITY
@@ -2201,8 +2210,11 @@ class PlatformService:
                 ws = None
         frameworks = self.custom_frameworks.list(ws) if self.custom_frameworks is not None else []
         failing = self._failing_check_ids(account_id) if frameworks else set()
+        evaluated = self._evaluated_check_ids(account_id) if frameworks else set()
         return {"account": account_id,
-                "frameworks": [aws_customframework.evaluate(fw, failing) for fw in frameworks]}
+                "frameworks": [aws_customframework.evaluate(fw, failing,
+                                                            evaluated_check_ids=evaluated)
+                               for fw in frameworks]}
 
     def org_custom_framework_compliance(self, *, workspace_id: Optional[str] = None) -> dict:
         """Org roll-up: each custom framework scored against the UNION of failing checks over
@@ -2211,10 +2223,14 @@ class PlatformService:
         if not frameworks:
             return {"frameworks": []}
         failing: set = set()
+        evaluated: set = set()
         for a in self.registry.list_accounts(onboarding_status="active",
                                              workspace_id=self._scoped_ws(workspace_id)):
             failing |= self._failing_check_ids(a["account_id"])
-        return {"frameworks": [aws_customframework.evaluate(fw, failing) for fw in frameworks]}
+            evaluated |= self._evaluated_check_ids(a["account_id"])
+        return {"frameworks": [aws_customframework.evaluate(fw, failing,
+                                                            evaluated_check_ids=evaluated)
+                               for fw in frameworks]}
 
     # ── Policies (policy-as-code; read-only, display-only) ──────────────────────
     def _policies_for_account(self, account_id: str) -> List[dict]:
@@ -4724,11 +4740,15 @@ def _merge_scorecard(acc: Dict[str, dict], card: Dict[str, dict]) -> None:
     control_provenance so org numbers carry the same provenance as per-account ones."""
     for fw, c in (card or {}).items():
         cur = acc.setdefault(fw, {"controls_total": 0, "controls_passed": 0,
-                                  "controls_failed": 0, "failed_controls": []})
+                                  "controls_failed": 0, "controls_not_evaluated": 0,
+                                  "failed_controls": [], "not_evaluated_controls": []})
         cur["controls_total"] += c.get("controls_total", 0)
         cur["controls_passed"] += c.get("controls_passed", 0)
         cur["controls_failed"] += c.get("controls_failed", 0)
+        cur["controls_not_evaluated"] += c.get("controls_not_evaluated", 0)
         cur["failed_controls"] = sorted(set(cur["failed_controls"]) | set(c.get("failed_controls", [])))
+        cur["not_evaluated_controls"] = sorted(
+            set(cur["not_evaluated_controls"]) | set(c.get("not_evaluated_controls", [])))
         for k in ("derived", "via", "min_confidence"):
             if k in c:
                 cur[k] = c[k]
@@ -4738,8 +4758,8 @@ def _merge_scorecard(acc: Dict[str, dict], card: Dict[str, dict]) -> None:
                 mix[tier] += c["confidence_mix"].get(tier, 0)
         if c.get("control_provenance"):
             cur.setdefault("control_provenance", {}).update(c["control_provenance"])
-        t = cur["controls_total"]
-        cur["pass_rate"] = round(100 * cur["controls_passed"] / t, 1) if t else 100.0
+        assessed = cur["controls_passed"] + cur["controls_failed"]
+        cur["pass_rate"] = round(100 * cur["controls_passed"] / assessed, 1) if assessed else 0.0
 
 
 def _ingest_digest_items(became_reachable: List[dict]) -> List[dict]:

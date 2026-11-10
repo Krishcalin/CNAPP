@@ -26,6 +26,7 @@ export function deriveCrosswalk(native: ComplianceScorecard, cw: CrosswalkData,
   minConfidence?: string | null): ComplianceScorecard {
   const floor = minConfidence ? (RANK[minConfidence] ?? 0) : 0
   const failedNist = new Set(native['NIST']?.failed_controls ?? [])
+  const notEvalNist = new Set(native['NIST']?.not_evaluated_controls ?? [])
   const out: ComplianceScorecard = {}
   for (const meta of cw.frameworks) {
     if (meta.native) continue
@@ -49,14 +50,24 @@ export function deriveCrosswalk(native: ComplianceScorecard, cw: CrosswalkData,
     }
     if (universe.size === 0) continue
     const failedIn = [...failed].filter((t) => universe.has(t)).sort()
+    const failedSet = new Set(failedIn)
+    // A derived control is NOT_EVALUATED when every contributing NIST control was
+    // itself not evaluated (and none failed) — excluded from pass_rate, matching the
+    // Python crosswalk_scorecard fold. Keep in lockstep.
+    const notEval = [...universe].filter((t) =>
+      !failedSet.has(t) && prov[t].via_nist.length > 0 &&
+      prov[t].via_nist.every((n) => notEvalNist.has(n))).sort()
     const total = universe.size
     const mix = { high: 0, medium: 0, low: 0 }
     for (const t of universe) mix[prov[t].confidence as 'high' | 'medium' | 'low']++
-    const passed = total - failedIn.length
+    const passed = total - failedIn.length - notEval.length
+    const assessed = passed + failedIn.length
     const card: ComplianceFramework = {
       controls_total: total, controls_passed: passed, controls_failed: failedIn.length,
-      pass_rate: total ? round1((100 * passed) / total) : 100,
-      failed_controls: failedIn, derived: true, via: 'NIST-800-53',
+      controls_not_evaluated: notEval.length,
+      pass_rate: assessed ? round1((100 * passed) / assessed) : 0,
+      failed_controls: failedIn, not_evaluated_controls: notEval,
+      derived: true, via: 'NIST-800-53',
       confidence_mix: mix, min_confidence: minPresent(mix),
       control_provenance: Object.fromEntries(failedIn.map((t) => [t,
         { ...prov[t], via_nist: [...new Set(prov[t].via_nist)].sort() }])),
@@ -64,4 +75,38 @@ export function deriveCrosswalk(native: ComplianceScorecard, cw: CrosswalkData,
     out[meta.id] = card
   }
   return out
+}
+
+// Controls actually ASSESSED (a PASS/FAIL/WARN was seen). Zero means nothing in this
+// framework was evaluated: pass_rate is then not a measurement and must render as
+// "not evaluated", never as 0% or 100% (review R-17).
+export function assessedControls(c: Pick<ComplianceFramework, 'controls_passed' | 'controls_failed'>): number {
+  return c.controls_passed + c.controls_failed
+}
+
+// Org roll-up of per-account scorecards. pass_rate is passed / ASSESSED, the same
+// rule as the backend's _merge_scorecard: a control nobody could evaluate is neither
+// a pass nor a failure, so it is carried in controls_not_evaluated instead.
+export function mergeScorecard(acc: ComplianceScorecard, card: ComplianceScorecard): void {
+  for (const [fw, c] of Object.entries(card)) {
+    const cur = (acc[fw] ??= {
+      controls_total: 0, controls_passed: 0, controls_failed: 0, controls_not_evaluated: 0,
+      pass_rate: 0, failed_controls: [], not_evaluated_controls: [], derived: c.derived, via: c.via,
+    })
+    cur.controls_total += c.controls_total
+    cur.controls_passed += c.controls_passed
+    cur.controls_failed += c.controls_failed
+    cur.controls_not_evaluated = (cur.controls_not_evaluated ?? 0) + (c.controls_not_evaluated ?? 0)
+    cur.failed_controls = [...new Set([...cur.failed_controls, ...c.failed_controls])].sort()
+    cur.not_evaluated_controls = [...new Set([...(cur.not_evaluated_controls ?? []), ...(c.not_evaluated_controls ?? [])])].sort()
+    if (c.confidence_mix) {
+      cur.confidence_mix ??= { high: 0, medium: 0, low: 0 }
+      cur.confidence_mix.high += c.confidence_mix.high
+      cur.confidence_mix.medium += c.confidence_mix.medium
+      cur.confidence_mix.low += c.confidence_mix.low
+    }
+    cur.control_provenance = { ...(cur.control_provenance ?? {}), ...(c.control_provenance ?? {}) }
+    const assessed = assessedControls(cur)
+    cur.pass_rate = assessed ? round1((100 * cur.controls_passed) / assessed) : 0
+  }
 }

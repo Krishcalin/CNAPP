@@ -235,6 +235,7 @@
     }
    },
    "controls_failed": 8,
+   "controls_not_evaluated": 0,
    "controls_passed": 0,
    "controls_total": 8,
    "derived": true,
@@ -249,6 +250,7 @@
     "User application hardening"
    ],
    "min_confidence": "medium",
+   "not_evaluated_controls": [],
    "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
@@ -696,7 +698,8 @@
     }
    },
    "controls_failed": 30,
-   "controls_passed": 5,
+   "controls_not_evaluated": 5,
+   "controls_passed": 0,
    "controls_total": 35,
    "derived": true,
    "failed_controls": [
@@ -732,7 +735,14 @@
     "T1611"
    ],
    "min_confidence": "low",
-   "pass_rate": 14.3,
+   "not_evaluated_controls": [
+    "T1046",
+    "T1070",
+    "T1498",
+    "T1499",
+    "T1565"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "AWS-FTR": {
@@ -961,7 +971,8 @@
     }
    },
    "controls_failed": 18,
-   "controls_passed": 9,
+   "controls_not_evaluated": 9,
+   "controls_passed": 0,
    "controls_total": 27,
    "derived": true,
    "failed_controls": [
@@ -985,7 +996,18 @@
     "Threat detection (GuardDuty) / monitoring"
    ],
    "min_confidence": "low",
-   "pass_rate": 33.3,
+   "not_evaluated_controls": [
+    "Encryption at rest and in transit",
+    "Encryption in transit",
+    "IAM - remove unused credentials",
+    "Logging & monitoring - review/alerting",
+    "Logging - CloudTrail enabled",
+    "Logging - protect log integrity",
+    "Network - DDoS protection (Shield)",
+    "Network - restrict open ports/security groups",
+    "Secrets management - no hardcoded credentials"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "AWS-WAF-SEC": {
@@ -1146,6 +1168,7 @@
     }
    },
    "controls_failed": 10,
+   "controls_not_evaluated": 0,
    "controls_passed": 0,
    "controls_total": 10,
    "derived": true,
@@ -1162,6 +1185,7 @@
     "SEC 9"
    ],
    "min_confidence": "low",
+   "not_evaluated_controls": [],
    "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
@@ -1401,7 +1425,8 @@
     }
    },
    "controls_failed": 18,
-   "controls_passed": 6,
+   "controls_not_evaluated": 6,
+   "controls_passed": 0,
    "controls_total": 24,
    "derived": true,
    "failed_controls": [
@@ -1425,7 +1450,15 @@
     "RB - Secure configuration/hardening"
    ],
    "min_confidence": "low",
-   "pass_rate": 25.0,
+   "not_evaluated_controls": [
+    "IDM-05",
+    "KOS - Communication security (DoS protection)",
+    "KRY-01",
+    "RB - Logging & monitoring (evaluation)",
+    "RB - Logging & monitoring (log access/integrity)",
+    "RB - Logging & monitoring (privileged/critical assets)"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "CCPA-CPRA": {
@@ -1515,6 +1548,7 @@
     }
    },
    "controls_failed": 3,
+   "controls_not_evaluated": 0,
    "controls_passed": 0,
    "controls_total": 3,
    "derived": true,
@@ -1524,6 +1558,7 @@
     "1798.185(a)(15)"
    ],
    "min_confidence": "medium",
+   "not_evaluated_controls": [],
    "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
@@ -1910,7 +1945,8 @@
     }
    },
    "controls_failed": 29,
-   "controls_passed": 3,
+   "controls_not_evaluated": 3,
+   "controls_passed": 0,
    "controls_total": 32,
    "derived": true,
    "failed_controls": [
@@ -1945,7 +1981,12 @@
     "5.6"
    ],
    "min_confidence": "medium",
-   "pass_rate": 9.4,
+   "not_evaluated_controls": [
+    "1.12",
+    "1.14",
+    "4.3"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "CIS-CONTROLS-V8": {
@@ -2467,7 +2508,8 @@
     }
    },
    "controls_failed": 41,
-   "controls_passed": 6,
+   "controls_not_evaluated": 6,
+   "controls_passed": 0,
    "controls_total": 47,
    "derived": true,
    "failed_controls": [
@@ -2514,7 +2556,15 @@
     "9.3"
    ],
    "min_confidence": "low",
-   "pass_rate": 12.8,
+   "not_evaluated_controls": [
+    "4.6",
+    "4.8",
+    "5.3",
+    "6.6",
+    "8.11",
+    "8.3"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "CMMC-2-L2": {
@@ -2809,7 +2859,8 @@
     }
    },
    "controls_failed": 21,
-   "controls_passed": 8,
+   "controls_not_evaluated": 8,
+   "controls_passed": 0,
    "controls_total": 29,
    "derived": true,
    "failed_controls": [
@@ -2836,7 +2887,17 @@
     "SI.L2-3.14.7"
    ],
    "min_confidence": "medium",
-   "pass_rate": 27.6,
+   "not_evaluated_controls": [
+    "AC.L2-3.1.1",
+    "AC.L2-3.1.7",
+    "AU.L2-3.3.4",
+    "AU.L2-3.3.8",
+    "CM.L2-3.4.5",
+    "CM.L2-3.4.6",
+    "CM.L2-3.4.7",
+    "SC.L2-3.13.11"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "COBIT-2019": {
@@ -3035,7 +3096,8 @@
     }
    },
    "controls_failed": 12,
-   "controls_passed": 2,
+   "controls_not_evaluated": 2,
+   "controls_passed": 0,
    "controls_total": 14,
    "derived": true,
    "failed_controls": [
@@ -3053,7 +3115,11 @@
     "MEA04"
    ],
    "min_confidence": "low",
-   "pass_rate": 14.3,
+   "not_evaluated_controls": [
+    "DSS01",
+    "MEA02"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "CSA-CCM-4": {
@@ -3436,7 +3502,8 @@
     }
    },
    "controls_failed": 27,
-   "controls_passed": 9,
+   "controls_not_evaluated": 9,
+   "controls_passed": 0,
    "controls_total": 36,
    "derived": true,
    "failed_controls": [
@@ -3469,7 +3536,18 @@
     "TVM-08"
    ],
    "min_confidence": "medium",
-   "pass_rate": 25.0,
+   "not_evaluated_controls": [
+    "CEK-04",
+    "CEK-19",
+    "IAM-07",
+    "IVS-04",
+    "LOG-02",
+    "LOG-04",
+    "LOG-12",
+    "LOG-13",
+    "TVM-04"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "EU-CRA": {
@@ -3657,6 +3735,7 @@
     }
    },
    "controls_failed": 11,
+   "controls_not_evaluated": 0,
    "controls_passed": 0,
    "controls_total": 11,
    "derived": true,
@@ -3674,6 +3753,7 @@
     "II(3)"
    ],
    "min_confidence": "high",
+   "not_evaluated_controls": [],
    "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
@@ -3812,6 +3892,7 @@
     }
    },
    "controls_failed": 8,
+   "controls_not_evaluated": 0,
    "controls_passed": 0,
    "controls_total": 8,
    "derived": true,
@@ -3826,6 +3907,7 @@
     "Art 9"
    ],
    "min_confidence": "high",
+   "not_evaluated_controls": [],
    "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
@@ -4150,7 +4232,8 @@
     }
    },
    "controls_failed": 24,
-   "controls_passed": 13,
+   "controls_not_evaluated": 13,
+   "controls_passed": 0,
    "controls_total": 37,
    "derived": true,
    "failed_controls": [
@@ -4180,7 +4263,22 @@
     "SI-7"
    ],
    "min_confidence": "high",
-   "pass_rate": 35.1,
+   "not_evaluated_controls": [
+    "AC-14",
+    "AC-2(3)",
+    "AC-6(9)",
+    "AU-5",
+    "AU-6",
+    "AU-9",
+    "CM-5",
+    "CM-7",
+    "IA-5",
+    "RA-5(2)",
+    "SC-13",
+    "SC-5",
+    "SC-8(1)"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "GDPR": {
@@ -4350,6 +4448,7 @@
     }
    },
    "controls_failed": 10,
+   "controls_not_evaluated": 0,
    "controls_passed": 0,
    "controls_total": 10,
    "derived": true,
@@ -4366,6 +4465,7 @@
     "Art 5(2)"
    ],
    "min_confidence": "low",
+   "not_evaluated_controls": [],
    "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
@@ -4733,7 +4833,8 @@
     }
    },
    "controls_failed": 25,
-   "controls_passed": 6,
+   "controls_not_evaluated": 6,
+   "controls_passed": 0,
    "controls_total": 31,
    "derived": true,
    "failed_controls": [
@@ -4764,7 +4865,15 @@
     "164.312(e)(2)(ii)"
    ],
    "min_confidence": "low",
-   "pass_rate": 19.4,
+   "not_evaluated_controls": [
+    "164.306(a)(1)",
+    "164.308(a)(3)(ii)(C)",
+    "164.308(a)(4)(ii)(C)",
+    "164.308(a)(6)(ii)",
+    "164.308(a)(7)(i)",
+    "164.312(a)(2)(ii)"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "HITRUST-11": {
@@ -5069,7 +5178,8 @@
     }
    },
    "controls_failed": 21,
-   "controls_passed": 7,
+   "controls_not_evaluated": 7,
+   "controls_passed": 0,
    "controls_total": 28,
    "derived": true,
    "failed_controls": [
@@ -5096,7 +5206,16 @@
     "10.m"
    ],
    "min_confidence": "low",
-   "pass_rate": 25.0,
+   "not_evaluated_controls": [
+    "01.b",
+    "01.d",
+    "01.e",
+    "01.w",
+    "09.ac",
+    "09.ad",
+    "09.ae"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "IEC-62443-3-3": {
@@ -5347,7 +5466,8 @@
     }
    },
    "controls_failed": 17,
-   "controls_passed": 6,
+   "controls_not_evaluated": 6,
+   "controls_passed": 0,
    "controls_total": 23,
    "derived": true,
    "failed_controls": [
@@ -5370,7 +5490,15 @@
     "SR 7.8"
    ],
    "min_confidence": "medium",
-   "pass_rate": 26.1,
+   "not_evaluated_controls": [
+    "SR 2.10",
+    "SR 2.9",
+    "SR 6.1",
+    "SR 7.1",
+    "SR 7.2",
+    "SR 7.7"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "ISO-22301-2019": {
@@ -5406,6 +5534,7 @@
     }
    },
    "controls_failed": 2,
+   "controls_not_evaluated": 0,
    "controls_passed": 0,
    "controls_total": 2,
    "derived": true,
@@ -5414,6 +5543,7 @@
     "Cl. 8.4"
    ],
    "min_confidence": "medium",
+   "not_evaluated_controls": [],
    "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
@@ -5801,7 +5931,8 @@
     }
    },
    "controls_failed": 25,
-   "controls_passed": 4,
+   "controls_not_evaluated": 4,
+   "controls_passed": 0,
    "controls_total": 29,
    "derived": true,
    "failed_controls": [
@@ -5832,7 +5963,13 @@
     "A.8.9"
    ],
    "min_confidence": "low",
-   "pass_rate": 13.8,
+   "not_evaluated_controls": [
+    "A.5.18",
+    "A.5.25",
+    "A.8.31",
+    "A.8.6"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "ISO-27002-2022": {
@@ -6219,7 +6356,8 @@
     }
    },
    "controls_failed": 25,
-   "controls_passed": 4,
+   "controls_not_evaluated": 4,
+   "controls_passed": 0,
    "controls_total": 29,
    "derived": true,
    "failed_controls": [
@@ -6250,7 +6388,13 @@
     "8.9"
    ],
    "min_confidence": "low",
-   "pass_rate": 13.8,
+   "not_evaluated_controls": [
+    "5.18",
+    "5.25",
+    "8.31",
+    "8.6"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "ISO-27017-2015": {
@@ -6740,7 +6884,8 @@
     }
    },
    "controls_failed": 34,
-   "controls_passed": 10,
+   "controls_not_evaluated": 10,
+   "controls_passed": 0,
    "controls_total": 44,
    "derived": true,
    "failed_controls": [
@@ -6780,7 +6925,19 @@
     "CLD.9.5.2"
    ],
    "min_confidence": "low",
-   "pass_rate": 22.7,
+   "not_evaluated_controls": [
+    "12.1.2",
+    "12.1.3",
+    "12.4.2",
+    "16.1.2",
+    "16.1.4",
+    "18.1.3",
+    "9.1.1",
+    "9.2.4",
+    "9.2.6",
+    "9.3.1"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "ISO-27018-2019": {
@@ -6947,7 +7104,8 @@
     }
    },
    "controls_failed": 11,
-   "controls_passed": 5,
+   "controls_not_evaluated": 5,
+   "controls_passed": 0,
    "controls_total": 16,
    "derived": true,
    "failed_controls": [
@@ -6964,7 +7122,14 @@
     "9.4.4"
    ],
    "min_confidence": "low",
-   "pass_rate": 31.2,
+   "not_evaluated_controls": [
+    "12.4.2",
+    "12.4.3",
+    "16.1.2",
+    "9.2.4",
+    "9.2.6"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "ISO-27701-2019": {
@@ -7407,7 +7572,8 @@
     }
    },
    "controls_failed": 31,
-   "controls_passed": 11,
+   "controls_not_evaluated": 11,
+   "controls_passed": 0,
    "controls_total": 42,
    "derived": true,
    "failed_controls": [
@@ -7444,7 +7610,20 @@
     "6.9.6.1"
    ],
    "min_confidence": "low",
-   "pass_rate": 26.2,
+   "not_evaluated_controls": [
+    "6.13.1.2",
+    "6.13.1.4",
+    "6.15.1.3",
+    "6.6.1.1",
+    "6.6.2.4",
+    "6.6.2.6",
+    "6.6.3.1",
+    "6.9.1.3",
+    "6.9.1.4",
+    "6.9.4.2",
+    "6.9.5.1"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "ISO-42001-2023": {
@@ -7511,7 +7690,8 @@
     }
    },
    "controls_failed": 4,
-   "controls_passed": 1,
+   "controls_not_evaluated": 1,
+   "controls_passed": 0,
    "controls_total": 5,
    "derived": true,
    "failed_controls": [
@@ -7521,7 +7701,10 @@
     "A.9"
    ],
    "min_confidence": "low",
-   "pass_rate": 20.0,
+   "not_evaluated_controls": [
+    "A.10"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "MAS-TRM-2021": {
@@ -7649,7 +7832,8 @@
     }
    },
    "controls_failed": 7,
-   "controls_passed": 1,
+   "controls_not_evaluated": 1,
+   "controls_passed": 0,
    "controls_total": 8,
    "derived": true,
    "failed_controls": [
@@ -7662,7 +7846,10 @@
     "9"
    ],
    "min_confidence": "medium",
-   "pass_rate": 12.5,
+   "not_evaluated_controls": [
+    "7"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "MITRE-ATLAS": {
@@ -7699,7 +7886,8 @@
     }
    },
    "controls_failed": 2,
-   "controls_passed": 1,
+   "controls_not_evaluated": 1,
+   "controls_passed": 0,
    "controls_total": 3,
    "derived": true,
    "failed_controls": [
@@ -7707,7 +7895,10 @@
     "AML.T0051"
    ],
    "min_confidence": "low",
-   "pass_rate": 33.3,
+   "not_evaluated_controls": [
+    "AML.T0034"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "NCSC-CAF-4": {
@@ -7914,7 +8105,8 @@
     }
    },
    "controls_failed": 13,
-   "controls_passed": 4,
+   "controls_not_evaluated": 4,
+   "controls_passed": 0,
    "controls_total": 17,
    "derived": true,
    "failed_controls": [
@@ -7933,7 +8125,13 @@
     "C1.c"
    ],
    "min_confidence": "low",
-   "pass_rate": 23.5,
+   "not_evaluated_controls": [
+    "B4.c",
+    "C1.b",
+    "C1.d",
+    "C1.e"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "NIS2-DIR": {
@@ -8089,7 +8287,8 @@
     }
    },
    "controls_failed": 8,
-   "controls_passed": 1,
+   "controls_not_evaluated": 1,
+   "controls_passed": 0,
    "controls_total": 9,
    "derived": true,
    "failed_controls": [
@@ -8103,7 +8302,10 @@
     "Art 21(2)(j)"
    ],
    "min_confidence": "low",
-   "pass_rate": 11.1,
+   "not_evaluated_controls": [
+    "Art 21(2)(a)"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "NIST-800-171-R3": {
@@ -8326,7 +8528,8 @@
     }
    },
    "controls_failed": 17,
-   "controls_passed": 8,
+   "controls_not_evaluated": 8,
+   "controls_passed": 0,
    "controls_total": 25,
    "derived": true,
    "failed_controls": [
@@ -8349,7 +8552,17 @@
     "03.14.06"
    ],
    "min_confidence": "high",
-   "pass_rate": 32.0,
+   "not_evaluated_controls": [
+    "03.01.01",
+    "03.01.07",
+    "03.03.04",
+    "03.03.08",
+    "03.04.05",
+    "03.04.06",
+    "03.05.12",
+    "03.13.11"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "NIST-AI-RMF-1.0": {
@@ -8477,7 +8690,8 @@
     }
    },
    "controls_failed": 9,
-   "controls_passed": 3,
+   "controls_not_evaluated": 3,
+   "controls_passed": 0,
    "controls_total": 12,
    "derived": true,
    "failed_controls": [
@@ -8492,7 +8706,12 @@
     "MEASURE 2.7"
    ],
    "min_confidence": "low",
-   "pass_rate": 25.0,
+   "not_evaluated_controls": [
+    "GOVERN 6.1",
+    "MANAGE 2.4",
+    "MANAGE 4.3"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "NIST-CSF-2": {
@@ -8747,7 +8966,8 @@
     }
    },
    "controls_failed": 17,
-   "controls_passed": 2,
+   "controls_not_evaluated": 2,
+   "controls_passed": 0,
    "controls_total": 19,
    "derived": true,
    "failed_controls": [
@@ -8770,7 +8990,11 @@
     "PR.PS-04"
    ],
    "min_confidence": "medium",
-   "pass_rate": 10.5,
+   "not_evaluated_controls": [
+    "DE.AE-02",
+    "PR.IR-04"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "NYDFS-500": {
@@ -8914,6 +9138,7 @@
     }
    },
    "controls_failed": 9,
+   "controls_not_evaluated": 0,
    "controls_passed": 0,
    "controls_total": 9,
    "derived": true,
@@ -8929,6 +9154,7 @@
     "500.16"
    ],
    "min_confidence": "medium",
+   "not_evaluated_controls": [],
    "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
@@ -9368,7 +9594,8 @@
     }
    },
    "controls_failed": 35,
-   "controls_passed": 20,
+   "controls_not_evaluated": 20,
+   "controls_passed": 0,
    "controls_total": 55,
    "derived": true,
    "failed_controls": [
@@ -9409,7 +9636,29 @@
     "8.6.1"
    ],
    "min_confidence": "low",
-   "pass_rate": 36.4,
+   "not_evaluated_controls": [
+    "1.2.5",
+    "10.2.1.2",
+    "10.3.1",
+    "10.3.2",
+    "10.3.3",
+    "10.4.3",
+    "10.7.1",
+    "10.7.2",
+    "10.7.3",
+    "11.3.1.1",
+    "2.2.4",
+    "3.7.5",
+    "3.7.8",
+    "4.2.1.1",
+    "6.3.1",
+    "6.5.1",
+    "6.5.3",
+    "8.2.6",
+    "8.3.5",
+    "8.3.9"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "PIPEDA": {
@@ -9502,7 +9751,8 @@
     }
    },
    "controls_failed": 4,
-   "controls_passed": 1,
+   "controls_not_evaluated": 1,
+   "controls_passed": 0,
    "controls_total": 5,
    "derived": true,
    "failed_controls": [
@@ -9512,7 +9762,10 @@
     "4.7.3"
    ],
    "min_confidence": "low",
-   "pass_rate": 20.0,
+   "not_evaluated_controls": [
+    "4.1.4"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "SWIFT-CSCF-2026": {
@@ -9796,6 +10049,7 @@
     }
    },
    "controls_failed": 19,
+   "controls_not_evaluated": 0,
    "controls_passed": 0,
    "controls_total": 19,
    "derived": true,
@@ -9821,6 +10075,7 @@
     "6.5A"
    ],
    "min_confidence": "high",
+   "not_evaluated_controls": [],
    "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
@@ -10009,6 +10264,7 @@
     }
    },
    "controls_failed": 11,
+   "controls_not_evaluated": 0,
    "controls_passed": 0,
    "controls_total": 11,
    "derived": true,
@@ -10026,6 +10282,7 @@
     "5.2.9"
    ],
    "min_confidence": "low",
+   "not_evaluated_controls": [],
    "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
@@ -10112,6 +10369,7 @@
     }
    },
    "controls_failed": 5,
+   "controls_not_evaluated": 0,
    "controls_passed": 0,
    "controls_total": 5,
    "derived": true,
@@ -10123,6 +10381,7 @@
     "User Access Control"
    ],
    "min_confidence": "high",
+   "not_evaluated_controls": [],
    "pass_rate": 0.0,
    "via": "NIST-800-53"
   }
@@ -10135,7 +10394,8 @@
  "compliance_scorecard": {
   "CIS": {
    "controls_failed": 25,
-   "controls_passed": 40,
+   "controls_not_evaluated": 40,
+   "controls_passed": 0,
    "controls_total": 65,
    "failed_controls": [
     "2.10",
@@ -10164,11 +10424,54 @@
     "6.7",
     "6.8"
    ],
-   "pass_rate": 61.5
+   "not_evaluated_controls": [
+    "2.1.1",
+    "2.1.2",
+    "2.1.3",
+    "2.1.4",
+    "2.1.5",
+    "2.1.6",
+    "2.11",
+    "2.12",
+    "2.13",
+    "2.16",
+    "2.17",
+    "2.20",
+    "2.21",
+    "2.4",
+    "2.6",
+    "3.1.3",
+    "3.2.2",
+    "3.2.3",
+    "3.3.1",
+    "4.10",
+    "4.2",
+    "4.4",
+    "4.5",
+    "4.8",
+    "5.10",
+    "5.11",
+    "5.12",
+    "5.13",
+    "5.14",
+    "5.15",
+    "5.2",
+    "5.3",
+    "5.4",
+    "5.5",
+    "5.6",
+    "5.7",
+    "5.8",
+    "5.9",
+    "6.5",
+    "6.6"
+   ],
+   "pass_rate": 0.0
   },
   "HIPAA": {
    "controls_failed": 13,
-   "controls_passed": 16,
+   "controls_not_evaluated": 16,
+   "controls_passed": 0,
    "controls_total": 29,
    "failed_controls": [
     "164.308(a)(1)(ii)(A)",
@@ -10185,11 +10488,30 @@
     "164.312(d)",
     "164.312(e)(1)"
    ],
-   "pass_rate": 55.2
+   "not_evaluated_controls": [
+    "164.308(a)(1)",
+    "164.308(a)(1)(ii)(D)",
+    "164.308(a)(3)(ii)(A)",
+    "164.308(a)(4)",
+    "164.308(a)(4)(ii)(B)",
+    "164.308(a)(5)(ii)(A)",
+    "164.308(a)(5)(ii)(D)",
+    "164.308(a)(7)(i)",
+    "164.308(a)(7)(ii)(A)",
+    "164.308(a)(7)(ii)(C)",
+    "164.308(a)(7)(ii)(D)",
+    "164.308(a)(8)",
+    "164.308(b)(1)",
+    "164.310(d)(2)",
+    "164.312(a)(2)(iii)",
+    "164.316(b)(2)"
+   ],
+   "pass_rate": 0.0
   },
   "NIST": {
    "controls_failed": 24,
-   "controls_passed": 15,
+   "controls_not_evaluated": 15,
+   "controls_passed": 0,
    "controls_total": 39,
    "failed_controls": [
     "AC-3",
@@ -10217,11 +10539,29 @@
     "SI-4",
     "SI-7"
    ],
-   "pass_rate": 38.5
+   "not_evaluated_controls": [
+    "AC-14",
+    "AC-2(3)",
+    "AC-4",
+    "AC-6(9)",
+    "AU-5",
+    "AU-6",
+    "AU-9",
+    "CM-5",
+    "CM-7",
+    "IA-5",
+    "RA-5(2)",
+    "SC-12(1)",
+    "SC-13",
+    "SC-5",
+    "SC-8(1)"
+   ],
+   "pass_rate": 0.0
   },
   "PCI-DSS": {
    "controls_failed": 27,
-   "controls_passed": 39,
+   "controls_not_evaluated": 39,
+   "controls_passed": 0,
    "controls_total": 66,
    "failed_controls": [
     "1.3.1",
@@ -10252,11 +10592,53 @@
     "8.3.1",
     "8.3.6"
    ],
-   "pass_rate": 59.1
+   "not_evaluated_controls": [
+    "1.2.1",
+    "1.3",
+    "10.3.1",
+    "10.5",
+    "10.5.1",
+    "10.6.1",
+    "10.7",
+    "11.3.1",
+    "11.4.1",
+    "12.10.2",
+    "12.10.5",
+    "12.8.1",
+    "12.8.4",
+    "2.2.4",
+    "2.2.6",
+    "2.4",
+    "3.1",
+    "3.2.1",
+    "3.5",
+    "3.5.1",
+    "3.6.1",
+    "4.2.1",
+    "5.2",
+    "6.2",
+    "6.2.4",
+    "6.3.1",
+    "6.5.1",
+    "6.5.3",
+    "6.5.5",
+    "7.1.2",
+    "7.2.2",
+    "8.1.8",
+    "8.2.2",
+    "8.2.6",
+    "8.3",
+    "8.3.9",
+    "8.4.1",
+    "8.6.1",
+    "8.6.3"
+   ],
+   "pass_rate": 0.0
   },
   "SOC2": {
    "controls_failed": 11,
-   "controls_passed": 7,
+   "controls_not_evaluated": 7,
+   "controls_passed": 0,
    "controls_total": 18,
    "failed_controls": [
     "A1.2",
@@ -10271,7 +10653,16 @@
     "CC7.2",
     "CC7.3"
    ],
-   "pass_rate": 38.9
+   "not_evaluated_controls": [
+    "A1.3",
+    "CC3.2",
+    "CC4.1",
+    "CC6.2",
+    "CC6.5",
+    "CC8.1",
+    "CC9.2"
+   ],
+   "pass_rate": 0.0
   }
  },
  "coverage": {
@@ -12299,15 +12690,15 @@
  },
  "permission_ledger": null,
  "posture_coverage": {
-  "caveat": "",
-  "checks_evaluated": 141,
-  "checks_not_evaluated": 0,
-  "coverage_pct": 100.0,
+  "caveat": "1 of 141 checks were not evaluated (99% coverage). Had they all failed the score would be 0.0, so this posture is a ceiling rather than a measurement. Grade is provisional. Largest gaps: IAM-11 (NOT EVALUATED \u2014 root has no MFA device at all; IAM-01 reports that, and it is the more serious finding).",
+  "checks_evaluated": 140,
+  "checks_not_evaluated": 1,
+  "coverage_pct": 99.3,
   "posture_grade": "F",
-  "posture_grade_provisional": false,
+  "posture_grade_provisional": true,
   "posture_grade_withheld": false,
   "posture_score": 0.0,
-  "unassessed_penalty": 0.0,
+  "unassessed_penalty": 2.0,
   "unassessed_penalty_is_lower_bound": false,
   "unassessed_unknown_severity": 0,
   "worst_case_score": 0.0

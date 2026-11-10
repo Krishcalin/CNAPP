@@ -2553,13 +2553,48 @@ def qualified_posture(results: List[Result],
     too low, because the grade is the artefact that travels without its caveat.
     """
     from engine import aws_riskscore
+    evaluated, missing = _posture_evidence(results, not_evaluated or {})
     return aws_riskscore.qualify(
         compute_risk_score(results),
-        {r.check_id for r in results},
-        not_evaluated or {},
+        evaluated,
+        missing,
         check_severity=CHECK_SEVERITY,
         severity_weights=SEVERITY_WEIGHTS,
         grade_fn=score_to_grade)
+
+
+def _posture_evidence(results: List[Result], ledger: Dict[str, str]):
+    """Split the scan into the checks it evaluated and the ones it could not.
+
+    Counting every row's check id as evaluated (review R-15) let the denial helpers
+    cancel themselves out: ``_org_not_evaluated`` notes the denial on the ledger AND
+    emits an INFO row under the denied check's own id, so eight refused ORG/ACCT reads
+    read as eight evaluated checks, coverage 100%, grade kept.
+
+      * a "NOT EVALUATED" marker row, or a section-abort row, is never evaluation; the
+        check is missing, with the row's message as its reason when the ledger has none;
+      * a PASS/FAIL/WARN verdict anywhere counts, even beside a denial elsewhere (a check
+        refused in one region and assessed in another is not wholly unevaluated);
+      * an INFO row ("no clusters found") counts only when the ledger does not record
+        the check as denied, so an INFO written beside a denial cannot mask it.
+    """
+    verdict: set = set()
+    info: set = set()
+    missing: Dict[str, str] = dict(ledger)
+    for r in results:
+        if not r.check_id:
+            continue
+        if aws_state.is_not_evaluated(r):
+            reason = r.message
+            if aws_state.is_section_abort(r):
+                reason = f"section {r.check_id} aborted: {r.message}"
+            missing.setdefault(r.check_id, reason)
+        elif r.status in ("PASS", "FAIL", "WARN"):
+            verdict.add(r.check_id)
+        else:
+            info.add(r.check_id)
+    evaluated = verdict | {c for c in info if c not in missing}
+    return evaluated, missing
 
 
 def score_to_grade(score: float) -> str:
@@ -2579,10 +2614,15 @@ def compliance_scorecard(results: List[Result],
     """Aggregate per-finding compliance tags into a per-framework control rollup.
 
     The control *universe* is every control declared in ``COMPLIANCE_MAP`` (so
-    coverage is stable regardless of which checks fired). A control is marked
-    FAILED if any FAIL or WARN result references it, otherwise PASSED. Returns
-    ``{framework: {controls_total, controls_passed, controls_failed, pass_rate,
-    failed_controls}}``.
+    coverage is stable regardless of which checks fired). A control is FAILED if any
+    FAIL/WARN result references it; PASSED if it was ASSESSED (a PASS result
+    references it) and not failed; NOT_EVALUATED if no PASS/FAIL/WARN result
+    references it — only INFO ("NOT EVALUATED"), an AccessDenied, or a check that
+    never ran. NOT_EVALUATED is NOT a pass: it is excluded from ``pass_rate`` (which
+    is now ``passed / assessed``), so a member-account scan that cannot assess the
+    org-level controls no longer reports them as compliant. Returns ``{framework:
+    {controls_total, controls_passed, controls_failed, controls_not_evaluated,
+    pass_rate, failed_controls, not_evaluated_controls}}``.
     """
     cmap = compliance_map if compliance_map is not None else COMPLIANCE_MAP
     universe = {f: set() for f in COMPLIANCE_FRAMEWORKS}
@@ -2592,24 +2632,33 @@ def compliance_scorecard(results: List[Result],
                 universe[f].add(ctrl)
 
     failed = {f: set() for f in COMPLIANCE_FRAMEWORKS}
+    assessed = {f: set() for f in COMPLIANCE_FRAMEWORKS}   # a PASS/FAIL/WARN was seen
     for r in results:
         if r.status in ("FAIL", "WARN"):
             for f, ctrl in (r.compliance or {}).items():
                 if f in failed and ctrl:
                     failed[f].add(ctrl)
+                    assessed[f].add(ctrl)
+        elif r.status == "PASS":
+            for f, ctrl in (r.compliance or {}).items():
+                if f in assessed and ctrl:
+                    assessed[f].add(ctrl)
 
     out: Dict[str, Dict] = {}
     for f in COMPLIANCE_FRAMEWORKS:
-        controls = universe[f] | failed[f]        # a stray tag still counts
+        controls = universe[f] | assessed[f]      # a stray tag still counts
         fail = failed[f] & controls
-        total = len(controls)
-        passed = total - len(fail)
+        passed = assessed[f] - fail               # assessed AND not failed
+        not_eval = controls - assessed[f]         # tagged but never PASS/FAIL/WARN
+        n_assessed = len(passed) + len(fail)
         out[f] = {
-            "controls_total":   total,
-            "controls_passed":  passed,
-            "controls_failed":  len(fail),
-            "pass_rate":        round(100 * passed / total, 1) if total else 100.0,
-            "failed_controls":  sorted(fail),
+            "controls_total":          len(controls),
+            "controls_passed":         len(passed),
+            "controls_failed":         len(fail),
+            "controls_not_evaluated":  len(not_eval),
+            "pass_rate":               round(100 * len(passed) / n_assessed, 1) if n_assessed else 0.0,
+            "failed_controls":         sorted(fail),
+            "not_evaluated_controls":  sorted(not_eval),
         }
     return out
 
@@ -2657,6 +2706,7 @@ def crosswalk_scorecard(native_card: Dict, crosswalk: Optional[Dict] = None,
     floor = _CONF_RANK.get(min_confidence, 0)
     nist_all = frozenset(nist_universe or _nist_universe_from_map(COMPLIANCE_MAP))
     failed_nist = set(native_card.get("NIST", {}).get("failed_controls", []))
+    not_eval_nist = set(native_card.get("NIST", {}).get("not_evaluated_controls", []))
     out: Dict[str, Dict] = {}
     for fid, meta in (frameworks or {}).items():
         if meta.get("native"):                 # never derive a native framework
@@ -2682,17 +2732,27 @@ def crosswalk_scorecard(native_card: Dict, crosswalk: Optional[Dict] = None,
         if not universe:                        # framework maps nothing → omit it
             continue
         failed_in = failed & universe
+        # A derived control is NOT_EVALUATED when every contributing NIST control was
+        # itself not evaluated (and none failed): nothing real was assessed for it, so
+        # counting it as passed would re-inflate the derived frameworks. Excluded from
+        # pass_rate (passed / assessed), same as the native scorecard.
+        not_eval = {t for t in universe
+                    if t not in failed_in and prov[t]["via_nist"]
+                    and all(n in not_eval_nist for n in prov[t]["via_nist"])}
         total = len(universe)
         mix = {"high": 0, "medium": 0, "low": 0}
         for t in universe:
             mix[prov[t]["confidence"]] += 1
-        passed = total - len(failed_in)
+        passed = total - len(failed_in) - len(not_eval)
+        assessed = passed + len(failed_in)
         out[fid] = {
             "controls_total": total,
             "controls_passed": passed,
             "controls_failed": len(failed_in),
-            "pass_rate": round(100 * passed / total, 1) if total else 100.0,
+            "controls_not_evaluated": len(not_eval),
+            "pass_rate": round(100 * passed / assessed, 1) if assessed else 0.0,
             "failed_controls": sorted(failed_in),
+            "not_evaluated_controls": sorted(not_eval),
             # additive, derived-only metadata (native dicts NEVER get these keys):
             "derived": True, "via": "NIST-800-53",
             "confidence_mix": mix, "min_confidence": _min_conf_present(mix),
@@ -5472,7 +5532,7 @@ class AWSLiveScanner:
         # EC2-06 — EBS volume encryption
         self._log("EC2-06: EBS volume encryption")
         try:
-            volumes    = ec2.describe_volumes()["Volumes"]
+            volumes    = self._paginate_strict(ec2, "describe_volumes", "Volumes")
             enc_count  = sum(1 for v in volumes if v.get("Encrypted", False))
             unenc_vols = [v for v in volumes if not v.get("Encrypted", False)]
             if enc_count:
@@ -6557,8 +6617,25 @@ class AWSLiveScanner:
                           "No AWS Backup plans configured")
             else:
                 for p in plans:
-                    self._add("PASS", "BCK-01", "BACKUP", p["BackupPlanName"],
-                              f"Backup plan: {p['BackupPlanName']}")
+                    # A plan that selects no resources runs on schedule and backs up
+                    # NOTHING, so mere existence must not PASS (CIS-STORAGE 1.3). A
+                    # denied selection read is unknown, not clean -> WARN, never PASS.
+                    try:
+                        sels = bk.list_backup_selections(
+                            BackupPlanId=p.get("BackupPlanId", ""))["BackupSelectionsList"]
+                    except Exception as se:
+                        self._add("WARN", "BCK-01", "BACKUP", p["BackupPlanName"],
+                                  f"Backup plan '{p['BackupPlanName']}': could not read "
+                                  f"resource selections ({se})")
+                        continue
+                    if sels:
+                        self._add("PASS", "BCK-01", "BACKUP", p["BackupPlanName"],
+                                  f"Backup plan: {p['BackupPlanName']} "
+                                  f"({len(sels)} resource selection(s))")
+                    else:
+                        self._add("FAIL", "BCK-01", "BACKUP", p["BackupPlanName"],
+                                  f"Backup plan '{p['BackupPlanName']}' selects no "
+                                  f"resources — it backs up nothing")
         except Exception as e:
             self._add("WARN", "BCK-01", "BACKUP", "backup", str(e))
 
@@ -7411,7 +7488,7 @@ class AWSLiveScanner:
         sqs = self._client("sqs")
 
         try:
-            queues = sqs.list_queues().get("QueueUrls", [])
+            queues = self._paginate_strict(sqs, "list_queues", "QueueUrls")
         except Exception as e:
             self._read_failed("SQS-01", "SQS", "sqs", "sqs:ListQueues", e)
             return
@@ -7544,9 +7621,9 @@ class AWSLiveScanner:
         INSECURE_PROTOS = {"SSLv3", "TLSv1", "TLSv1_2016", "TLSv1.1_2016"}
 
         try:
-            dists = cf.list_distributions().get(
-                "DistributionList", {}
-            ).get("Items", [])
+            dists = []
+            for _page in cf.get_paginator("list_distributions").paginate():
+                dists += (_page.get("DistributionList") or {}).get("Items") or []
         except Exception as e:
             self._read_failed("CFN-01", "CLOUDFRONT", "cloudfront",
                               "cloudfront:ListDistributions", e)
@@ -9017,7 +9094,7 @@ class AWSLiveScanner:
         eks = self._client("eks")
 
         try:
-            clusters = eks.list_clusters().get("clusters", [])
+            clusters = self._paginate_strict(eks, "list_clusters", "clusters")
         except Exception as e:
             self._add("WARN", "EKS-01", "EKS", "eks", str(e))
             return
@@ -9521,7 +9598,7 @@ class AWSLiveScanner:
         ecs = self._client("ecs")
 
         try:
-            cluster_arns = ecs.list_clusters().get("clusterArns", [])
+            cluster_arns = self._paginate_strict(ecs, "list_clusters", "clusterArns")
         except Exception as e:
             self._add("WARN", "ECS-01", "ECS", "ecs", str(e))
             return
@@ -9533,12 +9610,12 @@ class AWSLiveScanner:
         # Check task definitions for security issues
         self._log("ECS-01/02/03: ECS task definition security")
         try:
-            td_arns = ecs.list_task_definitions(status="ACTIVE"
-                          ).get("taskDefinitionArns", [])
+            td_arns = self._paginate_strict(
+                ecs, "list_task_definitions", "taskDefinitionArns", status="ACTIVE")
         except Exception:
             td_arns = []
 
-        for td_arn in td_arns[:50]:  # cap at 50 to avoid rate limits
+        for td_arn in td_arns:  # paginated: evaluate EVERY active task definition
             try:
                 # include=TAGS for ECS-13: tags are returned only when asked for, and
                 # they arrive BESIDE taskDefinition in the response rather than inside
@@ -9657,9 +9734,11 @@ class AWSLiveScanner:
         if not cluster_arns:
             return
         try:
-            clusters = (ecs.describe_clusters(
-                clusters=cluster_arns,
-                include=["SETTINGS", "CONFIGURATIONS", "TAGS"]) or {}).get("clusters") or []
+            clusters = []
+            for i in range(0, len(cluster_arns), 100):   # DescribeClusters caps at 100/call
+                clusters += (ecs.describe_clusters(
+                    clusters=cluster_arns[i:i + 100],
+                    include=["SETTINGS", "CONFIGURATIONS", "TAGS"]) or {}).get("clusters") or []
         except Exception as e:
             if self._is_access_denied(e):
                 self._coverage.note_denied("ECS-10", "ecs:DescribeClusters")
@@ -10623,8 +10702,7 @@ class AWSLiveScanner:
 
         try:
             elb = self._client("elbv2")
-            balancers = elb.describe_load_balancers().get(
-                "LoadBalancers", []) or []
+            balancers = self._paginate_strict(elb, "describe_load_balancers", "LoadBalancers")
         except Exception as e:
             if self._is_access_denied(e):
                 self._coverage.note_denied(
@@ -11595,7 +11673,7 @@ class AWSLiveScanner:
         # Do NOT early-return on empty/error: RSS-01..04 (Redshift Serverless, below) must
         # still run — Serverless can exist with zero provisioned clusters.
         try:
-            clusters = rs.describe_clusters().get("Clusters", [])
+            clusters = self._paginate_strict(rs, "describe_clusters", "Clusters")
         except Exception as e:
             self._add("WARN", "RS-01", "REDSHIFT", "redshift", str(e))
             clusters = None
@@ -11784,7 +11862,7 @@ class AWSLiveScanner:
         efs = self._client("efs")
 
         try:
-            filesystems = efs.describe_file_systems().get("FileSystems", [])
+            filesystems = self._paginate_strict(efs, "describe_file_systems", "FileSystems")
         except Exception as e:
             self._add("WARN", "EFS-01", "EFS", "efs", str(e))
             return
@@ -13906,9 +13984,9 @@ class AWSLiveScanner:
                                            "elasticmapreduce:GetBlockPublicAccessConfiguration")
 
         try:
-            clusters = (emr.list_clusters(
-                ClusterStates=["STARTING", "BOOTSTRAPPING", "RUNNING", "WAITING"]) or {}
-            ).get("Clusters") or []
+            clusters = self._paginate_strict(
+                emr, "list_clusters", "Clusters",
+                ClusterStates=["STARTING", "BOOTSTRAPPING", "RUNNING", "WAITING"])
         except Exception as e:
             clusters = None
             if self._is_access_denied(e):
@@ -17206,18 +17284,25 @@ class AWSLiveScanner:
     # SECTION 36: INTERNET EXPOSURE & ATTACK PATHS  (Phase 2)
     # ══════════════════════════════════════════════════════════════════════════
     def _paginate_all(self, client, method: str, key: str, **kwargs) -> List[Dict]:
-        """Collect all items for a paginated (or single) describe call. Read-only."""
-        out: List[Dict] = []
+        """Collect all items for a paginated (or single) describe call. Read-only.
+
+        Fail-soft: never raises. A method with no paginator falls back to ONE direct
+        call. A failure part-way through pagination returns the pages already read; it
+        used to fall through to the direct call and APPEND its first page to them, so
+        the first page was counted twice (review R-23)."""
         try:
             paginator = client.get_paginator(method)
-            for page in paginator.paginate(**kwargs):
-                out += page.get(key, [])
-            return out
         except Exception:
             try:
-                out += getattr(client, method)(**kwargs).get(key, [])
+                return list(getattr(client, method)(**kwargs).get(key, []) or [])
             except Exception:
-                pass
+                return []
+        out: List[Dict] = []
+        try:
+            for page in paginator.paginate(**kwargs):
+                out += page.get(key, []) or []
+        except Exception:
+            pass
         return out
 
     def _paginate_strict(self, client, method: str, key: str, **kwargs) -> List[Dict]:
@@ -17463,15 +17548,31 @@ class AWSLiveScanner:
                   "attack paths. L7 (ALB/NLB/CloudFront) deferred; direct-EC2 only.")
         ec2 = self._client("ec2")
 
-        enis  = self._paginate_all(ec2, "describe_network_interfaces", "NetworkInterfaces")
-        rtbs  = self._paginate_all(ec2, "describe_route_tables", "RouteTables")
-        nacls = self._paginate_all(ec2, "describe_network_acls", "NetworkAcls")
-        sgs   = self._paginate_all(ec2, "describe_security_groups", "SecurityGroups")
+        # Review R-23: these inputs were read fail-soft, so a DENIED
+        # DescribeNetworkInterfaces looked exactly like a region with no interfaces and
+        # the section reported "nothing exposed". Read them strictly; a failed read is a
+        # NOT EVALUATED statement for both exposure checks (and a ledger entry when it
+        # was a denial), never an empty answer.
+        def _load(method: str, key: str, action: str):
+            try:
+                return self._paginate_strict(ec2, method, key), True
+            except Exception as e:
+                for cid in ("EXPOSURE-01", "EXPOSURE-02"):
+                    self._read_failed(cid, "EXPOSURE", "network", action, e)
+                return [], False
+
+        enis, enis_ok = _load("describe_network_interfaces", "NetworkInterfaces",
+                              "ec2:DescribeNetworkInterfaces")
+        rtbs, _ = _load("describe_route_tables", "RouteTables", "ec2:DescribeRouteTables")
+        nacls, _ = _load("describe_network_acls", "NetworkAcls", "ec2:DescribeNetworkAcls")
+        sgs, _ = _load("describe_security_groups", "SecurityGroups",
+                       "ec2:DescribeSecurityGroups")
         instances: List[Dict] = []
-        for r in self._paginate_all(ec2, "describe_instances", "Reservations"):
+        reservations, _ = _load("describe_instances", "Reservations", "ec2:DescribeInstances")
+        for r in reservations:
             instances += r.get("Instances", [])
 
-        if not enis:
+        if not enis and enis_ok:        # genuinely empty: the read succeeded
             self._add("INFO", "EXPOSURE-02", "EXPOSURE", "network",
                       "No elastic network interfaces found in this region")
             # Do NOT return: IDENTITY-01 (global IAM stale-admin-key fusion), the `internet`
@@ -21701,14 +21802,19 @@ class AWSLiveScanner:
         tags carried by every finding)."""
         card = compliance_scorecard(self.results)
         print(f"\n{BOLD}{BLUE}══ COMPLIANCE SCORECARD ══{RESET}")
-        print(f"  {'Framework':<10} {'Pass':>5} {'Fail':>5} {'Total':>6} {'Rate':>7}")
-        print(f"  {'-'*10} {'-'*5} {'-'*5} {'-'*6} {'-'*7}")
+        print(f"  {'Framework':<10} {'Pass':>5} {'Fail':>5} {'N/E':>5} {'Total':>6} {'Rate':>7}")
+        print(f"  {'-'*10} {'-'*5} {'-'*5} {'-'*5} {'-'*6} {'-'*7}")
         for f in COMPLIANCE_FRAMEWORKS:
             c = card[f]
             rate = c["pass_rate"]
-            col = GREEN if rate >= 80 else (YELLOW if rate >= 50 else RED)
+            # pass_rate is passed / ASSESSED; with nothing assessed there is no rate.
+            if not (c["controls_passed"] + c["controls_failed"]):
+                shown = f"{'n/a':>7}"
+            else:
+                col = GREEN if rate >= 80 else (YELLOW if rate >= 50 else RED)
+                shown = f"{col}{rate:>6}%{RESET}"
             print(f"  {f:<10} {c['controls_passed']:>5} {c['controls_failed']:>5} "
-                  f"{c['controls_total']:>6} {col}{rate:>6}%{RESET}")
+                  f"{c['controls_not_evaluated']:>5} {c['controls_total']:>6} {shown}")
         # Show the failed controls for the most-referenced framework (CIS/PCI)
         for f in ("CIS", "PCI-DSS"):
             failed = card[f]["failed_controls"]

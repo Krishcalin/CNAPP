@@ -303,6 +303,10 @@ export interface ComplianceFramework {
   controls_failed: number
   pass_rate: number
   failed_controls: string[]
+  // coverage-aware: controls seen only via INFO / AccessDenied / not-run. Excluded
+  // from pass_rate (passed / assessed) rather than silently counted as passed.
+  controls_not_evaluated?: number
+  not_evaluated_controls?: string[]
   // additive, crosswalk-derived only (native frameworks never carry these):
   derived?: boolean
   via?: string
