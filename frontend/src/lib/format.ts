@@ -14,8 +14,11 @@ const SEV_BG: Record<string, string> = {
 export const sevColor = (s: string): string => SEV_FG[(s || '').toUpperCase()] ?? 'var(--ink3)'
 export const sevBg = (s: string): string => SEV_BG[(s || '').toUpperCase()] ?? 'var(--panel2)'
 
-export function gradeColor(grade: string): string {
-  switch ((grade || '').toUpperCase()) {
+export function gradeColor(grade: string | null | undefined): string {
+  // No grade is not an F. A withheld or absent letter used to fall through to the
+  // default and take the critical red, so a reader could not tell it from a failure.
+  if (!grade) return 'var(--ink3)'
+  switch (grade.toUpperCase()) {
     case 'A': return 'var(--low)'
     case 'B': return 'var(--info)'
     case 'C': return 'var(--med)'

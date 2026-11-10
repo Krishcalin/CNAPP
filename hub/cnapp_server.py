@@ -21,13 +21,17 @@ Environment:
                          KEV / FIRST.org EPSS / OSV over HTTPS (public INGRESS; off by default;
                          superadmin-gated). Unset keeps the offline signed-bundle-only path.
                          Optional mirrors: CNAPP_VULNDB_OSV_BASE / _EPSS_URL / _KEV_URL; persist
-                         the refreshed DB with CNAPP_VULNDB_OUT (+ sign via CNAPP_VULNDB_SIGN_KEY).
+                         the refreshed DB with CNAPP_VULNDB_OUT (+ sign via CNAPP_VULNDB_SIGN_KEY;
+                         pin the public key with CNAPP_VULNDB_PUBKEY, and a signed feed that
+                         fails to verify is not loaded at start).
   CNAPP_THREAT_INTEL     Threat-intel feed path (CVE->actor/campaign/ransomware + IOC;
                          mounted read-only; optional; Ed25519 via CNAPP_THREAT_INTEL_PUBKEY).
                          Unset uses the curated default pack in engine/.
   CNAPP_PROJECTS         Projects (LBI/MBI/HBI business-impact groupings) as a JSON list, or a
                          path to a JSON file — read-only, config-driven, optional. Shape:
-                         [{id,name,tier,match:{accounts,resource_globs}}]. Fail-safe (bad → none).
+                         [{id,name,tier,workspace_id?,match:{accounts,resource_globs}}]. A
+                         project is shown only to its workspace_id (absent = ws-default).
+                         Fail-safe (bad → none).
   CNAPP_CONTROLS         Controls (saved-WQL-query-as-Control) as a JSON list, or a path to a
                          JSON file — read-only, config-driven, optional. Shape:
                          [{id,name,query,severity?,section?,description?}]. Fail-safe (bad → none).
@@ -37,8 +41,10 @@ Environment:
   CNAPP_REGISTRIES       Non-AWS registry connectors (GHCR/Docker Hub/Harbor/ACR) to agentlessly
                          pull + side-scan, as a JSON list or a path to a JSON file — config-driven,
                          optional, disabled-by-default. Shape: [{connector_id,type,host?,auth?,
-                         username?,secret_ref?,images?,repositories?}]. Fail-safe (bad → none); a
-                         secret is a secretsmanager://|ssm:// REF, never plaintext.
+                         username?,secret_ref?,images?,repositories?,workspace_id?}]. Only a
+                         member of its workspace_id (absent = ws-default) may list or scan a
+                         registry. Fail-safe (bad → none); a secret is a secretsmanager://|ssm://
+                         REF, never plaintext.
   CNAPP_SCANNER_ROLE_NAME  spoke role the worker assumes per account (default
                          ``CnappScannerRole``); must match the onboarding template.
   AWS_REGION             region for the AssumeRole call the scan executor makes
@@ -84,7 +90,8 @@ def _load_projects():
     """Load read-only Project defs (LBI/MBI/HBI business-impact groupings) from CNAPP_PROJECTS
     — either a JSON list, or a path to a JSON file. Fail-SAFE: any error → no projects (the
     feature is simply absent, never a server crash). Local env/file read only — no network, so
-    the zero-telemetry boundary is untouched. Shape: [{id,name,tier,match:{accounts,resource_globs}}]."""
+    the zero-telemetry boundary is untouched. Shape:
+    [{id,name,tier,workspace_id?,match:{accounts,resource_globs}}] (workspace_id absent = ws-default)."""
     import json
     raw = os.environ.get("CNAPP_PROJECTS", "").strip()
     if not raw:

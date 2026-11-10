@@ -618,3 +618,61 @@ def test_seg06_not_flagged_without_sensitive_inbound():
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ── review R-23: a denied exposure read is not "no interfaces" ───────────────
+
+def _exposure_scan(deny_op):
+    import contextlib
+    import io
+    from engine import aws_live_scanner as A
+    from tests._fake_aws import FakeSession
+    ident = {("sts", "GetCallerIdentity"): {
+        "Account": "111111111111", "Arn": "arn:aws:iam::111111111111:user/t",
+        "UserId": "AIDATEST"}}
+    sess = FakeSession(ident, deny=lambda svc, op: (svc, op) == ("ec2", deny_op))
+    with contextlib.redirect_stdout(io.StringIO()):
+        s = A.AWSLiveScanner(region="us-east-1", session=sess, sections=["EXPOSURE"])
+        s.run()
+    return s
+
+
+def test_r23_denied_eni_read_is_not_evaluated_rather_than_clean():
+    s = _exposure_scan("DescribeNetworkInterfaces")
+    assert {"EXPOSURE-01", "EXPOSURE-02"} <= set(s._coverage.not_evaluated)
+    assert not any(r.check_id == "EXPOSURE-02" and r.status == "INFO"
+                   and "No elastic network interfaces" in r.message for r in s.results)
+    marked = [r for r in s.results if r.check_id in ("EXPOSURE-01", "EXPOSURE-02")
+              and r.status == "WARN" and "NOT EVALUATED" in r.message]
+    assert {r.check_id for r in marked} == {"EXPOSURE-01", "EXPOSURE-02"}
+
+
+def test_r23_denied_security_group_read_is_also_recorded():
+    s = _exposure_scan("DescribeSecurityGroups")
+    assert "ec2:DescribeSecurityGroups" in s._coverage.not_evaluated["EXPOSURE-02"]
+
+
+def test_r23_an_empty_region_still_says_so():
+    s = _exposure_scan("NoSuchOperation")
+    assert any(r.check_id == "EXPOSURE-02" and r.status == "INFO"
+               and "No elastic network interfaces" in r.message for r in s.results)
+    assert "EXPOSURE-02" not in s._coverage.not_evaluated
+
+
+def test_r23_paginate_all_does_not_append_a_refetch_after_a_mid_page_failure():
+    from engine import aws_live_scanner as A
+
+    class Pager:
+        def paginate(self, **kw):
+            yield {"Items": [1, 2]}
+            raise RuntimeError("throttled on page 2")
+
+    class Client:
+        def get_paginator(self, op):
+            return Pager()
+
+        def list_items(self, **kw):
+            return {"Items": [1, 2]}      # the first page again
+
+    s = A.AWSLiveScanner.__new__(A.AWSLiveScanner)
+    assert s._paginate_all(Client(), "list_items", "Items") == [1, 2]

@@ -679,6 +679,9 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
         return service.org_d3fend_coverage(workspace_id=scope.workspace_id)
 
     # ── Projects (LBI/MBI/HBI business-impact grouping; read-only roll-up) ──────
+    # A project belongs to ONE workspace (its config entry's workspace_id; unbound = the
+    # default workspace): a tenant lists only its own, and another tenant's id is the same
+    # 404 as an unknown one (review R-27).
     @app.get("/projects")
     def projects(scope: Scope = Depends(require("auditor"))):
         return service.list_projects(workspace_id=scope.workspace_id)
@@ -1060,17 +1063,34 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
         return service.list_policies(workspace_id=scope.workspace_id)
 
     # ── Batch 6: non-AWS registry connectors (GHCR/Docker Hub/Harbor/ACR) ───────
+    # Each registry belongs to ONE workspace (its config entry's workspace_id; unbound = the
+    # default workspace), so a tenant lists only its own and another tenant's connector id is
+    # a 404, never a pull of someone else's registry (review R-28).
+    def registry_gate(min_role: str):
+        """Role gate + tenant isolation for a registry-connector route (the registry twin of
+        ``connector_gate``). Unknown and cross-tenant ids are the same 404."""
+        def dep(connector_id: str, scope: Scope = Depends(require(min_role))):
+            if not service.registry_connector_in_scope(
+                    connector_id, workspace_id=scope.workspace_id,
+                    is_superadmin=scope.principal.is_superadmin):
+                raise HTTPException(status_code=404, detail="registry connector not found")
+            return scope
+        return dep
+
     @app.get("/registries")
     def registries(scope: Scope = Depends(require("auditor"))):
-        return service.list_registry_connectors()          # secret-masked; config-driven
+        # secret-masked; config-driven; the caller's workspace's registries only
+        return service.list_registry_connectors(workspace_id=scope.workspace_id)
 
     @app.get("/registries/images")
     def registry_connector_images(connector_id: Optional[str] = None,
                                   scope: Scope = Depends(require("auditor"))):
-        return service.list_registry_connector_images(connector_id)   # cached last-scan rows
+        # cached last-scan rows of the caller's workspace's registries
+        return service.list_registry_connector_images(connector_id,
+                                                      workspace_id=scope.workspace_id)
 
     @app.post("/registries/{connector_id}/scan")
-    def scan_registry_connector(connector_id: str, scope: Scope = Depends(require("admin"))):
+    def scan_registry_connector(connector_id: str, scope: Scope = Depends(registry_gate("admin"))):
         # admin-only: this triggers a LIVE agentless pull + side-scan of the operator's registry.
         return service.scan_registry_connector(connector_id)
 

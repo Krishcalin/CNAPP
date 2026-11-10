@@ -57,7 +57,11 @@ PRIMITIVES = [
     ("change admission webhooks",
      F.rule(["admissionregistration.k8s.io"], ["validatingwebhookconfigurations"], ["create"])),
     ("create host-mounting PersistentVolumes", F.rule([""], ["persistentvolumes"], ["create"])),
-]
+    # Review 2026-11-09, R-20: "create pods" was the only workload route planted here, so
+    # every route to a pod that is not called that passed. The conditioned one (create
+    # Secrets) is pinned in tests/test_k8s_azure_review_regressions.py.
+] + [(label, r) for _subject, r, label in F.WORKLOAD_ROUTES
+     if label != "create service-account token Secrets"]
 
 
 @pytest.mark.parametrize("label, rule", PRIMITIVES, ids=[p[0] for p in PRIMITIVES])

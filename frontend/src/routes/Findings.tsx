@@ -11,9 +11,12 @@ import { capNote } from '../lib/cap'
 import { Link } from 'react-router'
 import { pathLinks } from '../lib/deeplink'
 import type { PathLink } from '../lib/deeplink'
-import type { FindingCatalogEntry, OrgOverview, AccountSummary } from '../api/types'
+import type { FindingCatalogEntry } from '../api/types'
 import { isAwsScope, scopeCaption } from '../lib/scopes'
 import { NotScanned } from '../components/NotScanned'
+import { loadPaths, partialPathsNote, type Ranked } from '../lib/pathset'
+import { withWaivers, type DemoWaiver } from '../lib/findingActions'
+import type { AttackPath } from '../api/types'
 
 type Source = 'all' | 'misconfig' | 'vuln' | 'data' | 'code'
 
@@ -49,7 +52,7 @@ function Pill({ active, onClick, children, tone }: { active: boolean; onClick: (
   )
 }
 
-export function FindingRow({ e, onPath, onOpen, dataTour }: { e: FindingCatalogEntry; onPath: PathLink | null; onOpen: () => void; dataTour?: string }) {
+export function FindingRow({ e, onPath, onOpen, dataTour, waiver = null }: { e: FindingCatalogEntry; onPath: PathLink | null; onOpen: () => void; dataTour?: string; waiver?: DemoWaiver | null }) {
   const [exp, setExp] = useState(false)
   return (
     <div data-tour={dataTour} className="rounded-xl border border-line bg-panel hover:border-accent/40 transition-colors">
@@ -57,6 +60,8 @@ export function FindingRow({ e, onPath, onOpen, dataTour }: { e: FindingCatalogE
         <SevDot sev={e.severity} />
         <span className="font-mono text-sm font-bold text-ink w-24 shrink-0">{e.check_id}</span>
         <span className="hidden sm:inline"><Chip>{e.section}</Chip></span>
+        {/* a waived finding stays in the queue, marked; it is never hidden (R-39) */}
+        {waiver && <span title={`Demo waiver (sample mode): ${waiver.reason}`}><Chip fg="var(--med)" bg="var(--medbg)">waived · demo</Chip></span>}
         <span className="text-sm text-ink2 flex-1 min-w-0 truncate">{firstSentence(e.risk)}</span>
         {onPath && (
           // The marker used to be inert: it sat inside the row's onClick, so
@@ -115,17 +120,20 @@ export function Findings() {
     () => (isOrg ? api.orgFindings().then((rows) => ({ rows, scanned: true }))
       : aws ? api.findings(scope).then((rows) => ({ rows, scanned: true }))
       : api.scopeCatalog(scope).then((c) => ({ rows: c.findings, scanned: c.scanned }))), [scope])
-  const data = catalog.data?.rows ?? null
   const { loading, error } = catalog
   // check_id -> the highest-ranked path it drives, plus how many it drives in all.
   // Paths arrive ranked, so the FIRST path to claim a check is the one worth
   // opening; later ones only increment the count. Keeping the count is what lets
   // the marker avoid implying the linked path is the only one.
-  const paths = useFetch<Record<string, PathLink>>(
-    () => (isOrg ? api.orgOverview().then((o: OrgOverview) => o.top_attack_paths)
-      : aws ? api.accountSummary(scope).then((s: AccountSummary) => s.attack_paths)
-      : api.scopePaths(scope).then((p) => p.attack_paths))
-      .then(pathLinks), [scope])
+  //
+  // The markers read the FULL path list wherever the hub serves one (R-38): they used
+  // to read the summary's top ten, so a finding that drove only path eleven was shown
+  // as on no path and hidden by the filter. The org roll-up is still capped, and says so.
+  const paths = useFetch<{ links: Record<string, PathLink>; set: Ranked<AttackPath> }>(
+    () => loadPaths(scope, {
+      orgOverview: api.orgOverview, accountSummary: api.accountSummary,
+      accountPaths: api.paths, scopePaths: api.scopePaths,
+    }).then((set) => ({ links: pathLinks(set.items), set })), [scope])
 
   const [tab, setTab] = useState<Source>('all')
   // Seed the search from ?q= so the global command palette can jump straight here with a
@@ -138,20 +146,25 @@ export function Findings() {
   const [group, setGroup] = useState<'none' | 'section' | 'severity'>('none')
   // open finding lives in the URL (?detail=<check_id>) — shareable + tour-drivable.
   const [openId, setOpenId] = useDeepLinkPanel('detail')
-  const [waived, setWaived] = useState<Set<string>>(new Set())
+  // Sample-mode demo waivers only (live mode cannot waive from the console, R-39). A
+  // waived finding is MARKED in the queue and stays in every count and filter.
+  const [waivers, setWaivers] = useState<Map<string, DemoWaiver>>(new Map())
 
   if (loading) return <Loader />
   if (error) return <ErrorNote msg={error} />
-  if (!data) return null
-  if (catalog.data && !catalog.data.scanned) {
+  if (!catalog.data) return null
+  if (!catalog.data.scanned) {
     return <div className="p-6 md:p-8 max-w-[1440px] mx-auto"><NotScanned uid={scope} what="findings" /></div>
   }
+  const data = withWaivers(catalog.data.rows, waivers)
 
   // resolve from the FULL catalog, not the filtered rows, so a deep link opens a
   // finding even when the active tab/severity/on-path filters would hide it.
   const open = openId ? (data.find((e) => e.check_id === openId) ?? null) : null
 
-  const pathBy = paths.data ?? {}
+  const pathBy = paths.data?.links ?? {}
+  // the markers' own completeness: null when every ranked path is held
+  const markerNote = paths.data ? partialPathsNote(paths.data.set, 'On-path markers') : null
   const linkFor = (e: FindingCatalogEntry): PathLink | null => pathBy[e.check_id] ?? null
   const isOnPath = (e: FindingCatalogEntry) => linkFor(e) !== null
   const counts: Record<Source, number> = { all: data.length, misconfig: 0, vuln: 0, data: 0, code: 0 }
@@ -159,7 +172,6 @@ export function Findings() {
 
   const ql = q.trim().toLowerCase()
   const filtered = data.filter((e) => {
-    if (waived.has(e.check_id)) return false
     if (tab !== 'all' && sourceOf(e) !== tab) return false
     if (sev.size && !sev.has(e.severity)) return false
     if (onPathOnly && !isOnPath(e)) return false
@@ -170,9 +182,9 @@ export function Findings() {
   const toggleSev = (s: string) => setSev((c) => { const n = new Set(c); n.has(s) ? n.delete(s) : n.add(s); return n })
 
   // grouping
-  const groups: { key: string; items: FindingCatalogEntry[] }[] = (() => {
+  const groups: { key: string; items: typeof filtered }[] = (() => {
     if (group === 'none') return [{ key: '', items: filtered }]
-    const m = new Map<string, FindingCatalogEntry[]>()
+    const m = new Map<string, typeof filtered>()
     for (const e of filtered) {
       const k = group === 'section' ? e.section : e.severity
       if (!m.has(k)) m.set(k, [])
@@ -214,6 +226,7 @@ export function Findings() {
           <Pill key={s} active={sev.has(s)} onClick={() => toggleSev(s)} tone={sevColor(s)}>{s}</Pill>
         ))}
         <Pill active={onPathOnly} onClick={() => setOnPathOnly((v) => !v)} tone="var(--crit)"><Waypoints size={11} className="inline -mt-0.5" /> on attack path</Pill>
+        {markerNote && <span className="text-[11px] text-ink3">{markerNote}</span>}
         <span className="w-px h-5 mx-1" style={{ background: 'var(--line)' }} />
         <span className="text-xs text-ink3">Group</span>
         {(['none', 'section', 'severity'] as const).map((g) => (
@@ -236,7 +249,7 @@ export function Findings() {
                 </div>
               )}
               {grp.items.map((e, i) => (
-                <FindingRow key={`${e.account ?? ''}${e.check_id}${i}`} e={e} onPath={linkFor(e)}
+                <FindingRow key={`${e.account ?? ''}${e.check_id}${i}`} e={e} onPath={linkFor(e)} waiver={e.waiver}
                   dataTour={gi === 0 && i === 0 ? 'finding-row-0' : undefined} onOpen={() => setOpenId(e.check_id)} />
               ))}
             </div>
@@ -244,7 +257,8 @@ export function Findings() {
         </div>
       )}
 
-      {open && <FindingDetail e={open} onPath={isOnPath(open)} onClose={() => setOpenId(null)} onWaive={(cid) => { setWaived((s) => new Set(s).add(cid)); setOpenId(null) }} />}
+      {open && <FindingDetail e={open} onPath={isOnPath(open)} onClose={() => setOpenId(null)} waiver={open.waiver}
+        onWaive={(cid, w) => setWaivers((m) => new Map(m).set(cid, w))} />}
     </div>
   )
 }

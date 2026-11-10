@@ -116,10 +116,28 @@ function canonTf(rawType: string, address: string, p: Record<string, unknown>): 
     r.publicAcl = typeof p.acl === 'string' && /public-read/.test(p.acl)
     r.encrypted = !!p.server_side_encryption_configuration
   } else if (kind === 'security_group') {
-    r.ingress = arr(p.ingress as Record<string, unknown>[]).map((g) => ({
-      cidrs: (arr(g.cidr_blocks as string[]) as string[]).concat(arr(g.ipv6_cidr_blocks as string[]) as string[]),
-      fromPort: num(g.from_port), toPort: num(g.to_port), protocol: str(g.protocol),
-    }))
+    const nested = arr(p.ingress as Record<string, unknown>[])
+    if (nested.length) {
+      r.ingress = nested.map((g) => ({
+        cidrs: (arr(g.cidr_blocks as string[]) as string[]).concat(arr(g.ipv6_cidr_blocks as string[]) as string[]),
+        fromPort: num(g.from_port), toPort: num(g.to_port), protocol: str(g.protocol),
+      }))
+    } else {
+      // Standalone rule resources (aws_security_group_rule,
+      // aws_vpc_security_group_ingress_rule) carry the ports + CIDRs at the TOP
+      // level, not in a nested `ingress` block. Reading only `ingress` missed them,
+      // so a world-open SSH/RDP rule declared this way passed the gate. Skip egress.
+      const ruleType = str(p.type)                   // aws_security_group_rule: ingress|egress
+      const isEgress = ruleType === 'egress' || /egress/i.test(rawType)
+      const cidrs = (arr(p.cidr_blocks as string[]) as string[])
+        .concat(arr(p.ipv6_cidr_blocks as string[]) as string[])
+        .concat([str(p.cidr_ipv4), str(p.cidr_ipv6)].filter(Boolean) as string[])
+      const isRule = cidrs.length > 0 || p.from_port !== undefined || p.to_port !== undefined
+      r.ingress = (isRule && !isEgress)
+        ? [{ cidrs, fromPort: num(p.from_port), toPort: num(p.to_port),
+             protocol: str(p.protocol) ?? str(p.ip_protocol) }]
+        : []
+    }
   } else if (kind === 'db_instance') {
     r.publiclyAccessible = p.publicly_accessible === true
     r.storageEncrypted = p.storage_encrypted === true
@@ -139,10 +157,21 @@ function canonCfn(rawType: string, address: string, p: Record<string, unknown>):
     r.publicAcl = typeof p.AccessControl === 'string' && /Public/.test(p.AccessControl)
     r.encrypted = !!p.BucketEncryption
   } else if (kind === 'security_group') {
-    r.ingress = arr(p.SecurityGroupIngress as Record<string, unknown>[]).map((g) => ({
-      cidrs: [str(g.CidrIp), str(g.CidrIpv6)].filter(Boolean) as string[],
-      fromPort: num(g.FromPort), toPort: num(g.ToPort), protocol: str(g.IpProtocol),
-    }))
+    const nested = arr(p.SecurityGroupIngress as Record<string, unknown>[])
+    if (nested.length) {
+      r.ingress = nested.map((g) => ({
+        cidrs: [str(g.CidrIp), str(g.CidrIpv6)].filter(Boolean) as string[],
+        fromPort: num(g.FromPort), toPort: num(g.ToPort), protocol: str(g.IpProtocol),
+      }))
+    } else {
+      // Standalone AWS::EC2::SecurityGroupIngress: CidrIp/ports at Properties top
+      // level. Skip the egress sibling (AWS::EC2::SecurityGroupEgress).
+      const isEgress = /egress/i.test(rawType)
+      const cidrs = [str(p.CidrIp), str(p.CidrIpv6)].filter(Boolean) as string[]
+      r.ingress = (!isEgress && (cidrs.length > 0 || p.FromPort !== undefined || p.ToPort !== undefined))
+        ? [{ cidrs, fromPort: num(p.FromPort), toPort: num(p.ToPort), protocol: str(p.IpProtocol) }]
+        : []
+    }
   } else if (kind === 'db_instance') {
     r.publiclyAccessible = p.PubliclyAccessible === true || p.PubliclyAccessible === 'true'
     r.storageEncrypted = p.StorageEncrypted === true || p.StorageEncrypted === 'true'

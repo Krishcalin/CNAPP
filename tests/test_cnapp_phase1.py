@@ -326,15 +326,44 @@ class TestComplianceScorecard(unittest.TestCase):
         cis = card["CIS"]
         self.assertIn("2.5", cis["failed_controls"])     # IAM-01 -> CIS v7.0.0 2.5
         self.assertGreater(cis["controls_total"], 20)
-        self.assertEqual(cis["controls_passed"],
+        # Only IAM-01's control(s) were ASSESSED (and they failed). The rest of the
+        # universe is NOT_EVALUATED, not silently counted as passed.
+        self.assertEqual(cis["controls_passed"], 0)
+        self.assertEqual(cis["controls_not_evaluated"],
                          cis["controls_total"] - cis["controls_failed"])
-        self.assertLess(cis["pass_rate"], 100.0)
+        self.assertEqual(cis["pass_rate"], 0.0)          # 0 passed of what was assessed
 
-    def test_clean_scan_is_100(self):
-        card = compliance_scorecard([Result("PASS", "IAM-01", "IAM", "root", "ok")])
-        for f in COMPLIANCE_FRAMEWORKS:
-            self.assertEqual(card[f]["pass_rate"], 100.0)
-            self.assertEqual(card[f]["controls_failed"], 0)
+    def test_clean_scan_of_assessed_controls_is_100(self):
+        # A PASS that actually ASSESSES a control: that control's frameworks are
+        # 100% (assessed and passed), with nothing failed. A PASS with no compliance
+        # tag assesses nothing and must NOT inflate any framework to 100.
+        card = compliance_scorecard([Result("PASS", "IAM-01", "IAM", "root", "ok",
+                                             compliance=COMPLIANCE_MAP["IAM-01"])])
+        for f, ctrl in COMPLIANCE_MAP["IAM-01"].items():
+            if f in COMPLIANCE_FRAMEWORKS and ctrl:
+                self.assertEqual(card[f]["controls_failed"], 0)
+                self.assertEqual(card[f]["pass_rate"], 100.0)
+                self.assertGreaterEqual(card[f]["controls_passed"], 1)
+
+    def test_not_evaluated_is_excluded_from_pass_rate(self):
+        """H1: a control seen only via an INFO ('NOT EVALUATED') result, or never
+        seen at all, counts as NOT_EVALUATED and is excluded from pass_rate — not
+        silently counted as passed (which once reported ~85% on a member account
+        that could assess almost nothing)."""
+        cmap = {"CHK-PASS": {"CIS": "1.1"}, "CHK-FAIL": {"CIS": "1.2"},
+                "CHK-INFO": {"CIS": "1.3"}, "CHK-NEVER": {"CIS": "1.4"}}
+        results = [
+            Result("PASS", "CHK-PASS", "X", "r", "ok", compliance=cmap["CHK-PASS"]),
+            Result("FAIL", "CHK-FAIL", "X", "r", "m", compliance=cmap["CHK-FAIL"]),
+            Result("INFO", "CHK-INFO", "X", "r", "NOT EVALUATED", compliance=cmap["CHK-INFO"]),
+        ]
+        cis = compliance_scorecard(results, compliance_map=cmap)["CIS"]
+        self.assertEqual(cis["controls_total"], 4)
+        self.assertEqual(cis["controls_passed"], 1)          # 1.1 only
+        self.assertEqual(cis["controls_failed"], 1)          # 1.2 only
+        self.assertEqual(cis["controls_not_evaluated"], 2)   # 1.3 (INFO) + 1.4 (never ran)
+        self.assertEqual(sorted(cis["not_evaluated_controls"]), ["1.3", "1.4"])
+        self.assertEqual(cis["pass_rate"], 50.0)             # 1 of 2 assessed, not 75%
 
     def test_warn_counts_as_failed_control(self):
         # S3-07, not S3-05. S3-05 warns about access logging on every bucket and no

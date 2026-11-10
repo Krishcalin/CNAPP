@@ -36,6 +36,9 @@ ADMIN_SA = "admin-sa@acme-prod.iam.gserviceaccount.com"        # owner of the pr
 IAMADMIN_SA = "deployer-sa@acme-prod.iam.gserviceaccount.com"  # project IAM admin
 WEB_SA = "web-sa@acme-prod.iam.gserviceaccount.com"            # holds nothing
 CI_SA = "ci-deploy@acme-prod.iam.gserviceaccount.com"          # owner, reached through federation
+#: CI_SA's unique id. Its IAM record is named by it, one of the two name forms Cloud Asset
+#: Inventory documents for a service account, so path #5 holds only through the uniqueId join (R-11).
+CI_UID = "105123456789012345678"
 NODES_ADMIN_SA = "nodes-admin@acme-prod.iam.gserviceaccount.com"
 POOL = f"projects/{F.PROJECT}/locations/global/workloadIdentityPools/ci-pool"
 CLASSIFIED = {"data_classification": "confidential"}
@@ -86,7 +89,7 @@ def classified_sql(name: str, *, labelled: bool = True) -> dict:
 def _exposed() -> Dict[str, List[dict]]:
     return {
         "service_accounts": [F.service_account(ADMIN_SA), F.service_account(IAMADMIN_SA),
-                             F.service_account(WEB_SA), F.service_account(CI_SA),
+                             F.service_account(WEB_SA), F.service_account(CI_SA, unique_id=CI_UID),
                              F.service_account(NODES_ADMIN_SA)],
         "resource_manager_iam": [F.project_iam(
             ("roles/owner", f"serviceAccount:{ADMIN_SA}", f"serviceAccount:{CI_SA}",
@@ -120,7 +123,8 @@ def _exposed() -> Dict[str, List[dict]]:
         "wif_providers": [wif_provider("github-any"),
                           wif_provider("github-pinned", condition="assertion.repository_owner=='acme'")],
         "service_account_iam": [F.service_account_iam(
-            CI_SA, ("roles/iam.workloadIdentityUser", f"principalSet://iam.googleapis.com/{POOL}/*"))],
+            CI_SA, ("roles/iam.workloadIdentityUser", f"principalSet://iam.googleapis.com/{POOL}/*"),
+            unique_id=CI_UID)],
         # #6 and its near-miss
         "gke_clusters": [F.gke_cluster("public-cp", authorized=(), node_sa=NODES_ADMIN_SA),
                          F.gke_cluster("public-cp-ok", authorized=())],

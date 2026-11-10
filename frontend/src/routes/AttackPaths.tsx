@@ -13,9 +13,10 @@ import { sevColor } from '../lib/format'
 import { shortLabel } from '../lib/nodes'
 import { useDeepLinkPanel, pathId, matchPath } from '../lib/deeplink'
 import { capNote } from '../lib/cap'
-import type { OrgOverview, AccountSummary, AttackPath, ChokePoint, GraphFull, FindingCatalogEntry, OrgAttackPaths, ScopeSummary } from '../api/types'
+import type { AttackPath, ChokePoint, GraphFull, FindingCatalogEntry, OrgAttackPaths } from '../api/types'
 import { isAwsScope, scopeCaption } from '../lib/scopes'
 import { NotScanned } from '../components/NotScanned'
+import { loadPathView, rankedOf, type PathView } from '../lib/pathset'
 
 // ── filter pill ───────────────────────────────────────────────────────────────
 function Toggle({ active, onClick, children, tone }: { active: boolean; onClick: () => void; children: ReactNode; tone?: string }) {
@@ -217,8 +218,13 @@ function CanvasHost({ path, account, onClose, onFocusNode }: {
 export function AttackPaths() {
   const { scope } = useScope()
   const isOrg = scope === 'org'
-  const { data, loading, error } = useFetch<OrgOverview | AccountSummary | ScopeSummary>(
-    () => (isOrg ? api.orgOverview() : isAwsScope(scope) ? api.accountSummary(scope) : api.scopeSummary(scope)), [scope])
+  // Every ranked path the hub serves for this scope, not the summary's top ten (R-38).
+  // The org roll-up is the one capped source left, and the caption says so.
+  const { data, loading, error } = useFetch<PathView>(
+    () => loadPathView(scope, {
+      orgOverview: api.orgOverview, accountSummary: api.accountSummary,
+      accountPaths: api.paths, scopePaths: api.scopePaths,
+    }), [scope])
   // Cross-account paths are an org-only picture (a path that spans accounts). Fetched
   // separately so the account-scoped view is unaffected; failure degrades to nothing.
   const xacct = useFetch<OrgAttackPaths | null>(
@@ -241,12 +247,21 @@ export function AttackPaths() {
   if (loading) return <Loader />
   if (error) return <ErrorNote msg={error} />
   if (!data) return null
-  if (!isOrg && !isAwsScope(scope) && !(data as ScopeSummary).scanned) {
-    return <div className="p-6 md:p-8 max-w-[1440px] mx-auto"><NotScanned uid={scope} what="attack paths" /></div>
+  if (!data.scanned) {
+    return (
+      <div className="p-6 md:p-8 max-w-[1440px] mx-auto">
+        {isOrg
+          // nothing ranked because nothing was looked at: never "clean across the org"
+          ? <Card><Empty icon={<Waypoints size={28} />}>No account has a completed scan yet, so there are no attack paths to rank. Nothing here is clean; there is no data until a scan completes.</Empty></Card>
+          : <NotScanned uid={scope} what="attack paths" />}
+      </div>
+    )
   }
 
-  const paths: AttackPath[] = isOrg ? (data as OrgOverview).top_attack_paths : (data as AccountSummary).attack_paths
-  const chokes: ChokePoint[] = isOrg ? (data as OrgOverview).top_choke_points : (data as AccountSummary).choke_points
+  const paths: AttackPath[] = data.paths.items
+  const chokes: ChokePoint[] = data.chokes.items
+  // what the hub ranked in all; the choke list may be capped (an account's, the org's)
+  const chokeTotal = data.chokes.total ?? chokes.length
   // resolve the open path from the FULL list (not the filtered view) so a deep link
   // still opens a path that the current filters would hide.
   const open = matchPath(paths, openId)
@@ -260,7 +275,8 @@ export function AttackPaths() {
     if (uncondOnly && p.conditioned) return false
     return true
   })
-  const nCrit = paths.filter((p) => p.severity === 'CRITICAL').length
+  // CRITICAL among everything the hub ranked, not only among the paths held here
+  const nCrit = data.critical
   const topChoke = chokes[0]
 
   return (
@@ -270,8 +286,13 @@ export function AttackPaths() {
           <Waypoints size={22} className="text-accent" /> Attack Paths
         </h1>
         <p className="text-ink2 text-sm mt-1">
-          {scopeCaption(scope)} · {filtered.length} of {paths.length} ranked toxic-combination path{paths.length === 1 ? '' : 's'} · {nCrit} critical
+          {scopeCaption(scope)} · {rankedOf(filtered.length, data.paths)} ranked toxic-combination path{(data.paths.total ?? paths.length) === 1 ? '' : 's'} · {nCrit} critical
         </p>
+        {!data.paths.complete && (
+          <p className="text-xs text-ink3 mt-1">
+            The hub serves only the highest-ranked paths here{isOrg ? '; open an account to see every path ranked in it' : ''}.
+          </p>
+        )}
       </div>
 
       {/* filters */}
@@ -333,7 +354,8 @@ export function AttackPaths() {
               )}
               {chokes.length === 0 ? <Empty icon={<Scissors size={24} />}>No choke points.</Empty>
                 : chokes.slice(0, 6).map((c, i) => <ChokeRow key={i} c={c} />)}
-              {capNote(6, chokes.length) && <div className="text-[11px] text-ink3 pt-1">{capNote(6, chokes.length)}</div>}
+              {/* against what the hub ranked, not what it sent: a choke list may be capped */}
+              {capNote(Math.min(6, chokes.length), chokeTotal) && <div className="text-[11px] text-ink3 pt-1">{capNote(Math.min(6, chokes.length), chokeTotal)}</div>}
             </div>
           </Card>
 

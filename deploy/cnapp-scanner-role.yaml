@@ -293,7 +293,7 @@ Resources:
         # derives from the source by AST and resolves through botocore's signingName.
         # tests/test_call_surface.py fails the build if the two drift apart.
         #
-        # These 215 actions were previously ASSUMED to come from the SecurityAudit and
+        # These 247 actions were previously ASSUMED to come from the SecurityAudit and
         # ViewOnlyAccess managed policies attached above. Mostly they do -- but nothing
         # verified it, AWS can revise a managed policy without telling anyone, and the
         # assumption was wrong at least once: six drs: and backup: reads shipped with no
@@ -304,7 +304,7 @@ Resources:
         # A SECOND inline policy rather than more Sids in the first: an inline policy
         # document caps at 10,240 characters, and one document holding the whole surface
         # renders past 9,300 -- about thirty checks of headroom for a catalogue that
-        # grows every release. Split, the two sit at 4,751 and 6,766 characters, and
+        # grows every release. Split, the two sit at 4,751 and 7,877 characters, and
         # tests/test_call_surface.py fails either past 80% of the limit.
         #
         # Every action is read-only-of-CONFIG. No Put/Create/Delete/Update, and none of
@@ -389,6 +389,13 @@ Resources:
                   - lightsail:GetBuckets
                   - states:DescribeStateMachine
                   - states:ListStateMachines
+                  # Reads the call-surface deriver could not see: an operation NAME handed
+                  # to a pagination helper (_paginate_all / _paginate_strict), found when
+                  # review R-18 routed more listings through those helpers.
+                  - ec2:DescribeNetworkInterfaces
+                  - ec2:DescribeRouteTables
+                  - ecs:ListServices
+                  - lambda:ListLayers
                 Resource: '*'
               # Principals, policies and the organisation they sit in. No credential
               # VALUES are readable through any of these -- iam:GetCredentialReport
@@ -429,8 +436,16 @@ Resources:
                   - organizations:DescribeOrganization
                   - organizations:DescribePolicy
                   - organizations:DescribeResourcePolicy
+                  - organizations:ListAWSServiceAccessForOrganization
+                  - organizations:ListAccounts
+                  - organizations:ListAccountsForParent
+                  - organizations:ListDelegatedAdministrators
+                  - organizations:ListDelegatedServicesForAccount
+                  - organizations:ListOrganizationalUnitsForParent
                   - organizations:ListParents
+                  - organizations:ListPolicies
                   - organizations:ListPoliciesForTarget
+                  - organizations:ListRoots
                   - sso:DescribePermissionSet
                   - sts:GetCallerIdentity
                 Resource: '*'
@@ -445,6 +460,7 @@ Resources:
                   - backup:GetBackupPlan
                   - backup:GetBackupVaultAccessPolicy
                   - backup:ListBackupPlans
+                  - backup:ListBackupSelections
                   - backup:ListBackupVaults
                   - drs:DescribeReplicationConfigurationTemplates
                   - drs:DescribeSourceServers
@@ -469,6 +485,8 @@ Resources:
                   - rds:DescribeDBInstances
                   - rds:DescribeDBSnapshotAttributes
                   - rds:DescribeDBSnapshots
+                  - rds:DescribeEventSubscriptions
+                  - rds:DescribePendingMaintenanceActions
                   - redshift-serverless:ListNamespaces
                   - redshift-serverless:ListWorkgroups
                   - redshift:DescribeClusterParameters
@@ -559,6 +577,9 @@ Resources:
                   - sagemaker:DescribeNotebookInstance
                   - sagemaker:ListDomains
                   - sagemaker:ListEndpointConfigs
+                  - sagemaker:ListFeatureGroups
+                  - sagemaker:ListInferenceExperiments
+                  - sagemaker:ListModels
                   - sagemaker:ListNotebookInstances
                   - sagemaker:ListTags
                   - secretsmanager:GetResourcePolicy

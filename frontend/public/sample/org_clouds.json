@@ -93,19 +93,19 @@
       "scanned": 1,
       "covered": 1,
       "summary": {
-        "PASS": 97,
-        "FAIL": 1071,
-        "WARN": 587,
-        "INFO": 30
+        "PASS": 112,
+        "FAIL": 1223,
+        "WARN": 669,
+        "INFO": 29
       },
       "severity_counts": {
         "CRITICAL": 8,
-        "HIGH": 7,
-        "MEDIUM": 24,
-        "LOW": 49
+        "HIGH": 6,
+        "MEDIUM": 23,
+        "LOW": 51
       },
-      "attack_paths": 3,
-      "critical_attack_paths": 3,
+      "attack_paths": 44,
+      "critical_attack_paths": 44,
       "coverage_incomplete": 0,
       "posture_score": 0.0,
       "crown_jewels_at_risk": 1,
@@ -119,8 +119,8 @@
           "scanned": true,
           "covered": true,
           "posture_score": 0.0,
-          "posture_grade": "F",
-          "critical_paths": 3
+          "posture_grade": null,
+          "critical_paths": 44
         }
       ],
       "scopes_by_posture_total": 1,
@@ -133,9 +133,9 @@
       "covered": 1,
       "summary": {
         "PASS": 25,
-        "FAIL": 20,
+        "FAIL": 14,
         "WARN": 2,
-        "INFO": 7
+        "INFO": 6
       },
       "severity_counts": {
         "CRITICAL": 0,
@@ -146,7 +146,7 @@
       "attack_paths": 0,
       "critical_attack_paths": 0,
       "coverage_incomplete": 0,
-      "posture_score": 79.5,
+      "posture_score": 85.5,
       "crown_jewels_at_risk": 0,
       "scopes_by_posture": [
         {
@@ -157,8 +157,8 @@
           "status": "active",
           "scanned": true,
           "covered": true,
-          "posture_score": 79.5,
-          "posture_grade": "C",
+          "posture_score": 85.5,
+          "posture_grade": "B",
           "critical_paths": 0
         }
       ],

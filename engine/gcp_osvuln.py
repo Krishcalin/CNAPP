@@ -64,12 +64,14 @@ class VulnFeed:
 
 def feed_from_bundle(bundle) -> Optional[VulnFeed]:
     """``cnapp_service._vuln_bundle()``'s dict (or the raw signed bundle) -> a feed; None
-    for no bundle at all."""
+    for no bundle at all. A hub with no bundle configured answers an all-empty dict, which
+    is no bundle too: read as one, it would let an empty KEV set claim "no known-exploited
+    CVE" for every CVE a report names."""
     if not bundle:
         return None
     if callable(bundle):
         bundle = bundle()
-    if not bundle:
+    if not bundle or not any(bundle.get(k) for k in ("records", "osv", "kev", "epss", "exploits", "nvd")):
         return None
     records = bundle.get("records") or bundle.get("osv") or []
     return VulnFeed(osv=S.OSVFeed.from_records(list(records)) if records else None,
@@ -295,10 +297,18 @@ class InstanceVulns:
     matches: List[S.EnrichedMatch]
     sources: Dict[str, Tuple[str, ...]]      # cve -> the sources that found it
     notes: List[str]
+    own_matched: bool = False                # the own OSV match over the inventory RAN
 
     @property
     def covered(self) -> bool:
         return self.has_inventory or self.has_report
+
+    @property
+    def cves_established(self) -> bool:
+        """Whether any source that can STATE a CVE ran: Google's vulnerability report, or
+        the own OSV match (an inventory alone, with no bundle, names packages, not CVEs).
+        Without one, "0 CVEs" means nothing looked, never that none are installed."""
+        return self.has_report or self.own_matched
 
     def by_cve(self) -> Dict[str, S.EnrichedMatch]:
         return {m.cve: m for m in self.matches}
@@ -355,6 +365,7 @@ def assess(instance: AssetRecord, inventory: Optional[AssetRecord],
     notes: List[str] = []
     own: List[S.EnrichedMatch] = []
     available = 0
+    own_matched = False
     has_inventory = bool(inventory and inventory.os_inventory)
     if has_inventory:
         parsed = parse_os_inventory(inventory.os_inventory)
@@ -365,6 +376,7 @@ def assess(instance: AssetRecord, inventory: Optional[AssetRecord],
                 notes.append("no vulnerability bundle: own OSV match not run")
         else:
             own = match_inventory(parsed, feed)
+            own_matched = parsed.matchable
     rep: List[S.EnrichedMatch] = []
     has_report = report is not None and isinstance(report.data, Mapping) and bool(report.data)
     if has_report:
@@ -377,7 +389,7 @@ def assess(instance: AssetRecord, inventory: Optional[AssetRecord],
     return InstanceVulns(instance_id=instance.id, name=instance.name, project=instance.project,
                          has_inventory=has_inventory, has_report=has_report,
                          available_updates=available, matches=matches, sources=sources,
-                         notes=notes)
+                         notes=notes, own_matched=own_matched)
 
 
 # ── the graph ────────────────────────────────────────────────────────────────────────

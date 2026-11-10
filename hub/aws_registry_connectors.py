@@ -61,6 +61,12 @@ class RegistryConnector:
     max_image_bytes: Optional[int] = None
     insecure_skip_scan: bool = False             # reserved; never loosens TLS
     config: Dict = field(default_factory=dict)   # non-secret extras
+    # The ONE workspace this registry belongs to (review R-28). It is operator config, so the
+    # binding is a field of the entry, not a table: None is a legacy, pre-tenancy entry and the
+    # hub treats it as ws-default, exactly as an unbound account or delivery connector. Only a
+    # member of that workspace (or a platform superadmin) may list it, read its images or
+    # trigger its pull.
+    workspace_id: Optional[str] = None
 
 
 def default_host(type_: str) -> str:
@@ -111,6 +117,12 @@ def parse_connector(d: Dict) -> RegistryConnector:
             mib = int(mib)
         except (TypeError, ValueError):
             raise RegistryConnectorError("max_image_bytes must be an integer")
+    ws = d.get("workspace_id")
+    if ws is not None:
+        if not isinstance(ws, str) or not ws.strip():
+            # A malformed binding is refused, never widened to "everyone": the entry is dropped.
+            raise RegistryConnectorError("workspace_id must be a non-empty string")
+        ws = ws.strip()
     return RegistryConnector(
         connector_id=cid, type=rtype, host=host, name=str(d.get("name") or cid),
         enabled=bool(d.get("enabled", False)), auth=auth,
@@ -118,7 +130,7 @@ def parse_connector(d: Dict) -> RegistryConnector:
         secret_ref=secret_ref, images=images, repositories=repositories,
         newest_n=newest_n, max_image_bytes=mib,
         insecure_skip_scan=bool(d.get("insecure_skip_scan", False)),
-        config=dict(d.get("config") or {}))
+        config=dict(d.get("config") or {}), workspace_id=ws)
 
 
 def load_connectors(raw) -> List[RegistryConnector]:

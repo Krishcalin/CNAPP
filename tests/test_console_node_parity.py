@@ -83,6 +83,8 @@ KNOWN_KINDS = frozenset({
     # GCP (Phase 2, GCP slice 4): the access graph engine/gcp_graph.py draws.
     "GcpServiceAccount", "GcpWorkloadIdentityProvider", "GcpAnyUser",
     "CloudRunService", "CloudFunction", "GkeCluster",
+    # GCP review fix R-06: a workload identity pool's principals bound directly.
+    "GcpFederatedPrincipal",
     "GcsBucket", "BigQueryDataset", "CloudSqlInstance", "GcpSecret",
 })
 

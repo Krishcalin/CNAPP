@@ -44,6 +44,34 @@ resource "aws_iam_role" "app" {
 IAC = {"main.tf": TF_MAIN}
 
 
+def test_index_from_files_rejects_absolute_and_traversal_keys(tmp_path):
+    """C1 regression: caller-supplied IaC keys must never write outside the temp dir.
+
+    An absolute key (``C:/x`` / ``/etc/x``) or a ``../`` key once escaped the
+    tempfile.TemporaryDirectory via os.path.join, giving an authenticated
+    arbitrary file write on the hub. The write site must drop any key that
+    resolves outside its temp dir while still indexing legitimate files.
+    """
+    sentinel = tmp_path / "escaped.tf"
+    files = {
+        str(sentinel): 'resource "aws_s3_bucket" "evil" {}',       # absolute -> dropped
+        "../escaped2.tf": 'resource "aws_s3_bucket" "evil2" {}',   # traversal -> dropped
+        "infra/main.tf": TF_MAIN,                                  # legit -> still indexed
+    }
+    idx = prr._index_from_files(files)
+    assert not sentinel.exists(), "absolute key escaped the temp dir (arbitrary file write)"
+    assert not (tmp_path / "escaped2.tf").exists()
+    assert any("main.tf" in r.file for r in idx.resources), "legit file should still index"
+
+
+def test_index_from_files_drops_keys_that_resolve_to_the_temp_dir_itself():
+    """Review R-02 follow-up: a key of "" or "." resolves to the temp dir itself, which
+    is a directory. Writing it raised and took the whole remediation plan down with
+    it; it must be dropped like any other key that is not a file under the dir."""
+    idx = prr._index_from_files({"": "x", ".": "y", "./": "z", "infra/main.tf": TF_MAIN})
+    assert any("main.tf" in r.file for r in idx.resources)
+
+
 def finding(check_id, affected, severity="HIGH", **extra):
     return {"check_id": check_id, "section": extra.get("section", "Exposure"),
             "severity": severity, "status": "FAIL", "affected": affected,

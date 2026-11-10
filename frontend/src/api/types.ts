@@ -303,6 +303,10 @@ export interface ComplianceFramework {
   controls_failed: number
   pass_rate: number
   failed_controls: string[]
+  // coverage-aware: controls seen only via INFO / AccessDenied / not-run. Excluded
+  // from pass_rate (passed / assessed) rather than silently counted as passed.
+  controls_not_evaluated?: number
+  not_evaluated_controls?: string[]
   // additive, crosswalk-derived only (native frameworks never carry these):
   derived?: boolean
   via?: string
@@ -493,7 +497,8 @@ export interface BlastRadius {
 export interface OrgOverview {
   accounts_scanned: number
   summary: StatusCount
-  org_posture_score: number
+  /** null when no scanned account carries a score: no posture, not a perfect one (R-36) */
+  org_posture_score: number | null
   critical_attack_paths: number
   crown_jewels_at_risk: number
   accounts: { account: string; region: string; posture_score: number | null; critical_paths: number }[]
@@ -506,6 +511,8 @@ export interface OrgOverview {
   top_choke_points: ChokePoint[]
   top_choke_points_total?: number
   top_choke_points_truncated?: boolean
+  /** why org_posture_score is null; null when there is a score. Absent on an older hub. */
+  org_posture_reason?: string | null
 }
 
 /** What a scan did NOT establish. `complete` is false if anything was refused,
@@ -542,7 +549,8 @@ export interface AccountSummary {
   account: string
   region: string
   posture_score: number
-  posture_grade: string
+  /** null when the hub WITHHELD the letter (coverage under the floor): see posture_coverage */
+  posture_grade: string | null
   summary: StatusCount
   severity_counts: Record<Severity, number>
   compliance_scorecard: ComplianceScorecard
@@ -555,6 +563,25 @@ export interface AccountSummary {
   choke_points_truncated?: boolean
   coverage?: Coverage | null
   permission_ledger?: PermissionLedger | null
+  /** The engine's qualification of the posture (aws_riskscore.QualifiedPosture.to_dict).
+   *  Absent on an older hub and on the hand-written AWS sample fixtures. */
+  posture_coverage?: PostureCoverage | null
+}
+
+/** Why a posture grade is provisional or withheld (R-37). */
+export interface PostureCoverage {
+  posture_score: number
+  posture_grade: string | null
+  posture_grade_provisional: boolean
+  posture_grade_withheld: boolean
+  checks_evaluated: number
+  checks_not_evaluated: number
+  coverage_pct: number
+  unassessed_penalty: number
+  unassessed_penalty_is_lower_bound: boolean
+  unassessed_unknown_severity: number
+  worst_case_score: number
+  caveat: string
 }
 
 export interface Account {

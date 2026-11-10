@@ -264,3 +264,60 @@ def test_serialize_scanner_carries_posture_coverage():
     assert d["posture_grade"] is None, "the grade is withheld at 50% coverage"
     assert d["posture_coverage"]["coverage_pct"] == 50.0
     assert d["posture_coverage"]["worst_case_score"] == 70.0
+
+
+# ── review R-15: a "NOT EVALUATED" row is not evaluation ─────────────────────
+
+def _denying_scanner():
+    """A member-account scan: the six ORG checks and two ACCT checks refused exactly
+    as ``_org_not_evaluated`` reports them, plus two real verdicts."""
+    sc = als.AWSLiveScanner.__new__(als.AWSLiveScanner)
+    als.AWSLiveScanner.__init__(sc, region="us-east-1", verbose=False, sections=["IAM"])
+    for cid in ("ORG-01", "ORG-02", "ORG-03", "ORG-04", "ORG-05", "ORG-06",
+                "ACCT-01", "ACCT-02"):
+        sc._org_not_evaluated(cid, "organizations", "AccessDenied",
+                              action="organizations:DescribeOrganization")
+    sc._add("FAIL", "IAM-01", "IAM", "root", "root has access keys")
+    sc._add("PASS", "IAM-02", "IAM", "root", "mfa ok")
+    return sc
+
+
+def test_r15_denial_rows_do_not_count_as_evaluated():
+    sc = _denying_scanner()
+    q = als.qualified_posture(sc.results, dict(sc._coverage.not_evaluated))
+    assert q.evaluated == 2, "only IAM-01 and IAM-02 were assessed"
+    assert q.not_evaluated == 8
+    assert q.coverage == 0.2
+    assert q.withheld and q.grade is None
+
+
+def test_r15_a_marker_without_a_ledger_entry_is_still_missing():
+    # _org_not_evaluated called with no action notes nothing on the ledger; the row
+    # itself is the only record, and it must not read as an evaluated check.
+    rows = full() + [R_("INFO", "ORG-01", "ORGANIZATIONS", "organizations",
+                        "NOT EVALUATED — organizations:DescribeOrganization denied")]
+    q = als.qualified_posture(rows, {})
+    assert q.not_evaluated == 1
+    assert ("ORG-01", "NOT EVALUATED — organizations:DescribeOrganization denied") \
+        in q.top_unassessed
+
+
+def test_r15_an_info_row_beside_a_ledger_denial_does_not_mask_it():
+    rows = denied() + [R_("INFO", "IAM-02", "IAM", "iam", "AccessDenied listing users")]
+    q = als.qualified_posture(rows, {"IAM-02": "AccessDenied — missing iam:ListUsers"})
+    assert q.not_evaluated == 1
+
+
+def test_r15_an_info_only_check_that_ran_still_counts():
+    # "No EKS clusters found" is an answer, not a gap.
+    rows = full() + [R_("INFO", "EKS-01", "EKS", "eks", "No EKS clusters found")]
+    q = als.qualified_posture(rows, {})
+    assert q.evaluated == 5 and q.complete
+
+
+def test_r15_an_aborted_section_is_a_gap():
+    rows = full() + [R_("FAIL", "S3", "S3", "S3",
+                        "Unhandled error in section: boom")]
+    q = als.qualified_posture(rows, {})
+    assert q.not_evaluated == 1
+    assert not q.complete

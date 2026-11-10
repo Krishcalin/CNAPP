@@ -23,7 +23,11 @@ path scores exactly as it would in the whole graph.
 
 NEVER FALSE-CLEAN. A component whose own search still ran out of budget is reported in
 ``truncated`` (by its size and which budget), and ``complete`` is False; the caller says so.
-A cap on how many paths are RETURNED is separate and declared (``total``).
+So is a component where some (entry, terminal) pair had more routes than the engine's
+``PER_PAIR_CAP`` keeps (review R-09): the engine keeps that pair's highest-ranked routes,
+so the top path survives, but the alternatives it dropped are routes a choke-point count
+never saw, and a view missing them is not complete. A cap on how many paths are RETURNED
+is separate and declared (``total``).
 
 DETERMINISTIC. Components are visited in a fixed order and the result is sorted by a total
 order (the engine's rank key, then the node sequence), so the same estate gives the same
@@ -54,7 +58,7 @@ _ALL = 10 ** 9
 class Truncation:
     component: str             # the component's first node id, as a stable label
     size: int                  # its node count
-    reason: str                # which budget ran out
+    reason: str                # which budget ran out, or that a pair hit its route cap
 
 
 @dataclass
@@ -64,6 +68,7 @@ class EstatePaths:
     searched: int              # of them, those a source reaches that hold a terminal
     truncated: List[Truncation] = field(default_factory=list)
     chokes: List[C.ChokePoint] = field(default_factory=list)
+    capped_pairs: int = 0      # (entry, terminal) pairs that had more routes than kept
 
     @property
     def complete(self) -> bool:
@@ -75,6 +80,7 @@ class EstatePaths:
         return {"complete": self.complete, "components": self.components,
                 "searched": self.searched, "truncated_components": len(self.truncated),
                 "largest_truncated": max((t.size for t in self.truncated), default=0),
+                "capped_pairs": self.capped_pairs,
                 "truncated": [dataclasses.asdict(t) for t in self.truncated[:20]]}
 
 
@@ -210,7 +216,7 @@ def enumerate_estate(g: SecurityGraph, sources: Iterable[str], admin_ids: Iterab
     kept: List[C.AttackPath] = []
     chokes: List[C.ChokePoint] = []
     truncated: List[Truncation] = []
-    searched = 0
+    searched = capped_pairs = 0
     for i, ids in enumerate(comps):
         own, via_hub = own_by.get(i, set()), entered.get(i, set())
         if not (own or via_hub) or i not in with_terminal:
@@ -222,11 +228,15 @@ def enumerate_estate(g: SecurityGraph, sources: Iterable[str], admin_ids: Iterab
         mine = C.enumerate_paths(sg, own | via_hub, admins & idset, crowns & idset,
                                  is_unconditioned, is_exploitable, node_has_threat,
                                  vocab=vocab, top_n=_ALL, stats=stats, keep=keep)
-        for budget in ("step", "path"):
-            if stats.get(f"{budget}_budget_exhausted"):
-                truncated.append(Truncation(component=ids[0], size=len(ids),
-                                            reason=f"the {budget} budget ran out"))
-                break
+        reasons = [f"the {budget} budget ran out" for budget in ("step", "path")
+                   if stats.get(f"{budget}_budget_exhausted")]
+        if stats.get("pair_cap_hit"):
+            capped_pairs += stats["capped_pairs"]
+            reasons.append(f"{stats['capped_pairs']} entry/terminal pair(s) had more than "
+                           f"{C.PER_PAIR_CAP} routes; the highest-scoring were kept")
+        if reasons:
+            truncated.append(Truncation(component=ids[0], size=len(ids),
+                                        reason="; ".join(reasons)))
         kept += mine
         if with_chokes and mine:
             kind_of = lambda n, sg=sg: (sg.node(n) or {}).get("kind")   # noqa: E731
@@ -239,4 +249,4 @@ def enumerate_estate(g: SecurityGraph, sources: Iterable[str], admin_ids: Iterab
         chokes.sort(key=lambda c: (c.weighted_score, len(c.targets_fully_blocked),
                                    c.paths_severed, c.node_id), reverse=True)
     return EstatePaths(paths=kept, components=len(comps), searched=searched,
-                       truncated=truncated, chokes=chokes)
+                       truncated=truncated, chokes=chokes, capped_pairs=capped_pairs)

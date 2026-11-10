@@ -250,8 +250,32 @@ def test_the_sla_line_never_reports_a_rate_without_its_approvals():
     card = [s for s in c.get("/scorecards", headers=_hdr()).json()["scorecards"]
             if s["name"] == "Payments"][0]
     # The waiver both excepts it and pauses its clock: one approval, both effects.
+    # This used to accept `considered == 0` as an alternative, which was R-16 itself:
+    # the excepted finding never reached the clock, so the line had nothing to pair.
     assert card["excepted"] == 1
-    assert "exception" in card["sla_line"] or card["sla"]["considered"] == 0
+    assert card["sla"]["considered"] == 1 and card["sla"]["exception_assisted"] == 1
+    assert "only because an approved exception paused the clock" in card["sla_line"]
+
+
+def test_r16_a_waived_open_breach_reaches_the_scorecard_as_a_deferred_breach():
+    """The hub feeds one active waiver as both the excepted key and the exception
+    window. A CRITICAL open for 200 days under a waiver approved the day after it was
+    found is a breach held off the books; the scorecard reported 'No CRITICAL findings
+    with an SLA policy in scope'."""
+    svc = _svc()
+    c = _seed(svc, [{"k": "w1", "sev": "CRITICAL", "first": NOW - 200 * DAY}])
+    _app(c)
+    svc.state._be.execute(
+        "INSERT INTO waivers(match_type, finding_key, account, region, approver, "
+        "reason, created_epoch, expires_epoch, revoked) "
+        "VALUES('exact', 'w1', ?, '*', 'ciso', 'vendor patch pending', ?, ?, 0)",
+        (ACCT, NOW - 199 * DAY, NOW + 30 * DAY))
+    card = [s for s in c.get("/scorecards", headers=_hdr()).json()["scorecards"]
+            if s["name"] == "Payments"][0]
+    assert card["open_critical"] == 0 and card["excepted"] == 1, "segregated"
+    assert card["sla"]["considered"] == 1, "and still on the clock"
+    assert card["sla"]["deferred_breaches"] == 1
+    assert "held off the books by a live exception" in card["sla_line"]
 
 
 def test_findings_for_period_returns_open_plus_resolved_since():

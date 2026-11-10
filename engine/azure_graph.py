@@ -566,12 +566,41 @@ def _rule_ports(props: Mapping, port_key: str) -> List[Tuple[str, int, int]]:
     return [(pr, lo, hi) for pr in protos if pr in ("tcp", "udp")]
 
 
+def _lb_frontends(props: Mapping, ix: _Index) -> Tuple[Dict[str, Optional[ResourceRecord]],
+                                                        Dict[str, str]]:
+    """A load balancer's public frontends (frontend id -> its public IP record, None when
+    the record is not in the snapshot or the address comes from a public IP prefix) and
+    the frontends whose kind it does not report (id -> name).
+
+    A frontend is public when it takes an address from a public IP (``publicIPAddress``)
+    or from a public IP prefix (``publicIPPrefix``, which a Standard load balancer may use
+    in place of one address); it is private when it reports a private address or a
+    subnet. One that reports none of these is not known to be private, so it is never
+    read as internal."""
+    public: Dict[str, Optional[ResourceRecord]] = {}
+    unreported: Dict[str, str] = {}
+    for fe in props.get("frontendIPConfigurations") or []:
+        fp = fe.get("properties") or {}
+        fid = _low(fe.get("id"))
+        pip_id = _low((fp.get("publicIPAddress") or {}).get("id"))
+        if pip_id:
+            public[fid] = ix.by_id["public_ip"].get(pip_id)
+        elif (fp.get("publicIPPrefix") or {}).get("id"):
+            public[fid] = None      # the prefix's address family is not in the snapshot
+        elif not (fp.get("privateIPAddress") or (fp.get("subnet") or {}).get("id")):
+            unreported[fid] = str(fe.get("name") or fid.rsplit("/", 1)[-1])
+    return public, unreported
+
+
 def _lb_entries(cfg: Mapping, nic: ResourceRecord, ix: _Index, target: Target,
                 admin: bool) -> List[Entry]:
-    """An entry per public load balancer that forwards to this ip configuration, through a
-    load-balancing rule on its backend pool or an inbound NAT rule bound to it: the
+    """An entry per public load balancer that forwards to this ip configuration: through
+    a load-balancing rule on its backend pool, an inbound NAT rule bound to the ip
+    configuration, or an inbound NAT rule bound to its backend pool (the form a NAT rule
+    takes since API 2021-08-01, where the ip configuration names only the pool): the
     backend ports those rules carry, then the NSGs (a Standard load balancer, like a
-    Standard public IP, admits nothing without one; a Basic one admits what it forwards)."""
+    Standard public IP, admits nothing without one; a Basic one admits what it forwards).
+    A rule on a frontend whose kind is not reported is an undetermined way in."""
     found: Dict[str, dict] = {}
     unknown = []
     refs = [("pool", r) for r in cfg.get("loadBalancerBackendAddressPools") or []] + \
@@ -583,17 +612,19 @@ def _lb_entries(cfg: Mapping, nic: ResourceRecord, ix: _Index, target: Target,
             unknown.append(rid)
             continue
         props = lb.properties or {}
-        public = {}
-        for fe in props.get("frontendIPConfigurations") or []:
-            pip_id = _low(((fe.get("properties") or {}).get("publicIPAddress") or {}).get("id"))
-            if pip_id:
-                public[_low(fe.get("id"))] = ix.by_id["public_ip"].get(pip_id)
-        slot = found.setdefault(_low(lb.id), {"lb": lb, "ports": [], "families": set()})
+        public, unreported = _lb_frontends(props, ix)
+        slot = found.setdefault(_low(lb.id), {"lb": lb, "ports": [], "families": set(),
+                                              "unreported": {}})
         if how == "pool":
             rules = [r.get("properties") or {} for r in props.get("loadBalancingRules") or []]
             rules = [r for r in rules if rid in
                      {_low((r.get("backendAddressPool") or {}).get("id"))}
                      | {_low(x.get("id")) for x in r.get("backendAddressPools") or []}]
+            # An inbound NAT rule whose target is the backend pool forwards a frontend port
+            # range, one port per pool member, to ``backendPort`` on every member.
+            rules += [r.get("properties") or {} for r in props.get("inboundNatRules") or []
+                      if _low(((r.get("properties") or {}).get("backendAddressPool")
+                               or {}).get("id")) == rid]
         else:
             rules = [r.get("properties") or {} for r in props.get("inboundNatRules") or []
                      if _low(r.get("id")) == rid]
@@ -602,10 +633,17 @@ def _lb_entries(cfg: Mapping, nic: ResourceRecord, ix: _Index, target: Target,
             if fid in public:
                 slot["ports"] += _rule_ports(r, "backendPort")
                 slot["families"].add(_family(public[fid]))
+            elif fid in unreported:
+                slot["unreported"][fid] = unreported[fid]
     out = [Entry(rid, _LB, "", (X.Gate("load-balancer", X.UNKNOWN,
                                        detail="its load balancer is not in the snapshot"),))
            for rid in unknown]
     for lb_id, slot in sorted(found.items()):
+        if slot["unreported"]:
+            out.append(Entry(lb_id, _LB, slot["lb"].name, (X.Gate(
+                "load-balancer-frontend", X.UNKNOWN,
+                detail=f"frontend {', '.join(sorted(slot['unreported'].values()))} reports "
+                       f"neither a public IP, a public IP prefix nor a private address"),)))
         if not slot["ports"]:
             continue                       # internal, or nothing public forwards here
         lb = slot["lb"]

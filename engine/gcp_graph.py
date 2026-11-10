@@ -24,14 +24,31 @@ What is drawn
   custom role with ``resourcemanager.*.setIamPolicy``; ``iam.roles.update`` and
   ``orgpolicy.policy.set`` conditioned), ``-CAN_ASSUME->`` another service account it can
   impersonate (token creator, key creation unless the key-creation constraint is enforced,
-  act-as paired with a deploy permission, the Cloud Build and Deployment Manager defaults),
-  and ``-CAN_READ_DATA->`` a classified store (buckets, datasets, secrets, Cloud SQL) it can
-  read. Capabilities come from ``includedPermissions`` for custom roles and from a vendored
-  table for the predefined roles; a predefined role the table does not know is UNDETERMINED
-  and the path through it is a WARN, never a PASS and never an invented FAIL.
+  act-as paired with a deploy permission, the Cloud Build and Deployment Manager defaults,
+  both derived from the project number because a Google-managed agent is never in the
+  account listing), and ``-CAN_READ_DATA->`` a classified store (buckets, datasets, secrets,
+  Cloud SQL) it can read, through an IAM binding, a dataset's own ``access[]`` entry or a
+  bucket's ACL (read as the legacy role it equals; nothing under uniform bucket-level
+  access). An account's IAM record may name it by email or by unique id; an id joins through
+  the listing's ``uniqueId``, and one nothing listed carries is undetermined, never a phantom
+  account that reaches nothing. Capabilities come from ``includedPermissions`` for custom
+  roles and from a vendored table for the predefined roles; a predefined role the table does
+  not know is UNDETERMINED and the path through it is a WARN, never a PASS and never an
+  invented FAIL.
 * a workload identity federation provider that admits any token from a shared public
   issuer (no ``attributeCondition``) is an entry of its own, ``-CAN_ASSUME->`` the service
   accounts whose IAM binds its pool.
+* a workload identity pool's principals bound DIRECTLY (Google's "direct resource access"
+  federation: ``principalSet://.../workloadIdentityPools/POOL/*``, ``.../attribute.A/V``,
+  ``.../group/G``, ``principal://.../subject/S`` holding a role on the hierarchy, a bucket or
+  a secret, with no service account between) are an identity of their own
+  (``GcpFederatedPrincipal``), one node per member as the policy names it. Its holdings feed
+  the same capability edges a service account's do; each provider of the pool
+  ``-CAN_ASSUME->`` it, unconditioned only when the provider admits anyone AND the member is
+  the whole pool (an attribute, group or subject narrowing is a condition nobody can prove
+  holds, so it downgrades and never drops). A member whose pool has no provider in the
+  snapshot is drawn with its holdings and no way in; no provider is invented. Workforce
+  pools (people, not workloads) are not drawn: human principals have no internet entry here.
 * ``allUsers`` / ``allAuthenticatedUsers`` holding a role on the hierarchy is an entry of its
   own (``GcpAnyUser``), reached from the internet.
 
@@ -43,6 +60,7 @@ Pure: no SDK, no I/O.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Callable, Dict, FrozenSet, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
@@ -63,6 +81,7 @@ VOCAB = C.vocabulary(("gcp",))
 K_INSTANCE = "GceInstance"
 K_SA = "GcpServiceAccount"
 K_WIF = "GcpWorkloadIdentityProvider"
+K_FEDERATED = "GcpFederatedPrincipal"
 K_ANYONE = "GcpAnyUser"
 K_BUCKET = "GcsBucket"
 K_DATASET = "BigQueryDataset"
@@ -86,6 +105,33 @@ def admin_node(project: str) -> str:
 
 
 ANYONE = "ow:gcp:anyone"
+
+
+def federated_node(member: str) -> str:
+    """The node of a workload identity pool member, keyed by the member exactly as the IAM
+    policy names it (``principalSet://iam.googleapis.com/projects/N/.../POOL/*``)."""
+    return f"ow:gcp:federated:{str(member or '').strip()}"
+
+
+_POOL_MEMBER = re.compile(
+    r"^(principalSet|principal)://iam\.googleapis\.com/"
+    r"(projects/[^/]+/locations/[^/]+/workloadIdentityPools/[^/]+)/(.+)$")
+
+
+def parse_pool_member(member: str) -> Optional[Tuple[str, str]]:
+    """``(pool, narrowing)`` of a workload identity pool member, or None for any other member.
+    ``narrowing`` is ``*`` for the whole pool, else what narrows it (``attribute.A/V``,
+    ``group/G``, ``subject/S``). Workforce pools (``locations/global/workforcePools/...``)
+    are people, not workloads, and are not matched."""
+    m = _POOL_MEMBER.match(str(member or "").strip())
+    if not m:
+        return None
+    kind, pool, rest = m.group(1), m.group(2), m.group(3)
+    if kind == "principal" and not rest.startswith("subject/"):
+        return None
+    if kind == "principalSet" and rest != "*" and not rest.startswith(("attribute.", "group/")):
+        return None
+    return pool, rest
 
 # ── check declarations ───────────────────────────────────────────────────────────────
 _PATHS = {"PCI-DSS": "1.3.1", "HIPAA": "164.312(a)(1)", "SOC2": "CC6.6", "NIST": "SC-7"}
@@ -206,18 +252,23 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
                     "--workload-identity-pool=<POOL> --location=global "
                     "--attribute-condition=\"assertion.repository_owner=='<ORG>'\"",
         risk="A workload identity federation provider trusts a shared public issuer (GitHub, "
-             "GitLab, Bitbucket, Terraform Cloud) with no attribute condition, and a service "
-             "account's IAM binds the whole pool. Any workflow in any repository on that issuer "
-             "can mint a token the provider accepts, exchange it for the service account, and "
-             "hold whatever the account holds: here, a role that makes it an administrator of a "
-             "project. This is the keyless path to the project, and it needs no credential "
+             "GitLab, Bitbucket, Terraform Cloud) with no attribute condition, and either a "
+             "service account's IAM binds the whole pool or the pool itself is bound directly "
+             "on the project, a folder or the organization (direct resource access, no service "
+             "account between). Any workflow in any repository on that issuer can mint a token "
+             "the provider accepts, exchange it for the account or the pool's own federated "
+             "token, and hold whatever is bound: here, a role that makes it an administrator of "
+             "a project. This is the keyless path to the project, and it needs no credential "
              "to leak.",
         impact="Any tenant of the shared issuer can become the project's administrator.",
         steps=("Add an attribute condition that pins the issuer's tenant: "
                "assertion.repository_owner=='<ORG>' (GitHub), assertion.namespace_path "
                "(GitLab).",
                "Bind the service account to a specific principal or attribute "
-               "(principalSet://.../attribute.repository/<ORG>/<REPO>), never the whole pool.",
+               "(principalSet://.../attribute.repository/<ORG>/<REPO>), never the whole pool; "
+               "remove a binding that grants the whole pool a role on the hierarchy directly "
+               "(gcloud projects remove-iam-policy-binding <PROJECT> "
+               "--member=principalSet://.../workloadIdentityPools/<POOL>/* --role=<ROLE>).",
                "Scope the service account the workflow deploys with; a deploy identity that is "
                "owner is the finding's second half."),
         permissions=_perms("GCP-PATH-05", "decide the federated-identity-to-admin path"),
@@ -504,12 +555,19 @@ def vpc_layer(firewalls: Sequence[AssetRecord], inst: AssetRecord) -> List[Tuple
             continue
         if not _vpc_rule_applies(rule, inst, networks, sas):
             continue
-        prio = int(G.prop(rule, "priority") or 1000)
+        prio = _priority(G.prop(rule, "priority"))
         if G.prop(rule, "allowed"):
             out.append((prio, "allow", _l4(G.prop(rule, "allowed"))))
         if G.prop(rule, "denied"):
             out.append((prio, "deny", _l4(G.prop(rule, "denied"))))
     return sorted(out, key=_rule_order)
+
+
+def _priority(value) -> int:
+    """A rule's priority, 1000 (the API's default) only when it is ABSENT. Priority 0 is
+    legal and the highest precedence there is; ``value or 1000`` read it as 1000 and
+    inverted the verdict both ways (R-13)."""
+    return 1000 if value is None or value == "" else int(value)
 
 
 def _rule_order(rule: Tuple[int, str, Dict[str, List[Interval]]]) -> Tuple[int, int]:
@@ -560,7 +618,7 @@ def policy_layers(policies: Sequence[AssetRecord], inst: AssetRecord, chain: Seq
             l4 = _l4([{"IPProtocol": c.get("ipProtocol"), "ports": c.get("ports")}
                       for c in (match.get("layer4Configs") or [])]) if action != "goto_next" else \
                 {k: list(v) for k, v in _FULL.items()}
-            out.append((int(r.get("priority") or 1000), action, l4))
+            out.append((_priority(r.get("priority")), action, l4))
         return sorted(out, key=_rule_order)
 
     for node in order:
@@ -701,6 +759,74 @@ PUBLIC_MEMBERS = ("allUsers", "allAuthenticatedUsers")
 #: The member the GcpAnyUser entry is judged as: both public members at once.
 PUBLIC = "public"
 
+#: BigQuery's basic dataset roles, as the IAM roles BigQuery documents them as equal to.
+_BQ_BASIC = {"READER": "roles/bigquery.dataViewer", "WRITER": "roles/bigquery.dataEditor",
+             "OWNER": "roles/bigquery.dataOwner"}
+#: Cloud Storage ACL roles, as the legacy IAM roles Cloud Storage documents them as equal to:
+#: a bucket ACL entry and a default object ACL entry (what new objects are readable by).
+_ACL_BUCKET = {"READER": "roles/storage.legacyBucketReader", "WRITER": "roles/storage.legacyBucketWriter",
+               "OWNER": "roles/storage.legacyBucketOwner"}
+_ACL_OBJECT = {"READER": "roles/storage.legacyObjectReader", "OWNER": "roles/storage.legacyObjectOwner"}
+
+
+def _email_member(email: str) -> str:
+    """An email named outside an IAM binding (a dataset's ``userByEmail``, an ACL's
+    ``user-<email>``) as the IAM member it is: a service account or a user."""
+    e = str(email or "").strip().lower()
+    return f"serviceAccount:{e}" if e.endswith(".gserviceaccount.com") else f"user:{e}"
+
+
+def dataset_access_holdings(records: Sequence[AssetRecord]) -> Dict[str, List[Holding]]:
+    """member -> the roles a dataset's own ``access[]`` list grants it (R-14): the ordinary
+    way BigQuery access is granted, and not an IAM binding CAI lists separately. An entry
+    for a special group, a domain, a view, a routine or another dataset names no single
+    identity; a public entry is ``dataset_public``'s."""
+    out: Dict[str, List[Holding]] = {}
+    for rec in records:
+        for e in G.prop(rec, "access") or []:
+            if not isinstance(e, Mapping):
+                continue
+            raw = str(e.get("role") or "")
+            role = _BQ_BASIC.get(raw.upper(), raw)
+            if e.get("userByEmail"):
+                member = _email_member(e.get("userByEmail"))
+            elif e.get("groupByEmail"):
+                member = f"group:{str(e.get('groupByEmail')).strip().lower()}"
+            elif e.get("iamMember"):
+                member = str(e.get("iamMember"))
+            else:
+                continue
+            if not role or member in PUBLIC_MEMBERS:
+                continue
+            out.setdefault(member, []).append(Holding(role, rec.id, bool(e.get("condition"))))
+    return out
+
+
+def bucket_acl_holdings(records: Sequence[AssetRecord]) -> Dict[str, List[Holding]]:
+    """member -> the legacy roles a bucket's ACL and default object ACL grant it (R-14).
+    Under uniform bucket-level access ACLs grant nothing. ``allUsers`` is
+    ``bucket_public``'s; a project convenience entity is the project's own roles."""
+    out: Dict[str, List[Holding]] = {}
+    for rec in records:
+        if G.prop(rec, "iamConfiguration", "uniformBucketLevelAccess", "enabled") is True:
+            continue
+        for key, table in (("acl", _ACL_BUCKET), ("defaultObjectAcl", _ACL_OBJECT)):
+            for e in G.prop(rec, key) or []:
+                if not isinstance(e, Mapping):
+                    continue
+                role = table.get(str(e.get("role") or "").upper())
+                entity = str(e.get("entity") or "")
+                kind, _, who = entity.partition("-")
+                if not role or kind not in ("user", "group"):
+                    continue
+                if "@" not in who:                       # user-<id> / group-<id>
+                    who = str(e.get("email") or "")
+                if not who:
+                    continue
+                member = _email_member(who) if kind == "user" else f"group:{who.strip().lower()}"
+                out.setdefault(member, []).append(Holding(role, rec.id, False))
+    return out
+
 
 def key_creation_blocked(snap: Snapshot, org_policies: Sequence[AssetRecord], project: str) -> Optional[bool]:
     """Is ``iam.disableServiceAccountKeyCreation`` enforced on the project or its nearest
@@ -740,6 +866,10 @@ class Build:
     #: service: the public setting is then not the whole story, and the row says so
     perimetered: Dict[str, str] = field(default_factory=dict)
     kinds: Dict[str, str] = field(default_factory=dict)
+    #: provider node -> the federated principal nodes of its pool (direct resource access)
+    wif_direct: Dict[str, List[str]] = field(default_factory=dict)
+    #: federated principal node -> the (role, hierarchy node) bindings it holds directly
+    pool_bindings: Dict[str, List[Tuple[str, str]]] = field(default_factory=dict)
 
 
 def _label_tags(labels: Optional[Mapping]) -> List[dict]:
@@ -915,11 +1045,41 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
     sa_iam = {r.id: r for r in inv.get("service_account_iam", [])}
     res = resource_holdings(inv.get("service_account_iam", []) + inv.get("bucket_iam", [])
                             + inv.get("secret_iam", []))
+    # and the grants a store's own record carries rather than an IAM policy (R-14)
+    for extra in (dataset_access_holdings(inv.get("bq_datasets", [])),
+                  bucket_acl_holdings(inv.get("buckets", []))):
+        for m, hs in extra.items():
+            res.setdefault(m, []).extend(hs)
     sas_by_project: Dict[str, Set[str]] = {}
+    sa_by_uid: Dict[str, str] = {}
     for r in inv.get("service_accounts", []):
         email = str(G.prop(r, "email") or r.name).lower()
         sas_by_project.setdefault(r.project, set()).add(email)
+        uid = str(G.prop(r, "uniqueId") or "")
+        if uid:
+            sa_by_uid[uid] = email
     unknown: Dict[str, str] = {}
+
+    def account_of(rec_id: str) -> Tuple[str, bool]:
+        """(email, resolved) of the account a service-account IAM record names. Cloud Asset
+        Inventory names the asset ``.../serviceAccounts/<EMAIL>`` OR ``.../<UNIQUE_ID>``
+        (R-11); an id joins its account through the listing's ``uniqueId``. An id the
+        listing does not carry is returned unresolved, never drawn as if it were an email."""
+        tail = _last(rec_id).lower()
+        if "@" in tail:
+            return tail, True
+        if tail in sa_by_uid:
+            return sa_by_uid[tail], True
+        return tail, False
+
+    def unresolved_account(uid: str, project: str) -> str:
+        """The node for an account known only by a unique id nothing listed carries: its
+        roles cannot be read, so whatever reaches it is undetermined, never a PASS."""
+        nid = sa_node(uid)
+        node(nid, K_SA, unique_id=uid, project=project, listed=False)
+        unknown.setdefault(nid, f"service account {uid} is named only by a unique id no listed "
+                                f"account carries, so its roles are not established")
+        return nid
     crowns: Set[str] = set()
     public_stores: Dict[str, str] = {}
     public_sql: Dict[str, str] = {}
@@ -1067,10 +1227,15 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
                 add_cap_edge(ident, sa_node(t), "CAN_ASSUME", caps[ACT_AS] or caps[DEPLOY],
                              capability="act_as+deploy")
         if BUILD in caps:
-            pid = snap.project_ids.get(project, "")
-            for t in ({f"{project}@cloudbuild.gserviceaccount.com"} |
-                      ({f"{pid}@cloudbuild.gserviceaccount.com"} if pid else set())) & targets:
-                add_cap_edge(ident, sa_node(t), "CAN_ASSUME", caps[BUILD], capability=BUILD)
+            # The legacy Cloud Build account is a Google-managed service agent named by the
+            # project NUMBER: it never appears in the account listing, so it is derived, not
+            # looked up (R-12). Drawn through ``service_account`` so its own holdings (owner,
+            # commonly) are drawn too, once.
+            t = f"{project}@cloudbuild.gserviceaccount.com"
+            if t != member_email(member):
+                cb = service_account(t, project)
+                node(cb, K_SA, google_managed=True)
+                add_cap_edge(ident, cb, "CAN_ASSUME", caps[BUILD], capability=BUILD)
         if DM in caps:
             t = f"{project}@cloudservices.gserviceaccount.com"
             node(sa_node(t), K_SA, email=t, project=project, google_managed=True)
@@ -1083,26 +1248,34 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
                 if store in crowns:
                     read_edge(ident, store, caps[cap] or kind == K_SQL, cap)
 
-    def resource_edges(ident: str, member: str) -> None:
+    def resource_edges(ident: str, member: str, *, skip_service_accounts: bool = False) -> None:
         """Edges from resource-level bindings: impersonation of one account, reads of one
-        bucket or secret."""
+        bucket or secret. ``skip_service_accounts`` leaves out the bindings on service
+        accounts, for an identity whose service-account bindings are drawn elsewhere (a
+        workload identity pool member: the federation section draws provider -> account)."""
         for h in res.get(member, []):
+            if skip_service_accounts and (h.node in sa_iam or h.node.startswith("//iam.googleapis.com/")):
+                continue
             caps = role_caps(h.role, customs)
             if caps is None:
                 unknown.setdefault(ident, f"{member} holds {h.role} on {h.node}, which is not decided")
                 continue
             target_kind = kinds.get(h.node)
             if h.node in sa_iam or h.node.startswith("//iam.googleapis.com/"):
-                email = _last(h.node)
+                email, resolved = account_of(h.node)
+                home = sa_iam[h.node].project if h.node in sa_iam else ""
+
+                def target() -> str:
+                    return sa_node(email) if resolved else unresolved_account(email, home)
                 if IMPERSONATE in caps or (KEY in caps and not key_creation_blocked(
-                        snap, inv.get("org_policies", []), sa_iam[h.node].project if h.node in sa_iam else "")):
-                    add_cap_edge(ident, sa_node(email), "CAN_ASSUME", h.conditioned,
+                        snap, inv.get("org_policies", []), home)):
+                    add_cap_edge(ident, target(), "CAN_ASSUME", h.conditioned,
                                  capability=IMPERSONATE if IMPERSONATE in caps else KEY)
                 elif ACT_AS in caps:
                     # act-as on one account escalates only with a deploy permission somewhere
-                    pcaps, _ = caps_of(member, sa_iam[h.node].project if h.node in sa_iam else "")
+                    pcaps, _ = caps_of(member, home)
                     if DEPLOY in pcaps:
-                        add_cap_edge(ident, sa_node(email), "CAN_ASSUME", h.conditioned,
+                        add_cap_edge(ident, target(), "CAN_ASSUME", h.conditioned,
                                      capability="act_as+deploy")
             elif target_kind in _STORE_KINDS and h.node in crowns and _READS[target_kind] in caps:
                 read_edge(ident, h.node, h.conditioned, _READS[target_kind])
@@ -1195,19 +1368,30 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
                        reason="a workload in the cluster must be compromised first")
 
     # ── federation entries ──
+    def norm_pool(pool: str) -> str:
+        """A pool path with its project as a NUMBER, the form IAM members use; a provider
+        name or a member naming the project by id is mapped through the snapshot."""
+        parts = str(pool or "").split("/")
+        if len(parts) > 1 and parts[0] == "projects" and parts[1] in numbers_by_id:
+            parts[1] = numbers_by_id[parts[1]]
+        return "/".join(parts)
+
     wif_entries: Dict[str, str] = {}
     wif_scoped: Dict[str, str] = {}
+    providers_by_pool: Dict[str, List[str]] = {}
     for prov in inv.get("wif_providers", []):
         why, not_why = wif_admits_anyone(prov)
         nid = node(prov.id, K_WIF, name=prov.name, project=prov.project,
                    issuer=str(G.prop(prov, "oidc", "issuerUri") or ""))
+        pool = _wif_pool(G.prop(prov, "name"))
+        if pool:
+            providers_by_pool.setdefault(norm_pool(pool), []).append(nid)
         if why:
             wif_entries[nid] = why
             g.add_edge(INTERNET, nid, "EXPOSED_TO", conditioned=False, via=why)
         else:
             wif_scoped[nid] = not_why or ""
             continue
-        pool = _wif_pool(G.prop(prov, "name"))
         if not pool:
             continue
         pool_member = f"principalSet://iam.googleapis.com/{pool}/*"
@@ -1225,9 +1409,47 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
                         cond = True       # scoped to an attribute or a subject
                     else:
                         continue
-                    email = _last(rec.id)
-                    ident = service_account(email.lower(), rec.project)
+                    email, resolved = account_of(rec.id)
+                    ident = service_account(email, rec.project) if resolved \
+                        else unresolved_account(email, rec.project)
                     add_cap_edge(nid, ident, "CAN_ASSUME", cond, capability="workload identity federation")
+
+    # ── workload identity pool members bound DIRECTLY (direct resource access) ──
+    # A pool member holding a role on the hierarchy, a bucket or a secret needs no service
+    # account: the pool's federated token carries the role itself. Each such member is an
+    # identity of its own, with the same capability edges an account gets. A member that
+    # holds roles only on service accounts is the federation block above (provider ->
+    # account), so its service-account bindings are not drawn twice.
+    wif_direct: Dict[str, List[str]] = {}
+    pool_bindings: Dict[str, List[Tuple[str, str]]] = {}
+
+    def _off_account(hs: Sequence[Holding]) -> bool:
+        return any(not (h.node in sa_iam or h.node.startswith("//iam.googleapis.com/")) for h in hs)
+
+    direct_members = sorted({m for m in hier if parse_pool_member(m)}
+                            | {m for m, hs in res.items() if parse_pool_member(m) and _off_account(hs)})
+    for member in direct_members:
+        raw_pool, narrowing = parse_pool_member(member)
+        pool = norm_pool(raw_pool)
+        whole = narrowing == "*"
+        ident = node(federated_node(member), K_FEDERATED,
+                     name=f"{pool.rsplit('/', 1)[-1]} ({'every identity of the pool' if whole else narrowing})",
+                     pool=pool, member=member, narrowed_by="" if whole else narrowing,
+                     project=pool.split("/")[1] if pool.startswith("projects/") else "")
+        pool_bindings[ident] = sorted({(h.role, h.node) for h in hier.get(member, [])})
+        for p in snap.projects:
+            identity_edges(ident, member, p, f"workload identity pool member {member}")
+        resource_edges(ident, member, skip_service_accounts=True)
+        for prov_nid in providers_by_pool.get(pool, []):
+            # Unconditioned only when the provider admits anyone AND the member is the whole
+            # pool. A narrowing (an attribute, a group, a subject) is a condition nobody can
+            # prove holds, even one the issuer lets anyone mint: it downgrades, never drops.
+            # A provider that does not admit anyone is not an entry (no EXPOSED_TO), so its
+            # conditioned edge is drawn for the record and starts no path.
+            add_cap_edge(prov_nid, ident, "CAN_ASSUME", prov_nid not in wif_entries or not whole,
+                         capability="workload identity federation", binding="direct",
+                         **({} if whole else {"narrowed_by": narrowing}))
+            wif_direct.setdefault(prov_nid, []).append(ident)
 
     # ── the public as a principal ──
     public_bindings: Dict[str, List[Tuple[str, str, str]]] = {}
@@ -1251,7 +1473,8 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
     return Build(graph=g, admins=admins, crowns=crowns, exposed=exposed, maybe=maybe,
                  unknown=unknown, public_stores=public_stores, public_sql=public_sql,
                  wif_entries=wif_entries, wif_scoped=wif_scoped, public_bindings=public_bindings,
-                 public_nodes=public_nodes, perimetered=perimetered, kinds=kinds)
+                 public_nodes=public_nodes, perimetered=perimetered, kinds=kinds,
+                 wif_direct=wif_direct, pool_bindings=pool_bindings)
 
 
 def member_email(member: str) -> str:
@@ -1405,9 +1628,13 @@ def analyze(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
             if path and len(path) > 2:
                 workload = next((n for n in path if b.kinds.get(n) in _WORKLOAD_KINDS), None)
                 note = "" if store in reach_u else " (a hop on the path carries a condition)"
+                fed = next((n for n in path if b.kinds.get(n) == K_FEDERATED), None)
                 if workload is not None:
                     who = (f"the service account of {_named(g, workload)}, which is reachable from "
                            f"the internet")
+                elif fed is not None:
+                    who = (f"workload identity pool member {_named(g, fed)}, bound directly and "
+                           f"entered through {_named(g, path[1])}, which is reachable from the internet")
                 elif ANYONE in path:
                     who = "anyone: allUsers or allAuthenticatedUsers holds a reader role on the hierarchy"
                 else:
@@ -1457,21 +1684,47 @@ def analyze(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
                             f"the exposure itself is reported by the storage and BigQuery checks"))
         rows += fix(sub or [("PASS", "GCP-PATH-04", "", "No bucket or dataset is readable by anyone")])
 
-    # #5 federation that admits anyone -> identity -> admin
+    # #5 federation that admits anyone -> identity -> admin. The identity is a service
+    # account bound to the pool, or the pool's own principals bound directly on the
+    # hierarchy (direct resource access): the row names which.
     if not gapped("GCP-PATH-05"):
         sub = []
+        reach_of: Dict[str, Set[str]] = {}
+
+        def reaches(n: str) -> Set[str]:
+            if n not in reach_of:
+                reach_of[n] = set(g.reachable(n, VOCAB.path_edges, max_hops=64))
+            return reach_of[n]
+
         for prov, why in sorted(b.wif_entries.items()):
             hits = sorted(a for (s, a) in found if s == prov)
             if hits:
                 for a in hits:
-                    note = " (the binding is scoped by attribute or subject)" if found[(prov, a)] else ""
-                    sub.append(("FAIL", "GCP-PATH-05", prov,
-                                f"{_named(g, prov)} {why}, and a service account bound to its pool can make "
-                                f"itself an administrator of {_scope_of(g, a)}{note}; {_DENY_NOTE}"))
+                    direct = [pn for pn in b.wif_direct.get(prov, []) if a in reaches(pn)]
+                    if direct:
+                        held = "; ".join(
+                            f"{(g.node(pn) or {}).get('props', {}).get('member', pn)} holds "
+                            + (", ".join(f"{r} on {n}" for r, n in b.pool_bindings.get(pn, []))
+                               or "a role on a resource")
+                            for pn in direct)
+                        note = " (a hop on the path carries a condition)" if found[(prov, a)] else ""
+                        sub.append(("FAIL", "GCP-PATH-05", prov,
+                                    f"{_named(g, prov)} {why}, and its pool is bound directly, with no "
+                                    f"service account between ({held}), which can make it an administrator "
+                                    f"of {_scope_of(g, a)}{note}; {_DENY_NOTE}"))
+                    else:
+                        note = " (the binding is scoped by attribute or subject)" if found[(prov, a)] else ""
+                        sub.append(("FAIL", "GCP-PATH-05", prov,
+                                    f"{_named(g, prov)} {why}, and a service account bound to its pool can "
+                                    f"make itself an administrator of {_scope_of(g, a)}{note}; {_DENY_NOTE}"))
+            elif any(n in b.unknown for n in reaches(prov)):
+                why_unknown = next(b.unknown[n] for n in sorted(reaches(prov)) if n in b.unknown)
+                sub.append(("WARN", "GCP-PATH-05", prov,
+                            f"NOT EVALUATED — {_named(g, prov)} {why}, and {why_unknown}"))
             else:
                 sub.append(("PASS", "GCP-PATH-05", prov,
-                            f"{_named(g, prov)} {why}, but no service account bound to its pool reaches a "
-                            f"project admin"))
+                            f"{_named(g, prov)} {why}, but no service account bound to its pool, and no "
+                            f"binding of the pool itself, reaches a project admin"))
         for prov, why in sorted(b.wif_scoped.items()):
             sub.append(("PASS", "GCP-PATH-05", prov, f"{_named(g, prov)}: {why}"))
         rows += fix(sub or [("INFO", "GCP-PATH-05", "", "No workload identity pool providers in scope")])
@@ -1494,7 +1747,11 @@ def analyze(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
                              "No Cloud SQL instance authorizes the whole internet on a public address")])
 
     # #8 the public holding a role on a hierarchy node (an organization's or folder's binding
-    # is inherited by every project beneath; it is reported on the node that carries it)
+    # is inherited by every project beneath; it is reported on the node that carries it).
+    # A workload identity pool bound on the node is NOT a public member here, even when one
+    # of its providers admits any tenant of a shared issuer: whether it is effectively
+    # public depends on the provider, which #5 judges and reports on the provider. Folding it
+    # in here would report the same exposure twice under two different owners.
     if not gapped("GCP-PATH-08"):
         sub = []
         seen_nodes: Set[str] = set()

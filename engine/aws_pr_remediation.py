@@ -397,9 +397,19 @@ def _index_from_files(iac_files: Dict[str, str]):
     import os
     import tempfile
     with tempfile.TemporaryDirectory(prefix="ow-iac-") as tmp:
+        tmp_real = os.path.realpath(tmp)
+        root = os.path.normcase(tmp_real) + os.sep
         for path, text in iac_files.items():
-            dest = os.path.join(tmp, path.replace("\\", "/"))
-            os.makedirs(os.path.dirname(dest) or tmp, exist_ok=True)
+            # SECURITY: a caller-supplied key such as "C:/x", "/etc/x" or "../x"
+            # must never escape the temp dir (os.path.join honours an absolute
+            # second arg, and ".." walks out). Resolve the destination and require
+            # it to sit STRICTLY under tmp (a key of "" or "." resolves to tmp
+            # itself, which is a directory, not a file); drop — never write —
+            # anything else. normcase: Windows paths compare case-insensitively.
+            dest = os.path.realpath(os.path.join(tmp, str(path).replace("\\", "/")))
+            if not os.path.normcase(dest).startswith(root):
+                continue
+            os.makedirs(os.path.dirname(dest) or tmp_real, exist_ok=True)
             with open(dest, "w", encoding="utf-8") as fh:
                 fh.write(text or "")
         idx = aws_codetocloud.build_iac_index(tmp)

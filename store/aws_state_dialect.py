@@ -538,6 +538,9 @@ POSTGRES_DDL: List[str] = [
        cluster TEXT NOT NULL, namespace TEXT, kind TEXT, name TEXT, decision TEXT NOT NULL,
        policy_mode TEXT, reasons_json TEXT NOT NULL DEFAULT '[]', decided_epoch BIGINT NOT NULL)""",
     "CREATE INDEX IF NOT EXISTS ix_admission_recent ON admission_decisions(cluster, decided_epoch)",
+    # v32 (review R-29): the ledger is keyed by (workspace_id, cluster). Twin of the sqlite DDL.
+    """CREATE INDEX IF NOT EXISTS ix_admission_ws_cluster
+       ON admission_decisions(workspace_id, cluster, decided_epoch)""",
     # v23: deep-content DSPM classifications (opt-in). BIGINT epoch twins.
     """CREATE TABLE IF NOT EXISTS dspm_content(
        account TEXT NOT NULL, resource TEXT NOT NULL, workspace_id TEXT, node_id TEXT,
@@ -651,7 +654,78 @@ POSTGRES_DDL: List[str] = [
        requested_at BIGINT NOT NULL, started_at BIGINT, heartbeat_at BIGINT,
        finished_at BIGINT, error TEXT)""",
     """CREATE INDEX IF NOT EXISTS ix_estate_job_status ON estate_jobs(status)""",
+    # v31: failed sign-ins (hub/cnapp_authn.py). Twin of the sqlite DDL.
+    """CREATE TABLE IF NOT EXISTS app_auth_throttle(
+       key TEXT PRIMARY KEY,
+       failures BIGINT NOT NULL DEFAULT 0,
+       window_start BIGINT NOT NULL,
+       locked_until BIGINT NOT NULL DEFAULT 0,
+       strikes BIGINT NOT NULL DEFAULT 0,
+       updated_at BIGINT NOT NULL)""",
 ]
+
+
+# ── v32: one outstanding job per account / scope (review R-31) ─────────────────
+# The no-double-enqueue guard used to be a NOT EXISTS read. A read is not mutual
+# exclusion across pooled Postgres connections, nor across worker processes, and every
+# `--interval` worker schedules, so two ticks queued two scans of one account and two
+# workers scanned it. The guard is now a partial unique index on each job table.
+#
+# A live database may already hold such duplicates, and CREATE UNIQUE INDEX would fail on
+# them, so each index is created after failing all but ONE outstanding job per key. The
+# one kept is a running job if there is one (a worker is on it), the most recently alive
+# of those, then the lowest job_id (the job `claim_next` would take first). The others
+# end as `error` with DUPLICATE_JOB_ERROR. A worker still running a failed duplicate
+# cannot finish it: terminal writes only apply to a running job (review R-30).
+#: (table, key column, index name)
+OUTSTANDING_JOB_INDEXES = (("scan_jobs", "account_id", "ux_scan_job_outstanding"),
+                           ("scope_jobs", "scope_uid", "ux_scope_job_outstanding"))
+DUPLICATE_JOB_ERROR = ("failed by the schema v32 upgrade: another queued or running job for "
+                       "the same account or scope was kept, and only one may be outstanding")
+
+
+def outstanding_job_dedup_sql(table: str, key: str) -> str:
+    """Fail every queued/running job in ``table`` that another outstanding job with the same
+    ``key`` outranks (see the comment above). Portable: the same text runs on both engines.
+    The keeper is never failed and stays outstanding, so every other row sees it however
+    the engine orders the update."""
+    run_j = f"(CASE WHEN {table}.status = 'running' THEN 1 ELSE 0 END)"
+    run_k = "(CASE WHEN k.status = 'running' THEN 1 ELSE 0 END)"
+    beat_j = f"COALESCE({table}.heartbeat_at, {table}.started_at, 0)"
+    beat_k = "COALESCE(k.heartbeat_at, k.started_at, 0)"
+    return (f"UPDATE {table} SET status = 'error', error = '{DUPLICATE_JOB_ERROR}' "
+            f"WHERE status IN ('queued','running') AND EXISTS ("
+            f"SELECT 1 FROM {table} k WHERE k.{key} = {table}.{key} "
+            f"AND k.job_id <> {table}.job_id AND k.status IN ('queued','running') AND ("
+            f"{run_k} > {run_j} "
+            f"OR ({run_k} = {run_j} AND {beat_k} > {beat_j}) "
+            f"OR ({run_k} = {run_j} AND {beat_k} = {beat_j} AND k.job_id < {table}.job_id)))")
+
+
+def outstanding_job_index_sql(table: str, key: str, index: str) -> str:
+    return (f"CREATE UNIQUE INDEX IF NOT EXISTS {index} ON {table}({key}) "
+            f"WHERE status IN ('queued','running')")
+
+
+def postgres_outstanding_job_upgrade(table: str, key: str, index: str) -> str:
+    """One DO block, so the de-duplication and the index run in ONE transaction under a lock
+    that keeps writers out between them (the migration connection is autocommit). Skipped
+    entirely once the index exists, so a normal start takes no lock."""
+    return (f"DO $$ BEGIN IF to_regclass('{index}') IS NULL THEN "
+            f"LOCK TABLE {table} IN SHARE ROW EXCLUSIVE MODE; "
+            f"{outstanding_job_dedup_sql(table, key)}; "
+            f"{outstanding_job_index_sql(table, key, index)}; "
+            f"END IF; END $$")
+
+
+def sqlite_needs_outstanding_job_index(conn, table: str, index: str) -> bool:
+    """True when ``table`` exists without its v32 outstanding-job index. Keyed on the stored
+    schema, not the version stamp, like the other SQLite upgrades here."""
+    if not conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name=?",
+                        (table,)).fetchone():
+        return False
+    return conn.execute("SELECT name FROM sqlite_master WHERE type='index' AND name=?",
+                        (index,)).fetchone() is None
 
 
 # ── constraint upgrades (v14) ────────────────────────────────────────────────
@@ -690,6 +764,9 @@ POSTGRES_ALTERS: List[str] = [
     "ALTER TABLE connectors DROP CONSTRAINT IF EXISTS connectors_type_check",
     "ALTER TABLE connectors ADD CONSTRAINT connectors_type_check "
     "CHECK (type IN ('jira','slack','pagerduty','splunk','webhook','sdp'))",
+    # v32: one queued-or-running job per account / scope, after failing duplicates (R-31).
+    # Last, so scan_jobs.heartbeat_at (v28, above) exists for the de-duplication's ranking.
+    *(postgres_outstanding_job_upgrade(t, k, i) for t, k, i in OUTSTANDING_JOB_INDEXES),
 ]
 
 #: SQLite cannot drop a CHECK constraint, so the table is rebuilt: create the

@@ -298,6 +298,16 @@ class SqliteBackend(Backend):
         if aws_state_dialect.sqlite_needs_scan_job_heartbeat(self.raw):
             self.raw.execute("ALTER TABLE scan_jobs ADD COLUMN heartbeat_at INTEGER")
             self.raw.commit()
+        # v32: at most one queued-or-running job per account / scope (review R-31). The
+        # duplicates a live database may hold are failed first, in the SAME transaction as
+        # the index (BEGIN IMMEDIATE keeps another process from adding one in between).
+        # Keyed on the stored schema, so a database stamped v32 without it still gets it.
+        for table, key, index in aws_state_dialect.OUTSTANDING_JOB_INDEXES:
+            if aws_state_dialect.sqlite_needs_outstanding_job_index(self.raw, table, index):
+                with self._txn_cm(self.raw):
+                    self.raw.execute(aws_state_dialect.outstanding_job_dedup_sql(table, key))
+                    self.raw.execute(
+                        aws_state_dialect.outstanding_job_index_sql(table, key, index))
         # Widen the connectors type CHECK for ServiceDesk Plus. Same
         # stored-schema test as the role upgrade, and for the same reason.
         if aws_state_dialect.sqlite_needs_connector_type_upgrade(self.raw):
@@ -445,6 +455,16 @@ def _seed_default_workspace(be: Backend) -> None:
                 "INSERT INTO connector_workspace(connector_id, workspace_id, created_at) "
                 "SELECT connector_id, 'ws-default', 0 FROM connectors WHERE 1=1 "
                 "ON CONFLICT (connector_id) DO NOTHING")
+    except (KeyboardInterrupt, SystemExit):
+        raise
+    except Exception:
+        pass
+    try:
+        # v32 (review R-29): the admission ledger is keyed by (workspace_id, cluster); a
+        # legacy row with no workspace is the default workspace's, never a row that belongs
+        # to no tenant. Its own statement, so it can never roll back the seeding above.
+        be.execute("UPDATE admission_decisions SET workspace_id='ws-default' "
+                   "WHERE workspace_id IS NULL")
     except (KeyboardInterrupt, SystemExit):
         raise
     except Exception:

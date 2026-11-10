@@ -249,6 +249,25 @@ def test_a_privileged_service_account_with_a_user_managed_key_is_the_toxic_combi
     assert _one("GCP-IAM-27", {"service_account_keys": [key], "resource_manager_iam": [viewer, admin_at_org]})[0] == "FAIL"
 
 
+def test_r11_a_key_named_by_unique_id_joins_its_account_through_the_listing():
+    # Review finding R-11: Cloud Asset Inventory names a ServiceAccountKey asset
+    # .../serviceAccounts/<UNIQUE_ID>/keys/<KEY>, never by email; the join is the listing's
+    # uniqueId -> email, and an id nothing listed carries is not established, never a PASS.
+    uid = "104857600000000000009"
+    key = F.sa_key(SA_EMAIL, "k1", unique_id=uid)
+    assert SA_EMAIL not in key["name"] and SA_EMAIL not in key["resource"]["data"]["name"]
+    owner = F.project_iam(("roles/owner", SA))
+    listed = F.service_account(SA_EMAIL, unique_id=uid)
+    status, _r, msg = _one("GCP-IAM-27", {"service_account_keys": [key], "resource_manager_iam": [owner],
+                                          "service_accounts": [listed]})
+    assert status == "FAIL" and SA_EMAIL in msg and "roles/owner" in msg, msg
+    viewer = F.project_iam(("roles/viewer", SA))
+    assert _one("GCP-IAM-27", {"service_account_keys": [key], "resource_manager_iam": [viewer],
+                               "service_accounts": [listed]})[0] == "PASS"
+    status, _r, msg = _one("GCP-IAM-27", {"service_account_keys": [key], "resource_manager_iam": [owner]})
+    assert status == "WARN" and uid in msg and "not established" in msg, msg
+
+
 def test_more_than_one_active_user_managed_key_fails_and_disabled_or_system_keys_do_not_count():
     k1, k2 = F.sa_key(SA_EMAIL, "k1"), F.sa_key(SA_EMAIL, "k2")
     status, _r, msg = _one("GCP-IAM-28", {"service_account_keys": [k1, k2]})

@@ -13,7 +13,7 @@ CAI did not state ``validAfterTime``, or call a conditioned binding a plain one.
 from __future__ import annotations
 
 import re
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from engine import gcp_common as G
 from engine.gcp_inventory import AssetRecord, Snapshot, bindings
@@ -1209,21 +1209,43 @@ def _sa_without_role(project: str, inv, snap: Snapshot) -> List[Tuple[str, str, 
              f"every enabled service account holds a role on the hierarchy | project {project}")]
 
 
-def _key_sa_email(rec: AssetRecord) -> str:
+def _sa_by_unique_id(inv) -> Dict[str, str]:
+    """uniqueId -> email over the account listing (both declared on iam.v1 ServiceAccount)."""
+    out: Dict[str, str] = {}
+    for r in inv.get("service_accounts", []):
+        uid, email = str(G.prop(r, "uniqueId") or ""), str(G.prop(r, "email") or "").lower()
+        if uid and email:
+            out[uid] = email
+    return out
+
+
+def _key_sa_email(rec: AssetRecord, by_uid: Optional[Dict[str, str]] = None) -> str:
     """The service account a key belongs to, from the asset name
-    ``.../serviceAccounts/<email>/keys/<id>`` (or the resource's own name)."""
+    ``.../serviceAccounts/<account>/keys/<id>`` (or the resource's own name). Cloud Asset
+    Inventory names a key's account by its UNIQUE ID, so an id is resolved to its email
+    through the listing (R-11); an id the listing does not carry is returned as the id."""
+    by_uid = by_uid or {}
+    seen = ""
     for src in (rec.id, str(G.prop(rec, "name") or "")):
         if "/serviceAccounts/" in src and "/keys/" in src:
-            return src.split("/serviceAccounts/", 1)[1].split("/keys/", 1)[0].lower()
-    return ""
+            acct = src.split("/serviceAccounts/", 1)[1].split("/keys/", 1)[0].lower()
+            if "@" in acct:
+                return acct
+            if acct in by_uid:
+                return by_uid[acct]
+            seen = seen or acct
+    return seen
 
 
 def _active_user_keys(inv) -> Dict[str, List[str]]:
+    """account -> its active user-managed keys; the account is an email, or a unique id
+    the listing could not resolve (``"@" not in`` it)."""
+    by_uid = _sa_by_unique_id(inv)
     out: Dict[str, List[str]] = {}
     for r in inv.get("service_account_keys", []):
         if str(G.prop(r, "keyType") or "") != "USER_MANAGED" or G.prop(r, "disabled"):
             continue
-        email = _key_sa_email(r)
+        email = _key_sa_email(r, by_uid)
         if email:
             out.setdefault(email, []).append(r.name)
     return out
@@ -1239,14 +1261,22 @@ def _privileged_sa_with_key(project: str, inv, snap: Snapshot) -> List[Tuple[str
                  f"user-managed keys exist for {len(keys)} account(s) but the project's IAM "
                  f"policy is not stated | project {project}")]
     roles = _sa_roles(inv)
-    bad = []
+    bad, unresolved = [], []
     for email, ids in sorted(keys.items()):
+        if "@" not in email:
+            unresolved.append(email)
+            continue
         admin = sorted(r for r in roles.get(email, ()) if G.is_admin_role(r))
         if admin:
             bad.append(f"{email} holds {', '.join(admin)} and has {len(ids)} active user-managed key(s)")
     if bad:
         return [("FAIL", resource, f"privileged service accounts with keys: {'; '.join(bad)} | "
                                    f"project {project}")]
+    if unresolved:
+        return [("WARN", resource,
+                 f"active user-managed keys on account(s) named by a unique id no listed service "
+                 f"account carries ({', '.join(unresolved)}); whether they hold an administrative "
+                 f"role is not established | project {project}")]
     return [("PASS", resource,
              f"no service account with a user-managed key holds an administrative role | "
              f"project {project}")]
@@ -1300,7 +1330,9 @@ PROJECT_CHECKS = {
     "GCP-IAM-14": (("essential_contacts",), _security_contact),
     "GCP-IAM-21": (("service_accounts", "resource_manager_iam"), _disabled_sa_bound),
     "GCP-IAM-22": (("service_accounts", "resource_manager_iam"), _sa_without_role),
-    "GCP-IAM-27": (("service_account_keys", "resource_manager_iam"), _privileged_sa_with_key),
+    # the account listing joins a key, named by unique id, to the email its roles are bound to
+    "GCP-IAM-27": (("service_account_keys", "resource_manager_iam", "service_accounts"),
+                   _privileged_sa_with_key),
     "GCP-IAM-28": (("service_account_keys",), _multiple_user_keys),
     "GCP-IAM-30": (("essential_contacts",), _other_contacts),
 }

@@ -81,7 +81,11 @@
   "edge_kinds": {}
  },
  "attack_paths": [],
+ "attack_paths_total": 0,
+ "attack_paths_truncated": false,
  "choke_points": [],
+ "choke_points_total": 0,
+ "choke_points_truncated": false,
  "coverage": {
   "complete": true,
   "scanned_regions": [

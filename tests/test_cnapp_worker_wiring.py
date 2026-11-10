@@ -332,6 +332,36 @@ def test_drain_only_does_not_enqueue(monkeypatch, capsys):
     assert called["n"] == 0, "--drain-only still ran the scheduler"
 
 
+def test_r31_the_loop_honours_drain_only(monkeypatch):
+    """R-31: ``--interval N --drain-only`` ran the scheduler on every tick anyway, so every
+    replica scheduled. The loop now reaps and drains, and schedules nothing."""
+    svc, reg = _svc(session_factory=lambda aid: FakeSession(aid))
+    _active(reg)
+    svc.trigger_scan([ACCT])
+    called = {"n": 0}
+    real = svc.schedule_due_scans
+
+    def counting(*a, **k):
+        called["n"] += 1
+        return real(*a, **k)
+    svc.schedule_due_scans = counting
+    totals = cnapp_worker.run_forever(svc, ticks=2, interval=0, sleep=lambda _s: None,
+                                      log=lambda *_a: None, drain_only=True)
+    assert called["n"] == 0 and totals["ran"] == 1, "drain-only must still drain"
+    cnapp_worker.run_forever(svc, ticks=1, interval=0, sleep=lambda _s: None,
+                             log=lambda *_a: None)
+    assert called["n"] == 1
+
+    seen = {}
+    from hub import cnapp_server
+    monkeypatch.setattr(cnapp_server, "build_service", lambda: svc)
+    monkeypatch.setattr(cnapp_worker, "run_forever",
+                        lambda _svc, **kw: seen.update(kw) or {"ticks": 0, "enqueued": 0,
+                                                               "ran": 0, "errors": 0})
+    assert cnapp_worker.main(["--interval", "60", "--drain-only"]) == 0
+    assert seen.get("drain_only") is True
+
+
 def test_a_worker_that_cannot_start_says_so_and_exits_non_zero(monkeypatch, capsys):
     """It has scanned nothing. Exiting 0 would make a broken deployment look like a
     quiet one with no due accounts — the same false-clean this codebase refuses

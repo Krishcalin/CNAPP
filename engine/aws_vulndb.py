@@ -252,3 +252,35 @@ def assemble(records: list, epss: dict, kev: list, exploits: list,
     return {"records": records, "epss": epss, "kev": sorted(set(kev)),
             "exploits": sorted(set(exploits)),
             "nvd": dict(nvd or {}), "cwe": dict(cwe or {})}
+
+
+# ── provenance: the ONE detached-signature check every feed loader uses ───────────────────
+def resolve_pubkey(spec):
+    """The Ed25519 feed-signing PUBLIC key named by ``spec``: a 64-char hex string, or a path
+    to a ``.pub`` file holding one (the forms ``--vuln-db-pubkey`` and ``CNAPP_VULNDB_PUBKEY``
+    take). None when it does not resolve, which every caller treats as "reject the feed",
+    never as "verification off"."""
+    if not spec:
+        return None
+    try:
+        raw = spec.strip()
+        if len(raw) == 64 and all(c in "0123456789abcdefABCDEF" for c in raw):
+            return bytes.fromhex(raw)
+        return bytes.fromhex(open(spec, encoding="utf-8").read().strip())
+    except Exception:
+        return None
+
+
+def verify_detached(raw: bytes, sig_path: str, pubkey: bytes) -> bool:
+    """True only when ``sig_path`` holds a hex Ed25519 signature of exactly ``raw`` under
+    ``pubkey``. A missing, unreadable or malformed signature is False: fail-closed. Shared by
+    the scanner's ``--vuln-db`` load and the hub's warm start of a persisted feed, so the two
+    cannot drift apart."""
+    from engine import aws_ed25519
+    if not pubkey:
+        return False
+    try:
+        sig = bytes.fromhex(open(sig_path, encoding="utf-8").read().strip())
+    except Exception:
+        sig = b""
+    return aws_ed25519.verify(pubkey, raw, sig)

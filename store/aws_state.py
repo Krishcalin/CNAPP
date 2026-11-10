@@ -35,8 +35,14 @@ from collections import namedtuple
 from datetime import datetime, timezone
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
-SCHEMA_VERSION = 30  # v30: graph rows + the materialised estate (Platform slice)
+# v32: the admission ledger is keyed by (workspace_id, cluster) (review R-29), and an
+# account / scope can hold only one queued-or-running scan job (review R-31).
+SCHEMA_VERSION = 32
 KEY_VERSION = 1
+
+#: The workspace every pre-tenancy row belongs to (hub/cnapp_service.DEFAULT_WORKSPACE; the
+#: store imports nothing from the hub, so the literal is repeated here and in cnapp_backend).
+DEFAULT_WORKSPACE_ID = "ws-default"
 
 # Caller-injected scan timestamp (one per run). epoch = arithmetic column,
 # iso = display column.
@@ -70,6 +76,69 @@ def _fingerprint(severity: str, message: str) -> str:
     than resolve+recreate."""
     h = hashlib.sha1(f"{severity or ''}||{message or ''}".encode("utf-8", "replace"))
     return h.hexdigest()
+
+
+#: The phrase every engine NOT-EVALUATED marker carries ("NOT EVALUATED - <reason>",
+#: "<CHECK> NOT EVALUATED - ...", "Tag policies NOT EVALUATED - ..."). Such a row is the
+#: engine stating it could NOT judge the check (a denied or failed read, a setting it
+#: could not resolve): a coverage statement, never a finding and never evidence that
+#: the check ran.
+NOT_EVALUATED_MARK = "NOT EVALUATED"
+#: ``AWSLiveScanner.run`` catches a section that raises and records it as
+#: ``FAIL <SECTION>`` (check_id == section) with this message. The rows the section
+#: emitted before it raised are a PARTIAL evaluation of its checks.
+SECTION_ABORT_PREFIX = "Unhandled error in section"
+
+
+def _field(r, name: str) -> str:
+    v = r.get(name, "") if isinstance(r, dict) else getattr(r, name, "")
+    return "" if v is None else str(v)
+
+
+def is_section_abort(r) -> bool:
+    cid = _field(r, "check_id")
+    return (bool(cid) and cid == _field(r, "section")
+            and _field(r, "message").startswith(SECTION_ABORT_PREFIX))
+
+
+def is_not_evaluated(r) -> bool:
+    """A row that says a check was NOT evaluated, rather than what it found."""
+    return NOT_EVALUATED_MARK in _field(r, "message") or is_section_abort(r)
+
+
+def coverage_exclusions(results: Sequence, not_evaluated: Optional[Iterable] = None) -> set:
+    """The check ids this scan must NOT count as covered, even though rows carry them.
+
+    Coverage gates auto-resolution: an open finding of a covered check that the scan did
+    not re-observe is resolved. Counting every row's check_id as coverage resolved
+    findings the scan never looked at, three ways:
+
+      * a check the coverage ledger records as not evaluated (``not_evaluated``, the
+        payload's ``coverage.not_evaluated``: check_id -> reason);
+      * a check with any NOT-EVALUATED marker row (the denial helpers emit the denied
+        check's OWN id, as INFO or WARN). A marker excludes the whole check: most name a
+        generic resource ("ec2", "all-buckets", "coverage"), and a hosted fold merges
+        regions, so a per-resource exclusion would still resolve the region it missed.
+        The cost is conservative (a marker that recurs holds that check's other
+        findings open until it clears), never a false resolve;
+      * every check of a section that aborted part-way (``FAIL <SECTION>``): the rows it
+        emitted before raising cover a prefix of its resources, not all of them.
+    """
+    excl = {str(c) for c in (not_evaluated or ()) if c}
+    aborted = set()
+    for r in results:
+        cid = _field(r, "check_id")
+        if not cid:
+            continue
+        if is_section_abort(r):
+            aborted.add(_field(r, "section"))
+            excl.add(cid)
+        elif NOT_EVALUATED_MARK in _field(r, "message"):
+            excl.add(cid)
+    if aborted:
+        excl |= {_field(r, "check_id") for r in results
+                 if _field(r, "section") in aborted and _field(r, "check_id")}
+    return excl
 
 
 def severity_counts(results: Sequence) -> Dict[str, int]:
@@ -278,6 +347,8 @@ CREATE TABLE IF NOT EXISTS scope_jobs(
   findings_count INTEGER NOT NULL DEFAULT 0, error TEXT);
 CREATE INDEX IF NOT EXISTS ix_scope_job_scope ON scope_jobs(scope_uid, queued_at);
 CREATE INDEX IF NOT EXISTS ix_scope_job_status ON scope_jobs(status);
+-- v32: ux_scope_job_outstanding, UNIQUE(scope_uid) WHERE status IN ('queued','running'),
+-- created by cnapp_backend.migrate after de-duplication, like ux_scan_job_outstanding.
 
 -- v29: an admin-consent request (hub/cnapp_consent.py). `state` is the nonce the consent
 -- redirect carries back; it is the ONLY thing that binds a tenant to a workspace, so it is
@@ -325,6 +396,19 @@ CREATE TABLE IF NOT EXISTS estate_jobs(
   finished_at INTEGER, error TEXT);
 CREATE INDEX IF NOT EXISTS ix_estate_job_status ON estate_jobs(status);
 
+-- v31: failed sign-ins (hub/cnapp_authn.py, review R-03). One row per throttle key:
+-- "user:<username>" for an account (known or not, so the reply never depends on
+-- whether it exists) and "src:<address>" for a client. Checked BEFORE any credential
+-- is verified, so a locked key gets the same reply whether the password is right or
+-- wrong. strikes escalates an account's lock; a source's lock does not escalate.
+CREATE TABLE IF NOT EXISTS app_auth_throttle(
+  key TEXT PRIMARY KEY,
+  failures INTEGER NOT NULL DEFAULT 0,
+  window_start INTEGER NOT NULL,
+  locked_until INTEGER NOT NULL DEFAULT 0,
+  strikes INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL);
+
 CREATE TABLE IF NOT EXISTS mcp_surface(
   account TEXT NOT NULL, gateway_arn TEXT NOT NULL, gateway_name TEXT,
   fingerprint TEXT NOT NULL, federated_endpoints TEXT NOT NULL DEFAULT '[]',
@@ -367,6 +451,11 @@ CREATE TABLE IF NOT EXISTS scan_jobs(
   heartbeat_at INTEGER);
 CREATE INDEX IF NOT EXISTS ix_job_acct ON scan_jobs(account_id, started_at);
 CREATE INDEX IF NOT EXISTS ix_job_status ON scan_jobs(status);
+-- v32 (review R-31): ux_scan_job_outstanding, UNIQUE(account_id) WHERE status IN
+-- ('queued','running'), so two schedulers can never queue two scans of one account. It
+-- is NOT created here: on a database that already holds such duplicates this script would
+-- fail. cnapp_backend.migrate fails all but one of them, then creates it (both tables,
+-- see aws_state_dialect.OUTSTANDING_JOB_INDEXES).
 
 CREATE TABLE IF NOT EXISTS connection_health(
   account TEXT NOT NULL, role_arn TEXT NOT NULL, region TEXT NOT NULL DEFAULT 'us-east-1',
@@ -740,6 +829,12 @@ CREATE TABLE IF NOT EXISTS admission_decisions(
   namespace TEXT, kind TEXT, name TEXT, decision TEXT NOT NULL, policy_mode TEXT,
   reasons_json TEXT NOT NULL DEFAULT '[]', decided_epoch INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS ix_admission_recent ON admission_decisions(cluster, decided_epoch);
+-- v32 (review R-29): a cluster id is a label the webhook was deployed with, unique only
+-- within a workspace, so the ledger is keyed by (workspace_id, cluster). Every read a tenant
+-- makes filters on both. Legacy NULL-workspace rows are backfilled to ws-default in
+-- cnapp_backend._seed_default_workspace, and record_admission_decision never writes one.
+CREATE INDEX IF NOT EXISTS ix_admission_ws_cluster
+  ON admission_decisions(workspace_id, cluster, decided_epoch);
 
 -- v23: deep-content DSPM classifications (opt-in). One row per sampled datastore. The
 -- scoped sampler reads object bytes, classifies them LOCALLY (engine.aws_dspm_content),
@@ -884,7 +979,8 @@ class StateStore:
     # ── classification / drift ────────────────────────────────────────────────
     def classify_and_diff(self, account: str, scan_id: str, ts: ScanTs,
                           results: Sequence, region: str = "global",
-                          global_sections: Optional[set] = None) -> Dict:
+                          global_sections: Optional[set] = None,
+                          not_evaluated: Optional[Iterable] = None) -> Dict:
         """Fold this scan's FAIL/WARN results into the lifecycle table and return
         a drift dict: ``{new, resolved, reopened, mutated, still_open,
         suppressed, suppressed_count, posture_delta}``.
@@ -895,9 +991,18 @@ class StateStore:
         other findings keep the scan's ``region`` (region-gated resolve, so a
         single-region scan never mass-resolves another region's findings).
 
+        ``not_evaluated`` - the scan's coverage ledger (``coverage.not_evaluated``, or
+        any iterable of check ids). Those checks, any check with a NOT-EVALUATED marker
+        row, and every check of a section that aborted are left OUT of this scan's
+        coverage, so a scan that could not look never resolves what it did not see
+        (``coverage_exclusions``). Marker rows are not findings either: a "could not
+        evaluate" WARN neither opens a finding nor overwrites a real one under the same
+        key.
+
         Deterministic & idempotent: re-running an unchanged scan yields empty
         new/resolved/reopened/mutated (only STILL_OPEN events)."""
         gsecs = global_sections or set()
+        unevaluated = coverage_exclusions(results, not_evaluated)
 
         def _region_of(r) -> str:
             return "global" if getattr(r, "section", "") in gsecs else region
@@ -906,15 +1011,19 @@ class StateStore:
         for r in results:
             if getattr(r, "status", "") not in ("FAIL", "WARN"):
                 continue
+            if is_not_evaluated(r):
+                continue  # "could not evaluate" is not a finding (see the docstring)
             k = finding_key(r.check_id, r.resource)
             cur[k] = r  # last-write-wins on duplicate key within a scan
 
         # Coverage: every (account, region, check_id) this scan inspected. A
         # check that ran emits at least one result (PASS/INFO included), so the
-        # set of check_ids present == the checks that executed. Region is per
-        # section so a global finding is covered under 'global'.
+        # set of check_ids present == the checks that executed, EXCEPT the checks
+        # the scan says it could not evaluate. Region is per section so a global
+        # finding is covered under 'global'.
         cov = {(account, _region_of(r), r.check_id)
-               for r in results if getattr(r, "check_id", "")}
+               for r in results
+               if getattr(r, "check_id", "") and r.check_id not in unevaluated}
         self.record_coverage(scan_id, account, cov)
 
         # One atomic transaction (BEGIN IMMEDIATE on sqlite / a psycopg txn on PG);
@@ -1804,11 +1913,17 @@ class StateStore:
 
     # ── K8s admission decision ledger (opt-in webhook, v22) ──────────────────────
     def record_admission_decision(self, row: Dict, epoch: int) -> None:
-        """Append one DENY/WARN admission decision. Append-only (id auto-assigned)."""
+        """Append one DENY/WARN admission decision. Append-only (id auto-assigned).
+
+        The ledger is namespaced by workspace: a decision is keyed by (workspace_id,
+        cluster), because a cluster id is a label its webhook was deployed with and two
+        tenants may use the same one (review R-29). A row is never stored without a
+        namespace; one written without a workspace is the pre-tenancy default
+        workspace's, which is also where v32 puts every legacy NULL row."""
         self._be.execute(
             "INSERT INTO admission_decisions(workspace_id, cluster, namespace, kind, name, "
             "decision, policy_mode, reasons_json, decided_epoch) VALUES(?,?,?,?,?,?,?,?,?)",
-            (row.get("workspace_id"), row.get("cluster"), row.get("namespace"),
+            (row.get("workspace_id") or DEFAULT_WORKSPACE_ID, row.get("cluster"), row.get("namespace"),
              row.get("kind"), row.get("name"), row.get("decision"), row.get("policy_mode"),
              json.dumps(row.get("reasons") or []), int(epoch)))
 

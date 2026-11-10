@@ -12,6 +12,8 @@ import { serverCapNote } from '../lib/cap'
 import type { OrgOverview as TOrg, AccountSummary, AttackPath, IngestedVuln, ScopeRow, Clouds, CloudRollup } from '../api/types'
 import { isAwsScope, scopeKindLabel, scopeLabel, PROVIDER_LABEL, KIND_LABEL, type Provider } from '../lib/scopes'
 import { NotScanned } from '../components/NotScanned'
+import { accountPosture, orgPosture, scoreToGrade, type PostureView } from '../lib/posture'
+import { rankedCount, serverCapped } from '../lib/pathset'
 
 /** External-CVE reachability roll-up — renders only when the account has ingested
  *  scanner output, so it never adds noise to accounts with no external scans. */
@@ -39,7 +41,28 @@ function VulnRollup({ id }: { id: string }) {
   )
 }
 
-const scoreToGrade = (s: number) => (s >= 90 ? 'A' : s >= 80 ? 'B' : s >= 70 ? 'C' : s >= 60 ? 'D' : 'F')
+/** The posture hero: a dial and a number, or the reason there is no grade or no number.
+ *  A withheld or unscored posture renders neutral, with its reason in words (R-36, R-37). */
+function PostureCard({ view, label, decimals, tone, dataTour, children }: {
+  view: PostureView; label: string; decimals: number; tone: string; dataTour?: string; children?: ReactNode
+}) {
+  const grade = view.state === 'graded' ? view.grade : null
+  const score = view.state === 'unscored' ? null : view.score
+  return (
+    <Card dataTour={dataTour} className="p-5 flex items-center gap-5">
+      <GradeDial score={score} grade={grade} />
+      <div className="min-w-0 max-w-sm">
+        <div className="text-xs font-semibold uppercase tracking-wide text-ink3">{label}</div>
+        {score != null
+          ? <div className="text-4xl font-extrabold tabular-nums" style={{ color: grade ? tone : 'var(--ink3)' }}>{score.toFixed(decimals)}</div>
+          : <div className="text-lg font-bold text-ink3 mt-1">Not scored</div>}
+        {view.state !== 'graded' && <p className="text-xs text-ink2 mt-1 leading-relaxed">{view.reason}</p>}
+        {view.state === 'graded' && view.note && <p className="text-xs text-ink3 mt-1 leading-relaxed">{view.note}</p>}
+        {children}
+      </div>
+    </Card>
+  )
+}
 
 function Page({ title, sub, children }: { title: string; sub: ReactNode; children: ReactNode }) {
   return (
@@ -214,7 +237,10 @@ function OrgView() {
   const o: TOrg = data.o
   const rt = data.rt
   const clouds: Clouds | null = data.clouds
-  const grade = scoreToGrade(o.org_posture_score)
+  const posture = orgPosture(o)
+  // Nothing scanned: every zero below would read as "clean", and none of them is (R-36).
+  const none = o.accounts_scanned === 0
+  const notScanned = <span className="text-base font-bold text-ink3">not scanned</span>
   const topChoke = o.top_choke_points[0]
   const cutPct = topChoke && topChoke.total_paths ? Math.round((topChoke.paths_severed / topChoke.total_paths) * 100) : 0
 
@@ -222,22 +248,20 @@ function OrgView() {
     <Page title="Security Overview" sub={`Organization · ${o.accounts_scanned} account${o.accounts_scanned === 1 ? '' : 's'} scanned`}>
       {/* hero */}
       <div className="grid grid-cols-1 lg:grid-cols-[auto_1fr] gap-4 mb-4">
-        <Card dataTour="org-grade" className="p-5 flex items-center gap-5">
-          <GradeDial score={o.org_posture_score} grade={grade} />
-          <div>
-            <div className="text-xs font-semibold uppercase tracking-wide text-ink3">Org posture</div>
-            <div className="text-4xl font-extrabold tabular-nums" style={{ color: scoreColor(o.org_posture_score) }}>{o.org_posture_score.toFixed(1)}</div>
+        <PostureCard dataTour="org-grade" view={posture} label="Org posture" decimals={1}
+          tone={posture.state === 'graded' ? scoreColor(posture.score) : 'var(--ink3)'}>
+          {!none && (
             <div className="flex gap-3 mt-2 text-xs">
               <span><b className="text-ink">{o.summary.FAIL}</b> <span className="text-ink3">fail</span></span>
               <span><b className="text-ink">{o.summary.WARN}</b> <span className="text-ink3">warn</span></span>
               <span><b className="text-ink">{o.summary.PASS}</b> <span className="text-ink3">pass</span></span>
             </div>
-          </div>
-        </Card>
+          )}
+        </PostureCard>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-          <Tile to="/attack-paths" dataTour="kpi-critical-paths" icon={<Waypoints size={17} />} tone="var(--crit)" value={o.critical_attack_paths} label="Critical attack paths" sub="ranked toxic combinations" />
-          <Tile to="/inventory" icon={<Gem size={17} />} tone="var(--gold)" value={o.crown_jewels_at_risk} label="Crown jewels at risk" sub="reachable sensitive data" />
-          <Tile to="/remediation" icon={<Scissors size={17} />} tone="var(--accent)" value={topChoke ? `${cutPct}%` : '—'} label="Top choke leverage" sub={topChoke ? `fix 1 → cut ${cutPct}% of paths` : 'no choke points'} />
+          <Tile to="/attack-paths" dataTour="kpi-critical-paths" icon={<Waypoints size={17} />} tone="var(--crit)" value={none ? notScanned : o.critical_attack_paths} label="Critical attack paths" sub="ranked toxic combinations" />
+          <Tile to="/inventory" icon={<Gem size={17} />} tone="var(--gold)" value={none ? notScanned : o.crown_jewels_at_risk} label="Crown jewels at risk" sub="reachable sensitive data" />
+          <Tile to="/remediation" icon={<Scissors size={17} />} tone="var(--accent)" value={none ? notScanned : topChoke ? `${cutPct}%` : '—'} label="Top choke leverage" sub={none ? 'no account scanned' : topChoke ? `fix 1 → cut ${cutPct}% of paths` : 'no choke points'} />
           <Tile to="/accounts" icon={<Cloud size={17} />} tone="var(--info)" value={o.accounts_scanned} label="Accounts" sub="onboarded & scanning" />
         </div>
       </div>
@@ -261,7 +285,7 @@ function OrgView() {
         <Card>
           <PanelHead title="Top attack paths" to="/attack-paths" />
           <div className="px-5 pb-5 flex flex-col gap-2.5">
-            {o.top_attack_paths.length === 0 ? <Empty icon={<Waypoints size={26} />}>No attack paths — clean across the org.</Empty>
+            {o.top_attack_paths.length === 0 ? <Empty icon={<Waypoints size={26} />}>{none ? 'No account has a completed scan yet, so there are no attack paths to rank.' : 'No attack paths — clean across the org.'}</Empty>
               : o.top_attack_paths.slice(0, 5).map((p, i) => <PathRow key={i} p={p} dataTour={i === 0 ? 'top-path-0' : undefined} />)}
             {/* Two cuts stack: the server capped the list (top_attack_paths_total)
                 and this panel shows five of what survived. Report the wider one. */}
@@ -277,7 +301,7 @@ function OrgView() {
                 <div className="text-xs text-ink2 mt-0.5">Top choke severs {topChoke.paths_severed}/{topChoke.total_paths} critical paths</div>
               </div>
             )}
-            {o.top_choke_points.length === 0 ? <Empty icon={<Scissors size={24} />}>No choke points.</Empty>
+            {o.top_choke_points.length === 0 ? <Empty icon={<Scissors size={24} />}>{none ? 'No account scanned yet.' : 'No choke points.'}</Empty>
               : o.top_choke_points.slice(0, 4).map((c, i) => <ChokeRow key={i} c={c} />)}
             {serverCapNote(Math.min(4, o.top_choke_points.length), o.top_choke_points_total ?? o.top_choke_points.length) && <div className="text-[11px] text-ink3 pt-1">{serverCapNote(Math.min(4, o.top_choke_points.length), o.top_choke_points_total ?? o.top_choke_points.length)}</div>}
           </div>
@@ -367,8 +391,11 @@ function AccountView({ id }: { id: string }) {
   if (loading) return <Loader />
   if (error) return <ErrorNote msg={error} />
   if (!data) return null
+  // The coverage strip sits above an AWS account's grade exactly as above any other
+  // scope's (R-37): the AWS view had dropped it, so an account with checks it could not
+  // evaluate showed its grade with no caveat at all.
   return (
-    <SummaryBody s={data} sub={`Account ${data.account} · ${data.region}`}
+    <SummaryBody s={data} sub={`Account ${data.account} · ${data.region}`} before={<CoverageStrip s={data} />}
       between={<><div className="mb-4"><VulnRollup id={id} /></div><div className="mb-4"><DriftCard account={id} /></div></>} />
   )
 }
@@ -396,12 +423,14 @@ function CoverageStrip({ s }: { s: AccountSummary }) {
   if (!c || c.complete) return null
   const n = Object.keys(c.not_evaluated ?? {}).length
   const unscanned = c.unscanned_regions?.length ?? 0
+  const withheld = accountPosture(s).state === 'withheld'
   return (
     <div className="flex items-center gap-3 rounded-2xl border border-line bg-panel px-5 py-3 mb-4" style={{ borderLeftWidth: 3, borderLeftColor: 'var(--med)' }}>
       <CircleAlert size={16} className="shrink-0" style={{ color: 'var(--med)' }} />
       <span className="text-sm text-ink">
         Coverage incomplete: {n ? `${n} check${n === 1 ? '' : 's'} not evaluated` : 'the scan could not read everything it needed'}
-        {unscanned ? ` · ${unscanned} location${unscanned === 1 ? '' : 's'} unscanned` : ''}. The grade counts only what was observed.
+        {unscanned ? ` · ${unscanned} location${unscanned === 1 ? '' : 's'} unscanned` : ''}.
+        {withheld ? ' No letter grade is given.' : ' The grade counts only what was observed.'}
       </span>
     </div>
   )
@@ -413,19 +442,19 @@ function CoverageStrip({ s }: { s: AccountSummary }) {
 function SummaryBody({ s, sub, before, between }: { s: AccountSummary; sub: ReactNode; before?: ReactNode; between?: ReactNode }) {
   const totalFindings = SEVERITIES.reduce((a, sv) => a + (s.severity_counts[sv] || 0), 0)
   const topChoke = s.choke_points[0]
+  const posture = accountPosture(s)
+  // The tiles count what the hub RANKED, not the ten it sent with the summary (R-38).
+  const pathCount = rankedCount(serverCapped(s.attack_paths, s.attack_paths_total))
+  const chokeCount = rankedCount(serverCapped(s.choke_points, s.choke_points_total))
+  const countSub = (c: { exact: boolean }) => (c.exact ? '' : ' (top ranked; total not declared)')
 
   return (
     <Page title="Security Overview" sub={sub}>
       {before}
       <div className="grid grid-cols-1 lg:grid-cols-[auto_1fr_1.1fr] gap-4 mb-4">
-        <Card className="p-5 flex items-center gap-5">
-          <GradeDial score={s.posture_score} grade={s.posture_grade} />
-          <div>
-            <div className="text-xs font-semibold uppercase tracking-wide text-ink3">Posture</div>
-            <div className="text-4xl font-extrabold tabular-nums" style={{ color: gradeColor(s.posture_grade) }}>{s.posture_score.toFixed(0)}</div>
-            <div className="text-xs text-ink3 mt-1">{s.summary.FAIL} fail · {s.summary.WARN} warn · {s.summary.PASS} pass</div>
-          </div>
-        </Card>
+        <PostureCard view={posture} label="Posture" decimals={0} tone={gradeColor(s.posture_grade)}>
+          <div className="text-xs text-ink3 mt-1">{s.summary.FAIL} fail · {s.summary.WARN} warn · {s.summary.PASS} pass</div>
+        </PostureCard>
 
         <Card className="p-5">
           <div className="flex items-center justify-between mb-3">
@@ -450,12 +479,12 @@ function SummaryBody({ s, sub, before, between }: { s: AccountSummary; sub: Reac
           </div>
           <div className="grid grid-cols-2 gap-3">
             <Link to="/attack-paths" className="rounded-lg px-3 py-3 hover:bg-panel2 transition-colors" style={{ background: 'var(--critbg)' }}>
-              <div className="text-2xl font-extrabold tabular-nums" style={{ color: 'var(--crit)' }}>{s.attack_paths.length}</div>
-              <div className="text-xs font-semibold text-ink2">attack paths</div>
+              <div className="text-2xl font-extrabold tabular-nums" style={{ color: 'var(--crit)' }}>{pathCount.value}</div>
+              <div className="text-xs font-semibold text-ink2">attack paths{countSub(pathCount)}</div>
             </Link>
             <Link to="/remediation" className="rounded-lg px-3 py-3 hover:bg-panel2 transition-colors" style={{ background: 'var(--accentdim)' }}>
-              <div className="text-2xl font-extrabold tabular-nums text-accent">{s.choke_points.length}</div>
-              <div className="text-xs font-semibold text-ink2">choke points</div>
+              <div className="text-2xl font-extrabold tabular-nums text-accent">{chokeCount.value}</div>
+              <div className="text-xs font-semibold text-ink2">choke points{countSub(chokeCount)}</div>
             </Link>
             <div className="rounded-lg px-3 py-3" style={{ background: 'var(--panel2)' }}>
               <div className="text-2xl font-extrabold tabular-nums text-ink">{s.graph?.nodes ?? 0}</div>

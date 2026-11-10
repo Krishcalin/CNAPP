@@ -289,6 +289,8 @@
    "rationale": "score 80 = exposure 0.90 x exploit 1.00 x impact 1.00 x reach 0.66 x boost 1.00"
   }
  ],
+ "attack_paths_total": 3,
+ "attack_paths_truncated": false,
  "choke_points": [
   {
    "node_id": "lb/arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/prod-api-alb/6d0e12",
@@ -360,6 +362,8 @@
    "remediation_hint": "Remediate this node to sever the attack paths that traverse it."
   }
  ],
+ "choke_points_total": 5,
+ "choke_points_truncated": false,
  "coverage": {
   "complete": false,
   "scanned_regions": [

@@ -60,7 +60,7 @@ Statement shape (produced by ``aws_live_scanner._policy_to_statements``)::
 from __future__ import annotations
 
 import fnmatch
-from typing import Dict, List, Optional
+from typing import Dict, Iterable, List, Optional, Set
 
 from engine import cnapp_access
 
@@ -93,21 +93,117 @@ def _action_matches(st: Dict, a: str) -> bool:
     return any(fnmatch.fnmatch(a, p) for p in (st.get("actions") or set()))
 
 
-def eval_scope(action: str, statements: List[Dict]) -> str:
+# ── Resource scope of a Deny (review R-05) ─────────────────────────────────────
+# A Deny applies to the resources its Resource / NotResource name, not to the whole
+# action. Reading every Deny as action-wide dropped real escalation edges: AWS's own
+# permissions-boundary delegation example ("Deny iam:CreatePolicyVersion on
+# policy/DeveloperBoundary") removed IAMPE-01 for every OTHER policy the principal can
+# still rewrite, and one org SCP denying PassRole on a single audit role removed every
+# PassRole pivot in every member account. A Deny is now weighed against the pivot's
+# TARGETS (the resources the identity's own grant for that action covers, or the role
+# being assumed):
+#   * it covers every target -> it applies (a DROP when unconditioned, as before);
+#   * it provably misses every target -> it does not apply to this pivot;
+#   * anything else (partial, or targets unknown) -> a CONDITIONED deny: it can
+#     downgrade, it can never DROP. Only a provable denial drops (cnapp_access F9).
+# A Deny with no Resource, or Resource "*" and no NotResource, is action-wide exactly
+# as before, so the randomised differential tests (tests/test_cnapp_access.py), whose
+# statements carry no resources, keep comparing like with like.
+_ALL, _NONE, _SOME = "all", "none", "some"
+
+
+def _wild(s: str) -> bool:
+    return "*" in s or "?" in s
+
+
+def _covers(pattern: str, target: str) -> bool:
+    """Does ``pattern`` match EVERY resource ``target`` can denote? Sound, not complete:
+    a wildcard target is covered only by ``*`` or by a pure ``prefix*`` it extends."""
+    if pattern == "*":
+        return True
+    if not _wild(target):
+        return fnmatch.fnmatchcase(target, pattern)
+    if pattern.endswith("*") and not _wild(pattern[:-1]):
+        return target.startswith(pattern[:-1])
+    return False
+
+
+def _may_overlap(pattern: str, target: str) -> bool:
+    """Could ``pattern`` and ``target`` name a common resource? False only when provably
+    disjoint (at least one side concrete)."""
+    if not _wild(target):
+        return fnmatch.fnmatchcase(target, pattern)
+    if not _wild(pattern):
+        return fnmatch.fnmatchcase(pattern, target)
+    return True
+
+
+def _lower_set(v) -> Set[str]:
+    if not v:
+        return set()
+    if isinstance(v, str):
+        return {v.lower()}
+    return {str(x).lower() for x in v}
+
+
+def _deny_reach(st: Dict, targets: Optional[Set[str]]) -> str:
+    """How much of the pivot a Deny statement reaches: ``all`` / ``none`` / ``some``."""
+    res = _lower_set(st.get("resources")) or {"*"}     # absent Resource -> action-wide
+    nres = _lower_set(st.get("not_resources"))
+    if "*" in res and not nres:
+        return _ALL
+    if not targets:
+        return _SOME                                   # scoped Deny, unknown target
+    full = all(any(_covers(p, t) for p in res)
+               and not any(_may_overlap(q, t) for q in nres) for t in targets)
+    if full:
+        return _ALL
+    missed = all(not any(_may_overlap(p, t) for p in res)
+                 or any(_covers(q, t) for q in nres) for t in targets)
+    return _NONE if missed else _SOME
+
+
+def pivot_targets(action: str, identity_stmts: List[Dict]) -> Optional[Set[str]]:
+    """The resources the identity's own Allow for ``action`` covers, lowercased, or None
+    when they cannot be stated (an Allow with NotResource, or a statement with no
+    Resource at all — the legacy shape, which keeps the legacy action-wide reading)."""
+    a = action.lower()
+    out: Set[str] = set()
+    for st in identity_stmts or ():
+        if st.get("effect") != "Allow" or not _action_matches(st, a):
+            continue
+        if st.get("not_resources"):
+            return None
+        res = _lower_set(st.get("resources"))
+        if not res:
+            return None
+        out |= res
+    return out or None
+
+
+def eval_scope(action: str, statements: List[Dict],
+               targets: Optional[Iterable[str]] = None) -> str:
     """Evaluate ONE action against a flat statement list (one policy scope).
 
     Returns one of ``ALLOWED`` / ``ALLOWED_COND`` / ``IMPLICIT_DENY`` /
     ``EXPLICIT_DENY`` / ``EXPLICIT_DENY_COND``. Deny-wins: an unconditional
-    explicit Deny short-circuits every Allow.
+    explicit Deny short-circuits every Allow. ``targets`` are the resources the pivot
+    acts on (``pivot_targets``): a Deny scoped to some other resource does not apply,
+    and one that may or may not cover them counts as a conditioned Deny (see
+    ``_deny_reach``). Without ``targets`` a resource-scoped Deny is conditioned.
     """
     a = action.lower()
+    tset = _lower_set(targets) if targets is not None else None
     ed = edc = al = alc = False
     for st in statements or ():
         if not _action_matches(st, a):
             continue
         cond = bool(st.get("condition"))
         if st.get("effect") == "Deny":
-            if cond:
+            reach = _deny_reach(st, tset)
+            if reach == _NONE:
+                continue
+            if cond or reach == _SOME:
                 edc = True
             else:
                 ed = True
@@ -127,7 +223,8 @@ def eval_scope(action: str, statements: List[Dict]) -> str:
     return IMPLICIT_DENY              # nothing matched -> deny-by-default
 
 
-def eval_scp_level(action: str, level_docs: List[List[Dict]]) -> str:
+def eval_scp_level(action: str, level_docs: List[List[Dict]],
+                   targets: Optional[Iterable[str]] = None) -> str:
     """Evaluate one Organizations node (root, an OU, or the account) that may
     carry several SCPs. Within a level the SCPs are OR-ed for Allow but any
     single explicit Deny still wins. Returns ``ALLOWED`` / ``ALLOWED_COND`` /
@@ -139,7 +236,7 @@ def eval_scp_level(action: str, level_docs: List[List[Dict]]) -> str:
     """
     saw = saw_c = False
     for scp in level_docs or ():
-        r = eval_scope(action, scp)
+        r = eval_scope(action, scp, targets)
         if r == EXPLICIT_DENY:
             return EXPLICIT_DENY       # deny wins within a level too
         if r == ALLOWED:
@@ -177,20 +274,26 @@ def pivot_layers(
     identity_stmts: List[Dict],
     boundary: Optional[List[Dict]] = None,
     scp_levels: Optional[List[List[List[Dict]]]] = None,
+    targets: Optional[Iterable[str]] = None,
 ) -> List[cnapp_access.Layer]:
-    """The pivot's evaluation chain as cnapp_access layers, in AWS precedence order."""
-    ident = eval_scope(action, identity_stmts)
+    """The pivot's evaluation chain as cnapp_access layers, in AWS precedence order.
+
+    ``targets`` — the resources the pivot acts on (e.g. the role an assume-role edge
+    reaches). None means "what the identity's own grant for the action covers"."""
+    if targets is None:
+        targets = pivot_targets(action, identity_stmts)
+    ident = eval_scope(action, identity_stmts, targets)
     layers = [cnapp_access.Layer(
         "identity", cnapp_access.SUBTRACTIVE,
         cnapp_access.DENIES if ident == EXPLICIT_DENY else cnapp_access.NOT_APPLICABLE,
         "explicit_deny")]
     if boundary is not None:
-        b = eval_scope(action, boundary)
+        b = eval_scope(action, boundary, targets)
         layers.append(cnapp_access.Layer(
             "boundary", cnapp_access.CEILING, _CEILING_OUTCOME[b],
             "boundary_explicit_deny" if b == EXPLICIT_DENY else "boundary_implicit_deny"))
     for i, level in enumerate(scp_levels or ()):
-        s = eval_scp_level(action, level)
+        s = eval_scp_level(action, level, targets)
         layers.append(cnapp_access.Layer(
             f"scp[{i}]", cnapp_access.CEILING, _CEILING_OUTCOME[s],
             "scp_explicit_deny" if s == EXPLICIT_DENY else "scp_no_allow"))
@@ -202,6 +305,7 @@ def pivot_effective(
     identity_stmts: List[Dict],
     boundary: Optional[List[Dict]] = None,
     scp_levels: Optional[List[List[List[Dict]]]] = None,
+    targets: Optional[Iterable[str]] = None,
 ) -> str:
     """Decide the fate of a pivot edge whose granting action is ``action``.
 
@@ -220,7 +324,7 @@ def pivot_effective(
     to pre-Phase-5 behavior.
     """
     return cnapp_access.decide(
-        pivot_layers(action, identity_stmts, boundary, scp_levels)).verdict
+        pivot_layers(action, identity_stmts, boundary, scp_levels, targets)).verdict
 
 
 # ── Reasons (surfaced as pruning evidence in aws_live_scanner) ───────────────
@@ -229,11 +333,12 @@ def drop_reason(
     identity_stmts: List[Dict],
     boundary: Optional[List[Dict]] = None,
     scp_levels: Optional[List[List[List[Dict]]]] = None,
+    targets: Optional[Iterable[str]] = None,
 ) -> Optional[str]:
     """If :func:`pivot_effective` would DROP, return WHY (for audit / drift
     evidence); otherwise ``None``. The same decide() call, so the two cannot drift."""
     return cnapp_access.decide(
-        pivot_layers(action, identity_stmts, boundary, scp_levels)).reason
+        pivot_layers(action, identity_stmts, boundary, scp_levels, targets)).reason
 
 
 # ── Resource Control Policies (RCP) — the resource-side ceiling ───────────────
@@ -354,25 +459,49 @@ _ORG_COND_KEYS = ("aws:principalorgid",)
 _ACCT_COND_KEYS = ("aws:principalaccount", "aws:sourceaccount", "kms:calleraccount")
 
 
-def _condition_scope_value(condition: Optional[Dict]) -> Optional[tuple]:
-    """Extract a single ('org'|'account', value) scope from a Condition, or None.
-    Only equality operators with a scalar value are resolved; anything else returns
-    None (undecidable offline)."""
+# The operators whose meaning on a single-valued key is "the key equals this value"
+# (and its negation). An explicit allow-list, because matching on the substring
+# "equals" read StringNotEquals and ArnNotEquals as equality (review R-10): an Allow
+# "StringNotEquals aws:PrincipalOrgID o-other" then excluded exactly the callers it
+# grants, and the data-perimeter Deny "StringNotEquals aws:PrincipalOrgID o-mine"
+# applied to the org's own callers and skipped everyone outside it.
+# ...IfExists is absent on purpose: with the key missing it evaluates TRUE, so it
+# scopes nothing. ForAllValues: is absent too, for the same reason.
+_EQ_OPS = frozenset({"stringequals", "stringequalsignorecase", "arnequals",
+                     "foranyvalue:stringequals", "foranyvalue:stringequalsignorecase"})
+_NEQ_OPS = frozenset({"stringnotequals", "stringnotequalsignorecase", "arnnotequals"})
+
+
+def _condition_scope(condition: Optional[Dict]) -> Optional[tuple]:
+    """Extract a single ``('org'|'account', values, negated)`` scope from a Condition,
+    or None. ``values`` is the frozenset the key is compared with (a list in a policy
+    means "any of these"). Only the operators in ``_EQ_OPS`` / ``_NEQ_OPS`` with
+    string values are resolved; anything else returns None (undecidable offline)."""
     if not condition or not isinstance(condition, dict):
         return None
     for op, kv in condition.items():
-        if not isinstance(kv, dict) or "equals" not in str(op).lower():
+        op_l = str(op).lower()
+        if not isinstance(kv, dict) or (op_l not in _EQ_OPS and op_l not in _NEQ_OPS):
             continue
         for key, val in kv.items():
             k = str(key).lower()
-            value = val[0] if isinstance(val, (list, tuple)) and val else val
-            if not isinstance(value, str):
+            vals = list(val) if isinstance(val, (list, tuple)) else [val]
+            if not vals or not all(isinstance(v, str) for v in vals):
                 continue
             if k in _ORG_COND_KEYS:
-                return ("org", value)
+                return ("org", frozenset(vals), op_l in _NEQ_OPS)
             if k in _ACCT_COND_KEYS:
-                return ("account", value)
+                return ("account", frozenset(vals), op_l in _NEQ_OPS)
     return None
+
+
+def _condition_scope_value(condition: Optional[Dict]) -> Optional[tuple]:
+    """The POSITIVE single-value ``('org'|'account', value)`` scope of a Condition, or
+    None. A negated operator is not a positive scope (see ``_condition_scope``)."""
+    scope = _condition_scope(condition)
+    if scope is None or scope[2] or len(scope[1]) != 1:
+        return None
+    return (scope[0], next(iter(scope[1])))
 
 
 def principal_matches(
@@ -405,15 +534,14 @@ def principal_matches(
     # 2. Wildcard principal: a public grant. If gated by an org/account Condition it
     #    covers the caller only when the caller provably satisfies it.
     if princ.get("wildcard") or "*" in arns:
-        scope = _condition_scope_value(princ.get("condition"))
+        scope = _condition_scope(princ.get("condition"))
         if scope is None:
             return True if not princ.get("has_condition") else None
-        kind, value = scope
-        if kind == "org" and caller_org_id is not None:
-            return caller_org_id == value
-        if kind == "account":
-            return acct == value
-        return None                        # condition we cannot resolve offline
+        kind, values, negated = scope
+        mine = caller_org_id if kind == "org" else (acct or None)
+        if mine is None:
+            return None                    # condition we cannot resolve offline
+        return (mine not in values) if negated else (mine in values)
 
     # 3. A specific principal set that does not list the caller.
     return False

@@ -160,10 +160,12 @@ def test_last_scan_at_not_stamped_on_error():
 
 # ── regression: list_scan_jobs is newest-first ───────────────────────────────
 def test_list_scan_jobs_newest_first():
+    # One account per job: an account holds at most one running job (v32, review R-31).
     r = _reg()
-    r.upsert_account(ACCT, now_epoch=1)
-    for jid, t in [("old", 100), ("new", 300), ("mid", 200)]:
-        r.record_scan_job(ACCT, jid, "running", now_epoch=t, started_at=t)
+    for n, (jid, t) in enumerate([("old", 100), ("new", 300), ("mid", 200)]):
+        aid = f"{int(ACCT) + n:012d}"
+        r.upsert_account(aid, now_epoch=1)
+        r.record_scan_job(aid, jid, "running", now_epoch=t, started_at=t)
     assert [j["job_id"] for j in r.list_scan_jobs()] == ["new", "mid", "old"]
 
 
@@ -216,9 +218,12 @@ def test_concurrent_distinct_account_writes_all_persist():
 
 # ── F11: a queued job is claimed atomically, by exactly one worker ───────────
 def _queue(r, *job_ids, status="queued"):
-    r.upsert_account(ACCT, now_epoch=1)
+    """Each job on an account of its own (ACCT, ACCT+1, ...): since v32 an account holds
+    at most one queued-or-running job (review R-31), and these tests are about jobs."""
     for jid in job_ids:
-        r.record_scan_job(ACCT, jid, status, now_epoch=1)
+        aid = f"{int(ACCT) + len(r.list_accounts()):012d}"
+        r.upsert_account(aid, now_epoch=1)
+        assert r.record_scan_job(aid, jid, status, now_epoch=1)
 
 
 def test_claim_takes_each_queued_job_once_then_returns_none():
@@ -333,13 +338,14 @@ def test_concurrent_claimers_on_a_real_postgres_take_each_job_once():
     import threading
     url = os.environ["CNAPP_TEST_POSTGRES_URL"]
     tag = secrets.token_hex(3)
-    acct = "7" + str(int(tag, 16)).zfill(11)[-11:]
+    # One account per job: an account holds at most one outstanding job (v32, R-31).
+    accts = [f"7{i:02d}" + str(int(tag, 16)).zfill(9)[-9:] for i in range(40)]
     setup = AccountRegistry.open(url)
     try:
-        setup.upsert_account(acct, now_epoch=1)
         jobs = [f"f11probe-{tag}-{i:03d}" for i in range(40)]
-        for jid in jobs:
-            setup.record_scan_job(acct, jid, "queued", now_epoch=1)
+        for acct, jid in zip(accts, jobs):
+            setup.upsert_account(acct, now_epoch=1)
+            assert setup.record_scan_job(acct, jid, "queued", now_epoch=1)
         claims, lock = collections.Counter(), threading.Lock()
 
         def worker(n):
@@ -359,7 +365,104 @@ def test_concurrent_claimers_on_a_real_postgres_take_each_job_once():
         assert len(mine) == 40 and set(mine.values()) == {1}
     finally:
         with setup._be.transaction():
-            setup._be.execute("DELETE FROM scan_jobs WHERE account_id=?", (acct,))
-            setup._be.execute("DELETE FROM workspace_accounts WHERE account_id=?", (acct,))
-            setup._be.execute("DELETE FROM accounts WHERE account_id=?", (acct,))
+            for acct in accts:
+                setup._be.execute("DELETE FROM scan_jobs WHERE account_id=?", (acct,))
+                setup._be.execute("DELETE FROM workspace_accounts WHERE account_id=?", (acct,))
+                setup._be.execute("DELETE FROM accounts WHERE account_id=?", (acct,))
         setup.close()
+
+
+# ── R-30 (2026-11-09 review): a terminal write only finishes a RUNNING job ───────
+def test_r30_terminal_writes_only_finish_a_running_job():
+    r = _reg()
+    _queue(r, "job-1")
+    r.claim_next_job(100)
+    assert r.reap_stale_jobs(100 + 10 ** 4) == ["job-1"]
+    before = r.get_scan_job("job-1")
+    assert r.record_scan_job(ACCT, "job-1", "done", now_epoch=200, finished_at=200,
+                             findings_count=9) is False
+    assert r.record_scan_job(ACCT, "job-1", "running", now_epoch=200, started_at=200) is False
+    assert r.record_scan_job(ACCT, "job-1", "queued", now_epoch=200) is False
+    assert r.get_scan_job("job-1") == before, "the reaper's verdict stands"
+    assert r.get_account(ACCT)["last_scan_at"] is None, "a failed scan stamped last_scan_at"
+    # and a finished job is not finished twice
+    _queue(r, "job-2")
+    aid = r.get_scan_job("job-2")["account_id"]
+    r.claim_next_job(300)
+    assert r.record_scan_job(aid, "job-2", "done", now_epoch=310, finished_at=310) is True
+    assert r.record_scan_job(aid, "job-2", "error", now_epoch=320, finished_at=320,
+                             error="late") is False
+    assert r.get_scan_job("job-2")["status"] == "done"
+    assert r.get_account(aid)["last_scan_at"] == 310
+
+
+# ── R-31 (2026-11-09 review): one outstanding job per account, held by the DB ────
+def test_r31_the_database_refuses_a_second_outstanding_job():
+    r = _reg()
+    r.upsert_account(ACCT, now_epoch=1)
+    assert r.enqueue_scan_job(ACCT, "job-1", now_epoch=1) == ("job-1", True)
+    assert r.enqueue_scan_job(ACCT, "job-2", now_epoch=2) == ("job-1", False)
+    with pytest.raises(sqlite3.IntegrityError):              # the constraint, not a read
+        r._c.execute("INSERT INTO scan_jobs(job_id, account_id, status) "
+                     "VALUES('job-x', ?, 'queued')", (ACCT,))
+    r._c.rollback()                                          # close the raw implicit txn
+    r.claim_next_job(10)
+    assert r.enqueue_scan_job(ACCT, "job-3", now_epoch=11) == ("job-1", False)   # running
+    r.record_scan_job(ACCT, "job-1", "done", now_epoch=20, finished_at=20)
+    assert r.enqueue_scan_job(ACCT, "job-4", now_epoch=21) == ("job-4", True)
+    assert [j["job_id"] for j in r.list_scan_jobs(account_id=ACCT)
+            if j["status"] in ("queued", "running")] == ["job-4"]
+    r.claim_next_job(22)
+    r.record_scan_job(ACCT, "job-4", "error", now_epoch=23, finished_at=23, error="x")
+    with pytest.raises(ValueError):
+        r.enqueue_scan_job(ACCT, "job-1", now_epoch=30)        # an id already used
+
+
+def test_r31_the_v32_upgrade_fails_duplicate_outstanding_jobs(tmp_path):
+    """A live pre-v32 database already holding the duplicates the race created: the
+    upgrade must not fail on them, and must keep the job a worker is on."""
+    path = str(tmp_path / "v31.db")
+    AccountRegistry.open(path).close()
+    con = sqlite3.connect(path)                                # foreign keys off
+    con.executescript(
+        "DROP INDEX ux_scan_job_outstanding; DROP INDEX ux_scope_job_outstanding;"
+        "INSERT INTO accounts(account_id, first_seen_at, updated_at) VALUES"
+        " ('111111111111', 1, 1), ('222222222222', 1, 1);"
+        "INSERT INTO scan_jobs(job_id, account_id, status, started_at, heartbeat_at) VALUES"
+        " ('a-1', '111111111111', 'queued', NULL, NULL),"
+        " ('a-2', '111111111111', 'running', 50, 90),"
+        " ('a-3', '111111111111', 'running', 60, 70),"
+        " ('a-4', '111111111111', 'done', 10, 20),"
+        " ('b-2', '222222222222', 'queued', NULL, NULL),"
+        " ('b-1', '222222222222', 'queued', NULL, NULL);"
+        "INSERT INTO scope_jobs(job_id, scope_uid, status, queued_at) VALUES"
+        " ('s-2', 'gcp:project/p', 'queued', 5), ('s-1', 'gcp:project/p', 'queued', 6);"
+        "PRAGMA user_version=31;")
+    con.close()
+    r = AccountRegistry.open(path)
+    status = {row["job_id"]: row["status"] for row in r._be.query_all(
+        "SELECT job_id, status FROM scan_jobs UNION ALL SELECT job_id, status FROM scope_jobs")}
+    assert status == {"a-1": "error", "a-2": "running", "a-3": "error", "a-4": "done",
+                      "b-1": "queued", "b-2": "error", "s-1": "queued", "s-2": "error"}
+    errors = {row["error"] for row in r._be.query_all(
+        "SELECT error FROM scan_jobs WHERE job_id IN ('a-1','a-3','b-2')")}
+    assert errors == {aws_state_dialect.DUPLICATE_JOB_ERROR}
+    indexes = {row[0] for row in r._c.execute("SELECT name FROM sqlite_master WHERE type='index'")}
+    assert {"ux_scan_job_outstanding", "ux_scope_job_outstanding"} <= indexes
+    assert r._c.execute("PRAGMA user_version").fetchone()[0] == aws_state.SCHEMA_VERSION >= 32
+
+
+def test_r31_postgres_upgrade_runs_after_the_lease_column_in_one_guarded_block():
+    alters = aws_state_dialect.POSTGRES_ALTERS
+    heartbeat = alters.index("ALTER TABLE scan_jobs ADD COLUMN IF NOT EXISTS heartbeat_at BIGINT")
+    for table, key, index in aws_state_dialect.OUTSTANDING_JOB_INDEXES:
+        (pos,) = [i for i, s in enumerate(alters) if index in s]
+        stmt = alters[pos]
+        assert pos > heartbeat
+        assert stmt.startswith("DO $$") and f"to_regclass('{index}') IS NULL" in stmt
+        lock, dedup, create = (stmt.index(f"LOCK TABLE {table}"),
+                               stmt.index(f"UPDATE {table} SET status = 'error'"),
+                               stmt.index(f"CREATE UNIQUE INDEX IF NOT EXISTS {index} "
+                                          f"ON {table}({key}) "
+                                          f"WHERE status IN ('queued','running')"))
+        assert lock < dedup < create

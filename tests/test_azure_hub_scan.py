@@ -250,6 +250,45 @@ def test_a_fresh_lease_is_not_reaped_and_a_reaped_scan_keeps_its_verdict():
     assert late["status"] == "error", "a worker that wakes after the reaper cannot overwrite it"
 
 
+def test_r31_a_stale_outstanding_read_cannot_queue_a_second_scope_scan(monkeypatch):
+    """enqueue_scan's "one outstanding scan per scope" was a read inside a transaction,
+    which on a pooled Postgres does not see another request's uncommitted job. With the
+    read stale, the v32 unique index still refuses the second job."""
+    svc, client, cid = _hub()
+    first = svc.scopes.enqueue_scan(SCOPE, "job-first", now=1000)
+    real, reads = svc.scopes._be.query_one, []
+
+    def stale(sql, params=()):
+        if "FROM scope_jobs WHERE scope_uid" in sql and not reads:
+            reads.append(sql)
+            return None                                  # the other job is not visible yet
+        return real(sql, params)
+    monkeypatch.setattr(svc.scopes._be, "query_one", stale)
+    again = svc.scopes.enqueue_scan(SCOPE, "job-second", now=1001)
+    assert reads and again["job_id"] == first["job_id"]
+    assert [s["job_id"] for s in svc.scopes.list_scans(SCOPE)] == [first["job_id"]]
+
+
+def test_r30_a_scope_scan_reaped_mid_scan_stores_nothing():
+    """finish_scan was already guarded; results.put and the connection's health were not.
+    Another worker's reaper fails the job while this one scans: it must store no payload,
+    leave the connection alone and keep the reaper's verdict."""
+    svc, client, cid = _hub()
+    client("ws-a").post(f"/scopes/{SCOPE}/scans")
+    before = _conn(svc, cid)
+    real = svc.scopes.heartbeat_scan
+
+    def reaped_then_beat(job_id, now):
+        svc.scopes.reap_stale_scans(now + 10 * cnapp_registry.LEASE_SECONDS)
+        return real(job_id, now)
+    svc.scopes.heartbeat_scan = reaped_then_beat
+    (job,) = cnapp_worker.drain_once(svc)
+    assert job["status"] == "error" and "stopped renewing its lease" in job["error"]
+    assert svc.results.get_latest(SCOPE) is None
+    after = _conn(svc, cid)
+    assert (after["status"], after["health"]) == (before["status"], before["health"])
+
+
 def test_a_v27_database_gains_the_lease_column_and_the_scope_queue(tmp_path):
     """A real v27 database: today's schema with what v28 added taken away again."""
     path = str(tmp_path / "v27.db")

@@ -213,14 +213,15 @@ Azure China and Alibaba China come only on customer demand.
     a secret ref. The `overwatch-reader` ClusterRole in `deploy/kubernetes` must grant exactly the reads in
     `k8s_source.RESOURCES` (`tests/test_k8s_plugin.py`). Tests use `tests/_fake_k8s.FakeApiServer`.
   - **Kubernetes slice 3:** done in part, on branch `feat/phase1-k8s-3`. `engine/k8s_kiem.py` is the
-    in-cluster identity graph (eleven escalation primitives -> `KubeAdminCapability`; cluster-wide is
+    in-cluster identity graph (fifteen escalation primitives -> `KubeAdminCapability`; cluster-wide is
     unconditional, one namespace is CONDITIONED) plus `K8S-KIEM-01/02` and `K8S-WI-01`. The cloud edge
     is read from the CLOUD, never from a pod annotation (decision #6): `engine/azure_federation.py`
     turns federated credentials (any audience) into trusts, read per managed identity through ARM
     (`azure_client.FederatedCredentialSource`, azure-mgmt-msi, api-version 2024-11-30, because they are
     not in Resource Graph), and `engine/cnapp_join.py` matches one to a ServiceAccount on the cluster's
-    own OpenID issuer (`k8s_source.oidc_issuer`) and the exact `system:serviceaccount:<ns>:<name>`
-    subject. `GET /org/cross-cloud/attack-paths` serves the resulting cross-cloud paths; it crosses
+    own OpenID issuer (`k8s_source.read_issuer`) and the exact `system:serviceaccount:<ns>:<name>`
+    subject; an issuer the scan could not read joins the exact subject CONDITIONED and is a coverage
+    gap. `GET /org/cross-cloud/attack-paths` serves the resulting cross-cloud paths; it crosses
     scopes, NEVER workspaces. Adding a node kind means `cnapp_kinds`, `frontend/src/lib/nodes.ts`,
     `explorer.ts` and `tests/test_console_node_parity.KNOWN_KINDS` together.
   - **Platform slice 1:** done, on branch `feat/phase1-platform-estate`. Schema v30. Estate-wide

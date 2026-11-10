@@ -66,7 +66,8 @@ def _azure_estate(*, fic_subject=SUBJECT):
     return e, {"mi-app": [A.fic("k8s", ISSUER, fic_subject)]}
 
 
-def _hub(*, cluster_objects=None, issuer=ISSUER, fic_subject=SUBJECT, fic_deny=()):
+def _hub(*, cluster_objects=None, issuer=ISSUER, fic_subject=SUBJECT, fic_deny=(),
+         issuer_status=None):
     from fastapi.testclient import TestClient
     from hub.cnapp_api import Principal
     from hub.cnapp_service import InMemoryResultStore, PlatformService
@@ -77,7 +78,8 @@ def _hub(*, cluster_objects=None, issuer=ISSUER, fic_subject=SUBJECT, fic_deny=(
     clock = iter(range(1000, 10 ** 6, 10))
     secrets = {}
     estate, fics = _azure_estate(fic_subject=fic_subject)
-    server = F.FakeApiServer(cluster_objects or _cluster_objects(), issuer=issuer)
+    server = F.FakeApiServer(cluster_objects or _cluster_objects(), issuer=issuer,
+                             issuer_status=issuer_status)
 
     def write(scope_id, value):
         secrets[scope_id] = value
@@ -177,7 +179,9 @@ def test_the_azure_only_path_in_the_same_estate_is_not_reported_as_cross_cloud()
 
 
 @pytest.mark.parametrize("over, why", [
-    ({"issuer": None}, "the cluster's issuer could not be read"),
+    # ({"issuer": None}, ...) was a case here: an issuer the scan did not read drew nothing,
+    # the false-clean review 2026-11-09 reported as R-26. It is now a conditioned path:
+    # test_an_unread_issuer_is_a_conditioned_path_and_an_incomplete_view below.
     ({"fic_subject": "system:serviceaccount:app:other"}, "the trust names another account"),
     ({"cluster_objects": None, "fic_subject": "system:serviceaccount:other:wi"},
      "the trust names another namespace"),
@@ -289,3 +293,41 @@ def test_the_view_names_no_incomplete_scope_when_both_were_read():
     _connect_azure(client)
     _scan_both(svc, client)
     assert A.SCOPE not in _paths(client)["coverage"]["incomplete_scopes"]
+
+
+# ── review 2026-11-09, R-26: an issuer the scan did not read ─────────────────
+@pytest.mark.parametrize("over, gap", [
+    ({"issuer_status": 403}, True),       # the discovery binding was removed (hardening)
+    ({"issuer": None}, False),            # the API server serves no document (404)
+], ids=["refused", "absent"])
+def test_r26_an_unread_issuer_is_a_conditioned_path_and_says_so(over, gap):
+    """The cloud states the trust for this exact subject; whether this cluster is the
+    issuer it names is what the scan could not establish. That is a CONDITIONED path, not
+    no path. A REFUSED read is also a gap, so the view is not complete; a server that
+    answered that it serves no document is not a gap in the scan."""
+    svc, client = _hub(**over)
+    _connect_cluster(client)
+    _connect_azure(client)
+    _scan_both(svc, client)
+    out = _paths(client)
+    (edge,) = out["workload_identity_edges"]
+    assert (edge["service_account"], edge["managed_identity"]) == (SA_NODE, MI_NODE)
+    assert edge["conditioned"] is True and "issuer" in edge["condition"]
+    (path,) = out["paths"]
+    assert path["nodes"] == [POD_NODE, SA_NODE, MI_NODE, SUB_ADMIN]
+    assert path["conditioned"] is True
+    assert (CLUSTER_SCOPE in out["coverage"]["incomplete_scopes"]) is gap
+    wi = [f for f in svc.scope_findings(CLUSTER_SCOPE)["findings"]
+          if f["check_id"] == "K8S-WI-01"]
+    assert wi and all("CONDITIONED" in f["message"] for f in wi)
+    if gap:
+        assert out["coverage"]["complete"] is False
+
+
+def test_r26_a_read_issuer_still_draws_an_unconditioned_edge():
+    svc, client = _hub()
+    _connect_cluster(client)
+    _connect_azure(client)
+    _scan_both(svc, client)
+    (edge,) = _paths(client)["workload_identity_edges"]
+    assert edge["conditioned"] is False and "condition" not in edge

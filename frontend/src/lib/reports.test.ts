@@ -55,6 +55,17 @@ describe('buildExecHtml', () => {
     expect(org).toContain('2 CRITICAL')              // pills reflect findings, not a null summary
     expect(org).toContain('65')
   })
+  it('R-36: an organisation with no posture says "not scored", never a dash or a 100', () => {
+    const org = buildExecHtml({ scope: 'org', isOrg: true, summary: null, orgScore: null, findings: [] })
+    expect(org).toContain('not scored')
+    expect(org).not.toMatch(/class="gauge">—/)
+    expect(org).not.toMatch(/class="gauge">100/)
+  })
+  it('R-37: a withheld grade is named as withheld, not passed off as a bare score', () => {
+    const h = buildExecHtml({ scope: '123456789012', isOrg: false,
+      summary: { posture_score: 72, posture_grade: null } as never, findings: [] })
+    expect(h).toContain('grade withheld')
+  })
   it('escapes HTML in finding text (no injection)', () => {
     const h = buildExecHtml({ scope: 'x', isOrg: false, summary: null, findings: [F('X-01', { risk: '<script>bad</script>' })] })
     expect(h).not.toContain('<script>bad')

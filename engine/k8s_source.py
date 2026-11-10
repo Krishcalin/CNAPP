@@ -321,21 +321,79 @@ def detect_distro(git_version: str, api_groups) -> str:
     return "generic"
 
 
-def oidc_issuer(transport: Transport) -> Optional[str]:
+ISSUER_PATH = "/.well-known/openid-configuration"
+#: The grant the discovery document needs: a non-resource URL, which the default
+#: ``system:service-account-issuer-discovery`` binding gives every service account.
+ISSUER_GRANT = f"get {ISSUER_PATH}"
+
+#: The three outcomes of reading the cluster's OpenID issuer.
+ISSUER_READ, ISSUER_UNREAD, ISSUER_ABSENT = "read", "unread", "absent"
+
+
+@dataclass(frozen=True)
+class Issuer:
+    """The cluster's OpenID issuer, as far as the scan established it.
+
+      * ``read``: the discovery document named it (``issuer``);
+      * ``unread``: the document was refused (``denied`` names the grant), throttled or
+        failed. The issuer exists — every cluster signs its service-account tokens with
+        one — but this scan did not learn it: a coverage gap;
+      * ``absent``: the API server answered, and serves no document (404) or one that
+        names no issuer. Not a gap in the scan, and still not an issuer.
+
+    Hardening guides remove the discovery binding, so ``unread`` is a normal outcome, and
+    neither it nor ``absent`` is "this cluster federates with nothing" (review 2026-11-09,
+    R-26)."""
+    state: str
+    issuer: Optional[str] = None
+    reason: str = ""
+    denied: Optional[str] = None
+
+    @property
+    def unread(self) -> bool:
+        return self.state == ISSUER_UNREAD
+
+
+def as_issuer(value) -> Optional[Issuer]:
+    """An ``Issuer`` from what a caller passes: an ``Issuer``, an issuer string (read), or
+    None (the caller did not read it: the state is not established either way)."""
+    if value is None or isinstance(value, Issuer):
+        return value
+    text = str(value).strip()
+    return Issuer(ISSUER_READ, text) if text else Issuer(ISSUER_ABSENT, None,
+                                                         "it names no issuer")
+
+
+def read_issuer(transport: Transport) -> Issuer:
     """The cluster's OpenID issuer, from ``/.well-known/openid-configuration`` (the
-    ``issuer`` claim). It is what a cloud's federated-credential trust names, so the
-    workload-identity join (``engine/cnapp_join``) matches a ServiceAccount to a cloud
-    identity by it. Optional enrichment: a cluster that does not serve the document, or a
-    token that may not read it (the default ``system:service-account-issuer-discovery``
-    binding grants it, but a cluster may have removed it), yields None, and the join simply
-    cannot match that cluster — never a false match, never a failed scan."""
+    ``issuer`` claim), with how the read went. The issuer is what a cloud's
+    federated-credential trust names, so the workload-identity join (``engine/cnapp_join``)
+    matches a ServiceAccount to a cloud identity by it. A read that does not name it never
+    fails the scan; the join then draws a CONDITIONED edge where the cloud names the exact
+    subject, and an ``unread`` one is a gap on the coverage ledger."""
     try:
-        body = _answer(transport("/.well-known/openid-configuration", {}),
-                       "/.well-known/openid-configuration")
-    except (ReadDenied, ReadThrottled, ReadUnavailable):
-        return None
+        body = _answer(transport(ISSUER_PATH, {}), ISSUER_PATH)
+    except ReadDenied as e:
+        status = getattr(e, "status", 403)
+        return Issuer(ISSUER_UNREAD, None, "was not authenticated (401)" if status == 401
+                      else f"was denied ({status})", denied=ISSUER_GRANT)
+    except ReadThrottled:
+        return Issuer(ISSUER_UNREAD, None, "was throttled (429)")
+    except ReadUnavailable as e:
+        if f"does not serve {ISSUER_PATH} (404)" in str(e.reason):
+            return Issuer(ISSUER_ABSENT, None, "the API server serves no OpenID discovery "
+                                               "document (404)")
+        return Issuer(ISSUER_UNREAD, None, f"failed ({e.reason})")
     issuer = str(body.get("issuer") or "").strip()
-    return issuer or None
+    if not issuer:
+        return Issuer(ISSUER_ABSENT, None, "the OpenID discovery document names no issuer")
+    return Issuer(ISSUER_READ, issuer)
+
+
+def oidc_issuer(transport: Transport) -> Optional[str]:
+    """The cluster's OpenID issuer, or None when the discovery document did not name it
+    (``read_issuer`` says why)."""
+    return read_issuer(transport).issuer
 
 
 def discover(transport: Transport) -> ClusterInfo:

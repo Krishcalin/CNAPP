@@ -36,7 +36,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from engine import aws_graph                                        # noqa: E402
-from test_live_scanner import make_scanner                          # noqa: E402
+from test_live_scanner import make_scanner, make_paginated          # noqa: E402
 
 OWN = "123456789012"
 OTHER = "999988887777"
@@ -404,7 +404,7 @@ def test_ec206_unencrypted_volume_fails():
         {"VolumeId": "vol-plain", "Encrypted": False, "State": "in-use"},
         {"VolumeId": "vol-enc", "Encrypted": True, "State": "in-use"}]}
     ec2.describe_instances.return_value = {"Reservations": []}
-    ec2.get_paginator.return_value.paginate.return_value = [{"Reservations": []}]
+    make_paginated(ec2)   # describe_volumes (EC2-06) + describe_instances read via paginator
     ec2.describe_addresses.return_value = {"Addresses": []}
     s = _scanner("EC2", "ec2", ec2)
     s._check_ec2()
@@ -417,7 +417,7 @@ def test_ec206_all_volumes_encrypted_is_silent():
     ec2.describe_volumes.return_value = {"Volumes": [
         {"VolumeId": "vol-enc", "Encrypted": True, "State": "in-use"}]}
     ec2.describe_instances.return_value = {"Reservations": []}
-    ec2.get_paginator.return_value.paginate.return_value = [{"Reservations": []}]
+    make_paginated(ec2)   # describe_volumes (EC2-06) + describe_instances read via paginator
     ec2.describe_addresses.return_value = {"Addresses": []}
     s = _scanner("EC2", "ec2", ec2)
     s._check_ec2()

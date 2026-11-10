@@ -69,6 +69,46 @@ def test_bck02_enumerate_error_warns_not_pass():
     assert "WARN" in _status(s, "BCK-02")
 
 
+# ── BCK-01 plan coverage (H5): existence is not protection ───────────────────
+def test_bck01_plan_with_no_selections_fails():
+    """A backup plan that selects no resources runs on schedule and protects
+    nothing. BCK-01 must FAIL it, not PASS on mere existence (CIS-STORAGE 1.3)."""
+    s = _backup_scanner([{"BackupVaultName": "v1", "Locked": True}])
+    bk = s._clients["backup:us-east-1"]
+    bk.list_backup_plans.return_value = {"BackupPlansList": [
+        {"BackupPlanId": "plan-empty", "BackupPlanName": "nightly"}]}
+    bk.list_backup_selections.return_value = {"BackupSelectionsList": []}
+    s._check_backup()
+    bck01 = [r for r in s.results if r.check_id == "BCK-01"]
+    assert any(r.status == "FAIL" and r.resource == "nightly" for r in bck01), \
+        "an empty backup plan must FAIL BCK-01"
+
+
+def test_bck01_plan_with_selections_passes():
+    s = _backup_scanner([{"BackupVaultName": "v1", "Locked": True}])
+    bk = s._clients["backup:us-east-1"]
+    bk.list_backup_plans.return_value = {"BackupPlansList": [
+        {"BackupPlanId": "plan-ok", "BackupPlanName": "nightly"}]}
+    bk.list_backup_selections.return_value = {"BackupSelectionsList": [
+        {"SelectionId": "s1", "SelectionName": "all-ec2"}]}
+    s._check_backup()
+    bck01 = [r for r in s.results if r.check_id == "BCK-01"]
+    assert any(r.status == "PASS" and r.resource == "nightly" for r in bck01), \
+        "a plan that selects resources must PASS BCK-01"
+
+
+def test_bck01_selection_read_denied_warns_not_pass():
+    """A denied list_backup_selections is unknown, not clean: WARN, never PASS."""
+    s = _backup_scanner([{"BackupVaultName": "v1", "Locked": True}])
+    bk = s._clients["backup:us-east-1"]
+    bk.list_backup_plans.return_value = {"BackupPlansList": [
+        {"BackupPlanId": "plan-x", "BackupPlanName": "nightly"}]}
+    bk.list_backup_selections.side_effect = RuntimeError("AccessDenied")
+    s._check_backup()
+    bck01 = [r for r in s.results if r.check_id == "BCK-01" and r.resource == "nightly"]
+    assert bck01 and all(r.status == "WARN" for r in bck01)
+
+
 def test_bck03_public_vault_policy_fails():
     pol = {"Statement": [{"Effect": "Allow", "Principal": "*", "Action": "backup:*",
                           "Resource": "*"}]}
