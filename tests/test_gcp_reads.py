@@ -150,8 +150,9 @@ class _Session:
         self.answers = list(answers)
         self.urls = []
 
-    def get(self, url, timeout=None):
+    def get(self, url, timeout=None, allow_redirects=True):
         self.urls.append(url)
+        self.allow_redirects = allow_redirects
         return self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
 
 

@@ -3195,6 +3195,11 @@ class PlatformService:
             for ev in raw:
                 try:
                     d = norm(ev)
+                except gcp_cdr.MalformedEnvelope as e:
+                    # A Pub/Sub push delivery that does not decode: refuse the batch (400) so
+                    # Pub/Sub retries or dead-letters it. A 200 with nothing normalised would
+                    # make Pub/Sub acknowledge, and lose, the finding.
+                    raise ValueError(f"undecodable {source} push delivery: {e}") from e
                 except Exception as e:                   # malformed row -> note, never crash
                     notes.append(f"skipped malformed {source} event: {e}")
                     continue
@@ -3417,8 +3422,10 @@ class PlatformService:
                     id=r["detection_id"], source=r["source"], type=r.get("type") or "",
                     title=r.get("title") or "", severity=r.get("severity") or 0.0,
                     band=r.get("band") or "Unknown", node_kind=r.get("node_kind"),
-                    node_key=r.get("node_key"),      # restored so unmapped GuardDuty/EC2/IAM
-                    resource_arn=(r["node_id"]       # detections can re-map once the graph grows
+                    # restored so unmapped GuardDuty/EC2/IAM detections, and SCC findings (whose
+                    # node_key is the resource's CAI name), re-map once the graph grows
+                    node_key=r.get("node_key"),
+                    resource_arn=(r["node_id"]
                                   if str(r.get("node_id") or "").startswith(("arn:", "//", "ow:"))
                                   else None))
                 for r in rows]

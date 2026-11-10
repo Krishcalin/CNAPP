@@ -184,7 +184,11 @@ BEYOND_CIS_FILTERS = {
                     'protoPayload.serviceData.policyDelta.bindingDeltas.member="allAuthenticatedUsers")',
     "gce-changes": 'resource.type="gce_instance" AND (protoPayload.methodName:"compute.instances.insert" '
                    'OR protoPayload.methodName:"compute.instances.delete" OR '
-                   'protoPayload.methodName:"compute.instances.setMetadata")',
+                   'protoPayload.methodName:"compute.instances.setMetadata" OR '
+                   'protoPayload.methodName:"compute.instances.setServiceAccount" OR '
+                   'protoPayload.methodName:"compute.instances.setIamPolicy" OR '
+                   'protoPayload.methodName:"compute.instances.start" OR '
+                   'protoPayload.methodName:"compute.instances.stop")',
 }
 DEFAULT_SINK_FILTER = ('NOT LOG_ID("cloudaudit.googleapis.com/activity") AND NOT '
                        'LOG_ID("externalaudit.googleapis.com/activity")')

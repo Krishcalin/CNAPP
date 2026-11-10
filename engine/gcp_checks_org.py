@@ -19,6 +19,12 @@ enforced) or, for the "automatically enforced" constraints, restricts on its own
   Google-restricted default explicitly loosened) at the nearest node that sets it is FAIL;
 * a constraint set NOWHERE visible is WARN: "not established", never PASS and never FAIL.
 
+The hierarchy is evaluated as Google evaluates it (``_walk``): a list policy MERGES into its
+parent's only with ``inheritFromParent: true``; otherwise the nearest policy REPLACES
+everything above it, so a project's deny list of one value under an organization's
+deny-all leaves every other value allowed. ``restoreDefault`` (and an effective policy with
+no rule) is Google's default for the constraint, which for the DEFAULT tier is enforced.
+
 THREE TIERS, stated in every risk text, because "Google enforces this by default" is true
 of seven constraints and false of the rest:
 
@@ -199,6 +205,39 @@ TIER: Dict[str, str] = {
     "cloudbuild.useBuildServiceAccount": DEFAULT,
     "resourcemanager.allowedExportDestinations": DEFAULT,
 }
+
+#: The constraints whose GOOGLE-MANAGED DEFAULT is the secure state: what ``restoreDefault``
+#: at a node, and an effective policy that sets no rule, both mean. This is the DEFAULT tier
+#: (asserted below); a BASELINE or RECOMMENDED constraint's own default is unenforced (the
+#: secure-by-default bundle is POLICIES set on the organization at its creation, which a
+#: ``restoreDefault`` beneath them discards). Where each default comes from, in Google's
+#: documentation (cloud.google.com/resource-manager/docs/organization-policy/org-policy-constraints,
+#: the "Google-managed default behavior that restricts operations" list, unless noted):
+#:   iam.disableCrossProjectServiceAccountUsage          enforced by default; IAM's "attach a
+#:       service account to a resource in another project" page says the same
+#:   iam.managed.disableServiceAccountApiKeyCreation     enforced by default (managed constraint)
+#:   cloudbuild.disableCreateDefaultServiceAccount       enforced by default (Cloud Build's
+#:       "changes to the default service account" page)
+#:   iam.serviceAccountKeyExposureResponse               DISABLE_KEY when unset, since June 2024
+#:       (IAM's "respond to exposed service account keys" page)
+#:   iam.allowServiceAccountCredentialLifetimeExtension  no account may extend: tokens stay at
+#:       one hour unless a policy lists the account
+#:   resourcemanager.allowedExportDestinations           no move to another organization unless
+#:       a policy lists it
+#:   cloudbuild.useBuildServiceAccount                   not enforced by default (the legacy
+#:       Cloud Build account is not the default identity), which for this INVERTED boolean
+#:       is the secure state
+DEFAULT_SECURE = frozenset({
+    "iam.disableCrossProjectServiceAccountUsage",
+    "iam.managed.disableServiceAccountApiKeyCreation",
+    "cloudbuild.disableCreateDefaultServiceAccount",
+    "iam.serviceAccountKeyExposureResponse",
+    "iam.allowServiceAccountCredentialLifetimeExtension",
+    "resourcemanager.allowedExportDestinations",
+    "cloudbuild.useBuildServiceAccount",
+})
+if DEFAULT_SECURE != {c for c, t in TIER.items() if t == DEFAULT}:
+    raise ValueError("DEFAULT_SECURE must name exactly the DEFAULT-tier constraints")
 
 #: (good values, bad values) for a ``values`` constraint.
 VALUE_RULES: Dict[str, Tuple[frozenset, frozenset]] = {
@@ -521,65 +560,110 @@ def _node_policies(rec: AssetRecord, constraint: str) -> List[dict]:
     return [p for p in rec.org_policy if str(p.get("constraint") or "") in wanted]
 
 
-def _verdict(policy: dict, kind: str, constraint: str = "") -> Optional[bool]:
-    """True when the policy enforces, False when it explicitly does not, None when the
-    policy exists but says nothing decidable (e.g. only inheritFromParent)."""
+def default_verdict(kind: str, constraint: str) -> bool:
+    """Google's own default for the constraint, judged: True where the default is the
+    secure state (the DEFAULT tier, ``DEFAULT_SECURE``; an inverted boolean and a
+    Google-restricted list are secure by construction), False otherwise."""
+    return constraint in DEFAULT_SECURE or kind in ("boolean_off", "loosen")
+
+
+#: A node's effective state for one constraint:
+#:   ("default",)                     Google's default (restoreDefault, or nothing set)
+#:   ("bool", enforced)               a boolean policy
+#:   ("all", "ALLOW" | "DENY")        a list policy allowing or denying every value
+#:   ("values", allowed, denied)      a list policy naming values; with no allowed value
+#:                                    it is a deny list (every value it does not deny is
+#:                                    allowed), otherwise an allow list less the denied
+_State = tuple
+
+
+def _policy_state(policy: Mapping) -> Tuple[str, Optional[_State]]:
+    """How one set policy acts on the hierarchy, as (role, state):
+
+    * ``base``  -- it REPLACES whatever its ancestors set (restoreDefault, a boolean, a
+      list policy with ``allValues``, or a list policy that does not inherit);
+    * ``merge`` -- a list policy with ``inheritFromParent: true``: its values are merged
+      into the parent's effective policy;
+    * ``none``  -- it says nothing (``inheritFromParent`` alone, or no policy field).
+
+    v1's rule, from Resource Manager's ListPolicy reference: "by default, a ListPolicy set
+    at a resource supersedes any Policy set anywhere up the resource hierarchy"; only
+    ``inheritFromParent: true`` merges. A deny list that does not inherit therefore
+    replaces an ancestor's deny-all with "everything but these"."""
     if "restoreDefault" in policy:
-        # v1 restoreDefault: ignore the ancestors and apply Google's default for the
-        # constraint. For a constraint whose enforcement is the control, the default is
-        # unenforced (allow all); for one whose enforcement is the defect, the default is
-        # the secure state.
-        return kind in ("boolean_off", "loosen")
+        return "base", ("default",)
     if "booleanPolicy" in policy:
-        enforced = bool((policy.get("booleanPolicy") or {}).get("enforced"))
-        return (not enforced) if kind == "boolean_off" else enforced
+        return "base", ("bool", bool((policy.get("booleanPolicy") or {}).get("enforced")))
     lp = policy.get("listPolicy")
-    if lp is not None:
-        all_values = str(lp.get("allValues") or "")
-        allowed = [str(v) for v in (lp.get("allowedValues") or ())]
-        denied = [str(v) for v in (lp.get("deniedValues") or ())]
-        if kind == "deny_all":
-            if all_values == "DENY":
-                return True
-            if all_values == "ALLOW":
-                return False
-            return None
-        if kind == "allow_list":
-            if all_values == "ALLOW":
-                return False
-            if allowed:
-                return True
-            return None
-        if kind == "list":
-            if all_values == "DENY":
-                return True
-            if all_values == "ALLOW":
-                return False
-            if allowed or denied:
-                return True
-            return None
-        if kind == "loosen":
-            if all_values == "DENY" or denied:
-                return True
-            if all_values == "ALLOW" or allowed:
-                return False
-            return None
-        if kind == "values":
-            good, bad = VALUE_RULES.get(constraint, (frozenset(), frozenset()))
-            if all_values == "ALLOW" or any(v in bad for v in allowed):
-                return False
-            if all_values == "DENY" or (allowed and all(v in good for v in allowed)) \
-                    or (denied and bad <= set(denied)):
-                return True
-            return None
+    if not isinstance(lp, Mapping):
+        return "none", None
+    all_values = str(lp.get("allValues") or "")
+    if all_values in ("ALLOW", "DENY"):
+        return "base", ("all", all_values)
+    allowed = frozenset(str(v) for v in (lp.get("allowedValues") or ()))
+    denied = frozenset(str(v) for v in (lp.get("deniedValues") or ()))
+    if lp.get("inheritFromParent"):
+        return ("merge", ("values", allowed, denied)) if (allowed or denied) else ("none", None)
+    return "base", ("values", allowed, denied)
+
+
+def _merge(parent: Optional[_State], allowed: frozenset, denied: frozenset) -> _State:
+    """The effective list state of inheriting values merged into the parent's effective
+    state (Google's hierarchy evaluation: allowed and denied values are combined, a denied
+    value always wins, and the default is never merged)."""
+    if parent is None or parent[0] == "default":
+        return ("values", allowed, denied)
+    if parent[0] == "bool":
+        return parent
+    if parent[0] == "all":
+        if parent[1] == "DENY":
+            return parent
+        return ("values", frozenset(), denied) if denied else parent
+    p_allowed, p_denied = parent[1], parent[2]
+    if not p_allowed:                       # a deny list: what it does not deny is allowed
+        return ("values", frozenset(), p_denied | denied)
+    return ("values", p_allowed | allowed, p_denied | denied)
+
+
+def _judge(state: _State, kind: str, constraint: str) -> Optional[bool]:
+    """The check's verdict on an effective state: True enforces, False explicitly does
+    not, None decides nothing."""
+    tag = state[0]
+    if tag == "default":
+        return default_verdict(kind, constraint)
+    if tag == "bool":
+        # a managed boolean twin of a list constraint is read by its own shape
+        return (not state[1]) if kind == "boolean_off" else bool(state[1])
+    if kind in ("boolean", "boolean_off"):
+        return None                         # a list shape on a boolean constraint
+    if tag == "all":
+        return state[1] == "DENY"
+    allowed, denied = state[1], state[2]
+    if not allowed and not denied:
+        return None
+    if kind == "deny_all":
+        # a deny list leaves every other value allowed; an allow list is a named exception
+        # list, which is neither "deny all" nor "allow all"
+        return None if allowed else False
+    if kind == "allow_list":
+        return bool(allowed)                # a deny list leaves every other value allowed
+    if kind == "list":
+        return True
+    if kind == "loosen":
+        return True if denied else False
+    if kind == "values":
+        good, bad = VALUE_RULES.get(constraint, (frozenset(), frozenset()))
+        if any(v in bad for v in allowed):
+            return False
+        if (allowed and all(v in good for v in allowed)) or (denied and bad <= denied):
+            return True
+        return None
     return None
 
 
-def _policies_verdict(policies: List[dict], kind: str, constraint: str) -> Optional[bool]:
-    """One node's verdict over every policy set there for the constraint and its twins:
-    enforced under any name is enforced; otherwise an explicit loosening under any name
-    is the verdict; otherwise the node decides nothing."""
-    verdicts = [_verdict(p, kind, constraint) for p in policies]
+def _combine(verdicts: List[Optional[bool]]) -> Optional[bool]:
+    """Several policies at one node (a constraint and its managed twins): enforced under
+    any name is enforced; otherwise an explicit loosening under any name is the verdict."""
     if any(v is True for v in verdicts):
         return True
     if any(v is False for v in verdicts):
@@ -587,12 +671,38 @@ def _policies_verdict(policies: List[dict], kind: str, constraint: str) -> Optio
     return None
 
 
-def verdict_from_set_policies(project: str, inv, snap: Snapshot, cid: str
-                ) -> Optional[Tuple[bool, str]]:
-    """The verdict the policies SET decide for ``project`` on check ``cid``: (True, node)
-    when the nearest node that says anything enforces, (False, node) when it explicitly
-    does not, None when no visible node decides (the "not established" case, which the
-    effective-policy read of ``engine/gcp_reads`` exists to settle)."""
+def _verdict(policy: dict, kind: str, constraint: str = "") -> Optional[bool]:
+    """One policy judged on its own (its ancestors ignored): True when it enforces, False
+    when it explicitly does not, None when it says nothing decidable."""
+    _role, state = _policy_state(policy)
+    if state is None:
+        return None
+    return _judge(state, kind, constraint)
+
+
+def _policies_verdict(policies: List[dict], kind: str, constraint: str) -> Optional[bool]:
+    """One node's verdict over every policy set there for the constraint and its twins,
+    each judged on its own."""
+    return _combine([_verdict(p, kind, constraint) for p in policies])
+
+
+#: The parents an inheriting policy could merge into when no visible node above it sets
+#: anything: nothing (or the default), allow all, deny all, an allow list, a deny list.
+#: A verdict is drawn from inheriting policies alone only when it is the same over all.
+_PARENTS: Tuple[Optional[_State], ...] = (
+    None, ("all", "ALLOW"), ("all", "DENY"),
+    ("values", frozenset({"\x00parent-allowed"}), frozenset()),
+    ("values", frozenset(), frozenset({"\x00parent-denied"})),
+)
+
+
+def _walk(project: str, inv, snap: Snapshot, cid: str) -> Tuple[Optional[bool], Optional[str]]:
+    """The policies SET on the project's chain, evaluated the way Google evaluates the
+    hierarchy: from the project up, inheriting list policies merge, and the nearest policy
+    that does not inherit REPLACES everything above it, so the walk stops there whatever
+    it says. Returns (verdict, node): (True|False, node) when that decides it, (None, node)
+    when the deciding node's policy is set but does not decide this check, (None, None)
+    when no visible node sets the constraint."""
     constraint, kind, _what = CONSTRAINTS[cid]
     # One node may be reported as several records (CAI lists one asset per node, a
     # replayed snapshot may not), so a node's policies are pooled before judging.
@@ -601,15 +711,41 @@ def verdict_from_set_policies(project: str, inv, snap: Snapshot, cid: str
     for anc in snap.ancestors.get(project, []):
         nodes.append((anc, [r for r in inv.get("_hierarchy", [])
                             if r.id.endswith("/" + anc) and not r.project]))
+    merged_allowed, merged_denied = frozenset(), frozenset()
+    merging_at: Optional[str] = None
     for where, recs in nodes:
         policies = [p for r in recs for p in _node_policies(r, constraint)]
-        if not policies:
-            continue
-        v = _policies_verdict(policies, kind, constraint)
-        if v is not None:
-            return v, where
-        # undecidable at this node: keep walking up
-    return None
+        bases: List[_State] = []
+        for p in policies:
+            role, state = _policy_state(p)
+            if role == "base":
+                bases.append(state)
+            elif role == "merge":
+                merged_allowed |= state[1]
+                merged_denied |= state[2]
+                merging_at = merging_at or where
+        if not bases:
+            continue                        # nothing here replaces: keep walking up
+        if merged_allowed or merged_denied:
+            bases = [_merge(b, merged_allowed, merged_denied) for b in bases]
+        return _combine([_judge(b, kind, constraint) for b in bases]), where
+    if merged_allowed or merged_denied:
+        # Inheriting policies with nothing visible above them: their effect depends on what
+        # an ancestor outside this scan sets, unless every possible parent agrees.
+        outcomes = {_judge(_merge(p, merged_allowed, merged_denied), kind, constraint)
+                    for p in _PARENTS}
+        return (outcomes.pop() if len(outcomes) == 1 else None), merging_at
+    return None, None
+
+
+def verdict_from_set_policies(project: str, inv, snap: Snapshot, cid: str
+                ) -> Optional[Tuple[bool, str]]:
+    """The verdict the policies SET decide for ``project`` on check ``cid``: (True, node)
+    when the policy in force enforces, (False, node) when it explicitly does not, None when
+    no visible node decides (the "not established" case, which the effective-policy read of
+    ``engine/gcp_reads`` exists to settle)."""
+    v, where = _walk(project, inv, snap, cid)
+    return None if v is None else (v, where)
 
 
 def _how(kind: str) -> str:
@@ -632,8 +768,9 @@ def effective_verdict(policy: Mapping, kind: str, constraint: str = "") -> Optio
     """A v2 effective policy (``getEffectivePolicy``) -> the check's verdict, through this
     module's own v1 rules: each unconditioned rule becomes a v1 policy and
     ``_policies_verdict`` judges them. A policy whose spec sets no rule is the constraint's
-    default: not enforced for a boolean, allow all for a list. A rule under a condition
-    decides nothing."""
+    default, judged by ``default_verdict``: enforced for a constraint whose Google-managed
+    default restricts (``DEFAULT_SECURE``), not enforced / allow all otherwise. A rule
+    under a condition decides nothing."""
     spec = policy.get("spec") if isinstance(policy.get("spec"), Mapping) else {}
     rules = [r for r in (spec.get("rules") or []) if isinstance(r, Mapping)]
     v1: List[dict] = []
@@ -656,8 +793,7 @@ def effective_verdict(policy: Mapping, kind: str, constraint: str = "") -> Optio
         if lp:
             v1.append({"listPolicy": lp})
     if not rules:
-        v1.append({"booleanPolicy": {"enforced": False}} if kind in ("boolean", "boolean_off")
-                  else {"listPolicy": {"allValues": "ALLOW"}})
+        v1.append({"restoreDefault": {}})
     if not v1:
         return None
     return _policies_verdict(v1, kind, constraint)
@@ -672,14 +808,20 @@ def _constraint_check(cid: str):
 
     def check(project: str, inv, snap: Snapshot) -> List[Tuple[str, str, str]]:
         resource = f"//cloudresourcemanager.googleapis.com/projects/{project}"
-        decided = verdict_from_set_policies(project, inv, snap, cid)
-        if decided is not None:
-            v, where = decided
+        v, where = _walk(project, inv, snap, cid)
+        if v is not None:
             if v:
                 return [("PASS", resource, f"{constraint} enforced at {where} | project {project}")]
             return [("FAIL", resource, f"{constraint} {_how(kind)} at {where} | project {project}")]
-        # Nothing set anywhere this scan can see. The effective policy, where it was read
-        # (engine/gcp_reads, orgpolicy.policy.get), is Google's own answer and settles it.
+        # Nothing visible decides it: set nowhere this scan can see, or set (at ``where``) in
+        # a form this check cannot judge, such as an allow list on a deny-all constraint or
+        # an inheriting list whose parent is out of sight. The effective policy, where it was
+        # read (engine/gcp_reads, orgpolicy.policy.get), is Google's own answer and settles it.
+        if where is not None:
+            unseen = (f"is set at {where} in a form that does not decide whether it is "
+                      f"enforced")
+        else:
+            unseen = "is set nowhere this scan can see"
         row = effective_row(snap, project, constraint)
         if row is not None:
             if "item" in row:
@@ -690,12 +832,15 @@ def _constraint_check(cid: str):
                 if v is False:
                     return [("FAIL", resource, f"{constraint} {_how(kind)} by the effective policy "
                                                f"(getEffectivePolicy) | project {project}")]
-                return [("WARN", resource, f"{constraint} is set nowhere this scan can see, and the "
-                                           f"effective policy decides it only under a condition "
-                                           f"| project {project}")]
-            return [("WARN", resource, f"{constraint} is set nowhere this scan can see, and the "
-                                       f"effective policy could not be read: {row.get('gap')} "
-                                       f"| project {project}")]
+                return [("WARN", resource, f"{constraint} {unseen}, and the effective policy "
+                                           f"decides it only under a condition or in a form this "
+                                           f"check cannot judge | project {project}")]
+            return [("WARN", resource, f"{constraint} {unseen}, and the effective policy could "
+                                       f"not be read: {row.get('gap')} | project {project}")]
+        if where is not None:
+            return [("WARN", resource,
+                     f"{constraint} {unseen}; the effective policy is not established "
+                     f"| project {project}")]
         if t == DEFAULT:
             why = ("Google's managed default restricts it unless an ancestor overrides it, and "
                    "no policy under this name is visible to this scan; the effective policy is "

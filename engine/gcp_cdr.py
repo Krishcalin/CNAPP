@@ -25,6 +25,9 @@ hub's detection store, the incident routes and the console read them unchanged.
 """
 from __future__ import annotations
 
+import base64
+import binascii
+import json
 from collections import defaultdict
 from typing import Dict, List, Mapping, Optional, Tuple
 
@@ -40,11 +43,44 @@ _SEVERITY = {"CRITICAL": (9.0, "Critical"), "HIGH": (7.5, "High"), "MEDIUM": (5.
 #: The envelope keys of a Pub/Sub NotificationMessage (Security Command Center's
 #: continuous export): the finding, and the resource it is about.
 ENVELOPE_KEYS = ("finding", "resource")
+#: The keys of a Pub/Sub PUSH delivery, the body Pub/Sub posts to an HTTP endpoint:
+#: ``{"message": {"data": <base64 NotificationMessage>, "attributes", "messageId", ...},
+#: "subscription": ...}``. Pub/Sub's, not Security Command Center's.
+PUSH_KEYS = ("message", "data", "subscription")
+
+
+class MalformedEnvelope(ValueError):
+    """A Pub/Sub push delivery whose message does not decode to a Security Command Center
+    notification. Raised, never swallowed: acknowledging it would lose the finding."""
+
+
+def _unwrap_push(event: Mapping) -> Mapping:
+    """The NotificationMessage inside a Pub/Sub push delivery; the event itself when it is
+    not one. A push delivery whose data is absent, not base64, not JSON, or not a finding
+    raises MalformedEnvelope, because answering 200 with nothing normalised would make
+    Pub/Sub acknowledge, and drop, the finding."""
+    message = event.get("message")
+    if not isinstance(message, Mapping) or "finding" in event or "name" in event:
+        return event
+    data = message.get("data")
+    if not isinstance(data, str) or not data:
+        raise MalformedEnvelope("a Pub/Sub push message without base64 data")
+    try:
+        inner = json.loads(base64.b64decode(data, validate=True).decode("utf-8"))
+    except (binascii.Error, ValueError) as e:
+        raise MalformedEnvelope(f"a Pub/Sub push message whose data is not base64 JSON: {e}")
+    if not isinstance(inner, Mapping) or not (
+            isinstance(inner.get("finding"), Mapping) or inner.get("name")):
+        raise MalformedEnvelope("a Pub/Sub push message that carries no Security Command "
+                                "Center finding")
+    return inner
 
 
 def normalize_scc(event: Mapping) -> Optional[Detection]:
-    """A Security Command Center finding (or its Pub/Sub envelope) -> a Detection; None for
-    an inactive or muted finding, or one with no name."""
+    """A Security Command Center finding (or its Pub/Sub envelope, or a Pub/Sub push
+    delivery of that envelope) -> a Detection; None for an inactive or muted finding, or
+    one with no name. A push delivery that does not decode raises MalformedEnvelope."""
+    event = _unwrap_push(event)
     f = event.get("finding") if isinstance(event.get("finding"), Mapping) else event
     res = event.get("resource") if isinstance(event.get("resource"), Mapping) else {}
     name = str(f.get("name") or "")
@@ -59,9 +95,13 @@ def normalize_scc(event: Mapping) -> Optional[Detection]:
     severity, band = _SEVERITY.get(str(f.get("severity") or "").upper(), (0.0, "Unknown"))
     resource = str(f.get("resourceName") or res.get("name") or "")
     mitre = f.get("mitreAttack") if isinstance(f.get("mitreAttack"), Mapping) else {}
+    # The CAI name is also the detection's node KEY: the hub stores it with the verdict
+    # (cdr_detections.node_key) whether or not it resolved, so a finding posted before the
+    # scan that draws its resource re-resolves on the next refresh instead of staying
+    # unmapped for good.
     return Detection(
         id=f"scc:{name}", source=SOURCE, type=category, title=category or finding_class,
-        severity=severity, band=band, node_kind=None, node_key=None,
+        severity=severity, band=band, node_kind=None, node_key=resource or None,
         resource_arn=resource or None,
         first_seen=str(f.get("eventTime") or f.get("createTime") or "") or None,
         evidence={
@@ -79,8 +119,9 @@ def normalize_scc(event: Mapping) -> Optional[Detection]:
 def resolve_node(graph: SecurityGraph, det: Detection) -> Tuple[str, str, str]:
     """The graph node a detection is about: its CAI name verbatim, a service account
     resource's identity node, else a flagged ``cdr:unmapped`` node. Returns
-    (node_id, node_kind, mapping_status)."""
-    rid = str(det.resource_arn or "")
+    (node_id, node_kind, mapping_status). A stored detection being re-evaluated carries the
+    CAI name as its ``node_key`` (its ``node_id`` may be an unmapped or identity node)."""
+    rid = str(det.resource_arn or det.node_key or "")
     if rid:
         nd = graph.node(rid)
         if nd:

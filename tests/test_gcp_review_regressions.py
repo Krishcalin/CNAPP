@@ -138,13 +138,23 @@ def test_restore_default_at_the_project_beats_the_organizations_enforcement():
 
 # ── logging: the CIS reference filter, exact alert matching, the sink's destination ──
 def test_the_cis_reference_filter_for_project_ownership_changes_is_accepted():
+    # CIS GCP 5.0.0 §2.4's reference filter, in full (the ADD clause included)
     cis = ('(protoPayload.serviceName="cloudresourcemanager.googleapis.com") AND '
            '(ProjectOwnership OR projectOwnerInvitee) OR '
            '(protoPayload.serviceData.policyDelta.bindingDeltas.action="REMOVE" AND '
+           'protoPayload.serviceData.policyDelta.bindingDeltas.role="roles/owner") OR '
+           '(protoPayload.serviceData.policyDelta.bindingDeltas.action="ADD" AND '
            'protoPayload.serviceData.policyDelta.bindingDeltas.role="roles/owner")')
     rows = _project_rows("GCP-LOG-04", {"log_metrics": [F.log_metric("ownership", cis)],
                                         "alert_policies": [F.alert_policy("a", "ownership")]})
     assert rows[0][1] == "PASS"
+    # Without the ADD clause, a grant of roles/owner matches only if the entry's text carries
+    # "ProjectOwnership" or "projectOwnerInvitee", which this scan cannot see: not
+    # established (it was a PASS while coverage was "some term present", R-43).
+    truncated = cis.rsplit(" OR (", 1)[0]
+    rows = _project_rows("GCP-LOG-04", {"log_metrics": [F.log_metric("ownership", truncated)],
+                                        "alert_policies": [F.alert_policy("a", "ownership")]})
+    assert rows[0][1] == "WARN" and "a grant of roles/owner" in rows[0][2]
 
 
 def test_an_alert_on_a_metric_whose_name_merely_extends_ours_does_not_count():
