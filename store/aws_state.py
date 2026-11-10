@@ -152,8 +152,14 @@ def is_section_abort(r) -> bool:
 
 
 def is_not_evaluated(r) -> bool:
-    """A row that says a check was NOT evaluated, rather than what it found."""
-    return NOT_EVALUATED_MARK in _field(r, "message") or is_section_abort(r)
+    """A row that says a check was NOT evaluated, rather than what it found.
+
+    Matched in any letter case: several engine markers read "NOT evaluated" or "not
+    evaluated", and an exact-case match let those rows count as coverage, so a failed
+    read resolved the check's open findings after all (the R-04 defect, at the sites
+    the first fix could not see)."""
+    return (NOT_EVALUATED_MARK.lower() in _field(r, "message").lower()
+            or is_section_abort(r))
 
 
 def coverage_exclusions(results: Sequence, not_evaluated: Optional[Iterable] = None) -> set:
@@ -183,7 +189,7 @@ def coverage_exclusions(results: Sequence, not_evaluated: Optional[Iterable] = N
         if is_section_abort(r):
             aborted.add(_field(r, "section"))
             excl.add(cid)
-        elif NOT_EVALUATED_MARK in _field(r, "message"):
+        elif is_not_evaluated(r):
             excl.add(cid)
     if aborted:
         excl |= {_field(r, "check_id") for r in results

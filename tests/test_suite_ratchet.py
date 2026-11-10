@@ -473,6 +473,7 @@ FLOORS = {
     "test_unproven_checks_tranche7.py": 11,
     "test_unproven_checks_tranche8.py": 85,
     "test_unreached_modules.py": 7,
+    "test_unread_rows_are_marked.py": 4,
     "test_unused.py": 21,
     "test_user_admin.py": 22,
     "test_validate_live_gcp.py": 10,
