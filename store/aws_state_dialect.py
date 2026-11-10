@@ -538,6 +538,9 @@ POSTGRES_DDL: List[str] = [
        cluster TEXT NOT NULL, namespace TEXT, kind TEXT, name TEXT, decision TEXT NOT NULL,
        policy_mode TEXT, reasons_json TEXT NOT NULL DEFAULT '[]', decided_epoch BIGINT NOT NULL)""",
     "CREATE INDEX IF NOT EXISTS ix_admission_recent ON admission_decisions(cluster, decided_epoch)",
+    # v32 (review R-29): the ledger is keyed by (workspace_id, cluster). Twin of the sqlite DDL.
+    """CREATE INDEX IF NOT EXISTS ix_admission_ws_cluster
+       ON admission_decisions(workspace_id, cluster, decided_epoch)""",
     # v23: deep-content DSPM classifications (opt-in). BIGINT epoch twins.
     """CREATE TABLE IF NOT EXISTS dspm_content(
        account TEXT NOT NULL, resource TEXT NOT NULL, workspace_id TEXT, node_id TEXT,

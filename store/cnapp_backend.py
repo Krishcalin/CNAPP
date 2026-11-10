@@ -449,6 +449,16 @@ def _seed_default_workspace(be: Backend) -> None:
         raise
     except Exception:
         pass
+    try:
+        # v32 (review R-29): the admission ledger is keyed by (workspace_id, cluster); a
+        # legacy row with no workspace is the default workspace's, never a row that belongs
+        # to no tenant. Its own statement, so it can never roll back the seeding above.
+        be.execute("UPDATE admission_decisions SET workspace_id='ws-default' "
+                   "WHERE workspace_id IS NULL")
+    except (KeyboardInterrupt, SystemExit):
+        raise
+    except Exception:
+        pass
 
 
 def backend_for(url: str, *, check_same_thread: bool = True) -> Backend:

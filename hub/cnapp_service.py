@@ -1976,35 +1976,70 @@ class PlatformService:
             return any(_glob(g, str(r)) for r in (entry.get("affected") or []) for g in globs)
         return bool(accts)                       # account-only project (globs omitted)
 
-    @staticmethod
-    def _project_rollup(proj: dict, matched: List[dict]) -> dict:
+    def _project_rollup(self, proj: dict, matched: List[dict], *,
+                        workspace_id: Optional[str] = None) -> dict:
         sev = {"CRITICAL": 0, "HIGH": 0, "MEDIUM": 0, "LOW": 0}
         for e in matched:
             s = e.get("severity", "")
             if s in sev:
                 sev[s] += 1
         return {"id": proj.get("id"), "name": proj.get("name", proj.get("id")),
-                "tier": proj.get("tier", ""), "match": proj.get("match") or {},
+                "tier": proj.get("tier", ""),
+                "match": self._project_match_view(proj, workspace_id),
                 "severity_counts": sev, "finding_count": len(matched)}
 
+    @staticmethod
+    def _project_ws(proj: dict) -> str:
+        """The workspace a configured project belongs to. Projects are operator config
+        (CNAPP_PROJECTS), so the binding is a field of the entry; one without it is a
+        legacy, pre-tenancy project and belongs to ws-default, as an unbound account does."""
+        return str(proj.get("workspace_id") or DEFAULT_WORKSPACE)
+
+    def _projects_in_scope(self, workspace_id: Optional[str]) -> List[dict]:
+        """The configured projects a caller scoped to ``workspace_id`` may see (review
+        R-27). Single-tenant (no WorkspaceStore) and the superadmin's all-workspaces view
+        see every project; a tenant sees only its own workspace's."""
+        ws = self._scoped_ws(workspace_id)
+        if ws is None:
+            return list(self.projects)
+        return [p for p in self.projects if self._project_ws(p) == ws]
+
+    def _project_match_view(self, proj: dict, workspace_id: Optional[str]) -> dict:
+        """The project's ``match`` as the caller may see it. A project bound to one
+        workspace can still NAME another tenant's account (an operator typo, or a legacy
+        project defaulted to ws-default): that literal id is dropped from a tenant's view
+        rather than disclosed. Matching is unaffected (the findings are already scoped)."""
+        m = dict(proj.get("match") or {})
+        ws = self._scoped_ws(workspace_id)
+        if ws is not None and m.get("accounts"):
+            m["accounts"] = [a for a in m["accounts"]
+                             if self.account_in_scope(str(a), workspace_id=ws)]
+        return m
+
     def list_projects(self, *, workspace_id: Optional[str] = None) -> List[dict]:
-        """All configured projects with a per-project severity roll-up over the CURRENT
-        finding catalog (scoped to a tenant). Empty when no projects are configured."""
-        if not self.projects:
+        """The caller's workspace's configured projects with a per-project severity roll-up
+        over the CURRENT finding catalog (scoped to the same tenant). Empty when none are
+        configured for it."""
+        projects = self._projects_in_scope(workspace_id)
+        if not projects:
             return []
         findings = self.org_findings(workspace_id=workspace_id, include_controls=False)
-        return [self._project_rollup(p, [f for f in findings if self._finding_in_project(f, p)])
-                for p in self.projects]
+        return [self._project_rollup(p, [f for f in findings if self._finding_in_project(f, p)],
+                                     workspace_id=workspace_id)
+                for p in projects]
 
     def project_summary(self, project_id: str, *, workspace_id: Optional[str] = None) -> Optional[dict]:
         """One project's roll-up PLUS its matched findings (for the project detail view).
-        None when the project id is unknown (→404)."""
-        proj = next((p for p in self.projects if p.get("id") == project_id), None)
+        None when the project id is unknown OR belongs to another workspace (→404, the same
+        answer, so a tenant cannot learn another's project exists)."""
+        proj = next((p for p in self._projects_in_scope(workspace_id)
+                     if p.get("id") == project_id), None)
         if proj is None:
             return None
         matched = [f for f in self.org_findings(workspace_id=workspace_id, include_controls=False)
                    if self._finding_in_project(f, proj)]
-        return {**self._project_rollup(proj, matched), "findings": matched}
+        return {**self._project_rollup(proj, matched, workspace_id=workspace_id),
+                "findings": matched}
 
     # ── Controls (saved-WQL-query-as-Control; read-only, display-only) ──────────
     def _controls_for_account(self, account_id: str) -> List[dict]:
@@ -2814,11 +2849,39 @@ class PlatformService:
             self._registry_blob_get = aws_layer_fetch.registry_blob_get
         return self._registry_blob_get
 
-    def list_registry_connectors(self) -> List[dict]:
-        """The declared non-AWS registries (SECRET-MASKED), each annotated with its last-scan
-        summary from the in-memory cache. Read-only + config-driven — no network, no scan."""
+    @staticmethod
+    def _registry_ws(rc) -> str:
+        """The workspace a registry connector belongs to; an unbound (legacy) entry counts as
+        ws-default — the same rule ``connector_in_scope`` applies to delivery connectors."""
+        return rc.workspace_id or DEFAULT_WORKSPACE
+
+    def _registry_connectors_in_scope(self, workspace_id: Optional[str]) -> List:
+        """The registry connectors a caller scoped to ``workspace_id`` may see (review R-28).
+        Single-tenant (no WorkspaceStore) and the superadmin's all-workspaces view see all."""
+        ws = self._scoped_ws(workspace_id)
+        return [rc for rc in self.registry_connectors
+                if ws is None or self._registry_ws(rc) == ws]
+
+    def registry_connector_in_scope(self, connector_id: str, *,
+                                    workspace_id: Optional[str] = None,
+                                    is_superadmin: bool = False) -> bool:
+        """Tenant-isolation gate for a registry connector (the registry twin of
+        ``connector_in_scope``). An id no configuration declares is False for EVERY caller,
+        so the API answers an unknown and another tenant's connector with the same 404 and a
+        tenant cannot probe which registry ids exist."""
+        rc = self._get_registry_connector(connector_id)
+        if rc is None:
+            return False
+        if is_superadmin or workspace_id is None or self.workspaces is None:
+            return True
+        return self._registry_ws(rc) == workspace_id
+
+    def list_registry_connectors(self, *, workspace_id: Optional[str] = None) -> List[dict]:
+        """The caller's workspace's declared non-AWS registries (SECRET-MASKED), each annotated
+        with its last-scan summary from the in-memory cache. Read-only + config-driven — no
+        network, no scan."""
         out = []
-        for rc in self.registry_connectors:
+        for rc in self._registry_connectors_in_scope(workspace_id):
             row = aws_registry_connectors.mask_connector(rc)
             cached = self._registry_scan_cache.get(rc.connector_id)
             row["last_scan"] = (
@@ -2856,10 +2919,13 @@ class PlatformService:
         self._registry_scan_cache[connector_id] = entry
         return entry
 
-    def list_registry_connector_images(self, connector_id: Optional[str] = None) -> List[dict]:
-        """The cached image rows from the last connector scan(s). Read-only — returns [] until a
-        scan has been triggered (never blocks on a live pull)."""
-        cids = [connector_id] if connector_id else [rc.connector_id for rc in self.registry_connectors]
+    def list_registry_connector_images(self, connector_id: Optional[str] = None, *,
+                                       workspace_id: Optional[str] = None) -> List[dict]:
+        """The cached image rows from the last connector scan(s) of the caller's workspace's
+        registries. Read-only — returns [] until a scan has been triggered (never blocks on a
+        live pull), and [] for a connector id that is unknown or another tenant's."""
+        mine = [rc.connector_id for rc in self._registry_connectors_in_scope(workspace_id)]
+        cids = [c for c in mine if c == connector_id] if connector_id else mine
         out: List[dict] = []
         for cid in cids:
             cached = self._registry_scan_cache.get(cid)
@@ -3817,7 +3883,14 @@ class PlatformService:
                          workspace_id: Optional[str] = None, policy: Optional[dict] = None) -> dict:
         """Decide a K8s AdmissionReview (SKU-gated) and audit a DENY/WARN to the ledger.
         Returns the AdmissionReview RESPONSE the webhook returns to the API server. Pure
-        decision (engine) + a durable record; no cluster call."""
+        decision (engine) + a durable record; no cluster call.
+
+        ``cluster`` is the label the in-cluster webhook was deployed with (its ``cluster_id``),
+        not a registered object: the webhook is independent of the read-only connector, and an
+        EKS cluster is no scope at all. So the ledger is NAMESPACED by workspace (review R-29):
+        a decision is keyed by (workspace_id, cluster), the workspace is the one the caller was
+        authorised in, and a tenant that names another tenant's cluster writes into its own
+        namespace only. No workspace, no record: the entitlement check refuses first."""
         self._ensure_admission_webhook(workspace_id)
         pol = aws_admission.normalize_policy(policy) if policy is not None else self.admission_policy
         resp = aws_admission.admission_response(review, pol)
@@ -3834,17 +3907,24 @@ class PlatformService:
     def admission_decisions(self, *, cluster: Optional[str] = None,
                             workspace_id: Optional[str] = None) -> dict:
         """Recent DENY/WARN admission decisions + a roll-up, for the console (auditor).
-        Scoped to the caller's workspace so one tenant never reads another's clusters."""
-        rows = (self.state.list_admission_decisions(cluster=cluster,
-                                                    workspace_id=self._scoped_ws(workspace_id))
+        Scoped to the caller's workspace so one tenant never reads another's clusters.
+
+        A cluster is (workspace_id, cluster): two tenants may both run a "prod". Within one
+        workspace the roll-up lists bare names; a view spanning workspaces (the superadmin's,
+        with no workspace selected) lists ``<workspace_id>/<cluster>``, so two tenants'
+        same-named clusters stay two entries rather than merging into one."""
+        ws = self._scoped_ws(workspace_id)
+        rows = (self.state.list_admission_decisions(cluster=cluster, workspace_id=ws)
                 if self.state is not None else [])
         summ = {"deny": 0, "warn": 0}
         for r in rows:
             if r["decision"] in summ:
                 summ[r["decision"]] += 1
+        spans = ws is None and len({r.get("workspace_id") for r in rows}) > 1
+        clusters = sorted({(f"{r.get('workspace_id')}/{r['cluster']}" if spans else r["cluster"])
+                           for r in rows if r.get("cluster")})
         return {"decisions": rows, "summary": {"total": len(rows), **summ},
-                "policy": self.admission_policy,
-                "clusters": sorted({r["cluster"] for r in rows if r.get("cluster")})}
+                "policy": self.admission_policy, "clusters": clusters}
 
     def _edr_coverage_findings(self, account_id: str) -> List[dict]:
         """A synthetic WARN finding (EDR-01) for the expected-runtime workloads with no sensor

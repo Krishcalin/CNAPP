@@ -35,8 +35,12 @@ from collections import namedtuple
 from datetime import datetime, timezone
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
-SCHEMA_VERSION = 31  # v31: sign-in throttle (review R-03)
+SCHEMA_VERSION = 32  # v32: admission ledger keyed by (workspace_id, cluster) (review R-29)
 KEY_VERSION = 1
+
+#: The workspace every pre-tenancy row belongs to (hub/cnapp_service.DEFAULT_WORKSPACE; the
+#: store imports nothing from the hub, so the literal is repeated here and in cnapp_backend).
+DEFAULT_WORKSPACE_ID = "ws-default"
 
 # Caller-injected scan timestamp (one per run). epoch = arithmetic column,
 # iso = display column.
@@ -816,6 +820,12 @@ CREATE TABLE IF NOT EXISTS admission_decisions(
   namespace TEXT, kind TEXT, name TEXT, decision TEXT NOT NULL, policy_mode TEXT,
   reasons_json TEXT NOT NULL DEFAULT '[]', decided_epoch INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS ix_admission_recent ON admission_decisions(cluster, decided_epoch);
+-- v32 (review R-29): a cluster id is a label the webhook was deployed with, unique only
+-- within a workspace, so the ledger is keyed by (workspace_id, cluster). Every read a tenant
+-- makes filters on both. Legacy NULL-workspace rows are backfilled to ws-default in
+-- cnapp_backend._seed_default_workspace, and record_admission_decision never writes one.
+CREATE INDEX IF NOT EXISTS ix_admission_ws_cluster
+  ON admission_decisions(workspace_id, cluster, decided_epoch);
 
 -- v23: deep-content DSPM classifications (opt-in). One row per sampled datastore. The
 -- scoped sampler reads object bytes, classifies them LOCALLY (engine.aws_dspm_content),
@@ -1894,11 +1904,17 @@ class StateStore:
 
     # ── K8s admission decision ledger (opt-in webhook, v22) ──────────────────────
     def record_admission_decision(self, row: Dict, epoch: int) -> None:
-        """Append one DENY/WARN admission decision. Append-only (id auto-assigned)."""
+        """Append one DENY/WARN admission decision. Append-only (id auto-assigned).
+
+        The ledger is namespaced by workspace: a decision is keyed by (workspace_id,
+        cluster), because a cluster id is a label its webhook was deployed with and two
+        tenants may use the same one (review R-29). A row is never stored without a
+        namespace; one written without a workspace is the pre-tenancy default
+        workspace's, which is also where v32 puts every legacy NULL row."""
         self._be.execute(
             "INSERT INTO admission_decisions(workspace_id, cluster, namespace, kind, name, "
             "decision, policy_mode, reasons_json, decided_epoch) VALUES(?,?,?,?,?,?,?,?,?)",
-            (row.get("workspace_id"), row.get("cluster"), row.get("namespace"),
+            (row.get("workspace_id") or DEFAULT_WORKSPACE_ID, row.get("cluster"), row.get("namespace"),
              row.get("kind"), row.get("name"), row.get("decision"), row.get("policy_mode"),
              json.dumps(row.get("reasons") or []), int(epoch)))
 

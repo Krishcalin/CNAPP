@@ -780,8 +780,9 @@ screen (deployed vs registry-only, scan-source chips, a "not reachable" label).
 **Non-AWS registry connectors (GHCR / Docker Hub / Harbor / ACR).** The same agentless pull +
 own-SBOM→OSV pipeline extends to a customer's non-AWS OCI registries. An operator declares a
 connector in `CNAPP_REGISTRIES` (`[{connector_id,type,host?,auth?,username?,secret_ref?,images?,
-repositories?}]`, JSON or file path; disabled-by-default; a credential is a `secretsmanager://` /
-`ssm://` **reference**, never plaintext) and `aws_registry_oci.py` speaks the standard Docker
+repositories?,workspace_id?}]`, JSON or file path; disabled-by-default; a credential is a
+`secretsmanager://` / `ssm://` **reference**, never plaintext; a connector belongs to one
+workspace, `ws-default` when unset, and only that workspace lists or scans it) and `aws_registry_oci.py` speaks the standard Docker
 Registry v2 **Bearer-realm token dance** — one adapter covers GHCR, Docker Hub, Harbor, and ACR
 (including ACR's service-principal, which authenticates as plain Basic), so there is no
 per-registry auth code; GCR / Artifact Registry is deferred (its OAuth needs RS256 signing, absent
