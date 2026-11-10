@@ -1399,6 +1399,23 @@ def _asdict_text(data) -> str:
     return data.decode("utf-8", "replace") if isinstance(data, (bytes, bytearray)) else (data or "")
 
 
+def _json_manifest(data, what: str):
+    """Decode a JSON manifest or raise a ValueError naming it.
+
+    These parsers used to turn ANY decode failure into an empty inventory, so a
+    truncated, corrupt or too-deeply-nested lockfile read as a project with no
+    dependencies: the false clean this module refuses elsewhere. The ValueError reaches
+    ``collect_app_packages``, which records it against the file."""
+    try:
+        return json.loads(_asdict_text(data))
+    except RecursionError:
+        raise ValueError(f"{what} nests deeper than the JSON decoder reads; none of its "
+                         f"packages were inventoried") from None
+    except (ValueError, TypeError, UnicodeDecodeError) as e:
+        raise ValueError(f"{what} is not valid JSON ({type(e).__name__}); none of its "
+                         f"packages were inventoried") from None
+
+
 def parse_package_lock(data) -> List[Package]:
     """npm package-lock.json / npm-shrinkwrap.json (lockfileVersion 1 vs 2/3).
 
@@ -1414,13 +1431,7 @@ def parse_package_lock(data) -> List[Package]:
     into an empty list, so the file read as a project with no dependencies. Text that
     is not JSON at all still yields nothing, as before."""
     out: List[Package] = []
-    try:
-        d = json.loads(_asdict_text(data))
-    except RecursionError:
-        raise ValueError("the lockfile nests deeper than the JSON decoder reads; none of "
-                         "its packages were inventoried") from None
-    except Exception:
-        return out
+    d = _json_manifest(data, "package-lock.json")
     seen = set()
 
     def add(name, ver):
@@ -1495,10 +1506,10 @@ def parse_yarn_lock(data) -> List[Package]:
 def parse_pipfile_lock(data) -> List[Package]:
     """Pipenv Pipfile.lock (JSON; default + develop, versions stored as '==X')."""
     out: List[Package] = []
-    try:
-        d = json.loads(_asdict_text(data))
-    except Exception:
-        return out
+    d = _json_manifest(data, "Pipfile.lock")
+    if not isinstance(d, dict):
+        raise ValueError("Pipfile.lock is not a JSON object; none of its packages were "
+                         "inventoried")
     seen = set()
     for group in ("default", "develop"):
         for name, meta in (d.get(group) or {}).items():
@@ -1705,9 +1716,8 @@ def parse_requirements(data) -> List[Package]:
 def parse_node_package_json(data) -> List[Package]:
     """An INSTALLED node_modules/<pkg>/package.json -> [Package] (npm). Only valid
     under node_modules/ (there the version is the exact resolved release)."""
-    try:
-        d = json.loads(_asdict_text(data))
-    except Exception:
+    d = _json_manifest(data, "package.json")
+    if not isinstance(d, dict):
         return []
     name, ver = d.get("name"), d.get("version")
     if not name or not isinstance(ver, str) or not ver:
@@ -1774,6 +1784,7 @@ def collect_app_packages(ext: FilesystemExtractor,
     recall on container/Lambda artifacts that ship no lockfile. Fail-open."""
     out: List[Package] = []
     seen = set()
+    failures = [0]
 
     def _emit(pkgs):
         for p in pkgs:
@@ -1781,6 +1792,14 @@ def collect_app_packages(ext: FilesystemExtractor,
             if key not in seen:
                 seen.add(key)
                 out.append(p)
+
+    def _note(msg: str) -> None:
+        # Every unread manifest is COUNTED; only the first _MANIFEST_NOTE_CAP are spelled
+        # out, and the remainder is stated, so a tree of broken vendored package.json files
+        # cannot flood the scan notes or hide behind a cap.
+        failures[0] += 1
+        if notes is not None and failures[0] <= _MANIFEST_NOTE_CAP:
+            notes.append(msg)
 
     for root in roots:
         try:
@@ -1807,19 +1826,30 @@ def collect_app_packages(ext: FilesystemExtractor,
                 else:
                     continue
                 data = ext.read_file(path)
-                if not data or len(data) > max_file_bytes:
+                if not data:
+                    continue
+                if len(data) > max_file_bytes:
+                    # Skipped files used to vanish without a word, so a monorepo's large
+                    # lockfile read as "no dependencies" (AccuKnox parity P0.10 follow-up).
+                    _note(f"manifest {path} not read: {len(data)} bytes exceeds the "
+                          f"{max_file_bytes}-byte cap; its packages are not inventoried")
                     continue
                 try:
                     _emit(fn(data))
                 except Exception as e:
-                    if notes is not None:
-                        notes.append(f"manifest parse failed for {path}: {e}")
+                    _note(f"manifest parse failed for {path}: {e}")
             if walked >= max_files and notes is not None:
                 notes.append(f"app-package walk truncated at max_files={max_files} under "
                              f"{root} — inventory may be incomplete")
         except Exception:
             continue
+    if notes is not None and failures[0] > _MANIFEST_NOTE_CAP:
+        notes.append(f"... and {failures[0] - _MANIFEST_NOTE_CAP} more manifest(s) not read "
+                     f"({failures[0]} in all); the inventory is incomplete")
     return out
+
+
+_MANIFEST_NOTE_CAP = 50
 
 
 # ── SBOM export (CycloneDX 1.5 + SPDX 2.3) ───────────────────────────────────
