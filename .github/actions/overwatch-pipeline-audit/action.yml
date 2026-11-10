@@ -1,0 +1,60 @@
+name: "OverWatch Pipeline Audit"
+description: >-
+  Audit this repository's CI/CD configuration (GitHub Actions workflows and composite actions,
+  GitLab CI, Jenkinsfiles) for pipeline-takeover weaknesses: pull_request_target pwn requests,
+  script injection through ${{ github.event.* }}, unpinned actions, write tokens where untrusted
+  input reaches, self-hosted runners on pull requests, artifact poisoning, credential leaks.
+  Optionally posts the SARIF to your self-hosted OverWatch hub, where it lands in the SAST lane.
+  Read-only + zero-telemetry: it reads the checkout, calls no cloud API, and posts once to the
+  operator's own hub over HTTPS with no redirects (through the SAST action's posting code).
+branding:
+  icon: shield
+  color: blue
+inputs:
+  path:
+    description: "Repository root to audit (default: the whole checkout)."
+    required: false
+    default: "."
+  fail-on:
+    description: "Fail the step at this severity or above: CRITICAL, HIGH (default), MEDIUM, LOW, or none. An INCOMPLETE audit (a file that could not be parsed) always fails, because an incomplete evaluation is not a pass."
+    required: false
+    default: "HIGH"
+  sarif-output:
+    description: "Where to write the SARIF (default: overwatch-pipeline-audit.sarif). Upload it with github/codeql-action/upload-sarif to see results in code scanning."
+    required: false
+    default: "overwatch-pipeline-audit.sarif"
+  account-id:
+    description: "The 12-digit AWS account id to attribute the findings to. Required only when posting to a hub."
+    required: false
+    default: ""
+  hub-url:
+    description: "Base URL of your OverWatch hub. Leave empty to audit without posting. Pass from `vars`, never hardcode."
+    required: false
+    default: ""
+  token:
+    description: "An OverWatch ingest-scoped bearer token (the below-admin `ingest` RBAC tier). Pass from `secrets`."
+    required: false
+    default: ""
+  workspace-id:
+    description: "Optional workspace id sent as X-Workspace-Id (MSSP / multi-tenant hubs)."
+    required: false
+    default: ""
+  pyyaml-version:
+    description: "PyYAML version to install when it is not already importable."
+    required: false
+    default: "6.0.3"
+runs:
+  using: composite
+  steps:
+    - name: OverWatch pipeline audit
+      shell: bash
+      env:
+        OW_PATH: ${{ inputs.path }}
+        OW_FAIL_ON: ${{ inputs.fail-on }}
+        OW_SARIF_OUT: ${{ inputs.sarif-output }}
+        OW_ACCOUNT: ${{ inputs.account-id }}
+        OW_HUB_URL: ${{ inputs.hub-url }}
+        OW_TOKEN: ${{ inputs.token }}
+        OW_WORKSPACE: ${{ inputs.workspace-id }}
+        OW_PYYAML_VERSION: ${{ inputs.pyyaml-version }}
+      run: bash "${{ github.action_path }}/entrypoint.sh"

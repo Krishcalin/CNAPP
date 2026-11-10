@@ -496,7 +496,10 @@ def _sarif_adapter(tool: str, res: dict, rule: dict, doc_id: str,
 # ── SARIF 2.1.0 (SAST lane — CodeQL / Semgrep) ───────────────────────────────
 # A SAST tool reports a source-code weakness, not an advisory. Recognized by driver
 # name; any tool whose results carry neither a CVE nor a package is treated as SAST.
-_SAST_TOOLS = ("codeql", "semgrep", "bandit", "gosec", "brakeman", "sonar")
+_SAST_TOOLS = ("codeql", "semgrep", "bandit", "gosec", "brakeman", "sonar",
+               # engine/cnapp_pipeline_audit (P1.7): CI/CD configuration weaknesses, keyed by
+               # rule id and file:line like any other static-analysis result.
+               "overwatch-pipeline-audit")
 _CWE_RE = re.compile(r"CWE[-_ ]?(\d{1,5})", re.IGNORECASE)
 
 
