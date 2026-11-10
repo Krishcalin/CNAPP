@@ -14,6 +14,14 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
   left behind in its sibling. The clamp is now 7 and the cap binds from the 7th
   consecutive refusal. `tests/test_review_followups.py` walks the registry's own backoff
   to the cap; the old test that pinned the 16 h plateau now pins the cap.
+- **A deep npm v1 lockfile is inventoried whole, or the scan says why not.**
+  `aws_sidescan.parse_package_lock` recursed once per nested `dependencies` level
+  (lockfileVersion 1). At ~1,000 levels it raised RecursionError and the side-scan dropped
+  every package of the file; deeper than `json.loads` reads, it swallowed the decoder's
+  RecursionError and returned an empty inventory with no note, so the file read as a
+  project with no dependencies (R-84's defect class, in the side-scan). The walk is now
+  iterative and pre-order, as before, and a document too deep to decode is a ValueError
+  the side-scan records as a note naming the file.
 
 ## [Unreleased]
 

@@ -419,7 +419,7 @@ FLOORS = {
     "test_remediation_cli_verbs.py": 10,
     "test_remediation_parity.py": 8,
     "test_remediation_write.py": 12,
-    "test_review_followups.py": 2,
+    "test_review_followups.py": 6,
     "test_review_lows_hub.py": 15,
     "test_review_mediums_hub.py": 25,
     "test_riskscore.py": 59,
