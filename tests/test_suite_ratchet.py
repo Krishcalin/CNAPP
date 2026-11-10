@@ -308,6 +308,7 @@ FLOORS = {
     "test_k8s_onboarding.py": 17,
     "test_k8s_plugin.py": 19,
     "test_k8s_source.py": 33,
+    "test_k8s_unused.py": 36,
     "test_kra.py": 33,
     "test_lambda_function_url.py": 18,
     "test_lambda_sidescan_wiring.py": 14,

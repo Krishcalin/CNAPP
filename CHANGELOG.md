@@ -4,6 +4,35 @@ All notable changes to the **AWS Live Security Scanner** (`aws_live_scanner.py`)
 are documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and the project aims to follow [Semantic Versioning](https://semver.org/).
 
+## Unreleased — AccuKnox parity
+
+### Added — KIEM: unused service accounts and bindings, dangling bindings (P0.11)
+
+- **`engine/k8s_unused.py`** (pure), wired into `engine/k8s_checks` and so into every
+  generic cluster scan. Three new checks continue the KIEM numbering, with no CIS
+  Kubernetes citation (section 5.1 holds no such recommendation):
+  - `K8S-KIEM-03` (LOW): a service account no pod names and the audit log shows unused;
+  - `K8S-KIEM-04` (MEDIUM): a binding to a service account, or a namespace's service
+    accounts, that does not exist. Decided from the API alone; the message names the
+    role a later-created account of that name would receive, and whether it reaches
+    cluster-admin. Users and groups have no API object and are never called dangling;
+  - `K8S-KIEM-05` (LOW): a binding the RBAC authorizer credited with no request.
+- **"Unused" needs evidence.** An account a pod names is in use. FAIL "unused" requires a
+  complete audit log (`k8s_unused.AuditActivity`) observing at least 90 days of the
+  identity's life, and states the window. No log, an unreadable, partial, short or other
+  cluster's log, a young identity, and a creation time not stated all report WARN "not
+  established". Use recorded before an account was created (a recreated name) or outside
+  the window is not evidence. A configured log that was not read whole is a gap on the
+  coverage ledger.
+- **No audit log is read yet.** The generic connector holds a cluster token and the API
+  serves no audit log, so its scans prove use from pods and report the rest "not
+  established". `activity_from_events` defines what counts as use in `audit.k8s.io/v1`
+  events (a request as the account, a TokenRequest for it, the binding named in
+  `authorization.k8s.io/reason`) for the producer that comes later. The EKS log in
+  CloudWatch Logs is a read of the AWS account, so it waits for a cross-scope join. The
+  `kubernetes.io/legacy-token-last-used` label is on Secrets, which the reader role never
+  lists. The reader role is unchanged.
+
 ## [Unreleased]
 
 ### Added — GCP reads beyond Cloud Asset Inventory (Phase 2, slice 6)

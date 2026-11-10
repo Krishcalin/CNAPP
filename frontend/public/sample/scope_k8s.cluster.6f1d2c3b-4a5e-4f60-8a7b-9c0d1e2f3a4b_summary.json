@@ -7,10 +7,10 @@
   "posture_score": 85.5,
   "posture_grade": "B",
   "summary": {
-    "PASS": 25,
+    "PASS": 29,
     "FAIL": 14,
     "WARN": 2,
-    "INFO": 6
+    "INFO": 8
   },
   "severity_counts": {
     "CRITICAL": 0,
@@ -334,7 +334,7 @@
     "posture_grade": "B",
     "posture_grade_provisional": false,
     "posture_grade_withheld": false,
-    "checks_evaluated": 34,
+    "checks_evaluated": 37,
     "checks_not_evaluated": 0,
     "coverage_pct": 100.0,
     "unassessed_penalty": 0.0,
