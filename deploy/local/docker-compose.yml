@@ -131,6 +131,28 @@ services:
       db:
         condition: service_healthy
 
+  # MORE DEMO DATA, on top of the two seeders above (run on demand, never by `up`):
+  #
+  #     docker compose -f deploy/local/docker-compose.yml run --rm seed-more
+  #
+  # Three further AWS accounts scanned through the hub's real job path over the golden
+  # harness's fake sessions, a denser Contoso tenant plus a second (Fabrikam) tenant, and a
+  # second Kubernetes cluster; see deploy/local/seed_more_demo.py.
+  seed-more:
+    profiles: ["demo"]
+    build:
+      context: ../..
+      dockerfile: deploy/local/Dockerfile
+    command: ["python", "/app/deploy/local/seed_more_demo.py"]
+    environment:
+      CNAPP_DB_URL: postgresql://overwatch:overwatch-local-only@db:5432/overwatch
+    volumes:
+      - ../../tests:/app/demo:ro
+      - ./seed_more_demo.py:/app/deploy/local/seed_more_demo.py:ro
+    depends_on:
+      db:
+        condition: service_healthy
+
 volumes:
   overwatch-pgdata:
   overwatch-vulndb:

@@ -706,6 +706,7 @@ Carried forward to K8s P0, because pagination would break every recorded fixture
   - ~~Load balancers, application gateways and Azure Virtual Network Manager admin rules are not read.~~ **Done:** a public load balancer or application gateway is a front of its own on the graph (a choke point when shared), its forwarded ports judged through the backend's NSGs; where security admin rules apply, the verdict is undetermined, not decided. Static-website hosting and anonymous pull through an ACR firewall are still not read.
   - Taking over a user-assigned identity by assigning it to a VM one controls (`assign/action` plus `virtualMachines/write`), and PIM for Groups, are not modelled.
 - **Demo data:** `docker compose -f deploy/local/docker-compose.yml run --rm seed-azure` scans the gate's estate (seed 7) and a cluster through the hub's real scope-scan path (`deploy/local/seed_azure_demo.py`).
+- **More demo data:** `docker compose -f deploy/local/docker-compose.yml run --rm seed-more` adds three AWS accounts scanned through the hub's real job path over the golden harness's fake sessions (one scanned twice, for drift), rebuilds that tenant denser beside a second re-keyed tenant, and connects a second cluster federated to it, so the cross-cloud path exists from both clusters (`deploy/local/seed_more_demo.py`).
 
 **Progress: Azure CIS Foundations.** Every recommendation of the CIS Microsoft Azure Foundations Benchmark decided, and a check for each one an API read can settle.
 
