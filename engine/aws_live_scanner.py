@@ -101,6 +101,7 @@ from engine import aws_perimeter
 from engine import aws_checkdef
 from engine import aws_cis_compute
 from engine import aws_cis_al2
+from engine import aws_cis_al2_fs
 from engine import aws_cis_db
 from engine import aws_cis_db2
 from engine import aws_cis_foundations
@@ -5942,16 +5943,15 @@ class AWSLiveScanner:
     def _check_amazonlinux(self):
         """AL2-01..03 — CIS Amazon Linux 2 Benchmark v4.0.0, the part that is reachable.
 
-        THE BENCHMARK IS 287 RECOMMENDATIONS AND THIS SECTION DECIDES 44 OF THEM. The rest
-        read file content, file modes and kernel state, which needs a filesystem the
-        agentless side-scan cannot parse yet -- see engine/aws_cis_al2_map.py, which
-        records every one of them and what would unblock it. Registering checks for those
-        would put 250 registered-but-unreachable ids in the catalogue, which is the exact
-        failure docs/CHECK_FIRING.md exists to measure.
+        THE BENCHMARK IS 287 RECOMMENDATIONS AND THIS SECTION DECIDES 35 OF THEM: the
+        package and service rows SSM Inventory reports. The file, mode, account and
+        kernel-configuration rows are read from the instance's EBS snapshot by the
+        agentless side-scan (AL2-FS-01..09 in SIDESCAN, engine/aws_cis_al2_fs.py), and
+        engine/aws_cis_al2_map.py records which check decides each row.
 
-        SSM INVENTORY IS THE ONLY READ-ONLY PATH TO IN-GUEST STATE. Reading a file would
-        need ssm:SendCommand, which executes code on the host and is a write -- outside
-        the read-only-of-CONFIG charter this product's role is built on."""
+        SSM INVENTORY IS THE ONLY READ-ONLY PATH TO LIVE IN-GUEST STATE. Reading a file
+        on the running host would need ssm:SendCommand, which executes code and is a
+        write -- outside the read-only-of-CONFIG charter this product's role is built on."""
         self._section_header("AMAZONLINUX")
         try:
             ssm = self._client("ssm")
@@ -21592,6 +21592,45 @@ class AWSLiveScanner:
         return aws_sidescan_ebs.mounted_snapshots(ec2, ebs, vol_ids,
                                                   scan_id=self._sidescan_scan_id())
 
+    def _host_benchmark(self, extractor, res):
+        """CIS Amazon Linux 2 v4.0.0 decided from the snapshot's filesystem (P2.2,
+        engine/aws_cis_al2_fs.py). Never raises: a failure here is a NOT EVALUATED
+        statement, so the CVE, secret and malware findings of the same read still stand."""
+        try:
+            return aws_cis_al2_fs.assess(extractor, now_epoch=int(time.time()),
+                                         packages=res.packages)
+        except Exception as e:
+            return aws_cis_al2_fs.Assessment(
+                False, f"NOT EVALUATED — the host benchmark could not be run against this "
+                       f"snapshot ({type(e).__name__}); nothing about its configuration is "
+                       f"known")
+
+    def _emit_host_benchmark(self, iid: str, a) -> None:
+        """AL2-FS-00 says what was and was not assessed — always, because an empty list of
+        findings is otherwise indistinguishable from a compliant host. Then one FAIL or
+        WARN per recommendation, carrying the recommendation number and its fix, and one
+        PASS per check naming the recommendations that passed."""
+        self._add("INFO", "AL2-FS-00", "SIDESCAN", iid, f"{a.statement} | {iid}")
+        for note in a.notes:
+            self._add("INFO", "AL2-FS-00", "SIDESCAN", iid, f"{note} | {iid}")
+        if not a.applicable:
+            return
+        passed: Dict[str, List[str]] = {}
+        for d in a.decisions:
+            msg = f"{d.statement} (CIS-AL2 {d.rec})"
+            if d.status == aws_cis_al2_fs.FAIL:
+                fix = f" — fix: {d.fix}" if d.fix else ""
+                self._add("FAIL", d.check, "SIDESCAN", f"{iid}/{d.rec}", f"{msg}{fix} | {iid}")
+            elif d.status == aws_cis_al2_fs.WARN:
+                self._add("WARN", d.check, "SIDESCAN", f"{iid}/{d.rec}", f"{msg} | {iid}")
+            elif d.status == aws_cis_al2_fs.PASS:
+                passed.setdefault(d.check, []).append(d.rec)
+        for check in sorted(passed):
+            recs = passed[check]
+            self._add("PASS", check, "SIDESCAN", f"{iid}/{check}",
+                      f"{len(recs)} CIS-AL2 recommendation(s) pass as configured on disk: "
+                      f"{', '.join(recs)} | {iid}")
+
     def _check_side_scan(self):
         self._section_header("SIDESCAN")
         if not self.side_scan:
@@ -21624,6 +21663,9 @@ class AWSLiveScanner:
                     res = aws_sidescan.sidescan_filesystem(
                         extractor, feed, epss, kev, exploits,
                         instance_id=iid, do_secrets=self.side_scan_secrets)
+                    # The host benchmark reads the same mounted snapshot, so it runs
+                    # INSIDE the with-block: the snapshot is cleaned up on exit.
+                    host_cis = self._host_benchmark(extractor, res)
             except aws_sidescan_ebs.SideScanUnavailable as e:
                 self._add("INFO", "CWPP-04", "SIDESCAN", iid,
                           f"NOT EVALUATED — agentless side-scan unavailable for {iid} ({e})")
@@ -21652,11 +21694,15 @@ class AWSLiveScanner:
                           f"[sha256 {mal.sha256[:12]}] | {iid}")
             for note in res.notes:
                 self._add("INFO", "CWPP-04", "SIDESCAN", iid, f"{note} | {iid}")
+            self._emit_host_benchmark(iid, host_cis)
             per_instance.append({
                 "instance_id": iid, "os": res.os.ecosystem if res.os else None,
                 "packages": len(res.packages), "vulns": len(res.vulns),
                 "secrets": len(res.secrets), "malware": len(res.malware),
-                "edges_added": n_edges, "notes": res.notes})
+                "edges_added": n_edges, "notes": res.notes,
+                "cis_al2": {"assessed": host_cis.applicable,
+                            **({k.lower(): v for k, v in host_cis.counts().items()}
+                               if host_cis.applicable else {})}})
             # Retain the detected package set as an SBOM so the hub persists a durable,
             # diffable snapshot for this instance (SBOM DETECTION, not just CVE matching).
             if res.packages:

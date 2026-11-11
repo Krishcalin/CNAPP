@@ -17,7 +17,7 @@ carries neither - so a check that never fails never renders what the catalogue
 advertises for it.
 
 
-**591 registered checks.** 533 are proven to FAIL in the suite; 58 run but have never been driven to a failure; 0 were never observed at all.
+**600 registered checks.** 542 are proven to FAIL in the suite; 58 run but have never been driven to a failure; 0 were never observed at all.
 
 
 ## Never observed
@@ -41,11 +41,11 @@ These emit only WARN/INFO/PASS in the suite. Where the declared severity is abov
 | `AILOG-05` | LOW | WARN |
 | `AILOG-06` | LOW | WARN |
 | `APIGW-04` | LOW | PASS/WARN |
-| `BDR-03` | LOW | INFO |
+| `BDR-03` | LOW | INFO/WARN |
 | `BDR-04` | LOW | WARN |
 | `CNT-05` | LOW | PASS/WARN |
 | `COG-04` | LOW | PASS/WARN |
-| `DDB-01` | LOW | PASS/WARN |
+| `DDB-01` | LOW | INFO/PASS/WARN |
 | `DDB-03` | LOW | INFO/PASS |
 | `DIRSVC-02` | LOW | PASS |
 | `EBS-05` | LOW | WARN |
@@ -105,6 +105,7 @@ A finding whose id the catalogue does not know renders with the default severity
 - `AISPM-00` (INFO)
 - `AITHR-00` (INFO)
 - `AL2-00` (INFO)
+- `AL2-FS-00` (INFO)
 - `AMEM-00` (INFO)
 - `CIEM-00` (INFO)
 - `CIEM-01` (WARN)
@@ -120,7 +121,7 @@ A finding whose id the catalogue does not know renders with the default severity
 - `MART-00` (INFO)
 - `NHI-00` (INFO)
 - `NITRO-00` (INFO)
-- `PATHS-01` (INFO)
+- `PATHS-01` (INFO/PASS)
 - `PENT-00` (INFO)
 - `PERIM-00` (INFO)
 - `SECRET-00` (INFO)
@@ -130,3 +131,10 @@ A finding whose id the catalogue does not know renders with the default severity
 - `SM-00` (INFO)
 - `VEC-00` (INFO)
 - `ZZZ-99` (WARN)
+
+
+## Sections that raised in the suite
+
+The scanner's crash net reports a section that raised an unhandled exception as a FAIL whose id is the section name. Each line is a scanner defect some test reached, not a check:
+
+- `IAM` (FAIL)
