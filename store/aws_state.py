@@ -53,7 +53,9 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 # v38: the finding workflow (hub/cnapp_workflow_store.py, parity plan P0.5): custom
 # statuses, workflow rules, the per-finding annotation, its audit trail and the rule
 # ledger. Created on every open when absent (WORKFLOW_DDL), like hub_health.
-SCHEMA_VERSION = 38
+# v39 (parity plan P6.2): api_specs, ingested OpenAPI / Swagger specs reduced to what spec
+# posture needs. Created on every open when absent (API_SPECS_DDL), like hub_health.
+SCHEMA_VERSION = 39
 KEY_VERSION = 1
 
 #: Every connector type the hub can route findings to, and the ONE place the list lives.
@@ -1302,6 +1304,28 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_wfa_once ON workflow_actions(workspace_id, 
 CREATE INDEX IF NOT EXISTS ix_wfa_ws_acct ON workflow_actions(workspace_id, account);
 """
 _DDL += WORKFLOW_DDL
+#: v39 (parity plan P6.2): ingested OpenAPI / Swagger specs, REDUCED on arrival to what
+#: spec posture needs (operations, their effective security, deprecated flags, query
+#: parameter names, servers, schemes). The binding to an API and the posture are computed
+#: on READ against the account's latest scan, so a spec posted before its API was scanned
+#: is bound by the scan that finds it. Keyed by (account, doc_id): the same document
+#: posted to two accounts is two rows. Created on every open when absent.
+API_SPECS_DDL = """
+CREATE TABLE IF NOT EXISTS api_specs(
+  account TEXT NOT NULL,
+  doc_id TEXT NOT NULL,
+  source_format TEXT NOT NULL,
+  title TEXT NOT NULL DEFAULT '',
+  version TEXT NOT NULL DEFAULT '',
+  source_tool TEXT,
+  target_resource TEXT,
+  operation_count INTEGER NOT NULL DEFAULT 0,
+  reduced_json TEXT NOT NULL,
+  ingested_epoch INTEGER NOT NULL,
+  PRIMARY KEY(account, doc_id));
+CREATE INDEX IF NOT EXISTS ix_api_specs_acct ON api_specs(account, ingested_epoch);
+"""
+_DDL += API_SPECS_DDL
 
 
 # ── upsert column sets (Phase 9: routed through the Backend abstraction) ──────
@@ -1917,6 +1941,44 @@ class StateStore:
             "SELECT * FROM ingest_docs WHERE account=? ORDER BY ingested_epoch DESC "
             "LIMIT ?", (account, int(limit)))
         return [dict(r) for r in rows]
+
+    # ── v39 (parity plan P6.2): ingested OpenAPI / Swagger specs ──────────────────
+    def upsert_api_spec(self, account: str, doc_id: str, *, source_format: str,
+                        title: str, version: str, source_tool: Optional[str],
+                        target_resource: Optional[str], reduced: Dict,
+                        epoch: int) -> None:
+        """Store one spec's REDUCED form. ``doc_id`` is the content hash, so re-posting
+        the same document refreshes its row instead of adding a second one."""
+        self._be.upsert(
+            "api_specs",
+            ["account", "doc_id", "source_format", "title", "version", "source_tool",
+             "target_resource", "operation_count", "reduced_json", "ingested_epoch"],
+            ["account", "doc_id"],
+            ["source_format", "title", "version", "source_tool", "target_resource",
+             "operation_count", "reduced_json", "ingested_epoch"],
+            (account, doc_id, source_format, title or "", version or "", source_tool,
+             target_resource, int(reduced.get("operations_total") or 0),
+             json.dumps(reduced, sort_keys=True, separators=(",", ":")), int(epoch)))
+
+    def list_api_specs(self, account: str) -> List[Dict]:
+        """Every spec ingested for ``account``, newest first, with ``reduced`` decoded."""
+        rows = self._be.query_all(
+            "SELECT * FROM api_specs WHERE account=? ORDER BY ingested_epoch DESC, doc_id",
+            (account,))
+        out = []
+        for r in rows:
+            d = dict(r)
+            try:
+                d["reduced"] = json.loads(d.pop("reduced_json") or "{}")
+            except ValueError:
+                d["reduced"] = {}
+            out.append(d)
+        return out
+
+    def delete_api_spec(self, account: str, doc_id: str) -> bool:
+        cur = self._be.execute("DELETE FROM api_specs WHERE account=? AND doc_id=?",
+                               (account, doc_id))
+        return bool(getattr(cur, "rowcount", 0))
 
     def upsert_ingested_vuln(self, row: Dict) -> None:
         """Upsert the OWNED facts for one (account, node_id, cve). N reporters =

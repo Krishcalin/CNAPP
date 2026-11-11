@@ -26,6 +26,7 @@ import { CloudAccounts } from './routes/CloudAccounts'
 import { CloudConnections } from './routes/CloudConnections'
 import { AzureConsentReturn } from './routes/AzureConsentReturn'
 import { Inventory } from './routes/Inventory'
+import { Apis } from './routes/Apis'
 import { Identity } from './routes/Identity'
 import { Ciem } from './routes/Ciem'
 import { CodeFixes } from './routes/CodeFixes'
@@ -87,6 +88,7 @@ export default function App() {
             <Route path="/supply-chain" element={<SupplyChain />} />
               <Route path="/registries" element={<Registries />} />
               <Route path="/inventory" element={<Inventory />} />
+              <Route path="/apis" element={<Apis />} />
               <Route path="/identity" element={<Identity />} />
               <Route path="/effective-access" element={<Ciem />} />
               <Route path="/compliance" element={<Compliance />} />

@@ -39,6 +39,7 @@ from typing import Dict, List, Optional, Tuple
 from urllib.parse import unquote
 
 from engine import aws_reachability
+from engine import cnapp_openapi
 
 from engine.aws_sidescan import (
     Package, EnrichedMatch, _ECO, _pep503, _lang_pkg, _OSV_ECO, prefer_cve, _band,
@@ -140,7 +141,7 @@ class Component:
 @dataclass
 class ParsedDoc:
     """The pure output of a parser: exactly one lane is populated."""
-    lane: str                               # "findings" | "inventory" | "vex" | "sast"
+    lane: str                               # "findings" | "inventory" | "vex" | "sast" | "apispec"
     findings: List[IngestedFinding] = field(default_factory=list)
     packages: List[Package] = field(default_factory=list)
     components: List[Component] = field(default_factory=list)   # full SBOM set (inventory lane)
@@ -148,7 +149,10 @@ class ParsedDoc:
     sast: List[SastFinding] = field(default_factory=list)       # SAST lane (CodeQL/Semgrep)
     subject_locator: Optional[str] = None   # image ref / bom subject / repo uri
     source_tool: str = ""
-    source_format: str = ""                 # sarif | cyclonedx | spdx | openvex | csaf
+    source_format: str = ""                 # sarif | cyclonedx | spdx | openvex | csaf | openapi | swagger
+    #: apispec lane (parity plan P6.2): the parsed OpenAPI / Swagger document
+    #: (``engine.cnapp_openapi.Spec``), size-checked and reference-resolved.
+    api_spec: Optional[object] = None
     notes: List[str] = field(default_factory=list)
 
 
@@ -249,11 +253,16 @@ def sniff_format(doc: dict) -> Optional[str]:
     if "runs" in doc and (doc.get("version") == "2.1.0"
                           or "sarif" in str(doc.get("$schema", "")).lower()):
         return "sarif"
+    # An API description, not a vulnerability report: its own lane (parity plan P6.2).
+    api = cnapp_openapi.sniff(doc)
+    if api:
+        return api                                        # "openapi" | "swagger"
     return None
 
 
 def parse_document(doc: dict, doc_id: str = "") -> ParsedDoc:
-    """Sniff + route. Raises ValueError on an unrecognizable document."""
+    """Sniff + route. Raises ValueError on an unrecognizable document (and on an
+    OpenAPI spec over a size bound: ``cnapp_openapi.SpecError`` is a ValueError)."""
     fmt = sniff_format(doc)
     if fmt == "sarif":
         return parse_sarif(doc, doc_id)
@@ -265,8 +274,12 @@ def parse_document(doc: dict, doc_id: str = "") -> ParsedDoc:
         _fmt, stmts = parse_vex(doc)
         return ParsedDoc(lane="vex", vex_statements=stmts, source_format=fmt,
                          source_tool=fmt, subject_locator=None)
+    if fmt in ("openapi", "swagger"):
+        spec = cnapp_openapi.parse(doc)
+        return ParsedDoc(lane="apispec", api_spec=spec, source_format=fmt,
+                         source_tool=fmt, subject_locator=None, notes=list(spec.gaps))
     raise ValueError("unrecognized document: expected SARIF 2.1.0, CycloneDX, SPDX, "
-                     "OpenVEX, or CSAF-VEX")
+                     "OpenVEX, CSAF-VEX, OpenAPI 3.x or Swagger 2.0")
 
 
 # ── purl -> Package (inverse of _purl / _lang_purl) ──────────────────────────

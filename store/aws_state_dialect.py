@@ -845,6 +845,21 @@ POSTGRES_DDL: List[str] = [
        created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL)""",
     """CREATE UNIQUE INDEX IF NOT EXISTS ux_wfa_once ON workflow_actions(workspace_id, rule_id, action_key, account, check_id)""",
     """CREATE INDEX IF NOT EXISTS ix_wfa_ws_acct ON workflow_actions(workspace_id, account)""",
+    # v39 (parity plan P6.2): ingested OpenAPI / Swagger specs, reduced. Twin of
+    # aws_state.API_SPECS_DDL; only diff: the epoch is BIGINT.
+    """CREATE TABLE IF NOT EXISTS api_specs(
+       account TEXT NOT NULL,
+       doc_id TEXT NOT NULL,
+       source_format TEXT NOT NULL,
+       title TEXT NOT NULL DEFAULT '',
+       version TEXT NOT NULL DEFAULT '',
+       source_tool TEXT,
+       target_resource TEXT,
+       operation_count INTEGER NOT NULL DEFAULT 0,
+       reduced_json TEXT NOT NULL,
+       ingested_epoch BIGINT NOT NULL,
+       PRIMARY KEY(account, doc_id))""",
+    "CREATE INDEX IF NOT EXISTS ix_api_specs_acct ON api_specs(account, ingested_epoch)",
 ]
 
 
@@ -1155,6 +1170,14 @@ def sqlite_needs_workflow(conn) -> bool:
     have = {r[0] for r in conn.execute(
         "SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
     return not set(WORKFLOW_TABLES) <= have
+
+
+def sqlite_needs_api_specs(conn) -> bool:
+    """True when the v39 api_specs table is absent (parity plan P6.2). Keyed on the stored
+    schema rather than the version stamp, like hub_health."""
+    return conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='api_specs'"
+    ).fetchone() is None
 
 
 def sqlite_needs_aidr_ingest_entitlement(conn) -> bool:

@@ -1194,6 +1194,10 @@ def _run_public(rec: AssetRecord, iam: Optional[AssetRecord]) -> Optional[str]:
     ingress = str(ann.get("run.googleapis.com/ingress") or "all").lower()
     if ingress != "all":
         return None
+    # The invoker IAM check can be switched off outright: the service then serves anyone,
+    # with no allUsers binding for the policy read to find (parity plan P6.1 review).
+    if str(ann.get("run.googleapis.com/invoker-iam-disabled") or "").lower() == "true":
+        return "the invoker IAM check is disabled (run.googleapis.com/invoker-iam-disabled)"
     if iam is None or not iam.iam:
         return None
     return _public_read_binding(iam.iam, _INVOKER)

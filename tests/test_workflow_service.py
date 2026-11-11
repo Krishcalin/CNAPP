@@ -358,8 +358,8 @@ def test_the_worker_runs_the_workflow_after_a_scan_and_survives_its_failure():
 
 
 # ── schema ────────────────────────────────────────────────────────────────────
-def test_schema_is_v38_and_the_tables_arrive_on_an_existing_database(tmp_path):
-    assert aws_state.SCHEMA_VERSION == 38
+def test_schema_is_at_least_v38_and_the_tables_arrive_on_an_existing_database(tmp_path):
+    assert aws_state.SCHEMA_VERSION >= 38          # v39 (P6.2 api_specs) came after
     path = str(tmp_path / "hub.db")
     be = cnapp_backend.backend_for(path)
     for t in aws_state_dialect.WORKFLOW_TABLES:
@@ -367,7 +367,7 @@ def test_schema_is_v38_and_the_tables_arrive_on_an_existing_database(tmp_path):
     be.raw.commit()
     be.close()
     con = sqlite3.connect(path)
-    assert con.execute("PRAGMA user_version").fetchone()[0] == 38
+    assert con.execute("PRAGMA user_version").fetchone()[0] == aws_state.SCHEMA_VERSION
     con.close()
     be2 = cnapp_backend.backend_for(path)                 # keyed on existence, not the stamp
     assert not aws_state_dialect.sqlite_needs_workflow(be2.raw)

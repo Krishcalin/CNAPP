@@ -922,6 +922,7 @@ from engine import aws_extsvc5
 from engine import aws_extsvc6
 from engine import aws_extsvc7
 from engine import aws_mcp           # noqa: E402,F401  (imported for its registrations)
+from engine import aws_apisec        # noqa: E402,F401  (APIGW-06/07/08, parity plan P6.1)
 
 aws_checkdef.merge_requirements(REQUIREMENTS, _req)
 

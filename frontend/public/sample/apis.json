@@ -1,0 +1,391 @@
+{
+  "_note": "Sample-mode answers of GET /scopes/{uid}/apis (scopes) and GET /org/apis (org), in the hub's shapes (hub/cnapp_service.api_inventory, org_api_inventory). Summaries and issues are checked against the hub's own arithmetic in src/lib/apis.test.ts.",
+  "scopes": {
+    "123456789012": {
+      "scope_uid": "123456789012",
+      "provider": "aws",
+      "scanned": true,
+      "read": true,
+      "entries": [
+        {
+          "provider": "aws",
+          "entry_id": "apigw/a1b2c3d4e5",
+          "kind": "aws.apigateway.rest",
+          "name": "orders-api",
+          "region": "us-east-1",
+          "hosts": [
+            {"host": "a1b2c3d4e5.execute-api.us-east-1.amazonaws.com", "base_path": "", "source": "default"},
+            {"host": "api.acme-shop.com", "base_path": "/v2", "source": "custom-domain"}
+          ],
+          "exposure": "public",
+          "auth": ["api_key", "iam", "none"],
+          "unauthenticated_routes": {"items": ["GET /orders/{id}"], "total": 1, "truncated": false},
+          "api_key_only_routes": {"items": ["POST /orders"], "total": 1, "truncated": false},
+          "routes": {"items": ["GET /admin/refunds", "GET /orders/{id}", "POST /orders"], "total": 3, "truncated": false},
+          "throttling": false,
+          "waf": false,
+          "tls": {"policy": "TLS_1_0", "weak": true},
+          "access_logging": false,
+          "backends": [
+            {"node": "arn:aws:lambda:us-east-1:123456789012:function:orders-read", "kind": "LambdaFunction", "auth": "none"},
+            {"node": "arn:aws:lambda:us-east-1:123456789012:function:orders-write", "kind": "LambdaFunction", "auth": "api_key"},
+            {"node": "arn:aws:lambda:us-east-1:123456789012:function:refunds-admin", "kind": "LambdaFunction", "auth": "authenticated"}
+          ],
+          "graph_node": "apigw/a1b2c3d4e5",
+          "detail": {"endpoint_types": ["REGIONAL"], "stages": ["prod"]},
+          "not_established": {},
+          "issues": ["unauthenticated", "api_key_only", "no_throttling", "no_waf", "weak_tls", "no_access_logging"],
+          "specs": ["sha256:0a1f6c9e3b7d2a45c8e1f09b6d3a7c2e5f4b8d1a6c9e0f3b2d7a5c8e1f4b6d9a"]
+        },
+        {
+          "provider": "aws",
+          "entry_id": "apigwv2/h7k2m9q4",
+          "kind": "aws.apigateway.http",
+          "name": "storefront",
+          "region": "us-east-1",
+          "hosts": [
+            {"host": "h7k2m9q4.execute-api.us-east-1.amazonaws.com", "base_path": "", "source": "default"},
+            {"host": "shop.acme-shop.com", "base_path": "", "source": "custom-domain"}
+          ],
+          "exposure": "public",
+          "auth": ["jwt", "none"],
+          "unauthenticated_routes": {"items": ["GET /catalog"], "total": 1, "truncated": false},
+          "api_key_only_routes": {"items": [], "total": 0, "truncated": false},
+          "routes": {"items": ["GET /catalog", "POST /cart"], "total": 2, "truncated": false},
+          "throttling": true,
+          "waf": null,
+          "tls": {"policy": "TLS_1_2", "weak": false},
+          "access_logging": true,
+          "backends": [
+            {"node": "arn:aws:lambda:us-east-1:123456789012:function:catalog", "kind": "LambdaFunction", "auth": "none"},
+            {"node": "arn:aws:lambda:us-east-1:123456789012:function:cart", "kind": "LambdaFunction", "auth": "authenticated"}
+          ],
+          "graph_node": "apigwv2/h7k2m9q4",
+          "detail": {"protocol": "HTTP", "stages": ["$default"]},
+          "not_established": {
+            "waf": "API Gateway HTTP APIs cannot be associated with AWS WAF; a CloudFront distribution or other WAF in front of the API is not linked here"
+          },
+          "issues": ["unauthenticated"],
+          "specs": []
+        },
+        {
+          "provider": "aws",
+          "entry_id": "apigw/p9q8r7s6t5",
+          "kind": "aws.apigateway.rest",
+          "name": "internal-billing",
+          "region": "us-east-1",
+          "hosts": [
+            {"host": "p9q8r7s6t5.execute-api.us-east-1.amazonaws.com", "base_path": "", "source": "default"}
+          ],
+          "exposure": "private",
+          "auth": null,
+          "unauthenticated_routes": null,
+          "api_key_only_routes": null,
+          "routes": null,
+          "throttling": true,
+          "waf": false,
+          "tls": {"policy": null, "weak": null},
+          "access_logging": true,
+          "backends": null,
+          "graph_node": null,
+          "detail": {"endpoint_types": ["PRIVATE"], "stages": ["prod"]},
+          "not_established": {
+            "auth": "the methods of a private API are not read; the L7 pass reads internet-facing APIs",
+            "backends": "the methods of a private API are not read; the L7 pass reads internet-facing APIs",
+            "routes": "the methods of a private API are not read; the L7 pass reads internet-facing APIs",
+            "tls": "the API carries no securityPolicy of its own and no custom domain maps it; the default endpoint's TLS policy is not in the read"
+          },
+          "issues": [],
+          "specs": []
+        }
+      ],
+      "summary": {
+        "total": 3,
+        "exposure": {"public": 2, "private": 1, "not_established": 0},
+        "issues": {"unauthenticated": 2, "api_key_only": 1, "no_throttling": 1, "no_waf": 1, "weak_tls": 1, "no_access_logging": 1},
+        "not_established": {"exposure": 0, "auth": 1, "throttling": 0, "waf": 1, "tls": 1, "access_logging": 0, "backends": 1, "routes": 1},
+        "by_provider": {"aws": 3},
+        "by_kind": {"aws.apigateway.http": 1, "aws.apigateway.rest": 2}
+      },
+      "sources": [
+        {"source": "aws.apigateway.domain-names", "read": true, "detail": ""},
+        {"source": "aws.apigateway.rest", "read": true, "detail": ""},
+        {"source": "aws.apigatewayv2", "read": true, "detail": ""},
+        {"source": "aws.apigatewayv2.domain-names", "read": true, "detail": ""},
+        {"source": "aws.appsync", "read": false, "detail": "An error occurred (AccessDeniedException) when calling the ListGraphqlApis operation"},
+        {"source": "aws.lambda.function-urls", "read": true, "detail": ""}
+      ],
+      "not_read": [
+        {"surface": "Kubernetes Ingress and Gateway API objects", "why": "the cluster reader does not list ingresses, gateways or HTTP routes (engine/k8s_source.RESOURCES); reading them is a new grant on the overwatch-reader ClusterRole"}
+      ],
+      "specs": [
+        {
+          "doc_id": "sha256:0a1f6c9e3b7d2a45c8e1f09b6d3a7c2e5f4b8d1a6c9e0f3b2d7a5c8e1f4b6d9a",
+          "title": "Orders API",
+          "version": "2.3.0",
+          "source_format": "openapi",
+          "source_tool": "openapi",
+          "target_resource": null,
+          "ingested_epoch": 1767225600,
+          "operations": 5,
+          "operations_truncated": false,
+          "servers": ["https://api.acme-shop.com/v2"],
+          "binding": {"status": "bound", "entry_id": "apigw/a1b2c3d4e5", "candidates": ["apigw/a1b2c3d4e5"], "notes": []},
+          "findings": [
+            {"rule": "OAS-01", "status": "FAIL", "severity": "HIGH", "title": "Operations that require no authentication", "count": 1, "items": ["GET /health"], "truncated": false, "detail": "1 operation(s) accept a caller with no credential; the API it is bound to is reachable from the internet."},
+            {"rule": "OAS-02", "status": "FAIL", "severity": "LOW", "title": "Security schemes declared but applied to no operation", "count": 1, "items": ["partnerOAuth"], "truncated": false, "detail": "declared in the spec and named by no operation's security requirement, so they protect nothing; check the operations that were meant to use them"},
+            {"rule": "OAS-04", "status": "FAIL", "severity": "MEDIUM", "title": "Sensitive parameters in query strings", "count": 1, "items": ["GET /orders/search (card_number)"], "truncated": false, "detail": "values in a query string are logged by gateways, load balancers and proxies and kept in browser history; send them in a header or the request body"},
+            {"rule": "OAS-07", "status": "FAIL", "severity": "HIGH", "title": "Spec requires authentication the deployed route does not enforce", "count": 1, "items": ["GET /orders/{id}"], "truncated": false, "detail": "the spec says these operations need a credential and the deployed API serves them to anonymous callers; the spec is not what is enforced"}
+          ],
+          "exposure": "public",
+          "gaps": []
+        },
+        {
+          "doc_id": "sha256:7c3e9b1d5f2a8c4e6b0d3f7a1c5e9b2d4f8a6c0e3b7d1f5a9c2e4b8d6f0a3c7e",
+          "title": "Storefront",
+          "version": "1.0.0",
+          "source_format": "openapi",
+          "source_tool": "openapi",
+          "target_resource": null,
+          "ingested_epoch": 1767312000,
+          "operations": 2,
+          "operations_truncated": false,
+          "servers": ["https://shop.acme-shop.com", "http://shop.acme-shop.com", "https://a1b2c3d4e5.execute-api.us-east-1.amazonaws.com/prod"],
+          "binding": {
+            "status": "ambiguous", "entry_id": null,
+            "candidates": ["apigw/a1b2c3d4e5", "apigwv2/h7k2m9q4"],
+            "notes": [
+              "the spec's servers could describe 2 APIs; it is not bound to any of them"
+            ]
+          },
+          "findings": [
+            {"rule": "OAS-01", "status": "FAIL", "severity": "MEDIUM", "title": "Operations that require no authentication", "count": 1, "items": ["GET /catalog"], "truncated": false, "detail": "1 operation(s) accept a caller with no credential; whether the API is reachable from the internet is not established (the spec is not bound to an API)."},
+            {"rule": "OAS-06", "status": "FAIL", "severity": "MEDIUM", "title": "Servers reached over plain HTTP", "count": 1, "items": ["http://shop.acme-shop.com"], "truncated": false, "detail": "requests and any credentials in them travel unencrypted to these servers"}
+          ],
+          "exposure": null,
+          "gaps": []
+        },
+        {
+          "doc_id": "sha256:e4b8d2f6a0c4e8b2d6f0a4c8e2b6d0f4a8c2e6b0d4f8a2c6e0b4d8f2a6c0e4b8",
+          "title": "Partner API",
+          "version": "1.4",
+          "source_format": "swagger",
+          "source_tool": "swagger",
+          "target_resource": null,
+          "ingested_epoch": 1767398400,
+          "operations": 3,
+          "operations_truncated": false,
+          "servers": ["https://partners.acme-shop.com/v1"],
+          "binding": {
+            "status": "unmatched", "entry_id": null, "candidates": [],
+            "notes": ["partners.acme-shop.com/v1: no API in the inventory serves partners.acme-shop.com"]
+          },
+          "findings": [
+            {"rule": "OAS-03", "status": "FAIL", "severity": "MEDIUM", "title": "API key carried in the query string", "count": 2, "items": ["GET /partners/{id}/orders (partnerKey)", "POST /partners/{id}/webhooks (partnerKey)"], "truncated": false, "detail": "an API key in the query string is written to access logs, proxy logs and browser history, and is sent in Referer headers"},
+            {"rule": "OAS-05", "status": "WARN", "severity": "LOW", "title": "Deprecated operations still routed", "count": 1, "items": ["GET /partners/{id}/invoices"], "truncated": false, "detail": "1 operation(s) are deprecated; whether the API still routes them is not established (the spec is not bound to an API)"}
+          ],
+          "exposure": null,
+          "gaps": ["external $ref common.yaml#/definitions/Money is not fetched; what it defines is not established"]
+        }
+      ],
+      "spec_summary": {
+        "total": 3, "bound": 1, "ambiguous": 1, "unmatched": 1,
+        "findings": {"OAS-01": 2, "OAS-02": 1, "OAS-03": 1, "OAS-04": 1, "OAS-05": 1, "OAS-06": 1, "OAS-07": 1}
+      }
+    },
+    "234567890123": {
+      "scope_uid": "234567890123",
+      "provider": "aws",
+      "scanned": true,
+      "read": true,
+      "entries": [],
+      "summary": {
+        "total": 0,
+        "exposure": {"public": 0, "private": 0, "not_established": 0},
+        "issues": {"unauthenticated": 0, "api_key_only": 0, "no_throttling": 0, "no_waf": 0, "weak_tls": 0, "no_access_logging": 0},
+        "not_established": {"exposure": 0, "auth": 0, "throttling": 0, "waf": 0, "tls": 0, "access_logging": 0, "backends": 0, "routes": 0},
+        "by_provider": {},
+        "by_kind": {}
+      },
+      "sources": [
+        {"source": "aws.apigateway.rest", "read": true, "detail": ""},
+        {"source": "aws.apigatewayv2", "read": true, "detail": ""},
+        {"source": "aws.appsync", "read": true, "detail": ""},
+        {"source": "aws.lambda.function-urls", "read": true, "detail": ""}
+      ],
+      "not_read": [
+        {"surface": "Kubernetes Ingress and Gateway API objects", "why": "the cluster reader does not list ingresses, gateways or HTTP routes (engine/k8s_source.RESOURCES); reading them is a new grant on the overwatch-reader ClusterRole"}
+      ],
+      "specs": [],
+      "spec_summary": {"total": 0, "bound": 0, "ambiguous": 0, "unmatched": 0, "findings": {}}
+    },
+    "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55": {
+      "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+      "provider": "azure",
+      "scanned": true,
+      "read": true,
+      "entries": [
+        {
+          "provider": "azure",
+          "entry_id": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourceGroups/rg-api/providers/Microsoft.ApiManagement/service/apim-contoso",
+          "kind": "azure.apim",
+          "name": "apim-contoso",
+          "region": "eastus",
+          "hosts": [
+            {"host": "apim-contoso.azure-api.net", "base_path": "", "source": "default"},
+            {"host": "api.contoso.com", "base_path": "", "source": "custom-domain"}
+          ],
+          "exposure": "public",
+          "auth": null,
+          "unauthenticated_routes": null,
+          "api_key_only_routes": null,
+          "routes": null,
+          "throttling": null,
+          "waf": null,
+          "tls": {"policy": "legacy protocols on: TLS 1.0 from clients (the default for a service created on or before 2018-04-01)", "weak": true},
+          "access_logging": null,
+          "backends": null,
+          "graph_node": null,
+          "detail": {"sku": "Developer", "virtual_network_type": "none", "client_certificates": false, "fronted_by": []},
+          "not_established": {
+            "access_logging": "the service's diagnostic settings and loggers are not read",
+            "auth": "APIs, subscriptions and policies are child resources of the service that Resource Graph does not index; subscription-key and validate-jwt requirements are not read",
+            "backends": "APIs, subscriptions and policies are child resources of the service that Resource Graph does not index; backends and API service URLs are not read",
+            "routes": "APIs, subscriptions and policies are child resources of the service that Resource Graph does not index; the service's operations are not read",
+            "throttling": "APIs, subscriptions and policies are child resources of the service that Resource Graph does not index; rate-limit and quota policies are not read",
+            "waf": "no application gateway with a web application firewall is found in front of the gateway; a Front Door or third-party firewall in front of it is not read"
+          },
+          "issues": ["weak_tls"],
+          "specs": []
+        }
+      ],
+      "summary": {
+        "total": 1,
+        "exposure": {"public": 1, "private": 0, "not_established": 0},
+        "issues": {"unauthenticated": 0, "api_key_only": 0, "no_throttling": 0, "no_waf": 0, "weak_tls": 1, "no_access_logging": 0},
+        "not_established": {"exposure": 0, "auth": 1, "throttling": 1, "waf": 1, "tls": 0, "access_logging": 1, "backends": 1, "routes": 1},
+        "by_provider": {"azure": 1},
+        "by_kind": {"azure.apim": 1}
+      },
+      "sources": [{"source": "azure.apim", "read": true, "detail": ""}],
+      "not_read": [
+        {"surface": "Kubernetes Ingress and Gateway API objects", "why": "the cluster reader does not list ingresses, gateways or HTTP routes (engine/k8s_source.RESOURCES); reading them is a new grant on the overwatch-reader ClusterRole"}
+      ],
+      "specs": [],
+      "spec_summary": {"total": 0, "bound": 0, "ambiguous": 0, "unmatched": 0, "findings": {}}
+    },
+    "gcp.project.987654321098": {
+      "scope_uid": "gcp.project.987654321098",
+      "provider": "gcp",
+      "scanned": true,
+      "read": true,
+      "entries": [
+        {
+          "provider": "gcp",
+          "entry_id": "//run.googleapis.com/projects/acme-prod/locations/us-central1/services/checkout",
+          "kind": "gcp.cloud_run",
+          "name": "checkout",
+          "region": "us-central1",
+          "hosts": [{"host": "checkout-7f3k2a-uc.a.run.app", "base_path": "", "source": "default"}],
+          "exposure": "public",
+          "auth": ["none"],
+          "unauthenticated_routes": {"items": ["ANY /{proxy+}"], "total": 1, "truncated": false},
+          "api_key_only_routes": {"items": [], "total": 0, "truncated": false},
+          "routes": {"items": ["$default"], "total": 1, "truncated": false},
+          "throttling": null,
+          "waf": null,
+          "tls": {"policy": null, "weak": null},
+          "access_logging": null,
+          "backends": [
+            {"node": "//run.googleapis.com/projects/acme-prod/locations/us-central1/services/checkout", "kind": "CloudRunService", "auth": "none", "identity": "checkout-sa@acme-prod.iam.gserviceaccount.com"}
+          ],
+          "graph_node": "//run.googleapis.com/projects/acme-prod/locations/us-central1/services/checkout",
+          "detail": {"ingress": "all", "invoker_iam_disabled": false, "iap": false, "project": "987654321098"},
+          "not_established": {
+            "access_logging": "request logs go to Cloud Logging; whether they are kept is judged by the logging checks",
+            "throttling": "Cloud Run has no request-rate setting; instance and concurrency limits cap capacity, not callers",
+            "tls": "the endpoint's TLS is managed by Google and not in the read",
+            "waf": "Cloud Armor applies only through an external load balancer, and the load balancer's serverless backends are not in Cloud Asset Inventory"
+          },
+          "issues": ["unauthenticated"],
+          "specs": []
+        },
+        {
+          "provider": "gcp",
+          "entry_id": "//apigateway.googleapis.com/projects/acme-prod/locations/us-central1/gateways/orders-gw",
+          "kind": "gcp.api_gateway",
+          "name": "orders-gw",
+          "region": "us-central1",
+          "hosts": [{"host": "orders-gw-1a2b3c4d.uc.gateway.dev", "base_path": "", "source": "default"}],
+          "exposure": "public",
+          "auth": null,
+          "unauthenticated_routes": null,
+          "api_key_only_routes": null,
+          "routes": null,
+          "throttling": null,
+          "waf": null,
+          "tls": {"policy": null, "weak": null},
+          "access_logging": null,
+          "backends": null,
+          "graph_node": null,
+          "detail": {"api_config": "projects/987654321098/locations/global/apis/orders/configs/v1", "state": "ACTIVE", "project": "987654321098"},
+          "not_established": {
+            "access_logging": "request logs go to Cloud Logging; whether they are kept is judged by the logging checks",
+            "auth": "the gateway's API config (its OpenAPI document) holds the security definitions and is not read; ingest the spec through the hub to judge its operations",
+            "backends": "the gateway's API config (its OpenAPI document) names the backends (x-google-backend) and is not read",
+            "routes": "the gateway's API config (its OpenAPI document) holds the paths and is not read",
+            "throttling": "the gateway's API config (its OpenAPI document) holds the quotas and is not read",
+            "tls": "the endpoint's TLS is managed by Google and not in the read",
+            "waf": "API Gateway has no WAF attachment of its own"
+          },
+          "issues": [],
+          "specs": []
+        }
+      ],
+      "summary": {
+        "total": 2,
+        "exposure": {"public": 2, "private": 0, "not_established": 0},
+        "issues": {"unauthenticated": 1, "api_key_only": 0, "no_throttling": 0, "no_waf": 0, "weak_tls": 0, "no_access_logging": 0},
+        "not_established": {"exposure": 0, "auth": 1, "throttling": 2, "waf": 2, "tls": 2, "access_logging": 2, "backends": 1, "routes": 1},
+        "by_provider": {"gcp": 2},
+        "by_kind": {"gcp.api_gateway": 1, "gcp.cloud_run": 1}
+      },
+      "sources": [
+        {"source": "gcp.api_gateways", "read": true, "detail": ""},
+        {"source": "gcp.function_iam", "read": true, "detail": ""},
+        {"source": "gcp.functions", "read": true, "detail": ""},
+        {"source": "gcp.run_service_iam", "read": true, "detail": ""},
+        {"source": "gcp.run_services", "read": true, "detail": ""}
+      ],
+      "not_read": [
+        {"surface": "Apigee API proxies and environments", "why": "Apigee organizations, environments and proxies are not among the Cloud Asset Inventory families the scan lists"},
+        {"surface": "Cloud Endpoints services", "why": "Service Management's managed services are not among the Cloud Asset Inventory families the scan lists"},
+        {"surface": "Kubernetes Ingress and Gateway API objects", "why": "the cluster reader does not list ingresses, gateways or HTTP routes (engine/k8s_source.RESOURCES); reading them is a new grant on the overwatch-reader ClusterRole"}
+      ],
+      "specs": [],
+      "spec_summary": {"total": 0, "bound": 0, "ambiguous": 0, "unmatched": 0, "findings": {}}
+    },
+    "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b": {
+      "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+      "provider": "kubernetes",
+      "scanned": true,
+      "read": false,
+      "entries": [],
+      "summary": {
+        "total": 0,
+        "exposure": {"public": 0, "private": 0, "not_established": 0},
+        "issues": {"unauthenticated": 0, "api_key_only": 0, "no_throttling": 0, "no_waf": 0, "weak_tls": 0, "no_access_logging": 0},
+        "not_established": {"exposure": 0, "auth": 0, "throttling": 0, "waf": 0, "tls": 0, "access_logging": 0, "backends": 0, "routes": 0},
+        "by_provider": {},
+        "by_kind": {}
+      },
+      "sources": [],
+      "not_read": [
+        {"surface": "API inventory", "why": "the latest scan carries no API inventory (it predates it, or read no API source)"},
+        {"surface": "Kubernetes Ingress and Gateway API objects", "why": "the cluster reader does not list ingresses, gateways or HTTP routes (engine/k8s_source.RESOURCES); reading them is a new grant on the overwatch-reader ClusterRole"}
+      ],
+      "specs": [],
+      "spec_summary": {"total": 0, "bound": 0, "ambiguous": 0, "unmatched": 0, "findings": {}}
+    }
+  }
+}

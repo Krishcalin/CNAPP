@@ -280,7 +280,7 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
         account_id: str
 
     class IngestReq(BaseModel):
-        doc: dict                                    # SARIF / CycloneDX / SPDX object
+        doc: dict                                    # SARIF / CycloneDX / SPDX / OpenAPI / Swagger object
         source_tool: Optional[str] = None            # override the sniffed producer
         target_resource: Optional[str] = None        # explicit owner (EC2/Lambda ARN / image ref)
 
@@ -661,6 +661,15 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
             raise HTTPException(status_code=404, detail="no scan results for account")
         return r
 
+    @app.get("/accounts/{account_id}/apis", dependencies=[Depends(account_gate("auditor"))])
+    def account_apis(account_id: str):
+        # P6.1/P6.2: the APIs the latest scan read, and every OpenAPI spec ingested for the
+        # account with its binding and posture. Nothing scanned and nothing ingested -> 404.
+        r = service.api_inventory(account_id)
+        if not r["scanned"] and not r["specs"]:
+            raise HTTPException(status_code=404, detail="no scan results for account")
+        return r
+
     @app.post("/accounts/{account_id}/graph/query",
               dependencies=[Depends(account_gate("auditor"))])
     def graph_query(account_id: str, body: WqlReq):
@@ -724,6 +733,11 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
     def org_external_surface(scope: Scope = Depends(require("auditor"))):
         # fleet EASM: internet-facing assets + validated exploit paths, every account.
         return service.org_external_surface(workspace_id=scope.workspace_id)
+
+    @app.get("/org/apis")
+    def org_apis(scope: Scope = Depends(require("auditor"))):
+        # P6.1: every scope's API entries in the caller's workspace (capped, declared).
+        return service.org_api_inventory(workspace_id=scope.workspace_id)
 
     @app.get("/org/image-assurance")
     def org_image_assurance(scope: Scope = Depends(require("auditor"))):
@@ -1051,6 +1065,12 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
     @app.get("/scopes/{scope_uid}/graph", dependencies=[Depends(scope_gate("auditor"))])
     def scope_graph(scope_uid: str):
         return service.scope_graph(scope_uid)
+
+    @app.get("/scopes/{scope_uid}/apis", dependencies=[Depends(scope_gate("auditor"))])
+    def scope_apis(scope_uid: str):
+        # P6.1/P6.2, the console's view of any cloud's scope: ``scanned`` false is a scope
+        # no scan has reached, never one with no APIs.
+        return service.api_inventory(scope_uid)
 
     @app.post("/scopes/{scope_uid}/scans", status_code=202)
     def scan_scope(scope_uid: str, scope: Scope = Depends(scope_gate("admin"))):

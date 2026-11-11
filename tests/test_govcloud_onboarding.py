@@ -191,7 +191,11 @@ def _hub_fake(seen):
 def _target_fake():
     return FakeSession({("sts", "GetCallerIdentity"): {
         "Account": GOV_ACCT, "UserId": "AROAFAKE:cnapp-scan",
-        "Arn": f"arn:aws-us-gov:sts::{GOV_ACCT}:assumed-role/CnappScannerRole/cnapp-scan"}},
+        "Arn": f"arn:aws-us-gov:sts::{GOV_ACCT}:assumed-role/CnappScannerRole/cnapp-scan"},
+        # An account with no password policy answers NoSuchEntity. The model's empty output
+        # is an answer AWS never gives; it crashed the IAM section and left an unregistered
+        # "IAM" FAIL in every recording of the suite (docs/CHECK_FIRING.md).
+        ("iam", "GetAccountPasswordPolicy"): ClientErrorSpec("NoSuchEntity")},
         region="us-gov-west-1")
 
 

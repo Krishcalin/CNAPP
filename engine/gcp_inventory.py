@@ -159,6 +159,8 @@ FAMILIES: Dict[str, Family] = {f.name: f for f in (
     _fam("appengine", "App Engine", "appengine.googleapis.com/Application",
          "appengine.googleapis.com/Service", "appengine.googleapis.com/Version"),
     _fam("cloudbuild_triggers", "Cloud Build triggers", "cloudbuild.googleapis.com/BuildTrigger"),
+    # API Gateway (parity plan P6.1, engine/gcp_apis): the gateway and the host it serves.
+    _fam("api_gateways", "API Gateway gateways", "apigateway.googleapis.com/Gateway"),
     # ── observability ───────────────────────────────────────────────────────
     _fam("log_sinks", "log sinks", "logging.googleapis.com/LogSink"),
     _fam("log_metrics", "log-based metrics", "logging.googleapis.com/LogMetric"),

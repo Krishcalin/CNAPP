@@ -6,7 +6,7 @@ import {
   Server, ShieldUser, LayoutGrid, ClipboardCheck, AppWindow, Share2,
   Swords, ShieldHalf, ShieldPlus, Target, BadgeCheck, Crosshair, Cpu, Webhook, ListChecks,
   GitMerge, DatabaseZap, Biohazard, GitPullRequest, UserRoundCog, GitPullRequestArrow, Network,
-  Workflow,
+  Workflow, Plug,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -72,6 +72,9 @@ export const NAV_GROUPS: NavGroup[] = [
       // handful of paths, the other as the whole browsable graph behind them.
       { to: '/explorer', label: 'Graph Explorer', icon: Share2 },
       { to: '/inventory', label: 'Inventory', icon: Boxes },
+      // Every cloud's API front doors from configuration (P6.1) and the OpenAPI specs
+      // bound to them (P6.2), beside the inventory they are a slice of.
+      { to: '/apis', label: 'APIs', icon: Plug },
       { to: '/findings', label: 'Findings', icon: CircleAlert },
       { to: '/vulnerabilities', label: 'Vulnerabilities', icon: ShieldAlert },
       { to: '/registries', label: 'Registries', icon: Server },

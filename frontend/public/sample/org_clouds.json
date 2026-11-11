@@ -96,7 +96,7 @@
         "PASS": 112,
         "FAIL": 1223,
         "WARN": 669,
-        "INFO": 29
+        "INFO": 31
       },
       "severity_counts": {
         "CRITICAL": 8,
