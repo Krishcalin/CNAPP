@@ -218,6 +218,27 @@ Eleven more destinations on the existing render → request → interpret seams
   `kubernetes.io/legacy-token-last-used` label is on Secrets, which the reader role never
   lists. The reader role is unchanged.
 
+### Added — scheduled report delivery (P0.6, delivery through connectors)
+
+- **`hub/cnapp_report_schedule.py`** + schema **v36** (`report_schedules`): a report
+  template × format × scope (one account, or the workspace's organisation report) on a
+  daily, weekly or monthly cadence, mailed as an attachment through an email connector
+  (`cnapp_connectors.REPORT_CARRIERS`; a chat, SIEM or ticketing connector cannot carry a
+  file and is refused). The attachment is `PlatformService.build_report`'s output byte for
+  byte, so every withheld figure keeps its reason.
+- **Once per calendar window, retried on failure.** The hourly worker claims each
+  schedule's window (UTC day, ISO week, month) with one compare-and-set UPDATE, so a second
+  worker or a restart never mails the same report twice; a failed send gives the window back
+  and the next pass retries it. The MIME boundary is derived from the content, so a retry
+  sends identical bytes.
+- **Honest outcomes**: an account with no stored scan is a `skipped` delivery with that
+  reason — never an empty report mailed as if it were one; a report over the 15 MB
+  attachment cap is refused, never truncated. A connector still used by a schedule cannot
+  be deleted (409) rather than silently cancelling the reports.
+- Routes: `GET/POST /report-schedules`, `DELETE /report-schedules/{id}`,
+  `POST /report-schedules/{id}/enable|send-now` (another workspace's schedule is a 404);
+  a "Scheduled delivery" section on the Reports screen.
+
 ### Added — DOCX and PDF reports with four templates (P0.6)
 
 - **Pure, stdlib-only renderers**, no new dependency. `engine/cnapp_docx.py` writes a

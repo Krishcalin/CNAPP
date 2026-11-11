@@ -768,6 +768,26 @@ def sync_tickets(svc, *, log=None) -> Optional[dict]:
     return out
 
 
+def deliver_scheduled_reports(svc, *, log=None) -> Optional[dict]:
+    """Hourly pass over the report schedules (AccuKnox parity P0.6). Each schedule's
+    calendar window is claimed once, so a restart or a second worker never mails the same
+    report twice; a failed send is retried on the next pass. Fail-open like metering."""
+    if getattr(svc, "connectors", None) is None:
+        return None
+    try:
+        out = svc.run_report_schedules()
+    except (KeyboardInterrupt, SystemExit):
+        raise
+    except Exception as e:                                # noqa: BLE001
+        if log:
+            log("scheduled reports FAILED: %s: %s" % (type(e).__name__, e))
+        return {"error": "%s: %s" % (type(e).__name__, e)}
+    if log and out.get("due"):
+        log("scheduled reports: %d sent, %d failed, %d skipped"
+            % (out.get("sent", 0), out.get("failed", 0), out.get("skipped", 0)))
+    return out
+
+
 def meter_marketplace_usage(svc, *, now_epoch: Optional[int] = None,
                             log=None) -> Optional[dict]:
     """Emit one hourly AWS Marketplace ``MeterUsage`` record, if this deployment is a
@@ -895,6 +915,7 @@ def run_forever(svc, *, spec: ScanSpec = None, interval: int = 300,
         # does not need minute-level freshness to annotate a finding.
         if _hour_of(now) != synced_hour:
             sync_tickets(svc, log=log)
+            deliver_scheduled_reports(svc, log=log)
             synced_hour = _hour_of(now)
         totals["ticks"] = n
         if ticks is None or n < ticks:

@@ -253,6 +253,14 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
     class EnableReq(BaseModel):
         enabled: bool
 
+    class ReportScheduleReq(BaseModel):
+        name: str = Field(min_length=1, max_length=120)
+        template: str
+        fmt: str = Field(pattern=r"^(pdf|docx)$")
+        cadence: str = Field(pattern=r"^(daily|weekly|monthly)$")
+        connector_id: str
+        account_id: Optional[str] = None        # None: the organisation report
+
     class SecretReq(BaseModel):
         secret: str
 
@@ -1761,6 +1769,45 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
             raise HTTPException(status_code=404, detail=str(e))
         return _report_response(out)
 
+    # ── scheduled report delivery (P0.6): admin mutate, auditor read ──────────
+    # No {account_id} in the path, so isolation is the schedule's own workspace: a
+    # schedule of another tenant is a 404, exactly like a missing one.
+    @app.get("/report-schedules")
+    def list_report_schedules(scope: Scope = Depends(require("auditor"))):
+        return service.list_report_schedules(workspace_id=scope.workspace_id)
+
+    @app.post("/report-schedules", status_code=201)
+    def create_report_schedule(body: ReportScheduleReq, scope: Scope = Depends(require("admin"))):
+        try:
+            return service.create_report_schedule(
+                name=body.name, template=body.template, fmt=body.fmt, cadence=body.cadence,
+                connector_id=body.connector_id, account_id=body.account_id,
+                created_by=scope.principal.subject, workspace_id=scope.workspace_id,
+                is_superadmin=scope.principal.is_superadmin)
+        except (ValueError, RuntimeError) as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+    @app.delete("/report-schedules/{schedule_id}", status_code=204)
+    def delete_report_schedule(schedule_id: str, scope: Scope = Depends(require("admin"))):
+        if not service.delete_report_schedule(schedule_id, workspace_id=scope.workspace_id):
+            raise HTTPException(status_code=404, detail="report schedule not found")
+
+    @app.post("/report-schedules/{schedule_id}/enable")
+    def enable_report_schedule(schedule_id: str, body: EnableReq,
+                               scope: Scope = Depends(require("admin"))):
+        out = service.set_report_schedule_enabled(schedule_id, body.enabled,
+                                                  workspace_id=scope.workspace_id)
+        if out is None:
+            raise HTTPException(status_code=404, detail="report schedule not found")
+        return out
+
+    @app.post("/report-schedules/{schedule_id}/send-now")
+    def send_report_now(schedule_id: str, scope: Scope = Depends(require("admin"))):
+        out = service.send_report_now(schedule_id, workspace_id=scope.workspace_id)
+        if out is None:
+            raise HTTPException(status_code=404, detail="report schedule not found")
+        return out
+
     @app.get("/accounts/{account_id}/compliance", dependencies=[Depends(account_gate("auditor"))])
     def account_compliance(account_id: str, min_confidence: Optional[str] = None,
                            frameworks: Optional[str] = None):
@@ -1983,7 +2030,10 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
     @app.delete("/connectors/{connector_id}", status_code=204,
                 dependencies=[Depends(connector_gate("admin"))])
     def delete_connector(connector_id: str):
-        service.delete_connector(connector_id)
+        try:
+            service.delete_connector(connector_id)
+        except ValueError as e:                 # still used by a report schedule
+            raise HTTPException(status_code=409, detail=str(e))
 
     # ── rules (admin mutate, viewer read) ─────────────────────────────────────
     @app.post("/connectors/rules/preview")

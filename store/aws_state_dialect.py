@@ -365,6 +365,26 @@ POSTGRES_DDL: List[str] = [
        error TEXT,
        PRIMARY KEY(connector_id, dedup_key))""",
     "CREATE INDEX IF NOT EXISTS ix_ticket_acct ON ticket_status(account)",
+    # v36 (AccuKnox parity P0.6): scheduled report delivery. Twin of
+    # aws_state.REPORT_SCHEDULES_DDL.
+    """CREATE TABLE IF NOT EXISTS report_schedules(
+       schedule_id TEXT PRIMARY KEY,
+       workspace_id TEXT NOT NULL,
+       name TEXT NOT NULL,
+       template TEXT NOT NULL,
+       fmt TEXT NOT NULL CHECK(fmt IN ('pdf','docx')),
+       account_id TEXT,
+       connector_id TEXT NOT NULL REFERENCES connectors(connector_id),
+       cadence TEXT NOT NULL CHECK(cadence IN ('daily','weekly','monthly')),
+       enabled INTEGER NOT NULL DEFAULT 1,
+       last_window TEXT,
+       last_status TEXT CHECK(last_status IS NULL OR last_status IN ('sending','sent','failed','skipped')),
+       last_detail TEXT,
+       last_sent_at BIGINT,
+       created_by TEXT,
+       created_at BIGINT NOT NULL,
+       updated_at BIGINT NOT NULL)""",
+    "CREATE INDEX IF NOT EXISTS ix_rsched_ws ON report_schedules(workspace_id)",
     # ── external-vuln ingest plane — sqlite twins in aws_state._DDL ───────────────
     """CREATE TABLE IF NOT EXISTS ingest_docs(
        doc_id TEXT PRIMARY KEY, account TEXT NOT NULL,
@@ -914,6 +934,13 @@ def sqlite_needs_connector_type_upgrade(conn) -> bool:
     if not row or not row[0]:
         return False                       # table not created yet; DDL covers it
     return any("'%s'" % t not in row[0] for t in CONNECTOR_TYPES)
+
+
+def sqlite_needs_report_schedules(conn) -> bool:
+    """True when the v36 report_schedules table is absent (AccuKnox parity P0.6)."""
+    return conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='report_schedules'"
+    ).fetchone() is None
 
 
 def sqlite_needs_ticket_status(conn) -> bool:

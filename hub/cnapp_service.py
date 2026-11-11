@@ -4644,7 +4644,152 @@ class PlatformService:
         return cc.ConnectorStore._mask_connector(store.get_connector(connector_id))
 
     def delete_connector(self, connector_id: str) -> None:
+        """Delete a connector, unless a report schedule still delivers through it: deleting
+        it would silently cancel those reports, so the operator repoints or removes them
+        first (the API's 409)."""
+        users = self.report_schedules.list(connector_id=connector_id)
+        if users:
+            raise ValueError("connector is used by %d report schedule(s) (%s); delete or "
+                             "repoint them first" % (len(users), ", ".join(
+                                 s.name for s in users[:5])))
         self._require_connectors().delete_connector(connector_id)
+
+    # ── scheduled report delivery (AccuKnox parity P0.6) ────────────────────────
+    @property
+    def report_schedules(self):
+        """The schedule store, on the connector store's backend (one database)."""
+        store = self._require_connectors()
+        if getattr(self, "_report_schedules", None) is None:
+            from hub import cnapp_report_schedule
+            self._report_schedules = cnapp_report_schedule.ReportScheduleStore(store._be)
+        return self._report_schedules
+
+    def _schedule_in_scope(self, schedule_id: str, workspace_id: Optional[str]):
+        """The schedule, or None when it does not exist or belongs to another workspace
+        (the API's 404 either way: existence is not disclosed across tenants)."""
+        s = self.report_schedules.get(schedule_id)
+        if s is None:
+            return None
+        ws = self._scoped_ws(workspace_id)
+        if ws is not None and s.workspace_id != ws:
+            return None
+        return s
+
+    def create_report_schedule(self, *, name: str, template: str, fmt: str, cadence: str,
+                               connector_id: str, account_id: Optional[str] = None,
+                               created_by: str = "", workspace_id: Optional[str] = None,
+                               is_superadmin: bool = False) -> dict:
+        """Validate everything before writing: the template and format, the cadence, a
+        connector in the caller's workspace that can CARRY a file, and an account the caller
+        may see. Anything else is a 400 rather than a schedule that fails every window."""
+        from engine import cnapp_report
+        from hub import cnapp_report_schedule as rs
+        import secrets as _secrets
+        try:
+            cnapp_report.check(template, fmt)
+        except Exception as e:                        # noqa: BLE001 - ReportError -> 400
+            raise ValueError(str(e))
+        if cadence not in rs.CADENCES:
+            raise ValueError("cadence must be one of %s" % ", ".join(rs.CADENCES))
+        if not (name or "").strip() or len(name) > 120:
+            raise ValueError("name is required (at most 120 characters)")
+        visible = {c.connector_id: c for c in self._require_connectors().list_connectors(
+            workspace_id=self._scoped_ws(workspace_id))}
+        conn = visible.get(connector_id)
+        if conn is None:
+            raise ValueError("connector not found")
+        if conn.type not in cc.REPORT_CARRIERS:
+            raise ValueError("a %s connector cannot carry a report file; use an email "
+                             "connector" % conn.type)
+        if account_id is not None and not self.account_in_scope(
+                account_id, workspace_id=workspace_id, is_superadmin=is_superadmin):
+            raise ValueError("account not found")
+        now = self.clock()
+        sched = rs.ReportSchedule(
+            schedule_id="rsch-" + _secrets.token_hex(6),
+            workspace_id=workspace_id or DEFAULT_WORKSPACE, name=name.strip(),
+            template=template, fmt=fmt, account_id=account_id, connector_id=connector_id,
+            cadence=cadence, enabled=True, created_by=created_by, created_at=now,
+            updated_at=now)
+        return self.report_schedules.create(sched).view()
+
+    def list_report_schedules(self, *, workspace_id: Optional[str] = None) -> List[dict]:
+        return [s.view() for s in self.report_schedules.list(
+            workspace_id=self._scoped_ws(workspace_id))]
+
+    def delete_report_schedule(self, schedule_id: str, *,
+                               workspace_id: Optional[str] = None) -> bool:
+        if self._schedule_in_scope(schedule_id, workspace_id) is None:
+            return False
+        self.report_schedules.delete(schedule_id)
+        return True
+
+    def set_report_schedule_enabled(self, schedule_id: str, enabled: bool, *,
+                                    workspace_id: Optional[str] = None) -> Optional[dict]:
+        if self._schedule_in_scope(schedule_id, workspace_id) is None:
+            return None
+        self.report_schedules.set_enabled(schedule_id, enabled, self.clock())
+        return self.report_schedules.get(schedule_id).view()
+
+    def _deliver_schedule(self, sched, *, event_id: str) -> dict:
+        """Render and send one schedule's report; return the outcome (not yet recorded)."""
+        report = self.build_report(sched.template, sched.fmt, account_id=sched.account_id,
+                                   workspace_id=sched.workspace_id)
+        if report is None:
+            return {"status": "skipped",
+                    "detail": "the account has no stored scan; nothing was sent rather "
+                              "than an empty report"}
+        conn = self._require_connectors().get_connector(sched.connector_id)
+        if conn is None:
+            return {"status": "failed", "detail": "the connector no longer exists"}
+        res = cc.deliver_report(
+            conn, report, secret_reader=self.secret_reader, smtp_send=self.smtp_send,
+            now_epoch=self.clock(), event_id=event_id,
+            scope_label=self._report_scope_label(sched.account_id, sched.workspace_id),
+            template=sched.template)
+        return ({"status": "sent", "detail": "%s · %s" % (report["filename"], res.detail)}
+                if res.ok else {"status": "failed", "detail": res.error or res.detail})
+
+    def send_report_now(self, schedule_id: str, *,
+                        workspace_id: Optional[str] = None) -> Optional[dict]:
+        """Deliver a schedule's report immediately, outside its window (the window is left
+        alone, so the scheduled send still happens)."""
+        sched = self._schedule_in_scope(schedule_id, workspace_id)
+        if sched is None:
+            return None
+        now = self.clock()
+        out = self._deliver_schedule(sched, event_id="ow_rpt_%s_now%d" % (sched.schedule_id, now))
+        self.report_schedules.record(sched.schedule_id, status=out["status"],
+                                     detail=out["detail"], now_epoch=now)
+        return {"schedule_id": schedule_id, **out}
+
+    def run_report_schedules(self) -> dict:
+        """The worker's hourly pass: claim each enabled schedule's current window, deliver,
+        record. A failed delivery gives the window back so the next pass retries it."""
+        from hub import cnapp_report_schedule as rs
+        now = self.clock()
+        results = []
+        for sched in self.report_schedules.list():
+            if not sched.enabled:
+                continue
+            window = rs.window_id(sched.cadence, now)
+            previous = sched.last_window
+            if not self.report_schedules.claim(sched, window, now):
+                continue
+            try:
+                out = self._deliver_schedule(
+                    sched, event_id="ow_rpt_%s_%s" % (sched.schedule_id, window))
+            except Exception as e:                    # noqa: BLE001 - recorded, retried
+                out = {"status": "failed", "detail": "%s: %s" % (type(e).__name__, e)}
+            if out["status"] == "failed":
+                self.report_schedules.record(sched.schedule_id, status="failed",
+                                             detail=out["detail"], now_epoch=now,
+                                             release_window_to=previous)
+            else:
+                self.report_schedules.record(sched.schedule_id, status=out["status"],
+                                             detail=out["detail"], now_epoch=now)
+            results.append({"schedule_id": sched.schedule_id, **out})
+        return rs.summary(results)
 
     def test_connector(self, connector_id: str) -> dict:
         """Send the one harmless test through the injected http_post; record the
