@@ -89,6 +89,9 @@ export interface Mapping {
   value: string
   workspace_id: string
   role: string
+  /** Visibility groups (P0.4) the mapping restricts the people it signs in to; empty
+   *  is the whole workspace. Groups of the mapping's own workspace only. */
+  group_ids?: string[]
 }
 
 export interface SsoPolicy {
@@ -116,7 +119,7 @@ export const sso = {
   testIdp: (idpId: string) => call<IdpTest>(safePath`/admin/sso/idps/${idpId}/test`, { method: 'POST' }),
   deleteIdp: (idpId: string) => call<void>(safePath`/admin/sso/idps/${idpId}`, { method: 'DELETE' }),
   listMappings: (idpId: string) => call<Mapping[]>(safePath`/admin/sso/idps/${idpId}/mappings`),
-  addMapping: (idpId: string, body: { claim?: string; value: string; workspace_id: string; role: string }) =>
+  addMapping: (idpId: string, body: { claim?: string; value: string; workspace_id: string; role: string; group_ids?: string[] }) =>
     call<Mapping>(safePath`/admin/sso/idps/${idpId}/mappings`, { method: 'POST', body: JSON.stringify(body) }),
   deleteMapping: (idpId: string, mappingId: number) =>
     call<void>(safePath`/admin/sso/idps/${idpId}/mappings/${mappingId}`, { method: 'DELETE' }),

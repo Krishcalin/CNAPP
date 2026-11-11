@@ -778,6 +778,98 @@ class PlatformService:
         dropped ⇒ global, byte-identical behavior."""
         return workspace_id if self.workspaces is not None else None
 
+    # ── visibility groups inside a workspace (v36, hub/cnapp_visibility.py) ────
+    # ``visible`` on every enumeration below is a ``cnapp_visibility.Visibility`` (a
+    # restricted member's groups) or None (the whole workspace, today's behaviour). The
+    # two helpers are the ONLY places an org-level view enumerates a workspace's accounts
+    # and scopes, so a view cannot filter the account list and forget the rows inside it.
+    def visibility_for(self, subject: str, workspace_id: Optional[str], *,
+                       is_superadmin: bool = False):
+        """The caller's visibility in ``workspace_id``: None when unrestricted. A platform
+        superadmin always sees everything, and so does a call with no workspace (the
+        superadmin's all-workspaces view) or a hub with no WorkspaceStore. Read on every
+        request, so a restriction set or lifted applies to a session already open."""
+        if is_superadmin or not workspace_id or self.workspaces is None:
+            return None
+        store = getattr(self.workspaces, "visibility", None)
+        if store is None:
+            return None
+        return store.resolve(workspace_id, subject or "", ancestors=self._scope_ancestors)
+
+    def _scope_ancestors(self, uid: str) -> List[str]:
+        if self.scopes is None or cnapp_ref.provider_of_scope(uid) == "aws":
+            return [uid]
+        return self.scopes.ancestors(uid) or [uid]
+
+    def _ws_accounts(self, workspace_id: Optional[str], visible=None, **filters) -> List[dict]:
+        """The workspace's accounts (``registry.list_accounts`` filters), narrowed to what
+        ``visible`` grants."""
+        rows = self.registry.list_accounts(workspace_id=self._scoped_ws(workspace_id),
+                                           **filters)
+        return rows if visible is None else visible.keep(rows)
+
+    def _ws_scopes(self, workspace_id: Optional[str], visible=None) -> List[dict]:
+        """The workspace's non-AWS scopes, narrowed to what ``visible`` grants. A visible
+        scope whose parent is hidden has the parent's uid withheld: the record would
+        otherwise name a scope the member cannot see."""
+        if self.scopes is None:
+            return []
+        rows = self.scopes.list_scopes(self._scoped_ws(workspace_id))
+        if visible is None:
+            return rows
+        return [self._visible_scope_row(s, visible) for s in visible.keep(rows, "scope_uid")]
+
+    @staticmethod
+    def _visible_scope_row(row: dict, visible) -> dict:
+        if visible is None or not row.get("parent_uid") or visible.sees(row["parent_uid"]):
+            return row
+        return {**row, "parent_uid": None}
+
+    @staticmethod
+    def sees(visible, uid) -> bool:
+        """``visible`` grants ``uid`` (None grants everything)."""
+        return visible is None or visible.sees(uid)
+
+    def visibility_group_view(self, workspace_id: str, group: dict) -> dict:
+        """A group as the administrator sees it: its definition, what it selects in the
+        workspace today, and warnings for an explicit member the workspace does not hold
+        (it grants nothing until it does)."""
+        from hub import cnapp_visibility
+        accounts = [a["account_id"] for a in self._ws_accounts(workspace_id)]
+        scopes = [s["scope_uid"] for s in self._ws_scopes(workspace_id)]
+        held = set(accounts) | set(scopes)
+        pick = [uid for uid in accounts + scopes
+                if cnapp_visibility.group_selects(group, uid, self._scope_ancestors)]
+        warnings = [f"{m} is not an account or scope of this workspace today; it grants "
+                    "nothing until it is" for m in group.get("members") or []
+                    if m not in held]
+        if not pick:
+            warnings.append("this group selects nothing in the workspace today: a member "
+                            "restricted to it alone sees nothing")
+        return {**group, "selects": {"accounts": [u for u in pick if u in set(accounts)],
+                                     "scopes": [u for u in pick if u not in set(accounts)]},
+                "warnings": warnings}
+
+    def set_visibility_restriction(self, workspace_id: str, principal: str, group_ids, *,
+                                   set_by: str = "") -> dict:
+        """Restrict a member to groups. Refused when it would leave the workspace with no
+        unrestricted active admin: groups are managed only by an unrestricted admin, so
+        that restriction would leave nobody but a platform superadmin able to lift it."""
+        from hub import cnapp_visibility
+        store = self.workspaces.visibility
+        if (self.workspaces.member_role(workspace_id, principal) == "admin"
+                and not self._other_unrestricted_admin(workspace_id, principal)):
+            raise cnapp_visibility.VisibilityConflict(
+                "this is the workspace's last unrestricted admin: restricting them would leave "
+                "nobody able to manage visibility groups")
+        return store.set_restriction(workspace_id, principal, group_ids, set_by=set_by)
+
+    def _other_unrestricted_admin(self, workspace_id: str, principal: str) -> bool:
+        restricted = self.workspaces.visibility.restricted_principals(workspace_id)
+        return any(m["principal"] != principal and m.get("status") == "active"
+                   and m.get("role") == "admin" and m["principal"] not in restricted
+                   for m in self.workspaces.list_members(workspace_id))
+
     def account_in_scope(self, account_id: str, *, workspace_id: Optional[str] = None,
                          is_superadmin: bool = False) -> bool:
         """Tenant-isolation gate: may a caller scoped to ``workspace_id`` touch this
@@ -848,10 +940,10 @@ class PlatformService:
         return self.workspaces.workspace_of_account(account_id) or DEFAULT_WORKSPACE
 
     def list_accounts(self, *, onboarding_status=None, health=None,
-                      workspace_id: Optional[str] = None) -> List[dict]:
+                      workspace_id: Optional[str] = None, visible=None) -> List[dict]:
         rows = [_mask_account(a) for a in
-                self.registry.list_accounts(onboarding_status=onboarding_status, health=health,
-                                            workspace_id=self._scoped_ws(workspace_id))]
+                self._ws_accounts(workspace_id, visible, onboarding_status=onboarding_status,
+                                  health=health)]
         # Enrich each row with the latest scan's posture (the registry holds only
         # lifecycle/health metadata). The console's accounts list shows a posture
         # column, drawn from the SAME source get_account_summary/org_overview use;
@@ -877,18 +969,17 @@ class PlatformService:
                 "billable": True, "status": a.get("onboarding_status")}
 
     def list_scopes(self, *, workspace_id: Optional[str] = None,
-                    provider: Optional[str] = None) -> List[dict]:
+                    provider: Optional[str] = None, visible=None) -> List[dict]:
         """Every scope the caller's workspace holds: its AWS accounts, projected, and its
         stored scopes for every other provider (each with its connection's status).
         ``provider`` narrows it to one cloud."""
         out = []
         if provider in (None, "aws"):
-            out = [self._aws_scope(a) for a in self.registry.list_accounts(
-                workspace_id=self._scoped_ws(workspace_id))]
+            out = [self._aws_scope(a) for a in self._ws_accounts(workspace_id, visible)]
         if self.scopes is not None and provider != "aws":
             status = {c["connection_id"]: c["status"]
                       for c in self.scopes.list_connections(self._scoped_ws(workspace_id))}
-            for s in self.scopes.list_scopes(self._scoped_ws(workspace_id)):
+            for s in self._ws_scopes(workspace_id, visible):
                 if provider is None or s["provider"] == provider:
                     out.append({**s, "status": status.get(s["connection_id"])})
         return out
@@ -992,7 +1083,7 @@ class PlatformService:
         p = self.results.get_latest(scope_uid)
         return {**self._scope_head(scope_uid, p), "graph": (p or {}).get("graph_full")}
 
-    def clouds(self, *, workspace_id: Optional[str] = None) -> dict:
+    def clouds(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
         """Posture by cloud: every provider the workspace holds a scope for, how many
         of its scopes a scan covers, and what the covered ones found.
 
@@ -1002,7 +1093,7 @@ class PlatformService:
         stored scans and None where there is none. An unscanned cloud has no posture,
         not a perfect one, exactly as ``aggregate_overview`` reports no posture for an
         AWS estate with no scored account."""
-        rows = self.list_scopes(workspace_id=workspace_id)
+        rows = self.list_scopes(workspace_id=workspace_id, visible=visible)
         payloads = {s["scope_uid"]: self.results.get_latest(s["scope_uid"]) for s in rows}
         by: Dict[str, dict] = {}
         for s in rows:
@@ -1065,7 +1156,7 @@ class PlatformService:
     # ── scanning ──────────────────────────────────────────────────────────────
     def trigger_scan(self, account_ids: Optional[List[str]] = None, *, all: bool = False,
                      spec: ScanSpec = DEFAULT_SPEC, workspace_id: Optional[str] = None,
-                     is_superadmin: bool = False) -> List[str]:
+                     is_superadmin: bool = False, visible=None) -> List[str]:
         """Enqueue scan jobs for ACTIVE accounts only. Returns one job id per account: the
         new job, or the one already queued or running for it — an account has at most one
         outstanding scan, so asking again joins it rather than scanning twice (review R-31).
@@ -1074,13 +1165,13 @@ class PlatformService:
         caller's workspace are silently skipped (never scan another tenant's account)."""
         if all:
             targets = [a["account_id"] for a in
-                       self.registry.list_accounts(onboarding_status="active",
-                                                   workspace_id=self._scoped_ws(workspace_id))]
+                       self._ws_accounts(workspace_id, visible, onboarding_status="active")]
         else:
             targets = []
             for aid in (account_ids or []):
                 if not self.account_in_scope(aid, workspace_id=workspace_id,
-                                             is_superadmin=is_superadmin):
+                                             is_superadmin=is_superadmin) \
+                        or not self.sees(visible, aid):
                     continue
                 a = self.registry.get_account(aid)
                 if a and a.get("onboarding_status") == "active":
@@ -1486,14 +1577,13 @@ class PlatformService:
         g = aws_graph.SecurityGraph.from_dict(gd)
         return aws_easm.build_surface(g, p.get("attack_paths") or [])
 
-    def org_external_surface(self, *, workspace_id: Optional[str] = None) -> dict:
+    def org_external_surface(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
         """The external attack surface merged across every active account — the fleet
         EASM view. Each asset is tagged with the account it belongs to; counts are
         re-aggregated over the union. Scoped to ``workspace_id`` (a tenant); None =>
         every workspace (superadmin / single-tenant)."""
         assets: List[dict] = []
-        for a in self.registry.list_accounts(onboarding_status="active",
-                                              workspace_id=self._scoped_ws(workspace_id)):
+        for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
             acct = a["account_id"]
             surf = self.get_external_surface(acct)
             if not surf:
@@ -1623,13 +1713,15 @@ class PlatformService:
         control marks its countermeasure(s) a gap. Same shape as ATT&CK."""
         return aws_mitre.d3fend_rollup(self.get_finding_catalog(account_id))
 
-    def org_attack_coverage(self, *, workspace_id: Optional[str] = None) -> dict:
+    def org_attack_coverage(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
         """ATT&CK alignment across every active account's findings (the org offence lens)."""
-        return aws_mitre.attack_rollup(self.org_findings(workspace_id=workspace_id))
+        return aws_mitre.attack_rollup(self.org_findings(workspace_id=workspace_id,
+                                                         visible=visible))
 
-    def org_d3fend_coverage(self, *, workspace_id: Optional[str] = None) -> dict:
+    def org_d3fend_coverage(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
         """D3FEND alignment across every active account's findings (the org defence lens)."""
-        return aws_mitre.d3fend_rollup(self.org_findings(workspace_id=workspace_id))
+        return aws_mitre.d3fend_rollup(self.org_findings(workspace_id=workspace_id,
+                                                         visible=visible))
 
     def _sast_findings_catalog(self, account_id: str) -> List[dict]:
         """Fold ingested SAST findings into the finding_catalog, GROUPED BY CWE so the
@@ -1712,16 +1804,16 @@ class PlatformService:
                 account_id, node, max_hops=max_hops),
         }
 
-    def _org_copilot_tools(self, workspace_id: Optional[str]) -> dict:
+    def _org_copilot_tools(self, workspace_id: Optional[str], visible=None) -> dict:
         """The org-level capability set (no per-node blast-radius / single-account
         posture — those need an account)."""
         return {
-            "external_surface": lambda: self.org_external_surface(workspace_id=workspace_id),
-            "image_assurance": lambda: self.org_image_assurance(workspace_id=workspace_id),
-            "threat_intel": lambda: self.org_threat_intel(workspace_id=workspace_id),
-            "attack_paths": lambda: self.org_attack_paths(workspace_id=workspace_id),
-            "vulns": lambda **f: self.org_vulns(workspace_id=workspace_id, **f),
-            "findings": lambda: self.org_findings(workspace_id=workspace_id),
+            "external_surface": lambda: self.org_external_surface(workspace_id=workspace_id, visible=visible),
+            "image_assurance": lambda: self.org_image_assurance(workspace_id=workspace_id, visible=visible),
+            "threat_intel": lambda: self.org_threat_intel(workspace_id=workspace_id, visible=visible),
+            "attack_paths": lambda: self.org_attack_paths(workspace_id=workspace_id, visible=visible),
+            "vulns": lambda **f: self.org_vulns(workspace_id=workspace_id, visible=visible, **f),
+            "findings": lambda: self.org_findings(workspace_id=workspace_id, visible=visible),
         }
 
     def copilot_answer(self, account_id: str, question: str) -> Optional[dict]:
@@ -1741,12 +1833,12 @@ class PlatformService:
             question, tools=self._account_copilot_tools(account_id),
             corpus=corpus, llm=self._copilot_llm)
 
-    def org_copilot_answer(self, question: str, *, workspace_id: Optional[str] = None) -> dict:
+    def org_copilot_answer(self, question: str, *, workspace_id: Optional[str] = None, visible=None) -> dict:
         """Agentic copilot over the portfolio: org-level tools + the merged RAG corpus
         across ACTIVE accounts. Scoped to ``workspace_id`` (a tenant); None => every
         workspace (superadmin/single-tenant)."""
         findings, paths, chokes = [], [], []
-        for a in self.registry.list_accounts(onboarding_status="active", workspace_id=self._scoped_ws(workspace_id)):
+        for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
             p = self.results.get_latest(a["account_id"])
             if not p:
                 continue
@@ -1755,7 +1847,7 @@ class PlatformService:
             chokes += p.get("choke_points", [])
         corpus = aws_copilot.build_corpus(findings=findings, paths=paths, chokes=chokes)
         return aws_copilot_agent.answer(
-            question, tools=self._org_copilot_tools(workspace_id),
+            question, tools=self._org_copilot_tools(workspace_id, visible),
             corpus=corpus, llm=self._copilot_llm)
 
     def get_account_summary(self, account_id: str) -> Optional[dict]:
@@ -1807,13 +1899,13 @@ class PlatformService:
         return {"as_of_epoch": int(pc.get("as_of_epoch") or 0),
                 "instances": list(pc.get("instances", []))}
 
-    def org_patch(self, *, workspace_id: Optional[str] = None) -> dict:
+    def org_patch(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
         """Patch compliance merged across all active accounts — the fleet Patch Management
         view. ``as_of`` is the most recent account scan's reference time. Scoped to
         ``workspace_id`` (a tenant); None => every workspace (superadmin/single-tenant)."""
         as_of = 0
         instances: List[dict] = []
-        for a in self.registry.list_accounts(onboarding_status="active", workspace_id=self._scoped_ws(workspace_id)):
+        for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
             p = self.results.get_latest(a["account_id"])
             if not p:
                 continue
@@ -1822,12 +1914,14 @@ class PlatformService:
             instances += list(pc.get("instances", []))
         return {"as_of_epoch": as_of, "instances": instances}
 
-    def org_overview(self, *, workspace_id: Optional[str] = None) -> dict:
+    def org_overview(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
         """Roll every active account's latest scan into an org posture summary.
         (Metadata aggregation across per-account results; cross-account graph-union
         correlation is a separate follow-on — see docs.)"""
-        active = [a["account_id"] for a in self.registry.list_accounts(
-            onboarding_status="active", workspace_id=self._scoped_ws(workspace_id))]
+        # Over the accounts this member may see (P0.4): an unscanned account a visibility
+        # group hides is neither listed nor counted against the member's grade.
+        active = [a["account_id"] for a in self._ws_accounts(
+            workspace_id, visible, onboarding_status="active")]
         payloads = [(a, self.results.get_latest(a)) for a in active]
         ov = aggregate_overview([p for _a, p in payloads if p])
         unscanned = [a for a, p in payloads if not p]
@@ -1835,7 +1929,7 @@ class PlatformService:
         ov.update(org_grade_qualification(ov, unscanned))
         return ov
 
-    def org_findings(self, *, workspace_id: Optional[str] = None,
+    def org_findings(self, *, workspace_id: Optional[str] = None, visible=None,
                      include_controls: bool = True) -> List[dict]:
         """Flat, severity-ranked finding_catalog across all active accounts, each entry tagged
         with its account — the org-wide Findings queue. Control WARN overlays are included by
@@ -1844,7 +1938,7 @@ class PlatformService:
         controls (and so it matches the SAMPLE Projects path, which reads raw findings)."""
         order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3, "": 4}
         out: List[dict] = []
-        for a in self.registry.list_accounts(onboarding_status="active", workspace_id=self._scoped_ws(workspace_id)):
+        for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
             p = self.results.get_latest(a["account_id"]) or {}
             for e in p.get("finding_catalog", []):
                 tagged = dict(e)
@@ -1859,36 +1953,46 @@ class PlatformService:
         return out
 
     # ── the estate (Platform slice): materialised, recomputed only when inputs change ──
-    def _estate_key(self, workspace_id: Optional[str]) -> str:
+    def _estate_key(self, workspace_id: Optional[str], visible=None) -> str:
         """The materialised estate a call reads: its workspace's, or ``cnapp_estate.ALL``
-        for an unscoped call (and for every call on a single-tenant hub)."""
+        for an unscoped call (and for every call on a single-tenant hub).
+
+        A RESTRICTED member's estate is a different estate and has its own key, the
+        workspace plus the digest of the groups it was computed over. Keyed by the
+        workspace alone, the first member to ask would decide what every other member of
+        the workspace is served: a restricted member handed the whole workspace's cached
+        paths, or an unrestricted one handed a subset as if it were the whole."""
         from hub import cnapp_estate as ES
         scoped = self._scoped_ws(workspace_id)
-        return ES.ALL if scoped is None else scoped
+        key = ES.ALL if scoped is None else scoped
+        return key if visible is None else f"{key}#visible:{visible.digest()}"
 
-    def _estate_inputs(self, key: str):
-        """(the active AWS accounts, the non-AWS scopes by their workspace) the estate
-        ``key`` is computed from."""
-        from hub import cnapp_estate as ES
-        ws = None if key == ES.ALL else key
+    def _estate_inputs(self, workspace_id: Optional[str], visible=None):
+        """(the active AWS accounts, the non-AWS scopes by their workspace) an estate is
+        computed from: the workspace's, narrowed to ``visible``. A hidden account's graph
+        is never read, so a path cannot cross into it and name what is there."""
+        ws = self._scoped_ws(workspace_id)
         aws = [a["account_id"] for a in
-               self.registry.list_accounts(onboarding_status="active", workspace_id=ws)]
+               self._ws_accounts(ws, visible, onboarding_status="active")]
         parts: Dict[Optional[str], List[str]] = {}
         if self.scopes is not None:
-            for s in self.scopes.list_scopes(ws):
+            for s in self._ws_scopes(ws, visible):
                 parts.setdefault(self.scopes.workspace_of_scope(s["scope_uid"]),
                                  []).append(s["scope_uid"])
         return aws, parts
 
-    def estate(self, *, workspace_id: Optional[str] = None, force: bool = False) -> dict:
+    def estate(self, *, workspace_id: Optional[str] = None, visible=None,
+               force: bool = False) -> dict:
         """Both estate views for a workspace, served from the materialised estate when the
         graphs it was computed from are unchanged (``cnapp_estate.fingerprint``), and
         recomputed (then stored) when any changed. ``force`` recomputes regardless (the
         estate job). A cached estate is therefore never served stale: the worker keeps it
-        warm, and a request that finds it cold computes it."""
+        warm, and a request that finds it cold computes it. A restricted member's estate
+        (``visible``) is computed over their groups only, under its own key; the worker
+        never warms it, so the first such request computes it."""
         from hub import cnapp_estate as ES
-        key = self._estate_key(workspace_id)
-        aws, parts = self._estate_inputs(key)
+        key = self._estate_key(workspace_id, visible)
+        aws, parts = self._estate_inputs(workspace_id, visible)
         keys = aws + [uid for part in parts.values() for uid in part]
         versions = self.results.graph_versions(keys)
         fp = ES.fingerprint(versions)
@@ -1953,16 +2057,17 @@ class PlatformService:
                          "error": error})
         return done
 
-    def org_attack_paths(self, *, workspace_id: Optional[str] = None) -> dict:
+    def org_attack_paths(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
         """Cross-account attack paths across the onboarded estate, from the materialised
         estate (``estate``). See ``_aws_estate_view`` for how they are found."""
-        e = self.estate(workspace_id=workspace_id)
+        e = self.estate(workspace_id=workspace_id, visible=visible)
         return {**e["aws"], "computed_at": e["computed_at"]}
 
-    def cross_cloud_attack_paths(self, *, workspace_id: Optional[str] = None) -> dict:
+    def cross_cloud_attack_paths(self, *, workspace_id: Optional[str] = None,
+                                 visible=None) -> dict:
         """Attack paths that cross from one cloud into another, from the materialised
         estate (``estate``). See ``_cross_cloud_view``."""
-        e = self.estate(workspace_id=workspace_id)
+        e = self.estate(workspace_id=workspace_id, visible=visible)
         return {**e["cross_cloud"], "computed_at": e["computed_at"]}
 
     def _aws_estate_view(self, graphs: Dict[str, dict]) -> dict:
@@ -2070,7 +2175,7 @@ class PlatformService:
         }
 
     # ── Scorecards (FR-2) ────────────────────────────────────────────────────
-    def scorecards(self, *, workspace_id: Optional[str] = None,
+    def scorecards(self, *, workspace_id: Optional[str] = None, visible=None,
                    since_epoch: Optional[int] = None, period: str = "") -> dict:
         """Assemble the FR-2 portfolio pack for a workspace.
 
@@ -2099,8 +2204,7 @@ class PlatformService:
         waived: set = set()
         windows: Dict[str, list] = {}
         now = self.clock()
-        for a in self.registry.list_accounts(onboarding_status="active",
-                                             workspace_id=self._scoped_ws(workspace_id)):
+        for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
             acct = a["account_id"]
             rows.extend(self.state.findings_for_period(acct, since_epoch))
             for w in self.state.list_waivers(acct, scan_epoch=now):
@@ -2116,8 +2220,7 @@ class PlatformService:
         # aws_factors returns an excluded factor with a reason rather than a value
         # that flatters, and aws_riskscore then redistributes its weight or refuses
         # the composite outright.
-        acct_ids = [a["account_id"] for a in self.registry.list_accounts(
-            onboarding_status="active", workspace_id=self._scoped_ws(workspace_id))]
+        acct_ids = [a["account_id"] for a in self._ws_accounts(workspace_id, visible, onboarding_status="active")]
         # `paths=[]` and `paths=None` mean DIFFERENT things to aws_factors: an
         # empty list is "the graph was built and found nothing", None is "no graph
         # exists". Passing [] for an account that was never scanned would score
@@ -2170,7 +2273,7 @@ class PlatformService:
         return bool(accts)                       # account-only project (globs omitted)
 
     def _project_rollup(self, proj: dict, matched: List[dict], *,
-                        workspace_id: Optional[str] = None) -> dict:
+                        workspace_id: Optional[str] = None, visible=None) -> dict:
         sev = {"CRITICAL": 0, "HIGH": 0, "MEDIUM": 0, "LOW": 0}
         for e in matched:
             s = e.get("severity", "")
@@ -2178,7 +2281,7 @@ class PlatformService:
                 sev[s] += 1
         return {"id": proj.get("id"), "name": proj.get("name", proj.get("id")),
                 "tier": proj.get("tier", ""),
-                "match": self._project_match_view(proj, workspace_id),
+                "match": self._project_match_view(proj, workspace_id, visible),
                 "severity_counts": sev, "finding_count": len(matched)}
 
     @staticmethod
@@ -2197,31 +2300,40 @@ class PlatformService:
             return list(self.projects)
         return [p for p in self.projects if self._project_ws(p) == ws]
 
-    def _project_match_view(self, proj: dict, workspace_id: Optional[str]) -> dict:
+    def _project_match_view(self, proj: dict, workspace_id: Optional[str],
+                            visible=None) -> dict:
         """The project's ``match`` as the caller may see it. A project bound to one
         workspace can still NAME another tenant's account (an operator typo, or a legacy
         project defaulted to ws-default): that literal id is dropped from a tenant's view
-        rather than disclosed. Matching is unaffected (the findings are already scoped)."""
+        rather than disclosed. Matching is unaffected (the findings are already scoped).
+        The same holds inside a workspace for a member restricted to visibility groups: an
+        account, or a resource glob naming one, outside their groups is dropped."""
         m = dict(proj.get("match") or {})
         ws = self._scoped_ws(workspace_id)
         if ws is not None and m.get("accounts"):
             m["accounts"] = [a for a in m["accounts"]
-                             if self.account_in_scope(str(a), workspace_id=ws)]
+                             if self.account_in_scope(str(a), workspace_id=ws)
+                             and self.sees(visible, str(a))]
+        if visible is not None and m.get("resource_globs"):
+            m["resource_globs"] = [g for g in m["resource_globs"]
+                                   if not visible.names_hidden_account(str(g))]
         return m
 
-    def list_projects(self, *, workspace_id: Optional[str] = None) -> List[dict]:
+    def list_projects(self, *, workspace_id: Optional[str] = None, visible=None) -> List[dict]:
         """The caller's workspace's configured projects with a per-project severity roll-up
         over the CURRENT finding catalog (scoped to the same tenant). Empty when none are
         configured for it."""
         projects = self._projects_in_scope(workspace_id)
         if not projects:
             return []
-        findings = self.org_findings(workspace_id=workspace_id, include_controls=False)
+        findings = self.org_findings(workspace_id=workspace_id, visible=visible,
+                                     include_controls=False)
         return [self._project_rollup(p, [f for f in findings if self._finding_in_project(f, p)],
-                                     workspace_id=workspace_id)
+                                     workspace_id=workspace_id, visible=visible)
                 for p in projects]
 
-    def project_summary(self, project_id: str, *, workspace_id: Optional[str] = None) -> Optional[dict]:
+    def project_summary(self, project_id: str, *, workspace_id: Optional[str] = None,
+                        visible=None) -> Optional[dict]:
         """One project's roll-up PLUS its matched findings (for the project detail view).
         None when the project id is unknown OR belongs to another workspace (→404, the same
         answer, so a tenant cannot learn another's project exists)."""
@@ -2229,9 +2341,11 @@ class PlatformService:
                      if p.get("id") == project_id), None)
         if proj is None:
             return None
-        matched = [f for f in self.org_findings(workspace_id=workspace_id, include_controls=False)
+        matched = [f for f in self.org_findings(workspace_id=workspace_id, visible=visible,
+                                                include_controls=False)
                    if self._finding_in_project(f, proj)]
-        return {**self._project_rollup(proj, matched, workspace_id=workspace_id),
+        return {**self._project_rollup(proj, matched, workspace_id=workspace_id,
+                                       visible=visible),
                 "findings": matched}
 
     # ── Controls (saved-WQL-query-as-Control; read-only, display-only) ──────────
@@ -2260,7 +2374,7 @@ class PlatformService:
                 out.append(aws_controls.control_finding(ctrl, account_id, rows))
         return out
 
-    def preview_control_query(self, query, *, workspace_id: Optional[str] = None,
+    def preview_control_query(self, query, *, workspace_id: Optional[str] = None, visible=None,
                               max_accounts: int = 25) -> dict:
         """Evaluate a candidate control query across the workspace's active accounts
         WITHOUT persisting anything.
@@ -2278,8 +2392,7 @@ class PlatformService:
         except aws_wql.WQLError as e:
             raise ValueError(f"query is not valid WQL: {e}") from e
 
-        accounts = self.registry.list_accounts(
-            onboarding_status="active", workspace_id=self._scoped_ws(workspace_id))
+        accounts = self._ws_accounts(workspace_id, visible, onboarding_status="active")
         truncated = len(accounts) > max_accounts
         matches, per_account = [], []
         for a in accounts[:max_accounts]:
@@ -2332,7 +2445,7 @@ class PlatformService:
                 ws = None
         return self._all_controls(ws)
 
-    def list_controls(self, *, workspace_id: Optional[str] = None) -> List[dict]:
+    def list_controls(self, *, workspace_id: Optional[str] = None, visible=None) -> List[dict]:
         """All configured controls with an org-wide roll-up: how many nodes each matches and in
         which active accounts. ``status`` is WARN when a control matches anything, else PASS (the
         control is satisfied). Empty when no controls are configured. Read-only; scoped to a tenant."""
@@ -2342,7 +2455,7 @@ class PlatformService:
         from engine import aws_controls
         from engine import aws_wql
         agg = {str(c.get("id")): {"count": 0, "accounts": []} for c in controls}
-        for a in self.registry.list_accounts(onboarding_status="active", workspace_id=self._scoped_ws(workspace_id)):
+        for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
             gd = self.get_graph(a["account_id"])
             if gd is None:
                 continue
@@ -2444,7 +2557,7 @@ class PlatformService:
                                                             evaluated_check_ids=evaluated)
                                for fw in frameworks]}
 
-    def org_custom_framework_compliance(self, *, workspace_id: Optional[str] = None) -> dict:
+    def org_custom_framework_compliance(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
         """Org roll-up: each custom framework scored against the UNION of failing checks over
         the workspace's active accounts (a control fails for the org if it fails anywhere)."""
         frameworks = self.custom_frameworks.list(workspace_id) if self.custom_frameworks is not None else []
@@ -2452,8 +2565,7 @@ class PlatformService:
             return {"frameworks": []}
         failing: set = set()
         evaluated: set = set()
-        for a in self.registry.list_accounts(onboarding_status="active",
-                                             workspace_id=self._scoped_ws(workspace_id)):
+        for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
             failing |= self._failing_check_ids(a["account_id"])
             evaluated |= self._evaluated_check_ids(a["account_id"])
         return {"frameworks": [aws_customframework.evaluate(fw, failing,
@@ -2488,7 +2600,7 @@ class PlatformService:
                 out.append(aws_policy.policy_finding(pol, account_id, matched))
         return out
 
-    def list_policies(self, *, workspace_id: Optional[str] = None) -> List[dict]:
+    def list_policies(self, *, workspace_id: Optional[str] = None, visible=None) -> List[dict]:
         """All configured policies with an org-wide roll-up: how many items each matches and in
         which active accounts. ``status`` is WARN when a policy fires anywhere, else PASS (the
         policy holds). Empty when no policies are configured. Read-only; scoped to a tenant."""
@@ -2496,7 +2608,7 @@ class PlatformService:
             return []
         agg = {str(pol.get("id")): {"count": 0, "accounts": []} for pol in self.policies}
         need_graph = any(aws_policy.needs_graph(pol) for pol in self.policies)
-        for a in self.registry.list_accounts(onboarding_status="active", workspace_id=self._scoped_ws(workspace_id)):
+        for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
             p = self.results.get_latest(a["account_id"])
             if not p:
                 continue
@@ -2778,13 +2890,12 @@ class PlatformService:
         return {"policy": pol, "images": out,
                 "counts": {"total": len(out), "passed": passed, "failed": len(out) - passed}}
 
-    def org_image_assurance(self, *, workspace_id: Optional[str] = None) -> dict:
+    def org_image_assurance(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
         """Fleet image-assurance posture: every active account's registry images,
         each tagged with its account. Default policy across the estate."""
         pol = self.image_policy
         images: List[dict] = []
-        for a in self.registry.list_accounts(onboarding_status="active",
-                                              workspace_id=self._scoped_ws(workspace_id)):
+        for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
             r = self.image_assurance(a["account_id"])
             if not r:
                 continue
@@ -2916,15 +3027,14 @@ class PlatformService:
         snaps = self.state.list_sbom_snapshots(account_id, limit=100000)
         return aws_sbom_coverage.build_estate(self._account_node_kinds(account_id), snaps)
 
-    def org_sbom_estate(self, *, workspace_id: Optional[str] = None) -> dict:
+    def org_sbom_estate(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
         """Org-wide SBOM detection coverage: node_kinds summed and snapshots unioned across
         active accounts, then rolled up once (same shape as the per-account view)."""
         if self.state is None:
             return aws_sbom_coverage.build_estate({}, [])
         kinds: List[dict] = []
         snaps: List[dict] = []
-        for a in self.registry.list_accounts(onboarding_status="active",
-                                              workspace_id=self._scoped_ws(workspace_id)):
+        for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
             kinds.append(self._account_node_kinds(a["account_id"]))
             snaps.extend(self.state.list_sbom_snapshots(a["account_id"], limit=100000))
         return aws_sbom_coverage.build_estate(aws_sbom_coverage.merge_node_kinds(kinds), snaps)
@@ -3278,13 +3388,13 @@ class PlatformService:
             became, gone = self._recompute_account_verdicts(account_id, graph_dict)
         return {"became_reachable": became, "became_unreachable": gone}
 
-    def org_vulns(self, *, workspace_id: Optional[str] = None, **filters) -> List[dict]:
+    def org_vulns(self, *, workspace_id: Optional[str] = None, visible=None, **filters) -> List[dict]:
         """Org-wide ranked owned inventory, each row account-tagged."""
         if self.state is None:
             return []
         feed = self._threat_feed()
         out: List[dict] = []
-        for a in self.registry.list_accounts(onboarding_status="active", workspace_id=self._scoped_ws(workspace_id)):
+        for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
             for r in self.state.list_ingested_vulns(a["account_id"], **filters):
                 r = aws_reachability.stamp_code_to_cloud(aws_threatintel.enrich_vuln(feed, r))
                 r["account"] = a["account_id"]
@@ -3336,13 +3446,12 @@ class PlatformService:
                     hits.append({"kind": "hash", "indicator": h, "node": nid, "node_kind": kind})
         return hits
 
-    def org_threat_intel(self, *, workspace_id: Optional[str] = None) -> dict:
+    def org_threat_intel(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
         """Fleet adversary-context roll-up across every active account."""
         feed = self._threat_feed()
         cves: List[dict] = []
         ioc: List[dict] = []
-        for a in self.registry.list_accounts(onboarding_status="active",
-                                              workspace_id=self._scoped_ws(workspace_id)):
+        for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
             r = self.threat_intel(a["account_id"])
             if not r:
                 continue
@@ -3516,7 +3625,8 @@ class PlatformService:
         return aws_cdr_incident.attach_attack(
             self.state.list_cdr_detections(account_id, incidents_only=True, limit=limit))
 
-    def org_incidents(self, limit: int = 200, *, workspace_id: Optional[str] = None) -> List[dict]:
+    def org_incidents(self, limit: int = 200, *, workspace_id: Optional[str] = None,
+                      visible=None) -> List[dict]:
         """Org-wide ranked incidents, each row account-tagged + ATT&CK-labelled (SOC view).
 
         Every cloud's (review R-77): the active AWS accounts AND the workspace's non-AWS
@@ -3529,9 +3639,9 @@ class PlatformService:
             return []
         ws = self._scoped_ws(workspace_id)
         owners = [(a["account_id"], "aws") for a in
-                  self.registry.list_accounts(onboarding_status="active", workspace_id=ws)]
+                  self._ws_accounts(ws, visible, onboarding_status="active")]
         if self.scopes is not None:
-            owners += [(s["scope_uid"], s["provider"]) for s in self.scopes.list_scopes(ws)
+            owners += [(s["scope_uid"], s["provider"]) for s in self._ws_scopes(ws, visible)
                        if s.get("lifecycle") not in ("excluded", "gone")]
         out: List[dict] = []
         for owner, provider in owners:
@@ -3597,14 +3707,13 @@ class PlatformService:
         return {"account": account_id, "cases": cases,
                 "rules_evaluated": len(rules), "case_count": len(cases)}
 
-    def org_correlated_cases(self, *, workspace_id: Optional[str] = None) -> dict:
+    def org_correlated_cases(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
         """Org roll-up: each active account's correlated cases, account-tagged (SOC view)."""
         rules = self._enabled_correlation_rules(workspace_id)
         if not rules or self.state is None:
             return {"cases": [], "rules_evaluated": len(rules), "case_count": 0}
         cases: List[dict] = []
-        for a in self.registry.list_accounts(onboarding_status="active",
-                                             workspace_id=self._scoped_ws(workspace_id)):
+        for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
             dets = self.state.list_cdr_detections(a["account_id"])
             for rule in rules:
                 try:
@@ -3901,13 +4010,14 @@ class PlatformService:
                            "labelled": sum(1 for r in live if r["labels"])},
                 "note": W.ANNOTATION_NOTE}
 
-    def org_workflow_annotations(self, *, workspace_id: Optional[str] = None) -> dict:
-        """The annotations of every active account in the caller's workspace."""
+    def org_workflow_annotations(self, *, workspace_id: Optional[str] = None,
+                                 visible=None) -> dict:
+        """The annotations of every active account in the caller's workspace that the
+        caller may see (P0.4); the counts are over the same accounts."""
         from hub import cnapp_workflow as W
         out: List[dict] = []
         counts = {"findings": 0, "snoozed": 0, "assigned": 0, "with_status": 0, "labelled": 0}
-        for a in self.registry.list_accounts(onboarding_status="active",
-                                             workspace_id=self._scoped_ws(workspace_id)):
+        for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
             view = self.workflow_annotations(a["account_id"])
             out.extend(view["annotations"])
             for k in counts:
@@ -4230,12 +4340,11 @@ class PlatformService:
         return {"sensors": aws_sensor.decorate(rows, now_epoch=now),
                 "summary": aws_sensor.summarize(rows, now_epoch=now)}
 
-    def org_sensors(self, *, workspace_id: Optional[str] = None) -> dict:
+    def org_sensors(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
         now = self.clock()
         rows: List[dict] = []
         if self.state is not None:
-            for a in self.registry.list_accounts(onboarding_status="active",
-                                                 workspace_id=self._scoped_ws(workspace_id)):
+            for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
                 for r in self.state.list_owned_sensors(a["account_id"]):
                     rows.append({**r, "account": a["account_id"]})
         return {"sensors": aws_sensor.decorate(rows, now_epoch=now),
@@ -4567,11 +4676,11 @@ class PlatformService:
         g = aws_graph.SecurityGraph.from_dict(gd)
         return aws_edr.compute_coverage(g, self._edr_sensor_records(account_id), account=account_id)
 
-    def org_edr_coverage(self, *, workspace_id: Optional[str] = None) -> dict:
+    def org_edr_coverage(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
         """Org-wide runtime coverage roll-up, each account tagged (portfolio view)."""
         mon = tot = 0
         accounts: List[dict] = []
-        for a in self.registry.list_accounts(onboarding_status="active", workspace_id=self._scoped_ws(workspace_id)):
+        for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
             cov = self.edr_coverage(a["account_id"])
             if cov is None:
                 continue
@@ -4601,12 +4710,12 @@ class PlatformService:
             inv = aws_dspm_content.overlay_inventory(inv, rows)
         return inv
 
-    def org_data_inventory(self, *, workspace_id: Optional[str] = None) -> dict:
+    def org_data_inventory(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
         """Org-wide sensitive-data roll-up, each account tagged."""
         tot = exposed = unenc = 0
         by_type: dict = {}
         accounts: List[dict] = []
-        for a in self.registry.list_accounts(onboarding_status="active", workspace_id=self._scoped_ws(workspace_id)):
+        for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
             inv = self.data_inventory(a["account_id"])
             if inv is None:
                 continue
@@ -4635,14 +4744,13 @@ class PlatformService:
         g = aws_graph.SecurityGraph.from_dict(gd)
         return aws_ciem.summarize_graph(g, account=account_id)
 
-    def org_ciem(self, *, workspace_id: Optional[str] = None) -> dict:
+    def org_ciem(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
         """Org-wide CIEM roll-up: over-privileged principals across every active account,
         each tagged, worst first, with estate counts (the portfolio least-privilege view)."""
         principals: List[dict] = []
         n_priv = 0
         accounts: List[dict] = []
-        for a in self.registry.list_accounts(onboarding_status="active",
-                                              workspace_id=self._scoped_ws(workspace_id)):
+        for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
             c = self.ciem(a["account_id"])
             if c is None:
                 continue
@@ -4672,14 +4780,13 @@ class PlatformService:
         g = aws_graph.SecurityGraph.from_dict(gd)
         return aws_dspm_sharing.sharing_exposure(g, account=account_id)
 
-    def org_data_sharing(self, *, workspace_id: Optional[str] = None) -> dict:
+    def org_data_sharing(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
         """Org-wide sensitive-data sharing exposure, each store + flow account-tagged (the SOC
         view of data leaving a trust boundary)."""
         stores: List[dict] = []
         flows: List[dict] = []
         accounts: List[dict] = []
-        for a in self.registry.list_accounts(onboarding_status="active",
-                                              workspace_id=self._scoped_ws(workspace_id)):
+        for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
             sh = self.data_sharing(a["account_id"])
             if sh is None:
                 continue
@@ -4713,11 +4820,10 @@ class PlatformService:
         g = aws_graph.SecurityGraph.from_dict(gd)
         return aws_dataflow.movement_flows(g)
 
-    def org_data_movement(self, *, workspace_id: Optional[str] = None) -> dict:
+    def org_data_movement(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
         """Org-wide data-movement lineage, each flow account-tagged."""
         flows: List[dict] = []
-        for a in self.registry.list_accounts(onboarding_status="active",
-                                              workspace_id=self._scoped_ws(workspace_id)):
+        for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
             mv = self.data_movement(a["account_id"])
             if mv is None:
                 continue
@@ -4834,12 +4940,11 @@ class PlatformService:
         rows = self.state.list_aidr_decisions(account_id) if self.state is not None else []
         return {"decisions": rows, "summary": aws_aidr_lane.summarize(rows)}
 
-    def org_ai_detections(self, *, workspace_id: Optional[str] = None) -> dict:
+    def org_ai_detections(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
         """Org-wide AI-runtime-detection roll-up, each account tagged (portfolio view)."""
         accounts: List[dict] = []
         tot = reached = blocked = 0
-        for a in self.registry.list_accounts(onboarding_status="active",
-                                             workspace_id=self._scoped_ws(workspace_id)):
+        for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
             rows = self.state.list_aidr_decisions(a["account_id"]) if self.state is not None else []
             if not rows:
                 continue
@@ -5627,10 +5732,17 @@ class PlatformService:
                  "SBOMs, licence verdicts, VEX statements or SAST results")
 
     def _report_scope_label(self, account_id: Optional[str],
-                            workspace_id: Optional[str]) -> str:
+                            workspace_id: Optional[str], visible=None) -> str:
         if account_id is None:
-            return ("Organisation: workspace %s" % workspace_id if workspace_id
-                    else "Organisation: every workspace")
+            label = ("Organisation: workspace %s" % workspace_id if workspace_id
+                     else "Organisation: every workspace")
+            if visible is not None:
+                # The cover states the subset: an org report over a member's visibility
+                # groups must never read as the whole workspace (P0.4).
+                names = [g["name"] for g in visible.describe()["groups"]]
+                label += ", restricted to visibility group%s %s" % (
+                    "" if len(names) == 1 else "s", ", ".join(names) or "(none)")
+            return label
         aws = len(account_id) == 12 and account_id.isdigit()
         alias = ((self.registry.get_account(account_id) or {}).get("alias")
                  if aws else None)
@@ -5653,10 +5765,12 @@ class PlatformService:
         return out
 
     def report_inputs(self, template: str, *, account_id: Optional[str] = None,
-                      workspace_id: Optional[str] = None) -> Optional[dict]:
+                      workspace_id: Optional[str] = None, visible=None) -> Optional[dict]:
         """Everything ``cnapp_report.build_document`` needs for one report, gathered from
         the same service methods the JSON routes serve. ``account_id=None`` is the
-        organisation report over ``workspace_id``'s active accounts.
+        organisation report over ``workspace_id``'s active accounts, narrowed to
+        ``visible`` for a member restricted to visibility groups (P0.4); such a report
+        carries a ``visibility`` input naming the groups, so it says it is a subset.
 
         None for an account with no stored scan (the route's 404, like its siblings).
         An input the hub cannot supply is named in ``unavailable`` with its reason rather
@@ -5667,8 +5781,8 @@ class PlatformService:
             raise cnapp_report.ReportError("unknown report template %r" % (template,))
         org = account_id is None
         if org:
-            active = [a["account_id"] for a in self.registry.list_accounts(
-                onboarding_status="active", workspace_id=self._scoped_ws(workspace_id))]
+            active = [a["account_id"] for a in self._ws_accounts(
+                workspace_id, visible, onboarding_status="active")]
             scanned = [a for a in active if self.results.get_latest(a)]
         else:
             if not self.results.get_latest(account_id):
@@ -5680,21 +5794,23 @@ class PlatformService:
         inputs: dict = {"scope": "org" if org else "account", "unavailable": unavailable,
                         "read_limit": self.REPORT_READ_LIMIT, "scanned": list(scanned),
                         "accounts_without_scan": [a for a in active if a not in scanned]}
+        if org and visible is not None:
+            inputs["visibility"] = visible.describe()
         limit = self.REPORT_READ_LIMIT
 
         if template == "posture":
             if org:
-                ov = self.org_overview(workspace_id=workspace_id)
+                ov = self.org_overview(workspace_id=workspace_id, visible=visible)
                 inputs["overview"] = ov
                 inputs["accounts"] = [{"account": a, "summary": self.get_account_summary(a)}
                                       for a in scanned]
                 if ov.get("org_posture_score") is not None:
                     inputs["org_grade"] = als.score_to_grade(ov["org_posture_score"])
-                inputs["catalog"] = self.org_findings(workspace_id=workspace_id)
+                inputs["catalog"] = self.org_findings(workspace_id=workspace_id, visible=visible)
                 # The /scorecards route answers 501 for the same ValueError; a report
                 # states the reason in the section instead of failing the whole document.
                 try:
-                    inputs["scorecards"] = self.scorecards(workspace_id=workspace_id)
+                    inputs["scorecards"] = self.scorecards(workspace_id=workspace_id, visible=visible)
                 except (ValueError, RuntimeError) as e:
                     unavailable["scorecards"] = str(e)
             else:
@@ -5702,7 +5818,8 @@ class PlatformService:
                 inputs["catalog"] = self.get_finding_catalog(account_id)
 
         elif template == "vulnerability-summary":
-            inputs["catalog"] = (self.org_findings(workspace_id=workspace_id) if org
+            inputs["catalog"] = (self.org_findings(workspace_id=workspace_id, visible=visible)
+                                 if org
                                  else self.get_finding_catalog(account_id))
             if self.state is None:
                 unavailable["vulns"] = self._NO_STATE
@@ -5711,19 +5828,22 @@ class PlatformService:
                     inputs, "vulns", scanned, lambda a: self.list_vulns(a, limit=limit))
 
         elif template == "compliance-mapping":
-            inputs["compliance"] = (self.org_compliance(workspace_id=workspace_id) if org
+            inputs["compliance"] = (self.org_compliance(workspace_id=workspace_id, visible=visible)
+                                    if org
                                     else self.get_account_compliance(account_id))
             inputs["frameworks"] = self.list_compliance_frameworks().get("frameworks") or []
 
         elif template == "pipeline-security":
-            inputs["image_assurance"] = (self.org_image_assurance(workspace_id=workspace_id)
+            inputs["image_assurance"] = (self.org_image_assurance(workspace_id=workspace_id,
+                                                               visible=visible)
                                          if org else self.image_assurance(account_id))
             if self.state is None:
                 for k in ("ingest_docs", "sast", "sbom_estate", "sbom_subjects",
                           "license_findings", "vex"):
                     unavailable[k] = self._NO_STATE
             else:
-                inputs["sbom_estate"] = (self.org_sbom_estate(workspace_id=workspace_id)
+                inputs["sbom_estate"] = (self.org_sbom_estate(workspace_id=workspace_id,
+                                                           visible=visible)
                                          if org else self.sbom_estate(account_id))
                 inputs["ingest_docs"] = self._report_reads(
                     inputs, "ingest_docs", scanned,
@@ -5740,7 +5860,7 @@ class PlatformService:
         return inputs
 
     def build_report(self, template: str, fmt: str, *, account_id: Optional[str] = None,
-                     workspace_id: Optional[str] = None,
+                     workspace_id: Optional[str] = None, visible=None,
                      generated_at: Optional[str] = None) -> Optional[dict]:
         """A rendered report: ``{content, media_type, filename, generated_at}``, or None
         when the account has no stored scan. Raises ``cnapp_report.ReportError`` for an
@@ -5752,13 +5872,14 @@ class PlatformService:
         directly with ``report_inputs``' result."""
         from engine import cnapp_report
         cnapp_report.check(template, fmt)
-        inputs = self.report_inputs(template, account_id=account_id, workspace_id=workspace_id)
+        inputs = self.report_inputs(template, account_id=account_id, workspace_id=workspace_id,
+                                    visible=visible)
         if inputs is None:
             return None
         when = generated_at or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self.clock()))
         content = cnapp_report.render_report(
             template, fmt, inputs,
-            scope_label=self._report_scope_label(account_id, workspace_id),
+            scope_label=self._report_scope_label(account_id, workspace_id, visible),
             generated_at=when)
         return {"content": content, "media_type": cnapp_report.FORMATS[fmt],
                 "generated_at": when,
@@ -5818,13 +5939,13 @@ class PlatformService:
                 "min_confidence": min_confidence}
 
     def org_compliance(self, *, min_confidence: Optional[str] = None,
-                       workspace_id: Optional[str] = None) -> dict:
+                       workspace_id: Optional[str] = None, visible=None) -> dict:
         """Portfolio roll-up of native + derived scorecards across active accounts
         (a SUM of controls, mirroring the console's existing org merge — read org
         numbers as portfolio totals, not a dedup)."""
         merged_native: Dict[str, dict] = {}
         merged_derived: Dict[str, dict] = {}
-        for a in self.registry.list_accounts(onboarding_status="active", workspace_id=self._scoped_ws(workspace_id)):
+        for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
             comp = self.get_account_compliance(a["account_id"], min_confidence=min_confidence)
             if not comp:
                 continue

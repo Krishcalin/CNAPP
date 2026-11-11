@@ -35,6 +35,7 @@ import { Remediation } from './routes/Remediation'
 import { Reports } from './routes/Reports'
 import { Settings } from './routes/Settings'
 import { SsoSettings } from './routes/SsoSettings'
+import { VisibilityGroups } from './routes/VisibilityGroups'
 import { Coverage } from './routes/Coverage'
 import { Placeholder } from './routes/Placeholder'
 import { CategoryDashboard } from './routes/CategoryDashboard'
@@ -104,6 +105,7 @@ export default function App() {
               <Route path="/settings" element={<Settings />} />
               <Route path="/roles" element={<Roles />} />
               <Route path="/sso" element={<SsoSettings />} />
+              <Route path="/visibility" element={<VisibilityGroups />} />
               <Route path="/security" element={<Security />} />
               <Route path="/projects" element={<Projects />} />
               <Route path="/projects/:id" element={<ProjectView />} />

@@ -316,7 +316,12 @@ def validate_idp(idp_id: str, spec: dict, *, existing: Optional[dict] = None) ->
     }
 
 
-def validate_mapping(spec: dict, *, idp: dict, workspace_exists: Callable[[str], bool]) -> dict:
+def validate_mapping(spec: dict, *, idp: dict, workspace_exists: Callable[[str], bool],
+                     checked_groups: Optional[Callable[[str, list], List[str]]] = None) -> dict:
+    """A mapping's stored shape. ``group_ids`` (optional, P0.4) restricts the people it
+    signs in to visibility groups OF THE MAPPING'S OWN WORKSPACE: ``checked_groups(ws,
+    ids)`` validates them there and raises on any other, so a mapping can never reach a
+    group, and through it a view, beyond the workspace it grants a role in."""
     spec = spec or {}
     claim = spec.get("claim") or idp["groups_claim"]
     validate_claim_name(claim, "claim")
@@ -333,7 +338,18 @@ def validate_mapping(spec: dict, *, idp: dict, workspace_exists: Callable[[str],
                        "a mapping grants one workspace role: "
                        f"{', '.join(cnapp_workspace.ASSIGNABLE_ROLES)}. Platform superadmin "
                        "is never granted by a mapping")
-    return {"claim": claim, "value": value, "workspace_id": ws, "role": role}
+    groups = spec.get("group_ids")
+    if groups in (None, []):
+        groups = []
+    elif checked_groups is None:
+        raise SsoError("config_invalid", "visibility groups are not available on this hub")
+    else:
+        try:
+            groups = checked_groups(ws, groups)
+        except ValueError as e:                  # cnapp_visibility.VisibilityError
+            raise SsoError("config_invalid", str(e))
+    return {"claim": claim, "value": value, "workspace_id": ws, "role": role,
+            "group_ids": list(groups)}
 
 
 # ── mapping evaluation ───────────────────────────────────────────────────────
@@ -355,21 +371,38 @@ def claim_values(claims: dict, claim: str) -> List[str]:
     return values
 
 
+def matching_mappings(claims: dict, mappings: Iterable[dict]) -> List[dict]:
+    """The mappings whose claim value the person's claims carry. A row naming anything
+    but a workspace role never matches, whatever it says."""
+    out: List[dict] = []
+    for m in mappings:
+        if m.get("role") not in cnapp_workspace.ASSIGNABLE_ROLES:
+            continue
+        want = m["value"].strip().lower() if m["claim"] == "email" else m["value"]
+        if want in claim_values(claims, m["claim"]):
+            out.append(m)
+    return out
+
+
 def grants_for(claims: dict, mappings: Iterable[dict]) -> Dict[str, str]:
     """``{workspace_id: role}``: the highest role any matching mapping grants per
     workspace. Never a platform role, whatever a row says."""
     out: Dict[str, str] = {}
     rank = cnapp_workspace.ROLE_RANK
-    for m in mappings:
-        role = m.get("role")
-        if role not in cnapp_workspace.ASSIGNABLE_ROLES:
-            continue
-        want = m["value"].strip().lower() if m["claim"] == "email" else m["value"]
-        if want in claim_values(claims, m["claim"]):
-            cur = out.get(m["workspace_id"])
-            if cur is None or rank[role] > rank[cur]:
-                out[m["workspace_id"]] = role
+    for m in matching_mappings(claims, mappings):
+        role = m["role"]
+        cur = out.get(m["workspace_id"])
+        if cur is None or rank[role] > rank[cur]:
+            out[m["workspace_id"]] = role
     return out
+
+
+def visibility_for(claims: dict, mappings: Iterable[dict]) -> Dict[str, Optional[List[str]]]:
+    """``{workspace_id: None | [group ids]}``: what the matching mappings let the person
+    see in each workspace they grant a role in (P0.4). The most restrictive answer wins:
+    see ``cnapp_visibility.visibility_for_mappings``."""
+    from hub import cnapp_visibility
+    return cnapp_visibility.visibility_for_mappings(matching_mappings(claims, mappings))
 
 
 def _overage(claims: dict, mappings: Iterable[dict]) -> bool:
@@ -439,34 +472,56 @@ class SsoStore:
         self._be.execute("UPDATE sso_idp SET enabled=?, updated_at=? WHERE idp_id=?",
                          (1 if enabled else 0, int(self._now()), idp_id))
 
+    def _visibility(self):
+        from hub import cnapp_visibility
+        return cnapp_visibility.VisibilityStore(self._be)
+
     def delete_idp(self, idp_id: str) -> None:
         with self._be.transaction():
+            self._visibility().clear_mapping_groups(
+                m["mapping_id"] for m in self.list_mappings(idp_id))
             self._be.execute("DELETE FROM sso_group_mapping WHERE idp_id=?", (idp_id,))
             self._be.execute("DELETE FROM sso_login_state WHERE idp_id=?", (idp_id,))
             self._be.execute("DELETE FROM sso_idp WHERE idp_id=?", (idp_id,))
 
     # mappings
     def list_mappings(self, idp_id: str) -> List[dict]:
-        return [dict(r) for r in self._be.query_all(
+        rows = [dict(r) for r in self._be.query_all(
             "SELECT * FROM sso_group_mapping WHERE idp_id=? ORDER BY mapping_id", (idp_id,))]
+        groups = self._visibility().mapping_groups(r["mapping_id"] for r in rows)
+        for r in rows:
+            r["group_ids"] = groups.get(int(r["mapping_id"]), [])
+        return rows
 
     def add_mapping(self, idp_id: str, m: dict, *, actor: str) -> dict:
         try:
-            mid = self._be.insert_returning_id(
-                "INSERT INTO sso_group_mapping(idp_id, claim, value, workspace_id, role, "
-                "created_by, created_at) VALUES(?,?,?,?,?,?,?)",
-                (idp_id, m["claim"], m["value"], m["workspace_id"], m["role"], actor or None,
-                 int(self._now())), id_col="mapping_id")
+            with self._be.transaction():
+                mid = self._be.insert_returning_id(
+                    "INSERT INTO sso_group_mapping(idp_id, claim, value, workspace_id, role, "
+                    "created_by, created_at) VALUES(?,?,?,?,?,?,?)",
+                    (idp_id, m["claim"], m["value"], m["workspace_id"], m["role"],
+                     actor or None, int(self._now())), id_col="mapping_id")
+                if m.get("group_ids"):
+                    self._visibility().set_mapping_groups(mid, m["workspace_id"],
+                                                          m["group_ids"])
         except Exception as exc:                               # noqa: BLE001
             if "unique" in str(exc).lower() or "duplicate" in str(exc).lower():
                 raise SsoError("config_invalid", "that mapping already exists")
             raise
-        r = self._be.query_one("SELECT * FROM sso_group_mapping WHERE mapping_id=?", (mid,))
-        return dict(r)
+        r = dict(self._be.query_one("SELECT * FROM sso_group_mapping WHERE mapping_id=?",
+                                    (mid,)))
+        r["group_ids"] = self._visibility().mapping_groups([mid]).get(int(mid), [])
+        return r
 
     def delete_mapping(self, idp_id: str, mapping_id: int) -> bool:
-        res = self._be.execute("DELETE FROM sso_group_mapping WHERE idp_id=? AND mapping_id=?",
-                               (idp_id, int(mapping_id)))
+        with self._be.transaction():
+            row = self._be.query_one("SELECT mapping_id FROM sso_group_mapping WHERE "
+                                     "idp_id=? AND mapping_id=?", (idp_id, int(mapping_id)))
+            if row is None:
+                return False
+            self._visibility().clear_mapping_groups([int(mapping_id)])
+            res = self._be.execute("DELETE FROM sso_group_mapping WHERE idp_id=? AND "
+                                   "mapping_id=?", (idp_id, int(mapping_id)))
         return res.rowcount == 1
 
     def mappings_for_workspace(self, workspace_id: str) -> int:
@@ -671,10 +726,18 @@ class SsoService:
         idp = self.store.get_idp(idp_id)
         if idp is None:
             raise SsoError("sso_unavailable", "no such identity provider")
+        vis = self._visibility()
         m = validate_mapping(spec, idp=idp,
                              workspace_exists=lambda ws: self.workspaces.get_workspace(ws)
-                             is not None)
+                             is not None,
+                             checked_groups=(vis.checked_group_ids if vis is not None
+                                             else None))
         return self.store.add_mapping(idp_id, m, actor=actor)
+
+    def _visibility(self):
+        """The visibility-group store (P0.4), through the workspace store; None on a hub
+        whose workspace store has none (a test double)."""
+        return getattr(self.workspaces, "visibility", None)
 
     def delete_mapping(self, idp_id: str, mapping_id: int) -> bool:
         return self.store.delete_mapping(idp_id, mapping_id)
@@ -912,9 +975,34 @@ class SsoService:
 
     def _drop_memberships(self, username: str, mark: str, *, keep: Iterable[str]) -> None:
         keep = set(keep)
+        vis = self._visibility()
         for m in self._member_rows(username):
             if m.get("added_by") == mark and m["workspace_id"] not in keep:
                 self.workspaces.remove_member(m["workspace_id"], username)
+                if vis is not None:
+                    # the restriction single sign-on set went with the role it set; one an
+                    # administrator set by hand stays
+                    vis.clear_restriction(m["workspace_id"], username, only_set_by=mark)
+
+    def _apply_visibility(self, ws: str, username: str, groups: Optional[List[str]],
+                          mark: str) -> None:
+        """Bring the restriction single sign-on manages in ``ws`` to what the mappings say.
+        Written BEFORE the membership, so there is no moment at which the person holds the
+        role without the restriction. A restriction an administrator set by hand is not
+        ours to change, in either direction."""
+        vis = self._visibility()
+        if vis is None:
+            return
+        cur = vis.restriction(ws, username)
+        if cur is not None and cur.get("set_by") != mark:
+            return
+        if groups is None:
+            if cur is not None:
+                vis.clear_restriction(ws, username, only_set_by=mark)
+            return
+        # A group deleted since the mapping was saved narrows the view; it never widens it
+        # (deleting a group a mapping names is refused, so this is a race, not a path).
+        vis.set_restriction(ws, username, vis.known_group_ids(ws, groups), set_by=mark)
 
     def _policy_depends_on(self, idp_id: str) -> bool:
         if not self.store.get_policy()["sso_required"]:
@@ -928,6 +1016,7 @@ class SsoService:
         username = sso_username(issuer, subject)
         mappings = self.store.list_mappings(idp_id)
         grants = grants_for(claims, mappings)
+        views = visibility_for(claims, mappings)
         existing = self.users.get_user(username)
         if existing is not None and existing.get("password_hash") != \
                 cnapp_authn.SSO_PASSWORD_HASH:
@@ -962,6 +1051,7 @@ class SsoService:
                 current = self.workspaces.member(ws, username)
                 if current is not None and current.get("added_by") != mark:
                     continue                          # a grant made by hand: not ours to change
+                self._apply_visibility(ws, username, views.get(ws), mark)
                 if current is None or current.get("role") != role \
                         or current.get("status") != "active":
                     self.workspaces.add_member(ws, username, role=role, added_by=mark,

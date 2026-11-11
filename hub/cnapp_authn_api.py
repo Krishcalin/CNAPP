@@ -173,6 +173,15 @@ def add_auth_routes(api, store, workspaces, *, password_login_allowed=None):
                 or principal.role_in(workspace_id) == "admin"):
             raise HTTPException(status_code=403,
                                 detail="requires workspace admin")
+        # P0.4: an admin restricted to visibility groups manages no accounts. Creating
+        # a user hands out an unrestricted role, and resetting a colleague's password is
+        # signing in as them: either one would lift the restriction it was made under.
+        vis = getattr(workspaces, "visibility", None)
+        if (not principal.is_superadmin and vis is not None
+                and vis.restriction(workspace_id, principal.subject) is not None):
+            raise HTTPException(status_code=403,
+                                detail="requires an unrestricted workspace admin: your "
+                                       "visibility groups cover part of this workspace")
         return principal
 
     def _require_can_manage_user(cookie: Optional[str], workspace_id: str,

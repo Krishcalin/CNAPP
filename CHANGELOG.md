@@ -420,6 +420,60 @@ adding a second one.
   record bills. `tests/test_marketplace_packaging.py` holds the dimension id, name and unit
   equal across the three listings and the code.
 
+### Added — visibility groups inside a workspace (P0.4)
+
+- **Groups control visibility, roles control actions** (`hub/cnapp_visibility.py`). A
+  group is a named set of a workspace's accounts and scopes: explicit members (an account
+  id, or a scope uid that brings its descendants), account-id globs, and providers. A
+  member restricted to groups sees only what they select; a member with no restriction
+  sees the whole workspace, so a deployment that defines no group is unchanged.
+- **Declined, not approximated: tags and labels.** The hub stores none on an account or a
+  scope, so the store refuses a `tags` or `labels` selector and says why. It also refuses a
+  glob that matches every account (`*`, `[0-9]*`: at least one literal digit is required)
+  and a group that selects nothing.
+- **Enforced in the gates.** `account_gate` and `scope_gate` answer a hidden account or
+  scope with the same 404, and the same detail, as an unknown one, for every role. The org
+  views (overview, findings, attack paths, cross-cloud paths, external surface, threat
+  intel, vulns, incidents, data, CIEM, compliance, scorecards, projects, controls,
+  policies, the copilot) enumerate through `PlatformService._ws_accounts` / `_ws_scopes`,
+  so the rows inside a hidden account never reach them. Deliveries, digests and tickets are
+  filtered by account; connections by their root scope; a connector's rules and config,
+  applications and projects have hidden account ids removed. Registries and admission
+  decisions, which no group can select, are withheld from a restricted member and the
+  answer says so.
+- **A subset says it is one.** A restricted member's every answer carries
+  `X-OverWatch-Visibility: restricted`; a roll-up carries a `visibility` block naming the
+  groups and stating it is not a workspace total; `GET /me/visibility` feeds a banner shown
+  on every console screen.
+- **The estate is keyed by the view.** A restricted member's estate is computed over their
+  groups only (a path cannot cross into a hidden account's graph) and cached under the
+  workspace plus a digest of the groups, so no member is ever served another's.
+- **Live.** The restriction is read on every request: set, lifted or edited, it applies to
+  a session already open. A deleted group narrows a restriction and never widens it.
+- **Whole-workspace acts need an unrestricted admin**: onboarding, cloud connections,
+  delivery connectors, entitlements, authored controls and frameworks, members, usage,
+  visibility groups, and local-account creation or password reset (a restricted admin who
+  could do any of them could lift their own restriction). The last unrestricted admin
+  cannot be restricted. A platform superadmin is never restricted.
+- **Single sign-on** mappings may assign groups of their own workspace (`group_ids`). The
+  most restrictive matching mapping wins; a restriction an administrator set by hand is
+  never changed by a sign-in; a group a mapping names cannot be deleted.
+- **Schema v36**: `visibility_groups`, `visibility_restrictions`,
+  `visibility_restriction_groups`, `sso_mapping_visibility` (SQLite and Postgres twins;
+  created on any open that finds them missing).
+- **Console**: a Visibility Groups screen (`/visibility`) for groups and restrictions, the
+  restricted-view banner, and visibility groups on the SSO mapping form.
+- **Ratchet**: `tests/test_visibility_route_walk.py` walks the app's own route table. Every
+  account and scope route must 404 a hidden object; no answer to a restricted member may
+  name a hidden account, scope, connection or marker; every GET without an object must read
+  the caller's visibility or be declared as carrying no account data; every
+  workspace-wide write must refuse a restricted admin or be taught why it need not.
+- **Granularity, stated**: visibility is per account and per scope that holds a scan. A
+  group granting a subscription whose findings live in its tenant's scan shows the
+  subscription, not the tenant's findings; grant the tenant to see them. A visible
+  account's own configuration that names another account (a cross-account trust) is shown
+  as that account recorded it; the other account's scan data never is.
+
 ## [Unreleased]
 
 ### Added — GCP reads beyond Cloud Asset Inventory (Phase 2, slice 6)
