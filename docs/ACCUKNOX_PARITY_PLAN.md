@@ -701,7 +701,7 @@ what it refuses to do, under "Unreleased — AccuKnox parity" in `CHANGELOG.md`.
 | Phase | Merged | In progress | Not started |
 |---|---|---|---|
 | P0 | P0.1, P0.2, P0.3 (OIDC), P0.4, P0.5, P0.6, P0.7, P0.8, P0.9, P0.10, P0.11 | P0.9 global-service endpoints per partition | — |
-| P1 | P1.1, P1.4, P1.7 | P1.2, P1.3 | P1.5, P1.6 (after P1.2), P1.8, P1.9, P1.10 |
+| P1 | P1.1, P1.3, P1.4, P1.7 | P1.2 | P1.5, P1.6 (after P1.2), P1.8, P1.9, P1.10 |
 | P2 | P2.1 | P2.1 live wiring + Amazon Linux 2 rpmdb, P2.2 | P2.3, P2.4, P2.5 |
 | P5 | P5.1 | P5.3 | P5.7 (after P2.4) |
 | P6 | — | P6.1, P6.2 | — |

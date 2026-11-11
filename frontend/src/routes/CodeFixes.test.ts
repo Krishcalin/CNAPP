@@ -74,3 +74,35 @@ describe('code-remediation fixture', () => {
     expect(VIEW.counts.unmatched).toBeGreaterThanOrEqual(1)
   })
 })
+
+// Another cloud's scope (P1.3): GET /scopes/{uid}/code-remediations, written by
+// scripts/gen_scope_samples.py from the hub's own answer over the demo Azure tenant with a
+// demo IaC repository connected. Traced to code, advisory only: never a diff, never a PR.
+describe('an Azure scope traced to its Terraform', () => {
+  const AZ = read('scope_azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55_code-remediations.json')
+
+  it('is a scanned scope view with a connected repository', () => {
+    expect(AZ.scanned).toBe(true)
+    expect(AZ.provider).toBe('azure')
+    expect(AZ.iac_connected).toBe(true)
+  })
+
+  it('traces some findings to a file and line, and opens no pull request for any', () => {
+    const traced = AZ.proposals.filter((p) => p.provenance)
+    expect(traced.length).toBeGreaterThan(0)
+    for (const p of AZ.proposals) {
+      expect(p.deliverable).toBe(false)
+      expect(p.patch).toBeNull()
+      expect(p.pr).toBeNull()
+      expect(p.reason.length).toBeGreaterThan(0)
+    }
+    expect(traced[0].provenance!.file).toBe('azure/storage.tf')
+    expect(traced[0].provenance!.confidence).toBe('high')
+  })
+
+  it('counts add up', () => {
+    expect(AZ.counts.findings).toBe(AZ.proposals.length)
+    expect(AZ.counts.deliverable).toBe(0)
+    expect(AZ.counts.advisory + AZ.counts.unmatched).toBe(AZ.counts.findings)
+  })
+})

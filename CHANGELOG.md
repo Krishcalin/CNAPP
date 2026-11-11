@@ -65,6 +65,61 @@ Eleven more destinations on the existing render → request → interpret seams
   `contents: read`, every action is pinned to a commit SHA, and
   `test_overwatchs_own_pipelines_are_clean` keeps it that way.
 
+### Added — multi-cloud IaC and Azure/GCP code-to-cloud (AccuKnox parity P1.3)
+
+- **One IaC gate for every cloud.** `aws_offline_scanner` now hands everything the AWS rules
+  do not own to **`engine/cnapp_iac.py`**: Terraform `azurerm_*`, `google_*`, `kubernetes_*`
+  and `helm_release`; ARM templates (nested deployments, child resources, `languageVersion`
+  2.0); Kubernetes manifests (`List` included, JSON or YAML), which is also how the
+  **rendered** output of Helm and Kustomize is read; and Dockerfiles. 168 checks: Terraform
+  112 (Azure 29, GCP 63, Kubernetes 20), ARM 29, Kubernetes manifests 20, Dockerfile 7.
+- **Shift-left parity, not a second rulebook.** A block is turned into the record the live
+  scan will hold once it is deployed (`azure_inventory.ResourceRecord`,
+  `gcp_inventory.AssetRecord`, a pod spec) and judged by the **live check's own function**,
+  read from the live registries. The IaC finding carries the live id (`AZ-STG-01`,
+  `GCP-SQL-02`, `K8S-POD-01`) and its severity and compliance, CIS included only where the
+  live mapping holds it. Checks with no live counterpart (Dockerfile hygiene, an unpinned
+  image) carry `IAC-` ids and no framework citation. `GCP-STG-03` is not an IaC check: a
+  file can only say "enforced" or "inherited", so it could never fail.
+- **Not established is neither a pass nor a fail.** Every value the parser does not evaluate
+  is an `Unresolved` (a variable, a reference out of the module, a `dynamic` block, an ARM
+  `parameters()` expression, a provider default that changed between majors with no major
+  pinned); the record handed to a live check records any read of one, and that verdict is
+  reported as not established, never gated. A setting made by a **separate block** counts
+  (`azurerm_storage_account_network_rules`, `azurerm_network_security_rule`, bucket and key
+  IAM members, `data "google_iam_policy"`). An NSG rule left unresolved is probed at its most
+  restrictive (deny-all at its priority), so a literal open port it cannot shadow still
+  fails; project metadata outside the module is decided over every value it could hold.
+- **Coverage gaps make the gate incomplete (D5).** Bicep source, an unrendered Helm chart, a
+  Kustomize overlay (its patches are not judged as whole manifests), an Ansible playbook,
+  Terraform JSON, a YAML alias bomb, and any IaC file that does not parse are reported as
+  gaps; with no policy the run exits 2, and a declared block-mode policy blocks. The AWS path
+  had the same hole: a CloudFormation template that failed to parse was a warning and a
+  skip, and is now a gap. `--exclude` leaves a path out deliberately and the gate record
+  lists it. Helm and Kustomize are never run (they would execute customer templates in the
+  gate) and a remote chart or module is never fetched; both are noted.
+- **The HCL parser** is built on `aws_codetocloud`'s brace walker (`parse_tf`,
+  `tf_reference`), parses every `.tf` file in this repository (a test holds that), and
+  raises rather than guesses on text it cannot walk. The AWS extractor is unchanged.
+- **Checkov and KICS rule ids** (`engine/cnapp_iac_rulemap.py`): 77 Checkov and 71 KICS ids
+  mapped to the OverWatch control they decide, each verified on 2026-11-11 against the
+  published catalogues (Checkov's policy index and check source; KICS's query catalogue,
+  `metadata.json` and `query.rego`). Only a rule whose firing implies the control fails is
+  mapped; broader ones (KICS's public-storage rule, Checkov's private-cluster-only AKS rule,
+  the halves of `AZ-AI-01`, a stricter TLS rule) are left out and named. `aws_ingest` now
+  takes Checkov, KICS and OverWatch IaC SARIF in the SAST lane (they were dropped as
+  "non-advisory") under the OverWatch id, and one control at one line from several engines
+  converges on one row. The scanner's SARIF lists each rule's engine equivalents.
+- **Code-to-cloud for Azure and GCP** (`engine/cnapp_codetocloud.py`): an ARM resource id or
+  a Cloud Asset Inventory name is traced to its `azurerm_*` / `google_*` block or ARM
+  resource by exact name and scope (a literal resource group, project, zone or location that
+  disagrees excludes a block), a distinctive tag, or a name template that pins at least four
+  characters. Ambiguous is no answer and **type alone never matches**. Wired where the AWS
+  mapping is: `code_remediations` for a non-AWS scope and `GET /scopes/{uid}/code-remediations`,
+  read by a scope-aware Code Fixes screen. Advisory only (no source patch is synthesised for
+  these clouds), so a proposal names the file and line, never a guessed diff.
+- **The IaC gate action** takes an `exclude` input and documents the new formats and exit 2.
+
 ### Fixed — connector resolution (AccuKnox parity P0.10)
 
 - **False resolve.** `resolve_stale` treated a finding that was still present but no

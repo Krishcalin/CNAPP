@@ -6,8 +6,10 @@ import {
 } from 'lucide-react'
 import { useScope, isOrgScope } from '../state/scope'
 import { useFetch } from '../lib/useFetch'
+import { isAwsScope } from '../lib/scopes'
 import { api } from '../api/client'
 import { Card, Loader, ErrorNote, Empty } from '../components/ui'
+import { NotScanned } from '../components/NotScanned'
 import type { CodeRemediationView, CodeRemediationProposal } from '../api/types'
 
 const SEV_TONE: Record<string, string> = {
@@ -85,6 +87,9 @@ function ProposalCard({ p, openerWired, account }: { p: CodeRemediationProposal;
           ) : (
             <div className="text-[12px] text-ink3">{p.reason}</div>
           )}
+          {p.provenance && !p.deliverable && p.reason && (
+            <div className="text-[12px] text-ink3">{p.reason}</div>
+          )}
 
           {p.deliverable && p.patch && (
             <div>
@@ -140,11 +145,16 @@ function ProposalCard({ p, openerWired, account }: { p: CodeRemediationProposal;
 export function CodeFixes() {
   const { scope } = useScope()
   const org = isOrgScope(scope)
+  // Another cloud's scope (P1.3): its findings are traced to azurerm_* / google_* blocks
+  // and ARM resources, advisory only (no source patch is written for these clouds yet).
+  const aws = org || isAwsScope(scope)
   const { data, loading, error } = useFetch<CodeRemediationView | null>(
     () => (org ? Promise.resolve(null) : api.codeRemediations(scope)), [scope, org])
 
   if (loading) return <Loader />
   if (error) return <ErrorNote msg={error} />
+  if (data && data.scanned === false)
+    return <div className="p-6 md:p-8 max-w-[1440px] mx-auto"><NotScanned uid={scope} what="code fixes" /></div>
 
   return (
     <div className="p-6 md:p-8 max-w-[1440px] mx-auto">
@@ -167,13 +177,31 @@ export function CodeFixes() {
         </Empty></Card>
       ) : !data || data.counts.findings === 0 ? (
         <Card className="p-4"><Empty icon={<GitPullRequestArrow size={22} />}>
-          No auto-fixable findings for this account. Controls OverWatch can fix at the source include
-          public S3, public/unencrypted databases, world-open security groups and over-privileged IAM roles.
+          {aws
+            ? <>No auto-fixable findings for this account. Controls OverWatch can fix at the source include
+              public S3, public/unencrypted databases, world-open security groups and over-privileged IAM roles.</>
+            : <>No failing finding in this scope names a resource that Terraform or an ARM template
+              declares, so there is nothing to trace back to code.</>}
         </Empty></Card>
       ) : (
         <div className="flex flex-col gap-4">
+          {!aws && (
+            <Card className="p-3 text-[12px] text-ink2 flex items-start gap-2">
+              <FileCode2 size={14} className="shrink-0 mt-0.5 text-accent" />
+              <div>
+                Findings in this scope are traced to the <span className="font-mono">azurerm_*</span> /{' '}
+                <span className="font-mono">google_*</span> block or ARM resource that declared them, by exact
+                name and scope first and never by resource type alone. They are <span className="font-semibold">advisory</span>:
+                OverWatch writes no automated source patch for this cloud yet, so each one names the file and
+                line to change rather than a diff.
+                {data.unparsed_files && data.unparsed_files.length > 0 && (
+                  <> {data.unparsed_files.length} connected file(s) could not be parsed and were not searched.</>
+                )}
+              </div>
+            </Card>
+          )}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <Stat label="Auto-fixable findings" value={data.counts.findings} />
+            <Stat label={aws ? 'Auto-fixable findings' : 'Findings traceable to code'} value={data.counts.findings} />
             <Stat label="PRs ready" value={data.counts.deliverable} tone={data.counts.deliverable ? 'var(--ok)' : 'var(--ink3)'} />
             <Stat label="Unmatched in code" value={data.counts.unmatched} tone={data.counts.unmatched ? 'var(--gold)' : 'var(--ink3)'} />
             <Stat label="Advisory" value={data.counts.advisory} tone={data.counts.advisory ? 'var(--gold)' : 'var(--ink3)'} />

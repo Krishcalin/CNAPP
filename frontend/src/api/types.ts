@@ -1047,6 +1047,13 @@ export interface CodeRemediationView {
   ref: string
   iac_connected: boolean
   vcs_opener_wired: boolean
+  /** The scope view's head (GET /scopes/{uid}/code-remediations): absent on the AWS
+   *  account route. `scanned: false` is a scope no scan has reached, never a clean one. */
+  scope_uid?: string
+  provider?: string
+  scanned?: boolean
+  /** IaC files the connected source holds that could not be parsed, so were not searched. */
+  unparsed_files?: string[]
 }
 
 // Controls — saved-WQL-query-as-Control (GET /controls). A config-driven saved query that

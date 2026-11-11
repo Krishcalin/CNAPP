@@ -982,6 +982,11 @@ const EMPTY_CODE: CodeRemediationView = {
 }
 const codeApi = {
   codeRemediations: async (id: string): Promise<CodeRemediationView> => {
+    // Another cloud's scope (P1.3) reads the scope view: an Azure or GCP finding traced to
+    // its azurerm_* / google_* block, under a head that says whether a scan ever ran.
+    const provider = providerOf(id)
+    if (provider && provider !== 'aws')
+      return scopeView<CodeRemediationView>(id, 'code-remediations', EMPTY_CODE)
     if (!SAMPLE) return get<CodeRemediationView>(API_BASE + safePath`/accounts/${id}/code-remediations`)
     return get<CodeRemediationView>(safePath`/sample/account_${id}_code_remediations.json`).catch(() => EMPTY_CODE)
   },

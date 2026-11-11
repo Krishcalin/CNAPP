@@ -71,6 +71,7 @@ from engine import aws_trend
 from engine import aws_partition
 from store import aws_state
 from engine import aws_vex
+from engine import cnapp_codetocloud
 from engine import cnapp_correlate
 from engine import cnapp_estate
 from engine import cnapp_finding
@@ -1082,6 +1083,19 @@ class PlatformService:
     def scope_graph(self, scope_uid: str) -> dict:
         p = self.results.get_latest(scope_uid)
         return {**self._scope_head(scope_uid, p), "graph": (p or {}).get("graph_full")}
+
+    def scope_code_remediations(self, scope_uid: str) -> dict:
+        """The Code Fixes view of any scope (``code_remediations`` under a head that says
+        whether there was a scan). An unscanned scope is ``scanned: false`` with no
+        proposals, never a 404 and never an empty view that reads as clean."""
+        p = self.results.get_latest(scope_uid)
+        head = self._scope_head(scope_uid, p)
+        view = self.code_remediations(scope_uid) if p else None
+        if view is None:
+            view = {"proposals": [], "repo": "", "ref": "main", "iac_connected": False,
+                    "vcs_opener_wired": self.vcs_pr_opener is not None,
+                    "counts": {"findings": 0, "deliverable": 0, "unmatched": 0, "advisory": 0}}
+        return {**head, **view}
 
     def clouds(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
         """Posture by cloud: every provider the workspace holds a scope for, how many
@@ -4584,6 +4598,17 @@ class PlatformService:
         if p is None:
             return None
         src = p.get("iac_source") or {}
+        if cnapp_ref.is_scope_uid(account_id) and \
+                cnapp_ref.provider_of_scope(account_id) != "aws":
+            # Another cloud's scope (P1.3): its findings name ARM resource ids or Cloud
+            # Asset Inventory names, which cnapp_codetocloud maps to azurerm_* / google_*
+            # blocks and ARM resources. Advisory only: no source patch is synthesised for
+            # these clouds yet, so a proposal names the file and line, never a guessed diff.
+            out = cnapp_codetocloud.plan(
+                list(p.get("finding_catalog", [])), src.get("files") or {},
+                {"repo": src.get("repo"), "ref": src.get("ref")}, scope=account_id)
+            out["vcs_opener_wired"] = self.vcs_pr_opener is not None
+            return out
         out = aws_pr_remediation.plan(
             self.get_finding_catalog(account_id), src.get("files") or {},
             {"repo": src.get("repo"), "ref": src.get("ref")}, account=account_id)
