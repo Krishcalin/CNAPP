@@ -1,0 +1,41 @@
+{{- /*
+  The scan worker as its own Deployment, rendered only in high-availability mode (in the
+  default mode it is a second container of the hub pod). Workers claim each scan job
+  atomically (FOR UPDATE SKIP LOCKED), so ha.workerReplicas may exceed one, except on a
+  metered release (overwatch.ha refuses that). Recreate, so an upgrade never runs the
+  old and the new worker side by side; a scan interrupted by it is reaped and re-queued.
+*/ -}}
+{{- if and (include "overwatch.ha" .) .Values.worker.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "overwatch.fullname" . }}-worker
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "overwatch.labels" . | nindent 4 }}
+    app.kubernetes.io/component: worker
+spec:
+  replicas: {{ .Values.ha.workerReplicas }}
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "overwatch.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: worker
+  template:
+    metadata:
+      labels:
+        {{- include "overwatch.labels" . | nindent 8 }}
+        app.kubernetes.io/component: worker
+    spec:
+      {{- include "overwatch.podCommon" . | nindent 6 }}
+      containers:
+        {{- include "overwatch.workerContainer" . | nindent 8 }}
+      volumes:
+        - name: data
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+        {{- include "overwatch.reportingVolume" . | nindent 8 }}
+      {{- include "overwatch.scheduling" . | nindent 6 }}
+{{- end }}

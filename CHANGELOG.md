@@ -362,6 +362,34 @@ free a connector ledger row, move the posture score, the compliance scorecard or
   CFN and Terraform build every ARN from `${AWS::Partition}` / `data.aws_partition`. The
   console wizard offers the partition.
 
+### Added — the hub chart runs highly available, with real probes (P10.4)
+
+P0.8's `deploy/helm/overwatch-hub` is the hub's Helm chart; this extends it rather than
+adding a second one.
+
+- **`/healthz` and `/readyz`** on the hosted app. `/readyz` answers 200 only while the
+  database does, so a pod whose database is gone stops receiving traffic instead of serving
+  errors; `/healthz` never touches the database, so liveness does not restart a pod that a
+  restart cannot cure. Both are unauthenticated (a kubelet has no session) and say `ok`,
+  `ready` or `not ready` — no version, no error text. They are registered before the
+  console's history fallback, which would otherwise answer them with `index.html` and a 200
+  and make a dead database look ready.
+- The hub container's probes move from a bare TCP connect to those two routes, with a
+  startup probe that gives a first start's migrations five minutes. `helm test` asks for
+  `/readyz` instead of opening a socket.
+- **High availability (`ha.enabled`)**: hub replicas behind the Service (rolling, nothing
+  taken down first, a PodDisruptionBudget), and the worker as its own `Recreate`
+  Deployment. The chart refuses to render it without PostgreSQL — SQLite on one volume
+  cannot be shared — and refuses more than one worker on a metered release, because the
+  hourly usage record has one sender. Pods now carry `app.kubernetes.io/component`, and the
+  Service selects hub pods only, so console traffic never reaches a worker.
+- **An opt-in NetworkPolicy**: port 8080 on the hub pods from the listed peers, nothing into
+  the worker, and DNS plus a port list out. A connector on an unlisted port fails into its
+  delivery ledger, which the README says.
+- The default render differs from P0.8's only in those probes and labels (diffed with helm
+  3.16.4, also under OpenShift with a metered listing); `helm lint --strict` passes in both
+  layouts, and chart-verifier 1.16.1 gives the same 11 passes and 1 skip.
+
 ### Added — Azure, Google Cloud and Red Hat marketplace packaging and metering (P0.8)
 
 - **One Helm chart, `deploy/helm/overwatch-hub`**, for every Kubernetes channel: hub and scan

@@ -14,3 +14,4 @@ spec:
       protocol: TCP
   selector:
     {{- include "overwatch.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: hub

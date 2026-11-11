@@ -1,5 +1,4 @@
-{{- $mp := include "overwatch.marketplace" . -}}
-{{- $openshift := include "overwatch.isOpenShift" . -}}
+{{- $ha := include "overwatch.ha" . -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -7,128 +6,44 @@ metadata:
   namespace: {{ .Release.Namespace | quote }}
   labels:
     {{- include "overwatch.labels" . | nindent 4 }}
+    app.kubernetes.io/component: hub
 spec:
+  {{- if $ha }}
+  # High availability: stateless hub replicas over PostgreSQL (sessions, the sign-in
+  # throttle and the scan queue are all in the database). The worker is its own
+  # Deployment (worker-deployment.yaml).
+  replicas: {{ .Values.ha.replicas }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  {{- else }}
   # One pod: the hub and its worker share the state volume (SQLite by default). The worker
   # is the only process that sends marketplace usage, so there is never more than one.
   replicas: 1
   strategy:
     type: Recreate
+  {{- end }}
   selector:
     matchLabels:
       {{- include "overwatch.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: hub
   template:
     metadata:
       labels:
         {{- include "overwatch.labels" . | nindent 8 }}
+        app.kubernetes.io/component: hub
     spec:
-      # The hub reads no Kubernetes API of the cluster it runs in: no service-account token
-      # is mounted, and the chart creates no ServiceAccount or RBAC (Google Cloud
-      # Marketplace forbids both in a chart; Red Hat's restricted SCC needs neither).
-      automountServiceAccountToken: false
-      {{- with .Values.serviceAccountName }}
-      # An EXISTING ServiceAccount, for a cloud workload identity (e.g. IRSA on EKS, which a
-      # metered AWS listing needs to call MeterUsage). The chart never creates one.
-      serviceAccountName: {{ . | quote }}
-      {{- end }}
-      {{- with .Values.imagePullSecrets }}
-      imagePullSecrets:
-        {{- toYaml . | nindent 8 }}
-      {{- end }}
-      securityContext:
-        runAsNonRoot: true
-        seccompProfile:
-          type: RuntimeDefault
-        {{- if not $openshift }}
-        {{- with .Values.podSecurityContext }}
-        {{- toYaml . | nindent 8 }}
-        {{- end }}
-        {{- end }}
+      {{- include "overwatch.podCommon" . | nindent 6 }}
       containers:
-        - name: hub
-          image: {{ include "overwatch.image" . | quote }}
-          imagePullPolicy: {{ .Values.image.pullPolicy }}
-          command: ["uvicorn", "hub.cnapp_server:create_app", "--factory",
-                    "--host", "0.0.0.0", "--port", "8080"]
-          ports:
-            - name: http
-              containerPort: 8080
-              protocol: TCP
-          env:
-            {{- include "overwatch.commonEnv" . | nindent 12 }}
-            - name: CNAPP_AUTH_MODE
-              value: {{ required "auth.mode is required (local or idp)" .Values.auth.mode | quote }}
-          readinessProbe:
-            tcpSocket:
-              port: http
-            initialDelaySeconds: 5
-            periodSeconds: 10
-          livenessProbe:
-            tcpSocket:
-              port: http
-            initialDelaySeconds: 30
-            periodSeconds: 20
-          securityContext:
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities:
-              drop: ["ALL"]
-          resources:
-            {{- toYaml .Values.resources | nindent 12 }}
-          volumeMounts:
-            - name: data
-              mountPath: /data
-            - name: tmp
-              mountPath: /tmp
-        {{- if .Values.worker.enabled }}
-        - name: worker
-          image: {{ include "overwatch.image" . | quote }}
-          imagePullPolicy: {{ .Values.image.pullPolicy }}
-          command: ["python", "-m", "hub.cnapp_worker",
-                    "--interval", {{ .Values.worker.interval | toString | quote }}]
-          env:
-            {{- include "overwatch.commonEnv" . | nindent 12 }}
-            {{- if $mp }}
-            # Marketplace billing: this release bills {{ $mp }} and nothing else.
-            - name: CNAPP_MARKETPLACE
-              value: {{ $mp | quote }}
-            {{- end }}
-            {{- if eq $mp "aws" }}
-            - name: CNAPP_MARKETPLACE_PRODUCT_CODE
-              value: {{ .Values.marketplace.aws.productCode | quote }}
-            {{- else if eq $mp "azure" }}
-            - name: CNAPP_MARKETPLACE_AZURE_RESOURCE_ID
-              value: {{ include "overwatch.azureValue" (dig "azure" "extension" "resourceId" "" .Values.global) | quote }}
-            - name: CNAPP_MARKETPLACE_AZURE_PLAN_ID
-              value: {{ include "overwatch.azureValue" (dig "azure" "marketplace" "planId" "" .Values.global) | quote }}
-            - name: CNAPP_MARKETPLACE_AZURE_CLIENT_ID
-              value: {{ include "overwatch.azureValue" (dig "azure" "identity" "clientId" "" .Values.global) | quote }}
-            {{- else if eq $mp "gcp" }}
-            - name: CNAPP_MARKETPLACE_GCP_SERVICE_NAME
-              value: {{ required "marketplace.gcp.serviceName is required with a reporting secret" .Values.marketplace.gcp.serviceName | quote }}
-            - name: CNAPP_MARKETPLACE_GCP_SECRET_DIR
-              value: /var/run/overwatch/reporting
-            {{- end }}
-          securityContext:
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities:
-              drop: ["ALL"]
-          resources:
-            {{- toYaml .Values.workerResources | nindent 12 }}
-          volumeMounts:
-            - name: data
-              mountPath: /data
-            - name: tmp
-              mountPath: /tmp
-            {{- if eq $mp "gcp" }}
-            - name: reporting
-              mountPath: /var/run/overwatch/reporting
-              readOnly: true
-            {{- end }}
+        {{- include "overwatch.hubContainer" . | nindent 8 }}
+        {{- if and .Values.worker.enabled (not $ha) }}
+        {{- include "overwatch.workerContainer" . | nindent 8 }}
         {{- end }}
       volumes:
         - name: data
-          {{- if .Values.persistence.enabled }}
+          {{- if and .Values.persistence.enabled (not $ha) }}
           persistentVolumeClaim:
             claimName: {{ include "overwatch.fullname" . }}-data
           {{- else }}
@@ -136,22 +51,7 @@ spec:
           {{- end }}
         - name: tmp
           emptyDir: {}
-        {{- if eq $mp "gcp" }}
-        # The reporting Secret Google Cloud Marketplace creates (consumer-id, entitlement-id,
-        # reporting-key), mounted into the worker only.
-        - name: reporting
-          secret:
-            secretName: {{ .Values.marketplace.gcp.reportingSecret | quote }}
+        {{- if not $ha }}
+        {{- include "overwatch.reportingVolume" . | nindent 8 }}
         {{- end }}
-      {{- with .Values.nodeSelector }}
-      nodeSelector:
-        {{- toYaml . | nindent 8 }}
-      {{- end }}
-      {{- with .Values.tolerations }}
-      tolerations:
-        {{- toYaml . | nindent 8 }}
-      {{- end }}
-      {{- with .Values.affinity }}
-      affinity:
-        {{- toYaml . | nindent 8 }}
-      {{- end }}
+      {{- include "overwatch.scheduling" . | nindent 6 }}

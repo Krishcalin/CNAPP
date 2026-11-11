@@ -1,4 +1,5 @@
-{{- if .Values.persistence.enabled }}
+{{- /* A shared volume only in the single-pod mode; high availability keeps state in PostgreSQL. */ -}}
+{{- if and .Values.persistence.enabled (not (include "overwatch.ha" .)) }}
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:

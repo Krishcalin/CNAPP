@@ -82,6 +82,33 @@ worker:
   enabled: true
   interval: 300
 
+# High availability. Off (the default): ONE pod holds the hub and its worker over the state
+# volume. On: `replicas` hub pods behind the Service and the worker as its own Deployment.
+# Needs PostgreSQL (db.existingSecret or db.url) — the chart refuses to render without it,
+# because SQLite on one volume cannot be shared — and ignores `persistence`. Sessions, the
+# sign-in throttle and the scan queue are all in the database, and workers claim each job
+# atomically. A metered release keeps workerReplicas at 1 (one sender of hourly usage).
+ha:
+  enabled: false
+  replicas: 2
+  workerReplicas: 1
+  # PodDisruptionBudget for the hub replicas (rendered in this mode only).
+  minAvailable: 1
+
+# An opt-in NetworkPolicy. Inbound: port 8080 on the hub pods only, from `ingressFrom`
+# (empty = any source); the worker accepts nothing. Outbound: DNS plus `egressPorts`.
+# The defaults cover cloud and identity-provider APIs (443), PostgreSQL (5432), SMTP
+# submission (465, 587) and syslog over TLS (6514). Add the port of any connector that
+# listens elsewhere (e.g. Splunk HEC 8088, Elasticsearch 9200, an on-premises tracker):
+# a delivery blocked here fails visibly in that connector's delivery ledger.
+networkPolicy:
+  enabled: false
+  ingressFrom: []
+  #  - namespaceSelector:
+  #      matchLabels:
+  #        kubernetes.io/metadata.name: ingress-nginx
+  egressPorts: [443, 5432, 465, 587, 6514]
+
 service:
   type: ClusterIP
   port: 8080

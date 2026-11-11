@@ -2504,6 +2504,26 @@ def create_hosted_app(service, *, static_dir: Optional[str] = None, current_role
                    openapi_url=None, docs_url=None, redoc_url=None)
     root.mount("/api", api)
 
+    # Orchestrator probes (P10.4, the Helm chart). Unauthenticated by necessity — a
+    # kubelet carries no session — so they say "ok" / "ready" and nothing else: no
+    # version, no error text, no account count. Registered BEFORE the SPA's catch-all
+    # mount at "/", which would otherwise answer them with index.html.
+    from starlette.responses import JSONResponse as _JSON
+
+    @root.get("/healthz", include_in_schema=False)
+    def _healthz():
+        return _JSON({"status": "ok"})
+
+    @root.get("/readyz", include_in_schema=False)
+    def _readyz():
+        # Ready means the database answers: the app migrates on connect and every
+        # route reads it, so serving traffic before it answers serves errors.
+        try:
+            service.registry._be.query_one("SELECT 1")
+        except Exception:                            # noqa: BLE001 - never leak the reason
+            return _JSON({"status": "not ready"}, status_code=503)
+        return _JSON({"status": "ready"})
+
     if static_dir and os.path.isdir(static_dir):
         index = os.path.join(static_dir, "index.html")
 

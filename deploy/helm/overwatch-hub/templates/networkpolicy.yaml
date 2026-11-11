@@ -1,0 +1,52 @@
+{{- /*
+  Opt-in (networkPolicy.enabled). Inbound: the hub's port only, from the peers listed
+  (none listed = any source, still only that port). The worker serves nothing, so it is
+  selected with no ingress rule at all. Outbound: DNS plus the listed ports. The hub calls
+  cloud APIs, PostgreSQL, the identity provider and the operator's own tools (NETWORK.md);
+  a connector on a port not listed here fails, and the failure is recorded in its
+  delivery ledger rather than lost.
+*/ -}}
+{{- if .Values.networkPolicy.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "overwatch.fullname" . }}-hub
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "overwatch.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "overwatch.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: hub
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+    - ports:
+        - port: 8080
+          protocol: TCP
+      {{- with .Values.networkPolicy.ingressFrom }}
+      from:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+  egress:
+    {{- include "overwatch.egressRules" . | nindent 4 }}
+{{- if and (include "overwatch.ha" .) .Values.worker.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "overwatch.fullname" . }}-worker
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "overwatch.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "overwatch.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: worker
+  policyTypes: ["Ingress", "Egress"]
+  ingress: []
+  egress:
+    {{- include "overwatch.egressRules" . | nindent 4 }}
+{{- end }}
+{{- end }}

@@ -291,6 +291,7 @@ FLOORS = {
     "test_graph_reverse.py": 10,
     "test_guardrail.py": 42,
     "test_guardrail_coverage.py": 11,
+    "test_hub_chart_ha.py": 19,
     "test_iac_rule_firing.py": 15,
     "test_iam_surface.py": 11,
     "test_image_assurance.py": 24,

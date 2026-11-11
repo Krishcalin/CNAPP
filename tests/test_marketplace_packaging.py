@@ -138,7 +138,7 @@ def test_the_chart_passes_exactly_the_settings_the_hub_reads():
     """The chart and settings_from_env must agree on every variable name, or a listing
     deploys and bills nothing because one side renamed a setting."""
     chart = set(re.findall(r"CNAPP_MARKETPLACE[A-Z_]*",
-                           _text(CHART, "templates", "deployment.yaml")))
+                           "".join(_text(t) for t in _TEMPLATES)))
     code = {n for names in mm.ENV.values() for n in names} | {mm.SELECTOR_ENV}
     assert chart == code
 
@@ -282,7 +282,18 @@ def test_the_gcp_deployer_builds_on_googles_helm_deployer():
 
 
 # ── 5. the chart: Red Hat's file-level rules, Google's no-RBAC rule ───────────
-_TEMPLATES = sorted(glob.glob(os.path.join(CHART, "templates", "**", "*.yaml"), recursive=True))
+_TEMPLATES = sorted(glob.glob(os.path.join(CHART, "templates", "**", "*.yaml"), recursive=True)
+                    + glob.glob(os.path.join(CHART, "templates", "*.tpl")))
+
+
+def _define(name):
+    """The body of one named template in _helpers.tpl. The containers are defined there
+    once and included by both layouts (P10.4: one pod, or high availability)."""
+    src = _text(CHART, "templates", "_helpers.tpl")
+    m = re.search(r'\{\{-? define "%s" -?\}\}(.*?)\{\{-? end -?\}\}\n\n' % re.escape(name),
+                  src + "\n\n", re.S)
+    assert m, name
+    return m.group(1)
 
 
 def test_the_chart_meets_chart_verifiers_file_rules():
@@ -320,20 +331,28 @@ def test_every_container_runs_the_one_hub_image():
 
 
 def test_the_chart_runs_under_the_restricted_scc():
-    src = _text(CHART, "templates", "deployment.yaml")
-    assert "runAsNonRoot: true" in src and "RuntimeDefault" in src
-    assert src.count("allowPrivilegeEscalation: false") == 2
-    assert src.count('drop: ["ALL"]') == 2
-    assert "readOnlyRootFilesystem: true" in src
-    assert "automountServiceAccountToken: false" in src
-    assert "if not $openshift" in src, "runAsUser/fsGroup must be left to the SCC"
+    pod = _define("overwatch.podCommon")
+    assert "runAsNonRoot: true" in pod and "RuntimeDefault" in pod
+    assert "automountServiceAccountToken: false" in pod
+    assert "if not $openshift" in pod, "runAsUser/fsGroup must be left to the SCC"
+    hardening = _define("overwatch.containerSecurity")
+    assert "allowPrivilegeEscalation: false" in hardening
+    assert 'drop: ["ALL"]' in hardening and "readOnlyRootFilesystem: true" in hardening
+    # every container carries the hardening, and every Deployment the pod settings
+    for c in ("overwatch.hubContainer", "overwatch.workerContainer"):
+        assert 'include "overwatch.containerSecurity"' in _define(c), c
+    for t in _TEMPLATES:
+        if re.search(r"^kind:\s*Deployment\s*$", _text(t), re.M):
+            assert 'include "overwatch.podCommon"' in _text(t), t
 
 
 def test_only_the_worker_gets_the_billing_settings():
-    src = _text(CHART, "templates", "deployment.yaml")
-    hub, worker = src.split("- name: worker", 1)
-    assert "CNAPP_MARKETPLACE" not in hub
-    assert "CNAPP_MARKETPLACE" in worker
+    assert "CNAPP_MARKETPLACE" not in _define("overwatch.hubContainer")
+    assert "CNAPP_MARKETPLACE" in _define("overwatch.workerContainer")
+    # and nothing else in the chart sets one
+    rest = "".join(_text(t) for t in _TEMPLATES).replace(
+        _define("overwatch.workerContainer"), "")
+    assert not re.search(r"name: CNAPP_MARKETPLACE", rest)
 
 
 # ── 6. the UBI image: preflight's rules, and still built offline ──────────────
