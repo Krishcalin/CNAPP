@@ -241,7 +241,7 @@ FLOORS = {
     "test_dspm_sharing.py": 10,
     "test_dspm_surfaces.py": 5,
     "test_easm.py": 19,
-    "test_ecr_public_regions.py": 6,
+    "test_ecr_public_regions.py": 10,
     "test_ed25519.py": 8,
     "test_edr.py": 22,
     "test_edr_service.py": 15,

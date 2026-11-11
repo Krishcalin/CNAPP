@@ -5142,12 +5142,22 @@ class AWSLiveScanner:
             except Exception as e:
                 self._add("INFO", "LOG-10", "LOGGING", name, f"NOT EVALUATED — could not read trail status: {e}")
 
+    #: Error codes that mean AWS answered and REFUSED the action. EC2 does not say
+    #: AccessDenied: it says UnauthorizedOperation, and SNS says AuthorizationError. Without
+    #: them a denied EC2 read was handled as an ordinary failure, so the coverage ledger
+    #: never named the action it was missing. ``AuthFailure`` (credentials EC2 could not
+    #: validate) is deliberately absent: it is not a missing permission, and recording it
+    #: as one would send the operator to fix the wrong thing.
+    DENIED_CODES = frozenset({"AccessDenied", "AccessDeniedException",
+                              "UnauthorizedOperation", "UnauthorizedAccess",
+                              "AuthorizationError"})
+
     @staticmethod
     def _is_access_denied(e) -> bool:
         code = ""
         if hasattr(e, "response"):
             code = (getattr(e, "response", {}) or {}).get("Error", {}).get("Code", "")
-        return code in ("AccessDenied", "AccessDeniedException") or "AccessDenied" in str(e)
+        return code in AWSLiveScanner.DENIED_CODES or "AccessDenied" in str(e)
 
     def _db_parameters(self, client, group: str, *, service: str,
                        cluster: bool) -> List[Dict]:
