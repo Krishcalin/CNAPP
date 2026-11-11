@@ -5,6 +5,7 @@ import {
 } from 'lucide-react'
 import { api } from '../api/client'
 import { healthTone } from '../lib/format'
+import { AWS_PARTITIONS, scannerRoleArn } from '../lib/awsPartition'
 import type { OnboardResult, ValidationResult, Account } from '../api/types'
 
 const STEPS = ['Scope', 'Identify', 'Deploy role', 'Validate', 'First scan']
@@ -47,6 +48,8 @@ export function OnboardWizard({ onClose, onComplete }: { onClose: () => void; on
   const [accountId, setAccountId] = useState('')
   const [alias, setAlias] = useState('')
   const [env, setEnv] = useState('production')
+  const [partition, setPartition] = useState('aws')
+  const region = (AWS_PARTITIONS.find((p) => p.id === partition) ?? AWS_PARTITIONS[0]).defaultRegion
   const [autoConnect, setAutoConnect] = useState(true)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
@@ -63,7 +66,7 @@ export function OnboardWizard({ onClose, onComplete }: { onClose: () => void; on
   const doOnboard = async () => {
     setBusy(true); setErr(null)
     try {
-      const r = await api.onboard({ account_id: accountId, alias, method: orgMode ? 'org' : 'single' })
+      const r = await api.onboard({ account_id: accountId, alias, method: orgMode ? 'org' : 'single', region })
       setOnboarding(r); setStep(2)
     } catch (e) { setErr(String((e as Error)?.message ?? e)) } finally { setBusy(false) }
   }
@@ -86,7 +89,7 @@ export function OnboardWizard({ onClose, onComplete }: { onClose: () => void; on
       onboarding_method: orgMode ? 'org' : 'single', onboarding_status: 'active',
       health: validation?.health ?? 'healthy', health_detail: null,
       last_scan_at: scanJob ? now : null, first_seen_at: now, updated_at: now,
-      role_arn: `arn:aws:iam::${accountId}:role/CnappScannerRole`, enabled_regions: ['us-east-1'],
+      role_arn: scannerRoleArn(accountId, region), enabled_regions: [region],
       external_id_configured: true, posture_score: null, posture_grade: null,
     })
     onClose()
@@ -161,6 +164,11 @@ export function OnboardWizard({ onClose, onComplete }: { onClose: () => void; on
                   <input value={accountId} onChange={(e) => setAccountId(e.target.value.replace(/\D/g, '').slice(0, 12))}
                     placeholder="123456789012" className={`${inputCls} font-mono`} inputMode="numeric" />
                   {accountId && !idValid && <div className="text-[11px] mt-1" style={{ color: 'var(--crit)' }}>Must be exactly 12 digits.</div>}
+                </Field>
+                <Field label="AWS partition" hint="GovCloud and China accounts are onboarded from their own console, trusting the hub's role in that partition.">
+                  <select value={partition} onChange={(e) => setPartition(e.target.value)} className={inputCls}>
+                    {AWS_PARTITIONS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+                  </select>
                 </Field>
                 <Field label="Label / alias" hint="A friendly name shown across the console."><input value={alias} onChange={(e) => setAlias(e.target.value)} placeholder="prod-payments" className={inputCls} /></Field>
                 <Field label="Environment tag">

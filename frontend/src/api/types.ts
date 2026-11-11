@@ -624,6 +624,7 @@ export interface OnboardResult {
   cfn_launch_url: string
   cli: string
   external_id?: string // plaintext, shown once (sample synthesizes; live embeds it in the URL)
+  partition?: string   // the AWS partition the account was onboarded into (aws | aws-us-gov | aws-cn)
 }
 export interface ValidationCheck { name: string; ok: boolean; detail?: string }
 export interface ValidationResult {

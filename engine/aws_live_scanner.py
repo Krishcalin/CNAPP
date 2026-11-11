@@ -22537,11 +22537,27 @@ def assume_role_session(account_id: str, role: str, external_id: Optional[str] =
                         region: str = "us-east-1", base_session=None):
     """Assume ``role`` in ``account_id`` and return a boto3.Session with the
     temporary credentials. ``role`` may be a bare role name (resolved to
-    ``arn:aws:iam::<account>:role/<role>``) or a full ARN. Read-only apart from
-    the sts:AssumeRole itself."""
+    ``arn:<partition>:iam::<account>:role/<role>`` in ``region``'s partition) or a full
+    ARN. Read-only apart from the sts:AssumeRole itself.
+
+    In GovCloud and China the STS call is pinned to the region's own regional endpoint
+    (``aws_partition.sts_endpoint``): those partitions have no global STS, and a sovereign
+    call must never be resolved onto a commercial host. A commercial call is made exactly
+    as it always was."""
+    from engine import aws_partition
+    partition = aws_partition.partition_for_region(region)
+    role_arn = role if role.startswith("arn:") else \
+        aws_partition.role_arn(account_id, role, partition)
+    if aws_partition.partition_of_arn(role_arn) != partition:
+        raise ValueError(f"{role_arn} is in AWS partition "
+                         f"{aws_partition.partition_of_arn(role_arn)}, but region {region} "
+                         f"is in {partition}: STS cannot assume a role across partitions")
     base = base_session or boto3
-    sts = base.client("sts", region_name=region)
-    role_arn = role if role.startswith("arn:") else f"arn:aws:iam::{account_id}:role/{role}"
+    if partition == aws_partition.COMMERCIAL:
+        sts = base.client("sts", region_name=region)
+    else:
+        sts = base.client("sts", region_name=region,
+                          endpoint_url=aws_partition.sts_endpoint(region))
     kwargs = {"RoleArn": role_arn, "RoleSessionName": "cnapp-scan"}
     if external_id:
         kwargs["ExternalId"] = external_id

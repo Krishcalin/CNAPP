@@ -523,10 +523,13 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
                                            method=body.method, alias=body.alias,
                                            workspace_id=scope.workspace_id)
         except ValueError as e:
-            # a cross-tenant re-onboard (account already bound to another workspace) is a
-            # conflict, not a bad request
-            code = 409 if "already bound to another workspace" in str(e) else 400
-            raise HTTPException(status_code=code, detail=str(e))
+            # a cross-tenant re-onboard (account already bound to another workspace), or
+            # one into a different AWS partition than it lives in, is a conflict, not a
+            # bad request
+            msg = str(e)
+            code = 409 if ("already bound to another workspace" in msg
+                           or "is onboarded in AWS partition" in msg) else 400
+            raise HTTPException(status_code=code, detail=msg)
 
     @app.post("/accounts/{account_id}/validate", dependencies=[Depends(account_gate("admin"))])
     def validate(account_id: str, org_mode: bool = Query(False)):

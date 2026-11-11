@@ -90,13 +90,59 @@ def test_tf_trust_is_hub_role_under_externalid():
 
 
 # ── parity: managed policies (read-only, never ReadOnlyAccess) ────────────────
+_TF_PARTITION = "arn:${data.aws_partition.current.partition}:"
+_CFN_PARTITION = "arn:${AWS::Partition}:"
+
+
 def test_tf_managed_policies_match_cfn():
     tf = _tf()
     mp = [str(m) for m in _cfn_props()["ManagedPolicyArns"]]
-    assert any("SecurityAudit" in m for m in mp) and "arn:aws:iam::aws:policy/SecurityAudit" in tf
-    assert (any("ViewOnlyAccess" in m for m in mp)
-            and "arn:aws:iam::aws:policy/job-function/ViewOnlyAccess" in tf)
+    # both name the SAME two AWS-managed policies, each in the deploying account's own
+    # partition (P0.9: the same template serves commercial, GovCloud and China)
+    assert mp == [_CFN_PARTITION + "iam::aws:policy/SecurityAudit",
+                  _CFN_PARTITION + "iam::aws:policy/job-function/ViewOnlyAccess"]
+    assert _TF_PARTITION + "iam::aws:policy/SecurityAudit" in tf
+    assert _TF_PARTITION + "iam::aws:policy/job-function/ViewOnlyAccess" in tf
     assert "policy/ReadOnlyAccess" not in tf        # workload DATA reads — never
+
+
+# ── parity: partition awareness (P0.9, GovCloud onboarding) ──────────────────
+def _cfn_text_after_parameters():
+    """The template minus its Parameters block, whose HubRoleArn Default is a
+    placeholder the operator replaces (the onboarding link fills in the real one)."""
+    text = open(CFN, encoding="utf-8").read()
+    return text[text.index("\nResources:"):]
+
+
+def test_no_literal_partition_in_either_template():
+    """A literal commercial ARN deploys in GovCloud and then grants nothing: the managed
+    policy attachment fails, or an opt-in Resource matches no GovCloud resource and the
+    opt-in silently does nothing. Commented opt-in blocks count too: an operator
+    uncomments them as written."""
+    assert "arn:aws:" not in _cfn_text_after_parameters()
+    assert "arn:aws:" not in _tf()
+    assert 'data "aws_partition" "current"' in _tf()
+
+
+def test_hub_role_pattern_accepts_exactly_the_three_served_partitions():
+    params = yaml.load(open(CFN, encoding="utf-8"), Loader=_CfnLoader)["Parameters"]
+    cfn_pat = re.compile(params["HubRoleArn"]["AllowedPattern"])
+    tf_pat = re.compile(re.search(r'regex\("([^"]+)", var\.hub_role_arn\)',
+                                  open(TF_VARS, encoding="utf-8").read()).group(1))
+    for arn, ok in (("arn:aws:iam::123456789012:role/CnappHubRole", True),
+                    ("arn:aws-us-gov:iam::123456789012:role/CnappHubRole", True),
+                    ("arn:aws-cn:iam::123456789012:role/CnappHubRole", True),
+                    ("arn:aws-iso:iam::123456789012:role/CnappHubRole", False),
+                    ("arn:aws-us-gov:iam::1234:role/CnappHubRole", False)):
+        assert bool(cfn_pat.match(arn)) is ok, arn
+        assert bool(tf_pat.match(arn)) is ok, arn
+
+
+def test_tf_refuses_a_hub_role_from_another_partition_at_plan_time():
+    block = _tf_block("scanner")
+    assert "precondition" in block
+    assert 'startswith(var.hub_role_arn, "arn:${data.aws_partition.current.partition}:")' \
+        in block
 
 
 _ACTION_RE = re.compile(r'"([a-z][a-z0-9-]*:[A-Za-z0-9*]+)"')
@@ -222,9 +268,9 @@ def test_tf_image_layer_pull_is_repo_and_tag_scoped():
     # the byte-read grant MUST stay scoped to ECR repos AND gated on the cnapp:imagescan tag,
     # in BOTH the TF resource and the CFN comment — broadening the resource or dropping the tag
     # (a real least-privilege regression) now fails CI.
-    for text, where in ((_tf_block("image_layer_pull"), "TF"),
-                        (_cfn_optin_block("CnappImageLayerPull"), "CFN")):
-        assert "arn:aws:ecr:*:*:repository/*" in text, f"{where}: layer-pull must be repo-scoped"
+    for text, where, arn in ((_tf_block("image_layer_pull"), "TF", _TF_PARTITION),
+                             (_cfn_optin_block("CnappImageLayerPull"), "CFN", _CFN_PARTITION)):
+        assert arn + "ecr:*:*:repository/*" in text, f"{where}: layer-pull must be repo-scoped"
         assert "aws:ResourceTag/cnapp:imagescan" in text, f"{where}: layer-pull must be tag-scoped"
 
 

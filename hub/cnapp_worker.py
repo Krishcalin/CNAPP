@@ -27,7 +27,7 @@ import dataclasses
 import threading
 from typing import Callable, List, NamedTuple, Optional, Set
 
-from engine import cnapp_provider
+from engine import aws_partition, cnapp_provider
 from hub import cnapp_onboarding, cnapp_registry, cnapp_validate
 from hub.cnapp_service import ScanSpec, provider_registry, serialize_scanner
 
@@ -38,6 +38,47 @@ HUB_ASSUME_ROLE = "aws.assume_role"
 CONTROL_PROBES = 2
 #: How many denied accounts one tick re-validates, at most.
 REVALIDATE_PER_TICK = 50
+
+
+class PartitionNotConfigured(ValueError):
+    """The hub has no identity in the AWS partition an account lives in (P0.9, D16).
+
+    Deliberately NOT a refusal (``_is_refusal`` does not know its name): it is the hub's
+    configuration, and nothing about it tells us anything about the customer's trust, so
+    the job fails and the account's onboarding status is left alone."""
+
+
+def _account_partition(acct: dict) -> str:
+    """An account's AWS partition: its role ARN's, else its first enabled region's, else
+    commercial — every account onboarded before P0.9. A bare role NAME (which
+    ``assume_role_session`` accepts) carries no partition, so the regions decide."""
+    if str(acct.get("role_arn") or "").startswith("arn:"):
+        return aws_partition.partition_of_arn(acct["role_arn"])
+    for r in acct.get("enabled_regions") or []:
+        try:
+            return aws_partition.partition_for_region(r)
+        except aws_partition.UnsupportedPartition:
+            continue
+    return aws_partition.COMMERCIAL
+
+
+def _fallback_role_arn(account_id: str, acct: dict, role_name: str) -> str:
+    """The role ARN of an account the registry stored none for, in ITS partition."""
+    return aws_partition.role_arn(account_id, role_name, _account_partition(acct))
+
+
+def _account_region(acct: dict, region: str) -> str:
+    """``region`` when it is in the account's partition (always so for a commercial
+    account and a commercial default, which keeps every existing call unchanged); else the
+    account's own home region, because a GovCloud or China role is reachable only through
+    its own partition's endpoints."""
+    partition = _account_partition(acct)
+    try:
+        if aws_partition.partition_for_region(region) == partition:
+            return region
+    except aws_partition.UnsupportedPartition:
+        pass
+    return aws_partition.home_region(partition, acct.get("enabled_regions"))
 
 
 #: Error codes that mean AWS ANSWERED AND SAID NO. Only these justify marking a
@@ -159,8 +200,8 @@ def _record_connection(svc, account_id: str, acct: dict, out: _Outcome, now: int
     health = {"ok": cnapp_validate.ConnectionHealth.HEALTHY,
               "transient": cnapp_validate.ConnectionHealth.VALIDATING}.get(
         out.kind, cnapp_validate.ConnectionHealth.UNAUTHORIZED)
-    role_arn = (acct or {}).get("role_arn") or f"arn:aws:iam::{account_id}:role/" \
-        f"{cnapp_onboarding.ROLE_NAME}"
+    role_arn = (acct or {}).get("role_arn") or _fallback_role_arn(
+        account_id, acct or {}, cnapp_onboarding.ROLE_NAME)
     detail = out.reason or "the scan worker assumed the role and confirmed the account"
     result = cnapp_validate.ValidationResult(
         expected_account_id=account_id, role_arn=role_arn, region="us-east-1",
@@ -377,6 +418,17 @@ def run_scan_job(svc, job: dict, *, spec: ScanSpec = None,
     if not acct or acct.get("onboarding_status") != "active":
         status = acct.get("onboarding_status") if acct else "missing"
         return fail(f"account no longer active (status={status}) — skipping scan")
+
+    # 0a. A SOVEREIGN ACCOUNT IS SCANNED FROM ITS OWN PARTITION (P0.9). The default spec
+    #     says us-east-1, which a GovCloud session cannot call; its home region is used
+    #     instead. A commercial account's spec is untouched, so its scan is byte-identical.
+    if spec.scope_uid == account_id:
+        try:
+            home = _account_region(acct, spec.region)
+        except aws_partition.UnsupportedPartition as e:
+            return fail(f"hub cannot scan this account's partition: {e}")
+        if home != spec.region:
+            spec = dataclasses.replace(spec, region=home)
 
     # 0b. OUR CONFIGURATION IS NOT THE CUSTOMER'S FAULT. `session_factory` is
     #     Optional and defaults to None, and hub/cnapp_server.py build_service()
@@ -795,19 +847,43 @@ def _hour_of(epoch: int) -> int:
 
 
 def make_session_factory(registry, secret_reader, *, role_name: str = "CnappScannerRole",
-                         region: str = "us-east-1"):
+                         region: str = "us-east-1", base_sessions=None,
+                         ambient_partition: str = aws_partition.COMMERCIAL):
     """Production session factory: (account_id) -> boto3.Session assumed into the
     spoke role, resolving the ExternalId from the secret store at call time.
-    Imported by the API wiring, not by tests."""
+    Imported by the API wiring, not by tests.
+
+    PER-CONNECTION SOVEREIGNTY (P0.9, D16). The account's own partition picks the region
+    the AssumeRole goes to and the hub identity that makes it:
+
+    * an account in ``ambient_partition`` (commercial, unless the hub itself runs in
+      GovCloud) is assumed exactly as before, from the hub's ambient credentials;
+    * any other partition needs ``base_sessions[partition]`` — a boto3-Session-shaped
+      object, or a zero-argument callable returning a FRESH one per scan, so no token is
+      held across scans or shared between partitions. With none configured the factory
+      raises ``PartitionNotConfigured`` before any call: ambient commercial credentials
+      sent to GovCloud STS would be refused, and a refusal can deny the account."""
     from engine import aws_live_scanner as als
+    sessions = dict(base_sessions or {})
 
     def factory(account_id: str):
         acct = registry.get_account(account_id) or {}
-        role_arn = acct.get("role_arn") or f"arn:aws:iam::{account_id}:role/{role_name}"
+        role_arn = acct.get("role_arn") or _fallback_role_arn(account_id, acct, role_name)
+        partition = _account_partition(dict(acct, role_arn=role_arn))
+        r = _account_region(acct, region) if acct else region
+        base = sessions.get(partition)
+        if base is None and partition != ambient_partition:
+            raise PartitionNotConfigured(
+                f"no hub identity is configured for AWS partition {partition} "
+                f"(account {account_id}); the account's status is unchanged")
+        if callable(base) and not hasattr(base, "client"):
+            base = base()
         external_id = cnapp_onboarding.resolve_external_id(
-            acct.get("external_id_ref"), secret_reader=secret_reader, region=region)
-        return als.assume_role_session(account_id, role_arn, external_id=external_id,
-                                       region=region)
+            acct.get("external_id_ref"), secret_reader=secret_reader, region=r)
+        kwargs = {"external_id": external_id, "region": r}
+        if base is not None:
+            kwargs["base_session"] = base
+        return als.assume_role_session(account_id, role_arn, **kwargs)
     return factory
 
 

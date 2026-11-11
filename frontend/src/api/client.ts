@@ -22,6 +22,7 @@ import type {
 } from './types'
 import { providerOf } from '../lib/scopes'
 import { deriveCrosswalk, edgeSources } from '../lib/crosswalk'
+import { partitionOfRegion } from '../lib/awsPartition'
 import { computeBlastRadius, cmpId } from '../lib/blast'
 import { computeExternalSurface, surfaceCounts } from '../lib/easm'
 import { computeImageAssurance, DEFAULT_POLICY as IMAGE_GATE_DEFAULT } from '../lib/imageassurance'
@@ -92,16 +93,19 @@ const CFN_TEMPLATE = 'https://kizen-cnapp-cfn.s3.amazonaws.com/cnapp-scanner-rol
 function mockOnboard(req: OnboardRequest): OnboardResult {
   const eid = randHex(20)
   const region = req.region ?? 'us-east-1'
-  const url = `https://console.aws.amazon.com/cloudformation/home?region=${region}#/stacks/quickcreate`
+  // the hub answers from the region's partition (P0.9): its console, its hub role
+  const part = partitionOfRegion(region)
+  const hub = HUB_ROLE.replace('arn:aws:', `arn:${part.id}:`)
+  const url = `https://${part.consoleHost}/cloudformation/home?region=${region}#/stacks/quickcreate`
     + `?templateURL=${encodeURIComponent(CFN_TEMPLATE)}&stackName=CnappScannerRole`
-    + `&param_HubRoleArn=${encodeURIComponent(HUB_ROLE)}&param_ExternalId=${eid}`
+    + `&param_HubRoleArn=${encodeURIComponent(hub)}&param_ExternalId=${eid}`
   const cli = `aws cloudformation create-stack --stack-name CnappScannerRole --template-url ${CFN_TEMPLATE} `
-    + `--capabilities CAPABILITY_NAMED_IAM --parameters ParameterKey=HubRoleArn,ParameterValue=${HUB_ROLE} `
-    + `ParameterKey=ExternalId,ParameterValue=${eid}`
+    + `--capabilities CAPABILITY_NAMED_IAM --parameters ParameterKey=HubRoleArn,ParameterValue=${hub} `
+    + `ParameterKey=ExternalId,ParameterValue=${eid} --region ${region}`
   return {
     account_id: req.account_id, role_name: 'CnappScannerRole',
     external_id_ref: `secretsmanager://kizen/cnapp/externalid/${req.account_id}`,
-    reused: false, cfn_launch_url: url, cli, external_id: eid,
+    reused: false, cfn_launch_url: url, cli, external_id: eid, partition: part.id,
   }
 }
 

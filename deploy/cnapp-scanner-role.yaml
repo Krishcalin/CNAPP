@@ -16,8 +16,11 @@ Parameters:
   HubRoleArn:
     Type: String
     Default: arn:aws:iam::HUB_ACCOUNT_ID:role/CnappHubRole
-    AllowedPattern: '^arn:aws:iam::\d{12}:role/.+$'
-    Description: The CNAPP hub role ARN (the sole trusted principal).
+    # aws (commercial), aws-us-gov (GovCloud) or aws-cn (China). The hub role must be in
+    # THIS stack's partition: IAM cannot trust a principal across partitions, and the
+    # role creation fails if it is not. The onboarding link fills in the right one.
+    AllowedPattern: '^arn:aws(-us-gov|-cn)?:iam::\d{12}:role/.+$'
+    Description: The CNAPP hub role ARN in this account's partition (the sole trusted principal).
 
 Resources:
   CnappScannerRole:
@@ -37,8 +40,10 @@ Resources:
               StringEquals:
                 sts:ExternalId: !Ref ExternalId
       ManagedPolicyArns:
-        - arn:aws:iam::aws:policy/SecurityAudit
-        - arn:aws:iam::aws:policy/job-function/ViewOnlyAccess
+        # ${AWS::Partition}, never a literal partition — the same template deploys in
+        # commercial (aws), GovCloud (aws-us-gov) and China (aws-cn).
+        - !Sub 'arn:${AWS::Partition}:iam::aws:policy/SecurityAudit'
+        - !Sub 'arn:${AWS::Partition}:iam::aws:policy/job-function/ViewOnlyAccess'
         # NOTE: intentionally NOT ReadOnlyAccess — that grants workload DATA reads
         # (s3:GetObject, dynamodb:GetItem, sqs:ReceiveMessage, ...) which would
         # violate the read-only-of-CONFIG contract. SecurityAudit + ViewOnlyAccess
@@ -54,7 +59,8 @@ Resources:
         #       --principal-arn <THIS_ROLE_ARN> --type STANDARD
         #   aws eks associate-access-policy --cluster-name <CLUSTER> \
         #       --principal-arn <THIS_ROLE_ARN> --access-scope type=cluster \
-        #       --policy-arn arn:aws:eks::aws:cluster-access-policy/AmazonEKSViewPolicy
+        #       --policy-arn arn:<PARTITION>:eks::aws:cluster-access-policy/AmazonEKSViewPolicy
+        # (<PARTITION> is aws, aws-us-gov or aws-cn — the account's own partition.)
         # AmazonEKSViewPolicy covers pods/SA/PSA/NetworkPolicy. For the RBAC identity
         # graph (list roles/bindings) use AmazonEKSAdminViewPolicy, or — least privilege —
         # bind a custom read-only ClusterRole (get/list/watch on rbac.authorization.k8s.io
@@ -653,11 +659,11 @@ Resources:
   #           Resource: '*'
   #         - Effect: Allow
   #           Action: [ ec2:CreateSnapshot ]
-  #           Resource: 'arn:aws:ec2:*:*:volume/*'
+  #           Resource: !Sub 'arn:${AWS::Partition}:ec2:*:*:volume/*'
   #         - Effect: Allow
   #           Action: [ ec2:CreateTags, ec2:CopySnapshot, ec2:ModifySnapshotAttribute,
   #                     ec2:DeleteSnapshot ]
-  #           Resource: 'arn:aws:ec2:*:*:snapshot/*'
+  #           Resource: !Sub 'arn:${AWS::Partition}:ec2:*:*:snapshot/*'
   #           Condition: { StringEquals: { 'aws:ResourceTag/cnapp:sidescan': 'true' } }
 
   # ── OPT-IN ONLY (disabled by default) ──────────────────────────────────────
@@ -680,7 +686,7 @@ Resources:
   #       Statement:
   #         - Effect: Allow
   #           Action: [ logs:StartQuery ]
-  #           Resource: 'arn:aws:logs:*:<ACCOUNT_ID>:log-group:<FLOW_LOG_LOG_GROUP>:*'
+  #           Resource: !Sub 'arn:${AWS::Partition}:logs:*:${AWS::AccountId}:log-group:<FLOW_LOG_LOG_GROUP>:*'
   #         - Effect: Allow    # GetQueryResults/StopQuery authorize on the queryId, not a
   #           Action: [ logs:GetQueryResults, logs:StopQuery ]   # log-group ARN, so Resource
   #           Resource: '*'    # is '*' — they only read a query THIS role started.
@@ -733,7 +739,7 @@ Resources:
   #         - Effect: Allow
   #           Action: [ s3:GetObject ]
   #           Resource:
-  #             - 'arn:aws:s3:::<MODEL_ARTIFACT_BUCKET>/<PREFIX>/*'
+  #             - !Sub 'arn:${AWS::Partition}:s3:::<MODEL_ARTIFACT_BUCKET>/<PREFIX>/*'
   #
   # Scope the Resource to the artifact prefixes and nothing wider. A wildcard here would
   # hand OverWatch read access to every object in the account, which is precisely the
@@ -800,7 +806,7 @@ Resources:
   #         - Effect: Allow
   #           Action: [ ecr:BatchGetImage, ecr:GetDownloadUrlForLayer,
   #                     ecr:BatchCheckLayerAvailability ]
-  #           Resource: 'arn:aws:ecr:*:*:repository/*'
+  #           Resource: !Sub 'arn:${AWS::Partition}:ecr:*:*:repository/*'
   #           Condition: { StringEquals: { 'aws:ResourceTag/cnapp:imagescan': 'true' } }
 
 Outputs:
@@ -816,3 +822,7 @@ Outputs:
 #  * IAM is global — deploy in exactly ONE region per account (a second region
 #    errors on the duplicate global role).
 #  * Quick-create URL (params pre-filled) is produced by cnapp_onboarding.init_onboarding.
+#  * GovCloud (US) and China: the same template, deployed from that partition's console
+#    (onboarding a us-gov-* or cn-* region produces the right link). HubRoleArn must be
+#    the hub's role IN THAT PARTITION, and the template must be hosted in an S3 bucket of
+#    that partition; the hub learns both from CNAPP_AWS_PARTITIONS.

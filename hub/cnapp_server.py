@@ -48,7 +48,14 @@ Environment:
   CNAPP_SCANNER_ROLE_NAME  spoke role the worker assumes per account (default
                          ``CnappScannerRole``); must match the onboarding template.
   AWS_REGION             region for the AssumeRole call the scan executor makes
-                         (falls back to ``AWS_DEFAULT_REGION``, then ``us-east-1``).
+                         (falls back to ``AWS_DEFAULT_REGION``, then ``us-east-1``). An
+                         account in another partition is assumed in its own home region.
+  CNAPP_HUB_PARTITION    AWS partition of the hub's own ambient credentials (default
+                         ``aws``; ``aws-us-gov`` for a hub running in GovCloud).
+  CNAPP_AWS_PARTITIONS   JSON, the hub's identity in each further partition it serves
+                         (P0.9, D16): {"aws-us-gov": {"hub_role_arn", "cfn_template_url",
+                         "profile"}}. A partition with no entry is refused at onboarding,
+                         never assumed with another partition's credentials.
   OVERWATCH_AIRGAP       "1" documents the sealed posture — no behavioural branch (all
                          optional seams already default off); the runbook enforces it.
 
@@ -176,7 +183,8 @@ def _marketplace_client_factory():
     return factory
 
 
-def _validation_seams():
+def _validation_seams(base_sessions=None, ambient_partition: str = "aws",
+                      client_for_creds=None):
     """``assume_role_fn`` / ``client_factory`` for ``PlatformService.validate_account``, in
     ``cnapp_validate``'s boto3-free contract.
 
@@ -188,23 +196,108 @@ def _validation_seams():
     R-54; the same shape as the ``session_factory`` gap below.
 
     Read-only apart from ``sts:AssumeRole`` itself, the same calls the scan's session
-    factory makes. boto3 is imported per call, so building the service imports nothing."""
+    factory makes. boto3 is imported per call, so building the service imports nothing.
+
+    PER-CONNECTION SOVEREIGNTY (P0.9, D16). The role ARN's partition picks the hub
+    identity: the ambient credentials for ``ambient_partition``, ``base_sessions[p]``
+    (a session, or a zero-argument factory returning a fresh one) for any other, and a
+    ``PartitionNotConfigured`` refusal — raised before any call — when there is none.
+    Outside commercial, STS is pinned to the region's own regional endpoint.
+    ``client_for_creds(creds, service, region, endpoint_url)`` replaces the boto3 client
+    built from assumed credentials, for tests that drive this through tests/_fake_aws."""
+    from engine import aws_partition
+    from hub.cnapp_worker import PartitionNotConfigured
+    sessions = dict(base_sessions or {})
+
+    def _base(partition):
+        base = sessions.get(partition)
+        if base is None:
+            if partition != ambient_partition:
+                raise PartitionNotConfigured(
+                    f"no hub identity is configured for AWS partition {partition}")
+            import boto3                                # noqa: WPS433
+            return boto3
+        return base() if callable(base) and not hasattr(base, "client") else base
+
+    def _endpoint(service, region):
+        if service == "sts" and aws_partition.partition_for_region(region) \
+                != aws_partition.COMMERCIAL:
+            return {"endpoint_url": aws_partition.sts_endpoint(region)}
+        return {}
+
     def assume_role_fn(role_arn, external_id, session_name, region):
-        import boto3                                    # noqa: WPS433
         kwargs = {"RoleArn": role_arn, "RoleSessionName": session_name}
         if external_id:
             kwargs["ExternalId"] = external_id
-        return boto3.client("sts", region_name=region).assume_role(**kwargs)["Credentials"]
+        base = _base(aws_partition.partition_of_arn(role_arn))
+        return base.client("sts", region_name=region, **_endpoint("sts", region)) \
+            .assume_role(**kwargs)["Credentials"]
 
     def client_factory(creds, service, region):
-        import boto3                                    # noqa: WPS433
         if creds is None:                               # the hub's own identity
-            return boto3.client(service, region_name=region)
+            return _base(aws_partition.partition_for_region(region)).client(
+                service, region_name=region, **_endpoint(service, region))
+        if client_for_creds is not None:
+            return client_for_creds(creds, service, region,
+                                    _endpoint(service, region).get("endpoint_url"))
+        import boto3                                    # noqa: WPS433
         return boto3.client(service, region_name=region,
                             aws_access_key_id=creds["AccessKeyId"],
                             aws_secret_access_key=creds["SecretAccessKey"],
-                            aws_session_token=creds["SessionToken"])
+                            aws_session_token=creds["SessionToken"],
+                            **_endpoint(service, region))
     return assume_role_fn, client_factory
+
+
+def _aws_partitions_from_env(env=None):
+    """``CNAPP_AWS_PARTITIONS`` -> ({partition: {hub_role_arn, cfn_template_url}},
+    {partition: base-session factory}), and ``CNAPP_HUB_PARTITION`` (default ``aws``), the
+    partition of the hub's own ambient credentials.
+
+    The variable is a JSON object, one entry per partition the hub serves beyond its own:
+
+        {"aws-us-gov": {"hub_role_arn": "arn:aws-us-gov:iam::<HUB>:role/CnappHubRole",
+                        "cfn_template_url": "<the template's URL in a GovCloud S3 bucket>",
+                        "profile": "overwatch-govcloud"}}
+
+    ``profile`` names the AWS shared-config profile holding the hub's credentials IN THAT
+    partition. FAIL-LOUD: an entry missing any of the three, an unknown partition, or a hub
+    role from another partition stops the hub at start-up, because a half-configured
+    partition is discovered otherwise only when a customer's first scan fails. Each scan
+    gets a fresh ``boto3.Session``; no credential is cached across scans or partitions."""
+    import json
+    from engine import aws_partition
+    env = os.environ if env is None else env
+    ambient = env.get("CNAPP_HUB_PARTITION") or aws_partition.COMMERCIAL
+    aws_partition.get(ambient)
+    raw = (env.get("CNAPP_AWS_PARTITIONS") or "").strip()
+    config, sessions = {}, {}
+    if not raw:
+        return config, sessions, ambient
+    try:
+        doc = json.loads(raw)
+    except ValueError as e:
+        raise ValueError(f"CNAPP_AWS_PARTITIONS is not JSON: {e}") from None
+    if not isinstance(doc, dict):
+        raise ValueError("CNAPP_AWS_PARTITIONS must be a JSON object keyed by partition")
+    for partition, entry in doc.items():
+        aws_partition.get(partition)
+        entry = entry if isinstance(entry, dict) else {}
+        missing = [k for k in ("hub_role_arn", "cfn_template_url", "profile")
+                   if not str(entry.get(k) or "").strip()]
+        if missing:
+            raise ValueError(f"CNAPP_AWS_PARTITIONS[{partition}] is missing {missing}")
+        if aws_partition.partition_of_arn(entry["hub_role_arn"]) != partition:
+            raise ValueError(f"CNAPP_AWS_PARTITIONS[{partition}].hub_role_arn is not a "
+                             f"{partition} ARN")
+        config[partition] = {"hub_role_arn": entry["hub_role_arn"],
+                             "cfn_template_url": entry["cfn_template_url"]}
+
+        def factory(profile=entry["profile"]):
+            import boto3                                # noqa: WPS433
+            return boto3.Session(profile_name=profile)
+        sessions[partition] = factory
+    return config, sessions, ambient
 
 
 def build_service():
@@ -236,7 +329,10 @@ def build_service():
     # Resolved ONCE, which is what _secret_seams' docstring already promised: it was
     # called twice below, so build_from_env ran twice per build.
     secret_writer, secret_reader = _secret_seams()
-    assume_role_fn, client_factory = _validation_seams()
+    # P0.9 / D16: the hub's identity in each AWS partition beyond its own (GovCloud,
+    # China). Fail-loud on a half-configured entry, so it is found at start-up.
+    aws_partitions, partition_sessions, ambient = _aws_partitions_from_env()
+    assume_role_fn, client_factory = _validation_seams(partition_sessions, ambient)
     svc = cnapp_service.PlatformService(
         registry=reg,
         # Persisted, so a hub restart no longer blanks every screen that renders a
@@ -261,7 +357,9 @@ def build_service():
             reg, secret_reader,
             role_name=os.environ.get("CNAPP_SCANNER_ROLE_NAME", "CnappScannerRole"),
             region=(os.environ.get("AWS_REGION")
-                    or os.environ.get("AWS_DEFAULT_REGION") or "us-east-1")),
+                    or os.environ.get("AWS_DEFAULT_REGION") or "us-east-1"),
+            base_sessions=partition_sessions, ambient_partition=ambient),
+        aws_partitions=aws_partitions,
         # THE SEAMS VALIDATION RUNS ON (POST /accounts/{id}/validate). Left None, every
         # Validate read the TypeError as a refusal and denied the account (_validation_seams).
         assume_role_fn=assume_role_fn,

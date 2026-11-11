@@ -68,6 +68,7 @@ from engine import aws_license
 from engine import aws_sbom_diff
 from engine import aws_sidescan
 from engine import aws_trend
+from engine import aws_partition
 from store import aws_state
 from engine import aws_vex
 from engine import cnapp_correlate
@@ -391,6 +392,7 @@ class PlatformService:
                  marketplace_client: Optional[Callable] = None,
                  remediation_executor: Optional[Callable] = None,
                  vcs_pr_opener: Optional[Callable] = None,
+                 aws_partitions: Optional[Dict[str, Dict[str, str]]] = None,
                  clock: Callable[[], int] = None):
         import time
         # Optional grounded-copilot LLM seam (system, question, context) -> str. None (default)
@@ -414,6 +416,11 @@ class PlatformService:
         self.estate_store = estate_store
         self.hub_role_arn = hub_role_arn
         self.cfn_template_url = cfn_template_url
+        # P0.9 / D16: the hub's identity in each AWS partition it serves beyond commercial,
+        # {partition: {"hub_role_arn", "cfn_template_url"}}. An IAM principal cannot be
+        # trusted across a partition, so a GovCloud account trusts a GovCloud hub role and
+        # deploys a template served from GovCloud. Unset: the hub serves commercial only.
+        self.aws_partitions = dict(aws_partitions or {})
         self.secret_writer = secret_writer
         self.secret_reader = secret_reader
         self.session_factory = session_factory
@@ -556,8 +563,67 @@ class PlatformService:
             self._http_post = cc.default_http_post
         return self._http_post
 
-    def _role_arn(self, account_id: str) -> str:
-        return f"arn:aws:iam::{account_id}:role/{ROLE_NAME}"
+    def _role_arn(self, account_id: str, partition: str = aws_partition.COMMERCIAL) -> str:
+        return aws_partition.role_arn(account_id, ROLE_NAME, partition)
+
+    @staticmethod
+    def _account_partition(acct: dict) -> str:
+        """The AWS partition an onboarded account lives in: its role ARN's, else its first
+        enabled region's, else commercial (every account onboarded before P0.9). A bare
+        role NAME carries no partition, so the regions decide."""
+        if str(acct.get("role_arn") or "").startswith("arn:"):
+            return aws_partition.partition_of_arn(acct["role_arn"])
+        for r in acct.get("enabled_regions") or []:
+            try:
+                return aws_partition.partition_for_region(r)
+            except aws_partition.UnsupportedPartition:
+                continue
+        return aws_partition.COMMERCIAL
+
+    def _hub_for(self, partition: str):
+        """(hub role ARN, scanner-role template URL) for ``partition``. Refuses — before
+        any secret is written or any call made — a partition this hub has no identity in,
+        or one configured with a hub role from another partition: such a trust can never
+        be assumed, and onboarding against it would hand the customer a stack that fails
+        silently at its first scan."""
+        cfg = self.aws_partitions.get(partition) or {}
+        hub, template = cfg.get("hub_role_arn"), cfg.get("cfn_template_url")
+        if hub and template:
+            if aws_partition.partition_of_arn(hub) != partition:
+                raise ValueError(
+                    f"the hub role configured for {partition} is not a {partition} ARN; "
+                    f"IAM cannot trust a principal across partitions")
+            return hub, template
+        if not cfg and partition == self._own_partition():
+            return self.hub_role_arn, self.cfn_template_url
+        raise ValueError(
+            f"this hub has no identity in AWS partition {partition}: configure its hub "
+            f"role and scanner-role template URL for {partition} (CNAPP_AWS_PARTITIONS) "
+            f"before onboarding an account there")
+
+    def _own_partition(self) -> str:
+        """The partition of the hub's own role (``hub_role_arn``): commercial for every
+        hub before P0.9, GovCloud for a hub deployed in GovCloud."""
+        try:
+            return aws_partition.partition_of_arn(self.hub_role_arn)
+        except aws_partition.UnsupportedPartition:
+            return aws_partition.COMMERCIAL
+
+    def _validation_region(self, acct: dict, region: Optional[str]) -> str:
+        """The region an account's validation calls STS in. A caller's region in the
+        account's own partition wins. Otherwise a commercial account keeps the behaviour
+        it always had (us-east-1), and a sovereign one goes to its own home region: a
+        GovCloud role is only reachable on a GovCloud STS endpoint."""
+        partition = self._account_partition(acct)
+        if region:
+            try:
+                if aws_partition.partition_for_region(region) == partition:
+                    return region
+            except aws_partition.UnsupportedPartition:
+                pass
+        if partition == aws_partition.COMMERCIAL:
+            return "us-east-1"
+        return aws_partition.home_region(partition, acct.get("enabled_regions"))
 
     # ── onboarding ────────────────────────────────────────────────────────────
     def init_onboarding(self, account_id: str, *, region: str = "us-east-1",
@@ -576,11 +642,25 @@ class PlatformService:
 
         ``method`` is normalised FIRST ('stackset' -> 'org'; an unknown value raises
         ValueError) — before the ExternalId is minted, so a method the accounts table
-        would reject can no longer leave an orphaned secret behind."""
+        would reject can no longer leave an orphaned secret behind.
+
+        THE REGION'S PARTITION DECIDES EVERYTHING ELSE (P0.9, D16). ``us-gov-west-1``
+        onboards a GovCloud account: an ``arn:aws-us-gov:`` role, the GovCloud console and
+        the hub's GovCloud identity. A partition this hub has no identity in, or one it
+        does not serve at all, is refused here, before anything is minted or stored."""
         method = cnapp_onboarding.normalize_method(method)
+        partition = aws_partition.partition_for_region(region)
+        hub_role_arn, template_url = self._hub_for(partition)
         now = self.clock()
         ws = workspace_id or DEFAULT_WORKSPACE
         existing = self.registry.get_account(account_id)
+        if existing and existing.get("role_arn") \
+                and self._account_partition(existing) != partition:
+            # One account id, one partition: re-onboarding it into another would point
+            # the registry at a role that does not exist and keep the old ExternalId.
+            raise ValueError(
+                f"account {account_id} is onboarded in AWS partition "
+                f"{self._account_partition(existing)}, not {partition}")
         if existing and existing.get("external_id_ref"):
             ref = existing["external_id_ref"]
             external_id = cnapp_onboarding.resolve_external_id(
@@ -593,14 +673,14 @@ class PlatformService:
             self._meter("account.onboarded", event_key=account_id, account_id=account_id,
                         workspace_id=ws, meta={"method": method})
             return {"account_id": account_id, "role_name": cnapp_onboarding.ROLE_NAME,
-                    "external_id_ref": ref, "reused": True,
+                    "external_id_ref": ref, "reused": True, "partition": partition,
                     "cfn_launch_url": cnapp_onboarding.build_launch_url(
-                        self.cfn_template_url, self.hub_role_arn, external_id, region),
+                        template_url, hub_role_arn, external_id, region),
                     "cli": cnapp_onboarding.build_cli(
-                        self.cfn_template_url, self.hub_role_arn, external_id, region)}
+                        template_url, hub_role_arn, external_id, region)}
         init = cnapp_onboarding.init_onboarding(
             account_id, region, id_gen=self.id_gen, secret_writer=self.secret_writer,
-            hub_role_arn=self.hub_role_arn, cfn_template_url=self.cfn_template_url)
+            hub_role_arn=hub_role_arn, cfn_template_url=template_url)
         # FIRST BINDING (review R-57): anything already stored against this id was pushed
         # while it belonged to no workspace, so it is not this tenant's data. Dropped
         # before the account becomes theirs; the ingest routes now refuse an unbound or
@@ -611,24 +691,33 @@ class PlatformService:
         with self.registry._be.transaction():
             self.registry.upsert_account(
                 account_id, now_epoch=now, alias=alias, onboarding_method=method,
-                role_arn=self._role_arn(account_id), external_id_ref=init.external_id_ref,
-                enabled_regions=[region])
+                role_arn=self._role_arn(account_id, partition),
+                external_id_ref=init.external_id_ref, enabled_regions=[region])
             self.registry.bind_account(account_id, ws, now)
         self._meter("account.onboarded", event_key=account_id, account_id=account_id,
                     workspace_id=ws, meta={"method": method})
         return {"account_id": account_id, "role_name": init.role_name,
                 "external_id_ref": init.external_id_ref, "reused": False,
+                "partition": partition,
                 "cfn_launch_url": init.cfn_launch_url, "cli": init.cli}
 
     # ── validation ────────────────────────────────────────────────────────────
     def validate_account(self, account_id: str, *, org_mode: bool = False,
-                         region: str = "us-east-1") -> dict:
+                         region: Optional[str] = None) -> dict:
         """Assume the role and confirm read access, persist the health verdict, and
-        flip onboarding_status: healthy -> active, unauthorized -> denied."""
+        flip onboarding_status: healthy -> active, unauthorized -> denied.
+
+        A sovereign account is validated in its own partition (``_validation_region``),
+        and a partition the hub has no identity in is a ValueError BEFORE any call: the
+        hub's missing configuration says nothing about the customer's trust, so it must
+        not reach ``validate_connection``, which would read it as a refusal and deny."""
         acct = self.registry.get_account(account_id)
         if not acct:
             raise KeyError(f"account {account_id} is not onboarded")
-        role_arn = acct.get("role_arn") or self._role_arn(account_id)
+        partition = self._account_partition(acct)
+        self._hub_for(partition)
+        region = self._validation_region(acct, region)
+        role_arn = acct.get("role_arn") or self._role_arn(account_id, partition)
         external_id = cnapp_onboarding.resolve_external_id(
             acct.get("external_id_ref"), secret_reader=self.secret_reader, region=region)
         now = self.clock()
