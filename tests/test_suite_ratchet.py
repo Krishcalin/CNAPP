@@ -525,7 +525,7 @@ FLOORS = {
     "test_workflow_api.py": 9,
     "test_workflow_invariants.py": 9,
     "test_workflow_parity.py": 2,
-    "test_workflow_service.py": 27,
+    "test_workflow_service.py": 31,
     "test_wql.py": 22,
     "test_wql_parity.py": 4,
     "test_zero_telemetry.py": 42,

@@ -2961,6 +2961,26 @@ class ConnectorStore:
             (up.state, up.kind, up.fingerprint, up.notify_epoch, up.notify_count, rid))
         return rid
 
+    def take_failed_notification(self, connector_id: str, dedup_key: str) -> Optional[int]:
+        """Take over a FAILED ledger row for a retry (compare-and-set to ``pending``), or
+        None when the row is not failed: sent, pending or skipped rows are never re-sent
+        by this path. Used by a workflow ticket retrying its own failed delivery."""
+        row = self._be.query_one(
+            "SELECT id FROM notification_log WHERE connector_id=? AND dedup_key=? "
+            "AND status='failed'", (connector_id, dedup_key))
+        if not row:
+            return None
+        took = self._be.execute(
+            "UPDATE notification_log SET status='pending' WHERE id=? AND status='failed'",
+            (row["id"],))
+        return int(row["id"]) if took.rowcount == 1 else None
+
+    def notification(self, connector_id: str, dedup_key: str) -> Optional[dict]:
+        row = self._be.query_one(
+            "SELECT id, status, external_ref, rule_id FROM notification_log "
+            "WHERE connector_id=? AND dedup_key=?", (connector_id, dedup_key))
+        return dict(row) if row else None
+
     def mark_sent(self, notif_id: int, res: DispatchResult, now_epoch: int) -> None:
         self._be.execute(
             "UPDATE notification_log SET status='sent', http_status=?, external_ref=?, "

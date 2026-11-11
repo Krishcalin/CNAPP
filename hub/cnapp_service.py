@@ -3873,9 +3873,10 @@ class PlatformService:
         return views
 
     def _workflow_delivered(self, workspace_id: str):
-        """Whether a CONNECTOR ROUTING RULE already delivered a finding to a connector,
-        read (never written) from the connector ledger, so a workflow ticket is not filed
-        on top of one the connector path filed."""
+        """Whether a finding was already delivered to a connector, read from the
+        connector ledger: by a routing rule, or by a workflow ticket, which claims a
+        ledger row of its own (``_claim_ticket_ledger``). One ticket per finding per
+        tracker, whichever path files it first."""
         if self.connectors is None:
             return lambda cid, acct, check: False
         snap = self.connectors.ledger_snapshot(list(self._workflow_connectors(workspace_id)))
@@ -3971,14 +3972,55 @@ class PlatformService:
         if nid is None:
             return "already"
         finding = cc.to_finding(entry, p.account, bool(entry.get("on_attack_path")))
+        # A TICKET is also a row of the connector's own delivery ledger, claimed before the
+        # send under the key a connector routing rule uses for the same finding and
+        # destination. Without it a routing rule matching later files a second ticket, and
+        # ticket status sync and /accounts/{id}/tickets never see this one.
+        ledger_id = None
+        if p.action_type == "ticket":
+            ledger_id, held = self._claim_ticket_ledger(cid, p, finding)
+            if ledger_id is None:
+                store.mark_delivery_noop(
+                    nid, external_ref=(held or {}).get("external_ref"),
+                    detail="this finding is already in the connector's delivery ledger "
+                           "(status %s); a ticket is not filed twice"
+                           % ((held or {}).get("status") or "unknown"))
+                return "noop"
         # the full digest: an event id the receiver dedups on, never a truncated list
         evt = "ow_wf_" + hashlib.sha1("|".join(
             (workspace_id, p.rule_id, p.action_key, p.account, p.check_id)).encode()).hexdigest()
         res = cc.dispatch(c, finding, http_post=self.http_post, secret_reader=self.secret_reader,
                           now_epoch=self.clock(), event_id=evt, hub_base=self.hub_base)
+        if ledger_id is not None:
+            (self.connectors.mark_sent if res.ok else self.connectors.mark_failed)(
+                ledger_id, res, self.clock())
         store.mark_delivery(nid, ok=res.ok, detail=(res.error or res.detail or ""),
                             external_ref=res.external_ref)
         return "sent" if res.ok else "failed"
+
+    def _claim_ticket_ledger(self, connector_id: str, p, finding):
+        """(row id, None) when this workflow ticket owns the connector-ledger row for its
+        finding: a fresh claim, or a take-over of a FAILED row for a retry. (None, row)
+        when the ledger already holds the finding otherwise (sent, or pending in another
+        delivery), so nothing is sent."""
+        ident = f"{p.account}|{p.check_id}"
+        dk = cc.dedup_key(connector_id, ident)
+        now = int(self.clock())
+        fp = cc.fingerprint(finding)
+        up = cc.LedgerUpsert(
+            action=cc.ConnectorAction(
+                connector_id=connector_id, rule_id=None, account=p.account,
+                check_id=p.check_id, identity=ident, dedup_key=dk, fingerprint=fp,
+                severity=finding.severity, kind="new", finding=finding),
+            is_new=True, state="open", kind="new", fingerprint=fp, notify_epoch=now,
+            notify_count=1)
+        fkey = cc.finding_key(p.check_id, finding.affected[0] if finding.affected else "")
+        rid = self.connectors.claim_notification(up, now_epoch=now, finding_key_str=fkey)
+        if rid is None:
+            rid = self.connectors.take_failed_notification(connector_id, dk)
+        if rid is not None:
+            return rid, None
+        return None, self.connectors.notification(connector_id, dk)
 
     def _annotation_view(self, a: dict, statuses: Dict[str, str], now: int,
                          present: Optional[set] = None) -> dict:
