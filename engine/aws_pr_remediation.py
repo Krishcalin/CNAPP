@@ -453,6 +453,10 @@ _FIX_LIVE_TYPE = {
 _DISABLE_PUBLIC_TYPE = {"RDS-02": "RDS", "RS-02": "Redshift", "OSR-04": "OpenSearch"}
 
 
+#: An ARN of the S3 family (s3, s3-object-lambda, s3express, ...) in ANY partition.
+_S3_FAMILY_ARN = re.compile(r"^arn:[a-z0-9-]+:s3")
+
+
 def _live_type_for(fix_key: str, resource: str, check_id: str = "") -> str:
     """A live-resource type hint keyed to aws_codetocloud.CANON. encrypt_at_rest
     spans S3/RDS/EBS, so infer from the resource string (EBS has no CANON entry, so
@@ -463,7 +467,7 @@ def _live_type_for(fix_key: str, resource: str, check_id: str = "") -> str:
     if t:
         return t
     r = (resource or "").lower()
-    if ":s3:" in r or r.startswith("arn:aws:s3") or "bucket" in r:
+    if ":s3:" in r or _S3_FAMILY_ARN.match(r) or "bucket" in r:
         return "S3"
     if ":rds:" in r or "db-" in r:
         return "RDS"

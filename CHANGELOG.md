@@ -539,6 +539,37 @@ an EBS snapshot in pure Python, from the block plane, with nothing mounted or ex
   needs a separate opt-in data-plane principal, new data-plane egress hosts and a
   scope-keyed classification store; it stays tag-based here.
 
+### Fixed — the scanner engine builds ARNs in the scan's partition (P0.9 follow-up)
+
+P0.9 onboarded GovCloud end to end; the engine still wrote `arn:aws:` wherever it built an
+ARN itself. None of it failed loudly. In a GovCloud scan a Macie crown bucket and Access
+Analyzer's public finding on it became two nodes, so the internet → crown path did not
+exist; a role's `s3:GetObject` grant never matched the read probe, so no `CAN_READ_DATA`;
+DynamoDB refused the tag read by a commercial ARN, so a confidential table was never
+classified; COG-06 PASSED on an anonymous role holding GovCloud `AdministratorAccess`;
+an HTTP API fronted no Lambda; instance and bucket nodes were keyed by ARNs that do not
+exist; the ASFF export carried a `ProductArn` Security Hub in GovCloud rejects.
+
+- `AWSLiveScanner.partition`, decided once per scan: seeded from the region
+  (`scan_partition`, on `aws_partition.partition_for_region`, with the air-gapped
+  partitions the hub refuses still named correctly for a scanner run inside them) and
+  settled in `run()` from the caller identity's ARN. `_iam_partition()` returns it rather
+  than re-deriving from `self.region` per call.
+- Every engine site that BUILDS an ARN uses it (graph keys for instances, S3, DSPM stores,
+  the GuardDuty and CloudFront S3 joins, Macie crown jewels, Access Analyzer's bare-name
+  fallback, the AWS-managed admin policies COG-06 compares, the TLS-deny bucket ARN, the
+  ASFF `ProductArn`, the remediation boundary ARN). Pure modules take the partition from
+  the ARN beside them: `aws_effperm`'s account root from the caller, `aws_shadowai`'s role
+  from the session, `aws_dataflow`'s export bucket from the snapshot, `aws_malware`'s
+  bucket from the finding, `aws_cdr`'s synthesized bucket from the graph (or a passed
+  `partition`). Every site that MATCHES one accepts any partition (`aws_vectorstore`'s
+  wildcard root, `aws_codetocloud`, `aws_remediate`, `aws_ingest`, `aws_pr_remediation`).
+- `tests/test_govcloud_scan.py`: the golden `exposed` estate moved into us-gov-west-1, plus
+  the data plane the joins need; every GovCloud assertion fails on the previous engine.
+  `tests/test_arn_partition_literals.py`: a ratchet that fails on a new `arn:aws:` string
+  literal in `engine/` outside a reasoned allowlist (remediation and documentation text
+  only). AWS goldens unchanged.
+
 ## [Unreleased]
 
 ### Added — GCP reads beyond Cloud Asset Inventory (Phase 2, slice 6)

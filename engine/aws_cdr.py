@@ -253,14 +253,30 @@ def _find_node(graph, kind: str, key) -> Optional[str]:
     return None
 
 
+def _graph_partition(graph) -> str:
+    """The ARN partition of a single-account graph: the partition of its first
+    ARN-keyed node (every ARN AWS returns for one account names that account's
+    partition), else commercial."""
+    for n in graph.nodes():
+        parts = str(n.get("id") or "").split(":", 2)
+        if len(parts) == 3 and parts[0] == "arn" and parts[1]:
+            return parts[1]
+    return "aws"
+
+
 def resolve_detection_node(graph, det: NormalizedDetection,
-                           account: Optional[str] = None) -> Tuple[str, str, str]:
+                           account: Optional[str] = None,
+                           partition: Optional[str] = None) -> Tuple[str, str, str]:
     """Resolve a detection to the graph node it names → ``(node_id, node_kind,
     mapping_status)``. Order: explicit ARN, then GuardDuty node_kind/node_key
     lookup, then a safely-synthesizable canonical id (bucket), else a flagged
     synthetic ``cdr:unmapped:<id>`` node (never dropped). Raises ``ValueError`` on
     a cross-account ARN so one account can never fold a detection onto another's
-    node."""
+    node.
+
+    ``partition`` names the ARN partition of a synthesized id (the scanner passes
+    its own); without it, the graph's own ARNs say which, so a GovCloud bucket is
+    ``arn:aws-us-gov:s3:::...`` and not a second, commercial, node."""
     arn = det.resource_arn
     if arn and arn.startswith("arn:"):
         m = _ARN_ACCT_RE.match(arn)
@@ -277,7 +293,8 @@ def resolve_detection_node(graph, det: NormalizedDetection,
         if found:
             return found, graph.node(found)["kind"], "resolved"
         if kind == "S3Bucket":
-            return ("arn:aws:s3:::" + str(key)).lower(), "S3Bucket", "resolved"
+            part = partition or _graph_partition(graph)
+            return (f"arn:{part}:s3:::" + str(key)).lower(), "S3Bucket", "resolved"
 
     return f"cdr:unmapped:{det.id}", kind or "CdrUnmapped", "unmapped"
 
