@@ -720,12 +720,38 @@ ranks noise. CWE is recovered from the rule's tags/properties. Read-only on scan
 Routes: `POST /accounts/{id}/ingest` (the same upload; SAST is auto-detected), `GET
 /accounts/{id}/sast` (ranked, faceted by CWE / on-path / tool / band). Surfaced in the console
 **Findings** screen under a **Code** tab (folded into the `finding_catalog` grouped by CWE,
-display-only) and in the Graph Explorer as `CodeWeakness` nodes on their owning resources. A
-**shell-only GitHub Action**
-([`.github/actions/overwatch-sast-scan/`](.github/actions/overwatch-sast-scan/)) runs Semgrep
-(or posts a pre-produced CodeQL SARIF) in one CI step and pushes it to the ingest endpoint with
-the same below-admin `ingest` token the image-scan action uses — read-only, zero-telemetry,
-one HTTPS POST with no redirects.
+display-only) and in the Graph Explorer as `CodeWeakness` nodes on their owning resources.
+
+The scanners themselves run in the **overwatch-scan runner** ([`deploy/scan-runner`](deploy/scan-runner/README.md)):
+
+* Opengrep, with OverWatch-authored rules;
+* Gitleaks;
+* Trivy;
+* Syft;
+* Checkov.
+
+It is started from CI by one thin wrapper per platform ([`deploy/ci`](deploy/ci/README.md)):
+
+* GitHub Actions ([`.github/actions/overwatch-scan/`](.github/actions/overwatch-scan/));
+* GitLab;
+* Jenkins;
+* Azure DevOps;
+* Bitbucket;
+* CircleCI;
+* CodeBuild/CodePipeline;
+* Cloud Build;
+* Harness.
+
+Every wrapper follows the same rules:
+
+* the image is pinned by digest;
+* the token is taken from the platform's secret store and never put on a command line;
+* the runner's exit code passes through unchanged: 0 complete, 1 findings, 2 incomplete,
+  which is never a pass.
+
+[`.github/actions/overwatch-sast-scan/`](.github/actions/overwatch-sast-scan/) now only
+posts a SARIF file you already have, such as a CodeQL upload. It no longer runs Semgrep,
+because its default was Semgrep's registry rules, which OverWatch may not ship.
 
 ### Supply-chain ingest: SBOM diff, license, VEX
 

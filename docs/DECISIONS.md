@@ -36,6 +36,7 @@ without a guard drifts; that is the whole lesson of this codebase's Phase 0.
 | **D24** | SAML 2.0 needs an XML-signature library: add one, or stay OIDC-only? | **Open** — OIDC built; SAML refused until decided | `tests/test_sso.py` (`sso_idp.protocol` admits `oidc` only) |
 | **D25** | Ship the AGPL `dissect` filesystem readers in the hub? | **Open** — owner's call; stdlib readers shipped meanwhile | `tests/test_decisions.py` |
 | **D26** | How does a program (CLI, IDE, CI) authenticate to the hub? | **Open** — the hub mints no API token; `overwatchctl` uses what each auth mode already accepts | `tests/test_ctl.py` |
+| **D27** | Publish the runner image and the CI wrappers under an OverWatch name? | **Open** — owner's call; every wrapper takes the customer's own image meanwhile | `tests/test_decisions.py`, `tests/test_ci_wrappers.py` |
 
 None of these decisions left the product in a broken or dishonest state while they were
 open. D2 and D4 were questions about whether to *add* something, and the answer to each
@@ -823,3 +824,65 @@ the next request; every use rate-limited like sign-in and recorded.
 **What enforces the current answer.** `tests/test_ctl.py`: the CLI sends only the proxy
 token header or the session cookie, and this record stays in the status table until the
 owner decides.
+---
+
+## D27 · Publish the runner image and the CI wrappers under an OverWatch name? — **OPEN: THE OWNER'S CALL (EVERY WRAPPER TAKES THE CUSTOMER'S OWN IMAGE MEANWHILE)**
+
+**The ask.** Slice P1.2 of `docs/ACCUKNOX_PARITY_PLAN.md` wraps the overwatch-scan runner
+for nine CI platforms (`deploy/ci/`, `.github/actions/overwatch-scan`). Most of them have a
+public channel a vendor publishes into, and the parity plan lists "CI/CD plugins" as a
+gap:
+
+* GitHub Marketplace;
+* the GitLab CI/CD Catalog;
+* the Visual Studio Marketplace (an Azure DevOps `task.json` extension);
+* Bitbucket Pipes;
+* the CircleCI orb registry;
+* the Harness template library.
+
+Each channel, and every wrapper's default, would point at an image OverWatch publishes.
+
+**Why it is not engineering's to decide.** Publishing is a commercial and legal act, not a
+build step:
+
+* **The image redistributes third-party binaries.** These are Opengrep (LGPL-2.1), Gitleaks
+  (MIT), and Trivy, Syft and Checkov (Apache-2.0); `docs/SCAN_RUNNER_LICENSES.md` has the
+  detail. A public image makes OverWatch their distributor to everyone who pulls it, with
+  the source-offer and notice duties that carries. The image is built today from pinned,
+  checksummed artefacts, but only by its user.
+* **A public digest becomes a supply-chain promise.** Someone has to:
+  * sign it;
+  * rebuild it when an engine ships a fix;
+  * answer for what it contains.
+
+  Nobody owns that today.
+* **Each channel needs a publisher identity** that speaks for the company: a Marketplace
+  publisher, an orb namespace, a GitHub organisation listing.
+
+**What was done instead.** No wrapper names an OverWatch image:
+
+* Every wrapper takes the image as a required input, with no default, and refuses
+  anything not pinned by digest. The customer builds it (`deploy/scan-runner/build.sh`,
+  which also works offline) and pushes it to their own registry.
+* The Azure DevOps wrapper is a YAML step template, not a `task.json` extension, which
+  would need a Marketplace publisher.
+* The CircleCI orb is a packed file, used inline or under the customer's namespace.
+* The Bitbucket Pipe's `pipe.yml` carries an all-zero placeholder digest that matches no
+  image.
+
+`tests/test_ci_wrappers.py` (`test_no_wrapper_names_a_movable_image`) and
+`tests/test_decisions.py` (`test_d26_*`) keep it so.
+
+**The options.**
+
+* (a) Customer-built images only, which is today's state.
+* (b) Publish a signed image (cosign) to a public registry, with a release process that
+  rebuilds on engine fixes. The wrappers would still take the reference as an input.
+* (c) Also list the wrappers in each channel under an OverWatch publisher.
+
+**Recommendation:**
+
+* (a) now;
+* (b) once a release owner and a signing key exist, and the redistribution review in
+  `docs/SCAN_RUNNER_LICENSES.md` has been redone for public distribution;
+* (c) per channel, on customer demand.

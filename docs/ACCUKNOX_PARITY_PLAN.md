@@ -187,7 +187,7 @@ The "Plan" column points at the slices in §6.
 | IaC: Terraform, Helm, K8s manifests, CloudFormation, CDK, Ansible, ARM, Dockerfile | ◐ AWS Terraform and CloudFormation only (100+ checks) | P1.3 |
 | Container scan in CI | ✅ GitHub Action (Trivy → CycloneDX → hub), image-assurance gate | P1.2 |
 | DAST (ZAP, Burp, Nuclei), authenticated | ✗ · ⛔ adjacent to D4 (active testing) | D20 → P1.11 |
-| CI/CD plugins: Jenkins, GitLab, Azure DevOps, Bitbucket, CircleCI, CodePipeline, Cloud Build, Harness, Bamboo | ◐ GitHub Actions only | P1.2 |
+| CI/CD plugins: Jenkins, GitLab, Azure DevOps, Bitbucket, CircleCI, CodePipeline, Cloud Build, Harness, Bamboo | ✅ `deploy/ci/`: GitLab component, Jenkins library, Azure DevOps template, Bitbucket Pipe, CircleCI orb, CodeBuild/CodePipeline, Cloud Build, Harness, plus the GitHub Action, all around the same runner; conformance-tested, none run on its real platform · ✗ Bamboo · ⛔ marketplace listings (D26) | P1.2 |
 | Native SCM app (GitHub, GitLab, Bitbucket; per-branch scan config) | ✗ | P1.5 |
 | PR decoration, quality gates, IDE extension (planned at AccuKnox) | ◐ PR remediation bodies; CI gate (`aws_guardrail`) · ✗ PR comments, IDE | P1.6, P10.1 |
 | Pipeline auditor (GitHub Actions misconfiguration) | ✗ | P1.7 |
@@ -707,7 +707,7 @@ what it refuses to do, under "Unreleased — AccuKnox parity" in `CHANGELOG.md`.
 | Phase | Merged | In progress | Not started |
 |---|---|---|---|
 | P0 | P0.1, P0.2, P0.3 (OIDC), P0.4, P0.5, P0.6, P0.7, P0.8, P0.9 (with the engine and global services partition-aware), P0.10, P0.11 | — | — |
-| P1 | P1.1, P1.3, P1.4, P1.7 | P1.2, P1.8, P1.10 | P1.5, P1.6 (after P1.2), P1.9 |
+| P1 | P1.1, P1.2, P1.3, P1.4, P1.7 | P1.8, P1.10 | P1.5, P1.6, P1.9 |
 | P2 | P2.1 (with the live snapshot opener and the Amazon Linux 2 rpmdb) | P2.2, P2.4 | P2.3, P2.5 |
 | P5 | P5.1 | P5.3, P5.7 (with P2.4) | — |
 | P6 | P6.1, P6.2 | — | — |
@@ -734,6 +734,7 @@ never ticketed twice.
 | P5.2 AIBOM | D3b |
 | Shipping the AGPL `dissect` readers | D25 (stdlib readers shipped meanwhile) |
 | P10.1 IDE extension; unattended `overwatchctl` in local-auth hubs | D26: the hub mints no API token |
+| Publishing the runner image and the CI wrappers under an OverWatch name | D27 (every wrapper takes the operator's own image meanwhile) |
 
 **Sequenced elsewhere.** P8 (Oracle, then Alibaba International) follows
 `docs/MULTICLOUD_ROADMAP.md`, whose order this plan does not change: it starts when that

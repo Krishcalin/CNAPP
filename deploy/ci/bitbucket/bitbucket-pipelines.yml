@@ -1,0 +1,21 @@
+# How a repository uses the OverWatch pipe (deploy/ci/bitbucket). Copy the step into your
+# own bitbucket-pipelines.yml and replace the placeholder digest with your image's.
+#
+# OVERWATCH_INGEST_TOKEN is a SECURED repository (or workspace, or deployment) variable:
+# Bitbucket masks it in the log and passes it to the pipe as an environment variable, never
+# on a command line. The step fails with the runner's exit code (1 findings at or above
+# OW_FAIL_ON, 2 incomplete).
+pipelines:
+  default:
+    - step:
+        name: OverWatch scan
+        script:
+          - pipe: docker://registry.example.internal/overwatch-scan@sha256:0000000000000000000000000000000000000000000000000000000000000000
+            variables:
+              OW_TARGET: $BITBUCKET_CLONE_DIR
+              OW_HUB_URL: https://overwatch.example.internal
+              OW_ACCOUNT: "123456789012"
+              OW_TOKEN: $OVERWATCH_INGEST_TOKEN
+              OW_SECRET_SALT: $OVERWATCH_SECRET_SALT
+              OW_FAIL_ON: HIGH
+              OW_OFFLINE: "false"

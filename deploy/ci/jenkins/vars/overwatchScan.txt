@@ -1,0 +1,14 @@
+<p>Runs the OverWatch scan runner image over the workspace and posts SARIF and CycloneDX to your OverWatch hub.</p>
+<p><code>overwatchScan(runnerImage: 'registry/overwatch-scan@sha256:&lt;64 hex&gt;', hubUrl: 'https://...', accountId: '123456789012', tokenCredentialsId: 'overwatch-ingest-token', failOn: 'HIGH')</code></p>
+<ul>
+<li><b>runnerImage</b> (required): the image you built, pinned by digest. A tag is refused.</li>
+<li><b>path</b>: directory to scan, relative to the workspace (default <code>.</code>).</li>
+<li><b>hubUrl</b>, <b>accountId</b>: your hub (https only) and the 12-digit account. Without hubUrl, give <b>out</b>.</li>
+<li><b>tokenCredentialsId</b>: a Secret text credential holding the ingest token. <b>saltCredentialsId</b>: the dedup salt, optional.</li>
+<li><b>workspaceId</b>, <b>targetResource</b>, <b>hubCaFile</b>: optional.</li>
+<li><b>failOn</b>: CRITICAL, HIGH, MEDIUM, LOW or none (default none).</li>
+<li><b>offline</b>, <b>trivyDbRepository</b>, <b>trivyCacheDir</b>: offline and air-gapped operation.</li>
+<li><b>image</b>, <b>imageArchive</b>: an image to scan as well; the archive needs no pull.</li>
+<li><b>engines</b>, <b>skipEngines</b>, <b>opengrepRules</b>, <b>out</b>: optional.</li>
+</ul>
+<p>Exit 0 returns 0. Exit 1 (findings at or above failOn) and exit 2 (incomplete, never a pass) fail the build.</p>

@@ -105,6 +105,19 @@ def test_the_dockerfile_pins_the_base_and_verifies_before_it_unpacks():
     assert 'ENTRYPOINT ["/usr/local/bin/overwatch-scan"]' in docker
 
 
+def test_the_image_has_no_default_command():
+    """P1.2: a CI platform that starts the image with no arguments (a Bitbucket Pipe, a
+    Cloud Build step whose args were lost) must reach the runner, which then reads its
+    OW_* settings or exits 2. `CMD ["--help"]` printed the usage and exited 0 instead: a
+    green build that scanned nothing. Setting ENTRYPOINT in the runtime stage also clears
+    the CMD the base image declares, so none is inherited."""
+    docker = _read(DIR, "Dockerfile")
+    lines = [ln for ln in docker.splitlines() if ln and not ln.lstrip().startswith("#")]
+    runtime = lines[max(i for i, ln in enumerate(lines) if ln.startswith("FROM ")):]
+    assert not [ln for ln in runtime if re.match(r"^CMD\b", ln)], "the image must not set a CMD"
+    assert any(ln.startswith("ENTRYPOINT ") for ln in runtime)
+
+
 def test_every_pinned_artefact_is_the_one_the_dockerfile_installs():
     docker = _read(DIR, "Dockerfile")
     for name, version, kind, sha, fname, url in _lock():
