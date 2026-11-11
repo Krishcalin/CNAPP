@@ -35,6 +35,7 @@ without a guard drifts; that is the whole lesson of this codebase's Phase 0.
 | **D16** | One hub per sovereign partition, or one for all? | **Taken** — one hub serves commercial, US Gov and China tenants | `tests/test_decisions.py` |
 | **D24** | SAML 2.0 needs an XML-signature library: add one, or stay OIDC-only? | **Open** — OIDC built; SAML refused until decided | `tests/test_sso.py` (`sso_idp.protocol` admits `oidc` only) |
 | **D25** | Ship the AGPL `dissect` filesystem readers in the hub? | **Open** — owner's call; stdlib readers shipped meanwhile | `tests/test_decisions.py` |
+| **D26** | How does a program (CLI, IDE, CI) authenticate to the hub? | **Open** — the hub mints no API token; `overwatchctl` uses what each auth mode already accepts | `tests/test_ctl.py` |
 
 None of these decisions left the product in a broken or dishonest state while they were
 open. D2 and D4 were questions about whether to *add* something, and the answer to each
@@ -774,3 +775,51 @@ Linux and RHEL, ext4 on Ubuntu and Debian, linear LVM on RHEL installs).
 off-by-default extra, never in the shipped image, so OverWatch distributes no AGPL code.
 (c) Ship it, and accept AGPL-3.0 network terms for the combined hub. **Recommendation: (a)
 now; (b) if a buyer needs NTFS or btrfs.**
+
+## D26 · How does a program (CLI, IDE, CI) authenticate to the hub? — **OPEN: THE HUB MINTS NO API TOKEN; OVERWATCHCTL USES WHAT EACH AUTH MODE ALREADY ACCEPTS**
+
+**The ask.** P10.2 of `docs/ACCUKNOX_PARITY_PLAN.md` (`overwatchctl`, the platform CLI) and
+P10.1 (an IDE extension "over the hub API with a user token") both need a credential a
+program can present. The plan assumed one exists. It does not, and building one is an
+authentication scheme for the whole control plane, so it was not invented inside a CLI
+slice.
+
+**What exists, read from the code.**
+
+| Auth mode | What a non-browser client can present | What it cannot do |
+|---|---|---|
+| `CNAPP_AUTH_MODE=local` (`hub/cnapp_authn_api.py`) | The session cookie `overwatch_session`, minted by `POST /api/auth/login` with the password and, when enrolled, the authenticator code. Twelve hours sliding, seven days absolute; the role is read from the directory on every request | Run unattended: a session needs a person to type a password, and dies within a week. An account that must use single sign-on has no password sign-in at all (`sso_required`) |
+| `CNAPP_AUTH_MODE=idp` (`hub/cnapp_server.create_app_from_env`) | Whatever the operator's identity proxy, or their injected `current_principal`, accepts: a bearer JWT, a client certificate, a header. The hub validates nothing itself | Anything without that proxy: a self-hosted install with local users has no such component |
+
+The **`ingest` tier is a role, not a credential.** The overwatch-scan runner's "ingest
+token" is the operator's proxy token mapped to a principal that holds `ingest` in one
+workspace; the hub has no route that mints, lists or revokes a token, and no table that
+stores one.
+
+**What `overwatchctl` does meanwhile, and nothing more.** In `idp` mode it sends the token
+from `OW_TOKEN` or a 0600 file as `Authorization: Bearer` (another header or scheme for a
+proxy that wants one), and a client certificate for an mTLS proxy. In `local` mode
+`overwatchctl login` signs in with the password (and the code) and keeps the session in a
+0600 file bound to that hub's URL, which is never sent to another hub. It adds no header
+the hub does not already read: `test_d26_records_the_missing_api_token_and_the_cli_invents_no_auth_scheme`
+holds the CLI to exactly two credential headers.
+
+**The options.**
+
+| | Option | Shape | Cost |
+|---|---|---|---|
+| A | **Personal access tokens** | A user mints a token for one workspace, its role at most their own; stored only as a fingerprint, shown once, a mandatory expiry (90 days at most), revocable, last use recorded. The role is still read from the directory per request, so removing the membership kills the token at once | A table (a schema change), mint/list/revoke routes, a bearer branch beside the cookie in `session_principal_dependency`, a console page |
+| B | **Service principals with tokens** | A workspace admin creates a non-human principal (`svc:<name>`) with a role; its tokens are A's tokens. CI and the scan runner stop depending on a person who may leave | A's cost plus a principal kind; the role picker must refuse superadmin and must cap at the creator's role |
+| C | **OAuth 2.0 device authorization** (RFC 8628) through the configured SSO identity provider | Interactive sign-in for a CLI or IDE, single-sign-on accounts included | `cnapp_oidc` refuses access tokens by design (`typ: at+jwt`); this needs a token-exchange path to a hub session. Does nothing for CI |
+| D | **Stay as is** | Local mode is interactive only; automation needs `idp` mode and a proxy that validates tokens | Nothing; the self-hosted local-users install keeps no automation path |
+
+**Recommendation: B, built on A's table, then C for single-sign-on humans.** Whatever is
+chosen must keep these properties, which the session already has: the secret never
+stored (a fingerprint, as `aws_authn.token_fingerprint` does for sessions); a fixed
+prefix (`owpat_`) so secret scanners recognise a leaked one; the role never above the
+issuer's and never superadmin; one workspace per token; a mandatory expiry; revocation on
+the next request; every use rate-limited like sign-in and recorded.
+
+**What enforces the current answer.** `tests/test_ctl.py`: the CLI sends only the proxy
+token header or the session cookie, and this record stays in the status table until the
+owner decides.

@@ -301,6 +301,12 @@ Rules for Plane B:
 - **Engines are pinned, open-source and checksum-verified.** The R-89 lesson applies:
   never pipe a mutable script into `sh`.
 
+`overwatchctl` (P10.2, `engine/cnapp_ctl.py`) is the second Plane B process and follows
+the same rules: the operator runs it against their own hub, every call is inbound to an
+existing route under the caller's own RBAC, and the hub imports nothing from it (Section H).
+It is a client of the whole API rather than of the `ingest` tier alone, so it presents
+whatever credential the deployment accepts; that the hub mints no API token for it is D26.
+
 **Plane C: the enforcement plane (new; opt-in SKU; behind owner decisions).** Signed
 artifacts that run in the customer's environment and *act*:
 - the runtime sensor and enforcer (KubeArmor-based);
@@ -706,7 +712,7 @@ what it refuses to do, under "Unreleased — AccuKnox parity" in `CHANGELOG.md`.
 | P5 | P5.1 | P5.3, P5.7 (with P2.4) | — |
 | P6 | P6.1, P6.2 | — | — |
 | P7 | — | P7.1, P7.4 | — |
-| P10 | P10.4 (on P0.8's chart) | P10.2 | P10.1, P10.3, P10.5 |
+| P10 | P10.2, P10.4 (on P0.8's chart) | — | P10.3, P10.5 |
 
 Follow-ups merged beside the slices: the scanner engine builds every ARN in the scan's
 partition; a workflow ticket is a row of the connector's delivery ledger, so a finding is
@@ -727,6 +733,7 @@ never ticketed twice.
 | P7.3 | D21, tier 2, with the dated owner approval D11 asks for |
 | P5.2 AIBOM | D3b |
 | Shipping the AGPL `dissect` readers | D25 (stdlib readers shipped meanwhile) |
+| P10.1 IDE extension; unattended `overwatchctl` in local-auth hubs | D26: the hub mints no API token |
 
 **Sequenced elsewhere.** P8 (Oracle, then Alibaba International) follows
 `docs/MULTICLOUD_ROADMAP.md`, whose order this plan does not change: it starts when that
