@@ -689,3 +689,45 @@ the marketing would cost honesty.
   `docs/AI_CNAPP_ROADMAP.md`; `docs/MULTICLOUD_ROADMAP.md`;
   `docs/reviews/2026-11-09-adversarial-review.md`.
 - `deploy/sensor/` and `deploy/admission/`, whose images are placeholders.
+
+## 11. Progress
+
+*Living section. "Merged" means merged into `feat/accuknox-parity`, the integration branch
+for this plan; nothing below is on `main` yet. Each merged slice has its own entry, with
+what it refuses to do, under "Unreleased — AccuKnox parity" in `CHANGELOG.md`.*
+
+**Track 1 (inside the current charter).**
+
+| Phase | Merged | In progress | Not started |
+|---|---|---|---|
+| P0 | P0.1, P0.2, P0.3 (OIDC), P0.4, P0.5, P0.6, P0.7, P0.8, P0.9, P0.10, P0.11 | P0.9 global-service endpoints per partition | — |
+| P1 | P1.1, P1.4, P1.7 | P1.2, P1.3 | P1.5, P1.6 (after P1.2), P1.8, P1.9, P1.10 |
+| P2 | P2.1 | P2.1 live wiring + Amazon Linux 2 rpmdb, P2.2 | P2.3, P2.4, P2.5 |
+| P5 | P5.1 | P5.3 | P5.7 (after P2.4) |
+| P6 | — | P6.1, P6.2 | — |
+| P7 | — | P7.4 | P7.1 |
+| P10 | P10.4 (on P0.8's chart) | P10.2 | P10.1, P10.3, P10.5 |
+
+Follow-ups merged beside the slices: the scanner engine builds every ARN in the scan's
+partition; a workflow ticket is a row of the connector's delivery ledger, so a finding is
+never ticketed twice.
+
+**Held for a decision (docs/DECISIONS.md and §5).**
+
+| Slice | Waits on |
+|---|---|
+| P0.3 SAML 2.0 | D24: an XML-signature library, or stay OIDC-only |
+| P1.11, P6.4 | D20: active testing |
+| P3, P4, P9 | D17 (and D18 for P3) |
+| P5.4 | D19 |
+| P5.5 | D20 |
+| P5.6 | D17 |
+| P6.3 | D19 |
+| P7.2 | D21, tier 1: the plan calls it in-charter; held until D21 itself is answered |
+| P7.3 | D21, tier 2, with the dated owner approval D11 asks for |
+| P5.2 AIBOM | D3b |
+| Shipping the AGPL `dissect` readers | D25 (stdlib readers shipped meanwhile) |
+
+**Sequenced elsewhere.** P8 (Oracle, then Alibaba International) follows
+`docs/MULTICLOUD_ROADMAP.md`, whose order this plan does not change: it starts when that
+roadmap's GCP phase closes.
