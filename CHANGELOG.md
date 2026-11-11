@@ -435,7 +435,7 @@ free a connector ledger row, move the posture score, the compliance scorecard or
 - **OpenAPI 3.x / Swagger 2.0 ingest** (`engine/cnapp_openapi.py`), a new `apispec` lane on
   `POST /accounts/{id}/ingest`. Measured before it is read (nodes, characters, depth) and
   refused whole when over; internal `$ref`s followed with a cycle guard, an external `$ref`
-  never fetched and reported as a gap. Stored reduced (`api_specs`, schema v39) and bound
+  never fetched and reported as a gap. Stored reduced (`api_specs`, schema v40) and bound
   and judged on every read, so a spec posted before its API was scanned is bound by the
   scan that finds it. Bound by server host and base path; a host two APIs share binds by
   base path or reports both candidates as ambiguous. Rules `OAS-01..07`: operations with no
