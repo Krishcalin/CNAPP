@@ -189,4 +189,9 @@ def test_the_shipped_file_still_validates():
     # 51: +CIS-GCP, the CIS Google Cloud Platform Foundation Benchmark (edition 5.0.0,
     # numbering verified against two public mirrors). Native, cited by the GCP- checks
     # through engine/gcp_cis_map, never as a literal.
-    assert len(frameworks) == 51
+    # 52: +DISA-STIG-K8S, the DISA Kubernetes STIG V2R6. Native, cited by V-ID through
+    # engine/cnapp_stig_map.homes() on the three K8S- checks that decide a rule.
+    # 53-54: +RBI-MD-ITF-2023 (superseded on July 31, 2026, kept for earlier audit periods)
+    # and +RBI-CTRRA-CB-2026 (its commercial-bank successor). Both derived from the NIST
+    # spine, each edge citing the paragraph it rests on.
+    assert len(frameworks) == 54

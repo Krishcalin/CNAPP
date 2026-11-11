@@ -341,7 +341,7 @@ export interface CrosswalkData {
   schema: string
   spine: string
   frameworks: ComplianceFrameworkMeta[]
-  crosswalk: Record<string, Record<string, { targets: string[]; confidence: string; note: string }>>
+  crosswalk: Record<string, Record<string, { targets: string[]; confidence: string; note: string; sources?: string[] }>>
 }
 export interface AccountCompliance {
   account?: string

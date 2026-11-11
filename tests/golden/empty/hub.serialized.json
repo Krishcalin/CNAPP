@@ -8055,6 +8055,467 @@
    "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
+  "RBI-CTRRA-CB-2026": {
+   "confidence_mix": {
+    "high": 26,
+    "low": 2,
+    "medium": 5
+   },
+   "control_provenance": {
+    "104": {
+     "confidence": "high",
+     "control": "104",
+     "note": "104: access only where a valid business need exists; 109: centralised authorisation for applications, operating systems, databases and network devices. Authorisation rules more than their enforcement.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+     ],
+     "via_nist": [
+      "AC-3",
+      "AC-6"
+     ]
+    },
+    "106": {
+     "confidence": "high",
+     "control": "106",
+     "note": "106: protect data at rest (e.g. using encryption, if supported by the device).",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+     ],
+     "via_nist": [
+      "SC-28",
+      "SC-8",
+      "SC-8(1)"
+     ]
+    },
+    "109": {
+     "confidence": "high",
+     "control": "109",
+     "note": "104: access only where a valid business need exists; 109: centralised authorisation for applications, operating systems, databases and network devices. Authorisation rules more than their enforcement.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+     ],
+     "via_nist": [
+      "AC-3",
+      "AC-6",
+      "IA-2",
+      "IA-5(1)"
+     ]
+    },
+    "110": {
+     "confidence": "high",
+     "control": "110",
+     "note": "109: centralised authentication for accessing and administering applications, operating systems, databases and devices; 110: two-factor or multi-factor authentication by risk. Neither states IA-2's unique identification of each user.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+     ],
+     "via_nist": [
+      "IA-2",
+      "IA-2(1)"
+     ]
+    },
+    "140": {
+     "confidence": "high",
+     "control": "140",
+     "note": "140 sets key length and algorithm strength; it says nothing about key establishment or management.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+     ],
+     "via_nist": [
+      "SC-12",
+      "SC-13",
+      "SC-8(1)"
+     ]
+    },
+    "141": {
+     "confidence": "low",
+     "control": "141",
+     "note": "141: no manual intervention in or modification of data in transfer between critical applications, to prevent unauthorised modification; SI-7 detects such changes rather than preventing them.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+     ],
+     "via_nist": [
+      "SI-7"
+     ]
+    },
+    "143": {
+     "confidence": "high",
+     "control": "143",
+     "note": "75: detect and remedy unusual activity in systems, servers, network devices and endpoints; 143: a CSOC for continuous surveillance; 215: continuous SIEM monitoring that raises alerts.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+     ],
+     "via_nist": [
+      "SI-4"
+     ]
+    },
+    "149": {
+     "confidence": "high",
+     "control": "149",
+     "note": "149: VA and PT of all critical and internet-facing systems; 151: PT at least once in 12 months for critical systems and DMZ systems with a customer interface.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+     ],
+     "via_nist": [
+      "CA-8",
+      "RA-5"
+     ]
+    },
+    "151": {
+     "confidence": "high",
+     "control": "151",
+     "note": "149: VA and PT of all critical and internet-facing systems; 151: PT at least once in 12 months for critical systems and DMZ systems with a customer interface.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+     ],
+     "via_nist": [
+      "CA-8",
+      "RA-5"
+     ]
+    },
+    "153": {
+     "confidence": "high",
+     "control": "153",
+     "note": "149 and 151: vulnerability assessment of critical and internet-facing systems, at least every six months for critical and DMZ systems; 153: identified vulnerabilities fixed in a time-bound manner.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+     ],
+     "via_nist": [
+      "RA-5",
+      "SI-2"
+     ]
+    },
+    "169": {
+     "confidence": "high",
+     "control": "169",
+     "note": "169: back up data, restore it periodically to check usability, preserve its integrity and secure it from unauthorised access.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+     ],
+     "via_nist": [
+      "CP-9"
+     ]
+    },
+    "215": {
+     "confidence": "high",
+     "control": "215",
+     "note": "215: collection, storage and correlation of logs through SIEM tools, with continuous monitoring of SIEM dashboards and alert generation.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+     ],
+     "via_nist": [
+      "AU-6(1)",
+      "SI-4"
+     ]
+    },
+    "47": {
+     "confidence": "high",
+     "control": "47",
+     "note": "47: an up-to-date inventory of information assets (hardware, software, network devices, services) with business criticality; 70: an inventory of authorised devices connected to the network.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+     ],
+     "via_nist": [
+      "CM-8"
+     ]
+    },
+    "66": {
+     "confidence": "high",
+     "control": "66",
+     "note": "66: documented baseline security configurations applied to every device category throughout its lifecycle and reviewed periodically; 71: network devices configured appropriately and reassessed.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+     ],
+     "via_nist": [
+      "CM-6"
+     ]
+    },
+    "70": {
+     "confidence": "high",
+     "control": "70",
+     "note": "47: an up-to-date inventory of information assets (hardware, software, network devices, services) with business criticality; 70: an inventory of authorised devices connected to the network.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+     ],
+     "via_nist": [
+      "CM-8"
+     ]
+    },
+    "71": {
+     "confidence": "high",
+     "control": "71",
+     "note": "66: documented baseline security configurations applied to every device category throughout its lifecycle and reviewed periodically; 71: network devices configured appropriately and reassessed.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+     ],
+     "via_nist": [
+      "CM-6"
+     ]
+    },
+    "75": {
+     "confidence": "high",
+     "control": "75",
+     "note": "75: detect and remedy unusual activity in systems, servers, network devices and endpoints; 143: a CSOC for continuous surveillance; 215: continuous SIEM monitoring that raises alerts.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+     ],
+     "via_nist": [
+      "SI-4"
+     ]
+    },
+    "77": {
+     "confidence": "high",
+     "control": "77",
+     "note": "77: real-time filtering of inbound and outbound network traffic at the boundary; AC-4 governs information flow within and between systems more broadly.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+     ],
+     "via_nist": [
+      "AC-4",
+      "SC-7",
+      "SC-7(8)"
+     ]
+    },
+    "93": {
+     "confidence": "high",
+     "control": "93",
+     "note": "93: audit logging on every application or system that can access or affect critical or sensitive information; 94: log-capture settings on each device, system and application.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+     ],
+     "via_nist": [
+      "AU-2"
+     ]
+    },
+    "94": {
+     "confidence": "high",
+     "control": "94",
+     "note": "94: implement and periodically validate log-capture settings for each device, system software and application, with the fields needed to identify each event.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+     ],
+     "via_nist": [
+      "AU-12",
+      "AU-2"
+     ]
+    }
+   },
+   "controls_failed": 20,
+   "controls_not_evaluated": 13,
+   "controls_passed": 0,
+   "controls_total": 33,
+   "derived": true,
+   "failed_controls": [
+    "104",
+    "106",
+    "109",
+    "110",
+    "140",
+    "141",
+    "143",
+    "149",
+    "151",
+    "153",
+    "169",
+    "215",
+    "47",
+    "66",
+    "70",
+    "71",
+    "75",
+    "77",
+    "93",
+    "94"
+   ],
+   "min_confidence": "low",
+   "not_evaluated_controls": [
+    "105",
+    "107",
+    "108",
+    "111",
+    "112",
+    "179",
+    "211",
+    "57",
+    "58",
+    "95",
+    "96",
+    "98(3)",
+    "99"
+   ],
+   "pass_rate": 0.0,
+   "via": "NIST-800-53"
+  },
+  "RBI-MD-ITF-2023": {
+   "confidence_mix": {
+    "high": 9,
+    "low": 2,
+    "medium": 5
+   },
+   "control_provenance": {
+    "15(a)": {
+     "confidence": "high",
+     "control": "15(a)",
+     "note": "15(a): such applications provide audit trails, i.e. generate audit records.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=12562"
+     ],
+     "via_nist": [
+      "AU-12",
+      "AU-2"
+     ]
+    },
+    "15(c)": {
+     "confidence": "high",
+     "control": "15(c)",
+     "note": "15(c): a system for regularly monitoring audit trails and system logs to detect unauthorised activity.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=12562"
+     ],
+     "via_nist": [
+      "AU-6",
+      "AU-6(1)",
+      "SI-4"
+     ]
+    },
+    "16": {
+     "confidence": "high",
+     "control": "16",
+     "note": "16 sets key length and algorithm strength; it says nothing about key establishment or management.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=12562"
+     ],
+     "via_nist": [
+      "SC-12",
+      "SC-13",
+      "SC-8",
+      "SC-8(1)"
+     ]
+    },
+    "17(a)": {
+     "confidence": "low",
+     "control": "17(a)",
+     "note": "17(a): no manual intervention in or modification of data in transfer between critical applications, to prevent unauthorised modification; SI-7 detects such changes rather than preventing them.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=12562"
+     ],
+     "via_nist": [
+      "SI-7"
+     ]
+    },
+    "19(a)": {
+     "confidence": "high",
+     "control": "19(a)",
+     "note": "19(a): access to information assets only where a valid business need exists, under ITSC-approved standards for need-based access. That is chiefly the authorisation rule AC-3 enforces, not the enforcement mechanism itself.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=12562"
+     ],
+     "via_nist": [
+      "AC-3",
+      "AC-6",
+      "AC-6(1)"
+     ]
+    },
+    "19(c)": {
+     "confidence": "medium",
+     "control": "19(c)",
+     "note": "19(c): MFA for privileged users of critical systems and activities; 20(b): MFA for teleworking access to critical systems. Both strengthen identification and authentication without restating IA-2.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=12562"
+     ],
+     "via_nist": [
+      "IA-2",
+      "IA-2(1)"
+     ]
+    },
+    "23(d)": {
+     "confidence": "medium",
+     "control": "23(d)",
+     "note": "23(d): systems, procedures and controls to ensure secure storage of data; encryption at rest is one means, not named.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=12562"
+     ],
+     "via_nist": [
+      "SC-28",
+      "SC-8"
+     ]
+    },
+    "26(a)": {
+     "confidence": "high",
+     "control": "26(a)",
+     "note": "26(a): penetration testing at least once in 12 months for critical systems and DMZ systems with a customer interface.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=12562"
+     ],
+     "via_nist": [
+      "CA-8",
+      "RA-5"
+     ]
+    },
+    "26(e)": {
+     "confidence": "high",
+     "control": "26(e)",
+     "note": "26(a): vulnerability assessment at least every six months for critical and DMZ systems; 26(e): identified vulnerabilities fixed in a time-bound manner.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=12562"
+     ],
+     "via_nist": [
+      "RA-5",
+      "RA-5(2)",
+      "SI-2"
+     ]
+    },
+    "29(e)": {
+     "confidence": "high",
+     "control": "29(e)",
+     "note": "29(e): back up data, restore it periodically to check usability, preserve its integrity and secure it from unauthorised access.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=12562"
+     ],
+     "via_nist": [
+      "CP-9"
+     ]
+    },
+    "9(c)": {
+     "confidence": "medium",
+     "control": "9(c)",
+     "note": "9(c): identification and security classification of information assets by criticality; CM-8 inventories the system components those assets live on.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=12562"
+     ],
+     "via_nist": [
+      "CM-8"
+     ]
+    }
+   },
+   "controls_failed": 11,
+   "controls_not_evaluated": 5,
+   "controls_passed": 0,
+   "controls_total": 16,
+   "derived": true,
+   "failed_controls": [
+    "15(a)",
+    "15(c)",
+    "16",
+    "17(a)",
+    "19(a)",
+    "19(c)",
+    "23(d)",
+    "26(a)",
+    "26(e)",
+    "29(e)",
+    "9(c)"
+   ],
+   "min_confidence": "low",
+   "not_evaluated_controls": [
+    "13(b)",
+    "13(c)",
+    "15(b)",
+    "19(b)",
+    "20(b)"
+   ],
+   "pass_rate": 0.0,
+   "via": "NIST-800-53"
+  },
   "SWIFT-CSCF-2026": {
    "confidence_mix": {
     "high": 19,
@@ -8620,8 +9081,8 @@
   }
  },
  "compliance_crosswalk_meta": {
-  "crosswalk_version": "cw-ca6c9d07fb22c164",
-  "frameworks": 38,
+  "crosswalk_version": "cw-23a81c27b35034be",
+  "frameworks": 40,
   "generated_from": "NIST-800-53-Rev5"
  },
  "compliance_scorecard": {

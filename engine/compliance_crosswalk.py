@@ -48,6 +48,8 @@ _CONF_RANK = {"low": 0, "medium": 1, "high": 2}
 #: reject them. Adding a sixth native framework means editing both places.
 _NATIVE_IDS = frozenset({"CIS", "CIS-COMPUTE", "CIS-DB", "CIS-AL2", "CIS-STORAGE",
                          "CIS-EUC", "CIS-K8S", "CIS-AZURE", "CIS-GCP",
+                         # the DISA Kubernetes STIG (engine/cnapp_stig_map), cited by V-ID
+                         "DISA-STIG-K8S",
                          "PCI-DSS", "HIPAA",
                          "SOC2", "NIST"})
 

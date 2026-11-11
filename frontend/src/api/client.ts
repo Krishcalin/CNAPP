@@ -21,7 +21,7 @@ import type {
   ScopeRow, ScopeSummary, ScopeCatalog, ScopePaths, ScopeGraph, Clouds,
 } from './types'
 import { providerOf } from '../lib/scopes'
-import { deriveCrosswalk } from '../lib/crosswalk'
+import { deriveCrosswalk, edgeSources } from '../lib/crosswalk'
 import { computeBlastRadius, cmpId } from '../lib/blast'
 import { computeExternalSurface, surfaceCounts } from '../lib/easm'
 import { computeImageAssurance, DEFAULT_POLICY as IMAGE_GATE_DEFAULT } from '../lib/imageassurance'
@@ -291,7 +291,7 @@ const complianceApi = {
     for (const [nist, fwmap] of Object.entries(cw.crosswalk))
       for (const [fid, e] of Object.entries(fwmap))
         if (!framework || fid === framework)
-          rows.push({ nist, framework: fid, targets: e.targets, confidence: e.confidence, note: e.note, sources: meta.get(fid)?.sources ?? [] })
+          rows.push({ nist, framework: fid, targets: e.targets, confidence: e.confidence, note: e.note, sources: edgeSources(e, meta.get(fid) ?? {}) })
     return rows.sort((a, b) => a.framework.localeCompare(b.framework) || a.nist.localeCompare(b.nist))
   },
   accountCompliance: async (id: string, opts?: { minConfidence?: string; frameworks?: string[] }): Promise<AccountCompliance> => {
