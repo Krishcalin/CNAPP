@@ -227,6 +227,14 @@ NOT_OFFERED: Dict[Tuple[str, str], str] = {
         "Amazon ECR Public is offered only in the commercial partition (us-east-1, us-west-2)",
 }
 
+#: The regions whose Amazon ECR Public control plane the scan reads, per partition. ECR
+#: Public answers in exactly two commercial regions (botocore's endpoints data and the AWS
+#: General Reference endpoint table agree); neither source says every repository is
+#: listed from one of them, and the service's quotas are stated per Region, so both are
+#: read. Before this the client was built in the SCAN's region: outside these two the
+#: host does not exist, and a scan run from eu-west-1 reported no public repositories.
+ECR_PUBLIC_REGIONS: Dict[str, Tuple[str, ...]] = {COMMERCIAL: ("us-east-1", "us-west-2")}
+
 #: (service, partition) -> where the data and the documentation disagree. The scan
 #: attempts these inside the partition and reports a refusal as a gap.
 UNCERTAIN: Dict[Tuple[str, str], str] = {

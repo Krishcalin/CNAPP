@@ -747,7 +747,10 @@ def test_a_commercial_scan_outside_us_east_1_still_asks_us_east_1():
     for svc in ("organizations", "iam", "account", "route53", "route53domains",
                 "cloudfront", "wafv2"):
         assert (svc, "us-east-1") in built, svc
-    assert ("ecr-public", "eu-west-1") in built            # regional, as it always was
+    # ECR Public answers only in us-east-1 and us-west-2: both are read, and no client is
+    # built in eu-west-1, where the host does not exist (tests/test_ecr_public_regions.py)
+    assert {("ecr-public", "us-east-1"), ("ecr-public", "us-west-2")} <= built
+    assert ("ecr-public", "eu-west-1") not in built
     assert not [r for r in s.results if "not offered in partition" in r.message]
     assert not [n for n in s._coverage.not_evaluated.values() if "not offered" in n]
 

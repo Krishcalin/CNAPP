@@ -744,6 +744,22 @@ section in one region, so it saw none of this.
   The hub test is in `tests/test_govcloud_onboarding.py`. The AWS goldens are unchanged.
   Nothing has been run against a real GovCloud or China account.
 
+### Fixed — two false answers found by the GovCloud work (P0.9c follow-ups)
+
+- **ACCT-02 FAILed when the read failed.** Only `ResourceNotFoundException` means "no
+  security alternate contact"; a throttle, a server error or an endpoint that did not
+  answer fell through to the same FAIL. They are NOT EVALUATED now, named as a failure
+  (a denial still records the missing action). ACCT-01's message no longer calls every
+  failure a denial.
+- **ECR Public was read in the scan's own region.** It answers only in us-east-1 and
+  us-west-2, so a commercial scan run from any other region reached a host that does not
+  exist and said nothing: no repositories, no gap. Both regions are read now, whatever
+  region the scan runs in (the documentation does not say every repository lists from
+  one of them, and quotas are per Region), and ECRPUBLIC runs once under `--all-regions`.
+  A us-west-2 repository's resource carries its region (`name@us-west-2`); us-east-1 keeps
+  the bare name, so existing findings keep their keys. A region, or a repository policy,
+  that could not be read is a stated gap; "no policy" stays silent.
+
 ## [Unreleased]
 
 ### Added — GCP reads beyond Cloud Asset Inventory (Phase 2, slice 6)
