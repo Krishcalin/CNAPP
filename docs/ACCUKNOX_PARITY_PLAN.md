@@ -301,6 +301,12 @@ Rules for Plane B:
 - **Engines are pinned, open-source and checksum-verified.** The R-89 lesson applies:
   never pipe a mutable script into `sh`.
 
+`overwatchctl` (P10.2, `engine/cnapp_ctl.py`) is the second Plane B process and follows
+the same rules: the operator runs it against their own hub, every call is inbound to an
+existing route under the caller's own RBAC, and the hub imports nothing from it (Section H).
+It is a client of the whole API rather than of the `ingest` tier alone, so it presents
+whatever credential the deployment accepts; that the hub mints no API token for it is D26.
+
 **Plane C: the enforcement plane (new; opt-in SKU; behind owner decisions).** Signed
 artifacts that run in the customer's environment and *act*:
 - the runtime sensor and enforcer (KubeArmor-based);

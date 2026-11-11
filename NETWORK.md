@@ -54,6 +54,7 @@ Every outbound connection made by OverWatch falls into exactly one of three clas
 | Seam | **Live vuln-signature fetch** (the "update signatures" button) | `aws_vulnfeed_fetch.http_get` (`aws_vulnfeed_fetch.py`) | `www.cisa.gov` (KEV), `epss.empiricalsecurity.com` (EPSS), `osv-vulnerabilities.storage.googleapis.com` (OSV), `services.nvd.nist.gov` (NVD CVE API 2.0), `cwe.mitre.org` (MITRE CWE), or operator mirrors | **opt-in** (`CNAPP_VULNDB_LIVE_FETCH=1`, superadmin-gated); public INGRESS only | **leave disabled** (use the signed offline bundle) |
 | Plane B | **overwatch-scan runner → your hub**: one POST per normalised SARIF/CycloneDX document | `cnapp_scan_runner._default_post` (`engine/cnapp_scan_runner.py`; runs in the **customer's** CI from `deploy/scan-runner`, never in the hub) | your hub's `/api/accounts/{id}/ingest` (HTTPS only, TLS verified, no redirect followed) | only when you run the runner with `--hub-url` | the hub's internal address (`--hub-ca-file` for a private CA) |
 | Plane B (tool) | the runner's **engines'** own egress | Trivy's vulnerability database download; Trivy and Syft pulling an image given with `--image` | `mirror.gcr.io` / `ghcr.io` (trivy-db) or your `--trivy-db-repository` mirror; your registry | in the customer's CI, when the runner runs | `--offline` (with a populated Trivy cache) and `--image-archive` remove both |
+| Plane B | **overwatchctl → your hub**: the platform CLI's requests (scans, findings export, SBOM, policies and rules, ingest) | `cnapp_ctl._default_request` (`engine/cnapp_ctl.py`; runs where **you** run it, a laptop or a CI job, never in the hub) | your hub's `/api/...` routes, the ones `cnapp_ctl.ROUTES` names (HTTPS only, TLS verified, no redirect followed, a size cap and a deadline) | only when you run it; there is no default host | the hub's internal address (`--ca-file` for a private CA) |
 
 ## Multi-cloud endpoints
 
@@ -155,8 +156,8 @@ provider's official SDK; `<region>` is the region a call targets.
   allowlist did NOT grow) and `aws_vulnfeed_fetch.py` (D14's opt-in public vuln-feed fetch).
   Every other module is stdlib/boto3 only. (`urllib.parse` — URL string encoding — is not
   network I/O and is used freely.)
-- **Plane B, the overwatch-scan runner** (`engine/cnapp_scan_runner.py`, P1.1/P1.4) is the
-  one other file holding primitives, and it is not one of the hub's four: it is a process
+- **Plane B, the overwatch-scan runner** (`engine/cnapp_scan_runner.py`, P1.1/P1.4) is one
+  of two other files holding primitives, and it is not one of the hub's four: it is a process
   the customer runs in their own CI (`deploy/scan-runner`), and nothing the hub runs may
   import it. Section H of `tests/test_zero_telemetry.py` holds it to exactly two acts in
   exactly two functions: `subprocess` only in `_default_exec` (the pinned engines, argument
@@ -170,6 +171,16 @@ provider's official SDK; `<region>` is the region a call targets.
   again on ingest (`aws_ingest.redact_sarif_for_ingest`). The engines' own egress is listed
   in the table above and removed by `--offline` and `--image-archive`. See
   `deploy/scan-runner/README.md`.
+- **Plane B, overwatchctl** (`engine/cnapp_ctl.py`, P10.2) is the second such file: the
+  operator's CLI over their own hub's API, run on their machine or in their CI, and nothing
+  the hub runs may import it. Section H holds it to ONE act in ONE function:
+  `urllib.request`/`ssl` only in `_default_request` (HTTPS only, refused before anything is
+  sent otherwise; TLS verified against the system store or `--ca-file`, never switched off;
+  **no redirect followed**; a per-operation timeout and a whole-request deadline; an answer
+  over the size cap refused whole). It starts no process. The credential (a proxy token or a
+  local sign-in session, docs/DECISIONS.md D26) goes in one header and nowhere else, and the
+  hub URL has no default: it comes from `--hub-url`, `OW_HUB_URL` or the config file. See
+  `docs/OVERWATCHCTL.md`.
 - **Cloud SDKs** other than boto3/botocore carry their own HTTP stack, so each is an egress
   the primitive check cannot see. **D15** admits the official Azure, Google Cloud, Oracle
   Cloud and Alibaba SDKs **only inside that provider's own modules**

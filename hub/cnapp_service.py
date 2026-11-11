@@ -2470,7 +2470,11 @@ class PlatformService:
                     slot["count"] += len(rows)
                     slot["accounts"].append(a["account_id"])
         out: List[dict] = []
-        for ctrl in self.controls:
+        # Every control rolled up above, the workspace's authored ones included. This loop
+        # read ``self.controls`` (the config file's alone), so a control created through
+        # POST /controls was evaluated and then never listed: an author could not read back
+        # what they had just written (found by overwatchctl's `rules list --kind controls`).
+        for ctrl in controls:
             slot = agg[str(ctrl.get("id"))]
             out.append({**aws_controls.control_meta(ctrl),
                         "match_count": slot["count"], "accounts_matched": slot["accounts"],

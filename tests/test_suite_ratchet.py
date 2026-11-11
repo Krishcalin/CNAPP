@@ -221,6 +221,7 @@ FLOORS = {
     "test_credential_report_timing.py": 10,
     "test_cross_cloud_paths.py": 14,
     "test_crossaccount.py": 9,
+    "test_ctl.py": 67,
     "test_custom_controls.py": 24,
     "test_customframework.py": 10,
     "test_data_movement.py": 13,
@@ -528,7 +529,7 @@ FLOORS = {
     "test_workflow_service.py": 31,
     "test_wql.py": 22,
     "test_wql_parity.py": 4,
-    "test_zero_telemetry.py": 42,
+    "test_zero_telemetry.py": 43,
     "test_ztmm.py": 28,
     "test_ztmm_wiring.py": 8,
 }  # @@FLOORS@@

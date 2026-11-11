@@ -103,6 +103,10 @@ PLANE_B_PROCESSES = {
         "the operator's own hub (urllib.request + ssl, HTTPS only, no redirect, in "
         "_default_post). Runs in the customer's CI from deploy/scan-runner; NETWORK.md, "
         "Plane B.",
+    "cnapp_ctl.py":
+        "overwatchctl, the platform CLI (P10.2): the operator runs it against their own "
+        "hub's API (urllib.request + ssl, HTTPS only, TLS verified, no redirect, a size cap "
+        "and a deadline, in _default_request). It starts no process. NETWORK.md, Plane B.",
 }
 # urllib.parse / urllib.error are NOT network I/O (string ops / exception types) and are
 # allowed anywhere; the real egress primitives are these (client + server + mail/ftp/rpc +
@@ -1322,9 +1326,15 @@ def test_g4_the_server_writes_diagnostics_to_stderr_only():
 # module the hub runs importing it, because the plan's rule for Plane B is that the hub
 # gains no egress. The behavioural proofs (a loopback HTTPS hub, a refused http:// URL, a
 # redirect not followed, a token absent from every log) are in tests/test_scan_runner.py.
+#
+# overwatchctl (engine/cnapp_ctl.py, P10.2) is the second Plane B process: the operator's
+# CLI over their own hub's API. It holds ONE primitive, the request, and no process
+# primitive at all; its behavioural proofs are in tests/test_ctl.py.
 _PLANE_B_FUNCS = {"cnapp_scan_runner.py": {"subprocess": "_default_exec",
                                            "urllib.request": "_default_post",
-                                           "ssl": "_default_post"}}
+                                           "ssl": "_default_post"},
+                  "cnapp_ctl.py": {"urllib.request": "_default_request",
+                                   "ssl": "_default_request"}}
 
 
 def _plane_b_path(name):
@@ -1342,7 +1352,7 @@ def _enclosing_function(tree, line):
 
 
 def test_h1_plane_b_is_pinned_and_swept():
-    assert set(PLANE_B_PROCESSES) == {"cnapp_scan_runner.py"}, (
+    assert set(PLANE_B_PROCESSES) == {"cnapp_scan_runner.py", "cnapp_ctl.py"}, (
         "the Plane B process list changed. Growing it is a decision: record it in NETWORK.md "
         "(Plane B) and docs/ACCUKNOX_PARITY_PLAN.md before widening it here.")
     assert set(PLANE_B_PROCESSES) == set(_PLANE_B_FUNCS)
@@ -1433,3 +1443,32 @@ def test_h6_posting_is_https_only_and_never_follows_a_redirect():
     rets = [r for r in ast.walk(meth) if isinstance(r, ast.Return)]
     assert rets and all(isinstance(r.value, ast.Constant) and r.value.value is None
                         for r in rets), "redirect_request must refuse every redirect"
+
+
+def test_h7_the_cli_reaches_only_https_never_follows_a_redirect_and_starts_nothing():
+    """overwatchctl: one request function, HTTPS only, its own redirect handler that
+    refuses every redirect, TLS verification never switched off, no process started."""
+    from engine import cnapp_ctl as C
+    with pytest.raises(C.TransportError):
+        C._default_request("GET", "http://127.0.0.1:9/api/accounts", {}, None, cafile=None,
+                           client_cert=None, timeout=1, max_time=1, max_bytes=1)
+    with pytest.raises(C.CtlError):
+        C.validate_hub_url("http://hub.overwatch.local")
+    src = _src(_plane_b_path("cnapp_ctl.py"))
+    tree = ast.parse(src)
+    req = next(n for n in tree.body if isinstance(n, ast.FunctionDef)
+               and n.name == "_default_request")
+    handlers = [c for c in ast.walk(req) if isinstance(c, ast.ClassDef)
+                and any("HTTPRedirectHandler" in ast.unparse(b) for b in c.bases)]
+    assert handlers, "_default_request must install its own redirect handler"
+    meth = next(m for m in handlers[0].body if isinstance(m, ast.FunctionDef)
+                and m.name == "redirect_request")
+    rets = [r for r in ast.walk(meth) if isinstance(r, ast.Return)]
+    assert rets and all(isinstance(r.value, ast.Constant) and r.value.value is None
+                        for r in rets), "redirect_request must refuse every redirect"
+    # verification is never relaxed: no CERT_NONE, no check_hostname = False, no
+    # _create_unverified_context, anywhere in the file
+    for banned in ("CERT_NONE", "check_hostname", "_create_unverified_context",
+                   "verify_mode"):
+        assert banned not in src, f"cnapp_ctl must not touch {banned}"
+    assert not shell_outs_in(src)

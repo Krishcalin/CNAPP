@@ -626,6 +626,68 @@ message no rule asked for. `tests/test_workflow_invariants.py` still compares ev
 ledger row byte for byte and now also proves each added row is the twin of a ticket the
 workflow sent.
 
+### Added — `overwatchctl`, the platform CLI over the hub API (AccuKnox parity P10.2)
+
+- **`engine/cnapp_ctl.py`** (stdlib only, standalone like the scan runner; run it as
+  `python -m engine.cnapp_ctl` or by path): `whoami`, `login`/`logout`, `accounts`,
+  `scopes`, `scan trigger|status` (with `--wait`), `findings export` (JSON, CSV, SARIF;
+  one scope or the whole organisation), `sbom subjects|snapshots|diff|export` (JSON, CSV,
+  CycloneDX), `policies list|get`, `rules list|get|apply` for authored controls,
+  correlation rules, workflow rules and custom frameworks, `ingest` and the image `gate`.
+  Every verb is a hub route named in `ROUTES`; the hub's RBAC decides, the CLI adds nothing.
+  Usage: `docs/OVERWATCHCTL.md`.
+- **Credentials, and the gap (D26).** The hub mints no API token. In `idp` mode the CLI
+  sends the operator's proxy token as `Authorization: Bearer` (header and scheme
+  configurable) and a client certificate for an mTLS proxy; in `local` mode `login` signs
+  in with the password and authenticator code and keeps the session in a 0600 file bound to
+  that hub's URL, never sent to another. The token comes from `OW_TOKEN` or a 0600 file,
+  never argv; argparse no longer abbreviates (`--token X` would have been read as
+  `--token-file X`) or echoes unrecognised values, and every line written goes through one
+  scrubber. `docs/DECISIONS.md` **D26** records what is missing (personal access tokens,
+  service principals, device authorisation) and recommends service principals.
+- **Exit codes**: 0 success; 1 a FAIL at or above `--fail-on`, or the gate blocked; 2
+  incomplete (D5: a 5xx or 429, a timeout, TLS or connection failure, a refused redirect,
+  an oversized or non-JSON answer, a failed page, a list at a cap the hub does not declare,
+  a scope never scanned, a scan that errored or outlived `--wait-timeout`, an upload the
+  hub recorded as incomplete); 3 the hub refused the credential or role; 4 usage, argparse
+  included (its own 2 would read as incomplete); 5 not found.
+- **Nothing silently truncated.** An export pages through every active, in-scope scope and
+  states its count and coverage (scopes never scanned, covered by an ancestor's scan,
+  excluded, failed); a failed page writes no file unless `--partial-ok`, which declares the
+  gap; the catalog view declares each capped affected list. Three routes cap without saying
+  so (`/sbom/snapshots` 200, `/components` 5000, `/scopes/{uid}/scans` 50): an answer at the
+  cap is reported as possibly truncated and exits 2, the caps read from the hub's own
+  defaults by a test. `X-OverWatch-Visibility: restricted` (P0.4) is announced on stderr
+  and recorded in the export. CSV cells that a spreadsheet would read as a formula are
+  quoted, and no hub-supplied control character reaches the terminal.
+- **Transport**: HTTPS only, TLS verified (system store or `--ca-file`, never off), no
+  redirect followed, a per-operation timeout and a whole-request deadline, a response-size
+  cap that refuses an answer whole; `Proxy-Authorization` is refused as the token header
+  (urllib puts it on the clear CONNECT). No default host.
+- **Plane B**: the CLI is the second Plane B process (NETWORK.md, the parity plan §4).
+  Section H of `tests/test_zero_telemetry.py` holds it to one primitive in
+  `_default_request`, no process, its own refusing redirect handler and no relaxed TLS;
+  nothing the hub runs imports it. Declared in `ENTRY_POINTS`.
+- **An adversarial review** (read-only, run against the code in the test image) found one
+  HIGH, two MEDIUM and seven LOW; all fixed and pinned in `tests/test_ctl.py`. HIGH:
+  `--fail-on` over `--view catalog` read the catalog entry's status, which is the FIRST
+  result's for its check, so a WARN-then-FAIL check passed the gate; the gate now always
+  judges every result. MEDIUM: an organisation export left out a scope the cloud had
+  refused (`denied`) and still called itself complete; `--max-time` bounded only the body
+  reads, so a drip-fed header or body held the CLI past it (the request now runs under a
+  whole-request deadline). LOW: argparse echoed values it rejected; an apply that stopped
+  part-way kept the refusal's code; rows of an unexpected shape were dropped quietly; the
+  temporary file had a predictable name; `\r` and bidirectional overrides reached the
+  terminal; a JSON-escaped secret escaped the scrubber; `--poll-interval 0` and `nan`
+  timeouts were accepted; a float `exit_code` from the gate was taken as a verdict.
+- **Hub fix found by the CLI**: `GET /controls` evaluated the workspace's authored controls
+  and then listed only the config file's, so a control created through `POST /controls`
+  could never be read back.
+- Tests: `tests/test_ctl.py` drives every verb through the real `create_hosted_app` in
+  process (a bearer-token principal for `idp`, the real session provider for `local`),
+  checks `ROUTES` against the app's route table and the parser's verbs against
+  `VERB_ROUTES`, and runs the transport against a loopback TLS hub with its own CA.
+
 ## [Unreleased]
 
 ### Added — GCP reads beyond Cloud Asset Inventory (Phase 2, slice 6)
