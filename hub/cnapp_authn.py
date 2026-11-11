@@ -41,7 +41,7 @@ from __future__ import annotations
 
 import os
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, Iterable, List, Optional
 
 from engine import aws_authn
 from engine import aws_qr
@@ -78,6 +78,26 @@ class Throttled(Exception):
     def __init__(self, retry_after: int):
         super().__init__("too many failed sign-in attempts")
         self.retry_after = max(1, int(retry_after))
+
+
+class PasswordLoginDisabled(Exception):
+    """The credential was right and this hub requires single sign-on for the account.
+
+    Raised only AFTER both factors are proven, like ``SecondFactorRequired`` and for the
+    same reason: by then it tells nothing to anyone who could not already sign in. Raised
+    any earlier it would sort usernames into "break-glass" and "not", which is a list of
+    the accounts most worth attacking. It still counts as a failure for the throttle."""
+
+
+# ── single sign-on accounts (hub/cnapp_sso.py) ────────────────────────────────
+#: The username prefix of every account single sign-on creates. ``create_new_user``
+#: refuses it, so a local account can never pre-empt (and later be handed) an SSO
+#: identity's name.
+SSO_USERNAME_PREFIX = "sso:"
+#: Stored in ``password_hash`` for an SSO account. ``aws_authn.verify_password`` reads it
+#: as malformed and returns False for every password, so the account has no password at
+#: all; ``set_password`` refuses to give it one.
+SSO_PASSWORD_HASH = "sso$no-password"
 
 
 # ── sign-in throttle (review R-03) ────────────────────────────────────────────
@@ -159,6 +179,12 @@ class UserStore:
         username = (username or "").strip().lower()
         if not username:
             raise ValueError("username is required")
+        if username.startswith(SSO_USERNAME_PREFIX):
+            # Reserved for single sign-on. A local account holding an SSO-shaped name
+            # would be a password into whatever role that identity is later mapped to.
+            raise ValueError(
+                f"usernames starting {SSO_USERNAME_PREFIX!r} are reserved for single "
+                "sign-on accounts")
         if self.get_user(username) is not None:
             raise ValueError(
                 f"{username!r} already exists on this instance. Usernames are "
@@ -166,6 +192,58 @@ class UserStore:
                 "them.")
         return self.create_user(username, password, display_name=display_name,
                                 must_change_password=True)
+
+    def create_sso_user(self, username: str, *, display_name: str = "") -> Dict[str, Any]:
+        """Create the local row for a single sign-on identity: no password, ever.
+
+        Sessions join ``app_user``, and a disabled row kills a session, so an SSO
+        identity needs a row like anyone else; it just has nothing to sign in with
+        here. Refuses a name that is not SSO-shaped or that already exists."""
+        username = (username or "").strip().lower()
+        if not username.startswith(SSO_USERNAME_PREFIX):
+            raise ValueError("an SSO account name must carry the SSO prefix")
+        if self.get_user(username) is not None:
+            raise ValueError(f"{username!r} already exists")
+        now = self._now()
+        self._be.upsert(
+            "app_user",
+            ["username", "password_hash", "display_name", "status",
+             "must_change_password", "created_at", "updated_at", "last_login_at"],
+            ["username"], [],
+            (username, SSO_PASSWORD_HASH, (display_name or username)[:200], "active", 0,
+             now, now, None))
+        return self.get_user(username)
+
+    def is_sso_user(self, username: str) -> bool:
+        user = self.get_user(username)
+        return bool(user) and user.get("password_hash") == SSO_PASSWORD_HASH
+
+    def note_sso_login(self, username: str, *, display_name: str = "") -> None:
+        now = self._now()
+        if display_name:
+            self._be.execute(
+                "UPDATE app_user SET display_name=?, last_login_at=?, updated_at=? "
+                "WHERE username=? AND password_hash=?",
+                (display_name[:200], now, now, (username or "").strip().lower(),
+                 SSO_PASSWORD_HASH))
+        else:
+            self._be.execute(
+                "UPDATE app_user SET last_login_at=? WHERE username=? AND password_hash=?",
+                (now, (username or "").strip().lower(), SSO_PASSWORD_HASH))
+
+    def close_password_sessions(self, *, keep: Iterable[str] = ()) -> None:
+        """Close every session held by a PASSWORD account except those in ``keep``.
+
+        Run when single sign-on becomes required: a password session opened before the
+        switch would otherwise outlive it by up to SESSION_ABSOLUTE_MAX_SECONDS."""
+        keep = sorted({(k or "").strip().lower() for k in keep if k})
+        sql = ("DELETE FROM app_session WHERE username IN (SELECT username FROM app_user "
+               "WHERE password_hash <> ?")
+        params: List[Any] = [SSO_PASSWORD_HASH]
+        if keep:
+            sql += " AND username NOT IN (%s)" % ",".join("?" * len(keep))
+            params.extend(keep)
+        self._be.execute(sql + ")", tuple(params))
 
     def get_user(self, username: str) -> Optional[Dict[str, Any]]:
         row = self._be.query_one(
@@ -193,7 +271,13 @@ class UserStore:
         because it may be known to someone else; leaving that someone else's session
         alive makes the change theatre. The caller's own browser re-authenticates,
         which is a small cost for the guarantee.
+
+        Refuses an SSO account: giving one a password would be a way in that skips the
+        identity provider, and its mappings, entirely.
         """
+        if self.is_sso_user(username):
+            raise ValueError("this account signs in through single sign-on and has no "
+                             "password to set")
         aws_authn.check_password_policy(password)
         self._be.execute(
             "UPDATE app_user SET password_hash=?, must_change_password=0, updated_at=? "
@@ -302,7 +386,8 @@ class UserStore:
         self._be.execute("DELETE FROM app_auth_throttle WHERE key=?", (_user_key(username),))
 
     def authenticate(self, username: str, password: str, *,
-                     totp_code: str = "", source: Optional[str] = None) -> str:
+                     totp_code: str = "", source: Optional[str] = None,
+                     password_login_allowed: Optional[Callable[[str], bool]] = None) -> str:
         """Verify a credential and open a session. Returns the bearer token.
 
         Every failure raises the SAME `AuthError` with the same message. A distinct
@@ -312,18 +397,26 @@ class UserStore:
         Throttled (review R-03): a locked account or client is refused with
         ``Throttled`` before anything is verified, and every failure counts, the
         ``SecondFactorRequired`` reply included. ``source`` is the client address.
+
+        ``password_login_allowed`` is the single sign-on policy (``cnapp_sso``): asked
+        only once BOTH factors are proven, and a refusal raises
+        ``PasswordLoginDisabled``, which counts as a failure like the rest.
         """
         self.check_throttle(username, source)
         try:
-            token = self._authenticate(username, password, totp_code=totp_code)
-        except (AuthError, SecondFactorRequired):
+            token = self._authenticate(username, password, totp_code=totp_code,
+                                       allowed=password_login_allowed)
+        except (AuthError, SecondFactorRequired, PasswordLoginDisabled):
             self.note_failure(username, source)
             raise
         self.clear_failures(username)
         return token
 
-    def _authenticate(self, username: str, password: str, *, totp_code: str = "") -> str:
+    def _authenticate(self, username: str, password: str, *, totp_code: str = "",
+                      allowed: Optional[Callable[[str], bool]] = None) -> str:
         user = self.get_user(username)
+        if user is not None and user.get("password_hash") == SSO_PASSWORD_HASH:
+            user = None                       # an SSO account has no password to verify
         if user is None or user.get("status") != "active":
             # Still burn the work factor. Returning early on an unknown user makes
             # "does this account exist" measurable on a stopwatch even when the
@@ -341,6 +434,12 @@ class UserStore:
                 raise SecondFactorRequired(user["username"])
             if not self.verify_totp(user["username"], totp_code):
                 raise AuthError("invalid username or password")
+
+        # Both factors proven. Only now may the SSO policy say no (see
+        # PasswordLoginDisabled for why not sooner), and it must say so BEFORE a session
+        # exists.
+        if allowed is not None and not allowed(user["username"]):
+            raise PasswordLoginDisabled(user["username"])
 
         now = self._now()
         if aws_authn.needs_rehash(user["password_hash"]):

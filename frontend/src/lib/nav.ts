@@ -150,6 +150,9 @@ export const NAV_ADMIN: NavItem[] = [
   // Beside My Security because both answer "who may do what here" — one about
   // everybody's access, one about your own.
   { to: '/roles', label: 'Roles & Access', icon: ShieldCheck },
+  // Hub-wide sign-in configuration (platform superadmin): identity providers, the
+  // group -> workspace-role mappings, and the break-glass password policy.
+  { to: '/sso', label: 'Single Sign-On', icon: KeyRound },
   // Your own account's second factor. A route with no nav entry is a route nobody
   // finds: /security shipped reachable only by typing the URL, so two-factor could
   // never be enrolled — which made it look like the whole feature was unwired.

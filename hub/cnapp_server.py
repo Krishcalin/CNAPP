@@ -391,6 +391,8 @@ def create_app_with_local_auth(*, service=None):
     from hub import cnapp_api
     from hub import cnapp_authn
     from hub import cnapp_authn_api
+    from hub import cnapp_sso
+    from hub import cnapp_sso_api
     from hub import cnapp_workspace
 
     svc = service if service is not None else build_service()
@@ -401,13 +403,25 @@ def create_app_with_local_auth(*, service=None):
     store = cnapp_authn.UserStore(backend)
     workspaces = svc.workspaces if getattr(svc, "workspaces", None) is not None         else cnapp_workspace.WorkspaceStore(backend)
     cnapp_authn.bootstrap_admin(store, workspaces)
+    # Single sign-on (P0.3) rides on the same sessions and the same directory. It is
+    # inert until a superadmin configures and enables an identity provider; the client
+    # secret goes through the deployment's secret store like every other secret here.
+    sso = cnapp_sso.SsoService(
+        cnapp_sso.SsoStore(backend), store, workspaces,
+        secret_reader=getattr(svc, "secret_reader", None),
+        secret_writer=getattr(svc, "secret_writer", None))
+
+    def configure(api):
+        cnapp_authn_api.add_auth_routes(
+            api, store, workspaces, password_login_allowed=sso.password_login_allowed)
+        cnapp_sso_api.add_sso_routes(api, store, workspaces, sso)
 
     static_dir = os.environ.get("CNAPP_STATIC_DIR", os.path.join(
         os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "frontend", "dist"))
     return cnapp_api.create_hosted_app(
         svc, static_dir=static_dir,
         current_principal=cnapp_authn_api.session_principal_dependency(store, workspaces),
-        configure_api=lambda api: cnapp_authn_api.add_auth_routes(api, store, workspaces),
+        configure_api=configure,
     )
 
 

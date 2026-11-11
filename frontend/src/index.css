@@ -136,6 +136,9 @@ body {
   background:var(--accentdim); border:1px solid var(--accent); border-radius:6px;
   padding:.45rem .6rem; }
 .login-hint { color:var(--ink3); font-weight:400; }
+/* Single sign-on buttons above the password form (links: the hub answers with a redirect). */
+.login-sso { display:flex; flex-direction:column; gap:.5rem; margin-bottom:1rem; }
+.login-sso .login-btn { margin-top:0; display:block; text-align:center; text-decoration:none; }
 
 /* Security / second-factor enrolment */
 .sec-page { max-width:42rem; padding:1.5rem; }

@@ -1146,7 +1146,10 @@ ACCOUNT_CHILDREN = (
 WORKSPACE_CHILDREN = ("connector_workspace", "workspace_members", "workspace_scopes",
                       "cloud_connections", "consent_requests",
                       # v30: the demo workspace's materialised estate and its job
-                      "estate_results", "estate_jobs")
+                      "estate_results", "estate_jobs",
+                      # v34: a single sign-on mapping an operator pointed at a demo
+                      # workspace. Nothing here creates one.
+                      "sso_group_mapping")
 
 #: The v27 scope rows a demo workspace's connections own, children first. Nothing in this
 #: script creates them; an operator trying the multi-cloud screens on a demo workspace does.

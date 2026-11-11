@@ -123,9 +123,23 @@ def session_principal_dependency(store, workspaces):
     return current_principal
 
 
-def add_auth_routes(api, store, workspaces):
+def _sso_required() -> HTTPException:
+    """The reply when the password was right and this hub requires single sign-on for the
+    account (``cnapp_authn.PasswordLoginDisabled``). Safe to give for the same reason as
+    ``totp_required``: only someone holding the credential can reach it."""
+    return HTTPException(status_code=403, detail={
+        "error": "sso_required",
+        "message": "Password sign-in is turned off for this account. Sign in with "
+                   "single sign-on."})
+
+
+def add_auth_routes(api, store, workspaces, *, password_login_allowed=None):
     """Mount `/auth/login`, `/auth/logout`, `/auth/me` and `/auth/password` on the API
-    sub-app (so they serve at `/api/auth/...`)."""
+    sub-app (so they serve at `/api/auth/...`).
+
+    ``password_login_allowed`` is the single sign-on policy (``cnapp_sso``), asked once a
+    password and its second factor are proven. None means password sign-in is open to
+    every local account, which is what a hub without SSO has always done."""
     def _principal(cookie: Optional[str]) -> Principal:
         username = store.resolve_session(
             aws_authn.split_cookie(cookie or "", SESSION_COOKIE) or "")
@@ -327,6 +341,12 @@ def add_auth_routes(api, store, workspaces):
         _require_can_manage_user(cookie, workspace_id, username)
         if store.get_user(username) is None:
             raise HTTPException(status_code=404, detail="no such user")
+        if store.is_sso_user(username):
+            # A password on an SSO account would be a way in that skips the identity
+            # provider and its mappings. set_password refuses too; this says why.
+            raise HTTPException(status_code=409,
+                                detail="this account signs in through single sign-on and "
+                                       "has no password")
         password = cnapp_authn.issue_initial_password()
         store.set_password(username, password)
         # set_password clears must_change_password, so put it back: this is a
@@ -341,9 +361,12 @@ def add_auth_routes(api, store, workspaces):
             token = store.authenticate(str(body.get("username") or ""),
                                        str(body.get("password") or ""),
                                        totp_code=str(body.get("totp_code") or ""),
-                                       source=_client_source(request))
+                                       source=_client_source(request),
+                                       password_login_allowed=password_login_allowed)
         except cnapp_authn.Throttled as exc:
             raise _throttled(exc)
+        except cnapp_authn.PasswordLoginDisabled:
+            raise _sso_required()
         except cnapp_authn.SecondFactorRequired:
             # A DIFFERENT reply, and safe to give: the password has already been
             # proven correct, so this discloses nothing to anyone who could not
@@ -394,7 +417,10 @@ def add_auth_routes(api, store, workspaces):
         user = store.get_user(p.subject) or {}
         return {"username": p.subject, "display_name": user.get("display_name", ""),
                 "must_change_password": bool(user.get("must_change_password")),
-                "is_superadmin": p.is_superadmin, "memberships": p.memberships}
+                "is_superadmin": p.is_superadmin, "memberships": p.memberships,
+                # The console hides password and authenticator settings for an account
+                # that has neither: its identity provider owns both.
+                "sso": user.get("password_hash") == cnapp_authn.SSO_PASSWORD_HASH}
 
     @api.post("/auth/password")
     def change_password(request: Request, body: dict = Body(...)):
@@ -417,9 +443,12 @@ def add_auth_routes(api, store, workspaces):
             # check; everything below it is bookkeeping.
             store.authenticate(username, str(body.get("current_password") or ""),
                                totp_code=str(body.get("totp_code") or ""),
-                               source=_client_source(request))
+                               source=_client_source(request),
+                               password_login_allowed=password_login_allowed)
         except cnapp_authn.Throttled as exc:
             raise _throttled(exc)
+        except cnapp_authn.PasswordLoginDisabled:
+            raise _sso_required()
         except cnapp_authn.SecondFactorRequired:
             raise HTTPException(status_code=401, detail={
                 "error": "totp_required",
@@ -451,6 +480,10 @@ def add_auth_routes(api, store, workspaces):
         p = _principal(cookie)
         if not p.subject:
             raise HTTPException(status_code=401, detail="not authenticated")
+        if store.is_sso_user(p.subject):
+            raise HTTPException(status_code=409,
+                                detail="this account signs in through single sign-on; its "
+                                       "identity provider owns the second factor")
         if store.totp_enabled(p.subject):
             raise HTTPException(status_code=409, detail="already enrolled")
         return store.begin_totp_enrolment(p.subject)

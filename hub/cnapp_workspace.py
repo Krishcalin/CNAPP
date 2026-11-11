@@ -235,6 +235,13 @@ class WorkspaceStore:
         if nc:
             raise ValueError(f"workspace {workspace_id} still has {nc} connector(s); "
                              "delete them first")
+        # Single sign-on mappings name the workspace too (REFERENCES, v34): the same
+        # opaque IntegrityError, and the same answer.
+        ns = dict(self._be.query_one(
+            "SELECT COUNT(*) c FROM sso_group_mapping WHERE workspace_id=?", (workspace_id,)))["c"]
+        if ns:
+            raise ValueError(f"workspace {workspace_id} is the target of {ns} single sign-on "
+                             "mapping(s); delete them first")
         with self._be.transaction():
             self._be.execute("DELETE FROM workspace_members WHERE workspace_id=?", (workspace_id,))
             self._be.execute("DELETE FROM workspaces WHERE workspace_id=?", (workspace_id,))
@@ -272,6 +279,18 @@ class WorkspaceStore:
     def member_role(self, workspace_id: str, principal: str) -> Optional[str]:
         m = self.member(workspace_id, principal)
         return m["role"] if m and m.get("status") == "active" else None
+
+    def member_rows_of(self, principal: str) -> List[Dict]:
+        """Every membership row of one principal, whatever its status (single sign-on
+        reads ``added_by`` to tell the roles it granted from the ones granted by hand)."""
+        return [dict(r) for r in self._be.query_all(
+            "SELECT * FROM workspace_members WHERE principal=? ORDER BY workspace_id",
+            (principal,))]
+
+    def members_added_by(self, added_by: str) -> List[Dict]:
+        return [dict(r) for r in self._be.query_all(
+            "SELECT * FROM workspace_members WHERE added_by=? ORDER BY workspace_id, principal",
+            (added_by,))]
 
     def principal_memberships(self, principal: str) -> Dict[str, str]:
         """{workspace_id: role} for every ACTIVE membership of a principal — the DB-side
