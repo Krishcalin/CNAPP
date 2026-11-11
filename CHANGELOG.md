@@ -611,6 +611,69 @@ exist; the ASFF export carried a `ProductArn` Security Hub in GovCloud rejects.
   unchanged. Tests: `tests/test_scan_runner.py` (a loopback HTTPS hub, real engine output
   captured from the pinned engines as fixtures) and `tests/test_scan_runner_image.py`.
 
+### Fixed — global AWS services are read in the scan's partition (P0.9c)
+
+The P0.9 follow-up put every ARN in the scan's partition, but not the clients. The global
+services (Organizations, IAM for IAM-13/15 and ORG-01, the Account API, Route 53, Route 53
+Domains, CloudFront, and WAFv2's CLOUDFRONT scope) were all built in us-east-1, which is in
+the commercial partition. Against real GovCloud or China, those reads went to commercial
+endpoints with sovereign credentials and were refused. The refusal then read as "this
+account is not a member of an AWS Organization", an ABSENT support role, or an empty
+Route 53. Even an unpinned CloudFront client built in us-gov-west-1 is resolved by the SDK
+onto `cloudfront.amazonaws.com`. P0.9's "no client left GovCloud" assertion ran the IAM
+section in one region, so it saw none of this.
+
+- **`engine/aws_partition.py`** now holds `GLOBAL_HOME`, which gives the region each global
+  control plane answers in, per partition.
+  - Values: commercial us-east-1; GovCloud us-gov-west-1; China cn-north-1 for IAM and
+    cn-northwest-1 for the rest.
+  - Source: the pinned botocore's `endpoints.json`, the `credentialScope.region` of
+    `partitionEndpoint`.
+- **`NOT_OFFERED`** lists what a partition lacks, each entry with its reason, checked
+  against AWS documentation:
+  - GovCloud: CloudFront, the Account API, Route 53 Domains, WAF's CLOUDFRONT scope and
+    ECR Public;
+  - China: Route 53 Domains and ECR Public.
+- **`UNCERTAIN`** holds the one row where the documentation disagrees with itself: WAF's
+  CLOUDFRONT scope in China. That read is attempted in cn-northwest-1, and a refusal is
+  reported as a gap.
+- **`client_region()`** raises `ServiceNotOffered` before any client is built. A partition
+  the table does not hold (the air-gapped ones) uses the scan's own region.
+- **The scanner** reads every pinned global client through `AWSLiveScanner._home`. A
+  service the partition does not offer becomes `_not_offered`: one NOT EVALUATED INFO per
+  check it costs, worded "`<service>` is not offered in partition `<p>`", plus a
+  `CoverageManifest.note_not_offered` ledger entry. The ledger entry is not a denial, so
+  nothing joins `missing_actions`. Both are written once per scan. A not-offered service is
+  never a PASS and never an error. In GovCloud the CloudFront axis of L7 exposure
+  withholds the EXPOSURE-02 all-clear in every region.
+- **`--all-regions`** sweeps only regions in the scan's partition. A DescribeRegions answer
+  that names no region of the partition counts as no list, and is recorded as
+  `REGION_LIST_UNREAD`.
+- **Adversarial review: R53-06 built clients from the region inside a DNS name.**
+  - A GovCloud zone aliasing a commercial ELB or Beanstalk name was checked against
+    commercial endpoints.
+  - A GovCloud `head_bucket` on a commercial bucket's name answers 404, which was reported
+    as a CONFIRMED takeover.
+  - A target in another partition is now a WARN, "not evaluated", and no client is built.
+  - GovCloud targets now parse; the region pattern required two words.
+  - China's `.com.cn` and `.cloudfront.cn` targets are classified. They used to fall
+    through to "not dangling" and count toward the PASS.
+- **Hub:** a GovCloud scan already started in the account's home region (P0.9), and a test
+  now runs the default spec (every section, every region) and confirms no client leaves
+  GovCloud. The worker's `connection_health` row recorded us-east-1 for every account; it
+  now records the account's region.
+- `list_org_accounts` (CLI `--org`) asks Organizations at its home in the region's
+  partition.
+- **Tests** are in `tests/test_govcloud_scan.py`:
+  - the table is re-derived from botocore's data and resolved through its endpoint ruleset;
+  - full default-section scans in GovCloud and in China, where every client built must
+    resolve to a host in the partition;
+  - every skipped service yields its INFO and its ledger note;
+  - commercial and air-gapped control cases, `--all-regions` and R53-06.
+
+  The hub test is in `tests/test_govcloud_onboarding.py`. The AWS goldens are unchanged.
+  Nothing has been run against a real GovCloud or China account.
+
 ## [Unreleased]
 
 ### Added — GCP reads beyond Cloud Asset Inventory (Phase 2, slice 6)

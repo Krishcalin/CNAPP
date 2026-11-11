@@ -1084,6 +1084,17 @@ class CoverageManifest:
         if action not in self.missing_actions:
             self.missing_actions.append(action)
 
+    def note_not_offered(self, check_id: str, service: str, partition: str,
+                         scope: Optional[str] = None) -> None:
+        """Record a check as NOT EVALUATED because the scan's AWS partition does not
+        offer the service it reads (P0.9c: CloudFront in GovCloud, Route 53 Domains in
+        China). Not a denial, so no action joins ``missing_actions``: no grant would
+        answer it. Still not a pass — the thing it asks about may exist in another
+        partition's account, and this scan cannot see there."""
+        self.not_evaluated[check_id] = (
+            f"{service} is not offered in partition {partition}"
+            + (f" ({scope})" if scope else ""))
+
     @property
     def complete(self) -> bool:
         """True only if nothing was withheld, denied or skipped. A scan that is not

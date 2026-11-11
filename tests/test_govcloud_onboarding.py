@@ -293,6 +293,47 @@ def test_a_stored_bare_role_name_takes_its_partition_from_the_accounts_region(mo
     assert _hub_for_session.clients[0][1] == "us-gov-east-1"
 
 
+# ── P0.9c: the hub's DEFAULT scan — every section, every region — stays in GovCloud ──
+def test_a_default_govcloud_hub_scan_never_builds_a_client_outside_govcloud(monkeypatch):
+    """The assertion above ran the IAM section in one region, so it never saw the global
+    clients (Organizations, Route 53, CloudFront, the account API, WAF's CLOUDFRONT
+    scope) the scanner pinned to us-east-1. The hub's default spec is every section
+    across every enabled region; this runs exactly that."""
+    seen = []
+    hub = _hub_fake(seen)
+    svc, target, built = _active_gov_svc(monkeypatch, {"aws-us-gov": lambda: hub})
+    target.estate[("ec2", "DescribeRegions")] = {"Regions": [
+        {"RegionName": "us-gov-west-1"}, {"RegionName": "us-gov-east-1"}]}
+    (job_id,) = svc.trigger_scan([GOV_ACCT])
+    out = cnapp_worker.run_scan_job(svc, svc.registry.get_scan_job(job_id))
+    assert out["status"] == "done", out
+    assert built[0]["region_name"] == "us-gov-west-1"
+    assert {r for _s, r, _e in target.clients} == {"us-gov-west-1", "us-gov-east-1"}
+    services = {s for s, _r, _e in target.clients}
+    assert not services & {"cloudfront", "account", "route53domains", "ecr-public"}
+    assert {(s, r) for s, r, _e in target.clients if s in ("organizations", "route53")} \
+        == {("organizations", "us-gov-west-1"), ("route53", "us-gov-west-1")}
+    payload = svc.results.get_latest(GOV_ACCT)
+    gaps = payload["coverage"]["not_evaluated"]
+    assert gaps["CFN-01"] == "cloudfront is not offered in partition aws-us-gov"
+    assert gaps["R53-03"] == "route53domains is not offered in partition aws-us-gov"
+    assert gaps["ACCT-01"] == "account is not offered in partition aws-us-gov"
+
+
+def test_a_denied_govcloud_connection_is_recorded_in_govcloud():
+    """The worker's connection_health row for a GovCloud account said us-east-1."""
+    svc = _svc()
+    svc.init_onboarding(GOV_ACCT, region="us-gov-west-1")
+    refused = cnapp_worker._Outcome("refused", "AccessDenied", "AccessDenied")
+    cnapp_worker._record_connection(svc, GOV_ACCT, svc.registry.get_account(GOV_ACCT),
+                                    refused, 1_700_000_000)
+    svc.init_onboarding(COM_ACCT, region="us-east-1")
+    cnapp_worker._record_connection(svc, COM_ACCT, svc.registry.get_account(COM_ACCT),
+                                    refused, 1_700_000_000)
+    rows = {r["account"]: r["region"] for r in svc.registry.health_due(10 ** 12)}
+    assert rows == {GOV_ACCT: "us-gov-west-1", COM_ACCT: "us-east-1"}
+
+
 # ── the engine's own assume-role helper ─────────────────────────────────────────
 def test_assume_role_session_resolves_a_bare_role_in_the_regions_partition(monkeypatch):
     seen = []

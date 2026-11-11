@@ -2296,6 +2296,12 @@ def scan_partition(region) -> str:
         return aws_partition.COMMERCIAL
 
 
+#: An AWS region name as it appears inside a service DNS name, in any partition:
+#: ``us-east-1``, and also ``us-gov-west-1`` and ``cn-north-1`` (R53-06 used to require
+#: exactly two words before the number, so a GovCloud target never parsed).
+_DNS_REGION = r"([a-z]{2}(?:-[a-z]+)+-\d+)"
+
+
 # Condition keys that scope a grant to a specific account (own => not public/external)
 _ACCOUNT_SCOPE_KEYS = {"aws:sourceaccount", "aws:principalaccount", "kms:calleraccount",
                        "aws:sourceowner", "s3:resourceaccount", "aws:resourceaccount"}
@@ -3020,10 +3026,11 @@ class AWSLiveScanner:
                        # region. Regional would emit each finding once per region.
                        "NHI",
                        # ORGANIZATIONS is global for NHI's reason and more strongly:
-                       # every client it builds is pinned to us-east-1, because
+                       # every client it builds is pinned to its partition's home
+                       # region (``_home``: us-east-1 commercially), because
                        # Organizations and the account contact APIs have no regional
                        # endpoints. Left regional, --all-regions would re-run the same
-                       # us-east-1 reads once per enabled region and emit every ORG-*
+                       # home-region reads once per enabled region and emit every ORG-*
                        # and ACCT-* finding N times over — including the "not evaluated"
                        # coverage statements, which is the worst version of it: a member
                        # account would report the same denial thirty times.
@@ -3181,6 +3188,9 @@ class AWSLiveScanner:
         # CloudFront is GLOBAL but EXPOSURE runs per-region; guard so --all-regions does
         # not re-emit the same distributions once per region (the graph merges anyway).
         self._l7_cf_done = False
+        # P0.9c: each "not offered in this partition" statement, said once per scan even
+        # where --all-regions runs its section in every region
+        self._not_offered_said: set = set()
         self._identity_fusion_done = False          # IDENTITY-01 is global (IAM); run once
         self._l7_read_error = False                 # any L7 describe denied -> suppress phantom PASS
         self._l7_lb_dns: Dict[str, str] = {}        # DNS->LB node id, ACCUMULATED across regions
@@ -3302,6 +3312,36 @@ class AWSLiveScanner:
                 config=self._boto_config(),
             )
         return self._clients[key]
+
+    def _home(self, service: str) -> Optional[str]:
+        """The region to build a GLOBAL service's client in: where its control plane
+        answers in THIS scan's partition (``aws_partition.client_region``, P0.9c).
+
+        Written as ``self._client("iam", region=self._home("iam"))`` so the argument is
+        evaluated first: where the partition does not offer the service, this raises
+        ``aws_partition.ServiceNotOffered`` and no client is ever built — CloudFront in
+        GovCloud resolves to the COMMERCIAL host, so building it at all is the defect.
+        None (a regional service, or a partition the table does not hold) means the
+        scan's own region, which ``_client`` then uses."""
+        return aws_partition.client_region(service, self.partition)
+
+    def _not_offered(self, e, check_ids, section: str, resource: str,
+                     scope: Optional[str] = None, status: str = "INFO") -> None:
+        """A service this partition does not offer: one NOT-EVALUATED row per check it
+        costs, and a coverage-ledger note for each. Never a PASS — the thing the check
+        asks about may exist in another partition's account — and never an error.
+
+        Once per scan: the partition does not change between regions, so a regional
+        section swept by --all-regions would otherwise repeat the same statement per
+        region, which is how a real gap gets skimmed past."""
+        key = (e.service, tuple(check_ids), resource)
+        if key in self._not_offered_said:
+            return
+        self._not_offered_said.add(key)
+        for cid in check_ids:
+            self._coverage.note_not_offered(cid, e.service, e.partition, scope=scope)
+            self._add(status, cid, section, resource,
+                      f"NOT EVALUATED — {e}. Not assessed, not clean")
 
     @property
     def k8s_get(self):
@@ -3455,22 +3495,36 @@ class AWSLiveScanner:
             return self._all_regions
         try:
             ec2 = self._client("ec2")
-            self._all_regions = [
-                r["RegionName"]
-                for r in ec2.describe_regions()["Regions"]
-            ]
+            listed = [r["RegionName"] for r in ec2.describe_regions()["Regions"]]
+            # DescribeRegions answers for the partition it is asked in, so a GovCloud
+            # scan sweeps GovCloud's regions and a China scan China's (P0.9c). Kept as a
+            # guard all the same: a region of another partition takes credentials this
+            # scan does not have, and sweeping it would send the account's reads to a
+            # foreign endpoint. A list with nothing of our own is no list at all.
+            foreign = [r for r in listed if scan_partition(r) != self.partition]
+            if foreign:
+                self._log(f"DescribeRegions named region(s) outside partition "
+                          f"{self.partition}, not swept: {', '.join(foreign)}")
+            self._all_regions = [r for r in listed if r not in foreign]
+            if listed and not self._all_regions:
+                self._all_regions = [self.region]
+                self._note_region_list_unread(
+                    f"ec2:DescribeRegions named no region in this scan's partition "
+                    f"({self.partition}; it named {', '.join(foreign)})")
         except Exception as e:
             self._all_regions = [self.region]
-            # Under --all-regions the sweep is now ONE region. Said on the coverage
-            # manifest, because the lifecycle folds read it there (lifecycle_region):
-            # unsaid, a one-region sweep resolved every other region's findings.
-            if getattr(self, "all_regions_scan", False) and \
-                    getattr(self, "_coverage", None) is not None:
-                self._coverage.not_enumerable[REGION_LIST_UNREAD] = (
-                    f"ec2:DescribeRegions failed ({type(e).__name__}): the enabled "
-                    f"regions could not be listed, so regional sections ran in "
-                    f"{self.region} only")
+            self._note_region_list_unread(f"ec2:DescribeRegions failed ({type(e).__name__})")
         return self._all_regions
+
+    def _note_region_list_unread(self, why: str) -> None:
+        """Under --all-regions the sweep is now ONE region. Said on the coverage manifest,
+        because the lifecycle folds read it there (lifecycle_region): unsaid, a one-region
+        sweep resolved every other region's findings."""
+        if getattr(self, "all_regions_scan", False) and \
+                getattr(self, "_coverage", None) is not None:
+            self._coverage.not_enumerable[REGION_LIST_UNREAD] = (
+                f"{why}: the enabled regions could not be listed, so regional sections "
+                f"ran in {self.region} only")
 
     # ══════════════════════════════════════════════════════════════════════════
     # SECTION 0: AWS ORGANIZATIONS — CIS AWS Foundations v7.0.0 §2.1, 2.2, 2.3
@@ -3539,7 +3593,7 @@ class AWSLiveScanner:
         org_meta: Dict = {}
         org_available = False
         try:
-            org = self._client("organizations", region="us-east-1")
+            org = self._client("organizations", region=self._home("organizations"))
             org_meta = org.describe_organization().get("Organization") or {}
             org_available = bool(org_meta)
         except Exception as e:
@@ -3565,7 +3619,7 @@ class AWSLiveScanner:
         """ORG-01 / 2.1.1 — centralized root access. Read through IAM, not Organizations."""
         self._log("ORG-01: centralized root access")
         try:
-            iam = self._client("iam", region="us-east-1")
+            iam = self._client("iam", region=self._home("iam"))
             feats = iam.list_organizations_features().get("EnabledFeatures")
         except Exception as e:
             if self._is_access_denied(e):
@@ -3808,7 +3862,12 @@ class AWSLiveScanner:
         the account rather than of the organisation."""
         self._log("ACCT-01/02: account contact information")
         try:
-            acct = self._client("account", region="us-east-1")
+            acct = self._client("account", region=self._home("account"))
+        except aws_partition.ServiceNotOffered as e:
+            # GovCloud: no Account Management endpoint exists in the partition, so the
+            # contact record is a stated gap rather than a read sent to commercial.
+            self._not_offered(e, ("ACCT-01", "ACCT-02"), "ORGANIZATIONS", "account")
+            return
         except Exception:
             self._org_not_evaluated("ACCT-01", "account",
                                     "the account API is unavailable in this SDK version")
@@ -4059,7 +4118,7 @@ class AWSLiveScanner:
         """Who holds an AWS-managed policy, or None if the read did not happen."""
         arn = f"arn:{self._iam_partition()}:iam::aws:policy/{policy}"
         try:
-            iam = self._client("iam", region="us-east-1")
+            iam = self._client("iam", region=self._home("iam"))
             out = {"PolicyRoles": [], "PolicyUsers": [], "PolicyGroups": []}
             for page in iam.get_paginator("list_entities_for_policy").paginate(
                     PolicyArn=arn):
@@ -4086,7 +4145,7 @@ class AWSLiveScanner:
         not warrant a section of their own."""
         iam = None
         try:
-            iam = self._client("iam", region="us-east-1")
+            iam = self._client("iam", region=self._home("iam"))
         except Exception:
             return
         report = self._get_credential_report()
@@ -5842,7 +5901,7 @@ class AWSLiveScanner:
         the management account can read them. Neither is a failure, and reporting one as
         a FAIL would put an unfixable finding in front of every member account in an org."""
         try:
-            org = self._client("organizations", region="us-east-1")
+            org = self._client("organizations", region=self._home("organizations"))
             policies = self._paginate_strict(org, "list_policies", "Policies",
                                              Filter="TAG_POLICY")
         except Exception as e:
@@ -7715,8 +7774,18 @@ class AWSLiveScanner:
     # ══════════════════════════════════════════════════════════════════════════
     def _check_cloudfront(self):
         self._section_header("CLOUDFRONT")
-        # CloudFront is a global service — must use us-east-1
-        cf = self._client("cloudfront", region="us-east-1")
+        # CloudFront is a global service: its client lives in the partition's home region
+        # (us-east-1 commercially, cn-northwest-1 in China). GovCloud does not offer it,
+        # and the SDK would resolve a GovCloud CloudFront client onto the COMMERCIAL
+        # host, so there the section is a stated gap and no client is built.
+        try:
+            cf = self._client("cloudfront", region=self._home("cloudfront"))
+        except aws_partition.ServiceNotOffered as e:
+            # every check the distribution listing decides (R-80's declaration), so the
+            # list cannot drift from the checks the section actually runs
+            self._not_offered(e, ("CFN-01",) + EMPTY_INVENTORY_COVERS["CFN-01"],
+                              "CLOUDFRONT", "cloudfront")
+            return
 
         INSECURE_PROTOS = {"SSLv3", "TLSv1", "TLSv1_2016", "TLSv1.1_2016"}
 
@@ -7861,8 +7930,9 @@ class AWSLiveScanner:
     # ══════════════════════════════════════════════════════════════════════════
     def _check_route53(self):
         self._section_header("ROUTE53")
-        # Route 53 public APIs are in us-east-1
-        r53 = self._client("route53", region="us-east-1")
+        # Route 53's control plane is global: us-east-1 commercially, us-gov-west-1 in
+        # GovCloud, cn-northwest-1 in China (aws_partition.GLOBAL_HOME).
+        r53 = self._client("route53", region=self._home("route53"))
 
         # R53-01 — Query logging on hosted zones
         self._log("R53-01: Route 53 hosted zones — query logging")
@@ -7933,7 +8003,7 @@ class AWSLiveScanner:
         # R53-03 — Domain transfer lock + auto-renewal
         self._log("R53-03: Route 53 — domain transfer lock and auto-renewal")
         try:
-            r53d    = self._client("route53domains", region="us-east-1")
+            r53d    = self._client("route53domains", region=self._home("route53domains"))
             domains = r53d.list_domains().get("Domains", [])
             if not domains:
                 self._add("WARN", "R53-03", "ROUTE53", "domains",
@@ -7958,6 +8028,8 @@ class AWSLiveScanner:
                 else:
                     self._add("WARN", "R53-03", "ROUTE53", dname,
                               f"Auto-renew=OFF | {dname}")
+        except aws_partition.ServiceNotOffered as e:
+            self._not_offered(e, ("R53-03",), "ROUTE53", "domains")
         except Exception as e:
             self._add("WARN", "R53-03", "ROUTE53", "domains",
                       f"NOT EVALUATED — Route 53 Domains — {e}")
@@ -8035,7 +8107,7 @@ class AWSLiveScanner:
         so WARN. Read-only: describe/list + a head_bucket existence probe only."""
         self._log("R53-06: dangling DNS records / subdomain takeover")
         try:
-            r53 = self._client("route53", region="us-east-1")
+            r53 = self._client("route53", region=self._home("route53"))
             zones = []
             for page in r53.get_paginator("list_hosted_zones").paginate():
                 zones.extend(page.get("HostedZones", []))
@@ -8083,12 +8155,17 @@ class AWSLiveScanner:
         # matches CNAME form '<bucket>.s3-website-<region>...' AND the ALIAS bare
         # regional endpoint 's3-website.<region>...' / 's3-website-<region>...'
         if re.search(r"(^|\.)s3-website[.-]", target):
+            m = re.search(r"s3-website[.-]" + _DNS_REGION + r"\.", target)
+            if m and self._foreign_target(fqdn, target, scan_partition(m.group(1)), zname):
+                return True
             return self._dangling_s3(fqdn, target, rtype, zname)
-        if target.endswith(".elasticbeanstalk.com"):
+        # China's service domains end in .cn; matching only the commercial suffix let a
+        # China record fall through to "not dangling" and count toward the PASS
+        if target.endswith((".elasticbeanstalk.com", ".elasticbeanstalk.com.cn")):
             return self._dangling_beanstalk(fqdn, target, rtype, zname)
-        if target.endswith(".cloudfront.net"):
+        if target.endswith((".cloudfront.net", ".cloudfront.cn")):
             return self._dangling_cloudfront(fqdn, target, rtype, zname)
-        if target.endswith(".elb.amazonaws.com"):
+        if target.endswith((".elb.amazonaws.com", ".elb.amazonaws.com.cn")):
             return self._dangling_elb(fqdn, target, rtype, zname)
         if ".execute-api." in target:
             self._add("WARN", "R53-06", "ROUTE53", fqdn,
@@ -8096,6 +8173,23 @@ class AWSLiveScanner:
                       f"still exists | zone {zname}")
             return True
         return False
+
+    def _foreign_target(self, fqdn, target, partition, zname) -> bool:
+        """R53-06 for a record whose target lives in ANOTHER AWS partition (P0.9c): a
+        GovCloud zone aliasing a commercial bucket, load balancer or Beanstalk name.
+
+        This account's credentials do not work there, so the target is neither read nor
+        asked about: a client built for its region would send this account's reads to a
+        foreign endpoint, and a probe from here answers for the wrong partition — a
+        GovCloud head_bucket on a commercial bucket's name says 404, which used to be a
+        CONFIRMED takeover. A WARN, never a verdict either way."""
+        if partition == self.partition:
+            return False
+        self._add("WARN", "R53-06", "ROUTE53", fqdn,
+                  f"NOT EVALUATED — target {target} is in AWS partition {partition}, "
+                  f"outside this scan's partition {self.partition}: this account's "
+                  f"credentials cannot read it there; manually verify | zone {zname}")
+        return True
 
     def _emit_dangling(self, fqdn, target, rtype, zname, service, confirmed) -> None:
         g = self._ensure_graph()
@@ -8148,13 +8242,15 @@ class AWSLiveScanner:
             return True
 
     def _dangling_beanstalk(self, fqdn, target, rtype, zname) -> bool:
-        m = re.search(r"\.([a-z]{2}-[a-z]+-\d+)\.elasticbeanstalk\.com$", target)
+        m = re.search(r"\." + _DNS_REGION + r"\.elasticbeanstalk\.com(?:\.cn)?$", target)
         if not m:
             self._add("WARN", "R53-06", "ROUTE53", fqdn,
                       f"legacy non-regionalized Elastic Beanstalk name {target} — manually "
                       f"verify | zone {zname}")
             return True
         region = m.group(1)
+        if self._foreign_target(fqdn, target, scan_partition(region), zname):
+            return True
         try:
             eb = self._client("elasticbeanstalk", region=region)
             live, tok = set(), None
@@ -8182,14 +8278,25 @@ class AWSLiveScanner:
         return True
 
     def _dangling_cloudfront(self, fqdn, target, rtype, zname) -> bool:
+        # *.cloudfront.cn is China's CloudFront; *.cloudfront.net the commercial one
+        target_partition = (aws_partition.CHINA if target.endswith(".cloudfront.cn")
+                            else aws_partition.COMMERCIAL)
         try:
-            cf = self._client("cloudfront", region="us-east-1")
+            region = self._home("cloudfront")
+            if self._foreign_target(fqdn, target, target_partition, zname):
+                return True
+            cf = self._client("cloudfront", region=region)
             dom_aliases = {}
             for page in cf.get_paginator("list_distributions").paginate():
                 for d in (page.get("DistributionList", {}) or {}).get("Items", []):
                     dom_aliases[(d.get("DomainName") or "").lower()] = {
                         a.lower() for a in (d.get("Aliases", {}) or {}).get("Items", [])}
         except Exception as e:
+            if isinstance(e, aws_partition.ServiceNotOffered):
+                # GovCloud: the distribution lives in a commercial account, so whether
+                # this record still points at one is unknowable here — a WARN, not a pass.
+                self._coverage.note_not_offered("R53-06", e.service, e.partition,
+                                                scope="CloudFront alias targets")
             self._add("WARN", "R53-06", "ROUTE53", fqdn,
                       f"NOT EVALUATED — could not verify CloudFront target {target}: {e} | zone {zname}")
             return True
@@ -8209,13 +8316,15 @@ class AWSLiveScanner:
 
     def _dangling_elb(self, fqdn, target, rtype, zname) -> bool:
         norm = target[len("dualstack."):] if target.startswith("dualstack.") else target
-        m = re.search(r"\.([a-z]{2}-[a-z]+-\d+)\.elb\.amazonaws\.com$", norm)
+        m = re.search(r"\." + _DNS_REGION + r"\.elb\.amazonaws\.com(?:\.cn)?$", norm)
         if not m:
             self._add("WARN", "R53-06", "ROUTE53", fqdn,
                       f"could not parse region from ELB target {target} — manually verify "
                       f"| zone {zname}")
             return True
         region = m.group(1)
+        if self._foreign_target(fqdn, target, scan_partition(region), zname):
+            return True
         names = set()
         try:
             for page in self._client("elbv2", region=region).get_paginator(
@@ -10314,12 +10423,26 @@ class AWSLiveScanner:
         waf = self._client("wafv2")
 
         for scope in ("REGIONAL", "CLOUDFRONT"):
-            region = "us-east-1" if scope == "CLOUDFRONT" else None
-            client = self._client("wafv2", region=region) if region else waf
+            client, doubt = waf, None
+            if scope == "CLOUDFRONT":
+                # CLOUDFRONT-scope web ACLs are read where CloudFront's control plane
+                # lives in this partition (us-east-1 commercially). GovCloud has no
+                # CloudFront, so it has no such scope: a stated gap, not a read sent to
+                # a commercial region.
+                try:
+                    region = self._home(aws_partition.WAF_CLOUDFRONT)
+                except aws_partition.ServiceNotOffered as e:
+                    self._not_offered(e, ("WAF-01",), "WAF", scope,
+                                      scope="Scope=CLOUDFRONT")
+                    continue
+                client = self._client("wafv2", region=region) if region else waf
+                doubt = aws_partition.uncertain(aws_partition.WAF_CLOUDFRONT,
+                                                self.partition)
             try:
                 acls = client.list_web_acls(Scope=scope).get("WebACLs", [])
             except Exception as e:
-                self._add("WARN", "WAF-01", "WAF", scope, f"NOT EVALUATED — {e}")
+                self._add("WARN", "WAF-01", "WAF", scope,
+                          f"NOT EVALUATED — {e}" + (f" ({doubt})" if doubt else ""))
                 continue
 
             if not acls:
@@ -12682,9 +12805,15 @@ class AWSLiveScanner:
         """ECRPUB-01 — a public registry is readable by design; WRITE is the finding."""
         self._section_header("ECRPUBLIC")
         try:
-            ep = self._client("ecr-public")
+            # Regional in the commercial partition (None: the scan's own region); not
+            # offered at all in GovCloud or China, where the host does not exist and this
+            # section used to say nothing — which reads as "no public repositories".
+            ep = self._client("ecr-public", region=self._home("ecr-public"))
             repos = self._tokens(ep.describe_repositories, "repositories",
                                  token_key="nextToken")
+        except aws_partition.ServiceNotOffered as e:
+            self._not_offered(e, ("ECRPUB-01",), "ECRPUBLIC", "ecr-public")
+            return
         except Exception as e:
             if self._is_access_denied(e):
                 self._coverage.note_denied("ECRPUB-01",
@@ -16609,7 +16738,7 @@ class AWSLiveScanner:
             return self._org_id
         self._org_id_fetched = True
         try:
-            org = self._client("organizations", region="us-east-1")
+            org = self._client("organizations", region=self._home("organizations"))
             meta = org.describe_organization().get("Organization") or {}
             self._org_id = meta.get("Id") or None
         except Exception:
@@ -18255,10 +18384,19 @@ class AWSLiveScanner:
         if self._l7_cf_done:                # global service; enumerate once per scan
             return False
         try:
-            cf = self._client("cloudfront")
+            cf = self._client("cloudfront", region=self._home("cloudfront"))
             dists: List[Dict] = []
             for page in cf.get_paginator("list_distributions").paginate():
                 dists.extend((page.get("DistributionList") or {}).get("Items", []))
+        except aws_partition.ServiceNotOffered as e:
+            # GovCloud: a commercial-account distribution can still front a GovCloud
+            # origin, so this axis is unknowable from here. Every region is told so (no
+            # aggregate PASS anywhere — `_build_l7_exposure` resets the flag per region);
+            # `_not_offered` writes the INFO and the ledger note once.
+            self._l7_read_error = True
+            self._not_offered(e, ("EXPOSURE-03",), "EXPOSURE", "cloudfront",
+                              scope="CloudFront distributions")
+            return False
         except Exception as e:
             self._l7_read_error = True                       # F2: denied -> no phantom PASS
             self._add("INFO", "EXPOSURE-03", "EXPOSURE", "cloudfront",
@@ -22640,9 +22778,13 @@ def assume_role_session(account_id: str, role: str, external_id: Optional[str] =
 
 def list_org_accounts(base_session=None, region: str = "us-east-1") -> List[str]:
     """Return the IDs of all ACTIVE accounts in the AWS Organization. Requires
-    ``organizations:ListAccounts`` from the management or a delegated-admin account."""
+    ``organizations:ListAccounts`` from the management or a delegated-admin account.
+
+    Asked of Organizations' home region in ``region``'s partition (P0.9c): us-east-1
+    commercially, us-gov-west-1 in GovCloud, where the org-root operations answer only."""
     base = base_session or boto3
-    org = base.client("organizations", region_name=region)
+    home = aws_partition.client_region("organizations", scan_partition(region)) or region
+    org = base.client("organizations", region_name=home)
     ids: List[str] = []
     for page in org.get_paginator("list_accounts").paginate():
         for a in page.get("Accounts", []):
