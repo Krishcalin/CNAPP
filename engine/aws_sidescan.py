@@ -43,6 +43,8 @@ from dataclasses import dataclass, field
 from typing import (AbstractSet, Callable, Dict, Iterator, List, Mapping,
                     Optional, Protocol, Tuple)
 
+from engine import aws_sidescan_bdb
+
 EPSS_HIGH = 0.5   # mirror aws_deepplane.EPSS_HIGH (FIRST.org probability 0..1)
 
 
@@ -360,8 +362,9 @@ class SideScanResult:
 
 
 class Unsupported(Exception):
-    """A package-DB container we can parse the location of but not the format
-    (e.g. RPM Berkeley-DB / NDB). Surfaced as an INFO note, never a crash."""
+    """A package-DB container we can parse the location of but not the format (SUSE's
+    rpm NDB, an encrypted or checksummed Berkeley DB). Surfaced as an INFO note, never a
+    crash."""
 
 
 # ── OS release + ecosystem resolution ────────────────────────────────────────
@@ -563,6 +566,11 @@ def parse_rpm_header_blob(blob: bytes) -> Optional[RpmHeader]:
         name = _RPMTAG.get(tag)
         if name is None:
             continue
+        # A header arrives from a customer's disk, so an offset is data, not a promise: a
+        # negative one would slice from the END of the store (Python's semantics, not
+        # rpm's) and read a value from somewhere else entirely.
+        if offset < 0 or offset >= len(store):
+            continue
         if typ == 4:    # INT32
             if offset + 4 <= len(store):
                 vals[name] = struct.unpack(">I", store[offset:offset + 4])[0]
@@ -580,8 +588,8 @@ def parse_rpm_header_blob(blob: bytes) -> Optional[RpmHeader]:
 
 def parse_rpmdb_sqlite(db_bytes: bytes, os: OSRelease) -> List[Package]:
     """Parse a modern (RPM 4.16+) sqlite rpmdb: SELECT the Packages blobs and
-    decode each header. Raises :class:`Unsupported` for a Berkeley-DB / NDB
-    container (older RHEL/SLE) so the caller emits an INFO note (documented FN)."""
+    decode each header. Raises :class:`Unsupported` for a file that is not sqlite (a
+    Berkeley DB rpmdb is read by :func:`parse_rpmdb_bdb` from its own path)."""
     if db_bytes[:16] != b"SQLite format 3\x00":
         raise Unsupported("rpmdb is not sqlite (Berkeley-DB/NDB container)")
     import os as _os
@@ -606,13 +614,17 @@ def parse_rpmdb_sqlite(db_bytes: bytes, os: OSRelease) -> List[Package]:
         h = parse_rpm_header_blob(blob if isinstance(blob, (bytes, bytearray)) else bytes(blob))
         if h is None or h.name in ("gpg-pubkey",):
             continue
-        epoch = f"{h.epoch}:" if h.epoch else ""
-        evr = f"{epoch}{h.version}-{h.release}"
-        source = _srcrpm_name(h.sourcerpm) or h.name
-        out.append(Package(name=h.name, version=evr, arch=h.arch, source=source,
-                           source_version=evr, ecosystem=os.ecosystem,
-                           purl=_purl("rpm", os.id, h.name, evr, h.arch), origin="rpm"))
+        out.append(_rpm_package(h, os))
     return out
+
+
+def _rpm_package(h: RpmHeader, os: OSRelease) -> Package:
+    epoch = f"{h.epoch}:" if h.epoch else ""
+    evr = f"{epoch}{h.version}-{h.release}"
+    source = _srcrpm_name(h.sourcerpm) or h.name
+    return Package(name=h.name, version=evr, arch=h.arch, source=source,
+                   source_version=evr, ecosystem=os.ecosystem,
+                   purl=_purl("rpm", os.id, h.name, evr, h.arch), origin="rpm")
 
 
 def detect_fs(read_fn: Callable[[int, int], bytes]) -> str:
@@ -634,21 +646,53 @@ def detect_fs(read_fn: Callable[[int, int], bytes]) -> str:
     return "unknown"
 
 
-# ── rpm Berkeley-DB (RHEL7/CentOS7) — DEFERRED ───────────────────────────────
-def parse_rpmdb_bdb(db: bytes):
-    """Decode a legacy Berkeley-DB rpmdb (RHEL7/CentOS7). DEFERRED: a correct
-    BDB-hash-page + overflow-chain walker plus a deterministic offline fixture is
-    a sizable undertaking; until it lands, collect_inventory surfaces an INFO note
-    (never a crash, never a false-clean). Raises Unsupported."""
-    raise Unsupported("rpmdb Berkeley-DB decode is deferred (use a modern sqlite rpmdb)")
+# ── rpm Berkeley DB (Amazon Linux 2, RHEL/CentOS/Oracle Linux 7 and 8) ────────
+def parse_rpmdb_bdb(db: bytes, os: OSRelease,
+                    notes: Optional[List[str]] = None) -> List[Package]:
+    """Decode a legacy Berkeley DB rpmdb: ``/var/lib/rpm/Packages`` as rpm 4.0-4.15 writes
+    it (Amazon Linux 2, RHEL/CentOS/Oracle Linux 7 and 8). The hash file is walked by
+    :mod:`aws_sidescan_bdb` (metadata page, bucket chains, overflow chains, either byte
+    order); each value is an rpm header blob, decoded exactly as the sqlite rpmdb's are.
+
+    Raises :class:`Unsupported` when the file cannot be opened at all (not a hash database,
+    encrypted, checksummed, a version this reader is not checked against): the caller says
+    the OS inventory was skipped. Anything smaller -- a bucket, an overflow chain or a
+    header that fails a check, or a page of records no bucket chain reaches -- is appended to
+    ``notes`` as PARTIAL, and the packages that WERE read are returned: never a smaller
+    clean inventory."""
+    try:
+        res = aws_sidescan_bdb.read_hash_db(db)
+    except aws_sidescan_bdb.BdbError as e:
+        raise Unsupported(f"rpmdb Berkeley DB not readable: {e}")
+    out: List[Package] = []
+    undecodable = 0
+    for key, blob in res.records:
+        # rpm's record 0 holds the next package instance number, not a header
+        if len(key) == 4 and not key.strip(b"\x00") and len(blob) == 4:
+            continue
+        h = parse_rpm_header_blob(blob)
+        if h is None:
+            undecodable += 1
+            continue
+        if h.name == "gpg-pubkey":
+            continue
+        out.append(_rpm_package(h, os))
+    if notes is not None:
+        partial = list(res.notes)
+        if undecodable:
+            partial.append(f"{undecodable} record(s) are not rpm headers")
+        for n in partial:
+            notes.append(f"rpmdb (Berkeley DB, /var/lib/rpm/Packages): {n} -- the OS package "
+                         "inventory of this host is PARTIAL")
+    return out
 
 
 def parse_windows_software_hive(hive_bytes: bytes) -> List[str]:
     """Windows registry SOFTWARE-hive OS/software inventory — FAIL-OPEN STUB (Phase 8).
 
-    The regf (registry-hive) value-walker is DEFERRED, exactly like ``parse_rpmdb_bdb`` and
-    the live ``DissectExtractor``: it is ~200-280 pure LOC but has no offline-validatable
-    real-data path yet (the NTFS/EBS byte-source is itself deferred), and synthetic-only
+    The regf (registry-hive) value-walker is DEFERRED: it is ~200-280 pure LOC but has no
+    offline-validatable real-data path yet (no NTFS reader sits on the EBS block plane, so
+    there is no captured hive to hold it to), and synthetic-only
     validation risks a fixture that merely confirms a mis-read. Until a golden captured hive
     is committed and the walker validated against it, this stub only checks the ``regf``
     base-block magic and returns honest NOTES — NEVER a guessed inventory (which could
@@ -665,9 +709,12 @@ def parse_windows_software_hive(hive_bytes: bytes) -> List[str]:
             "inventory deferred; OS-vuln coverage via the agentless WINVULN (SSM) section"]
 
 
-def collect_inventory(ext: FilesystemExtractor, os: OSRelease) -> List[Package]:
+def collect_inventory(ext: FilesystemExtractor, os: OSRelease,
+                      notes: Optional[List[str]] = None) -> List[Package]:
     """Dispatch to the right parser by pkgmgr. rpm tries the sqlite rpmdb, then a
-    textual manifest. Raises Unsupported only for an undecodable rpmdb container."""
+    textual manifest, then the Berkeley DB rpmdb. Raises Unsupported only for an rpmdb
+    container that cannot be opened at all; a partly readable Berkeley DB rpmdb returns
+    what it holds and says what it does not in ``notes``."""
     if os.pkgmgr == "dpkg":
         data = ext.read_file("/var/lib/dpkg/status")
         return parse_dpkg_status(data, os) if data else []
@@ -685,7 +732,7 @@ def collect_inventory(ext: FilesystemExtractor, os: OSRelease) -> List[Package]:
                 return parse_rpm_manifest(man, os)
         db = ext.read_file("/var/lib/rpm/Packages")
         if db:
-            raise Unsupported("rpmdb Berkeley-DB (Packages) not decodable")
+            return parse_rpmdb_bdb(db, os, notes)   # may raise Unsupported
         return []
     return []
 
@@ -2144,7 +2191,7 @@ def sidescan_filesystem(ext: FilesystemExtractor, feed: Optional[OSVFeed],
     elif not osr.ecosystem:
         notes.append(f"no OSV ecosystem for '{osr.id}:{osr.version_id}' — OS packages unmatched")
         try:
-            packages = collect_inventory(ext, osr)
+            packages = collect_inventory(ext, osr, notes)
         except Unsupported as e:
             notes.append(f"package DB not decodable ({e}) — OS inventory skipped for this host")
     elif osr.id == "amzn":
@@ -2154,12 +2201,12 @@ def sidescan_filesystem(ext: FilesystemExtractor, feed: Optional[OSVFeed],
         notes.append(f"no OS-vulnerability feed for Amazon Linux {osr.version_id} "
                      f"(ALAS is not in OSV) — OS packages inventoried but not CVE-matched")
         try:
-            packages = collect_inventory(ext, osr)
+            packages = collect_inventory(ext, osr, notes)
         except Unsupported as e:
             notes.append(f"package DB not decodable ({e}) — OS inventory skipped for this host")
     else:
         try:
-            packages = collect_inventory(ext, osr)
+            packages = collect_inventory(ext, osr, notes)
         except Unsupported as e:
             notes.append(f"package DB not decodable ({e}) — OS inventory skipped for this host")
 

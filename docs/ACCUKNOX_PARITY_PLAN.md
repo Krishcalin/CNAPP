@@ -157,7 +157,7 @@ The "Plan" column points at the slices in §6.
 
 | AccuKnox | OverWatch | Plan |
 |---|---|---|
-| Agentless VM vulnerability and malware scan | ◐ EBS side-scan core, OSV matching, malware scan, Windows via SSM; **real ext4/xfs extraction deferred** (`DissectExtractor` raises on purpose) | P2.1 |
+| Agentless VM vulnerability and malware scan | ✅ EBS side-scan, live from the SIDESCAN section (existing snapshot by default, create-and-delete opt-in), userspace ext4/xfs/LVM, Berkeley DB rpmdb (AL2, RHEL 7/8), OSV matching, malware scan, Windows via SSM · not yet validated against a real account | P2.1, P2.1b |
 | VM CIS/STIG benchmarking (AccuKnox "RAT") | ◐ CIS AL2: 35 of 287 decided, 199 blocked on `DissectExtractor` | P2.2 |
 | Container image / registry scanning (9+ registries) | ✅ ECR native + own SBOM; GHCR, Docker Hub, Harbor, ACR, generic v2 · ✗ named GAR, Quay, JFrog, Nexus, DTR; no regex scan patterns | P0.7 |
 | Lambda / serverless | ✅ Lambda artifact side-scan; Cloud Run/Functions checks | — |
@@ -702,7 +702,7 @@ what it refuses to do, under "Unreleased — AccuKnox parity" in `CHANGELOG.md`.
 |---|---|---|---|
 | P0 | P0.1, P0.2, P0.3 (OIDC), P0.4, P0.5, P0.6, P0.7, P0.8, P0.9 (with the engine and global services partition-aware), P0.10, P0.11 | — | — |
 | P1 | P1.1, P1.3, P1.4, P1.7 | P1.2, P1.8, P1.10 | P1.5, P1.6 (after P1.2), P1.9 |
-| P2 | P2.1 | P2.1 live wiring + Amazon Linux 2 rpmdb, P2.2, P2.4 | P2.3, P2.5 |
+| P2 | P2.1 (with the live snapshot opener and the Amazon Linux 2 rpmdb) | P2.2, P2.4 | P2.3, P2.5 |
 | P5 | P5.1 | P5.3, P5.7 (with P2.4) | — |
 | P6 | P6.1, P6.2 | — | — |
 | P7 | — | P7.1, P7.4 | — |
