@@ -203,15 +203,21 @@ def _record_connection(svc, account_id: str, acct: dict, out: _Outcome, now: int
     role_arn = (acct or {}).get("role_arn") or _fallback_role_arn(
         account_id, acct or {}, cnapp_onboarding.ROLE_NAME)
     detail = out.reason or "the scan worker assumed the role and confirmed the account"
+    # The region the connection lives in, as validation records it (P0.9c): a GovCloud
+    # account's row used to say us-east-1, a region its role cannot be reached from.
+    try:
+        region = _account_region(acct or {}, "us-east-1")
+    except aws_partition.UnsupportedPartition:
+        region = "us-east-1"
     result = cnapp_validate.ValidationResult(
-        expected_account_id=account_id, role_arn=role_arn, region="us-east-1",
+        expected_account_id=account_id, role_arn=role_arn, region=region,
         org_mode=False, observed_account_id=out.observed or None, health=health,
         ok=out.kind == "ok", summary=detail,
         checks=[cnapp_validate.CheckResult(
             "assume_role", "ok" if out.kind == "ok" else "fail", detail,
             error_code=out.code or None)])
     try:
-        record(account_id, role_arn, result, now)
+        record(account_id, role_arn, result, now, region=region)
     except (KeyboardInterrupt, SystemExit):
         raise
     except Exception:                                 # noqa: BLE001

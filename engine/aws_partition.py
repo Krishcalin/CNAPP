@@ -38,6 +38,8 @@ __all__ = [
     "AwsPartition", "PARTITIONS", "COMMERCIAL", "GOVCLOUD", "CHINA",
     "UnsupportedPartition", "partition_for_region", "partition_of_arn", "get",
     "role_arn", "sts_host", "sts_endpoint", "home_region", "sovereign",
+    "WAF_CLOUDFRONT", "GLOBAL_HOME", "NOT_OFFERED", "UNCERTAIN", "ServiceNotOffered",
+    "client_region", "offered", "uncertain",
 ]
 
 COMMERCIAL, GOVCLOUD, CHINA = "aws", "aws-us-gov", "aws-cn"
@@ -152,3 +154,117 @@ def home_region(partition: str, regions: Optional[Iterable[str]] = None) -> str:
 def sovereign(partition: str) -> str:
     """The neutral sovereign boundary (``cnapp_endpoints.PARTITIONS``) of an AWS partition."""
     return get(partition).sovereign
+
+
+# ── P0.9c: global services, per partition ─────────────────────────────────────────────
+# A GLOBAL AWS service has one control plane per partition, and the scanner used to pin
+# every such client to us-east-1. us-east-1 is in the commercial partition: from GovCloud
+# or China those reads went to a commercial endpoint with sovereign credentials and were
+# refused, and the refusal surfaced as "not a member of an AWS Organization", "the
+# support role is ABSENT" or a silent empty Route 53. The tables below say where each
+# global control plane answers in each partition, and which services a partition does not
+# offer at all, so the scan builds its client in the right place or says it cannot.
+#
+# WHERE THE NUMBERS COME FROM. The pinned botocore (requirements*.txt) ships the data:
+# ``botocore/data/endpoints.json``, ``partitions[<p>].services[<endpointPrefix>]``. A
+# global service names a ``partitionEndpoint`` whose ``credentialScope.region`` is the
+# region it signs in; that region is the value here. A service absent from a partition's
+# block there is not offered by it. tests/test_govcloud_scan.py re-derives every row from
+# the installed botocore, so a botocore upgrade that moves one fails the build instead of
+# moving the scan. Each row was also checked against AWS documentation; where the two
+# disagree the row is in ``UNCERTAIN`` and the scan ATTEMPTS the call inside the partition
+# (failing closed: a refusal is a stated gap, never a skipped check reported clean).
+
+#: Not a service: WAFv2 with ``Scope=CLOUDFRONT``. Its web ACLs are read from the region
+#: CloudFront's control plane lives in, and a partition without CloudFront has none.
+WAF_CLOUDFRONT = "wafv2:CLOUDFRONT"
+
+#: service -> partition -> the region its client is built in. None: not offered (the
+#: reason is in NOT_OFFERED). A partition missing from a row (the air-gapped ones this hub
+#: does not serve) is answered with the scan's own region, where the SDK resolves that
+#: partition's own global endpoint — never a commercial one.
+GLOBAL_HOME: Dict[str, Dict[str, Optional[str]]] = {
+    #                 commercial               GovCloud                 China
+    "account":       {COMMERCIAL: "us-east-1", GOVCLOUD: None,
+                      CHINA: "cn-northwest-1"},
+    "cloudfront":    {COMMERCIAL: "us-east-1", GOVCLOUD: None,
+                      CHINA: "cn-northwest-1"},
+    "iam":           {COMMERCIAL: "us-east-1", GOVCLOUD: "us-gov-west-1",
+                      CHINA: "cn-north-1"},
+    "organizations": {COMMERCIAL: "us-east-1", GOVCLOUD: "us-gov-west-1",
+                      CHINA: "cn-northwest-1"},
+    "route53":       {COMMERCIAL: "us-east-1", GOVCLOUD: "us-gov-west-1",
+                      CHINA: "cn-northwest-1"},
+    "route53domains": {COMMERCIAL: "us-east-1", GOVCLOUD: None, CHINA: None},
+    WAF_CLOUDFRONT:  {COMMERCIAL: "us-east-1", GOVCLOUD: None,
+                      CHINA: "cn-northwest-1"},
+}
+
+#: (service, partition) -> why the partition does not offer it. Every None in GLOBAL_HOME
+#: has a row here, and so does a REGIONAL service a partition lacks entirely (ECR Public),
+#: whose client the scan would otherwise build in its own region against a host that
+#: does not exist and whose section would then say nothing at all.
+NOT_OFFERED: Dict[Tuple[str, str], str] = {
+    ("account", GOVCLOUD):
+        "botocore lists no Account Management endpoint in aws-us-gov, and the AWS GovCloud "
+        "(US) User Guide documents the service nowhere",
+    ("cloudfront", GOVCLOUD):
+        "CloudFront is not available in AWS GovCloud (US); a distribution in front of a "
+        "GovCloud origin is created in a standard (commercial) account, which this scan "
+        "cannot read",
+    ("route53domains", GOVCLOUD):
+        "Route 53 domain registration is offered only in us-east-1 of the commercial "
+        "partition; a domain this account serves is registered outside this partition",
+    ("route53domains", CHINA):
+        "Route 53 in the China Regions cannot register domains; a domain this account "
+        "serves is registered elsewhere",
+    (WAF_CLOUDFRONT, GOVCLOUD):
+        "WAFv2's CLOUDFRONT scope needs CloudFront, which AWS GovCloud (US) does not "
+        "offer; AWS WAF there protects regional resources",
+    ("ecr-public", GOVCLOUD):
+        "Amazon ECR Public is offered only in the commercial partition (us-east-1, us-west-2)",
+    ("ecr-public", CHINA):
+        "Amazon ECR Public is offered only in the commercial partition (us-east-1, us-west-2)",
+}
+
+#: (service, partition) -> where the data and the documentation disagree. The scan
+#: attempts these inside the partition and reports a refusal as a gap.
+UNCERTAIN: Dict[Tuple[str, str], str] = {
+    (WAF_CLOUDFRONT, CHINA):
+        "AWS documentation disagrees on whether CLOUDFRONT-scope web ACLs exist in the "
+        "China Regions (its China user guide says AWS WAF is supported at a regional level "
+        "only; its China WAFv2 and CloudFront guides describe CloudFront web ACLs), and "
+        "botocore carries no scope data; the read is attempted in cn-northwest-1",
+}
+
+
+class ServiceNotOffered(LookupError):
+    """A service the scan's partition does not offer. Its checks are a stated gap — an
+    INFO and a coverage-ledger note — never a PASS and never an error."""
+
+    def __init__(self, service: str, partition: str, why: str):
+        self.service, self.partition, self.why = service, partition, why
+        super().__init__(f"{service} is not offered in partition {partition}: {why}")
+
+
+def offered(service: str, partition: str) -> bool:
+    """False only where ``partition`` is known not to offer ``service``. An unknown
+    partition or service is offered: the scan attempts it and reports a refusal."""
+    return (service, partition) not in NOT_OFFERED
+
+
+def uncertain(service: str, partition: str) -> Optional[str]:
+    """Why the data and the documentation disagree about ``service`` here, or None."""
+    return UNCERTAIN.get((service, partition))
+
+
+def client_region(service: str, partition: str) -> Optional[str]:
+    """The region to build ``service``'s client in, for a scan in ``partition``.
+
+    A global service's partition home (``GLOBAL_HOME``); None for a regional service, or
+    for a partition the table does not hold, meaning "the scan's own region" — which is
+    in the scan's partition by construction. Raises ``ServiceNotOffered`` where the
+    partition does not offer the service, BEFORE any client is built."""
+    if not offered(service, partition):
+        raise ServiceNotOffered(service, partition, NOT_OFFERED[(service, partition)])
+    return GLOBAL_HOME.get(service, {}).get(partition)
