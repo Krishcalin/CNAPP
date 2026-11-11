@@ -39,6 +39,7 @@ from typing import Dict, List, Optional, Tuple
 from urllib.parse import unquote
 
 from engine import aws_reachability
+from engine import cnapp_iac_rulemap
 
 from engine.aws_sidescan import (
     Package, EnrichedMatch, _ECO, _pep503, _lang_pkg, _OSV_ECO, prefer_cve, _band,
@@ -91,6 +92,11 @@ class SastFinding:
     # (SARIF codeFlows) to the sink; None = unknown (no flow emitted). Never False here —
     # a proven-not-reachable verdict only comes from the SCA call-graph lane.
     code_reachable: Optional[bool] = None
+    # IaC results (P1.3): the OverWatch control a result decides, whichever engine found
+    # it. Set, it keys the weakness id on the control instead of the tool, so the same
+    # misconfiguration at the same line from Checkov, KICS and OverWatch is ONE row (its
+    # ``sources`` name every engine), not three.
+    iac_control: str = ""
 
 
 @dataclass(frozen=True)
@@ -499,7 +505,13 @@ def _sarif_adapter(tool: str, res: dict, rule: dict, doc_id: str,
 _SAST_TOOLS = ("codeql", "semgrep", "bandit", "gosec", "brakeman", "sonar",
                # engine/cnapp_pipeline_audit (P1.7): CI/CD configuration weaknesses, keyed by
                # rule id and file:line like any other static-analysis result.
-               "overwatch-pipeline-audit")
+               "overwatch-pipeline-audit",
+               # IaC misconfiguration engines (P1.3): OverWatch's own IaC scanner and the two
+               # the customer-side runner may run. Their results are file:line weaknesses with
+               # no CVE, which the findings lane used to drop as "non-advisory".
+               "overwatch iac", "checkov", "kics")
+#: The engines whose rule ids engine/cnapp_iac_rulemap translates to OverWatch check ids.
+_IAC_ENGINES = ("checkov", "kics")
 _CWE_RE = re.compile(r"CWE[-_ ]?(\d{1,5})", re.IGNORECASE)
 
 
@@ -557,6 +569,27 @@ def _sast_adapter(tool: str, res: dict, rule: dict, doc_id: str) -> Optional[Sas
         code_reachable=aws_reachability.is_dataflow_reachable(res))
 
 
+def _iac_rows(tool: str, sf: SastFinding) -> List[SastFinding]:
+    """An IaC engine's result under the OverWatch control it decides.
+
+    A Checkov or KICS rule that ``cnapp_iac_rulemap`` maps is filed under the OverWatch
+    id (one row per control it decides; the engine's id stays in the rule name). An
+    unmapped rule keeps the engine's id: it is never guessed onto a control. OverWatch's
+    own IaC scanner already reports control ids."""
+    t = (tool or "").lower()
+    engine = next((e for e in _IAC_ENGINES if e in t), None)
+    if engine is not None:
+        controls = cnapp_iac_rulemap.overwatch_ids(engine, sf.rule_id)
+        if not controls:
+            return [sf]
+        return [replace(sf, rule_id=c, iac_control=c,
+                        rule_name=f"{sf.rule_name} ({engine} {sf.rule_id})"[:200])
+                for c in controls]
+    if t.startswith("overwatch iac"):
+        return [replace(sf, iac_control=sf.rule_id)]
+    return [sf]
+
+
 def parse_sarif(doc: dict, doc_id: str = "") -> ParsedDoc:
     findings: List[IngestedFinding] = []
     sast: List[SastFinding] = []
@@ -591,7 +624,7 @@ def parse_sarif(doc: dict, doc_id: str = "") -> ParsedDoc:
                 if is_sast:
                     sf = _sast_adapter(tool, res, rule, doc_id)
                     if sf:
-                        sast.append(sf)
+                        sast.extend(_iac_rows(tool, sf))
                 else:
                     findings.extend(_sarif_adapter(tool, res, rule, doc_id, notes))
             except Exception as e:                        # never let one bad row kill the doc
@@ -1098,7 +1131,14 @@ _SAST_BAND_SCORE = {"CRITICAL": 90, "HIGH": 70, "MEDIUM": 40, "LOW": 15}
 def sast_weakness_id(f: "SastFinding") -> str:
     """Stable, idempotent id for a code-weakness annotation node. Keyed by tool + rule
     + location + line so re-ingesting the same scan converges rather than duplicates,
-    and two findings of the same rule at different lines stay distinct."""
+    and two findings of the same rule at different lines stay distinct.
+
+    An IaC result that names an OverWatch control (``iac_control``) is keyed on the control
+    rather than the tool, so two engines reporting one control at one line converge."""
+    control = getattr(f, "iac_control", "")
+    if control:
+        raw = "|".join(("iac", control, f.location, str(f.start_line or "")))
+        return f"sast:iac:{control}:{_short_hash(raw)}"
     raw = "|".join((f.source_tool, f.rule_id, f.location, str(f.start_line or "")))
     return f"sast:{f.source_tool}:{f.rule_id}:{_short_hash(raw)}"
 

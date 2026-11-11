@@ -158,7 +158,7 @@ export function scopeCaption(scope: string): string {
  * the scope at all.
  */
 export const SCOPE_AWARE_ROUTES: ReadonlySet<string> = new Set([
-  '/', '/findings', '/attack-paths', '/inventory',
+  '/', '/findings', '/attack-paths', '/inventory', '/code-fixes',
   '/accounts', '/connections', '/onboarding/azure', '/settings', '/roles', '/security',
 ])
 

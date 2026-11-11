@@ -124,6 +124,14 @@ def _balanced(text: str, brace_pos: int):
     string/comment/heredoc AWARE: a '{' or '}' inside a quoted string, a #/// or
     /* */ comment, or a <<TAG heredoc does NOT change depth. Without this a lone
     brace in a string value over-captures into the next resource block."""
+    end = _match_brace(text, brace_pos)
+    return text[brace_pos + 1:] if end < 0 else text[brace_pos + 1:end]
+
+
+def _match_brace(text: str, brace_pos: int) -> int:
+    """The index of the '}' matching the '{' at ``brace_pos``, or -1 when it is never
+    closed. The one brace walker: ``_balanced`` and the HCL body parser below both use
+    it, so a string, comment or heredoc is skipped the same way everywhere."""
     depth = 0
     i = brace_pos
     n = len(text)
@@ -164,9 +172,9 @@ def _balanced(text: str, brace_pos: int):
         elif c == "}":
             depth -= 1
             if depth == 0:
-                return text[brace_pos + 1:i]
+                return i
         i += 1
-    return text[brace_pos + 1:]
+    return -1
 
 
 def _tf_attr(body: str, names) -> Optional[str]:
@@ -206,6 +214,380 @@ def _scan_tf_blocks(text: str, file: str) -> List[IacResource]:
         out.append(IacResource("terraform", file, line, rtype, name,
                                _tf_attr(body, [attr]), _tf_tags(body), {}))
     return out
+
+
+# ── HCL: whole-file block walk + body parser (AccuKnox parity P1.3) ───────────
+# The AWS matcher above only ever needed a resource's name and tags, so a regex per
+# attribute served. The multi-cloud IaC checks (engine/cnapp_iac*) judge what a block
+# SAYS -- a nested ``network_rules { default_action = "Allow" }``, a repeated
+# ``security_rule { }``, a list of CIDRs -- so they need the body as a structure. This is
+# that structure, built on the same brace walker (``_match_brace``), so a brace inside a
+# string, comment or heredoc is skipped the same way in both.
+#
+# THREE RULES, because a parser that guesses produces a scanner that guesses:
+#   * a value is parsed only when it is a LITERAL (string with no interpolation, number,
+#     bool, null, a list or object of literals). Anything else -- ``var.x``, a reference to
+#     another resource, a function call, a conditional, ``"${...}"`` -- is ``Unresolved``,
+#     carrying its text. A check that reads one decides nothing ("not established").
+#   * a ``dynamic "x"`` block makes ``x`` Unresolved: its instances exist only at plan time.
+#   * text that is neither an attribute nor a block, or a block that never closes, raises
+#     ``HclError``. The caller reports the FILE as a coverage gap, never as clean.
+class HclError(ValueError):
+    """The HCL could not be walked. The file is a coverage gap, not a clean file."""
+
+
+class Unresolved(str):
+    """An expression this parser does not evaluate, as written (``var.x``,
+    ``azurerm_storage_account.sa.id``, ``"${var.prefix}-data"``, ``lookup(...)``)."""
+
+
+class Blocks(list):
+    """Every nested block of one name in a body, in order (blocks may repeat)."""
+
+
+@dataclass(frozen=True)
+class TfBlock:
+    kind: str                       # resource | data | variable | locals | module | ...
+    labels: tuple                   # ("azurerm_storage_account", "sa") for a resource
+    body: Dict
+    file: str
+    line: int
+
+
+_IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_\-]*")
+_NUMBER = re.compile(r"^-?\d+(\.\d+)?([eE][+-]?\d+)?$")
+_HEREDOC = re.compile(r"<<(-?)([A-Za-z_][A-Za-z0-9_]*)")
+
+
+def _line_at(text: str, offset: int) -> int:
+    return text.count("\n", 0, max(0, offset)) + 1
+
+
+def _interpolates(raw: str) -> bool:
+    """A quoted string's content holds a template sequence (``${`` or ``%{``) that is not
+    the escaped literal form (``$${`` / ``%%{``)."""
+    return bool(re.search(r"(?<![$%])[$%]\{", raw.replace("$${", "").replace("%%{", "")))
+
+
+def _unescape(body: str) -> str:
+    return (body.replace('\\"', '"').replace("\\n", "\n").replace("\\t", "\t")
+            .replace("\\\\", "\\").replace("$${", "${").replace("%%{", "%{"))
+
+
+class _Hcl:
+    def __init__(self, text: str):
+        self.s = text
+        self.n = len(text)
+
+    def _err(self, msg: str, i: int) -> HclError:
+        return HclError(f"{msg} (line {_line_at(self.s, i)})")
+
+    def skip(self, i: int, end: int, newlines: bool = True) -> int:
+        s = self.s
+        while i < end:
+            c = s[i]
+            if c in " \t\r﻿" or (newlines and c in "\n,"):
+                i += 1
+            elif c == "#" or s.startswith("//", i):
+                nl = s.find("\n", i, end)
+                i = end if nl < 0 else nl
+            elif s.startswith("/*", i):
+                e = s.find("*/", i + 2, end)
+                if e < 0:
+                    raise self._err("a /* comment is never closed", i)
+                i = e + 2
+            else:
+                break
+        return i
+
+    def string_end(self, i: int, end: int) -> int:
+        """Index just past the quoted string starting at ``i``. A ``${ }`` / ``%{ }``
+        template may hold quotes of its own; those are walked, not taken as the close."""
+        s = self.s
+        j = i + 1
+        while j < end:
+            c = s[j]
+            if c == "\\":
+                j += 2
+                continue
+            if c == '"':
+                return j + 1
+            if s.startswith("$${", j) or s.startswith("%%{", j):
+                j += 3
+                continue
+            if s.startswith("${", j) or s.startswith("%{", j):
+                k, depth = j + 2, 1
+                while k < end and depth:
+                    if s[k] == '"':
+                        k = self.string_end(k, end)
+                        continue
+                    if s[k] == "{":
+                        depth += 1
+                    elif s[k] == "}":
+                        depth -= 1
+                    k += 1
+                if depth:
+                    raise self._err("a template sequence is never closed", j)
+                j = k
+                continue
+            if c == "\n":
+                raise self._err("a quoted string runs past the end of its line", i)
+            j += 1
+        raise self._err("a quoted string is never closed", i)
+
+    def heredoc_end(self, i: int, end: int) -> int:
+        m = _HEREDOC.match(self.s, i)
+        nl = self.s.find("\n", i, end)
+        if not m or nl < 0:
+            raise self._err("a heredoc has no body", i)
+        em = re.compile(r"\n[ \t]*" + re.escape(m.group(2)) + r"[ \t]*(?=\r?\n|$)").search(
+            self.s, nl, end)
+        if not em:
+            raise self._err(f"heredoc {m.group(2)} is never closed", i)
+        return em.end()
+
+    def expr_end(self, i: int, end: int, stop: str = "\n") -> int:
+        """The end of the expression starting at ``i``: the first ``stop`` character at
+        nesting depth 0, a trailing comment, or ``end``."""
+        s = self.s
+        depth = 0
+        while i < end:
+            c = s[i]
+            if c == '"':
+                i = self.string_end(i, end)
+                continue
+            if s.startswith("<<", i) and _HEREDOC.match(s, i):
+                i = self.heredoc_end(i, end)
+                continue
+            if c == "#" or s.startswith("//", i):
+                if depth == 0 and "\n" in stop:
+                    return i
+                nl = s.find("\n", i, end)
+                i = end if nl < 0 else nl
+                continue
+            if s.startswith("/*", i):
+                e = s.find("*/", i + 2, end)
+                if e < 0:
+                    raise self._err("a /* comment is never closed", i)
+                i = e + 2
+                continue
+            if c in "([{":
+                depth += 1
+            elif c in ")]}":
+                depth -= 1
+                if depth < 0:
+                    raise self._err(f"an unmatched {c!r}", i)
+            elif depth == 0 and c in stop:
+                return i
+            i += 1
+        if depth:
+            raise self._err("an expression is never closed", i)
+        return end
+
+    def entries(self, start: int, end: int):
+        """(kind, name, labels, payload, offset) for every attribute and block in
+        ``s[start:end]``: payload is the value's raw text for an attribute and the
+        (open, close) brace offsets for a block."""
+        s = self.s
+        out = []
+        i = start
+        while True:
+            i = self.skip(i, end)
+            if i >= end:
+                return out
+            m = _IDENT.match(s, i)
+            if not m or m.end() > end:
+                raise self._err(f"unexpected {s[i]!r}: neither an attribute nor a block", i)
+            name, at = m.group(0), m.start()
+            i = self.skip(m.end(), end, newlines=False)
+            if i < end and s[i] == "=" and not s.startswith("==", i):
+                vend = self.expr_end(i + 1, end)
+                out.append(("attr", name, (), s[i + 1:vend], at))
+                i = vend
+                continue
+            labels = []
+            while i < end and s[i] != "{":
+                if s[i] == '"':
+                    j = self.string_end(i, end)
+                    labels.append(s[i + 1:j - 1])
+                    i = j
+                else:
+                    lm = _IDENT.match(s, i)
+                    if not lm:
+                        raise self._err(f"block {name} is malformed", i)
+                    labels.append(lm.group(0))
+                    i = lm.end()
+                i = self.skip(i, end, newlines=False)
+            if i >= end:
+                raise self._err(f"block {name} has no body", at)
+            close = _match_brace(s, i)
+            if close < 0 or close >= end:
+                raise self._err(f"block {name} is never closed", at)
+            out.append(("block", name, tuple(labels), (i + 1, close), at))
+            i = close + 1
+
+    def body(self, start: int, end: int) -> Dict:
+        out: Dict = {}
+        for kind, name, labels, payload, _ in self.entries(start, end):
+            if kind == "attr":
+                out[name] = value(payload)
+                continue
+            if name == "dynamic":
+                key = labels[0] if labels else "dynamic"
+                out[key] = Unresolved(f'dynamic "{key}" block')
+                continue
+            sub = self.body(*payload)
+            if labels:
+                sub["__labels__"] = labels
+            existing = out.get(name)
+            if isinstance(existing, Unresolved):
+                continue                          # a dynamic block of this name already
+            if not isinstance(existing, Blocks):
+                existing = out[name] = Blocks()
+            existing.append(sub)
+        return out
+
+
+def value(raw: str):
+    """A literal HCL value, or ``Unresolved`` with the expression's text."""
+    t = (raw or "").strip()
+    if not t:
+        raise HclError("an attribute has no value")
+    if t in ("true", "false"):
+        return t == "true"
+    if t == "null":
+        return None
+    if _NUMBER.match(t):
+        return float(t) if any(ch in t for ch in ".eE") else int(t)
+    p = _Hcl(t)
+    if t.startswith('"'):
+        j = p.string_end(0, len(t))
+        if j == len(t):
+            body = t[1:-1]
+            return Unresolved(t) if _interpolates(body) else _unescape(body)
+        return Unresolved(t)
+    if t.startswith("<<"):
+        m = _HEREDOC.match(t)
+        if m and p.heredoc_end(0, len(t)) == len(t):
+            lines = t.split("\n")[1:-1]
+            if m.group(1):                        # <<- strips the common indentation
+                pad = min((len(x) - len(x.lstrip()) for x in lines if x.strip()), default=0)
+                lines = [x[pad:] for x in lines]
+            body = "\n".join(lines)
+            return Unresolved(t) if _interpolates(body) else body
+        return Unresolved(t)
+    if t[0] in "[{" and _match_brace_any(t) == len(t) - 1:
+        inner_start, inner_end = 1, len(t) - 1
+        if t[0] == "[":
+            items, i = [], inner_start
+            while True:
+                i = p.skip(i, inner_end)
+                if i >= inner_end:
+                    break
+                j = p.expr_end(i, inner_end, stop=",")
+                items.append(value(t[i:j]))
+                i = j + 1
+            if any(isinstance(x, Unresolved) for x in items) or t[1:].lstrip().startswith("for "):
+                return Unresolved(t)
+            return items
+        if t[1:].lstrip().startswith("for "):
+            return Unresolved(t)
+        obj, i = {}, inner_start
+        while True:
+            i = p.skip(i, inner_end)
+            if i >= inner_end:
+                break
+            if t[i] == '"':
+                k_end = p.string_end(i, inner_end)
+                key = t[i + 1:k_end - 1]
+                if _interpolates(key):
+                    return Unresolved(t)
+            else:
+                km = _IDENT.match(t, i)
+                if not km:
+                    return Unresolved(t)          # a computed key: "(var.k) = ..."
+                key, k_end = km.group(0), km.end()
+            i = p.skip(k_end, inner_end, newlines=False)
+            if i >= inner_end or t[i] not in "=:":
+                return Unresolved(t)
+            j = p.expr_end(i + 1, inner_end, stop=",\n")
+            obj[key] = value(t[i + 1:j])
+            i = j + 1
+        return obj
+    return Unresolved(t)
+
+
+def _match_brace_any(t: str) -> int:
+    """The index of the bracket that closes the one at 0 (``[``, ``{`` or ``(``), or -1.
+    ``["a"] + ["b"]`` closes at 4, not at the end, so it is not read as one list."""
+    p = _Hcl(t)
+    depth, i, n = 0, 0, len(t)
+    try:
+        while i < n:
+            c = t[i]
+            if c == '"':
+                i = p.string_end(i, n)
+                continue
+            if t.startswith("<<", i) and _HEREDOC.match(t, i):
+                i = p.heredoc_end(i, n)
+                continue
+            if c == "#" or t.startswith("//", i):
+                nl = t.find("\n", i)
+                i = n if nl < 0 else nl
+                continue
+            if t.startswith("/*", i):
+                e = t.find("*/", i + 2)
+                i = n if e < 0 else e + 2
+                continue
+            if c in "([{":
+                depth += 1
+            elif c in ")]}":
+                depth -= 1
+                if depth == 0:
+                    return i
+            i += 1
+    except HclError:
+        return -1
+    return -1
+
+
+def parse_hcl_body(text: str) -> Dict:
+    """A block body as a dict: attributes by name (literal or ``Unresolved``), nested
+    blocks as ``Blocks`` lists. Raises ``HclError`` on text it cannot walk."""
+    return _Hcl(text).body(0, len(text))
+
+
+def parse_tf(text: str, file: str = "") -> List[TfBlock]:
+    """Every top-level block of a Terraform file, parsed. Raises ``HclError`` when the
+    file cannot be walked -- the caller's cue to report a coverage gap."""
+    p = _Hcl(text)
+    out: List[TfBlock] = []
+    for kind, name, labels, payload, at in p.entries(0, len(text)):
+        if kind != "block":
+            raise HclError(f"attribute {name} outside any block (line {_line_at(text, at)})")
+        out.append(TfBlock(name, labels, p.body(*payload), file, _line_at(text, at)))
+    return out
+
+
+_TF_REF = re.compile(r"^([a-z][a-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_\-]*)(?:\[[^\]]*\])?\.([A-Za-z_]\w*)")
+_NOT_RESOURCES = {"var", "local", "module", "data", "each", "count", "path", "terraform",
+                  "self"}
+
+
+def tf_reference(v) -> Optional[tuple]:
+    """``(type, name, attribute)`` when ``v`` is a reference to another resource's
+    attribute (``azurerm_storage_account.sa.id``, ``"${google_container_cluster.c.name}"``,
+    ``x.y[0].id``); None for anything else."""
+    if not isinstance(v, Unresolved):
+        return None
+    t = str(v).strip()
+    m = re.match(r'^"\$\{(.*)\}"$', t, re.S)
+    if m and "${" not in m.group(1):
+        t = m.group(1).strip()
+    m = _TF_REF.match(t)
+    if not m or m.group(1) in _NOT_RESOURCES or m.end() != len(t):
+        return None
+    return m.group(1), m.group(2), m.group(3)
 
 
 # ── CloudFormation structural parse (pure) ───────────────────────────────────

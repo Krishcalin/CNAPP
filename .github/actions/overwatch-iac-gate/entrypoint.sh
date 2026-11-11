@@ -43,6 +43,18 @@ if [ -n "$OW_POLICY" ]; then
   if [ ! -f "$OW_POLICY" ]; then echo "::error::policy file not found: $OW_POLICY"; exit 1; fi
   ARGS+=(--policy "$OW_POLICY")
 fi
+# Deliberate exclusions (comma-separated globs). The multi-cloud pass (engine/cnapp_iac) is
+# imported from the same checkout as the scanner; IaC it recognises and cannot evaluate --
+# Bicep source, an unrendered Helm chart -- leaves the gate UNVERIFIED (exit 2) unless it is
+# excluded here, and the exclusion is recorded rather than silent.
+: "${OW_EXCLUDE:=}"
+if [ -n "$OW_EXCLUDE" ]; then
+  IFS=',' read -r -a _EXCL <<< "$OW_EXCLUDE"
+  for g in "${_EXCL[@]}"; do
+    g="$(echo "$g" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+    [ -n "$g" ] && ARGS+=(--exclude "$g")
+  done
+fi
 
 # Run the gate. Exit 0 = clean, 1 = do not proceed (a finding or policy breached the
 # gate, or a policy could not be evaluated in an enforcing environment), 2 = the build

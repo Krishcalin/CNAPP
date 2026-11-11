@@ -1040,6 +1040,14 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
     def scope_graph(scope_uid: str):
         return service.scope_graph(scope_uid)
 
+    @app.get("/scopes/{scope_uid}/code-remediations",
+             dependencies=[Depends(scope_gate("auditor"))])
+    def scope_code_remediations(scope_uid: str):
+        """Code-to-cloud for any scope: an Azure or GCP finding traced to the azurerm_* /
+        google_* block or ARM resource that declared it (P1.3). The IaC is connected with
+        POST /accounts/{scope_uid}/iac-source, the account route's twin."""
+        return service.scope_code_remediations(scope_uid)
+
     @app.post("/scopes/{scope_uid}/scans", status_code=202)
     def scan_scope(scope_uid: str, scope: Scope = Depends(scope_gate("admin"))):
         """Queue a scan of a non-AWS scope; the worker runs it. Asking again while one is
