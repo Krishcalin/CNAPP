@@ -191,6 +191,24 @@ Eleven more destinations on the existing render → request → interpret seams
 - **Not built**: SAML 2.0, which needs an XML-signature library (owner decision D24 in
   `docs/DECISIONS.md`), and SCIM provisioning.
 
+### Added — a pushed Kubernetes audit feed, so "unused" can be decided (P0.11 follow-up)
+
+- `POST /scopes/{uid}/k8s-audit` (ingest tier): a customer-side forwarder posts batches
+  of `audit.k8s.io/v1` events with the window they cover and whether they are complete.
+  `hub/cnapp_k8s_audit.py` reduces each batch on arrival to "account used at t" and
+  "binding credited at t" facts (schema **v37**: `k8s_audit_activity`,
+  `k8s_audit_coverage`); raw events are never stored, because they can carry Secret data.
+- The log counts as complete only over the latest contiguous run of windows the forwarder
+  marked complete; a later partial batch makes it partial. The worker attaches the
+  assembled activity to a cluster scan (`ScanRequest.k8s_activity`), so K8S-KIEM-03/05 can
+  now FAIL an idle account or binding on a complete log of 90+ days. With no feed the
+  scan is exactly as before. Contract: `deploy/kubernetes/audit-feed.md`.
+
+### Fixed — KIEM: a RoleBinding's namespace-less ServiceAccount subject
+
+- RBAC reads it in the binding's namespace; `k8s_core` keyed it on namespace None, so
+  K8S-KIEM-02 missed the account's pods. `effective_subject` applies the authorizer's rule.
+
 ### Added — KIEM: unused service accounts and bindings, dangling bindings (P0.11)
 
 - **`engine/k8s_unused.py`** (pure), wired into `engine/k8s_checks` and so into every

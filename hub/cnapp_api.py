@@ -253,6 +253,15 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
     class EnableReq(BaseModel):
         enabled: bool
 
+    class K8sAuditWindow(BaseModel):
+        start: int = Field(gt=0)                  # epoch seconds
+        end: int = Field(gt=0)
+        complete: bool = False                    # the forwarder's word: every request is here
+
+    class K8sAuditReq(BaseModel):
+        window: K8sAuditWindow
+        events: List[dict] = Field(default_factory=list)
+
     class ReportScheduleReq(BaseModel):
         name: str = Field(min_length=1, max_length=120)
         template: str
@@ -1071,6 +1080,25 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
             raise HTTPException(status_code=400, detail=str(e))
         except RuntimeError as e:                   # detection ingest requires a state store
             raise HTTPException(status_code=503, detail=str(e))
+
+    # ── Kubernetes audit activity (P0.11 follow-up): a forwarder pushes, the hub reduces ─
+    @app.post("/scopes/{scope_uid}/k8s-audit", dependencies=[Depends(scope_gate("ingest"))])
+    def scope_k8s_audit_ingest(scope_uid: str, body: Optional[K8sAuditReq] = None):
+        if body is None:
+            raise HTTPException(status_code=400, detail="an audit batch needs a window and events")
+        try:
+            return service.ingest_k8s_audit(scope_uid, events=body.events,
+                                            start=body.window.start, end=body.window.end,
+                                            complete=body.window.complete)
+        except ValueError as e:                     # not a cluster, a bad window, too many events
+            raise HTTPException(status_code=400, detail=str(e))
+
+    @app.get("/scopes/{scope_uid}/k8s-audit", dependencies=[Depends(scope_gate("auditor"))])
+    def scope_k8s_audit_coverage(scope_uid: str):
+        try:
+            return service.k8s_audit_coverage(scope_uid)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
 
     @app.get("/scopes/{scope_uid}/detections", dependencies=[Depends(scope_gate("auditor"))])
     def scope_detections_list(scope_uid: str, source: Optional[str] = None,

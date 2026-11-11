@@ -621,9 +621,22 @@ def run_scope_job(svc, job: dict) -> dict:
             raise
         except Exception:                             # noqa: BLE001
             bundle = None
+    # A Kubernetes cluster's pushed audit activity (P0.11 follow-up) rides the request the
+    # same way. Unreadable is the hub's fault: the scan runs without it, as with no feed.
+    k8s_activity = None
+    if callable(getattr(svc, "k8s_audit_activity", None)):
+        try:
+            from engine import cnapp_ref
+            if cnapp_ref.provider_of_scope(scope_uid) == "kubernetes":
+                k8s_activity = svc.k8s_audit_activity(scope_uid)
+        except (KeyboardInterrupt, SystemExit):
+            raise
+        except Exception:                             # noqa: BLE001
+            k8s_activity = None
     try:
         sc = plugin.scan(session, cnapp_provider.ScanRequest(scope_uid=scope_uid,
-                                                             vuln_bundle=bundle))
+                                                             vuln_bundle=bundle,
+                                                             k8s_activity=k8s_activity))
         payload = serialize_scanner(sc)
         if not store.heartbeat_scan(job_id, svc.clock()):   # reaped mid-scan: write nothing (R-30)
             return store.get_scan(job_id)
