@@ -109,6 +109,15 @@ QUERIES: Dict[str, Query] = {q.name: q for q in (
     # service kinds share one resource type and one key-and-network model (AZ-AI-01).
     Query("ai_account", ("microsoft.cognitiveservices/accounts",),
           "Microsoft.CognitiveServices/accounts/read", "AI services accounts"),
+    # AI-SPM on Azure (engine/azure_ai.py): Azure Machine Learning workspaces (a Foundry
+    # hub is one, of kind Hub) and Azure AI Search services, the vector store a RAG
+    # application retrieves from. Their own properties are indexed; their contents are not
+    # read (D8: the index's documents and vectors never are).
+    Query("ml_workspace", ("microsoft.machinelearningservices/workspaces",),
+          "Microsoft.MachineLearningServices/workspaces/read",
+          "Azure Machine Learning workspaces"),
+    Query("search_service", ("microsoft.search/searchservices",),
+          "Microsoft.Search/searchServices/read", "AI Search services"),
     # The fronts an interface can be reached through without a public IP of its own: a
     # public load balancer's rules and NAT rules, and an application gateway's listeners.
     Query("load_balancer", ("microsoft.network/loadbalancers",),

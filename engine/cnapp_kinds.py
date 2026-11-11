@@ -140,6 +140,18 @@ KINDS: Dict[str, KindInfo] = dict([
     # public terminal (internet -EXPOSED_TO-> container), scored like a public S3 bucket.
     _k("AzureBlobContainer", "azure", "DataStore", object_store=True,
        label="Blob container", public_crown_capable=True, choke_eligible=False),
+    # AI resources whose managed identity the graph follows (AI-SPM, engine/azure_ai and
+    # AZ-AI-13/14): no ingress is drawn to them, so they start no internet path.
+    _k("AzureAIServicesAccount", "azure", "AI", remediation=(
+        "Remove the privileged role from the account's managed identity, or give it a "
+        "dedicated identity scoped to what its agents and deployments use "
+        "(az role assignment delete ...).")),
+    _k("AzureMLWorkspace", "azure", "AI", remediation=(
+        "Scope the workspace's managed identity to its own storage, registry and vault "
+        "(az role assignment delete ...).")),
+    _k("AzureSearchService", "azure", "AI", remediation=(
+        "Scope the search service's managed identity to the data sources its indexers read "
+        "(az role assignment delete ...).")),
     # gcp (Phase 2, GCP slice 3: OS vulnerabilities from VM Manager, engine/gcp_osvuln.py).
     # The access graph (identities, exposure, data) joins it in a later slice.
     _k("GceInstance", "gcp", "Compute", exploit_capable=True, remediation=(
@@ -173,6 +185,14 @@ KINDS: Dict[str, KindInfo] = dict([
     _k("BigQueryDataset", "gcp", "DataStore", public_crown_capable=True, choke_eligible=False),
     _k("CloudSqlInstance", "gcp", "DataStore", public_crown_capable=True, choke_eligible=False),
     _k("GcpSecret", "gcp", "Secret"),
+    # AI resources whose service account the graph follows (AI-SPM, GCP-AI-21/22): a
+    # Vertex AI endpoint (its deployed models' accounts) and a Workbench instance.
+    _k("VertexAiEndpoint", "gcp", "AI", remediation=(
+        "Deploy the model with a dedicated, least-privilege service account "
+        "(gcloud ai endpoints deploy-model ... --service-account=<DEDICATED_SA>).")),
+    _k("VertexWorkbenchInstance", "gcp", "AI", remediation=(
+        "Run the notebook as a dedicated service account scoped to its datasets "
+        "(gcloud workbench instances create ... --service-account-email=<DEDICATED_SA>).")),
     # kubernetes (Phase 1, Kubernetes slice 3: the KIEM identity graph, engine/k8s_kiem.py)
     _k("KubePod", "kubernetes", "Pod"), _k("KubeServiceAccount", "kubernetes", "Identity"),
     _k("KubeUser", "kubernetes", "Identity"), _k("KubeGroup", "kubernetes", "Identity"),

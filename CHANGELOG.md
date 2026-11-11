@@ -503,6 +503,42 @@ an EBS snapshot in pure Python, from the block plane, with nothing mounted or ex
 - **CIS Amazon Linux 2:** 199 recommendations were blocked on reading the filesystem. That
   capability now exists, and P2.2 builds their checks; until then the rows stay BLOCKED.
 
+### Added — AI-SPM on Azure and GCP (AccuKnox parity P5.1)
+
+- **Azure (`engine/azure_ai.py`, AZ-AI-02..12):** Azure OpenAI / Foundry accounts (keys,
+  networks including an IP rule admitting the internet, CMK when classified, request-log
+  diagnostic settings), each model deployment's content filter, Machine Learning
+  workspaces / Foundry hubs (public access, high-business-impact flag and CMK when
+  classified) and AI Search (network, API keys, CMK enforcement). New Resource Graph
+  families `ml_workspace`, `search_service`; new Resource Manager reads in
+  `azure_arm.READS` (Cognitive Services `2024-10-01`): `deployments`, `raiPolicies`,
+  `diagnosticSettings` on an AI account, every one a `.../read` of configuration.
+- **A content filter is judged per deployment and as configured.** The policy is named
+  on the deployment, never assumed from the account; a harm category or prompt shield
+  off or non-blocking, or asynchronous completion filtering, is a FAIL; a PASS says it is
+  a configuration statement, not a measure of filtering. No policy named, or one the
+  listing does not hold, is a WARN.
+- **GCP (`engine/gcp_checks_ai.py`, GCP-AI-16..20):** public Vertex AI endpoints, the
+  identity a deployed model runs as (unnamed is NOT ESTABLISHED, never clean), public
+  Vector Search index endpoints, CMEK on Vector Search indexes and feature stores. New CAI
+  families `vertex_index_endpoints`, `vertex_indexes`, `vertex_feature_stores`; their
+  schemas are vendored by `tests/_gcp_discovery_refresh.py aiplatform.v1` (same upstream
+  revision, new roots only).
+- **Fixed: every v2 Workbench instance FAILED nine GCP-AI checks** whatever its settings.
+  CAI documents `notebooks.googleapis.com/Instance` in the v2 shape (`gceSetup`), and the
+  checks probed the v1 fields; the record's own shape now decides what is read.
+- **The AI blast radius on both graphs:** AZ-AI-13/14 and GCP-AI-21/22 — an AI resource's
+  identity reaching an administrator or a classified store, decided by reachability from
+  the resource (never off the capped ranked list). No ingress is drawn, so the ranked paths
+  and every AZ-PATH / GCP-PATH row are unchanged. New node kinds `AzureAIServicesAccount`,
+  `AzureMLWorkspace`, `AzureSearchService`, `VertexAiEndpoint`, `VertexWorkbenchInstance`.
+- **Not built, and why:** Copilot Studio agents are in Resource Graph's
+  `PowerPlatformResources` table, but reading it needs an Entra directory role (AI Reader
+  or Global Reader) on the scanner's principal, a new consent, and an unreadable table
+  answers empty rather than refused. Content-classification DSPM for Azure Blob and GCS
+  needs a separate opt-in data-plane principal, new data-plane egress hosts and a
+  scope-keyed classification store; it stays tag-based here.
+
 ## [Unreleased]
 
 ### Added — GCP reads beyond Cloud Asset Inventory (Phase 2, slice 6)

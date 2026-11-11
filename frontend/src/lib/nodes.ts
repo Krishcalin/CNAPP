@@ -69,6 +69,9 @@ const META: Record<string, NodeMeta> = {
   BigQueryDataset: { icon: Table2, label: 'BigQuery dataset', tone: 'var(--warn)' },
   CloudSqlInstance: { icon: Database, label: 'Cloud SQL instance', tone: 'var(--warn)' },
   GcpSecret: { icon: FileKey, label: 'Secret Manager secret', tone: 'var(--warn)' },
+  // AI-SPM on GCP: the AI resources whose service account the graph follows.
+  VertexAiEndpoint: { icon: BrainCircuit, label: 'Vertex AI endpoint', tone: 'var(--info)' },
+  VertexWorkbenchInstance: { icon: Notebook, label: 'Workbench instance', tone: 'var(--info)' },
   // Azure (Phase 1, Azure slice 5)
   AzureVM: { icon: Server, label: 'Azure VM', tone: 'var(--info)' },
   AzureNetworkInterface: { icon: Waypoints, label: 'Azure network interface', tone: 'var(--ink2)' },
@@ -81,6 +84,10 @@ const META: Record<string, NodeMeta> = {
   AzureKeyVault: { icon: FileKey, label: 'Key vault', tone: 'var(--warn)' },
   // Azure path #8: a container serving anonymous reads, a direct public data terminal.
   AzureBlobContainer: { icon: FolderOpen, label: 'Blob container', tone: 'var(--gold)' },
+  // AI-SPM on Azure: the AI resources whose managed identity the graph follows.
+  AzureAIServicesAccount: { icon: Bot, label: 'Azure OpenAI / Foundry account', tone: 'var(--info)' },
+  AzureMLWorkspace: { icon: BrainCircuit, label: 'Machine Learning workspace', tone: 'var(--info)' },
+  AzureSearchService: { icon: Search, label: 'AI Search service', tone: 'var(--info)' },
   SecurityGroup: { icon: ShieldCheck, label: 'Security group', tone: 'var(--ink2)' },
   ObservedCidr: { icon: Globe, label: 'Observed CIDR', tone: 'var(--ink2)' },
   DanglingDNSRecord: { icon: Unlink, label: 'Dangling DNS', tone: 'var(--high)' },

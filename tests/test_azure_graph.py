@@ -208,8 +208,11 @@ def test_the_azure_scan_carries_the_graph_and_its_paths():
     scan = azure_checks.evaluate(I.collect(F.FakeResourceGraph(F.exposed_estate()), F.SCOPE))
     out = serialize_scanner(scan)
     # 8 for the Owner path (slice 5) plus the storage and key-vault crowns (paths #2/#4);
-    # two admin paths now — directly, and via run-command onto the second VM (#7).
-    assert out["graph"]["nodes"] == 10 and len(out["attack_paths"]) == 2
+    # two admin paths now — directly, and via run-command onto the second VM (#7). Four
+    # more since AI-SPM (P5.1): the two AI resources that carry a managed identity
+    # (foundry-open, ml-locked) and their identities. They start no path: no ingress is
+    # drawn to an AI resource, so the ranked paths are unchanged.
+    assert out["graph"]["nodes"] == 14 and len(out["attack_paths"]) == 2
     assert all(p["terminal"] == f"ow:azure:admin:azure.sub.{F.SUB}" for p in out["attack_paths"])
     assert out["choke_points"] and any(r["check_id"] == "AZ-PATH-01" and r["status"] == "FAIL"
                                        for r in out["results"])

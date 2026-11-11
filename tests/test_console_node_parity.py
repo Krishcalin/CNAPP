@@ -86,6 +86,10 @@ KNOWN_KINDS = frozenset({
     # GCP review fix R-06: a workload identity pool's principals bound directly.
     "GcpFederatedPrincipal",
     "GcsBucket", "BigQueryDataset", "CloudSqlInstance", "GcpSecret",
+    # AI-SPM on Azure and GCP (AccuKnox parity P5.1): the AI resources whose identity
+    # the graphs follow (AZ-AI-13/14, GCP-AI-21/22).
+    "AzureAIServicesAccount", "AzureMLWorkspace", "AzureSearchService",
+    "VertexAiEndpoint", "VertexWorkbenchInstance",
 })
 
 

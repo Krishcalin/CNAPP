@@ -47,6 +47,8 @@ const BAND_ORDER = [
   'EC2Instance', 'GceInstance', 'LambdaFunction', 'CloudRunService', 'CloudFunction',
   'ECSFargateTask', 'ECSTaskDefinition', 'KubePod', 'GkeCluster',
   'ECRImage', 'ECRRepository', 'SageMakerNotebook', 'BedrockAgent',
+  'AzureAIServicesAccount', 'AzureMLWorkspace', 'AzureSearchService',
+  'VertexAiEndpoint', 'VertexWorkbenchInstance',
   'InstanceProfile', 'KubeServiceAccount', 'KubeUser', 'KubeGroup', 'ServicePrincipal',
   'IAMUser', 'IAMRole', 'IAMPrincipal', 'GcpFederatedPrincipal', 'GcpServiceAccount', 'EntraUser', 'EntraServicePrincipal',
   'Vulnerability', 'CodeWeakness', 'ThreatFinding', 'CdrDetection', 'ToxicFlow',

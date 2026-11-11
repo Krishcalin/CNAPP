@@ -31,7 +31,7 @@ from typing import Callable, Dict, List, Mapping, Optional, Tuple
 
 from engine import aws_checkdef as D
 from engine import aws_perm_ledger, azure_cis, azure_cis_map, azure_entra, azure_graph
-from engine import azure_public_data
+from engine import azure_ai, azure_public_data
 from engine.azure_directory import DirectorySnapshot
 from engine.azure_inventory import QUERIES, ResourceRecord, Snapshot, normalize
 
@@ -446,10 +446,10 @@ _SEV_ORDER = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
 
 
 def _def_of(cid: str) -> D.CheckDef:
-    """A resource check's, an Entra check's, a public-data check's or an attack-path
-    check's declaration."""
+    """A resource check's, an Entra check's, a public-data check's, an AI posture check's
+    or an attack-path check's declaration."""
     return (DEFS.get(cid) or azure_entra.DEFS.get(cid) or azure_public_data.DEFS.get(cid)
-            or azure_cis.DEFS.get(cid) or azure_graph.DEFS[cid])
+            or azure_cis.DEFS.get(cid) or azure_ai.DEFS.get(cid) or azure_graph.DEFS[cid])
 
 
 @dataclass
@@ -549,16 +549,19 @@ def evaluate(snap: Snapshot, *, environment: str = "public",
             cov.not_evaluated[cid] = why
     results += [_result(status, cid, resource, message)
                 for status, cid, resource, message in paths.rows]
-    rows, not_evaluated, denied, partial = azure_cis.evaluate(snap, directory)
-    for cid, why in not_evaluated.items():
-        if cid in denied:
-            # A read refused for some resources only names the surface it cost, so the
-            # check's findings for the rest are not read as the whole picture.
-            cov.note_denied(cid, denied[cid], scope=why if cid in partial else None)
-        else:
-            cov.not_evaluated[cid] = why
-    results += [_result(status, cid, resource, message)
-                for status, cid, resource, message in rows]
+    # The CIS Foundations checks, then the AI posture checks (engine/azure_ai) through the
+    # same driver and the same gap rules.
+    for rows, not_evaluated, denied, partial in (azure_cis.evaluate(snap, directory),
+                                                 azure_ai.evaluate(snap)):
+        for cid, why in not_evaluated.items():
+            if cid in denied:
+                # A read refused for some resources only names the surface it cost, so the
+                # check's findings for the rest are not read as the whole picture.
+                cov.note_denied(cid, denied[cid], scope=why if cid in partial else None)
+            else:
+                cov.not_evaluated[cid] = why
+        results += [_result(status, cid, resource, message)
+                    for status, cid, resource, message in rows]
     if directory is not None:
         rows, not_evaluated, denied = azure_entra.evaluate(directory)
         for cid, why in not_evaluated.items():

@@ -102,6 +102,11 @@ K_SECRET = "GcpSecret"
 K_RUN = "CloudRunService"
 K_FUNCTION = "CloudFunction"
 K_GKE = "GkeCluster"
+# AI resources whose service account the graph follows (AI-SPM, GCP-AI-21/22). No ingress
+# is drawn to them, so they start no internet path and are not workloads of the path rows.
+K_VERTEX_ENDPOINT = "VertexAiEndpoint"
+K_WORKBENCH = "VertexWorkbenchInstance"
+_AI_KINDS = (K_VERTEX_ENDPOINT, K_WORKBENCH)
 _WORKLOAD_KINDS = (K_INSTANCE, K_RUN, K_FUNCTION, K_GKE)
 _STORE_KINDS = (K_BUCKET, K_DATASET, K_SQL, K_SECRET)
 
@@ -167,6 +172,10 @@ INPUTS: Dict[str, Tuple[str, ...]] = {
     "GCP-PATH-06": ("gke_clusters",) + _IAM,
     "GCP-PATH-07": ("sql_instances", "projects"),
     "GCP-PATH-08": ("resource_manager_iam", "projects"),
+    # The AI blast radius: the AI families and the identity plane; no exposure input, as
+    # no ingress is claimed (AWS AIPATH-01's rule).
+    "GCP-AI-21": ("vertex_endpoints", "notebook_instances") + _IAM,
+    "GCP-AI-22": ("vertex_endpoints", "notebook_instances") + _IAM + _STORES,
 }
 
 
@@ -178,6 +187,9 @@ def _perms(check: str, what: str) -> Tuple[D.Perm, ...]:
 
 
 _DENY_NOTE = "IAM deny policies are not read yet"
+#: The AWS AI blast-radius checks' tuples (AISPM-01 / AISPM-02).
+_AI_ADMIN = {"PCI-DSS": "7.1.1", "HIPAA": "164.312(a)(1)", "SOC2": "CC6.3", "NIST": "AC-6"}
+_AI_DATA = {"PCI-DSS": "7.1.2", "HIPAA": "164.312(a)(1)", "SOC2": "CC6.1", "NIST": "AC-3"}
 
 DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
     D.CheckDef(
@@ -337,6 +349,44 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
                "Enforce iam.allowedPolicyMemberDomains so public members can never be bound "
                "again."),
         permissions=_perms("GCP-PATH-08", "decide the public hierarchy binding"), provider="gcp"),
+    D.CheckDef(
+        id="GCP-AI-21", section="GCP-AI", severity="HIGH", compliance=_AI_ADMIN,
+        remediation="gcloud projects remove-iam-policy-binding <PROJECT> "
+                    "--member=serviceAccount:<SA_EMAIL> --role=<ROLE>",
+        risk="A Vertex AI endpoint's deployed model, or a Workbench notebook, runs as a "
+             "service account that can make itself an administrator of a project: a role "
+             "that rewrites the project's IAM, or a chain through impersonating, minting a "
+             "key for, or deploying as another account that can. The serving container and "
+             "the notebook are handed the account's token by the metadata server, so a "
+             "poisoned model, a hijacked tool call or a stolen Jupyter session is one step "
+             "from owning the project. This is a statement of capability decided from "
+             "configuration, not of an incident; no network ingress is claimed.",
+        impact="A compromise of the model's or the notebook's code path is a compromise of "
+               "the project.",
+        steps=("Give the endpoint's model or the notebook a dedicated service account with "
+               "only the roles it needs.",
+               "Remove the escalating role, or the impersonation grant the chain runs "
+               "through.",
+               "Re-run the scan and confirm GCP-AI-21 passes."),
+        permissions=_perms("GCP-AI-21", "decide the AI identity's reach to a project "
+                                        "administrator"), provider="gcp"),
+    D.CheckDef(
+        id="GCP-AI-22", section="GCP-AI", severity="HIGH", compliance=_AI_DATA,
+        remediation="gcloud storage buckets remove-iam-policy-binding gs://<BUCKET> "
+                    "--member=serviceAccount:<SA_EMAIL> --role=<ROLE>",
+        risk="A Vertex AI endpoint's deployed model, or a Workbench notebook, runs as a "
+             "service account that can read a store labelled as holding classified data (a "
+             "bucket, a BigQuery dataset, a secret or a Cloud SQL instance), directly or "
+             "through an account it can act as. Whatever runs under the AI resource holds "
+             "that read, so an injected instruction or a poisoned model can read and "
+             "exfiltrate the data with no further compromise.",
+        impact="Classified data is one injected instruction away from the AI workload.",
+        steps=("Narrow the service account's data roles to the datasets the model or "
+               "notebook needs.",
+               "Put the classified store inside a VPC Service Controls perimeter.",
+               "Re-run the scan and confirm GCP-AI-22 passes."),
+        permissions=_perms("GCP-AI-22", "decide the AI identity's reach to classified data"),
+        provider="gcp"),
 )}
 
 
@@ -1130,6 +1180,9 @@ class Build:
     #: public bucket -> why public access prevention is not established for it (R-48): the
     #: public binding may be void, so the store is a WARN, never a FAIL and never a PASS
     pap_unknown: Dict[str, str] = field(default_factory=dict)
+    #: AI resource node -> why the identity it runs as is not established (a deployed model
+    #: that names no service account runs as a Google-managed agent nobody decided)
+    ai_unstated: Dict[str, str] = field(default_factory=dict)
 
 
 def _label_tags(labels: Optional[Mapping]) -> List[dict]:
@@ -1241,6 +1294,21 @@ def _gke_public(rec: AssetRecord) -> Optional[str]:
     if G.internet_covering(blocks):
         return "a public control plane whose authorized networks admit the whole internet"
     return None
+
+
+def workbench_accounts(rec: AssetRecord) -> List[Tuple[str, List[str]]]:
+    """(email, scopes) of the account a Workbench instance runs as, in either API shape: the
+    v2 ``gceSetup.serviceAccounts[]``, or the v1 ``serviceAccount`` / ``serviceAccountScopes``.
+    Neither names one: the Compute Engine default account, as both APIs document."""
+    data = rec.data if isinstance(rec.data, dict) else {}
+    if "gceSetup" in data:
+        accts = [(str(a.get("email") or ""), [str(x) for x in a.get("scopes") or []])
+                 for a in G.prop(rec, "gceSetup", "serviceAccounts") or []]
+    else:
+        accts = [(str(G.prop(rec, "serviceAccount") or ""),
+                  [str(x) for x in G.prop(rec, "serviceAccountScopes") or []])]
+    accts = [(e, sc) for e, sc in accts if e]
+    return accts or [(_default_compute_sa(rec.project), [])]
 
 
 def _gke_sas(rec: AssetRecord) -> List[str]:
@@ -1661,6 +1729,34 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
             g.add_edge(nid, ident, "HAS_ROLE", conditioned=True, via="node pool service account",
                        reason="a workload in the cluster must be compromised first")
 
+    # ── AI resources (AI-SPM, GCP-AI-21/22) ──
+    # Each AI resource -HAS_ROLE-> the account its code runs as, drawn through
+    # ``service_account`` so the account's own edges are there. No EXPOSED_TO is drawn: no
+    # ingress is claimed, so no internet path starts here and the ranked paths are unchanged.
+    ai_unstated: Dict[str, str] = {}
+    for ep in inv.get("vertex_endpoints", []):
+        nid = node(ep.id, K_VERTEX_ENDPOINT, name=str(G.prop(ep, "displayName") or ep.name),
+                   project=ep.project)
+        for m in G.prop(ep, "deployedModels") or []:
+            email = str(m.get("serviceAccount") or "").lower()
+            if not email:
+                ai_unstated[nid] = ("a model deployed on it names no service account, so it "
+                                    "runs as a Google-managed service agent whose grants are "
+                                    "not decided")
+                continue
+            ident = service_account(email, ep.project)
+            g.add_edge(nid, ident, "HAS_ROLE", conditioned=False,
+                       via="deployed model service account")
+    for nb in inv.get("notebook_instances", []):
+        if nb.asset_type != "notebooks.googleapis.com/Instance":
+            continue
+        nid = node(nb.id, K_WORKBENCH, name=nb.name, project=nb.project)
+        for email, scopes in workbench_accounts(nb):
+            ident = service_account(email.lower(), nb.project)
+            ceiling = bool(scopes) and not any(G.is_cloud_platform_scope(x) for x in scopes)
+            g.add_edge(nid, ident, "HAS_ROLE", conditioned=ceiling, via="instance metadata",
+                       scopes_ceiling=ceiling)
+
     # ── federation entries ──
     def norm_pool(pool: str) -> str:
         """A pool path with its project as a NUMBER, the form IAM members use; a provider
@@ -1769,7 +1865,7 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
                  wif_entries=wif_entries, wif_scoped=wif_scoped, public_bindings=public_bindings,
                  public_nodes=public_nodes, perimetered=perimetered, kinds=kinds,
                  wif_direct=wif_direct, pool_bindings=pool_bindings, unknown_scope=unknown_scope,
-                 pap_unknown=pap_unknown)
+                 pap_unknown=pap_unknown, ai_unstated=ai_unstated)
 
 
 def member_email(member: str) -> str:
@@ -1859,6 +1955,79 @@ def _routes_rows(check: str, b: Build, g: SecurityGraph, kind: str, found, sourc
     if not any(k == kind for k in b.kinds.values()):
         return [("INFO", check, "", none_info)]
     return [("PASS", check, "", none_pass)]
+
+
+def _ai_rows(b: Build, g: SecurityGraph) -> List[Tuple[str, str, str, str]]:
+    """GCP-AI-21 (an AI resource's account can make itself a project administrator) and
+    GCP-AI-22 (it can read a classified store), one verdict per AI resource, DECIDED BY
+    REACHABILITY from the resource's node, never off the capped ranked list. An identity
+    that is not established, or a role nobody could decide on the way, is a WARN."""
+    ai = sorted(n for n, k in b.kinds.items() if k in _AI_KINDS)
+    if not ai:
+        msg = "No Vertex AI endpoints or Workbench instances in scope"
+        return [("INFO", "GCP-AI-21", "", msg), ("INFO", "GCP-AI-22", "", msg)]
+    admins = set(b.admins.values())
+    rows: List[Tuple[str, str, str, str]] = []
+    for src in ai:
+        what = "Vertex AI endpoint" if b.kinds[src] == K_VERTEX_ENDPOINT else "Workbench instance"
+        name = f"{_named(g, src)} ({what})"
+        if not g.out_edges(src, {"HAS_ROLE"}) and src not in b.ai_unstated:
+            # An endpoint with nothing deployed: no code runs there under any account.
+            for check in ("GCP-AI-21", "GCP-AI-22"):
+                rows.append(("PASS", check, src, f"{name} has no model deployed, so nothing "
+                                                 f"runs under a service account there"))
+            continue
+        reach_a = g.reachable(src, VOCAB.path_edges, max_hops=64)
+        reach_u = g.reachable(src, VOCAB.path_edges, max_hops=64, edge_filter=_uncond)
+        unstated = b.ai_unstated.get(src)
+        undecided = unstated or next((b.unknown[n] for n in sorted(reach_a) if n in b.unknown),
+                                     None)
+        hits = sorted(admins & set(reach_a))
+        for a in hits:
+            note = "" if a in reach_u else " (a hop on the route carries a condition)"
+            rows.append(("FAIL", "GCP-AI-21", src,
+                         f"{name}'s service account can make itself an administrator of "
+                         f"{_scope_of(g, a)}{note}; {_DENY_NOTE}"))
+        if not hits:
+            rows.append(("WARN", "GCP-AI-21", src,
+                         f"NOT EVALUATED — whether {name} reaches a project administrator is "
+                         f"not decided: {undecided}") if undecided else
+                        ("PASS", "GCP-AI-21", src,
+                         f"{name}'s service account reaches no project administrator; "
+                         f"{_DENY_NOTE}"))
+        stores = sorted(set(reach_a) & b.crowns)
+        for store in stores:
+            note = "" if store in reach_u else " (a hop on the route carries a condition)"
+            rows.append(("FAIL", "GCP-AI-22", src,
+                         f"{name}'s service account can read classified {_named(g, store)}"
+                         f"{note}; {_DENY_NOTE}"))
+        if stores:
+            continue
+        # A role nobody could decide, held where a classified store is, may read it.
+        open_ = None
+        for n in sorted(set(reach_a)):
+            if n not in b.unknown:
+                continue
+            where = b.unknown_scope.get(n) or {"*"}
+            for store in sorted(b.crowns):
+                project = str(((g.node(store) or {}).get("props") or {}).get("project") or "")
+                if "*" in where or store in where or (project and project in where):
+                    open_ = b.unknown[n]
+                    break
+            if open_:
+                break
+        if unstated or open_:
+            rows.append(("WARN", "GCP-AI-22", src,
+                         f"NOT EVALUATED — whether {name} reads classified data is not "
+                         f"decided: {unstated or open_}"))
+        elif not b.crowns:
+            rows.append(("PASS", "GCP-AI-22", src,
+                         f"{name}'s service account reads no classified store: no data store "
+                         f"in scope carries a classification label"))
+        else:
+            rows.append(("PASS", "GCP-AI-22", src,
+                         f"{name}'s service account reads no classified store; {_DENY_NOTE}"))
+    return rows
 
 
 def analyze(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
@@ -1988,6 +2157,11 @@ def analyze(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
                 [("WARN", "GCP-PATH-02", "", f"NOT EVALUATED — {open_}")] if open_ else \
                 [("PASS", "GCP-PATH-02", "", "No internet-reachable identity reads a classified store")]
         rows += fix(sub)
+
+    # The AI blast radius (GCP-AI-21/22), decided by reachability from each AI resource.
+    ai_ok = {c: not gapped(c) for c in ("GCP-AI-21", "GCP-AI-22")}
+    if any(ai_ok.values()):
+        rows += fix([r for r in _ai_rows(b, g) if ai_ok[r[1]]])
 
     # #4 public classified store (direct)
     if not gapped("GCP-PATH-04"):

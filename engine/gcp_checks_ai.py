@@ -1,16 +1,33 @@
 """GCP AI checks: Vertex AI Workbench notebooks, notebook runtime templates, endpoints,
-models and datasets.
+models and datasets, Vector Search and the feature stores.
 
-Read from Cloud Asset Inventory: ``notebook_instances`` (user-managed Workbench instances
-and managed runtimes), ``vertex_notebook_templates``, ``vertex_endpoints``,
-``vertex_models``, ``vertex_datasets``.
+Read from Cloud Asset Inventory: ``notebook_instances`` (Workbench instances and managed
+runtimes), ``vertex_notebook_templates``, ``vertex_endpoints``, ``vertex_models``,
+``vertex_datasets``, ``vertex_index_endpoints``, ``vertex_indexes``,
+``vertex_feature_stores``.
 
 A notebook is a VM with a browser shell on it that holds the data scientist's credentials
 and the training data; the checks treat it as the privileged workstation it is.
+
+TWO SHAPES OF ONE ASSET TYPE. ``notebooks.googleapis.com/Instance`` is the user-managed
+notebook in the v1 API (``noPublicIp``, ``serviceAccount``, ``metadata`` at the top) and the
+Workbench instance in the v2 API, which Cloud Asset Inventory now documents for the type:
+the VM's settings live under ``gceSetup`` (``disablePublicIp``, ``serviceAccounts[]``,
+``shieldedInstanceConfig``, ``bootDisk``, ``metadata``). A check that probes the v1 fields on
+a v2 record finds nothing and FAILED every modern Workbench instance whatever its settings,
+so the record's own shape decides which fields are read (``_is_v2``), never one shape
+probed on the other's record.
+
+Vector Search and the feature stores are read as configuration only: no vector, feature
+value or query is read (D8), and the Vector Search messages say so.
+
+The AI blast radius (an endpoint's or a notebook's service account reaching a project
+administrator or a classified store) is decided on the access graph: ``GCP-AI-21`` and
+``GCP-AI-22`` in ``engine/gcp_graph``.
 """
 from __future__ import annotations
 
-from typing import Dict, Tuple
+from typing import Dict, Optional, Tuple
 
 from engine import gcp_common as G
 from engine.gcp_inventory import AssetRecord
@@ -230,6 +247,86 @@ _D = [
               "Restrict it with the organization policy serviceuser.services."),
              "enabled_services", "list enabled APIs"),
 ]
+_D += [
+    G.define("GCP-AI-16", SECTION, "MEDIUM", G.BOUNDARY,
+             "gcloud ai endpoints create --region=<REGION> --display-name=<NAME> "
+             "--network=projects/<PROJECT_NUMBER>/global/networks/<NETWORK>",
+             "The Vertex AI endpoint is served on the public endpoint: it is peered to no VPC "
+             "network and has no Private Service Connect. IAM still decides who may call "
+             "predict, but a stolen token or service-account key for anyone holding "
+             "aiplatform.endpoints.predict works from any network, and the model, with "
+             "whatever it was trained on and whatever tools it drives, is one credential "
+             "away from the internet. A private endpoint confines callers to the network the "
+             "organization controls.",
+             "A leaked credential can query the model from anywhere.",
+             ("Create a private endpoint (VPC peering or Private Service Connect) and "
+              "redeploy the model to it; the network cannot be changed on an existing "
+              "endpoint.",
+              "Restrict aiplatform.googleapis.com with VPC Service Controls.",
+              "Move clients to the private endpoint and delete the public one."),
+             "vertex_endpoints", "list Vertex AI endpoints"),
+    G.define("GCP-AI-17", SECTION, "MEDIUM", G.LEAST_PRIV,
+             "gcloud ai endpoints deploy-model <ENDPOINT> --region=<REGION> --model=<MODEL> "
+             "--display-name=<NAME> --service-account=<DEDICATED_SA>",
+             "A model deployed on the Vertex AI endpoint runs as the Compute Engine default "
+             "service account, or names no service account at all. A custom serving container "
+             "runs arbitrary code with that identity's token on its metadata server: the "
+             "default account holds roles/editor on the project unless an organization policy "
+             "stopped the grant, and an unnamed account is a Google-managed service agent "
+             "whose project-wide grants are Google's to define and are not decided here. A "
+             "dedicated account scoped to the model's own artefacts is what bounds a "
+             "poisoned model or a hijacked tool call.",
+             "Code in the serving container acts with a broad or unknown project identity.",
+             ("Create a dedicated service account for the model with read access to its own "
+              "artefacts only.",
+              "Redeploy the model with --service-account=<DEDICATED_SA> and undeploy the old "
+              "deployment.",
+              "Re-run the scan."),
+             "vertex_endpoints", "list Vertex AI endpoints"),
+    G.define("GCP-AI-18", SECTION, "MEDIUM", G.BOUNDARY,
+             "gcloud ai index-endpoints create --region=<REGION> --display-name=<NAME> "
+             "--network=projects/<PROJECT_NUMBER>/global/networks/<NETWORK>",
+             "The Vector Search index endpoint has its public endpoint enabled, so the "
+             "nearest-neighbour API over the RAG application's corpus answers on a public "
+             "domain. Anyone holding a credential with aiplatform.indexEndpoints.findNeighbors "
+             "queries the vectors, and the documents' identifiers and restricts they return, "
+             "from any network. This check reads the endpoint's configuration only; the "
+             "vectors are not read.",
+             "The retrieval corpus can be queried from any network.",
+             ("Create a private index endpoint (VPC peering or Private Service Connect).",
+              "Deploy the index to it and undeploy it from the public endpoint.",
+              "Restrict aiplatform.googleapis.com with VPC Service Controls."),
+             "vertex_index_endpoints", "list Vector Search index endpoints"),
+    G.define("GCP-AI-19", SECTION, "LOW", G.AT_REST,
+             "gcloud ai feature-online-stores create <STORE> --region=<REGION> "
+             "--encryption-kms-key-name=<KMS_KEY>",
+             "The Vertex AI feature store has no customer-managed encryption key. Feature "
+             "values are the derived customer data a model is served from (aggregates, "
+             "embeddings, profile attributes) held in Vertex AI's own storage; without a CMEK "
+             "they are encrypted with Google-managed keys only, and the organization cannot "
+             "revoke access to them or audit their decryption.",
+             "Served feature data cannot be revoked or audited through a key the organization holds.",
+             ("Create a key in the store's region and grant the Vertex AI service agent the "
+              "encrypter/decrypter role.",
+              "Create a new store with the key and migrate the feature views to it.",
+              "Scope to stores serving regulated data."),
+             "vertex_feature_stores", "list Vertex AI feature stores"),
+    G.define("GCP-AI-20", SECTION, "LOW", G.AT_REST,
+             "gcloud ai indexes create --region=<REGION> --display-name=<NAME> "
+             "--metadata-file=<FILE> --encryption-kms-key-name=<KMS_KEY>",
+             "The Vector Search index has no customer-managed encryption key. The index holds "
+             "the embeddings of the corpus a RAG application answers from, which are partly "
+             "invertible back toward the documents; without a CMEK they are encrypted with "
+             "Google-managed keys only, with no revocation and no audit of their use that the "
+             "organization controls. This check reads the index's configuration; the vectors "
+             "are not read.",
+             "The corpus's embeddings cannot be revoked or audited through a key the organization holds.",
+             ("Create a key in the index's region and grant the Vertex AI service agent the "
+              "encrypter/decrypter role.",
+              "Rebuild the index with the key and redeploy it.",
+              "Scope to indexes built from regulated documents."),
+             "vertex_indexes", "list Vector Search indexes"),
+]
 DEFS = {d.id: d for d in _D}
 
 
@@ -237,9 +334,23 @@ def _is_user_managed(rec: AssetRecord) -> bool:
     return rec.asset_type == "notebooks.googleapis.com/Instance"
 
 
+def _is_v2(rec: AssetRecord) -> bool:
+    """A Workbench instance in the v2 API's shape: its VM settings are under ``gceSetup``."""
+    return _is_user_managed(rec) and isinstance(rec.data, dict) and "gceSetup" in rec.data
+
+
+def _gce(rec: AssetRecord, *path: str):
+    return G.prop(rec, "gceSetup", *path)
+
+
 def _nb_public_ip(rec: AssetRecord) -> Tuple[str, str]:
     if not _is_user_managed(rec):
         return "PASS", "managed runtime (no public address)"
+    if _is_v2(rec):
+        v = _gce(rec, "disablePublicIp")
+        if v is None:
+            return "FAIL", "gceSetup.disablePublicIp not set (public address by default)"
+        return ("PASS", "no public IP") if v else ("FAIL", "public IP address")
     v = G.prop(rec, "noPublicIp")
     if v is None:
         return "FAIL", "noPublicIp not set (public address by default)"
@@ -249,14 +360,15 @@ def _nb_public_ip(rec: AssetRecord) -> Tuple[str, str]:
 def _nb_root(rec: AssetRecord) -> Tuple[str, str]:
     if not _is_user_managed(rec):
         return "PASS", "managed runtime"
-    v = (G.prop(rec, "metadata") or {}).get("notebook-disable-root")
+    v = _nb_metadata(rec).get("notebook-disable-root")
     return ("PASS", "root disabled") if G.truthy(v) else ("FAIL", "root access enabled")
 
 
 def _nb_shielded(rec: AssetRecord) -> Tuple[str, str]:
     if not _is_user_managed(rec):
         return "PASS", "managed runtime"
-    cfg = G.prop(rec, "shieldedInstanceConfig")
+    cfg = _gce(rec, "shieldedInstanceConfig") if _is_v2(rec) else \
+        G.prop(rec, "shieldedInstanceConfig")
     if not cfg:
         return "FAIL", "not a Shielded VM"
     missing = [k for k in ("enableSecureBoot", "enableVtpm", "enableIntegrityMonitoring")
@@ -266,6 +378,14 @@ def _nb_shielded(rec: AssetRecord) -> Tuple[str, str]:
 
 
 def _nb_cmek(rec: AssetRecord) -> Tuple[str, str]:
+    if _is_v2(rec):
+        disks = [_gce(rec, "bootDisk") or {}] + list(_gce(rec, "dataDisks") or [])
+        plain = [i for i, d in enumerate(disks)
+                 if not (str(d.get("diskEncryption") or "") == "CMEK" and d.get("kmsKey"))]
+        if not plain:
+            return "PASS", "customer-managed key on the boot and data disks"
+        return "FAIL", ("Google-managed encryption only on the "
+                        + ("boot disk" if 0 in plain else f"{len(plain)} data disk(s)"))
     if str(G.prop(rec, "diskEncryption") or "") == "CMEK" and G.prop(rec, "kmsKey"):
         return "PASS", "customer-managed key"
     return "FAIL", "Google-managed encryption only"
@@ -274,6 +394,15 @@ def _nb_cmek(rec: AssetRecord) -> Tuple[str, str]:
 def _nb_sa(rec: AssetRecord) -> Tuple[str, str]:
     if not _is_user_managed(rec):
         return "PASS", "managed runtime"
+    if _is_v2(rec):
+        emails = [str(a.get("email") or "") for a in _gce(rec, "serviceAccounts") or []]
+        emails = [e for e in emails if e]
+        if not emails:
+            return "FAIL", "no service account set (default compute account)"
+        default = [e for e in emails if G.is_default_service_account(e)]
+        if default:
+            return "FAIL", f"runs as default service account {default[0]}"
+        return "PASS", f"dedicated service account {emails[0]}"
     sa = G.prop(rec, "serviceAccount")
     if not sa:
         return "FAIL", "no service account set (default compute account)"
@@ -296,7 +425,7 @@ def _vertex_cmek(rec: AssetRecord) -> Tuple[str, str]:
 
 
 def _nb_metadata(rec: AssetRecord) -> dict:
-    md = G.prop(rec, "metadata")
+    md = _gce(rec, "metadata") if _is_v2(rec) else G.prop(rec, "metadata")
     return md if isinstance(md, dict) else {}
 
 
@@ -324,6 +453,11 @@ def _nb_idle_shutdown(rec: AssetRecord) -> Tuple[str, str]:
 def _nb_access_mode(rec: AssetRecord) -> Tuple[str, str]:
     if not _is_user_managed(rec):
         return "PASS", "managed runtime (single-user by design)"
+    if _is_v2(rec) and not str(_nb_metadata(rec).get("proxy-mode") or "").strip():
+        # A Workbench instance's owner is set by instanceOwners, which the API takes on
+        # create and never returns: who may open it is not in the record.
+        return "WARN", ("access mode not stated (a Workbench instance's owners are input-only "
+                        "and are not returned by the API)")
     mode = str(_nb_metadata(rec).get("proxy-mode") or "").strip().lower()
     if not mode:
         return "WARN", "proxy-mode not stated (the platform default applies)"
@@ -348,6 +482,70 @@ def _nb_downloads(rec: AssetRecord) -> Tuple[str, str]:
     if G.truthy(_nb_metadata(rec).get("notebook-disable-downloads")):
         return "PASS", "file downloads disabled"
     return "FAIL", "file downloads enabled"
+
+
+#: Every Vector Search message says the vectors were not read (D8).
+VECTORS_NOT_READ = "configuration only; the vectors are not read"
+
+
+def _private_network(rec: AssetRecord) -> Optional[str]:
+    """How an endpoint is reached privately: VPC peering (``network``) or Private Service
+    Connect; None when it is not."""
+    if G.prop(rec, "network"):
+        return "VPC peering"
+    if G.prop(rec, "privateServiceConnectConfig", "enablePrivateServiceConnect") is True or \
+            G.prop(rec, "enablePrivateServiceConnect") is True:
+        return "Private Service Connect"
+    return None
+
+
+def _endpoint_public(rec: AssetRecord) -> Tuple[str, str]:
+    how = _private_network(rec)
+    if how:
+        return "PASS", f"private endpoint ({how})"
+    # The API documents the absence: with neither a network nor Private Service Connect the
+    # endpoint is served on the public endpoint.
+    dedicated = " (dedicated public endpoint)" if G.prop(rec, "dedicatedEndpointEnabled") else ""
+    return "FAIL", f"served on the public endpoint{dedicated}"
+
+
+def _endpoint_identity(rec: AssetRecord) -> Tuple[str, str]:
+    models = G.prop(rec, "deployedModels") or []
+    if not models:
+        return "PASS", "no model is deployed"
+    default, unset = [], []
+    for m in models:
+        sa = str(m.get("serviceAccount") or "")
+        label = str(m.get("displayName") or m.get("id") or "?")
+        if not sa:
+            unset.append(label)
+        elif G.is_default_service_account(sa):
+            default.append(f"{label} ({sa})")
+    if default:
+        return "FAIL", "deployed model(s) run as the default compute account: " + ", ".join(default)
+    if unset:
+        return "WARN", ("deployed model(s) " + ", ".join(unset) + " name no service account: "
+                        "they run as a Google-managed service agent whose grants are not decided")
+    return "PASS", "every deployed model runs as a dedicated service account"
+
+
+def _index_endpoint_public(rec: AssetRecord) -> Tuple[str, str]:
+    if G.prop(rec, "publicEndpointEnabled") is True:
+        domain = G.prop(rec, "publicEndpointDomainName")
+        return "FAIL", (f"public endpoint enabled{f' ({domain})' if domain else ''}; "
+                        f"{VECTORS_NOT_READ}")
+    how = _private_network(rec)
+    if how:
+        return "PASS", f"private endpoint ({how}); {VECTORS_NOT_READ}"
+    if G.prop(rec, "publicEndpointEnabled") is False:
+        return "PASS", f"no public endpoint; {VECTORS_NOT_READ}"
+    return "WARN", (f"the record states neither a public endpoint nor a VPC network or Private "
+                    f"Service Connect; {VECTORS_NOT_READ}")
+
+
+def _index_cmek(rec: AssetRecord) -> Tuple[str, str]:
+    status, msg = _vertex_cmek(rec)
+    return status, f"{msg}; {VECTORS_NOT_READ}"
 
 
 GENERATIVE_LANGUAGE_API = "generativelanguage.googleapis.com"
@@ -380,6 +578,11 @@ CHECKS: Dict[str, tuple] = {
     "GCP-AI-13": ("notebook_instances", _nb_terminal),
     "GCP-AI-14": ("notebook_instances", _nb_downloads),
     "GCP-AI-15": ("enabled_services", _gemini_api),
+    "GCP-AI-16": ("vertex_endpoints", _endpoint_public),
+    "GCP-AI-17": ("vertex_endpoints", _endpoint_identity),
+    "GCP-AI-18": ("vertex_index_endpoints", _index_endpoint_public),
+    "GCP-AI-19": ("vertex_feature_stores", _vertex_cmek),
+    "GCP-AI-20": ("vertex_indexes", _index_cmek),
 }
 PROJECT_CHECKS: Dict[str, tuple] = {}
 
