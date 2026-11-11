@@ -67,6 +67,7 @@ from engine.aws_graph import SecurityGraph
 from engine import aws_exposure
 from engine import aws_apisec
 from engine import aws_easm
+from engine import cnapp_api_inventory
 from engine import aws_deepplane
 from engine import aws_correlate
 from engine import aws_kube
@@ -2604,7 +2605,7 @@ EMPTY_INVENTORY_COVERS: Dict[str, Tuple[str, ...]] = {
     "OSR-01":   ("OSR-02", "OSR-03", "OSR-04", "OSR-05", "OSR-06", "OSR-07"),
     "DDB-01":   ("DDB-02", "DDB-03", "DDB-04", "DDB-05"),
     "SFN-01":   ("SFN-02", "SFN-03"),
-    "APIGW-01": ("APIGW-02", "APIGW-03", "APIGW-04"),
+    "APIGW-01": ("APIGW-02", "APIGW-03", "APIGW-04", "APIGW-06"),
     "ELB-01":   ("ELB-02", "ELB-03", "ELB-04", "ELB-05", "ELB-07", "ELB-08"),
     "CLB-01":   ("CLB-02",),
     "EFS-01":   ("EFS-02", "EFS-03"),
@@ -3197,6 +3198,17 @@ class AWSLiveScanner:
         self._identity_fusion_done = False          # IDENTITY-01 is global (IAM); run once
         self._l7_read_error = False                 # any L7 describe denied -> suppress phantom PASS
         self._l7_lb_dns: Dict[str, str] = {}        # DNS->LB node id, ACCUMULATED across regions
+        # P6.1 API inventory: what the API sections and the L7 pass read about each API,
+        # keyed by the API's graph node id, and which API sources were consulted. Built
+        # into ``api_inventory`` (engine/cnapp_api_inventory) when the report is written.
+        self._api_facts: Dict[str, dict] = {}
+        self._api_sources: Dict[str, dict] = {}
+        # (region, api id) -> get_resources(embed=methods) items, read once per API.
+        self._rest_resources_cache: Dict[tuple, object] = {}
+        self._http_routes_cache: Dict[tuple, object] = {}
+        # region -> {function arn: list_functions item}, from the L7 function-URL pass,
+        # so a function an API or load balancer invokes can be joined to its role.
+        self._lambda_index: Dict[str, Dict[str, dict]] = {}
         # AI-SPM: AI resources (SageMaker notebooks/domains, Bedrock agents) stashed pre-clobber
         # in BEDROCK_AGENTS#16 / SAGEMAKER#33 (name, execution role ARN, normalized network flags,
         # data_bearing) and fused onto the graph in DATA#42 (_collect_aispm) — post-clobber, where
@@ -11546,28 +11558,118 @@ class AWSLiveScanner:
     # ══════════════════════════════════════════════════════════════════════════
     # SECTION 26: AMAZON API GATEWAY
     # ══════════════════════════════════════════════════════════════════════════
+    def _api_source(self, name: str, read: bool, detail: str = "") -> None:
+        """Record that an API source was consulted (P6.1 inventory). A source read in one
+        region and refused in another stays marked unread, with the refusal named."""
+        cur = self._api_sources.get(name)
+        if cur is None or (cur["read"] and not read):
+            self._api_sources[name] = {"source": name, "read": bool(read), "detail": detail}
+
+    def _api_region_suffix(self) -> str:
+        try:
+            from engine import aws_partition
+            return aws_partition.get(aws_partition.partition_for_region(self.region)).dns_suffix
+        except Exception:
+            return ""
+
+    def _apigw_domains(self, apigw) -> Optional[Dict[str, List[dict]]]:
+        """REST custom domain names in this region: APIGW-07 per domain, and
+        ``{rest api id: [{domain, base_path, security_policy, mtls}]}`` for the inventory.
+        None when the listing could not be read (the inventory then says so)."""
+        try:
+            domains: List[Dict] = []
+            for page in apigw.get_paginator("get_domain_names").paginate():
+                domains.extend(page.get("items", []))
+        except Exception as e:
+            self._read_failed("APIGW-07", "APIGATEWAY", "apigateway",
+                              "apigateway:GetDomainNames", e)
+            self._api_source("aws.apigateway.domain-names", False, str(e)[:200])
+            return None
+        self._api_source("aws.apigateway.domain-names", True)
+        by_api: Dict[str, List[dict]] = {}
+        for d in domains:
+            dn = d.get("domainName") or ""
+            if not dn:
+                continue
+            pol = d.get("securityPolicy")
+            mtls = bool((d.get("mutualTlsAuthentication") or {}).get("truststoreUri"))
+            if aws_apisec.tls_weak(pol):
+                self._add("FAIL", "APIGW-07", "APIGATEWAY", dn,
+                          f"Custom domain {dn} uses security policy {pol}, which accepts "
+                          f"TLS 1.0 and 1.1 | {dn}")
+            elif pol:
+                self._add("PASS", "APIGW-07", "APIGATEWAY", dn,
+                          f"Custom domain {dn} uses security policy {pol} | {dn}")
+            try:
+                maps: List[Dict] = []
+                for page in apigw.get_paginator("get_base_path_mappings").paginate(
+                        domainName=dn):
+                    maps.extend(page.get("items", []))
+            except Exception:
+                continue                      # the domain stays unmapped: hosts incomplete
+            for m in maps:
+                rid = m.get("restApiId")
+                if not rid:
+                    continue
+                bp = m.get("basePath") or ""
+                by_api.setdefault(rid, []).append({
+                    "domain": dn, "base_path": "" if bp == "(none)" else bp,
+                    "security_policy": pol, "mtls": mtls})
+        return by_api
+
     def _check_apigateway(self):
         self._section_header("APIGATEWAY")
         apigw = self._client("apigateway")
+        domains = self._apigw_domains(apigw)
 
         try:
-            apis = apigw.get_rest_apis().get("items", [])
+            # every page: an API past the first 25 was never checked (P6.1 review)
+            apis = self._all_pages(apigw.get_rest_apis, "items", "position")
         except Exception as e:
+            self._api_source("aws.apigateway.rest", False, str(e)[:200])
             self._add("WARN", "APIGW-01", "APIGATEWAY", "apigateway", f"NOT EVALUATED — {e}")
             return
+        self._api_source("aws.apigateway.rest", True)
         if not apis:
             self._add("INFO", "APIGW-01", "APIGATEWAY", "apigateway",
                       "No API Gateway REST APIs found")
             return
+        # Usage plans can throttle a stage the stage's own settings leave open (APIGW-06).
+        try:
+            plans: List[Dict] = []
+            for page in apigw.get_paginator("get_usage_plans").paginate():
+                plans.extend(page.get("items", []))
+            plan_throttles: Optional[set] = aws_apisec.usage_plan_throttles(plans)
+        except Exception as e:
+            plan_throttles = None
+            if self._is_access_denied(e):
+                self._coverage.note_denied("APIGW-06", "apigateway:GetUsagePlans")
+        suffix = self._api_region_suffix()
 
         for api in apis:
             api_id = api.get("id", "unknown")
             api_nm = api.get("name", api_id)
+            types = (api.get("endpointConfiguration") or {}).get("types") or []
+            public = any(t in ("EDGE", "REGIONAL") for t in types)
+            facts = self._api_facts.setdefault(f"apigw/{api_id}", {"kind": "rest"})
+            facts.update(item=api, region=self.region, dns_suffix=suffix,
+                         domains=(domains.get(api_id, []) if domains is not None else None),
+                         plan_throttles=plan_throttles)
+            pol = api.get("securityPolicy")
+            if aws_apisec.tls_weak(pol):
+                self._add("FAIL", "APIGW-07", "APIGATEWAY", api_nm,
+                          f"REST API {api_nm} ({api_id}) uses security policy {pol}, which "
+                          f"accepts TLS 1.0 and 1.1 | {api_nm}")
+            elif pol:
+                self._add("PASS", "APIGW-07", "APIGATEWAY", api_nm,
+                          f"REST API {api_nm} ({api_id}) uses security policy {pol} | {api_nm}")
             try:
                 stages = apigw.get_stages(restApiId=api_id).get("item", [])
             except Exception as e:
+                facts["stages_why"] = f"get_stages failed: {str(e)[:160]}"
                 self._add("WARN", "APIGW-01", "APIGATEWAY", api_nm, f"NOT EVALUATED — {e}")
                 continue
+            facts["stages"] = list(stages or [])
             if not stages:
                 self._add("INFO", "APIGW-01", "APIGATEWAY", api_nm,
                           f"No deployed stages | {api_nm}")
@@ -11577,6 +11679,24 @@ class AWSLiveScanner:
                 stage = st.get("stageName", "unknown")
                 label = f"{api_nm}/{stage}"
                 method_settings = st.get("methodSettings", {}).get("*/*", {})
+
+                # APIGW-06 — throttling on an internet-facing stage (stage-wide setting or
+                # a usage plan); unread usage plans leave an unthrottled stage undecided.
+                if not public:
+                    self._add("INFO", "APIGW-06", "APIGATEWAY", label,
+                              f"Private REST API stage; not internet-facing | {label}")
+                elif aws_apisec.stage_throttled(st) or (
+                        plan_throttles is not None and (api_id, stage) in plan_throttles):
+                    self._add("PASS", "APIGW-06", "APIGATEWAY", label,
+                              f"Stage throttling configured | {label}")
+                elif plan_throttles is None:
+                    self._add("WARN", "APIGW-06", "APIGATEWAY", label,
+                              f"APIGW-06 NOT EVALUATED — no stage-wide throttle, and the usage "
+                              f"plans that could throttle the stage were not read | {label}")
+                else:
+                    self._add("FAIL", "APIGW-06", "APIGATEWAY", label,
+                              f"Internet-facing stage has no throttling (no stage-wide "
+                              f"rate/burst limit and no throttled usage plan) | {label}")
 
                 # APIGW-01 — Stage logging (access logs or execution logging)
                 access_log = st.get("accessLogSettings", {}).get("destinationArn")
@@ -16367,28 +16487,70 @@ class AWSLiveScanner:
     # ══════════════════════════════════════════════════════════════════════════
     # SECTION 34: API GATEWAY (HTTP APIs / v2)
     # ══════════════════════════════════════════════════════════════════════════
+    def _apigwv2_domains(self, api2) -> Optional[Dict[str, List[dict]]]:
+        """``{http api id: [{domain, base_path, security_policy}]}`` from the v2 custom
+        domains and their API mappings (P6.1 inventory hosts). TLS is judged once, as
+        APIGW-07, in the REST section: the two APIs list the same regional domains."""
+        try:
+            domains: List[Dict] = []
+            for page in api2.get_paginator("get_domain_names").paginate():
+                domains.extend(page.get("Items", []))
+        except Exception as e:
+            self._api_source("aws.apigatewayv2.domain-names", False, str(e)[:200])
+            return None
+        self._api_source("aws.apigatewayv2.domain-names", True)
+        by_api: Dict[str, List[dict]] = {}
+        for d in domains:
+            dn = d.get("DomainName") or ""
+            if not dn:
+                continue
+            pols = sorted({c.get("SecurityPolicy") for c in d.get("DomainNameConfigurations") or []
+                           if c.get("SecurityPolicy")})
+            try:
+                maps = self._all_pages(api2.get_api_mappings, "Items", "NextToken",
+                                       DomainName=dn)
+            except Exception:
+                continue
+            for m in maps:
+                if not m.get("ApiId"):
+                    continue
+                by_api.setdefault(m["ApiId"], []).append({
+                    "domain": dn, "base_path": m.get("ApiMappingKey") or "",
+                    "security_policy": pols[0] if len(pols) == 1 else (
+                        "TLS_1_0" if "TLS_1_0" in pols else (pols[0] if pols else None))})
+        return by_api
+
     def _check_apigatewayv2(self):
         self._section_header("APIGATEWAYV2")
         api2 = self._client("apigatewayv2")
 
         try:
-            apis = api2.get_apis().get("Items", [])
+            # every page: an API past the first page was never checked (P6.1 review)
+            apis = self._all_pages(api2.get_apis, "Items", "NextToken")
         except Exception as e:
+            self._api_source("aws.apigatewayv2", False, str(e)[:200])
             self._add("WARN", "AGW2-01", "APIGATEWAYV2", "apigatewayv2", f"NOT EVALUATED — {e}")
             return
+        self._api_source("aws.apigatewayv2", True)
         if not apis:
             self._add("INFO", "AGW2-01", "APIGATEWAYV2", "apigatewayv2",
                       "No API Gateway v2 (HTTP/WebSocket) APIs found")
             return
+        domains = self._apigwv2_domains(api2)
 
         for api in apis:
             api_id = api.get("ApiId", "unknown")
             api_nm = api.get("Name", api_id)
+            facts = self._api_facts.setdefault(f"apigwv2/{api_id}", {"kind": "http"})
+            facts.update(item=api, region=self.region,
+                         domains=(domains.get(api_id, []) if domains is not None else None))
 
             # AGW2-01 — Stage access logging
             try:
                 stages = api2.get_stages(ApiId=api_id).get("Items", [])
+                facts["stages"] = list(stages or [])
             except Exception as e:
+                facts["stages_why"] = f"get_stages failed: {str(e)[:160]}"
                 self._add("WARN", "AGW2-01", "APIGATEWAYV2", api_nm, f"NOT EVALUATED — {e}")
                 stages = []
             if not stages:
@@ -16418,7 +16580,7 @@ class AWSLiveScanner:
             except Exception as e:
                 self._add("WARN", "AGW2-02", "APIGATEWAYV2", api_nm, f"NOT EVALUATED — {e}")
                 continue
-            open_routes = [r.get("RouteKey", "?") for r in routes
+            open_routes = [r.get("RouteKey", "?") for r in aws_apisec.websocket_gate(routes)
                            if r.get("AuthorizationType", "NONE") == "NONE"]
             if open_routes:
                 self._add("FAIL", "AGW2-02", "APIGATEWAYV2", api_nm,
@@ -18194,11 +18356,61 @@ class AWSLiveScanner:
         found = self._l7_classic_elb(g, internet, sg_perms,
                                      exposed_instances, lb_dns) or found
         found = self._l7_cloudfront(g, internet, lb_dns) or found
-        found = self._l7_apigateway(g, internet) or found
-        found = self._l7_apigatewayv2(g, internet) or found
+        found = self._l7_apigateway(g, internet, lb_dns) or found
+        found = self._l7_apigatewayv2(g, internet, lb_dns) or found
         found = self._l7_appsync(g, internet) or found
         found = self._l7_lambda_urls(g, internet) or found
+        self._l7_lambda_roles(g)
         return found
+
+    def _l7_backend_edges(self, g, node: str, methods: List[dict], basis: str,
+                          lb_dns: Dict[str, str]) -> List[dict]:
+        """TARGETS edges from an API node to the backend each route invokes (P6.1), so a
+        path continues through the API to the function or load balancer behind it.
+
+        The edge is ``conditioned`` unless some route reaching that backend needs no
+        credential at all: an authenticated route and an open one to the same function
+        leave the function open. A key-only route is conditioned (the caller needs the
+        key) and is judged on its own by APIGW-08. Returns the inventory's backend rows,
+        including backends the graph cannot hold (an HTTP endpoint outside the account)."""
+        rows: List[dict] = []
+        for (btype, ref), auth in sorted(aws_apisec.backend_auth(methods).items()):
+            cond = auth != "none"
+            if btype == "lambda":
+                g.add_node(ref, "LambdaFunction", function_arn=ref)
+                g.add_edge(node, ref, "TARGETS", basis=f"{basis}-lambda", target_type="lambda",
+                           auth=auth, conditioned=cond)
+                rows.append({"node": ref, "kind": "LambdaFunction", "auth": auth})
+            else:
+                inner = lb_dns.get(ref.lower())
+                if inner and g.node(inner):
+                    g.add_edge(node, inner, "TARGETS", basis=f"{basis}-http", target_type="lb",
+                               auth=auth, conditioned=cond)
+                    rows.append({"node": inner, "kind": "LoadBalancer", "auth": auth})
+                else:
+                    rows.append({"node": None, "kind": "HttpEndpoint", "target": ref,
+                                 "auth": auth})
+        return rows
+
+    def _l7_lambda_roles(self, g) -> None:
+        """``LambdaFunction -HAS_ROLE-> execution role`` for every function an internet
+        front reaches (an API route, a function URL, an ALB target group), so the attack
+        path continues from the function to what its identity can do. The role comes from
+        this region's list_functions answer, read once by the function-URL pass; a function
+        it did not list gets no edge (and the path stops there, as it did before)."""
+        # Every region's functions: an API may integrate a function in another region.
+        index = {arn: fn for idx in self._lambda_index.values() for arn, fn in idx.items()}
+        if not index:
+            return
+        fronted = {e["dst"] for e in g.edges("TARGETS")} | {e["dst"] for e in g.edges("EXPOSED_TO")}
+        for nid in sorted(fronted):
+            nd = g.node(nid) or {}
+            if nd.get("kind") != "LambdaFunction":
+                continue
+            role = (index.get(nid) or {}).get("Role")
+            if role:
+                g.add_edge(nid, role, "HAS_ROLE", basis="lambda-execution-role",
+                           role_type="lambda")
 
     def _l7_elbv2(self, g, internet, sg_perms, ip_to_instance,
                   exposed_instances, lb_dns) -> bool:
@@ -18489,36 +18701,72 @@ class AWSLiveScanner:
                           f"(a cross-region origin may be unresolved under --all-regions) | {did}")
         return found
 
-    def _l7_apigateway(self, g, internet) -> bool:
+    def _l7_apigateway(self, g, internet, lb_dns: Optional[Dict[str, str]] = None) -> bool:
+        lb_dns = lb_dns if lb_dns is not None else self._l7_lb_dns
         try:
             api = self._client("apigateway")
             items: List[Dict] = []
             for page in api.get_paginator("get_rest_apis").paginate():
                 items.extend(page.get("items", []))
         except Exception as e:
+            self._api_source("aws.apigateway.rest", False, str(e)[:200])
             self._l7_read_error = True                       # F2: denied -> no phantom PASS
             self._add("INFO", "EXPOSURE-03", "EXPOSURE", "apigateway",
                       f"NOT EVALUATED — Could not enumerate REST APIs in {self.region}: {e}")
             return False
         found = False
+        self._api_source("aws.apigateway.rest", True)
         for it in items:
             types = (it.get("endpointConfiguration") or {}).get("types") or []
-            if not any(t in ("EDGE", "REGIONAL") for t in types):
-                continue                                        # PRIVATE = not internet-facing
             aid = it.get("id", "")
+            facts = self._api_facts.setdefault(f"apigw/{aid}", {"kind": "rest"})
+            facts.setdefault("item", it)
+            facts.setdefault("region", self.region)
+            facts.setdefault("dns_suffix", self._api_region_suffix())
+            if not any(t in ("EDGE", "REGIONAL") for t in types):
+                facts["methods_why"] = ("the methods of a private API are not read; the L7 "
+                                        "pass reads internet-facing APIs")
+                continue                                        # PRIVATE = not internet-facing
+            if it.get("disableExecuteApiEndpoint") and facts.get("domains") == []:
+                # The default endpoint is off and the APIGATEWAY section read the custom
+                # domains and found none mapping this API: nothing on the internet reaches it.
+                facts["methods_why"] = ("the API has no reachable endpoint, so its methods "
+                                        "were not read")
+                continue
             name = it.get("name", aid)
             node = f"apigw/{aid}"
+            resources = self._rest_resources(api, aid)
             posture = self._apigw_posture_rest(api, aid)        # auth posture (None if unread)
             g.add_node(node, "ApiGateway", name=name, protocol="REST",
                        endpoint=("/".join(types) or None),
                        **(aws_apisec.node_props(posture) if posture else {}))
-            # authenticated API => conditional internet entry (creds required); open/unknown => open door
-            cond = bool(posture and aws_apisec.internet_edge_conditioned(posture))
+            # authenticated API => conditional internet entry (creds required); open/unknown =>
+            # open door. A resource policy that narrows the callers (named principals, or a
+            # source condition such as aws:SourceIp) also makes the entry conditional (P6.1).
+            restricted = aws_apisec.policy_restricts_callers(it.get("policy"))
+            cond = bool(posture and aws_apisec.internet_edge_conditioned(posture)) or restricted
             g.add_edge(internet, node, "EXPOSED_TO", basis="l7-apigateway", conditioned=cond)
+            facts["graph_node"] = node
             found = True
-            if posture and posture["authless"]:
+            if isinstance(resources, list):
+                methods = aws_apisec.rest_methods(resources)
+                facts["methods"] = methods
+                facts["backends"] = self._l7_backend_edges(g, node, methods, "l7-apigateway",
+                                                           lb_dns)
+            else:
+                facts["methods_why"] = f"get_resources failed: {str(resources)[:160]}"
+            if posture and posture["authless"] and restricted:
+                # A NONE method behind a principal- or source-restricted resource policy is not
+                # thereby open to anonymous callers; that policy is not evaluated here.
+                self._add("WARN", "APIGW-05", "APIGATEWAY", name,
+                          f"APIGW-05 NOT EVALUATED — REST API {name} ({aid}) has methods with "
+                          f"authorizationType NONE, but its resource policy restricts which "
+                          f"callers are served; whether anonymous callers reach them is not "
+                          f"established | {name}")
+            elif posture and posture["authless"]:
+                n_open = posture.get("open_method_count", len(posture["open_methods"]))
                 self._add("FAIL", "APIGW-05", "APIGATEWAY", name,
-                          f"Internet-facing REST API {name} ({aid}) exposes {len(posture['open_methods'])} "
+                          f"Internet-facing REST API {name} ({aid}) exposes {n_open} "
                           f"method(s) with NO authorization (authorizationType=NONE, no API key) — "
                           f"unauthenticated internet access to its backend | {name}")
             else:
@@ -18528,55 +18776,92 @@ class AWSLiveScanner:
                           f"internet entry ({pl}) | {name}")
         return found
 
+    def _rest_resources(self, api, aid: str):
+        """A REST API's resources with their methods embedded, every page of them, read
+        once per (region, API) and shared by the posture and the backend edges. The
+        exception itself is returned (and cached) when the read fails."""
+        key = (self.region, aid)
+        if key not in self._rest_resources_cache:
+            try:
+                self._rest_resources_cache[key] = self._all_pages(
+                    api.get_resources, "items", "position", restApiId=aid, embed=["methods"])
+            except Exception as e:
+                self._rest_resources_cache[key] = e
+        return self._rest_resources_cache[key]
+
     def _apigw_posture_rest(self, api, aid: str):
         """Read a REST API's method auth config read-only and return its posture, or None if
         the read is denied / shapes are unexpected (fail-open: never a phantom unauthenticated)."""
+        resources = self._rest_resources(api, aid)
+        if not isinstance(resources, list):
+            return None
         try:
-            resources = api.get_resources(restApiId=aid, embed=["methods"]).get("items", [])
             authorizers = api.get_authorizers(restApiId=aid).get("items", [])
         except Exception:
-            return None
-        if not isinstance(resources, list):
             return None
         return aws_apisec.rest_auth_posture(
             resources, authorizers if isinstance(authorizers, list) else [])
 
-    def _l7_apigatewayv2(self, g, internet) -> bool:
+    def _l7_apigatewayv2(self, g, internet, lb_dns: Optional[Dict[str, str]] = None) -> bool:
+        lb_dns = lb_dns if lb_dns is not None else self._l7_lb_dns
         try:
             api = self._client("apigatewayv2")
             items: List[Dict] = []
             for page in api.get_paginator("get_apis").paginate():
                 items.extend(page.get("Items", []))
         except Exception as e:
+            self._api_source("aws.apigatewayv2", False, str(e)[:200])
             self._l7_read_error = True                       # F2: denied -> no phantom PASS
             self._add("INFO", "EXPOSURE-03", "EXPOSURE", "apigatewayv2",
                       f"NOT EVALUATED — Could not enumerate HTTP/WebSocket APIs in {self.region}: {e}")
             return False
         found = False
+        self._api_source("aws.apigatewayv2", True)
         for it in items:
             aid = it.get("ApiId", "")
             name = it.get("Name", aid)
             proto = it.get("ProtocolType", "HTTP")
             node = f"apigwv2/{aid}"
+            facts = self._api_facts.setdefault(node, {"kind": "http"})
+            facts.setdefault("item", it)
+            facts.setdefault("region", self.region)
+            if it.get("DisableExecuteApiEndpoint") and facts.get("domains") == []:
+                # Default endpoint off, and the custom domains were read with none mapping
+                # the API: nothing on the internet reaches it (P6.1 review).
+                facts["routes_why"] = ("the API has no reachable endpoint, so its routes "
+                                       "were not read")
+                continue
             posture = self._apigw_posture_http(api, aid)
             g.add_node(node, "ApiGateway", name=name, protocol=proto,
                        endpoint=(it.get("ApiEndpoint") or None),
                        **(aws_apisec.node_props(posture) if posture else {}))
             cond = bool(posture and aws_apisec.internet_edge_conditioned(posture))
             g.add_edge(internet, node, "EXPOSED_TO", basis="l7-apigatewayv2", conditioned=cond)
+            facts["graph_node"] = node
             found = True
-            # Best-effort Lambda integration target.
             try:
-                for integ in api.get_integrations(ApiId=aid).get("Items", []):
-                    uri = integ.get("IntegrationUri", "") or ""
-                    idx = uri.find(f"arn:{self.partition}:lambda:")
-                    if idx >= 0:
-                        larn = uri[idx:].split("/")[0]
+                integrations = self._all_pages(api.get_integrations, "Items", "NextToken",
+                                               ApiId=aid)
+            except Exception:
+                integrations = None
+            routes = self._apigw_routes_http(api, aid)
+            if isinstance(routes, list) and integrations is not None:
+                # Each route to the integration its Target names: the edge carries the
+                # weakest auth of the routes that reach that backend (P6.1).
+                rows = aws_apisec.http_routes(routes, integrations)
+                facts["routes"] = rows
+                facts["backends"] = self._l7_backend_edges(g, node, rows, "l7-apigatewayv2",
+                                                           lb_dns)
+            else:
+                facts["routes_why"] = ("the API's routes could not be read" if routes is None
+                                       else "the API's integrations could not be read")
+                # Routes unread: every Lambda integration is a best-effort target, as before.
+                for integ in integrations or []:
+                    larn = aws_apisec.lambda_function_arn(integ.get("IntegrationUri"))
+                    if larn:
                         g.add_node(larn, "LambdaFunction", function_arn=larn)
                         g.add_edge(node, larn, "TARGETS", basis="l7-apigatewayv2-lambda",
                                    target_type="lambda")
-            except Exception:
-                pass
             # The open-route FINDING is AGW2-02 (the config-check lane); here we add the
             # exposure/attack-path context: posture on the node + a conditioned entry edge.
             pl = posture["posture"] if posture else "auth posture unread"
@@ -18585,15 +18870,29 @@ class AWSLiveScanner:
                       f"Internet-facing {proto} API {name} ({aid}) — internet entry ({pl}){unauth} | {name}")
         return found
 
+    def _apigw_routes_http(self, api, aid: str):
+        key = (self.region, aid)
+        if key not in self._http_routes_cache:
+            self._http_routes_cache[key] = self._apigw_routes_http_read(api, aid)
+        return self._http_routes_cache[key]
+
+    def _apigw_routes_http_read(self, api, aid: str):
+        """Every route of an HTTP/WebSocket API, or None when the read fails."""
+        try:
+            routes = self._all_pages(api.get_routes, "Items", "NextToken", ApiId=aid)
+        except Exception:
+            return None
+        return routes if isinstance(routes, list) else None
+
     def _apigw_posture_http(self, api, aid: str):
         """Read an HTTP/WebSocket API's route auth config read-only and return its posture, or
         None if denied / unexpected shape (fail-open: never a phantom unauthenticated)."""
+        routes = self._apigw_routes_http(api, aid)
+        if routes is None:
+            return None
         try:
-            routes = api.get_routes(ApiId=aid).get("Items", [])
             authorizers = api.get_authorizers(ApiId=aid).get("Items", [])
         except Exception:
-            return None
-        if not isinstance(routes, list):
             return None
         return aws_apisec.http_auth_posture(
             routes, authorizers if isinstance(authorizers, list) else [])
@@ -18701,12 +19000,18 @@ class AWSLiveScanner:
             for page in api.get_paginator("list_graphql_apis").paginate():
                 items.extend(page.get("graphqlApis", []))
         except Exception as e:
+            self._api_source("aws.appsync", False, str(e)[:200])
             self._l7_read_error = True                       # F2: denied -> no phantom PASS
             self._add("INFO", "EXPOSURE-03", "EXPOSURE", "appsync",
                       f"NOT EVALUATED — Could not enumerate AppSync APIs in {self.region}: {e}")
             return False
+        self._api_source("aws.appsync", True)
         found = False
         for it in items:
+            private = str(it.get("visibility") or "GLOBAL").upper() == "PRIVATE"
+            self._api_facts[f"appsync/{it.get('apiId', '')}"] = {
+                "kind": "entry", "entry": aws_apisec.appsync_entry(
+                    it, self.region, None if private else f"appsync/{it.get('apiId', '')}")}
             if str(it.get("visibility") or "GLOBAL").upper() == "PRIVATE":
                 continue                                     # not internet-facing
             aid = it.get("apiId", "")
@@ -18746,9 +19051,13 @@ class AWSLiveScanner:
             funcs: List[Dict] = []
             for page in lmb.get_paginator("list_functions").paginate():
                 funcs.extend(page.get("Functions", []))
-        except Exception:
+        except Exception as e:
+            self._api_source("aws.lambda.function-urls", False, str(e)[:200])
             return False
         found = False
+        self._api_source("aws.lambda.function-urls", True)
+        self._lambda_index[self.region] = {f["FunctionArn"]: f for f in funcs
+                                           if isinstance(f, dict) and f.get("FunctionArn")}
         for fn in funcs:
             fname = fn.get("FunctionName")
             larn = fn.get("FunctionArn") or fname
@@ -18758,6 +19067,9 @@ class AWSLiveScanner:
                 continue                                     # no URL (the common case) -> not exposed
             if not isinstance(cfg, dict):
                 continue
+            if cfg.get("FunctionUrl"):
+                self._api_facts[f"lambda-url/{larn}"] = {
+                    "kind": "entry", "entry": aws_apisec.function_url_entry(fn, cfg, self.region)}
             posture = aws_apisec.function_url_posture(cfg.get("AuthType"))
             g.add_node(larn, "LambdaFunction", function_arn=larn, name=fname,
                        **aws_apisec.node_props(posture))
@@ -21521,6 +21833,45 @@ class AWSLiveScanner:
     # points. ATTACK-01/ATTACK-02 emission stays in the exposure/data sections
     # (byte-for-byte) — this section only adds CHOKEPOINT-01 + a PATHS-01 rollup.
     # ══════════════════════════════════════════════════════════════════════════
+    #: What a backend's identity is followed over to decide APIGW-08: into the workload
+    #: (an LB's targets, an instance's profile, a function's role) and on through the
+    #: identity graph to data and to admin. The same hops the attack paths walk.
+    _BACKEND_REACH = frozenset({"TARGETS", "ATTACHED_TO", "HAS_INSTANCE_PROFILE", "HAS_ROLE",
+                                "CAN_ASSUME", "CAN_PRIVESC_TO", "CAN_READ_DATA"})
+
+    def _check_api_key_backends(self, g, crown) -> None:
+        """APIGW-08 — an internet-facing REST API method authenticated by an API key alone,
+        whose backend's identity reaches crown-jewel data or the admin capability.
+
+        Runs in CORRELATE because "reaches" needs the whole graph: the function's role
+        (EXPOSURE), the identity edges (IAMPRIVESC) and the crown stores (DATA). A backend
+        the scan could not resolve (an unresolved integration, a function with no known
+        role) can only make the verdict WARN, never FAIL and never PASS."""
+        sinks = set(crown) | {self._admin_cap_id()}
+        for key, f in sorted(self._api_facts.items()):
+            if f.get("kind") != "rest" or not f.get("graph_node") or not f.get("methods"):
+                continue
+            keyonly = [m for m in f["methods"] if m["auth"] == "api_key"]
+            if not keyonly:
+                continue
+            name = (f.get("item") or {}).get("name") or key
+            reach: Dict[str, List[str]] = {}
+            unresolved: List[str] = []
+            for m in keyonly:
+                b = m.get("backend")
+                node = (b[1] if b and b[0] == "lambda"
+                        else self._l7_lb_dns.get(b[1].lower()) if b else None)
+                if not node or not g.node(node) or not g.out_edges(
+                        node, {"HAS_ROLE", "TARGETS", "HAS_INSTANCE_PROFILE"}):
+                    unresolved.append(m["route"])
+                    continue
+                hit = set(g.reachable(node, self._BACKEND_REACH, max_hops=8)) & sinks
+                reach[node] = sorted("an admin capability" if h == self._admin_cap_id()
+                                     else aws_correlate._label(g, h) for h in hit)
+            status, msg = aws_apisec.key_only_verdict(
+                name, [m["route"] for m in keyonly], reach, unresolved)
+            self._add(status, "APIGW-08", "APIGATEWAY", name, f"{msg} | {name}")
+
     def _check_correlate(self):
         self._section_header("CORRELATE")
         self._log("Ranking attack paths (gated-multiplicative scoring) + choke-point "
@@ -21531,6 +21882,7 @@ class AWSLiveScanner:
                       "No internet-facing attack surface in the graph; nothing to correlate")
             return
         crown = aws_correlate.crown_nodes(g)                # Phase 7: S3 + DSPM datastores
+        self._check_api_key_backends(g, crown)              # APIGW-08: needs the whole graph
         # Precompute the threat set ONCE — the enumerator calls node_has_threat per
         # edge expansion, so it must be O(1), not an O(E) scan of every graph edge.
         threatened = {e["dst"] for e in g.edges("THREAT_ON")}
@@ -22159,6 +22511,33 @@ class AWSLiveScanner:
         return qualified_posture(self.results,
                                  dict(getattr(self._coverage, "not_evaluated", {})))
 
+    @property
+    def api_inventory(self) -> Optional[dict]:
+        """Every API surface this scan read, in the neutral shape (engine/
+        cnapp_api_inventory, parity plan P6.1): REST, HTTP and WebSocket APIs, AppSync
+        APIs and Lambda function URLs, each with what the scan established about its
+        exposure, authentication, throttling, WAF, TLS, logging and backends, and the
+        reason for whatever it did not. None when no API source was consulted (a
+        ``--sections`` run without the API sections), so such a report is unchanged."""
+        if not self._api_sources:
+            return None
+        entries: List[dict] = []
+        sources = [dict(s) for s in self._api_sources.values()]
+        for key, f in sorted(self._api_facts.items()):
+            try:
+                if f.get("kind") == "rest" and f.get("item") is not None:
+                    entries.append(aws_apisec.rest_entry(f))
+                elif f.get("kind") == "http" and f.get("item") is not None:
+                    entries.append(aws_apisec.http_entry(f))
+                elif f.get("kind") == "entry":
+                    entries.append(f["entry"])
+            except Exception as e:                   # one malformed API never sinks the report
+                sources.append(cnapp_api_inventory.source(
+                    key, read=False, detail=f"the inventory entry could not be built: {e}"))
+        return cnapp_api_inventory.inventory(
+            entries, provider="aws", sources=sorted(sources, key=lambda s: s["source"]),
+            not_read=[cnapp_api_inventory.KUBERNETES_NOT_READ])
+
     def save_json(self, path: str):
         score = compute_risk_score(self.results)
         # The score counts only what was OBSERVED, so a refused read raises it.
@@ -22230,6 +22609,10 @@ class AWSLiveScanner:
             data["remediation"] = self._remediation_report
         if self._code_to_cloud_meta:
             data["code_to_cloud"] = self._code_to_cloud_meta
+        # P6.1: the API inventory — present when an API source was consulted.
+        inv = self.api_inventory
+        if inv is not None:
+            data["api_inventory"] = inv
         with open(path, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2, default=str)
         print(f"{BLUE}[*]{RESET} JSON report saved: {path}")

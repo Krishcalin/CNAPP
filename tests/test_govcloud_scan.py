@@ -139,6 +139,11 @@ def _govcloud_estate() -> dict:
         ("apigatewayv2", "GetIntegrations"): {"Items": [
             {"IntegrationId": "i1", "IntegrationType": "AWS_PROXY",
              "IntegrationUri": f"{GOV}:lambda:{GOV_REGION}:{GOV_ACCT}:function:gov-fn"}]},
+        # Since P6.1 an integration is a backend only through a route that targets it (an
+        # API with no route reaches nothing), so the API has its quick-create $default.
+        ("apigatewayv2", "GetRoutes"): {"Items": [
+            {"RouteKey": "$default", "AuthorizationType": "NONE",
+             "Target": "integrations/i1"}]},
     })
     return estate
 

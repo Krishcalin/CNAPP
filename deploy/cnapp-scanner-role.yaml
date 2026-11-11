@@ -513,13 +513,17 @@ Resources:
                 Action:
                   - acm:DescribeCertificate
                   - acm:ListCertificates
+                  - apigateway:GetApiMappings
                   - apigateway:GetApis
                   - apigateway:GetAuthorizers
+                  - apigateway:GetBasePathMappings
+                  - apigateway:GetDomainNames
                   - apigateway:GetIntegrations
                   - apigateway:GetResources
                   - apigateway:GetRestApis
                   - apigateway:GetRoutes
                   - apigateway:GetStages
+                  - apigateway:GetUsagePlans
                   - cloudfront:GetDistributionConfig
                   - cloudfront:ListDistributions
                   - elasticloadbalancing:DescribeListeners

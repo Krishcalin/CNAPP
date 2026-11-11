@@ -31,7 +31,7 @@ from typing import Callable, Dict, List, Mapping, Optional, Tuple
 
 from engine import aws_checkdef as D
 from engine import aws_perm_ledger, azure_cis, azure_cis_map, azure_entra, azure_graph
-from engine import azure_ai, azure_public_data
+from engine import azure_ai, azure_apis, azure_public_data
 from engine.azure_directory import DirectorySnapshot
 from engine.azure_inventory import QUERIES, ResourceRecord, Snapshot, normalize
 
@@ -259,6 +259,47 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
           "setting its firewall's default action to Deny.",
           "Regenerate both keys, then re-scan and confirm AZ-AI-01 passes."],
          "ai_account", "read each AI services account's authentication and network settings"),
+    # API Management (parity plan P6.1). Evaluated in engine/azure_apis, which also puts
+    # each service in the API inventory.
+    _def("AZ-APIM-01", "AZ-APIM", "MEDIUM", _IN_TRANSIT,
+         "az apim update --name <SERVICE> --resource-group <RG> --set "
+         'customProperties."Microsoft.WindowsAzure.ApiManagement.Gateway.Security.Protocols.Tls10"=False '
+         'customProperties."Microsoft.WindowsAzure.ApiManagement.Gateway.Security.Protocols.Tls11"=False '
+         'customProperties."Microsoft.WindowsAzure.ApiManagement.Gateway.Security.Backend.Protocols.Tls10"=False '
+         'customProperties."Microsoft.WindowsAzure.ApiManagement.Gateway.Security.Backend.Protocols.Tls11"=False',
+         "The API Management gateway accepts TLS 1.0, TLS 1.1 or SSL 3.0, from callers or on "
+         "its way to backends. These protocols are deprecated (RFC 8996) and rely on cipher "
+         "constructions with known weaknesses; an attacker on the network path can force a "
+         "downgrade and attack the weaker session, exposing the subscription keys, bearer "
+         "tokens and payloads every API on the gateway carries. Azure leaves them enabled by "
+         "default on services created on or before 1 April 2018, so an older service keeps "
+         "them until someone turns them off.",
+         "Keys, tokens and data passing through every API on the gateway can be exposed by a "
+         "protocol downgrade.",
+         ["Check the gateway's clients and backends for anything that still needs TLS 1.0 or "
+          "1.1 (the gateway's diagnostic logs record the negotiated protocol).",
+          "Turn the legacy protocols off on the client and backend sides (Protocols settings "
+          "in the portal, or the customProperties shown in the remediation).",
+          "Re-scan and confirm AZ-APIM-01 passes."],
+         "apim", "read each API Management service's protocol settings"),
+    _def("AZ-APIM-02", "AZ-APIM", "MEDIUM", _AUTHZ,
+         "az apim update --name <SERVICE> --resource-group <RG> "
+         "--set apiVersionConstraint.minApiVersion=2021-08-01",
+         "The API Management service accepts management-API versions older than 2019-12-01 "
+         "(or sets no minimum at all). Those versions return the service's secrets, the "
+         "subscription keys every caller presents and the named values policies use, in "
+         "plain GET responses to anyone holding only read access to the service, such as "
+         "the Reader role or a monitoring identity. A read-only principal, or a token "
+         "stolen from one, can then harvest working API keys and backend credentials from "
+         "the control plane without any data-plane permission.",
+         "A principal with read-only access to the service can read every subscription key "
+         "and secret named value it holds.",
+         ["Move every tool and pipeline that manages the service to a management-API version "
+          "of 2019-12-01 or later.",
+          "Set the minimum API version on the service (apiVersionConstraint.minApiVersion).",
+          "Rotate the subscription keys and secret named values readers could have read, "
+          "then re-scan and confirm AZ-APIM-02 passes."],
+         "apim", "read each API Management service's management-API version constraint"),
 )}
 
 D.register(*DEFS.values())
@@ -424,6 +465,7 @@ CHECKS: Dict[str, Tuple[str, Callable[[ResourceRecord], Tuple[str, str]]]] = {
     "AZ-APP-01": ("webapp", _app_https), "AZ-ACR-01": ("acr", _acr_admin),
     "AZ-ACR-02": ("acr", _acr_anonymous), "AZ-AKS-01": ("aks", _aks_local),
     "AZ-AKS-02": ("aks", _aks_api), "AZ-AI-01": ("ai_account", _ai_keys),
+    "AZ-APIM-01": ("apim", azure_apis.tls_check), "AZ-APIM-02": ("apim", azure_apis.min_api_check),
 }
 
 
@@ -468,6 +510,8 @@ class AzureScan:
     _perm_ledger: Optional[object] = None
     attack_paths: Tuple = ()
     choke_points: Tuple = ()
+    #: The API inventory (engine/azure_apis, parity plan P6.1): API Management services.
+    api_inventory: Optional[dict] = None
 
     @property
     def caveats(self) -> List[str]:
@@ -577,4 +621,5 @@ def evaluate(snap: Snapshot, *, environment: str = "public",
                     for status, cid, resource, message in rows]
     return AzureScan(account=snap.scope_uid, region=environment, results=results,
                      _coverage=cov, snapshot=snap, directory=directory, graph=paths.graph,
-                     attack_paths=tuple(paths.paths), choke_points=tuple(paths.chokes))
+                     attack_paths=tuple(paths.paths), choke_points=tuple(paths.chokes),
+                     api_inventory=azure_apis.inventory(snap, inv))

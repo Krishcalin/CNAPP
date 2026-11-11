@@ -396,6 +396,81 @@ free a connector ledger row, move the posture score, the compliance scorecard or
   table, the payload, the catalog, the summary, compliance and `--fail-on` before and after
   every kind of rule and annotation, and statically holds the workflow store's SQL (and every
   other module's) to the five tables.
+
+### Added — API inventory and OpenAPI spec posture (P6.1 / P6.2, schema v40)
+
+- **One API inventory for every cloud** (`engine/cnapp_api_inventory.py`): each API front
+  door in one shape: hosts with base paths, exposure, auth modes, unauthenticated and
+  key-only routes, throttling, WAF, TLS policy, access logging, and the backend each route
+  reaches by its graph node id. A property the read does not carry is `null` with its
+  reason in `not_established`, never a default; `issues` counts established facts only.
+  Every scan block lists its `sources` (read or refused) and the surfaces it does not read
+  (Kubernetes Ingress/Gateway objects everywhere; Apigee and Cloud Endpoints on GCP).
+  - AWS (`engine/aws_apisec.py`): REST, HTTP and WebSocket APIs, AppSync APIs and Lambda
+    function URLs, from the APIGATEWAY / APIGATEWAYV2 sections and the L7 pass, including
+    private REST APIs, custom domains (v1 base-path and v2 API mappings) and usage plans.
+  - Azure (`engine/azure_apis.py`): API Management services from Resource Graph (new
+    `apim` query). Its APIs, policies and backends are child resources Resource Graph does
+    not index, and the entry says so. An internal service published through a public
+    application gateway is public, and the gateway's WAF verdict is reused.
+  - GCP (`engine/gcp_apis.py`): Cloud Run services (ingress, invoker, IAP), HTTP-triggered
+    Cloud Functions and API Gateway gateways (new `api_gateways` CAI family, discovery
+    schema vendored).
+- **Checks.** AWS: `APIGW-06` (internet-facing REST stage with no throttling, stage-wide or
+  through a usage plan), `APIGW-07` (TLS_1_0 policy on a REST API or custom domain),
+  `APIGW-08` (a method authenticated by an API key alone whose backend's identity reaches
+  crown data or admin; decided in CORRELATE over the whole graph, WARN when the backend
+  cannot be resolved). Azure: `AZ-APIM-01` (TLS 1.0/1.1/SSL 3.0 on the gateway, applying
+  Azure's documented pre-April-2018 default), `AZ-APIM-02` (management-API floor below
+  2019-12-01). GCP needed none: unauthenticated invoke, ingress, plain HTTP, SSL policies,
+  Cloud Armor and API keys are already checked. New reads `apigateway:GetDomainNames`,
+  `GetBasePathMappings`, `GetUsagePlans`, `GetApiMappings` are granted in the CFN role and
+  the Terraform module.
+- **Attack paths through the API.** A REST or HTTP API route now draws `TARGETS` to the
+  function or load balancer its integration invokes, conditioned unless an open route
+  reaches it, and every internet-fronted function draws `HAS_ROLE` to its execution role,
+  so an unauthenticated route to a function whose role escalates is ranked by the
+  unchanged engine (`aws_correlate.py` untouched). The same join now serves ALB Lambda
+  targets and function URLs.
+- **OpenAPI 3.x / Swagger 2.0 ingest** (`engine/cnapp_openapi.py`), a new `apispec` lane on
+  `POST /accounts/{id}/ingest`. Measured before it is read (nodes, characters, depth) and
+  refused whole when over; internal `$ref`s followed with a cycle guard, an external `$ref`
+  never fetched and reported as a gap. Stored reduced (`api_specs`, schema v39) and bound
+  and judged on every read, so a spec posted before its API was scanned is bound by the
+  scan that finds it. Bound by server host and base path; a host two APIs share binds by
+  base path or reports both candidates as ambiguous. Rules `OAS-01..07`: operations with no
+  (or an optional `{}`) security requirement, severity by the bound API's exposure;
+  schemes declared but applied to nothing; API keys in the query; sensitive query
+  parameters (pagination tokens excluded); deprecated operations still routed (not
+  established when the routes were not read); plain-HTTP servers; and operations the spec
+  secures that the deployed API serves anonymously.
+- **Hub and console.** `GET /accounts/{id}/apis`, `GET /scopes/{uid}/apis` (`scanned` and
+  `read` say what an empty list means), `GET /org/apis` (capped, declared). A new APIs
+  screen (`routes/Apis.tsx`, logic in `lib/apis.ts`) shows each withheld property's reason
+  in its place, every spec's binding (ambiguous and unmatched visibly distinct) and the
+  surfaces not read.
+- **Fixed on the way** (found by the slice's own review): a WebSocket API was judged route
+  by route although only `$connect` carries authorization, so an IAM-authorized one read
+  as unauthenticated (AGW2-02 and the internet edge); a REST method with
+  `authorizationType` NONE behind a resource policy that admits only named principals or a
+  source range was reported as unauthenticated (`APIGW-05` is now NOT EVALUATED there and
+  the entry is conditioned); an API whose default endpoint is disabled with no custom
+  domain got an internet edge; the APIGATEWAY / APIGATEWAYV2 sections read the API list,
+  and the L7 pass read REST resources and HTTP routes, one page only; `APIGW-05` counted
+  at most 20 open methods; and a Cloud Run service with
+  `run.googleapis.com/invoker-iam-disabled` was not a public entry in the GCP graph.
+- **Fixed while regenerating `docs/CHECK_FIRING.md`**: the recording showed an
+  unregistered `IAM` FAIL. The golden `empty` estate and the GovCloud scan test answered
+  `GetAccountPasswordPolicy` with the model's empty output, an answer AWS never gives, and
+  the IAM section crashed on it. Both now answer `NoSuchEntity`, as AWS does. With the
+  crash gone the GovCloud test exposed a real defect it had been masking: the account-wide
+  IAM reads (IAM-11..15, ORG-01, the AWS-managed policy lookups) were pinned to us-east-1,
+  so a GovCloud scan sent them to a commercial endpoint. They now go to the partition's
+  home region (unchanged in the commercial partition).
+- AWS goldens moved by the new `api_inventory` block in `report.json` and the hub
+  projection (empty in both estates, which hold no API), and the `empty` estate's IAM
+  section now runs to completion instead of stopping at the crash above.
+
 ### P0.9 — DISA STIG, the RBI IT directions, and GovCloud onboarding
 
 - **DISA STIGs, mapped as data** (`engine/cnapp_stig_map.py`, `docs/DISA_STIG.md`

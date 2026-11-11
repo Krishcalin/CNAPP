@@ -178,6 +178,25 @@ def test_org_annotations_are_whole_for_an_unrestricted_member(hub):
     assert "visibility" not in body
 
 
+def test_the_org_api_inventory_covers_the_members_accounts_and_says_so(hub):
+    """/org/apis (P6.1) arrived after P0.4: every visible scope's APIs, none of a hidden
+    one's, and the subset declared."""
+    from engine import cnapp_api_inventory as I
+    for acct, mark in ((A_VIS, "vis"), (A_HID, HID_MARK)):
+        p = dict(hub.svc.results.get_latest(acct))
+        p["api_inventory"] = I.inventory([I.entry(
+            provider="aws", entry_id=f"apigw/{mark}", kind="rest", name=f"{mark}-api",
+            exposure="public")], provider="aws")
+        hub.svc.results.put(acct, p)
+    r = hub.client("alice", "auditor").get("/org/apis")
+    assert r.status_code == 200, r.text
+    names = {e["name"] for e in r.json()["entries"]}
+    assert names == {"vis-api"} and _hidden_in(r.text) == []
+    assert r.json()["visibility"]["restricted"] is True
+    whole = hub.client("root", "auditor").get("/org/apis").json()
+    assert {e["name"] for e in whole["entries"]} >= {"vis-api", f"{HID_MARK}-api"}
+
+
 @pytest.mark.parametrize("method,path", [
     ("POST", "/workflow/rules"), ("PUT", "/workflow/rules/{rule}"),
     ("DELETE", "/workflow/rules/{rule}"), ("POST", "/workflow/statuses"),

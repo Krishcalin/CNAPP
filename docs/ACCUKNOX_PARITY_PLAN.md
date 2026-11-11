@@ -704,7 +704,7 @@ what it refuses to do, under "Unreleased — AccuKnox parity" in `CHANGELOG.md`.
 | P1 | P1.1, P1.3, P1.4, P1.7 | P1.2, P1.8, P1.10 | P1.5, P1.6 (after P1.2), P1.9 |
 | P2 | P2.1 | P2.1 live wiring + Amazon Linux 2 rpmdb, P2.2, P2.4 | P2.3, P2.5 |
 | P5 | P5.1 | P5.3, P5.7 (with P2.4) | — |
-| P6 | — | P6.1, P6.2 | — |
+| P6 | P6.1, P6.2 | — | — |
 | P7 | — | P7.1, P7.4 | — |
 | P10 | P10.4 (on P0.8's chart) | P10.2 | P10.1, P10.3, P10.5 |
 

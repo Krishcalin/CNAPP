@@ -43,6 +43,8 @@ from engine import aws_threatintel
 from engine import aws_ingest
 from engine import aws_cdr
 from engine import aws_cdr_incident
+from engine import cnapp_api_inventory
+from engine import cnapp_openapi
 from engine import cnapp_ref
 from engine import cnapp_signals
 from engine import gcp_cdr
@@ -294,6 +296,9 @@ def serialize_scanner(sc) -> dict:
     # what the scan could not see; the score itself is untouched.
     qual = als.qualified_posture(
         sc.results, dict(getattr(getattr(sc, "_coverage", None), "not_evaluated", {})))
+    # P6.1: every cloud's scan may carry its API inventory (engine/cnapp_api_inventory).
+    # Present only when the scan consulted an API source, like the caveats below.
+    apis = getattr(sc, "api_inventory", None)
     return {
         "account": sc.account,
         "region": sc.region,
@@ -323,6 +328,7 @@ def serialize_scanner(sc) -> dict:
         "attack_paths": [p.to_dict() for p in sc.attack_paths],
         "choke_points": [c.to_dict() for c in sc.choke_points],
         "finding_catalog": sc._build_finding_catalog(),
+        **({"api_inventory": apis} if isinstance(apis, dict) else {}),
         # The v1 row is defined once, in cnapp_finding (F7); the provider-neutral v2
         # finding adds provider / scope / location only where a reader asks for it.
         "results": [cnapp_finding.v1_row(r) for r in sc.results],
@@ -1608,6 +1614,121 @@ class PlatformService:
                                    -a.get("max_path_score", 0), a.get("id", "")))
         return {"assets": assets, "counts": aws_easm._counts(assets)}
 
+    # ── API inventory and OpenAPI spec posture (parity plan P6.1 / P6.2) ─────────
+    def _stored_api_inventory(self, scope_uid: str, payload: Optional[dict]) -> dict:
+        """The inventory the scope's latest scan carried, or an empty one that says why it
+        is empty: no scan, a scan from before the inventory existed, or (a Kubernetes
+        cluster) a surface the reader does not list."""
+        provider = cnapp_ref.provider_of_scope(scope_uid)
+        inv = (payload or {}).get("api_inventory")
+        if isinstance(inv, dict):
+            return {**inv, "read": True}
+        if not payload:
+            why = "no scan of this scope has completed"
+        else:
+            why = "the latest scan carries no API inventory (it predates it, or read no API source)"
+        not_read = [{"surface": "API inventory", "why": why}]
+        if provider == "kubernetes":
+            not_read.append(cnapp_api_inventory.KUBERNETES_NOT_READ)
+        return {**cnapp_api_inventory.inventory([], provider=provider, not_read=not_read),
+                "read": False}
+
+    def _judged_specs(self, scope_uid: str, entries: List[dict]) -> List[dict]:
+        """Every spec ingested for the scope, bound and judged NOW against ``entries``:
+        a spec posted before its API was scanned is bound by the scan that finds it."""
+        if self.state is None:
+            return []
+        out = []
+        for row in self.state.list_api_specs(scope_uid):
+            red = row.get("reduced") or {}
+            verdict = cnapp_openapi.judge(red, entries, row.get("target_resource"))
+            out.append({
+                "doc_id": row["doc_id"], "title": row.get("title") or "",
+                "version": row.get("version") or "", "source_format": row["source_format"],
+                "source_tool": row.get("source_tool"),
+                "target_resource": row.get("target_resource"),
+                "ingested_epoch": row["ingested_epoch"],
+                "operations": red.get("operations_total", 0),
+                "operations_truncated": bool(red.get("operations_truncated")),
+                "servers": [s.get("url") for s in red.get("servers") or ()],
+                **verdict})
+        return out
+
+    def api_inventory(self, scope_uid: str) -> dict:
+        """The APIs a scope's latest scan read, every spec ingested for it, and each
+        spec's binding and posture. ``scanned`` False is a scope no scan has reached,
+        never an estate with no APIs; ``read`` False says the scan carried no inventory."""
+        p = self.results.get_latest(scope_uid)
+        inv = self._stored_api_inventory(scope_uid, p)
+        entries = [dict(e) for e in inv.get("entries") or ()]
+        specs = self._judged_specs(scope_uid, entries)
+        by_entry: Dict[str, List[str]] = {}
+        for s in specs:
+            eid = (s.get("binding") or {}).get("entry_id")
+            if eid:
+                by_entry.setdefault(eid, []).append(s["doc_id"])
+        for e in entries:
+            e["specs"] = by_entry.get(e["entry_id"], [])
+        rules: Dict[str, int] = {}
+        for s in specs:
+            for f in s["findings"]:
+                rules[f["rule"]] = rules.get(f["rule"], 0) + 1
+        status = [(s.get("binding") or {}).get("status") for s in specs]
+        return {**self._scope_head(scope_uid, p), "read": inv["read"],
+                "entries": entries, "summary": inv.get("summary") or
+                cnapp_api_inventory.summary(entries),
+                "sources": inv.get("sources") or [], "not_read": inv.get("not_read") or [],
+                "specs": specs,
+                "spec_summary": {
+                    "total": len(specs),
+                    "bound": sum(1 for x in status if x in ("bound", "operator")),
+                    "ambiguous": status.count("ambiguous"),
+                    "unmatched": status.count("unmatched"),
+                    "findings": dict(sorted(rules.items()))}}
+
+    def org_api_inventory(self, *, workspace_id: Optional[str] = None,
+                          visible=None) -> dict:
+        """Every scope's API entries in the caller's workspace that the caller may see
+        (P0.4), each tagged with its scope. Capped and declared: the per-scope view carries
+        every entry and every spec."""
+        entries: List[dict] = []
+        scanned = 0
+        for s in self.list_scopes(workspace_id=workspace_id, visible=visible):
+            v = self.api_inventory(s["scope_uid"])
+            scanned += int(bool(v["scanned"]))
+            entries += [{**e, "scope_uid": s["scope_uid"]} for e in v["entries"]]
+        entries.sort(key=lambda e: (-len(e.get("issues") or ()), e["provider"], e["name"],
+                                    e["entry_id"]))
+        return {"scopes_scanned": scanned,
+                "summary": cnapp_api_inventory.summary(entries),
+                **capped(entries, 500, "entries")}
+
+    def _ingest_api_spec(self, account_id: str, parsed, doc_id: str,
+                         target_resource: Optional[str], tool: str, now: int) -> dict:
+        """The apispec lane (parity plan P6.2): store the REDUCED spec, then bind and judge
+        it against the latest scan. Nothing about the scanned estate changes."""
+        spec = parsed.api_spec
+        reduced = spec.reduced()
+        target = target_resource or None
+        if target is not None and len(target) > 512:          # an id, never a document
+            raise ValueError("target_resource is longer than 512 characters")
+        self.state.upsert_api_spec(account_id, doc_id, source_format=parsed.source_format,
+                                   title=spec.title, version=spec.version, source_tool=tool,
+                                   target_resource=target, reduced=reduced, epoch=now)
+        entries = self._stored_api_inventory(
+            account_id, self.results.get_latest(account_id)).get("entries") or []
+        verdict = cnapp_openapi.judge(reduced, entries, target)
+        entry = next((e for e in entries
+                      if e["entry_id"] == verdict["binding"].get("entry_id")), None)
+        return {"doc_id": doc_id, "lane": "apispec", "source_format": parsed.source_format,
+                "title": spec.title, "version": spec.version,
+                "operations": reduced["operations_total"],
+                "mapping_status": verdict["binding"]["status"],
+                "entry_id": verdict["binding"].get("entry_id"),
+                "resolved_node": (entry or {}).get("graph_node"),
+                "binding": verdict["binding"], "findings": verdict["findings"],
+                "gaps": verdict["gaps"], "notes": parsed.notes}
+
     def get_blast_radius(self, account_id: str, node: str,
                          *, max_hops: int = 8) -> Optional[dict]:
         """Blast radius of a graph node, computed ON DEMAND from the account's persisted
@@ -2752,6 +2873,9 @@ class PlatformService:
         doc = aws_ingest.redact_sarif_for_ingest(doc)
         parsed = aws_ingest.parse_document(doc)                 # ValueError → 400
         doc_id = aws_ingest.doc_content_id(doc)
+        if parsed.lane == "apispec":                            # an API description (P6.2)
+            return self._ingest_api_spec(account_id, parsed, doc_id, target_resource,
+                                         source_tool or parsed.source_tool, now)
 
         graph_dict = self.get_graph(account_id)
         g = aws_ingest.SecurityGraph.from_dict(graph_dict or {})

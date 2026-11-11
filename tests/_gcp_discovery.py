@@ -104,6 +104,8 @@ ASSET_SCHEMAS: Dict[str, Tuple[Candidate, ...]] = {
     "appengine.googleapis.com/Service": (("appengine", "v1", "Service"),),
     "appengine.googleapis.com/Version": (("appengine", "v1", "Version"),),
     "cloudbuild.googleapis.com/BuildTrigger": (("cloudbuild", "v1", "BuildTrigger"),),
+    # API Gateway (parity plan P6.1, engine/gcp_apis): the gateway is the API's front door.
+    "apigateway.googleapis.com/Gateway": (("apigateway", "v1", "ApigatewayGateway"),),
     # Logging and monitoring
     "logging.googleapis.com/LogSink": (("logging", "v2", "LogSink"),),
     "logging.googleapis.com/LogMetric": (("logging", "v2", "LogMetric"),),

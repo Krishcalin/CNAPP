@@ -287,7 +287,7 @@ DOC = os.path.join(ROOT, "docs", "CHECK_FIRING.md")
 #: are local administrators of their own machine) and APS-05 (the fleet still
 #: answers IMDSv1).
 MAX_NEVER_OBSERVED = 0
-MIN_PROVEN_FAILING = 529
+MIN_PROVEN_FAILING = 536
 
 
 def doc_text() -> str:

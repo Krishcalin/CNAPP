@@ -328,6 +328,10 @@ class SqliteBackend(Backend):
         if aws_state_dialect.sqlite_needs_visibility_tables(self.raw):
             self.raw.executescript(aws_state.VISIBILITY_DDL)
             self.raw.commit()
+        # v40 (parity plan P6.2): ingested OpenAPI specs. Additive, keyed on the table.
+        if aws_state_dialect.sqlite_needs_api_specs(self.raw):
+            self.raw.executescript(aws_state.API_SPECS_DDL)
+            self.raw.commit()
         # v32: at most one queued-or-running job per account / scope (review R-31). The
         # duplicates a live database may hold are failed first, in the SAME transaction as
         # the index (BEGIN IMMEDIATE keeps another process from adding one in between).

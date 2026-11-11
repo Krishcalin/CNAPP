@@ -879,6 +879,21 @@ POSTGRES_DDL: List[str] = [
        group_id TEXT NOT NULL REFERENCES visibility_groups(group_id),
        PRIMARY KEY(mapping_id, group_id))""",
     "CREATE INDEX IF NOT EXISTS ix_ssomapvis_group ON sso_mapping_visibility(group_id)",
+    # v40 (parity plan P6.2): ingested OpenAPI / Swagger specs, reduced. Twin of
+    # aws_state.API_SPECS_DDL; only diff: the epoch is BIGINT.
+    """CREATE TABLE IF NOT EXISTS api_specs(
+       account TEXT NOT NULL,
+       doc_id TEXT NOT NULL,
+       source_format TEXT NOT NULL,
+       title TEXT NOT NULL DEFAULT '',
+       version TEXT NOT NULL DEFAULT '',
+       source_tool TEXT,
+       target_resource TEXT,
+       operation_count INTEGER NOT NULL DEFAULT 0,
+       reduced_json TEXT NOT NULL,
+       ingested_epoch BIGINT NOT NULL,
+       PRIMARY KEY(account, doc_id))""",
+    "CREATE INDEX IF NOT EXISTS ix_api_specs_acct ON api_specs(account, ingested_epoch)",
 ]
 
 
@@ -1202,6 +1217,12 @@ def sqlite_needs_visibility_tables(conn) -> bool:
     have = {r[0] for r in conn.execute(
         "SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
     return not set(VISIBILITY_TABLES) <= have
+def sqlite_needs_api_specs(conn) -> bool:
+    """True when the v40 api_specs table is absent (parity plan P6.2). Keyed on the stored
+    schema rather than the version stamp, like hub_health."""
+    return conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='api_specs'"
+    ).fetchone() is None
 
 
 def sqlite_needs_aidr_ingest_entitlement(conn) -> bool:

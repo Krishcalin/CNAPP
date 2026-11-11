@@ -1,5 +1,70 @@
 {
  "account": "123456789012",
+ "api_inventory": {
+  "entries": [],
+  "not_read": [
+   {
+    "surface": "Kubernetes Ingress and Gateway API objects",
+    "why": "the cluster reader does not list ingresses, gateways or HTTP routes (engine/k8s_source.RESOURCES); reading them is a new grant on the overwatch-reader ClusterRole"
+   }
+  ],
+  "provider": "aws",
+  "sources": [
+   {
+    "detail": "",
+    "read": true,
+    "source": "aws.apigateway.domain-names"
+   },
+   {
+    "detail": "",
+    "read": true,
+    "source": "aws.apigateway.rest"
+   },
+   {
+    "detail": "",
+    "read": true,
+    "source": "aws.apigatewayv2"
+   },
+   {
+    "detail": "",
+    "read": true,
+    "source": "aws.appsync"
+   },
+   {
+    "detail": "",
+    "read": true,
+    "source": "aws.lambda.function-urls"
+   }
+  ],
+  "summary": {
+   "by_kind": {},
+   "by_provider": {},
+   "exposure": {
+    "not_established": 0,
+    "private": 0,
+    "public": 0
+   },
+   "issues": {
+    "api_key_only": 0,
+    "no_access_logging": 0,
+    "no_throttling": 0,
+    "no_waf": 0,
+    "unauthenticated": 0,
+    "weak_tls": 0
+   },
+   "not_established": {
+    "access_logging": 0,
+    "auth": 0,
+    "backends": 0,
+    "exposure": 0,
+    "routes": 0,
+    "throttling": 0,
+    "tls": 0,
+    "waf": 0
+   },
+   "total": 0
+  }
+ },
  "attack_paths": [
   {
    "active_threat": false,
