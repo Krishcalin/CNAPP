@@ -993,6 +993,17 @@ Berkeley DB hash file nothing could read.
   checks `ROUTES` against the app's route table and the parser's verbs against
   `VERB_ROUTES`, and runs the transport against a loopback TLS hub with its own CA.
 
+### Fixed — a finding-catalog entry is its check's verdict, not its first row's (found with P10.2)
+
+Each `finding_catalog` entry kept the status and severity of the FIRST result its check
+emitted. A WARN is forced to LOW, so a HIGH check whose first result happened to be a WARN
+was catalogued as a LOW warning — and the catalog is what the console's Findings queue,
+the HTML report's cards, the severity ranking and connector routing (a rule's severity
+floor) read. An entry is now FAIL when any of its results failed, at the most severe
+severity any result carried. The AWS goldens moved by exactly this: in the `exposed`
+estate S3-01 (account Block Public Access off, a public bucket) goes from LOW/WARN to
+HIGH/FAIL and R53-05 from LOW/WARN to MEDIUM/FAIL; nothing outside the catalog changed.
+
 ## [Unreleased]
 
 ### Added — GCP reads beyond Cloud Asset Inventory (Phase 2, slice 6)

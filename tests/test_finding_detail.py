@@ -71,6 +71,23 @@ def test_catalog_is_severity_ranked():
     assert order == ["IAM-01", "DSPM-02", "DSPM-01"]   # CRITICAL, HIGH, MEDIUM
 
 
+def test_an_entry_is_its_checks_verdict_not_its_first_rows():
+    """A WARN is forced to LOW. The entry used to keep its FIRST row's status and
+    severity, so a HIGH check whose first result was a WARN was catalogued, ranked and
+    routed to connectors as a LOW warning (the golden 'exposed' estate's S3-01 was)."""
+    s = _scanner_with([("WARN", "DSPM-02", "DATA", "a", "undetermined"),
+                       ("FAIL", "DSPM-02", "DATA", "b", "high"),
+                       ("FAIL", "DSPM-01", "DATA", "c", "med")])
+    cat = s._build_finding_catalog()
+    e = next(x for x in cat if x["check_id"] == "DSPM-02")
+    assert (e["status"], e["severity"]) == ("FAIL", "HIGH")
+    assert e["count"] == 2 and set(e["affected"]) == {"a", "b"}
+    assert [x["check_id"] for x in cat] == ["DSPM-02", "DSPM-01"]   # HIGH ranks first
+    # and an all-WARN check stays a WARN
+    w = _scanner_with([("WARN", "DSPM-02", "DATA", "a", "w")])._build_finding_catalog()[0]
+    assert (w["status"], w["severity"]) == ("WARN", "LOW")
+
+
 def test_catalog_only_fail_and_warn():
     s = _scanner_with([("WARN", "EXPOSURE-02", "EXPOSURE", "r", "w"),
                        ("INFO", "PATHS-01", "CORRELATE", "s", "i"),

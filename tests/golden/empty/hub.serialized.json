@@ -10945,6 +10945,35 @@
   },
   {
    "affected": [
+    "dns-firewall",
+    "resolver-logging"
+   ],
+   "check_id": "R53-05",
+   "compliance": {
+    "HIPAA": "164.312(b)",
+    "NIST": "AU-2",
+    "PCI-DSS": "10.2",
+    "SOC2": "CC7.2"
+   },
+   "count": 2,
+   "distinct": 2,
+   "impact": "Command-and-control resolution and DNS-based exfiltration are neither blocked nor recorded, and retrospective indicator matching against VPC DNS is impossible.",
+   "remediation_cmd": "Two controls under one id. For DNS Firewall, create a rule group with a domain list of known-bad and unwanted domains and associate it with the VPC: aws route53resolver create-firewall-rule-group --name <NAME>, add rules against a firewall domain list, then aws route53resolver associate-firewall-rule-group --firewall-rule-group-id <ID> --vpc-id <VPC> --priority 100 --name <NAME>. For Resolver query logging: aws route53resolver create-resolver-query-log-config --name <NAME> --destination-arn <S3_OR_LOGS_ARN> then aws route53resolver associate-resolver-query-log-config --resolver-query-log-config-id <ID> --resource-id <VPC>",
+   "risk": "This finding covers the two Route 53 Resolver controls: DNS Firewall associations and Resolver query logging, neither of which is configured. Together they are the detection and prevention layer for the DNS that VPC workloads actually use, and their absence leaves a specific, well-exercised gap. Almost every implant resolves a name before it does anything: to reach its command-and-control server, to fetch a second stage, or -- in the DNS-tunnelling case -- to exfiltrate data as a sequence of lookups against a domain the attacker controls. That last technique is deliberately chosen because it works where egress is otherwise well controlled, since DNS resolution is permitted almost everywhere and terminates at the VPC resolver rather than crossing a proxy. Without query logging, none of it is recorded, so an indicator arriving later cannot be matched against what the environment actually resolved. Without a DNS Firewall rule group, nothing blocks resolution of a known-bad domain even when the indicator is already known. The two are complementary: the firewall stops what you know about, the log is how you find what you did not.",
+   "section": "ROUTE53",
+   "severity": "MEDIUM",
+   "status": "FAIL",
+   "steps": [
+    "Start with the log, since it is non-disruptive: aws route53resolver create-resolver-query-log-config --name <NAME> --destination-arn <S3_OR_LOGS_ARN>",
+    "Associate it with each VPC: aws route53resolver associate-resolver-query-log-config --resolver-query-log-config-id <ID> --resource-id <VPC>",
+    "Create a firewall rule group and attach AWS-managed domain lists (AWSManagedDomainsMalwareDomainList, AWSManagedDomainsBotnetCommandandControl) before writing custom rules.",
+    "Associate it with the VPC: aws route53resolver associate-firewall-rule-group --firewall-rule-group-id <ID> --vpc-id <VPC> --priority 100 --name <NAME>",
+    "Run the firewall in ALERT before BLOCK for a period so legitimate resolutions caught by a list surface as findings rather than as an outage.",
+    "Forward the query log to your SIEM and alert on high-entropy subdomain patterns and unusual query volume per host -- the signature of DNS tunnelling."
+   ]
+  },
+  {
+   "affected": [
     "primary-contact"
    ],
    "check_id": "ACCT-01",
@@ -11351,35 +11380,6 @@
     "Enable EnableSNI for HTTPS checks against a shared endpoint, and set a health-check path that reflects real dependency health rather than returning 200 unconditionally.",
     "Make sure the health-check path does not disclose internal detail: it is fetched by Route 53's public checkers from published IP ranges and by anyone else who finds it.",
     "Alarm on the health-check status metric so a check that is failing -- or flapping -- is visible before it silently changes routing."
-   ]
-  },
-  {
-   "affected": [
-    "dns-firewall",
-    "resolver-logging"
-   ],
-   "check_id": "R53-05",
-   "compliance": {
-    "HIPAA": "164.312(b)",
-    "NIST": "AU-2",
-    "PCI-DSS": "10.2",
-    "SOC2": "CC7.2"
-   },
-   "count": 2,
-   "distinct": 2,
-   "impact": "Command-and-control resolution and DNS-based exfiltration are neither blocked nor recorded, and retrospective indicator matching against VPC DNS is impossible.",
-   "remediation_cmd": "Two controls under one id. For DNS Firewall, create a rule group with a domain list of known-bad and unwanted domains and associate it with the VPC: aws route53resolver create-firewall-rule-group --name <NAME>, add rules against a firewall domain list, then aws route53resolver associate-firewall-rule-group --firewall-rule-group-id <ID> --vpc-id <VPC> --priority 100 --name <NAME>. For Resolver query logging: aws route53resolver create-resolver-query-log-config --name <NAME> --destination-arn <S3_OR_LOGS_ARN> then aws route53resolver associate-resolver-query-log-config --resolver-query-log-config-id <ID> --resource-id <VPC>",
-   "risk": "This finding covers the two Route 53 Resolver controls: DNS Firewall associations and Resolver query logging, neither of which is configured. Together they are the detection and prevention layer for the DNS that VPC workloads actually use, and their absence leaves a specific, well-exercised gap. Almost every implant resolves a name before it does anything: to reach its command-and-control server, to fetch a second stage, or -- in the DNS-tunnelling case -- to exfiltrate data as a sequence of lookups against a domain the attacker controls. That last technique is deliberately chosen because it works where egress is otherwise well controlled, since DNS resolution is permitted almost everywhere and terminates at the VPC resolver rather than crossing a proxy. Without query logging, none of it is recorded, so an indicator arriving later cannot be matched against what the environment actually resolved. Without a DNS Firewall rule group, nothing blocks resolution of a known-bad domain even when the indicator is already known. The two are complementary: the firewall stops what you know about, the log is how you find what you did not.",
-   "section": "ROUTE53",
-   "severity": "LOW",
-   "status": "WARN",
-   "steps": [
-    "Start with the log, since it is non-disruptive: aws route53resolver create-resolver-query-log-config --name <NAME> --destination-arn <S3_OR_LOGS_ARN>",
-    "Associate it with each VPC: aws route53resolver associate-resolver-query-log-config --resolver-query-log-config-id <ID> --resource-id <VPC>",
-    "Create a firewall rule group and attach AWS-managed domain lists (AWSManagedDomainsMalwareDomainList, AWSManagedDomainsBotnetCommandandControl) before writing custom rules.",
-    "Associate it with the VPC: aws route53resolver associate-firewall-rule-group --firewall-rule-group-id <ID> --vpc-id <VPC> --priority 100 --name <NAME>",
-    "Run the firewall in ALERT before BLOCK for a period so legitimate resolutions caught by a list surface as findings rather than as an outage.",
-    "Forward the query log to your SIEM and alert on high-entropy subdomain patterns and unusual query volume per host -- the signature of DNS tunnelling."
    ]
   },
   {

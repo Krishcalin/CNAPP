@@ -22623,6 +22623,16 @@ class AWSLiveScanner:
                 order.append(r.check_id)
             else:
                 e["count"] += 1
+                # The entry is the CHECK's verdict, not its first row's: FAIL if any result
+                # failed, at the most severe severity any result carried. It used to keep
+                # the first row's, and a WARN is forced to LOW, so a HIGH check whose first
+                # result happened to be a WARN was catalogued, ranked and ROUTED (connector
+                # severity floors read this entry) as a LOW warning.
+                if r.status == "FAIL":
+                    e["status"] = "FAIL"
+                if (self._SEV_ORDER.get(r.severity, 4)
+                        < self._SEV_ORDER.get(e["severity"], 4)):
+                    e["severity"] = r.severity
                 if r.resource and r.resource not in seen_res[r.check_id]:
                     seen_res[r.check_id].add(r.resource)
                     e["distinct"] += 1
