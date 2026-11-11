@@ -1010,9 +1010,12 @@ def _kind_from_arn(arn: str) -> str:
         return "LambdaFunction"
     if ":ecr:" in arn and ":repository/" in arn:
         return "ECRImage"
-    if arn.startswith("arn:aws:s3:"):
+    if _S3_ARN.match(arn):               # any partition: arn:aws-us-gov:s3::: is a bucket too
         return "S3Bucket"
     return "Unknown"
+
+
+_S3_ARN = re.compile(r"^arn:[a-z0-9-]+:s3:")
 
 
 def _image_repo_tag(s: Optional[str]) -> Optional[dict]:

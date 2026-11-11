@@ -98,12 +98,18 @@ class IacMatch:
 
 
 # ── normalization ─────────────────────────────────────────────────────────────
+#: An S3 ARN in ANY partition (arn:aws:, arn:aws-us-gov:, arn:aws-cn: ...): S3 ARNs
+#: carry no region or account, so the bucket is everything up to the first '/'.
+_S3_ARN_PREFIX = re.compile(r"^arn:[a-z0-9-]+:s3:::")
+
+
 def _norm(name: str) -> str:
     if not name:
         return ""
     s = str(name)
-    if s.startswith("arn:aws:s3:::"):
-        s = s[len("arn:aws:s3:::"):].split("/")[0]
+    m = _S3_ARN_PREFIX.match(s)
+    if m:
+        s = s[m.end():].split("/")[0]
     elif s.startswith("arn:"):
         s = s.rsplit("/", 1)[-1].rsplit(":", 1)[-1]
     return s.strip().lower()

@@ -27,6 +27,7 @@ Design invariants
 
 from __future__ import annotations
 
+import re
 import string
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
@@ -255,9 +256,20 @@ def _resource_keys(node_id: str, node_props: Dict) -> set:
     for k in ("instance_id", "name", "bucket", "role_name"):
         if props.get(k):
             keys.add(str(props[k]))
-    if node_id.startswith("arn:aws:s3:::"):
-        keys.add(node_id[len("arn:aws:s3:::"):].split("/")[0])
+    bucket = _s3_bucket_of(node_id)
+    if bucket:
+        keys.add(bucket)
     return {k for k in keys if k}
+
+
+#: An S3 ARN in ANY partition: a GovCloud node is arn:aws-us-gov:s3:::bucket.
+_S3_ARN_PREFIX = re.compile(r"^arn:[a-z0-9-]+:s3:::")
+
+
+def _s3_bucket_of(node_id: str) -> Optional[str]:
+    """The bucket an S3 ARN names (any partition), or None for anything else."""
+    m = _S3_ARN_PREFIX.match(node_id or "")
+    return node_id[m.end():].split("/")[0] if m else None
 
 
 _SECTION_KIND = {"S3": "S3Bucket", "EC2": "EC2Instance", "RDS": "RDS",
@@ -324,16 +336,20 @@ def _select_fix_key(kind: Optional[str], edge_kinds: set, check_ids: set) -> str
     return "_generic"
 
 
-def _extract_params(node_id, node_props, out_edges, resolved_results, region, account) -> Dict:
+def _extract_params(node_id, node_props, out_edges, resolved_results, region, account,
+                    partition: str = "aws") -> Dict:
     props = node_props or {}
     params: Dict[str, object] = {
         "region": region or "<REGION>", "account": account or "<ACCOUNT>",
         "role_name": props.get("name") or props.get("role_name"),
         "instance_id": props.get("instance_id"),
-        "boundary_arn": f"arn:aws:iam::{account or '<ACCOUNT>'}:policy/cnapp-boundary",
+        # The boundary policy is created in the scanned account, so in its partition:
+        # a GovCloud fix that attached arn:aws:iam::... would be rejected by IAM.
+        "boundary_arn": f"arn:{partition}:iam::{account or '<ACCOUNT>'}:policy/cnapp-boundary",
     }
-    if node_id.startswith("arn:aws:s3:::"):
-        params["bucket"] = node_id[len("arn:aws:s3:::"):].split("/")[0]
+    bucket = _s3_bucket_of(node_id)
+    if bucket:
+        params["bucket"] = bucket
     params.setdefault("bucket", props.get("bucket"))
     params["resource"] = props.get("name") or props.get("instance_id") or node_id
     # from edges: security-group id, port, cve
@@ -383,9 +399,12 @@ def build_plan(results: Sequence, attack_paths: Sequence, choke_points: Sequence
                templates: Optional[Dict] = None, min_severity: str = "MEDIUM",
                include_posture: bool = True, effperm: Optional[Callable] = None,
                iac_matcher: Optional[Callable] = None, region: str = "",
-               account: str = "") -> RemediationPlan:
+               account: str = "", partition: str = "aws") -> RemediationPlan:
     """Build a prioritized remediation plan. Choke actions come first (ordered by
-    ``minimal_cut``), then a deduped posture long-tail. Pure + deterministic."""
+    ``minimal_cut``), then a deduped posture long-tail. Pure + deterministic.
+
+    ``partition`` is the scanned account's ARN partition (the scanner's own), for the
+    ARNs the remediation code names."""
     results = list(results or [])
     attack_paths = list(attack_paths or [])
     choke_points = list(choke_points or [])
@@ -448,7 +467,8 @@ def build_plan(results: Sequence, attack_paths: Sequence, choke_points: Sequence
         check_ids.discard("")
 
         fix_key = _select_fix_key(kind, edge_kinds, own_check_ids)
-        params = _extract_params(node, props, oe, resolved_results, region, account)
+        params = _extract_params(node, props, oe, resolved_results, region, account,
+                                 partition)
         if effperm and kind in ("IAMRole", "InstanceProfile"):
             try:
                 acts = effperm(node)
@@ -530,7 +550,7 @@ def build_plan(results: Sequence, attack_paths: Sequence, choke_points: Sequence
             n_posture += 1
             rank = n_choke + n_posture
             r0 = group[0]
-            params = _extract_params(res, {}, [], group, region, account)
+            params = _extract_params(res, {}, [], group, region, account, partition)
             code = render(fk, params, templates)
             tmpl = (templates or TEMPLATES).get(fk, TEMPLATES["_generic"])
             worst = max(group, key=lambda r: _SEV_ORDER.get(getattr(r, "severity", ""), 0))

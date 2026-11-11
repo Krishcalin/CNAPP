@@ -125,6 +125,7 @@ from engine import aws_engine_eol
 from engine import aws_winvuln
 from engine import aws_finding_detail
 from engine import aws_graph_neptune
+from engine import aws_partition
 
 VERSION = "4.1.0"
 
@@ -2255,6 +2256,46 @@ def _account_of(arn: str) -> str:
     return parts[4] if len(parts) >= 5 else ""
 
 
+def arn_partition(arn) -> str:
+    """Partition segment of an ARN (``arn:<partition>:service:...``), or '' if ``arn`` is
+    not one. Any partition, served by the hub or not: this READS what AWS wrote."""
+    parts = arn.split(":", 2) if isinstance(arn, str) else []
+    return parts[1] if len(parts) == 3 and parts[0] == "arn" and parts[1] else ""
+
+
+#: Region prefixes of the AWS partitions ``aws_partition`` refuses because a connected hub
+#: cannot serve them. The SCANNER still runs inside them (as a CLI on a host in that
+#: partition), and its ARNs must then name that partition — never ``aws``. Most specific
+#: prefix first: ``us-isob-`` before ``us-iso-``.
+_PARTITION_BY_PREFIX = (("us-isob-", "aws-iso-b"), ("us-isof-", "aws-iso-f"),
+                        ("us-iso-", "aws-iso"), ("eu-isoe-", "aws-iso-e"),
+                        ("eusc-", "aws-eusc"), ("us-gov-", aws_partition.GOVCLOUD),
+                        ("cn-", aws_partition.CHINA))
+
+
+def scan_partition(region) -> str:
+    """The ARN partition a scan in ``region`` runs in.
+
+    Every ARN the scanner BUILDS — a graph node key (``arn:<p>:s3:::bucket``, an instance
+    ARN), a managed-policy ARN it compares with one AWS returned, an ARN it sends back to an
+    API — must carry the partition AWS itself writes, or the join it exists for silently
+    misses: a GovCloud bucket keyed ``arn:aws:s3:::x`` is a second node beside the
+    ``arn:aws-us-gov:s3:::x`` every AWS-returned reference names.
+
+    ``aws_partition.partition_for_region`` decides the served partitions. A region it
+    refuses (an air-gapped one, or a sovereign-looking name it does not list) falls back to
+    the prefix table, and anything that is not a region at all to commercial, which is what
+    the scanner assumed before it knew about partitions."""
+    try:
+        return aws_partition.partition_for_region(region)
+    except aws_partition.UnsupportedPartition:
+        r = str(region or "")
+        for prefix, partition in _PARTITION_BY_PREFIX:
+            if r.startswith(prefix):
+                return partition
+        return aws_partition.COMMERCIAL
+
+
 # Condition keys that scope a grant to a specific account (own => not public/external)
 _ACCOUNT_SCOPE_KEYS = {"aws:sourceaccount", "aws:principalaccount", "kms:calleraccount",
                        "aws:sourceowner", "s3:resourceaccount", "aws:resourceaccount"}
@@ -3006,6 +3047,11 @@ class AWSLiveScanner:
         self.sections = sorted(_req, key=lambda s: _idx.get(s, len(SECTIONS)))
         self.results:  List[Result] = []
         self.account   = ""
+        # The ARN partition of everything this scan builds an ARN for (``scan_partition``).
+        # Seeded from the region so a scanner driven without run() is right too; run()
+        # settles it ONCE from the caller identity's own ARN, before any section runs.
+        # Never re-derived per call: --all-regions moves self.region, never the partition.
+        self.partition = scan_partition(region)
         self.trusted_accounts: set = set()  # allowlist: cross-account grants to these are not flagged
         # AMI-04 (CIS-Compute 2.1.1). A naming convention is an organisational fact that
         # nothing in an AMI reveals, so the check reports NOT EVALUATED until this is set
@@ -4003,15 +4049,11 @@ class AWSLiveScanner:
         China and GovCloud — the read would raise NoSuchEntity, be swallowed as "no
         entities hold it", and IAM-13 would then report the support role as ABSENT in
         every account in those partitions. A wrong ARN producing a confident FAIL is
-        worse than one producing an error."""
-        r = str(self.region or "")
-        if r.startswith("cn-"):
-            return "aws-cn"
-        if r.startswith("us-gov-"):
-            return "aws-us-gov"
-        if r.startswith("us-iso"):
-            return "aws-iso-b" if r.startswith("us-isob-") else "aws-iso"
-        return "aws"
+        worse than one producing an error.
+
+        The scan's partition (``self.partition``), decided once per scan — this used to
+        re-derive it from ``self.region`` on every call, the one place that knew."""
+        return self.partition
 
     def _managed_policy_entities(self, check_id: str, policy: str) -> Optional[Dict]:
         """Who holds an AWS-managed policy, or None if the read did not happen."""
@@ -4401,7 +4443,9 @@ class AWSLiveScanner:
                               f"cross-account owned) | {bname}")
             if stmts is not None:
                 # S3-07 — TLS-only (deny non-SecureTransport)
-                if any(self._stmt_denies_insecure_transport(st, bname) for st in stmts):
+                if any(self._stmt_denies_insecure_transport(st, bname,
+                                                            partition=self.partition)
+                       for st in stmts):
                     self._add("PASS", "S3-07", "S3", bname,
                               f"Bucket policy denies non-TLS access | {bname}")
                 else:
@@ -4435,12 +4479,16 @@ class AWSLiveScanner:
                 pass
 
     @staticmethod
-    def _stmt_denies_insecure_transport(st: Dict, bucket: str = "") -> bool:
+    def _stmt_denies_insecure_transport(st: Dict, bucket: str = "", *,
+                                        partition: str = aws_partition.COMMERCIAL) -> bool:
         """True only if a bucket-policy statement EFFECTIVELY denies all non-TLS
         access: Effect=Deny + aws:SecureTransport=false, applied to EVERY principal,
         ALL S3 actions, and at least the object-level resource (bucket/*). A
         narrowly-scoped deny (single action/principal/resource) does NOT count —
-        plaintext HTTP to other actions/objects would still be possible."""
+        plaintext HTTP to other actions/objects would still be possible.
+
+        ``partition`` is the scan's: the bucket's own ARN is compared with the ARNs the
+        policy names, and a GovCloud policy names ``arn:aws-us-gov:s3:::...``."""
         if st.get("Effect") != "Deny":
             return False
         # (a) aws:SecureTransport=false condition (Bool / BoolIfExists, str or list)
@@ -4471,7 +4519,7 @@ class AWSLiveScanner:
         if not any(a in ("*", "s3:*") for a in actions):
             return False
         # (d) at least the object-level resource is covered
-        obj_arn = f"arn:aws:s3:::{bucket}/*" if bucket else None
+        obj_arn = f"arn:{partition}:s3:::{bucket}/*" if bucket else None
         res = st.get("Resource")
         if res is not None:
             res = res if isinstance(res, list) else [res]
@@ -4483,7 +4531,7 @@ class AWSLiveScanner:
         if not_res is not None:
             not_res = not_res if isinstance(not_res, list) else [not_res]
             excludes_objects = any(
-                r == "*" or r == obj_arn or (bucket and r == f"arn:aws:s3:::{bucket}")
+                r == "*" or r == obj_arn or (bucket and r == f"arn:{partition}:s3:::{bucket}")
                 for r in not_res)
             return not excludes_objects
         return False
@@ -5176,7 +5224,7 @@ class AWSLiveScanner:
             # NoSuchBucketPolicy => no policy => not public
         if public and not bpa_full:
             g = self._ensure_graph()
-            barn = f"arn:aws:s3:::{bucket}".lower()
+            barn = f"arn:{self.partition}:s3:::{bucket}".lower()
             g.add_node("internet", "InternetSource", cidr="0.0.0.0/0")
             g.add_node(barn, "S3Bucket", name=bucket)
             g.add_edge("internet", barn, "EXPOSED_TO", basis="cloudtrail-bucket-policy",
@@ -15603,7 +15651,8 @@ class AWSLiveScanner:
         # MART-01 -- who can write it. Reuses the one bucket-policy reading shared with
         # S3-09 and TFLOW-01 rather than adding a second thing to get wrong. None means
         # UNREADABLE, which must never be treated as "not writable".
-        scope = self._bucket_write_scope(f"arn:aws:s3:::{bucket}") if bucket else None
+        scope = self._bucket_write_scope(f"arn:{self.partition}:s3:::{bucket}") \
+            if bucket else None
         if scope in aws_toxicflow._EXTERNAL_SCOPES:
             self._add("FAIL", "MART-01", "SAGEMAKER", where,
                       f"{aws_modelartifact.describe_source(src, scope)}. A model "
@@ -16123,9 +16172,12 @@ class AWSLiveScanner:
                 iam = self._client("iam")
                 attached = iam.list_attached_role_policies(
                     RoleName=unauth_arn.split("/")[-1]).get("AttachedPolicies", [])
-                admin = {"arn:aws:iam::aws:policy/AdministratorAccess",
-                         "arn:aws:iam::aws:policy/PowerUserAccess",
-                         "arn:aws:iam::aws:policy/IAMFullAccess"}
+                # AWS-managed policy ARNs carry the partition: in GovCloud the attached
+                # AdministratorAccess reads arn:aws-us-gov:iam::aws:policy/..., and a
+                # commercial literal here reported that role as holding no admin.
+                admin = {f"arn:{self.partition}:iam::aws:policy/{name}"
+                         for name in ("AdministratorAccess", "PowerUserAccess",
+                                      "IAMFullAccess")}
                 if any(p.get("PolicyArn") in admin for p in attached):
                     confirmed = True
             except Exception:
@@ -17399,7 +17451,7 @@ class AWSLiveScanner:
             resp = call(**{**kwargs, token: nxt})
 
     def _instance_arn(self, instance_id: str) -> str:
-        return f"arn:aws:ec2:{self.region}:{self.account}:instance/{instance_id}"
+        return f"arn:{self.partition}:ec2:{self.region}:{self.account}:instance/{instance_id}"
 
     # Managed ENIs whose exposure belongs to their service, not a customer workload.
     # NB: the EC2 API is inconsistent — NAT gateways report the camelCase
@@ -18233,7 +18285,7 @@ class AWSLiveScanner:
                     # (public-bucket findings belong to S3/EXTACCESS/DATA — avoid double-count).
                     bucket = odom.split(".s3")[0] if ".s3" in odom else ""
                     if bucket:
-                        barn = ("arn:aws:s3:::" + bucket).lower()
+                        barn = (f"arn:{self.partition}:s3:::" + bucket).lower()
                         g.add_node(barn, "S3Bucket", name=bucket)
                         g.add_edge(node, barn, "TARGETS", basis="l7-cloudfront-s3",
                                    target_type="s3")
@@ -18338,7 +18390,7 @@ class AWSLiveScanner:
             try:
                 for integ in api.get_integrations(ApiId=aid).get("Items", []):
                     uri = integ.get("IntegrationUri", "") or ""
-                    idx = uri.find("arn:aws:lambda:")
+                    idx = uri.find(f"arn:{self.partition}:lambda:")
                     if idx >= 0:
                         larn = uri[idx:].split("/")[0]
                         g.add_node(larn, "LambdaFunction", function_arn=larn)
@@ -18394,7 +18446,8 @@ class AWSLiveScanner:
                 rc = s3.get_bucket_replication(Bucket=name).get("ReplicationConfiguration")
             except Exception:
                 continue                                 # no replication (common) / denied -> skip
-            flows += aws_dataflow.s3_replication_flows(f"arn:aws:s3:::{name}", rc)
+            flows += aws_dataflow.s3_replication_flows(
+                f"arn:{self.partition}:s3:::{name}", rc)
 
         # 2) Kinesis Data Firehose (a stream landing records in a bucket/warehouse)
         try:
@@ -19036,7 +19089,7 @@ class AWSLiveScanner:
                 if m["node_kind"] == "EC2Instance":
                     target = self._instance_arn(m["node_key"])
                 elif m["node_kind"] == "S3Bucket":
-                    target = ("arn:aws:s3:::" + m["node_key"]).lower()
+                    target = (f"arn:{self.partition}:s3:::" + m["node_key"]).lower()
                 if target:
                     g.add_node(target, m["node_kind"])
                     g.add_edge(tnode, target, "THREAT_ON", type=m["type"],
@@ -19115,7 +19168,7 @@ class AWSLiveScanner:
             if g is not None:
                 try:
                     node_id, node_kind, _status = aws_cdr.resolve_detection_node(
-                        g, det, account=self.account)
+                        g, det, account=self.account, partition=self.partition)
                     aws_cdr.emit_threat_edges(g, node_id, node_kind, det)
                 except ValueError:
                     pass            # cross-account ARN: never fold onto our graph
@@ -19203,7 +19256,7 @@ class AWSLiveScanner:
             if not cj:
                 continue
             name = b.get("bucketName", "")
-            arn = ("arn:aws:s3:::" + name).lower()
+            arn = (f"arn:{self.partition}:s3:::" + name).lower()
             crown.add(arn)
             g.add_node(arn, "S3Bucket", name=name, DataStore=True, crown_jewel=True,
                        sensitivity=cj["sensitivity"], public=cj["public"],
@@ -19262,7 +19315,8 @@ class AWSLiveScanner:
                 pass
             cls = aws_deepplane.classify_external_access(detail) if detail else \
                 {"is_public": f.get("isPublic", False), "principal": {}, "action": None}
-            barn = res.lower() if res.startswith("arn:") else ("arn:aws:s3:::" + res).lower()
+            barn = res.lower() if res.startswith("arn:") \
+                else (f"arn:{self.partition}:s3:::" + res).lower()
             g.add_node(barn, "S3Bucket", name=res.split(":::")[-1])
             if cls and cls.get("is_public"):
                 g.add_edge("internet", barn, "EXPOSED_TO", basis="access-analyzer",
@@ -20916,7 +20970,7 @@ class AWSLiveScanner:
             if not cj:
                 continue
             cid = c.get("ClusterIdentifier", "")
-            arn = f"arn:aws:redshift:{self.region}:{self.account}:cluster:{cid}"
+            arn = f"arn:{self.partition}:redshift:{self.region}:{self.account}:cluster:{cid}"
             self._dspm_emit(g, arn, "RedshiftCluster", cid, cj,
                             bool(c.get("PubliclyAccessible")), bool(c.get("Encrypted")),
                             roles, aws_deepplane.DSPM_READ_ACTIONS["redshiftcluster"])
@@ -20939,7 +20993,7 @@ class AWSLiveScanner:
                       f"{self.region}; {len(names) - 300} not inspected for crown-jewel tags "
                       f"(rerun scoped, or raise the cap)")
         for name in names[:300]:                     # bound the per-table tag read cost
-            arn = f"arn:aws:dynamodb:{self.region}:{self.account}:table/{name}"
+            arn = f"arn:{self.partition}:dynamodb:{self.region}:{self.account}:table/{name}"
             try:
                 tags = ddb.list_tags_of_resource(ResourceArn=arn).get("Tags", [])
             except Exception:
@@ -21007,7 +21061,7 @@ class AWSLiveScanner:
             except Exception:
                 summ = {}
             arn = summ.get("StreamARN") or \
-                f"arn:aws:kinesis:{self.region}:{self.account}:stream/{name}"
+                f"arn:{self.partition}:kinesis:{self.region}:{self.account}:stream/{name}"
             enc = summ.get("EncryptionType", "NONE") not in ("NONE", None, "")
             self._dspm_emit(g, arn, "KinesisStream", name, cj, False, enc, roles,
                             aws_deepplane.DSPM_READ_ACTIONS["kinesisstream"])
@@ -21197,7 +21251,7 @@ class AWSLiveScanner:
             c = aws_secrets.classify_ssm_parameter(p)
             name = p.get("Name", "")
             arn = p.get("ARN") or (
-                f"arn:aws:ssm:{self.region}:{self.account}:parameter"
+                f"arn:{self.partition}:ssm:{self.region}:{self.account}:parameter"
                 f"{name if name.startswith('/') else '/' + name}")
             if c["plaintext"] and c["name_secret"]:
                 self._add("FAIL", "SECRET-01", "DATA", name,
@@ -21633,6 +21687,11 @@ class AWSLiveScanner:
             sts          = (self._session or boto3).client("sts", region_name=self.region)
             identity     = sts.get_caller_identity()
             self.account = identity["Account"]
+            # The partition AWS says these credentials live in. The region already
+            # implies it (STS in one partition never answers another's credentials);
+            # the caller ARN is the authoritative statement of it, and it also names a
+            # partition the region table could only guess (an air-gapped one).
+            self.partition = arn_partition(identity.get("Arn")) or self.partition
         except NoCredentialsError:
             print(
                 f"{RED}[ERROR]{RESET} No AWS credentials found.\n"
@@ -22198,7 +22257,7 @@ class AWSLiveScanner:
         Security Hub via:  aws securityhub batch-import-findings --findings file://<path>
         (BatchImportFindings accepts max 100 findings per call — chunk if needed)."""
         now = datetime.now(timezone.utc).isoformat()
-        product_arn = (f"arn:aws:securityhub:{self.region}:{self.account}:"
+        product_arn = (f"arn:{self.partition}:securityhub:{self.region}:{self.account}:"
                        f"product/{self.account}/default")
         findings = []
         for r in self.results:
@@ -23104,7 +23163,8 @@ def _run_remediation(scanner, args) -> None:
             scanner.results, scanner.attack_paths, scanner.choke_points,
             node_kind=nk, label_of=lo, node_props=npf, out_edges=oe,
             min_severity=args.remediate_min_severity, iac_matcher=matcher,
-            region=scanner.region, account=scanner.account)
+            region=scanner.region, account=scanner.account,
+            partition=scanner.partition)
         scanner._remediation_report = aws_remediate.plan_to_json(plan)
         print(f"\n{BOLD}{BLUE}══ REMEDIATION ══{RESET}  {plan.headline()}")
         if args.remediate_out:

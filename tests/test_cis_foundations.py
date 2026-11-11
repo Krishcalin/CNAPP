@@ -491,14 +491,20 @@ def test_iam15_passes_when_nothing_holds_it():
 def test_the_managed_policy_arn_follows_the_partition():
     """Hard-coding arn:aws: would make IAM-13 unable to fire in China or GovCloud: the
     read would raise NoSuchEntity, be read as 'nothing holds it', and the check would
-    report the support role ABSENT in every account in those partitions."""
-    s = make_scanner(sections=["IAM"])
-    s.region = "cn-north-1"
-    assert s._iam_partition() == "aws-cn"
-    s.region = "us-gov-west-1"
+    report the support role ABSENT in every account in those partitions.
+
+    The partition is the scan's (``AWSLiveScanner.partition``), decided once from the
+    region the scanner was built for, so it is set at construction; moving
+    ``self.region`` afterwards (as --all-regions does, within one partition) no longer
+    re-derives it per call."""
+    from engine.aws_live_scanner import AWSLiveScanner
+    for region, partition in (("cn-north-1", "aws-cn"), ("us-gov-west-1", "aws-us-gov"),
+                              ("eu-west-2", "aws")):
+        s = AWSLiveScanner(region=region, sections=["IAM"])
+        assert s._iam_partition() == partition
+    s = AWSLiveScanner(region="us-gov-west-1", sections=["IAM"])
+    s.region = "us-gov-east-1"
     assert s._iam_partition() == "aws-us-gov"
-    s.region = "eu-west-2"
-    assert s._iam_partition() == "aws"
 
 
 # ═════════════════════════════════════════════════════════════════════════════════
