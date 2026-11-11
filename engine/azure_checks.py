@@ -476,6 +476,21 @@ class AzureScan:
         so the statement reaches whoever reads the findings."""
         return list(self.snapshot.caveats) if self.snapshot is not None else []
 
+    @property
+    def net_index(self) -> Optional[Dict[str, List[List[str]]]]:
+        """Address -> workload nodes, for firewall and proxy log ingest (P7.4,
+        engine/cnapp_netlog). The hub stores it beside the scan, never in a report."""
+        if self.snapshot is None:
+            return None
+        return azure_graph.address_index(normalize(self.snapshot))
+
+    @property
+    def net_index_gaps(self) -> List[str]:
+        """The families the index is built from that could not be read."""
+        if self.snapshot is None:
+            return []
+        return [f for f in ("nic", "public_ip") if f in self.snapshot.gaps]
+
     def _build_finding_catalog(self) -> List[dict]:
         seen: Dict[str, dict] = {}
         for r in self.results:

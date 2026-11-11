@@ -29,7 +29,20 @@ from typing import Callable, List, NamedTuple, Optional, Set
 
 from engine import aws_partition, cnapp_provider
 from hub import cnapp_onboarding, cnapp_registry, cnapp_validate
-from hub.cnapp_service import ScanSpec, provider_registry, serialize_scanner
+from hub.cnapp_service import ScanSpec, net_index_block, provider_registry, serialize_scanner
+
+
+def _net_index(sc) -> dict:
+    """The scan's address index, stored beside it for firewall / proxy log ingest (P7.4).
+    Best-effort: an index that cannot be built leaves the scan exactly as it was, and an
+    ingest against it says the scan carries no index."""
+    try:
+        return net_index_block(sc)
+    except (KeyboardInterrupt, SystemExit):
+        raise
+    except Exception:                                 # noqa: BLE001
+        return {}
+
 
 #: The hub_health component a refusal of the hub's own AWS call is recorded against.
 HUB_ASSUME_ROLE = "aws.assume_role"
@@ -475,7 +488,7 @@ def run_scan_job(svc, job: dict, *, spec: ScanSpec = None,
         return lost()
     try:
         prev_payload = svc.results.get_latest(account_id) if getattr(svc, "state", None) else None
-        payload = serialize_scanner(sc)
+        payload = {**serialize_scanner(sc), **_net_index(sc)}
         svc.results.put(account_id, payload)
         _request_estate(svc, account_id)
         findings = payload.get("summary", {}).get("FAIL", 0)
@@ -702,7 +715,7 @@ def run_scope_job(svc, job: dict) -> dict:
         sc = plugin.scan(session, cnapp_provider.ScanRequest(scope_uid=scope_uid,
                                                              vuln_bundle=bundle,
                                                              k8s_activity=k8s_activity))
-        payload = serialize_scanner(sc)
+        payload = {**serialize_scanner(sc), **_net_index(sc)}
         if not store.heartbeat_scan(job_id, svc.clock()):   # reaped mid-scan: write nothing (R-30)
             return store.get_scan(job_id)
         svc.results.put(scope_uid, payload)

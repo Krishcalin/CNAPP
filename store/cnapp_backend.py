@@ -318,6 +318,10 @@ class SqliteBackend(Backend):
         if aws_state_dialect.sqlite_needs_k8s_audit(self.raw):
             self.raw.executescript(aws_state.K8S_AUDIT_DDL)
             self.raw.commit()
+        # v40 (P7.4): firewall / proxy log feed coverage. Keyed on the table's existence.
+        if aws_state_dialect.sqlite_needs_netlog(self.raw):
+            self.raw.executescript(aws_state.NETLOG_DDL)
+            self.raw.commit()
         # v38 (parity plan P0.5): the finding workflow. Additive, and keyed on the tables'
         # existence, like hub_health.
         if aws_state_dialect.sqlite_needs_workflow(self.raw):
