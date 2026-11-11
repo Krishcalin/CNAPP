@@ -187,7 +187,7 @@ The "Plan" column points at the slices in §6.
 | IaC: Terraform, Helm, K8s manifests, CloudFormation, CDK, Ansible, ARM, Dockerfile | ◐ AWS Terraform and CloudFormation only (100+ checks) | P1.3 |
 | Container scan in CI | ✅ GitHub Action (Trivy → CycloneDX → hub), image-assurance gate | P1.2 |
 | DAST (ZAP, Burp, Nuclei), authenticated | ✗ · ⛔ adjacent to D4 (active testing) | D20 → P1.11 |
-| CI/CD plugins: Jenkins, GitLab, Azure DevOps, Bitbucket, CircleCI, CodePipeline, Cloud Build, Harness, Bamboo | ◐ GitHub Actions only | P1.2 |
+| CI/CD plugins: Jenkins, GitLab, Azure DevOps, Bitbucket, CircleCI, CodePipeline, Cloud Build, Harness, Bamboo | ✅ `deploy/ci/`: GitLab component, Jenkins library, Azure DevOps template, Bitbucket Pipe, CircleCI orb, CodeBuild/CodePipeline, Cloud Build, Harness, plus the GitHub Action, all around the same runner; conformance-tested, none run on its real platform · ✗ Bamboo · ⛔ marketplace listings (D26) | P1.2 |
 | Native SCM app (GitHub, GitLab, Bitbucket; per-branch scan config) | ✗ | P1.5 |
 | PR decoration, quality gates, IDE extension (planned at AccuKnox) | ◐ PR remediation bodies; CI gate (`aws_guardrail`) · ✗ PR comments, IDE | P1.6, P10.1 |
 | Pipeline auditor (GitHub Actions misconfiguration) | ✗ | P1.7 |

@@ -40,3 +40,9 @@ deploy/scan-runner/Dockerfile   text eol=lf
 deploy/scan-runner/engines.lock text eol=lf
 deploy/scan-runner/rules/**     text eol=lf
 tests/fixtures/scan_runner/**   text eol=lf
+
+# The CI wrappers around the runner (deploy/ci, P1.2): their shell runs on Linux CI hosts,
+# and tests/test_ci_wrappers.py compares each embedded copy of the shared docker-run script
+# with deploy/ci/common/overwatch-docker-run.sh byte for byte.
+deploy/ci/**                    text eol=lf
+.github/actions/**/*.sh         text eol=lf

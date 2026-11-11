@@ -370,3 +370,33 @@ def test_d25_no_agpl_dissect_in_the_shipped_tree():
     head = re.search(r"^## D25 .*$", doc, re.M).group(0)
     assert "—" in head and "OPEN" in head
     assert "AGPL-3.0-or-later" in doc.split("## D25")[1]
+
+
+# ── D26: no CI wrapper defaults to an image OverWatch publishes ─────────────────
+def test_d26_no_wrapper_defaults_to_a_runner_image():
+    """D26 is the owner's: publishing the runner image makes OverWatch the distributor of
+    the engines in it, and a public digest a supply-chain promise. Until it is answered,
+    every CI wrapper takes the image as an input the customer fills, with no default."""
+    yaml = pytest.importorskip("yaml")
+
+    def load(rel, split=False):
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        return yaml.safe_load(text.split("\n---\n", 1)[0] if split else text)
+    gh = load(".github/actions/overwatch-scan/action.yml")["inputs"]["runner-image"]
+    gl = load("deploy/ci/gitlab/templates/overwatch-scan.yml", split=True)["spec"]["inputs"]
+    ado = {p["name"]: p for p in load("deploy/ci/azure-devops/overwatch-scan.yml")["parameters"]}
+    orb = load("deploy/ci/circleci/orb.yml")
+    cb = load("deploy/ci/aws-codebuild/buildspec.yml")["env"]["variables"]
+    gcb = load("deploy/ci/google-cloud-build/cloudbuild.yaml")["substitutions"]
+    harness = load("deploy/ci/harness/overwatch-scan-step.yaml")["template"]["spec"]["spec"]
+    groovy = (ROOT / "deploy/ci/jenkins/vars/overwatchScan.groovy").read_text(encoding="utf-8")
+    assert "default" not in gh and "default" not in gl["runner-image"]
+    assert "default" not in ado["runnerImage"]
+    assert "default" not in orb["commands"]["scan"]["parameters"]["runner-image"]
+    assert "default" not in orb["jobs"]["scan"]["parameters"]["runner-image"]
+    assert cb["OW_RUNNER_IMAGE"] == "" and gcb["_OW_RUNNER_IMAGE"] == ""
+    assert harness["image"].startswith("<+input>")
+    assert "(config.runnerImage ?: '')" in groovy
+    doc = _src(DECISIONS)
+    head = re.search(r"^## D26 .*$", doc, re.M).group(0)
+    assert "—" in head and "OPEN" in head

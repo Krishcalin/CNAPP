@@ -611,6 +611,138 @@ exist; the ASFF export carried a `ProductArn` Security Hub in GovCloud rejects.
   unchanged. Tests: `tests/test_scan_runner.py` (a loopback HTTPS hub, real engine output
   captured from the pinned engines as fixtures) and `tests/test_scan_runner_image.py`.
 
+### Added — CI integrations around the overwatch-scan runner (AccuKnox parity P1.2)
+
+**One thin wrapper per platform in `deploy/ci/`** (see `deploy/ci/README.md`):
+
+* a GitLab CI/CD component (`spec:inputs`);
+* a Jenkins shared library step (`vars/overwatchScan.groovy`);
+* an Azure DevOps step template;
+* a Bitbucket Pipe;
+* a CircleCI orb;
+* an AWS CodeBuild buildspec, with a CodePipeline note;
+* a Google Cloud Build step;
+* a Harness CI step template;
+* the GitHub Action `.github/actions/overwatch-scan`, which runs the full runner.
+
+**What every wrapper does:**
+
+* starts the runner with the same five flags (`--target`, `--hub-url`, `--account-id`,
+  `--fail-on`, `--offline`), with every other setting as an `OW_*` variable;
+* takes the image as a required input pinned by digest;
+* takes the token from the platform's secret store and passes it by environment variable
+  only;
+* passes the runner's exit code through.
+
+On a Docker host, the wrappers run one shared script, `deploy/ci/common/overwatch-docker-run.sh`.
+Azure DevOps, CodeBuild, CircleCI and Jenkins each carry a copy, held byte for byte to the
+original.
+
+**Runner 1.1.0** (`engine/cnapp_scan_runner.py`): the contract the wrappers need, and five
+defects they exposed.
+
+* **Every setting has an `OW_*` variable**, and an empty value means "not set".
+  `--offline` takes `=BOOL`, and `--trivy-cache-dir` is new. A Bitbucket Pipe runs the image
+  with no arguments, and a template can pass every setting unconditionally.
+* **An unreadable setting is exit 2.** `OW_FAIL_ON=hihg` reached the gate as an unknown
+  severity and switched it off silently. Observed with the 1.0.0 image: exit 0 over HIGH
+  findings.
+* **Engines run in the runner's private work directory.** A CI job starts the runner in the
+  checkout, where Trivy reads `trivy.yaml` and `.trivyignore` and Syft reads `.syft.yaml`.
+  A committed `trivy.yaml` with `skip-files: ["**/*.tf"]` cut `trivy config` from 8 HIGH
+  findings to 1, in a run that reported itself complete. That was observed with the pinned
+  0.76.1 in the real image.
+* **A CI variable reference the platform never resolved is refused.** Examples are
+  `$(NAME)`, `${NAME}`, `$NAME`, `$[[ … ]]`, `<+…>` and `%NAME%`. Azure DevOps leaves a
+  missing secret as the literal `$(NAME)`, which passed the token check and would have been
+  posted as the bearer token. The same shapes are refused for the salt, since a literal
+  salt is a public one.
+* **`OW_RUNNER_IMAGE` must be a digest.** The wrappers set it, and an unpinned reference is
+  refused before any engine runs. This is the only image check a Cloud Build step can have.
+* **An unwritable `--out` is caught before any engine runs.** Found at the end, it had
+  raised a traceback, and Python's exit 1 reads as "findings". The process entry point
+  (`cli()`) now turns any unanticipated exception into 2.
+* **The image has no `CMD`.** `CMD ["--help"]` made a bare `docker run`, such as a Pipe that
+  lost its settings, print usage and exit 0.
+
+**The existing actions:**
+
+* **`overwatch-sast-scan` no longer runs a scanner.** Its default was Semgrep's registry
+  ruleset `p/security-audit`, under the Semgrep Rules License, which OverWatch may not
+  ship. It now posts an existing SARIF (`sarif-file`, as the pipeline-audit action
+  already used it). Without one, it exits 2 and names `overwatch-scan`. The Semgrep inputs
+  carry a `deprecationMessage`.
+* **Both actions passed the token on curl's command line** (`-H "Authorization: Bearer …"`),
+  readable in the process list of a shared runner. It is now written by a shell builtin to
+  a 0600 header file that curl reads with `-H @file`. The token and workspace id are
+  checked so that neither can split a header.
+* **D5 exit codes in both actions:**
+  * an undelivered document, a Trivy failure, or a configuration or integrity refusal is
+    now 2, where it was 1, which reads as "blocked";
+  * an `ERR` trap turns any unplanned stop into 2;
+  * the image-scan gate's own 0/1/2 is unchanged.
+
+**Decision D26 (open):** should the runner image and the wrappers be published under an
+OverWatch name? Until the owner decides, no wrapper defaults to an image.
+
+**Tests.** `tests/test_ci_wrappers.py` is the conformance test the plan asks for. For each
+template it does the following:
+
+1. parses the template (YAML; Groovy by text extraction);
+2. renders it as its platform would, with the token supplied from a model of the platform's
+   secret store;
+3. runs what it runs under a real POSIX shell, with recording fakes for `docker`,
+   `overwatch-scan` and `aws`;
+4. parses the resulting runner command line with the runner's own parser, and requires the
+   same flags and settings everywhere;
+5. runs that command line with `cnapp_scan_runner.main` against a loopback HTTPS hub with a
+   test CA, so every document must arrive with the secret-store token in its Authorization
+   header.
+
+It also asserts the following:
+
+* no token or salt in any recorded argv;
+* the image is pinned by digest at every layer, including against `-v=…` option injection
+  and newline smuggling;
+* exit codes pass through, and docker's 125 becomes 2;
+* no masking construct;
+* no host and no downloader;
+* the air-gapped options are offered and reach the runner;
+* every embedded copy of the shared script matches the original;
+* OverWatch's own pipeline auditor finds nothing in the templates it reads.
+
+Any file or directory under `deploy/ci/`, or any action, that is not registered fails the
+test.
+
+A mutation pass applied 22 known-bad edits to a copy of the tree, among them `|| true`,
+the token by value, `allow_failure`, `continueOnError`, a dropped flag, a removed image
+regex, and a drifted embedded copy. The suite failed on every one, after one survivor
+(Harness's image regex, masked by the runner's own check) got a static test.
+
+**What ran outside the suite**, on a developer host with docker, against the real image
+(1.0.0's engines with the 1.1.0 runner, pushed to a local `registry:2` for a real digest)
+and a recording HTTPS hub:
+
+* **The GitLab job's script line,** read from the component, run in the image with its
+  entrypoint cleared and the checkout as the working directory. Exit 1, 7 documents
+  delivered with the right bearer token and workspace header.
+* **The Pipe form** (no arguments, `OW_*` variables only). Same result.
+* **The bare image.** 1.1.0 exits 2; 1.0.0 exits 0.
+* **The Cloud Build form** (args). A digest posts; a tag in `OW_RUNNER_IMAGE` exits 2 with
+  nothing posted.
+* **The shared docker-run script** under busybox `sh` in `docker:27.3.1-cli`, talking to the
+  host daemon.
+  * Exit 1, 7 documents delivered, results copied out, no container left behind.
+  * The token appeared in none of 257 process-list samples.
+  * A tag exits 2. A digest that does not exist (docker 125) exits 2.
+  * An unreachable hub with findings at or above `fail-on` exits 1. This is D5's "a breach
+    is still a breach", now pinned by a test. The READMEs therefore say to let findings
+    through with `fail-on: none`, never by allowing exit 1.
+
+**No real GitLab, Jenkins, Azure DevOps, Bitbucket, CircleCI, CodeBuild, Cloud Build or
+Harness instance has run a template.** Their interpretation is modelled, not observed. Each
+README says what is assumed.
+
 ## [Unreleased]
 
 ### Added — GCP reads beyond Cloud Asset Inventory (Phase 2, slice 6)
