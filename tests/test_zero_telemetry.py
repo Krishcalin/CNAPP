@@ -447,6 +447,18 @@ _XML_NAMESPACES = (
     "http://www.w3.org/2000/svg",            # aws_qr.to_svg
     "http://www.w3.org/1999/xhtml",
     "http://www.w3.org/XML/1998/namespace",
+    # engine/cnapp_docx (P0.6 DOCX reports): the Open Packaging Conventions and
+    # WordprocessingML namespaces, and the relationship TYPES a .docx names its parts by.
+    # ECMA-376 spells them as URIs; Word and LibreOffice compare the strings and never
+    # dereference them, and a package without them does not open.
+    "http://schemas.openxmlformats.org/package/2006/content-types",
+    "http://schemas.openxmlformats.org/package/2006/relationships",
+    "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument",
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles",
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering",
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer",
 )
 #: OpenID issuer URLs are IDENTIFIERS too: a federated credential names its issuer, and the
 #: scanner compares that string; it never fetches the issuer's discovery document. Matched

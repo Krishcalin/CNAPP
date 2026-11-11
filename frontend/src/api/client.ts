@@ -39,6 +39,10 @@ import { safePath, pathSegment } from '../lib/urlpath'
 import { workspaceHeaders } from '../lib/workspace'
 import { annotateTickets, type StoredTicket } from '../lib/tickets'
 import type { AccountTickets } from './types'
+import {
+  REPORT_MEDIA, SAMPLE_MODE_REASON, reportFilename, reportPath,
+  type ReportFormat, type ReportTemplate,
+} from '../lib/reportFiles'
 
 const MODE = (import.meta.env.VITE_DATA_SOURCE as string) ?? 'sample'
 const API_BASE = (import.meta.env.VITE_API_BASE as string) ?? '/api'
@@ -1114,6 +1118,18 @@ export const api = {
       'Signed evidence bundles are a live-mode feature: the signature is produced by the ' +
       'hub, which holds the key. Sample mode has no hub to sign with.'))
     return get<unknown>(API_BASE + safePath`/accounts/${id}/evidence-bundle`)
+  },
+  // DOCX / PDF report (P0.6). LIVE-ONLY: the hub renders it from its stored scans
+  // (engine/cnapp_report). Fetched rather than linked, because the workspace rides in a
+  // header (R-60) that a plain <a href> would not send.
+  reportFile: async (scope: string, template: ReportTemplate, fmt: ReportFormat):
+    Promise<{ blob: Blob; filename: string }> => {
+    if (SAMPLE) throw new Error(SAMPLE_MODE_REASON)
+    const u = API_BASE + reportPath(scope, template, fmt)
+    const r = await fetch(u, { headers: withWorkspace(u, { Accept: REPORT_MEDIA[fmt] }) })
+    if (!r.ok) throw new Error(`${r.status} ${r.statusText}`)
+    return { blob: await r.blob(),
+             filename: reportFilename(r.headers.get('Content-Disposition'), scope, template, fmt) }
   },
   // blast radius of a graph node — live hits the read-only hub route; sample BFSes the
   // account's graph fixture client-side (same shape via computeBlastRadius).

@@ -25,7 +25,7 @@ from typing import Dict, List, Optional, Union
 # to a query param (422). Real annotations keep the Pydantic body binding intact.
 
 try:
-    from fastapi import Depends, FastAPI, Header, HTTPException, Query
+    from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response
     from pydantic import BaseModel, Field
     _HAVE_FASTAPI = True
 except Exception as _e:                              # pragma: no cover - deploy-only
@@ -1728,6 +1728,38 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
         if bundle is None:
             raise HTTPException(status_code=404, detail="no scan results for account")
         return bundle
+
+    # ── formatted reports (P0.6): DOCX / PDF, same gates as their JSON siblings ────
+    # The bytes are rendered by engine/cnapp_report from the data the JSON routes serve.
+    # An unknown template or format is a 404 (there is no such report), and the account
+    # gate runs first, so another tenant's account is the same 404 as an unknown one.
+    def _report_response(out: dict):
+        return Response(content=out["content"], media_type=out["media_type"], headers={
+            # cnapp_report.filename is ASCII [A-Za-z0-9._-] only: nothing to escape.
+            "Content-Disposition": 'attachment; filename="%s"' % out["filename"],
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff"})
+
+    @app.get("/accounts/{account_id}/reports/{template}.{fmt}",
+             dependencies=[Depends(account_gate("auditor"))])
+    def account_report(account_id: str, template: str, fmt: str):
+        from engine import cnapp_report
+        try:
+            out = service.build_report(template, fmt, account_id=account_id)
+        except cnapp_report.ReportError as e:
+            raise HTTPException(status_code=404, detail=str(e))
+        if out is None:
+            raise HTTPException(status_code=404, detail="no scan results for account")
+        return _report_response(out)
+
+    @app.get("/org/reports/{template}.{fmt}")
+    def org_report(template: str, fmt: str, scope: Scope = Depends(require("auditor"))):
+        from engine import cnapp_report
+        try:
+            out = service.build_report(template, fmt, workspace_id=scope.workspace_id)
+        except cnapp_report.ReportError as e:
+            raise HTTPException(status_code=404, detail=str(e))
+        return _report_response(out)
 
     @app.get("/accounts/{account_id}/compliance", dependencies=[Depends(account_gate("auditor"))])
     def account_compliance(account_id: str, min_confidence: Optional[str] = None,

@@ -218,6 +218,42 @@ Eleven more destinations on the existing render → request → interpret seams
   `kubernetes.io/legacy-token-last-used` label is on Secrets, which the reader role never
   lists. The reader role is unchanged.
 
+### Added — DOCX and PDF reports with four templates (P0.6)
+
+- **Pure, stdlib-only renderers**, no new dependency. `engine/cnapp_docx.py` writes a
+  WordprocessingML package with `zipfile` and escaped XML. `engine/cnapp_pdf.py` is a
+  PDF 1.4 writer: exact xref offsets, standard Helvetica with WinAnsi, wrapping, page
+  breaks, and tables whose header repeats on every page. A table row taller than a page
+  is split across pages, not clipped.
+  - Text cannot become markup in either format. In the PDF, a character WinAnsi cannot
+    carry is shown as an ASCII equivalent or `[U+XXXX]`, never dropped, and the document
+    ends by counting them.
+  - Neither renderer reads a clock: the same input gives byte-identical output.
+- **One model, two formats.** `engine/cnapp_doc.py` holds the blocks.
+  `engine/cnapp_report.py` builds the four templates: `posture`, `vulnerability-summary`,
+  `compliance-mapping` and `pipeline-security`.
+  - A withheld grade prints its reason, and an unmeasured figure reads "not
+    established: …", never 0 or a dash.
+  - An input the hub does not have reads "not available: …": IaC gate records, stored CI
+    gate decisions, or anything needing the state store when none is configured.
+  - Crosswalk-derived controls carry "via NIST 800-53 X (crosswalk)" and the assessor
+    disclaimer.
+  - A capped table states the rows shown and the total, and totals count every row. A
+    store read that reaches the hub's row limit is reported as a lower bound.
+  - The org posture letter is withheld while any account's grade is withheld or any
+    active account has never been scanned.
+- **Scheduler entry point:** `cnapp_report.render_report(template, fmt, inputs, *,
+  scope_label, generated_at) -> bytes`, with `PlatformService.report_inputs()` and
+  `PlatformService.build_report()` gathering the inputs.
+- **Routes:** `GET /accounts/{id}/reports/{template}.{docx|pdf}` (account gate, auditor)
+  and `GET /org/reports/{template}.{docx|pdf}` (workspace-scoped). Both send
+  `Content-Disposition: attachment` and `Cache-Control: no-store`. An unknown template or
+  format, or another tenant's account, is a 404.
+- **Console:** the Reports screen downloads every template in both formats in live mode.
+  In sample mode the buttons are disabled and say why.
+- `tests/test_zero_telemetry.py` lists the OPC and WordprocessingML namespace URIs as
+  identifiers, matched on the full URI.
+
 ## [Unreleased]
 
 ### Added — GCP reads beyond Cloud Asset Inventory (Phase 2, slice 6)

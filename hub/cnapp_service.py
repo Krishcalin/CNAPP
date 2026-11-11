@@ -4956,6 +4956,154 @@ class PlatformService:
             seed=seed,
         )
 
+    # ── formatted reports (P0.6): DOCX / PDF over what the JSON routes serve ───────
+    #: The row limit for the store reads a report makes. A read that reaches it is named
+    #: in the report as a lower bound (``truncated_reads``), never passed off as a total.
+    REPORT_READ_LIMIT = 100_000
+
+    _NO_STATE = ("this hub has no state store configured, so it keeps no ingested CVEs, "
+                 "SBOMs, licence verdicts, VEX statements or SAST results")
+
+    def _report_scope_label(self, account_id: Optional[str],
+                            workspace_id: Optional[str]) -> str:
+        if account_id is None:
+            return ("Organisation: workspace %s" % workspace_id if workspace_id
+                    else "Organisation: every workspace")
+        aws = len(account_id) == 12 and account_id.isdigit()
+        alias = ((self.registry.get_account(account_id) or {}).get("alias")
+                 if aws else None)
+        return "%s %s%s" % ("AWS account" if aws else "Scope", account_id,
+                            (" (%s)" % alias) if alias else "")
+
+    def _report_reads(self, inputs: dict, key: str, accounts: List[str],
+                      read: Callable[[str], Iterable[dict]]) -> List[dict]:
+        """``read(account)`` for every account, each row tagged with its account at org
+        scope. An account whose read reached REPORT_READ_LIMIT is recorded in
+        ``truncated_reads``, so the report states its figures as lower bounds."""
+        out: List[dict] = []
+        for acct in accounts:
+            rows = list(read(acct) or [])
+            if len(rows) >= self.REPORT_READ_LIMIT:
+                inputs.setdefault("truncated_reads", {}).setdefault(key, []).append(acct)
+            if inputs["scope"] == "org":
+                rows = [dict(r, account=r.get("account") or acct) for r in rows]
+            out.extend(rows)
+        return out
+
+    def report_inputs(self, template: str, *, account_id: Optional[str] = None,
+                      workspace_id: Optional[str] = None) -> Optional[dict]:
+        """Everything ``cnapp_report.build_document`` needs for one report, gathered from
+        the same service methods the JSON routes serve. ``account_id=None`` is the
+        organisation report over ``workspace_id``'s active accounts.
+
+        None for an account with no stored scan (the route's 404, like its siblings).
+        An input the hub cannot supply is named in ``unavailable`` with its reason rather
+        than passed as an empty list, because an empty list reads as a clean result."""
+        from engine import aws_live_scanner as als
+        from engine import cnapp_report
+        if template not in cnapp_report.TEMPLATES:
+            raise cnapp_report.ReportError("unknown report template %r" % (template,))
+        org = account_id is None
+        if org:
+            active = [a["account_id"] for a in self.registry.list_accounts(
+                onboarding_status="active", workspace_id=self._scoped_ws(workspace_id))]
+            scanned = [a for a in active if self.results.get_latest(a)]
+        else:
+            if not self.results.get_latest(account_id):
+                return None
+            active = scanned = [account_id]
+        unavailable: Dict[str, str] = {}
+        # `scanned` and `accounts_without_scan` travel with every report, so an org report
+        # names the accounts it does not describe instead of reading as their clean bill.
+        inputs: dict = {"scope": "org" if org else "account", "unavailable": unavailable,
+                        "read_limit": self.REPORT_READ_LIMIT, "scanned": list(scanned),
+                        "accounts_without_scan": [a for a in active if a not in scanned]}
+        limit = self.REPORT_READ_LIMIT
+
+        if template == "posture":
+            if org:
+                ov = self.org_overview(workspace_id=workspace_id)
+                inputs["overview"] = ov
+                inputs["accounts"] = [{"account": a, "summary": self.get_account_summary(a)}
+                                      for a in scanned]
+                if ov.get("org_posture_score") is not None:
+                    inputs["org_grade"] = als.score_to_grade(ov["org_posture_score"])
+                inputs["catalog"] = self.org_findings(workspace_id=workspace_id)
+                # The /scorecards route answers 501 for the same ValueError; a report
+                # states the reason in the section instead of failing the whole document.
+                try:
+                    inputs["scorecards"] = self.scorecards(workspace_id=workspace_id)
+                except (ValueError, RuntimeError) as e:
+                    unavailable["scorecards"] = str(e)
+            else:
+                inputs["summary"] = self.get_account_summary(account_id)
+                inputs["catalog"] = self.get_finding_catalog(account_id)
+
+        elif template == "vulnerability-summary":
+            inputs["catalog"] = (self.org_findings(workspace_id=workspace_id) if org
+                                 else self.get_finding_catalog(account_id))
+            if self.state is None:
+                unavailable["vulns"] = self._NO_STATE
+            else:
+                inputs["vulns"] = self._report_reads(
+                    inputs, "vulns", scanned, lambda a: self.list_vulns(a, limit=limit))
+
+        elif template == "compliance-mapping":
+            inputs["compliance"] = (self.org_compliance(workspace_id=workspace_id) if org
+                                    else self.get_account_compliance(account_id))
+            inputs["frameworks"] = self.list_compliance_frameworks().get("frameworks") or []
+
+        elif template == "pipeline-security":
+            inputs["image_assurance"] = (self.org_image_assurance(workspace_id=workspace_id)
+                                         if org else self.image_assurance(account_id))
+            if self.state is None:
+                for k in ("ingest_docs", "sast", "sbom_estate", "sbom_subjects",
+                          "license_findings", "vex"):
+                    unavailable[k] = self._NO_STATE
+            else:
+                inputs["sbom_estate"] = (self.org_sbom_estate(workspace_id=workspace_id)
+                                         if org else self.sbom_estate(account_id))
+                inputs["ingest_docs"] = self._report_reads(
+                    inputs, "ingest_docs", scanned,
+                    lambda a: self.state.list_ingest_docs(a, limit))
+                inputs["sast"] = self._report_reads(
+                    inputs, "sast", scanned,
+                    lambda a: self.state.list_sast_findings(a, limit=limit))
+                inputs["sbom_subjects"] = self._report_reads(
+                    inputs, "sbom_subjects", scanned, self.list_sbom_subjects)
+                inputs["license_findings"] = self._report_reads(
+                    inputs, "license_findings", scanned, self.list_license_findings)
+                inputs["vex"] = self._report_reads(inputs, "vex", scanned,
+                                                   self.list_vex_statements)
+        return inputs
+
+    def build_report(self, template: str, fmt: str, *, account_id: Optional[str] = None,
+                     workspace_id: Optional[str] = None,
+                     generated_at: Optional[str] = None) -> Optional[dict]:
+        """A rendered report: ``{content, media_type, filename, generated_at}``, or None
+        when the account has no stored scan. Raises ``cnapp_report.ReportError`` for an
+        unknown template or format, before anything is read.
+
+        ``generated_at`` defaults to the service clock; a scheduler that wants a
+        reproducible artefact passes its own and gets identical bytes. The rendering
+        itself is ``cnapp_report.render_report``, which a scheduler may also call
+        directly with ``report_inputs``' result."""
+        from engine import cnapp_report
+        cnapp_report.check(template, fmt)
+        inputs = self.report_inputs(template, account_id=account_id, workspace_id=workspace_id)
+        if inputs is None:
+            return None
+        when = generated_at or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self.clock()))
+        content = cnapp_report.render_report(
+            template, fmt, inputs,
+            scope_label=self._report_scope_label(account_id, workspace_id),
+            generated_at=when)
+        return {"content": content, "media_type": cnapp_report.FORMATS[fmt],
+                "generated_at": when,
+                "filename": cnapp_report.filename(template, fmt,
+                                                  scope_slug=account_id or "org",
+                                                  generated_at=when)}
+
     # ── compliance breadth (crosswalk from the NIST 800-53 spine) ───────────────
     def _get_crosswalk(self):
         """(CROSSWALK, FRAMEWORKS, digest). Injected for tests, else the memoized
