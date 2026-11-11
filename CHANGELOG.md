@@ -931,6 +931,16 @@ Berkeley DB hash file nothing could read.
   one of P2.1's golden images served as EBS blocks) and `tests/test_rpmdb_bdb.py` (golden,
   crafted hostile structures, byte-mutation fuzz).
 
+### Fixed — the scanner did not recognise EC2's refusals as denials (found with P2.1b)
+
+EC2 refuses with `UnauthorizedOperation`, not `AccessDenied` (SNS says
+`AuthorizationError`). The scanner's denial test knew only the AccessDenied family, so a
+refused EC2 read was handled as an ordinary failure: the coverage ledger never named the
+action it was missing, and an operator reading "what would unblock this" was told nothing.
+The hub worker and the EBS side-scan already knew the EC2 codes; the three now agree
+(`AWSLiveScanner.DENIED_CODES`, pinned against both). `AuthFailure` (credentials EC2 could
+not validate) stays out on purpose: it is not a missing permission.
+
 ## [Unreleased]
 
 ### Added — GCP reads beyond Cloud Asset Inventory (Phase 2, slice 6)
