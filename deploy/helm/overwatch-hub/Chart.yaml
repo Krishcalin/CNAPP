@@ -1,0 +1,28 @@
+# The OverWatch hub chart. ONE chart for every Kubernetes channel (P0.8):
+#   * Azure Marketplace  — staged into the CNAB built by deploy/marketplace/azure
+#   * Google Cloud Marketplace — staged into the deployer built by deploy/marketplace/gcp
+#   * Red Hat OpenShift — submitted for certification (deploy/marketplace/redhat)
+#   * a plain `helm install` anywhere else
+# Certification rules this file answers to (chart-verifier, partner profile): apiVersion v2,
+# a kubeVersion, and the charts.openshift.io/name annotation.
+apiVersion: v2
+name: overwatch-hub
+description: >-
+  OverWatch hub - the self-hosted control plane of an agentless, read-only CNAPP (API,
+  console and scan worker). Runs in your cluster; the vendor hosts nothing.
+type: application
+version: 1.0.0
+appVersion: "4.1.0"
+kubeVersion: ">=1.27.0-0"
+keywords:
+  - security
+  - cnapp
+  - cspm
+home: https://github.com/Krishcalin/AWS-Security-Scanner
+sources:
+  - https://github.com/Krishcalin/AWS-Security-Scanner
+annotations:
+  charts.openshift.io/name: OverWatch Hub
+  charts.openshift.io/provider: OverWatch
+  charts.openshift.io/supportURL: https://github.com/Krishcalin/AWS-Security-Scanner
+  charts.openshift.io/archs: x86_64

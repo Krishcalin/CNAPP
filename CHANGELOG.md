@@ -4,6 +4,38 @@ All notable changes to the **AWS Live Security Scanner** (`aws_live_scanner.py`)
 are documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and the project aims to follow [Semantic Versioning](https://semver.org/).
 
+## Unreleased — AccuKnox parity
+
+### Added — Azure, Google Cloud and Red Hat marketplace packaging and metering (P0.8)
+
+- **One Helm chart, `deploy/helm/overwatch-hub`**, for every Kubernetes channel: hub and scan
+  worker in one pod, restricted-SCC compatible, no ServiceAccount, RBAC or CRD. `helm lint
+  --strict` passes, and chart-verifier 1.16.1 passes every check that needs no cluster.
+- **Azure Marketplace** (`deploy/marketplace/azure`): a Kubernetes application CNAB
+  (`manifest.yaml`, `mainTemplate.json`, `createUIDefinition.json`) billed on the custom meter
+  `accounts_under_mgmt` through the Marketplace Metering Service. The token comes from IMDS
+  for the extension's own managed identity (`providers/azure_client.MarketplaceMeteringClient`).
+- **Google Cloud Marketplace** (`deploy/marketplace/gcp`): a Helm deployer and a v2
+  `schema.yaml`. Usage goes to Service Control `services.check` then `services.report`
+  (`providers/gcp_client.MarketplaceReporter`), using the mounted reporting Secret.
+- **Red Hat OpenShift** (`deploy/marketplace/redhat`): a UBI 9 image variant
+  (`Dockerfile.ubi`, still `--no-index` offline) and the certified-chart route. Nothing is
+  metered: Red Hat Marketplace closed on 1 April 2025, and Red Hat has no ISV metering API.
+- **Metering generalised** (`hub/cnapp_marketplace_metering`, `hub/cnapp_worker`).
+  - The worker bills exactly ONE marketplace (AWS, Azure or Google), chosen from the billing
+    identity present. None configured is the default and bills nothing; two configured also
+    bills nothing, and the worker says why.
+  - The same three default-off gates and fail-open rule apply to all three marketplaces.
+  - Each delivered hour is recorded in the metering ledger, so a restarted worker does not
+    bill it again. A ledger that cannot be read sends nothing.
+- **The billable unit now counts scopes.** A completed Azure, GCP or cluster scope scan
+  records `scope.active`, and the quantity is the distinct accounts and scopes in the month.
+  Before this, an Azure or Google listing would have billed none of the subscriptions or
+  projects it scanned. An account moved between workspaces in a month is counted once.
+- The AWS listing's unit now says `account-hour`, which is what an hourly `MeterUsage`
+  record bills. `tests/test_marketplace_packaging.py` holds the dimension id, name and unit
+  equal across the three listings and the code.
+
 ## [Unreleased]
 
 ### Added — GCP reads beyond Cloud Asset Inventory (Phase 2, slice 6)

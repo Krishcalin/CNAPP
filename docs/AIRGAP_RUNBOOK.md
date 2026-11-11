@@ -64,7 +64,10 @@ recommended posture.
    `logs`, `secretsmanager`, `ssm`, `cloudtrail`, `guardduty`, `securityhub`,
    `access-analyzer`, `eks`, `config`, and `kms`. Add `marketplacemetering` **only** if
    you use the metered Marketplace SKU (the air-gap SKU is contract-based — no metering
-   egress; see `deploy/marketplace/`).
+   egress; see `deploy/marketplace/`). An air-gapped hub sets **no** marketplace value at
+   all (no `CNAPP_MARKETPLACE*` variable, no Azure/Google billing values in the chart), so
+   neither the Azure Marketplace nor the Google Cloud Marketplace metering host is ever
+   reached; `deploy/marketplace/README.md` lists what each metered listing sends.
 
 3. **Mount the vuln bundle** (optional; enrichment is honest-empty without it) read-only:
 

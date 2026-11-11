@@ -1,0 +1,31 @@
+# Google Cloud Marketplace listing metadata for OverWatch — a Kubernetes app (GKE) with
+# usage-based pricing. Source for the Producer Portal fields; NOT consumed at runtime.
+# tests/test_marketplace_packaging.py holds the metric id to
+# hub/cnapp_marketplace_metering.DIMENSION and to the AWS and Azure listings.
+
+product:
+  type: "Kubernetes app"
+  title: "OverWatch - Agentless CNAPP (self-hosted)"
+  deployer: deploy/marketplace/gcp/Dockerfile.deployer
+  schema: deploy/marketplace/gcp/schema.yaml
+  # Producer Portal assigns the Service Control service name (Technical integration). The
+  # staged chart sets it as marketplace.gcp.serviceName, and every image manifest carries the
+  # annotation com.googleapis.cloudmarketplace.product.service.name=services/<service name>
+  # (required for new or updated GKE app deployments since 20 January 2025).
+
+pricing:
+  # Google: a custom metric is allowed ("You define the unit you want to measure"), reported
+  # as a DELTA — each hourly report is the usage of the hour it covers — as an integer.
+  model: usage_based
+  metrics:
+    - id: accounts_under_mgmt
+      name: "Account or scope under management (per hour)"
+      unit: "account-hour"
+      type: usage
+      basis: >-
+        Every hour the hub's worker calls Service Control services.check and then
+        services.report for the hour that has just ended, with metric
+        <service name>/accounts_under_mgmt = the number of distinct accounts and scopes the
+        hub scanned this month (so the hour bills that many account-hours). The operationId is
+        a UUIDv5 of the service, consumer and hour, and the hub records each delivered hour,
+        so a retry or a restart does not report the hour twice.

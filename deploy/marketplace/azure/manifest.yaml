@@ -1,0 +1,21 @@
+# Azure Marketplace — Kubernetes application (Azure Container offer) CNAB manifest, read by
+# Microsoft's container-package-app (CPA) tool: `cpa verify` then `cpa buildbundle`.
+# Field names follow Microsoft's "technical assets" page and the official sample
+# github.com/Azure-Samples/kubernetes-offer-samples (k8s-offer-azure-vote-custom-meters),
+# whose spelling of clusterArmTemplate is used here (the docs table writes clusterARMTemplate;
+# every official sample writes clusterArmTemplate).
+#
+# Build from a STAGING directory: copy this folder and deploy/helm/overwatch-hub into it as
+# ./overwatch-hub (see README.md). The chart is not duplicated in the repository.
+applicationName: com.overwatch.hub
+publisher: "OverWatch"
+description: "OverWatch hub: the self-hosted control plane of an agentless, read-only CNAPP, billed per account or scope under management per hour."
+version: 4.1.0 # Must be in the format of #.#.#
+helmChart: "./overwatch-hub"
+clusterArmTemplate: "./mainTemplate.json"
+uiDefinition: "./createUIDefinition.json"
+# REPLACE with the Azure Container Registry the CNAB is pushed to.
+registryServer: "REPLACE-ME.azurecr.io"
+extensionRegistrationParameters:
+  defaultScope: "cluster" # cluster or namespace
+  namespace: "overwatch" # required when defaultScope is cluster
