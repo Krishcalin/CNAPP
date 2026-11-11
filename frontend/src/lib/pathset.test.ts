@@ -103,3 +103,28 @@ describe('R-38: a capped path list is never presented as complete', () => {
     expect(serverCapped(ALL.slice(0, 5), 5).complete).toBe(true)
   })
 })
+
+describe('a scope whose scan says its ranking did not cover it (P0.10 caveats)', () => {
+  const caveat = 'the step budget ran out in 1 of 3 connected component(s) searched'
+  const capped: PathSources = {
+    ...src,
+    scopePaths: async (uid) => ({ scope_uid: uid, provider: 'gcp', scanned: true,
+      attack_paths: ALL, choke_points: CHOKES, caveats: [caveat] } as ScopePaths),
+  }
+  it('is not presented as complete, and the caveat travels in the hub\'s words', async () => {
+    const v = await loadPathView('gcp.project.demo', capped)
+    expect(v.paths.complete).toBe(false)
+    expect(v.chokes.complete).toBe(false)
+    expect(v.caveats).toEqual([caveat])
+    expect(rankedOf(v.paths.items.length, v.paths)).toContain('the hub did not say how many it ranked')
+  })
+  it('the on-path markers say they are partial too', async () => {
+    const r = await loadPaths('gcp.project.demo', capped)
+    expect(partialPathsNote(r, 'Markers')).not.toBeNull()
+  })
+  it('without a caveat the scope list is still whole', async () => {
+    const v = await loadPathView('gcp.project.demo', src)
+    expect(v.paths.complete).toBe(true)
+    expect(v.caveats).toEqual([])
+  })
+})

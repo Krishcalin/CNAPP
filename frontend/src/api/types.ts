@@ -1169,7 +1169,10 @@ export interface ScopeRow {
 export interface ScopeHead { scope_uid: string; provider: string; scanned: boolean }
 export type ScopeSummary = (ScopeHead & { scanned: true } & AccountSummary) | (ScopeHead & { scanned: false })
 export type ScopeCatalog = ScopeHead & { findings: FindingCatalogEntry[] }
-export type ScopePaths = ScopeHead & { attack_paths: AttackPath[]; choke_points: ChokePoint[] }
+// caveats: what the scan's ranked lists could not cover (a search cut short by its budget,
+// pairs kept to their highest-ranked routes, a list capped). Present only when there is
+// one; a list WITH a caveat is not the whole picture (engine/cnapp_estate.ranked_caveat).
+export type ScopePaths = ScopeHead & { attack_paths: AttackPath[]; choke_points: ChokePoint[]; caveats?: string[] }
 export type ScopeGraph = ScopeHead & { graph: GraphFull | null }
 /** GET /org/clouds: posture by cloud. A cloud nobody scanned has `posture_score: null`. */
 export interface CloudScopeRow {

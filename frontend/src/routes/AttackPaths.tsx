@@ -302,11 +302,14 @@ export function AttackPaths() {
         <p className="text-ink2 text-sm mt-1">
           {scopeCaption(scope)} · {rankedOf(filtered.length, data.paths)} ranked toxic-combination path{(data.paths.total ?? paths.length) === 1 ? '' : 's'} · {nCrit} critical
         </p>
-        {!data.paths.complete && (
+        {!data.paths.complete && data.caveats.length === 0 && (
           <p className="text-xs text-ink3 mt-1">
             The hub serves only the highest-ranked paths here{isOrg ? '; open an account to see every path ranked in it' : ''}.
           </p>
         )}
+        {data.caveats.map((c, i) => (
+          <p key={i} className="text-xs mt-1" style={{ color: 'var(--med)' }}>Not the whole picture: {c}</p>
+        ))}
       </div>
 
       {/* filters */}

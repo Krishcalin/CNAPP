@@ -68,6 +68,19 @@ def _subject_key(s: dict) -> Tuple[str, Optional[str], str]:
     return (s.get("kind", ""), s.get("namespace"), s.get("name", ""))
 
 
+def effective_subject(s: dict, binding_ns: Optional[str], cluster_scope: bool) -> dict:
+    """The subject as the RBAC authorizer reads it. A ``ServiceAccount`` subject of a
+    RoleBinding that omits ``namespace`` means the BINDING's namespace (the API server's
+    ``appliesToUser`` defaults it so); a ClusterRoleBinding must name it, so nothing is
+    defaulted there. Keying such a subject on namespace None made the account's pods look
+    unprivileged: K8S-KIEM-02 missed them and K8S-KIEM-01 labelled the account without
+    its namespace (found beside P0.11)."""
+    if (not cluster_scope and binding_ns and s.get("kind") == "ServiceAccount"
+            and not s.get("namespace")):
+        return {**s, "namespace": binding_ns}
+    return s
+
+
 def evaluate_rbac(clusterroles: List[dict], clusterrolebindings: List[dict],
                   roles: Optional[List[dict]] = None,
                   rolebindings: Optional[List[dict]] = None) -> dict:
@@ -107,6 +120,7 @@ def evaluate_rbac(clusterroles: List[dict], clusterrolebindings: List[dict],
             secrets = _rules_read_secrets(rules)
             scope = "cluster" if cluster_scope else f"namespace:{ns}"
             for s in b.get("subjects") or []:
+                s = effective_subject(s, ns, cluster_scope)
                 key = _subject_key(s)
                 # system:anonymous is a USER (not a Group) in K8s; system:unauthenticated/
                 # authenticated are Groups. Match the name regardless of kind so the canonical
@@ -340,6 +354,7 @@ def subjects_granted(clusterroles: List[dict], clusterrolebindings: List[dict],
             if not any(rule_grants(r, verbs, group, resource) for r in rules):
                 continue
             for s in b.get("subjects") or []:
+                s = effective_subject(s, ns, cluster_scope)
                 out.append({"subject": s, "binding": meta.get("name"),
                             "role": ref.get("name"),
                             "scope": "cluster" if cluster_scope else f"namespace:{ns}"})
