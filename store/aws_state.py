@@ -46,7 +46,9 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 # missing, whatever the version stamp says.
 # v35: single sign-on (hub/cnapp_sso.py, P0.3): sso_idp, sso_group_mapping, sso_identity,
 # sso_login_state, sso_policy. Created on every open when absent, like hub_health.
-SCHEMA_VERSION = 35
+# v36 (AccuKnox parity P0.6): report_schedules, scheduled report delivery through an email
+# connector. Created on every open when absent.
+SCHEMA_VERSION = 36
 KEY_VERSION = 1
 
 #: Every connector type the hub can route findings to, and the ONE place the list lives.
@@ -1169,6 +1171,32 @@ CREATE TABLE IF NOT EXISTS ticket_status(
 CREATE INDEX IF NOT EXISTS ix_ticket_acct ON ticket_status(account);
 """
 _DDL += TICKET_STATUS_DDL
+
+#: v36 (AccuKnox parity P0.6): one row per scheduled report (hub/cnapp_report_schedule.py).
+#: account_id NULL is the organisation report over the workspace. last_window is the
+#: calendar window last claimed: one compare-and-set UPDATE claims it, so two workers never
+#: send the same report twice; a failed send gives the window back for a retry.
+REPORT_SCHEDULES_DDL = """
+CREATE TABLE IF NOT EXISTS report_schedules(
+  schedule_id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  template TEXT NOT NULL,
+  fmt TEXT NOT NULL CHECK(fmt IN ('pdf','docx')),
+  account_id TEXT,
+  connector_id TEXT NOT NULL REFERENCES connectors(connector_id),
+  cadence TEXT NOT NULL CHECK(cadence IN ('daily','weekly','monthly')),
+  enabled INTEGER NOT NULL DEFAULT 1,
+  last_window TEXT,
+  last_status TEXT CHECK(last_status IS NULL OR last_status IN ('sending','sent','failed','skipped')),
+  last_detail TEXT,
+  last_sent_at INTEGER,
+  created_by TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS ix_rsched_ws ON report_schedules(workspace_id);
+"""
+_DDL += REPORT_SCHEDULES_DDL
 _DDL = _DDL.replace("__CONNECTOR_TYPE_CHECK__", connector_type_check())
 
 

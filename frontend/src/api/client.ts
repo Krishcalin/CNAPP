@@ -38,7 +38,7 @@ import type { PatchDataset } from '../lib/patch'
 import { safePath, pathSegment } from '../lib/urlpath'
 import { workspaceHeaders } from '../lib/workspace'
 import { annotateTickets, type StoredTicket } from '../lib/tickets'
-import type { AccountTickets } from './types'
+import type { AccountTickets, ReportSchedule } from './types'
 import {
   REPORT_MEDIA, SAMPLE_MODE_REASON, reportFilename, reportPath,
   type ReportFormat, type ReportTemplate,
@@ -1130,6 +1130,25 @@ export const api = {
     if (!r.ok) throw new Error(`${r.status} ${r.statusText}`)
     return { blob: await r.blob(),
              filename: reportFilename(r.headers.get('Content-Disposition'), scope, template, fmt) }
+  },
+  // Scheduled report delivery (P0.6). LIVE-ONLY like the files themselves: in sample mode
+  // there is nothing to render or send, so the list is empty and a change says why.
+  listReportSchedules: async (): Promise<ReportSchedule[]> => {
+    if (SAMPLE) return []
+    return get<ReportSchedule[]>(`${API_BASE}/report-schedules`)
+  },
+  createReportSchedule: async (b: { name: string; template: ReportTemplate; fmt: ReportFormat;
+    cadence: string; connector_id: string; account_id: string | null }): Promise<ReportSchedule> => {
+    if (SAMPLE) throw new Error(SAMPLE_MODE_REASON)
+    return post<ReportSchedule>('/report-schedules', b)
+  },
+  deleteReportSchedule: async (id: string): Promise<void> => {
+    if (SAMPLE) throw new Error(SAMPLE_MODE_REASON)
+    await del(safePath`/report-schedules/${id}`)
+  },
+  sendReportNow: async (id: string): Promise<{ status: string; detail: string }> => {
+    if (SAMPLE) throw new Error(SAMPLE_MODE_REASON)
+    return post(safePath`/report-schedules/${id}/send-now`, {})
   },
   // blast radius of a graph node — live hits the read-only hub route; sample BFSes the
   // account's graph fixture client-side (same shape via computeBlastRadius).

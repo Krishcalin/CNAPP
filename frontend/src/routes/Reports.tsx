@@ -7,6 +7,7 @@ import { Card, Loader, ErrorNote } from '../components/ui'
 import { crossAccountFindings, exposureReport, buildExecHtml } from '../lib/reports'
 import { REPORT_TEMPLATES, REPORT_FORMATS, reportAvailability, type ReportFormat, type ReportTemplate } from '../lib/reportFiles'
 import { toCsv } from '../lib/csv'
+import { ReportSchedules } from '../components/ReportSchedules'
 import type { OrgOverview, AccountSummary, FindingCatalogEntry, AccountCompliance, GraphFull } from '../api/types'
 
 const SECTIONS = [
@@ -257,6 +258,8 @@ export function Reports() {
           ))}
         </div>
       </Card>
+
+      <ReportSchedules scope={scope} isOrg={isOrg} enabled={files.enabled} reason={files.reason} />
     </div>
   )
 }

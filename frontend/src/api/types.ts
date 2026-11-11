@@ -662,6 +662,26 @@ export interface TicketRow {
   finding_present: boolean
   discrepancy: 'ticket_closed_finding_open' | 'finding_resolved_ticket_open' | null
 }
+// Scheduled report delivery (hub/cnapp_report_schedule.ReportSchedule.view()).
+export interface ReportSchedule {
+  schedule_id: string
+  workspace_id: string
+  name: string
+  template: string
+  fmt: 'pdf' | 'docx'
+  account_id: string | null      // null: the organisation report
+  connector_id: string
+  cadence: 'daily' | 'weekly' | 'monthly'
+  enabled: boolean
+  last_window: string | null
+  last_status: 'sending' | 'sent' | 'failed' | 'skipped' | null
+  last_detail: string | null
+  last_sent_at: number | null
+  created_by: string | null
+  created_at: number
+  updated_at: number
+}
+
 export interface AccountTickets {
   account: string
   scanned: boolean

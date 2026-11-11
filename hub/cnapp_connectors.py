@@ -1208,9 +1208,12 @@ def _email_to(cfg: Dict) -> List[str]:
 
 
 def _build_email(cfg: Dict, *, subject: str, lines: List[str], event_id: str,
-                 now_epoch: int, headers: Dict[str, str]) -> bytes:
+                 now_epoch: int, headers: Dict[str, str],
+                 attachment: Optional[Tuple[str, str, bytes]] = None) -> bytes:
     """PURE + deterministic: the Date and Message-ID come from the inputs, never the
-    clock or the host name, so a retry re-sends the same message."""
+    clock or the host name, so a retry re-sends the same message. ``attachment`` is
+    ``(filename, media_type, content)``; its MIME boundary is derived from the content
+    rather than drawn at random, for the same reason."""
     from email.message import EmailMessage
     from email.policy import SMTP as _SMTP_POLICY
     from email.utils import formatdate
@@ -1226,7 +1229,73 @@ def _build_email(cfg: Dict, *, subject: str, lines: List[str], event_id: str,
     for k, v in headers.items():
         msg[k] = _one_line(v)[:200]
     msg.set_content("\n".join(lines) + "\n")
+    if attachment is not None:
+        fname, media_type, content = attachment
+        maintype, _, subtype = (media_type or "application/octet-stream").partition("/")
+        msg.add_attachment(bytes(content), maintype=maintype,
+                           subtype=subtype or "octet-stream",
+                           filename=re.sub(r"[^A-Za-z0-9._-]", "_", fname or "report")[:120])
+        # base64 and quoted-printable bodies cannot contain "=_", so this cannot collide.
+        msg.set_boundary("=_ow_" + hashlib.sha256(bytes(content)).hexdigest()[:32])
     return msg.as_bytes()
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+#  Report delivery (AccuKnox parity P0.6) — a rendered report as an attachment
+# ═══════════════════════════════════════════════════════════════════════════════
+#: Destinations that can carry a report FILE. A chat message, a SIEM event or a ticket
+#: field cannot, so a schedule may only name one of these; the API refuses the rest
+#: rather than sending a link nobody can open or a truncated blob.
+REPORT_CARRIERS = ("email",)
+#: Most relays reject messages over 10–25 MB, and base64 adds a third. A report larger
+#: than this is refused with the reason, never truncated.
+REPORT_ATTACHMENT_CAP = 15_000_000
+
+
+def render_report_email(connector: Connector, report: Dict, *, scope_label: str,
+                        template: str, event_id: str, now_epoch: int) -> bytes:
+    """PURE. One email carrying one rendered report (``PlatformService.build_report``'s
+    ``{content, media_type, filename, generated_at}``)."""
+    cfg = connector.config or {}
+    lines = [f"The scheduled OverWatch {template} report for {scope_label} is attached "
+             f"({report.get('filename')}, generated {report.get('generated_at')}).", "",
+             "Every figure in it states what it was computed over; a withheld figure "
+             "carries its reason."]
+    return _build_email(cfg, subject=f"[OverWatch] {template} report — {scope_label}",
+                        lines=lines, event_id=event_id, now_epoch=now_epoch,
+                        headers={"X-OverWatch-Report": template},
+                        attachment=(str(report.get("filename") or "report"),
+                                    str(report.get("media_type") or ""),
+                                    bytes(report.get("content") or b"")))
+
+
+def deliver_report(connector: Connector, report: Dict, *, secret_reader: SecretReader,
+                   smtp_send: Optional[SmtpSend], now_epoch: int, event_id: str,
+                   scope_label: str, template: str) -> DispatchResult:
+    """Impure boundary: send one report through a carrier connector. Safe by default
+    (a disabled connector sends nothing) and scrubbed like every other delivery."""
+    if not connector.enabled:
+        return DispatchResult(False, 0, error="connector disabled", detail="skipped")
+    if connector.type not in REPORT_CARRIERS:
+        return DispatchResult(False, 0, error=f"a {connector.type} connector cannot carry a "
+                                              f"report file; use an email connector")
+    size = len(report.get("content") or b"")
+    if size > REPORT_ATTACHMENT_CAP:
+        return DispatchResult(False, 0, error=f"the report is {size} bytes, over the "
+                                              f"{REPORT_ATTACHMENT_CAP}-byte attachment cap; "
+                                              f"narrow its scope or download it instead")
+    secret = None
+    try:
+        payload = render_report_email(connector, report, scope_label=scope_label,
+                                      template=template, event_id=event_id,
+                                      now_epoch=now_epoch)
+        secret = _resolve_secret(connector, secret_reader)
+        res = _deliver_non_http(connector, payload, secret, smtp_send=smtp_send,
+                                syslog_send=None)
+        return replace(res, error=_scrub(res.error, secret), detail=_scrub(res.detail, secret) or "")
+    except Exception as e:                              # noqa: BLE001
+        return DispatchResult(False, 0, error=_scrub(f"{type(e).__name__}: {e}", secret),
+                              detail="report delivery error")
 
 
 def render_email(connector: Connector, f: EnrichedFinding, *, event_id: str, now_epoch: int,
@@ -2778,6 +2847,9 @@ class ConnectorStore:
         # NO cascade, so its rows MUST be cleared first or (with PRAGMA foreign_keys=ON)
         # the connector delete raises FOREIGN KEY constraint failed and half-deletes.
         with self._be.transaction():
+            # The service refuses to delete a connector a report schedule still uses; this
+            # is the backstop that keeps the foreign key from stranding a half-delete.
+            self._be.execute("DELETE FROM report_schedules WHERE connector_id=?", (connector_id,))
             self._be.execute("DELETE FROM ticket_status WHERE connector_id=?", (connector_id,))
             self._be.execute("DELETE FROM digest_log WHERE connector_id=?", (connector_id,))
             self._be.execute("DELETE FROM notification_log WHERE connector_id=?", (connector_id,))
