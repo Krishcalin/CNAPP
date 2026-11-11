@@ -3034,7 +3034,10 @@ class AWSLiveScanner:
                        # and ACCT-* finding N times over — including the "not evaluated"
                        # coverage statements, which is the worst version of it: a member
                        # account would report the same denial thirty times.
-                       "ORGANIZATIONS"}
+                       "ORGANIZATIONS",
+                       # ECRPUBLIC reads its two fixed regions whatever region the scan
+                       # is in (aws_partition.ECR_PUBLIC_REGIONS), for the same reason.
+                       "ECRPUBLIC"}
 
     def __init__(
         self,
@@ -3879,12 +3882,14 @@ class AWSLiveScanner:
             info = acct.get_contact_information().get("ContactInformation") or {}
         except Exception as e:
             info = None
+            denied = self._is_access_denied(e)
             self._org_not_evaluated(
                 "ACCT-01", "account",
-                "account:GetContactInformation is denied, so whether the contact record "
-                "is complete could not be read",
-                action="account:GetContactInformation" if self._is_access_denied(e)
-                else "")
+                "account:GetContactInformation %s, so whether the contact record is "
+                "complete could not be read" % (
+                    "is denied" if denied else
+                    "failed (%s)" % (self._error_code(e) or type(e).__name__)),
+                action="account:GetContactInformation" if denied else "")
         if info is not None:
             r = aws_cis_foundations.contact_details(info)
             if r.get("failed"):
@@ -3895,22 +3900,27 @@ class AWSLiveScanner:
                           "The account's primary contact record is fully populated "
                           "(currency is not readable and is not claimed)")
 
-        readable = True
         contact = None
+        failure = None                  # (denied, code) when the read did not answer
         try:
             contact = (acct.get_alternate_contact(AlternateContactType="SECURITY")
                        .get("AlternateContact") or {})
         except Exception as e:
             # ResourceNotFoundException means there is no security contact, which IS the
-            # finding. Only a denial makes the answer unknown.
-            if self._is_access_denied(e):
-                readable = False
-        if not readable:
+            # finding. Anything else leaves the answer unknown: a denial, and equally a
+            # throttle or an endpoint that did not answer. Reading those as "not set" made
+            # a throttled call a FAIL.
+            if self._error_code(e) != "ResourceNotFoundException":
+                failure = (self._is_access_denied(e),
+                           self._error_code(e) or type(e).__name__)
+        if failure is not None:
+            denied, code = failure
             self._org_not_evaluated(
                 "ACCT-02", "account",
-                "account:GetAlternateContact is denied, so whether a security contact is "
-                "registered could not be read",
-                action="account:GetAlternateContact")
+                "account:GetAlternateContact %s, so whether a security contact is "
+                "registered could not be read" % (
+                    "is denied" if denied else "failed (%s)" % code),
+                action="account:GetAlternateContact" if denied else "")
             return
         r = aws_cis_foundations.security_contact(contact, readable=True)
         if r.get("failed"):
@@ -12805,41 +12815,72 @@ class AWSLiveScanner:
         """ECRPUB-01 — a public registry is readable by design; WRITE is the finding."""
         self._section_header("ECRPUBLIC")
         try:
-            # Regional in the commercial partition (None: the scan's own region); not
-            # offered at all in GovCloud or China, where the host does not exist and this
-            # section used to say nothing — which reads as "no public repositories".
-            ep = self._client("ecr-public", region=self._home("ecr-public"))
-            repos = self._tokens(ep.describe_repositories, "repositories",
-                                 token_key="nextToken")
+            # Not offered at all in GovCloud or China, where the host does not exist and
+            # this section used to say nothing — which reads as "no public repositories".
+            home = self._home("ecr-public")
         except aws_partition.ServiceNotOffered as e:
             self._not_offered(e, ("ECRPUB-01",), "ECRPUBLIC", "ecr-public")
             return
+        # Commercially, both regions ECR Public answers in, whatever region the scan runs
+        # from (aws_partition.ECR_PUBLIC_REGIONS); elsewhere, as before.
+        regions = aws_partition.ECR_PUBLIC_REGIONS.get(self.partition) or (home,)
+        for region in regions:
+            self._ecrpublic_region(region)
+
+    def _ecrpublic_region(self, region: Optional[str]) -> None:
+        try:
+            ep = self._client("ecr-public", region=region)
+            repos = self._tokens(ep.describe_repositories, "repositories",
+                                 token_key="nextToken")
         except Exception as e:
-            if self._is_access_denied(e):
-                self._coverage.note_denied("ECRPUB-01",
-                                           "ecr-public:DescribeRepositories")
+            # A region that did not answer is a stated gap for that region, denied or
+            # not: silence here read as "no public repositories in this account".
+            denied = self._is_access_denied(e)
+            if denied:
+                self._coverage.note_denied("ECRPUB-01", "ecr-public:DescribeRepositories",
+                                           scope=f"ecr-public {region or self.region}")
+            self._add("INFO", "ECRPUB-01", "ECRPUBLIC", f"ecr-public:{region or self.region}",
+                      "NOT EVALUATED — ecr-public:DescribeRepositories %s in %s, so its "
+                      "public repositories could not be listed" % (
+                          "is denied" if denied else
+                          "failed (%s)" % (self._error_code(e) or type(e).__name__),
+                          region or self.region))
             return
 
         for r0 in repos:
             name = (r0 or {}).get("repositoryName")
             if not name:
                 continue
+            # Names are unique per region, not across the two: a us-west-2 repository
+            # carries its region so it never shares a finding key with a us-east-1 one.
+            label = name if region in (None, "us-east-1") else f"{name}@{region}"
             try:
                 pol = (ep.get_repository_policy(repositoryName=name) or {}
                        ).get("policyText")
             except Exception as e:
-                if self._is_access_denied(e):
+                # No policy at all grants nobody else a write: nothing to report. Any
+                # other failure leaves this repository unread, and says so.
+                if self._error_code(e) == "RepositoryPolicyNotFoundException":
+                    continue
+                denied = self._is_access_denied(e)
+                if denied:
                     self._coverage.note_denied("ECRPUB-01",
                                                "ecr-public:GetRepositoryPolicy")
+                self._add("INFO", "ECRPUB-01", "ECRPUBLIC", label,
+                          "NOT EVALUATED — ecr-public:GetRepositoryPolicy %s, so whether "
+                          "%s grants a public write could not be read | %s" % (
+                              "is denied" if denied else
+                              "failed (%s)" % (self._error_code(e) or type(e).__name__),
+                              label, label))
                 continue
             r = aws_extsvc7.ecr_public_policy(name, pol)
             if r["public_write"]:
-                self._add("FAIL", "ECRPUB-01", "ECRPUBLIC", name,
-                          f"{r['statement']} | {name}")
+                self._add("FAIL", "ECRPUB-01", "ECRPUBLIC", label,
+                          f"{r['statement']} | {label}")
             elif r["has_policy"]:
-                self._add("PASS", "ECRPUB-01", "ECRPUBLIC", name,
-                          f"ECR Public repository {name} grants no wildcard write "
-                          f"| {name}")
+                self._add("PASS", "ECRPUB-01", "ECRPUBLIC", label,
+                          f"ECR Public repository {label} grants no wildcard write "
+                          f"| {label}")
 
     def _check_multipartyapproval(self):
         """MPA-01 — one approver is not multi-party approval."""
