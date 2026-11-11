@@ -6,6 +6,7 @@ import {
   Server, ShieldUser, LayoutGrid, ClipboardCheck, AppWindow, Share2,
   Swords, ShieldHalf, ShieldPlus, Target, BadgeCheck, Crosshair, Cpu, Webhook, ListChecks,
   GitMerge, DatabaseZap, Biohazard, GitPullRequest, UserRoundCog, GitPullRequestArrow, Network,
+  Workflow,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -129,6 +130,9 @@ export const NAV_GROUPS: NavGroup[] = [
       // Closed-loop code-to-cloud: a finding becomes a PR against the provisioning
       // repo, beside Remediation (which fixes the live resource at runtime).
       { to: '/code-fixes', label: 'Code Fixes', icon: GitPullRequestArrow },
+      // Finding workflow rules + custom statuses (P0.5): assign, label, ticket, notify,
+      // snooze. Annotations beside a finding; never a resolve, a close or a waiver.
+      { to: '/workflow', label: 'Workflow Rules', icon: Workflow },
       { to: '/reports', label: 'Reports', icon: FileText },
     ],
   },

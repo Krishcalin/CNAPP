@@ -16,6 +16,7 @@ import { ThreatIntel } from './routes/ThreatIntel'
 import { Sensors } from './routes/Sensors'
 import { AiDetections } from './routes/AiDetections'
 import { Correlation } from './routes/Correlation'
+import { WorkflowRules } from './routes/WorkflowRules'
 import { Admission } from './routes/Admission'
 import { Findings } from './routes/Findings'
 import { Vulnerabilities } from './routes/Vulnerabilities'
@@ -78,6 +79,7 @@ export default function App() {
               <Route path="/sensors" element={<Sensors />} />
               <Route path="/ai-detections" element={<AiDetections />} />
               <Route path="/correlation" element={<Correlation />} />
+              <Route path="/workflow" element={<WorkflowRules />} />
               <Route path="/admission" element={<Admission />} />
               <Route path="/findings" element={<Findings />} />
               <Route path="/vulnerabilities" element={<Vulnerabilities />} />

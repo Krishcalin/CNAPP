@@ -1,0 +1,41 @@
+{
+  "statuses": [
+    { "id": "fs-sample-tri", "name": "Triaged", "description": "Someone has read it and agrees it is real.", "kind": "annotation" },
+    { "id": "fs-sample-rem", "name": "In remediation", "description": "A fix is being built; the scan still has the last word.", "kind": "annotation" },
+    { "id": "fs-sample-rap", "name": "Risk accepted pending approval", "description": "A waiver has been requested; until an approver signs it, the finding gates as before.", "kind": "annotation" },
+    { "id": "fs-sample-rescan", "name": "Awaiting rescan", "description": "The fix is deployed; the next scan decides whether it is resolved.", "kind": "annotation" }
+  ],
+  "rules": [
+    {
+      "id": "wf-sample-path", "name": "Critical on an attack path goes to SecOps", "description": "Unassigned criticals that drive an attack path.",
+      "priority": 10, "enabled": true, "stop_on_match": false,
+      "match": { "severities": ["CRITICAL"], "on_attack_path": true, "unassigned": true },
+      "actions": [
+        { "type": "assign", "assignee": "team:secops" },
+        { "type": "label", "add": ["attack-path"], "remove": [] },
+        { "type": "set_status", "status_id": "fs-sample-tri" },
+        { "type": "notify", "connector_id": "conn-slack01" }
+      ]
+    },
+    {
+      "id": "wf-sample-vuln", "name": "Vulnerabilities to the platform team", "description": "",
+      "priority": 50, "enabled": true, "stop_on_match": false,
+      "match": { "check_globs": ["VULN-*", "CWPP-*"], "min_severity": "HIGH" },
+      "actions": [
+        { "type": "assign", "assignee": "team:platform" },
+        { "type": "label", "add": ["patch"], "remove": [] }
+      ]
+    },
+    {
+      "id": "wf-sample-low", "name": "Snooze low-severity warnings for a sprint", "description": "Hidden from the default view for 14 days; still counted, still scored.",
+      "priority": 90, "enabled": false, "stop_on_match": false,
+      "match": { "severities": ["LOW"], "statuses": ["WARN"] },
+      "actions": [ { "type": "snooze", "days": 14 } ]
+    }
+  ],
+  "annotations": [
+    { "account": "123456789012", "check_id": "IAM-02", "assignee": "alice@acme.example", "labels": ["identity"], "status_id": "fs-sample-rem", "snooze_days": 0, "updated_by": "alice@acme.example" },
+    { "account": "123456789012", "check_id": "EXPOSURE-03", "assignee": null, "labels": [], "status_id": "fs-sample-rap", "snooze_days": 21, "updated_by": "lead@acme.example" },
+    { "account": "234567890123", "check_id": "S3-07", "assignee": "team:storage", "labels": ["backlog"], "status_id": null, "snooze_days": 7, "updated_by": "lead@acme.example" }
+  ]
+}

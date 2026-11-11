@@ -292,6 +292,55 @@ Eleven more destinations on the existing render → request → interpret seams
   In sample mode the buttons are disabled and say why.
 - `tests/test_zero_telemetry.py` lists the OPC and WordprocessingML namespace URIs as
   identifiers, matched on the full URI.
+### Added — P0.5: finding workflow rules and custom statuses (schema v34)
+
+"If a finding matches X, then assign, label, set a custom status, snooze until, file a
+ticket or notify", plus a workspace-defined status vocabulary with an audit trail. Every
+one of these is an ANNOTATION beside a finding: none can close, resolve or suppress it,
+free a connector ledger row, move the posture score, the compliance scorecard or
+`--fail-on` gating, or create a waiver (review R-04, plan §8).
+
+- **`hub/cnapp_workflow.py`** (pure) — the match predicate (check / section / severity /
+  account / attack path / framework / control / application / owner / label / custom
+  status / unassigned), action validation, and `plan()`, the ONE evaluation the dry-run
+  preview and the real run share. A rule acts on a finding at most once per action (the
+  ledger key hashes the action's content), predicates read the annotation snapshot taken
+  before the run, and the highest-priority rule wins a single-valued field per run, so a
+  label -> match -> label cycle stops and re-running a scan applies nothing.
+- **Closure-sounding statuses are refused**, not styled: a status or label containing a
+  closure word (resolved, closed, fixed, remediated, done, verified, ...) or a granted
+  exception (risk accepted, waived, false positive, won't fix, ...) is a 400 unless it says
+  the exception is only requested ("risk accepted pending approval"). Names are ASCII, so a
+  homoglyph cannot slip past. A chip in a CSV, a ticket or Slack loses the console's
+  styling; a refusal at write time holds in every renderer.
+- **Snooze** hides a finding from the default view only, for at most 90 days, and expires by
+  itself (a read-time comparison; no write). It is counted everywhere findings are counted,
+  and a rule's snooze is not renewed by the next scan.
+- **`hub/cnapp_workflow_store.py`** — five tables (`workflow_statuses`, `workflow_rules`,
+  `finding_workflow`, `finding_workflow_events`, `workflow_actions`), every one keyed by
+  workspace, in `store/aws_state.WORKFLOW_DDL` with Postgres twins; created on any open that
+  finds them missing (`aws_state_dialect.sqlite_needs_workflow`), like `hub_health`.
+- **Tickets and notifications** go through `cnapp_connectors.dispatch` (SSRF guard, transient
+  secret, scrubbed errors) under claim-then-send in the workflow's own ledger; the connector
+  must belong to the rule's workspace at write time AND at send time. A finding a connector
+  routing rule already delivered is not ticketed twice (the connector ledger is read, never
+  written).
+- **Routes**: `/workflow/rules[/{id}]`, `/workflow/statuses[/{id}]` (auditor read, admin
+  write), `POST /accounts/{id}/workflow/preview` (analyst, optional draft rule),
+  `POST /accounts/{id}/workflow/run` (admin), `GET /accounts/{id}/workflow/annotations|actions`,
+  `GET|PUT /accounts/{id}/findings/{check_id}/workflow` (annotate: analyst; a status or
+  snooze change needs a reason), `GET /org/workflow/annotations`. The worker runs the rules
+  after each AWS and scope scan, best-effort.
+- **Console** — a Workflow Rules screen (`/workflow`: statuses, rules, dry run, run now) and,
+  on Findings, the custom status / assignee / labels / snooze beside the scan-verified state,
+  a triage panel with history in the finding detail, and a "show snoozed" toggle. Sample mode
+  runs the preview in the browser through `lib/workflow.ts`, pinned to the Python by
+  `__fixtures__/workflow_parity.json` (`scripts/gen_workflow_parity.py`).
+- **Tests** — `test_workflow{,_service,_api,_invariants,_parity}.py`; the v2 route walk
+  (`test_api_v2.py`) now covers `/workflow`. The invariant suite diffs every non-workflow
+  table, the payload, the catalog, the summary, compliance and `--fail-on` before and after
+  every kind of rule and annotation, and statically holds the workflow store's SQL (and every
+  other module's) to the five tables.
 
 ## [Unreleased]
 

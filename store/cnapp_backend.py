@@ -318,6 +318,11 @@ class SqliteBackend(Backend):
         if aws_state_dialect.sqlite_needs_k8s_audit(self.raw):
             self.raw.executescript(aws_state.K8S_AUDIT_DDL)
             self.raw.commit()
+        # v38 (parity plan P0.5): the finding workflow. Additive, and keyed on the tables'
+        # existence, like hub_health.
+        if aws_state_dialect.sqlite_needs_workflow(self.raw):
+            self.raw.executescript(aws_state.WORKFLOW_DDL)
+            self.raw.commit()
         # v32: at most one queued-or-running job per account / scope (review R-31). The
         # duplicates a live database may hold are failed first, in the SAME transaction as
         # the index (BEGIN IMMEDIATE keeps another process from adding one in between).

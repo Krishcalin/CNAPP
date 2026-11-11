@@ -50,7 +50,10 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 # connector. Created on every open when absent.
 # v37 (AccuKnox parity, P0.11 follow-up): k8s_audit_activity + k8s_audit_coverage, the
 # reduced facts of Kubernetes audit events a forwarder pushes (never the raw events).
-SCHEMA_VERSION = 37
+# v38: the finding workflow (hub/cnapp_workflow_store.py, parity plan P0.5): custom
+# statuses, workflow rules, the per-finding annotation, its audit trail and the rule
+# ledger. Created on every open when absent (WORKFLOW_DDL), like hub_health.
+SCHEMA_VERSION = 38
 KEY_VERSION = 1
 
 #: Every connector type the hub can route findings to, and the ONE place the list lives.
@@ -1223,6 +1226,82 @@ CREATE INDEX IF NOT EXISTS ix_k8s_audit_cov ON k8s_audit_coverage(scope_uid, win
 """
 _DDL += K8S_AUDIT_DDL
 _DDL = _DDL.replace("__CONNECTOR_TYPE_CHECK__", connector_type_check())
+#: v38 (parity plan P0.5): the finding workflow. Everything here is an ANNOTATION beside a
+#: finding: none of these tables is read by the lifecycle fold, the posture score, the
+#: compliance scorecard, --fail-on gating or the connector ledger, and nothing in them can
+#: resolve, close or suppress a finding (that stays coverage-gated, review R-04). Every
+#: table is keyed by workspace. Kept as its own script so ``cnapp_backend.migrate`` can
+#: create it on any open that finds it missing, whatever the stored version stamp says.
+#: Postgres twins in aws_state_dialect.POSTGRES_DDL.
+WORKFLOW_DDL = """
+CREATE TABLE IF NOT EXISTS workflow_statuses(
+  status_id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  name_key TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  created_by TEXT,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_wfs_ws_name ON workflow_statuses(workspace_id, name_key);
+CREATE TABLE IF NOT EXISTS workflow_rules(
+  rule_id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  name_key TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  priority INTEGER NOT NULL DEFAULT 100,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  stop_on_match INTEGER NOT NULL DEFAULT 0,
+  match_json TEXT NOT NULL DEFAULT '{}',
+  actions_json TEXT NOT NULL DEFAULT '[]',
+  created_by TEXT,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_wfr_ws_name ON workflow_rules(workspace_id, name_key);
+CREATE TABLE IF NOT EXISTS finding_workflow(
+  workspace_id TEXT NOT NULL,
+  account TEXT NOT NULL,
+  check_id TEXT NOT NULL,
+  assignee TEXT,
+  labels_json TEXT NOT NULL DEFAULT '[]',
+  status_id TEXT,
+  snoozed_until INTEGER,
+  updated_by TEXT,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY(workspace_id, account, check_id));
+CREATE TABLE IF NOT EXISTS finding_workflow_events(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  workspace_id TEXT NOT NULL,
+  account TEXT NOT NULL,
+  check_id TEXT NOT NULL,
+  field TEXT NOT NULL CHECK(field IN ('assignee','labels','status','snooze')),
+  old_value TEXT,
+  new_value TEXT,
+  actor TEXT NOT NULL,
+  source TEXT NOT NULL CHECK(source IN ('user','rule')),
+  rule_id TEXT,
+  scan_id TEXT,
+  reason TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS ix_fwe_finding ON finding_workflow_events(workspace_id, account, check_id, id);
+CREATE TABLE IF NOT EXISTS workflow_actions(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  workspace_id TEXT NOT NULL,
+  rule_id TEXT NOT NULL,
+  action_key TEXT NOT NULL,
+  action_type TEXT NOT NULL,
+  account TEXT NOT NULL,
+  check_id TEXT NOT NULL,
+  outcome TEXT NOT NULL CHECK(outcome IN ('applied','noop','superseded','pending','sent','failed')),
+  detail TEXT NOT NULL DEFAULT '',
+  connector_id TEXT,
+  external_ref TEXT,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  scan_id TEXT,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_wfa_once ON workflow_actions(workspace_id, rule_id, action_key, account, check_id);
+CREATE INDEX IF NOT EXISTS ix_wfa_ws_acct ON workflow_actions(workspace_id, account);
+"""
+_DDL += WORKFLOW_DDL
 
 
 # ── upsert column sets (Phase 9: routed through the Backend abstraction) ──────
