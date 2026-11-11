@@ -265,7 +265,7 @@ FLOORS = {
     "test_extsvc7.py": 39,
     "test_extsvc_wiring.py": 29,
     "test_factors.py": 32,
-    "test_finding_detail.py": 14,
+    "test_finding_detail.py": 15,
     "test_forensics.py": 6,
     "test_forensics_api.py": 4,
     "test_framework_citation.py": 11,
