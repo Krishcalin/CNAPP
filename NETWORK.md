@@ -50,6 +50,8 @@ Every outbound connection made by OverWatch falls into exactly one of three clas
 | Build-host | vuln-feed fetch (OSV/EPSS/KEV) | `scripts/build_vulndb_bundle.sh` (**bash `curl`**) | osv-vulnerabilities GCS · FIRST.org EPSS · CISA KEV | **build host ONLY — never in the runtime** | run once on a connected host; carry the signed bundle across the air-gap |
 | Dev-host | Google API **discovery documents** (the schema oracle `tests/test_gcp_field_shapes.py` resolves the GCP checks' field reads against) | `tests/_gcp_discovery_refresh.py` (stdlib `urllib`, test tooling under `tests/`, outside the shipped tree) | `www.googleapis.com` (the directory) + `<api>.googleapis.com/$discovery/rest` | **developer host ONLY — never in the runtime, never in a test** (`tests/conftest.py` refuses the network) | the condensed trees are vendored in `tests/gcp_discovery/`; nothing to fetch |
 | Seam | **Live vuln-signature fetch** (the "update signatures" button) | `aws_vulnfeed_fetch.http_get` (`aws_vulnfeed_fetch.py`) | `www.cisa.gov` (KEV), `epss.empiricalsecurity.com` (EPSS), `osv-vulnerabilities.storage.googleapis.com` (OSV), `services.nvd.nist.gov` (NVD CVE API 2.0), `cwe.mitre.org` (MITRE CWE), or operator mirrors | **opt-in** (`CNAPP_VULNDB_LIVE_FETCH=1`, superadmin-gated); public INGRESS only | **leave disabled** (use the signed offline bundle) |
+| Plane B | **overwatch-scan runner → your hub**: one POST per normalised SARIF/CycloneDX document | `cnapp_scan_runner._default_post` (`engine/cnapp_scan_runner.py`; runs in the **customer's** CI from `deploy/scan-runner`, never in the hub) | your hub's `/api/accounts/{id}/ingest` (HTTPS only, TLS verified, no redirect followed) | only when you run the runner with `--hub-url` | the hub's internal address (`--hub-ca-file` for a private CA) |
+| Plane B (tool) | the runner's **engines'** own egress | Trivy's vulnerability database download; Trivy and Syft pulling an image given with `--image` | `mirror.gcr.io` / `ghcr.io` (trivy-db) or your `--trivy-db-repository` mirror; your registry | in the customer's CI, when the runner runs | `--offline` (with a populated Trivy cache) and `--image-archive` remove both |
 
 ## Multi-cloud endpoints
 
@@ -141,6 +143,21 @@ provider's official SDK; `<region>` is the region a call targets.
   allowlist did NOT grow) and `aws_vulnfeed_fetch.py` (D14's opt-in public vuln-feed fetch).
   Every other module is stdlib/boto3 only. (`urllib.parse` — URL string encoding — is not
   network I/O and is used freely.)
+- **Plane B, the overwatch-scan runner** (`engine/cnapp_scan_runner.py`, P1.1/P1.4) is the
+  one other file holding primitives, and it is not one of the hub's four: it is a process
+  the customer runs in their own CI (`deploy/scan-runner`), and nothing the hub runs may
+  import it. Section H of `tests/test_zero_telemetry.py` holds it to exactly two acts in
+  exactly two functions: `subprocess` only in `_default_exec` (the pinned engines, argument
+  lists, `shell=False`, the hub token and dedup salt removed from their environment, each
+  engine's own update check and telemetry switched off), and `urllib.request`/`ssl` only in
+  `_default_post` (one POST per document to the operator's hub: HTTPS only, refused before
+  any engine runs otherwise; TLS verified against the system store or the operator's CA
+  file; **no redirect followed**; the bearer token in the `Authorization` header and nowhere
+  else). Secret values never leave the runner: documents carry a preview, a length, an
+  entropy and a salted HMAC, and the hub strips snippets and rebuilds secret-scanner results
+  again on ingest (`aws_ingest.redact_sarif_for_ingest`). The engines' own egress is listed
+  in the table above and removed by `--offline` and `--image-archive`. See
+  `deploy/scan-runner/README.md`.
 - **Cloud SDKs** other than boto3/botocore carry their own HTTP stack, so each is an egress
   the primitive check cannot see. **D15** admits the official Azure, Google Cloud, Oracle
   Cloud and Alibaba SDKs **only inside that provider's own modules**

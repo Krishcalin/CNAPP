@@ -26,3 +26,11 @@ deploy/**/*.tf          text eol=lf
 # The golden AWS parity outputs (tests/test_aws_golden_parity.py) are compared with
 # universal newlines and stored LF; pin them so a Windows checkout does not rewrite them.
 tests/golden/**         text eol=lf
+
+# The overwatch-scan runner (deploy/scan-runner): its scripts, Dockerfile and lock are read
+# by Linux tools during the image build, where a CR breaks a shebang and a `read` field.
+deploy/scan-runner/*.sh         text eol=lf
+deploy/scan-runner/Dockerfile   text eol=lf
+deploy/scan-runner/engines.lock text eol=lf
+deploy/scan-runner/rules/**     text eol=lf
+tests/fixtures/scan_runner/**   text eol=lf

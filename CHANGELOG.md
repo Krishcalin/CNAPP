@@ -218,6 +218,47 @@ Eleven more destinations on the existing render → request → interpret seams
   `kubernetes.io/legacy-token-last-used` label is on Secrets, which the reader role never
   lists. The reader role is unchanged.
 
+### Added — the overwatch-scan runner and secrets detection (AccuKnox parity P1.1 / P1.4)
+
+- **Licence review first** (`docs/SCAN_RUNNER_LICENSES.md`). Opengrep (LGPL-2.1), Gitleaks
+  (MIT), Trivy, Syft and Checkov (Apache-2.0) ship in the image. The Semgrep registry rules
+  (Semgrep Rules License: internal use only, no distribution) and the `opengrep-rules` fork
+  (Commons Clause) do not, and are never fetched: Opengrep runs OverWatch-authored rules
+  only (`deploy/scan-runner/rules/opengrep/`). KICS is deferred for packaging (no release
+  binaries after v2.1.20), not licensing.
+- **`deploy/scan-runner/`**: a Dockerfile on a digest-pinned base, every engine pinned by
+  version and sha256 in `engines.lock` and verified twice (on download, and inside the
+  build before anything is unpacked); `fetch_artefacts.sh` + `build.sh --offline` build it
+  with no network. No `curl | sh`, no index installs.
+- **`engine/cnapp_scan_runner.py`**, the orchestrator (stdlib only, standalone like the
+  pipeline auditor): runs eleven engines (SAST, secrets, IaC, CI/CD, SCA, SBOM; repository
+  and image modes), normalises to SARIF 2.1.0 / CycloneDX and posts each document once to
+  `/api/accounts/{id}/ingest`. An engine that is missing, fails, times out or writes
+  unparseable output is posted as a gap (`executionSuccessful: false`, a notification
+  naming it) and the run exits 2 (D5); `--fail-on` gives 1. HTTPS only, TLS verified, no
+  redirect followed, the token never in argv, a log line or an engine's environment.
+- **Secrets (P1.4)**: gitleaks with `--redact` (behaviour verified in the 8.30.1 source),
+  plus OverWatch's own rules `OW-SEC-01..07` for Kubernetes Secret and ConfigMap
+  manifests, workload and compose env, Terraform, CloudFormation, Helm values and
+  Dockerfile `ENV`/`ARG`; Trivy's secret scanner for images. Detection only, never
+  verified against the service (D20). The value never reaches the hub: the runner keeps a
+  preview (at most a fifth of the value), the length, the entropy and a salted HMAC for
+  dedup, builds secret documents field by field, strips snippets from every SARIF (Checkov's
+  carried the passwords), and sweeps every document for every recovered value before it is
+  written or posted.
+- **Hub**: `aws_ingest` routes `opengrep`, `checkov`, `kics`, `trivy-misconfig` and the
+  secret scanners to the SAST lane (Trivy's CVEs stay in the CVE lane), and
+  `redact_sarif_for_ingest` strips snippets, fixes and embedded contents from every SARIF
+  and rebuilds secret-scanner results from an allowlist before parsing or hashing, so a
+  gitleaks SARIF posted by any other CI step stores no value either. A run reporting
+  `executionSuccessful: false` is recorded as `INCOMPLETE` in the ingest ledger and the
+  response carries `complete` / `coverage_gaps`.
+- **Section H** of `tests/test_zero_telemetry.py` (plan §8): the runner may start
+  processes only in `_default_exec` and reach the network only in `_default_post`, never
+  with a shell, and nothing the hub runs may import it. The hub's `EGRESS_ALLOWLIST` is
+  unchanged. Tests: `tests/test_scan_runner.py` (a loopback HTTPS hub, real engine output
+  captured from the pinned engines as fixtures) and `tests/test_scan_runner_image.py`.
+
 ## [Unreleased]
 
 ### Added — GCP reads beyond Cloud Asset Inventory (Phase 2, slice 6)
