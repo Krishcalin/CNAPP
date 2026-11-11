@@ -1728,9 +1728,14 @@ class PlatformService:
         """Roll every active account's latest scan into an org posture summary.
         (Metadata aggregation across per-account results; cross-account graph-union
         correlation is a separate follow-on — see docs.)"""
-        payloads = [self.results.get_latest(a["account_id"])
-                    for a in self.registry.list_accounts(onboarding_status="active", workspace_id=self._scoped_ws(workspace_id))]
-        return aggregate_overview([p for p in payloads if p])
+        active = [a["account_id"] for a in self.registry.list_accounts(
+            onboarding_status="active", workspace_id=self._scoped_ws(workspace_id))]
+        payloads = [(a, self.results.get_latest(a)) for a in active]
+        ov = aggregate_overview([p for _a, p in payloads if p])
+        unscanned = [a for a, p in payloads if not p]
+        ov.update(capped(unscanned, 50, "accounts_without_scan"))
+        ov.update(org_grade_qualification(ov, unscanned))
+        return ov
 
     def org_findings(self, *, workspace_id: Optional[str] = None,
                      include_controls: bool = True) -> List[dict]:
@@ -5425,6 +5430,36 @@ def _rule_dict(r) -> dict:
     }
 
 
+def org_grade_qualification(ov: dict, unscanned: List[str]) -> dict:
+    """The organisation's letter grade, or the reason it is withheld — the SAME rule the
+    org posture report applies (engine/cnapp_report), so the console and the report can
+    never disagree about whether the organisation has a grade.
+
+    A mean score is a fact; a LETTER for the organisation claims every account was graded.
+    So the letter is withheld when any scanned account's own grade was withheld (or it has
+    none), or when an active account has never completed a scan."""
+    score = ov.get("org_posture_score")
+    if score is None:
+        return {"org_posture_grade": None,
+                "org_posture_grade_reason": ov.get("org_posture_reason")
+                or "there is no organisation score"}
+    rows = ov.get("accounts") or []
+    unqualified = [a for a in rows if not a.get("posture_grade")]
+    bits = []
+    if unqualified:
+        bits.append("%d of %d scanned account(s) %s no qualified grade (withheld or unscored)"
+                    % (len(unqualified), len(rows), "has" if len(unqualified) == 1 else "have"))
+    if unscanned:
+        bits.append("%d active account(s) %s never completed a scan"
+                    % (len(unscanned), "has" if len(unscanned) == 1 else "have"))
+    if bits:
+        return {"org_posture_grade": None,
+                "org_posture_grade_reason": " and ".join(bits) + ", so a letter for the "
+                "organisation would claim more than its scans established"}
+    from engine import aws_live_scanner as als
+    return {"org_posture_grade": als.score_to_grade(score), "org_posture_grade_reason": None}
+
+
 def aggregate_overview(payloads: List[dict]) -> dict:
     """Pure fold over per-account serialized scans -> org dashboard numbers."""
     totals = {"PASS": 0, "FAIL": 0, "WARN": 0, "INFO": 0}
@@ -5436,6 +5471,8 @@ def aggregate_overview(payloads: List[dict]) -> dict:
             totals[k] += int(s.get(k, 0) or 0)
         accounts.append({"account": p.get("account"), "region": p.get("region"),
                          "posture_score": p.get("posture_score"),
+                         # None when the account's own grade was withheld (or it has none)
+                         "posture_grade": p.get("posture_grade"),
                          "critical_paths": sum(1 for ap in p.get("attack_paths", [])
                                                if ap.get("severity") == "CRITICAL")})
         for ap in p.get("attack_paths", []):

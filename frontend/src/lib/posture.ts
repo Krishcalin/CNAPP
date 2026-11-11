@@ -125,7 +125,8 @@ export function gradeDistribution(accounts: { posture_score: number | null }[]):
 
 /** The organisation's posture, from the org overview. */
 export function orgPosture(
-  o: Pick<OrgOverview, 'org_posture_score' | 'org_posture_reason' | 'accounts_scanned' | 'accounts'>,
+  o: Pick<OrgOverview, 'org_posture_score' | 'org_posture_reason' | 'accounts_scanned' | 'accounts'
+    | 'org_posture_grade' | 'org_posture_grade_reason'>,
 ): PostureView {
   const scored = o.accounts.filter((a) => a.posture_score != null).length
   // An older hub sends 100.0 for an estate with no scanned account. A number with no
@@ -141,5 +142,15 @@ export function orgPosture(
   const note = scored < o.accounts.length
     ? `Mean of the ${scored} of ${plural(o.accounts.length, 'scanned account')} that carry a score.`
     : null
-  return { state: 'graded', score: o.org_posture_score, grade: scoreToGrade(o.org_posture_score), note }
+  // The hub qualifies the organisation's letter with the org report's rule (P0.6): withheld
+  // when any scanned account has no qualified grade or an active account never scanned.
+  // An older hub sends neither field, and the console's own letter stands.
+  if (o.org_posture_grade === null) {
+    return {
+      state: 'withheld', score: o.org_posture_score,
+      reason: `Grade withheld: ${o.org_posture_grade_reason ?? 'the hub did not send its reason'}.`,
+    }
+  }
+  return { state: 'graded', score: o.org_posture_score,
+    grade: o.org_posture_grade ?? scoreToGrade(o.org_posture_score), note }
 }

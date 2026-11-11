@@ -499,9 +499,17 @@ export interface OrgOverview {
   summary: StatusCount
   /** null when no scanned account carries a score: no posture, not a perfect one (R-36) */
   org_posture_score: number | null
+  /** The organisation's letter, or null with org_posture_grade_reason when withheld: the
+   *  same rule as the org posture report (cnapp_service.org_grade_qualification). Absent
+   *  from an older hub, which leaves the console's own letter in place. */
+  org_posture_grade?: string | null
+  org_posture_grade_reason?: string | null
+  /** Active accounts with no completed scan (capped; the hub declares the total). */
+  accounts_without_scan?: string[]
+  accounts_without_scan_total?: number
   critical_attack_paths: number
   crown_jewels_at_risk: number
-  accounts: { account: string; region: string; posture_score: number | null; critical_paths: number }[]
+  accounts: { account: string; region: string; posture_score: number | null; posture_grade?: string | null; critical_paths: number }[]
   top_attack_paths: AttackPath[]
   // Declared truncation (cnapp_service.capped): the server cut these lists and says
   // by how much. Absent on an older hub -- treat undefined as "not declared",

@@ -429,7 +429,7 @@ FLOORS = {
     "test_remediation_write.py": 12,
     "test_report_docx.py": 22,
     "test_report_pdf.py": 26,
-    "test_report_routes.py": 19,
+    "test_report_routes.py": 20,
     "test_report_schedules.py": 14,
     "test_report_templates.py": 40,
     "test_review_followups.py": 26,

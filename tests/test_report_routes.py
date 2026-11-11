@@ -261,3 +261,17 @@ def test_an_org_whose_accounts_never_scanned_gets_a_notice_not_a_clean_report(hu
     text = " ".join(RR.pdf_strings(r.content))
     assert "not available: no active account in this scope has a completed scan" in text
     assert "444444444444" in text and "No vulnerability check" not in text
+
+
+def test_the_org_overview_letter_follows_the_org_reports_rule(hub):
+    """The console reads org_posture_grade; the report decides the org grade itself. They
+    must agree: here account A's own grade is withheld, so neither may print a letter."""
+    ov = hub.org_overview(workspace_id="ws-a")
+    assert ov["org_posture_grade"] is None
+    assert "no qualified grade" in ov["org_posture_grade_reason"]
+    assert ov["accounts_without_scan"] == [C], "C is active in ws-a and never scanned"
+    r = _client(hub, "ws-a").get("/org/reports/posture.pdf")
+    assert "Organisation grade withheld" in " ".join(RR.pdf_strings(r.content))
+    # workspace B's only account is fully graded and scanned: a letter is fine there
+    ovb = hub.org_overview(workspace_id="ws-b")
+    assert ovb["org_posture_grade"] == "A" and ovb["org_posture_grade_reason"] is None
