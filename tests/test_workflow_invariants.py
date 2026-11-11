@@ -41,18 +41,30 @@ WORKFLOW_TABLES = set(aws_state_dialect.WORKFLOW_TABLES)
 
 
 def _dump(be):
-    """Every row of every table the workflow does not own."""
+    """Every row of every table the workflow does not own.
+
+    One exception, checked on its own in the test that uses this: a TICKET the workflow
+    files is also a row of the connector's delivery ledger (rule_id NULL), so a routing
+    rule never files the same finding twice and ticket status sync reads it back. Those
+    rows, and the ledger's AUTOINCREMENT counter they move, are set aside here; every
+    other ledger row is still compared byte for byte."""
     out = {}
     names = [r[0] for r in be.raw.execute(
         "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").fetchall()]
     for t in names:
         if t in WORKFLOW_TABLES:
             continue
-        rows = [tuple(r) for r in be.raw.execute(f"SELECT * FROM {t}").fetchall()]
+        where = " WHERE rule_id IS NOT NULL" if t == "notification_log" else ""
+        rows = [tuple(r) for r in be.raw.execute(f"SELECT * FROM {t}{where}").fetchall()]
         if t == "sqlite_sequence":                      # the AUTOINCREMENT counters
-            rows = [r for r in rows if r[0] not in WORKFLOW_TABLES]
+            rows = [r for r in rows if r[0] not in WORKFLOW_TABLES | {"notification_log"}]
         out[t] = sorted(rows, key=repr)
     return out
+
+
+def _workflow_ticket_rows(be):
+    return [dict(r) for r in be.query_all(
+        "SELECT * FROM notification_log WHERE rule_id IS NULL ORDER BY id")]
 
 
 def _observable(svc):
@@ -128,6 +140,18 @@ def test_the_workflow_changes_nothing_that_counts_scores_gates_or_resolves():
     after = _observable(svc)
     for key in before:
         assert after[key] == before[key], f"the workflow changed {key}"
+    # The one thing it adds outside them: each ticket it filed, as the connector-ledger
+    # twin of its own ledger row (same finding, same reference), open and new. Nothing
+    # else: no row for a notify, none for the finding the routing rule already holds.
+    be = svc.registry._be
+    assert not _workflow_ticket_rows(be) == [], "the workflow filed no ticket"
+    sent = {(a["check_id"], a["external_ref"]) for a in svc.workflow_actions(A)
+            if a["action_type"] == "ticket" and a["outcome"] == "sent"}
+    rows = _workflow_ticket_rows(be)
+    assert {(r["check_id"], r["external_ref"]) for r in rows} == sent
+    assert all((r["account"], r["state"], r["kind"], r["status"]) == (A, "open", "new", "sent")
+               for r in rows)
+    assert "S3-01" not in {r["check_id"] for r in rows}      # the routed row stayed alone
 
 
 def test_a_snoozed_finding_stays_counted_and_its_state_untouched_until_and_after_expiry():

@@ -706,7 +706,8 @@ def _plan_action(act: Mapping, f: Mapping, labels: Set[str], *, now_epoch: int,
                        note=f"a {ctype} connector does not file tickets", **base)
     if delivered(cid, f["account"], f["check_id"]):
         return Planned(outcome="noop", effect={"connector_id": cid},
-                       note="a connector routing rule already delivered this finding there",
+                       note="this finding was already delivered there (by a connector "
+                            "routing rule or an earlier workflow ticket)",
                        **base)
     return Planned(outcome="apply", effect={"connector_id": cid, "connector_type": ctype},
                    **base)

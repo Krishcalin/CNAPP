@@ -398,6 +398,15 @@ class WorkflowStore:
             ("sent" if ok else "failed", (detail or "")[:500], external_ref, self._now(),
              action_id))
 
+    def mark_delivery_noop(self, action_id: int, *, detail: str,
+                           external_ref: Optional[str] = None) -> None:
+        """The delivery was not made because the destination already holds it (the
+        connector's delivery ledger has this finding for this connector)."""
+        self._be.execute(
+            "UPDATE workflow_actions SET outcome='noop', detail=?, external_ref=?, "
+            "updated_at=? WHERE id=?",
+            ((detail or "")[:500], external_ref, self._now(), action_id))
+
     def actions(self, workspace_id: str, account: str, check_id: Optional[str] = None,
                 limit: int = 1000) -> List[dict]:
         sql = ("SELECT id, rule_id, action_key, action_type, account, check_id, outcome, detail, "

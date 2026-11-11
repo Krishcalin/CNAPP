@@ -611,6 +611,21 @@ exist; the ASFF export carried a `ProductArn` Security Hub in GovCloud rejects.
   unchanged. Tests: `tests/test_scan_runner.py` (a loopback HTTPS hub, real engine output
   captured from the pinned engines as fixtures) and `tests/test_scan_runner_image.py`.
 
+### Fixed — a workflow ticket is a row of the connector's delivery ledger (P0.5 follow-up)
+
+A ticket filed by a workflow rule (P0.5) was recorded only in the workflow's own ledger.
+The workflow already declined to file a finding a connector routing rule had ticketed,
+but not the reverse: a routing rule matching later filed a **second ticket** for the same
+finding in the same tracker, and ticket status sync (P0.1) and `/accounts/{id}/tickets`
+never saw the workflow's ticket at all. Now the workflow claims the connector-ledger row
+under the routing rule's own key (connector + finding) before it sends: one ticket per
+finding per tracker whichever path files first, a failed one retried on its own row, a row
+another delivery holds recorded as a noop with that row's status. The row carries no rule
+id, so the coverage-gated auto-resolve frees it when the finding goes but sends no resolve
+message no rule asked for. `tests/test_workflow_invariants.py` still compares every other
+ledger row byte for byte and now also proves each added row is the twin of a ticket the
+workflow sent.
+
 ## [Unreleased]
 
 ### Added — GCP reads beyond Cloud Asset Inventory (Phase 2, slice 6)

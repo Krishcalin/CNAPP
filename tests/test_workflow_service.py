@@ -16,6 +16,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 
 import _workflow_estate as E                                               # noqa: E402
+from hub import cnapp_connectors as cc                                      # noqa: E402
 from hub import cnapp_workflow as W                                         # noqa: E402
 from hub.cnapp_workflow_store import WorkflowStore                          # noqa: E402
 from store import aws_state, aws_state_dialect, cnapp_backend                # noqa: E402
@@ -238,6 +239,87 @@ def test_a_finding_a_routing_rule_already_ticketed_is_not_ticketed_again():
     assert len(http.calls) == 1 and out["counts"]["recorded"] == 1
     (row,) = svc.workflow_actions(A)
     assert row["outcome"] == "noop" and "already delivered" in row["detail"]
+
+
+def _ledger(svc, cid):
+    return [dict(r) for r in svc.registry._be.query_all(
+        "SELECT * FROM notification_log WHERE connector_id=?", (cid,))]
+
+
+def test_a_workflow_ticket_is_a_row_of_the_connectors_own_ledger():
+    """The reverse of the test above. A workflow ticket used to live only in the workflow
+    ledger, so a routing rule added later filed a SECOND ticket for the same finding, and
+    ticket status sync and the account's ticket list never saw the first."""
+    svc, http, _ = E.hub()
+    jira = svc.test_ids["jira"]
+    _rule(svc, actions=[{"type": "ticket", "connector_id": jira}])
+    assert svc.run_workflow(A)["counts"]["sent"] == 1
+    (row,) = _ledger(svc, jira)
+    assert (row["account"], row["check_id"], row["status"], row["external_ref"],
+            row["state"], row["rule_id"]) == (A, "S3-01", "sent", "SEC-1", "open", None)
+    # a routing rule matching the same finding now finds it delivered: no second ticket
+    svc.create_rule(jira, {"name": "route crits", "min_severity": "CRITICAL"})
+    svc.notify_account(A)
+    assert len(http.calls) == 1 and len(_ledger(svc, jira)) == 1
+    # and ticket status sync reads it back, so it is listed beside its finding like a
+    # routed ticket (the list is what sync recorded)
+    svc.update_connector(jira, config={"site": "https://acme.atlassian.net",
+                                       "project_key": "SEC", "email": "x@acme.example",
+                                       "status_sync": True})
+    reads = []
+
+    def tracker(url, *, headers, json_body=None, data=None, timeout=8.0, method="POST"):
+        reads.append((method, url))
+        return cc.HttpResp(200, '{"key": "SEC-1", "fields": {"status": {"name": "Done", '
+                                '"statusCategory": {"key": "done"}}}}')
+    svc._http_post = tracker                                # the injected outbound seam
+    svc.sync_ticket_status(workspace_id="ws-a")
+    assert reads and all(m == "GET" and "/rest/api/3/issue/SEC-1?" in url for m, url in reads)
+    (t,) = svc.account_tickets(A)["tickets"]
+    assert (t["check_id"], t["external_ref"], t["connector_id"]) == ("S3-01", "SEC-1", jira)
+    assert t["state"] == "closed" and t["discrepancy"]       # closed, finding still present
+
+
+def test_a_second_workflow_rule_does_not_ticket_the_same_finding_again():
+    svc, http, _ = E.hub()
+    jira = svc.test_ids["jira"]
+    _rule(svc, "ws-a", name="first", actions=[{"type": "ticket", "connector_id": jira}])
+    _rule(svc, "ws-a", name="second", actions=[{"type": "ticket", "connector_id": jira}])
+    out = svc.run_workflow(A)
+    assert len(http.calls) == 1 and out["counts"]["sent"] == 1
+    assert len(_ledger(svc, jira)) == 1
+    outcomes = sorted(r["outcome"] for r in svc.workflow_actions(A))
+    assert outcomes == ["noop", "sent"]
+
+
+def test_a_failed_workflow_ticket_retries_its_own_ledger_row():
+    svc, http, _ = E.hub()
+    jira = svc.test_ids["jira"]
+    _rule(svc, actions=[{"type": "ticket", "connector_id": jira}])
+    http.status = 500
+    svc.run_workflow(A)
+    (row,) = _ledger(svc, jira)
+    assert row["status"] == "failed"
+    http.status = 201
+    assert svc.run_workflow(A)["counts"]["sent"] == 1
+    (row,) = _ledger(svc, jira)                         # the same row, now sent
+    assert row["status"] == "sent" and row["external_ref"] == "SEC-2"
+
+
+def test_a_ledger_row_another_delivery_holds_is_never_sent_over():
+    """Planned while the connector ledger held nothing sent, but another delivery holds the
+    row (pending) by the time the ticket is filed: a noop naming that, never a send."""
+    svc, http, _ = E.hub()
+    jira = svc.test_ids["jira"]
+    _rule(svc, actions=[{"type": "ticket", "connector_id": jira}])
+    svc.registry._be.execute(
+        "INSERT INTO notification_log(connector_id, dedup_key, account, check_id, state, "
+        "status, created_at) VALUES(?,?,?,?,?,?,?)",
+        (jira, cc.dedup_key(jira, f"{A}|S3-01"), A, "S3-01", "open", "pending", 1))
+    svc.run_workflow(A)
+    assert http.calls == []
+    (row,) = svc.workflow_actions(A)
+    assert row["outcome"] == "noop" and "status pending" in row["detail"]
 
 
 # ── isolation ──────────────────────────────────────────────────────────────────
