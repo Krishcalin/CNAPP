@@ -33,6 +33,15 @@ tests/golden/**         text eol=lf
 tests/fixtures/sidescan_fs/*.xz     binary
 scripts/gen_sidescan_fs_fixtures.sh text eol=lf
 
+# The Amazon Linux 2 Berkeley DB rpmdb fixtures (tests/test_rpmdb_bdb.py): binary databases
+# and image, rpm's and db_dump's own listings (compared line by line), and their generator,
+# which runs in Linux containers from this checkout.
+tests/fixtures/rpmdb_bdb/*.xz       binary
+tests/fixtures/rpmdb_bdb/*.tsv      text eol=lf
+tests/fixtures/rpmdb_bdb/*.txt      text eol=lf
+tests/fixtures/rpmdb_bdb/*.os-release text eol=lf
+scripts/gen_rpmdb_bdb_fixtures.sh   text eol=lf
+
 # The overwatch-scan runner (deploy/scan-runner): its scripts, Dockerfile and lock are read
 # by Linux tools during the image build, where a CR breaks a shebang and a `read` field.
 deploy/scan-runner/*.sh         text eol=lf

@@ -3108,6 +3108,11 @@ class AWSLiveScanner:
         self.side_scan_tags: List[str] = []
         self.side_scan_max = 20                     # hard target ceiling
         self.side_scan_secrets = True
+        # existing (default): read a snapshot the account already holds; no write.
+        # create: snapshot the root volume, read it, delete it -- the operator's opt-in,
+        # and it needs the opt-in CnappSideScanSnapshotOps grant too (two keys).
+        self.side_scan_snapshot_mode = "existing"
+        self._sidescan_run: Optional[str] = None    # this run's cnapp:sidescan tag value
         # ── Phase 4 Slice-5: agentless ECR registry coverage ─────────────────
         # Tier A (always-on, no new grant): CNT-02 native-scan findings across the
         # newest-N *tagged* images per repo (was: newest image only). Bounded per
@@ -21484,6 +21489,15 @@ class AWSLiveScanner:
     def _sidescan_scan_id(self) -> str:
         return f"{self.account or 'acct'}-sidescan"
 
+    def _sidescan_run_tag(self) -> str:
+        """This run's ``cnapp:sidescan`` tag value: what a snapshot created by THIS scan is
+        born carrying, and the only value its cleanup will delete. Random per run, so a
+        snapshot an earlier run left behind is never mistaken for this run's own."""
+        if not self._sidescan_run:
+            import secrets as _secrets
+            self._sidescan_run = f"{self.account or 'acct'}-{_secrets.token_hex(6)}"
+        return self._sidescan_run
+
     def _load_vuln_db(self):
         """Load the offline vulnerability feed from --vuln-db (OSVFeed, epss, kev, exploits)
         or None. MEMOIZED: the file is loaded — and any load-failure WARN emitted — AT MOST
@@ -21549,24 +21563,33 @@ class AWSLiveScanner:
             return None
 
     def _select_sidescan_targets(self, g):
-        """In-scope instances for side-scan. Default 'exposed' reuses the Phase-2
-        internet-reachable EC2 set (bounds cost to what actually matters); 'all'
-        takes every EC2Instance node; 'tagged' is applied by the live extractor.
-        Returns [(instance_id, volume_ids)], capped at side_scan_max."""
+        """In-scope instances for side-scan, in THIS region (a regional section runs once
+        per region under --all-regions, and an instance is read through its own region's
+        EBS endpoint). 'exposed' (default) reuses the Phase-2 internet-reachable EC2 set
+        (bounds cost to what actually matters); 'all' takes every EC2Instance node;
+        'tagged' asks EC2 for the instances carrying every --side-scan-tag. Returns
+        [(instance_id, volume_ids)] capped at side_scan_max -- a cap that bites is stated."""
+        def _here(nid: str) -> bool:
+            parts = nid.split(":")
+            return not (nid.startswith("arn:") and len(parts) > 3 and parts[3]
+                        and parts[3] != self.region)
         exposed: List[str] = []
         if g is not None and g.node("internet") is not None:
             # Phase 7: include TARGETS so LB-fronted private instances are side-scan-selected.
             reach = g.reachable("internet", {"EXPOSED_TO", "ATTACHED_TO", "TARGETS"}, max_hops=3)
             for nid in reach:
                 node = g.node(nid) or {}
-                if node.get("kind") == "EC2Instance":
+                if node.get("kind") == "EC2Instance" and _here(nid):
                     iid = (node.get("props") or {}).get("instance_id")
                     if iid:
                         exposed.append(iid)
         if self.side_scan_targets == "all":
             chosen = [(n.get("props") or {}).get("instance_id")
-                      for n in (g.nodes("EC2Instance") if g else [])]
-        else:                                   # exposed (default) or tagged
+                      for n in (g.nodes("EC2Instance") if g else [])
+                      if _here(str(n.get("id") or ""))]
+        elif self.side_scan_targets == "tagged":
+            chosen = self._sidescan_tagged_instances()
+        else:                                   # exposed (default)
             chosen = exposed
         seen: set = set()
         out: List = []
@@ -21575,22 +21598,95 @@ class AWSLiveScanner:
                 continue
             seen.add(iid)
             out.append((iid, []))               # volumes resolved by the live opener
-            if len(out) >= self.side_scan_max:
-                break
+        if len(out) > self.side_scan_max:
+            self._add("INFO", "CWPP-04", "SIDESCAN", "sidescan",
+                      f"{len(out)} instance(s) are in scope (target mode: "
+                      f"{self.side_scan_targets}) and --side-scan-max is "
+                      f"{self.side_scan_max}: the other {len(out) - self.side_scan_max} "
+                      f"were NOT side-scanned ({', '.join(i for i, _v in out[self.side_scan_max:])})")
+            out = out[:self.side_scan_max]
+        return out
+
+    def _sidescan_tagged_instances(self) -> List[str]:
+        """Instances carrying every ``--side-scan-tag K=V`` (a bare ``K`` matches any
+        value), read from EC2 with server-side tag filters."""
+        filters = []
+        for spec in self.side_scan_tags:
+            key, sep, val = str(spec).partition("=")
+            if not key:
+                continue
+            filters.append({"Name": f"tag:{key}", "Values": [val]} if sep
+                           else {"Name": "tag-key", "Values": [key]})
+        if not filters:
+            self._add("INFO", "CWPP-04", "SIDESCAN", "sidescan",
+                      "NOT EVALUATED — --side-scan-targets tagged needs at least one "
+                      "--side-scan-tag K=V; no instance was selected")
+            return []
+        out: List[str] = []
+        try:
+            ec2 = self._client("ec2")
+            for page in ec2.get_paginator("describe_instances").paginate(Filters=filters):
+                for res in page.get("Reservations", []) or []:
+                    for inst in res.get("Instances", []) or []:
+                        if (inst.get("State") or {}).get("Name") == "terminated":
+                            continue
+                        if inst.get("InstanceId"):
+                            out.append(inst["InstanceId"])
+        except Exception as e:
+            if self._is_access_denied(e):
+                self._coverage.note_denied("CWPP-04", "ec2:DescribeInstances",
+                                           scope="the tagged side-scan target list")
+            self._add("INFO", "CWPP-04", "SIDESCAN", "sidescan",
+                      f"NOT EVALUATED — the instances tagged {self.side_scan_tags} could not "
+                      f"be listed: {e}")
+            return []
         return out
 
     def _default_extractor_opener(self, vol_ids, iid):
-        """Live extractor factory (deferred): snapshot the volumes and mount them.
-        Raises SideScanUnavailable (no boto3 / deferred fs extraction) so the
-        caller emits a clean CWPP-04 INFO no-op."""
+        """The live opener: one instance's root volume, through the EBS direct APIs, into
+        the userspace filesystem reader (``aws_sidescan_ebs.LiveSnapshotScan``). In
+        'existing' mode (the default) it reads a snapshot the account already holds and
+        writes nothing; in 'create' mode it snapshots the volume, reads it and deletes it.
+        Every refusal is a SideScanDenied naming its action -> CWPP-04 NOT EVALUATED."""
         from engine import aws_sidescan_ebs
         try:
             ec2 = self._client("ec2")
             ebs = self._client("ebs")
         except Exception as e:
             raise aws_sidescan_ebs.SideScanUnavailable(str(e))
-        return aws_sidescan_ebs.mounted_snapshots(ec2, ebs, vol_ids,
-                                                  scan_id=self._sidescan_scan_id())
+        return aws_sidescan_ebs.LiveSnapshotScan(
+            ec2, ebs, iid, mode=self.side_scan_snapshot_mode,
+            run_tag=self._sidescan_run_tag())
+
+    def _sidescan_report_cleanup(self, cm, iid: str) -> None:
+        """A snapshot this scan created and could not delete is a copy of a customer's disk
+        left in their account: a WARN with its id and the command, every time."""
+        for sid in getattr(cm, "leaked", None) or []:
+            self._add("WARN", "CWPP-04", "SIDESCAN", sid,
+                      f"the side-scan of {iid} created snapshot {sid} and could NOT delete it; "
+                      f"it is a copy of the instance's disk — delete it now: "
+                      f"aws ec2 delete-snapshot --snapshot-id {sid} | {iid}")
+
+    def _sidescan_report_leftovers(self) -> None:
+        """Snapshots an EARLIER side-scan created and never deleted (a process killed
+        outright cannot clean up after itself). Reported, never deleted: this run did not
+        create them."""
+        from engine import aws_sidescan_ebs
+        try:
+            left = aws_sidescan_ebs.leftover_snapshots(self._client("ec2"),
+                                                       self._sidescan_run_tag(),
+                                                       now=datetime.now(timezone.utc))
+        except Exception as e:                  # noqa: BLE001 — stated, never silent
+            self._add("INFO", "CWPP-04", "SIDESCAN", "sidescan",
+                      f"NOT EVALUATED — could not check for snapshots an earlier side-scan "
+                      f"left behind: {e}")
+            return
+        for sid, tag in left:
+            self._add("WARN", "CWPP-04", "SIDESCAN", sid,
+                      f"snapshot {sid} was created by an earlier OverWatch side-scan "
+                      f"({aws_sidescan_ebs.OWNER_TAG}={tag}) and never deleted; this scan "
+                      f"does not delete what it did not create — delete it: "
+                      f"aws ec2 delete-snapshot --snapshot-id {sid}")
 
     def _check_side_scan(self):
         self._section_header("SIDESCAN")
@@ -21606,6 +21702,8 @@ class AWSLiveScanner:
                       "no --vuln-db supplied; inventory + secrets only, CVE match skipped")
         g = self._ensure_graph()
         targets = self._select_sidescan_targets(g)
+        if self._sidescan_extractor_opener is None:
+            self._sidescan_report_leftovers()
         if not targets:
             self._add("INFO", "CWPP-04", "SIDESCAN", "sidescan",
                       f"no in-scope instances (target mode: {self.side_scan_targets})")
@@ -21617,21 +21715,38 @@ class AWSLiveScanner:
         exploits = feed_bundle[3] if feed_bundle else set()
         scanned = 0
         per_instance: List[Dict] = []
+        denied: Dict[str, List[str]] = {}       # IAM action -> instances it cost
         for iid, vol_ids in targets:
             arn = self._instance_arn(iid)
+            cm = None
             try:
-                with opener(vol_ids, iid) as extractor:
+                cm = opener(vol_ids, iid)
+                with cm as extractor:
                     res = aws_sidescan.sidescan_filesystem(
                         extractor, feed, epss, kev, exploits,
                         instance_id=iid, do_secrets=self.side_scan_secrets)
             except aws_sidescan_ebs.SideScanUnavailable as e:
+                if isinstance(e, aws_sidescan_ebs.SideScanDenied):
+                    denied.setdefault(e.action, []).append(iid)
                 self._add("INFO", "CWPP-04", "SIDESCAN", iid,
                           f"NOT EVALUATED — agentless side-scan unavailable for {iid} ({e})")
+                self._sidescan_report_cleanup(cm, iid)
                 continue
             except Exception as e:
                 self._add("WARN", "CWPP-04", "SIDESCAN", iid,
                           f"NOT EVALUATED — side-scan of {iid} failed: {e}")
+                self._sidescan_report_cleanup(cm, iid)
                 continue
+            self._sidescan_report_cleanup(cm, iid)
+            stopped = getattr(cm, "read_failure", None)
+            if stopped is not None:
+                if isinstance(stopped, aws_sidescan_ebs.SideScanDenied):
+                    denied.setdefault(stopped.action, []).append(iid)
+                res.notes.insert(0, f"the snapshot read stopped part-way ({stopped}) — the "
+                                    f"side-scan of {iid} is PARTIAL")
+            for note in getattr(cm, "notes", None) or []:
+                if isinstance(note, str) and note not in res.notes:
+                    res.notes.append(note)
             scanned += 1
             n_edges = aws_sidescan.emit_vuln_edges(g, arn, iid, res.vulns,
                                                    snapshot_id=self._sidescan_scan_id())
@@ -21656,21 +21771,35 @@ class AWSLiveScanner:
                 "instance_id": iid, "os": res.os.ecosystem if res.os else None,
                 "packages": len(res.packages), "vulns": len(res.vulns),
                 "secrets": len(res.secrets), "malware": len(res.malware),
-                "edges_added": n_edges, "notes": res.notes})
+                "edges_added": n_edges, "notes": res.notes,
+                "snapshot_id": getattr(cm, "snapshot_id", None),
+                "blocks_fetched": getattr(cm, "fetches", None),
+                "complete": stopped is None})
             # Retain the detected package set as an SBOM so the hub persists a durable,
             # diffable snapshot for this instance (SBOM DETECTION, not just CVE matching).
             if res.packages:
                 self.sidescan_sboms.append({
                     "node_id": arn, "node_kind": "EC2Instance", "source": "ebs-sidescan",
                     "doc": aws_sidescan.sbom_cyclonedx(res.packages, component_name=iid)})
+        for action, iids in sorted(denied.items()):
+            shown = ", ".join(iids[:10]) + (f" and {len(iids) - 10} more" if len(iids) > 10
+                                            else "")
+            for cid in ("CWPP-01", "CWPP-02", "CWPP-03", "CWPP-07"):
+                self._coverage.note_denied(
+                    cid, action, scope=f"the agentless side-scan of {len(iids)} "
+                                       f"instance(s): {shown}")
+        prev = self._side_scan_report or {}      # one block across --all-regions runs
         self._side_scan_report = {
             "enabled": True, "target_mode": self.side_scan_targets,
-            "targets_selected": len(targets), "targets_scanned": scanned,
-            "vuln_db": self.vuln_db_path, "per_instance": per_instance}
+            "snapshot_mode": self.side_scan_snapshot_mode,
+            "targets_selected": prev.get("targets_selected", 0) + len(targets),
+            "targets_scanned": prev.get("targets_scanned", 0) + scanned,
+            "vuln_db": self.vuln_db_path,
+            "per_instance": list(prev.get("per_instance", [])) + per_instance}
         if scanned == 0:
             self._add("INFO", "CWPP-04", "SIDESCAN", "sidescan",
-                      f"selected {len(targets)} instance(s) but none could be read "
-                      "(live EBS extraction is deferred to Phase 7)")
+                      f"selected {len(targets)} instance(s) but none could be read; each "
+                      "one's reason is stated above")
 
     # ══════════════════════════════════════════════════════════════════════════
     # ORCHESTRATION
@@ -23088,6 +23217,7 @@ def _apply_phase6_config(sc, args) -> None:
     sc.side_scan_tags = args.side_scan_tag or []
     sc.side_scan_max = max(1, min(args.side_scan_max, 500))
     sc.side_scan_secrets = args.side_scan_secrets
+    sc.side_scan_snapshot_mode = getattr(args, "side_scan_snapshot_mode", "existing")
     sc.side_scan_images = getattr(args, "side_scan_images", False)
     sc.side_scan_images_max = max(1, min(getattr(args, "side_scan_images_max", 1), 50))
     sc.side_scan_lambda = getattr(args, "side_scan_lambda", False)
@@ -23454,6 +23584,16 @@ examples:
     parser.add_argument(
         "--no-side-scan-secrets", dest="side_scan_secrets", action="store_false",
         help="Skip the on-disk secret scan during side-scan (CVEs only)",
+    )
+    parser.add_argument(
+        "--side-scan-snapshot-mode", dest="side_scan_snapshot_mode", default="existing",
+        choices=["existing", "create"],
+        help="Which snapshot --side-scan reads. existing (default): the newest completed "
+             "snapshot the account already holds of each root volume — no write, needs only "
+             "the opt-in CnappSideScanReadOnly grant; an instance with no snapshot is NOT "
+             "EVALUATED. create: snapshot each root volume now (tagged cnapp:sidescan), read "
+             "it and delete it — a write, so it also needs the opt-in "
+             "CnappSideScanSnapshotOps grant.",
     )
     parser.add_argument(
         "--side-scan-images", dest="side_scan_images", action="store_true",

@@ -649,6 +649,20 @@ Resources:
   #     needs only this one policy (tag-scoped to cnapp:sidescan; mirrors aws_sidescan_ebs
   #     OWNER_TAG / is_owned).
   #
+  #     How the tag scoping works, statement by statement:
+  #       * CreateSnapshot authorises against the VOLUME and the NEW SNAPSHOT; the snapshot
+  #         statement admits only a request that tags it cnapp:sidescan at birth.
+  #       * CreateTags is allowed only as part of that create (ec2:CreateAction), so the
+  #         role can never tag, or re-tag, an existing snapshot into its own scope.
+  #       * Copy / share / delete need the cnapp:sidescan tag to be ON the snapshot. The
+  #         scanner writes a per-run value there (<account>-<random>) and deletes only a
+  #         snapshot carrying THIS run's value; the policy accepts any non-empty value,
+  #         because the run's value is not known when the role is deployed.
+  #     Encrypted volumes: reading a snapshot of a volume encrypted under a customer-managed
+  #     KMS key also needs that key to let this role decrypt (kms:Decrypt, in the key policy
+  #     or a grant). OverWatch does not ask for it; a refusal is reported per instance as
+  #     NOT EVALUATED naming kms:Decrypt, never as a clean host.
+  #
   #   - PolicyName: CnappSideScanSnapshotOps
   #     PolicyDocument:
   #       Version: '2012-10-17'
@@ -661,10 +675,17 @@ Resources:
   #           Action: [ ec2:CreateSnapshot ]
   #           Resource: !Sub 'arn:${AWS::Partition}:ec2:*:*:volume/*'
   #         - Effect: Allow
-  #           Action: [ ec2:CreateTags, ec2:CopySnapshot, ec2:ModifySnapshotAttribute,
-  #                     ec2:DeleteSnapshot ]
+  #           Action: [ ec2:CreateSnapshot ]
+  #           Resource: !Sub 'arn:${AWS::Partition}:ec2:*::snapshot/*'
+  #           Condition: { StringLike: { 'aws:RequestTag/cnapp:sidescan': '?*' } }
+  #         - Effect: Allow
+  #           Action: [ ec2:CreateTags ]
+  #           Resource: !Sub 'arn:${AWS::Partition}:ec2:*::snapshot/*'
+  #           Condition: { StringEquals: { 'ec2:CreateAction': [ CreateSnapshot, CopySnapshot ] } }
+  #         - Effect: Allow
+  #           Action: [ ec2:CopySnapshot, ec2:ModifySnapshotAttribute, ec2:DeleteSnapshot ]
   #           Resource: !Sub 'arn:${AWS::Partition}:ec2:*:*:snapshot/*'
-  #           Condition: { StringEquals: { 'aws:ResourceTag/cnapp:sidescan': 'true' } }
+  #           Condition: { StringLike: { 'aws:ResourceTag/cnapp:sidescan': '?*' } }
 
   # ── OPT-IN ONLY (disabled by default) ──────────────────────────────────────
   # Agentless VPC Flow-Log observed-traffic overlay (--flow-logs → FLOW-01/02/03): evidence-

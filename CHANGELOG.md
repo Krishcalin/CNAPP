@@ -611,6 +611,102 @@ exist; the ASFF export carried a `ProductArn` Security Hub in GovCloud rejects.
   unchanged. Tests: `tests/test_scan_runner.py` (a loopback HTTPS hub, real engine output
   captured from the pinned engines as fixtures) and `tests/test_scan_runner_image.py`.
 
+### Added — P2.1b: the side-scan runs from the live scanner, and reads Amazon Linux 2's rpmdb
+
+Before this, `--side-scan` could not produce a result in a real scan: the SIDESCAN
+section's default opener raised "integration-only" for every instance. And an Amazon
+Linux 2, RHEL 7/8 or CentOS 7 host had no package inventory, because their rpmdb is a
+Berkeley DB hash file nothing could read.
+
+- **The live opener** (`aws_sidescan_ebs.LiveSnapshotScan`). Per target instance: find the
+  root EBS volume, take a snapshot of it, read it through the EBS direct APIs, open it with
+  `DissectExtractor` and run the existing scan (packages → OSV, secrets, malware).
+  - **`--side-scan-snapshot-mode existing`, the default, writes nothing.** It reads the
+    newest completed snapshot the account already holds of the root volume, needs only the
+    opt-in `CnappSideScanReadOnly` grant, and states the snapshot's start time ("the disk as
+    it was then"). An instance with no snapshot is NOT EVALUATED. This is the mode the IAM
+    files already documented, and the flag they named now exists.
+  - **`--side-scan-snapshot-mode create` is the opt-in write**, and it also needs the opt-in
+    `CnappSideScanSnapshotOps` grant. It creates one snapshot per instance, born tagged
+    `cnapp:sidescan=<this run's random tag>`, and deletes it. Cleanup runs on every exit: a
+    normal one, an exception mid-read, a failure while opening, an interrupt while waiting
+    for the snapshot, and an interrupt mid-read. A second interrupt during cleanup is held
+    until the steps finish, then raised. A CreateSnapshot whose answer never arrived is
+    found by the run's tag and deleted. Before each delete, the snapshot's own tags are read
+    again, and anything not carrying this run's value is left alone. A snapshot that could
+    not be deleted is a WARN with its id and the `delete-snapshot` command. Snapshots an
+    earlier run left behind (a killed process) are reported, never deleted, once they are
+    older than six hours.
+  - **A refusal is a stated gap.** Each of these is a CWPP-04 NOT EVALUATED row naming the
+    action, plus a coverage-ledger entry on CWPP-01/02/03/07 for the instances it cost:
+    a denied `ec2:CreateSnapshot`, `ebs:ListSnapshotBlocks` or `ebs:GetSnapshotBlock`, or a
+    KMS key that refuses the EBS direct API (`kms:Decrypt`). A read that stops part-way
+    keeps the findings it made, and the host is marked PARTIAL.
+  - **Bounded memory.** The volume is never assembled. `LazySnapshotImage` fetches 512 KiB
+    blocks only when the filesystem reader asks for them, holds at most 256 of them
+    (128 MiB) and 64 windows of block tokens, refetches an expired token's window once and
+    a failed checksum once, and stops at 16,384 fetches (8 GiB) per volume. A volume that
+    hits the budget is PARTIAL.
+  - Only the root volume is read. The other attached volumes are named in a note.
+  - `--side-scan-targets tagged` now selects instances by EC2 tag filters
+    (`--side-scan-tag K=V`, ANDed). Before, it silently behaved like `exposed`.
+  - The `--side-scan-max` cap now says which instances it left out.
+  - Under `--all-regions` each region scans only its own instances, and the report's
+    `side_scan` block accumulates across regions instead of keeping only the last.
+- **The Berkeley DB rpmdb** (`engine/aws_sidescan_bdb.py`, `aws_sidescan.parse_rpmdb_bdb`).
+  A pure-stdlib, read-only reader for libdb hash files (hash versions 8-10, either byte
+  order): the metadata page, the bucket map through `spares`, bucket chains and overflow
+  chains. Each page is checked against its self-address, type and back-pointer. A value's
+  chain must add up to exactly its declared length. An overflow page is used at most once,
+  so the output never exceeds the file. Encrypted, checksummed, sub-database, btree, queue
+  and unknown-version files are refused by name. Duplicate and blob items are stated.
+  Completeness is judged from orphaned live pages, not from the metadata's `nelem`: libdb
+  seeds `nelem` with the creator's sizing hint, so it is not a count. A partly readable
+  rpmdb returns what it holds and marks the host's inventory PARTIAL.
+- **Fixtures from Amazon Linux 2 itself** (`tests/fixtures/rpmdb_bdb/`, about 280 KB,
+  rebuilt by `scripts/gen_rpmdb_bdb_fixtures.sh`). They are:
+  - the rpmdb rpm 4.11.3 wrote, cut to seven packages;
+  - the same records re-written by libdb's `db_load` big-endian, at 512-byte pages with
+    one key per bucket, and at 64 KiB pages (headers stored on the bucket page);
+  - rpm's Name index re-loaded as a hash, with bucket chains and ~80 buckets;
+  - an Amazon Linux 2-shaped ext4 volume holding the rpmdb.
+
+  The oracles are `rpm -qa` and `db_dump`, not this reader. The full 107-package rpmdb of
+  the `amazonlinux:2` image was also checked against `rpm -qa` once (not committed: 830 KB).
+- **IAM corrections** (`deploy/cnapp-scanner-role.yaml` and `deploy/terraform/scanner-role`,
+  kept in parity).
+  - The create-mode policy allowed `ec2:DeleteSnapshot` only on snapshots tagged
+    `cnapp:sidescan=true`. The code tags them with the scan id, so every delete would have
+    been refused, and every created snapshot would have been left in the customer's account.
+  - `ec2:CreateTags` was conditioned on a tag the snapshot cannot carry before it exists.
+  - `ec2:CreateSnapshot` was granted on the volume only, not on the new snapshot.
+
+  Now: CreateSnapshot is allowed on the volume and on a snapshot the request tags
+  `cnapp:sidescan`; CreateTags only as part of that create (`ec2:CreateAction`); and
+  copy/share/delete only on a snapshot carrying the tag. None of this ran against real AWS.
+- **Guards.**
+  - D11's mutating-verb list gains `copy_`. `CopySnapshot` was invisible to it.
+  - `aws_sidescan_ebs` declares its reads in `CALL_SURFACE_EXTRA`, so
+    `ebs:ListSnapshotBlocks` / `GetSnapshotBlock` are in the call surface.
+  - `tests/test_sidescan_live.py` holds every write the module can make to the opt-in policy
+    and out of the read-only one.
+  - The Terraform parity test no longer reads a Condition key (`"ec2:CreateAction"`) as an
+    action.
+- **Hardening found in review.** `parse_rpm_header_blob` ignored negative tag offsets, which
+  sliced from the end of the store. A block whose stream broke after the answer began, or an
+  answer of the wrong shape, escaped as a raw exception instead of poisoning the image. An
+  undated snapshot outranked every dated one. Two concurrent scans would each have reported
+  the other's in-flight snapshot as leaked. Each has a regression test.
+- **Output changes, only when `--side-scan` runs:**
+  - the `side_scan` JSON block gains `snapshot_mode`;
+  - each `per_instance` entry gains `snapshot_id`, `blocks_fetched` and `complete`;
+  - new CWPP-04 rows: snapshot used, volumes not read, leaks, leftovers, the max cap.
+
+  The AWS goldens are unchanged.
+- Tests: `tests/test_sidescan_live.py` (the real scanner over `tests/_fake_aws.FakeSession`,
+  one of P2.1's golden images served as EBS blocks) and `tests/test_rpmdb_bdb.py` (golden,
+  crafted hostile structures, byte-mutation fuzz).
+
 ## [Unreleased]
 
 ### Added — GCP reads beyond Cloud Asset Inventory (Phase 2, slice 6)

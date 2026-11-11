@@ -157,7 +157,7 @@ The "Plan" column points at the slices in §6.
 
 | AccuKnox | OverWatch | Plan |
 |---|---|---|
-| Agentless VM vulnerability and malware scan | ◐ EBS side-scan core, OSV matching, malware scan, Windows via SSM; **real ext4/xfs extraction deferred** (`DissectExtractor` raises on purpose) | P2.1 |
+| Agentless VM vulnerability and malware scan | ✅ EBS side-scan, live from the SIDESCAN section (existing snapshot by default, create-and-delete opt-in), userspace ext4/xfs/LVM, Berkeley DB rpmdb (AL2, RHEL 7/8), OSV matching, malware scan, Windows via SSM · not yet validated against a real account | P2.1, P2.1b |
 | VM CIS/STIG benchmarking (AccuKnox "RAT") | ◐ CIS AL2: 35 of 287 decided, 199 blocked on `DissectExtractor` | P2.2 |
 | Container image / registry scanning (9+ registries) | ✅ ECR native + own SBOM; GHCR, Docker Hub, Harbor, ACR, generic v2 · ✗ named GAR, Quay, JFrog, Nexus, DTR; no regex scan patterns | P0.7 |
 | Lambda / serverless | ✅ Lambda artifact side-scan; Cloud Run/Functions checks | — |
