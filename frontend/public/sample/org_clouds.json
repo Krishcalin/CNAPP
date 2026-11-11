@@ -132,10 +132,10 @@
       "scanned": 1,
       "covered": 1,
       "summary": {
-        "PASS": 25,
+        "PASS": 29,
         "FAIL": 14,
         "WARN": 2,
-        "INFO": 6
+        "INFO": 8
       },
       "severity_counts": {
         "CRITICAL": 0,

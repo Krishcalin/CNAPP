@@ -124,8 +124,10 @@ def hardened(name: str, namespace: str = "app") -> dict:
 
 
 def sa(name: str, namespace: str, automount: Optional[bool] = None,
-       wi_client_id: Optional[str] = None) -> dict:
+       wi_client_id: Optional[str] = None, created: Optional[str] = None) -> dict:
     meta = {"name": name, "namespace": namespace}
+    if created:
+        meta["creationTimestamp"] = created
     if wi_client_id:
         meta["annotations"] = {"azure.workload.identity/client-id": wi_client_id}
     out = {"metadata": meta}
@@ -147,15 +149,22 @@ def rule(groups, resources, verbs) -> dict:
     return {"apiGroups": list(groups), "resources": list(resources), "verbs": list(verbs)}
 
 
-def crb(name: str, role_name: str, *subjects, builtin=False) -> dict:
+def crb(name: str, role_name: str, *subjects, builtin=False,
+        created: Optional[str] = None) -> dict:
     meta = {"name": name, **({"labels": dict(_DEFAULTS)} if builtin else {})}
+    if created:
+        meta["creationTimestamp"] = created
     return {"metadata": meta, "roleRef": {"kind": "ClusterRole", "name": role_name},
             "subjects": list(subjects)}
 
 
-def rb(name: str, namespace: str, role_name: str, *subjects, kind="Role") -> dict:
-    return {"metadata": {"name": name, "namespace": namespace},
-            "roleRef": {"kind": kind, "name": role_name}, "subjects": list(subjects)}
+def rb(name: str, namespace: str, role_name: str, *subjects, kind="Role",
+       created: Optional[str] = None) -> dict:
+    meta = {"name": name, "namespace": namespace}
+    if created:
+        meta["creationTimestamp"] = created
+    return {"metadata": meta, "roleRef": {"kind": kind, "name": role_name},
+            "subjects": list(subjects)}
 
 
 def user(name):
@@ -211,6 +220,37 @@ def builtins() -> Dict[str, List[dict]]:
         "pods": [pod("kube-proxy", "kube-system", host_network=True, privileged=True)],
         "networkpolicies": [], "validatingwebhookconfigurations": [],
     }
+
+
+def audit_event(at: str, *, user: Optional[str] = None, verb: str = "get",
+                resource: str = "pods", namespace: Optional[str] = None,
+                name: Optional[str] = None, subresource: Optional[str] = None,
+                allowed_by: Optional[str] = None, code: Optional[int] = 200,
+                impersonated: Optional[str] = None) -> dict:
+    """One ``audit.k8s.io/v1`` Event, as an API server's audit backend writes it.
+    ``allowed_by`` is the RBAC authorizer's credit: ``ClusterRoleBinding "x"`` or
+    ``RoleBinding "x/ns"``, written into ``authorization.k8s.io/reason`` the way the
+    authorizer phrases it."""
+    obj = {"resource": resource, "apiVersion": "v1"}
+    if namespace:
+        obj["namespace"] = namespace
+    if name:
+        obj["name"] = name
+    if subresource:
+        obj["subresource"] = subresource
+    ev = {"kind": "Event", "apiVersion": "audit.k8s.io/v1", "level": "Metadata",
+          "stage": "ResponseComplete", "verb": verb, "objectRef": obj,
+          "user": {"username": user or "alice", "groups": ["system:authenticated"]},
+          "requestReceivedTimestamp": at, "stageTimestamp": at,
+          "annotations": {"authorization.k8s.io/decision": "allow"}}
+    if code is not None:
+        ev["responseStatus"] = {"metadata": {}, "code": code}
+    if allowed_by:
+        ev["annotations"]["authorization.k8s.io/reason"] = (
+            f"RBAC: allowed by {allowed_by} of ClusterRole \"view\" to User \"alice\"")
+    if impersonated:
+        ev["impersonatedUser"] = {"username": impersonated}
+    return ev
 
 
 def merge(*estates: Dict[str, List[dict]]) -> Dict[str, List[dict]]:
@@ -287,8 +327,10 @@ def exposed_cluster() -> Dict[str, List[dict]]:
             pod("in-default", "default"),
             hardened("good", "locked"),
         ],
+        # legacy-ci: no pod runs as it (P0.11, K8S-KIEM-03). ci, which ci-full binds, does
+        # not exist at all (K8S-KIEM-04).
         "serviceaccounts": [sa("default", "app"), sa("default", "locked", automount=False),
-                            sa("app", "app")],
+                            sa("app", "app"), sa("legacy-ci", "app")],
         "clusterroles": [
             cluster_role("reader", rule([""], ["pods"], ["get"])),
             cluster_role("wild", rule(["apps"], ["*"], ["get"])),

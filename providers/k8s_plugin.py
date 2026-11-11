@@ -126,6 +126,9 @@ class KubernetesProvider:
     def scan(self, session: KubernetesSession, request: ScanRequest) -> k8s_checks.K8sScan:
         col = k8s_source.collect(session.transport)
         issuer = k8s_source.read_issuer(session.transport)
+        # No audit log is read: the API does not serve one, and this connection holds only
+        # a cluster token. K8S-KIEM-03/05 therefore prove use from pods and report the rest
+        # "not established" (engine/k8s_unused); they never call an identity unused.
         return k8s_checks.evaluate(col, session.cluster, issuer=issuer)
 
 
