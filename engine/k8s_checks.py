@@ -7,7 +7,8 @@ any cluster through ``engine/k8s_source`` and decide with ``engine/k8s_core``, t
 functions EKS uses. They cover RBAC, service accounts, Pod Security, admission, network
 policy, secrets in the environment and the default namespace, and each cites the CIS
 Kubernetes Benchmark recommendation it decides (``engine/k8s_cis``, edition 2.0) next to
-the four frameworks every check carries.
+the four frameworks every check carries. The few that genuinely decide a DISA Kubernetes
+STIG rule cite it too (``engine/cnapp_stig_map``, the Kubernetes STIG V2R6).
 
 NEVER FALSE-CLEAN. A check whose reads did not all complete reports NOT EVALUATED and
 reaches the coverage ledger, naming the refused grant when there was one. A check with
@@ -28,7 +29,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Mapping, Optional, Set, Tuple
 
 from engine import aws_checkdef as D
-from engine import aws_perm_ledger, k8s_cis, k8s_kiem, k8s_unused
+from engine import aws_perm_ledger, cnapp_stig_map, k8s_cis, k8s_kiem, k8s_unused
 from engine import k8s_core as C
 from engine.k8s_source import RESOURCES, ClusterInfo, Collection
 
@@ -70,10 +71,16 @@ def _perms(reads) -> Tuple[D.Perm, ...]:
 #: check id -> the reads it needs. A gap in any of them makes it NOT EVALUATED.
 READS: Dict[str, Tuple[str, ...]] = {}
 
+#: check id -> the DISA Kubernetes STIG rule it owns (P0.9). Read from the mapping, never
+#: typed, so a check can only carry a STIG id the mapping records it as deciding.
+_STIG_HOMES = cnapp_stig_map.homes()
+
 
 def _def(cid, section, severity, cis, compliance, reads, remediation, risk, impact, steps):
     READS[cid] = tuple(reads)
     comp = dict(compliance, **({k8s_cis.FRAMEWORK: cis} if cis else {}))
+    if cid in _STIG_HOMES:
+        comp[cnapp_stig_map.FRAMEWORK_K8S] = _STIG_HOMES[cid]
     return D.CheckDef(id=cid, section=section, severity=severity, compliance=comp,
                       remediation=remediation, risk=risk, impact=impact, steps=tuple(steps),
                       permissions=_perms(reads), provider="kubernetes")

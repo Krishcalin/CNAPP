@@ -77,7 +77,8 @@ FAILURE_TAXONOMY = {
     "AccessDenied": (
         "The hub could not assume the role.",
         "Confirm the CloudFormation stack is deployed, the role's trust policy "
-        "allows the hub role (arn:aws:iam::<HUB>:role/CnappHubRole), AND the "
+        "allows the hub role (arn:<partition>:iam::<HUB>:role/CnappHubRole, in the "
+        "account's own partition), AND the "
         "sts:ExternalId condition matches the value issued at onboarding."),
     "AccessDeniedException": (
         "The hub could not assume the role.",

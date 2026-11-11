@@ -81,8 +81,13 @@ def test_load_shipped_file_is_valid():
     # AZ- checks and only at the edition whose numbering could be verified (6.0.0).
     # CIS-GCP is a THIRTEENTH: the CIS Google Cloud Platform Foundation Benchmark, cited
     # only by GCP- checks, at 5.0.0 because two public mirrors agree on all 93 numbers.
+    # DISA-STIG-K8S is a FOURTEENTH and the first that is not a CIS benchmark: the DISA
+    # Kubernetes STIG V2R6, cited by V-ID on the three K8S- checks that genuinely decide a
+    # rule (engine/cnapp_stig_map). The RHEL 8/9 and Amazon Linux 2023 STIGs are mapped in
+    # the same module and decide nothing, so they are deliberately NOT registered.
     assert set(natives) == {"CIS", "CIS-COMPUTE", "CIS-DB", "CIS-AL2", "CIS-STORAGE",
                             "CIS-EUC", "CIS-K8S", "CIS-AZURE", "CIS-GCP",
+                            "DISA-STIG-K8S",
                             "PCI-DSS", "HIPAA", "SOC2", "NIST"}
     assert len(derived) >= 30                       # the breadth goal
     # every mapped NIST control is one of the 38 the product actually tags
