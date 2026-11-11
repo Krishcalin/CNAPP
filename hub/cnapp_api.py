@@ -1878,6 +1878,186 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
     def org_correlated(scope: Scope = Depends(require("auditor"))):
         return service.org_correlated_cases(workspace_id=scope.workspace_id)
 
+    # ── finding workflow (parity plan P0.5): rules, custom statuses, annotations ──
+    # Reads are auditor. Annotating a finding (assignee, labels, custom status, snooze) and
+    # the dry-run preview are analyst: triage changes nothing outside the workspace. Rules
+    # and the status vocabulary are admin, because a rule can SEND a finding to a connector,
+    # and so is an on-demand run. Nothing here can close, resolve, suppress or waive a
+    # finding (hub/cnapp_workflow.py). Every {id} is workspace-bound: another tenant's id
+    # is a 404, and an account route is behind account_gate.
+    class WorkflowStatusReq(BaseModel):
+        name: str
+        description: str = ""
+
+    class WorkflowStatusUpdateReq(BaseModel):
+        name: Optional[str] = None
+        description: Optional[str] = None
+
+    class WorkflowRuleReq(BaseModel):
+        name: str
+        description: str = ""
+        priority: int = 100
+        enabled: bool = True
+        stop_on_match: bool = False
+        match: dict = Field(default_factory=dict)
+        actions: list = Field(default_factory=list)
+
+    class WorkflowRuleUpdateReq(BaseModel):
+        name: Optional[str] = None
+        description: Optional[str] = None
+        priority: Optional[int] = None
+        enabled: Optional[bool] = None
+        stop_on_match: Optional[bool] = None
+        match: Optional[dict] = None
+        actions: Optional[list] = None
+
+    class WorkflowPreviewReq(BaseModel):
+        rule: Optional[dict] = None          # an unsaved draft; omitted = the enabled rules
+
+    class FindingAnnotationReq(BaseModel):
+        assignee: Optional[str] = None       # "" clears
+        labels_add: Optional[List[str]] = None
+        labels_remove: Optional[List[str]] = None
+        status_id: Optional[str] = None      # "" clears
+        snooze_until: Optional[Union[int, str]] = None   # epoch or YYYY-MM-DD; "" clears
+        snooze_days: Optional[int] = None    # 0 clears
+        reason: Optional[str] = None
+
+    def _wf_store():
+        if getattr(service, "workflow", None) is None:
+            raise HTTPException(status_code=501,
+                                detail="the finding workflow is not enabled on this deployment")
+
+    def _wf_ws(scope) -> str:
+        if not scope.workspace_id:
+            raise HTTPException(status_code=400,
+                                detail="select a workspace before defining a workflow rule or status")
+        return scope.workspace_id
+
+    def _wf_call(fn, *args, **kwargs):
+        from hub import cnapp_workflow
+        try:
+            return fn(*args, **kwargs)
+        except cnapp_workflow.WorkflowInUse as e:
+            raise HTTPException(status_code=409, detail=str(e))
+        except cnapp_workflow.WorkflowError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+    @app.get("/workflow/statuses")
+    def list_workflow_statuses(scope: Scope = Depends(require("auditor"))):
+        _wf_store()
+        return service.list_workflow_statuses(workspace_id=scope.workspace_id)
+
+    @app.get("/workflow/statuses/{status_id}")
+    def get_workflow_status(status_id: str, scope: Scope = Depends(require("auditor"))):
+        _wf_store()
+        out = service.get_workflow_status(scope.workspace_id, status_id)
+        if out is None:
+            raise HTTPException(status_code=404, detail="status not found")
+        return out
+
+    @app.post("/workflow/statuses", status_code=201)
+    def create_workflow_status(body: WorkflowStatusReq, scope: Scope = Depends(require("admin"))):
+        _wf_store()
+        return _wf_call(service.create_workflow_status, _wf_ws(scope), body.model_dump(),
+                        created_by=scope.principal.subject)
+
+    @app.put("/workflow/statuses/{status_id}")
+    def update_workflow_status(status_id: str, body: WorkflowStatusUpdateReq,
+                               scope: Scope = Depends(require("admin"))):
+        _wf_store()
+        out = _wf_call(service.update_workflow_status, _wf_ws(scope), status_id,
+                       body.model_dump(exclude_none=True))
+        if out is None:
+            raise HTTPException(status_code=404, detail="status not found")
+        return out
+
+    @app.delete("/workflow/statuses/{status_id}", status_code=204)
+    def delete_workflow_status(status_id: str, scope: Scope = Depends(require("admin"))):
+        _wf_store()
+        if not _wf_call(service.delete_workflow_status, _wf_ws(scope), status_id):
+            raise HTTPException(status_code=404, detail="status not found")
+
+    @app.get("/workflow/rules")
+    def list_workflow_rules(scope: Scope = Depends(require("auditor"))):
+        _wf_store()
+        return service.list_workflow_rules(workspace_id=scope.workspace_id)
+
+    @app.get("/workflow/rules/{rule_id}")
+    def get_workflow_rule(rule_id: str, scope: Scope = Depends(require("auditor"))):
+        _wf_store()
+        out = service.get_workflow_rule(scope.workspace_id, rule_id)
+        if out is None:
+            raise HTTPException(status_code=404, detail="workflow rule not found")
+        return out
+
+    @app.post("/workflow/rules", status_code=201)
+    def create_workflow_rule(body: WorkflowRuleReq, scope: Scope = Depends(require("admin"))):
+        _wf_store()
+        return _wf_call(service.create_workflow_rule, _wf_ws(scope), body.model_dump(),
+                        created_by=scope.principal.subject)
+
+    @app.put("/workflow/rules/{rule_id}")
+    def update_workflow_rule(rule_id: str, body: WorkflowRuleUpdateReq,
+                             scope: Scope = Depends(require("admin"))):
+        _wf_store()
+        out = _wf_call(service.update_workflow_rule, _wf_ws(scope), rule_id,
+                       body.model_dump(exclude_none=True))
+        if out is None:
+            raise HTTPException(status_code=404, detail="workflow rule not found")
+        return out
+
+    @app.delete("/workflow/rules/{rule_id}", status_code=204)
+    def delete_workflow_rule(rule_id: str, scope: Scope = Depends(require("admin"))):
+        _wf_store()
+        if not service.delete_workflow_rule(_wf_ws(scope), rule_id):
+            raise HTTPException(status_code=404, detail="workflow rule not found")
+
+    @app.post("/accounts/{account_id}/workflow/preview")
+    def preview_workflow(account_id: str, body: Optional[WorkflowPreviewReq] = None,
+                         scope: Scope = Depends(account_gate("analyst"))):
+        _wf_store()
+        return _wf_call(service.preview_workflow, account_id,
+                        draft=(body.rule if body is not None else None))
+
+    @app.post("/accounts/{account_id}/workflow/run")
+    def run_workflow(account_id: str, scope: Scope = Depends(account_gate("admin"))):
+        _wf_store()
+        return _wf_call(service.run_workflow, account_id)
+
+    @app.get("/accounts/{account_id}/workflow/annotations")
+    def account_workflow_annotations(account_id: str,
+                                     scope: Scope = Depends(account_gate("auditor"))):
+        _wf_store()
+        return service.workflow_annotations(account_id)
+
+    @app.get("/accounts/{account_id}/workflow/actions")
+    def account_workflow_actions(account_id: str,
+                                 scope: Scope = Depends(account_gate("auditor"))):
+        _wf_store()
+        return service.workflow_actions(account_id)
+
+    @app.get("/accounts/{account_id}/findings/{check_id}/workflow")
+    def finding_workflow(account_id: str, check_id: str,
+                         scope: Scope = Depends(account_gate("auditor"))):
+        _wf_store()
+        return service.finding_workflow(account_id, check_id)
+
+    @app.put("/accounts/{account_id}/findings/{check_id}/workflow")
+    def annotate_finding(account_id: str, check_id: str, body: FindingAnnotationReq,
+                         scope: Scope = Depends(account_gate("analyst"))):
+        _wf_store()
+        out = _wf_call(service.annotate_finding, account_id, check_id,
+                       body.model_dump(exclude_none=True), actor=scope.principal.subject)
+        if out is None:
+            raise HTTPException(status_code=404, detail="finding not found in the latest scan")
+        return out
+
+    @app.get("/org/workflow/annotations")
+    def org_workflow_annotations(scope: Scope = Depends(require("auditor"))):
+        _wf_store()
+        return service.org_workflow_annotations(workspace_id=scope.workspace_id)
+
     # ── connectors (admin mutate, viewer read) ────────────────────────────────
     # The connector control plane wields outbound HTTP + operator secrets, so every
     # mutation is admin; reads are viewer and NEVER return a secret (masked shape).

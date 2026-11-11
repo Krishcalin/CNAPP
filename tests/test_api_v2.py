@@ -27,7 +27,7 @@ from hub import cnapp_consent                                            # noqa:
 from providers import azure_plugin                                       # noqa: E402
 
 #: The v2 surface. A new prefix joins this tuple when its first route lands.
-V2_PREFIXES = ("/connections", "/scopes")
+V2_PREFIXES = ("/connections", "/scopes", "/workflow")
 MG = "contoso-prod"
 MG_UID = f"azure.mg.{MG}"
 CHILD_UID = f"azure.sub.{SUB}"
@@ -53,7 +53,40 @@ def estate():
     mg_conn = a.post("/connections", json=_azure(root_scope_kind="mg",
                                                  root_scope_native_id=MG)).json()
     client.service.scopes.add_child_scope(MG_UID, "sub", SUB)
+    # The finding workflow (parity plan P0.5): one custom status and one rule in ws-a.
+    from hub.cnapp_workflow_store import WorkflowStore
+    svc.workflow = WorkflowStore(svc.registry._be)
+    sid = a.post("/workflow/statuses", json={"name": "Triaged"}).json()["id"]
+    rid = a.post("/workflow/rules", json={
+        "name": "crit triage", "match": {"severities": ["CRITICAL"]},
+        "actions": [{"type": "set_status", "status_id": sid}]}).json()["id"]
+    client.workflow_ids = {"status_id": [sid], "rule_id": [rid]}
     return client, sub_conn, mg_conn
+
+
+def _workflow_objects_are_bound_to_their_workspace(ids):
+    """The /workflow writes: another tenant's PUT / DELETE on a rule or a status is a 404
+    and changes nothing, and its POST lands in its own workspace and cannot name the
+    owner's status."""
+    rid, sid = ids["rule_id"][0], ids["status_id"][0]
+
+    def proof(a, b):
+        for method, path, body in (("PUT", f"/workflow/rules/{rid}", {"enabled": False}),
+                                   ("DELETE", f"/workflow/rules/{rid}", None),
+                                   ("PUT", f"/workflow/statuses/{sid}", {"name": "Renamed"}),
+                                   ("DELETE", f"/workflow/statuses/{sid}", None)):
+            r = b.request(method, path, json=body)
+            assert r.status_code == 404, f"{method} {path}: another tenant got {r.status_code}"
+        assert a.get(f"/workflow/rules/{rid}").json()["enabled"] is True
+        assert a.get(f"/workflow/statuses/{sid}").json()["name"] == "Triaged"
+        assert b.post("/workflow/rules", json={
+            "name": "steal", "match": {"severities": ["LOW"]},
+            "actions": [{"type": "set_status", "status_id": sid}]}).status_code == 400
+        theirs = b.post("/workflow/statuses", json={"name": "Triaged"})
+        assert theirs.status_code == 201 and theirs.json()["id"] not in a.get("/workflow/statuses").text
+        assert a.put(f"/workflow/rules/{rid}", json={"description": "owned"}).status_code == 200
+        assert a.put(f"/workflow/statuses/{sid}", json={"description": "owned"}).status_code == 200
+    return proof
 
 
 def _v2_routes(app):
@@ -146,6 +179,7 @@ def test_every_v2_route_is_isolated_between_tenants(estate):
     owned = {
         "scope_uid": ["111111111111", sub_conn["root_scope_uid"], MG_UID, CHILD_UID],
         "connection_id": [sub_conn["connection_id"], mg_conn["connection_id"]],
+        **client.workflow_ids,
     }
     secrets_of_a = [v for vs in owned.values() for v in vs]
     a, b = client("ws-a"), client("ws-b")
@@ -160,6 +194,12 @@ def test_every_v2_route_is_isolated_between_tenants(estate):
                   _consent_is_bound_to_the_workspace_that_asked,
               ("POST", "/connections/kubernetes"):
                   _cluster_belongs_to_the_workspace_that_connected_it}
+    workflow_proof = _workflow_objects_are_bound_to_their_workspace(client.workflow_ids)
+    for route in (("POST", "/workflow/rules"), ("PUT", "/workflow/rules/{rule_id}"),
+                  ("DELETE", "/workflow/rules/{rule_id}"), ("POST", "/workflow/statuses"),
+                  ("PUT", "/workflow/statuses/{status_id}"),
+                  ("DELETE", "/workflow/statuses/{status_id}")):
+        taught[route] = workflow_proof
     proved = set()
     for method, path in routes:
         if method == "GET" and "{" in path:

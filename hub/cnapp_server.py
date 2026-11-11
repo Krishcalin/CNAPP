@@ -227,6 +227,7 @@ def build_service():
     from hub import cnapp_vulndb_refresh
     from hub import cnapp_worker
     from hub import cnapp_workspace
+    from hub import cnapp_workflow_store
 
     db_url = os.environ.get("CNAPP_DB_URL", "sqlite:///data/overwatch.db")
     # check_same_thread=False: FastAPI serves sync routes from a threadpool; the backend's
@@ -286,6 +287,8 @@ def build_service():
         custom_controls=cnapp_customcontrol.CustomControlStore(be),
         custom_frameworks=cnapp_customframework.CustomFrameworkStore(be),
         correlation_rules=cnapp_correlationrule.CorrelationRuleStore(be),
+        # v34 (parity plan P0.5): finding workflow rules, custom statuses and annotations.
+        workflow=cnapp_workflow_store.WorkflowStore(be),
         applications=cnapp_application.ApplicationStore(be),
         # v27: non-AWS cloud connections + scopes (AWS accounts stay in the registry).
         # A connection's credential_ref must be one this deployment's backend resolves.

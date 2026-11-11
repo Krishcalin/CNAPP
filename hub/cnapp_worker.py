@@ -500,6 +500,19 @@ def run_scan_job(svc, job: dict, *, spec: ScanSpec = None,
             except Exception:                         # noqa: BLE001
                 pass
 
+    # 5.5 best-effort: the finding workflow (parity plan P0.5). Annotations and
+    #     rule-driven tickets/notifications only; it never resolves anything, and a rule
+    #     error must never fail a completed job. Idempotent per (rule, action, finding).
+    if getattr(svc, "workflow", None) is not None:
+        if not _holds_job(svc, job_id, lease):
+            return lost()
+        try:
+            svc.run_workflow(account_id, scan_id=job_id)
+        except (KeyboardInterrupt, SystemExit):
+            raise
+        except Exception:                             # noqa: BLE001
+            pass
+
     end = svc.clock()
     if svc.registry.record_scan_job(account_id, job_id, "done", now_epoch=end,
                                     finished_at=end, findings_count=findings) is False:
@@ -640,6 +653,16 @@ def run_scope_job(svc, job: dict) -> dict:
         health="healthy" if coverage.get("complete", True) else "degraded",
         detail=None if coverage.get("complete", True)
         else f"{blind} check(s) not evaluated; see the scan's coverage", now=svc.clock())
+    # The finding workflow (parity plan P0.5), best-effort, as after an AWS scan, and only
+    # while the job is still this worker's (R-30).
+    if (getattr(svc, "workflow", None) is not None
+            and store.heartbeat_scan(job_id, svc.clock())):
+        try:
+            svc.run_workflow(scope_uid, scan_id=job_id)
+        except (KeyboardInterrupt, SystemExit):
+            raise
+        except Exception:                             # noqa: BLE001
+            pass
     return store.finish_scan(job_id, "done", now=svc.clock(),
                              findings_count=payload.get("summary", {}).get("FAIL", 0))
 

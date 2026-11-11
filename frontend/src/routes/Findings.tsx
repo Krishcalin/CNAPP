@@ -17,6 +17,10 @@ import { NotScanned } from '../components/NotScanned'
 import { loadPaths, partialPathsNote, type Ranked } from '../lib/pathset'
 import { withWaivers, type DemoWaiver } from '../lib/findingActions'
 import type { AttackPath } from '../api/types'
+import { useWorkspace } from '../state/workspaceContext'
+import { workflowApi } from '../api/workflow'
+import { annotationKey, entryAccount, indexAnnotations, snoozeFilter, type Annotation } from '../lib/workflow'
+import { WorkflowChips, WorkflowPanel } from '../components/WorkflowPanel'
 
 type Source = 'all' | 'misconfig' | 'vuln' | 'data' | 'code'
 
@@ -52,7 +56,7 @@ function Pill({ active, onClick, children, tone }: { active: boolean; onClick: (
   )
 }
 
-export function FindingRow({ e, onPath, onOpen, dataTour, waiver = null }: { e: FindingCatalogEntry; onPath: PathLink | null; onOpen: () => void; dataTour?: string; waiver?: DemoWaiver | null }) {
+export function FindingRow({ e, onPath, onOpen, dataTour, waiver = null, annotation = null, now = 0 }: { e: FindingCatalogEntry; onPath: PathLink | null; onOpen: () => void; dataTour?: string; waiver?: DemoWaiver | null; annotation?: Annotation | null; now?: number }) {
   const [exp, setExp] = useState(false)
   return (
     <div data-tour={dataTour} className="rounded-xl border border-line bg-panel hover:border-accent/40 transition-colors">
@@ -62,6 +66,8 @@ export function FindingRow({ e, onPath, onOpen, dataTour, waiver = null }: { e: 
         <span className="hidden sm:inline"><Chip>{e.section}</Chip></span>
         {/* a waived finding stays in the queue, marked; it is never hidden (R-39) */}
         {waiver && <span title={`Demo waiver (sample mode): ${waiver.reason}`}><Chip fg="var(--med)" bg="var(--medbg)">waived · demo</Chip></span>}
+        {/* workflow annotations sit BESIDE the scan-verified facts, never in their place (P0.5) */}
+        <WorkflowChips a={annotation} now={now} />
         <span className="text-sm text-ink2 flex-1 min-w-0 truncate">{firstSentence(e.risk)}</span>
         {onPath && (
           // The marker used to be inert: it sat inside the row's onClick, so
@@ -149,6 +155,12 @@ export function Findings() {
   // Sample-mode demo waivers only (live mode cannot waive from the console, R-39). A
   // waived finding is MARKED in the queue and stays in every count and filter.
   const [waivers, setWaivers] = useState<Map<string, DemoWaiver>>(new Map())
+  // Workflow annotations (P0.5). A live snooze hides a finding from this default list only;
+  // the header, the tab counts and every other screen still count it.
+  const { active: ws } = useWorkspace()
+  const [annTick, setAnnTick] = useState(0)
+  const [showSnoozed, setShowSnoozed] = useState(false)
+  const anns = useFetch(() => workflowApi.annotations(ws, scope, isOrg), [scope, ws, annTick])
 
   if (loading) return <Loader />
   if (error) return <ErrorNote msg={error} />
@@ -181,13 +193,18 @@ export function Findings() {
     return true
   })
 
+  const now = Math.floor(Date.now() / 1000)
+  const annMap = indexAnnotations(anns.data?.annotations ?? [])
+  const annOf = (e: FindingCatalogEntry) => annMap.get(annotationKey(entryAccount(e, scope), e.check_id)) ?? null
+  const sz = snoozeFilter(filtered, annMap, scope, now, showSnoozed)
+
   const toggleSev = (s: string) => setSev((c) => { const n = new Set(c); n.has(s) ? n.delete(s) : n.add(s); return n })
 
   // grouping
   const groups: { key: string; items: typeof filtered }[] = (() => {
-    if (group === 'none') return [{ key: '', items: filtered }]
+    if (group === 'none') return [{ key: '', items: sz.visible }]
     const m = new Map<string, typeof filtered>()
-    for (const e of filtered) {
+    for (const e of sz.visible) {
       const k = group === 'section' ? e.section : e.severity
       if (!m.has(k)) m.set(k, [])
       m.get(k)!.push(e)
@@ -202,7 +219,8 @@ export function Findings() {
         <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2">
           <CircleAlert size={22} className="text-accent" /> Findings
         </h1>
-        <p className="text-ink2 text-sm mt-1">{scopeCaption(scope)} · {filtered.length} of {data.length} findings</p>
+        <p className="text-ink2 text-sm mt-1">{scopeCaption(scope)} · {sz.visible.length} of {data.length} findings
+          {sz.snoozedTotal > 0 && <> · {sz.snoozedTotal} snoozed{showSnoozed ? ' (shown)' : ' (hidden here, still counted)'}</>}</p>
       </div>
 
       {/* source sub-tabs */}
@@ -229,6 +247,10 @@ export function Findings() {
         ))}
         <Pill active={onPathOnly} onClick={() => setOnPathOnly((v) => !v)} tone="var(--crit)"><Waypoints size={11} className="inline -mt-0.5" /> on attack path</Pill>
         {markerNote && <span className="text-[11px] text-ink3">{markerNote}</span>}
+        {sz.snoozedTotal > 0 && (
+          <Pill active={showSnoozed} onClick={() => setShowSnoozed((v) => !v)}>show snoozed · {sz.snoozedTotal}</Pill>
+        )}
+        {anns.error && <span className="text-[11px] text-ink3" title={anns.error}>Workflow annotations did not load, so nothing is hidden as snoozed.</span>}
         <span className="w-px h-5 mx-1" style={{ background: 'var(--line)' }} />
         <span className="text-xs text-ink3">Group</span>
         {(['none', 'section', 'severity'] as const).map((g) => (
@@ -237,8 +259,10 @@ export function Findings() {
       </div>
 
       {/* list */}
-      {filtered.length === 0 ? (
-        <Card><Empty icon={<CircleAlert size={26} />}>{data.length === 0 ? 'No findings — clean across this scope.' : 'No findings match the current filters.'}</Empty></Card>
+      {sz.visible.length === 0 ? (
+        <Card><Empty icon={<CircleAlert size={26} />}>{data.length === 0 ? 'No findings — clean across this scope.'
+          : filtered.length > 0 ? `Every matching finding is snoozed (${sz.snoozedHidden}); they are still counted. Use "show snoozed" to list them.`
+          : 'No findings match the current filters.'}</Empty></Card>
       ) : (
         <div className="flex flex-col gap-4">
           {groups.map((grp, gi) => (
@@ -251,7 +275,7 @@ export function Findings() {
                 </div>
               )}
               {grp.items.map((e, i) => (
-                <FindingRow key={`${e.account ?? ''}${e.check_id}${i}`} e={e} onPath={linkFor(e)} waiver={e.waiver}
+                <FindingRow key={`${e.account ?? ''}${e.check_id}${i}`} e={e} onPath={linkFor(e)} waiver={e.waiver} annotation={annOf(e)} now={now}
                   dataTour={gi === 0 && i === 0 ? 'finding-row-0' : undefined} onOpen={() => setOpenId(e.check_id)} />
               ))}
             </div>
@@ -260,6 +284,8 @@ export function Findings() {
       )}
 
       {open && <FindingDetail e={open} onPath={isOnPath(open)} onClose={() => setOpenId(null)} waiver={open.waiver}
+        triage={<WorkflowPanel ws={ws} account={entryAccount(open, scope)} checkId={open.check_id} scanStatus={open.status}
+          onChanged={() => setAnnTick((t) => t + 1)} />}
         onWaive={(cid, w) => setWaivers((m) => new Map(m).set(cid, w))} />}
     </div>
   )

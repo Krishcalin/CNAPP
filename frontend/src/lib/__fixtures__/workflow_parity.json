@@ -1,0 +1,3899 @@
+{
+ "constants": {
+  "max_snooze_days": 90,
+  "max_labels": 20,
+  "ticketing_types": [
+   "connectwise",
+   "freshservice",
+   "github",
+   "jira",
+   "sdp",
+   "servicenow"
+  ]
+ },
+ "closure": [
+  {
+   "name": "Resolved",
+   "refused": true
+  },
+  {
+   "name": "closed",
+   "refused": true
+  },
+  {
+   "name": "Fixed",
+   "refused": true
+  },
+  {
+   "name": "remediated",
+   "refused": true
+  },
+  {
+   "name": "Done",
+   "refused": true
+  },
+  {
+   "name": "verified",
+   "refused": true
+  },
+  {
+   "name": "fixed - pending verify",
+   "refused": true
+  },
+  {
+   "name": "not fixed",
+   "refused": true
+  },
+  {
+   "name": "auto-closed",
+   "refused": true
+  },
+  {
+   "name": "Risk accepted",
+   "refused": true
+  },
+  {
+   "name": "accepted risk",
+   "refused": true
+  },
+  {
+   "name": "Waived",
+   "refused": true
+  },
+  {
+   "name": "won't fix",
+   "refused": true
+  },
+  {
+   "name": "Wont-Fix",
+   "refused": true
+  },
+  {
+   "name": "False positive",
+   "refused": true
+  },
+  {
+   "name": "false_positive",
+   "refused": true
+  },
+  {
+   "name": "not applicable",
+   "refused": true
+  },
+  {
+   "name": "N/A",
+   "refused": true
+  },
+  {
+   "name": "by design",
+   "refused": true
+  },
+  {
+   "name": "exception granted",
+   "refused": true
+  },
+  {
+   "name": "suppressed",
+   "refused": true
+  },
+  {
+   "name": "snoozed",
+   "refused": true
+  },
+  {
+   "name": "muted",
+   "refused": true
+  },
+  {
+   "name": "compliant",
+   "refused": true
+  },
+  {
+   "name": "open",
+   "refused": true
+  },
+  {
+   "name": "New",
+   "refused": true
+  },
+  {
+   "name": "reopened",
+   "refused": true
+  },
+  {
+   "name": "PASS",
+   "refused": true
+  },
+  {
+   "name": "fail",
+   "refused": true
+  },
+  {
+   "name": "Triaged",
+   "refused": false
+  },
+  {
+   "name": "in remediation",
+   "refused": false
+  },
+  {
+   "name": "risk accepted pending approval",
+   "refused": false
+  },
+  {
+   "name": "awaiting rescan",
+   "refused": false
+  },
+  {
+   "name": "ready for retest",
+   "refused": false
+  },
+  {
+   "name": "unresolved",
+   "refused": false
+  },
+  {
+   "name": "waiver requested",
+   "refused": false
+  },
+  {
+   "name": "suspected false positive",
+   "refused": false
+  },
+  {
+   "name": "exception proposed",
+   "refused": false
+  },
+  {
+   "name": "needs owner",
+   "refused": false
+  },
+  {
+   "name": "in progress",
+   "refused": false
+  },
+  {
+   "name": "New - untriaged",
+   "refused": false
+  },
+  {
+   "name": "team:payments",
+   "refused": false
+  },
+  {
+   "name": "pci",
+   "refused": false
+  },
+  {
+   "name": "sox-404",
+   "refused": false
+  },
+  {
+   "name": "accepted",
+   "refused": true
+  },
+  {
+   "name": "risk-accepted-pending",
+   "refused": false
+  }
+ ],
+ "globs": [
+  {
+   "pattern": "S3-*",
+   "value": "S3-01",
+   "expected": true
+  },
+  {
+   "pattern": "S3",
+   "value": "S3-01",
+   "expected": false
+  },
+  {
+   "pattern": "S3.01",
+   "value": "S3-01",
+   "expected": false
+  },
+  {
+   "pattern": "S3?01",
+   "value": "S3-01",
+   "expected": true
+  },
+  {
+   "pattern": "*",
+   "value": "",
+   "expected": true
+  },
+  {
+   "pattern": "1111*",
+   "value": "111111111111",
+   "expected": true
+  },
+  {
+   "pattern": "*-0?",
+   "value": "EC2-07",
+   "expected": true
+  },
+  {
+   "pattern": "CTRL-*",
+   "value": "CTRL-x-1",
+   "expected": true
+  },
+  {
+   "pattern": "a|b",
+   "value": "a|b",
+   "expected": true
+  },
+  {
+   "pattern": "2.1.*",
+   "value": "2.1.4",
+   "expected": true
+  },
+  {
+   "pattern": "2.1.*",
+   "value": "2x1x4",
+   "expected": false
+  }
+ ],
+ "matches": [
+  {
+   "match": {
+    "check_globs": [
+     "S3-*"
+    ],
+    "not_check_globs": [],
+    "severities": [],
+    "min_severity": "",
+    "sections": [],
+    "account_globs": [],
+    "on_attack_path": null,
+    "frameworks": [],
+    "controls": [],
+    "applications": [],
+    "owners": [],
+    "labels_any": [],
+    "labels_none": [],
+    "statuses": [
+     "FAIL",
+     "WARN"
+    ],
+    "custom_statuses": [],
+    "unassigned": null
+   },
+   "view": {
+    "account": "111111111111",
+    "check_id": "S3-01",
+    "section": "S3",
+    "severity": "CRITICAL",
+    "status": "FAIL",
+    "compliance": {
+     "CIS": "2.1.4",
+     "NIST 800-53": "AC-3"
+    },
+    "on_attack_path": false,
+    "apps": [],
+    "owners": [],
+    "labels": [],
+    "custom_status": null,
+    "assignee": null,
+    "snoozed_until": null
+   },
+   "expected": true
+  },
+  {
+   "match": {
+    "check_globs": [
+     "EC2-*"
+    ],
+    "not_check_globs": [],
+    "severities": [],
+    "min_severity": "",
+    "sections": [],
+    "account_globs": [],
+    "on_attack_path": null,
+    "frameworks": [],
+    "controls": [],
+    "applications": [],
+    "owners": [],
+    "labels_any": [],
+    "labels_none": [],
+    "statuses": [
+     "FAIL",
+     "WARN"
+    ],
+    "custom_statuses": [],
+    "unassigned": null
+   },
+   "view": {
+    "account": "111111111111",
+    "check_id": "S3-01",
+    "section": "S3",
+    "severity": "CRITICAL",
+    "status": "FAIL",
+    "compliance": {
+     "CIS": "2.1.4",
+     "NIST 800-53": "AC-3"
+    },
+    "on_attack_path": false,
+    "apps": [],
+    "owners": [],
+    "labels": [],
+    "custom_status": null,
+    "assignee": null,
+    "snoozed_until": null
+   },
+   "expected": false
+  },
+  {
+   "match": {
+    "check_globs": [
+     "S3-0?"
+    ],
+    "not_check_globs": [
+     "S3-01"
+    ],
+    "severities": [],
+    "min_severity": "",
+    "sections": [],
+    "account_globs": [],
+    "on_attack_path": null,
+    "frameworks": [],
+    "controls": [],
+    "applications": [],
+    "owners": [],
+    "labels_any": [],
+    "labels_none": [],
+    "statuses": [
+     "FAIL",
+     "WARN"
+    ],
+    "custom_statuses": [],
+    "unassigned": null
+   },
+   "view": {
+    "account": "111111111111",
+    "check_id": "S3-01",
+    "section": "S3",
+    "severity": "CRITICAL",
+    "status": "FAIL",
+    "compliance": {
+     "CIS": "2.1.4",
+     "NIST 800-53": "AC-3"
+    },
+    "on_attack_path": false,
+    "apps": [],
+    "owners": [],
+    "labels": [],
+    "custom_status": null,
+    "assignee": null,
+    "snoozed_until": null
+   },
+   "expected": false
+  },
+  {
+   "match": {
+    "check_globs": [],
+    "not_check_globs": [],
+    "severities": [],
+    "min_severity": "HIGH",
+    "sections": [],
+    "account_globs": [],
+    "on_attack_path": null,
+    "frameworks": [],
+    "controls": [],
+    "applications": [],
+    "owners": [],
+    "labels_any": [],
+    "labels_none": [],
+    "statuses": [
+     "FAIL",
+     "WARN"
+    ],
+    "custom_statuses": [],
+    "unassigned": null
+   },
+   "view": {
+    "account": "111111111111",
+    "check_id": "S3-01",
+    "section": "S3",
+    "severity": "MEDIUM",
+    "status": "FAIL",
+    "compliance": {
+     "CIS": "2.1.4",
+     "NIST 800-53": "AC-3"
+    },
+    "on_attack_path": false,
+    "apps": [],
+    "owners": [],
+    "labels": [],
+    "custom_status": null,
+    "assignee": null,
+    "snoozed_until": null
+   },
+   "expected": false
+  },
+  {
+   "match": {
+    "check_globs": [],
+    "not_check_globs": [],
+    "severities": [],
+    "min_severity": "HIGH",
+    "sections": [],
+    "account_globs": [],
+    "on_attack_path": null,
+    "frameworks": [],
+    "controls": [],
+    "applications": [],
+    "owners": [],
+    "labels_any": [],
+    "labels_none": [],
+    "statuses": [
+     "FAIL",
+     "WARN"
+    ],
+    "custom_statuses": [],
+    "unassigned": null
+   },
+   "view": {
+    "account": "111111111111",
+    "check_id": "S3-01",
+    "section": "S3",
+    "severity": "CRITICAL",
+    "status": "FAIL",
+    "compliance": {
+     "CIS": "2.1.4",
+     "NIST 800-53": "AC-3"
+    },
+    "on_attack_path": false,
+    "apps": [],
+    "owners": [],
+    "labels": [],
+    "custom_status": null,
+    "assignee": null,
+    "snoozed_until": null
+   },
+   "expected": true
+  },
+  {
+   "match": {
+    "check_globs": [],
+    "not_check_globs": [],
+    "severities": [],
+    "min_severity": "INFO",
+    "sections": [],
+    "account_globs": [],
+    "on_attack_path": null,
+    "frameworks": [],
+    "controls": [],
+    "applications": [],
+    "owners": [],
+    "labels_any": [],
+    "labels_none": [],
+    "statuses": [
+     "FAIL",
+     "WARN"
+    ],
+    "custom_statuses": [],
+    "unassigned": null
+   },
+   "view": {
+    "account": "111111111111",
+    "check_id": "S3-01",
+    "section": "S3",
+    "severity": "INFO",
+    "status": "FAIL",
+    "compliance": {
+     "CIS": "2.1.4",
+     "NIST 800-53": "AC-3"
+    },
+    "on_attack_path": false,
+    "apps": [],
+    "owners": [],
+    "labels": [],
+    "custom_status": null,
+    "assignee": null,
+    "snoozed_until": null
+   },
+   "expected": true
+  },
+  {
+   "match": {
+    "check_globs": [],
+    "not_check_globs": [],
+    "severities": [
+     "LOW",
+     "MEDIUM"
+    ],
+    "min_severity": "",
+    "sections": [],
+    "account_globs": [],
+    "on_attack_path": null,
+    "frameworks": [],
+    "controls": [],
+    "applications": [],
+    "owners": [],
+    "labels_any": [],
+    "labels_none": [],
+    "statuses": [
+     "FAIL",
+     "WARN"
+    ],
+    "custom_statuses": [],
+    "unassigned": null
+   },
+   "view": {
+    "account": "111111111111",
+    "check_id": "S3-01",
+    "section": "S3",
+    "severity": "MEDIUM",
+    "status": "FAIL",
+    "compliance": {
+     "CIS": "2.1.4",
+     "NIST 800-53": "AC-3"
+    },
+    "on_attack_path": false,
+    "apps": [],
+    "owners": [],
+    "labels": [],
+    "custom_status": null,
+    "assignee": null,
+    "snoozed_until": null
+   },
+   "expected": true
+  },
+  {
+   "match": {
+    "check_globs": [],
+    "not_check_globs": [],
+    "severities": [],
+    "min_severity": "",
+    "sections": [
+     "S3"
+    ],
+    "account_globs": [],
+    "on_attack_path": null,
+    "frameworks": [],
+    "controls": [],
+    "applications": [],
+    "owners": [],
+    "labels_any": [],
+    "labels_none": [],
+    "statuses": [
+     "FAIL",
+     "WARN"
+    ],
+    "custom_statuses": [],
+    "unassigned": null
+   },
+   "view": {
+    "account": "111111111111",
+    "check_id": "S3-01",
+    "section": "S3",
+    "severity": "CRITICAL",
+    "status": "FAIL",
+    "compliance": {
+     "CIS": "2.1.4",
+     "NIST 800-53": "AC-3"
+    },
+    "on_attack_path": false,
+    "apps": [],
+    "owners": [],
+    "labels": [],
+    "custom_status": null,
+    "assignee": null,
+    "snoozed_until": null
+   },
+   "expected": true
+  },
+  {
+   "match": {
+    "check_globs": [],
+    "not_check_globs": [],
+    "severities": [],
+    "min_severity": "",
+    "sections": [
+     "EC2"
+    ],
+    "account_globs": [],
+    "on_attack_path": null,
+    "frameworks": [],
+    "controls": [],
+    "applications": [],
+    "owners": [],
+    "labels_any": [],
+    "labels_none": [],
+    "statuses": [
+     "FAIL",
+     "WARN"
+    ],
+    "custom_statuses": [],
+    "unassigned": null
+   },
+   "view": {
+    "account": "111111111111",
+    "check_id": "S3-01",
+    "section": "S3",
+    "severity": "CRITICAL",
+    "status": "FAIL",
+    "compliance": {
+     "CIS": "2.1.4",
+     "NIST 800-53": "AC-3"
+    },
+    "on_attack_path": false,
+    "apps": [],
+    "owners": [],
+    "labels": [],
+    "custom_status": null,
+    "assignee": null,
+    "snoozed_until": null
+   },
+   "expected": false
+  },
+  {
+   "match": {
+    "check_globs": [],
+    "not_check_globs": [],
+    "severities": [],
+    "min_severity": "",
+    "sections": [],
+    "account_globs": [
+     "2222*"
+    ],
+    "on_attack_path": null,
+    "frameworks": [],
+    "controls": [],
+    "applications": [],
+    "owners": [],
+    "labels_any": [],
+    "labels_none": [],
+    "statuses": [
+     "FAIL",
+     "WARN"
+    ],
+    "custom_statuses": [],
+    "unassigned": null
+   },
+   "view": {
+    "account": "111111111111",
+    "check_id": "S3-01",
+    "section": "S3",
+    "severity": "CRITICAL",
+    "status": "FAIL",
+    "compliance": {
+     "CIS": "2.1.4",
+     "NIST 800-53": "AC-3"
+    },
+    "on_attack_path": false,
+    "apps": [],
+    "owners": [],
+    "labels": [],
+    "custom_status": null,
+    "assignee": null,
+    "snoozed_until": null
+   },
+   "expected": false
+  },
+  {
+   "match": {
+    "check_globs": [],
+    "not_check_globs": [],
+    "severities": [],
+    "min_severity": "",
+    "sections": [],
+    "account_globs": [
+     "1111*"
+    ],
+    "on_attack_path": null,
+    "frameworks": [],
+    "controls": [],
+    "applications": [],
+    "owners": [],
+    "labels_any": [],
+    "labels_none": [],
+    "statuses": [
+     "FAIL",
+     "WARN"
+    ],
+    "custom_statuses": [],
+    "unassigned": null
+   },
+   "view": {
+    "account": "111111111111",
+    "check_id": "S3-01",
+    "section": "S3",
+    "severity": "CRITICAL",
+    "status": "FAIL",
+    "compliance": {
+     "CIS": "2.1.4",
+     "NIST 800-53": "AC-3"
+    },
+    "on_attack_path": false,
+    "apps": [],
+    "owners": [],
+    "labels": [],
+    "custom_status": null,
+    "assignee": null,
+    "snoozed_until": null
+   },
+   "expected": true
+  },
+  {
+   "match": {
+    "check_globs": [],
+    "not_check_globs": [],
+    "severities": [],
+    "min_severity": "",
+    "sections": [],
+    "account_globs": [],
+    "on_attack_path": true,
+    "frameworks": [],
+    "controls": [],
+    "applications": [],
+    "owners": [],
+    "labels_any": [],
+    "labels_none": [],
+    "statuses": [
+     "FAIL",
+     "WARN"
+    ],
+    "custom_statuses": [],
+    "unassigned": null
+   },
+   "view": {
+    "account": "111111111111",
+    "check_id": "S3-01",
+    "section": "S3",
+    "severity": "CRITICAL",
+    "status": "FAIL",
+    "compliance": {
+     "CIS": "2.1.4",
+     "NIST 800-53": "AC-3"
+    },
+    "on_attack_path": false,
+    "apps": [],
+    "owners": [],
+    "labels": [],
+    "custom_status": null,
+    "assignee": null,
+    "snoozed_until": null
+   },
+   "expected": false
+  },
+  {
+   "match": {
+    "check_globs": [],
+    "not_check_globs": [],
+    "severities": [],
+    "min_severity": "",
+    "sections": [],
+    "account_globs": [],
+    "on_attack_path": true,
+    "frameworks": [],
+    "controls": [],
+    "applications": [],
+    "owners": [],
+    "labels_any": [],
+    "labels_none": [],
+    "statuses": [
+     "FAIL",
+     "WARN"
+    ],
+    "custom_statuses": [],
+    "unassigned": null
+   },
+   "view": {
+    "account": "111111111111",
+    "check_id": "S3-01",
+    "section": "S3",
+    "severity": "CRITICAL",
+    "status": "FAIL",
+    "compliance": {
+     "CIS": "2.1.4",
+     "NIST 800-53": "AC-3"
+    },
+    "on_attack_path": true,
+    "apps": [],
+    "owners": [],
+    "labels": [],
+    "custom_status": null,
+    "assignee": null,
+    "snoozed_until": null
+   },
+   "expected": true
+  },
+  {
+   "match": {
+    "check_globs": [],
+    "not_check_globs": [],
+    "severities": [],
+    "min_severity": "",
+    "sections": [],
+    "account_globs": [],
+    "on_attack_path": false,
+    "frameworks": [],
+    "controls": [],
+    "applications": [],
+    "owners": [],
+    "labels_any": [],
+    "labels_none": [],
+    "statuses": [
+     "FAIL",
+     "WARN"
+    ],
+    "custom_statuses": [],
+    "unassigned": null
+   },
+   "view": {
+    "account": "111111111111",
+    "check_id": "S3-01",
+    "section": "S3",
+    "severity": "CRITICAL",
+    "status": "FAIL",
+    "compliance": {
+     "CIS": "2.1.4",
+     "NIST 800-53": "AC-3"
+    },
+    "on_attack_path": false,
+    "apps": [],
+    "owners": [],
+    "labels": [],
+    "custom_status": null,
+    "assignee": null,
+    "snoozed_until": null
+   },
+   "expected": true
+  },
+  {
+   "match": {
+    "check_globs": [],
+    "not_check_globs": [],
+    "severities": [],
+    "min_severity": "",
+    "sections": [],
+    "account_globs": [],
+    "on_attack_path": null,
+    "frameworks": [
+     "PCI-DSS"
+    ],
+    "controls": [],
+    "applications": [],
+    "owners": [],
+    "labels_any": [],
+    "labels_none": [],
+    "statuses": [
+     "FAIL",
+     "WARN"
+    ],
+    "custom_statuses": [],
+    "unassigned": null
+   },
+   "view": {
+    "account": "111111111111",
+    "check_id": "S3-01",
+    "section": "S3",
+    "severity": "CRITICAL",
+    "status": "FAIL",
+    "compliance": {
+     "CIS": "2.1.4",
+     "NIST 800-53": "AC-3"
+    },
+    "on_attack_path": false,
+    "apps": [],
+    "owners": [],
+    "labels": [],
+    "custom_status": null,
+    "assignee": null,
+    "snoozed_until": null
+   },
+   "expected": false
+  },
+  {
+   "match": {
+    "check_globs": [],
+    "not_check_globs": [],
+    "severities": [],
+    "min_severity": "",
+    "sections": [],
+    "account_globs": [],
+    "on_attack_path": null,
+    "frameworks": [
+     "CIS"
+    ],
+    "controls": [],
+    "applications": [],
+    "owners": [],
+    "labels_any": [],
+    "labels_none": [],
+    "statuses": [
+     "FAIL",
+     "WARN"
+    ],
+    "custom_statuses": [],
+    "unassigned": null
+   },
+   "view": {
+    "account": "111111111111",
+    "check_id": "S3-01",
+    "section": "S3",
+    "severity": "CRITICAL",
+    "status": "FAIL",
+    "compliance": {
+     "CIS": "2.1.4",
+     "NIST 800-53": "AC-3"
+    },
+    "on_attack_path": false,
+    "apps": [],
+    "owners": [],
+    "labels": [],
+    "custom_status": null,
+    "assignee": null,
+    "snoozed_until": null
+   },
+   "expected": true
+  },
+  {
+   "match": {
+    "check_globs": [],
+    "not_check_globs": [],
+    "severities": [],
+    "min_severity": "",
+    "sections": [],
+    "account_globs": [],
+    "on_attack_path": null,
+    "frameworks": [],
+    "controls": [
+     "2.1.*"
+    ],
+    "applications": [],
+    "owners": [],
+    "labels_any": [],
+    "labels_none": [],
+    "statuses": [
+     "FAIL",
+     "WARN"
+    ],
+    "custom_statuses": [],
+    "unassigned": null
+   },
+   "view": {
+    "account": "111111111111",
+    "check_id": "S3-01",
+    "section": "S3",
+    "severity": "CRITICAL",
+    "status": "FAIL",
+    "compliance": {
+     "CIS": "2.1.4",
+     "NIST 800-53": "AC-3"
+    },
+    "on_attack_path": false,
+    "apps": [],
+    "owners": [],
+    "labels": [],
+    "custom_status": null,
+    "assignee": null,
+    "snoozed_until": null
+   },
+   "expected": true
+  },
+  {
+   "match": {
+    "check_globs": [],
+    "not_check_globs": [],
+    "severities": [],
+    "min_severity": "",
+    "sections": [],
+    "account_globs": [],
+    "on_attack_path": null,
+    "frameworks": [],
+    "controls": [
+     "AC-6"
+    ],
+    "applications": [],
+    "owners": [],
+    "labels_any": [],
+    "labels_none": [],
+    "statuses": [
+     "FAIL",
+     "WARN"
+    ],
+    "custom_statuses": [],
+    "unassigned": null
+   },
+   "view": {
+    "account": "111111111111",
+    "check_id": "S3-01",
+    "section": "S3",
+    "severity": "CRITICAL",
+    "status": "FAIL",
+    "compliance": {
+     "CIS": "2.1.4",
+     "NIST 800-53": "AC-3"
+    },
+    "on_attack_path": false,
+    "apps": [],
+    "owners": [],
+    "labels": [],
+    "custom_status": null,
+    "assignee": null,
+    "snoozed_until": null
+   },
+   "expected": false
+  },
+  {
+   "match": {
+    "check_globs": [],
+    "not_check_globs": [],
+    "severities": [],
+    "min_severity": "",
+    "sections": [],
+    "account_globs": [],
+    "on_attack_path": null,
+    "frameworks": [],
+    "controls": [],
+    "applications": [
+     "payments"
+    ],
+    "owners": [],
+    "labels_any": [],
+    "labels_none": [],
+    "statuses": [
+     "FAIL",
+     "WARN"
+    ],
+    "custom_statuses": [],
+    "unassigned": null
+   },
+   "view": {
+    "account": "111111111111",
+    "check_id": "S3-01",
+    "section": "S3",
+    "severity": "CRITICAL",
+    "status": "FAIL",
+    "compliance": {
+     "CIS": "2.1.4",
+     "NIST 800-53": "AC-3"
+    },
+    "on_attack_path": false,
+    "apps": [
+     "ledger",
+     "payments"
+    ],
+    "owners": [],
+    "labels": [],
+    "custom_status": null,
+    "assignee": null,
+    "snoozed_until": null
+   },
+   "expected": true
+  },
+  {
+   "match": {
+    "check_globs": [],
+    "not_check_globs": [],
+    "severities": [],
+    "min_severity": "",
+    "sections": [],
+    "account_globs": [],
+    "on_attack_path": null,
+    "frameworks": [],
+    "controls": [],
+    "applications": [
+     "payments"
+    ],
+    "owners": [],
+    "labels_any": [],
+    "labels_none": [],
+    "statuses": [
+     "FAIL",
+     "WARN"
+    ],
+    "custom_statuses": [],
+    "unassigned": null
+   },
+   "view": {
+    "account": "111111111111",
+    "check_id": "S3-01",
+    "section": "S3",
+    "severity": "CRITICAL",
+    "status": "FAIL",
+    "compliance": {
+     "CIS": "2.1.4",
+     "NIST 800-53": "AC-3"
+    },
+    "on_attack_path": false,
+    "apps": [],
+    "owners": [],
+    "labels": [],
+    "custom_status": null,
+    "assignee": null,
+    "snoozed_until": null
+   },
+   "expected": false
+  },
+  {
+   "match": {
+    "check_globs": [],
+    "not_check_globs": [],
+    "severities": [],
+    "min_severity": "",
+    "sections": [],
+    "account_globs": [],
+    "on_attack_path": null,
+    "frameworks": [],
+    "controls": [],
+    "applications": [],
+    "owners": [
+     "team-pay"
+    ],
+    "labels_any": [],
+    "labels_none": [],
+    "statuses": [
+     "FAIL",
+     "WARN"
+    ],
+    "custom_statuses": [],
+    "unassigned": null
+   },
+   "view": {
+    "account": "111111111111",
+    "check_id": "S3-01",
+    "section": "S3",
+    "severity": "CRITICAL",
+    "status": "FAIL",
+    "compliance": {
+     "CIS": "2.1.4",
+     "NIST 800-53": "AC-3"
+    },
+    "on_attack_path": false,
+    "apps": [],
+    "owners": [
+     "team-pay"
+    ],
+    "labels": [],
+    "custom_status": null,
+    "assignee": null,
+    "snoozed_until": null
+   },
+   "expected": true
+  },
+  {
+   "match": {
+    "check_globs": [],
+    "not_check_globs": [],
+    "severities": [],
+    "min_severity": "",
+    "sections": [],
+    "account_globs": [],
+    "on_attack_path": null,
+    "frameworks": [],
+    "controls": [],
+    "applications": [],
+    "owners": [
+     "team-pay"
+    ],
+    "labels_any": [],
+    "labels_none": [],
+    "statuses": [
+     "FAIL",
+     "WARN"
+    ],
+    "custom_statuses": [],
+    "unassigned": null
+   },
+   "view": {
+    "account": "111111111111",
+    "check_id": "S3-01",
+    "section": "S3",
+    "severity": "CRITICAL",
+    "status": "FAIL",
+    "compliance": {
+     "CIS": "2.1.4",
+     "NIST 800-53": "AC-3"
+    },
+    "on_attack_path": false,
+    "apps": [],
+    "owners": [
+     "other"
+    ],
+    "labels": [],
+    "custom_status": null,
+    "assignee": null,
+    "snoozed_until": null
+   },
+   "expected": false
+  },
+  {
+   "match": {
+    "check_globs": [],
+    "not_check_globs": [],
+    "severities": [],
+    "min_severity": "",
+    "sections": [],
+    "account_globs": [],
+    "on_attack_path": null,
+    "frameworks": [],
+    "controls": [],
+    "applications": [],
+    "owners": [],
+    "labels_any": [
+     "pci"
+    ],
+    "labels_none": [],
+    "statuses": [
+     "FAIL",
+     "WARN"
+    ],
+    "custom_statuses": [],
+    "unassigned": null
+   },
+   "view": {
+    "account": "111111111111",
+    "check_id": "S3-01",
+    "section": "S3",
+    "severity": "CRITICAL",
+    "status": "FAIL",
+    "compliance": {
+     "CIS": "2.1.4",
+     "NIST 800-53": "AC-3"
+    },
+    "on_attack_path": false,
+    "apps": [],
+    "owners": [],
+    "labels": [
+     "pci",
+     "sox"
+    ],
+    "custom_status": null,
+    "assignee": null,
+    "snoozed_until": null
+   },
+   "expected": true
+  },
+  {
+   "match": {
+    "check_globs": [],
+    "not_check_globs": [],
+    "severities": [],
+    "min_severity": "",
+    "sections": [],
+    "account_globs": [],
+    "on_attack_path": null,
+    "frameworks": [],
+    "controls": [],
+    "applications": [],
+    "owners": [],
+    "labels_any": [
+     "pci"
+    ],
+    "labels_none": [],
+    "statuses": [
+     "FAIL",
+     "WARN"
+    ],
+    "custom_statuses": [],
+    "unassigned": null
+   },
+   "view": {
+    "account": "111111111111",
+    "check_id": "S3-01",
+    "section": "S3",
+    "severity": "CRITICAL",
+    "status": "FAIL",
+    "compliance": {
+     "CIS": "2.1.4",
+     "NIST 800-53": "AC-3"
+    },
+    "on_attack_path": false,
+    "apps": [],
+    "owners": [],
+    "labels": [],
+    "custom_status": null,
+    "assignee": null,
+    "snoozed_until": null
+   },
+   "expected": false
+  },
+  {
+   "match": {
+    "check_globs": [],
+    "not_check_globs": [],
+    "severities": [
+     "CRITICAL"
+    ],
+    "min_severity": "",
+    "sections": [],
+    "account_globs": [],
+    "on_attack_path": null,
+    "frameworks": [],
+    "controls": [],
+    "applications": [],
+    "owners": [],
+    "labels_any": [],
+    "labels_none": [
+     "pci"
+    ],
+    "statuses": [
+     "FAIL",
+     "WARN"
+    ],
+    "custom_statuses": [],
+    "unassigned": null
+   },
+   "view": {
+    "account": "111111111111",
+    "check_id": "S3-01",
+    "section": "S3",
+    "severity": "CRITICAL",
+    "status": "FAIL",
+    "compliance": {
+     "CIS": "2.1.4",
+     "NIST 800-53": "AC-3"
+    },
+    "on_attack_path": false,
+    "apps": [],
+    "owners": [],
+    "labels": [
+     "pci"
+    ],
+    "custom_status": null,
+    "assignee": null,
+    "snoozed_until": null
+   },
+   "expected": false
+  },
+  {
+   "match": {
+    "check_globs": [],
+    "not_check_globs": [],
+    "severities": [],
+    "min_severity": "",
+    "sections": [],
+    "account_globs": [],
+    "on_attack_path": null,
+    "frameworks": [],
+    "controls": [],
+    "applications": [],
+    "owners": [],
+    "labels_any": [],
+    "labels_none": [],
+    "statuses": [
+     "FAIL",
+     "WARN"
+    ],
+    "custom_statuses": [
+     "fs-tri"
+    ],
+    "unassigned": null
+   },
+   "view": {
+    "account": "111111111111",
+    "check_id": "S3-01",
+    "section": "S3",
+    "severity": "CRITICAL",
+    "status": "FAIL",
+    "compliance": {
+     "CIS": "2.1.4",
+     "NIST 800-53": "AC-3"
+    },
+    "on_attack_path": false,
+    "apps": [],
+    "owners": [],
+    "labels": [],
+    "custom_status": "fs-tri",
+    "assignee": null,
+    "snoozed_until": null
+   },
+   "expected": true
+  },
+  {
+   "match": {
+    "check_globs": [],
+    "not_check_globs": [],
+    "severities": [],
+    "min_severity": "",
+    "sections": [],
+    "account_globs": [],
+    "on_attack_path": null,
+    "frameworks": [],
+    "controls": [],
+    "applications": [],
+    "owners": [],
+    "labels_any": [],
+    "labels_none": [],
+    "statuses": [
+     "FAIL",
+     "WARN"
+    ],
+    "custom_statuses": [
+     "fs-tri"
+    ],
+    "unassigned": null
+   },
+   "view": {
+    "account": "111111111111",
+    "check_id": "S3-01",
+    "section": "S3",
+    "severity": "CRITICAL",
+    "status": "FAIL",
+    "compliance": {
+     "CIS": "2.1.4",
+     "NIST 800-53": "AC-3"
+    },
+    "on_attack_path": false,
+    "apps": [],
+    "owners": [],
+    "labels": [],
+    "custom_status": "fs-rem",
+    "assignee": null,
+    "snoozed_until": null
+   },
+   "expected": false
+  },
+  {
+   "match": {
+    "check_globs": [],
+    "not_check_globs": [],
+    "severities": [],
+    "min_severity": "",
+    "sections": [],
+    "account_globs": [],
+    "on_attack_path": null,
+    "frameworks": [],
+    "controls": [],
+    "applications": [],
+    "owners": [],
+    "labels_any": [],
+    "labels_none": [],
+    "statuses": [
+     "FAIL",
+     "WARN"
+    ],
+    "custom_statuses": [],
+    "unassigned": true
+   },
+   "view": {
+    "account": "111111111111",
+    "check_id": "S3-01",
+    "section": "S3",
+    "severity": "CRITICAL",
+    "status": "FAIL",
+    "compliance": {
+     "CIS": "2.1.4",
+     "NIST 800-53": "AC-3"
+    },
+    "on_attack_path": false,
+    "apps": [],
+    "owners": [],
+    "labels": [],
+    "custom_status": null,
+    "assignee": "bob",
+    "snoozed_until": null
+   },
+   "expected": false
+  },
+  {
+   "match": {
+    "check_globs": [],
+    "not_check_globs": [],
+    "severities": [],
+    "min_severity": "",
+    "sections": [],
+    "account_globs": [],
+    "on_attack_path": null,
+    "frameworks": [],
+    "controls": [],
+    "applications": [],
+    "owners": [],
+    "labels_any": [],
+    "labels_none": [],
+    "statuses": [
+     "FAIL",
+     "WARN"
+    ],
+    "custom_statuses": [],
+    "unassigned": true
+   },
+   "view": {
+    "account": "111111111111",
+    "check_id": "S3-01",
+    "section": "S3",
+    "severity": "CRITICAL",
+    "status": "FAIL",
+    "compliance": {
+     "CIS": "2.1.4",
+     "NIST 800-53": "AC-3"
+    },
+    "on_attack_path": false,
+    "apps": [],
+    "owners": [],
+    "labels": [],
+    "custom_status": null,
+    "assignee": null,
+    "snoozed_until": null
+   },
+   "expected": true
+  },
+  {
+   "match": {
+    "check_globs": [],
+    "not_check_globs": [],
+    "severities": [
+     "CRITICAL"
+    ],
+    "min_severity": "",
+    "sections": [],
+    "account_globs": [],
+    "on_attack_path": null,
+    "frameworks": [],
+    "controls": [],
+    "applications": [],
+    "owners": [],
+    "labels_any": [],
+    "labels_none": [],
+    "statuses": [
+     "WARN"
+    ],
+    "custom_statuses": [],
+    "unassigned": null
+   },
+   "view": {
+    "account": "111111111111",
+    "check_id": "S3-01",
+    "section": "S3",
+    "severity": "CRITICAL",
+    "status": "FAIL",
+    "compliance": {
+     "CIS": "2.1.4",
+     "NIST 800-53": "AC-3"
+    },
+    "on_attack_path": false,
+    "apps": [],
+    "owners": [],
+    "labels": [],
+    "custom_status": null,
+    "assignee": null,
+    "snoozed_until": null
+   },
+   "expected": false
+  },
+  {
+   "match": {
+    "check_globs": [],
+    "not_check_globs": [],
+    "severities": [
+     "CRITICAL"
+    ],
+    "min_severity": "",
+    "sections": [],
+    "account_globs": [],
+    "on_attack_path": null,
+    "frameworks": [],
+    "controls": [],
+    "applications": [],
+    "owners": [],
+    "labels_any": [],
+    "labels_none": [],
+    "statuses": [
+     "FAIL",
+     "WARN"
+    ],
+    "custom_statuses": [],
+    "unassigned": null
+   },
+   "view": {
+    "account": "111111111111",
+    "check_id": "S3-01",
+    "section": "S3",
+    "severity": "CRITICAL",
+    "status": "PASS",
+    "compliance": {
+     "CIS": "2.1.4",
+     "NIST 800-53": "AC-3"
+    },
+    "on_attack_path": false,
+    "apps": [],
+    "owners": [],
+    "labels": [],
+    "custom_status": null,
+    "assignee": null,
+    "snoozed_until": null
+   },
+   "expected": false
+  },
+  {
+   "match": {
+    "check_globs": [],
+    "not_check_globs": [],
+    "severities": [
+     "CRITICAL"
+    ],
+    "min_severity": "",
+    "sections": [],
+    "account_globs": [],
+    "on_attack_path": null,
+    "frameworks": [],
+    "controls": [],
+    "applications": [],
+    "owners": [],
+    "labels_any": [],
+    "labels_none": [],
+    "statuses": [
+     "FAIL",
+     "WARN"
+    ],
+    "custom_statuses": [],
+    "unassigned": null
+   },
+   "view": {
+    "account": "111111111111",
+    "check_id": "S3-01",
+    "section": "S3",
+    "severity": "CRITICAL",
+    "status": "WARN",
+    "compliance": {
+     "CIS": "2.1.4",
+     "NIST 800-53": "AC-3"
+    },
+    "on_attack_path": false,
+    "apps": [],
+    "owners": [],
+    "labels": [],
+    "custom_status": null,
+    "assignee": null,
+    "snoozed_until": null
+   },
+   "expected": true
+  },
+  {
+   "match": {
+    "check_globs": [
+     "S3-*"
+    ],
+    "not_check_globs": [],
+    "severities": [],
+    "min_severity": "HIGH",
+    "sections": [
+     "S3"
+    ],
+    "account_globs": [],
+    "on_attack_path": true,
+    "frameworks": [
+     "CIS"
+    ],
+    "controls": [],
+    "applications": [],
+    "owners": [],
+    "labels_any": [],
+    "labels_none": [],
+    "statuses": [
+     "FAIL",
+     "WARN"
+    ],
+    "custom_statuses": [],
+    "unassigned": null
+   },
+   "view": {
+    "account": "111111111111",
+    "check_id": "S3-01",
+    "section": "S3",
+    "severity": "CRITICAL",
+    "status": "FAIL",
+    "compliance": {
+     "CIS": "2.1.4",
+     "NIST 800-53": "AC-3"
+    },
+    "on_attack_path": true,
+    "apps": [],
+    "owners": [],
+    "labels": [],
+    "custom_status": null,
+    "assignee": null,
+    "snoozed_until": null
+   },
+   "expected": true
+  }
+ ],
+ "snooze": [
+  {
+   "annotation": {
+    "snoozed_until": 1800000010
+   },
+   "now": 1800000000,
+   "expected": true
+  },
+  {
+   "annotation": {
+    "snoozed_until": 1800000000
+   },
+   "now": 1800000000,
+   "expected": false
+  },
+  {
+   "annotation": {},
+   "now": 1800000000,
+   "expected": false
+  },
+  {
+   "annotation": {
+    "snoozed_until": null
+   },
+   "now": 1800000000,
+   "expected": false
+  }
+ ],
+ "plans": [
+  {
+   "name": "one rule, every annotation action",
+   "rules": [
+    {
+     "id": "wf-1",
+     "name": "wf-1",
+     "description": "",
+     "priority": 100,
+     "enabled": true,
+     "stop_on_match": false,
+     "match": {
+      "check_globs": [
+       "*"
+      ],
+      "not_check_globs": [],
+      "severities": [],
+      "min_severity": "",
+      "sections": [],
+      "account_globs": [],
+      "on_attack_path": null,
+      "frameworks": [],
+      "controls": [],
+      "applications": [],
+      "owners": [],
+      "labels_any": [],
+      "labels_none": [],
+      "statuses": [
+       "FAIL",
+       "WARN"
+      ],
+      "custom_statuses": [],
+      "unassigned": null
+     },
+     "actions": [
+      {
+       "type": "assign",
+       "assignee": "team:secops"
+      },
+      {
+       "type": "label",
+       "add": [
+        "pci",
+        "triage"
+       ],
+       "remove": []
+      },
+      {
+       "type": "set_status",
+       "status_id": "fs-tri"
+      },
+      {
+       "type": "snooze",
+       "days": 7
+      }
+     ]
+    }
+   ],
+   "views": [
+    {
+     "account": "111111111111",
+     "check_id": "S3-01",
+     "section": "S3",
+     "severity": "CRITICAL",
+     "status": "FAIL",
+     "compliance": {
+      "CIS": "2.1.4",
+      "NIST 800-53": "AC-3"
+     },
+     "on_attack_path": false,
+     "apps": [],
+     "owners": [],
+     "labels": [],
+     "custom_status": null,
+     "assignee": null,
+     "snoozed_until": null
+    },
+    {
+     "account": "111111111111",
+     "check_id": "EC2-07",
+     "section": "EC2",
+     "severity": "HIGH",
+     "status": "FAIL",
+     "compliance": {
+      "CIS": "2.1.4",
+      "NIST 800-53": "AC-3"
+     },
+     "on_attack_path": false,
+     "apps": [],
+     "owners": [],
+     "labels": [],
+     "custom_status": null,
+     "assignee": null,
+     "snoozed_until": null
+    },
+    {
+     "account": "111111111111",
+     "check_id": "LOG-02",
+     "section": "LOGGING",
+     "severity": "MEDIUM",
+     "status": "WARN",
+     "compliance": {
+      "CIS": "2.1.4",
+      "NIST 800-53": "AC-3"
+     },
+     "on_attack_path": false,
+     "apps": [],
+     "owners": [],
+     "labels": [
+      "pci"
+     ],
+     "custom_status": "fs-rem",
+     "assignee": "bob",
+     "snoozed_until": null
+    }
+   ],
+   "done": [],
+   "delivered": [],
+   "now": 1800000000,
+   "connectors": {
+    "conn-jira": [
+     "jira",
+     true
+    ],
+    "conn-slack": [
+     "slack",
+     true
+    ],
+    "conn-off": [
+     "jira",
+     false
+    ]
+   },
+   "statuses": {
+    "fs-tri": "Triaged",
+    "fs-rem": "In remediation"
+   },
+   "expected": [
+    {
+     "rule_id": "wf-1",
+     "rule_name": "wf-1",
+     "action_index": 0,
+     "action_type": "assign",
+     "account": "111111111111",
+     "check_id": "EC2-07",
+     "outcome": "apply",
+     "effect": {
+      "assignee": "team:secops"
+     }
+    },
+    {
+     "rule_id": "wf-1",
+     "rule_name": "wf-1",
+     "action_index": 1,
+     "action_type": "label",
+     "account": "111111111111",
+     "check_id": "EC2-07",
+     "outcome": "apply",
+     "effect": {
+      "add": [
+       "pci",
+       "triage"
+      ],
+      "remove": []
+     }
+    },
+    {
+     "rule_id": "wf-1",
+     "rule_name": "wf-1",
+     "action_index": 2,
+     "action_type": "set_status",
+     "account": "111111111111",
+     "check_id": "EC2-07",
+     "outcome": "apply",
+     "effect": {
+      "status_id": "fs-tri",
+      "status_name": "Triaged"
+     }
+    },
+    {
+     "rule_id": "wf-1",
+     "rule_name": "wf-1",
+     "action_index": 3,
+     "action_type": "snooze",
+     "account": "111111111111",
+     "check_id": "EC2-07",
+     "outcome": "apply",
+     "effect": {
+      "snoozed_until": 1800604800
+     }
+    },
+    {
+     "rule_id": "wf-1",
+     "rule_name": "wf-1",
+     "action_index": 0,
+     "action_type": "assign",
+     "account": "111111111111",
+     "check_id": "LOG-02",
+     "outcome": "apply",
+     "effect": {
+      "assignee": "team:secops"
+     }
+    },
+    {
+     "rule_id": "wf-1",
+     "rule_name": "wf-1",
+     "action_index": 1,
+     "action_type": "label",
+     "account": "111111111111",
+     "check_id": "LOG-02",
+     "outcome": "apply",
+     "effect": {
+      "add": [
+       "triage"
+      ],
+      "remove": []
+     }
+    },
+    {
+     "rule_id": "wf-1",
+     "rule_name": "wf-1",
+     "action_index": 2,
+     "action_type": "set_status",
+     "account": "111111111111",
+     "check_id": "LOG-02",
+     "outcome": "apply",
+     "effect": {
+      "status_id": "fs-tri",
+      "status_name": "Triaged"
+     }
+    },
+    {
+     "rule_id": "wf-1",
+     "rule_name": "wf-1",
+     "action_index": 3,
+     "action_type": "snooze",
+     "account": "111111111111",
+     "check_id": "LOG-02",
+     "outcome": "apply",
+     "effect": {
+      "snoozed_until": 1800604800
+     }
+    },
+    {
+     "rule_id": "wf-1",
+     "rule_name": "wf-1",
+     "action_index": 0,
+     "action_type": "assign",
+     "account": "111111111111",
+     "check_id": "S3-01",
+     "outcome": "apply",
+     "effect": {
+      "assignee": "team:secops"
+     }
+    },
+    {
+     "rule_id": "wf-1",
+     "rule_name": "wf-1",
+     "action_index": 1,
+     "action_type": "label",
+     "account": "111111111111",
+     "check_id": "S3-01",
+     "outcome": "apply",
+     "effect": {
+      "add": [
+       "pci",
+       "triage"
+      ],
+      "remove": []
+     }
+    },
+    {
+     "rule_id": "wf-1",
+     "rule_name": "wf-1",
+     "action_index": 2,
+     "action_type": "set_status",
+     "account": "111111111111",
+     "check_id": "S3-01",
+     "outcome": "apply",
+     "effect": {
+      "status_id": "fs-tri",
+      "status_name": "Triaged"
+     }
+    },
+    {
+     "rule_id": "wf-1",
+     "rule_name": "wf-1",
+     "action_index": 3,
+     "action_type": "snooze",
+     "account": "111111111111",
+     "check_id": "S3-01",
+     "outcome": "apply",
+     "effect": {
+      "snoozed_until": 1800604800
+     }
+    }
+   ]
+  },
+  {
+   "name": "priority wins a single-valued field, the loser is superseded",
+   "rules": [
+    {
+     "id": "wf-lo",
+     "name": "wf-lo",
+     "description": "",
+     "priority": 50,
+     "enabled": true,
+     "stop_on_match": false,
+     "match": {
+      "check_globs": [],
+      "not_check_globs": [],
+      "severities": [
+       "CRITICAL"
+      ],
+      "min_severity": "",
+      "sections": [],
+      "account_globs": [],
+      "on_attack_path": null,
+      "frameworks": [],
+      "controls": [],
+      "applications": [],
+      "owners": [],
+      "labels_any": [],
+      "labels_none": [],
+      "statuses": [
+       "FAIL",
+       "WARN"
+      ],
+      "custom_statuses": [],
+      "unassigned": null
+     },
+     "actions": [
+      {
+       "type": "assign",
+       "assignee": "bob"
+      }
+     ]
+    },
+    {
+     "id": "wf-hi",
+     "name": "wf-hi",
+     "description": "",
+     "priority": 10,
+     "enabled": true,
+     "stop_on_match": false,
+     "match": {
+      "check_globs": [],
+      "not_check_globs": [],
+      "severities": [
+       "CRITICAL"
+      ],
+      "min_severity": "",
+      "sections": [],
+      "account_globs": [],
+      "on_attack_path": null,
+      "frameworks": [],
+      "controls": [],
+      "applications": [],
+      "owners": [],
+      "labels_any": [],
+      "labels_none": [],
+      "statuses": [
+       "FAIL",
+       "WARN"
+      ],
+      "custom_statuses": [],
+      "unassigned": null
+     },
+     "actions": [
+      {
+       "type": "assign",
+       "assignee": "alice"
+      }
+     ]
+    }
+   ],
+   "views": [
+    {
+     "account": "111111111111",
+     "check_id": "S3-01",
+     "section": "S3",
+     "severity": "CRITICAL",
+     "status": "FAIL",
+     "compliance": {
+      "CIS": "2.1.4",
+      "NIST 800-53": "AC-3"
+     },
+     "on_attack_path": false,
+     "apps": [],
+     "owners": [],
+     "labels": [],
+     "custom_status": null,
+     "assignee": null,
+     "snoozed_until": null
+    },
+    {
+     "account": "111111111111",
+     "check_id": "EC2-07",
+     "section": "EC2",
+     "severity": "HIGH",
+     "status": "FAIL",
+     "compliance": {
+      "CIS": "2.1.4",
+      "NIST 800-53": "AC-3"
+     },
+     "on_attack_path": false,
+     "apps": [],
+     "owners": [],
+     "labels": [],
+     "custom_status": null,
+     "assignee": null,
+     "snoozed_until": null
+    },
+    {
+     "account": "111111111111",
+     "check_id": "LOG-02",
+     "section": "LOGGING",
+     "severity": "MEDIUM",
+     "status": "WARN",
+     "compliance": {
+      "CIS": "2.1.4",
+      "NIST 800-53": "AC-3"
+     },
+     "on_attack_path": false,
+     "apps": [],
+     "owners": [],
+     "labels": [
+      "pci"
+     ],
+     "custom_status": "fs-rem",
+     "assignee": "bob",
+     "snoozed_until": null
+    }
+   ],
+   "done": [],
+   "delivered": [],
+   "now": 1800000000,
+   "connectors": {
+    "conn-jira": [
+     "jira",
+     true
+    ],
+    "conn-slack": [
+     "slack",
+     true
+    ],
+    "conn-off": [
+     "jira",
+     false
+    ]
+   },
+   "statuses": {
+    "fs-tri": "Triaged",
+    "fs-rem": "In remediation"
+   },
+   "expected": [
+    {
+     "rule_id": "wf-hi",
+     "rule_name": "wf-hi",
+     "action_index": 0,
+     "action_type": "assign",
+     "account": "111111111111",
+     "check_id": "S3-01",
+     "outcome": "apply",
+     "effect": {
+      "assignee": "alice"
+     }
+    },
+    {
+     "rule_id": "wf-lo",
+     "rule_name": "wf-lo",
+     "action_index": 0,
+     "action_type": "assign",
+     "account": "111111111111",
+     "check_id": "S3-01",
+     "outcome": "superseded",
+     "effect": {}
+    }
+   ]
+  },
+  {
+   "name": "stop_on_match",
+   "rules": [
+    {
+     "id": "wf-a",
+     "name": "wf-a",
+     "description": "",
+     "priority": 1,
+     "enabled": true,
+     "stop_on_match": true,
+     "match": {
+      "check_globs": [
+       "*"
+      ],
+      "not_check_globs": [],
+      "severities": [],
+      "min_severity": "",
+      "sections": [],
+      "account_globs": [],
+      "on_attack_path": null,
+      "frameworks": [],
+      "controls": [],
+      "applications": [],
+      "owners": [],
+      "labels_any": [],
+      "labels_none": [],
+      "statuses": [
+       "FAIL",
+       "WARN"
+      ],
+      "custom_statuses": [],
+      "unassigned": null
+     },
+     "actions": [
+      {
+       "type": "label",
+       "add": [
+        "x"
+       ],
+       "remove": []
+      }
+     ]
+    },
+    {
+     "id": "wf-b",
+     "name": "wf-b",
+     "description": "",
+     "priority": 2,
+     "enabled": true,
+     "stop_on_match": false,
+     "match": {
+      "check_globs": [
+       "*"
+      ],
+      "not_check_globs": [],
+      "severities": [],
+      "min_severity": "",
+      "sections": [],
+      "account_globs": [],
+      "on_attack_path": null,
+      "frameworks": [],
+      "controls": [],
+      "applications": [],
+      "owners": [],
+      "labels_any": [],
+      "labels_none": [],
+      "statuses": [
+       "FAIL",
+       "WARN"
+      ],
+      "custom_statuses": [],
+      "unassigned": null
+     },
+     "actions": [
+      {
+       "type": "label",
+       "add": [
+        "y"
+       ],
+       "remove": []
+      }
+     ]
+    }
+   ],
+   "views": [
+    {
+     "account": "111111111111",
+     "check_id": "S3-01",
+     "section": "S3",
+     "severity": "CRITICAL",
+     "status": "FAIL",
+     "compliance": {
+      "CIS": "2.1.4",
+      "NIST 800-53": "AC-3"
+     },
+     "on_attack_path": false,
+     "apps": [],
+     "owners": [],
+     "labels": [],
+     "custom_status": null,
+     "assignee": null,
+     "snoozed_until": null
+    },
+    {
+     "account": "111111111111",
+     "check_id": "EC2-07",
+     "section": "EC2",
+     "severity": "HIGH",
+     "status": "FAIL",
+     "compliance": {
+      "CIS": "2.1.4",
+      "NIST 800-53": "AC-3"
+     },
+     "on_attack_path": false,
+     "apps": [],
+     "owners": [],
+     "labels": [],
+     "custom_status": null,
+     "assignee": null,
+     "snoozed_until": null
+    },
+    {
+     "account": "111111111111",
+     "check_id": "LOG-02",
+     "section": "LOGGING",
+     "severity": "MEDIUM",
+     "status": "WARN",
+     "compliance": {
+      "CIS": "2.1.4",
+      "NIST 800-53": "AC-3"
+     },
+     "on_attack_path": false,
+     "apps": [],
+     "owners": [],
+     "labels": [
+      "pci"
+     ],
+     "custom_status": "fs-rem",
+     "assignee": "bob",
+     "snoozed_until": null
+    }
+   ],
+   "done": [],
+   "delivered": [],
+   "now": 1800000000,
+   "connectors": {
+    "conn-jira": [
+     "jira",
+     true
+    ],
+    "conn-slack": [
+     "slack",
+     true
+    ],
+    "conn-off": [
+     "jira",
+     false
+    ]
+   },
+   "statuses": {
+    "fs-tri": "Triaged",
+    "fs-rem": "In remediation"
+   },
+   "expected": [
+    {
+     "rule_id": "wf-a",
+     "rule_name": "wf-a",
+     "action_index": 0,
+     "action_type": "label",
+     "account": "111111111111",
+     "check_id": "EC2-07",
+     "outcome": "apply",
+     "effect": {
+      "add": [
+       "x"
+      ],
+      "remove": []
+     }
+    },
+    {
+     "rule_id": "wf-a",
+     "rule_name": "wf-a",
+     "action_index": 0,
+     "action_type": "label",
+     "account": "111111111111",
+     "check_id": "LOG-02",
+     "outcome": "apply",
+     "effect": {
+      "add": [
+       "x"
+      ],
+      "remove": []
+     }
+    },
+    {
+     "rule_id": "wf-a",
+     "rule_name": "wf-a",
+     "action_index": 0,
+     "action_type": "label",
+     "account": "111111111111",
+     "check_id": "S3-01",
+     "outcome": "apply",
+     "effect": {
+      "add": [
+       "x"
+      ],
+      "remove": []
+     }
+    }
+   ]
+  },
+  {
+   "name": "disabled rules do nothing",
+   "rules": [
+    {
+     "id": "wf-off",
+     "name": "wf-off",
+     "description": "",
+     "priority": 100,
+     "enabled": false,
+     "stop_on_match": false,
+     "match": {
+      "check_globs": [
+       "*"
+      ],
+      "not_check_globs": [],
+      "severities": [],
+      "min_severity": "",
+      "sections": [],
+      "account_globs": [],
+      "on_attack_path": null,
+      "frameworks": [],
+      "controls": [],
+      "applications": [],
+      "owners": [],
+      "labels_any": [],
+      "labels_none": [],
+      "statuses": [
+       "FAIL",
+       "WARN"
+      ],
+      "custom_statuses": [],
+      "unassigned": null
+     },
+     "actions": [
+      {
+       "type": "label",
+       "add": [
+        "x"
+       ],
+       "remove": []
+      }
+     ]
+    }
+   ],
+   "views": [
+    {
+     "account": "111111111111",
+     "check_id": "S3-01",
+     "section": "S3",
+     "severity": "CRITICAL",
+     "status": "FAIL",
+     "compliance": {
+      "CIS": "2.1.4",
+      "NIST 800-53": "AC-3"
+     },
+     "on_attack_path": false,
+     "apps": [],
+     "owners": [],
+     "labels": [],
+     "custom_status": null,
+     "assignee": null,
+     "snoozed_until": null
+    },
+    {
+     "account": "111111111111",
+     "check_id": "EC2-07",
+     "section": "EC2",
+     "severity": "HIGH",
+     "status": "FAIL",
+     "compliance": {
+      "CIS": "2.1.4",
+      "NIST 800-53": "AC-3"
+     },
+     "on_attack_path": false,
+     "apps": [],
+     "owners": [],
+     "labels": [],
+     "custom_status": null,
+     "assignee": null,
+     "snoozed_until": null
+    },
+    {
+     "account": "111111111111",
+     "check_id": "LOG-02",
+     "section": "LOGGING",
+     "severity": "MEDIUM",
+     "status": "WARN",
+     "compliance": {
+      "CIS": "2.1.4",
+      "NIST 800-53": "AC-3"
+     },
+     "on_attack_path": false,
+     "apps": [],
+     "owners": [],
+     "labels": [
+      "pci"
+     ],
+     "custom_status": "fs-rem",
+     "assignee": "bob",
+     "snoozed_until": null
+    }
+   ],
+   "done": [],
+   "delivered": [],
+   "now": 1800000000,
+   "connectors": {
+    "conn-jira": [
+     "jira",
+     true
+    ],
+    "conn-slack": [
+     "slack",
+     true
+    ],
+    "conn-off": [
+     "jira",
+     false
+    ]
+   },
+   "statuses": {
+    "fs-tri": "Triaged",
+    "fs-rem": "In remediation"
+   },
+   "expected": []
+  },
+  {
+   "name": "done and noop",
+   "rules": [
+    {
+     "id": "wf-1",
+     "name": "wf-1",
+     "description": "",
+     "priority": 100,
+     "enabled": true,
+     "stop_on_match": false,
+     "match": {
+      "check_globs": [
+       "*"
+      ],
+      "not_check_globs": [],
+      "severities": [],
+      "min_severity": "",
+      "sections": [],
+      "account_globs": [],
+      "on_attack_path": null,
+      "frameworks": [],
+      "controls": [],
+      "applications": [],
+      "owners": [],
+      "labels_any": [],
+      "labels_none": [],
+      "statuses": [
+       "FAIL",
+       "WARN"
+      ],
+      "custom_statuses": [],
+      "unassigned": null
+     },
+     "actions": [
+      {
+       "type": "assign",
+       "assignee": "bob"
+      },
+      {
+       "type": "label",
+       "add": [
+        "pci"
+       ],
+       "remove": [
+        "zz"
+       ]
+      },
+      {
+       "type": "set_status",
+       "status_id": "fs-rem"
+      }
+     ]
+    }
+   ],
+   "views": [
+    {
+     "account": "111111111111",
+     "check_id": "S3-01",
+     "section": "S3",
+     "severity": "CRITICAL",
+     "status": "FAIL",
+     "compliance": {
+      "CIS": "2.1.4",
+      "NIST 800-53": "AC-3"
+     },
+     "on_attack_path": false,
+     "apps": [],
+     "owners": [],
+     "labels": [],
+     "custom_status": null,
+     "assignee": null,
+     "snoozed_until": null
+    },
+    {
+     "account": "111111111111",
+     "check_id": "EC2-07",
+     "section": "EC2",
+     "severity": "HIGH",
+     "status": "FAIL",
+     "compliance": {
+      "CIS": "2.1.4",
+      "NIST 800-53": "AC-3"
+     },
+     "on_attack_path": false,
+     "apps": [],
+     "owners": [],
+     "labels": [],
+     "custom_status": null,
+     "assignee": null,
+     "snoozed_until": null
+    },
+    {
+     "account": "111111111111",
+     "check_id": "LOG-02",
+     "section": "LOGGING",
+     "severity": "MEDIUM",
+     "status": "WARN",
+     "compliance": {
+      "CIS": "2.1.4",
+      "NIST 800-53": "AC-3"
+     },
+     "on_attack_path": false,
+     "apps": [],
+     "owners": [],
+     "labels": [
+      "pci"
+     ],
+     "custom_status": "fs-rem",
+     "assignee": "bob",
+     "snoozed_until": null
+    }
+   ],
+   "done": [
+    [
+     "wf-1",
+     0,
+     "111111111111",
+     "S3-01"
+    ]
+   ],
+   "delivered": [],
+   "now": 1800000000,
+   "connectors": {
+    "conn-jira": [
+     "jira",
+     true
+    ],
+    "conn-slack": [
+     "slack",
+     true
+    ],
+    "conn-off": [
+     "jira",
+     false
+    ]
+   },
+   "statuses": {
+    "fs-tri": "Triaged",
+    "fs-rem": "In remediation"
+   },
+   "expected": [
+    {
+     "rule_id": "wf-1",
+     "rule_name": "wf-1",
+     "action_index": 0,
+     "action_type": "assign",
+     "account": "111111111111",
+     "check_id": "EC2-07",
+     "outcome": "apply",
+     "effect": {
+      "assignee": "bob"
+     }
+    },
+    {
+     "rule_id": "wf-1",
+     "rule_name": "wf-1",
+     "action_index": 1,
+     "action_type": "label",
+     "account": "111111111111",
+     "check_id": "EC2-07",
+     "outcome": "apply",
+     "effect": {
+      "add": [
+       "pci"
+      ],
+      "remove": []
+     }
+    },
+    {
+     "rule_id": "wf-1",
+     "rule_name": "wf-1",
+     "action_index": 2,
+     "action_type": "set_status",
+     "account": "111111111111",
+     "check_id": "EC2-07",
+     "outcome": "apply",
+     "effect": {
+      "status_id": "fs-rem",
+      "status_name": "In remediation"
+     }
+    },
+    {
+     "rule_id": "wf-1",
+     "rule_name": "wf-1",
+     "action_index": 0,
+     "action_type": "assign",
+     "account": "111111111111",
+     "check_id": "LOG-02",
+     "outcome": "noop",
+     "effect": {
+      "assignee": "bob"
+     }
+    },
+    {
+     "rule_id": "wf-1",
+     "rule_name": "wf-1",
+     "action_index": 1,
+     "action_type": "label",
+     "account": "111111111111",
+     "check_id": "LOG-02",
+     "outcome": "noop",
+     "effect": {
+      "add": [],
+      "remove": []
+     }
+    },
+    {
+     "rule_id": "wf-1",
+     "rule_name": "wf-1",
+     "action_index": 2,
+     "action_type": "set_status",
+     "account": "111111111111",
+     "check_id": "LOG-02",
+     "outcome": "noop",
+     "effect": {
+      "status_id": "fs-rem",
+      "status_name": "In remediation"
+     }
+    },
+    {
+     "rule_id": "wf-1",
+     "rule_name": "wf-1",
+     "action_index": 0,
+     "action_type": "assign",
+     "account": "111111111111",
+     "check_id": "S3-01",
+     "outcome": "done",
+     "effect": {}
+    },
+    {
+     "rule_id": "wf-1",
+     "rule_name": "wf-1",
+     "action_index": 1,
+     "action_type": "label",
+     "account": "111111111111",
+     "check_id": "S3-01",
+     "outcome": "apply",
+     "effect": {
+      "add": [
+       "pci"
+      ],
+      "remove": []
+     }
+    },
+    {
+     "rule_id": "wf-1",
+     "rule_name": "wf-1",
+     "action_index": 2,
+     "action_type": "set_status",
+     "account": "111111111111",
+     "check_id": "S3-01",
+     "outcome": "apply",
+     "effect": {
+      "status_id": "fs-rem",
+      "status_name": "In remediation"
+     }
+    }
+   ]
+  },
+  {
+   "name": "label running state within a run",
+   "rules": [
+    {
+     "id": "wf-1",
+     "name": "wf-1",
+     "description": "",
+     "priority": 1,
+     "enabled": true,
+     "stop_on_match": false,
+     "match": {
+      "check_globs": [
+       "*"
+      ],
+      "not_check_globs": [],
+      "severities": [],
+      "min_severity": "",
+      "sections": [],
+      "account_globs": [],
+      "on_attack_path": null,
+      "frameworks": [],
+      "controls": [],
+      "applications": [],
+      "owners": [],
+      "labels_any": [],
+      "labels_none": [],
+      "statuses": [
+       "FAIL",
+       "WARN"
+      ],
+      "custom_statuses": [],
+      "unassigned": null
+     },
+     "actions": [
+      {
+       "type": "label",
+       "add": [
+        "a"
+       ],
+       "remove": []
+      }
+     ]
+    },
+    {
+     "id": "wf-2",
+     "name": "wf-2",
+     "description": "",
+     "priority": 2,
+     "enabled": true,
+     "stop_on_match": false,
+     "match": {
+      "check_globs": [
+       "*"
+      ],
+      "not_check_globs": [],
+      "severities": [],
+      "min_severity": "",
+      "sections": [],
+      "account_globs": [],
+      "on_attack_path": null,
+      "frameworks": [],
+      "controls": [],
+      "applications": [],
+      "owners": [],
+      "labels_any": [],
+      "labels_none": [],
+      "statuses": [
+       "FAIL",
+       "WARN"
+      ],
+      "custom_statuses": [],
+      "unassigned": null
+     },
+     "actions": [
+      {
+       "type": "label",
+       "add": [
+        "a",
+        "b"
+       ],
+       "remove": []
+      }
+     ]
+    },
+    {
+     "id": "wf-3",
+     "name": "wf-3",
+     "description": "",
+     "priority": 3,
+     "enabled": true,
+     "stop_on_match": false,
+     "match": {
+      "check_globs": [
+       "*"
+      ],
+      "not_check_globs": [],
+      "severities": [],
+      "min_severity": "",
+      "sections": [],
+      "account_globs": [],
+      "on_attack_path": null,
+      "frameworks": [],
+      "controls": [],
+      "applications": [],
+      "owners": [],
+      "labels_any": [],
+      "labels_none": [],
+      "statuses": [
+       "FAIL",
+       "WARN"
+      ],
+      "custom_statuses": [],
+      "unassigned": null
+     },
+     "actions": [
+      {
+       "type": "label",
+       "add": [],
+       "remove": [
+        "a"
+       ]
+      }
+     ]
+    }
+   ],
+   "views": [
+    {
+     "account": "111111111111",
+     "check_id": "S3-01",
+     "section": "S3",
+     "severity": "CRITICAL",
+     "status": "FAIL",
+     "compliance": {
+      "CIS": "2.1.4",
+      "NIST 800-53": "AC-3"
+     },
+     "on_attack_path": false,
+     "apps": [],
+     "owners": [],
+     "labels": [],
+     "custom_status": null,
+     "assignee": null,
+     "snoozed_until": null
+    },
+    {
+     "account": "111111111111",
+     "check_id": "EC2-07",
+     "section": "EC2",
+     "severity": "HIGH",
+     "status": "FAIL",
+     "compliance": {
+      "CIS": "2.1.4",
+      "NIST 800-53": "AC-3"
+     },
+     "on_attack_path": false,
+     "apps": [],
+     "owners": [],
+     "labels": [],
+     "custom_status": null,
+     "assignee": null,
+     "snoozed_until": null
+    },
+    {
+     "account": "111111111111",
+     "check_id": "LOG-02",
+     "section": "LOGGING",
+     "severity": "MEDIUM",
+     "status": "WARN",
+     "compliance": {
+      "CIS": "2.1.4",
+      "NIST 800-53": "AC-3"
+     },
+     "on_attack_path": false,
+     "apps": [],
+     "owners": [],
+     "labels": [
+      "pci"
+     ],
+     "custom_status": "fs-rem",
+     "assignee": "bob",
+     "snoozed_until": null
+    }
+   ],
+   "done": [],
+   "delivered": [],
+   "now": 1800000000,
+   "connectors": {
+    "conn-jira": [
+     "jira",
+     true
+    ],
+    "conn-slack": [
+     "slack",
+     true
+    ],
+    "conn-off": [
+     "jira",
+     false
+    ]
+   },
+   "statuses": {
+    "fs-tri": "Triaged",
+    "fs-rem": "In remediation"
+   },
+   "expected": [
+    {
+     "rule_id": "wf-1",
+     "rule_name": "wf-1",
+     "action_index": 0,
+     "action_type": "label",
+     "account": "111111111111",
+     "check_id": "EC2-07",
+     "outcome": "apply",
+     "effect": {
+      "add": [
+       "a"
+      ],
+      "remove": []
+     }
+    },
+    {
+     "rule_id": "wf-2",
+     "rule_name": "wf-2",
+     "action_index": 0,
+     "action_type": "label",
+     "account": "111111111111",
+     "check_id": "EC2-07",
+     "outcome": "apply",
+     "effect": {
+      "add": [
+       "b"
+      ],
+      "remove": []
+     }
+    },
+    {
+     "rule_id": "wf-3",
+     "rule_name": "wf-3",
+     "action_index": 0,
+     "action_type": "label",
+     "account": "111111111111",
+     "check_id": "EC2-07",
+     "outcome": "apply",
+     "effect": {
+      "add": [],
+      "remove": [
+       "a"
+      ]
+     }
+    },
+    {
+     "rule_id": "wf-1",
+     "rule_name": "wf-1",
+     "action_index": 0,
+     "action_type": "label",
+     "account": "111111111111",
+     "check_id": "LOG-02",
+     "outcome": "apply",
+     "effect": {
+      "add": [
+       "a"
+      ],
+      "remove": []
+     }
+    },
+    {
+     "rule_id": "wf-2",
+     "rule_name": "wf-2",
+     "action_index": 0,
+     "action_type": "label",
+     "account": "111111111111",
+     "check_id": "LOG-02",
+     "outcome": "apply",
+     "effect": {
+      "add": [
+       "b"
+      ],
+      "remove": []
+     }
+    },
+    {
+     "rule_id": "wf-3",
+     "rule_name": "wf-3",
+     "action_index": 0,
+     "action_type": "label",
+     "account": "111111111111",
+     "check_id": "LOG-02",
+     "outcome": "apply",
+     "effect": {
+      "add": [],
+      "remove": [
+       "a"
+      ]
+     }
+    },
+    {
+     "rule_id": "wf-1",
+     "rule_name": "wf-1",
+     "action_index": 0,
+     "action_type": "label",
+     "account": "111111111111",
+     "check_id": "S3-01",
+     "outcome": "apply",
+     "effect": {
+      "add": [
+       "a"
+      ],
+      "remove": []
+     }
+    },
+    {
+     "rule_id": "wf-2",
+     "rule_name": "wf-2",
+     "action_index": 0,
+     "action_type": "label",
+     "account": "111111111111",
+     "check_id": "S3-01",
+     "outcome": "apply",
+     "effect": {
+      "add": [
+       "b"
+      ],
+      "remove": []
+     }
+    },
+    {
+     "rule_id": "wf-3",
+     "rule_name": "wf-3",
+     "action_index": 0,
+     "action_type": "label",
+     "account": "111111111111",
+     "check_id": "S3-01",
+     "outcome": "apply",
+     "effect": {
+      "add": [],
+      "remove": [
+       "a"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "snooze bounds and a passed date",
+   "rules": [
+    {
+     "id": "wf-far",
+     "name": "wf-far",
+     "description": "",
+     "priority": 1,
+     "enabled": true,
+     "stop_on_match": false,
+     "match": {
+      "check_globs": [],
+      "not_check_globs": [],
+      "severities": [
+       "CRITICAL"
+      ],
+      "min_severity": "",
+      "sections": [],
+      "account_globs": [],
+      "on_attack_path": null,
+      "frameworks": [],
+      "controls": [],
+      "applications": [],
+      "owners": [],
+      "labels_any": [],
+      "labels_none": [],
+      "statuses": [
+       "FAIL",
+       "WARN"
+      ],
+      "custom_statuses": [],
+      "unassigned": null
+     },
+     "actions": [
+      {
+       "type": "snooze",
+       "until": 1806912000
+      }
+     ]
+    },
+    {
+     "id": "wf-near",
+     "name": "wf-near",
+     "description": "",
+     "priority": 2,
+     "enabled": true,
+     "stop_on_match": false,
+     "match": {
+      "check_globs": [],
+      "not_check_globs": [],
+      "severities": [],
+      "min_severity": "HIGH",
+      "sections": [],
+      "account_globs": [],
+      "on_attack_path": null,
+      "frameworks": [],
+      "controls": [],
+      "applications": [],
+      "owners": [],
+      "labels_any": [],
+      "labels_none": [],
+      "statuses": [
+       "FAIL",
+       "WARN"
+      ],
+      "custom_statuses": [],
+      "unassigned": null
+     },
+     "actions": [
+      {
+       "type": "snooze",
+       "until": 1800172800
+      }
+     ]
+    }
+   ],
+   "views": [
+    {
+     "account": "111111111111",
+     "check_id": "S3-01",
+     "section": "S3",
+     "severity": "CRITICAL",
+     "status": "FAIL",
+     "compliance": {
+      "CIS": "2.1.4",
+      "NIST 800-53": "AC-3"
+     },
+     "on_attack_path": false,
+     "apps": [],
+     "owners": [],
+     "labels": [],
+     "custom_status": null,
+     "assignee": null,
+     "snoozed_until": null
+    },
+    {
+     "account": "111111111111",
+     "check_id": "EC2-07",
+     "section": "EC2",
+     "severity": "HIGH",
+     "status": "FAIL",
+     "compliance": {
+      "CIS": "2.1.4",
+      "NIST 800-53": "AC-3"
+     },
+     "on_attack_path": false,
+     "apps": [],
+     "owners": [],
+     "labels": [],
+     "custom_status": null,
+     "assignee": null,
+     "snoozed_until": null
+    },
+    {
+     "account": "111111111111",
+     "check_id": "LOG-02",
+     "section": "LOGGING",
+     "severity": "MEDIUM",
+     "status": "WARN",
+     "compliance": {
+      "CIS": "2.1.4",
+      "NIST 800-53": "AC-3"
+     },
+     "on_attack_path": false,
+     "apps": [],
+     "owners": [],
+     "labels": [
+      "pci"
+     ],
+     "custom_status": "fs-rem",
+     "assignee": "bob",
+     "snoozed_until": null
+    }
+   ],
+   "done": [],
+   "delivered": [],
+   "now": 1800259200,
+   "connectors": {
+    "conn-jira": [
+     "jira",
+     true
+    ],
+    "conn-slack": [
+     "slack",
+     true
+    ],
+    "conn-off": [
+     "jira",
+     false
+    ]
+   },
+   "statuses": {
+    "fs-tri": "Triaged",
+    "fs-rem": "In remediation"
+   },
+   "expected": [
+    {
+     "rule_id": "wf-near",
+     "rule_name": "wf-near",
+     "action_index": 0,
+     "action_type": "snooze",
+     "account": "111111111111",
+     "check_id": "EC2-07",
+     "outcome": "skip",
+     "effect": {}
+    },
+    {
+     "rule_id": "wf-far",
+     "rule_name": "wf-far",
+     "action_index": 0,
+     "action_type": "snooze",
+     "account": "111111111111",
+     "check_id": "S3-01",
+     "outcome": "apply",
+     "effect": {
+      "snoozed_until": 1806912000
+     }
+    },
+    {
+     "rule_id": "wf-near",
+     "rule_name": "wf-near",
+     "action_index": 0,
+     "action_type": "snooze",
+     "account": "111111111111",
+     "check_id": "S3-01",
+     "outcome": "superseded",
+     "effect": {}
+    }
+   ]
+  },
+  {
+   "name": "tickets and notifications",
+   "rules": [
+    {
+     "id": "wf-t",
+     "name": "wf-t",
+     "description": "",
+     "priority": 100,
+     "enabled": true,
+     "stop_on_match": false,
+     "match": {
+      "check_globs": [
+       "*"
+      ],
+      "not_check_globs": [],
+      "severities": [],
+      "min_severity": "",
+      "sections": [],
+      "account_globs": [],
+      "on_attack_path": null,
+      "frameworks": [],
+      "controls": [],
+      "applications": [],
+      "owners": [],
+      "labels_any": [],
+      "labels_none": [],
+      "statuses": [
+       "FAIL",
+       "WARN"
+      ],
+      "custom_statuses": [],
+      "unassigned": null
+     },
+     "actions": [
+      {
+       "type": "ticket",
+       "connector_id": "conn-jira"
+      },
+      {
+       "type": "notify",
+       "connector_id": "conn-slack"
+      },
+      {
+       "type": "notify",
+       "connector_id": "conn-off"
+      }
+     ]
+    }
+   ],
+   "views": [
+    {
+     "account": "111111111111",
+     "check_id": "S3-01",
+     "section": "S3",
+     "severity": "CRITICAL",
+     "status": "FAIL",
+     "compliance": {
+      "CIS": "2.1.4",
+      "NIST 800-53": "AC-3"
+     },
+     "on_attack_path": false,
+     "apps": [],
+     "owners": [],
+     "labels": [],
+     "custom_status": null,
+     "assignee": null,
+     "snoozed_until": null
+    },
+    {
+     "account": "111111111111",
+     "check_id": "EC2-07",
+     "section": "EC2",
+     "severity": "HIGH",
+     "status": "FAIL",
+     "compliance": {
+      "CIS": "2.1.4",
+      "NIST 800-53": "AC-3"
+     },
+     "on_attack_path": false,
+     "apps": [],
+     "owners": [],
+     "labels": [],
+     "custom_status": null,
+     "assignee": null,
+     "snoozed_until": null
+    },
+    {
+     "account": "111111111111",
+     "check_id": "LOG-02",
+     "section": "LOGGING",
+     "severity": "MEDIUM",
+     "status": "WARN",
+     "compliance": {
+      "CIS": "2.1.4",
+      "NIST 800-53": "AC-3"
+     },
+     "on_attack_path": false,
+     "apps": [],
+     "owners": [],
+     "labels": [
+      "pci"
+     ],
+     "custom_status": "fs-rem",
+     "assignee": "bob",
+     "snoozed_until": null
+    }
+   ],
+   "done": [],
+   "delivered": [
+    [
+     "conn-jira",
+     "111111111111",
+     "EC2-07"
+    ]
+   ],
+   "now": 1800000000,
+   "connectors": {
+    "conn-jira": [
+     "jira",
+     true
+    ],
+    "conn-off": [
+     "jira",
+     false
+    ]
+   },
+   "statuses": {
+    "fs-tri": "Triaged",
+    "fs-rem": "In remediation"
+   },
+   "expected": [
+    {
+     "rule_id": "wf-t",
+     "rule_name": "wf-t",
+     "action_index": 0,
+     "action_type": "ticket",
+     "account": "111111111111",
+     "check_id": "EC2-07",
+     "outcome": "noop",
+     "effect": {
+      "connector_id": "conn-jira"
+     }
+    },
+    {
+     "rule_id": "wf-t",
+     "rule_name": "wf-t",
+     "action_index": 1,
+     "action_type": "notify",
+     "account": "111111111111",
+     "check_id": "EC2-07",
+     "outcome": "skip",
+     "effect": {
+      "connector_id": "conn-slack"
+     }
+    },
+    {
+     "rule_id": "wf-t",
+     "rule_name": "wf-t",
+     "action_index": 2,
+     "action_type": "notify",
+     "account": "111111111111",
+     "check_id": "EC2-07",
+     "outcome": "skip",
+     "effect": {
+      "connector_id": "conn-off"
+     }
+    },
+    {
+     "rule_id": "wf-t",
+     "rule_name": "wf-t",
+     "action_index": 0,
+     "action_type": "ticket",
+     "account": "111111111111",
+     "check_id": "LOG-02",
+     "outcome": "apply",
+     "effect": {
+      "connector_id": "conn-jira",
+      "connector_type": "jira"
+     }
+    },
+    {
+     "rule_id": "wf-t",
+     "rule_name": "wf-t",
+     "action_index": 1,
+     "action_type": "notify",
+     "account": "111111111111",
+     "check_id": "LOG-02",
+     "outcome": "skip",
+     "effect": {
+      "connector_id": "conn-slack"
+     }
+    },
+    {
+     "rule_id": "wf-t",
+     "rule_name": "wf-t",
+     "action_index": 2,
+     "action_type": "notify",
+     "account": "111111111111",
+     "check_id": "LOG-02",
+     "outcome": "skip",
+     "effect": {
+      "connector_id": "conn-off"
+     }
+    },
+    {
+     "rule_id": "wf-t",
+     "rule_name": "wf-t",
+     "action_index": 0,
+     "action_type": "ticket",
+     "account": "111111111111",
+     "check_id": "S3-01",
+     "outcome": "apply",
+     "effect": {
+      "connector_id": "conn-jira",
+      "connector_type": "jira"
+     }
+    },
+    {
+     "rule_id": "wf-t",
+     "rule_name": "wf-t",
+     "action_index": 1,
+     "action_type": "notify",
+     "account": "111111111111",
+     "check_id": "S3-01",
+     "outcome": "skip",
+     "effect": {
+      "connector_id": "conn-slack"
+     }
+    },
+    {
+     "rule_id": "wf-t",
+     "rule_name": "wf-t",
+     "action_index": 2,
+     "action_type": "notify",
+     "account": "111111111111",
+     "check_id": "S3-01",
+     "outcome": "skip",
+     "effect": {
+      "connector_id": "conn-off"
+     }
+    }
+   ]
+  },
+  {
+   "name": "a rule whose status was deleted",
+   "rules": [
+    {
+     "id": "wf-s",
+     "name": "wf-s",
+     "description": "",
+     "priority": 100,
+     "enabled": true,
+     "stop_on_match": false,
+     "match": {
+      "check_globs": [
+       "*"
+      ],
+      "not_check_globs": [],
+      "severities": [],
+      "min_severity": "",
+      "sections": [],
+      "account_globs": [],
+      "on_attack_path": null,
+      "frameworks": [],
+      "controls": [],
+      "applications": [],
+      "owners": [],
+      "labels_any": [],
+      "labels_none": [],
+      "statuses": [
+       "FAIL",
+       "WARN"
+      ],
+      "custom_statuses": [],
+      "unassigned": null
+     },
+     "actions": [
+      {
+       "type": "set_status",
+       "status_id": "fs-tri"
+      }
+     ]
+    }
+   ],
+   "views": [
+    {
+     "account": "111111111111",
+     "check_id": "S3-01",
+     "section": "S3",
+     "severity": "CRITICAL",
+     "status": "FAIL",
+     "compliance": {
+      "CIS": "2.1.4",
+      "NIST 800-53": "AC-3"
+     },
+     "on_attack_path": false,
+     "apps": [],
+     "owners": [],
+     "labels": [],
+     "custom_status": "fs-tri",
+     "assignee": null,
+     "snoozed_until": null
+    },
+    {
+     "account": "111111111111",
+     "check_id": "EC2-07",
+     "section": "S3",
+     "severity": "HIGH",
+     "status": "FAIL",
+     "compliance": {
+      "CIS": "2.1.4",
+      "NIST 800-53": "AC-3"
+     },
+     "on_attack_path": false,
+     "apps": [],
+     "owners": [],
+     "labels": [],
+     "custom_status": null,
+     "assignee": null,
+     "snoozed_until": null
+    }
+   ],
+   "done": [],
+   "delivered": [],
+   "now": 1800000000,
+   "connectors": {
+    "conn-jira": [
+     "jira",
+     true
+    ],
+    "conn-slack": [
+     "slack",
+     true
+    ],
+    "conn-off": [
+     "jira",
+     false
+    ]
+   },
+   "statuses": {
+    "fs-rem": "In remediation"
+   },
+   "expected": [
+    {
+     "rule_id": "wf-s",
+     "rule_name": "wf-s",
+     "action_index": 0,
+     "action_type": "set_status",
+     "account": "111111111111",
+     "check_id": "EC2-07",
+     "outcome": "skip",
+     "effect": {}
+    },
+    {
+     "rule_id": "wf-s",
+     "rule_name": "wf-s",
+     "action_index": 0,
+     "action_type": "set_status",
+     "account": "111111111111",
+     "check_id": "S3-01",
+     "outcome": "skip",
+     "effect": {}
+    }
+   ]
+  },
+  {
+   "name": "predicates read the snapshot",
+   "rules": [
+    {
+     "id": "wf-add",
+     "name": "wf-add",
+     "description": "",
+     "priority": 1,
+     "enabled": true,
+     "stop_on_match": false,
+     "match": {
+      "check_globs": [],
+      "not_check_globs": [],
+      "severities": [
+       "CRITICAL"
+      ],
+      "min_severity": "",
+      "sections": [],
+      "account_globs": [],
+      "on_attack_path": null,
+      "frameworks": [],
+      "controls": [],
+      "applications": [],
+      "owners": [],
+      "labels_any": [],
+      "labels_none": [
+       "x"
+      ],
+      "statuses": [
+       "FAIL",
+       "WARN"
+      ],
+      "custom_statuses": [],
+      "unassigned": null
+     },
+     "actions": [
+      {
+       "type": "label",
+       "add": [
+        "x"
+       ],
+       "remove": []
+      }
+     ]
+    },
+    {
+     "id": "wf-del",
+     "name": "wf-del",
+     "description": "",
+     "priority": 2,
+     "enabled": true,
+     "stop_on_match": false,
+     "match": {
+      "check_globs": [],
+      "not_check_globs": [],
+      "severities": [],
+      "min_severity": "",
+      "sections": [],
+      "account_globs": [],
+      "on_attack_path": null,
+      "frameworks": [],
+      "controls": [],
+      "applications": [],
+      "owners": [],
+      "labels_any": [
+       "x"
+      ],
+      "labels_none": [],
+      "statuses": [
+       "FAIL",
+       "WARN"
+      ],
+      "custom_statuses": [],
+      "unassigned": null
+     },
+     "actions": [
+      {
+       "type": "label",
+       "add": [],
+       "remove": [
+        "x"
+       ]
+      }
+     ]
+    }
+   ],
+   "views": [
+    {
+     "account": "111111111111",
+     "check_id": "S3-01",
+     "section": "S3",
+     "severity": "CRITICAL",
+     "status": "FAIL",
+     "compliance": {
+      "CIS": "2.1.4",
+      "NIST 800-53": "AC-3"
+     },
+     "on_attack_path": false,
+     "apps": [],
+     "owners": [],
+     "labels": [],
+     "custom_status": null,
+     "assignee": null,
+     "snoozed_until": null
+    },
+    {
+     "account": "111111111111",
+     "check_id": "EC2-07",
+     "section": "EC2",
+     "severity": "HIGH",
+     "status": "FAIL",
+     "compliance": {
+      "CIS": "2.1.4",
+      "NIST 800-53": "AC-3"
+     },
+     "on_attack_path": false,
+     "apps": [],
+     "owners": [],
+     "labels": [],
+     "custom_status": null,
+     "assignee": null,
+     "snoozed_until": null
+    },
+    {
+     "account": "111111111111",
+     "check_id": "LOG-02",
+     "section": "LOGGING",
+     "severity": "MEDIUM",
+     "status": "WARN",
+     "compliance": {
+      "CIS": "2.1.4",
+      "NIST 800-53": "AC-3"
+     },
+     "on_attack_path": false,
+     "apps": [],
+     "owners": [],
+     "labels": [
+      "pci"
+     ],
+     "custom_status": "fs-rem",
+     "assignee": "bob",
+     "snoozed_until": null
+    }
+   ],
+   "done": [],
+   "delivered": [],
+   "now": 1800000000,
+   "connectors": {
+    "conn-jira": [
+     "jira",
+     true
+    ],
+    "conn-slack": [
+     "slack",
+     true
+    ],
+    "conn-off": [
+     "jira",
+     false
+    ]
+   },
+   "statuses": {
+    "fs-tri": "Triaged",
+    "fs-rem": "In remediation"
+   },
+   "expected": [
+    {
+     "rule_id": "wf-add",
+     "rule_name": "wf-add",
+     "action_index": 0,
+     "action_type": "label",
+     "account": "111111111111",
+     "check_id": "S3-01",
+     "outcome": "apply",
+     "effect": {
+      "add": [
+       "x"
+      ],
+      "remove": []
+     }
+    }
+   ]
+  }
+ ]
+}
