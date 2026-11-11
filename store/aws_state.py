@@ -48,7 +48,9 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 # sso_login_state, sso_policy. Created on every open when absent, like hub_health.
 # v36 (AccuKnox parity P0.6): report_schedules, scheduled report delivery through an email
 # connector. Created on every open when absent.
-SCHEMA_VERSION = 36
+# v37 (AccuKnox parity, P0.11 follow-up): k8s_audit_activity + k8s_audit_coverage, the
+# reduced facts of Kubernetes audit events a forwarder pushes (never the raw events).
+SCHEMA_VERSION = 37
 KEY_VERSION = 1
 
 #: Every connector type the hub can route findings to, and the ONE place the list lives.
@@ -1197,6 +1199,29 @@ CREATE TABLE IF NOT EXISTS report_schedules(
 CREATE INDEX IF NOT EXISTS ix_rsched_ws ON report_schedules(workspace_id);
 """
 _DDL += REPORT_SCHEDULES_DDL
+
+#: v37 (P0.11 follow-up, hub/cnapp_k8s_audit.py): what a cluster's pushed audit log says,
+#: REDUCED on arrival. k8s_audit_activity keeps one last-seen time per subject (a
+#: service account <ns>/<name>, or a binding <kind>/<ns>/<name>);
+#: k8s_audit_coverage keeps the window each batch declared and whether the forwarder
+#: said it was complete. Raw events are never stored: they can carry Secret data.
+K8S_AUDIT_DDL = """
+CREATE TABLE IF NOT EXISTS k8s_audit_activity(
+  scope_uid TEXT NOT NULL,
+  subject_kind TEXT NOT NULL CHECK(subject_kind IN ('sa','binding')),
+  subject_key TEXT NOT NULL,
+  last_seen INTEGER NOT NULL,
+  PRIMARY KEY(scope_uid, subject_kind, subject_key));
+CREATE TABLE IF NOT EXISTS k8s_audit_coverage(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  scope_uid TEXT NOT NULL,
+  window_start INTEGER NOT NULL,
+  window_end INTEGER NOT NULL,
+  complete INTEGER NOT NULL DEFAULT 0,
+  received_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS ix_k8s_audit_cov ON k8s_audit_coverage(scope_uid, window_start);
+"""
+_DDL += K8S_AUDIT_DDL
 _DDL = _DDL.replace("__CONNECTOR_TYPE_CHECK__", connector_type_check())
 
 

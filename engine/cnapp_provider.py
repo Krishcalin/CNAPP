@@ -38,6 +38,10 @@ class ScanRequest:
     #: no own matching; Google's own vulnerability reports are still read. The AWS plugin
     #: ignores it: the AWS engine takes its bundle through its own arguments.
     vuln_bundle: Optional[Any] = None
+    #: A Kubernetes cluster's audit activity as the hub assembled it from a forwarder's
+    #: pushed batches (an ``engine.k8s_unused.AuditActivity``). None: no feed, and the
+    #: unused-identity checks prove use from pods only. Every other plugin ignores it.
+    k8s_activity: Optional[Any] = None
 
 
 class Provider(Protocol):

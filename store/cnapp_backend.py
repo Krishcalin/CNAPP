@@ -314,6 +314,10 @@ class SqliteBackend(Backend):
         if aws_state_dialect.sqlite_needs_report_schedules(self.raw):
             self.raw.executescript(aws_state.REPORT_SCHEDULES_DDL)
             self.raw.commit()
+        # v37 (P0.11 follow-up): pushed Kubernetes audit activity. Keyed on the tables' existence.
+        if aws_state_dialect.sqlite_needs_k8s_audit(self.raw):
+            self.raw.executescript(aws_state.K8S_AUDIT_DDL)
+            self.raw.commit()
         # v32: at most one queued-or-running job per account / scope (review R-31). The
         # duplicates a live database may hold are failed first, in the SAME transaction as
         # the index (BEGIN IMMEDIATE keeps another process from adding one in between).

@@ -305,6 +305,7 @@ FLOORS = {
     "test_ingest_service.py": 11,
     "test_ingest_snapshot.py": 6,
     "test_ingest_state.py": 8,
+    "test_k8s_audit_feed.py": 10,
     "test_k8s_azure_review_regressions.py": 27,
     "test_k8s_checks.py": 32,
     "test_k8s_kiem.py": 21,

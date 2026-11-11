@@ -4651,8 +4651,53 @@ class PlatformService:
         if users:
             raise ValueError("connector is used by %d report schedule(s) (%s); delete or "
                              "repoint them first" % (len(users), ", ".join(
-                                 s.name for s in users[:5])))
+                                 s.name for s in users)))
         self._require_connectors().delete_connector(connector_id)
+
+    # ── Kubernetes audit activity pushed by a forwarder (P0.11 follow-up) ───────
+    @property
+    def k8s_audit(self):
+        """The audit-activity store, on the registry's backend (one database)."""
+        if getattr(self, "_k8s_audit", None) is None:
+            from hub import cnapp_k8s_audit
+            self._k8s_audit = cnapp_k8s_audit.K8sAuditStore(self.registry._be)
+        return self._k8s_audit
+
+    @staticmethod
+    def _k8s_cluster_uid(scope_uid: str) -> str:
+        from engine import cnapp_ref
+        ref = cnapp_ref.parse_scope_uid(scope_uid)
+        if ref.provider != "kubernetes":
+            raise ValueError("audit activity is for Kubernetes cluster scopes only")
+        return ref.native_id
+
+    def ingest_k8s_audit(self, scope_uid: str, *, events, start: int, end: int,
+                         complete: bool) -> dict:
+        """Reduce one pushed batch of audit.k8s.io/v1 events to activity facts and keep
+        those, never the events (they can carry Secret data). ``complete`` is the
+        forwarder's word that the batch holds every request in [start, end]."""
+        from hub import cnapp_k8s_audit
+        cluster = self._k8s_cluster_uid(scope_uid)
+        activity = cnapp_k8s_audit.reduce_batch(cluster, events, start=start, end=end,
+                                                complete=complete)
+        out = self.k8s_audit.record(scope_uid, activity, complete=complete,
+                                    received_at=self.clock())
+        return {"scope_uid": scope_uid, "events": len(events), **out}
+
+    def k8s_audit_activity(self, scope_uid: str):
+        """The assembled AuditActivity a scan of this cluster reads (``unread`` when no
+        forwarder has pushed anything, which leaves the checks exactly as before)."""
+        return self.k8s_audit.activity(scope_uid, self._k8s_cluster_uid(scope_uid))
+
+    def k8s_audit_coverage(self, scope_uid: str) -> dict:
+        from engine import cnapp_ref
+        if cnapp_ref.provider_of_scope(scope_uid) != "kubernetes":
+            return {"scope_uid": scope_uid, "state": "not_applicable",
+                    "reason": "an API-server audit feed applies to Kubernetes cluster scopes"}
+        a = self.k8s_audit_activity(scope_uid)
+        return {"scope_uid": scope_uid, "state": a.state, "start": a.start, "end": a.end,
+                "reason": a.reason, "service_accounts_seen": len(a.service_accounts),
+                "bindings_seen": len(a.bindings), "source": a.source}
 
     # ── scheduled report delivery (AccuKnox parity P0.6) ────────────────────────
     @property
