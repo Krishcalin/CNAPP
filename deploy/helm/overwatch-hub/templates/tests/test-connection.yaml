@@ -21,10 +21,11 @@ spec:
   containers:
     - name: connect
       # The hub image itself: chart-verifier requires every image to be certified, and
-      # this one already is. Opens a TCP connection to the hub's service and exits.
+      # this one already is. Asks the hub's service for /readyz, which answers 200 only
+      # when the database does; any other answer, or none, fails the test.
       image: {{ include "overwatch.image" . | quote }}
       command: ["python", "-c",
-                "import socket, sys; socket.create_connection((sys.argv[1], int(sys.argv[2])), 10).close()",
+                "import sys, urllib.request; r = urllib.request.urlopen('http://%s:%s/readyz' % (sys.argv[1], sys.argv[2]), timeout=10); sys.exit(0 if r.status == 200 else 1)",
                 {{ include "overwatch.fullname" . | quote }}, {{ .Values.service.port | toString | quote }}]
       securityContext:
         allowPrivilegeEscalation: false

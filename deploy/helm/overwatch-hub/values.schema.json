@@ -81,6 +81,24 @@
         "interval": {"type": "integer", "minimum": 60}
       }
     },
+    "ha": {
+      "type": "object",
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "replicas": {"type": "integer", "minimum": 1},
+        "workerReplicas": {"type": "integer", "minimum": 1},
+        "minAvailable": {"type": "integer", "minimum": 0}
+      }
+    },
+    "networkPolicy": {
+      "type": "object",
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "ingressFrom": {"type": "array", "items": {"type": "object"}},
+        "egressPorts": {"type": "array",
+                        "items": {"type": "integer", "minimum": 1, "maximum": 65535}}
+      }
+    },
     "service": {
       "type": "object",
       "properties": {

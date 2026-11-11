@@ -1,0 +1,20 @@
+{{- /*
+  Keeps hub replicas serving through a node drain. Rendered only in high-availability
+  mode: on the single-pod default, minAvailable 1 would block every drain forever.
+*/ -}}
+{{- if include "overwatch.ha" . }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "overwatch.fullname" . }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "overwatch.labels" . | nindent 4 }}
+    app.kubernetes.io/component: hub
+spec:
+  minAvailable: {{ .Values.ha.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "overwatch.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: hub
+{{- end }}
