@@ -323,6 +323,7 @@ FLOORS = {
     "test_live_scanner.py": 73,
     "test_malware.py": 13,
     "test_malware_service.py": 8,
+    "test_manifest_honesty.py": 6,
     "test_marketplace_metering.py": 14,
     "test_mcp.py": 35,
     "test_mcp_drift.py": 16,
