@@ -6,6 +6,7 @@ import {
   Server, ShieldUser, LayoutGrid, ClipboardCheck, AppWindow, Share2,
   Swords, ShieldHalf, ShieldPlus, Target, BadgeCheck, Crosshair, Cpu, Webhook, ListChecks,
   GitMerge, DatabaseZap, Biohazard, GitPullRequest, UserRoundCog, GitPullRequestArrow, Network,
+  Layers,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -150,6 +151,9 @@ export const NAV_ADMIN: NavItem[] = [
   // Beside My Security because both answer "who may do what here" — one about
   // everybody's access, one about your own.
   { to: '/roles', label: 'Roles & Access', icon: ShieldCheck },
+  // Who sees which accounts and scopes inside a workspace (P0.4): groups control
+  // visibility, the role above still controls actions.
+  { to: '/visibility', label: 'Visibility Groups', icon: Layers },
   // Hub-wide sign-in configuration (platform superadmin): identity providers, the
   // group -> workspace-role mappings, and the break-glass password policy.
   { to: '/sso', label: 'Single Sign-On', icon: KeyRound },

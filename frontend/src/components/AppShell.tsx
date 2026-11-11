@@ -4,6 +4,7 @@ import { ArrowRight, Building2, ScanSearch, TriangleAlert } from 'lucide-react'
 import { Sidebar } from './Sidebar'
 import { TopBar } from './TopBar'
 import { Card } from './ui'
+import { VisibilityBanner } from './VisibilityBanner'
 import { useScope } from '../state/scope'
 import { useWorkspace } from '../state/workspaceContext'
 import { ALL_WORKSPACES } from '../lib/workspace'
@@ -90,6 +91,7 @@ export function AppShell() {
         <TopBar onMenu={() => setNavOpen(true)} />
         <main className="flex-1 overflow-y-auto">
           <LinkNotices />
+          <VisibilityBanner />
           <ScopeGate><Outlet /></ScopeGate>
         </main>
       </div>

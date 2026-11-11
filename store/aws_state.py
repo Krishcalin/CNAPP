@@ -46,7 +46,10 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 # missing, whatever the version stamp says.
 # v35: single sign-on (hub/cnapp_sso.py, P0.3): sso_idp, sso_group_mapping, sso_identity,
 # sso_login_state, sso_policy. Created on every open when absent, like hub_health.
-SCHEMA_VERSION = 35
+# v36: visibility groups inside a workspace (hub/cnapp_visibility.py, P0.4):
+# visibility_groups, visibility_restrictions, visibility_restriction_groups,
+# sso_mapping_visibility. Created on every open when absent, like the SSO tables.
+SCHEMA_VERSION = 36
 KEY_VERSION = 1
 
 #: Every connector type the hub can route findings to, and the ONE place the list lives.
@@ -1169,6 +1172,63 @@ CREATE TABLE IF NOT EXISTS ticket_status(
 CREATE INDEX IF NOT EXISTS ix_ticket_acct ON ticket_status(account);
 """
 _DDL += TICKET_STATUS_DDL
+
+#: v36 (AccuKnox parity P0.4, hub/cnapp_visibility.py): visibility groups inside a
+#: workspace. Groups control what a member SEES; their role still controls what they DO.
+#: Kept as its own script, like SSO_DDL, so ``cnapp_backend.migrate`` creates it on any
+#: open that finds it missing whatever the version stamp says.
+#:
+#:   visibility_groups              a named set of the workspace's accounts and scopes:
+#:                                  explicit members, account-id globs, providers. The
+#:                                  selectors are JSON; ``cnapp_visibility.validate_group``
+#:                                  is the only writer and refuses a tag selector (the hub
+#:                                  stores no tags) and a glob that matches every account.
+#:   visibility_restrictions        a member restricted to groups. No row is unrestricted,
+#:                                  today's behaviour. ``set_by`` is the actor; single
+#:                                  sign-on writes ``sso:<idp>`` and never changes a row an
+#:                                  administrator set by hand. Not keyed on membership: a
+#:                                  restriction survives the member being removed and
+#:                                  re-added, because the safe default of a re-add is the
+#:                                  narrower view.
+#:   visibility_restriction_groups  the groups of one restriction. Deleting a group deletes
+#:                                  these rows and leaves the restriction: the member sees
+#:                                  less, never more.
+#:   sso_mapping_visibility         the groups a single sign-on mapping assigns, in the
+#:                                  mapping's own workspace only.
+VISIBILITY_DDL = """
+CREATE TABLE IF NOT EXISTS visibility_groups(
+  group_id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(workspace_id),
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  members_json TEXT NOT NULL DEFAULT '[]',
+  account_globs_json TEXT NOT NULL DEFAULT '[]',
+  providers_json TEXT NOT NULL DEFAULT '[]',
+  created_by TEXT,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS ix_visgroup_ws_name ON visibility_groups(workspace_id, name);
+CREATE TABLE IF NOT EXISTS visibility_restrictions(
+  workspace_id TEXT NOT NULL REFERENCES workspaces(workspace_id),
+  principal TEXT NOT NULL,
+  set_by TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+  PRIMARY KEY(workspace_id, principal));
+CREATE TABLE IF NOT EXISTS visibility_restriction_groups(
+  workspace_id TEXT NOT NULL REFERENCES workspaces(workspace_id),
+  principal TEXT NOT NULL,
+  group_id TEXT NOT NULL REFERENCES visibility_groups(group_id),
+  PRIMARY KEY(workspace_id, principal, group_id),
+  FOREIGN KEY(workspace_id, principal)
+    REFERENCES visibility_restrictions(workspace_id, principal));
+CREATE INDEX IF NOT EXISTS ix_visrg_group ON visibility_restriction_groups(group_id);
+CREATE TABLE IF NOT EXISTS sso_mapping_visibility(
+  mapping_id INTEGER NOT NULL REFERENCES sso_group_mapping(mapping_id),
+  workspace_id TEXT NOT NULL REFERENCES workspaces(workspace_id),
+  group_id TEXT NOT NULL REFERENCES visibility_groups(group_id),
+  PRIMARY KEY(mapping_id, group_id));
+CREATE INDEX IF NOT EXISTS ix_ssomapvis_group ON sso_mapping_visibility(group_id);
+"""
+_DDL += VISIBILITY_DDL
 _DDL = _DDL.replace("__CONNECTOR_TYPE_CHECK__", connector_type_check())
 
 

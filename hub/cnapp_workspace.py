@@ -243,8 +243,20 @@ class WorkspaceStore:
             raise ValueError(f"workspace {workspace_id} is the target of {ns} single sign-on "
                              "mapping(s); delete them first")
         with self._be.transaction():
+            # v36: the workspace's visibility groups and restrictions go with it (their
+            # REFERENCES would otherwise make the delete an opaque IntegrityError).
+            self.visibility.purge_workspace(workspace_id)
             self._be.execute("DELETE FROM workspace_members WHERE workspace_id=?", (workspace_id,))
             self._be.execute("DELETE FROM workspaces WHERE workspace_id=?", (workspace_id,))
+
+    # ── visibility groups (v36, hub/cnapp_visibility.py) ──────────────────────
+    @property
+    def visibility(self):
+        """The visibility-group store on the same backend. A property rather than a
+        constructor argument so every holder of a WorkspaceStore (the platform service,
+        single sign-on) reaches the same tables without new wiring."""
+        from hub import cnapp_visibility
+        return cnapp_visibility.VisibilityStore(self._be)
 
     # ── members ───────────────────────────────────────────────────────────────
     def add_member(self, workspace_id: str, principal: str, *, role: str = AUDITOR,

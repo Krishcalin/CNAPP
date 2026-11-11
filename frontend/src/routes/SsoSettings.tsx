@@ -5,6 +5,7 @@ import {
   type Idp, type IdpTest, type Mapping, type SsoPolicy,
 } from '../api/sso'
 import { ASSIGNABLE_ROLES, redirectUriFor, validateIdpForm, type IdpForm } from '../lib/sso'
+import { splitList } from '../lib/visibility'
 import { Card, Chip, Empty, ErrorNote, Loader } from '../components/ui'
 
 /**
@@ -167,7 +168,7 @@ function IdpEditor({ existing, onDone }: { existing: Idp | null; onDone: () => v
 function Mappings({ idp }: { idp: Idp }) {
   const [rows, setRows] = useState<Mapping[] | null>(null)
   const [error, setError] = useState('')
-  const [draft, setDraft] = useState({ claim: '', value: '', workspace_id: 'ws-default', role: 'auditor' })
+  const [draft, setDraft] = useState({ claim: '', value: '', workspace_id: 'ws-default', role: 'auditor', groups: '' })
   const load = useCallback(() => {
     sso.listMappings(idp.idp_id).then(setRows).catch((e) => setError(message(e)))
   }, [idp.idp_id])
@@ -176,8 +177,10 @@ function Mappings({ idp }: { idp: Idp }) {
   async function add(e: FormEvent) {
     e.preventDefault(); setError('')
     try {
-      await sso.addMapping(idp.idp_id, { ...draft, claim: draft.claim || undefined })
-      setDraft((d) => ({ ...d, value: '' })); load()
+      const { groups, ...rest } = draft
+      await sso.addMapping(idp.idp_id, { ...rest, claim: draft.claim || undefined,
+                                         group_ids: splitList(groups) })
+      setDraft((d) => ({ ...d, value: '', groups: '' })); load()
     } catch (err) { setError(message(err)) }
   }
 
@@ -202,6 +205,9 @@ function Mappings({ idp }: { idp: Idp }) {
                 <td className="py-1.5 font-mono text-xs text-ink">{m.value}</td>
                 <td className="py-1.5 text-xs text-ink2">→ {m.workspace_id}</td>
                 <td className="py-1.5"><Chip>{m.role}</Chip></td>
+                <td className="py-1.5 text-xs text-ink3 font-mono">
+                  {m.group_ids?.length ? `sees ${m.group_ids.join(', ')}` : 'whole workspace'}
+                </td>
                 <td className="py-1.5 text-right">
                   <button className={BTN} onClick={() => remove(m)} aria-label="Delete mapping"><Trash2 size={13} /></button>
                 </td>
@@ -221,8 +227,15 @@ function Mappings({ idp }: { idp: Idp }) {
                 onChange={(e) => setDraft({ ...draft, role: e.target.value })}>
           {ASSIGNABLE_ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
         </select>
+        <input className={`${INPUT} w-56 font-mono`} aria-label="Visibility groups"
+               placeholder="visibility group ids (optional)" value={draft.groups}
+               onChange={(e) => setDraft({ ...draft, groups: e.target.value })} />
         <button className={BTN} disabled={!draft.value}><Plus size={13} /> Map</button>
       </form>
+      <div className="mt-1 text-xs text-ink3">
+        Visibility groups restrict what the people this mapping signs in may see, inside that
+        workspace only. Where several mappings match, the most restrictive wins.
+      </div>
       {error && <div className="mt-2"><ErrorNote msg={error} /></div>}
     </div>
   )

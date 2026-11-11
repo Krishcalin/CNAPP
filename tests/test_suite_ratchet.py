@@ -492,6 +492,8 @@ FLOORS = {
     "test_vectorstore.py": 31,
     "test_vectorstore_wiring.py": 23,
     "test_vex_standalone.py": 12,
+    "test_visibility_groups.py": 41,
+    "test_visibility_route_walk.py": 8,
     "test_vulndb_api.py": 8,
     "test_vulndb_bundle.py": 7,
     "test_vulndb_refresh.py": 24,

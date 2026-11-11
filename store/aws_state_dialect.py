@@ -739,6 +739,40 @@ POSTGRES_DDL: List[str] = [
        sso_required INTEGER NOT NULL DEFAULT 0,
        break_glass_json TEXT NOT NULL DEFAULT '[]',
        updated_by TEXT, updated_at BIGINT NOT NULL)""",
+    # ── v36: visibility groups inside a workspace (hub/cnapp_visibility.py, P0.4). Twin
+    # of aws_state.VISIBILITY_DDL — see there for what each table holds. After the SSO
+    # block, because sso_mapping_visibility references sso_group_mapping.
+    """CREATE TABLE IF NOT EXISTS visibility_groups(
+       group_id TEXT PRIMARY KEY,
+       workspace_id TEXT NOT NULL REFERENCES workspaces(workspace_id),
+       name TEXT NOT NULL,
+       description TEXT NOT NULL DEFAULT '',
+       members_json TEXT NOT NULL DEFAULT '[]',
+       account_globs_json TEXT NOT NULL DEFAULT '[]',
+       providers_json TEXT NOT NULL DEFAULT '[]',
+       created_by TEXT,
+       created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL)""",
+    "CREATE UNIQUE INDEX IF NOT EXISTS ix_visgroup_ws_name ON visibility_groups(workspace_id, name)",
+    """CREATE TABLE IF NOT EXISTS visibility_restrictions(
+       workspace_id TEXT NOT NULL REFERENCES workspaces(workspace_id),
+       principal TEXT NOT NULL,
+       set_by TEXT NOT NULL DEFAULT '',
+       created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL,
+       PRIMARY KEY(workspace_id, principal))""",
+    """CREATE TABLE IF NOT EXISTS visibility_restriction_groups(
+       workspace_id TEXT NOT NULL REFERENCES workspaces(workspace_id),
+       principal TEXT NOT NULL,
+       group_id TEXT NOT NULL REFERENCES visibility_groups(group_id),
+       PRIMARY KEY(workspace_id, principal, group_id),
+       FOREIGN KEY(workspace_id, principal)
+         REFERENCES visibility_restrictions(workspace_id, principal))""",
+    "CREATE INDEX IF NOT EXISTS ix_visrg_group ON visibility_restriction_groups(group_id)",
+    """CREATE TABLE IF NOT EXISTS sso_mapping_visibility(
+       mapping_id BIGINT NOT NULL REFERENCES sso_group_mapping(mapping_id),
+       workspace_id TEXT NOT NULL REFERENCES workspaces(workspace_id),
+       group_id TEXT NOT NULL REFERENCES visibility_groups(group_id),
+       PRIMARY KEY(mapping_id, group_id))""",
+    "CREATE INDEX IF NOT EXISTS ix_ssomapvis_group ON sso_mapping_visibility(group_id)",
 ]
 
 
@@ -1021,6 +1055,19 @@ def sqlite_needs_sso_tables(conn) -> bool:
         "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'sso_%'").fetchall()}
     return not {"sso_idp", "sso_group_mapping", "sso_identity", "sso_login_state",
                 "sso_policy"} <= have
+
+
+#: The v36 visibility tables (P0.4), in creation order.
+VISIBILITY_TABLES = ("visibility_groups", "visibility_restrictions",
+                     "visibility_restriction_groups", "sso_mapping_visibility")
+
+
+def sqlite_needs_visibility_tables(conn) -> bool:
+    """True when any v36 visibility table is absent (P0.4). Keyed on the stored schema
+    rather than the version stamp, for the same reason as the SSO tables."""
+    have = {r[0] for r in conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+    return not set(VISIBILITY_TABLES) <= have
 
 
 def sqlite_needs_aidr_ingest_entitlement(conn) -> bool:
