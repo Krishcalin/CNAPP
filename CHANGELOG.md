@@ -184,7 +184,7 @@ Eleven more destinations on the existing render → request → interpret seams
   `aws_layer_fetch.registry_request` (HTTPS, TLS verified, one-host allowlist, byte cap)
   behind the connector SSRF guard; a private-network IdP must be named in
   `CNAPP_SSO_PRIVATE_HOSTS`. No new egress file; NETWORK.md lists the destination.
-- **Schema v34**: `sso_idp`, `sso_group_mapping`, `sso_identity`, `sso_login_state`,
+- **Schema v35**: `sso_idp`, `sso_group_mapping`, `sso_identity`, `sso_login_state`,
   `sso_policy` (SQLite and Postgres twins; created on any open that finds them missing).
 - **Console**: "Sign in with …" buttons and SSO error sentences on the sign-in page, and
   a Single Sign-On screen (`/sso`) for providers, mappings and the break-glass policy.
@@ -292,7 +292,7 @@ Eleven more destinations on the existing render → request → interpret seams
   In sample mode the buttons are disabled and say why.
 - `tests/test_zero_telemetry.py` lists the OPC and WordprocessingML namespace URIs as
   identifiers, matched on the full URI.
-### Added — P0.5: finding workflow rules and custom statuses (schema v34)
+### Added — P0.5: finding workflow rules and custom statuses (schema v38)
 
 "If a finding matches X, then assign, label, set a custom status, snooze until, file a
 ticket or notify", plus a workspace-defined status vocabulary with an audit trail. Every
@@ -458,7 +458,7 @@ adding a second one.
 - **Single sign-on** mappings may assign groups of their own workspace (`group_ids`). The
   most restrictive matching mapping wins; a restriction an administrator set by hand is
   never changed by a sign-in; a group a mapping names cannot be deleted.
-- **Schema v36**: `visibility_groups`, `visibility_restrictions`,
+- **Schema v39**: `visibility_groups`, `visibility_restrictions`,
   `visibility_restriction_groups`, `sso_mapping_visibility` (SQLite and Postgres twins;
   created on any open that finds them missing).
 - **Console**: a Visibility Groups screen (`/visibility`) for groups and restrictions, the
@@ -473,6 +473,35 @@ adding a second one.
   subscription, not the tenant's findings; grant the tenant to see them. A visible
   account's own configuration that names another account (a cross-account trust) is shown
   as that account recorded it; the other account's scan data never is.
+
+### Added — P2.1: the agentless side-scan reads real filesystems
+
+`aws_sidescan_fs.DissectExtractor` no longer raises on every volume. It reads the root of
+an EBS snapshot in pure Python, from the block plane, with nothing mounted or executed.
+
+- **Readers:** ext2/3/4 (`aws_sidescan_ext4`), XFS v4/v5 (`aws_sidescan_xfs`), linear
+  LVM2 (`aws_sidescan_lvm`) and GPT/MBR, with shared bounded devices, checksums and the
+  `FsExtractor` contract in `aws_sidescan_vfs`. Every metadata checksum the format carries
+  is verified, a GPT's CRCs included.
+- **Refusals by name:** ext4 `encrypt`, `casefold`, `compression`, `bigalloc` and unknown
+  feature bits; XFS `needsrepair`, `metadir` and unknown bits; striped, thin, RAID,
+  snapshot and multi-disk logical volumes. LUKS stays unreadable.
+- **Root and mounts:** the root is the filesystem holding `/etc/os-release`, and the
+  root's `/etc/fstab` mounts are followed on the same volume. A mount the volume does not
+  hold is a PARTIAL note.
+- **Never a false clean:** unreadable entries, oversized files, walks cut short and
+  unmatched mounts are notes, and `sidescan_filesystem` now reports an extractor's notes.
+- **Golden images:** six real images under `tests/fixtures/sidescan_fs/` (about 420 KB
+  compressed, manifests included), built by `scripts/gen_sidescan_fs_fixtures.sh` with
+  e2fsprogs 1.47.2, xfsprogs 6.13.0 and lvm2 2.03.31. They are read byte-identically to
+  the source trees.
+- **Adversarial and fuzz tests:** `tests/test_sidescan_fs_hostile.py` covers crafted
+  hostile structures with their checksums recomputed, plus a byte-mutation fuzz with a
+  watchdog.
+- **Decision D25 (open):** Fox-IT's `dissect` readers are AGPL-3.0-or-later. Shipping them
+  is the owner's call; `tests/test_decisions.py` keeps them out until then.
+- **CIS Amazon Linux 2:** 199 recommendations were blocked on reading the filesystem. That
+  capability now exists, and P2.2 builds their checks; until then the rows stay BLOCKED.
 
 ## [Unreleased]
 

@@ -39,11 +39,8 @@ msal==1.39.0
 # on its behaviour.
 google-cloud-asset==4.5.0
 google-auth==2.62.1
-# OPTIONAL (agentless EBS side-scan userspace fs parse). aws_sidescan_fs.DissectExtractor is
-# WIRED to these pure-Python readers; when present (+ a readable ext/xfs root), the flagship
-# EC2 VM side-scan reads real files for package/vuln/secret/malware scanning. Absent => it
-# fails safe to a clean CWPP-04 INFO, never a false-clean. Pure-Python, wheelhouse-friendly.
-# Uncomment + pin into the offline wheelhouse once the golden-image round-trip passes on the
-# Linux CI job (no mkfs on the dev host):
-#   dissect.extfs==<pin>
-#   dissect.xfs==<pin>
+# The agentless EBS side-scan reads ext2/3/4, XFS v4/v5, linear LVM and GPT/MBR with its own
+# stdlib readers (engine/aws_sidescan_{ext4,xfs,lvm,vfs}.py); it needs NO package here.
+# Fox-IT's dissect.extfs / dissect.xfs / dissect.volume are AGPL-3.0-or-later: adding them is
+# an open owner decision (docs/DECISIONS.md, D25), and tests/test_decisions.py fails if one
+# is pinned or imported before it is taken.

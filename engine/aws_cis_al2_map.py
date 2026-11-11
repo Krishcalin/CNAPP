@@ -22,8 +22,9 @@ document, and writing it down is the point.
 WHY NO CHECKS WERE REGISTERED FOR THE OTHER 243. Registering them would put the largest
 block of registered-but-unreachable checks in this product's history into the catalogue —
 the exact failure ``docs/CHECK_FIRING.md`` measures and ``tests/test_unreached_modules.py``
-exists to keep at zero. When ``aws_sidescan_fs.DissectExtractor`` stops raising
-``SideScanUnavailable``, this file is the work list, already sorted by what each row needs.
+exists to keep at zero. ``aws_sidescan_fs.DissectExtractor`` now reads the filesystem
+(P2.1), so this file is the work list for the checks (P2.2), already sorted by what each
+row needs; a row leaves BLOCKED when a check reads it, not before.
 
 ON THE SOURCE DOCUMENT. CIS Benchmarks may not be redistributed. This file carries
 recommendation NUMBERS, which are references, and a classification of each one's audit
@@ -85,14 +86,16 @@ VERDICTS = (COVERED, BLOCKED)
 #: document and the tests read the same list.
 BLOCKERS: Dict[str, str] = {
     "FILESYSTEM": (
-        "reading a file inside the instance. The seam exists — "
-        "aws_sidescan.FilesystemExtractor, fed by the EBS-snapshot block plane in "
-        "aws_sidescan_ebs — but its production implementation, "
-        "aws_sidescan_fs.DissectExtractor, raises SideScanUnavailable on purpose. Its "
-        "own words: it NEVER returns a guessed inventory, which could false-clean a "
-        "vulnerable host. Unblocking it means pinning dissect.target into the offline "
-        "wheelhouse, committing golden ext4 and xfs images, and validating the parse on "
-        "a Linux CI runner. That is a real project, and it lights up 243 rows here"),
+        "reading a file inside the instance: its content, its mode and owner, or the "
+        "account files. The capability landed in P2.1: aws_sidescan_fs.DissectExtractor "
+        "reads ext2/3/4, XFS v4/v5 (Amazon Linux 2's root), linear LVM and GPT/MBR from "
+        "the EBS-snapshot block plane in pure Python, held byte-for-byte to golden images "
+        "the real mkfs tools wrote (tests/test_sidescan_fs_golden.py), and it states every "
+        "gap instead of false-cleaning. What these rows still wait on is P2.2: a check per "
+        "row that reads it through the extractor (read_file for content, node_info for "
+        "mode and ownership) and can FAIL on it. Two limits will travel with those checks: "
+        "a snapshot shows the configuration on disk, not the running state, and the "
+        "side-scan is opt-in, so a host nobody snapshotted is still unread"),
     "RUNTIME": (
         "reading the RUNNING kernel — a live sysctl value or the loaded module list. A "
         "disk image shows what is CONFIGURED in /etc/sysctl.d, not what is in effect, "

@@ -1,12 +1,13 @@
 """Extractor engine B1 — aws_sidescan_fs partition-table reader + root-fs selection, and
-the DissectExtractor never-false-clean contract. The partition plane is pure and fully
-validatable here (synthetic GPT/MBR images with real superblock magics); the userspace
-ext4/xfs PARSE is deferred to a Linux-CI golden-image gate, so DissectExtractor must raise
-SideScanUnavailable (→ CWPP-04 INFO), never return a guessed extractor. Offline, no boto."""
+the DissectExtractor never-false-clean contract, over SYNTHETIC images (real superblock
+magics, nothing behind them). The parse itself is held to real mkfs images in
+test_sidescan_fs_golden.py; here a magic with no filesystem behind it must be REFUSED
+(SideScanUnavailable → CWPP-04 INFO), never returned as an empty extractor. Offline."""
 import io
 import os
 import struct
 import sys
+import zlib
 
 import pytest
 
@@ -44,10 +45,24 @@ def _gpt(parts):
         buf[off:off + 16] = guid
         struct.pack_into("<Q", buf, off + 32, start)
         struct.pack_into("<Q", buf, off + 40, start + num - 1)
+    struct.pack_into("<I", buf, SECTOR + 12, 92)                       # header size
+    table = bytes(buf[entries_lba * SECTOR:entries_lba * SECTOR + len(parts) * esize])
+    struct.pack_into("<I", buf, SECTOR + 88, zlib.crc32(table))         # entry-array CRC
+    struct.pack_into("<I", buf, SECTOR + 16, zlib.crc32(bytes(buf[SECTOR:SECTOR + 92])))
     for _g, start, _n, writer in parts:
         if writer:
             writer(buf, start * SECTOR)
     return io.BytesIO(bytes(buf))
+
+
+def test_gpt_with_a_bad_checksum_is_not_trusted():
+    good = _gpt([(G_LINUX, 34, 200, _ext_magic)]).getvalue()
+    for off in (SECTOR + 30, 2 * SECTOR + 33):          # header field, entry field
+        bad = bytearray(good)
+        bad[off] ^= 0x40
+        problems = []
+        assert fsx.read_partitions(io.BytesIO(bytes(bad)), problems) == []
+        assert problems and "checksum mismatch" in problems[0]
 
 
 def _mbr(parts):
@@ -127,9 +142,9 @@ def test_holey_read_does_not_crash():
 
 
 # ── DissectExtractor: never a false-clean ─────────────────────────────────────
-def test_dissect_extractor_on_ext_defers_not_clean():
-    # a readable ext root is LOCATED, but the userspace parse is deferred -> raise (INFO),
-    # NEVER yield an (empty) extractor that would false-clean a vulnerable host.
+def test_dissect_extractor_on_ext_magic_alone_refuses_not_clean():
+    # an ext magic is LOCATED, but nothing valid lies behind it -> the reader refuses
+    # (INFO), NEVER yields an (empty) extractor that would false-clean a vulnerable host.
     ext = fsx.DissectExtractor(_gpt([(G_LINUX, 34, 200, _ext_magic)]))
     with pytest.raises(SideScanUnavailable):
         ext.__enter__()
@@ -159,3 +174,22 @@ def test_dissect_extractor_accepts_sparseimage_as_file():
     with pytest.raises(SideScanUnavailable):
         ext.__enter__()
     assert ext.probe.fstype == "ext"             # located via SparseImageIO
+
+
+def test_mbr_extended_partition_is_a_stated_gap_not_silence():
+    from engine.aws_sidescan_vfs import as_dev
+    img = _mbr([(0x83, 2048, 400, _ext_magic), (0x05, 4096, 400, None)])
+    cands, problems, _saw = fsx.locate_candidates(as_dev(img), img)
+    assert len(cands) == 1
+    assert any("extended partition" in p for p in problems)
+
+
+def test_gpt_with_too_many_entries_is_not_read():
+    img = _gpt([(G_LINUX, 34, 200, _ext_magic)])
+    buf = bytearray(img.getvalue())
+    struct.pack_into("<I", buf, SECTOR + 80, 5000)
+    struct.pack_into("<I", buf, SECTOR + 16, 0)
+    struct.pack_into("<I", buf, SECTOR + 16, zlib.crc32(bytes(buf[SECTOR:SECTOR + 92])))
+    problems = []
+    assert fsx.read_partitions(io.BytesIO(bytes(buf)), problems) == []
+    assert problems and "5000 partition entries" in problems[0]

@@ -344,3 +344,29 @@ def test_d16_one_hub_serves_every_partition_without_crossing_them(monkeypatch):
                 creds[env].get_token(f"https://{hosts.inventory[0]}/.default")
         assert {h for _how, h in seen} == {hosts.token[0]}, env
 
+
+
+# ── D25: the AGPL dissect readers are not shipped while the decision is open ────
+def test_d25_no_agpl_dissect_in_the_shipped_tree():
+    """D25 is the owner's: shipping Fox-IT's AGPL-3.0 dissect readers would change the
+    hub's distribution terms. Until it is answered, nothing OverWatch ships imports them
+    or pins them, and the side-scan's filesystem readers stay stdlib-only."""
+    offenders = []
+    for f in _app_modules():
+        for node in ast.walk(ast.parse(_src(f), f)):
+            names = []
+            if isinstance(node, ast.Import):
+                names = [a.name for a in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                names = [node.module]
+            if any(n == "dissect" or n.startswith("dissect.") for n in names):
+                offenders.append(os.path.relpath(f, ROOT))
+    for req in glob.glob(str(ROOT / "requirements*.txt")):
+        for line in open(req, encoding="utf-8"):
+            if line.split("#", 1)[0].strip().lower().startswith("dissect"):
+                offenders.append(os.path.relpath(req, ROOT))
+    assert not offenders, f"dissect (AGPL-3.0) imported or pinned, D25 is open: {offenders}"
+    doc = _src(DECISIONS)
+    head = re.search(r"^## D25 .*$", doc, re.M).group(0)
+    assert "—" in head and "OPEN" in head
+    assert "AGPL-3.0-or-later" in doc.split("## D25")[1]
