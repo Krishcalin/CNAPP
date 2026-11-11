@@ -32,3 +32,11 @@ tests/golden/**         text eol=lf
 # from this checkout: a CRLF shell script would not run there.
 tests/fixtures/sidescan_fs/*.xz     binary
 scripts/gen_sidescan_fs_fixtures.sh text eol=lf
+
+# The overwatch-scan runner (deploy/scan-runner): its scripts, Dockerfile and lock are read
+# by Linux tools during the image build, where a CR breaks a shebang and a `read` field.
+deploy/scan-runner/*.sh         text eol=lf
+deploy/scan-runner/Dockerfile   text eol=lf
+deploy/scan-runner/engines.lock text eol=lf
+deploy/scan-runner/rules/**     text eol=lf
+tests/fixtures/scan_runner/**   text eol=lf

@@ -1,0 +1,28 @@
+# The overwatch-scan runner's engines, pinned. ONE file, read by fetch_artefacts.sh (which
+# downloads and verifies) and by the Dockerfile (which verifies AGAIN, inside the build,
+# before anything is unpacked or made executable). tests/test_scan_runner_image.py holds
+# the rules: an exact version, an https URL, a 64-hex sha256, and a licence row in
+# docs/SCAN_RUNNER_LICENSES.md for every engine.
+#
+# Where each sha256 came from: the downloaded bytes, cross-checked against the project's
+# own published checksums file where it publishes one (gitleaks, trivy, syft) and against
+# the asset digest GitHub records for the release upload (all five binaries). Opengrep
+# signs with sigstore instead of a checksums file; Checkov publishes neither. PyYAML's is
+# PyPI's recorded digest. The licence files are raw.githubusercontent.com at the release
+# tag, hashed on download.
+#
+# Policy: a release is pinned only once it is at least 14 days old (a compromised release
+# is usually caught inside that window), and only on linux/amd64 for now (Checkov ships
+# no linux/arm64 binary). To bump: change the version, URL and sha256 together, rerun
+# fetch_artefacts.sh, rebuild, and update the licence table if the licence moved.
+#
+# name             version  kind     sha256                                                            file                                                                               url
+opengrep           1.33.0   binary   2545812755572e1355ea60f96288f82a26eebed7fc8b512430d49d5667214c24  opengrep_manylinux_x86                                                             https://github.com/opengrep/opengrep/releases/download/v1.33.0/opengrep_manylinux_x86
+gitleaks           8.30.1   tar.gz   551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gitleaks_8.30.1_linux_x64.tar.gz                                                   https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+trivy              0.76.1   tar.gz   c7cbe3137fb8a48a17574bede3dd6beb16742d1e9772929940fc90082c39d9c0  trivy_0.76.1_Linux-64bit.tar.gz                                                    https://github.com/aquasecurity/trivy/releases/download/v0.76.1/trivy_0.76.1_Linux-64bit.tar.gz
+syft               1.55.0   tar.gz   bb65249542db5fedeeb4d3f9b018b75e7264dbfbbb10486f044581a92f90490d  syft_1.55.0_linux_amd64.tar.gz                                                     https://github.com/anchore/syft/releases/download/v1.55.0/syft_1.55.0_linux_amd64.tar.gz
+checkov            3.3.30   zip      c797cca544ce6cfc64b3edff2efa6e53982c0d540b6fdcf851f7fcc9bf040e7a  checkov_linux_X86_64.zip                                                           https://github.com/bridgecrewio/checkov/releases/download/3.3.30/checkov_linux_X86_64.zip
+pyyaml             6.0.3    wheel    ba1cc08a7ccde2d2ec775841541641e4548226580ab850948cbfda66a1befcdc  pyyaml-6.0.3-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl  https://files.pythonhosted.org/packages/8b/9d/b3589d3877982d4f2329302ef98a8026e7f4443c765c46cfecc8858c6b4b/pyyaml-6.0.3-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
+opengrep-license   1.33.0   license  20c17d8b8c48a600800dfd14f95d5cb9ff47066a9641ddeab48dc54aec96e331  opengrep-LICENSE                                                                   https://raw.githubusercontent.com/opengrep/opengrep/v1.33.0/LICENSE
+checkov-license    3.3.30   license  ea45084c567928ec4116df7172beba374bbf67bc96c06a38171fafcb49a37510  checkov-LICENSE                                                                    https://raw.githubusercontent.com/bridgecrewio/checkov/3.3.30/LICENSE
+pyyaml-license     6.0.3    license  8d3928f9dc4490fd635707cb88eb26bd764102a7282954307d3e5167a577e8a4  pyyaml-LICENSE                                                                     https://raw.githubusercontent.com/yaml/pyyaml/6.0.3/LICENSE

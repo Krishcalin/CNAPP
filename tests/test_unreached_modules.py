@@ -56,6 +56,11 @@ ENTRY_POINTS = {
                             "FILE PATH from .github/actions/overwatch-pipeline-audit on a "
                             "customer's runner; its SARIF reaches the hub through the SAST "
                             "ingest lane, so the hub never imports it",
+    "cnapp_scan_runner": "the overwatch-scan orchestrator (P1.1/P1.4) — its own CLI, "
+                         "run by FILE PATH as the overwatch-scan image's entrypoint "
+                         "(deploy/scan-runner/entrypoint.sh) in the customer's CI; it posts "
+                         "to the hub's ingest route, and Section H of test_zero_telemetry "
+                         "fails if anything the hub runs imports it",
 }
 
 #: The debt, and it is EMPTY. It held four modules — real, tested, documented code

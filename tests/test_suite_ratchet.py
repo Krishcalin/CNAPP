@@ -453,6 +453,8 @@ FLOORS = {
     "test_sast_ingest.py": 13,
     "test_sbom_diff.py": 8,
     "test_sbom_estate.py": 13,
+    "test_scan_runner.py": 51,
+    "test_scan_runner_image.py": 13,
     "test_scorecard.py": 35,
     "test_scorecards_api.py": 14,
     "test_sdk_pin.py": 7,
@@ -526,7 +528,7 @@ FLOORS = {
     "test_workflow_service.py": 27,
     "test_wql.py": 22,
     "test_wql_parity.py": 4,
-    "test_zero_telemetry.py": 36,
+    "test_zero_telemetry.py": 42,
     "test_ztmm.py": 28,
     "test_ztmm_wiring.py": 8,
 }  # @@FLOORS@@

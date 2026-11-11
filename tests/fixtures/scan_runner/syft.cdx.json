@@ -1,0 +1,187 @@
+{
+ "$schema": "http://cyclonedx.org/schema/bom-1.7.schema.json",
+ "bomFormat": "CycloneDX",
+ "specVersion": "1.7",
+ "serialNumber": "urn:uuid:f07b4d10-e444-451b-8706-a211767353d7",
+ "version": 1,
+ "metadata": {
+  "timestamp": "2026-11-11T02:34:14Z",
+  "tools": {
+   "components": [
+    {
+     "type": "application",
+     "author": "anchore",
+     "name": "syft",
+     "version": "1.55.0"
+    }
+   ]
+  },
+  "component": {
+   "bom-ref": "dfcd457ff0b35452",
+   "type": "file",
+   "name": "/src"
+  }
+ },
+ "components": [
+  {
+   "bom-ref": "pkg:github/actions/checkout@v4?package-id=fa2e67b8c20f75f3",
+   "type": "library",
+   "name": "actions/checkout",
+   "version": "v4",
+   "cpe": "cpe:2.3:a:actions\\/checkout:actions\\/checkout:v4:*:*:*:*:*:*:*",
+   "purl": "pkg:github/actions/checkout@v4",
+   "properties": [
+    {
+     "name": "syft:package:foundBy",
+     "value": "github-actions-usage-cataloger"
+    },
+    {
+     "name": "syft:package:type",
+     "value": "github-action"
+    },
+    {
+     "name": "syft:package:metadataType",
+     "value": "github-actions-use-statement"
+    },
+    {
+     "name": "syft:location:0:path",
+     "value": "/.github/workflows/ci.yml"
+    }
+   ]
+  },
+  {
+   "bom-ref": "pkg:pypi/pyyaml@5.3?package-id=ec522b87cfa59ec2",
+   "type": "library",
+   "name": "pyyaml",
+   "version": "5.3",
+   "cpe": "cpe:2.3:a:python-pyyaml:python-pyyaml:5.3:*:*:*:*:*:*:*",
+   "purl": "pkg:pypi/pyyaml@5.3",
+   "properties": [
+    {
+     "name": "syft:package:foundBy",
+     "value": "python-package-cataloger"
+    },
+    {
+     "name": "syft:package:language",
+     "value": "python"
+    },
+    {
+     "name": "syft:package:type",
+     "value": "python"
+    },
+    {
+     "name": "syft:package:metadataType",
+     "value": "python-pip-requirements-entry"
+    },
+    {
+     "name": "syft:cpe23",
+     "value": "cpe:2.3:a:python-pyyaml:python_pyyaml:5.3:*:*:*:*:*:*:*"
+    },
+    {
+     "name": "syft:cpe23",
+     "value": "cpe:2.3:a:python_pyyaml:python-pyyaml:5.3:*:*:*:*:*:*:*"
+    },
+    {
+     "name": "syft:cpe23",
+     "value": "cpe:2.3:a:python_pyyaml:python_pyyaml:5.3:*:*:*:*:*:*:*"
+    },
+    {
+     "name": "syft:cpe23",
+     "value": "cpe:2.3:a:python-pyyaml:pyyaml:5.3:*:*:*:*:*:*:*"
+    },
+    {
+     "name": "syft:cpe23",
+     "value": "cpe:2.3:a:python:python-pyyaml:5.3:*:*:*:*:*:*:*"
+    },
+    {
+     "name": "syft:cpe23",
+     "value": "cpe:2.3:a:python:python_pyyaml:5.3:*:*:*:*:*:*:*"
+    },
+    {
+     "name": "syft:cpe23",
+     "value": "cpe:2.3:a:python_pyyaml:pyyaml:5.3:*:*:*:*:*:*:*"
+    },
+    {
+     "name": "syft:cpe23",
+     "value": "cpe:2.3:a:pyyaml:python-pyyaml:5.3:*:*:*:*:*:*:*"
+    },
+    {
+     "name": "syft:cpe23",
+     "value": "cpe:2.3:a:pyyaml:python_pyyaml:5.3:*:*:*:*:*:*:*"
+    },
+    {
+     "name": "syft:cpe23",
+     "value": "cpe:2.3:a:python:pyyaml:5.3:*:*:*:*:*:*:*"
+    },
+    {
+     "name": "syft:cpe23",
+     "value": "cpe:2.3:a:pyyaml:pyyaml:5.3:*:*:*:*:*:*:*"
+    },
+    {
+     "name": "syft:location:0:path",
+     "value": "/app/requirements.txt"
+    }
+   ]
+  },
+  {
+   "bom-ref": "pkg:pypi/requests@2.19.0?package-id=e1ef4538a70102ea",
+   "type": "library",
+   "name": "requests",
+   "version": "2.19.0",
+   "cpe": "cpe:2.3:a:python:requests:2.19.0:*:*:*:*:*:*:*",
+   "purl": "pkg:pypi/requests@2.19.0",
+   "properties": [
+    {
+     "name": "syft:package:foundBy",
+     "value": "python-package-cataloger"
+    },
+    {
+     "name": "syft:package:language",
+     "value": "python"
+    },
+    {
+     "name": "syft:package:type",
+     "value": "python"
+    },
+    {
+     "name": "syft:package:metadataType",
+     "value": "python-pip-requirements-entry"
+    },
+    {
+     "name": "syft:location:0:path",
+     "value": "/app/requirements.txt"
+    }
+   ]
+  },
+  {
+   "bom-ref": "7561d461b00ff11d",
+   "type": "file",
+   "name": "/src/.github/workflows/ci.yml",
+   "hashes": [
+    {
+     "alg": "SHA-1",
+     "content": "55df7b4d8ab25401e1806984fda52694865c6b74"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "e075e3ea9f5d81b3092c8b424ca549d1582416fda9357e8fc90a4bb94e591344"
+    }
+   ]
+  },
+  {
+   "bom-ref": "7b16836d7f09d76e",
+   "type": "file",
+   "name": "/src/app/requirements.txt",
+   "hashes": [
+    {
+     "alg": "SHA-1",
+     "content": "6c48034d7cdb715ff4cf68891c943977cd13879c"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "1671f1676d27a96ce93a08d1117cb2d006e8cbd94b67e0e73354f2db2e88f008"
+    }
+   ]
+  }
+ ]
+}

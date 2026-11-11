@@ -1,0 +1,321 @@
+{
+ "$schema": "http://cyclonedx.org/schema/bom-1.7.schema.json",
+ "bomFormat": "CycloneDX",
+ "specVersion": "1.7",
+ "serialNumber": "urn:uuid:233f8311-f178-48c0-9bbd-5bb4388099e4",
+ "version": 1,
+ "metadata": {
+  "timestamp": "2026-11-11T02:37:03+00:00",
+  "tools": {
+   "components": [
+    {
+     "type": "application",
+     "manufacturer": {
+      "name": "Aqua Security Software Ltd."
+     },
+     "group": "aquasecurity",
+     "name": "trivy",
+     "version": "0.76.1"
+    }
+   ]
+  },
+  "component": {
+   "bom-ref": "pkg:oci/python@sha256:e064671ca452259bab50e8e2c7bd896e39e9a343bb06ca25234adf6fe18d0fc7?arch=amd64&repository_url=index.docker.io%2Flibrary%2Fpython",
+   "type": "container",
+   "name": "python:3.12-alpine",
+   "purl": "pkg:oci/python@sha256:e064671ca452259bab50e8e2c7bd896e39e9a343bb06ca25234adf6fe18d0fc7?arch=amd64&repository_url=index.docker.io%2Flibrary%2Fpython",
+   "properties": [
+    {
+     "name": "aquasecurity:trivy:DiffID",
+     "value": "sha256:33245a72efc0b5e9c6338ed25da088588bda96f70b9a58e02de970f1a72a55a4"
+    },
+    {
+     "name": "aquasecurity:trivy:DiffID",
+     "value": "sha256:75f1d9657d880da5f75298e8f40e9928bb6e260c50d26f97af196845307e3064"
+    },
+    {
+     "name": "aquasecurity:trivy:DiffID",
+     "value": "sha256:c55c05421254604f61c029616b7e7f3de8d875d262a12f30ead74640bc93398a"
+    },
+    {
+     "name": "aquasecurity:trivy:DiffID",
+     "value": "sha256:d6c38381cc85b3dfb2dc52f4ad75386f844a220358291e69c060b0c6bda7f493"
+    },
+    {
+     "name": "aquasecurity:trivy:ImageID",
+     "value": "sha256:4076016aea5420e5c87eb52280edfc527ace1ce31dc1c9288b1cc4ef9a0e8905"
+    },
+    {
+     "name": "aquasecurity:trivy:Reference",
+     "value": "python:3.12-alpine"
+    },
+    {
+     "name": "aquasecurity:trivy:RepoDigest",
+     "value": "python@sha256:e064671ca452259bab50e8e2c7bd896e39e9a343bb06ca25234adf6fe18d0fc7"
+    },
+    {
+     "name": "aquasecurity:trivy:RepoTag",
+     "value": "python:3.12-alpine"
+    },
+    {
+     "name": "aquasecurity:trivy:SchemaVersion",
+     "value": "2"
+    },
+    {
+     "name": "aquasecurity:trivy:Size",
+     "value": "51195904"
+    }
+   ]
+  }
+ },
+ "components": [
+  {
+   "bom-ref": "4801adf4-7833-449b-bd40-f36df51dd7ac",
+   "type": "operating-system",
+   "name": "alpine",
+   "version": "3.24.4",
+   "properties": [
+    {
+     "name": "aquasecurity:trivy:Class",
+     "value": "os-pkgs"
+    },
+    {
+     "name": "aquasecurity:trivy:Type",
+     "value": "alpine"
+    }
+   ]
+  },
+  {
+   "bom-ref": "pkg:apk/alpine/krb5-libs@1.22.2-r1?arch=x86_64&distro=3.24.4",
+   "type": "library",
+   "supplier": {
+    "name": "Natanael Copa <ncopa@alpinelinux.org>"
+   },
+   "name": "krb5-libs",
+   "version": "1.22.2-r1",
+   "hashes": [
+    {
+     "alg": "SHA-1",
+     "content": "ef02346e21b817ff379e4601e5b1fc9760e5e31a"
+    }
+   ],
+   "licenses": [
+    {
+     "license": {
+      "id": "MIT"
+     }
+    }
+   ],
+   "purl": "pkg:apk/alpine/krb5-libs@1.22.2-r1?arch=x86_64&distro=3.24.4",
+   "properties": [
+    {
+     "name": "aquasecurity:trivy:LayerDiffID",
+     "value": "sha256:c55c05421254604f61c029616b7e7f3de8d875d262a12f30ead74640bc93398a"
+    },
+    {
+     "name": "aquasecurity:trivy:LayerDigest",
+     "value": "sha256:113b91713f05dfc8999a7dd895088c7afb068e656eb1c802fab15c92d3e5c4e1"
+    },
+    {
+     "name": "aquasecurity:trivy:PkgID",
+     "value": "krb5-libs@1.22.2-r1"
+    },
+    {
+     "name": "aquasecurity:trivy:PkgType",
+     "value": "alpine"
+    },
+    {
+     "name": "aquasecurity:trivy:SrcName",
+     "value": "krb5"
+    },
+    {
+     "name": "aquasecurity:trivy:SrcVersion",
+     "value": "1.22.2-r1"
+    }
+   ]
+  },
+  {
+   "bom-ref": "pkg:pypi/pip@25.0.1",
+   "type": "library",
+   "name": "pip",
+   "version": "25.0.1",
+   "hashes": [
+    {
+     "alg": "SHA-1",
+     "content": "7e11d8be93f8cb02d43d078fc3a87cceb5b6cac9"
+    }
+   ],
+   "licenses": [
+    {
+     "license": {
+      "id": "MIT"
+     }
+    }
+   ],
+   "purl": "pkg:pypi/pip@25.0.1",
+   "properties": [
+    {
+     "name": "aquasecurity:trivy:FilePath",
+     "value": "usr/local/lib/python3.12/site-packages/pip-25.0.1.dist-info/METADATA"
+    },
+    {
+     "name": "aquasecurity:trivy:LayerDiffID",
+     "value": "sha256:c55c05421254604f61c029616b7e7f3de8d875d262a12f30ead74640bc93398a"
+    },
+    {
+     "name": "aquasecurity:trivy:LayerDigest",
+     "value": "sha256:113b91713f05dfc8999a7dd895088c7afb068e656eb1c802fab15c92d3e5c4e1"
+    },
+    {
+     "name": "aquasecurity:trivy:PkgType",
+     "value": "python-pkg"
+    }
+   ]
+  }
+ ],
+ "vulnerabilities": [
+  {
+   "id": "CVE-2025-8869",
+   "source": {
+    "name": "ghsa",
+    "url": "https://github.com/advisories?query=type%3Areviewed+ecosystem%3Apip"
+   },
+   "ratings": [
+    {
+     "source": {
+      "name": "amazon"
+     },
+     "severity": "medium"
+    },
+    {
+     "source": {
+      "name": "azure"
+     },
+     "severity": "medium"
+    },
+    {
+     "source": {
+      "name": "ghsa"
+     },
+     "score": 5.9,
+     "severity": "medium",
+     "method": "CVSSv4",
+     "vector": "CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:A/VC:N/VI:H/VA:N/SC:N/SI:N/SA:N"
+    },
+    {
+     "source": {
+      "name": "redhat"
+     },
+     "score": 5.3,
+     "severity": "medium",
+     "method": "CVSSv31",
+     "vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:N/I:H/A:N"
+    },
+    {
+     "source": {
+      "name": "ubuntu"
+     },
+     "severity": "medium"
+    }
+   ],
+   "description": "When extracting a tar archive pip may not check symbolic links point into the extraction directory if the tarfile module doesn't implement PEP 706.\nNote that upgrading pip to a \"fixed\" version for this vulnerability doesn't fix all known vulnerabilities that are remediated by using a Python version that implements PEP 706.\n\nNote that this is a vulnerability in pip's fallback implementation of tar extraction for Python versions that don't implement PEP 706\nand therefore are not secure to all vulnerabilities in the Python 'tarfile' module. If you're using a Python version that implements PEP 706\nthen pip doesn't use the \"vulnerable\" fallback code.\n\nMitigations include upgrading to a version of pip that includes the fix, upgrading to a Python version that implements PEP 706 (Python >=3.9.17, >=3.10.12, >=3.11.4, or >=3.12),\napplying the linked patch, or inspecting source distributions (sdists) before installation as is already a best-practice.",
+   "recommendation": "Upgrade pip to version 25.3",
+   "advisories": [
+    {
+     "url": "https://avd.aquasec.com/nvd/cve-2025-8869"
+    },
+    {
+     "url": "https://access.redhat.com/security/cve/CVE-2025-8869"
+    },
+    {
+     "url": "https://advisory.echohq.com/cve/CVE-2025-8869"
+    },
+    {
+     "url": "https://github.com/pypa/pip"
+    },
+    {
+     "url": "https://github.com/pypa/pip/commit/f2b92314da012b9fffa36b3f3e67748a37ef464a"
+    },
+    {
+     "url": "https://github.com/pypa/pip/pull/13550"
+    },
+    {
+     "url": "https://lists.debian.org/debian-lts-announce/2025/10/msg00028.html"
+    },
+    {
+     "url": "https://mail.python.org/archives/list/security-announce@python.org/thread/IF5A3GCJY3VH7BVHJKOWOJFKTW7VFQEN"
+    },
+    {
+     "url": "https://mail.python.org/archives/list/security-announce@python.org/thread/IF5A3GCJY3VH7BVHJKOWOJFKTW7VFQEN/"
+    },
+    {
+     "url": "https://nvd.nist.gov/vuln/detail/CVE-2025-8869"
+    },
+    {
+     "url": "https://pip.pypa.io/en/stable/news/#v25-2"
+    },
+    {
+     "url": "https://www.cve.org/CVERecord?id=CVE-2025-8869"
+    }
+   ],
+   "published": "2025-09-24T15:15:41+00:00",
+   "updated": "2026-09-26T00:10:00+00:00",
+   "affects": [
+    {
+     "ref": "pkg:pypi/pip@25.0.1",
+     "versions": [
+      {
+       "version": "25.0.1",
+       "status": "affected"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "CVE-2026-107364",
+   "source": {
+    "name": "alpine",
+    "url": "https://secdb.alpinelinux.org/"
+   },
+   "ratings": [
+    {
+     "source": {
+      "name": "redhat"
+     },
+     "score": 7.5,
+     "severity": "high",
+     "method": "CVSSv31",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H"
+    }
+   ],
+   "description": "In all released versions of MIT krb5, an unauthenticated attacker can cause a KDC process to perform a large read overrun, likely causing the process to terminate.",
+   "recommendation": "Upgrade krb5-libs to version 1.22.3-r0",
+   "advisories": [
+    {
+     "url": "https://avd.aquasec.com/nvd/cve-2026-107364"
+    },
+    {
+     "url": "https://access.redhat.com/security/cve/CVE-2026-107364"
+    },
+    {
+     "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-107364"
+    },
+    {
+     "url": "https://www.cve.org/CVERecord?id=CVE-2026-107364"
+    }
+   ],
+   "affects": [
+    {
+     "ref": "pkg:apk/alpine/krb5-libs@1.22.2-r1?arch=x86_64&distro=3.24.4",
+     "versions": [
+      {
+       "version": "1.22.2-r1",
+       "status": "affected"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

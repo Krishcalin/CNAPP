@@ -2732,6 +2732,10 @@ class PlatformService:
         cross-account target ARN (→ 400)."""
         state = self._require_state()
         now = self.clock()
+        # P1.4: snippets, fix text and embedded file contents leave every SARIF document,
+        # and a secret scanner's results are rebuilt from an allowlist, BEFORE the content
+        # hash: the doc id must not be a hash over a credential either.
+        doc = aws_ingest.redact_sarif_for_ingest(doc)
         parsed = aws_ingest.parse_document(doc)                 # ValueError → 400
         doc_id = aws_ingest.doc_content_id(doc)
 
@@ -2770,10 +2774,13 @@ class PlatformService:
                             "purl_identity": "*", "status": "not_affected",
                             "justification": f.vex_state, "vex_format": "cyclonedx",
                             "doc_id": doc_id, "last_seen_epoch": now})
+            # A run that says it did not finish is recorded as such in the upload ledger:
+            # zero results from an engine that failed is a gap, never a clean scan.
+            gap_text = aws_ingest.coverage_gap_summary(parsed.coverage_gaps)
             state.upsert_ingest_doc(
                 account_id, doc_id, parsed.source_format, tool, target_resource,
                 node_id, len(owned),
-                "unmapped" if mapping_status == "unmapped" else "ingested", None, now)
+                "unmapped" if mapping_status == "unmapped" else "ingested", gap_text, now)
             for m, suppressed in owned:
                 # a durable VEX that arrived BEFORE this scan suppresses the new row too
                 suppressed = suppressed or self._vex_suppresses(account_id, node_id, m.cve)
@@ -2814,6 +2821,8 @@ class PlatformService:
                 "mapping_status": mapping_status, "lane": parsed.lane,
                 "finding_count": len(owned), "sast_count": sast_count,
                 "notes": parsed.notes,
+                "complete": not parsed.coverage_gaps,
+                "coverage_gaps": parsed.coverage_gaps,
                 "newly_reachable_kev": [x for x in became if x.get("kev")],
                 "top": state.list_ingested_vulns(account_id, limit=10)}
 
