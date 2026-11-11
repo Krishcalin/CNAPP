@@ -3,9 +3,10 @@
 aws_sidescan_ebs.py — EBS-snapshot block plane for agentless side-scanning
 (CNAPP Phase 6). The PURE orchestration core (block planning, checksum
 verification, sparse reassembly, provenance-guarded cleanup) ships and is
-unit-tested with an injected fake `ebs`/`ec2` client; the LIVE I/O runner and the
-real filesystem extractors (mount / loop / userspace-fs parsing of ext4/xfs/ntfs)
-are DEFERRED to Phase 7 and guarded by ``HAS_BOTO3``.
+unit-tested with an injected fake `ebs`/`ec2` client. The userspace filesystem
+extractor that reads the reassembled image (ext4, XFS, LVM, GPT/MBR; no mount, no loop
+device) is ``aws_sidescan_fs.DissectExtractor``, golden-image tested; the live I/O
+runner is guarded by ``HAS_BOTO3``.
 
 Read strategy: EBS Direct APIs (ListSnapshotBlocks / ListChangedBlocks /
 GetSnapshotBlock) — reads only WRITTEN blocks (cheap, sparse, incremental),
@@ -44,8 +45,9 @@ class ChecksumMismatch(Exception):
 
 
 class SideScanUnavailable(RuntimeError):
-    """The live side-scan I/O runner / filesystem extractor is unavailable
-    (boto3 missing or the extractor is deferred). The caller degrades to INFO."""
+    """The live side-scan I/O runner or the filesystem extractor could not read the
+    volume (boto3 missing, an encrypted or unsupported volume, a refused feature, a
+    structure that failed its checksum). The caller degrades to INFO, never to clean."""
 
 
 # ── plan data shapes ──────────────────────────────────────────────────────────
@@ -530,8 +532,8 @@ class _LiveMountedSnapshots:
     """Context manager over run_snapshot_sidescan's prepare/cleanup halves so
     ``aws_live_scanner._check_side_scan`` and the ``_sidescan_extractor_opener``
     seam stay byte-for-byte unchanged. Yields a FilesystemExtractor; __exit__
-    guarantees is_owned-guarded cleanup. If no extractor factory is available
-    (dissect absent), raises SideScanUnavailable -> CWPP-04 INFO."""
+    guarantees is_owned-guarded cleanup. The interactive prepare half is still
+    integration-only, so entering raises SideScanUnavailable -> CWPP-04 INFO."""
 
     def __init__(self, ec2, ebs, volume_ids, *, scan_id: str = "",
                  extractor_factory: Optional[Callable] = None, region: str = ""):
@@ -544,12 +546,11 @@ class _LiveMountedSnapshots:
     def __enter__(self):
         if self._factory is None:
             try:
-                from engine import aws_sidescan_fs   # optional dissect adapter (deferred)
+                from engine import aws_sidescan_fs   # the stdlib ext4/xfs/LVM reader
                 self._factory = aws_sidescan_fs.DissectExtractor
             except Exception:
                 raise SideScanUnavailable(
-                    "no filesystem extractor available (install dissect.target for "
-                    "userspace ext4/xfs parsing); live side-scan skipped")
+                    "no filesystem extractor available; live side-scan skipped")
         # Live snapshot prepare is exercised via run_snapshot_sidescan; this CM is
         # the thin seam kept for the scanner. Real preparation is integration-only.
         raise SideScanUnavailable(

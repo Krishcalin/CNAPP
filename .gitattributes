@@ -26,3 +26,9 @@ deploy/**/*.tf          text eol=lf
 # The golden AWS parity outputs (tests/test_aws_golden_parity.py) are compared with
 # universal newlines and stored LF; pin them so a Windows checkout does not rewrite them.
 tests/golden/**         text eol=lf
+
+# The side-scan filesystem golden images (binary, compared byte-for-byte by
+# tests/test_sidescan_fs_golden.py) and their generator, which runs in a Linux container
+# from this checkout: a CRLF shell script would not run there.
+tests/fixtures/sidescan_fs/*.xz     binary
+scripts/gen_sidescan_fs_fixtures.sh text eol=lf

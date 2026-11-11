@@ -14,9 +14,9 @@ Design invariants
 -----------------
 * **Pure** — stdlib only (no boto3, no DB driver, no kernel/mount). Every function
   is unit-testable with a hand-built ``DictExtractor`` + hand-built OSV/EPSS/KEV
-  records. Raw ext4/xfs/ntfs block parsing is NOT faked — it lives behind the
-  injected :class:`FilesystemExtractor` seam (production impls are deferred to the
-  EBS I/O module).
+  records. Raw block parsing is NOT faked — it lives behind the injected
+  :class:`FilesystemExtractor` seam; the production impl is
+  ``aws_sidescan_fs.DissectExtractor`` (ext4/XFS/LVM over the EBS block plane).
 * **Fail-open** — a missing os-release / unreadable package DB / absent feed
   degrades to an empty result with a ``notes`` entry: NEVER a crash, NEVER a
   phantom finding, NEVER a false-clean PASS on a host we could not read.
@@ -56,9 +56,11 @@ class FileStat:
 
 
 class FilesystemExtractor(Protocol):
-    """Read-only view of an extracted workload filesystem. Production impls
-    (loop-mount / userspace-fs / attach-mount over an EBS snapshot) live in the
-    deferred EBS I/O module; :class:`DictExtractor` is the pure test impl."""
+    """Read-only view of an extracted workload filesystem. The production impl is the
+    userspace reader over an EBS snapshot (``aws_sidescan_vfs.FsExtractor``, opened by
+    ``aws_sidescan_fs.DissectExtractor``); :class:`DictExtractor` is the pure test impl.
+    An extractor MAY expose ``notes`` (a list of str): what it could not read. The
+    side-scan reports them, so a partial read never looks like a clean one."""
     def read_file(self, path: str) -> Optional[bytes]: ...
     def exists(self, path: str) -> bool: ...
     def walk(self, root: str, max_files: int) -> Iterator[str]: ...
@@ -2123,5 +2125,14 @@ def sidescan_filesystem(ext: FilesystemExtractor, feed: Optional[OSVFeed],
     if do_malware:
         from engine import aws_sidescan_malware         # near use; avoids an import cycle
         malware = aws_sidescan_malware.scan_malware(ext, notes=notes)
+    # An extractor that reads a real disk (aws_sidescan_vfs.FsExtractor) records what it
+    # could NOT see: unreadable entries, files over its read cap, walks cut short, fstab
+    # mounts the volume does not hold. Those are part of the result — a partial inventory
+    # must say it is partial, or it reads as a smaller clean one.
+    ext_notes = getattr(ext, "notes", None)
+    if isinstance(ext_notes, (list, tuple)):
+        for n in ext_notes:
+            if isinstance(n, str) and n not in notes:
+                notes.append(n)
     return SideScanResult(os=osr, packages=packages, vulns=vulns, secrets=secrets,
                           malware=malware, notes=notes)

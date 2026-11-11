@@ -97,16 +97,16 @@ VERDICTS = (COVERED, ELSEWHERE, NO_CHECK, BLOCKED, DECLINED, PROCESS, VACUOUS,
 
 #: What each BLOCKED row is waiting on. One blocker, because every blocked row here
 #: is the same problem: the benchmark's FSx and DRS sections audit the inside of an
-#: instance, and `aws_sidescan_fs.DissectExtractor` raises `SideScanUnavailable` on
-#: purpose rather than return a guessed inventory. This is the same ceiling that caps
-#: CIS Amazon Linux 2 at 35 of 287 -- see engine/aws_cis_al2_map.py.
+#: instance. Since P2.1 `aws_sidescan_fs.DissectExtractor` can read an instance's root
+#: filesystem from an EBS snapshot, but no check reads these rows yet. This is the same
+#: ceiling that caps CIS Amazon Linux 2 at 35 of 287 -- see engine/aws_cis_al2_map.py.
 BLOCKERS: Dict[str, str] = {
     "FILESYSTEM": (
         "reading state inside the instance -- an installed package, the running "
-        "kernel, a mount table. The seam exists (aws_sidescan.FilesystemExtractor "
-        "over the EBS block plane) and its production implementation refuses to "
-        "guess. Pinning dissect.target, committing golden ext4/xfs images and "
-        "validating on a Linux CI runner lifts every row below."),
+        "kernel, a mount table. The filesystem reader exists since P2.1 "
+        "(aws_sidescan_fs.DissectExtractor over the EBS block plane: ext4, XFS, LVM, "
+        "golden-image tested); a check that reads each row through it lifts the row. "
+        "The running kernel stays out of reach of a snapshot."),
 }
 
 SECTIONS: Tuple[Tuple[str, str, int], ...] = (
