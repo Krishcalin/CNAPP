@@ -411,7 +411,11 @@ _ALLOWED_HOSTS = {
     # the operator's own api_url. Reached only when a github connector is enabled.
     "api.github.com",
     # defensive literal (BLOCKED by the SSRF guard), placeholders, and self-references
-    "169.254.169.254",          # IMDS — blocked in _is_blocked_host, never a destination
+    # IMDS — blocked in _is_blocked_host and never a connector destination. Its one use as a
+    # destination is providers/azure_client.MarketplaceMeteringClient: an Azure Kubernetes
+    # app's token for its OWN managed identity (named by client id) — the only authentication
+    # Microsoft documents for Marketplace metering. Opt-in, off by default (P0.8, NETWORK.md).
+    "169.254.169.254",
     "overwatch.local",          # sample/placeholder host
     "json.schemastore.org",     # SARIF $schema IDENTIFIER written into output, never fetched
     "github.com",               # this tool's own repo URL in SARIF helpUri/informationUri
@@ -423,6 +427,13 @@ _ALLOWED_HOSTS = {
     "osv-vulnerabilities.storage.googleapis.com",       # OSV bulk per-ecosystem archives
     "services.nvd.nist.gov",                            # NVD CVE API 2.0 (CVSS/CWE/description enrichment)
     "cwe.mitre.org",                                    # MITRE CWE weakness catalogue (id -> name)
+    # OPT-IN marketplace usage metering (P0.8; hub/cnapp_marketplace_metering). Each is the
+    # hub's OWN billing call to the ONE marketplace it was bought through, off unless that
+    # marketplace's billing identity is configured (three gates, cnapp_worker). Carries a
+    # count of accounts/scopes under management and nothing about the estate. NETWORK.md.
+    "marketplaceapi.microsoft.com",     # Azure Marketplace Metering Service (azure_client)
+    "servicecontrol.googleapis.com",    # Google Service Control services.check/report (gcp_client)
+    "oauth2.googleapis.com",            # the reporting key's token endpoint, pinned (gcp_client)
 }
 
 
@@ -482,6 +493,8 @@ _SCOPE_IDENTIFIERS = (
     "https://monitor.azure.com//.default",
     "https://monitor.azure.us//.default",
     "https://monitor.azure.cn//.default",
+    # providers/gcp_client.SERVICECONTROL_SCOPE: Marketplace usage reporting, opt-in (P0.8)
+    "https://www.googleapis.com/auth/servicecontrol",
 )
 
 

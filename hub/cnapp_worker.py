@@ -728,6 +728,16 @@ def run_scope_job(svc, job: dict) -> dict:
             raise
         except Exception:                             # noqa: BLE001
             pass
+    # Best-effort, like run_scan_job's metering block: the scope was under management
+    # this month (the billable scope.active gauge). A metering failure never fails a scan.
+    if getattr(svc, "metering", None) is not None and \
+            callable(getattr(svc, "meter_scope_completed", None)):
+        try:
+            svc.meter_scope_completed(scope_uid, job_id)
+        except (KeyboardInterrupt, SystemExit):
+            raise
+        except Exception:                             # noqa: BLE001
+            pass
     return store.finish_scan(job_id, "done", now=svc.clock(),
                              findings_count=payload.get("summary", {}).get("FAIL", 0))
 
@@ -876,10 +886,22 @@ def deliver_scheduled_reports(svc, *, log=None) -> Optional[dict]:
     return out
 
 
+def _marketplace_settings(svc, mm):
+    """The ONE marketplace this deployment bills, as ``cnapp_server`` decided it from the
+    environment. A service built before P0.8 carries only ``marketplace_product_code``,
+    which still means AWS."""
+    st = getattr(svc, "marketplace_settings", None)
+    if isinstance(st, mm.Settings):
+        return st
+    code = getattr(svc, "marketplace_product_code", "") or ""
+    return mm.Settings("aws", {"product_code": code}) if code else mm.Settings()
+
+
 def meter_marketplace_usage(svc, *, now_epoch: Optional[int] = None,
                             log=None) -> Optional[dict]:
-    """Emit one hourly AWS Marketplace ``MeterUsage`` record, if this deployment is a
-    metered listing. Returns ``None`` when it is not — which is the default.
+    """Emit this hour's usage to the ONE marketplace this deployment is a metered listing
+    on (AWS ``MeterUsage``, an Azure Marketplace usage event, or a Google Cloud Service
+    Control report). Returns ``None`` when it is not a metered listing — the default.
 
     WHY THE WORKER OWNS THIS. ``cnapp_marketplace_metering`` says in its own
     docstring that "the caller schedules it hourly", and nothing scheduled it: the
@@ -888,35 +910,45 @@ def meter_marketplace_usage(svc, *, now_epoch: Optional[int] = None,
     worker is the only hourly process in the product, so it is the caller the module
     was written for.
 
-    THREE GATES, ALL OFF BY DEFAULT. A product code, an injected client factory, and
-    a metering store. Missing any one and this returns None without importing boto3
-    or resolving a hostname — an air-gapped or contract-SKU install therefore cannot
-    emit by accident, which is what NETWORK.md promises when it lists this seam as
-    unused.
+    THREE GATES, ALL OFF BY DEFAULT, for every marketplace. The marketplace's billing
+    identity (an AWS product code; an Azure extension resource id, plan id and
+    managed-identity client id; a Google service name and reporting secret), an injected
+    client factory, and a metering store. Missing any one and this returns None without
+    importing a cloud SDK or resolving a hostname — an air-gapped or contract-SKU install
+    therefore cannot emit by accident, which is what NETWORK.md promises when it lists
+    these seams as unused. A billing identity that is ambiguous (two marketplaces) or
+    incomplete is reported as an error and never builds a client.
+
+    ONE EMISSION PER HOUR, ACROSS RESTARTS: ``emit_hourly`` checks and records the hour
+    in the metering ledger, so a restarted worker does not bill the hour again.
 
     FAIL-OPEN, like the per-scan metering block in ``run_scan_job``. A billing call
     must never break scanning: an operator whose scans stop because a metering
     endpoint was unreachable has lost the product to protect the invoice. The
     exception is reported through ``log`` so a silent failure is still a visible one.
     """
-    code = getattr(svc, "marketplace_product_code", "") or ""
+    from hub import cnapp_marketplace_metering as mm
+
+    st = _marketplace_settings(svc, mm)
+    if st.problem:
+        if log:
+            log(st.problem)
+        return {"error": st.problem, "config": True}
     factory = getattr(svc, "marketplace_client", None)
     metering = getattr(svc, "metering", None)
-    if not code or factory is None or metering is None:
+    if not st.enabled or factory is None or metering is None:
         return None
-
-    from hub import cnapp_marketplace_metering as mm
 
     now = int(now_epoch if now_epoch is not None else svc.clock())
     try:
-        return mm.meter_hourly(metering, product_code=code, now_epoch=now,
-                               mp_client=factory())
+        return mm.emit_hourly(metering, st, now_epoch=now, client_factory=factory)
     except (KeyboardInterrupt, SystemExit):
         raise
     except Exception as e:                                # noqa: BLE001
         if log:
-            log("marketplace metering FAILED: %s: %s" % (type(e).__name__, e))
-        return {"error": "%s: %s" % (type(e).__name__, e)}
+            log("marketplace metering FAILED (%s): %s: %s"
+                % (st.marketplace, type(e).__name__, e))
+        return {"error": "%s: %s" % (type(e).__name__, e), "marketplace": st.marketplace}
 
 
 def _hour_of(epoch: int) -> int:
@@ -1007,20 +1039,28 @@ def run_forever(svc, *, spec: ScanSpec = None, interval: int = 300,
             totals["errors"] += 1
             log("tick %d FAILED: %s: %s" % (n, type(e).__name__, e))
         # Marketplace metering is HOURLY while the tick interval is typically five
-        # minutes, so it is rate-limited here rather than called every tick. AWS
-        # hour-buckets MeterUsage and rejects a duplicate in the same hour, so this
-        # is belt-and-braces: the local hour check saves twelve pointless API calls
-        # an hour, and AWS's own de-duplication remains the correctness guarantee
-        # across a worker restart, which resets this counter.
+        # minutes, so it is rate-limited here rather than called every tick. This local
+        # hour check only saves pointless calls: the correctness guarantee across a
+        # worker restart, which resets it, is the ledger row emit_hourly checks, and
+        # behind that each marketplace's own de-duplication of the hour.
+        #
+        # A delivered hour, an hour the ledger already holds, and a configuration
+        # problem all close the hour here. A FAILED emission does not: it is retried
+        # on the next tick, still inside the hour the marketplace will accept.
         now = int(svc.clock())
         if _hour_of(now) != metered_hour:
             emitted = meter_marketplace_usage(svc, now_epoch=now, log=log)
-            if emitted is not None:
+            if emitted is not None and (not emitted.get("error") or emitted.get("config")):
                 metered_hour = _hour_of(now)
-                if not emitted.get("error"):
+            if emitted is not None and not emitted.get("error"):
+                if emitted.get("skipped"):
+                    log("marketplace %s: %s" % (emitted.get("marketplace"),
+                                                emitted.get("skipped")))
+                else:
                     totals["metered"] += 1
-                    log("metered %s: quantity %s%s"
-                        % (emitted.get("dimension"), emitted.get("quantity"),
+                    log("metered %s to %s: quantity %s%s"
+                        % (emitted.get("dimension"), emitted.get("marketplace", "aws"),
+                           emitted.get("quantity"),
                            " (duplicate hour, no-op)" if emitted.get("duplicate")
                            else ""))
         # Ticket status read-back, also hourly: trackers rate-limit, and a ticket's state
@@ -1095,10 +1135,12 @@ def main(argv=None) -> int:
 
     # A cron/CronJob deployment gets one tick per invocation, so the hour-rate-limit
     # in run_forever has nothing to do here: the cron schedule IS the cadence, and
-    # AWS's own hour-bucketing makes a cron that fires more often than hourly a
-    # no-op rather than an over-bill. Returns None and costs nothing unless this is
-    # a metered listing.
+    # the ledger hour (backed by each marketplace's own hour de-duplication) makes a
+    # cron that fires more often than hourly a no-op rather than an over-bill.
+    # Returns None and costs nothing unless this is a metered listing.
     metered = meter_marketplace_usage(svc, log=print)
+    if metered and metered.get("skipped"):
+        metered = None
 
     # Per-status counts, because "ran 12" hides twelve failures.
     by_status = {}

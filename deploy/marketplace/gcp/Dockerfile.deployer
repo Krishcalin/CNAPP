@@ -1,0 +1,12 @@
+# Google Cloud Marketplace — the Helm deployer image for OverWatch.
+#
+# Build from a STAGING directory that holds this file, schema.yaml and the chart as ./chart
+# (deploy/helm/overwatch-hub, with the listing's values set — see README.md):
+#
+#   docker build -f Dockerfile.deployer \
+#     --build-arg REGISTRY=gcr.io/<project>/overwatch --build-arg TAG=4.1.0 \
+#     -t gcr.io/<project>/overwatch/deployer:4.1.0 "$STAGE"
+#
+# The onbuild base (marketplace-k8s-app-tools docs/building-deployer-helm.md) copies ./chart
+# and ./schema.yaml into the image and substitutes $REGISTRY and $TAG into the schema.
+FROM gcr.io/cloud-marketplace-tools/k8s/deployer_helm/onbuild

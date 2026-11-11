@@ -58,6 +58,11 @@ Environment:
                          (P0.9, D16): {"aws-us-gov": {"hub_role_arn", "cfn_template_url",
                          "profile"}}. A partition with no entry is refused at onboarding,
                          never assumed with another partition's credentials.
+  CNAPP_MARKETPLACE*     marketplace billing, OFF unless exactly one marketplace's identity is
+                         set (hub/cnapp_marketplace_metering.ENV): AWS ``_PRODUCT_CODE``;
+                         Azure ``_AZURE_RESOURCE_ID`` + ``_AZURE_PLAN_ID`` + ``_AZURE_CLIENT_ID``;
+                         Google ``_GCP_SERVICE_NAME`` + ``_GCP_SECRET_DIR``. The chart
+                         deploy/helm/overwatch-hub sets them on the worker only.
   OVERWATCH_AIRGAP       "1" documents the sealed posture — no behavioural branch (all
                          optional seams already default off); the runbook enforces it.
 
@@ -163,26 +168,63 @@ def _load_registry_connectors():
         return []
 
 
-def _marketplace_client_factory():
-    """A lazy ``marketplacemetering`` client, or None when this is not a metered
-    listing.
+def _read_text(path: str) -> str:
+    with open(path, encoding="utf-8") as f:
+        return f.read()
 
-    Returns None — and therefore imports no boto3 — unless
-    ``CNAPP_MARKETPLACE_PRODUCT_CODE`` is set, so the decision to be a metered
-    listing is made once, in one place, and the "off" case cannot construct a
-    client by accident. MeterUsage must be called in the region the container runs
-    in; AWS_REGION is the same source every other seam here uses.
+
+def _marketplace_settings():
+    """Which ONE marketplace this hub bills, decided from the environment by
+    ``cnapp_marketplace_metering.settings_from_env``. Unset everywhere is the default and
+    bills nothing; two marketplaces, or an incomplete identity, also bills nothing and
+    carries a ``problem`` the worker logs."""
+    from hub import cnapp_marketplace_metering as mm
+    return mm.settings_from_env(os.environ, read_text=_read_text)
+
+
+def _marketplace_client_factory(settings=None):
+    """A lazy client for the ONE configured marketplace, or None when this is not a
+    metered listing.
+
+    Returns None — and therefore imports no boto3 and no Azure or Google SDK — unless
+    the marketplace's billing identity is complete and unambiguous, so the decision to
+    be a metered listing is made once, in one place, and the "off" case cannot
+    construct a client by accident.
+
+      * AWS: ``marketplacemetering``, in the region the container runs in (AWS_REGION,
+        the same source every other seam here uses).
+      * Azure: ``providers.azure_client.MarketplaceMeteringClient`` — a token for the
+        application's own managed identity, then the Marketplace Metering Service.
+      * Google Cloud: ``providers.gcp_client.MarketplaceReporter`` over the reporting
+        secret Google Cloud Marketplace mounts (read when the client is built, and
+        never kept on the service).
     """
-    if not os.environ.get("CNAPP_MARKETPLACE_PRODUCT_CODE"):
+    st = settings if settings is not None else _marketplace_settings()
+    if not st.enabled:
         return None
+    if st.marketplace == "aws":
+        region = (os.environ.get("AWS_REGION")
+                  or os.environ.get("AWS_DEFAULT_REGION") or "us-east-1")
 
-    region = (os.environ.get("AWS_REGION")
-              or os.environ.get("AWS_DEFAULT_REGION") or "us-east-1")
+        def factory():
+            import boto3                                    # noqa: WPS433
+            return boto3.client("marketplacemetering", region_name=region)
+        return factory
+    if st.marketplace == "azure":
+        client_id = st.billing["client_id"]
 
-    def factory():
-        import boto3                                    # noqa: WPS433
-        return boto3.client("marketplacemetering", region_name=region)
-    return factory
+        def factory():
+            from providers import azure_client
+            return azure_client.MarketplaceMeteringClient(client_id)
+        return factory
+    if st.marketplace == "gcp":
+        secret_dir = st.billing["secret_dir"]
+
+        def factory():
+            from providers import gcp_client
+            return gcp_client.MarketplaceReporter.from_secret_dir(secret_dir)
+        return factory
+    return None
 
 
 def _validation_seams(base_sessions=None, ambient_partition: str = "aws",
@@ -336,6 +378,7 @@ def build_service():
     # China). Fail-loud on a half-configured entry, so it is found at start-up.
     aws_partitions, partition_sessions, ambient = _aws_partitions_from_env()
     assume_role_fn, client_factory = _validation_seams(partition_sessions, ambient)
+    marketplace = _marketplace_settings()
     svc = cnapp_service.PlatformService(
         registry=reg,
         # Persisted, so a hub restart no longer blanks every screen that renders a
@@ -413,14 +456,17 @@ def build_service():
                                  os.environ.get("AWS_REGION") or None))),
         policies=_load_policies(),
         registry_connectors=_load_registry_connectors(),
-        # ── AWS Marketplace metering: OPT-IN, and off unless a product code is set ──
-        # Only a METERED listing sets CNAPP_MARKETPLACE_PRODUCT_CODE. Unset — the
-        # default, and what an air-gapped or contract/private-offer deployment
-        # leaves it as — keeps the emitter dormant and makes the client factory
-        # unreachable, so no boto3 marketplacemetering client is ever constructed.
-        marketplace_product_code=os.environ.get(
-            "CNAPP_MARKETPLACE_PRODUCT_CODE", ""),
-        marketplace_client=_marketplace_client_factory(),
+        # ── Marketplace metering (AWS, Azure or Google Cloud): OPT-IN, exactly one ──
+        # Only a METERED listing carries a marketplace billing identity (an AWS product
+        # code; the Azure extension's resource id, plan id and identity; the Google
+        # service name and reporting secret). None — the default, and what an
+        # air-gapped, contract, private-offer or OpenShift deployment leaves it as —
+        # keeps the emitter dormant and makes the client factory unreachable, so no
+        # marketplace client is ever constructed. Two at once also keeps it dormant.
+        marketplace_product_code=(marketplace.billing.get("product_code", "")
+                                  if marketplace.marketplace == "aws" else ""),
+        marketplace_settings=marketplace,
+        marketplace_client=_marketplace_client_factory(marketplace),
     )
     # The one Backend this service was built on. Exposed so an auth provider (or any
     # other add-on store) shares this connection/pool instead of opening a second one

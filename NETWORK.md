@@ -46,6 +46,8 @@ Every outbound connection made by OverWatch falls into exactly one of three clas
 | Seam | **Single sign-on** (OpenID Connect discovery document, JWKS, token endpoint) | `cnapp_sso.default_http` (`cnapp_sso.py`), which sends through `aws_layer_fetch.registry_request` — no new egress file | the customer's identity provider: the issuer a superadmin configured, and the JWKS / token hosts that issuer's own discovery document names | **inert** until a superadmin enables a provider | an internal IdP (Keycloak, ADFS, Okta behind a proxy), its host named in `CNAPP_SSO_PRIVATE_HOSTS` |
 | Seam | Grounded copilot LLM | `PlatformService(copilot_llm=…)` (`cnapp_service.py`) | operator's LLM endpoint | **`None` → offline extractive** | unused, or in-VPC model |
 | Seam | AWS Marketplace metering (optional) | `cnapp_marketplace_metering` → `marketplacemetering:MeterUsage` | AWS (metering) | **opt-in, off by default** | unused (use a contract/private-offer SKU) |
+| Seam | **Azure Marketplace** metering (optional; Kubernetes application on AKS) | `cnapp_marketplace_metering.meter_hourly_azure` → `providers/azure_client.MarketplaceMeteringClient` | `169.254.169.254` (the node's Instance Metadata Service: a token for the extension's OWN managed identity, named by client id) then `marketplaceapi.microsoft.com` (`POST /api/usageEvent`). Commercial cloud only, as Microsoft supports it | **opt-in, off by default** (only when the Azure cluster extension injects plan id + resource id + identity, and no other marketplace is configured) | unused (use a contract/private-offer SKU) |
+| Seam | **Google Cloud Marketplace** usage reporting (optional; Kubernetes app on GKE) | `cnapp_marketplace_metering.meter_hourly_gcp` → `providers/gcp_client.MarketplaceReporter` | `oauth2.googleapis.com` (the reporting key's token endpoint, pinned) then `servicecontrol.googleapis.com` (`services.check` / `services.report`) | **opt-in, off by default** (only when the Marketplace reporting Secret and service name are present, and no other marketplace is configured) | unused (use a contract/private-offer SKU) |
 | Data | OSV / EPSS / KEV vulnerability bundle | `--vuln-db <path>` / injected `vuln_bundle` (`aws_live_scanner.py`, `cnapp_service.py`) | **local file — NEVER internet-fetched** | `None` → enrichment empty (honest) | mounted read-only from disk; build + sign with `scripts/overwatch_vulndb.py`, verify in-boundary via `--vuln-db-pubkey` |
 | Build-host | vuln-feed fetch (OSV/EPSS/KEV) | `scripts/build_vulndb_bundle.sh` (**bash `curl`**) | osv-vulnerabilities GCS · FIRST.org EPSS · CISA KEV | **build host ONLY — never in the runtime** | run once on a connected host; carry the signed bundle across the air-gap |
 | Dev-host | Google API **discovery documents** (the schema oracle `tests/test_gcp_field_shapes.py` resolves the GCP checks' field reads against) | `tests/_gcp_discovery_refresh.py` (stdlib `urllib`, test tooling under `tests/`, outside the shipped tree) | `www.googleapis.com` (the directory) + `<api>.googleapis.com/$discovery/rest` | **developer host ONLY — never in the runtime, never in a test** (`tests/conftest.py` refuses the network) | the condensed trees are vendored in `tests/gcp_discovery/`; nothing to fetch |
@@ -135,6 +137,16 @@ provider's official SDK; `<region>` is the region a call targets.
   The browser's callback URL carries the authorization code and state, so a proxy's
   access log will hold them; the code is useless without the PKCE verifier, which is
   derived from an HttpOnly cookie the log never sees, and the state is single-use.
+- **Marketplace metering (AWS / Azure / Google Cloud)**: at most ONE marketplace, and none
+  by default. `cnapp_marketplace_metering.settings_from_env` enables one only when that
+  marketplace's billing identity is complete and no other's is present; the worker then
+  needs an injected client factory and a metering store as well (three gates). A usage
+  record carries the marketplace's own identifiers, the hour, the dimension
+  `accounts_under_mgmt` and a count, nothing about the estate. Azure's token comes from IMDS
+  for the managed identity the cluster extension names (a client id is required, so the
+  node's ambient identity is never used); Google's reporting key must name Google's token
+  endpoint; neither client follows a redirect. Each delivered hour is recorded and not sent
+  again. Red Hat OpenShift has no metering path at all (no Red Hat ISV metering API exists).
 - **Network primitives** (`urllib.request`, `ssl`, `socket`, `http.client`, …) may be
   imported by **only four files** — `aws_kube.py`, `cnapp_connectors.py`,
   `aws_layer_fetch.py` (Batch 6's non-AWS registry egress reuses `aws_layer_fetch.py` — the

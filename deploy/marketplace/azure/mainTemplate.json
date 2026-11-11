@@ -1,0 +1,124 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "location": {
+      "type": "string",
+      "defaultValue": "[resourceGroup().location]",
+      "metadata": {"description": "Location of the cluster (a new cluster only)."}
+    },
+    "createNewCluster": {
+      "type": "bool",
+      "defaultValue": true,
+      "metadata": {"description": "Create a new AKS cluster, or install into an existing one."}
+    },
+    "clusterResourceName": {
+      "type": "string",
+      "metadata": {"description": "The name of the AKS cluster."}
+    },
+    "extensionResourceName": {
+      "type": "string",
+      "metadata": {"description": "The name of the OverWatch cluster extension."}
+    },
+    "kubernetesVersion": {
+      "type": "string",
+      "defaultValue": "",
+      "metadata": {"description": "Kubernetes version of a new cluster. Empty = AKS's current default version."}
+    },
+    "vmSize": {
+      "type": "string",
+      "defaultValue": "Standard_D4s_v5",
+      "metadata": {"description": "Node size of a new cluster."}
+    },
+    "vmCount": {
+      "type": "int",
+      "defaultValue": 2,
+      "minValue": 1,
+      "maxValue": 10,
+      "metadata": {"description": "Node count of a new cluster."}
+    },
+    "vmEnableAutoScale": {
+      "type": "bool",
+      "defaultValue": false,
+      "metadata": {"description": "Enable the cluster autoscaler on a new cluster."}
+    },
+    "osSKU": {
+      "type": "string",
+      "defaultValue": "AzureLinux",
+      "allowedValues": ["AzureLinux", "Ubuntu"],
+      "metadata": {"description": "Node OS of a new cluster."}
+    },
+    "app-authMode": {
+      "type": "string",
+      "defaultValue": "local",
+      "allowedValues": ["local", "idp"],
+      "metadata": {"description": "How people sign in to the OverWatch console."}
+    },
+    "app-persistenceSize": {
+      "type": "string",
+      "defaultValue": "10Gi",
+      "metadata": {"description": "Size of the hub's state volume."}
+    }
+  },
+  "variables": {
+    "plan-name": "DONOTMODIFY",
+    "plan-publisher": "DONOTMODIFY",
+    "plan-offerID": "DONOTMODIFY",
+    "releaseTrain": "DONOTMODIFY",
+    "clusterExtensionTypeName": "DONOTMODIFY"
+  },
+  "resources": [
+    {
+      "type": "Microsoft.ContainerService/managedClusters",
+      "condition": "[parameters('createNewCluster')]",
+      "apiVersion": "2025-05-01",
+      "name": "[parameters('clusterResourceName')]",
+      "location": "[parameters('location')]",
+      "identity": {"type": "SystemAssigned"},
+      "properties": {
+        "kubernetesVersion": "[if(empty(parameters('kubernetesVersion')), null(), parameters('kubernetesVersion'))]",
+        "dnsPrefix": "[concat(parameters('clusterResourceName'), '-dns')]",
+        "enableRBAC": true,
+        "agentPoolProfiles": [
+          {
+            "name": "agentpool",
+            "mode": "System",
+            "osType": "Linux",
+            "osSKU": "[parameters('osSKU')]",
+            "type": "VirtualMachineScaleSets",
+            "vmSize": "[parameters('vmSize')]",
+            "count": "[parameters('vmCount')]",
+            "enableAutoScaling": "[parameters('vmEnableAutoScale')]",
+            "minCount": "[if(parameters('vmEnableAutoScale'), 1, null())]",
+            "maxCount": "[if(parameters('vmEnableAutoScale'), 10, null())]"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.KubernetesConfiguration/extensions",
+      "apiVersion": "2024-11-01",
+      "name": "[parameters('extensionResourceName')]",
+      "properties": {
+        "extensionType": "[variables('clusterExtensionTypeName')]",
+        "autoUpgradeMinorVersion": true,
+        "releaseTrain": "[variables('releaseTrain')]",
+        "configurationSettings": {
+          "auth.mode": "[parameters('app-authMode')]",
+          "persistence.size": "[parameters('app-persistenceSize')]"
+        },
+        "configurationProtectedSettings": {}
+      },
+      "plan": {
+        "name": "[variables('plan-name')]",
+        "publisher": "[variables('plan-publisher')]",
+        "product": "[variables('plan-offerID')]"
+      },
+      "scope": "[concat('Microsoft.ContainerService/managedClusters/', parameters('clusterResourceName'))]",
+      "dependsOn": [
+        "[resourceId('Microsoft.ContainerService/managedClusters/', parameters('clusterResourceName'))]"
+      ]
+    }
+  ],
+  "outputs": {}
+}

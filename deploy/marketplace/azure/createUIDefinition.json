@@ -1,0 +1,197 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/0.1.2-preview/CreateUIDefinition.MultiVm.json#",
+  "handler": "Microsoft.Azure.CreateUIDef",
+  "version": "0.1.2-preview",
+  "parameters": {
+    "config": {
+      "isWizard": false,
+      "basics": {
+        "location": {
+          "visible": "[basics('createNewCluster')]"
+        },
+        "resourceGroup": {
+          "allowExisting": true
+        }
+      }
+    },
+    "basics": [
+      {
+        "name": "createNewCluster",
+        "type": "Microsoft.Common.OptionsGroup",
+        "label": "Create new AKS cluster",
+        "defaultValue": "No",
+        "toolTip": "Create a new AKS cluster for the OverWatch hub, or install it into an existing cluster.",
+        "constraints": {
+          "allowedValues": [
+            {"label": "Yes", "value": true},
+            {"label": "No", "value": false}
+          ],
+          "required": true
+        },
+        "visible": true
+      }
+    ],
+    "steps": [
+      {
+        "name": "clusterDetails",
+        "label": "Cluster details",
+        "elements": [
+          {
+            "name": "existingClusterSection",
+            "type": "Microsoft.Common.Section",
+            "elements": [
+              {
+                "name": "clusterLookupControl",
+                "type": "Microsoft.Solutions.ArmApiControl",
+                "request": {
+                  "method": "GET",
+                  "path": "[concat(subscription().id, '/resourcegroups/', resourceGroup().name, '/providers/Microsoft.ContainerService/managedClusters?api-version=2025-05-01')]"
+                }
+              },
+              {
+                "name": "existingClusterResourceName",
+                "type": "Microsoft.Common.DropDown",
+                "label": "AKS cluster name",
+                "toolTip": "The AKS cluster to install the OverWatch hub into.",
+                "constraints": {
+                  "allowedValues": "[map(steps('clusterDetails').existingClusterSection.clusterLookupControl.value, (item) => parse(concat('{\"label\":\"', item.name, '\",\"value\":\"', item.name, '\"}')))]",
+                  "required": true
+                }
+              }
+            ],
+            "visible": "[equals(basics('createNewCluster'), false)]"
+          },
+          {
+            "name": "newClusterSection",
+            "type": "Microsoft.Common.Section",
+            "elements": [
+              {
+                "name": "newClusterResourceName",
+                "type": "Microsoft.Common.TextBox",
+                "label": "AKS cluster name",
+                "defaultValue": "overwatch-aks",
+                "toolTip": "Name of the new AKS cluster.",
+                "constraints": {
+                  "required": true,
+                  "regex": "^[a-z0-9A-Z][a-z0-9A-Z_-]{0,61}[a-z0-9A-Z]$",
+                  "validationMessage": "1 to 63 letters, digits, underscores and hyphens, starting and ending with a letter or digit."
+                }
+              },
+              {
+                "name": "kubernetesVersion",
+                "type": "Microsoft.Common.TextBox",
+                "label": "Kubernetes version",
+                "defaultValue": "",
+                "toolTip": "Leave empty for AKS's current default version.",
+                "constraints": {
+                  "required": false,
+                  "regex": "^$|^[0-9]+\\.[0-9]+(\\.[0-9]+)?$",
+                  "validationMessage": "A Kubernetes version such as 1.33, or empty."
+                }
+              },
+              {
+                "name": "vmSize",
+                "type": "Microsoft.Compute.SizeSelector",
+                "label": "Node size",
+                "recommendedSizes": ["Standard_D4s_v5"],
+                "osPlatform": "Linux"
+              },
+              {
+                "name": "osSKU",
+                "type": "Microsoft.Common.DropDown",
+                "label": "Node OS",
+                "defaultValue": "AzureLinux",
+                "constraints": {
+                  "allowedValues": [
+                    {"label": "AzureLinux", "value": "AzureLinux"},
+                    {"label": "Ubuntu", "value": "Ubuntu"}
+                  ],
+                  "required": true
+                }
+              },
+              {
+                "name": "vmEnableAutoScale",
+                "type": "Microsoft.Common.CheckBox",
+                "label": "Enable autoscaling"
+              },
+              {
+                "name": "vmCount",
+                "type": "Microsoft.Common.Slider",
+                "label": "Node count",
+                "min": 1,
+                "max": 10,
+                "defaultValue": 2,
+                "showStepMarkers": false
+              }
+            ],
+            "visible": "[basics('createNewCluster')]"
+          }
+        ]
+      },
+      {
+        "name": "applicationDetails",
+        "label": "OverWatch details",
+        "elements": [
+          {
+            "name": "extensionResourceName",
+            "type": "Microsoft.Common.TextBox",
+            "label": "Cluster extension resource name",
+            "defaultValue": "overwatch",
+            "toolTip": "Only lowercase letters, digits and hyphens.",
+            "constraints": {
+              "required": true,
+              "regex": "^[a-z0-9-]{1,50}$",
+              "validationMessage": "1 to 50 lowercase letters, digits and hyphens."
+            }
+          },
+          {
+            "name": "authMode",
+            "type": "Microsoft.Common.DropDown",
+            "label": "Console sign-in",
+            "defaultValue": "Local accounts",
+            "toolTip": "The hub ships fail-closed; choose how people sign in.",
+            "constraints": {
+              "allowedValues": [
+                {"label": "Local accounts", "value": "local"},
+                {"label": "Your identity provider (OIDC)", "value": "idp"}
+              ],
+              "required": true
+            }
+          },
+          {
+            "name": "persistenceSize",
+            "type": "Microsoft.Common.TextBox",
+            "label": "State volume size",
+            "defaultValue": "10Gi",
+            "constraints": {
+              "required": true,
+              "regex": "^[1-9][0-9]*Gi$",
+              "validationMessage": "A size in Gi, for example 10Gi."
+            }
+          },
+          {
+            "name": "billingInfo",
+            "type": "Microsoft.Common.InfoBox",
+            "options": {
+              "icon": "Info",
+              "text": "Billed per account or scope under management (an AWS account, Azure subscription, Google Cloud project or cluster the hub scanned this month), reported hourly through the Marketplace Metering Service. The hub sends no other data anywhere."
+            }
+          }
+        ]
+      }
+    ],
+    "outputs": {
+      "location": "[location()]",
+      "createNewCluster": "[basics('createNewCluster')]",
+      "clusterResourceName": "[if(basics('createNewCluster'), steps('clusterDetails').newClusterSection.newClusterResourceName, steps('clusterDetails').existingClusterSection.existingClusterResourceName)]",
+      "kubernetesVersion": "[steps('clusterDetails').newClusterSection.kubernetesVersion]",
+      "vmSize": "[steps('clusterDetails').newClusterSection.vmSize]",
+      "vmCount": "[steps('clusterDetails').newClusterSection.vmCount]",
+      "vmEnableAutoScale": "[steps('clusterDetails').newClusterSection.vmEnableAutoScale]",
+      "osSKU": "[steps('clusterDetails').newClusterSection.osSKU]",
+      "extensionResourceName": "[steps('applicationDetails').extensionResourceName]",
+      "app-authMode": "[steps('applicationDetails').authMode]",
+      "app-persistenceSize": "[steps('applicationDetails').persistenceSize]"
+    }
+  }
+}

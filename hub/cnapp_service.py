@@ -396,6 +396,7 @@ class PlatformService:
                  registry_blob_get: Optional[Callable] = None,
                  marketplace_product_code: str = "",
                  marketplace_client: Optional[Callable] = None,
+                 marketplace_settings=None,
                  remediation_executor: Optional[Callable] = None,
                  vcs_pr_opener: Optional[Callable] = None,
                  smtp_send: Optional[Callable] = None,
@@ -458,6 +459,10 @@ class PlatformService:
         # connection — the same seam discipline as session_factory.
         self.marketplace_product_code = marketplace_product_code or ""
         self.marketplace_client = marketplace_client
+        # P0.8: which ONE marketplace (AWS, Azure or Google Cloud) a metered listing
+        # bills — a cnapp_marketplace_metering.Settings that cnapp_server builds from the
+        # environment. None keeps the pre-P0.8 meaning: a product code alone is AWS.
+        self.marketplace_settings = marketplace_settings
         # ── remediation WRITE-MODE executor seam (P2 #2) ──────────────────────
         # OverWatch is read-only by default, so this is None unless a deployment wires a
         # scoped executor behind a SEPARATE role (CnappRemediatorRole) — the FACTORY-not-
@@ -4950,6 +4955,32 @@ class PlatformService:
         self._meter("scan.completed", event_key=job_id, account_id=account_id,
                     meta={"findings": findings, "resources": resources})
         self._meter("account.active", event_key=f"{account_id}:{period}", account_id=account_id)
+
+    def meter_scope_completed(self, scope_uid: str, job_id: str) -> None:
+        """Metering hook the worker calls after a 'done' scope scan (fail-open): the
+        billable ``scope.active`` gauge — an Azure subscription, a Google Cloud project or a
+        cluster was under management this period — in the scope's own workspace, plus a
+        ``scope.scan_completed`` observability event.
+
+        The marketplace quantity counts accounts AND scopes. Before P0.8 it counted only
+        AWS accounts, so a hub billing through Azure or Google Cloud Marketplace for the
+        subscriptions and projects it scanned would have billed none of them. An AWS scope
+        is never metered here: AWS accounts are scanned and metered (``account.active``)
+        by the AWS path, and counting one twice would bill it twice."""
+        if self.metering is None or not cnapp_ref.is_scope_uid(scope_uid) \
+                or cnapp_ref.provider_of_scope(scope_uid) == "aws":
+            return
+        ws = None
+        scopes = getattr(self, "scopes", None)
+        if scopes is not None:
+            ws = scopes.workspace_of_scope(scope_uid)
+        # The billing month, YYYY-MM in UTC: the same period MeteringStore.record files
+        # the event under, and the one account.active keys carry.
+        period = time.strftime("%Y-%m", time.gmtime(int(self.clock())))
+        self._meter("scope.scan_completed", event_key=job_id, account_id=scope_uid,
+                    workspace_id=ws)
+        self._meter("scope.active", event_key=f"{scope_uid}:{period}", account_id=scope_uid,
+                    workspace_id=ws)
 
     def usage_summary(self, workspace_id: str, *, period: Optional[str] = None) -> List[dict]:
         return [] if self.metering is None else self.metering.usage_summary(
