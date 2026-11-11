@@ -81,8 +81,16 @@ _SUBSCRIPTION_POLICY = "2021-10-01"
 _KV = "2023-07-01"
 _LOCKS = "2020-05-01"
 _STORAGE = "2023-01-01"
+#: Microsoft.CognitiveServices, the first stable version that carries raiPolicies
+#: (specification/cognitiveservices/.../CognitiveServices/stable/2024-10-01): Deployments_List
+#: and RaiPolicies_List, DeploymentProperties.raiPolicyName, RaiPolicyProperties.mode /
+#: basePolicyName / contentFilters[] {name, enabled, severityThreshold, blocking, source}.
+_COGNITIVE = "2024-10-01"
 
 _FILE_KINDS = ("storage", "storagev2", "filestorage")
+#: The AI services kinds that host model deployments: Azure OpenAI and a Foundry resource.
+#: The single-service kinds (TextAnalytics, ComputerVision...) have none to list.
+DEPLOYMENT_KINDS = ("openai", "aiservices")
 
 #: Every Resource Manager read the checks make, by name. The source refuses any other.
 READS: Dict[str, ArmRead] = {r.name: r for r in (
@@ -129,6 +137,25 @@ READS: Dict[str, ArmRead] = {r.name: r for r in (
             "Microsoft.Storage/storageAccounts/fileServices/read",
             "storage file service properties", listing=False,
             applies=lambda r: (r.kind or "").lower() in _FILE_KINDS),
+    # ── AI-SPM (engine/azure_ai.py) ─────────────────────────────────────────
+    # A model deployment's content-filter policy is set PER DEPLOYMENT (raiPolicyName),
+    # never on the account, so both the deployments and the account's policies are read:
+    # a deployment's filter is never assumed from its account's.
+    ArmRead("ai_deployments", "ai_account", "/deployments", _COGNITIVE,
+            "Microsoft.CognitiveServices/accounts/deployments/read",
+            "model deployments",
+            applies=lambda r: (r.kind or "").lower() in DEPLOYMENT_KINDS),
+    ArmRead("ai_rai_policies", "ai_account", "/raiPolicies", _COGNITIVE,
+            "Microsoft.CognitiveServices/accounts/raiPolicies/read",
+            "content-filter (RAI) policies",
+            applies=lambda r: (r.kind or "").lower() in DEPLOYMENT_KINDS),
+    # Where an AI account's request logs go. The setting is read, never the logs: the
+    # Audit and RequestResponse categories are operation metadata, and no prompt or
+    # completion text enters the scan (D2).
+    ArmRead("ai_diagnostics", "ai_account",
+            "/providers/Microsoft.Insights/diagnosticSettings", _INSIGHTS,
+            "Microsoft.Insights/diagnosticSettings/read",
+            "AI services account diagnostic settings"),
 )}
 
 def _targets(read: ArmRead, snap: Snapshot,

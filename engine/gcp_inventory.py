@@ -172,6 +172,15 @@ FAMILIES: Dict[str, Family] = {f.name: f for f in (
     _fam("vertex_datasets", "Vertex AI datasets", "aiplatform.googleapis.com/Dataset"),
     _fam("vertex_notebook_templates", "Vertex AI notebook runtime templates",
          "aiplatform.googleapis.com/NotebookRuntimeTemplate"),
+    # AI-SPM depth (AccuKnox parity P5.1): Vector Search (the index endpoints that serve
+    # nearest-neighbour queries, and the indexes holding the vectors) and the feature
+    # stores. Configuration only: no vector, feature value or query is ever read (D8).
+    _fam("vertex_index_endpoints", "Vector Search index endpoints",
+         "aiplatform.googleapis.com/IndexEndpoint"),
+    _fam("vertex_indexes", "Vector Search indexes", "aiplatform.googleapis.com/Index"),
+    _fam("vertex_feature_stores", "Vertex AI feature stores",
+         "aiplatform.googleapis.com/Featurestore",
+         "aiplatform.googleapis.com/FeatureOnlineStore"),
     # OS vulnerabilities on Compute Engine, agentless, from VM Manager (engine/gcp_osvuln):
     # Google's own per-instance CVE verdicts, and the installed-package inventory for
     # OverWatch's own OSV match. Both need the OS Config agent on the VM; an instance
