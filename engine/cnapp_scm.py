@@ -566,13 +566,15 @@ CATEGORY_OF_ENGINE = {
     "opengrep": "code", "trivy-config": "iac", "checkov": "iac", "pipeline-audit": "pipeline",
     "trivy-fs": "dependencies", "syft": "dependencies",
     "trivy-image": "image", "syft-image": "image",
+    "model-scan": "models",
 }
 _CATEGORY_OF_LANE = {"sast:secrets": "secrets", "sast": "code", "sast:iac": "iac",
                      "sast:pipeline": "pipeline", "sast:ci-cd": "pipeline", "cve": "dependencies",
-                     "inventory": "dependencies"}
+                     "inventory": "dependencies", "sast:model": "models"}
 CATEGORY_TITLES = {"secrets": "Secrets", "code": "Code (SAST)", "iac": "Infrastructure as code",
                    "pipeline": "CI/CD pipeline", "dependencies": "Dependencies",
-                   "image": "Container image", "other": "Other"}
+                   "image": "Container image", "models": "AI model files",
+                   "other": "Other"}
 #: Findings a run keeps for decoration. Beyond it the count is kept and the comment says so.
 MAX_FINDINGS_PER_DOC = 2000
 _MSG_CAP = 300
