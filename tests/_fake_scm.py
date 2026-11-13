@@ -51,6 +51,7 @@ class FakeScm:
         self.fail = {}                     # (method, path-regex) -> status
         self.raise_on = set()              # path-regex -> raise an exception
         self.tokens = []                   # (installation, body) of every token request
+        self.grant_override = None         # what GitHub "granted", when a test widens it
         self._ids = itertools.count(1000)
         self.comments = {}                 # comment id -> body (every provider)
 
@@ -108,7 +109,9 @@ class FakeScm:
                 return HttpResp(404, json.dumps({"message": "Not Found"}))
             tok = f"ghs_FAKEINSTALLATIONTOKEN{self._new_id()}xxxxxxxxxxxxxxxx"
             return HttpResp(201, json.dumps({
-                "token": tok, "permissions": body["permissions"],
+                "token": tok,
+                # GitHub adds metadata: read to every installation token it mints
+                "permissions": self.grant_override or {**body["permissions"], "metadata": "read"},
                 "repositories": [{"name": n} for n in body["repositories"]]}))
         if token.startswith("ey"):                    # a JWT may not call repository APIs
             if re.fullmatch(r"/repos/[^/]+/[^/]+/installation", path):

@@ -400,3 +400,27 @@ def test_d27_no_wrapper_defaults_to_a_runner_image():
     doc = _src(DECISIONS)
     head = re.search(r"^## D27 .*$", doc, re.M).group(0)
     assert "—" in head and "OPEN" in head
+
+
+# ── D29: no shared SCM app; each workspace registers its own ────────────────────
+def test_d29_no_shared_scm_app_is_published_or_assumed():
+    """D29 is the owner's: one public GitHub App is one private key for every customer and
+    a relay OverWatch would have to run. Until it is answered the shipped manifest is a
+    PRIVATE app the customer registers, it asks for no contents permission, and the hub
+    holds no app identity of its own: every credential arrives with a connection."""
+    import json as _json
+    from hub import cnapp_scm as H
+    manifest = _json.loads(_src(ROOT / "deploy" / "scm" / "github" / "app-manifest.json"))
+    assert manifest["public"] is False
+    assert manifest["default_permissions"] == H.GITHUB_REQUIRED
+    assert "contents" not in manifest["default_permissions"]
+    assert manifest["default_events"] == ["pull_request"]
+    assert "<" in manifest["name"] and "example" in manifest["hook_attributes"]["url"]
+    # No app id, installation id or key is baked into the product.
+    for rel in ("hub/cnapp_scm.py", "engine/cnapp_scm.py", "hub/cnapp_api.py"):
+        src = _src(ROOT / rel)
+        assert "BEGIN RSA PRIVATE KEY" not in src and "BEGIN PRIVATE KEY" not in src, rel
+        assert not re.search(r"app_id\s*=\s*[\"']?\d{3,}", src), rel
+    doc = _src(DECISIONS)
+    head = re.search(r"^## D29 .*$", doc, re.M).group(0)
+    assert "—" in head and "OPEN" in head

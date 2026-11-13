@@ -87,7 +87,9 @@ HTTP_TIMEOUT = 10.0
 #: reads an unauthenticated caller can cause by naming a connection id.
 WEBHOOK_RATE_PER_MINUTE = 300
 SECRET_CACHE_SECONDS = 60
-MAX_PR_FILE_PAGES = 30                # GitHub returns at most 3000 files (30 pages of 100)
+#: Open runs one sweep closes; the rest wait for the next tick (every few minutes).
+SWEEP_BATCH = 500
+MAX_PR_FILE_PAGES = 30               # GitHub returns at most 3000 files (30 pages of 100)
 
 #: What each operation's installation token may do. Nothing else is ever requested.
 GITHUB_DISPATCH_PERMS = {"workflow_dispatch": {"actions": "write"},
@@ -300,7 +302,8 @@ class ScmStore:
 
     def open_runs_before(self, cutoff: int) -> List[dict]:
         return [dict(r) for r in self._be.query_all(
-            "SELECT * FROM scm_runs WHERE status='dispatched' AND created_at < ?", (int(cutoff),))]
+            "SELECT * FROM scm_runs WHERE status='dispatched' AND created_at < ? "
+            "ORDER BY created_at, run_id LIMIT ?", (int(cutoff), SWEEP_BATCH))]
 
     def open_run_for(self, binding_id: str, head_sha: str, pr_number: Optional[int],
                      ref: str, since: int) -> Optional[dict]:
@@ -339,6 +342,18 @@ class ScmStore:
                         "complete": bool(d["complete"]), "dropped": int(d["dropped"] or 0),
                         "findings": json.loads(d["findings_json"] or "[]")})
         return out
+
+    def count_run_docs(self, run_id: str) -> int:
+        row = self._be.query_one("SELECT COUNT(*) AS n FROM scm_run_docs WHERE run_id=?", (run_id,))
+        return int(row["n"]) if row else 0
+
+    def prune_run_docs(self, before: int) -> int:
+        """Drop the reduced findings of runs closed before ``before``. The run row (its
+        verdict, and the comment it updates in place) stays."""
+        return self._be.execute(
+            "DELETE FROM scm_run_docs WHERE run_id IN (SELECT run_id FROM scm_runs WHERE "
+            "status != 'dispatched' AND completed_at IS NOT NULL AND completed_at < ?)",
+            (int(before),)).rowcount
 
     def has_run_doc(self, run_id: str, engine: str) -> bool:
         return self._be.query_one("SELECT 1 FROM scm_run_docs WHERE run_id=? AND engine=?",
@@ -477,9 +492,14 @@ class GitHubApi(_Api):
             raise ProviderCall("GitHub returned no installation token")
         self._scrub.append(token)
         granted = d.get("permissions") or {}
-        if isinstance(granted, dict) and set(granted) - set(permissions):
+        # GitHub adds ``metadata: read`` to every installation token (it is mandatory for
+        # an App); anything else beyond what was asked, or a higher level, is refused.
+        allowed = {"metadata": "read", **permissions}
+        beyond = sorted(k for k, v in (granted.items() if isinstance(granted, dict) else ())
+                        if _perm_rank(v) > _perm_rank(allowed.get(k)))
+        if beyond:
             raise ProviderCall("GitHub granted permissions beyond those requested: "
-                               + ", ".join(sorted(set(granted) - set(permissions))))
+                               + ", ".join(beyond))
         repos = [str(x.get("name") or "") for x in (d.get("repositories") or []) if isinstance(x, dict)]
         if repos and [x.lower() for x in repos] != [name.lower()]:
             raise ProviderCall("GitHub scoped the token to another repository")
@@ -596,10 +616,16 @@ class BitbucketApi(_Api):
 
     def run_pipeline(self, repo: str, *, ref: str, sha: str, pipeline: str,
                      variables: Dict[str, str]) -> None:
+        target = {"type": "pipeline_ref_target", "ref_type": "branch", "ref_name": ref,
+                  "selector": {"type": "custom", "pattern": pipeline}}
+        # Bitbucket's webhooks name a commit by a 12-character prefix. The pipeline is
+        # pinned to the commit only when the hub holds the full id; otherwise it runs the
+        # branch's head, the runner reports the commit it scanned, and the gate refuses
+        # to call a run of another commit a pass (cnapp_scm._sha_matches).
+        if re.fullmatch(r"[0-9a-f]{40}", sha or ""):
+            target["commit"] = {"type": "commit", "hash": sha}
         self.call("POST", self._repo(repo) + "/pipelines", headers=self._h(), json_body={
-            "target": {"type": "pipeline_ref_target", "ref_type": "branch", "ref_name": ref,
-                       "commit": {"type": "commit", "hash": sha},
-                       "selector": {"type": "custom", "pattern": pipeline}},
+            "target": target,
             "variables": [{"key": k, "value": v} for k, v in variables.items()]})
 
     def status(self, repo: str, sha: str, *, state: str, description: str, url: str,
@@ -630,7 +656,7 @@ def _q(part) -> str:
 
 def normalize_api_url(provider: str, url: Optional[str]) -> Tuple[str, str]:
     """(api base, host). Empty → the provider's cloud API. A self-hosted base (GitHub
-    Enterprise Server's ``https://HOST/api/v3``, a GitLab self-managed root) must be
+    Enterprise Server's ``/api/v3`` root, a GitLab self-managed root) must be
     https with a host and nothing that could carry a credential or reshape a request.
     Bitbucket here is Bitbucket Cloud only: Data Center is a different API."""
     if not url:
@@ -644,7 +670,8 @@ def normalize_api_url(provider: str, url: Optional[str]) -> Tuple[str, str]:
         raise ScmError("api_url must be an https:// URL with a host")
     if p.username or p.password or p.query or p.fragment or "@" in p.netloc:
         raise ScmError("api_url must not carry credentials, a query or a fragment")
-    if not re.fullmatch(r"(/[A-Za-z0-9._~-]+)*", p.path or ""):
+    if (not re.fullmatch(r"(/[A-Za-z0-9._~-]+)*", p.path or "")
+            or any(set(seg) == {"."} for seg in (p.path or "").split("/") if seg)):
         raise ScmError("api_url path may hold only plain segments")
     return base, p.hostname.lower().rstrip(".")
 
@@ -1162,6 +1189,8 @@ class ScmService:
             raise ScmError("scm_engine names the runner engine that produced the document")
         if self.store.has_run_doc(run_id, engine):
             raise ScmConflict(f"engine {engine} already delivered a document for this run")
+        if self.store.count_run_docs(run_id) >= S.MAX_ENGINES:
+            raise ScmConflict(f"a run takes documents from at most {S.MAX_ENGINES} engines")
         res, parsed, owned = self.svc.ingest_document_captured(
             account_id, doc=doc, source_tool=source_tool, target_resource=target_resource)
         tool = source_tool or (parsed.source_tool if parsed is not None else "") or ""
@@ -1309,7 +1338,8 @@ class ScmService:
                 self._decorate(run["run_id"])
                 timed += 1
         pruned = self.store.prune_deliveries(now - S.LEDGER_RETENTION_SECONDS)
-        return {"timed_out": timed, "pruned": pruned}
+        docs = self.store.prune_run_docs(now - S.LEDGER_RETENTION_SECONDS)
+        return {"timed_out": timed, "pruned": pruned, "pruned_run_docs": docs}
 
 
 _PERM_RANK = {"read": 1, "write": 2, "admin": 3}

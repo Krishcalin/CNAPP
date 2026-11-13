@@ -550,3 +550,47 @@ def test_the_check_output_is_bounded_and_honest():
     assert out["title"] == "OverWatch: not evaluated — not a pass"
     assert "Not a pass" in out["summary"] and "+3 more annotations" in out["summary"]
     assert len(out["summary"]) <= 65000
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+#  The adversarial pass: each of these was wrong once
+# ═══════════════════════════════════════════════════════════════════════════════
+def test_every_engine_the_runner_ships_has_a_lane_the_hub_accepts_and_a_category():
+    """The completion record is built by the runner and validated here. They were written
+    apart: the runner's ``sast:ci-cd`` lane was refused, so every real run would have
+    been a 400 at completion and then a timeout."""
+    from engine import cnapp_scan_runner as R
+    record = {"complete": True, "exit_code": 0, "scanned_sha": SHA, "engines": [
+        {"engine": e.name, "lane": e.lane, "complete": True, "posted": True}
+        for e in R.ENGINES]}
+    clean = S.validate_summary(record)
+    assert len(clean["engines"]) == len(R.ENGINES) <= S.MAX_ENGINES
+    for e in R.ENGINES:
+        assert S.category_for(e.name, e.lane) != "other", e.name
+        assert S.category_for("renamed-" + e.name, e.lane) != "other", e.lane
+    assert R.SCM_RUN_RE.pattern.replace(r"\Z", "$") == r"^scmr-[0-9a-f]{32}$"
+
+
+def test_a_runner_that_exited_2_is_not_complete_whatever_its_flag_says():
+    v = _verdict(mode="warn", summary=summary(code=2), docs=[doc(), doc("opengrep", "sast")])
+    assert v.exit_code == G.EXIT_UNVERIFIED and not v.verified
+    v = _verdict(mode="block", summary=summary(code=2), docs=[doc(), doc("opengrep", "sast")])
+    assert v.exit_code == G.EXIT_BLOCKED
+
+
+def test_prose_outside_a_code_span_cannot_mention_link_or_embed():
+    """The headline carries the runner's own reasons and the target branch's name."""
+    hostile = "@org/everyone ![x](https://evil.example/p.png) <img src=x> [a](b) `c` |d|"
+    out = S.inert(hostile)
+    assert "@org" not in out and "](" not in out and "<img" not in out and "://" not in out
+    assert "ghp_" + "B" * 36 not in S.inert("token ghp_" + "B" * 36)
+    engines = [{"engine": "opengrep", "lane": "sast", "complete": False, "posted": True,
+                "reason": hostile}]
+    v = _verdict(mode="warn", summary=summary(engines=engines, complete=False, code=2),
+                 docs=[doc("opengrep", "sast")])
+    body = S.render_comment(binding_id="scmb-1", head_sha=SHA, verdict=v, provider="github",
+                            docs=[doc("opengrep", "sast")])
+    check = S.check_output(verdict=v, provider="github", docs=[doc("opengrep", "sast")], link="")
+    for text in (body, check["summary"]):
+        assert "@org/everyone" not in text and "![x](" not in text and "<img" not in text
+        assert "https://evil.example" not in text

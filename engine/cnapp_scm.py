@@ -515,7 +515,7 @@ def match_rule(cfg: dict, event: ScmEvent) -> Optional[dict]:
 #  The runner's completion record
 # ═══════════════════════════════════════════════════════════════════════════════
 _ENGINE_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
-_LANE_RE = re.compile(r"^[a-z]{1,20}(?::[a-z]{1,20})?$")
+_LANE_RE = re.compile(r"^[a-z]{1,20}(?::[a-z][a-z-]{0,19})?$")
 MAX_ENGINES = 32
 
 
@@ -568,7 +568,7 @@ CATEGORY_OF_ENGINE = {
     "trivy-image": "image", "syft-image": "image",
 }
 _CATEGORY_OF_LANE = {"sast:secrets": "secrets", "sast": "code", "sast:iac": "iac",
-                     "sast:pipeline": "pipeline", "cve": "dependencies",
+                     "sast:pipeline": "pipeline", "sast:ci-cd": "pipeline", "cve": "dependencies",
                      "inventory": "dependencies"}
 CATEGORY_TITLES = {"secrets": "Secrets", "code": "Code (SAST)", "iac": "Infrastructure as code",
                    "pipeline": "CI/CD pipeline", "dependencies": "Dependencies",
@@ -719,6 +719,9 @@ def evaluate(facts: RunFacts) -> Tuple[G.Evaluation, List[G.Policy]]:
         problems.append("the runner reported no engine")
     if not summary["complete"]:
         problems.append("the runner reported an incomplete run")
+    elif summary["exit_code"] == 2:
+        # The runner's own D5 exit: 2 is "incomplete", whatever the flag beside it says.
+        problems.append("the runner exited 2 (incomplete) while calling the run complete")
     if summary["undelivered"]:
         problems.append("%d document(s) were not delivered" % summary["undelivered"])
     if not summary["scanned_sha"]:
@@ -806,6 +809,24 @@ def marker(binding_id: str) -> str:
     return f"<!-- overwatch:scm:{binding_id} -->"
 
 
+_MD_ACTIVE = re.compile(r"([\\`*_{}\[\]()#+!|~])")
+_HTML_ENTITY = {"&": "&amp;", "<": "&lt;", ">": "&gt;"}
+_ZWSP = chr(0x200B)                     # zero-width space
+
+
+def inert(text, cap: int = 700) -> str:
+    """Prose that is not in a code span, made inert: one line, angle brackets and
+    ampersands as HTML entities (no tag survives, even as a substring), markdown
+    punctuation escaped, an ``@`` that cannot become a mention and a scheme separator that
+    cannot become an autolink (a zero-width space follows each), and every credential
+    shape redacted. The gate's headline carries the runner's own reasons and the target
+    branch's name, both of which the scanned repository can influence."""
+    t = " ".join(scrub_secrets(_clip(text, cap)).split())
+    t = re.sub(r"[&<>]", lambda m: _HTML_ENTITY[m.group(0)], t)
+    t = _MD_ACTIVE.sub(lambda m: "\\" + m.group(1), t)
+    return t.replace("@", "@" + _ZWSP).replace(":/", ":" + _ZWSP + "/")
+
+
 def code_span(text) -> str:
     """Inline code: no mention, link, image or HTML renders inside it. Backticks become
     quotes (a span cannot be closed early), pipes are escaped for table cells, and every
@@ -850,7 +871,7 @@ def render_comment(*, binding_id: str, head_sha: str, verdict: G.Verdict, provid
              f"**Commit** `{(head_sha or '')[:12]}` · **Gate** {verdict.headline().split(' — ')[0]}"
              f" · **Status** `{conclusion(provider, verdict)}`",
              "",
-             "> " + _clip(scrub_secrets(verdict.headline()), 700).replace("\n", " ")]
+             "> " + inert(verdict.headline())]
     if verdict.exit_code == G.EXIT_UNVERIFIED:
         lines += ["", "> **This is not a pass.** The scan of this commit is incomplete, so no "
                       "verdict was established for it; the status allows the merge only "
@@ -942,7 +963,7 @@ def build_annotations(docs: Sequence[dict], changed: Optional[Dict[str, Set[int]
 def check_output(*, verdict: G.Verdict, provider: str, docs: Sequence[dict], link: str,
                  annotations_note: str = "") -> dict:
     counts = _counts(docs)
-    summary = [_clip(scrub_secrets(verdict.headline()), 1500), "",
+    summary = [inert(verdict.headline(), 1500), "",
                "Critical %d · High %d · Medium %d · Low %d" % tuple(counts[s] for s in SEVERITIES)]
     if verdict.exit_code == G.EXIT_UNVERIFIED:
         summary += ["", "**Not a pass:** the scan of this commit is incomplete."]
