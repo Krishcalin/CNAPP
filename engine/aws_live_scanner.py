@@ -10071,11 +10071,17 @@ class AWSLiveScanner:
             imgs = [(c.get("name", ""), c.get("image", ""), None) for c in
                     (td.get("containerDefinitions") or []) if c.get("image")]
         image_nodes: List[tuple] = []
+        # Image nodes whose digest is what the TAG points at now (describe_images), not what
+        # the task reported running: a task started before the tag moved runs another image.
+        # Their RUNS_IMAGE edge says so (digest_from_tag), so code provenance (P1.8,
+        # engine/cnapp_aspm) never reads it as proof the task runs that digest.
+        tag_resolved: List[str] = []
         for container, image, running_digest in imgs:
             p = parse_ecr_image_ref(image)
             if not p:
                 continue                      # non-ECR (Docker Hub etc.) — no ECRImage node
             digest = p["digest"] or running_digest      # embedded @sha256, else the resolved one
+            from_tag = False
             if not digest and p["tag"] and p["account"] == self.account:
                 try:
                     di = self._client("ecr", p["region"]).describe_images(
@@ -10083,11 +10089,14 @@ class AWSLiveScanner:
                     ).get("imageDetails", [])
                     if di:
                         digest = di[0].get("imageDigest")
+                        from_tag = bool(digest)
                 except Exception:
                     digest = None
             if digest:
                 for node in ecr_image_node_ids(p["account"], p["region"], p["repo"], digest):
                     image_nodes.append((node, {"repository": p["repo"], "digest": digest}, container))
+                    if from_tag:
+                        tag_resolved.append(node)
             else:
                 node = (f"{p['account']}.dkr.ecr.{p['region']}.amazonaws.com/"
                         f"{p['repo']}:{p['tag'] or 'latest'}")
@@ -10101,7 +10110,7 @@ class AWSLiveScanner:
         self._fargate_payloads.append({
             "node_id": task_arn, "node_props": props, "task_role_arn": task_role,
             "image_nodes": image_nodes, "eni_ids": eni_ids, "private_ips": private_ips,
-            "subnet_id": subnet_id, "cluster": cluster})
+            "subnet_id": subnet_id, "cluster": cluster, "tag_resolved": tag_resolved})
         self._add("INFO", "FARGATE-01", "ECS", cluster,
                   f"Running Fargate task {task_arn.split('/')[-1]} "
                   f"(family {td.get('family') or '?'}, {len(image_nodes)} image ref(s), "
@@ -10115,10 +10124,12 @@ class AWSLiveScanner:
         DATA#42/CORRELATE#43 even when VULN is deselected) and the VULN#40 full replay."""
         g.add_node(pl["node_id"], "ECSFargateTask",
                    **{k: v for k, v in pl["node_props"].items() if v is not None})
+        from_tag = set(pl.get("tag_resolved") or ())
         for node, nprops, container in pl["image_nodes"]:
             g.add_node(node, "ECRImage", **{k: v for k, v in nprops.items() if v is not None})
             g.add_edge(pl["node_id"], node, "RUNS_IMAGE",
-                       container=container, scan_source="ecs-fargate")
+                       container=container, scan_source="ecs-fargate",
+                       digest_from_tag=(True if node in from_tag else None))
         if pl.get("task_role_arn"):
             g.add_edge(pl["node_id"], pl["task_role_arn"], "HAS_ROLE", role_type="task")
 

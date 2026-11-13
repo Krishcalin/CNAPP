@@ -514,9 +514,19 @@ _SCOPE_IDENTIFIERS = (
     # providers/gcp_client.SERVICECONTROL_SCOPE: Marketplace usage reporting, opt-in (P0.8)
     "https://www.googleapis.com/auth/servicecontrol",
 )
+#: in-toto and SLSA name their statement and predicate TYPES as URIs (AccuKnox parity P1.8,
+#: engine/cnapp_attest): an attestation's ``_type`` and ``predicateType`` are compared
+#: against these strings and nothing ever connects to in-toto.io or slsa.dev. Matched on
+#: the full URI, like the namespaces above, so neither host becomes reachable.
+_TYPE_IDENTIFIERS = (
+    "https://in-toto.io/Statement/v0.1",
+    "https://in-toto.io/Statement/v1",
+    "https://slsa.dev/provenance/v0.2",
+    "https://slsa.dev/provenance/v1",
+)
 
 
-_IDENTIFIERS = _XML_NAMESPACES + _ISSUER_IDENTIFIERS + _SCOPE_IDENTIFIERS
+_IDENTIFIERS = _XML_NAMESPACES + _ISSUER_IDENTIFIERS + _SCOPE_IDENTIFIERS + _TYPE_IDENTIFIERS
 
 # ── C2. a host assembled from fixed parts is still a hardcoded host ───────────
 # The literal sweep reads ``https://host`` in the source text, so a host the source fixes

@@ -81,6 +81,8 @@ from hub import cnapp_connectors as cc
 from hub import cnapp_workspace
 from hub import cnapp_onboarding
 from hub import cnapp_validate
+from hub.cnapp_aspm_service import AspmService
+from engine import cnapp_attest
 from hub.cnapp_validate import ConnectionHealth
 
 # Lightweight result row reconstructed from the serialized payload — enough for the
@@ -357,7 +359,7 @@ def default_scan_runner(session, spec: ScanSpec):
 
 
 # ── the service ───────────────────────────────────────────────────────────────
-class PlatformService:
+class PlatformService(AspmService):
     def __init__(self, *, registry, results: ResultStore, hub_role_arn: str,
                  cfn_template_url: str, secret_writer: cnapp_onboarding.SecretWriter,
                  secret_reader: cnapp_onboarding.SecretReader,
@@ -403,8 +405,15 @@ class PlatformService:
                  smtp_send: Optional[Callable] = None,
                  syslog_send: Optional[Callable] = None,
                  aws_partitions: Optional[Dict[str, Dict[str, str]]] = None,
+                 attestation_trust=None,
                  clock: Callable[[], int] = None):
         import time
+        # P1.8: the keys attestations are verified against, from configuration only
+        # (CNAPP_ATTESTATION_TRUST). A TrustRoot, or its config; None verifies nothing,
+        # and every attestation is then recorded and stated UNVERIFIED.
+        self._attestation_trust = (
+            attestation_trust if isinstance(attestation_trust, cnapp_attest.TrustRoot)
+            else cnapp_attest.TrustRoot.from_config(attestation_trust))
         # Optional grounded-copilot LLM seam (system, question, context) -> str. None (default)
         # -> the offline EXTRACTIVE answerer (no network, no hallucination). Inject a Claude/
         # Bedrock caller to get fluent answers; the context is always the retrieved scan corpus.
@@ -2738,12 +2747,19 @@ class PlatformService:
 
     def ingest_document(self, account_id: str, *, doc: dict,
                         source_tool: Optional[str] = None,
-                        target_resource: Optional[str] = None) -> dict:
+                        target_resource: Optional[str] = None,
+                        source_repo: Optional[str] = None,
+                        source_commit: Optional[str] = None,
+                        source_ref: Optional[str] = None) -> dict:
         """Parse an uploaded SARIF/CycloneDX/SPDX doc → own its CVEs against the
         account's graph → enrich from OverWatch's own bundle → persist → re-run
         reachability. Read-only on the scanned account (works off the uploaded doc
         + stored graph_full only). Raises ValueError on an unparseable doc or a
-        cross-account target ARN (→ 400)."""
+        cross-account target ARN (→ 400).
+
+        ``source_repo`` / ``source_commit`` / ``source_ref`` (P1.8) name the code a SAST
+        run scanned when its SARIF carries no versionControlProvenance; a value that
+        disagrees with the SARIF's own is a ValueError rather than a guess."""
         state = self._require_state()
         now = self.clock()
         # P1.4: snippets, fix text and embedded file contents leave every SARIF document,
@@ -2751,6 +2767,8 @@ class PlatformService:
         # hash: the doc id must not be a hash over a credential either.
         doc = aws_ingest.redact_sarif_for_ingest(doc)
         parsed = aws_ingest.parse_document(doc)                 # ValueError → 400
+        parsed = aws_ingest.apply_vcs_override(parsed, source_repo, source_commit,
+                                               source_ref)      # ValueError → 400
         doc_id = aws_ingest.doc_content_id(doc)
 
         graph_dict = self.get_graph(account_id)
@@ -2827,6 +2845,11 @@ class PlatformService:
                         "code_reachable": sf.code_reachable,
                         "last_seen_epoch": now, "doc_id": doc_id})
                     sast_count += 1
+            # P1.8 / P1.10: which repository and commit each SAST run scanned, and at which
+            # commit each finding was seen. A clean, complete run is what later verifies a
+            # fix; a run that names no repository is recorded nowhere here.
+            code_scans = self._record_code_provenance(state, account_id, parsed, doc_id,
+                                                      node_id, int(now))
             became, _ = self._recompute_account_verdicts(account_id, graph_dict)
             if parsed.sast:
                 self._recompute_sast_verdicts(account_id, graph_dict)
@@ -2837,6 +2860,7 @@ class PlatformService:
                 "notes": parsed.notes,
                 "complete": not parsed.coverage_gaps,
                 "coverage_gaps": parsed.coverage_gaps,
+                "code_scans": code_scans,
                 "newly_reachable_kev": [x for x in became if x.get("kev")],
                 "top": state.list_ingested_vulns(account_id, limit=10)}
 
@@ -5933,6 +5957,16 @@ class PlatformService:
                     inputs, "license_findings", scanned, self.list_license_findings)
                 inputs["vex"] = self._report_reads(inputs, "vex", scanned,
                                                    self.list_vex_statements)
+
+        elif template == "aspm":
+            # P1.8 / P1.10: over the SAME accounts every other section of an org report
+            # describes (the scanned ones, inside the caller's visibility), so the code ->
+            # runtime join never reaches an account the report says it does not cover.
+            if self.state is None:
+                unavailable["aspm"] = self._NO_STATE
+            else:
+                inputs["aspm"] = self._aspm_view(list(scanned),
+                                                 scope="org" if org else "account")
         return inputs
 
     def build_report(self, template: str, fmt: str, *, account_id: Optional[str] = None,

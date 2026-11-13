@@ -1,0 +1,1022 @@
+{
+  "accounts": [
+    "123456789012",
+    "234567890123",
+    "345678901234"
+  ],
+  "accounts_without_scan": [],
+  "age": [
+    {
+      "bucket": "0-7 days",
+      "open": 1
+    },
+    {
+      "bucket": "8-30 days",
+      "open": 3
+    },
+    {
+      "bucket": "31-90 days",
+      "open": 2
+    },
+    {
+      "bucket": "over 90 days",
+      "open": 0
+    }
+  ],
+  "attestations": {
+    "total": 3,
+    "unverified": 1,
+    "unverified_reasons": [
+      {
+        "count": 1,
+        "reason": "a bare in-toto statement carries no signature"
+      }
+    ],
+    "verified": 2
+  },
+  "bounds": {
+    "runtime_max_age_days": 7,
+    "stream_max_age_days": 30
+  },
+  "counts": {
+    "findings": 7,
+    "open": 6,
+    "resolved": 1,
+    "suppressed_included": 0
+  },
+  "findings": [
+    {
+      "account": "123456789012",
+      "age_days": 20.0,
+      "builds": [
+        {
+          "attestations": [
+            "sha256:d4209ead55ec3d6f50b8d92ea0efc41a0dd624673be437fba7f832365b1850c1"
+          ],
+          "digest": "sha256:7c3e9a1f7c3e9a1f7c3e9a1f7c3e9a1f7c3e9a1f7c3e9a1f7c3e9a1f7c3e9a1f",
+          "verified": true
+        },
+        {
+          "attestations": [
+            "sha256:fe5d2c8105ff63533519f65f1f9c5fdaeaec964bf0a12f82a4b1c652dfc7f391"
+          ],
+          "digest": "sha256:a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4",
+          "verified": true
+        }
+      ],
+      "commits": [
+        {
+          "commit": "4b1f0c9e4b1f0c9e4b1f0c9e4b1f0c9e4b1f0c9e",
+          "repo": "github.com/acme/payments-api"
+        },
+        {
+          "commit": "9d2a7e319d2a7e319d2a7e319d2a7e319d2a7e31",
+          "repo": "github.com/acme/payments-api"
+        }
+      ],
+      "coverage": "",
+      "cwe": "CWE-89",
+      "disregarded_branches": [],
+      "first_seen_epoch": 1698272000,
+      "key": "code:123456789012|sast:opengrep:payments.sqli:480c37a93c37|github.com/acme/payments-api",
+      "location": "src/payments/ledger.py",
+      "node_ids": [
+        "ingest:image:src/payments/ledger.py"
+      ],
+      "priority_band": "CRITICAL",
+      "priority_score": 90,
+      "rank": 1,
+      "refs": [
+        "main"
+      ],
+      "remediation_verified": true,
+      "repos": [
+        "github.com/acme/payments-api"
+      ],
+      "resolved_by": [],
+      "resolved_epoch": null,
+      "rule_id": "payments.sqli",
+      "rule_name": "SQL query built from request parameters",
+      "severity": "CRITICAL",
+      "sla": {
+        "due_epoch": 1699568000,
+        "pct_elapsed": 133.3,
+        "reason": "SLA window exceeded",
+        "remaining_seconds": -432000,
+        "state": "breached",
+        "window_days": 15
+      },
+      "source_tool": "opengrep",
+      "start_line": 88,
+      "status": "open",
+      "suppressed": false,
+      "target_on_path": false,
+      "tier": "running_on_path",
+      "tier_label": "running on an attack path",
+      "tier_reason": "built into sha256:7c3e9a1f7c3e (verified attestation), which running Fargate task arn:aws:ecs:us-east-1:123456789012:task/prod/4f1c2b7e9d0a in account 123456789012 runs, on an attack path",
+      "tools": [
+        "opengrep"
+      ],
+      "verified": true,
+      "verified_tier": "running_on_path",
+      "weakness_id": "sast:opengrep:payments.sqli:480c37a93c37",
+      "workloads": [
+        {
+          "account": "123456789012",
+          "digest": "sha256:7c3e9a1f7c3e9a1f7c3e9a1f7c3e9a1f7c3e9a1f7c3e9a1f7c3e9a1f7c3e9a1f",
+          "fresh": true,
+          "kind": "ECSFargateTask",
+          "label": "running Fargate task",
+          "node_id": "arn:aws:ecs:us-east-1:123456789012:task/prod/4f1c2b7e9d0a",
+          "on_path": true,
+          "running": true,
+          "verified": true
+        }
+      ],
+      "workloads_total": 1,
+      "workloads_truncated": false
+    },
+    {
+      "account": "123456789012",
+      "age_days": 20.0,
+      "builds": [
+        {
+          "attestations": [
+            "sha256:d4209ead55ec3d6f50b8d92ea0efc41a0dd624673be437fba7f832365b1850c1"
+          ],
+          "digest": "sha256:7c3e9a1f7c3e9a1f7c3e9a1f7c3e9a1f7c3e9a1f7c3e9a1f7c3e9a1f7c3e9a1f",
+          "verified": true
+        },
+        {
+          "attestations": [
+            "sha256:fe5d2c8105ff63533519f65f1f9c5fdaeaec964bf0a12f82a4b1c652dfc7f391"
+          ],
+          "digest": "sha256:a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4",
+          "verified": true
+        }
+      ],
+      "commits": [
+        {
+          "commit": "4b1f0c9e4b1f0c9e4b1f0c9e4b1f0c9e4b1f0c9e",
+          "repo": "github.com/acme/payments-api"
+        },
+        {
+          "commit": "9d2a7e319d2a7e319d2a7e319d2a7e319d2a7e31",
+          "repo": "github.com/acme/payments-api"
+        }
+      ],
+      "coverage": "",
+      "cwe": "CWE-79",
+      "disregarded_branches": [],
+      "first_seen_epoch": 1698272000,
+      "key": "code:123456789012|sast:opengrep:payments.xss:e68d40917526|github.com/acme/payments-api",
+      "location": "src/payments/templates/receipt.py",
+      "node_ids": [
+        "ingest:image:src/payments/ledger.py"
+      ],
+      "priority_band": "HIGH",
+      "priority_score": 70,
+      "rank": 2,
+      "refs": [
+        "main"
+      ],
+      "remediation_verified": true,
+      "repos": [
+        "github.com/acme/payments-api"
+      ],
+      "resolved_by": [],
+      "resolved_epoch": null,
+      "rule_id": "payments.xss",
+      "rule_name": "Untrusted input rendered without escaping",
+      "severity": "HIGH",
+      "sla": {
+        "due_epoch": 1700864000,
+        "pct_elapsed": 66.7,
+        "reason": "",
+        "remaining_seconds": 864000,
+        "state": "within",
+        "window_days": 30
+      },
+      "source_tool": "opengrep",
+      "start_line": 31,
+      "status": "open",
+      "suppressed": false,
+      "target_on_path": false,
+      "tier": "running_on_path",
+      "tier_label": "running on an attack path",
+      "tier_reason": "built into sha256:7c3e9a1f7c3e (verified attestation), which running Fargate task arn:aws:ecs:us-east-1:123456789012:task/prod/4f1c2b7e9d0a in account 123456789012 runs, on an attack path",
+      "tools": [
+        "opengrep"
+      ],
+      "verified": true,
+      "verified_tier": "running_on_path",
+      "weakness_id": "sast:opengrep:payments.xss:e68d40917526",
+      "workloads": [
+        {
+          "account": "123456789012",
+          "digest": "sha256:7c3e9a1f7c3e9a1f7c3e9a1f7c3e9a1f7c3e9a1f7c3e9a1f7c3e9a1f7c3e9a1f",
+          "fresh": true,
+          "kind": "ECSFargateTask",
+          "label": "running Fargate task",
+          "node_id": "arn:aws:ecs:us-east-1:123456789012:task/prod/4f1c2b7e9d0a",
+          "on_path": true,
+          "running": true,
+          "verified": true
+        }
+      ],
+      "workloads_total": 1,
+      "workloads_truncated": false
+    },
+    {
+      "account": "234567890123",
+      "age_days": 5.0,
+      "builds": [
+        {
+          "attestations": [
+            "sha256:4d15ea12b65cb76f87ef288f36fe144f3b040af0598fde6ecbd1ae5828f68d77"
+          ],
+          "digest": "sha256:0f1e2d3c0f1e2d3c0f1e2d3c0f1e2d3c0f1e2d3c0f1e2d3c0f1e2d3c0f1e2d3c",
+          "verified": false
+        }
+      ],
+      "commits": [
+        {
+          "commit": "c0ffee12c0ffee12c0ffee12c0ffee12c0ffee12",
+          "repo": "github.com/acme/checkout-web"
+        }
+      ],
+      "coverage": "",
+      "cwe": "CWE-798",
+      "disregarded_branches": [],
+      "first_seen_epoch": 1699568000,
+      "key": "code:234567890123|sast:gitleaks:generic-api-key:3ff66d7132c1|github.com/acme/checkout-web",
+      "location": "deploy/values.yaml",
+      "node_ids": [
+        "ingest:image:deploy/values.yaml"
+      ],
+      "priority_band": "HIGH",
+      "priority_score": 76,
+      "rank": 3,
+      "refs": [
+        "main"
+      ],
+      "remediation_verified": true,
+      "repos": [
+        "github.com/acme/checkout-web"
+      ],
+      "resolved_by": [],
+      "resolved_epoch": null,
+      "rule_id": "generic-api-key",
+      "rule_name": "Hard-coded API key in deployment values",
+      "severity": "HIGH",
+      "sla": {
+        "due_epoch": 1702160000,
+        "pct_elapsed": 16.7,
+        "reason": "",
+        "remaining_seconds": 2160000,
+        "state": "within",
+        "window_days": 30
+      },
+      "source_tool": "gitleaks",
+      "start_line": 7,
+      "status": "open",
+      "suppressed": false,
+      "target_on_path": false,
+      "tier": "unknown",
+      "tier_label": "provenance unknown",
+      "tier_reason": "built into sha256:0f1e2d3c0f1e per an UNVERIFIED attestation only (a bare in-toto statement carries no signature); an unverified claim never lowers a finding's rank",
+      "tools": [
+        "gitleaks"
+      ],
+      "verified": false,
+      "verified_tier": null,
+      "weakness_id": "sast:gitleaks:generic-api-key:3ff66d7132c1",
+      "workloads": [],
+      "workloads_total": 0,
+      "workloads_truncated": false
+    },
+    {
+      "account": "123456789012",
+      "age_days": 45.0,
+      "builds": [],
+      "commits": [
+        {
+          "commit": "5eed5eed5eed5eed5eed5eed5eed5eed5eed5eed",
+          "repo": "github.com/acme/infra"
+        }
+      ],
+      "coverage": "github.com/acme/infra: no complete checkov scan of main since 2023-09-30 22:13 UTC (bound: 30 days)",
+      "cwe": null,
+      "disregarded_branches": [],
+      "first_seen_epoch": 1696112000,
+      "key": "code:123456789012|sast:checkov:CKV_AWS_24:ce5129c603a8|github.com/acme/infra",
+      "location": "sg.tf",
+      "node_ids": [
+        "ingest:image:s3.tf"
+      ],
+      "priority_band": "HIGH",
+      "priority_score": 72,
+      "rank": 4,
+      "refs": [
+        "main"
+      ],
+      "remediation_verified": false,
+      "repos": [
+        "github.com/acme/infra"
+      ],
+      "resolved_by": [],
+      "resolved_epoch": null,
+      "rule_id": "CKV_AWS_24",
+      "rule_name": "Security group open to 0.0.0.0/0 on 22",
+      "severity": "HIGH",
+      "sla": {
+        "due_epoch": 1698704000,
+        "pct_elapsed": 150.0,
+        "reason": "SLA window exceeded",
+        "remaining_seconds": -1296000,
+        "state": "breached",
+        "window_days": 30
+      },
+      "source_tool": "checkov",
+      "start_line": 11,
+      "status": "open",
+      "suppressed": false,
+      "target_on_path": false,
+      "tier": "unknown",
+      "tier_label": "provenance unknown",
+      "tier_reason": "no attestation names a build of github.com/acme/infra at any of the 1 commit(s) it was reported at (latest 5eed5eed5eed)",
+      "tools": [
+        "checkov"
+      ],
+      "verified": null,
+      "verified_tier": null,
+      "weakness_id": "sast:checkov:CKV_AWS_24:ce5129c603a8",
+      "workloads": [],
+      "workloads_total": 0,
+      "workloads_truncated": false
+    },
+    {
+      "account": "123456789012",
+      "age_days": 45.0,
+      "builds": [],
+      "commits": [
+        {
+          "commit": "5eed5eed5eed5eed5eed5eed5eed5eed5eed5eed",
+          "repo": "github.com/acme/infra"
+        }
+      ],
+      "coverage": "github.com/acme/infra: no complete checkov scan of main since 2023-09-30 22:13 UTC (bound: 30 days)",
+      "cwe": null,
+      "disregarded_branches": [],
+      "first_seen_epoch": 1696112000,
+      "key": "code:123456789012|sast:checkov:CKV_AWS_20:df79945da3ee|github.com/acme/infra",
+      "location": "s3.tf",
+      "node_ids": [
+        "ingest:image:s3.tf"
+      ],
+      "priority_band": "HIGH",
+      "priority_score": 70,
+      "rank": 5,
+      "refs": [
+        "main"
+      ],
+      "remediation_verified": false,
+      "repos": [
+        "github.com/acme/infra"
+      ],
+      "resolved_by": [],
+      "resolved_epoch": null,
+      "rule_id": "CKV_AWS_20",
+      "rule_name": "S3 bucket allows public read",
+      "severity": "HIGH",
+      "sla": {
+        "due_epoch": 1698704000,
+        "pct_elapsed": 150.0,
+        "reason": "SLA window exceeded",
+        "remaining_seconds": -1296000,
+        "state": "breached",
+        "window_days": 30
+      },
+      "source_tool": "checkov",
+      "start_line": 4,
+      "status": "open",
+      "suppressed": false,
+      "target_on_path": false,
+      "tier": "unknown",
+      "tier_label": "provenance unknown",
+      "tier_reason": "no attestation names a build of github.com/acme/infra at any of the 1 commit(s) it was reported at (latest 5eed5eed5eed)",
+      "tools": [
+        "checkov"
+      ],
+      "verified": null,
+      "verified_tier": null,
+      "weakness_id": "sast:checkov:CKV_AWS_20:df79945da3ee",
+      "workloads": [],
+      "workloads_total": 0,
+      "workloads_truncated": false
+    },
+    {
+      "account": "123456789012",
+      "age_days": 12.0,
+      "builds": [],
+      "commits": [],
+      "coverage": "(no repository recorded): no repository was recorded with the scan that reported it, so its remediation cannot be verified",
+      "cwe": "CWE-22",
+      "disregarded_branches": [],
+      "first_seen_epoch": 1698963200,
+      "key": "row:123456789012|ingest:image:tools/export.py|sast:codeql:py/path-injection:775a08026bb6",
+      "location": "tools/export.py",
+      "node_ids": [
+        "ingest:image:tools/export.py"
+      ],
+      "priority_band": "HIGH",
+      "priority_score": 70,
+      "rank": 6,
+      "refs": [],
+      "remediation_verified": false,
+      "repos": [],
+      "resolved_by": [],
+      "resolved_epoch": null,
+      "rule_id": "py/path-injection",
+      "rule_name": "Path built from user input",
+      "severity": "HIGH",
+      "sla": {
+        "due_epoch": 1701555200,
+        "pct_elapsed": 40.0,
+        "reason": "",
+        "remaining_seconds": 1555200,
+        "state": "within",
+        "window_days": 30
+      },
+      "source_tool": "codeql",
+      "start_line": 40,
+      "status": "open",
+      "suppressed": false,
+      "target_on_path": false,
+      "tier": "unknown",
+      "tier_label": "provenance unknown",
+      "tier_reason": "the scan that reported it named no repository (SARIF versionControlProvenance, or source_repo on the ingest request)",
+      "tools": [
+        "codeql"
+      ],
+      "verified": null,
+      "verified_tier": null,
+      "weakness_id": "sast:codeql:py/path-injection:775a08026bb6",
+      "workloads": [],
+      "workloads_total": 0,
+      "workloads_truncated": false
+    },
+    {
+      "account": "123456789012",
+      "age_days": 20.0,
+      "builds": [
+        {
+          "attestations": [
+            "sha256:d4209ead55ec3d6f50b8d92ea0efc41a0dd624673be437fba7f832365b1850c1"
+          ],
+          "digest": "sha256:7c3e9a1f7c3e9a1f7c3e9a1f7c3e9a1f7c3e9a1f7c3e9a1f7c3e9a1f7c3e9a1f",
+          "verified": true
+        }
+      ],
+      "commits": [
+        {
+          "commit": "4b1f0c9e4b1f0c9e4b1f0c9e4b1f0c9e4b1f0c9e",
+          "repo": "github.com/acme/payments-api"
+        }
+      ],
+      "coverage": "",
+      "cwe": "CWE-328",
+      "disregarded_branches": [],
+      "first_seen_epoch": 1698272000,
+      "key": "code:123456789012|sast:opengrep:payments.weak-hash:821f63618919|github.com/acme/payments-api",
+      "location": "src/payments/tokens.py",
+      "node_ids": [
+        "ingest:image:src/payments/ledger.py"
+      ],
+      "priority_band": "MEDIUM",
+      "priority_score": 45,
+      "rank": 7,
+      "refs": [
+        "main"
+      ],
+      "remediation_verified": true,
+      "repos": [
+        "github.com/acme/payments-api"
+      ],
+      "resolved_by": [
+        {
+          "doc_id": "sha256:b2f028b0fc5a495d0dbb32c87a77108bed0d350b945162ead721dd1c70c3aac8",
+          "epoch": 1699827200,
+          "ref": "main",
+          "tool": "opengrep"
+        }
+      ],
+      "resolved_epoch": 1699827200,
+      "rule_id": "payments.weak-hash",
+      "rule_name": "MD5 used to derive a token",
+      "severity": "MEDIUM",
+      "sla": {
+        "due_epoch": 1703456000,
+        "pct_elapsed": 30.0,
+        "reason": "",
+        "remaining_seconds": 3628800,
+        "state": "closed-in-sla",
+        "window_days": 60
+      },
+      "source_tool": "opengrep",
+      "start_line": 12,
+      "status": "resolved",
+      "suppressed": false,
+      "target_on_path": false,
+      "tier": "running_on_path",
+      "tier_label": "running on an attack path",
+      "tier_reason": "built into sha256:7c3e9a1f7c3e (verified attestation), which running Fargate task arn:aws:ecs:us-east-1:123456789012:task/prod/4f1c2b7e9d0a in account 123456789012 runs, on an attack path",
+      "tools": [
+        "opengrep"
+      ],
+      "verified": true,
+      "verified_tier": "running_on_path",
+      "weakness_id": "sast:opengrep:payments.weak-hash:821f63618919",
+      "workloads": [
+        {
+          "account": "123456789012",
+          "digest": "sha256:7c3e9a1f7c3e9a1f7c3e9a1f7c3e9a1f7c3e9a1f7c3e9a1f7c3e9a1f7c3e9a1f",
+          "fresh": true,
+          "kind": "ECSFargateTask",
+          "label": "running Fargate task",
+          "node_id": "arn:aws:ecs:us-east-1:123456789012:task/prod/4f1c2b7e9d0a",
+          "on_path": true,
+          "running": true,
+          "verified": true
+        }
+      ],
+      "workloads_total": 1,
+      "workloads_truncated": false
+    }
+  ],
+  "findings_total": 7,
+  "findings_truncated": false,
+  "fixed_but_running": [
+    "code:123456789012|sast:opengrep:payments.weak-hash:821f63618919|github.com/acme/payments-api"
+  ],
+  "fixed_but_running_total": 1,
+  "fixed_but_running_truncated": false,
+  "generated_at_epoch": 1700000000,
+  "joins": {
+    "open_with_build": 3,
+    "statement": "A tier marked verified rests on an attestation whose signature a configured key verified and whose key is trusted for that repository and builder. An unverified one can raise a finding's tier and never lower it.",
+    "unplaced": 0,
+    "unverified": 1,
+    "verified": 2
+  },
+  "kra": {
+    "dictionary": {
+      "metrics": [
+        {
+          "cadence": "recomputed on every read; reported monthly",
+          "definition": "Share of CRITICAL code findings (SAST, IaC, secrets) whose verified remediation occurred within 15 days of first detection. Verified means a later complete scan of the same repository by every engine that reported the finding no longer reported it. A finding in a repository no complete scan has reached within the freshness bound, or posted with no repository, is not evaluated: it may have been fixed or not, and nothing has looked.",
+          "direction": "higher-is-better",
+          "id": "CODE-A",
+          "label": "Critical code findings closed within SLA",
+          "source": "sast_findings + code_scans + code_sightings via engine/cnapp_aspm and aws_sla",
+          "srs_ref": "OW2-KM-001(a) applied to code findings (AccuKnox parity P1.10)",
+          "target": 100.0,
+          "unit": "percent"
+        },
+        {
+          "cadence": "recomputed on every read; reported beside CODE-A",
+          "definition": "Count of CRITICAL code findings counted as closed within SLA only because an approved exception paused the clock. No exception workflow applies to code findings today, so every closure is unassisted; the count is reported so CODE-A can never be quoted without it.",
+          "direction": "lower-is-better",
+          "id": "CODE-F",
+          "label": "Exception-assisted code closures",
+          "source": "aws_sla.ClosureRate.exception_assisted over code findings",
+          "srs_ref": "OW2-KM-001(f) applied to code findings",
+          "target": 0.0,
+          "unit": "count"
+        },
+        {
+          "cadence": "recomputed on every read; reported beside CODE-A",
+          "definition": "Count of open code findings past their SLA window whose breach a live exception is holding off the books. Zero by construction while no exception workflow applies to code findings; reported so CODE-A is never alone.",
+          "direction": "lower-is-better",
+          "id": "CODE-G",
+          "label": "Deferred code-finding SLA breaches",
+          "source": "aws_sla.SlaState.breach_deferred over code findings",
+          "srs_ref": "OW2-KM-001(g) applied to code findings",
+          "target": 0.0,
+          "unit": "count"
+        },
+        {
+          "cadence": "recomputed on every read; reported monthly",
+          "definition": "Count of CRITICAL and HIGH code findings whose commit was built, per a VERIFIED attestation joined by image digest, into an image a running workload uses, where that workload sits on an internet-to-crown or internet-to-admin path in a scan inside the freshness bound. A finding fixed in source still counts while its vulnerable build runs: the exposure is the running image. Open findings whose provenance is unknown, and any resting only on an unverified attestation, are not evaluated: each could be one.",
+          "direction": "lower-is-better",
+          "id": "CODE-B",
+          "label": "Code findings running on an attack path",
+          "source": "attestations (engine/cnapp_attest) + the scan graph's RUNS_IMAGE edges and attack-path reachability, via engine/cnapp_aspm",
+          "srs_ref": "AccuKnox parity P1.8 / P1.10",
+          "target": 0.0,
+          "unit": "count"
+        }
+      ],
+      "rule": "Proposed OW2-KM-007: every metric states the population it was computed over and enumerates what could not be evaluated, with the reason. A check whose read was refused is never reported as passing.",
+      "verdicts": {
+        "MET": "The target is met, and would still be met if every unevaluated member turned out adverse.",
+        "NOT_ESTABLISHED": "The unevaluated remainder is large enough to decide the target either way. This is not a failure of the estate; it is an absence of evidence, and the remedy is to restore the missing read.",
+        "NOT_MET": "The target is missed, and would still be missed if every unevaluated member turned out compliant."
+      }
+    },
+    "established": 4,
+    "metrics": [
+      {
+        "cadence": "recomputed on every read; reported monthly",
+        "definition": "Share of CRITICAL code findings (SAST, IaC, secrets) whose verified remediation occurred within 15 days of first detection. Verified means a later complete scan of the same repository by every engine that reported the finding no longer reported it. A finding in a repository no complete scan has reached within the freshness bound, or posted with no repository, is not evaluated: it may have been fixed or not, and nothing has looked.",
+        "direction": "higher-is-better",
+        "headline": "Critical code findings closed within SLA: 0.0% (target 100%) \u2014 not met",
+        "id": "CODE-A",
+        "label": "Critical code findings closed within SLA",
+        "population": {
+          "complete": true,
+          "counted": 1,
+          "coverage_pct": 100.0,
+          "denominator_known": true,
+          "described": "computed over all 1 members of the population",
+          "not_evaluated": 0,
+          "reasons": []
+        },
+        "range_best": 0.0,
+        "range_worst": 0.0,
+        "reason": "",
+        "source": "sast_findings + code_scans + code_sightings via engine/cnapp_aspm and aws_sla",
+        "srs_ref": "OW2-KM-001(a) applied to code findings (AccuKnox parity P1.10)",
+        "target": 100.0,
+        "unit": "percent",
+        "value": 0.0,
+        "verdict": "NOT_MET"
+      },
+      {
+        "cadence": "recomputed on every read; reported beside CODE-A",
+        "definition": "Count of CRITICAL code findings counted as closed within SLA only because an approved exception paused the clock. No exception workflow applies to code findings today, so every closure is unassisted; the count is reported so CODE-A can never be quoted without it.",
+        "direction": "lower-is-better",
+        "headline": "Exception-assisted code closures: 0 (target 0 or fewer) \u2014 met",
+        "id": "CODE-F",
+        "label": "Exception-assisted code closures",
+        "population": {
+          "complete": true,
+          "counted": 0,
+          "coverage_pct": 100.0,
+          "denominator_known": true,
+          "described": "computed over all 0 members of the population",
+          "not_evaluated": 0,
+          "reasons": []
+        },
+        "range_best": 0.0,
+        "range_worst": 0.0,
+        "reason": "",
+        "source": "aws_sla.ClosureRate.exception_assisted over code findings",
+        "srs_ref": "OW2-KM-001(f) applied to code findings",
+        "target": 0.0,
+        "unit": "count",
+        "value": 0.0,
+        "verdict": "MET"
+      },
+      {
+        "cadence": "recomputed on every read; reported beside CODE-A",
+        "definition": "Count of open code findings past their SLA window whose breach a live exception is holding off the books. Zero by construction while no exception workflow applies to code findings; reported so CODE-A is never alone.",
+        "direction": "lower-is-better",
+        "headline": "Deferred code-finding SLA breaches: 0 (target 0 or fewer) \u2014 met",
+        "id": "CODE-G",
+        "label": "Deferred code-finding SLA breaches",
+        "population": {
+          "complete": true,
+          "counted": 0,
+          "coverage_pct": 100.0,
+          "denominator_known": true,
+          "described": "computed over all 0 members of the population",
+          "not_evaluated": 0,
+          "reasons": []
+        },
+        "range_best": 0.0,
+        "range_worst": 0.0,
+        "reason": "",
+        "source": "aws_sla.SlaState.breach_deferred over code findings",
+        "srs_ref": "OW2-KM-001(g) applied to code findings",
+        "target": 0.0,
+        "unit": "count",
+        "value": 0.0,
+        "verdict": "MET"
+      },
+      {
+        "cadence": "recomputed on every read; reported monthly",
+        "definition": "Count of CRITICAL and HIGH code findings whose commit was built, per a VERIFIED attestation joined by image digest, into an image a running workload uses, where that workload sits on an internet-to-crown or internet-to-admin path in a scan inside the freshness bound. A finding fixed in source still counts while its vulnerable build runs: the exposure is the running image. Open findings whose provenance is unknown, and any resting only on an unverified attestation, are not evaluated: each could be one.",
+        "direction": "lower-is-better",
+        "headline": "Code findings running on an attack path: 2 (target 0 or fewer) \u2014 not met",
+        "id": "CODE-B",
+        "label": "Code findings running on an attack path",
+        "population": {
+          "complete": false,
+          "counted": 2,
+          "coverage_pct": 33.3,
+          "denominator_known": true,
+          "described": "computed over 2 of 6 members (33% of the population); 4 could not be evaluated",
+          "not_evaluated": 4,
+          "reasons": [
+            {
+              "reason": "provenance unknown (1 finding)",
+              "subject": "(no repository recorded)"
+            },
+            {
+              "reason": "provenance unknown (1 finding)",
+              "subject": "github.com/acme/checkout-web"
+            },
+            {
+              "reason": "provenance unknown (2 findings)",
+              "subject": "github.com/acme/infra"
+            }
+          ]
+        },
+        "range_best": 2.0,
+        "range_worst": 6.0,
+        "reason": "",
+        "source": "attestations (engine/cnapp_attest) + the scan graph's RUNS_IMAGE edges and attack-path reachability, via engine/cnapp_aspm",
+        "srs_ref": "AccuKnox parity P1.8 / P1.10",
+        "target": 0.0,
+        "unit": "count",
+        "value": 2.0,
+        "verdict": "NOT_MET"
+      }
+    ],
+    "not_established": 0,
+    "summary": "2 of 4 KRA targets met; 2 not met."
+  },
+  "ordering": "open findings first; then by provenance tier (running on an attack path, running, unknown, built but not seen running), severity and priority score",
+  "repos": [
+    {
+      "accounts": [
+        "123456789012"
+      ],
+      "by_severity": {
+        "CRITICAL": 0,
+        "HIGH": 1,
+        "LOW": 0,
+        "MEDIUM": 0
+      },
+      "by_tier": {
+        "built_not_seen_running": 0,
+        "running": 0,
+        "running_on_path": 0,
+        "unknown": 1
+      },
+      "fresh": false,
+      "last_complete_scan_epoch": null,
+      "last_scan_epoch": null,
+      "oldest_open_days": 12.0,
+      "open": 1,
+      "repo": "(no repository recorded)",
+      "stale_reason": "no repository was recorded, so these findings cannot be traced or verified remediated",
+      "tools": []
+    },
+    {
+      "accounts": [
+        "234567890123"
+      ],
+      "by_severity": {
+        "CRITICAL": 0,
+        "HIGH": 1,
+        "LOW": 0,
+        "MEDIUM": 0
+      },
+      "by_tier": {
+        "built_not_seen_running": 0,
+        "running": 0,
+        "running_on_path": 0,
+        "unknown": 1
+      },
+      "fresh": true,
+      "last_complete_scan_epoch": 1699568000,
+      "last_scan_epoch": 1699568000,
+      "oldest_open_days": 5.0,
+      "open": 1,
+      "repo": "github.com/acme/checkout-web",
+      "stale_reason": "",
+      "tools": [
+        "gitleaks"
+      ]
+    },
+    {
+      "accounts": [
+        "123456789012"
+      ],
+      "by_severity": {
+        "CRITICAL": 0,
+        "HIGH": 2,
+        "LOW": 0,
+        "MEDIUM": 0
+      },
+      "by_tier": {
+        "built_not_seen_running": 0,
+        "running": 0,
+        "running_on_path": 0,
+        "unknown": 2
+      },
+      "fresh": false,
+      "last_complete_scan_epoch": 1696112000,
+      "last_scan_epoch": 1696112000,
+      "oldest_open_days": 45.0,
+      "open": 2,
+      "repo": "github.com/acme/infra",
+      "stale_reason": "no complete scan since 2023-09-30 22:13 UTC; its open findings are not verified either way",
+      "tools": [
+        "checkov"
+      ]
+    },
+    {
+      "accounts": [
+        "123456789012"
+      ],
+      "by_severity": {
+        "CRITICAL": 1,
+        "HIGH": 1,
+        "LOW": 0,
+        "MEDIUM": 0
+      },
+      "by_tier": {
+        "built_not_seen_running": 0,
+        "running": 0,
+        "running_on_path": 2,
+        "unknown": 0
+      },
+      "fresh": true,
+      "last_complete_scan_epoch": 1699827200,
+      "last_scan_epoch": 1699827200,
+      "oldest_open_days": 20.0,
+      "open": 2,
+      "repo": "github.com/acme/payments-api",
+      "stale_reason": "",
+      "tools": [
+        "opengrep"
+      ]
+    }
+  ],
+  "runtime": [
+    {
+      "account": "123456789012",
+      "fresh": true,
+      "has_graph": true,
+      "images": 1,
+      "observed_epoch": 1699913600,
+      "reason": "",
+      "running_workloads": 1
+    },
+    {
+      "account": "234567890123",
+      "fresh": true,
+      "has_graph": true,
+      "images": 0,
+      "observed_epoch": 1699913600,
+      "reason": "",
+      "running_workloads": 0
+    },
+    {
+      "account": "345678901234",
+      "fresh": true,
+      "has_graph": true,
+      "images": 0,
+      "observed_epoch": 1699913600,
+      "reason": "",
+      "running_workloads": 0
+    }
+  ],
+  "scope": "org",
+  "severity": {
+    "CRITICAL": 1,
+    "HIGH": 5,
+    "LOW": 0,
+    "MEDIUM": 0,
+    "other": 0
+  },
+  "sla": {
+    "at_risk": 0,
+    "breached": 3,
+    "by_state": {
+      "breached": 3,
+      "closed-in-sla": 1,
+      "within": 3
+    },
+    "closure": {
+      "considered": 1,
+      "deferred_breaches": 0,
+      "exception_assisted": 0,
+      "exception_derived_points": 0.0,
+      "headline": "Critical findings closed within SLA: 0.0% (0 of 1)",
+      "in_sla": 0,
+      "pct": 0.0,
+      "severity": "CRITICAL",
+      "unadjusted_pct": 0.0
+    },
+    "mttr": {
+      "bands": [
+        {
+          "breached": 1,
+          "closed": 0,
+          "mean_days": null,
+          "median_days": null,
+          "oldest_open_days": 20.0,
+          "open": 1,
+          "severity": "CRITICAL"
+        },
+        {
+          "breached": 2,
+          "closed": 0,
+          "mean_days": null,
+          "median_days": null,
+          "oldest_open_days": 45.0,
+          "open": 5,
+          "severity": "HIGH"
+        },
+        {
+          "breached": 0,
+          "closed": 1,
+          "mean_days": 18.0,
+          "median_days": 18.0,
+          "oldest_open_days": null,
+          "open": 0,
+          "severity": "MEDIUM"
+        },
+        {
+          "breached": 0,
+          "closed": 0,
+          "mean_days": null,
+          "median_days": null,
+          "oldest_open_days": null,
+          "open": 0,
+          "severity": "LOW"
+        }
+      ],
+      "caveat": "Computed over 1 verified remediations. 6 findings are still open and are excluded from the mean; the oldest has been open 45 days. MTTR falls when remediation stalls, because the slowest items stay in the excluded set.",
+      "definition": "Mean elapsed time from a finding's first detection to its verified remediation, where verified means a later scan that provably executed the same check no longer observed it. Time spent under an approved, unexpired exception is subtracted. Findings still open are excluded from the mean and counted separately, because the slowest remediations are the ones most likely to still be open.",
+      "excluded_no_policy": 0,
+      "total_closed": 1,
+      "total_open": 6
+    },
+    "not_verified": 3,
+    "policy_days": {
+      "CRITICAL": 15,
+      "HIGH": 30,
+      "LOW": 90,
+      "MEDIUM": 60
+    },
+    "rule": "Remediated means a later complete scan of the same repository by every engine that reported the finding no longer reports it. A repository that stopped being scanned has remediated nothing."
+  },
+  "tiers": [
+    {
+      "label": "running on an attack path",
+      "no_attestation": 0,
+      "open": 2,
+      "tier": "running_on_path",
+      "unverified": 0,
+      "verified": 2
+    },
+    {
+      "label": "running",
+      "no_attestation": 0,
+      "open": 0,
+      "tier": "running",
+      "unverified": 0,
+      "verified": 0
+    },
+    {
+      "label": "provenance unknown",
+      "no_attestation": 3,
+      "open": 4,
+      "tier": "unknown",
+      "unverified": 1,
+      "verified": 0
+    },
+    {
+      "label": "built, not seen running",
+      "no_attestation": 0,
+      "open": 0,
+      "tier": "built_not_seen_running",
+      "unverified": 0,
+      "verified": 0
+    }
+  ],
+  "trust": {
+    "configured": true,
+    "keyless": "not verified by this hub (D26)",
+    "keys": [
+      {
+        "algorithm": "ed25519",
+        "builders": [
+          "https://github.com/slsa-framework/*"
+        ],
+        "fingerprint": "b5cc6947ead7d8062b72bb0fbcaeab459a1953272f576c11d6df0657e7f064ef",
+        "keyid": "acme-ci",
+        "name": "acme-ci (sample key)",
+        "repos": [
+          "github.com/acme/*"
+        ]
+      }
+    ],
+    "source": "operator configuration (CNAPP_ATTESTATION_TRUST); never fetched"
+  }
+}

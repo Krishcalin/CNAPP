@@ -56,7 +56,11 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 # v39: visibility groups inside a workspace (hub/cnapp_visibility.py, P0.4):
 # visibility_groups, visibility_restrictions, visibility_restriction_groups,
 # sso_mapping_visibility. Created on every open when absent, like the SSO tables.
-SCHEMA_VERSION = 39
+# v40 (AccuKnox parity P1.8 / P1.10): code provenance. code_scans (each engine's scan of
+# a repository at a commit, complete or not), code_sightings (which commits a code
+# finding was reported at) and attestations (the reduced facts of in-toto / SLSA
+# provenance). Created on every open when absent (ASPM_DDL), like hub_health.
+SCHEMA_VERSION = 40
 KEY_VERSION = 1
 
 #: Every connector type the hub can route findings to, and the ONE place the list lives.
@@ -1362,6 +1366,50 @@ CREATE INDEX IF NOT EXISTS ix_wfa_ws_acct ON workflow_actions(workspace_id, acco
 """
 _DDL += WORKFLOW_DDL
 
+#: v40 (AccuKnox parity P1.8 / P1.10, engine/cnapp_aspm.py): code provenance. Push-ingest
+#: tables keyed on the account (StateStore.INGEST_TABLES), REDUCED on arrival:
+#:
+#:   code_scans      one row per (ingested document, engine): the repository and commit
+#:                   an engine scanned and whether its run COMPLETED. A complete run that
+#:                   no longer reports a finding is what verifies its remediation; an
+#:                   incomplete one never clears anything.
+#:   code_sightings  the commits a code finding was reported at (the join key into
+#:                   attestations). Never the source text: repository, commit, branch.
+#:   attestations    in-toto / SLSA provenance reduced to subject digests, git sources,
+#:                   builder and build type, and the fingerprint of the configured key
+#:                   that verified it (NULL when none did). Never the envelope itself;
+#:                   the verdict is re-judged against the trust root on every read.
+#:
+#: Kept as its own script so ``cnapp_backend.migrate`` creates it on any open that finds
+#: it missing, whatever the stored version stamp says. Postgres twins in
+#: aws_state_dialect.POSTGRES_DDL.
+ASPM_DDL = """
+CREATE TABLE IF NOT EXISTS code_scans(
+  account TEXT NOT NULL, doc_id TEXT NOT NULL, tool TEXT NOT NULL,
+  repo TEXT NOT NULL, commit_sha TEXT NOT NULL DEFAULT '', ref TEXT NOT NULL DEFAULT '',
+  complete INTEGER NOT NULL DEFAULT 0, finding_count INTEGER NOT NULL DEFAULT 0,
+  first_epoch INTEGER NOT NULL, last_epoch INTEGER NOT NULL,
+  PRIMARY KEY(account, doc_id, tool, repo, commit_sha));
+CREATE INDEX IF NOT EXISTS ix_code_scans_repo ON code_scans(account, repo, tool);
+CREATE TABLE IF NOT EXISTS code_sightings(
+  account TEXT NOT NULL, node_id TEXT NOT NULL, weakness_id TEXT NOT NULL,
+  repo TEXT NOT NULL, commit_sha TEXT NOT NULL DEFAULT '', ref TEXT NOT NULL DEFAULT '',
+  first_epoch INTEGER NOT NULL, last_epoch INTEGER NOT NULL,
+  PRIMARY KEY(account, node_id, weakness_id, repo, commit_sha, ref));
+CREATE INDEX IF NOT EXISTS ix_code_sight_commit ON code_sightings(account, repo, commit_sha);
+CREATE TABLE IF NOT EXISTS attestations(
+  account TEXT NOT NULL, attestation_id TEXT NOT NULL,
+  envelope TEXT NOT NULL, statement_type TEXT NOT NULL, predicate_type TEXT NOT NULL,
+  slsa_version TEXT NOT NULL, builder_id TEXT NOT NULL DEFAULT '',
+  build_type TEXT NOT NULL DEFAULT '',
+  subjects_json TEXT NOT NULL DEFAULT '[]', sources_json TEXT NOT NULL DEFAULT '[]',
+  signatures INTEGER NOT NULL DEFAULT 0, verified_key TEXT,
+  unverified_reason TEXT NOT NULL DEFAULT '', notes_json TEXT NOT NULL DEFAULT '[]',
+  first_epoch INTEGER NOT NULL, last_epoch INTEGER NOT NULL,
+  PRIMARY KEY(account, attestation_id));
+"""
+_DDL += ASPM_DDL
+
 
 # ── upsert column sets (Phase 9: routed through the Backend abstraction) ──────
 # scans: the 13 columns record_scan writes. The 5 drift counters are OMITTED from
@@ -1920,7 +1968,9 @@ class StateStore:
     #: SBOM snapshot children are cleared through their snapshot, not listed here.
     INGEST_TABLES = ("ingested_vulns", "ingest_docs", "sast_findings", "vex_statements",
                      "sbom_snapshots", "cdr_detections", "edr_sensors", "owned_sensors",
-                     "dspm_content", "aidr_decisions")
+                     "dspm_content", "aidr_decisions",
+                     # v40 (P1.8): code provenance, pushed by pipelines like the rest
+                     "code_scans", "code_sightings", "attestations")
 
     def purge_ingest(self, account: str) -> Dict[str, int]:
         """Delete every push-ingested row keyed on ``account``; returns the rows removed
@@ -2155,6 +2205,110 @@ class StateStore:
             r[f] = bool(r.get(f))
         cr = r.get("code_reachable")
         r["code_reachable"] = None if cr is None else bool(cr)   # tri-state: unknown/False/True
+        return r
+
+    # ── code provenance (v40, AccuKnox parity P1.8 / P1.10) ──────────────────────
+    _CODE_SCAN_COLS = ["account", "doc_id", "tool", "repo", "commit_sha", "ref", "complete",
+                       "finding_count", "first_epoch", "last_epoch"]
+    _SIGHT_COLS = ["account", "node_id", "weakness_id", "repo", "commit_sha", "ref",
+                   "first_epoch", "last_epoch"]
+    _ATT_COLS = ["account", "attestation_id", "envelope", "statement_type", "predicate_type",
+                 "slsa_version", "builder_id", "build_type", "subjects_json", "sources_json",
+                 "signatures", "verified_key", "unverified_reason", "notes_json",
+                 "first_epoch", "last_epoch"]
+
+    def record_code_scan(self, row: Dict) -> None:
+        """One engine's run over a repository, from one ingested document. Idempotent by
+        (account, doc_id, tool, repo, commit): a re-post refreshes ``last_epoch`` and keeps
+        the first. The repository and commit are in the key because the document's content
+        hash need not change between commits (a scan with identical results), and the
+        same document posted for two commits is two scans."""
+        self._be.upsert(
+            "code_scans", self._CODE_SCAN_COLS,
+            ["account", "doc_id", "tool", "repo", "commit_sha"],
+            ["ref", "complete", "finding_count", "last_epoch"],
+            (row["account"], row["doc_id"], row["tool"], row["repo"],
+             row.get("commit") or "", row.get("ref") or "", int(bool(row.get("complete"))),
+             int(row.get("finding_count") or 0), int(row["epoch"]), int(row["epoch"])))
+
+    def upsert_code_sighting(self, row: Dict) -> None:
+        """A code finding reported at a commit. ``first_epoch`` survives every later report."""
+        self._be.upsert(
+            "code_sightings", self._SIGHT_COLS,
+            ["account", "node_id", "weakness_id", "repo", "commit_sha", "ref"], ["last_epoch"],
+            (row["account"], row["node_id"], row["weakness_id"], row["repo"],
+             row.get("commit") or "", row.get("ref") or "", int(row["epoch"]),
+             int(row["epoch"])))
+
+    def list_code_scans(self, account: str) -> List[Dict]:
+        rows = self._be.query_all(
+            "SELECT * FROM code_scans WHERE account=? ORDER BY repo, tool, last_epoch, doc_id",
+            (account,))
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["commit"] = d.pop("commit_sha", "") or ""
+            d["complete"] = bool(d.get("complete"))
+            out.append(d)
+        return out
+
+    def list_code_sightings(self, account: str) -> List[Dict]:
+        rows = self._be.query_all(
+            "SELECT * FROM code_sightings WHERE account=? "
+            "ORDER BY node_id, weakness_id, repo, commit_sha, ref", (account,))
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["commit"] = d.pop("commit_sha", "") or ""
+            out.append(d)
+        return out
+
+    def upsert_attestation(self, account: str, att: Dict, epoch: int) -> Dict:
+        """Record an attestation's reduced facts (``cnapp_attest.Attestation.to_row``).
+
+        Verification is MONOTONIC across uploads of the same statement: once a configured
+        key has verified it, a later upload whose signatures do not verify (a stripped or
+        re-signed copy, posted by anyone holding an ingest token) does not erase that.
+        Revocation is not this method's job: ``cnapp_attest.evaluate`` re-judges the
+        stored fingerprint against the trust root on every read, so removing the key
+        takes effect without touching this row. Returns the stored row."""
+        prev = self._be.query_one(
+            "SELECT verified_key, unverified_reason, first_epoch FROM attestations "
+            "WHERE account=? AND attestation_id=?", (account, att["attestation_id"]))
+        key = att.get("verified_key")
+        reason = att.get("unverified_reason") or ""
+        first = int(epoch)
+        if prev:
+            p = dict(prev)
+            first = min(first, int(p.get("first_epoch") or first))
+            if not key and p.get("verified_key"):
+                key, reason = p["verified_key"], ""
+        self._be.upsert(
+            "attestations", self._ATT_COLS, ["account", "attestation_id"],
+            self._ATT_COLS[2:],
+            (account, att["attestation_id"], att["envelope"], att["statement_type"],
+             att["predicate_type"], att["slsa_version"], att.get("builder_id") or "",
+             att.get("build_type") or "", json.dumps(att.get("subjects") or []),
+             json.dumps(att.get("sources") or []), int(att.get("signatures") or 0), key,
+             reason, json.dumps(att.get("notes") or []), first, int(epoch)))
+        return self.get_attestation(account, att["attestation_id"])
+
+    def get_attestation(self, account: str, attestation_id: str) -> Optional[Dict]:
+        row = self._be.query_one("SELECT * FROM attestations WHERE account=? AND "
+                                 "attestation_id=?", (account, attestation_id))
+        return self._att_row(dict(row)) if row else None
+
+    def list_attestations(self, account: str) -> List[Dict]:
+        rows = self._be.query_all(
+            "SELECT * FROM attestations WHERE account=? ORDER BY last_epoch DESC, "
+            "attestation_id", (account,))
+        return [self._att_row(dict(r)) for r in rows]
+
+    @staticmethod
+    def _att_row(r: Dict) -> Dict:
+        r["subjects"] = _load_json_list(r.pop("subjects_json", None))
+        r["sources"] = _load_json_list(r.pop("sources_json", None))
+        r["notes"] = _load_json_list(r.pop("notes_json", None))
         return r
 
     # ── supply-chain: SBOM snapshots + components + immutable CVE set + VEX (v8) ──

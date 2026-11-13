@@ -358,6 +358,16 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
         doc: dict                                    # SARIF / CycloneDX / SPDX object
         source_tool: Optional[str] = None            # override the sniffed producer
         target_resource: Optional[str] = None        # explicit owner (EC2/Lambda ARN / image ref)
+        # P1.8: the code a SAST run scanned, when its SARIF has no versionControlProvenance.
+        # Disagreeing with the SARIF's own is a 400, never a silent preference.
+        source_repo: Optional[str] = Field(default=None, max_length=2048)
+        source_commit: Optional[str] = Field(default=None, max_length=64)
+        source_ref: Optional[str] = Field(default=None, max_length=200)
+
+    class AttestationReq(BaseModel):
+        """One in-toto / SLSA provenance attestation: a DSSE envelope, a Sigstore bundle
+        or a bare statement (P1.8). Verified against the configured trust root only."""
+        attestation: dict
 
     class ImageGateReq(BaseModel):
         """An image-assurance CI gate request: an SBOM to ingest + the gate policy to
@@ -1348,10 +1358,47 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
         try:
             return service.ingest_document(
                 account_id, doc=body.doc, source_tool=body.source_tool,
-                target_resource=body.target_resource)
+                target_resource=body.target_resource, source_repo=body.source_repo,
+                source_commit=body.source_commit, source_ref=body.source_ref)
         except ValueError as e:                     # unparseable doc / cross-account ARN
             raise HTTPException(status_code=400, detail=str(e))
         except RuntimeError as e:                   # ingest requires a state store
+            raise HTTPException(status_code=503, detail=str(e))
+
+    # ── ASPM: build provenance + the code -> runtime view (P1.8 / P1.10) ─────────
+    @app.post("/accounts/{account_id}/attestations",
+              dependencies=[Depends(account_gate("ingest", ingest=True))])
+    def attestation_ingest(account_id: str, body: AttestationReq):
+        # Verified against the operator's configured keys only; recorded UNVERIFIED (and
+        # said so) when no key verifies it. Never a fetch of a key or a log entry.
+        try:
+            return service.ingest_attestation(account_id, doc=body.attestation)
+        except ValueError as e:                     # not SLSA provenance / malformed / limits
+            raise HTTPException(status_code=400, detail=str(e))
+        except RuntimeError as e:
+            raise HTTPException(status_code=503, detail=str(e))
+
+    @app.get("/accounts/{account_id}/attestations",
+             dependencies=[Depends(account_gate("auditor"))])
+    def attestation_list(account_id: str):
+        try:
+            return service.list_attestations(account_id)
+        except RuntimeError as e:
+            raise HTTPException(status_code=503, detail=str(e))
+
+    @app.get("/accounts/{account_id}/aspm", dependencies=[Depends(account_gate("auditor"))])
+    def aspm_view(account_id: str):
+        try:
+            return service.aspm(account_id)
+        except RuntimeError as e:
+            raise HTTPException(status_code=503, detail=str(e))
+
+    @app.get("/org/aspm")
+    def org_aspm_view(scope: Scope = Depends(require("auditor"))):
+        try:
+            return declared(scope, service.org_aspm(workspace_id=scope.workspace_id,
+                                                    visible=scope.visibility))
+        except RuntimeError as e:
             raise HTTPException(status_code=503, detail=str(e))
 
     @app.post("/accounts/{account_id}/ingest/gate",

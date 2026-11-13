@@ -54,6 +54,15 @@ artifacts; with `--out` and no `--hub-url` nothing is posted.
 | no engine fetches anything | `--offline` | Trivy then uses the database already in `TRIVY_CACHE_DIR` |
 | your own SAST rules | `--opengrep-rules PATH` (repeatable) | |
 | a subset | `--engines a,b` / `--skip-engines a,b` | |
+| the code `--target` is (P1.8) | `--repo-uri URL --commit SHA [--ref BRANCH]` | `OW_REPO_URI`, `OW_COMMIT`, `OW_REF` |
+
+`--repo-uri` and `--commit` (the full 40- or 64-character id; a branch or a short SHA is a
+configuration error) are written into every repository engine's SARIF as
+`versionControlProvenance`. The hub then records which commit each finding was seen at, joins
+it through your build attestations to the image digest that is running, and verifies a fix by
+a later complete scan. Pass `--ref` consistently (or never): remediation is judged per branch,
+so a clean scan of a pull request does not fix the default branch. In GitHub Actions:
+`--repo-uri "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" --commit "$GITHUB_SHA"`.
 
 ## Exit codes (D5: incomplete is never a pass)
 
