@@ -806,6 +806,32 @@ workflow sent.
     by a 52,800-mutant fuzz, whose deterministic slice is now a test); and the gadget list
     grew (`pathlib` write methods, `idlelib`, `lib2to3`, `pip`, `doctest`, `unittest`,
     `logging.config`, `uuid` internals).
+  - **Finishing pass, fixed with regressions** (`test_r19..r23`): the tree walk chose files
+    by NAME only, so a repository whose one pickle was called `weights`, `model.dat` or
+    `model.pkl.gz` scanned zero files and was a complete, clean run. The walk now also
+    reads the first 512 bytes of every regular file its name did not select and scans the
+    ones that open as a pickle, a GGUF file or a NumPy array; a model under one
+    compression suffix is selected by name. A protocol-0 pickle named `m.pb` read as "some
+    other protobuf", UNKNOWN and complete: the bytes now win over every name, and bytes no
+    format claims are probed as a pickle (kept only when a loader would act on them, so a
+    text file that begins with an opcode letter is neither a finding nor a gap). A symlink
+    to a model outside the tree was a note nobody saw: it is NOT EVALUATED now, and a link
+    to a file inside the tree (the Hugging Face cache layout) is scanned. Skipped
+    dependency directories (`vendor`, `.venv`, `node_modules`, ...) are stated.
+  - **Bounds that could be talked past, fixed with regressions** (`test_r24..r27`): the
+    zip member bound read the end record's entry count, which `zipfile` ignores (it parses
+    directory records until the declared size is used up), so a directory of 300,000
+    records declaring one was walked in full and was a complete scan; the records are now
+    counted from their own length fields before `zipfile` sees them, for an appended zip
+    too. A pickle nested in a byte string that ran out of opcode budget before its
+    `os.system` was INERT and complete: a bound reached inside a nested pickle is NOT
+    EVALUATED (its parse failures still are not gaps). The nested-candidate list and the
+    tree walk's gap list are capped, with the remainder counted. A negative pax `size` in
+    a tar stops the walk as malformed.
+  - **What it refuses to do**: load, import or execute anything; follow a link out of the
+    tree; open a FIFO or device; open every zip and tarball in a source tree on content
+    alone (archives are selected by name); call a file clean when a bound, a gap or an
+    undecoded compression stopped the read; and judge what the weights contain.
 - **MART-04 (D10)** reads the same ranged 8 MB `s3:GetObject` under the same opt-in policy,
   now through the new reader: a SageMaker `model.tar.gz` is scanned instead of "could not
   be parsed as a pickle stream", a checkpoint whose zip directory is past the read is walked
@@ -821,6 +847,7 @@ workflow sent.
   loaded. PyTorch, Keras, ONNX and TensorFlow files are hand-built from their layouts and
   protobuf field numbers (none of those frameworks is in the test image); the ONNX wire
   reader is also checked against `google.protobuf`'s own encoder.
+
 ### Fixed — global AWS services are read in the scan's partition (P0.9c)
 
 The P0.9 follow-up put every ARN in the scan's partition, but not the clients. The global

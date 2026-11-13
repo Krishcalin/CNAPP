@@ -1127,3 +1127,224 @@ def test_r18_an_appended_zip_is_read_even_when_the_first_reader_gives_up():
 def test_r18_a_members_failed_probe_does_not_rename_the_archive():
     fs = scan(F.tar_gz([("x.bin", b"\x0a not a pickle")]), "model.tar.gz")
     assert fs.format == "tar.gz"
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+#  The finishing pass: a model is what its bytes are, in the tree walk too
+# ═══════════════════════════════════════════════════════════════════════════════
+_P0_GLOBAL = b"cos\nsystem\n(S'id'\ntR."             # protocol 0, opens with GLOBAL
+_P0_MARK = b"(S'id'\nios\nsystem\n."                 # protocol 0, opens with MARK (INST)
+
+
+@pytest.mark.parametrize("name", ["m.pb", "m.onnx", "m.gguf", "m.keras", "m.h5", "m.pbtxt",
+                                  "saved_model.pb", "m.txt", "m"])
+def test_r19_a_protocol_0_pickle_is_a_pickle_whatever_its_name_claims(name):
+    """``m.pb`` holding a protocol-0 pickle used to read UNKNOWN and COMPLETE: "some
+    other protobuf", exit 0."""
+    fs = scan(_P0_GLOBAL, name)
+    assert fs.verdict == "MALICIOUS" and "OW-MDL-01" in rules(fs), (name, fs.summary())
+
+
+@pytest.mark.parametrize("name", ["m.pb", "m.txt", "weights", "m.npz.txt"])
+def test_r19_a_pickle_with_no_magic_is_found_in_bytes_no_format_claims(name):
+    fs = scan(_P0_MARK, name)
+    assert fs.verdict == "MALICIOUS" and "OW-MDL-01" in rules(fs), (name, fs.summary())
+
+
+@pytest.mark.parametrize("data", [b".", b".gitignore\n*.pyc\n", b"copyright\n2024\nall rights",
+                                  b"I am a readme\n", b"(not a pickle", b"\x0a\x03abc" * 4,
+                                  b"N.", b"]."])
+def test_r19_the_probe_does_not_turn_text_into_a_finding_or_a_gap(data):
+    """Kept only when a loader would act on it: text that begins with an opcode letter,
+    or a complete stream that resolves nothing, is neither a finding nor a gap."""
+    fs = scan(data, "notes.txt")
+    assert not fs.issues and fs.complete and fs.format != "pickle", fs.summary()
+    pb = scan(data, "thing.pb")
+    assert not pb.issues and pb.complete, pb.summary()
+
+
+def test_r20_the_walk_finds_a_model_its_name_does_not_announce(tmp_path):
+    """The walk selected by NAME only, so a tree whose one pickle was called ``weights``
+    scanned zero files and was a complete, clean run."""
+    import bz2
+    import gzip
+    import lzma
+    import zlib
+    evil = F.evil_system()
+    files = {"weights": evil, "model.txt": _P0_GLOBAL, "a.sav": evil, "b.model": evil,
+             "c.dat": evil, "m.pkl.gz": gzip.compress(evil), "m.joblib.z": zlib.compress(evil),
+             "m.pt.bz2": bz2.compress(evil), "m.pkl.xz": lzma.compress(evil),
+             "sub/blob": F.npy_object_evil(), "README.md": b"not a model",
+             "data.gz": gzip.compress(b"just data"), "notes": b"c is a letter\n"}
+    for rel, data in files.items():
+        p = tmp_path / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(data)
+    res = MS.scan_tree(str(tmp_path))
+    by = {f.name: f for f in res.files}
+    assert set(by) == set(files) - {"README.md", "data.gz", "notes"}
+    for name, fs in by.items():
+        assert fs.verdict == "MALICIOUS", (name, fs.summary())
+    assert MS.exit_code(res, "CRITICAL") == 1
+
+
+def test_r20_a_benign_tree_with_ordinary_files_is_still_complete(tmp_path):
+    (tmp_path / "m.safetensors").write_bytes(F.safetensors())
+    (tmp_path / "main.py").write_text("print('hi')\n")
+    (tmp_path / "logo.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 64)
+    (tmp_path / "empty").write_bytes(b"")
+    res = MS.scan_tree(str(tmp_path))
+    assert [f.name for f in res.files] == ["m.safetensors"]
+    assert res.complete and MS.exit_code(res, "LOW") == 0
+
+
+def test_r21_a_link_inside_the_tree_is_scanned_and_one_out_of_it_is_a_gap(tmp_path):
+    """The Hugging Face cache layout: ``snapshots/<rev>/model.bin`` is a link to an
+    extensionless blob. A link that leaves the tree is not followed, and is no longer
+    only a note: the model a loader reaches through it was not evaluated."""
+    tree = tmp_path / "tree"
+    (tree / "blobs").mkdir(parents=True)
+    (tree / "snap").mkdir()
+    outside = tmp_path / "outside.pkl"
+    outside.write_bytes(F.evil_system())
+    (tree / "blobs" / "abc123").write_bytes(F.evil_system())
+    os.symlink("../blobs/abc123", tree / "snap" / "pytorch_model.bin")
+    res = MS.scan_tree(str(tree))
+    by = {f.name: f for f in res.files}
+    assert by["snap/pytorch_model.bin"].verdict == "MALICIOUS"
+    assert res.complete
+
+    os.symlink(str(outside), tree / "snap" / "out.pkl")
+    os.symlink("nowhere", tree / "snap" / "dangling.pt")
+    os.symlink(str(tmp_path), tree / "up")
+    res = MS.scan_tree(str(tree))
+    assert "snap/out.pkl" not in {f.name for f in res.files}
+    assert not any(f.name.startswith("up/") for f in res.files)
+    assert not res.complete and MS.exit_code(res, "LOW") != 0
+    assert any("snap/out.pkl" in g for g in res.gaps)
+    assert any("snap/dangling.pt" in g for g in res.gaps)
+    assert any(n.startswith("up/") for n in res.notes)
+
+
+def test_r21_a_sibling_directory_sharing_the_roots_prefix_is_outside(tmp_path):
+    (tmp_path / "tree").mkdir()
+    (tmp_path / "tree-other").mkdir()
+    (tmp_path / "tree-other" / "x.pkl").write_bytes(F.evil_system())
+    os.symlink(str(tmp_path / "tree-other" / "x.pkl"), tmp_path / "tree" / "x.pkl")
+    res = MS.scan_tree(str(tmp_path / "tree"))
+    assert not res.files and res.gaps
+
+
+def test_r22_a_skipped_directory_is_stated(tmp_path, capsys):
+    (tmp_path / "vendor").mkdir()
+    (tmp_path / "vendor" / "x.pkl").write_bytes(F.evil_system())
+    (tmp_path / "m.safetensors").write_bytes(F.safetensors())
+    res = MS.scan_tree(str(tmp_path))
+    assert any(n.startswith("vendor/") and "not walked" in n for n in res.notes)
+    MS.main([str(tmp_path)])
+    assert "vendor/" in capsys.readouterr().out
+
+
+def test_r23_a_compressed_model_in_a_compression_not_decoded_is_a_gap(tmp_path):
+    import lzma
+    legacy = lzma.compress(F.evil_system(), format=lzma.FORMAT_ALONE)
+    fs = scan(legacy, "m.pkl.lzma")
+    assert not fs.complete and any("compress" in g for g in fs.gaps)
+    (tmp_path / "m.pkl.lzma").write_bytes(legacy)
+    res = MS.scan_tree(str(tmp_path))
+    assert [f.name for f in res.files] == ["m.pkl.lzma"] and MS.exit_code(res) == 2
+
+
+def _zip_declaring(entries_in_directory: int, declared: int) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        for i in range(entries_in_directory):
+            z.writestr(f"f{i}.pkl", b"")
+    data = bytearray(buf.getvalue())
+    at = data.rfind(b"PK\x05\x06")
+    struct.pack_into("<HH", data, at + 8, declared, declared)
+    return bytes(data)
+
+
+def test_r24_a_zip_cannot_understate_its_own_member_count():
+    """The member bound read the END RECORD's entry count, which ``zipfile`` ignores: it
+    parses directory records until the declared size is used up. A directory of 300,000
+    records declaring one was walked in full and was a complete scan."""
+    lim = MS.Limits(max_members=50)
+    lying = _zip_declaring(400, 1)
+    fs = scan(lying, "m.zip", limits=lim)
+    assert not fs.complete and fs.members == 0, fs.summary()
+    assert any("member" in g and "bound" in g for g in fs.gaps)
+    # ... and behind another format, where the zip is found from its end record.
+    fs = scan(F.evil_system() + lying, "m.pkl", limits=lim)
+    assert fs.verdict == "MALICIOUS" and fs.members == 0
+    assert any("appended zip" in g and "bound" in g for g in fs.gaps), fs.gaps
+    # An honest archive under the bound is still read.
+    assert scan(_zip_declaring(40, 40), "m.zip", limits=lim).members == 40
+
+
+def test_r24_the_directory_count_is_taken_before_zipfile_builds_it():
+    """Counted from the records' own length fields, one past the bound and no further."""
+    lim = MS.Limits(max_members=10_000)
+    data = _zip_declaring(12_000, 3)
+    blob = MS.Blob.of_bytes(data, MS.Budget(lim))
+    why = MS._zip_refusal(blob, MS._zip_eocd(blob), lim)
+    assert "10000-member bound" in why and "declares 3" in why
+    assert blob.budget.read < 2 * 1024 * 1024
+
+
+def test_r25_a_bound_reached_inside_a_nested_pickle_is_a_gap():
+    """A nested candidate's parse failure is not a gap, but its findings are real. A
+    candidate that ran out of opcode budget before its ``os.system`` was neither: INERT,
+    complete, exit 0."""
+    inner = b"\x80\x02" + b"N0" * 40_000 + b"cos\nsystem\n(S'id'\ntR."
+    outer = pickle.dumps(inner, protocol=3)
+    assert "OW-MDL-01" in rules(scan(outer, "m.pkl"))
+    fs = scan(outer, "m.pkl", limits=MS.Limits(max_ops=50_000))
+    assert not fs.complete, fs.summary()
+    assert any("nested pickle" in g and "bound" in g for g in fs.gaps)
+    # Data that merely fails to parse as a pickle is still not a gap.
+    assert scan(pickle.dumps(b"\x80\x02N\xff\xff\xff", protocol=3), "m.pkl").complete
+
+
+def test_r25_nested_candidates_are_kept_only_as_far_as_they_are_examined():
+    many = pickle.dumps([b"\x80\x02N." + i.to_bytes(3, "big") for i in range(5000)], protocol=3)
+    kept = []
+    cur = MS._Cursor(MS.Blob.of_bytes(many, MS.Budget()))
+    MS._run_pickle(cur, MS.FileScan(name="m"), "", cur.blob.budget, kept)
+    assert len(kept) == MS._NESTED_MAX + 1
+    fs = scan(many, "m.pkl")
+    assert not fs.complete and any("nested pickle candidates beyond" in g for g in fs.gaps)
+
+
+def test_r26_a_negative_pax_size_stops_the_tar_walk():
+    def block(name, size, typ, body=b""):
+        hdr = bytearray(512)
+        hdr[0:len(name)] = name
+        hdr[100:108] = b"0000644\x00"
+        hdr[124:136] = b"%011o\x00" % size
+        hdr[148:156] = b" " * 8
+        hdr[156:157] = typ
+        hdr[257:263] = b"ustar\x00"
+        hdr[148:156] = b"%06o\x00 " % sum(hdr)
+        return bytes(hdr) + body + b"\x00" * ((-len(body)) % 512)
+    rec = b"13 size=-512\n"
+    evil = F.evil_system()
+    tar = (block(b"pax", len(rec), b"x", rec) + block(b"model.pkl", len(evil), b"0", evil)
+           + b"\x00" * 1024)
+    fs = scan(tar, "model.tar")
+    assert not fs.complete and any("negative tar member size" in g for g in fs.gaps), fs.summary()
+
+
+def test_r27_tree_gaps_are_bounded_and_an_unnamed_link_out_is_noted(tmp_path):
+    tree = tmp_path / "tree"
+    tree.mkdir()
+    outside = tmp_path / "outside"
+    outside.write_bytes(F.evil_system())
+    for i in range(230):
+        os.symlink(str(outside), tree / f"m{i:03}.pkl")
+    os.symlink(str(outside), tree / "weights")
+    res = MS.scan_tree(str(tree))
+    assert not res.files and not res.complete
+    assert len(res.gaps) == 201 and res.gaps[-1].startswith("30 more")
+    assert any(n.startswith("weights:") and "not followed" in n for n in res.notes)

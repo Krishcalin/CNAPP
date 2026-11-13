@@ -168,7 +168,14 @@ EVALUATED** and makes the run exit 2, never a clean pass.
 
 A model in a format that can execute on load but carries nothing malicious is reported once
 as `OW-MDL-17` (LOW), so `--fail-on LOW` can require safetensors. A Git LFS pointer is NOT
-EVALUATED: run `git lfs pull` first. Symbolic links are not followed.
+EVALUATED: run `git lfs pull` first.
+
+Files are chosen by name and by content. A file whose name says nothing (`weights`,
+`model.txt`) is scanned when its first bytes open as a pickle, a GGUF file or a NumPy
+array; archives are chosen by name only. A symbolic link to a file inside the directory is
+scanned. One that leaves it is never followed: under a model's name it is NOT EVALUATED
+(exit 2), under any other name it is a note. `vendor`, `.venv`, `node_modules` and the
+like are not walked; the scanner's own output and JSON report name each one it skipped.
 
 ## Network
 

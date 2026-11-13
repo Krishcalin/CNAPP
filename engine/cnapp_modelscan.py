@@ -535,6 +535,7 @@ class FileScan:
     globals_total: int = 0
     opcodes: Set[str] = field(default_factory=set)
     worst: int = 0                        # the most severe finding seen, kept or not
+    bounded: bool = False                 # a pickle walk stopped at a declared bound
     _seen: Set[tuple] = field(default_factory=set, repr=False)
 
     def add(self, rule: str, message: str, member: str = "", evidence: str = "") -> None:
@@ -846,6 +847,14 @@ def looks_like_pickle(head: bytes) -> bool:
     return bool(_PROTO0_GLOBAL.match(head[:420]))
 
 
+def _candidate(nested: list, entry: tuple) -> None:
+    """Keep a nested-pickle candidate, up to one past the number examined: the extra one
+    is what tells ``_scan_nested`` that some were not, and the list (and the escaped
+    values it holds) stays bounded however many strings a stream carries."""
+    if len(nested) <= _NESTED_MAX:
+        nested.append(entry)
+
+
 def _decode_line(raw: bytes, codec: str, what: str, at: int) -> str:
     try:
         return raw.decode(codec)
@@ -905,7 +914,7 @@ def _run_pickle(cur: _Cursor, fs: FileScan, member: str, budget: Budget,
             raw = take(n)
             retained += n
             if len(raw) >= 3 and looks_like_pickle(raw[:420]):
-                nested.append((at, n, None))
+                _candidate(nested, (at, n, None))
             if kind == "utf8":
                 try:
                     stack.append(raw.decode("utf-8", "surrogatepass"))
@@ -916,7 +925,7 @@ def _run_pickle(cur: _Cursor, fs: FileScan, member: str, budget: Budget,
             return
         head = take(min(n, 420))
         if n >= 3 and looks_like_pickle(head):
-            nested.append((at, n, None))
+            _candidate(nested, (at, n, None))
         cur.skip(n - len(head))
         stack.append(_OPAQUE if kind == "bytes" else _LongStr(n))
 
@@ -1145,7 +1154,7 @@ def _run_pickle(cur: _Cursor, fs: FileScan, member: str, budget: Budget,
             except ValueError:
                 raise Malformed(f"STRING at offset {at} has a bad escape") from None
             if len(val) >= 3 and looks_like_pickle(val[:420]):
-                nested.append((at, len(val), val))      # an escaped value: kept in memory
+                _candidate(nested, (at, len(val), val))  # an escaped value: kept in memory
             stack.append(val.decode("latin-1") if len(val) <= _STR_KEEP else _LongStr(len(val)))
         elif code == 0x56:                                 # UNICODE
             raw = cur.line(lim.max_string)
@@ -1234,6 +1243,7 @@ def _scan_pickles(blob: Blob, fs: FileScan, member: str, depth: int,
         fs.parsed = fs.parsed or count > 0
         fs.gap(member, f"pickle stream truncated ({e})")
     except LimitHit as e:
+        fs.bounded = True
         fs.gap(member, str(e))
     _scan_nested(blob, fs, member, depth, nested)
 
@@ -1251,16 +1261,24 @@ def _scan_nested(blob: Blob, fs: FileScan, member: str, depth: int,
                        f"not examined")
         return
     if len(nested) > _NESTED_MAX:
-        fs.gap(member, f"{len(nested) - _NESTED_MAX} nested pickle candidate(s) beyond the "
-                       f"first {_NESTED_MAX} not examined")
+        fs.gap(member, f"nested pickle candidates beyond the first {_NESTED_MAX} not examined")
     for off, n, val in nested[:_NESTED_MAX]:
         label = (f"{member} > " if member else "") + f"nested pickle @{off}"
         sub = FileScan(name=fs.name, limits=fs.limits)
         try:
             child = blob.view(off, n) if val is None else Blob.of_bytes(val, blob.budget)
             _scan_pickles(child, sub, label, depth + 1, probe=True)
+        except LimitHit:
+            sub.bounded = True
         except ScanStop:
             pass
+        if sub.bounded:
+            # A parse failure in a candidate is not a gap (it is data until it proves
+            # otherwise), but a BOUND that stopped the walk is: what lay past it in a
+            # stream that had read as a pickle that far was not examined.
+            fs.bounded = True
+            fs.gap(label, "a scan bound was reached inside this nested pickle; the rest of "
+                          "it was not examined")
         for i in sub.issues:
             fs.add(i.rule, i.message + " (in a pickle nested inside a byte string)",
                    i.member, i.evidence)
@@ -1501,6 +1519,7 @@ def _scan_graphdef(blob: Blob, fs: FileScan, member: str, depth: int) -> None:
     except Malformed as e:
         fs.format = "protobuf"
         fs.note(f"{member or fs.name}: not a TensorFlow graph ({e})")
+        _probe_unclaimed(blob, fs, member, depth)
 
 
 # ── ONNX (field numbers: onnx/onnx.proto) ─────────────────────────────────────────
@@ -2294,6 +2313,43 @@ def _zip_eocd(blob: Blob) -> Optional[Tuple[int, int]]:
     return entries, cd_size
 
 
+def _zip_refusal(blob: Blob, eocd: Tuple[int, int], lim: Limits) -> str:
+    """Why this zip's directory is not handed to ``zipfile``, or "". The end record's
+    entry count is the archive's own claim, and ``zipfile`` does not read it: it parses
+    records until the directory's declared SIZE is used up. So the size is bounded first,
+    and where it could hold more records than the member bound they are counted here,
+    from their signatures and length fields, stopping one past the bound."""
+    entries, cd_size = eocd
+    if entries > lim.max_members:
+        return f"zip declares {entries} members, more than the {lim.max_members} bound"
+    if cd_size > 64 * MiB:
+        return f"zip central directory of {cd_size} bytes exceeds the 64 MiB bound"
+    if cd_size // 46 <= lim.max_members:
+        return ""
+    size = blob.avail
+    tail_len = min(size, 65535 + 22)
+    tail_off = size - tail_len
+    tail = blob.read(tail_off, tail_len)
+    i = tail.rfind(b"PK\x05\x06")
+    end = tail_off + i
+    if i >= 20 and tail[i - 20:i - 16] == b"PK\x06\x07":
+        end -= 76                                 # the zip64 end record and its locator
+    pos, count = end - cd_size, 0
+    if pos < 0:
+        return "zip central directory is larger than the file"
+    while pos + 46 <= end:
+        rec = blob.read(pos, 46)
+        if len(rec) < 46 or rec[:4] != b"PK\x01\x02":
+            break                                 # zipfile stops (or refuses) here too
+        count += 1
+        if count > lim.max_members:
+            return (f"zip directory holds more than the {lim.max_members}-member bound "
+                    f"(its end record declares {entries})")
+        nlen, xlen, clen = struct.unpack("<HHH", rec[28:34])
+        pos += 46 + nlen + xlen + clen
+    return ""
+
+
 def _member_role(fn: str, kind: str) -> str:
     low = fn.lower()
     base = low.rsplit("/", 1)[-1]
@@ -2362,11 +2418,9 @@ def _scan_zip(blob: Blob, fs: FileScan, member: str, depth: int, name: str = "")
         _zip_local_walk(blob, fs, member, depth, name)
         return
     entries, cd_size = eocd
-    if entries > lim.max_members:
-        fs.gap(member, f"zip declares {entries} members, more than the {lim.max_members} bound")
-        return
-    if cd_size > 64 * MiB:
-        fs.gap(member, f"zip central directory of {cd_size} bytes exceeds the 64 MiB bound")
+    refused = _zip_refusal(blob, eocd, lim)
+    if refused:
+        fs.gap(member, refused)
         return
     budget.charge_read(cd_size)
     try:
@@ -2375,6 +2429,11 @@ def _scan_zip(blob: Blob, fs: FileScan, member: str, depth: int, name: str = "")
     except Exception as e:                           # noqa: BLE001 - a gap, never clean
         fs.gap(member, f"zip directory does not parse ({type(e).__name__}: "
                        f"{clean_text(e, 120)})")
+        return
+    if len(infos) > lim.max_members:
+        zf.close()
+        fs.gap(member, f"zip directory holds {len(infos)} members, more than the "
+                       f"{lim.max_members} bound")
         return
     names = [i.filename for i in infos]
     if any(n.rsplit("/", 1)[-1] == "config.json" and n.count("/") == 0 for n in names) and \
@@ -2739,6 +2798,8 @@ def _walk_tar(stream, fs: FileScan, member: str, depth: int, budget: Budget) -> 
                 pad = (-size) % 512
             except ValueError:
                 raise Malformed("pax size is not an integer") from None
+            if size < 0:
+                raise Malformed("negative tar member size")
         longname = longlink = ""
         pax = {}
         if path_escapes(name):
@@ -2889,7 +2950,7 @@ def sniff(head: bytes, name: str = "", size: Optional[int] = None) -> str:
             return "safetensors"
     if len(head) >= 262 and head[257:262] == b"ustar":
         return "tar"
-    if len(head) >= 2 and head[0] == 0x80 and head[1] <= 5:
+    if (len(head) >= 2 and head[0] == 0x80 and head[1] <= 5) or looks_like_pickle(head):
         return "pickle"
     if base == "saved_model.pb":
         return "savedmodel"
@@ -2948,7 +3009,8 @@ def _scan_into(blob: Blob, name: str, fs: FileScan, member: str, depth: int,
                 fs.format = "pickle"
                 fs.executes = True
             _scan_pickles(blob, fs, member, depth, probe=(kind == "pickle?" or probe))
-            if kind == "pickle?" and not member and fs.pickles == 0 and not fs.issues                 and not fs.gaps_total:
+            if kind == "pickle?" and not member and fs.pickles == 0 and not fs.issues \
+                    and not fs.gaps_total:
                 fs.format, fs.executes = "unknown", None
         elif kind == "safetensors":
             if looks_like_pickle(head):
@@ -2981,8 +3043,17 @@ def _scan_into(blob: Blob, name: str, fs: FileScan, member: str, depth: int,
             fs.gap(member, "text-format protobuf is not parsed")
         elif name.lower().endswith(CLAIMED_SUFFIXES):
             fs.gap(member, "its name claims a model format its bytes do not match")
+            _probe_unclaimed(blob, fs, member, depth)
+        elif any(name.lower().endswith(c) and name.lower()[:-len(c)].endswith(CLAIMED_SUFFIXES)
+                 for c in (".gz", ".z", ".zlib", ".bz2", ".xz", ".lzma", ".lz4")):
+            # model.pkl.lzma: named as a compressed model, in a compression not decoded
+            # here (legacy .lzma has no magic) or not the one its suffix names.
+            fs.gap(member, "its name claims a compressed model, but its bytes are not a "
+                           "compression this scan decodes; not read")
+            _probe_unclaimed(blob, fs, member, depth)
         else:
             fs.note(f"{member or fs.name}: not a recognised model format")
+            _probe_unclaimed(blob, fs, member, depth)
     finally:
         # Whatever the first reader concluded (or raised), a zip behind it is read too.
         if kind not in ("zip", "gzip", "zlib", "bz2", "xz", "tar", "empty") and blob.whole:
@@ -2992,6 +3063,39 @@ def _scan_into(blob: Blob, name: str, fs: FileScan, member: str, depth: int,
                 fs.gap(_where(member, "(appended zip)"), str(e))
 
 
+def _probe_unclaimed(blob: Blob, fs: FileScan, member: str, depth: int) -> None:
+    """Bytes no format claimed, read as a pickle anyway: ``pickle.load`` asks no file for
+    its name or a magic number, and a protocol 0 or 1 stream has none (it may open with
+    MARK, a string or an INST). The probe runs on a scratch record and is kept only when
+    it found something a loader would act on: a dangerous callable, or a stream that ran
+    to its STOP and resolved a global. A text file that happens to begin with an opcode
+    letter is neither, and stays "not a model"."""
+    tmp = FileScan(name=fs.name, limits=fs.limits)
+    try:
+        _scan_pickles(blob, tmp, member, depth, probe=True)
+    except ScanStop:
+        pass
+    if not (tmp.worst >= _SEV_RANK["HIGH"] or (tmp.pickles and tmp.globals_total)):
+        return
+    fs.note(f"{member or fs.name}: no format claims these bytes, but they read as a pickle "
+            f"stream; scanned as one")
+    if not member:
+        fs.format = "pickle"
+    fs.executes, fs.parsed = True, True
+    fs.pickles += tmp.pickles
+    fs.executable = fs.executable or tmp.executable
+    fs.opcodes |= tmp.opcodes
+    for g in sorted(tmp.globals):
+        fs.note_global(g)
+    dropped = tmp.issues_total - len(tmp.issues)
+    for i in tmp.issues:
+        fs.add(i.rule, i.message, i.member, i.evidence)
+    fs.worst = max(fs.worst, tmp.worst)
+    fs.issues_total += dropped
+    for g in tmp.gaps:
+        fs.gap("", g)
+
+
 def _scan_appended_zip(blob: Blob, fs: FileScan, member: str, depth: int, name: str) -> None:
     """A zip appended to (or behind) another format: torch and numpy read the first
     bytes, but zipfile-based loaders (Keras, anything calling zipfile.ZipFile) read the
@@ -2999,7 +3103,14 @@ def _scan_appended_zip(blob: Blob, fs: FileScan, member: str, depth: int, name: 
     can read its directory; four stray bytes in a tensor are not a zip."""
     if blob.avail < 22 or depth >= blob.budget.limits.max_depth:
         return
-    if _zip_eocd(blob) is None:
+    eocd = _zip_eocd(blob)
+    if eocd is None:
+        return
+    refused = _zip_refusal(blob, eocd, blob.budget.limits)
+    if refused:
+        # Bytes that end in a zip end record too large to open: a zip-based loader would
+        # read them, this scan did not.
+        fs.gap(_where(member, "(appended zip)"), refused)
         return
     try:
         with zipfile.ZipFile(_blob_file(blob)) as z:
@@ -3070,14 +3181,34 @@ MODEL_SUFFIXES = PICKLE_SUFFIXES + TORCH_SUFFIXES + (
     ".bin", ".safetensors", ".gguf", ".onnx", ".keras", ".h5", ".hdf5", ".npy", ".npz",
     ".pbtxt", ".tar.gz", ".tgz", ".tar", ".zip")
 MODEL_NAMES = ("saved_model.pb", "keras_metadata.pb")
+#: A model under one compression suffix is still a model (``model.pkl.gz``, joblib's
+#: ``compress=`` output ``model.joblib.z``): the suffix is peeled once before the name is judged.
+COMPRESSION_SUFFIXES = (".gz", ".z", ".zlib", ".bz2", ".xz", ".lzma", ".lz4")
+#: How much of a file the walk reads to decide whether its CONTENT is a model.
+_SNIFF_BYTES = 512
 _SKIP_DIRS = {".git", "node_modules", "vendor", ".venv", "venv", "__pycache__", ".tox",
               ".mypy_cache", ".pytest_cache", ".terraform"}
 
 
 def is_model_path(rel: str) -> bool:
     base = rel.replace("\\", "/").rsplit("/", 1)[-1].lower()
-    return base in MODEL_NAMES or base.endswith(MODEL_SUFFIXES) or (
+    for suf in COMPRESSION_SUFFIXES:
+        if base.endswith(suf) and len(base) > len(suf):
+            stem = base[:-len(suf)]
+            if stem in MODEL_NAMES or stem.endswith(MODEL_SUFFIXES + AMBIGUOUS_SUFFIXES):
+                return True
+    return base in MODEL_NAMES or base.endswith(MODEL_SUFFIXES + AMBIGUOUS_SUFFIXES) or (
         base.endswith(".pb") and base not in ("fingerprint.pb",))
+
+
+def content_is_model(head: bytes) -> bool:
+    """Whether a file NOT named as a model opens as one of the formats that run code on
+    load: a pickle (any protocol; the torch legacy form is one), a GGUF file (its chat
+    template) or a NumPy array (object arrays hold a pickle). The walk asks this of every
+    file its name did not select, because a pickle called ``weights`` or ``model.txt``
+    loads exactly as one called ``model.pkl`` does. Archives are not opened on content
+    alone: every zip and tarball in a source tree is not a model."""
+    return looks_like_pickle(head) or head[:4] == b"GGUF" or head[:6] == b"\x93NUMPY"
 
 
 @dataclass
@@ -3092,32 +3223,87 @@ class TreeResult:
 
 
 def scan_tree(root: str, limits: Optional[Limits] = None) -> TreeResult:
-    """Every model file under ``root`` (or ``root`` itself, if a file). Symlinks are not
-    followed: a link out of the tree would scan something nobody asked about."""
+    """Every model file under ``root`` (or ``root`` itself, if a file): by name, and by
+    content for a file whose name says nothing. A symlink out of the tree is not followed
+    (it would scan something nobody asked about) and is a stated gap; one to a file inside
+    the tree is scanned under the link's name."""
     lim = limits or DEFAULT_LIMITS
     res = TreeResult()
     if os.path.isfile(root):
         res.files.append(scan_file(root, os.path.basename(root), lim))
         return res
     found: List[str] = []
+    unlisted = 0
+
+    def gap(text: str) -> None:
+        # The first 200 are named; the rest are counted, so a tree of a million links
+        # cannot grow the report without bound and cannot read as complete either.
+        nonlocal unlisted
+        if len(res.gaps) < 200:
+            res.gaps.append(clean_text(text, 300))
+        else:
+            unlisted += 1
+
     def unreadable(err: OSError) -> None:
-        res.gaps.append(f"{clean_text(os.path.relpath(err.filename or root, root), 200)}: "
-                        f"directory not readable ({type(err).__name__})")
+        gap(f"{os.path.relpath(err.filename or root, root)}: "
+            f"directory not readable ({type(err).__name__})")
+
+    real_root = os.path.realpath(root)
+
+    def note(text: str) -> None:
+        if len(res.notes) < 200:
+            res.notes.append(clean_text(text, 300))
+
+    def inside(full: str) -> bool:
+        real = os.path.realpath(full)
+        return real.startswith(real_root.rstrip(os.sep) + os.sep) and os.path.isfile(real)
 
     for dirpath, dirnames, filenames in os.walk(root, onerror=unreadable, followlinks=False):
+        for d in sorted(dirnames):
+            rel_d = os.path.relpath(os.path.join(dirpath, d), root).replace("\\", "/")
+            if d in _SKIP_DIRS:
+                note(f"{rel_d}/: a dependency or tool directory, not walked")
+            elif os.path.islink(os.path.join(dirpath, d)):
+                note(f"{rel_d}/: a symbolic link to a directory, not followed")
         dirnames[:] = sorted(d for d in dirnames if d not in _SKIP_DIRS)
         for fn in sorted(filenames):
             full = os.path.join(dirpath, fn)
             rel = os.path.relpath(full, root).replace("\\", "/")
+            link = os.path.islink(full)
             if not is_model_path(rel):
-                continue
-            if os.path.islink(full):
-                res.notes.append(f"{rel}: a symbolic link, not followed")
+                # The name does not say "model". The first bytes may: read them, from a
+                # regular file only (a FIFO or device is never opened, a link never followed).
+                if link:
+                    if not inside(full):
+                        note(f"{rel}: a symbolic link out of the scanned tree (or to "
+                             f"nothing) whose name does not claim a model; not followed, "
+                             f"its content was not checked")
+                    continue
+                try:
+                    if not stat.S_ISREG(os.lstat(full).st_mode):
+                        continue
+                    with open(full, "rb") as fh:
+                        head = fh.read(_SNIFF_BYTES)
+                except OSError as e:
+                    note(f"{rel}: not readable ({type(e).__name__}); its name does not "
+                         f"claim a model and its content was not checked")
+                    continue
+                if not content_is_model(head):
+                    continue
+            elif link and not inside(full):
+                # A link to a file in the tree is the tree's own content under another
+                # name (the Hugging Face cache is laid out this way) and is scanned. One
+                # that leaves the tree, or leads nowhere, is not followed: and a model the
+                # loader would reach through it was not evaluated, which is a gap.
+                gap(f"{rel}: a symbolic link out of the scanned tree (or to nothing); not "
+                    f"followed, so the model behind it was not scanned")
                 continue
             if len(found) >= lim.max_files:
-                res.gaps.append(f"{rel}: file budget of {lim.max_files} reached; not scanned")
+                gap(f"{rel}: file budget of {lim.max_files} reached; not scanned")
                 continue
             found.append(rel)
+    if unlisted:
+        res.gaps.append(f"{unlisted} more file(s) or link(s) not scanned, not listed here")
     for rel in found:
         res.files.append(scan_file(os.path.join(root, rel), rel, lim))
     return res
@@ -3219,6 +3405,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             print(f"    NOT EVALUATED  {clean_text(g, 300)}")
     for g in res.gaps:
         print(f"NOT EVALUATED  {clean_text(g, 300)}")
+    for n in res.notes:
+        print(f"note  {clean_text(n, 300)}")
     print(f"{len(res.files)} model file(s) scanned, "
           f"{sum(f.issues_total for f in res.files)} finding(s), "
           f"{'complete' if res.complete else 'INCOMPLETE'}")

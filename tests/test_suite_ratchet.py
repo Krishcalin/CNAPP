@@ -355,7 +355,7 @@ FLOORS = {
     "test_mitre.py": 12,
     "test_modelartifact.py": 28,
     "test_modelartifact_wiring.py": 27,
-    "test_modelscan.py": 100,
+    "test_modelscan.py": 115,
     "test_multitenancy_connectors.py": 11,
     "test_multitenancy_control_plane.py": 9,
     "test_multitenancy_isolation.py": 12,
