@@ -1,0 +1,59 @@
+{{- /*
+  Egress only where the runner must go; no ingress at all (it serves nothing).
+    cluster runner: DNS, the hub, the API server, and the pod and Service ranges its TLS and
+                    AI probes reach (connections to your own services, from inside);
+    node scan:      DNS and the hub. It reads files, never the network.
+*/ -}}
+{{- if and (include "owcr.enabled" .) .Values.networkPolicy.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "owcr.fullname" . }}-cluster
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "owcr.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "owcr.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: cluster
+  policyTypes: ["Ingress", "Egress"]
+  ingress: []
+  egress:
+    {{- include "owcr.baseEgress" . | nindent 4 }}
+    - to:
+        {{- range .Values.networkPolicy.apiServerCIDRs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+      ports:
+        {{- range .Values.networkPolicy.apiServerPorts }}
+        - {port: {{ . }}, protocol: TCP}
+        {{- end }}
+    {{- if or .Values.tls.enabled .Values.ai.enabled }}
+    - to:
+        {{- range .Values.networkPolicy.clusterCIDRs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+    {{- end }}
+{{- if .Values.nodeScan.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "owcr.fullname" . }}-node
+  namespace: {{ include "owcr.nodeNamespace" . | quote }}
+  labels:
+    {{- include "owcr.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "owcr.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: node
+  policyTypes: ["Ingress", "Egress"]
+  ingress: []
+  egress:
+    {{- include "owcr.baseEgress" . | nindent 4 }}
+{{- end }}
+{{- end }}

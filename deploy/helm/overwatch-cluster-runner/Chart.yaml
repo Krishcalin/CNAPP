@@ -1,0 +1,21 @@
+# The OverWatch in-cluster runner (AccuKnox parity P2.4, with P5.7). Installed in the
+# CUSTOMER's cluster, beside the workloads it reads; it pushes reduced facts to the operator's
+# own OverWatch hub and accepts no inbound connection. A separate chart from overwatch-hub on
+# purpose: the hub is installed once, the runner once per cluster.
+apiVersion: v2
+name: overwatch-cluster-runner
+description: >-
+  OverWatch in-cluster runner - node CIS and packages, running-image SBOM, TLS posture of
+  in-cluster Services and AI inference server discovery, pushed to your own OverWatch hub.
+  Read-only RBAC; the node scan is opt-in.
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+kubeVersion: ">=1.27.0-0"
+keywords:
+  - security
+  - cnapp
+  - kspm
+home: https://github.com/Krishcalin/AWS-Security-Scanner
+sources:
+  - https://github.com/Krishcalin/AWS-Security-Scanner

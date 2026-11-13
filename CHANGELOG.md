@@ -1488,6 +1488,75 @@ SonarQube and Snyk, by an API pull (`hub/cnapp_scanner_pull.py`, decision **D31*
 **Not verified live:** the SonarQube and Snyk request shapes come from the vendors'
 documentation and are exercised against a fake behind the seam.
 
+### Added — the in-cluster runner: node CIS and packages, running-image SBOM, TLS posture, AI servers (P2.4, with P5.7)
+
+**Schema v45** (`k8s_runner_reports`). **A third Plane B process** (Section H of
+`tests/test_zero_telemetry.py`; NETWORK.md; decision **D32**). Nothing here has run in a real
+cluster: the host is a temporary tree, the API server a fake, every peer a loopback server.
+
+- **`deploy/helm/overwatch-cluster-runner`**, a chart the customer installs per cluster, runs
+  `engine/cnapp_cluster_runner.py` (image: `deploy/cluster-runner`, pinned base, PyYAML wheel
+  verified by sha256, exactly the runner's import closure). It **pushes** to
+  `POST /scopes/{uid}/k8s-runner` on the ingest tier; the hub never calls it.
+  - **A CronJob** (Pod Security `restricted`) lists nodes, pods, Services and EndpointSlices
+    and GETs the `kube-system` namespace alone; its ClusterRole is exactly those reads
+    (`READS`/`GETS`, held by a test). It refuses to post when the cluster's UID is not the
+    configured scope's.
+  - **An opt-in DaemonSet** (`nodeScan.enabled`) reads each node through read-only, typed
+    hostPath mounts; the only reason its namespace needs Pod Security `privileged`. Non-root
+    (the schema refuses uid 0), no capabilities, read-only root, no hostPID/IPC/network and
+    **no Kubernetes API token**. A DaemonSet because it is the one controller that places a
+    pod on every node without the runner holding a write grant.
+  - A NetworkPolicy admits no ingress and egress only to the hub, DNS, the API server and the
+    cluster's own ranges. A real install refuses to render without an image digest.
+- **Node CIS** (`engine/k8s_node_cis.py`, `K8S-NODE-01..10`, `K8S-KUBELET-01..14`): CIS
+  Kubernetes 4.1 and 4.2, edition 2.0, numbers checked against kube-bench's `cfg/cis-2.0`.
+  File modes and owners (a kubeconfig is stat'ed, never read), the kubelet config reduced to
+  the keys the checks read, its flags as the systemd unit declares them; without a unit, a
+  verdict a flag could reverse is a WARN. 4.3.1 is not decided.
+- **Node packages** (`K8S-NVULN-01/02`) through `aws_sidescan`'s dpkg/rpm/apk parsers,
+  matched against the hub's bundle; an ecosystem the bundle has no advisory for (Amazon
+  Linux) and an empty inventory are WARN, never PASS.
+- **Running-image SBOM** (`K8S-IMG-01/02`, `GET /scopes/{uid}/k8s-runner/images`): layers
+  read read-only from containerd's content store, streamed and filtered to the package files,
+  joined to running containers by manifest, index or config digest and reported on the
+  registry plane's `<repository>@<digest>` identity. Pulling with the cluster's pull secrets
+  was declined (Secret reads, registry egress).
+- **TLS posture** (`engine/k8s_probe.py`, `K8S-TLS-01..07`, a K8TLS equivalent). **It opens
+  connections to the customer's own Services, from inside their cluster**, only at addresses
+  the cluster assigned and only when every endpoint is a pod or node the API lists. A
+  handshake per port, one per legacy version and weak suite family; expiry, naming, weak
+  signatures and keys, plaintext HTTP. A version the runner cannot offer is "untested".
+- **Shadow AI in clusters** (`K8S-SHAI-01/02`): Ollama, vLLM, Triton, TGI, LocalAI and
+  llama.cpp servers by image or command, confirmed by a documented version GET, and judged on
+  whether their model listing answers without a credential. Never a prompt; only a model
+  count leaves the cluster. Declared with the `overwatch.io/ai-declared=true` label.
+- **The hub** (`hub/cnapp_k8s_runner.py`) rebuilds every batch field by field from an
+  allowlist (`engine/k8s_runner.py`), keeps the latest report per subject, and the worker
+  attaches the assembled facts to the cluster's scan (`ScanRequest.k8s_runner`). No runner
+  (or a part switched off): those checks do not run, a scan caveat names them, the ledger is
+  untouched, and they add nothing to the posture coverage the grade is withheld on. Once one
+  reports, a node that did not, a stale report, a Service that did not answer and a running
+  image no node read are gaps on the ledger; a node report is used only when the hub's own
+  pod list corroborates the node.
+- Adversarial review, fixed with regressions: an AI server's Service with a hand-written
+  endpoint outside the cluster would have taken a GET out (now the pod's own IP); a forged or
+  misdirected node or image report was taken at its word (now corroborated by the
+  connector's pod list); "no AI server found" read as PASS (now INFO: recognition is by
+  name); a layer of endless links and a drip-fed HTTP answer could hold the runner (now
+  bounded); 37 "not established" INFO rows on every cluster without a runner counted as
+  evaluated checks and doubled the posture-coverage denominator (now not run, and said in a
+  caveat). A second pass after the merge: the hub kept a report for every image digest and
+  node name ever pushed, read whole by every scan (now a report past the longest freshness
+  window is dropped on the next push, and a cluster holds at most 5,000 node and 5,000
+  image reports: one more is a 400, never an eviction); and a later report naming another
+  image's digest as an alias answered for that image (now an image's own report always
+  does).
+- **Refuses:** to pull an image with the cluster's pull secrets, to read a Secret, to send a
+  prompt or any POST to an inference server, to probe an address the cluster did not
+  assign, to scan control-plane nodes unless the operator adds the toleration, to decide
+  CIS 4.3.1 or sections 1 to 3, and to count a missing runner as a clean cluster.
+
 ## [Unreleased]
 
 ### Added — GCP reads beyond Cloud Asset Inventory (Phase 2, slice 6)

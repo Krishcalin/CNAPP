@@ -60,6 +60,8 @@ Every outbound connection made by OverWatch falls into exactly one of three clas
 | Plane B | **overwatchctl → your hub**: the platform CLI's requests (scans, findings export, SBOM, policies and rules, ingest) | `cnapp_ctl._default_request` (`engine/cnapp_ctl.py`; runs where **you** run it, a laptop or a CI job, never in the hub) | your hub's `/api/...` routes, the ones `cnapp_ctl.ROUTES` names (HTTPS only, TLS verified, no redirect followed, a size cap and a deadline) | only when you run it; there is no default host | the hub's internal address (`--ca-file` for a private CA) |
 | Plane B (CI) | the **CI wrappers** around the runner (`deploy/ci/`, `.github/actions/overwatch-scan`; P1.2): **none of their own**. Each starts the runner and passes its exit code through; `tests/test_ci_wrappers.py` fails on any URL but a documentation placeholder, and on any downloader, in a wrapper | your CI platform pulling the runner image, pinned by digest, from your registry; the CodeBuild buildspec logs in to ECR for that pull (password on stdin) | your registry | when your pipeline runs | a registry inside your network |
 | Plane B | **cloud audit-log forwarders → your hub** (AccuKnox parity P7.1): Azure Activity Log / Key Vault `AuditEvent` / Entra sign-in and audit records, and Google Cloud Audit Logs entries, in windowed batches | `deploy/cloud-audit/azure/forwarder.py` (an Azure Container Apps job) and `deploy/cloud-audit/gcp/forward.sh` (a Cloud Run job): **customer-side reference recipes, never in the hub** | your hub's `/api/scopes/{uid}/cloud-audit`; the forwarder itself reads your Event Hubs namespace or Pub/Sub subscription inside your cloud | only when you deploy a forwarder | the hub is reached at its internal address; **no new hub egress** (the hub only receives) |
+| Plane B | **in-cluster runner → your hub**: one POST per cluster, node and image batch | `cnapp_cluster_runner._default_post` (`engine/cnapp_cluster_runner.py`; runs in the **customer's cluster** from `deploy/helm/overwatch-cluster-runner`, never in the hub) | your hub's `/api/scopes/k8s.cluster.<uid>/k8s-runner` (HTTPS only, TLS verified, no redirect followed) | only when you install the chart with `hub.url` | the hub's address in the chart's NetworkPolicy (`networkPolicy.hubCIDRs`) |
+| Plane B (in-cluster) | **the in-cluster runner's connections to your own Services, from inside the cluster**: a TLS handshake per Service port (plus one per legacy version and weak suite family) and two documented GETs per AI inference server | `cnapp_cluster_runner._default_tls_probe`, `cnapp_cluster_runner._default_http_get`; the API reads go through `aws_kube`'s GET-only transport | the ClusterIPs (or a headless Service's pod IP) of Services whose every endpoint is a pod or node of the same cluster; never an ExternalName, an external IP, a load balancer, loopback, link-local or a metadata address | `tls.enabled` / `ai.enabled` (both on in the chart) | `tls.enabled=false`, `ai.enabled=false`; the NetworkPolicy confines the pod to `networkPolicy.clusterCIDRs` |
 
 ## Multi-cloud endpoints
 
@@ -186,6 +188,22 @@ provider's official SDK; `<region>` is the region a call targets.
   local sign-in session, docs/DECISIONS.md D26) goes in one header and nowhere else, and the
   hub URL has no default: it comes from `--hub-url`, `OW_HUB_URL` or the config file. See
   `docs/OVERWATCHCTL.md`.
+- **Plane B, the in-cluster runner** (`engine/cnapp_cluster_runner.py`, P2.4/P5.7) is the
+  third Plane B process: the customer installs it in their own cluster
+  (`deploy/helm/overwatch-cluster-runner`), it pushes inbound, and nothing the hub runs may
+  import it. **It opens connections to your own Services, from inside your cluster** — that
+  is what a TLS posture check is. Section H holds it to three functions: `socket`/`ssl` in
+  `_default_tls_probe` (a handshake and nothing after it: no application data is ever
+  written), `http.client`/`ssl` in `_default_http_get` (a GET with no body to a path an
+  inference server documents, `server.version_path` or `server.list_path`; never a prompt,
+  never a redirect followed), and `urllib.request`/`ssl` in `_default_post` (the hub, HTTPS
+  only, no redirect). A probe target must be an address the cluster itself assigned: a
+  Service is probed only when every endpoint behind it is a pod or node the API lists, and
+  ExternalName Services, external IPs, loopback, link-local and metadata addresses are
+  refused before any packet (`engine/k8s_probe`). Its Kubernetes reads use `aws_kube`'s
+  GET-only, CA-pinned transport, and its RBAC is exactly those reads. The node scan
+  (opt-in) has no network reads at all beyond the hub. See
+  `deploy/helm/overwatch-cluster-runner/README.md`.
 - **Cloud SDKs** other than boto3/botocore carry their own HTTP stack, so each is an egress
   the primitive check cannot see. **D15** admits the official Azure, Google Cloud, Oracle
   Cloud and Alibaba SDKs **only inside that provider's own modules**

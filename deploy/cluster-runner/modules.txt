@@ -1,0 +1,18 @@
+# The engine modules the overwatch-cluster-runner image carries: the import closure of
+# engine/cnapp_cluster_runner.py, and nothing else. tests/test_cluster_runner.py computes the
+# closure from the source and fails if this list and it disagree. Every one is stdlib-only
+# (PyYAML is the one third-party package, for a kubelet config written in YAML; botocore is
+# imported only by aws_kube's EKS token path, which the runner never calls).
+aws_kube
+aws_layer_fetch
+aws_sidescan
+aws_sidescan_bdb
+aws_sidescan_malware
+cnapp_cluster_runner
+cnapp_collect
+cnapp_ref
+k8s_core
+k8s_node_cis
+k8s_probe
+k8s_runner
+k8s_source

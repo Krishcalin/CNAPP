@@ -40,6 +40,7 @@ without a guard drifts; that is the whole lesson of this codebase's Phase 0.
 | **D28** | Host CIS from a snapshot: what may a disk image claim, and which editions to map? | **Taken** for Amazon Linux 2 (`COVERED`, or `CONFIGURED` on disk, never a runtime claim); Ubuntu and RHEL deferred until their numbering is verified | `tests/test_cis_al2_fs.py`, `tests/test_cis_al2.py` |
 | **D30** | Keyless (Sigstore / Fulcio) build attestations: verify them in the hub, or configured keys only? | **Open** — keys only; keyless recorded UNVERIFIED and said so | `tests/test_attest.py` (`test_a_keyless_bundle_is_unverified_and_says_why`) |
 | **D31** | May the hub PULL findings from a commercial code scanner's API? | **Taken** for SonarQube and Snyk, through the existing connector seam, off by default; Checkmarx, Veracode and Fortify by their SARIF only | `tests/test_scanner_pull.py`, `tests/test_scanner_ingest.py`, `tests/test_zero_telemetry.py` |
+| **D32** | May the in-cluster runner connect to the customer's services and read a node's files? | **Taken** — yes, from inside their cluster, bounded; the node scan opt-in | Section H, `tests/test_zero_telemetry.py`; `tests/test_cluster_runner.py` |
 
 None of these decisions left the product in a broken or dishonest state while they were
 open. D2 and D4 were questions about whether to *add* something, and the answer to each
@@ -1063,3 +1064,46 @@ the false-clean guards, coverage-gated resolution, tenancy, the byte cap),
 `tests/test_scanner_ingest.py` (the neutral record and the SARIF lanes),
 `tests/test_decisions_d11_d13.py` (D13's pattern) and `tests/test_zero_telemetry.py` (the
 declared hosts).
+
+---
+
+## D32 · May the in-cluster runner open connections to the customer's own services, and read a node's files? — **TAKEN: YES, FROM INSIDE THEIR CLUSTER, BOUNDED; THE NODE SCAN IS OPT-IN**
+
+**The ask.** Slice P2.4 of `docs/ACCUKNOX_PARITY_PLAN.md` (with P5.7) is a runner the customer
+installs in their cluster (`deploy/helm/overwatch-cluster-runner`, `engine/cnapp_cluster_runner.py`).
+Two of its collections do things no other part of OverWatch does: a TLS posture check is a
+connection to the customer's services, and a node CIS / package scan reads a node's files.
+
+**Answer: both, inside Plane B's rules (it pushes inbound, the hub gains no egress), and no
+further.**
+
+* **Connections, only to what the cluster itself assigned.** A Service is probed at its
+  ClusterIP (a headless one at one ready pod) only when every endpoint behind it is a pod or
+  node the API lists; an ExternalName, an external IP, a load balancer, loopback, link-local
+  and metadata addresses are refused before any packet (`engine/k8s_probe`). The TLS probe is
+  a handshake and nothing after it. An AI inference server gets at most two GETs, to the
+  version and model-listing paths its own documentation names: never a prompt, never a POST,
+  never a redirect followed, so D4 (no adversarial probing, no inference spend) is untouched.
+  Bounded concurrency, per-connection timeouts and a run deadline. The chart's NetworkPolicy
+  confines the pod to the hub, DNS, the API server and the cluster's own ranges.
+* **The node scan is opt-in** (`nodeScan.enabled`), and its ask is stated exactly: read-only
+  hostPath volumes of typed paths (Directory / File, so the runtime never creates one on the
+  host), which Pod Security admits only at `privileged`, so its namespace must carry that
+  label (`nodeScan.createNamespace` makes a namespace of its own). Nothing else: non-root (the
+  schema refuses uid 0), every capability dropped, no privilege escalation, read-only root, no
+  hostPID / hostIPC / hostNetwork, and no Kubernetes API token. It reads what an unprivileged
+  local user of the node could read under the mounted paths, plus single files the operator
+  mounts explicitly; a kubeconfig is stat'ed, never read. Control-plane nodes are not
+  scanned unless the operator adds the toleration (there `/etc/kubernetes` holds the CA key).
+* **The RBAC is exactly the reads.** `list` on nodes, pods, Services and EndpointSlices and
+  `get` on the `kube-system` namespace alone; never Secrets, never `nodes/proxy`, never a
+  write. The connector's `overwatch-reader` role is unchanged.
+* **What the hub keeps** is rebuilt field by field from an allowlist
+  (`engine/k8s_runner.reduce_batch`), and a pushed node or image report is used only when the
+  hub's own pod list (the connector's read, not the runner's) corroborates the node.
+
+**What enforces it.** Section H of `tests/test_zero_telemetry.py` (each primitive in its own
+function; the TLS probe writes no application data; the AI probe sends only GETs to documented
+paths; no probe reaches an address the cluster did not assign), `tests/test_cluster_runner.py`
+(the chart's RBAC equals the declared reads; the node scan's security context and typed,
+read-only mounts) and `tests/test_k8s_probe.py`.

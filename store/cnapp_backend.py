@@ -332,6 +332,11 @@ class SqliteBackend(Backend):
         if aws_state_dialect.sqlite_needs_visibility_tables(self.raw):
             self.raw.executescript(aws_state.VISIBILITY_DDL)
             self.raw.commit()
+        # v45 (AccuKnox parity P2.4): the in-cluster runner's reduced reports. Additive,
+        # keyed on the table's existence.
+        if aws_state_dialect.sqlite_needs_k8s_runner(self.raw):
+            self.raw.executescript(aws_state.K8S_RUNNER_DDL)
+            self.raw.commit()
         # v40 (parity plan P6.2): ingested OpenAPI specs. Additive, keyed on the table.
         if aws_state_dialect.sqlite_needs_api_specs(self.raw):
             self.raw.executescript(aws_state.API_SPECS_DDL)

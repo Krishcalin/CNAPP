@@ -416,6 +416,19 @@ POSTGRES_DDL: List[str] = [
        detections BIGINT NOT NULL DEFAULT 0,
        received_at BIGINT NOT NULL)""",
     "CREATE INDEX IF NOT EXISTS ix_netlog_cov ON netlog_coverage(scope_uid, format, feed, window_end)",
+    # v45 (P2.4): the in-cluster runner's reduced reports. Twin of aws_state.K8S_RUNNER_DDL.
+    """CREATE TABLE IF NOT EXISTS k8s_runner_reports(
+       scope_uid TEXT NOT NULL,
+       kind TEXT NOT NULL CHECK(kind IN ('cluster','node','image')),
+       subject TEXT NOT NULL,
+       node_ip TEXT,
+       window_start BIGINT NOT NULL,
+       window_end BIGINT NOT NULL,
+       interval_s BIGINT NOT NULL,
+       complete INTEGER NOT NULL DEFAULT 0,
+       facts_json TEXT NOT NULL,
+       received_at BIGINT NOT NULL,
+       PRIMARY KEY(scope_uid, kind, subject))""",
     # ── external-vuln ingest plane — sqlite twins in aws_state._DDL ───────────────
     """CREATE TABLE IF NOT EXISTS ingest_docs(
        doc_id TEXT PRIMARY KEY, account TEXT NOT NULL,
@@ -1144,6 +1157,13 @@ def sqlite_needs_netlog(conn) -> bool:
     """True when the v41 firewall / proxy log coverage table is absent (P7.4)."""
     return conn.execute(
         "SELECT name FROM sqlite_master WHERE type='table' AND name='netlog_coverage'"
+    ).fetchone() is None
+
+
+def sqlite_needs_k8s_runner(conn) -> bool:
+    """True when the v45 in-cluster runner table is absent (AccuKnox parity P2.4)."""
+    return conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='k8s_runner_reports'"
     ).fetchone() is None
 
 

@@ -1,0 +1,114 @@
+# OverWatch in-cluster runner — default values.
+#
+# Nothing is deployed until hub.url is set: with it empty the chart renders only its notes.
+# What each part asks of the cluster is in README.md; read it before enabling nodeScan.
+
+# Where the runner pushes, and as whom. REQUIRED.
+hub:
+  # Your hub's https URL (the runner refuses http). It POSTs to
+  # <url>/api/scopes/<scopeUid>/k8s-runner and nowhere else.
+  url: ""
+  # This cluster's scope in the hub: k8s.cluster.<kube-system namespace UID>. The cluster
+  # runner reads the UID itself and refuses to post if it does not match.
+  scopeUid: ""
+  # An EXISTING Secret holding an ingest-tier hub token (the below-admin role that can push
+  # but not onboard or scan). The chart never takes the token as a value.
+  tokenSecret:
+    name: ""
+    key: token
+  # Optional: an existing ConfigMap holding the CA that signed your hub's certificate, for a
+  # private CA. Verification is never switched off.
+  caConfigMap:
+    name: ""
+    key: ca.crt
+
+# The runner image, pinned by digest. Build it with deploy/cluster-runner/build.sh and push
+# it to your registry. A real install (hub.url set) refuses to render without a digest.
+image:
+  repository: overwatch/cluster-runner
+  digest: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# ── the cluster runner (a CronJob; Pod Security "restricted") ─────────────────
+# Lists nodes, pods, Services and EndpointSlices, reads the kube-system namespace, probes the
+# TLS posture of in-cluster Services and looks for AI inference servers. No host access.
+schedule: "17 3 * * *"
+# The interval the runner declares to the hub; reports older than three of it are stale.
+intervalSeconds: 86400
+clusterDomain: cluster.local
+# Hard stop for one run, in seconds (the Job's activeDeadlineSeconds is this plus 10 min).
+deadlineSeconds: 1200
+# TLS posture of in-cluster Services (a K8TLS equivalent). THIS OPENS CONNECTIONS TO YOUR
+# OWN SERVICES from inside the cluster: one TLS handshake per Service port, plus one per
+# legacy protocol version and weak cipher family. Only ClusterIPs (or a headless Service's
+# pod) whose every endpoint is a pod or node of this cluster are probed.
+tls:
+  enabled: true
+  maxTargets: 2000
+  concurrency: 8
+# AI inference servers (Ollama, vLLM, Triton, TGI, LocalAI, llama.cpp): two documented GETs
+# per server (a version endpoint and its model listing). Never a prompt.
+ai:
+  enabled: true
+resources:
+  requests: {cpu: 50m, memory: 128Mi}
+  limits: {memory: 512Mi}
+
+# ── the node scan (a DaemonSet; OPT-IN) ───────────────────────────────────────
+# Reads each node's OS packages, its kubelet's files and configuration (CIS Kubernetes 4.1
+# and 4.2) and the images in containerd's content store. It needs read-only hostPath mounts,
+# and Pod Security admits hostPath only at the "privileged" level, so the namespace it runs
+# in must be labelled pod-security.kubernetes.io/enforce=privileged (createNamespace does
+# that for a namespace of its own). The pods still run non-root, with no capabilities, no
+# privilege escalation, a read-only root filesystem and no Kubernetes API token.
+nodeScan:
+  enabled: false
+  # The namespace the DaemonSet runs in. Empty = the release namespace. Prefer a namespace
+  # of its own, so the privileged Pod Security level covers nothing else.
+  namespace: ""
+  createNamespace: false
+  intervalSeconds: 86400
+  # A non-root user. The schema refuses 0: root reads every root-owned file under the mounted
+  # directories, every pod's mounted Secrets under /var/lib/kubelet included.
+  runAsUser: 65532
+  # Host directories mounted READ-ONLY at /host<dir>. Each must exist on every node: they are
+  # typed hostPath volumes (Directory), so a missing one stops the pod instead of letting the
+  # runtime create it on the host.
+  hostDirs: [/etc, /lib, /usr/lib, /var/lib]
+  # Single files mounted read-only on their own, for files under directories an unprivileged
+  # user cannot traverse (/var/lib/kubelet is 0750 root). kubeadm's are the default; each
+  # must exist on every node (type File). Set [] where your distribution keeps them elsewhere.
+  hostFiles:
+    - /var/lib/kubelet/config.yaml
+    - /var/lib/kubelet/kubeadm-flags.env
+  images: true
+  maxImages: 50
+  maxImageBytes: 4294967296
+  # containerd's content store. k3s: /var/lib/rancher/k3s/agent/containerd/io.containerd.content.v1.content
+  contentStore: /var/lib/containerd/io.containerd.content.v1.content
+  nodeSelector:
+    kubernetes.io/os: linux
+  # None by default, so control-plane nodes are not scanned: there /etc/kubernetes holds the
+  # cluster CA key and admin.conf. Add tolerations only knowing that.
+  tolerations: []
+  resources:
+    requests: {cpu: 20m, memory: 128Mi}
+    limits: {memory: 1Gi}
+
+# ── network ───────────────────────────────────────────────────────────────────
+# Egress only to the hub, DNS, the API server and (for the TLS and AI probes) the cluster's
+# own pod and Service ranges. No ingress at all: the runner serves nothing.
+networkPolicy:
+  enabled: true
+  # The hub's address range(s) and port. Required when enabled.
+  hubCIDRs: []
+  hubPort: 443
+  # The API server's endpoint address(es) (kubectl get endpointslices -n default -l
+  # kubernetes.io/service-name=kubernetes) and port. Required when enabled.
+  apiServerCIDRs: []
+  # The endpoint port (after the Service's translation): 6443 on kubeadm, 443 on most
+  # managed clusters.
+  apiServerPorts: [443, 6443]
+  # The pod and Service CIDRs. Required when tls or ai is enabled.
+  clusterCIDRs: []
