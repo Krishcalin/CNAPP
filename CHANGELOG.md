@@ -1268,6 +1268,59 @@ the same empty incident list.
   real scans of the AWS golden estate and the GCP and Azure fixture estates. The lines
   are built from the vendors' documented fields and examples, not captured from devices.
 
+### Added — AccuKnox parity P1.9: commercial code-scanner connectors
+
+SonarQube, Snyk, Checkmarx One, Veracode and Fortify findings on one vendor-neutral record
+(`engine/cnapp_scanner_ingest.py`, decision D13), by the SARIF each exports and, for
+SonarQube and Snyk, by an API pull (`hub/cnapp_scanner_pull.py`, decision **D31**). Schema
+**v44**.
+
+- **SARIF.** A run is recognised by its driver name and split PER RESULT into lanes: a
+  Checkmarx One document carries SAST, KICS (IaC, filed under the OverWatch control its
+  query decides), SCA (the CVE lane) and secret detection (rebuilt from an allowlist, like
+  a secret scanner's). The vendor's rule id is kept.
+- **What the document says is kept.** A result with accepted `suppressions`, or
+  `baselineState: absent`, is stored not-open (`status`: resolved, closed, wont_fix,
+  false_positive, suppressed) and stays out of the open code findings; a suppression under
+  review or rejected stays open. The ingest answer counts them (`not_open`).
+- **Severity and status go through declared tables** and the finding carries the basis:
+  SonarQube's legacy `CRITICAL` is the second of five levels and is filed HIGH, "lowered by
+  name". A label or state the tables do not hold is MEDIUM / `unknown`, stated, and stays
+  visible.
+- **API pull** for two new INBOUND connector types, `sonarqube` (Server and Cloud) and
+  `snyk` (four regions). Read-only GETs through the existing connector seam: https only, the
+  SSRF guard, no cross-host redirect, a 16 MB cap per response, the token in a header only
+  and stored as a secret reference. Every page is followed under a budget; Snyk pulls a
+  delta by update time and a full re-sync daily; SonarQube has no updated-since filter, so
+  every pull is full. `POST /connectors/{id}/pull` (admin), `GET /connectors/{id}/pulls`
+  (the ledger), and the worker pulls each due binding on its own interval.
+- **Console.** Settings shows the two types under "Code scanners (inbound)" with a Pull now
+  button and the per-binding outcome; an inbound connector has no rules and no digest.
+
+**What it refuses.**
+- **To read an unreadable project as a clean one.** SonarQube answers a search over a
+  project the token cannot browse with 200 and zero issues. Each pull reads the project
+  itself first and FAILS unless the scanner names it; a 200 without a result list is not an
+  empty page.
+- **To resolve on partial knowledge.** Only a complete full re-sync resolves an issue the
+  vendor no longer reports. A delta, a partial pull (budget, SonarQube's 10,000-result
+  window, a failed page, a repeated cursor, a record that could not be read) and a failed
+  pull resolve nothing and do not move the watermark; the ledger says what was not read.
+- **To follow a link the server supplies.** Only the cursor is read from Snyk's next link;
+  the URL is rebuilt on the connector's own host. A Snyk connector takes a region, never a
+  URL.
+- **To send anything to a scanner.** `dispatch`, rule matching, digests and rule creation
+  all refuse an inbound connector.
+- **To land findings on another tenant's account.** A binding must name an active account
+  or scope of the connector's workspace, checked at save and at every pull.
+- **To pull Snyk package or license issues** (a CVE row is shared between sources; use
+  `snyk test --sarif` or an SBOM), or cloud and custom-rule issues.
+- **To pull Checkmarx, Veracode or Fortify by API.** Their pull flows were not verified
+  against a live tenant; their SARIF is supported instead (D31).
+
+**Not verified live:** the SonarQube and Snyk request shapes come from the vendors'
+documentation and are exercised against a fake behind the seam.
+
 ## [Unreleased]
 
 ### Added — GCP reads beyond Cloud Asset Inventory (Phase 2, slice 6)

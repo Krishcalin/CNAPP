@@ -6165,7 +6165,8 @@ class PlatformService:
         return {"connector_id": c.connector_id, "account": account, "project": project,
                 "mode": res.mode, "status": status, "gap": gap or None, "pages": res.pages,
                 "items": len(res.issues), "imported": imported, "resolved": resolved,
-                "counts": counts, **capped(res.notes, 20, "notes")}
+                "counts": counts, "unread_records": res.unread_records,
+                **capped(res.notes, 20, "notes")}
 
     def connector_pulls(self, connector_id: str) -> List[dict]:
         """The pull ledger of one inbound connector: per binding, the last attempt, its

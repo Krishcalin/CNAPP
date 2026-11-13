@@ -164,6 +164,10 @@ ALIASES: Dict[str, Dict[str, Tuple[str, ...]]] = {
         "total": ("paging.total", "total"), "page": ("paging.pageIndex", "p"),
         "components": ("components",), "component_key": ("key",),
         "component_path": ("path",)},
+    # SonarQube Web API api/components/show: the project the token can browse.
+    "sonarqube.component": {"key": ("component.key",)},
+    # Snyk REST GET /orgs/{org_id}/projects/{project_id} (JSON:API).
+    "snyk.project": {"key": ("data.id",)},
     # Snyk REST GET /orgs/{org_id}/issues: one element of ``data[]`` (JSON:API).
     "snyk.issue": {
         "id": ("id",), "title": ("attributes.title",), "kind": ("attributes.type",),
@@ -487,6 +491,13 @@ def sonar_page(payload, *, hotspots: bool = False):
     total = total if isinstance(total, int) and not isinstance(total, bool) else None
     page = page if isinstance(page, int) and not isinstance(page, bool) else None
     return items, total, page, comps
+
+
+def is_result_page(payload, kind: str, name: str) -> bool:
+    """True when ``payload`` is an object that carries the LIST a search returns under
+    neutral ``name``. A 200 without it (an error object, a proxy's page, ``{}``) is not an
+    empty result, and reading it as one would be a false clean."""
+    return isinstance(payload, dict) and isinstance(pick(payload, kind, name), list)
 
 
 def snyk_page(payload):

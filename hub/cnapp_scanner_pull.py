@@ -15,6 +15,13 @@ What a pull promises, and what it refuses to pretend:
   the reason written down (``PullResult.gap``), never a silent stop: SonarQube serves at
   most the first 10,000 results of one search, and a project with more is reported as
   "read 10,000 of 12,345", not as complete.
+* **A project the token cannot see is a FAILED pull, never an empty one.** SonarQube
+  answers a search over a project key it does not know, or one the token may not browse,
+  with 200 and zero issues; so does Snyk for a project id outside the org. Each pull
+  therefore reads the project itself first (``api/components/show``, ``GET
+  /orgs/{org}/projects/{id}``) and stops, failed, unless the scanner names that project.
+* **A 200 that is not a result page is not a clean page.** A response without the list
+  the endpoint returns (``issues`` / ``hotspots`` / ``data``) stops the pull.
 * **A cursor that repeats ends the pull**, partial: a server that hands back the cursor it
   was given would otherwise be followed until the budget.
 * **The server's next link is never followed as given.** Only its cursor is read, and the
@@ -57,6 +64,8 @@ SNYK_PAGE_SIZE = 100
 #: much, so an issue updated while that pull was running is read again rather than lost.
 DELTA_SKEW_SECONDS = 300
 REQUEST_TIMEOUT = 20.0
+#: Notes kept per pull (a record that could not be read). The count beyond it is stated.
+MAX_NOTES = 50
 
 
 @dataclass
@@ -69,6 +78,15 @@ class PullResult:
     failed: bool = False                        # nothing usable was read
     pages: int = 0
     notes: List[str] = field(default_factory=list)
+    unread_records: int = 0                     # records on a page that became no issue
+
+    def note(self, text: str) -> None:
+        """A record that was on a page and did not become an issue. Counted always, kept
+        up to MAX_NOTES: a pull of ten thousand unreadable records must say so without
+        holding ten thousand strings."""
+        self.unread_records += 1
+        if len(self.notes) < MAX_NOTES:
+            self.notes.append(text)
 
 
 def binding_project(connector: cc.Connector, binding: dict) -> str:
@@ -115,6 +133,43 @@ def _get(http_post, url: str, headers: Dict[str, str], secret: Optional[str]) ->
         raise _Stop("the scanner answered with something that is not JSON")
 
 
+def _project_visible(connector, binding, *, http_post, secret) -> str:
+    """Empty when the scanner itself names the bound project to this token; else why not.
+
+    This is the false-clean guard of the whole pull. A search over a project the token
+    cannot see is answered with an empty page, which would be a COMPLETE pull of zero
+    issues: every finding previously imported for the binding would be resolved, and the
+    account would read clean because a token lost a permission or a key was mistyped."""
+    cfg = connector.config or {}
+    base = cc.scanner_base_url(connector)
+    headers = cc.scanner_headers(connector, secret)
+    if connector.type == "sonarqube":
+        project = str(binding.get("project"))
+        params = [("component", project)]
+        if binding.get("branch"):
+            params.append(("branch", str(binding["branch"])))
+        if cfg.get("organization"):
+            params.append(("organization", str(cfg["organization"])))
+        url = _url(base, "/api/components/show", params)
+        kind, what = "sonarqube.component", "SonarQube"
+    else:
+        project = str(binding.get("project_id"))
+        org = urllib.parse.quote(str(cfg.get("org_id") or ""), safe="")
+        pid = urllib.parse.quote(project, safe="")
+        url = _url(base, f"/rest/orgs/{org}/projects/{pid}",
+                   [("version", cc.snyk_api_version(connector))])
+        kind, what = "snyk.project", "Snyk"
+    try:
+        payload = _get(http_post, url, headers, secret)
+    except _Stop as e:
+        return f"project check: {e}"
+    named = SI.pick(payload, kind, "key") if isinstance(payload, dict) else None
+    if not isinstance(named, str) or named != project:
+        return (f"project check: {what} did not name the bound project in its answer, so "
+                "an empty result could not be told from an unreadable project")
+    return ""
+
+
 # ── SonarQube ───────────────────────────────────────────────────────────────
 def _sonar_series(connector, binding, *, hotspots: bool, http_post, secret, out: PullResult,
                   budget: List[int]) -> Tuple[bool, str]:
@@ -158,6 +213,9 @@ def _sonar_series(connector, binding, *, hotspots: bool, http_post, secret, out:
             return False, f"{what} page {p}: {e}"
         budget[0] -= 1
         out.pages += 1
+        if not SI.is_result_page(payload, "sonarqube.page", what):
+            return False, (f"{what} page {p}: SonarQube answered 200 without {what!r}; "
+                           "not read as an empty page")
         items, page_total, page_index, comps = SI.sonar_page(payload, hotspots=hotspots)
         if page_index is not None and page_index != p:
             return False, (f"{what}: asked for page {p} and SonarQube answered page "
@@ -171,7 +229,7 @@ def _sonar_series(connector, binding, *, hotspots: bool, http_post, secret, out:
             issue, note = SI.normalize(kind, rec, project=project, components=comps)
             read += 1
             if issue is None:
-                out.notes.append(note)
+                out.note(note)
                 continue
             out.issues.append(issue)
         if not items:
@@ -188,6 +246,10 @@ def _sonar_series(connector, binding, *, hotspots: bool, http_post, secret, out:
 def pull_sonarqube(connector, binding, *, http_post, secret) -> PullResult:
     """Every SonarQube pull is FULL: ``api/issues/search`` has no updated-since filter."""
     out = PullResult(mode="full")
+    refusal = _project_visible(connector, binding, http_post=http_post, secret=secret)
+    if refusal:
+        out.failed, out.gap = True, refusal
+        return out
     budget = [MAX_PAGES]
     ok, gap = _sonar_series(connector, binding, hotspots=False, http_post=http_post,
                             secret=secret, out=out, budget=budget)
@@ -217,6 +279,11 @@ def pull_snyk(connector, binding, *, http_post, secret, mode: str,
     path = f"/rest/orgs/{org}/issues"
     project = str(binding.get("project_id"))
     types = [t for t in (cfg.get("types") or ["code", "config"]) if t in cc.SNYK_PULL_TYPES]
+    refusal = _project_visible(connector, binding, http_post=http_post, secret=secret)
+    if refusal or not types:
+        out.failed = True
+        out.gap = refusal or "no issue type this connector may pull is configured"
+        return out
     pages_left = MAX_PAGES
     gaps: List[str] = []
     complete = True
@@ -245,6 +312,11 @@ def pull_snyk(connector, binding, *, http_post, secret, mode: str,
                 break
             pages_left -= 1
             out.pages += 1
+            if not SI.is_result_page(payload, "snyk.page", "items"):
+                complete = False
+                gaps.append(f"{itype} issues page {out.pages}: Snyk answered 200 without a "
+                            "data list; not read as an empty page")
+                break
             items, has_next, nxt = SI.snyk_page(payload)
             over = False
             for rec in items:
@@ -253,7 +325,7 @@ def pull_snyk(connector, binding, *, http_post, secret, mode: str,
                     break
                 issue, note = SI.normalize("snyk.issue", rec, project=project)
                 if issue is None:
-                    out.notes.append(note)
+                    out.note(note)
                     continue
                 out.issues.append(issue)
             if over:
@@ -284,11 +356,19 @@ def pull_snyk(connector, binding, *, http_post, secret, mode: str,
 def pull_binding(connector, binding, *, http_post, secret, mode: str,
                  since_epoch: Optional[int] = None) -> PullResult:
     if connector.type == "sonarqube":
-        return pull_sonarqube(connector, binding, http_post=http_post, secret=secret)
-    if connector.type == "snyk":
-        return pull_snyk(connector, binding, http_post=http_post, secret=secret, mode=mode,
-                         since_epoch=since_epoch)
-    raise ValueError(f"{connector.type!r} is not an inbound scanner connector")
+        out = pull_sonarqube(connector, binding, http_post=http_post, secret=secret)
+    elif connector.type == "snyk":
+        out = pull_snyk(connector, binding, http_post=http_post, secret=secret, mode=mode,
+                        since_epoch=since_epoch)
+    else:
+        raise ValueError(f"{connector.type!r} is not an inbound scanner connector")
+    if out.complete and out.unread_records:
+        # Every page arrived, but a record on one of them could not be read. The issue it
+        # carried may be one already imported, so this pull may not resolve anything.
+        out.complete = False
+        out.gap = (f"{out.unread_records} record(s) on the pages read could not be read as "
+                   "issues" + (f": {out.notes[0]}" if out.notes else ""))
+    return out
 
 
 def supports_delta(connector) -> bool:

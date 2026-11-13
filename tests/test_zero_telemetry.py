@@ -460,7 +460,7 @@ _ALLOWED_HOSTS = {
     # cnapp_connectors.default_http_post). INGRESS of the operator's OWN findings, read-only
     # GETs, reached only when an operator creates AND enables a sonarqube / snyk connector
     # with its own token. A self-hosted SonarQube Server is the operator's base_url, judged
-    # by the SSRF guard; these are the SaaS defaults. NETWORK.md, D28.
+    # by the SSRF guard; these are the SaaS defaults. NETWORK.md, D31.
     "sonarcloud.io",                    # SonarQube Cloud Web API (edition: cloud)
     "api.snyk.io", "api.us.snyk.io",    # Snyk REST API, SNYK-US-01 / SNYK-US-02
     "api.eu.snyk.io", "api.au.snyk.io",  # Snyk REST API, SNYK-EU-01 / SNYK-AU-01

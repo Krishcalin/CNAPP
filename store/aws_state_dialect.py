@@ -1167,7 +1167,7 @@ def sqlite_needs_sast_code_reachable(conn) -> bool:
 
 
 #: v44 (P1.9): the columns sast_findings gained, in the order they are added.
-SAST_V41_COLUMNS = (("status", "TEXT"), ("vendor_json", "TEXT"))
+SAST_V44_COLUMNS = (("status", "TEXT"), ("vendor_json", "TEXT"))
 
 
 def sqlite_missing_sast_v44_columns(conn) -> List[Tuple[str, str]]:
@@ -1178,7 +1178,7 @@ def sqlite_missing_sast_v44_columns(conn) -> List[Tuple[str, str]]:
     if not row:
         return []                          # table not created yet; DDL covers it
     cols = {r[1] for r in conn.execute("PRAGMA table_info(sast_findings)").fetchall()}
-    return [c for c in SAST_V41_COLUMNS if c[0] not in cols]
+    return [c for c in SAST_V44_COLUMNS if c[0] not in cols]
 
 
 def sqlite_needs_scanner_pulls(conn) -> bool:
