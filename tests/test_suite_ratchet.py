@@ -172,6 +172,8 @@ FLOORS = {
     "test_cis_foundations.py": 48,
     "test_cis_foundations_mapping.py": 29,
     "test_cis_storage_mapping.py": 37,
+    "test_cloud_audit_hub.py": 21,
+    "test_cloud_audit_rules.py": 70,
     "test_cnapp_access.py": 11,
     "test_cnapp_api.py": 7,
     "test_cnapp_cfn.py": 5,

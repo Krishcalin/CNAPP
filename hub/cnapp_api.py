@@ -337,6 +337,13 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
         window: K8sAuditWindow
         events: List[dict] = Field(default_factory=list)
 
+    class CloudAuditReq(BaseModel):
+        """One pushed batch of Azure / Google Cloud audit records (P7.1). The window is
+        event time; ``complete`` is the forwarder's word that every record of it is here."""
+        source: str = Field(min_length=1)         # azure-activity | entra | gcp-audit
+        window: K8sAuditWindow
+        events: List[dict] = Field(default_factory=list)
+
     class ReportScheduleReq(BaseModel):
         name: str = Field(min_length=1, max_length=120)
         template: str
@@ -1239,6 +1246,28 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
     def scope_k8s_audit_coverage(scope_uid: str):
         try:
             return service.k8s_audit_coverage(scope_uid)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+    # ── Azure / Google Cloud audit logs (P7.1): a forwarder pushes, the rule packs read ─
+    @app.post("/scopes/{scope_uid}/cloud-audit", dependencies=[Depends(scope_gate("ingest"))])
+    def scope_cloud_audit_ingest(scope_uid: str, body: Optional[CloudAuditReq] = None):
+        if body is None:
+            raise HTTPException(status_code=400,
+                                detail="an audit batch needs a source, a window and events")
+        try:
+            return service.ingest_cloud_audit(scope_uid, source=body.source, events=body.events,
+                                              start=body.window.start, end=body.window.end,
+                                              complete=body.window.complete)
+        except ValueError as e:     # another cloud's source, a bad window, too large, undecodable
+            raise HTTPException(status_code=400, detail=str(e))
+        except RuntimeError as e:   # detection ingest requires a state store
+            raise HTTPException(status_code=503, detail=str(e))
+
+    @app.get("/scopes/{scope_uid}/cloud-audit", dependencies=[Depends(scope_gate("auditor"))])
+    def scope_cloud_audit_coverage(scope_uid: str):
+        try:
+            return service.cloud_audit_coverage(scope_uid)
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
 

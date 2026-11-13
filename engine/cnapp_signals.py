@@ -60,6 +60,10 @@ SOURCES = {
     "cloudtrail-ai": "aws",
     "ueba": "aws",                 # baselined from CloudTrail and VPC flow logs
     "scc": "gcp",                  # Security Command Center findings (engine/gcp_cdr)
+    # The pushed cloud audit-log rule packs (AccuKnox parity P7.1)
+    "azure-activity": "azure",     # Activity Log + Key Vault AuditEvent (azure_cdr_rules)
+    "entra": "azure",              # Entra sign-in and audit logs (azure_cdr_rules)
+    "gcp-audit": "gcp",            # Cloud Audit Logs, Admin Activity (gcp_cdr_rules)
     "owned-sensor": SHARED,
     "falco": SHARED,
     "crowdstrike": SHARED,

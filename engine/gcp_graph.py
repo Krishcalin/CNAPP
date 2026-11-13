@@ -1366,7 +1366,12 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
 
     admins = {p: admin_node(p) for p in snap.projects}
     for p, a in admins.items():
-        node(a, "AdminCapability", scope=f"gcp.project.{p}")
+        # the project id beside the number: an audit log names a project by its id, and
+        # the cloud audit-log ingest places an entry against the scope by it (P7.1)
+        pid = snap.project_ids.get(p)
+        folders = [x.split("/", 1)[1] for x in snap.ancestors.get(p, []) if x.startswith("folders/")]
+        node(a, "AdminCapability", scope=f"gcp.project.{p}", **({"project_id": pid} if pid else {}),
+             **({"folders": folders} if folders else {}))
 
     customs = {str(G.prop(r, "name") or ""): r for r in inv.get("custom_roles", [])}
     hier = hierarchy_holdings(inv.get("resource_manager_iam", []))

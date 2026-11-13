@@ -33,8 +33,8 @@ import binascii
 import json
 from typing import Dict, List, Mapping, Optional, Tuple
 
-from engine import aws_cdr, aws_correlate, aws_deepplane, cnapp_correlate as C, cnapp_signals
-from engine import cnapp_estate, gcp_graph
+from engine import cnapp_cdr, cnapp_signals
+from engine import gcp_graph
 from engine.aws_graph import SecurityGraph
 
 Detection = cnapp_signals.Detection
@@ -146,67 +146,9 @@ def _entries(g: SecurityGraph) -> set:
 
 def compute_verdicts(graph_dict: Optional[dict], detections: List[Detection]
                      ) -> Tuple[Dict[str, dict], List[dict], SecurityGraph]:
-    """Fold, re-rank, escalate. Returns ({detection_id: verdict}, [incident, ...], graph),
-    the verdict rows in the hub's detection-store shape."""
-    g = SecurityGraph.from_dict(graph_dict or {})
-    resolved = []
-    for det in detections:
-        node_id, node_kind, status = resolve_node(g, det)
-        aws_cdr.emit_threat_edges(g, node_id, node_kind, det)
-        resolved.append((det, node_id, node_kind, status))
-
-    admins = {n["id"] for n in g.nodes("AdminCapability")}
-    crowns = set(C.crown_nodes(g))
-    threatened = {e["dst"] for e in g.edges("THREAT_ON")}
-    through = cnapp_estate.Through()
-    reach_internet: set = set()
-    if g.node("internet") is not None:
-        # Only the paths through a node a detection fired on, one component at a time
-        # (cnapp_estate.paths_through). One whole-graph call returned the top 200 paths,
-        # and kept 25 routes per (entry, admin): a detection on any other path's node
-        # read as "not on a path", and was never an incident.
-        through = cnapp_estate.paths_through(
-            g, _entries(g), admins, crowns, {node_id for _d, node_id, _k, _s in resolved},
-            gcp_graph._uncond, aws_deepplane.is_exploitable, lambda nid: nid in threatened,
-            vocab=gcp_graph.VOCAB)
-        reach_internet = set(g.reachable("internet", gcp_graph.VOCAB.path_edges, max_hops=64))
-
-    verdicts: Dict[str, dict] = {}
-    incidents: List[dict] = []
-    for det, node_id, node_kind, status in resolved:
-        if det.id in verdicts:
-            continue
-        ps = through.paths.get(node_id, [])
-        # Unsettled matters only where a path could exist: no path from the internet
-        # passes a node the internet does not reach.
-        unsettled = through.unsettled.get(node_id) if node_id in reach_internet else None
-        on_path = bool(ps)
-        hits_crown = node_id in crowns
-        reaches_crown = any(p.terminal_kind == "data" for p in ps)
-        if ps:
-            best = max(ps, key=lambda p: p.score)
-            score, driving = int(best.score), " -> ".join(best.nodes)
-        elif hits_crown:
-            score, driving = max(aws_cdr._band_score(det.band), 55), None
-        else:
-            score, driving = aws_cdr._band_score(det.band), None
-        # A reachable node the bounded search could not settle is escalated, not read as
-        # off-path: an incomplete search never de-escalates a detection.
-        incident = on_path or hits_crown or (unsettled is not None and not ps)
-        v = {
-            "id": det.id, "source": det.source, "type": det.type, "title": det.title,
-            "node_id": node_id, "node_kind": node_kind, "node_key": det.node_key,
-            "mapping_status": status,
-            "severity": det.severity, "band": det.band,
-            "on_attack_path": on_path, "reaches_crown": reaches_crown,
-            "hits_crown_node": hits_crown, "reachable_from_internet": node_id in reach_internet,
-            "priority_score": score, "priority_band": aws_correlate._severity(score),
-            "driving_path": driving, "incident": incident,
-            "reachability_complete": unsettled is None, "reachability_note": unsettled,
-            "first_seen": det.first_seen,
-        }
-        verdicts[det.id] = v
-        if incident:
-            incidents.append(v)
-    incidents.sort(key=lambda x: x["priority_score"], reverse=True)
-    return verdicts, incidents, g
+    """Fold, re-rank, escalate (``cnapp_cdr.compute_verdicts``, with the GCP join and the
+    GCP vocabulary). Returns ({detection_id: verdict}, [incident, ...], graph), the verdict
+    rows in the hub's detection-store shape."""
+    return cnapp_cdr.compute_verdicts(graph_dict, detections, resolve=resolve_node,
+                                      entries=_entries, uncond=gcp_graph._uncond,
+                                      vocab=gcp_graph.VOCAB)
