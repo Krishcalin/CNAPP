@@ -38,7 +38,7 @@ without a guard drifts; that is the whole lesson of this codebase's Phase 0.
 | **D26** | How does a program (CLI, IDE, CI) authenticate to the hub? | **Open** — the hub mints no API token; `overwatchctl` uses what each auth mode already accepts | `tests/test_ctl.py` |
 | **D27** | Publish the runner image and the CI wrappers under an OverWatch name? | **Open** — owner's call; every wrapper takes the customer's own image meanwhile | `tests/test_decisions.py`, `tests/test_ci_wrappers.py` |
 | **D28** | Host CIS from a snapshot: what may a disk image claim, and which editions to map? | **Taken** for Amazon Linux 2 (`COVERED`, or `CONFIGURED` on disk, never a runtime claim); Ubuntu and RHEL deferred until their numbering is verified | `tests/test_cis_al2_fs.py`, `tests/test_cis_al2.py` |
-| **D31** | May the in-cluster runner connect to the customer's services and read a node's files? | **Taken** — yes, from inside their cluster, bounded; the node scan opt-in | Section H, `tests/test_zero_telemetry.py`; `tests/test_cluster_runner.py` |
+| **D32** | May the in-cluster runner connect to the customer's services and read a node's files? | **Taken** — yes, from inside their cluster, bounded; the node scan opt-in | Section H, `tests/test_zero_telemetry.py`; `tests/test_cluster_runner.py` |
 
 None of these decisions left the product in a broken or dishonest state while they were
 open. D2 and D4 were questions about whether to *add* something, and the answer to each
@@ -950,7 +950,7 @@ material, the parser semantics, the golden images) and `tests/test_cis_al2.py` (
 counts: 162 / 94 / 31).
 ---
 
-## D31 · May the in-cluster runner open connections to the customer's own services, and read a node's files? — **TAKEN: YES, FROM INSIDE THEIR CLUSTER, BOUNDED; THE NODE SCAN IS OPT-IN**
+## D32 · May the in-cluster runner open connections to the customer's own services, and read a node's files? — **TAKEN: YES, FROM INSIDE THEIR CLUSTER, BOUNDED; THE NODE SCAN IS OPT-IN**
 
 **The ask.** Slice P2.4 of `docs/ACCUKNOX_PARITY_PLAN.md` (with P5.7) is a runner the customer
 installs in their cluster (`deploy/helm/overwatch-cluster-runner`, `engine/cnapp_cluster_runner.py`).

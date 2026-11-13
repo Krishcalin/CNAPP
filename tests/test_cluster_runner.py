@@ -793,12 +793,12 @@ def test_network_md_states_the_runners_connections():
     assert "your own Services" in doc
 
 
-def test_d31_records_the_runners_bounds_with_a_verdict():
+def test_d32_records_the_runners_bounds_with_a_verdict():
     with open(os.path.join(ROOT, "docs", "DECISIONS.md"), encoding="utf-8") as fh:
         doc = fh.read()
-    head = re.search(r"^## D31 .*$", doc, re.M).group(0)
+    head = re.search(r"^## D32 .*$", doc, re.M).group(0)
     assert "—" in head and "TAKEN" in head.split("—")[-1]
     table = doc.split("## Status at a glance")[1].split("\n\n")[1]
-    assert "**D31**" in table
+    assert "**D32**" in table
     for must in ("never a prompt", "typed", "exactly the reads", "corroborates"):
-        assert must in doc.split("## D31")[1], must
+        assert must in doc.split("## D32")[1], must

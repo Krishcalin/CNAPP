@@ -1271,7 +1271,7 @@ the same empty incident list.
 ### Added — the in-cluster runner: node CIS and packages, running-image SBOM, TLS posture, AI servers (P2.4, with P5.7)
 
 **Schema v45** (`k8s_runner_reports`). **A third Plane B process** (Section H of
-`tests/test_zero_telemetry.py`; NETWORK.md; decision **D31**). Nothing here has run in a real
+`tests/test_zero_telemetry.py`; NETWORK.md; decision **D32**). Nothing here has run in a real
 cluster: the host is a temporary tree, the API server a fake, every peer a loopback server.
 
 - **`deploy/helm/overwatch-cluster-runner`**, a chart the customer installs per cluster, runs
