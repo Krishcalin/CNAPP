@@ -98,6 +98,34 @@ _SIEM = ("splunk", "syslog", "qradar", "sentinel", "sumologic", "elastic")
 #: Types delivered over SMTP and over a syslog TLS stream rather than HTTP.
 _SMTP_TYPES = ("email",)
 _SYSLOG_TYPES = ("syslog", "qradar")
+#: P1.9: INBOUND connectors. They READ findings from the operator's own code scanner and
+#: deliver nothing, so every outbound path refuses them: ``match_finding`` never routes a
+#: finding to one, ``dispatch`` refuses to send, a digest never opts one in, and the
+#: service will not attach a rule to one. The pull itself is hub/cnapp_scanner_pull.
+INBOUND_TYPES = ("sonarqube", "snyk")
+#: Snyk's regional REST API hosts, from docs.snyk.io "Regional hosting and data
+#: residency". SNYK-GOV-01 is absent on purpose: Snyk documents its web login there, not
+#: its API host, and a host this product guessed would be a host it phones.
+SNYK_API_HOSTS = {"us-01": "api.snyk.io", "us-02": "api.us.snyk.io",
+                  "eu-01": "api.eu.snyk.io", "au-01": "api.au.snyk.io"}
+#: The Snyk REST API version requested unless a connector pins one: Snyk serves the newest
+#: version released on or before the requested date (the spec's own default, 2025-11-05).
+SNYK_API_VERSION = "2025-11-05"
+#: SonarQube Cloud's Web API, used when a sonarqube connector says ``edition: cloud`` and
+#: names no base_url. A self-hosted SonarQube Server is the operator's own URL, judged by
+#: the SSRF guard exactly like a Jira site.
+SONARCLOUD_URL = "https://sonarcloud.io"
+#: The kinds of Snyk issue a pull may import (Snyk REST ``type``). Package and license
+#: issues are SCA: their CVE row is shared by every source that reports the same CVE on
+#: the same resource, so one connector could not resolve it without resolving it for the
+#: others. They reach OverWatch through ``snyk test --sarif`` or an SBOM instead.
+SNYK_PULL_TYPES = ("code", "config", "secrets")
+_SNYK_REFUSED_TYPES = {
+    "package_vulnerability": "SCA: upload `snyk test --sarif` or `snyk sbom` instead",
+    "license": "SCA: upload `snyk test --sarif` or `snyk sbom` instead",
+    "cloud": "a cloud-resource finding, not a code finding (OverWatch scans the cloud itself)",
+    "custom": "a custom rule result whose meaning OverWatch cannot read",
+}
 
 
 class _SafeMap:
@@ -694,6 +722,13 @@ _SENTINEL_STREAM = re.compile(r"^Custom-[A-Za-z0-9_]{1,200}$")
 _CW_PATH = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_./-]{0,99}$")
 _SYSLOG_HOSTNAME = re.compile(r"^[!-~]{1,255}$")      # RFC 5424 HOSTNAME: PRINTUSASCII
 _SEVERITIES = ("CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO")
+#: A SonarQube project / organization key: letters, digits, '-', '_', '.', ':'.
+_SONAR_KEY = re.compile(r"^[A-Za-z0-9_.:\-]{1,400}$")
+_SONAR_BRANCH = re.compile(r"^[A-Za-z0-9_./\-]{1,255}$")
+_SNYK_VERSION = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_AWS_ACCOUNT = re.compile(r"^\d{12}$")
+#: How many (project -> account) bindings one inbound connector may carry.
+MAX_SCANNER_BINDINGS = 50
 
 #: Keys OverWatch writes itself; a field map that overwrote them would break the ticket
 #: (project, issue type) or its de-duplication (ServiceNow's correlation id).
@@ -795,6 +830,104 @@ def _str_list(cfg: Dict, key: str, problems: List[str], *, maxn: int, item_patte
         if (len(x) > item_max or "\r" in x or "\n" in x
                 or (item_pattern is not None and not item_pattern.match(x))):
             problems.append(f"{key} entry {x[:80]!r} is not a valid {what or 'value'}")
+
+
+def _scanner_bindings(cfg: Dict, problems: List[str], *, project_key: str,
+                      project_pattern, extra: Sequence[str] = ()) -> None:
+    """``bindings``: which vendor project lands on which OverWatch account or scope. Each
+    names exactly one account (a 12-digit AWS account or a scope uid); the service checks
+    at save and again at every pull that it belongs to the connector's workspace."""
+    from engine import cnapp_ref
+    b = cfg.get("bindings")
+    if not isinstance(b, list) or not b:
+        problems.append(f"bindings is required: a list of {{{project_key}, account}} that "
+                        "says which project's findings land on which account")
+        return
+    if len(b) > MAX_SCANNER_BINDINGS:
+        problems.append(f"bindings holds at most {MAX_SCANNER_BINDINGS} entries")
+    seen = set()
+    allowed = {project_key, "account", "target_resource", *extra}
+    for i, x in enumerate(b):
+        if not isinstance(x, dict):
+            problems.append(f"bindings[{i}] must be an object")
+            continue
+        unknown = sorted(set(x) - allowed)
+        if unknown:
+            problems.append(f"bindings[{i}] has unknown key(s) {unknown}")
+        proj, acct = x.get(project_key), x.get("account")
+        if not isinstance(proj, str) or not project_pattern.match(proj):
+            problems.append(f"bindings[{i}].{project_key} is not a valid project id")
+        if not isinstance(acct, str) or not (_AWS_ACCOUNT.match(acct)
+                                             or cnapp_ref.is_scope_uid(acct)):
+            problems.append(f"bindings[{i}].account must be a 12-digit AWS account or a "
+                            "scope uid")
+        tr = x.get("target_resource")
+        if tr is not None and (not isinstance(tr, str) or not tr or len(tr) > 2048
+                               or "\n" in tr or "\r" in tr):
+            problems.append(f"bindings[{i}].target_resource must be a single-line resource "
+                            "id (an ARN or an image reference)")
+        br = x.get("branch")
+        if "branch" in extra and br is not None and (not isinstance(br, str)
+                                                     or not _SONAR_BRANCH.match(br)):
+            problems.append(f"bindings[{i}].branch is not a valid branch name")
+        key = (proj, acct)
+        if key in seen:
+            problems.append(f"bindings[{i}] repeats {project_key} {proj!r} -> {acct!r}")
+        seen.add(key)
+
+
+def _int_range(cfg: Dict, key: str, lo: int, hi: int, problems: List[str]) -> None:
+    v = cfg.get(key)
+    if v is None:
+        return
+    if isinstance(v, bool) or not isinstance(v, int) or not lo <= v <= hi:
+        problems.append(f"{key} must be an integer between {lo} and {hi}")
+
+
+def _validate_inbound(t: str, cfg: Dict, p: List[str]) -> None:
+    for k in ("digest", "field_map", "template"):
+        if k in cfg:
+            p.append(f"{k} does not apply to an inbound connector: it reads findings from "
+                     "the scanner and delivers nothing")
+    _int_range(cfg, "pull_interval_minutes", 15, 1440, p)
+    if t == "sonarqube":
+        edition = cfg.get("edition", "server")
+        if edition not in ("server", "cloud"):
+            p.append("edition must be 'server' (self-hosted SonarQube Server) or 'cloud' "
+                     "(SonarQube Cloud)")
+        _https_url(cfg, "base_url", p, required=(edition == "server"))
+        _str_opt(cfg, "organization", p, maxlen=400, required=(edition == "cloud"),
+                 pattern=_SONAR_KEY, what="SonarQube organization key")
+        if cfg.get("auth", "bearer") not in ("bearer", "basic"):
+            p.append("auth must be 'bearer' (Authorization: Bearer <token>, SonarQube 10+ and "
+                     "Cloud) or 'basic' (the token as the login, older servers)")
+        if "hotspots" in cfg and not isinstance(cfg["hotspots"], bool):
+            p.append("hotspots must be true or false")
+        _scanner_bindings(cfg, p, project_key="project", project_pattern=_SONAR_KEY,
+                          extra=("branch",))
+    else:                                                   # snyk
+        if cfg.get("region", "us-01") not in SNYK_API_HOSTS:
+            p.append("region must be one of %s" % ", ".join(SNYK_API_HOSTS))
+        _str_opt(cfg, "org_id", p, required=True, pattern=_GUID, what="Snyk org id (UUID)")
+        _str_opt(cfg, "api_version", p, pattern=_SNYK_VERSION,
+                 what="Snyk REST API version (YYYY-MM-DD)")
+        if cfg.get("auth", "token") not in ("token", "bearer"):
+            p.append("auth must be 'token' (a Snyk API token) or 'bearer' (an OAuth access "
+                     "token)")
+        types = cfg.get("types")
+        if types is not None:
+            if not isinstance(types, list) or not types or not all(
+                    isinstance(x, str) for x in types):
+                p.append("types must be a non-empty list of Snyk issue types")
+            else:
+                for x in types:
+                    if x in _SNYK_REFUSED_TYPES:
+                        p.append(f"types may not include {x!r}: {_SNYK_REFUSED_TYPES[x]}")
+                    elif x not in SNYK_PULL_TYPES:
+                        p.append(f"types entry {x!r} is not one of "
+                                 f"{', '.join(SNYK_PULL_TYPES)}")
+        _int_range(cfg, "full_sync_hours", 1, 168, p)
+        _scanner_bindings(cfg, p, project_key="project_id", project_pattern=_GUID)
 
 
 def validate_config(connector_type: str, config: Optional[Dict]) -> None:
@@ -913,6 +1046,8 @@ def validate_config(connector_type: str, config: Optional[Dict]) -> None:
                  what="index or data stream name (lower case)")
         if cfg.get("op_type", "index") not in ("index", "create"):
             p.append("op_type must be 'index' (an index or alias) or 'create' (a data stream)")
+    elif t in INBOUND_TYPES:
+        _validate_inbound(t, cfg, p)
     if p:
         raise ConnectorConfigError("; ".join(p))
 
@@ -922,7 +1057,7 @@ def validate_config(connector_type: str, config: Optional[Dict]) -> None:
 #: here: an internal relay may take mail without AUTH, and syslog authenticates the
 #: SERVER with TLS. The six original types keep their old latitude.
 _SECRET_REQUIRED = ("servicenow", "freshservice", "connectwise", "github", "teams",
-                    "sentinel", "sumologic", "elastic")
+                    "sentinel", "sumologic", "elastic", *INBOUND_TYPES)
 
 
 def requires_secret(connector_type: str) -> bool:
@@ -2114,12 +2249,17 @@ def _is_blocked_host(host: str) -> bool:
 
 
 def default_http_post(url: str, *, headers: Dict[str, str], json_body: dict = None,
-                      data: bytes = None, timeout: float = 8.0, method: str = "POST") -> HttpResp:
+                      data: bytes = None, timeout: float = 8.0, method: str = "POST",
+                      max_bytes: Optional[int] = None) -> HttpResp:
     """Production impl over urllib (no new dep). Enforces the webhook/any SSRF
     guard (https-only, blocks the IMDS address, no cross-host 3xx follow). ``method``
     defaults to POST (every real send); the harmless Jira connectivity test needs a
     GET (/myself), so the seam carries the verb. Imported lazily; never touched by
-    offline tests."""
+    offline tests.
+
+    ``max_bytes`` (P1.9): a response larger than this raises rather than being read
+    whole. The inbound scanner pull passes it, because its responses are the vendor's
+    pages and a page that never ends must not be held in memory."""
     import urllib.request
     import urllib.error
     from urllib.parse import urlparse
@@ -2148,10 +2288,16 @@ def default_http_post(url: str, *, headers: Dict[str, str], json_body: dict = No
     opener = urllib.request.build_opener(_NoCrossHost())
     try:
         with opener.open(req, timeout=timeout) as r:
+            if max_bytes is not None:
+                body = r.read(int(max_bytes) + 1)
+                if len(body) > int(max_bytes):
+                    raise ValueError(f"response larger than {int(max_bytes)} bytes; refused")
+                return HttpResp(r.status, body.decode("utf-8", "replace"))
             return HttpResp(r.status, r.read().decode("utf-8", "replace"))
     except urllib.error.HTTPError as e:        # 4xx/5xx carry a useful body
         try:
-            txt = e.read().decode("utf-8", "replace")
+            txt = (e.read(int(max_bytes)) if max_bytes is not None
+                   else e.read()).decode("utf-8", "replace")
         except Exception:
             txt = ""
         return HttpResp(e.code, txt)
@@ -2296,6 +2442,11 @@ def dispatch(connector: Connector, f: EnrichedFinding, *, http_post: HttpPost,
     http_status/external_ref/scrubbed-error are returned."""
     if not connector.enabled:
         return DispatchResult(False, 0, error="connector disabled", detail="skipped")
+    if connector.type in INBOUND_TYPES:
+        # A code scanner is a SOURCE: sending a finding to it would hand estate data to a
+        # system that was only ever trusted to be read.
+        return DispatchResult(False, 0, error="an inbound connector delivers nothing",
+                              detail="skipped")
     secret = token = None
     try:
         payload = render(connector, f, template=template, event_id=event_id,
@@ -2346,7 +2497,48 @@ def _probe_request(connector: Connector, secret: Optional[str]) -> Optional[Http
     if t == "github":
         return HttpRequest("GET", f"{_gh_api(cfg)}/repos/{cfg.get('repo', '')}",
                            _gh_headers(secret))
+    if t == "sonarqube":           # api/authentication/validate: {"valid": true|false}
+        return HttpRequest("GET", f"{scanner_base_url(connector)}/api/authentication/validate",
+                           scanner_headers(connector, secret))
+    if t == "snyk":                # GET /orgs/{org_id}: the token can see the org it pulls
+        org = urllib.parse.quote(str(cfg.get("org_id") or ""), safe="")
+        return HttpRequest("GET", f"{scanner_base_url(connector)}/rest/orgs/{org}?version="
+                                  f"{snyk_api_version(connector)}",
+                           scanner_headers(connector, secret))
     return None
+
+
+# ── P1.9 inbound code-scanner connectors: base URL and credentials (pure) ─────
+def scanner_base_url(connector: Connector) -> str:
+    """The scanner's API origin. SonarQube: the operator's base_url (SonarQube Cloud's when
+    edition is cloud and none is given). Snyk: the region's API host, never a URL the
+    operator types, so a Snyk token can only ever be sent to Snyk."""
+    cfg = connector.config or {}
+    if connector.type == "sonarqube":
+        base = cfg.get("base_url") or (SONARCLOUD_URL if cfg.get("edition") == "cloud" else "")
+        return str(base).rstrip("/")
+    if connector.type == "snyk":
+        return "https://" + SNYK_API_HOSTS.get(cfg.get("region") or "us-01", "")
+    raise ValueError(f"{connector.type!r} is not an inbound scanner connector")
+
+
+def snyk_api_version(connector: Connector) -> str:
+    return str((connector.config or {}).get("api_version") or SNYK_API_VERSION)
+
+
+def scanner_headers(connector: Connector, secret: Optional[str]) -> Dict[str, str]:
+    """The read request's headers. The token travels in a header only, never in a URL, so
+    no URL this module logs or returns can carry it."""
+    cfg = connector.config or {}
+    if connector.type == "sonarqube":
+        if cfg.get("auth") == "basic":           # the token as the login, empty password
+            return {"Accept": "application/json", "Authorization": _basic(secret or "", "")}
+        return {"Accept": "application/json", "Authorization": f"Bearer {secret or ''}"}
+    if connector.type == "snyk":
+        scheme = "Bearer" if cfg.get("auth") == "bearer" else "token"
+        return {"Accept": "application/vnd.api+json",
+                "Authorization": f"{scheme} {secret or ''}"}
+    raise ValueError(f"{connector.type!r} is not an inbound scanner connector")
 
 
 def _interpret_probe(connector: Connector, resp: HttpResp) -> DispatchResult:
@@ -2355,6 +2547,16 @@ def _interpret_probe(connector: Connector, resp: HttpResp) -> DispatchResult:
     if resp.status_code != 200:
         return DispatchResult(False, resp.status_code,
                               error=(resp.text or "").strip()[:200] or f"HTTP {resp.status_code}")
+    if t == "sonarqube":
+        if j.get("valid") is True:
+            return DispatchResult(True, 200, detail="authenticated; SonarQube accepted the token")
+        return DispatchResult(False, 200, error="SonarQube did not accept the token "
+                                                "(api/authentication/validate said valid=false)")
+    if t == "snyk":
+        name = ((j.get("data") or {}).get("attributes") or {}).get("name") \
+            if isinstance(j.get("data"), dict) else None
+        return DispatchResult(True, 200, detail=f"authenticated; Snyk org "
+                                                f"{name or cfg.get('org_id')} readable")
     if t == "servicenow":
         return DispatchResult(True, 200, detail=f"authenticated; can read table {_sn_table(cfg)}")
     if t == "freshservice":
@@ -2626,8 +2828,8 @@ def match_finding(rules: Sequence[ConnectorRule], f: EnrichedFinding,
         targets = rule.connector_ids or [rule.connector_id]
         for cid in targets:
             c = connectors.get(cid)
-            if not c or not c.enabled:
-                continue                    # hard gate — absent/disabled ⇒ no action
+            if not c or not c.enabled or c.type in INBOUND_TYPES:
+                continue                    # hard gate — absent/disabled/inbound ⇒ no action
             identity = finding_identity(f)
             dk = dedup_key(cid, identity)
             key = (cid, identity)
@@ -2851,6 +3053,7 @@ class ConnectorStore:
             # is the backstop that keeps the foreign key from stranding a half-delete.
             self._be.execute("DELETE FROM report_schedules WHERE connector_id=?", (connector_id,))
             self._be.execute("DELETE FROM ticket_status WHERE connector_id=?", (connector_id,))
+            self._be.execute("DELETE FROM scanner_pulls WHERE connector_id=?", (connector_id,))
             self._be.execute("DELETE FROM digest_log WHERE connector_id=?", (connector_id,))
             self._be.execute("DELETE FROM notification_log WHERE connector_id=?", (connector_id,))
             self._be.execute("DELETE FROM connector_rules WHERE connector_id=?", (connector_id,))
@@ -3137,6 +3340,57 @@ class ConnectorStore:
             sql += " WHERE " + " AND ".join(clauses)
         sql += " ORDER BY account, check_id, connector_id"
         return [dict(r) for r in self._be.query_all(sql, params)]
+
+    # ── P1.9: the inbound pull ledger (scanner_pulls) ─────────────────────────
+    _PULL_COLS = ["connector_id", "account", "project", "last_attempt_epoch", "last_mode",
+                  "last_status", "gap", "watermark_epoch", "last_full_epoch", "pages",
+                  "items", "counts_json"]
+
+    def pull_state(self, connector_id: str, account: str, project: str) -> Optional[dict]:
+        row = self._be.query_one(
+            "SELECT * FROM scanner_pulls WHERE connector_id=? AND account=? AND project=?",
+            (connector_id, account, project))
+        return self._pull_row(row) if row else None
+
+    def record_pull(self, connector_id: str, account: str, project: str, *,
+                    now_epoch: int, mode: str, status: str, gap: Optional[str],
+                    pages: int, items: int, counts: Dict[str, int],
+                    watermark_epoch: Optional[int] = None,
+                    full_epoch: Optional[int] = None) -> None:
+        """Record one pull. The watermark and the last full re-sync are only ever MOVED
+        forward by a complete pull (the caller passes them then); a partial or failed one
+        keeps the previous values, so the next delta re-reads what this one missed."""
+        prev = self.pull_state(connector_id, account, project) or {}
+        wm = watermark_epoch if watermark_epoch is not None else prev.get("watermark_epoch")
+        fe = full_epoch if full_epoch is not None else prev.get("last_full_epoch")
+        vals = (connector_id, account, project, int(now_epoch), mode, status,
+                (gap or None) and str(gap)[:1000], wm, fe, int(pages), int(items),
+                json.dumps(counts or {}, sort_keys=True))
+        self._be.upsert("scanner_pulls", self._PULL_COLS,
+                        ["connector_id", "account", "project"], self._PULL_COLS[3:], vals)
+
+    def list_pulls(self, connector_id: str = None, *, account: str = None,
+                   workspace_id: str = None) -> List[dict]:
+        sql, params, clauses = "SELECT * FROM scanner_pulls", [], []
+        if connector_id:
+            clauses.append("connector_id=?"); params.append(connector_id)
+        if account:
+            clauses.append("account=?"); params.append(account)
+        if workspace_id is not None:
+            clauses.append(self._WS_FILTER); params.append(workspace_id)
+        if clauses:
+            sql += " WHERE " + " AND ".join(clauses)
+        sql += " ORDER BY connector_id, account, project"
+        return [self._pull_row(r) for r in self._be.query_all(sql, params)]
+
+    @staticmethod
+    def _pull_row(row) -> dict:
+        d = dict(row)
+        try:
+            d["counts"] = json.loads(d.pop("counts_json", None) or "{}")
+        except (TypeError, ValueError):
+            d["counts"] = {}
+        return d
 
     @staticmethod
     def _mask_connector(c: Connector) -> dict:
@@ -3746,6 +4000,8 @@ def dispatch_digest(connector: Connector, digest: dict, *, http_post: HttpPost,
 
 
 def _digest_opt_in(c: Connector, account: str) -> bool:
+    if c.type in INBOUND_TYPES:
+        return False
     d = (c.config or {}).get("digest") or {}
     if not d.get("enabled"):
         return False

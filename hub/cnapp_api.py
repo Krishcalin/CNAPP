@@ -19,6 +19,7 @@ from hub import cnapp_onboarding
 from hub import cnapp_visibility
 from hub import cnapp_workspace
 from store.aws_state import CONNECTOR_TYPES as _CONNECTOR_TYPES
+from hub.cnapp_connectors import INBOUND_TYPES as _INBOUND_TYPES
 from typing import Dict, List, Optional, Union
 # NOTE: deliberately NO `from __future__ import annotations` here — with PEP 563
 # the route annotations become strings and FastAPI's get_type_hints cannot resolve
@@ -327,6 +328,9 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
 
     class EnableReq(BaseModel):
         enabled: bool
+
+    class PullReq(BaseModel):
+        full: bool = False                  # force a full re-sync instead of a delta
 
     class K8sAuditWindow(BaseModel):
         start: int = Field(gt=0)                  # epoch seconds
@@ -2423,6 +2427,31 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
             return service.update_connector(connector_id, name=body.name, config=body.config)
         except KeyError as e:
             raise HTTPException(status_code=404, detail=str(e))
+        except ValueError as e:                 # an invalid config is the caller's, not a 500
+            raise HTTPException(status_code=400, detail=str(e))
+
+    # ── P1.9: inbound code-scanner connectors (SonarQube, Snyk) ─────────────────
+    @app.post("/connectors/{connector_id}/pull", dependencies=[Depends(connector_gate("admin"))])
+    def pull_connector(connector_id: str, body: Optional[PullReq] = None):
+        """Pull this connector's bindings now (whether due or not). Read-only toward the
+        scanner; findings land on the bound accounts' SAST stores."""
+        c = service.get_connector(connector_id)
+        if not c:
+            raise HTTPException(status_code=404, detail="connector not found")
+        if c.get("type") not in _INBOUND_TYPES:
+            raise HTTPException(status_code=400,
+                                detail="only an inbound scanner connector can be pulled")
+        try:
+            return service.pull_scanner_connectors(connector_id=connector_id, force=True,
+                                                   full=bool(body and body.full))
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        except RuntimeError as e:
+            raise HTTPException(status_code=503, detail=str(e))
+
+    @app.get("/connectors/{connector_id}/pulls")
+    def connector_pulls(connector_id: str, scope: Scope = Depends(connector_gate("viewer"))):
+        return visible_rows(scope, service.connector_pulls(connector_id))
 
     @app.post("/connectors/{connector_id}/enable", dependencies=[Depends(connector_gate("admin"))])
     def enable_connector(connector_id: str, body: EnableReq):
@@ -2477,6 +2506,8 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
             return service.create_rule(connector_id, body.spec, created_by=principal.subject)
         except KeyError as e:
             raise HTTPException(status_code=404, detail=str(e))
+        except ValueError as e:                 # e.g. a rule on an inbound connector
+            raise HTTPException(status_code=400, detail=str(e))
 
     @app.put("/connectors/{connector_id}/rules/{rule_id}",
              dependencies=[Depends(connector_gate("admin"))])

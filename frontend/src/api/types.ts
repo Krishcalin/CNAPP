@@ -655,6 +655,33 @@ export type ConnectorType =
   | 'jira' | 'slack' | 'pagerduty' | 'splunk' | 'webhook' | 'sdp'
   | 'servicenow' | 'freshservice' | 'connectwise' | 'github' | 'teams' | 'email'
   | 'syslog' | 'qradar' | 'sentinel' | 'sumologic' | 'elastic'
+  | 'sonarqube' | 'snyk'
+
+// ── inbound code-scanner pull (POST /connectors/{id}/pull, P1.9) ──
+export interface PullBindingResult {
+  connector_id: string
+  account: string
+  project: string
+  mode: 'full' | 'delta'
+  status: 'complete' | 'partial' | 'failed'
+  gap: string | null
+  pages: number
+  items: number
+  imported: number
+  resolved: number
+  counts: Record<string, number>
+}
+export interface PullSummary {
+  connectors: number
+  bindings: number
+  complete: number
+  partial: number
+  failed: number
+  not_due: number
+  imported: number
+  resolved: number
+  results: PullBindingResult[]
+}
 
 // ── ticket status read-back (GET /accounts/{id}/tickets) — annotates, never resolves ──
 export type TicketState = 'open' | 'in_progress' | 'resolved' | 'closed' | 'unknown'

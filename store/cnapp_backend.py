@@ -332,6 +332,14 @@ class SqliteBackend(Backend):
         if aws_state_dialect.sqlite_needs_api_specs(self.raw):
             self.raw.executescript(aws_state.API_SPECS_DDL)
             self.raw.commit()
+        # v41 (AccuKnox parity P1.9): sast_findings.status / vendor_json and the
+        # scanner_pulls ledger. Additive, keyed on the stored schema.
+        for col, typ in aws_state_dialect.sqlite_missing_sast_v41_columns(self.raw):
+            self.raw.execute(f"ALTER TABLE sast_findings ADD COLUMN {col} {typ}")
+            self.raw.commit()
+        if aws_state_dialect.sqlite_needs_scanner_pulls(self.raw):
+            self.raw.executescript(aws_state.SCANNER_PULLS_DDL)
+            self.raw.commit()
         # v32: at most one queued-or-running job per account / scope (review R-31). The
         # duplicates a live database may hold are failed first, in the SAME transaction as
         # the index (BEGIN IMMEDIATE keeps another process from adding one in between).

@@ -872,6 +872,31 @@ def sync_tickets(svc, *, log=None) -> Optional[dict]:
     return out
 
 
+def pull_code_scanners(svc, *, log=None) -> Optional[dict]:
+    """Pull findings from the operators' code scanners (AccuKnox parity P1.9): every due
+    binding of every enabled SonarQube / Snyk connector. Each binding carries its own
+    interval (``pull_interval_minutes``, default an hour), so calling this on every tick is
+    safe. Fail-open like ticket sync: a scanner outage, a refused token or a bug here must
+    never stop scanning, and a binding that fails is recorded as failed, never as clean."""
+    if (getattr(svc, "connectors", None) is None or getattr(svc, "state", None) is None
+            or getattr(svc, "pull_scanner_connectors", None) is None):
+        return None
+    try:
+        out = svc.pull_scanner_connectors()
+    except (KeyboardInterrupt, SystemExit):
+        raise
+    except Exception as e:                                # noqa: BLE001
+        if log:
+            log("code-scanner pull FAILED: %s: %s" % (type(e).__name__, e))
+        return {"error": "%s: %s" % (type(e).__name__, e)}
+    if log and out.get("bindings"):
+        log("code scanners: %d binding(s) pulled (%d complete, %d partial, %d failed), "
+            "%d issue(s) imported, %d resolved"
+            % (out.get("bindings", 0), out.get("complete", 0), out.get("partial", 0),
+               out.get("failed", 0), out.get("imported", 0), out.get("resolved", 0)))
+    return out
+
+
 def deliver_scheduled_reports(svc, *, log=None) -> Optional[dict]:
     """Hourly pass over the report schedules (AccuKnox parity P0.6). Each schedule's
     calendar window is claimed once, so a restart or a second worker never mails the same
@@ -1075,6 +1100,10 @@ def run_forever(svc, *, spec: ScanSpec = None, interval: int = 300,
             sync_tickets(svc, log=log)
             deliver_scheduled_reports(svc, log=log)
             synced_hour = _hour_of(now)
+        # Code-scanner pulls (P1.9) are offered every tick: each binding keeps its own
+        # interval (an hour by default), so a due binding is not held to the top of the hour
+        # and nothing is re-read before its interval.
+        pull_code_scanners(svc, log=log)
         totals["ticks"] = n
         if ticks is None or n < ticks:
             sleep(interval)
@@ -1147,6 +1176,9 @@ def main(argv=None) -> int:
     metered = meter_marketplace_usage(svc, log=print)
     if metered and metered.get("skipped"):
         metered = None
+    # Code-scanner pulls (P1.9): each binding's own interval gates it, so a cron that fires
+    # every few minutes pulls each binding at most once per interval.
+    pull_code_scanners(svc, log=print)
 
     # Per-status counts, because "ran 12" hides twelve failures.
     by_status = {}
