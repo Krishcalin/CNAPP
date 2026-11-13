@@ -104,6 +104,8 @@ ASSET_SCHEMAS: Dict[str, Tuple[Candidate, ...]] = {
     "appengine.googleapis.com/Service": (("appengine", "v1", "Service"),),
     "appengine.googleapis.com/Version": (("appengine", "v1", "Version"),),
     "cloudbuild.googleapis.com/BuildTrigger": (("cloudbuild", "v1", "BuildTrigger"),),
+    # API Gateway (parity plan P6.1, engine/gcp_apis): the gateway is the API's front door.
+    "apigateway.googleapis.com/Gateway": (("apigateway", "v1", "ApigatewayGateway"),),
     # Logging and monitoring
     "logging.googleapis.com/LogSink": (("logging", "v2", "LogSink"),),
     "logging.googleapis.com/LogMetric": (("logging", "v2", "LogMetric"),),
@@ -116,6 +118,13 @@ ASSET_SCHEMAS: Dict[str, Tuple[Candidate, ...]] = {
     "aiplatform.googleapis.com/Model": (("aiplatform", "v1", "GoogleCloudAiplatformV1Model"),),
     "aiplatform.googleapis.com/Dataset": (("aiplatform", "v1", "GoogleCloudAiplatformV1Dataset"),),
     "aiplatform.googleapis.com/NotebookRuntimeTemplate": (("aiplatform", "v1", "GoogleCloudAiplatformV1NotebookRuntimeTemplate"),),
+    # AI-SPM depth (P5.1). Cloud Asset Inventory's supported-asset-types page links each to
+    # the v1 REST collection (projects.locations.indexEndpoints / indexes / featurestores /
+    # featureOnlineStores).
+    "aiplatform.googleapis.com/IndexEndpoint": (("aiplatform", "v1", "GoogleCloudAiplatformV1IndexEndpoint"),),
+    "aiplatform.googleapis.com/Index": (("aiplatform", "v1", "GoogleCloudAiplatformV1Index"),),
+    "aiplatform.googleapis.com/Featurestore": (("aiplatform", "v1", "GoogleCloudAiplatformV1Featurestore"),),
+    "aiplatform.googleapis.com/FeatureOnlineStore": (("aiplatform", "v1", "GoogleCloudAiplatformV1FeatureOnlineStore"),),
     # VM Manager (OS Config v1): Google's per-instance CVE report.
     "osconfig.googleapis.com/VulnerabilityReport": (("osconfig", "v1", "VulnerabilityReport"),),
     # VPC Service Controls (Access Context Manager v1), read as RESOURCE content.

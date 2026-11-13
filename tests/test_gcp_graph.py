@@ -407,7 +407,8 @@ def test_an_instance_whose_exposure_is_undetermined_is_a_warning_on_the_admin_pa
 
 def test_a_check_declaration_exists_for_every_path_and_is_registered_with_the_provider():
     from engine import aws_checkdef as D
-    ids = {f"GCP-PATH-0{n}" for n in range(1, 9)}
+    # and the AI blast radius (P5.1), which the graph decides as it decides the paths
+    ids = {f"GCP-PATH-0{n}" for n in range(1, 9)} | {"GCP-AI-21", "GCP-AI-22"}
     assert set(GG.DEFS) == ids and ids <= set(C.DEFS)
     assert ids <= set(D.for_provider("gcp"))
     for d in GG.DEFS.values():

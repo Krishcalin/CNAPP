@@ -1,6 +1,8 @@
 """The ONE place a Google Cloud SDK object is built (D15 rule 3; docs/MULTICLOUD_ROADMAP.md
 §6.2). Everything the GCP provider reads goes through Cloud Asset Inventory, so this module
-builds exactly two things: a credential, and an ``AssetSource`` over the Asset API.
+builds exactly two things: a credential, and an ``AssetSource`` over the Asset API. (Plus
+the declared GETs of ``ApiReadSource``, and — for a Google Cloud Marketplace listing only —
+the ``MarketplaceReporter`` that sends the hub's own usage to Service Control.)
 
 What it pins, and why each pin is here rather than left to the SDK's defaults:
 
@@ -28,7 +30,10 @@ What it pins, and why each pin is here rather than left to the SDK's defaults:
 """
 from __future__ import annotations
 
+import base64
 import json
+import os
+import re
 from typing import Callable, Optional, Sequence
 
 from google.api_core import exceptions as gexc
@@ -302,5 +307,100 @@ def workspace_source(cred, environment: str, subject: str, **kw) -> ApiReadSourc
     return ApiReadSource(delegated, environment, **kw)
 
 
-__all__ = ["ApiReadSource", "AssetSource", "DIRECTORY_SCOPE", "GcpClientError", "credential",
-           "identity", "READ_SCOPE", "workspace_source"]
+# ── Google Cloud Marketplace usage reporting (P0.8) ───────────────────────────────────────
+#: Service Control: the API a Google Cloud Marketplace Kubernetes app reports usage to
+#: (``services.check`` / ``services.report``). One documented host; no regional or sovereign
+#: variant is documented, so none is guessed (D16: this is the hub's own purchase).
+SERVICECONTROL_HOST = "servicecontrol.googleapis.com"
+#: The narrowest scope ``services.report`` accepts (its reference lists this or cloud-platform).
+SERVICECONTROL_SCOPE = "https://www.googleapis.com/auth/servicecontrol"
+#: The only token endpoint a reporting key may name. The key comes from a Kubernetes Secret,
+#: and a key edited to name another endpoint would post a signed assertion to it.
+GOOGLE_TOKEN_URI = "https://oauth2.googleapis.com/token"
+_SERVICE_NAME = re.compile(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$")
+
+
+class MarketplaceReporter:
+    """``hub/cnapp_marketplace_metering.meter_hourly_gcp``'s client: ``services.check`` and
+    ``services.report`` on Service Control, as the reporting service account Google Cloud
+    Marketplace provisions for the purchase.
+
+    The key is the ``reporting-key`` of the reporting Secret Marketplace creates (Google's
+    billing-integration guide: "a base64-encoded GCP JSON service account key"), mounted
+    into the worker as a file. It is explicit, never ``google.auth.default``; it is decoded
+    when the client is built and kept only inside the credential; its token endpoint must be
+    Google's. Requests go only to ``SERVICECONTROL_HOST`` for a service name that is a DNS
+    name, and a redirect is never followed: the bearer token would go with it.
+
+    D11 (read-only on the customer's cloud) is untouched: a usage report is a billing record
+    for the hub's own Marketplace purchase, sent to Google's billing API under the reporting
+    account Marketplace provisions. It reads and writes no resource of any scanned project."""
+
+    def __init__(self, key_info: dict, *, session=None):
+        if not isinstance(key_info, dict) or key_info.get("type") != "service_account" \
+                or not key_info.get("client_email") or not key_info.get("private_key"):
+            raise GcpClientError("the Marketplace reporting key is not a service-account key")
+        if key_info.get("token_uri") != GOOGLE_TOKEN_URI:
+            raise GcpClientError("the Marketplace reporting key names a token endpoint other "
+                                 "than Google's; refusing to send it a signed assertion")
+        self.service_account = str(key_info["client_email"])
+        if session is None:
+            from google.auth.transport.requests import AuthorizedSession
+            cred = service_account.Credentials.from_service_account_info(
+                key_info, scopes=[SERVICECONTROL_SCOPE])
+            session = AuthorizedSession(cred)
+        self._session = session
+
+    @staticmethod
+    def decode_reporting_key(raw: str) -> dict:
+        """The ``reporting-key`` file's content: base64 of the key JSON (Kubernetes has
+        already removed the Secret's own layer of base64). A bare JSON key is accepted too."""
+        text = (raw or "").strip()
+        if text[:1] != "{":
+            try:
+                text = base64.b64decode(text, validate=False).decode("utf-8")
+            except (ValueError, UnicodeDecodeError) as e:
+                raise GcpClientError("the Marketplace reporting key is not base64") from e
+        try:
+            return json.loads(text)
+        except ValueError as e:
+            raise GcpClientError("the Marketplace reporting key is not JSON") from e
+
+    @classmethod
+    def from_secret_dir(cls, path: str, **kw) -> "MarketplaceReporter":
+        with open(os.path.join(path, "reporting-key"), encoding="utf-8") as f:
+            return cls(cls.decode_reporting_key(f.read()), **kw)
+
+    @staticmethod
+    def url(service_name: str, verb: str) -> str:
+        if verb not in ("check", "report"):
+            raise GcpClientError(f"{verb!r} is not a Service Control method this hub calls")
+        if not _SERVICE_NAME.match(str(service_name or "")):
+            raise GcpClientError(f"{service_name!r} is not a Service Control service name")
+        return f"https://{SERVICECONTROL_HOST}/v1/services/{service_name}:{verb}"
+
+    def check(self, service_name: str, operation: dict) -> dict:
+        return self._post(self.url(service_name, "check"), {"operation": operation})
+
+    def report(self, service_name: str, operations) -> dict:
+        return self._post(self.url(service_name, "report"), {"operations": list(operations)})
+
+    def _post(self, url: str, body: dict) -> dict:
+        resp = self._session.post(url, json=body, timeout=30, allow_redirects=False)
+        status = int(getattr(resp, "status_code", 0) or 0)
+        if 300 <= status < 400 or getattr(resp, "history", None):
+            raise GcpClientError(f"Service Control answered HTTP {status} with a redirect; "
+                                 f"it is not followed")
+        if status >= 400:
+            raise GcpClientError(f"Service Control answered HTTP {status}: "
+                                 f"{_body_text(resp)[:200]}")
+        try:
+            out = resp.json()
+        except ValueError:
+            raise GcpClientError("Service Control's answer was not JSON")
+        return out if isinstance(out, dict) else {}
+
+
+__all__ = ["ApiReadSource", "AssetSource", "DIRECTORY_SCOPE", "GcpClientError",
+           "MarketplaceReporter", "credential", "identity", "READ_SCOPE", "SERVICECONTROL_HOST",
+           "workspace_source"]

@@ -42,7 +42,7 @@ from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 from engine import aws_checkdef as D
 from engine import (aws_deepplane, azure_directory as Dir, azure_entra as E,
                     azure_federation, azure_public_data as PD, cnapp_access as A,
-                    cnapp_correlate as C, cnapp_exposure as X)
+                    cnapp_correlate as C, cnapp_estate, cnapp_exposure as X)
 from engine.aws_graph import SecurityGraph
 from engine.azure_inventory import FIC_ACTION, QUERIES, ResourceRecord, Snapshot, normalize
 
@@ -70,6 +70,9 @@ _PATHS = {"PCI-DSS": "1.3.1", "HIPAA": "164.312(a)(1)", "SOC2": "CC6.6", "NIST":
 _DATA = {"PCI-DSS": "7.2.1", "HIPAA": "164.312(a)(1)", "SOC2": "CC6.1", "NIST": "AC-6"}
 _PUBLIC = {"PCI-DSS": "1.3.1", "HIPAA": "164.312(a)(1)", "SOC2": "CC6.1", "NIST": "AC-3"}
 _WI = {"PCI-DSS": "7.1.2", "HIPAA": "164.312(a)(1)", "SOC2": "CC6.3", "NIST": "AC-6"}
+#: The AWS AI blast-radius checks' tuples (AISPM-01 / AISPM-02).
+_AI_ADMIN = {"PCI-DSS": "7.1.1", "HIPAA": "164.312(a)(1)", "SOC2": "CC6.3", "NIST": "AC-6"}
+_AI_DATA = {"PCI-DSS": "7.1.2", "HIPAA": "164.312(a)(1)", "SOC2": "CC6.1", "NIST": "AC-3"}
 
 #: Each attack-path check and the reads its graph rests on. A gap in any of them makes
 #: THAT check NOT EVALUATED (the others still run); #1 and #7 share the base graph.
@@ -81,6 +84,20 @@ _PATH_INPUTS = {
     "AZ-PATH-03": GRAPH_INPUTS,
     "AZ-PATH-06": GRAPH_INPUTS + ("managed_identity", "federated_credentials"),
 }
+#: The AI resources whose managed identity the graph follows (AI-SPM, AccuKnox parity
+#: P5.1): Resource Graph family -> node kind. Code the resource runs (a Foundry agent's
+#: tools, an ML job, a search indexer's skillset) is handed that identity's token without
+#: a secret, so what the identity can reach is the resource's blast radius.
+AI_KINDS = {"ai_account": "AzureAIServicesAccount", "ml_workspace": "AzureMLWorkspace",
+            "search_service": "AzureSearchService"}
+#: What the AI blast radius rests on: the AI families, the roles, and the targets a role
+#: reaches through (another VM's identity by run-command, a user-assigned identity by a
+#: federated-credential write). No exposure input: no ingress is claimed (AWS AIPATH-01's
+#: rule), so a gap in the NIC or NSG listings costs these checks nothing.
+_AI_INPUTS = ("role_assignments", "role_definitions", "vm", "managed_identity") + \
+    tuple(AI_KINDS)
+_PATH_INPUTS["AZ-AI-13"] = _AI_INPUTS
+_PATH_INPUTS["AZ-AI-14"] = _AI_INPUTS + ("storage", "keyvault")
 #: The identity-plane paths (#3, #6) also rest on Entra reads, so they are evaluated only
 #: where the directory is read: a connection's root scope, like the Entra checks.
 _DIR_INPUTS = {
@@ -90,6 +107,8 @@ _DIR_INPUTS = {
     # is drawn from them, so a gap there is a gap in #6 too.
     "AZ-PATH-06": ("applications", "service_principals", Dir.APP_FICS, "graph_sp",
                    Dir.GRANTS),
+    # An AI identity holding an escalating Graph permission reaches Owner through it too.
+    "AZ-AI-13": ("graph_sp", Dir.GRANTS),
 }
 
 
@@ -282,6 +301,57 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
                    "setting, firewall and tags", provider="azure"),
             D.Perm(PD.CONTAINERS_ACTION, "list each storage account's blob containers and "
                    "their access level", provider="azure")),
+        provider="azure"),
+    # The AI blast radius (AWS AISPM-01 / AISPM-02's analogues), decided by reachability
+    # from each AI resource through its managed identity. No ingress is claimed: prompt
+    # injection arrives in content and needs no network route, so the leg that bounds the
+    # damage is what the identity reaches.
+    D.CheckDef(
+        id="AZ-AI-13", section="AZ-AI", severity="HIGH", compliance=_AI_ADMIN,
+        remediation="az role assignment delete --assignee <PRINCIPAL_ID> --role Owner "
+                    "--scope /subscriptions/<SUBSCRIPTION_ID>",
+        risk="An AI resource (an Azure OpenAI or Foundry account, a Machine Learning "
+             "workspace or an AI Search service) runs as a managed identity that can make "
+             "itself Owner of a subscription: a role that writes role assignments, a route "
+             "through running code on a VM whose identity can, a federated credential "
+             "written onto a privileged user-assigned identity, or an escalating Microsoft "
+             "Graph permission. Whatever runs under the resource (an agent's tools, a "
+             "job's code, an indexer's skillset) is handed that identity's token by the "
+             "platform without a secret, so a prompt injection that steers a tool, or a "
+             "poisoned job, is one step from owning the subscription. This is a statement "
+             "of capability, decided from configuration, not of an incident.",
+        impact="A compromise of the AI workload's code path is a compromise of the "
+               "subscription.",
+        steps=("Remove the privileged role from the AI resource's managed identity, or give "
+               "the resource a dedicated user-assigned identity scoped to the stores and "
+               "models it uses.",
+               "Where the route runs through another VM or identity, cut that hop too "
+               "(remove run-command or federated-credential write rights).",
+               "Re-scan and confirm AZ-AI-13 passes."),
+        permissions=_path_perms(_PATH_INPUTS["AZ-AI-13"], "the AI identity's reach is "
+                                "built from") + _GROUP_PERM,
+        provider="azure"),
+    D.CheckDef(
+        id="AZ-AI-14", section="AZ-AI", severity="HIGH", compliance=_AI_DATA,
+        remediation="az storage account update --name <ACCOUNT> --resource-group <RG> "
+                    "--allow-shared-key-access false",
+        risk="An AI resource runs as a managed identity that can read the whole of a store "
+             "tagged as holding classified data, through the control plane: it can list a "
+             "classified storage account's keys (shared-key access is on, so the keys read "
+             "every blob) or grant itself a classified access-policy key vault's secrets. "
+             "The identity's token is available to whatever the resource runs, so an "
+             "injected instruction or a poisoned job can read and exfiltrate the data with "
+             "no further compromise. Data-plane role assignments (Storage Blob Data Reader "
+             "and the like) are not modelled yet, so a PASS speaks for the control-plane "
+             "routes only.",
+        impact="Classified data is one injected instruction away from the AI workload.",
+        steps=("Disable shared-key access on the storage account and put the vault on Azure "
+               "RBAC, so a control-plane role no longer yields the data.",
+               "Grant the AI identity data-plane read only on the containers or secrets it "
+               "needs.",
+               "Re-scan and confirm AZ-AI-14 passes."),
+        permissions=_path_perms(_PATH_INPUTS["AZ-AI-14"], "the AI identity's data reach is "
+                                "built from") + _GROUP_PERM,
         provider="azure"),
 )}
 D.register(*DEFS.values())
@@ -934,6 +1004,8 @@ class Analysis:
     denied: Dict[str, str] = field(default_factory=dict)
     #: check -> the surface a denial cost it, when it cost only part of what it reads
     denied_scope: Dict[str, str] = field(default_factory=dict)
+    #: what the ranked paths and choke points could not cover, for the scan's caveats
+    caveats: List[str] = field(default_factory=list)
 
 
 def _identities(vm: ResourceRecord) -> List[str]:
@@ -1136,6 +1208,23 @@ def build(snap: Snapshot, directory: Optional[Dir.DirectorySnapshot] = None,
                    federated_subjects=[t.to_dict() for t in fed.get(pid, [])] or None)
         principals[pid] = ident
         _privesc_edges(g, ident, pid, by_principal, admins, snap, defs, unknown, ident)
+    # AI resources and their managed identities (the AI blast radius, AZ-AI-13/14). No
+    # EXPOSED_TO edge is drawn to them: no ingress is claimed, so they start no internet
+    # path and change none of the ranked paths; their identities' edges are drawn like a
+    # VM's, so the capability edges below include what an AI identity can reach.
+    for family, kind in AI_KINDS.items():
+        for rec in inv.get(family, []):
+            pids = _identities(rec)
+            if not pids:
+                continue
+            aid = _low(rec.id)
+            g.add_node(aid, kind, name=rec.name, ai_kind=rec.kind or None)
+            for pid in pids:
+                ident = f"ow:azure:principal:{pid}"
+                g.add_node(ident, "AzureManagedIdentity", principal_id=pid)
+                g.add_edge(aid, ident, "HAS_ROLE", conditioned=False, via="managed identity")
+                principals[pid] = ident
+                _privesc_edges(g, ident, pid, by_principal, admins, snap, defs, unknown, aid)
     sp_unknown: Dict[str, str] = {}
     if directory is not None:
         _entra_edges(g, directory, snap, admins, by_principal, defs, principals, sp_unknown)
@@ -1684,6 +1773,92 @@ def _public_data_rows(pub: PD.Assessment, tenant: str):
              "No blob container is readable anonymously from the internet")]
 
 
+_AI_LABEL = {"ai_account": "AI services account", "ml_workspace": "Machine Learning workspace",
+             "search_service": "AI Search service"}
+#: The control-plane capability edge into a classified store, in words.
+_AI_STORE_VERB = {"storage": "list the keys of classified storage account",
+                  "keyvault": "grant itself the secrets of classified key vault"}
+
+
+def _ai_identity_rows(g, admins, unknown: Mapping[str, str], cap_unknown, snap: Snapshot,
+                      directory, qualifier: str) -> List[Tuple[str, str, str, str]]:
+    """AZ-AI-13 (an AI resource's identity can make itself Owner) and AZ-AI-14 (it can read
+    a classified store), one verdict per AI resource, DECIDED BY REACHABILITY from the
+    resource's node: never read off the ranked path list, which is capped and once dropped
+    real findings. A role whose definition is not in the snapshot, on the way, is a WARN;
+    a resource with no managed identity is a PASS that says so."""
+    inv = normalize(snap)
+    tenant = snap.scope_uid
+    resources = [(fam, rec) for fam in AI_KINDS for rec in inv.get(fam, [])]
+    if not resources:
+        msg = "No AI services accounts, Machine Learning workspaces or AI Search services in scope"
+        return [("INFO", "AZ-AI-13", tenant, msg), ("INFO", "AZ-AI-14", tenant, msg)]
+    classified: Dict[str, Tuple[ResourceRecord, dict, str]] = {}
+    for fam, verb in _AI_STORE_VERB.items():
+        for r in inv.get(fam, []):
+            crown = PD.crown(r)
+            if crown:
+                classified[_low(r.id)] = (r, crown, verb)
+    graph_note = ("" if directory is not None else "; Microsoft Graph permissions are read "
+                  "only on the connection's root scope")
+    rows: List[Tuple[str, str, str, str]] = []
+    for fam, rec in resources:
+        aid, label = _low(rec.id), f"{_AI_LABEL[fam]} {rec.name}"
+        if not _identities(rec):
+            for check in ("AZ-AI-13", "AZ-AI-14"):
+                rows.append(("PASS", check, rec.id, f"{label} has no managed identity, so "
+                                                    f"nothing it runs is handed an Azure token"))
+            continue
+        reach_a = g.reachable(aid, VOCAB.path_edges, max_hops=64)
+        reach_u = g.reachable(aid, VOCAB.path_edges, max_hops=64, edge_filter=_uncond)
+        hits = sorted(set(admins) & set(reach_a))
+        for a in hits:
+            scope = (g.node(a) or {}).get("props", {}).get("scope", a)
+            note = "" if a in reach_u else " (a hop on the route carries a condition)"
+            rows.append(("FAIL", "AZ-AI-13", rec.id,
+                         f"{label}'s managed identity can make itself Owner of {scope}{note}; "
+                         f"deny assignments are not read yet"))
+        undecided = unknown.get(aid) or next(
+            (unknown[n] for n in sorted(reach_a) if n in unknown), None)
+        if not hits:
+            if undecided:
+                rows.append(("WARN", "AZ-AI-13", rec.id,
+                             f"NOT EVALUATED — whether {label}'s managed identity can make "
+                             f"itself Owner is not decided: {undecided}"))
+            else:
+                rows.append(("PASS", "AZ-AI-13", rec.id,
+                             f"{label}'s managed identity cannot make itself Owner of any "
+                             f"subscription in scope{qualifier}{graph_note}"))
+        stores = sorted(n for n in reach_a if n in classified)
+        for s in stores:
+            store, crown, verb = classified[s]
+            note = "" if s in reach_u else " (a hop on the route carries a condition)"
+            rows.append(("FAIL", "AZ-AI-14", rec.id,
+                         f"{label}'s managed identity can {verb} {store.name} "
+                         f"({crown['sensitivity']}){note}"))
+        if stores:
+            continue
+        holders = {aid} | set(reach_a)
+        open_ = sorted(s for cap in ("listkeys", "kv_write")
+                       for s, who in cap_unknown.get(cap, {}).items()
+                       if s in classified and holders & set(who))
+        if open_:
+            rows.append(("WARN", "AZ-AI-14", rec.id,
+                         f"NOT EVALUATED — a role whose definition is not in the snapshot may "
+                         f"let {label}'s managed identity read classified "
+                         f"{classified[open_[0]][0].name}; could not determine"))
+        elif not classified:
+            rows.append(("PASS", "AZ-AI-14", rec.id,
+                         f"{label}'s managed identity reads no classified store: no storage "
+                         f"account or key vault in scope is tagged as classified"))
+        else:
+            rows.append(("PASS", "AZ-AI-14", rec.id,
+                         f"{label}'s managed identity cannot read a classified store through "
+                         f"the control plane (listKeys, vault access policies); data-plane "
+                         f"role assignments are not modelled yet{qualifier}"))
+    return rows
+
+
 def analyze(snap: Snapshot, directory: Optional[Dir.DirectorySnapshot] = None) -> Analysis:
     """Every attack-path check over ``snap``; the identity-plane paths (#3, #6) only when
     the Entra ``directory`` is given (a connection's root scope)."""
@@ -1730,25 +1905,35 @@ def analyze(snap: Snapshot, directory: Optional[Dir.DirectorySnapshot] = None) -
     wi_rows, wi_ne, wi_denied = _wi_rows(snap, g)
     not_eval.update(wi_ne)
     denied.update(wi_denied)
+    # The AI blast radius rests on the roles and the AI families, not on the exposure
+    # reads, so it is gated on its own inputs.
+    ai_ok = {c: not gapped(c) for c in ("AZ-AI-13", "AZ-AI-14")}
+    if any(ai_ok.values()):
+        ai_rows = _ai_identity_rows(g, admins, {**unknown, **sp_unknown}, cap_unknown, snap,
+                                    directory, _group_qualifier(snap, expanded))
+        rows += [r for r in ai_rows if ai_ok[r[1]]]
     base_ok = not gapped("AZ-PATH-01")
-    admin_paths, data_paths = [], []
-    # Path #8's terminals are enumerated on their own, so they neither share the admin
-    # search's budget nor depend on the VM graph being complete.
+    # The ranked list is searched one connected component at a time
+    # (cnapp_estate.enumerate_estate), never in one call over the tenant: one call ran out
+    # of budget, or kept only the top 200, and said nothing. What it could not cover is a
+    # caveat on the scan. Path #8's terminals are enumerated on their own, so they
+    # neither share the admin search's budget nor depend on the VM graph being complete.
+    searches: List[cnapp_estate.EstatePaths] = []
     crowns = {n["id"] for n in g.nodes("AzureBlobContainer")
               if (n.get("props") or {}).get("crown_jewel")}
     if crowns:
-        data_paths = C.enumerate_paths(g, {"internet"}, set(), crowns, _uncond,
-                                       aws_deepplane.is_exploitable, lambda n: False,
-                                       vocab=VOCAB)
+        searches.append(cnapp_estate.enumerate_estate(
+            g, {"internet"}, set(), crowns, _uncond, aws_deepplane.is_exploitable,
+            lambda n: False, vocab=VOCAB))
 
     def dominates(node, terminal):
         reach = g.reachable("internet", VOCAB.path_edges, max_hops=64,
                             edge_filter=lambda e: e["src"] != node and e["dst"] != node)
         return terminal not in reach
     if base_ok:
-        admin_paths = C.enumerate_paths(g, {"internet"}, set(admins), set(), _uncond,
-                                        aws_deepplane.is_exploitable, lambda n: False,
-                                        vocab=VOCAB)
+        searches.append(cnapp_estate.enumerate_estate(
+            g, {"internet"}, set(admins), set(), _uncond, aws_deepplane.is_exploitable,
+            lambda n: False, vocab=VOCAB))
         reach_u = g.reachable("internet", VOCAB.path_edges, max_hops=64, edge_filter=_uncond)
         reach_a = g.reachable("internet", VOCAB.path_edges, max_hops=64)
         # What a VM whose exposure could not be determined WOULD reach: a path through it
@@ -1816,7 +2001,11 @@ def analyze(snap: Snapshot, directory: Optional[Dir.DirectorySnapshot] = None) -
         gapped("AZ-PATH-02"); gapped("AZ-PATH-04"); gapped("AZ-PATH-07")
         if directory is not None:
             gapped("AZ-PATH-03"); gapped("AZ-PATH-06")
-    paths = C.rank(admin_paths + data_paths)[:C.TOP_N]
+    paths = cnapp_estate.total_order(p for s in searches for p in s.paths)[:C.TOP_N]
     chokes = C.choke_points(paths, kind_of, vocab=VOCAB, dominates=dominates)
+    caveat = cnapp_estate.ranked_caveat(
+        searches, len(paths), "the AZ-PATH rows are decided by reachability and are not "
+                              "affected")
     return Analysis(g, paths, chokes, rows=rows + wi_rows, not_evaluated=not_eval,
-                    denied=denied, denied_scope=denied_scope)
+                    denied=denied, denied_scope=denied_scope,
+                    caveats=[caveat] if caveat else [])

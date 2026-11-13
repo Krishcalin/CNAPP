@@ -1,0 +1,76 @@
+# OverWatch scan, as a Google Cloud Build step (AccuKnox parity P1.2).
+#
+#   gcloud builds submit --config deploy/ci/google-cloud-build/cloudbuild.yaml \
+#     --substitutions=_OW_RUNNER_IMAGE=REGION-docker.pkg.dev/PROJECT/REPO/overwatch-scan@sha256:<64 hex>,_OW_HUB_URL=https://overwatch.example.internal,_OW_ACCOUNT=123456789012
+#
+# Or copy the step into your own cloudbuild.yaml, with its availableSecrets entry.
+#
+# The step runs IN the overwatch-scan image: its entrypoint is the runner, so `args` is the
+# runner's command line, with no shell in between. The image must be pinned by digest. The
+# step passes the same reference as OW_RUNNER_IMAGE and the runner refuses a reference that
+# is not a digest, so a tag fails the step before anything is scanned or posted.
+#
+# The ingest token comes from Secret Manager through availableSecrets and secretEnv: Cloud
+# Build puts it in the step's environment, never in args or the build's substitutions.
+# The build fails with the runner's exit code (1 findings at or above _OW_FAIL_ON,
+# 2 incomplete); no allowFailure, no allowExitCodes.
+steps:
+  - id: overwatch-scan
+    name: ${_OW_RUNNER_IMAGE}
+    args:
+      - --target
+      - /workspace/${_OW_PATH}
+      - --hub-url
+      - ${_OW_HUB_URL}
+      - --account-id
+      - ${_OW_ACCOUNT}
+      - --fail-on
+      - ${_OW_FAIL_ON}
+      - --offline=${_OW_OFFLINE}
+    env:
+      - OW_RUNNER_IMAGE=${_OW_RUNNER_IMAGE}
+      - OW_WORKSPACE=${_OW_WORKSPACE}
+      - OW_TARGET_RESOURCE=${_OW_TARGET_RESOURCE}
+      - OW_HUB_CA_FILE=${_OW_HUB_CA_FILE}
+      - OW_TRIVY_DB_REPOSITORY=${_OW_TRIVY_DB_REPOSITORY}
+      - OW_TRIVY_CACHE_DIR=${_OW_TRIVY_CACHE_DIR}
+      - OW_IMAGE=${_OW_IMAGE}
+      - OW_IMAGE_ARCHIVE=${_OW_IMAGE_ARCHIVE}
+      - OW_ENGINES=${_OW_ENGINES}
+      - OW_SKIP_ENGINES=${_OW_SKIP_ENGINES}
+      - OW_OPENGREP_RULES=${_OW_OPENGREP_RULES}
+      - OW_OUT=${_OW_OUT}
+    secretEnv:
+      - OW_TOKEN
+
+availableSecrets:
+  secretManager:
+    # The token's Secret Manager secret. `latest` here is the SECRET's version alias, not
+    # an image tag; pin a version number if your rotation policy prefers that. Add an entry
+    # with env OW_SECRET_SALT (and list it under secretEnv) to keep fingerprints stable.
+    - versionName: projects/${PROJECT_ID}/secrets/${_OW_TOKEN_SECRET}/versions/${_OW_TOKEN_SECRET_VERSION}
+      env: OW_TOKEN
+
+substitutions:
+  _OW_RUNNER_IMAGE: ""
+  _OW_PATH: "."
+  _OW_HUB_URL: ""
+  _OW_ACCOUNT: ""
+  _OW_WORKSPACE: ""
+  _OW_TARGET_RESOURCE: ""
+  _OW_HUB_CA_FILE: ""
+  _OW_FAIL_ON: none
+  _OW_OFFLINE: "false"
+  _OW_TRIVY_DB_REPOSITORY: ""
+  _OW_TRIVY_CACHE_DIR: ""
+  _OW_IMAGE: ""
+  _OW_IMAGE_ARCHIVE: ""
+  _OW_ENGINES: ""
+  _OW_SKIP_ENGINES: ""
+  _OW_OPENGREP_RULES: ""
+  _OW_OUT: ""
+  _OW_TOKEN_SECRET: overwatch-ingest-token
+  _OW_TOKEN_SECRET_VERSION: latest
+
+options:
+  substitutionOption: MUST_MATCH

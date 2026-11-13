@@ -10,7 +10,7 @@ import type {
   TrendRow, DriftDigest, DigestDelivery, MttrStat,
   IngestedVuln, IngestDoc, IngestResult, SastFinding, VulnDbStatus,
   SbomSubject, SbomSnapshot, SbomComponent, SbomDiffData, LicenseFinding, VexStatementRow, SbomEstate,
-  RegistryRepo, RegistryImage, RegistryConnectorRow, OciImageRow,
+  RegistryRepo, RegistryImage, RegistryConnectorRow, OciImageRow, RegistryScanResult,
   CopilotAnswer, BlastRadius, Project, ProjectDetail, ControlRow, OrgAttackPaths, MitreCoverage,
   EdrCoverage, OrgEdrCoverage, RuntimeIncident, IncidentDetail, DataInventory, OrgDataInventory, DataSharing, DataMovement, PolicyRow,
   CiemView, OrgCiemView, CodeRemediationView,
@@ -21,7 +21,8 @@ import type {
   ScopeRow, ScopeSummary, ScopeCatalog, ScopePaths, ScopeGraph, Clouds,
 } from './types'
 import { providerOf } from '../lib/scopes'
-import { deriveCrosswalk } from '../lib/crosswalk'
+import { deriveCrosswalk, edgeSources } from '../lib/crosswalk'
+import { partitionOfRegion } from '../lib/awsPartition'
 import { computeBlastRadius, cmpId } from '../lib/blast'
 import { computeExternalSurface, surfaceCounts } from '../lib/easm'
 import { computeImageAssurance, DEFAULT_POLICY as IMAGE_GATE_DEFAULT } from '../lib/imageassurance'
@@ -33,10 +34,20 @@ import { applyDspm } from '../lib/dspm'
 import { controlsForAccount, rollupControls, type ControlDef } from '../lib/controls'
 import { policiesForAccount, rollupPolicies, type PolicyDef } from '../lib/policy'
 import { pickCopilotAnswer } from '../lib/copilot'
+import {
+  emptyView as emptyApiView, sortEntries as sortApiEntries, summarize as summarizeApis,
+  type ApiInventoryView, type OrgApiView,
+} from '../lib/apis'
 import { findingInProject, severityCounts, type ProjectMatch } from '../lib/projects'
 import type { PatchDataset } from '../lib/patch'
 import { safePath, pathSegment } from '../lib/urlpath'
 import { workspaceHeaders } from '../lib/workspace'
+import { annotateTickets, type StoredTicket } from '../lib/tickets'
+import type { AccountTickets, ReportSchedule } from './types'
+import {
+  REPORT_MEDIA, SAMPLE_MODE_REASON, reportFilename, reportPath,
+  type ReportFormat, type ReportTemplate,
+} from '../lib/reportFiles'
 
 const MODE = (import.meta.env.VITE_DATA_SOURCE as string) ?? 'sample'
 const API_BASE = (import.meta.env.VITE_API_BASE as string) ?? '/api'
@@ -92,16 +103,19 @@ const CFN_TEMPLATE = 'https://kizen-cnapp-cfn.s3.amazonaws.com/cnapp-scanner-rol
 function mockOnboard(req: OnboardRequest): OnboardResult {
   const eid = randHex(20)
   const region = req.region ?? 'us-east-1'
-  const url = `https://console.aws.amazon.com/cloudformation/home?region=${region}#/stacks/quickcreate`
+  // the hub answers from the region's partition (P0.9): its console, its hub role
+  const part = partitionOfRegion(region)
+  const hub = HUB_ROLE.replace('arn:aws:', `arn:${part.id}:`)
+  const url = `https://${part.consoleHost}/cloudformation/home?region=${region}#/stacks/quickcreate`
     + `?templateURL=${encodeURIComponent(CFN_TEMPLATE)}&stackName=CnappScannerRole`
-    + `&param_HubRoleArn=${encodeURIComponent(HUB_ROLE)}&param_ExternalId=${eid}`
+    + `&param_HubRoleArn=${encodeURIComponent(hub)}&param_ExternalId=${eid}`
   const cli = `aws cloudformation create-stack --stack-name CnappScannerRole --template-url ${CFN_TEMPLATE} `
-    + `--capabilities CAPABILITY_NAMED_IAM --parameters ParameterKey=HubRoleArn,ParameterValue=${HUB_ROLE} `
-    + `ParameterKey=ExternalId,ParameterValue=${eid}`
+    + `--capabilities CAPABILITY_NAMED_IAM --parameters ParameterKey=HubRoleArn,ParameterValue=${hub} `
+    + `ParameterKey=ExternalId,ParameterValue=${eid} --region ${region}`
   return {
     account_id: req.account_id, role_name: 'CnappScannerRole',
     external_id_ref: `secretsmanager://kizen/cnapp/externalid/${req.account_id}`,
-    reused: false, cfn_launch_url: url, cli, external_id: eid,
+    reused: false, cfn_launch_url: url, cli, external_id: eid, partition: part.id,
   }
 }
 
@@ -123,8 +137,8 @@ function mockValidate(id: string, orgMode: boolean): ValidationResult {
 
 // ── sample-mode connector store (default mode has no backend, so CRUD is an ────
 // in-memory mock seeded from a fixture — the screen is fully interactive offline).
-interface SampleDB { conns: Connector[]; rules: ConnectorRule[]; deliveries: Delivery[]; seeded: boolean }
-const S: SampleDB = { conns: [], rules: [], deliveries: [], seeded: false }
+interface SampleDB { conns: Connector[]; rules: ConnectorRule[]; deliveries: Delivery[]; tickets: StoredTicket[]; seeded: boolean }
+const S: SampleDB = { conns: [], rules: [], deliveries: [], tickets: [], seeded: false }
 const nowEpoch = () => Math.floor(Date.now() / 1000)
 const newId = (p: string) => p + randHex(6)
 
@@ -132,11 +146,12 @@ async function seed(): Promise<void> {
   if (S.seeded) return
   S.seeded = true
   try {
-    const f = await get<{ connectors: Connector[]; rules: ConnectorRule[]; deliveries: Delivery[] }>(
+    const f = await get<{ connectors: Connector[]; rules: ConnectorRule[]; deliveries: Delivery[]; tickets?: StoredTicket[] }>(
       '/sample/connectors.json')
     S.conns = f.connectors ?? []
     S.rules = f.rules ?? []
     S.deliveries = f.deliveries ?? []
+    S.tickets = f.tickets ?? []
   } catch { /* no fixture → start empty */ }
 }
 
@@ -267,6 +282,25 @@ const connectorApi = {
     if (!SAMPLE) return get<Delivery[]>(`${API_BASE}${id ? safePath`/connectors/${id}/deliveries` : '/notifications'}`)
     await seed(); return S.deliveries.filter((d) => !id || d.connector_id === id).map((d) => ({ ...d }))
   },
+  // Ticket status read-back: what the operator's tracker says about each ticket, beside the
+  // finding. In sample mode the fixture's rows are joined to the sample catalog the same
+  // way the hub joins them (lib/tickets.annotateTickets).
+  accountTickets: async (accountId: string): Promise<AccountTickets> => {
+    if (!SAMPLE) return get<AccountTickets>(API_BASE + safePath`/accounts/${accountId}/tickets`)
+    await seed()
+    const present = new Set<string>()
+    try {
+      const cat = await get<{ finding_catalog?: { check_id: string }[] }>(
+        `${SAMPLE_DIR}account_${accountId}_findings.json`)
+      for (const e of cat.finding_catalog ?? []) present.add(e.check_id)
+    } catch { /* no catalog for this account → nothing is present */ }
+    return annotateTickets(accountId, S.tickets.filter((t) => t.account === accountId), S.conns, present)
+  },
+  syncTickets: async (): Promise<{ connectors: number; synced: number; errors: number }> => {
+    if (!SAMPLE) return post('/tickets/sync', {})
+    await seed()
+    return { connectors: S.conns.filter((c) => c.enabled && c.config?.status_sync).length, synced: 0, errors: 0 }
+  },
 }
 
 // ── compliance breadth (crosswalk from the NIST spine) ─────────────────────────
@@ -291,7 +325,7 @@ const complianceApi = {
     for (const [nist, fwmap] of Object.entries(cw.crosswalk))
       for (const [fid, e] of Object.entries(fwmap))
         if (!framework || fid === framework)
-          rows.push({ nist, framework: fid, targets: e.targets, confidence: e.confidence, note: e.note, sources: meta.get(fid)?.sources ?? [] })
+          rows.push({ nist, framework: fid, targets: e.targets, confidence: e.confidence, note: e.note, sources: edgeSources(e, meta.get(fid) ?? {}) })
     return rows.sort((a, b) => a.framework.localeCompare(b.framework) || a.nist.localeCompare(b.nist))
   },
   accountCompliance: async (id: string, opts?: { minConfidence?: string; frameworks?: string[] }): Promise<AccountCompliance> => {
@@ -589,10 +623,10 @@ const sbomApi = {
   },
   // scan is an admin, live-only action (a real agentless pull). In sample mode it resolves the
   // canned image rows so the screen is demoable without a hub.
-  scanRegistry: async (connectorId: string): Promise<{ images: OciImageRow[]; notes: string[] }> => {
-    if (!SAMPLE) return post<{ images: OciImageRow[]; notes: string[] }>(safePath`/registries/${connectorId}/scan`, {})
+  scanRegistry: async (connectorId: string): Promise<RegistryScanResult> => {
+    if (!SAMPLE) return post<RegistryScanResult>(safePath`/registries/${connectorId}/scan`, {})
     const all = await get<OciImageRow[]>('/sample/registry_connector_images.json').catch(() => [])
-    return { images: all.filter((i) => i.connector_id === connectorId), notes: [] }
+    return { images: all.filter((i) => i.connector_id === connectorId), notes: [], gaps: [], complete: true }
   },
 }
 
@@ -952,6 +986,11 @@ const EMPTY_CODE: CodeRemediationView = {
 }
 const codeApi = {
   codeRemediations: async (id: string): Promise<CodeRemediationView> => {
+    // Another cloud's scope (P1.3) reads the scope view: an Azure or GCP finding traced to
+    // its azurerm_* / google_* block, under a head that says whether a scan ever ran.
+    const provider = providerOf(id)
+    if (provider && provider !== 'aws')
+      return scopeView<CodeRemediationView>(id, 'code-remediations', EMPTY_CODE)
     if (!SAMPLE) return get<CodeRemediationView>(API_BASE + safePath`/accounts/${id}/code-remediations`)
     return get<CodeRemediationView>(safePath`/sample/account_${id}_code_remediations.json`).catch(() => EMPTY_CODE)
   },
@@ -1017,6 +1056,35 @@ async function fetchMitreCoverage(scope: string, lens: 'attack' | 'd3fend'): Pro
 // One org-wide fixture of managed instances + their missing patches. The screen
 // derives every KPI / heatmap / bar from it (lib/patch.summarize), so sample == live.
 // Account scope filters the same base set — the hub serves the account-scoped slice.
+// ── API inventory + OpenAPI spec posture (parity plan P6.1 / P6.2) ─────────────
+// One fixture holds every sample scope's answer in the hub's shape; the org view is
+// composed from it the way the hub composes /org/apis (every scope's entries, tagged).
+// A scope with no fixture answers as the hub answers one no scan has reached.
+interface ApisFixture { scopes: Record<string, ApiInventoryView> }
+let _apisFx: ApisFixture | null = null
+async function apisFixture(): Promise<ApisFixture> {
+  if (!_apisFx) {
+    _apisFx = await get<ApisFixture>('/sample/apis.json').catch(() => ({ scopes: {} }))
+  }
+  return _apisFx
+}
+const apisApi = {
+  scopeApis: async (uid: string): Promise<ApiInventoryView> => {
+    if (!SAMPLE) return get<ApiInventoryView>(API_BASE + safePath`/scopes/${uid}/apis`)
+    const fx = await apisFixture()
+    return Object.prototype.hasOwnProperty.call(fx.scopes, uid)
+      ? fx.scopes[uid] : emptyApiView(uid, providerOf(uid))
+  },
+  orgApis: async (): Promise<OrgApiView> => {
+    if (!SAMPLE) return get<OrgApiView>(`${API_BASE}/org/apis`)
+    const fx = await apisFixture()
+    const views = Object.values(fx.scopes)
+    const entries = sortApiEntries(views.flatMap((v) => v.entries.map((e) => ({ ...e, scope_uid: v.scope_uid }))))
+    return { scopes_scanned: views.filter((v) => v.scanned).length, summary: summarizeApis(entries),
+      entries, entries_total: entries.length, entries_truncated: false }
+  },
+}
+
 const patchApi = {
   patchOverview: async (scope: string): Promise<PatchDataset> => {
     if (!SAMPLE)
@@ -1063,6 +1131,7 @@ export const api = {
   ...codeApi,
   ...fr2Api,
   ...patchApi,
+  ...apisApi,
   copilot: (scope: string, question: string): Promise<CopilotAnswer> =>
     SAMPLE ? sampleAgenticCopilot(scope, question)
       : post<CopilotAnswer>(scope === 'org' ? '/org/copilot' : safePath`/accounts/${scope}/copilot`, { question }),
@@ -1092,6 +1161,37 @@ export const api = {
       'Signed evidence bundles are a live-mode feature: the signature is produced by the ' +
       'hub, which holds the key. Sample mode has no hub to sign with.'))
     return get<unknown>(API_BASE + safePath`/accounts/${id}/evidence-bundle`)
+  },
+  // DOCX / PDF report (P0.6). LIVE-ONLY: the hub renders it from its stored scans
+  // (engine/cnapp_report). Fetched rather than linked, because the workspace rides in a
+  // header (R-60) that a plain <a href> would not send.
+  reportFile: async (scope: string, template: ReportTemplate, fmt: ReportFormat):
+    Promise<{ blob: Blob; filename: string }> => {
+    if (SAMPLE) throw new Error(SAMPLE_MODE_REASON)
+    const u = API_BASE + reportPath(scope, template, fmt)
+    const r = await fetch(u, { headers: withWorkspace(u, { Accept: REPORT_MEDIA[fmt] }) })
+    if (!r.ok) throw new Error(`${r.status} ${r.statusText}`)
+    return { blob: await r.blob(),
+             filename: reportFilename(r.headers.get('Content-Disposition'), scope, template, fmt) }
+  },
+  // Scheduled report delivery (P0.6). LIVE-ONLY like the files themselves: in sample mode
+  // there is nothing to render or send, so the list is empty and a change says why.
+  listReportSchedules: async (): Promise<ReportSchedule[]> => {
+    if (SAMPLE) return []
+    return get<ReportSchedule[]>(`${API_BASE}/report-schedules`)
+  },
+  createReportSchedule: async (b: { name: string; template: ReportTemplate; fmt: ReportFormat;
+    cadence: string; connector_id: string; account_id: string | null }): Promise<ReportSchedule> => {
+    if (SAMPLE) throw new Error(SAMPLE_MODE_REASON)
+    return post<ReportSchedule>('/report-schedules', b)
+  },
+  deleteReportSchedule: async (id: string): Promise<void> => {
+    if (SAMPLE) throw new Error(SAMPLE_MODE_REASON)
+    await del(safePath`/report-schedules/${id}`)
+  },
+  sendReportNow: async (id: string): Promise<{ status: string; detail: string }> => {
+    if (SAMPLE) throw new Error(SAMPLE_MODE_REASON)
+    return post(safePath`/report-schedules/${id}/send-now`, {})
   },
   // blast radius of a graph node — live hits the read-only hub route; sample BFSes the
   // account's graph fixture client-side (same shape via computeBlastRadius).

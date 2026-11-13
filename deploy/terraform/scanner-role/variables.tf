@@ -11,10 +11,10 @@ variable "external_id" {
 variable "hub_role_arn" {
   type        = string
   default     = "arn:aws:iam::HUB_ACCOUNT_ID:role/CnappHubRole"
-  description = "The CNAPP hub role ARN — the sole trusted principal allowed to assume this role."
+  description = "The CNAPP hub role ARN in this account's partition (aws, aws-us-gov or aws-cn) — the sole trusted principal allowed to assume this role."
   validation {
-    condition     = can(regex("^arn:aws:iam::[0-9]{12}:role/.+$", var.hub_role_arn))
-    error_message = "hub_role_arn must be an arn:aws:iam::<12-digit-account>:role/<name> (mirrors CFN AllowedPattern)."
+    condition     = can(regex("^arn:aws(-us-gov|-cn)?:iam::[0-9]{12}:role/.+$", var.hub_role_arn))
+    error_message = "hub_role_arn must be an arn:<aws|aws-us-gov|aws-cn>:iam::<12-digit-account>:role/<name> (mirrors CFN AllowedPattern)."
   }
 }
 

@@ -39,6 +39,8 @@ from typing import Dict, List, Optional, Tuple
 from urllib.parse import unquote
 
 from engine import aws_reachability
+from engine import cnapp_iac_rulemap
+from engine import cnapp_openapi
 
 from engine.aws_sidescan import (
     Package, EnrichedMatch, _ECO, _pep503, _lang_pkg, _OSV_ECO, prefer_cve, _band,
@@ -91,6 +93,11 @@ class SastFinding:
     # (SARIF codeFlows) to the sink; None = unknown (no flow emitted). Never False here —
     # a proven-not-reachable verdict only comes from the SCA call-graph lane.
     code_reachable: Optional[bool] = None
+    # IaC results (P1.3): the OverWatch control a result decides, whichever engine found
+    # it. Set, it keys the weakness id on the control instead of the tool, so the same
+    # misconfiguration at the same line from Checkov, KICS and OverWatch is ONE row (its
+    # ``sources`` name every engine), not three.
+    iac_control: str = ""
 
 
 @dataclass(frozen=True)
@@ -140,7 +147,7 @@ class Component:
 @dataclass
 class ParsedDoc:
     """The pure output of a parser: exactly one lane is populated."""
-    lane: str                               # "findings" | "inventory" | "vex" | "sast"
+    lane: str                               # "findings" | "inventory" | "vex" | "sast" | "apispec"
     findings: List[IngestedFinding] = field(default_factory=list)
     packages: List[Package] = field(default_factory=list)
     components: List[Component] = field(default_factory=list)   # full SBOM set (inventory lane)
@@ -148,8 +155,16 @@ class ParsedDoc:
     sast: List[SastFinding] = field(default_factory=list)       # SAST lane (CodeQL/Semgrep)
     subject_locator: Optional[str] = None   # image ref / bom subject / repo uri
     source_tool: str = ""
-    source_format: str = ""                 # sarif | cyclonedx | spdx | openvex | csaf
+    source_format: str = ""                 # sarif | cyclonedx | spdx | openvex | csaf | openapi | swagger
+    #: apispec lane (parity plan P6.2): the parsed OpenAPI / Swagger document
+    #: (``engine.cnapp_openapi.Spec``), size-checked and reference-resolved.
+    api_spec: Optional[object] = None
     notes: List[str] = field(default_factory=list)
+    # A SARIF run that says it did not finish (invocations[].executionSuccessful false):
+    # what it did not evaluate. Non-empty means the document's results are NOT a clean
+    # verdict for what it was pointed at (the overwatch-scan runner posts exactly this in
+    # place of an engine that failed or timed out).
+    coverage_gaps: List[str] = field(default_factory=list)
 
 
 # ── purl-identity + subject-key (SBOM diff axes) ──────────────────────────────
@@ -249,11 +264,16 @@ def sniff_format(doc: dict) -> Optional[str]:
     if "runs" in doc and (doc.get("version") == "2.1.0"
                           or "sarif" in str(doc.get("$schema", "")).lower()):
         return "sarif"
+    # An API description, not a vulnerability report: its own lane (parity plan P6.2).
+    api = cnapp_openapi.sniff(doc)
+    if api:
+        return api                                        # "openapi" | "swagger"
     return None
 
 
 def parse_document(doc: dict, doc_id: str = "") -> ParsedDoc:
-    """Sniff + route. Raises ValueError on an unrecognizable document."""
+    """Sniff + route. Raises ValueError on an unrecognizable document (and on an
+    OpenAPI spec over a size bound: ``cnapp_openapi.SpecError`` is a ValueError)."""
     fmt = sniff_format(doc)
     if fmt == "sarif":
         return parse_sarif(doc, doc_id)
@@ -265,8 +285,12 @@ def parse_document(doc: dict, doc_id: str = "") -> ParsedDoc:
         _fmt, stmts = parse_vex(doc)
         return ParsedDoc(lane="vex", vex_statements=stmts, source_format=fmt,
                          source_tool=fmt, subject_locator=None)
+    if fmt in ("openapi", "swagger"):
+        spec = cnapp_openapi.parse(doc)
+        return ParsedDoc(lane="apispec", api_spec=spec, source_format=fmt,
+                         source_tool=fmt, subject_locator=None, notes=list(spec.gaps))
     raise ValueError("unrecognized document: expected SARIF 2.1.0, CycloneDX, SPDX, "
-                     "OpenVEX, or CSAF-VEX")
+                     "OpenVEX, CSAF-VEX, OpenAPI 3.x or Swagger 2.0")
 
 
 # ── purl -> Package (inverse of _purl / _lang_purl) ──────────────────────────
@@ -496,13 +520,198 @@ def _sarif_adapter(tool: str, res: dict, rule: dict, doc_id: str,
 # ── SARIF 2.1.0 (SAST lane — CodeQL / Semgrep) ───────────────────────────────
 # A SAST tool reports a source-code weakness, not an advisory. Recognized by driver
 # name; any tool whose results carry neither a CVE nor a package is treated as SAST.
-_SAST_TOOLS = ("codeql", "semgrep", "bandit", "gosec", "brakeman", "sonar")
+#: Secret scanners. Their results are static-analysis results (a rule, a file, a line) and
+#: land in the SAST lane, but their output is the one place a credential can arrive in a
+#: document, so :func:`redact_sarif_for_ingest` rebuilds each of their results from an
+#: allowlist before anything reads it. ``trivy-secret`` is the overwatch-scan runner's name
+#: for Trivy's secret scanner; plain ``trivy`` stays the CVE tool it always was.
+_SECRET_TOOLS = ("gitleaks", "overwatch-secrets", "trivy-secret", "trufflehog",
+                 "detect-secrets", "ggshield")
+_SAST_TOOLS = ("codeql", "semgrep", "bandit", "gosec", "brakeman", "sonar",
+               # engine/cnapp_pipeline_audit (P1.7): CI/CD configuration weaknesses, keyed by
+               # rule id and file:line like any other static-analysis result.
+               "overwatch-pipeline-audit",
+                # the overwatch-scan runner (P1.1): Opengrep SAST, and IaC misconfiguration
+                # from Checkov, KICS and Trivy's config scanner (renamed `trivy-misconfig` by
+                # the runner, because plain `trivy` is the CVE lane's); and OverWatch's own
+                # IaC scanner (P1.3). Their results are file:line weaknesses with no CVE,
+                # which the findings lane used to drop as "non-advisory".
+                "opengrep", "checkov", "kics", "trivy-misconfig", "overwatch iac") + _SECRET_TOOLS
+#: The engines whose rule ids engine/cnapp_iac_rulemap translates to OverWatch check ids.
+_IAC_ENGINES = ("checkov", "kics")
 _CWE_RE = re.compile(r"CWE[-_ ]?(\d{1,5})", re.IGNORECASE)
 
 
 def _is_sast_tool(tool: str) -> bool:
     t = (tool or "").lower()
     return any(t.startswith(s) or s in t for s in _SAST_TOOLS)
+
+
+def is_secret_tool(tool: str) -> bool:
+    t = (tool or "").lower()
+    return any(t.startswith(s) or s in t for s in _SECRET_TOOLS)
+
+
+# ── what a SARIF document may bring into the product (P1.4) ──────────────────
+#: Keys whose value is the SCANNED CONTENT rather than a finding about it: a snippet of
+#: the matched source, the region around it, a proposed fix's replacement text, an
+#: embedded file. The hub reads none of them, so they are dropped from every SARIF
+#: result, whatever the tool: Checkov's snippet of a ConfigMap carries the password in
+#: it, and the hub has no business holding customer source in the first place.
+_CONTENT_KEYS = frozenset({"snippet", "contextRegion", "fixes", "attachments"})
+#: A secret preview is at most four visible characters each side of an ellipsis
+#: (``cnapp_scan_runner.secret_preview``); anything longer is not a preview.
+_PREVIEW_RE = re.compile(r"^[^\s…]{0,4}…[^\s…]{0,4}$")
+
+
+def _drop_content(obj):
+    if isinstance(obj, dict):
+        return {k: _drop_content(v) for k, v in obj.items() if k not in _CONTENT_KEYS}
+    if isinstance(obj, list):
+        return [_drop_content(v) for v in obj]
+    return obj
+
+
+def _safe_preview(secret_props) -> dict:
+    """The only secret facts kept: a preview that has the preview's shape and shows at most
+    a fifth of the stated length, the length, the entropy, and whether the runner recovered
+    the value. Anything else under ``properties.secret`` is dropped."""
+    if not isinstance(secret_props, dict):
+        return {}
+    out: dict = {}
+    length = secret_props.get("length")
+    if isinstance(length, int) and not isinstance(length, bool) and 0 < length < 100000:
+        out["length"] = length
+    ent = secret_props.get("entropy")
+    if isinstance(ent, (int, float)) and not isinstance(ent, bool) and 0 <= ent <= 32:
+        out["entropy"] = round(float(ent), 2)
+    prev = secret_props.get("preview")
+    if isinstance(prev, str) and _PREVIEW_RE.match(prev):
+        visible = len(prev) - 1
+        if visible == 0 or (isinstance(length, int) and visible * 5 <= length):
+            out["preview"] = prev
+    if isinstance(secret_props.get("recovered"), bool):
+        out["recovered"] = secret_props["recovered"]
+    return out
+
+
+def _secret_result(res: dict, rule_name: str) -> dict:
+    """A secret scanner's result rebuilt field by field. Its message is OverWatch's, not
+    the tool's: a tool's message can quote the match (some do), so none is kept."""
+    locs = []
+    for loc in res.get("locations") or []:
+        pl = (loc or {}).get("physicalLocation") or {} if isinstance(loc, dict) else {}
+        uri = (pl.get("artifactLocation") or {}).get("uri")
+        if not uri:
+            continue
+        region = pl.get("region") or {}
+        reg = {k: region[k] for k in ("startLine", "endLine")
+               if isinstance(region.get(k), int) and not isinstance(region.get(k), bool)}
+        locs.append({"physicalLocation": {"artifactLocation": {"uri": str(uri)[:1000]},
+                                          **({"region": reg} if reg else {})}})
+    props = res.get("properties") or {}
+    props = props if isinstance(props, dict) else {}
+    secret = _safe_preview(props.get("secret"))
+    where = ""
+    if locs:
+        pl = locs[0]["physicalLocation"]
+        where = f" in {pl['artifactLocation']['uri']}"
+        if (pl.get("region") or {}).get("startLine"):
+            where += f":{pl['region']['startLine']}"
+    bits = [f"{rule_name or res.get('ruleId') or 'secret'}: a credential was detected{where}"]
+    if secret.get("preview"):
+        bits.append(f"value {secret['preview']}")
+    if secret.get("length"):
+        bits.append(f"{secret['length']} characters")
+    out: dict = {"ruleId": str(res.get("ruleId") or "")[:200],
+                 "message": {"text": "; ".join(bits) + ". Rotate it."},
+                 "locations": locs}
+    if isinstance(res.get("ruleIndex"), int):
+        out["ruleIndex"] = res["ruleIndex"]
+    if res.get("level") in _LEVEL_BAND:
+        out["level"] = res["level"]
+    pfp = res.get("partialFingerprints")
+    fps = {k: v for k, v in (pfp.items() if isinstance(pfp, dict) else ())
+           if isinstance(k, str) and k.startswith("overwatch") and isinstance(v, str)
+           and re.fullmatch(r"[A-Za-z0-9:_-]{1,128}", v)}
+    if fps:
+        out["partialFingerprints"] = fps
+    keep = {k: props[k] for k in ("severity", "security-severity")
+            if isinstance(props.get(k), (str, int, float))}
+    if secret:
+        keep["secret"] = secret
+    if keep:
+        out["properties"] = keep
+    return out
+
+
+def redact_sarif_for_ingest(doc):
+    """The hub's own defence, applied to every SARIF document before it is parsed, hashed
+    or stored, so it holds even when a runner (or a third-party CI step posting gitleaks'
+    SARIF directly) forgot to redact:
+
+      * every result, from every tool, loses its snippets, context regions, fixes and
+        attachments, and every run loses embedded artifact contents;
+      * a secret scanner's results are rebuilt from an allowlist (rule, level, file and
+        lines, OverWatch's salted fingerprint, a preview that has the preview's shape) with
+        an OverWatch message, so no tool-supplied text about a secret survives.
+
+    Pure and idempotent; returns a new document and leaves non-SARIF input untouched."""
+    if not isinstance(doc, dict) or not isinstance(doc.get("runs"), list):
+        return doc
+    out = dict(doc)
+    runs = []
+    for run in doc["runs"]:
+        if not isinstance(run, dict):
+            runs.append(run)
+            continue
+        r = dict(run)
+        if isinstance(r.get("artifacts"), list):
+            r["artifacts"] = [{k: v for k, v in a.items() if k != "contents"}
+                              if isinstance(a, dict) else a for a in r["artifacts"]]
+        driver = ((r.get("tool") or {}).get("driver")) or {}
+        driver = driver if isinstance(driver, dict) else {}
+        tool = str(driver.get("name") or "")
+        results = [x for x in (r.get("results") or []) if isinstance(x, dict)] \
+            if isinstance(r.get("results"), list) else []
+        if is_secret_tool(tool):
+            names = {}
+            for rule in driver.get("rules") or []:
+                if isinstance(rule, dict) and rule.get("id") is not None:
+                    names[rule["id"]] = (_text(rule.get("name"))
+                                         or _text(rule.get("shortDescription")))
+            r["results"] = [_secret_result(x, names.get(x.get("ruleId"), "")) for x in results]
+        else:
+            r["results"] = [_drop_content(x) for x in results]
+        runs.append(r)
+    out["runs"] = runs
+    return out
+
+
+def coverage_gap_summary(gaps: List[str], limit: int = 1000) -> Optional[str]:
+    """The ingest ledger's text for a document that did not finish, or None. Bounded for
+    the column, and a bound that drops anything SAYS so: the count of gaps leads the text,
+    so a shortened summary cannot read as the whole of it."""
+    if not gaps:
+        return None
+    text = f"INCOMPLETE ({len(gaps)} run(s) did not complete): " + " | ".join(gaps)
+    if len(text) <= limit:
+        return text
+    marker = " … (truncated; the response's coverage_gaps has all of it)"
+    return text[:max(0, limit - len(marker))].rstrip() + marker
+
+
+def _sarif_coverage_gaps(run: dict, tool: str) -> List[str]:
+    gaps: List[str] = []
+    for inv in run.get("invocations") or []:
+        if isinstance(inv, dict) and inv.get("executionSuccessful") is False:
+            notes = [_text((n or {}).get("message"))[:300]
+                     for n in (inv.get("toolExecutionNotifications") or [])
+                     if isinstance(n, dict)]
+            notes = [x for x in notes if x]
+            gaps.append(f"{tool or 'sarif'}: the run did not complete"
+                        + (f" ({'; '.join(notes[:5])})" if notes else ""))
+    return gaps
 
 
 def _sast_cwe(res: dict, rule: dict) -> Optional[str]:
@@ -554,13 +763,38 @@ def _sast_adapter(tool: str, res: dict, rule: dict, doc_id: str) -> Optional[Sas
         code_reachable=aws_reachability.is_dataflow_reachable(res))
 
 
+def _iac_rows(tool: str, sf: SastFinding) -> List[SastFinding]:
+    """An IaC engine's result under the OverWatch control it decides.
+
+    A Checkov or KICS rule that ``cnapp_iac_rulemap`` maps is filed under the OverWatch
+    id (one row per control it decides; the engine's id stays in the rule name). An
+    unmapped rule keeps the engine's id: it is never guessed onto a control. OverWatch's
+    own IaC scanner already reports control ids."""
+    t = (tool or "").lower()
+    engine = next((e for e in _IAC_ENGINES if e in t), None)
+    if engine is not None:
+        controls = cnapp_iac_rulemap.overwatch_ids(engine, sf.rule_id)
+        if not controls:
+            return [sf]
+        return [replace(sf, rule_id=c, iac_control=c,
+                        rule_name=f"{sf.rule_name} ({engine} {sf.rule_id})"[:200])
+                for c in controls]
+    if t.startswith("overwatch iac"):
+        return [replace(sf, iac_control=sf.rule_id)]
+    return [sf]
+
+
 def parse_sarif(doc: dict, doc_id: str = "") -> ParsedDoc:
     findings: List[IngestedFinding] = []
     sast: List[SastFinding] = []
     notes: List[str] = []
+    gaps: List[str] = []
     subject: Optional[str] = None
     tools: List[str] = []
     sast_tools: List[str] = []
+    # Idempotent; the service has already applied it before hashing, and a direct caller
+    # gets the same guarantee: no secret or snippet text reaches a parsed row.
+    doc = redact_sarif_for_ingest(doc)
     for run in doc.get("runs", []) or []:
         if not isinstance(run, dict):
             notes.append("sarif: skipped malformed run (not an object)")
@@ -568,6 +802,7 @@ def parse_sarif(doc: dict, doc_id: str = "") -> ParsedDoc:
         driver = ((run.get("tool") or {}).get("driver")) or {}
         tool = (driver.get("name") or "").lower()
         tools.append(tool)
+        gaps.extend(_sarif_coverage_gaps(run, tool))
         rules = driver.get("rules") or []
         rule_by_id: Dict[str, dict] = {}
         for r in rules:
@@ -588,7 +823,7 @@ def parse_sarif(doc: dict, doc_id: str = "") -> ParsedDoc:
                 if is_sast:
                     sf = _sast_adapter(tool, res, rule, doc_id)
                     if sf:
-                        sast.append(sf)
+                        sast.extend(_iac_rows(tool, sf))
                 else:
                     findings.extend(_sarif_adapter(tool, res, rule, doc_id, notes))
             except Exception as e:                        # never let one bad row kill the doc
@@ -600,11 +835,15 @@ def parse_sarif(doc: dict, doc_id: str = "") -> ParsedDoc:
     if sast and not findings:
         return ParsedDoc(lane="sast", sast=sast, subject_locator=subject,
                          source_tool=(sast_tools[0] if sast_tools else "sast"),
-                         source_format="sarif", notes=notes)
-    return ParsedDoc(lane="findings", findings=findings, sast=sast,
+                         source_format="sarif", notes=notes, coverage_gaps=gaps)
+    # A SAST tool's run with no results (a clean scan, or the runner's gap document for
+    # an engine that did not finish) still names its lane.
+    lane = "sast" if (not findings and tools and all(_is_sast_tool(t) for t in tools)) \
+        else "findings"
+    return ParsedDoc(lane=lane, findings=findings, sast=sast,
                      subject_locator=subject,
                      source_tool=(tools[0] if tools else "sarif"),
-                     source_format="sarif", notes=notes)
+                     source_format="sarif", notes=notes, coverage_gaps=gaps)
 
 
 # ── CycloneDX 1.5/1.6 ────────────────────────────────────────────────────────
@@ -1007,9 +1246,12 @@ def _kind_from_arn(arn: str) -> str:
         return "LambdaFunction"
     if ":ecr:" in arn and ":repository/" in arn:
         return "ECRImage"
-    if arn.startswith("arn:aws:s3:"):
+    if _S3_ARN.match(arn):               # any partition: arn:aws-us-gov:s3::: is a bucket too
         return "S3Bucket"
     return "Unknown"
+
+
+_S3_ARN = re.compile(r"^arn:[a-z0-9-]+:s3:")
 
 
 def _image_repo_tag(s: Optional[str]) -> Optional[dict]:
@@ -1095,7 +1337,14 @@ _SAST_BAND_SCORE = {"CRITICAL": 90, "HIGH": 70, "MEDIUM": 40, "LOW": 15}
 def sast_weakness_id(f: "SastFinding") -> str:
     """Stable, idempotent id for a code-weakness annotation node. Keyed by tool + rule
     + location + line so re-ingesting the same scan converges rather than duplicates,
-    and two findings of the same rule at different lines stay distinct."""
+    and two findings of the same rule at different lines stay distinct.
+
+    An IaC result that names an OverWatch control (``iac_control``) is keyed on the control
+    rather than the tool, so two engines reporting one control at one line converge."""
+    control = getattr(f, "iac_control", "")
+    if control:
+        raw = "|".join(("iac", control, f.location, str(f.start_line or "")))
+        return f"sast:iac:{control}:{_short_hash(raw)}"
     raw = "|".join((f.source_tool, f.rule_id, f.location, str(f.start_line or "")))
     return f"sast:{f.source_tool}:{f.rule_id}:{_short_hash(raw)}"
 

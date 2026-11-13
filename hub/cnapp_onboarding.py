@@ -22,6 +22,8 @@ from dataclasses import dataclass
 from typing import Callable, Optional
 from urllib.parse import quote
 
+from engine import aws_partition
+
 ROLE_NAME = "CnappScannerRole"
 
 # Injected I/O contracts:
@@ -78,8 +80,15 @@ def default_id_gen() -> str:
 def build_launch_url(template_url: str, hub_role_arn: str, external_id: str,
                      region: str = "us-east-1", stack_name: str = ROLE_NAME) -> str:
     """A CloudFormation quick-create console URL with the stack name + parameters
-    pre-filled, so the operator just reviews and clicks *Create stack*."""
-    base = (f"https://console.aws.amazon.com/cloudformation/home"
+    pre-filled, so the operator just reviews and clicks *Create stack*.
+
+    THE CONSOLE IS THE REGION'S PARTITION'S (P0.9). A GovCloud account is created from
+    console.amazonaws-us-gov.com and a China one from console.amazonaws.cn; the commercial
+    console cannot even sign in to them. A region of a partition this hub does not serve
+    raises ``aws_partition.UnsupportedPartition`` (a ValueError) instead of producing a
+    link to the wrong cloud."""
+    host = aws_partition.get(aws_partition.partition_for_region(region)).console_host
+    base = (f"https://{host}/cloudformation/home"
             f"?region={quote(region, safe='')}#/stacks/quickcreate")
     q = (f"templateURL={quote(template_url, safe='')}"
          f"&stackName={quote(stack_name, safe='')}"

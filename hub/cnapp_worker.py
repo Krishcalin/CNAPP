@@ -27,7 +27,7 @@ import dataclasses
 import threading
 from typing import Callable, List, NamedTuple, Optional, Set
 
-from engine import cnapp_provider
+from engine import aws_partition, cnapp_provider
 from hub import cnapp_onboarding, cnapp_registry, cnapp_validate
 from hub.cnapp_service import ScanSpec, provider_registry, serialize_scanner
 
@@ -38,6 +38,47 @@ HUB_ASSUME_ROLE = "aws.assume_role"
 CONTROL_PROBES = 2
 #: How many denied accounts one tick re-validates, at most.
 REVALIDATE_PER_TICK = 50
+
+
+class PartitionNotConfigured(ValueError):
+    """The hub has no identity in the AWS partition an account lives in (P0.9, D16).
+
+    Deliberately NOT a refusal (``_is_refusal`` does not know its name): it is the hub's
+    configuration, and nothing about it tells us anything about the customer's trust, so
+    the job fails and the account's onboarding status is left alone."""
+
+
+def _account_partition(acct: dict) -> str:
+    """An account's AWS partition: its role ARN's, else its first enabled region's, else
+    commercial — every account onboarded before P0.9. A bare role NAME (which
+    ``assume_role_session`` accepts) carries no partition, so the regions decide."""
+    if str(acct.get("role_arn") or "").startswith("arn:"):
+        return aws_partition.partition_of_arn(acct["role_arn"])
+    for r in acct.get("enabled_regions") or []:
+        try:
+            return aws_partition.partition_for_region(r)
+        except aws_partition.UnsupportedPartition:
+            continue
+    return aws_partition.COMMERCIAL
+
+
+def _fallback_role_arn(account_id: str, acct: dict, role_name: str) -> str:
+    """The role ARN of an account the registry stored none for, in ITS partition."""
+    return aws_partition.role_arn(account_id, role_name, _account_partition(acct))
+
+
+def _account_region(acct: dict, region: str) -> str:
+    """``region`` when it is in the account's partition (always so for a commercial
+    account and a commercial default, which keeps every existing call unchanged); else the
+    account's own home region, because a GovCloud or China role is reachable only through
+    its own partition's endpoints."""
+    partition = _account_partition(acct)
+    try:
+        if aws_partition.partition_for_region(region) == partition:
+            return region
+    except aws_partition.UnsupportedPartition:
+        pass
+    return aws_partition.home_region(partition, acct.get("enabled_regions"))
 
 
 #: Error codes that mean AWS ANSWERED AND SAID NO. Only these justify marking a
@@ -159,18 +200,24 @@ def _record_connection(svc, account_id: str, acct: dict, out: _Outcome, now: int
     health = {"ok": cnapp_validate.ConnectionHealth.HEALTHY,
               "transient": cnapp_validate.ConnectionHealth.VALIDATING}.get(
         out.kind, cnapp_validate.ConnectionHealth.UNAUTHORIZED)
-    role_arn = (acct or {}).get("role_arn") or f"arn:aws:iam::{account_id}:role/" \
-        f"{cnapp_onboarding.ROLE_NAME}"
+    role_arn = (acct or {}).get("role_arn") or _fallback_role_arn(
+        account_id, acct or {}, cnapp_onboarding.ROLE_NAME)
     detail = out.reason or "the scan worker assumed the role and confirmed the account"
+    # The region the connection lives in, as validation records it (P0.9c): a GovCloud
+    # account's row used to say us-east-1, a region its role cannot be reached from.
+    try:
+        region = _account_region(acct or {}, "us-east-1")
+    except aws_partition.UnsupportedPartition:
+        region = "us-east-1"
     result = cnapp_validate.ValidationResult(
-        expected_account_id=account_id, role_arn=role_arn, region="us-east-1",
+        expected_account_id=account_id, role_arn=role_arn, region=region,
         org_mode=False, observed_account_id=out.observed or None, health=health,
         ok=out.kind == "ok", summary=detail,
         checks=[cnapp_validate.CheckResult(
             "assume_role", "ok" if out.kind == "ok" else "fail", detail,
             error_code=out.code or None)])
     try:
-        record(account_id, role_arn, result, now)
+        record(account_id, role_arn, result, now, region=region)
     except (KeyboardInterrupt, SystemExit):
         raise
     except Exception:                                 # noqa: BLE001
@@ -378,6 +425,17 @@ def run_scan_job(svc, job: dict, *, spec: ScanSpec = None,
         status = acct.get("onboarding_status") if acct else "missing"
         return fail(f"account no longer active (status={status}) — skipping scan")
 
+    # 0a. A SOVEREIGN ACCOUNT IS SCANNED FROM ITS OWN PARTITION (P0.9). The default spec
+    #     says us-east-1, which a GovCloud session cannot call; its home region is used
+    #     instead. A commercial account's spec is untouched, so its scan is byte-identical.
+    if spec.scope_uid == account_id:
+        try:
+            home = _account_region(acct, spec.region)
+        except aws_partition.UnsupportedPartition as e:
+            return fail(f"hub cannot scan this account's partition: {e}")
+        if home != spec.region:
+            spec = dataclasses.replace(spec, region=home)
+
     # 0b. OUR CONFIGURATION IS NOT THE CUSTOMER'S FAULT. `session_factory` is
     #     Optional and defaults to None, and hub/cnapp_server.py build_service()
     #     did not set it — so the call below raised TypeError, the handler treated
@@ -500,6 +558,19 @@ def run_scan_job(svc, job: dict, *, spec: ScanSpec = None,
             except Exception:                         # noqa: BLE001
                 pass
 
+    # 5.5 best-effort: the finding workflow (parity plan P0.5). Annotations and
+    #     rule-driven tickets/notifications only; it never resolves anything, and a rule
+    #     error must never fail a completed job. Idempotent per (rule, action, finding).
+    if getattr(svc, "workflow", None) is not None:
+        if not _holds_job(svc, job_id, lease):
+            return lost()
+        try:
+            svc.run_workflow(account_id, scan_id=job_id)
+        except (KeyboardInterrupt, SystemExit):
+            raise
+        except Exception:                             # noqa: BLE001
+            pass
+
     end = svc.clock()
     if svc.registry.record_scan_job(account_id, job_id, "done", now_epoch=end,
                                     finished_at=end, findings_count=findings) is False:
@@ -621,9 +692,22 @@ def run_scope_job(svc, job: dict) -> dict:
             raise
         except Exception:                             # noqa: BLE001
             bundle = None
+    # A Kubernetes cluster's pushed audit activity (P0.11 follow-up) rides the request the
+    # same way. Unreadable is the hub's fault: the scan runs without it, as with no feed.
+    k8s_activity = None
+    if callable(getattr(svc, "k8s_audit_activity", None)):
+        try:
+            from engine import cnapp_ref
+            if cnapp_ref.provider_of_scope(scope_uid) == "kubernetes":
+                k8s_activity = svc.k8s_audit_activity(scope_uid)
+        except (KeyboardInterrupt, SystemExit):
+            raise
+        except Exception:                             # noqa: BLE001
+            k8s_activity = None
     try:
         sc = plugin.scan(session, cnapp_provider.ScanRequest(scope_uid=scope_uid,
-                                                             vuln_bundle=bundle))
+                                                             vuln_bundle=bundle,
+                                                             k8s_activity=k8s_activity))
         payload = serialize_scanner(sc)
         if not store.heartbeat_scan(job_id, svc.clock()):   # reaped mid-scan: write nothing (R-30)
             return store.get_scan(job_id)
@@ -640,6 +724,26 @@ def run_scope_job(svc, job: dict) -> dict:
         health="healthy" if coverage.get("complete", True) else "degraded",
         detail=None if coverage.get("complete", True)
         else f"{blind} check(s) not evaluated; see the scan's coverage", now=svc.clock())
+    # The finding workflow (parity plan P0.5), best-effort, as after an AWS scan, and only
+    # while the job is still this worker's (R-30).
+    if (getattr(svc, "workflow", None) is not None
+            and store.heartbeat_scan(job_id, svc.clock())):
+        try:
+            svc.run_workflow(scope_uid, scan_id=job_id)
+        except (KeyboardInterrupt, SystemExit):
+            raise
+        except Exception:                             # noqa: BLE001
+            pass
+    # Best-effort, like run_scan_job's metering block: the scope was under management
+    # this month (the billable scope.active gauge). A metering failure never fails a scan.
+    if getattr(svc, "metering", None) is not None and \
+            callable(getattr(svc, "meter_scope_completed", None)):
+        try:
+            svc.meter_scope_completed(scope_uid, job_id)
+        except (KeyboardInterrupt, SystemExit):
+            raise
+        except Exception:                             # noqa: BLE001
+            pass
     return store.finish_scan(job_id, "done", now=svc.clock(),
                              findings_count=payload.get("summary", {}).get("FAIL", 0))
 
@@ -747,10 +851,63 @@ def scheduler_tick(svc, *, spec: ScanSpec = None, limit: int = 100,
             "refusals": ledger.settled}
 
 
+def sync_tickets(svc, *, log=None) -> Optional[dict]:
+    """Hourly read-back of ticket state from the operators' trackers (AccuKnox parity
+    P0.1). Only connectors that opted in (``config.status_sync``) are read, so a hub with
+    none does nothing at all. Fail-open like metering: a tracker outage must never stop
+    scanning. The result annotates findings and never resolves one."""
+    if getattr(svc, "connectors", None) is None:
+        return None
+    try:
+        out = svc.sync_ticket_status()
+    except (KeyboardInterrupt, SystemExit):
+        raise
+    except Exception as e:                                # noqa: BLE001
+        if log:
+            log("ticket status sync FAILED: %s: %s" % (type(e).__name__, e))
+        return {"error": "%s: %s" % (type(e).__name__, e)}
+    if log and out.get("connectors"):
+        log("ticket status: %d synced, %d errors across %d connector(s)"
+            % (out.get("synced", 0), out.get("errors", 0), out.get("connectors", 0)))
+    return out
+
+
+def deliver_scheduled_reports(svc, *, log=None) -> Optional[dict]:
+    """Hourly pass over the report schedules (AccuKnox parity P0.6). Each schedule's
+    calendar window is claimed once, so a restart or a second worker never mails the same
+    report twice; a failed send is retried on the next pass. Fail-open like metering."""
+    if getattr(svc, "connectors", None) is None:
+        return None
+    try:
+        out = svc.run_report_schedules()
+    except (KeyboardInterrupt, SystemExit):
+        raise
+    except Exception as e:                                # noqa: BLE001
+        if log:
+            log("scheduled reports FAILED: %s: %s" % (type(e).__name__, e))
+        return {"error": "%s: %s" % (type(e).__name__, e)}
+    if log and out.get("due"):
+        log("scheduled reports: %d sent, %d failed, %d skipped"
+            % (out.get("sent", 0), out.get("failed", 0), out.get("skipped", 0)))
+    return out
+
+
+def _marketplace_settings(svc, mm):
+    """The ONE marketplace this deployment bills, as ``cnapp_server`` decided it from the
+    environment. A service built before P0.8 carries only ``marketplace_product_code``,
+    which still means AWS."""
+    st = getattr(svc, "marketplace_settings", None)
+    if isinstance(st, mm.Settings):
+        return st
+    code = getattr(svc, "marketplace_product_code", "") or ""
+    return mm.Settings("aws", {"product_code": code}) if code else mm.Settings()
+
+
 def meter_marketplace_usage(svc, *, now_epoch: Optional[int] = None,
                             log=None) -> Optional[dict]:
-    """Emit one hourly AWS Marketplace ``MeterUsage`` record, if this deployment is a
-    metered listing. Returns ``None`` when it is not — which is the default.
+    """Emit this hour's usage to the ONE marketplace this deployment is a metered listing
+    on (AWS ``MeterUsage``, an Azure Marketplace usage event, or a Google Cloud Service
+    Control report). Returns ``None`` when it is not a metered listing — the default.
 
     WHY THE WORKER OWNS THIS. ``cnapp_marketplace_metering`` says in its own
     docstring that "the caller schedules it hourly", and nothing scheduled it: the
@@ -759,35 +916,45 @@ def meter_marketplace_usage(svc, *, now_epoch: Optional[int] = None,
     worker is the only hourly process in the product, so it is the caller the module
     was written for.
 
-    THREE GATES, ALL OFF BY DEFAULT. A product code, an injected client factory, and
-    a metering store. Missing any one and this returns None without importing boto3
-    or resolving a hostname — an air-gapped or contract-SKU install therefore cannot
-    emit by accident, which is what NETWORK.md promises when it lists this seam as
-    unused.
+    THREE GATES, ALL OFF BY DEFAULT, for every marketplace. The marketplace's billing
+    identity (an AWS product code; an Azure extension resource id, plan id and
+    managed-identity client id; a Google service name and reporting secret), an injected
+    client factory, and a metering store. Missing any one and this returns None without
+    importing a cloud SDK or resolving a hostname — an air-gapped or contract-SKU install
+    therefore cannot emit by accident, which is what NETWORK.md promises when it lists
+    these seams as unused. A billing identity that is ambiguous (two marketplaces) or
+    incomplete is reported as an error and never builds a client.
+
+    ONE EMISSION PER HOUR, ACROSS RESTARTS: ``emit_hourly`` checks and records the hour
+    in the metering ledger, so a restarted worker does not bill the hour again.
 
     FAIL-OPEN, like the per-scan metering block in ``run_scan_job``. A billing call
     must never break scanning: an operator whose scans stop because a metering
     endpoint was unreachable has lost the product to protect the invoice. The
     exception is reported through ``log`` so a silent failure is still a visible one.
     """
-    code = getattr(svc, "marketplace_product_code", "") or ""
+    from hub import cnapp_marketplace_metering as mm
+
+    st = _marketplace_settings(svc, mm)
+    if st.problem:
+        if log:
+            log(st.problem)
+        return {"error": st.problem, "config": True}
     factory = getattr(svc, "marketplace_client", None)
     metering = getattr(svc, "metering", None)
-    if not code or factory is None or metering is None:
+    if not st.enabled or factory is None or metering is None:
         return None
-
-    from hub import cnapp_marketplace_metering as mm
 
     now = int(now_epoch if now_epoch is not None else svc.clock())
     try:
-        return mm.meter_hourly(metering, product_code=code, now_epoch=now,
-                               mp_client=factory())
+        return mm.emit_hourly(metering, st, now_epoch=now, client_factory=factory)
     except (KeyboardInterrupt, SystemExit):
         raise
     except Exception as e:                                # noqa: BLE001
         if log:
-            log("marketplace metering FAILED: %s: %s" % (type(e).__name__, e))
-        return {"error": "%s: %s" % (type(e).__name__, e)}
+            log("marketplace metering FAILED (%s): %s: %s"
+                % (st.marketplace, type(e).__name__, e))
+        return {"error": "%s: %s" % (type(e).__name__, e), "marketplace": st.marketplace}
 
 
 def _hour_of(epoch: int) -> int:
@@ -795,19 +962,43 @@ def _hour_of(epoch: int) -> int:
 
 
 def make_session_factory(registry, secret_reader, *, role_name: str = "CnappScannerRole",
-                         region: str = "us-east-1"):
+                         region: str = "us-east-1", base_sessions=None,
+                         ambient_partition: str = aws_partition.COMMERCIAL):
     """Production session factory: (account_id) -> boto3.Session assumed into the
     spoke role, resolving the ExternalId from the secret store at call time.
-    Imported by the API wiring, not by tests."""
+    Imported by the API wiring, not by tests.
+
+    PER-CONNECTION SOVEREIGNTY (P0.9, D16). The account's own partition picks the region
+    the AssumeRole goes to and the hub identity that makes it:
+
+    * an account in ``ambient_partition`` (commercial, unless the hub itself runs in
+      GovCloud) is assumed exactly as before, from the hub's ambient credentials;
+    * any other partition needs ``base_sessions[partition]`` — a boto3-Session-shaped
+      object, or a zero-argument callable returning a FRESH one per scan, so no token is
+      held across scans or shared between partitions. With none configured the factory
+      raises ``PartitionNotConfigured`` before any call: ambient commercial credentials
+      sent to GovCloud STS would be refused, and a refusal can deny the account."""
     from engine import aws_live_scanner as als
+    sessions = dict(base_sessions or {})
 
     def factory(account_id: str):
         acct = registry.get_account(account_id) or {}
-        role_arn = acct.get("role_arn") or f"arn:aws:iam::{account_id}:role/{role_name}"
+        role_arn = acct.get("role_arn") or _fallback_role_arn(account_id, acct, role_name)
+        partition = _account_partition(dict(acct, role_arn=role_arn))
+        r = _account_region(acct, region) if acct else region
+        base = sessions.get(partition)
+        if base is None and partition != ambient_partition:
+            raise PartitionNotConfigured(
+                f"no hub identity is configured for AWS partition {partition} "
+                f"(account {account_id}); the account's status is unchanged")
+        if callable(base) and not hasattr(base, "client"):
+            base = base()
         external_id = cnapp_onboarding.resolve_external_id(
-            acct.get("external_id_ref"), secret_reader=secret_reader, region=region)
-        return als.assume_role_session(account_id, role_arn, external_id=external_id,
-                                       region=region)
+            acct.get("external_id_ref"), secret_reader=secret_reader, region=r)
+        kwargs = {"external_id": external_id, "region": r}
+        if base is not None:
+            kwargs["base_session"] = base
+        return als.assume_role_session(account_id, role_arn, **kwargs)
     return factory
 
 
@@ -836,6 +1027,7 @@ def run_forever(svc, *, spec: ScanSpec = None, interval: int = 300,
     totals = {"ticks": 0, "enqueued": 0, "ran": 0, "errors": 0, "metered": 0}
     n = 0
     metered_hour = None
+    synced_hour = None
     while ticks is None or n < ticks:
         n += 1
         try:
@@ -853,22 +1045,36 @@ def run_forever(svc, *, spec: ScanSpec = None, interval: int = 300,
             totals["errors"] += 1
             log("tick %d FAILED: %s: %s" % (n, type(e).__name__, e))
         # Marketplace metering is HOURLY while the tick interval is typically five
-        # minutes, so it is rate-limited here rather than called every tick. AWS
-        # hour-buckets MeterUsage and rejects a duplicate in the same hour, so this
-        # is belt-and-braces: the local hour check saves twelve pointless API calls
-        # an hour, and AWS's own de-duplication remains the correctness guarantee
-        # across a worker restart, which resets this counter.
+        # minutes, so it is rate-limited here rather than called every tick. This local
+        # hour check only saves pointless calls: the correctness guarantee across a
+        # worker restart, which resets it, is the ledger row emit_hourly checks, and
+        # behind that each marketplace's own de-duplication of the hour.
+        #
+        # A delivered hour, an hour the ledger already holds, and a configuration
+        # problem all close the hour here. A FAILED emission does not: it is retried
+        # on the next tick, still inside the hour the marketplace will accept.
         now = int(svc.clock())
         if _hour_of(now) != metered_hour:
             emitted = meter_marketplace_usage(svc, now_epoch=now, log=log)
-            if emitted is not None:
+            if emitted is not None and (not emitted.get("error") or emitted.get("config")):
                 metered_hour = _hour_of(now)
-                if not emitted.get("error"):
+            if emitted is not None and not emitted.get("error"):
+                if emitted.get("skipped"):
+                    log("marketplace %s: %s" % (emitted.get("marketplace"),
+                                                emitted.get("skipped")))
+                else:
                     totals["metered"] += 1
-                    log("metered %s: quantity %s%s"
-                        % (emitted.get("dimension"), emitted.get("quantity"),
+                    log("metered %s to %s: quantity %s%s"
+                        % (emitted.get("dimension"), emitted.get("marketplace", "aws"),
+                           emitted.get("quantity"),
                            " (duplicate hour, no-op)" if emitted.get("duplicate")
                            else ""))
+        # Ticket status read-back, also hourly: trackers rate-limit, and a ticket's state
+        # does not need minute-level freshness to annotate a finding.
+        if _hour_of(now) != synced_hour:
+            sync_tickets(svc, log=log)
+            deliver_scheduled_reports(svc, log=log)
+            synced_hour = _hour_of(now)
         totals["ticks"] = n
         if ticks is None or n < ticks:
             sleep(interval)
@@ -935,10 +1141,12 @@ def main(argv=None) -> int:
 
     # A cron/CronJob deployment gets one tick per invocation, so the hour-rate-limit
     # in run_forever has nothing to do here: the cron schedule IS the cadence, and
-    # AWS's own hour-bucketing makes a cron that fires more often than hourly a
-    # no-op rather than an over-bill. Returns None and costs nothing unless this is
-    # a metered listing.
+    # the ledger hour (backed by each marketplace's own hour de-duplication) makes a
+    # cron that fires more often than hourly a no-op rather than an over-bill.
+    # Returns None and costs nothing unless this is a metered listing.
     metered = meter_marketplace_usage(svc, log=print)
+    if metered and metered.get("skipped"):
+        metered = None
 
     # Per-status counts, because "ran 12" hides twelve failures.
     by_status = {}

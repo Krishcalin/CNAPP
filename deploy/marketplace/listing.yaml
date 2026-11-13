@@ -43,14 +43,19 @@ pricing:
   # The billable metric is what the backend actually emits (Slice-1 metering): accounts
   # under management. Both dimensions map to the same unit, so the ledger is authoritative.
   dimensions:
+    # The same id, name and unit as the Azure meter and the Google metric (P0.8):
+    # tests/test_marketplace_packaging.py holds the three listings and the code together.
+    # MeterUsage is sent every hour with the month's count, so each record bills that many
+    # account-hours; the unit says so (it used to say account/month, which no record billed).
     - id: accounts_under_mgmt
-      name: "Account under management (per month)"
-      unit: "account/month"
+      name: "Account or scope under management (per hour)"
+      unit: "account-hour"
       type: usage
       basis: >-
         Metered hourly via marketplacemetering:MeterUsage from the running hub
-        (cnapp_marketplace_metering.meter_hourly reads the account.active gauge). OPT-IN;
-        requires a marketplacemetering VPC endpoint.
+        (cnapp_marketplace_metering.meter_hourly reads the account.active and scope.active
+        gauges: the distinct accounts and scopes scanned this month). OPT-IN; requires a
+        marketplacemetering VPC endpoint.
     - id: annual_committed_accounts
       name: "Annual committed accounts (private offer / air-gap SKU)"
       unit: "account/year"

@@ -1,0 +1,44 @@
+{{- /*
+  Google Cloud Marketplace's Application resource (app.k8s.io/v1beta1), rendered only where
+  its CRD exists — every Marketplace-enabled GKE cluster has it, OpenShift and plain clusters
+  usually do not, and a chart must not ship the CRD itself (chart-verifier not-contains-crds).
+  partner_id / product_id must match the listing (marketplace.gcp.partnerId / productId).
+*/ -}}
+{{- if .Capabilities.APIVersions.Has "app.k8s.io/v1beta1/Application" }}
+apiVersion: app.k8s.io/v1beta1
+kind: Application
+metadata:
+  name: {{ .Release.Name | quote }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    app.kubernetes.io/name: {{ .Release.Name | quote }}
+  {{- if and .Values.marketplace.gcp.partnerId .Values.marketplace.gcp.productId }}
+  annotations:
+    marketplace.cloud.google.com/deploy-info: {{ dict "partner_id" .Values.marketplace.gcp.partnerId "product_id" .Values.marketplace.gcp.productId "partner_name" (.Values.marketplace.gcp.partnerName | default .Values.marketplace.gcp.partnerId) | toJson | quote }}
+  {{- end }}
+spec:
+  descriptor:
+    type: OverWatch Hub
+    version: {{ .Chart.AppVersion | quote }}
+    description: >-
+      Self-hosted control plane of an agentless, read-only CNAPP. Billed per account or
+      scope under management, per hour.
+    links:
+      - description: Documentation
+        url: https://github.com/Krishcalin/AWS-Security-Scanner
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ .Release.Name | quote }}
+  addOwnerRef: true
+  componentKinds:
+    - group: ""
+      kind: Service
+    - group: ""
+      kind: PersistentVolumeClaim
+    - group: apps
+      kind: Deployment
+    - group: policy
+      kind: PodDisruptionBudget
+    - group: networking.k8s.io
+      kind: NetworkPolicy
+{{- end }}

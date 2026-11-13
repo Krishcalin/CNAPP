@@ -55,6 +55,7 @@ Pure functions over dicts. No boto3, no network, no I/O.
 from __future__ import annotations
 
 import json
+import re
 from fnmatch import fnmatchcase
 from typing import Dict, List, Optional, Sequence, Tuple
 
@@ -90,8 +91,15 @@ CONTENTS_NOT_READ = (
     "the embeddings encode sensitive material is not a question this scan asks"
 )
 
-#: Principal values that mean "anyone".
-_WILDCARDS = ("*", "arn:aws:iam::*:root")
+#: Principal values that mean "anyone": ``*``, or every account's root in ANY partition
+#: (``arn:<partition>:iam::*:root``). A commercial-only literal let a GovCloud
+#: collection open to ``arn:aws-us-gov:iam::*:root`` read as narrowly granted.
+_WILDCARD_ROOT = re.compile(r"arn:[a-z0-9-]+:iam::\*:root")
+
+
+def _is_wildcard(principal: str) -> bool:
+    p = principal.strip()
+    return p == "*" or bool(_WILDCARD_ROOT.fullmatch(p))
 
 
 def parse_policy(policy) -> list:
@@ -188,7 +196,7 @@ def access_policy_breadth(name: str, policies: Optional[Sequence]) -> dict:
             for p in (doc.get("Principal") or []):
                 if isinstance(p, str):
                     principals.add(p)
-                    if p.strip() in _WILDCARDS:
+                    if _is_wildcard(p):
                         broad = True
     return {"governed": bool(matched), "broad": broad,
             "principals": sorted(principals),
@@ -246,7 +254,7 @@ def bucket_policy_exposure(policy, own_account: str = "") -> dict:
                 if not isinstance(v, str):
                     continue
                 principals.add(v)
-                if v.strip() in _WILDCARDS:
+                if _is_wildcard(v):
                     public = True
                 elif own_account and ":" in v and own_account not in v:
                     cross.add(v)

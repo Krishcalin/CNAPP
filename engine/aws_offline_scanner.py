@@ -698,7 +698,9 @@ TF_SAST_RULES = [
 class Finding:
     def __init__(self, rule_id, name, category, severity,
                  file_path, line_num, line_content,
-                 description, recommendation, cwe=None, cve=None):
+                 description, recommendation, cwe=None, cve=None,
+                 resource=None, iac_format=None, shifts_left_of=None, compliance=None,
+                 equivalents=None):
         self.rule_id = rule_id
         self.name = name
         self.category = category
@@ -710,6 +712,13 @@ class Finding:
         self.recommendation = recommendation
         self.cwe = cwe
         self.cve = cve
+        # Set on the multi-cloud findings (engine/cnapp_iac, P1.3); None on the AWS rules,
+        # whose JSON/SARIF output is unchanged.
+        self.resource = resource
+        self.iac_format = iac_format
+        self.shifts_left_of = shifts_left_of
+        self.compliance = compliance
+        self.equivalents = equivalents
 
 
 # ============================================================
@@ -780,38 +789,155 @@ class AWSIaCScanner:
         "AWS::StepFunctions::StateMachine":         "_cf_stepfunctions",
     }
 
-    def __init__(self, verbose=False):
+    def __init__(self, verbose=False, exclude=()):
         self.findings = []
         self.verbose = verbose
         self.scanned_files = 0
+        # ── multi-cloud IaC (engine/cnapp_iac, P1.3) ──────────────────────────
+        #: files recognised as IaC and NOT evaluated (unparseable, or a format with no
+        #: native checks): {file, format, reason}. Any entry makes the gate's evaluation
+        #: incomplete (aws_guardrail PARTIAL) -- never a pass (D5).
+        self.coverage_gaps = []
+        #: checks that could not be decided from the file (a variable, a reference into
+        #: another module, a parameters() expression): reported, never gated.
+        self.not_established = []
+        #: what was deliberately not fetched (a remote chart or module)
+        self.iac_notes = []
+        #: --exclude globs, matched against the path relative to the scan target
+        self.exclude = tuple(exclude or ())
+        self.excluded_files = []
+        self._root = None
+        self._all_files = []
+        self._multicloud_done = 0
+        self._handled = set()
+        self._counted = set()
 
     # ----------------------------------------------------------
     # Entry points
     # ----------------------------------------------------------
     def scan_path(self, path):
         path = Path(path)
+        self._root = path if path.is_dir() else path.parent
         if path.is_file():
             self._dispatch_file(path)
         elif path.is_dir():
             self._scan_directory(path)
         else:
             print(f"[-] Path not found: {path}", file=sys.stderr)
+            return
+        self._scan_multicloud()
 
     def _scan_directory(self, directory):
         for root, dirs, files in os.walk(directory):
-            dirs[:] = [d for d in dirs if d not in self.SKIP_DIRS]
-            for filename in files:
-                self._dispatch_file(Path(root) / filename)
+            dirs[:] = sorted(d for d in dirs if d not in self.SKIP_DIRS)
+            for filename in sorted(files):
+                p = Path(root) / filename
+                if self.exclude and self._is_excluded(p):
+                    self.excluded_files.append(str(p))
+                    continue
+                self._dispatch_file(p)
+
+    def _is_excluded(self, p):
+        import fnmatch
+        try:
+            rel = os.path.relpath(str(p), str(self._root)).replace("\\", "/")
+        except ValueError:
+            rel = str(p).replace("\\", "/")
+        for pat in self.exclude:
+            pat = pat.replace("\\", "/").rstrip("/")
+            if fnmatch.fnmatch(rel, pat) or rel.startswith(pat + "/") or \
+                    fnmatch.fnmatch(rel, pat + "/*"):
+                return True
+        return False
 
     def _dispatch_file(self, filepath):
         name = filepath.name.lower()
         suffix = filepath.suffix.lower()
+        self._all_files.append(str(filepath))
         if suffix == ".tf":
             self._scan_terraform(filepath)
         elif suffix in (".yaml", ".yml"):
-            self._scan_cloudformation(filepath)
+            if self._scan_cloudformation(filepath):
+                self._handled.add(str(filepath))
         elif suffix == ".json" and name not in ("package.json", "package-lock.json", "tsconfig.json"):
-            self._scan_cloudformation(filepath)
+            if self._scan_cloudformation(filepath):
+                self._handled.add(str(filepath))
+
+    def _gap(self, filepath, fmt, reason):
+        g = {"file": str(filepath), "format": fmt, "reason": reason}
+        if g not in self.coverage_gaps:
+            self.coverage_gaps.append(g)
+
+    # ----------------------------------------------------------
+    # Multi-cloud IaC: Terraform azurerm/google/kubernetes/helm, ARM, Kubernetes
+    # manifests (and rendered Helm/Kustomize), Dockerfiles -- engine/cnapp_iac
+    # ----------------------------------------------------------
+    _FORMAT_LABEL = {"terraform": "Terraform", "arm": "ARM", "kubernetes": "Kubernetes",
+                     "dockerfile": "Dockerfile"}
+    _PROVIDER_LABEL = {"azure": "Azure", "gcp": "GCP", "kubernetes": "Kubernetes",
+                       "container": "Container"}
+
+    def _scan_multicloud(self):
+        """Hand every file the AWS rules did not fully own to engine/cnapp_iac. Its FAILs
+        become findings under the control id the live scan reports; its not-established
+        rows and coverage gaps are kept beside them. If the module cannot be loaded (this
+        file copied out of the repository on its own), that is itself a gap: the files it
+        would have judged were not judged."""
+        files = self._all_files[self._multicloud_done:]
+        self._multicloud_done = len(self._all_files)    # a second scan_path adds, never repeats
+        if not files:
+            return
+        _repo_on_path()
+        try:
+            from engine import cnapp_iac, cnapp_iac_rulemap
+        except Exception as e:                            # noqa: BLE001
+            self._gap(str(self._root or "."), "multi-cloud",
+                      f"engine/cnapp_iac could not be loaded ({e}); Azure, GCP, Kubernetes "
+                      f"and Dockerfile IaC was not evaluated")
+            return
+        report = cnapp_iac.scan_files(files, handled=self._handled,
+                                      excluded=self.excluded_files)
+        lines_cache = {}
+
+        def line_text(path, n):
+            if path not in lines_cache:
+                try:
+                    lines_cache[path] = Path(path).read_text(errors="replace").splitlines()
+                except OSError:
+                    lines_cache[path] = []
+            lines = lines_cache[path]
+            return lines[n - 1] if 0 < n <= len(lines) else ""
+
+        for r in report.results:
+            chk = r.check
+            if r.status != cnapp_iac.FAIL:
+                self.not_established.append({
+                    "id": r.check_id, "name": chk.title, "format": r.fmt, "file": r.file,
+                    "line": r.line, "resource": r.resource, "reason": r.message,
+                    "shifts_left_of": chk.shifts_left_of})
+                continue
+            risk = (chk.risk.split(". ")[0].rstrip(".") + ".") if chk.risk else ""
+            self._add(Finding(
+                rule_id=r.check_id, name=chk.title,
+                category=(f"{self._PROVIDER_LABEL.get(chk.provider, chk.provider)} "
+                          f"({self._FORMAT_LABEL.get(r.fmt, r.fmt)})"),
+                severity=chk.severity, file_path=r.file, line_num=r.line,
+                line_content=line_text(r.file, r.line),
+                description=f"{r.resource}: {r.message}. {risk}".strip(),
+                recommendation=chk.remediation, cwe=chk.cwe or None,
+                resource=r.resource, iac_format=r.fmt, shifts_left_of=chk.shifts_left_of,
+                compliance=dict(chk.compliance) or None,
+                # every engine id that decides this control, whatever the format: the
+                # SARIF rule is one per control, shared by its Terraform and ARM findings
+                equivalents=cnapp_iac_rulemap.equivalents(r.check_id) or None))
+        for g in report.gaps:
+            self._gap(g.file, g.fmt, g.reason)
+        self.iac_notes += list(report.notes)
+        for f in report.evaluated:
+            key = os.path.normpath(f)
+            if key not in self._counted:
+                self._counted.add(key)
+                self.scanned_files += 1
 
     # ----------------------------------------------------------
     # Terraform SAST scanning
@@ -822,6 +948,7 @@ class AWSIaCScanner:
         except OSError:
             return
         self.scanned_files += 1
+        self._counted.add(os.path.normpath(str(filepath)))
         self._vprint(f"  [tf] {filepath}")
         self._sast_scan(text, TF_SAST_RULES, filepath)
 
@@ -875,42 +1002,62 @@ class AWSIaCScanner:
     # ----------------------------------------------------------
     # CloudFormation structural scanning
     # ----------------------------------------------------------
+    #: Text that says "this is a CloudFormation template" before it is parsed: a file
+    #: that matches and does not parse is a coverage gap, not something skipped.
+    _CFN_MARKER = re.compile(r'(?m)AWSTemplateFormatVersion|^Resources\s*:|"Resources"\s*:')
+
     def _scan_cloudformation(self, filepath):
+        """Judge a CloudFormation template. True when the file was CloudFormation (judged,
+        or recorded as a coverage gap because it could not be parsed); False when it is
+        some other YAML/JSON, which the multi-cloud pass then classifies.
+
+        A template that does not parse used to be a warning and a skip, so a typo in a
+        template exited the gate 0 over a file nobody inspected (D5). It is a gap now."""
         try:
             text = filepath.read_text(errors="replace")
         except OSError:
-            return
+            return False
 
         # Determine if this looks like a CF template before parsing
         if "Resources" not in text:
-            return
+            return False
+        looks_cfn = bool(self._CFN_MARKER.search(text))
 
         # Parse
         data = None
         if filepath.suffix.lower() in (".yaml", ".yml"):
             if not HAS_YAML:
                 self._warn(f"pyyaml not installed — skipping {filepath}. Install with: pip install pyyaml")
-                return
+                if looks_cfn:
+                    self._gap(filepath, "cloudformation",
+                              "PyYAML is not installed, so this YAML template was not read")
+                return looks_cfn
             try:
                 data = yaml.load(text, Loader=_CF_LOADER)  # noqa: S506 — custom safe loader with CF tag support
             except Exception as e:
                 self._warn(f"YAML parse error in {filepath}: {e}")
-                return
+                if looks_cfn:
+                    self._gap(filepath, "cloudformation",
+                              f"template is not valid YAML: {str(e).splitlines()[0]}")
+                return looks_cfn
         else:
             try:
                 data = json.loads(text)
             except (json.JSONDecodeError, ValueError) as e:
                 self._warn(f"JSON parse error in {filepath}: {e}")
-                return
+                if looks_cfn:
+                    self._gap(filepath, "cloudformation", f"template is not valid JSON: {e}")
+                return looks_cfn
 
         if not isinstance(data, dict) or "Resources" not in data:
-            return
+            return False
 
         resources = data.get("Resources", {})
         if not isinstance(resources, dict):
-            return
+            return False
 
         self.scanned_files += 1
+        self._counted.add(os.path.normpath(str(filepath)))
         self._vprint(f"  [cf] {filepath}")
 
         for resource_id, resource_def in resources.items():
@@ -927,6 +1074,7 @@ class AWSIaCScanner:
                         f"CF_DISPATCH references unknown method "
                         f"'{method_name}' for resource type '{rtype}'"
                     )
+        return True
 
     # ----------------------------------------------------------
     # CF check methods — IAM
@@ -2256,10 +2404,26 @@ class AWSIaCScanner:
         print(f"  Generated : {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
         print(f"  Scanned   : {self.scanned_files} file(s)")
         print(f"  Findings  : {len(self.findings)}")
+        if self.not_established:
+            print(f"  Not established : {len(self.not_established)} check(s) depend on a value "
+                  f"the files do not fix (--json lists them)")
+        if self.coverage_gaps:
+            print(f"  Coverage gaps   : {len(self.coverage_gaps)} file(s) recognised and NOT "
+                  f"evaluated")
         print(f"{B}{'='*72}{R}\n")
+        for g in self.coverage_gaps:
+            print(f"  [gap] {g['file']} ({g['format']}): {g['reason']}")
+        for n in self.iac_notes:
+            print(f"  [note] {n}")
+        if self.verbose:
+            for o in self.not_established:
+                print(f"  [open] {o['id']} {o['file']}:{o['line']} {o['resource']}: {o['reason']}")
+        if self.coverage_gaps or self.iac_notes:
+            print()
 
         if not self.findings:
-            print("  [+] No issues found.\n")
+            print("  [+] No issues found." + ("" if not self.coverage_gaps else
+                  " (in the files that were evaluated; see the coverage gaps above)") + "\n")
             return
 
         sorted_findings = sorted(
@@ -2312,13 +2476,33 @@ class AWSIaCScanner:
                     "recommendation": f.recommendation,
                     "cwe":            f.cwe,
                     "cve":            f.cve,
+                    **self._iac_fields(f),
                 }
                 for f in self.findings
             ],
+            "not_established": list(self.not_established),
+            "coverage_gaps": list(self.coverage_gaps),
         }
+        if self.iac_notes:
+            report["notes"] = list(self.iac_notes)
+        if self.excluded_files:
+            report["excluded_files"] = list(self.excluded_files)
         with open(output_path, "w") as fh:
             json.dump(report, fh, indent=2)
         print(f"[+] JSON report saved to: {output_path}")
+
+    @staticmethod
+    def _iac_fields(f):
+        """The multi-cloud fields of a finding; nothing for an AWS rule's finding, so its
+        JSON row is unchanged."""
+        out = {}
+        for key, attr in (("resource", "resource"), ("format", "iac_format"),
+                          ("shifts_left_of", "shifts_left_of"), ("compliance", "compliance"),
+                          ("equivalents", "equivalents")):
+            v = getattr(f, attr, None)
+            if v:
+                out[key] = v
+        return out
 
     # GitHub code-scanning security-severity (0-10) + SARIF level, per severity.
     _SARIF_SECURITY_SEVERITY = {"CRITICAL": "9.5", "HIGH": "8.0", "MEDIUM": "5.0", "LOW": "3.0", "INFO": "1.0"}
@@ -2335,6 +2519,11 @@ class AWSIaCScanner:
             seen[f.rule_id] = len(rules)
             props = {"security-severity": self._SARIF_SECURITY_SEVERITY.get(f.severity, "1.0"),
                      "category": f.category, "tags": [t for t in ("security", f.category, f.cwe) if t]}
+            extra = self._iac_fields(f)
+            extra.pop("resource", None)
+            extra.pop("format", None)          # per finding (JSON), not per rule
+            if extra:
+                props["overwatch"] = extra
             rules.append({
                 "id": f.rule_id, "name": f.name,
                 "shortDescription": {"text": f.name},
@@ -2366,6 +2555,22 @@ class AWSIaCScanner:
                 "results": results,
             }],
         }
+        run = sarif["runs"][0]
+        if self.coverage_gaps:
+            # A file the scan recognised and did not evaluate. It is not a result (nothing
+            # was found in it) and must not read as a clean one either.
+            run["invocations"] = [{
+                "executionSuccessful": False,
+                "toolExecutionNotifications": [{
+                    "level": "warning",
+                    "message": {"text": f"{g['format']}: {g['reason']}"},
+                    "locations": [{"physicalLocation": {"artifactLocation": {
+                        "uri": str(g["file"]).replace("\\", "/")}}}]}
+                    for g in self.coverage_gaps]}]
+        if self.not_established:
+            # Not results: a check that could not be decided is neither a finding nor a
+            # pass, and a SARIF consumer that ingests results would file it as one.
+            run["properties"] = {"notEstablished": list(self.not_established)}
         with open(output_path, "w") as fh:
             json.dump(sarif, fh, indent=2)
         print(f"[+] SARIF report saved to: {output_path}")
@@ -2416,6 +2621,18 @@ class AWSIaCScanner:
 </tr>""")
 
         rows_html = "".join(rows)
+        gaps_html = ""
+        if self.coverage_gaps or self.not_established:
+            items = "".join(
+                f"<li><code>{html_mod.escape(str(g['file']))}</code> "
+                f"({html_mod.escape(g['format'])}): {html_mod.escape(g['reason'])}</li>"
+                for g in self.coverage_gaps)
+            gaps_html = (
+                '<div class="header"><div class="meta"><strong>Coverage gaps: '
+                f'{len(self.coverage_gaps)}</strong> file(s) recognised and not evaluated '
+                f'&nbsp;|&nbsp; <strong>Not established: {len(self.not_established)}'
+                '</strong> check(s) depend on a value the files do not fix</div>'
+                + (f"<ul class=\"meta\">{items}</ul>" if items else "") + "</div>")
 
         html_content = f"""<!DOCTYPE html>
 <html lang="en">
@@ -2445,6 +2662,7 @@ class AWSIaCScanner:
   <div class="meta">Files scanned: {self.scanned_files} &nbsp;|&nbsp; Total findings: {len(self.findings)}</div>
   <div class="chips">{chips_html}</div>
 </div>
+{gaps_html}
 <div class="filter-bar">
   <input type="text" id="searchBox" onkeyup="filterTable()" placeholder="Search findings...">
   <button class="filter-btn active" onclick="setSev('')">All</button>
@@ -2504,7 +2722,16 @@ AWS services covered:
 
 IaC formats supported:
   CloudFormation  .yaml / .yml / .json  (requires pyyaml for YAML files)
-  Terraform       .tf
+  Terraform       .tf  (aws, and azurerm / google / kubernetes / helm via engine/cnapp_iac)
+  ARM templates   .json  (deploymentTemplate schema)
+  Kubernetes      .yaml / .yml / .json manifests, incl. RENDERED Helm / Kustomize output
+  Dockerfile      Dockerfile, Dockerfile.*, *.dockerfile, Containerfile
+
+Recognised and reported as COVERAGE GAPS (never as clean): Bicep source (compile it to
+ARM), unrendered Helm charts, Kustomize overlays, Ansible playbooks, Terraform JSON, and
+any IaC file that does not parse. A gap makes the gate's evaluation incomplete (exit 2,
+or 1 when a policy in block mode was declared) -- use --exclude for a path that is
+deliberately out of scope, and the record says so.
 
 Examples:
   python3 aws_scanner.py /path/to/infra/
@@ -2556,6 +2783,12 @@ Examples:
                         help="Break-glass override: how long it is valid for.")
     parser.add_argument("--break-glass-ticket", metavar="REF", default="",
                         help="Break-glass override: the change/incident reference.")
+    parser.add_argument(
+        "--exclude", action="append", default=[], metavar="GLOB",
+        help="Leave a path out of the scan (a glob against the path relative to the "
+             "target; repeatable), e.g. a vendored chart whose rendered output is scanned "
+             "elsewhere. Excluded files are listed in the JSON report and the gate record, "
+             "so the narrowing is visible.")
     parser.add_argument("--verbose", "-v", action="store_true", help="Show files as they are scanned")
     parser.add_argument("--version",       action="version", version=f"aws_scanner v{VERSION}")
     args = parser.parse_args()
@@ -2574,7 +2807,7 @@ Examples:
     import time
     _t0 = time.time()
 
-    scanner = AWSIaCScanner(verbose=args.verbose)
+    scanner = AWSIaCScanner(verbose=args.verbose, exclude=args.exclude)
     try:
         scanner.scan_path(args.target)
     except Exception as e:                                # unexpected scan error -> environment exit
@@ -2631,17 +2864,23 @@ Examples:
               file=sys.stderr)
         sys.exit(2)
 
+    # A recognised IaC file that was not evaluated (unparseable, an unrendered chart, Bicep
+    # source, ...) leaves the evaluation INCOMPLETE. Never a pass: with no policy file it is
+    # a degraded allow (exit 2); a declared block-mode policy turns it into a block (D5).
+    gaps_detail = _gaps_detail(scanner.coverage_gaps)
     if args.policy:
         policies, evaluation = _policy_evaluation(
             scanner, args.policy, gr, elapsed_ms=elapsed_ms,
-            scanned_nothing=scanned_nothing)
+            scanned_nothing=scanned_nothing, gaps_detail=gaps_detail)
     else:
         policies = []
-        evaluation = gr.Evaluation(
-            outcome=gr.UNAVAILABLE if scanned_nothing else gr.EVALUATED,
-            elapsed_ms=elapsed_ms,
-            detail=("no IaC files were parsed, so nothing was inspected"
-                    if scanned_nothing else ""))
+        if scanned_nothing:
+            outcome, detail = gr.UNAVAILABLE, "no IaC files were parsed, so nothing was inspected"
+        elif gaps_detail:
+            outcome, detail = gr.PARTIAL, gaps_detail
+        else:
+            outcome, detail = gr.EVALUATED, ""
+        evaluation = gr.Evaluation(outcome=outcome, elapsed_ms=elapsed_ms, detail=detail)
 
     verdict = gr.decide(
         evaluation, policies, args.environment,
@@ -2653,7 +2892,11 @@ Examples:
         record.update({"target": args.target, "fail_on": fail_on,
                        "severity_gate_failed": bool(sev_fail),
                        "scanned_files": scanner.scanned_files,
-                       "scanner_version": VERSION})
+                       "scanner_version": VERSION,
+                       "coverage_gaps": list(scanner.coverage_gaps),
+                       "not_established": len(scanner.not_established),
+                       "excluded": {"patterns": list(args.exclude),
+                                    "files": list(scanner.excluded_files)}})
         try:
             with open(args.gate_record, "w", encoding="utf-8") as fh:
                 json.dump(record, fh, indent=2, sort_keys=True)
@@ -2665,9 +2908,14 @@ Examples:
             sys.exit(2)
 
     if scanned_nothing:
-        print("\n[gate] no CloudFormation or Terraform files were parsed under "
+        print("\n[gate] no IaC files were parsed under "
               f"{args.target}. A gate that inspected nothing is not a pass — pass "
               "--allow-empty if an empty target is expected here.", file=sys.stderr)
+    elif scanner.coverage_gaps:
+        print(f"\n[gate] {len(scanner.coverage_gaps)} IaC file(s) were recognised and NOT "
+              "evaluated (see [gap] above), so this evaluation is incomplete and not a pass. "
+              "Render or compile them and scan the output, or --exclude them deliberately.",
+              file=sys.stderr)
     if verdict.violations:
         print("\n[gate] policy violation(s): "
               f"{', '.join(sorted(v.policy_id for v in verdict.violations))}",
@@ -2764,7 +3012,17 @@ def _policy_modes(pol):
     return {}, "block"
 
 
-def _policy_evaluation(scanner, policy_path, gr, *, elapsed_ms=0, scanned_nothing=False):
+def _gaps_detail(gaps):
+    """The guardrail's ``detail`` for an evaluation left incomplete by coverage gaps, or ""."""
+    if not gaps:
+        return ""
+    shown = "; ".join(f"{g['file']} ({g['format']})" for g in gaps[:5])
+    more = f" and {len(gaps) - 5} more" if len(gaps) > 5 else ""
+    return (f"{len(gaps)} IaC file(s) were recognised and not evaluated: {shown}{more}")
+
+
+def _policy_evaluation(scanner, policy_path, gr, *, elapsed_ms=0, scanned_nothing=False,
+                       gaps_detail=""):
     """Evaluate a policy file's FINDING clauses over the IaC findings, and report what
     did NOT evaluate as well as what fired.
 
@@ -2801,7 +3059,8 @@ def _policy_evaluation(scanner, policy_path, gr, *, elapsed_ms=0, scanned_nothin
         sys.exit(2)
 
     catalog = [{"check_id": f.rule_id, "section": f.category, "severity": f.severity,
-                "status": "FAIL", "compliance": {}} for f in scanner.findings]
+                "status": "FAIL", "compliance": dict(getattr(f, "compliance", None) or {})}
+               for f in scanner.findings]
 
     declared, evaluated, violations, errors = [], [], [], {}
     for i, pol in enumerate(policies):
@@ -2842,6 +3101,13 @@ def _policy_evaluation(scanner, policy_path, gr, *, elapsed_ms=0, scanned_nothin
         evaluated = []
         outcome, detail = gr.UNAVAILABLE, (
             "no IaC files were parsed, so no policy was evaluated against anything")
+    elif gaps_detail:
+        # The policies ran over the files that were evaluated, and not over the ones that
+        # were not: no policy has been evaluated against the whole change.
+        evaluated = []
+        outcome = gr.PARTIAL
+        detail = gaps_detail + ("; " + "; ".join(f"{k}: {v}" for k, v in sorted(errors.items()))
+                                if errors else "")
     elif errors:
         outcome, detail = gr.PARTIAL, (
             "%d policy/policies could not be parsed: %s"

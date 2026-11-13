@@ -220,8 +220,132 @@ class FakeBlobContainers:
         return list(self.by_account.get(account_name, []))
 
 
-def ai_account(name, *, kind="AIServices", **props):
-    return _row("Microsoft.CognitiveServices/accounts", name, properties=props, kind=kind)
+def ai_account(name, *, kind="AIServices", tags=None, identity=None, **props):
+    return _row("Microsoft.CognitiveServices/accounts", name, properties=props, kind=kind,
+                tags=tags, identity=identity)
+
+
+# ── AI-SPM (engine/azure_ai, AZ-AI-02..14) ───────────────────────────────────
+AI_T = "Microsoft.CognitiveServices/accounts"
+ML_T = "Microsoft.MachineLearningServices/workspaces"
+SEARCH_T = "Microsoft.Search/searchServices"
+CLASSIFIED = {"DataClassification": "confidential"}
+_HARMS = ("Hate", "Sexual", "Selfharm", "Violence")
+
+
+def system_identity(principal):
+    return {"type": "SystemAssigned", "principalId": principal}
+
+
+def ml_workspace(name, *, kind="Default", tags=None, identity=None, **props):
+    return _row(ML_T, name, properties=props, kind=kind, tags=tags, identity=identity)
+
+
+def search_service(name, *, tags=None, identity=None, **props):
+    return _row(SEARCH_T, name, properties=props, tags=tags, identity=identity,
+                sku={"name": "standard"})
+
+
+def deployment(account, name, *, policy=None, model="gpt-4o"):
+    """One model deployment, as Deployments_List (2024-10-01) returns it."""
+    props = {"model": {"format": "OpenAI", "name": model, "version": "2024-11-20"},
+             "provisioningState": "Succeeded"}
+    if policy is not None:
+        props["raiPolicyName"] = policy
+    return {"id": f"{rid(AI_T, account)}/deployments/{name}", "name": name,
+            "sku": {"name": "Standard", "capacity": 10}, "properties": props}
+
+
+def content_filter(name, source, *, enabled=True, blocking=True, threshold="Medium"):
+    return {"name": name, "enabled": enabled, "blocking": blocking,
+            "severityThreshold": threshold, "source": source}
+
+
+def rai_policy(account, name, *, mode="Default", relax=(), off=(), filters=None,
+               policy_type="UserManaged"):
+    """One content-filter policy, as RaiPolicies_List (2024-10-01) returns it: every harm
+    category on prompts and completions plus the jailbreak shield, blocking, unless named in
+    ``relax`` (annotate only) or ``off`` (disabled), as (name, source) pairs. ``filters``
+    False drops the contentFilters property entirely."""
+    if filters is None:
+        filters = [content_filter(h, s, enabled=(h, s) not in off,
+                                  blocking=(h, s) not in relax)
+                   for h in _HARMS for s in ("Prompt", "Completion")]
+        filters.append(content_filter("Jailbreak", "Prompt",
+                                      enabled=("Jailbreak", "Prompt") not in off,
+                                      blocking=("Jailbreak", "Prompt") not in relax))
+    props = {"type": policy_type, "mode": mode, "basePolicyName": "Microsoft.DefaultV2"}
+    if filters is not False:
+        props["contentFilters"] = filters
+    return {"id": f"{rid(AI_T, account)}/raiPolicies/{name}", "name": name,
+            "properties": props}
+
+
+def ai_families() -> Dict[str, List[dict]]:
+    """The exposed estate's AI rows beyond the two AI services accounts: one configured and
+    one exposed Machine Learning workspace and AI Search service, all tagged classified."""
+    return {
+        "ml_workspace": [
+            ml_workspace("ml-locked", tags=CLASSIFIED, identity=system_identity("pid-ml"),
+                         publicNetworkAccess="Disabled", hbiWorkspace=True,
+                         encryption={"status": "Enabled", "keyVaultProperties": {
+                             "keyVaultArmId": rid("Microsoft.KeyVault/vaults", "kv-good"),
+                             "keyIdentifier": "kv-good/keys/ml/1"}}),
+            ml_workspace("ml-open", kind="Hub", tags=CLASSIFIED,
+                         publicNetworkAccess="Enabled", hbiWorkspace=False)],
+        "search_service": [
+            search_service("srch-private", tags=CLASSIFIED, publicNetworkAccess="Disabled",
+                           disableLocalAuth=True, encryptionWithCmk={"enforcement": "Enabled"}),
+            search_service("srch-open", tags=CLASSIFIED, publicNetworkAccess="Enabled",
+                           authOptions={"apiKeyOnly": {}},
+                           encryptionWithCmk={"enforcement": "Unspecified"})],
+    }
+
+
+def ai_arm() -> Dict[str, Dict[str, object]]:
+    """The Resource Manager answers for the exposed estate's AI services accounts: a
+    configured account (a deployment on the platform default, one on a blocking custom
+    policy, request logs exported) and an exposed one (a deployment whose policy lets hate
+    through on completions, no request logs)."""
+    good, open_ = rid(AI_T, "foundry-good").lower(), rid(AI_T, "foundry-open").lower()
+    return {
+        "ai_deployments": {
+            good: [deployment("foundry-good", "chat", policy="Microsoft.DefaultV2"),
+                   deployment("foundry-good", "chat-strict", policy="strict")],
+            open_: [deployment("foundry-open", "chat-raw", policy="relaxed")]},
+        "ai_rai_policies": {
+            good: [rai_policy("foundry-good", "strict")],
+            open_: [rai_policy("foundry-open", "relaxed",
+                               relax=(("Hate", "Completion"),))]},
+        "ai_diagnostics": {good: [diag("ai-audit", categories=("Audit", "RequestResponse"))]},
+    }
+
+
+APIM_T = "Microsoft.ApiManagement/service"
+_APIM_SEC = "Microsoft.WindowsAzure.ApiManagement.Gateway.Security."
+
+
+def apim(name, *, created="2023-05-01T00:00:00Z", legacy=None, min_api=None,
+         vnet="None", sku="Developer", custom_host=None, **props):
+    """An API Management service as Resource Graph indexes it. ``legacy`` maps a protocol
+    suffix (``Protocols.Tls10``) to "True"/"False"; absent means unset."""
+    p = {"gatewayUrl": f"https://{name}.azure-api.net", "createdAtUtc": created,
+         "virtualNetworkType": vnet,
+         "hostnameConfigurations": [{"type": "Proxy", "hostName": f"{name}.azure-api.net",
+                                     "defaultSslBinding": True}],
+         **props}
+    if custom_host:
+        p["hostnameConfigurations"].append({"type": "Proxy", "hostName": custom_host})
+    if legacy is not None:
+        p["customProperties"] = {_APIM_SEC + k: v for k, v in legacy.items()}
+    if min_api is not None:
+        p["apiVersionConstraint"] = {"minApiVersion": min_api}
+    return _row(APIM_T, name, properties=p, sku={"name": sku, "capacity": 1})
+
+
+APIM_OFF = {k: "False" for k in ("Protocols.Tls10", "Protocols.Tls11", "Protocols.Ssl30",
+                                  "Backend.Protocols.Tls10", "Backend.Protocols.Tls11",
+                                  "Backend.Protocols.Ssl30")}
 
 
 # ── public fronts and security admin rules (Azure L4/L7 exposure) ────────────
@@ -639,6 +763,7 @@ def exposed_arm() -> Dict[str, Dict[str, object]]:
                                    [diag("all", groups=("allLogs",))]},
         "subscription_policy": {"tenant": {"properties": {
             "blockSubscriptionsLeavingTenant": True, "blockSubscriptionsIntoTenant": False}}},
+        **ai_arm(),
     }
 
 
@@ -661,8 +786,8 @@ def public_ip(name, sku_name):
                 sku={"name": sku_name} if sku_name else {})
 
 
-def vault(name, **props):
-    return _row("Microsoft.KeyVault/vaults", name, properties=props)
+def vault(name, *, tags=None, **props):
+    return _row("Microsoft.KeyVault/vaults", name, properties=props, tags=tags)
 
 
 def webapp(name, **props):
@@ -696,16 +821,31 @@ def exposed_estate() -> Dict[str, List[dict]]:
         "public_ip": [public_ip("pip-std", "Standard"), public_ip("pip-basic", "Basic")],
         "keyvault": [vault("kv-good", enablePurgeProtection=True,
                            enableRbacAuthorization=True, networkAcls=good_net),
-                     vault("kv-legacy")],
+                     # tagged classified: the AI identity below can grant itself its
+                     # secrets (AZ-AI-14); the vault's own checks do not read its tags.
+                     vault("kv-legacy", tags=CLASSIFIED)],
         "webapp": [webapp("app-good", httpsOnly=True), webapp("app-http", httpsOnly=False)],
         "acr": [registry("acrgood", adminUserEnabled=False, anonymousPullEnabled=False),
                 registry("acrleaky", adminUserEnabled=True, anonymousPullEnabled=True)],
         "aks": [aks("aks-private", disableLocalAccounts=True,
                     apiServerAccessProfile={"enablePrivateCluster": True}),
                 aks("aks-public", apiServerAccessProfile={})],
-        "ai_account": [ai_account("foundry-good", disableLocalAuth=True),
+        # API Management (P6.1): a modern service, and one created before April 2018 that
+        # still has the legacy protocols on by default and no management-API floor.
+        "apim": [apim("apim-good", legacy=APIM_OFF, min_api="2021-08-01"),
+                 apim("apim-legacy", created="2017-06-01T00:00:00Z")],
+        # AI-SPM: foundry-good is configured; foundry-open accepts keys from every network,
+        # is classified with no customer key, and runs as an identity that is Owner of the
+        # subscription (AZ-AI-13) and can therefore grant itself kv-legacy's secrets
+        # (AZ-AI-14). Neither is drawn as internet-reachable: no ingress is claimed.
+        "ai_account": [ai_account("foundry-good", disableLocalAuth=True, tags=CLASSIFIED,
+                                  networkAcls={"defaultAction": "Deny"},
+                                  encryption={"keySource": "Microsoft.KeyVault",
+                                              "keyVaultProperties": {"keyName": "ai"}}),
                        ai_account("foundry-open", publicNetworkAccess="Enabled",
-                                  networkAcls={"defaultAction": "Allow"})],
+                                  networkAcls={"defaultAction": "Allow"}, tags=CLASSIFIED,
+                                  identity=system_identity("pid-foundry"))],
+        **ai_families(),
         # Fronts and admin rules that reach no workload here (no NIC is in their pools,
         # and vnet-spare holds no NIC), so they change no path: the families have rows
         # to page through, and the path tests add their own.
@@ -724,7 +864,8 @@ def exposed_estate() -> Dict[str, List[dict]]:
                  vnet("vnet-dbx", host="nsg-ok", container="nsg-ok")],
         "role_assignments": [role_assignment("pid-web", OWNER),
                              role_assignment("pid-internal", OWNER),
-                             role_assignment("pid-web", READER, name="web-reader")],
+                             role_assignment("pid-web", READER, name="web-reader"),
+                             role_assignment("pid-foundry", OWNER)],
         "role_definitions": [role_definition("c0ffee00-0000-4000-8000-000000000001",
                                              "Deployer", ["Microsoft.Compute/*"]),
                              role_definition("c0ffee00-0000-4000-8000-000000000002",

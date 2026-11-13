@@ -543,3 +543,105 @@ class GraphSource:
         return Page(rows=list(body.get("value") or []),
                     next_token=body.get("@odata.nextLink") or None)
 
+
+
+# ── Azure Marketplace metering (P0.8): the Kubernetes application's custom meter ──────────
+#: The Marketplace Metering Service. Commercial cloud only: Microsoft states that metered
+#: billing through it "isn't yet supported on the Azure Government Cloud", and Kubernetes
+#: applications are offered in commercial regions only, so there is no sovereign host to
+#: pick and none is guessed (D16: this is the hub's own purchase, not a tenant connection).
+MARKETPLACE_METERING_HOST = "marketplaceapi.microsoft.com"
+MARKETPLACE_METERING_API_VERSION = "2018-08-31"
+#: The resource a Marketplace metering token is issued for (Microsoft's "Marketplace
+#: metering service authentication": use 20e940b3-4c77-4b0b-9a53-9e16a1b010a7).
+MARKETPLACE_METERING_RESOURCE = "20e940b3-4c77-4b0b-9a53-9e16a1b010a7"
+#: Instance Metadata Service: a Kubernetes application obtains the metering token for its
+#: OWN managed identity here, named by the client id the cluster extension injects
+#: (global.azure.identity.clientId). Link-local, inside the node; never a public host.
+IMDS_TOKEN_URL = "http://169.254.169.254/metadata/identity/oauth2/token"
+IMDS_API_VERSION = "2018-02-01"
+#: Refresh a cached token this long before Entra says it expires.
+_TOKEN_SLACK = 300
+
+
+class MarketplaceMeteringClient:
+    """``hub/cnapp_marketplace_metering.meter_hourly_azure``'s client: posts one usage event
+    to the Marketplace Metering Service, authenticated as the application's own managed
+    identity.
+
+    WHY THE TOKEN COMES FROM IMDS DIRECTLY, AND NOT ``ManagedIdentityCredential``. Microsoft
+    documents exactly one way for a Kubernetes application to authenticate its usage events:
+    a token from the Instance Metadata Service for the managed identity whose client id the
+    cluster extension injects. azure-identity's ``ManagedIdentityCredential`` picks its source
+    from environment variables (App Service, Arc, Cloud Shell, workload-identity token files),
+    so a stray variable could send the request elsewhere; one GET to IMDS, naming the client
+    id, cannot. A client id is REQUIRED: IMDS without one answers for whatever identity the
+    node has, which is the ambient behaviour D15 rule 2 bans.
+
+    Only two requests leave: the IMDS GET (link-local) and the POST to
+    ``MARKETPLACE_METERING_HOST``. No redirect is followed (the pipeline has no redirect
+    policy). Returns ``(status, body)``; the caller decides what an answer means, so a 409
+    ``Duplicate`` is a no-op there and not an exception here.
+
+    D11 (read-only on the customer's cloud) is untouched: a usage event is a billing record
+    for the hub's own Marketplace purchase, sent to Microsoft's billing API as the
+    application's identity. It reads and writes no resource of any scanned subscription."""
+
+    def __init__(self, client_id: str, *, transport=None, clock=None):
+        if not _GUID.match(str(client_id or "")):
+            raise AzureClientError("the Marketplace metering identity needs the managed "
+                                   "identity's client id (a GUID); refusing the node's "
+                                   "ambient identity")
+        import time
+        self.client_id = str(client_id)
+        self._clock = clock or time.time
+        policies = [HeadersPolicy(), UserAgentPolicy(sdk_moniker="overwatch"),
+                    RetryPolicy(retry_total=RETRIES)]
+        kwargs = {"transport": transport} if transport is not None else {}
+        self._client = PipelineClient(base_url=f"https://{MARKETPLACE_METERING_HOST}",
+                                      policies=policies, **kwargs)
+        self._token: Optional[str] = None
+        self._expires = 0.0
+
+    def token_url(self) -> str:
+        return IMDS_TOKEN_URL + "?" + urlencode({
+            "api-version": IMDS_API_VERSION, "client_id": self.client_id,
+            "resource": MARKETPLACE_METERING_RESOURCE})
+
+    def usage_event_url(self) -> str:
+        return (f"https://{MARKETPLACE_METERING_HOST}/api/usageEvent"
+                f"?api-version={MARKETPLACE_METERING_API_VERSION}")
+
+    def _access_token(self) -> str:
+        now = float(self._clock())
+        if self._token and now < self._expires - _TOKEN_SLACK:
+            return self._token
+        resp = self._client.send_request(
+            HttpRequest("GET", self.token_url(), headers={"Metadata": "true"}))
+        try:
+            body = resp.json()
+        except ValueError:
+            body = None
+        if resp.status_code != 200 or not isinstance(body, dict) or not body.get("access_token"):
+            raise AzureClientError(
+                f"the Instance Metadata Service issued no Marketplace metering token for "
+                f"managed identity {self.client_id} (HTTP {resp.status_code})")
+        self._token = str(body["access_token"])
+        try:
+            self._expires = float(body.get("expires_on") or 0)
+        except (TypeError, ValueError):
+            self._expires = 0.0
+        return self._token
+
+    def post_usage_event(self, event: dict):
+        import uuid
+        req = HttpRequest("POST", self.usage_event_url(), json=event, headers={
+            "Authorization": f"Bearer {self._access_token()}",
+            "Content-Type": "application/json",
+            "x-ms-requestid": str(uuid.uuid4())})
+        resp = self._client.send_request(req)
+        try:
+            body = resp.json()
+        except ValueError:
+            body = {}
+        return resp.status_code, body if isinstance(body, dict) else {}

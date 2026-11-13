@@ -4,6 +4,7 @@ import { ArrowRight, Building2, ScanSearch, TriangleAlert } from 'lucide-react'
 import { Sidebar } from './Sidebar'
 import { TopBar } from './TopBar'
 import { Card } from './ui'
+import { VisibilityBanner } from './VisibilityBanner'
 import { useScope } from '../state/scope'
 import { useWorkspace } from '../state/workspaceContext'
 import { ALL_WORKSPACES } from '../lib/workspace'
@@ -29,7 +30,7 @@ function ScopeGate({ children }: { children: ReactNode }) {
             <div className="font-semibold text-ink">This screen reads AWS account data</div>
             <p>
               The scope is {/^[aeiou]/i.test(scopeKindLabel(scope)) ? 'an' : 'a'} {scopeKindLabel(scope)}. For it, Overview, Findings,
-              Attack Paths and Inventory read the scope's own scan; this screen does not yet, and showing it empty
+              Attack Paths, Inventory and Code Fixes read the scope's own scan; this screen does not yet, and showing it empty
               would read as a clean result.
             </p>
             <div className="flex items-center gap-4 flex-wrap">
@@ -90,6 +91,7 @@ export function AppShell() {
         <TopBar onMenu={() => setNavOpen(true)} />
         <main className="flex-1 overflow-y-auto">
           <LinkNotices />
+          <VisibilityBanner />
           <ScopeGate><Outlet /></ScopeGate>
         </main>
       </div>

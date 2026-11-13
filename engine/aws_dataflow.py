@@ -109,7 +109,10 @@ def rds_export_flows(export_tasks: Optional[List[dict]]) -> List[dict]:
         if not src or not bucket:
             continue
         src_kind = "RDSCluster" if ":cluster" in src or ":cluster-snapshot:" in src else "RDSInstance"
-        out.append(_flow(src, src_kind, f"arn:aws:s3:::{bucket}", "S3Bucket", "rds-export"))
+        # The export lands in the snapshot's own partition: its SourceArn names it.
+        seg = str(src).split(":", 2)
+        part = seg[1] if len(seg) == 3 and seg[0] == "arn" and seg[1] else "aws"
+        out.append(_flow(src, src_kind, f"arn:{part}:s3:::{bucket}", "S3Bucket", "rds-export"))
     return out
 
 

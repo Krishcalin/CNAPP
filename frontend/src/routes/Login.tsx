@@ -1,5 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { login, changePassword, TotpRequired } from '../api/auth'
+import { ssoProviders, SSO_API_BASE, type SsoProviders } from '../api/sso'
+import { ssoErrorMessage, ssoLoginHref } from '../lib/sso'
 
 /**
  * The sign-in screen. Three modes on one page, because they are the same
@@ -34,6 +36,12 @@ export default function Login() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
+  // Single sign-on (P0.3): the enabled providers, and the hub's sentence for a failed
+  // SSO attempt. The `sso_error` value itself is never rendered (lib/sso).
+  const [sso, setSso] = useState<SsoProviders>({ providers: [], password_login: 'all' })
+  const [ssoError] = useState(() => ssoErrorMessage(
+    new URLSearchParams(window.location.search).get('sso_error')))
+  useEffect(() => { ssoProviders().then(setSso) }, [])
 
   function resetMessages() { setError(''); setNotice('') }
 
@@ -158,6 +166,20 @@ export default function Login() {
               </button>
             </form>
           ) : (
+            <>
+            {sso.providers.length > 0 && (
+              <div className="login-sso">
+                {sso.providers.map((p) => (
+                  <a key={p.idp_id} className="login-btn" href={ssoLoginHref(SSO_API_BASE, p.idp_id, '/')}>
+                    Sign in with {p.display_name}
+                  </a>
+                ))}
+                {sso.password_login === 'break_glass_only' && (
+                  <p className="login-help">Password sign-in below is for break-glass accounts only.</p>
+                )}
+              </div>
+            )}
+            {ssoError && <p className="login-error" role="alert">{ssoError}</p>}
             <form className="login-card" onSubmit={submitSignin}>
               <label className="login-label" htmlFor="username">Username</label>
               <input id="username" className="login-input" autoComplete="username"
@@ -178,6 +200,7 @@ export default function Login() {
                 Change password
               </button>
             </form>
+            </>
           )}
 
           <p className="login-help">

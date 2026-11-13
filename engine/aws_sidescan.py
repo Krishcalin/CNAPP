@@ -14,9 +14,9 @@ Design invariants
 -----------------
 * **Pure** — stdlib only (no boto3, no DB driver, no kernel/mount). Every function
   is unit-testable with a hand-built ``DictExtractor`` + hand-built OSV/EPSS/KEV
-  records. Raw ext4/xfs/ntfs block parsing is NOT faked — it lives behind the
-  injected :class:`FilesystemExtractor` seam (production impls are deferred to the
-  EBS I/O module).
+  records. Raw block parsing is NOT faked — it lives behind the injected
+  :class:`FilesystemExtractor` seam; the production impl is
+  ``aws_sidescan_fs.DissectExtractor`` (ext4/XFS/LVM over the EBS block plane).
 * **Fail-open** — a missing os-release / unreadable package DB / absent feed
   degrades to an empty result with a ``notes`` entry: NEVER a crash, NEVER a
   phantom finding, NEVER a false-clean PASS on a host we could not read.
@@ -43,6 +43,8 @@ from dataclasses import dataclass, field
 from typing import (AbstractSet, Callable, Dict, Iterator, List, Mapping,
                     Optional, Protocol, Tuple)
 
+from engine import aws_sidescan_bdb
+
 EPSS_HIGH = 0.5   # mirror aws_deepplane.EPSS_HIGH (FIRST.org probability 0..1)
 
 
@@ -56,9 +58,11 @@ class FileStat:
 
 
 class FilesystemExtractor(Protocol):
-    """Read-only view of an extracted workload filesystem. Production impls
-    (loop-mount / userspace-fs / attach-mount over an EBS snapshot) live in the
-    deferred EBS I/O module; :class:`DictExtractor` is the pure test impl."""
+    """Read-only view of an extracted workload filesystem. The production impl is the
+    userspace reader over an EBS snapshot (``aws_sidescan_vfs.FsExtractor``, opened by
+    ``aws_sidescan_fs.DissectExtractor``); :class:`DictExtractor` is the pure test impl.
+    An extractor MAY expose ``notes`` (a list of str): what it could not read. The
+    side-scan reports them, so a partial read never looks like a clean one."""
     def read_file(self, path: str) -> Optional[bytes]: ...
     def exists(self, path: str) -> bool: ...
     def walk(self, root: str, max_files: int) -> Iterator[str]: ...
@@ -358,8 +362,9 @@ class SideScanResult:
 
 
 class Unsupported(Exception):
-    """A package-DB container we can parse the location of but not the format
-    (e.g. RPM Berkeley-DB / NDB). Surfaced as an INFO note, never a crash."""
+    """A package-DB container we can parse the location of but not the format (SUSE's
+    rpm NDB, an encrypted or checksummed Berkeley DB). Surfaced as an INFO note, never a
+    crash."""
 
 
 # ── OS release + ecosystem resolution ────────────────────────────────────────
@@ -561,6 +566,11 @@ def parse_rpm_header_blob(blob: bytes) -> Optional[RpmHeader]:
         name = _RPMTAG.get(tag)
         if name is None:
             continue
+        # A header arrives from a customer's disk, so an offset is data, not a promise: a
+        # negative one would slice from the END of the store (Python's semantics, not
+        # rpm's) and read a value from somewhere else entirely.
+        if offset < 0 or offset >= len(store):
+            continue
         if typ == 4:    # INT32
             if offset + 4 <= len(store):
                 vals[name] = struct.unpack(">I", store[offset:offset + 4])[0]
@@ -578,8 +588,8 @@ def parse_rpm_header_blob(blob: bytes) -> Optional[RpmHeader]:
 
 def parse_rpmdb_sqlite(db_bytes: bytes, os: OSRelease) -> List[Package]:
     """Parse a modern (RPM 4.16+) sqlite rpmdb: SELECT the Packages blobs and
-    decode each header. Raises :class:`Unsupported` for a Berkeley-DB / NDB
-    container (older RHEL/SLE) so the caller emits an INFO note (documented FN)."""
+    decode each header. Raises :class:`Unsupported` for a file that is not sqlite (a
+    Berkeley DB rpmdb is read by :func:`parse_rpmdb_bdb` from its own path)."""
     if db_bytes[:16] != b"SQLite format 3\x00":
         raise Unsupported("rpmdb is not sqlite (Berkeley-DB/NDB container)")
     import os as _os
@@ -604,13 +614,17 @@ def parse_rpmdb_sqlite(db_bytes: bytes, os: OSRelease) -> List[Package]:
         h = parse_rpm_header_blob(blob if isinstance(blob, (bytes, bytearray)) else bytes(blob))
         if h is None or h.name in ("gpg-pubkey",):
             continue
-        epoch = f"{h.epoch}:" if h.epoch else ""
-        evr = f"{epoch}{h.version}-{h.release}"
-        source = _srcrpm_name(h.sourcerpm) or h.name
-        out.append(Package(name=h.name, version=evr, arch=h.arch, source=source,
-                           source_version=evr, ecosystem=os.ecosystem,
-                           purl=_purl("rpm", os.id, h.name, evr, h.arch), origin="rpm"))
+        out.append(_rpm_package(h, os))
     return out
+
+
+def _rpm_package(h: RpmHeader, os: OSRelease) -> Package:
+    epoch = f"{h.epoch}:" if h.epoch else ""
+    evr = f"{epoch}{h.version}-{h.release}"
+    source = _srcrpm_name(h.sourcerpm) or h.name
+    return Package(name=h.name, version=evr, arch=h.arch, source=source,
+                   source_version=evr, ecosystem=os.ecosystem,
+                   purl=_purl("rpm", os.id, h.name, evr, h.arch), origin="rpm")
 
 
 def detect_fs(read_fn: Callable[[int, int], bytes]) -> str:
@@ -632,21 +646,53 @@ def detect_fs(read_fn: Callable[[int, int], bytes]) -> str:
     return "unknown"
 
 
-# ── rpm Berkeley-DB (RHEL7/CentOS7) — DEFERRED ───────────────────────────────
-def parse_rpmdb_bdb(db: bytes):
-    """Decode a legacy Berkeley-DB rpmdb (RHEL7/CentOS7). DEFERRED: a correct
-    BDB-hash-page + overflow-chain walker plus a deterministic offline fixture is
-    a sizable undertaking; until it lands, collect_inventory surfaces an INFO note
-    (never a crash, never a false-clean). Raises Unsupported."""
-    raise Unsupported("rpmdb Berkeley-DB decode is deferred (use a modern sqlite rpmdb)")
+# ── rpm Berkeley DB (Amazon Linux 2, RHEL/CentOS/Oracle Linux 7 and 8) ────────
+def parse_rpmdb_bdb(db: bytes, os: OSRelease,
+                    notes: Optional[List[str]] = None) -> List[Package]:
+    """Decode a legacy Berkeley DB rpmdb: ``/var/lib/rpm/Packages`` as rpm 4.0-4.15 writes
+    it (Amazon Linux 2, RHEL/CentOS/Oracle Linux 7 and 8). The hash file is walked by
+    :mod:`aws_sidescan_bdb` (metadata page, bucket chains, overflow chains, either byte
+    order); each value is an rpm header blob, decoded exactly as the sqlite rpmdb's are.
+
+    Raises :class:`Unsupported` when the file cannot be opened at all (not a hash database,
+    encrypted, checksummed, a version this reader is not checked against): the caller says
+    the OS inventory was skipped. Anything smaller -- a bucket, an overflow chain or a
+    header that fails a check, or a page of records no bucket chain reaches -- is appended to
+    ``notes`` as PARTIAL, and the packages that WERE read are returned: never a smaller
+    clean inventory."""
+    try:
+        res = aws_sidescan_bdb.read_hash_db(db)
+    except aws_sidescan_bdb.BdbError as e:
+        raise Unsupported(f"rpmdb Berkeley DB not readable: {e}")
+    out: List[Package] = []
+    undecodable = 0
+    for key, blob in res.records:
+        # rpm's record 0 holds the next package instance number, not a header
+        if len(key) == 4 and not key.strip(b"\x00") and len(blob) == 4:
+            continue
+        h = parse_rpm_header_blob(blob)
+        if h is None:
+            undecodable += 1
+            continue
+        if h.name == "gpg-pubkey":
+            continue
+        out.append(_rpm_package(h, os))
+    if notes is not None:
+        partial = list(res.notes)
+        if undecodable:
+            partial.append(f"{undecodable} record(s) are not rpm headers")
+        for n in partial:
+            notes.append(f"rpmdb (Berkeley DB, /var/lib/rpm/Packages): {n} -- the OS package "
+                         "inventory of this host is PARTIAL")
+    return out
 
 
 def parse_windows_software_hive(hive_bytes: bytes) -> List[str]:
     """Windows registry SOFTWARE-hive OS/software inventory — FAIL-OPEN STUB (Phase 8).
 
-    The regf (registry-hive) value-walker is DEFERRED, exactly like ``parse_rpmdb_bdb`` and
-    the live ``DissectExtractor``: it is ~200-280 pure LOC but has no offline-validatable
-    real-data path yet (the NTFS/EBS byte-source is itself deferred), and synthetic-only
+    The regf (registry-hive) value-walker is DEFERRED: it is ~200-280 pure LOC but has no
+    offline-validatable real-data path yet (no NTFS reader sits on the EBS block plane, so
+    there is no captured hive to hold it to), and synthetic-only
     validation risks a fixture that merely confirms a mis-read. Until a golden captured hive
     is committed and the walker validated against it, this stub only checks the ``regf``
     base-block magic and returns honest NOTES — NEVER a guessed inventory (which could
@@ -663,9 +709,12 @@ def parse_windows_software_hive(hive_bytes: bytes) -> List[str]:
             "inventory deferred; OS-vuln coverage via the agentless WINVULN (SSM) section"]
 
 
-def collect_inventory(ext: FilesystemExtractor, os: OSRelease) -> List[Package]:
+def collect_inventory(ext: FilesystemExtractor, os: OSRelease,
+                      notes: Optional[List[str]] = None) -> List[Package]:
     """Dispatch to the right parser by pkgmgr. rpm tries the sqlite rpmdb, then a
-    textual manifest. Raises Unsupported only for an undecodable rpmdb container."""
+    textual manifest, then the Berkeley DB rpmdb. Raises Unsupported only for an rpmdb
+    container that cannot be opened at all; a partly readable Berkeley DB rpmdb returns
+    what it holds and says what it does not in ``notes``."""
     if os.pkgmgr == "dpkg":
         data = ext.read_file("/var/lib/dpkg/status")
         return parse_dpkg_status(data, os) if data else []
@@ -683,7 +732,7 @@ def collect_inventory(ext: FilesystemExtractor, os: OSRelease) -> List[Package]:
                 return parse_rpm_manifest(man, os)
         db = ext.read_file("/var/lib/rpm/Packages")
         if db:
-            raise Unsupported("rpmdb Berkeley-DB (Packages) not decodable")
+            return parse_rpmdb_bdb(db, os, notes)   # may raise Unsupported
         return []
     return []
 
@@ -1399,13 +1448,39 @@ def _asdict_text(data) -> str:
     return data.decode("utf-8", "replace") if isinstance(data, (bytes, bytearray)) else (data or "")
 
 
-def parse_package_lock(data) -> List[Package]:
-    """npm package-lock.json / npm-shrinkwrap.json (lockfileVersion 1 vs 2/3)."""
-    out: List[Package] = []
+def _json_manifest(data, what: str):
+    """Decode a JSON manifest or raise a ValueError naming it.
+
+    These parsers used to turn ANY decode failure into an empty inventory, so a
+    truncated, corrupt or too-deeply-nested lockfile read as a project with no
+    dependencies: the false clean this module refuses elsewhere. The ValueError reaches
+    ``collect_app_packages``, which records it against the file."""
     try:
-        d = json.loads(_asdict_text(data))
-    except Exception:
-        return out
+        return json.loads(_asdict_text(data))
+    except RecursionError:
+        raise ValueError(f"{what} nests deeper than the JSON decoder reads; none of its "
+                         f"packages were inventoried") from None
+    except (ValueError, TypeError, UnicodeDecodeError) as e:
+        raise ValueError(f"{what} is not valid JSON ({type(e).__name__}); none of its "
+                         f"packages were inventoried") from None
+
+
+def parse_package_lock(data) -> List[Package]:
+    """npm package-lock.json / npm-shrinkwrap.json (lockfileVersion 1 vs 2/3).
+
+    lockfileVersion 1 nests ``dependencies`` once per node_modules level. The walk is
+    iterative over an explicit stack, so a decodable document is inventoried WHOLE at
+    any depth: it is already in memory, bounded by the side-scan's per-file byte cap,
+    and the walk is linear in it. Before, it recursed once per level, and a deep
+    lockfile raised RecursionError, which the side-scan caught and turned into "every
+    package of this file dropped".
+
+    A document nested deeper than ``json.loads`` itself can read is a ValueError saying
+    so, which ``collect_app_packages`` records as a scan note. It used to be swallowed
+    into an empty list, so the file read as a project with no dependencies. Text that
+    is not JSON at all still yields nothing, as before."""
+    out: List[Package] = []
+    d = _json_manifest(data, "package-lock.json")
     seen = set()
 
     def add(name, ver):
@@ -1423,14 +1498,20 @@ def parse_package_lock(data) -> List[Package]:
                     else meta.get("name"))
             add(name, meta.get("version"))
     else:
-        def walk(deps):
-            if not isinstance(deps, dict):
-                return
-            for name, node in deps.items():
-                if isinstance(node, dict):
-                    add(name, node.get("version"))
-                    walk(node.get("dependencies"))
-        walk(d.get("dependencies"))
+        # Pre-order, as the recursive walk was, over an explicit stack of iterators.
+        deps = d.get("dependencies")
+        stack = [iter(deps.items())] if isinstance(deps, dict) else []
+        while stack:
+            item = next(stack[-1], None)
+            if item is None:
+                stack.pop()
+                continue
+            name, node = item
+            if isinstance(node, dict):
+                add(name, node.get("version"))
+                kids = node.get("dependencies")
+                if isinstance(kids, dict) and kids:
+                    stack.append(iter(kids.items()))
     return out
 
 
@@ -1474,10 +1555,10 @@ def parse_yarn_lock(data) -> List[Package]:
 def parse_pipfile_lock(data) -> List[Package]:
     """Pipenv Pipfile.lock (JSON; default + develop, versions stored as '==X')."""
     out: List[Package] = []
-    try:
-        d = json.loads(_asdict_text(data))
-    except Exception:
-        return out
+    d = _json_manifest(data, "Pipfile.lock")
+    if not isinstance(d, dict):
+        raise ValueError("Pipfile.lock is not a JSON object; none of its packages were "
+                         "inventoried")
     seen = set()
     for group in ("default", "develop"):
         for name, meta in (d.get(group) or {}).items():
@@ -1684,9 +1765,8 @@ def parse_requirements(data) -> List[Package]:
 def parse_node_package_json(data) -> List[Package]:
     """An INSTALLED node_modules/<pkg>/package.json -> [Package] (npm). Only valid
     under node_modules/ (there the version is the exact resolved release)."""
-    try:
-        d = json.loads(_asdict_text(data))
-    except Exception:
+    d = _json_manifest(data, "package.json")
+    if not isinstance(d, dict):
         return []
     name, ver = d.get("name"), d.get("version")
     if not name or not isinstance(ver, str) or not ver:
@@ -1753,6 +1833,7 @@ def collect_app_packages(ext: FilesystemExtractor,
     recall on container/Lambda artifacts that ship no lockfile. Fail-open."""
     out: List[Package] = []
     seen = set()
+    failures = [0]
 
     def _emit(pkgs):
         for p in pkgs:
@@ -1760,6 +1841,14 @@ def collect_app_packages(ext: FilesystemExtractor,
             if key not in seen:
                 seen.add(key)
                 out.append(p)
+
+    def _note(msg: str) -> None:
+        # Every unread manifest is COUNTED; only the first _MANIFEST_NOTE_CAP are spelled
+        # out, and the remainder is stated, so a tree of broken vendored package.json files
+        # cannot flood the scan notes or hide behind a cap.
+        failures[0] += 1
+        if notes is not None and failures[0] <= _MANIFEST_NOTE_CAP:
+            notes.append(msg)
 
     for root in roots:
         try:
@@ -1786,19 +1875,30 @@ def collect_app_packages(ext: FilesystemExtractor,
                 else:
                     continue
                 data = ext.read_file(path)
-                if not data or len(data) > max_file_bytes:
+                if not data:
+                    continue
+                if len(data) > max_file_bytes:
+                    # Skipped files used to vanish without a word, so a monorepo's large
+                    # lockfile read as "no dependencies" (AccuKnox parity P0.10 follow-up).
+                    _note(f"manifest {path} not read: {len(data)} bytes exceeds the "
+                          f"{max_file_bytes}-byte cap; its packages are not inventoried")
                     continue
                 try:
                     _emit(fn(data))
                 except Exception as e:
-                    if notes is not None:
-                        notes.append(f"manifest parse failed for {path}: {e}")
+                    _note(f"manifest parse failed for {path}: {e}")
             if walked >= max_files and notes is not None:
                 notes.append(f"app-package walk truncated at max_files={max_files} under "
                              f"{root} — inventory may be incomplete")
         except Exception:
             continue
+    if notes is not None and failures[0] > _MANIFEST_NOTE_CAP:
+        notes.append(f"... and {failures[0] - _MANIFEST_NOTE_CAP} more manifest(s) not read "
+                     f"({failures[0]} in all); the inventory is incomplete")
     return out
+
+
+_MANIFEST_NOTE_CAP = 50
 
 
 # ── SBOM export (CycloneDX 1.5 + SPDX 2.3) ───────────────────────────────────
@@ -2091,7 +2191,7 @@ def sidescan_filesystem(ext: FilesystemExtractor, feed: Optional[OSVFeed],
     elif not osr.ecosystem:
         notes.append(f"no OSV ecosystem for '{osr.id}:{osr.version_id}' — OS packages unmatched")
         try:
-            packages = collect_inventory(ext, osr)
+            packages = collect_inventory(ext, osr, notes)
         except Unsupported as e:
             notes.append(f"package DB not decodable ({e}) — OS inventory skipped for this host")
     elif osr.id == "amzn":
@@ -2101,12 +2201,12 @@ def sidescan_filesystem(ext: FilesystemExtractor, feed: Optional[OSVFeed],
         notes.append(f"no OS-vulnerability feed for Amazon Linux {osr.version_id} "
                      f"(ALAS is not in OSV) — OS packages inventoried but not CVE-matched")
         try:
-            packages = collect_inventory(ext, osr)
+            packages = collect_inventory(ext, osr, notes)
         except Unsupported as e:
             notes.append(f"package DB not decodable ({e}) — OS inventory skipped for this host")
     else:
         try:
-            packages = collect_inventory(ext, osr)
+            packages = collect_inventory(ext, osr, notes)
         except Unsupported as e:
             notes.append(f"package DB not decodable ({e}) — OS inventory skipped for this host")
 
@@ -2123,5 +2223,14 @@ def sidescan_filesystem(ext: FilesystemExtractor, feed: Optional[OSVFeed],
     if do_malware:
         from engine import aws_sidescan_malware         # near use; avoids an import cycle
         malware = aws_sidescan_malware.scan_malware(ext, notes=notes)
+    # An extractor that reads a real disk (aws_sidescan_vfs.FsExtractor) records what it
+    # could NOT see: unreadable entries, files over its read cap, walks cut short, fstab
+    # mounts the volume does not hold. Those are part of the result — a partial inventory
+    # must say it is partial, or it reads as a smaller clean one.
+    ext_notes = getattr(ext, "notes", None)
+    if isinstance(ext_notes, (list, tuple)):
+        for n in ext_notes:
+            if isinstance(n, str) and n not in notes:
+                notes.append(n)
     return SideScanResult(os=osr, packages=packages, vulns=vulns, secrets=secrets,
                           malware=malware, notes=notes)

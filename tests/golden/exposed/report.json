@@ -9951,6 +9951,548 @@
         }
       }
     },
+    "RBI-MD-ITF-2023": {
+      "controls_total": 16,
+      "controls_passed": 0,
+      "controls_failed": 14,
+      "controls_not_evaluated": 2,
+      "pass_rate": 0.0,
+      "failed_controls": [
+        "13(b)",
+        "15(a)",
+        "15(c)",
+        "16",
+        "17(a)",
+        "19(a)",
+        "19(b)",
+        "19(c)",
+        "20(b)",
+        "23(d)",
+        "26(a)",
+        "26(e)",
+        "29(e)",
+        "9(c)"
+      ],
+      "not_evaluated_controls": [
+        "13(c)",
+        "15(b)"
+      ],
+      "derived": true,
+      "via": "NIST-800-53",
+      "confidence_mix": {
+        "high": 9,
+        "medium": 5,
+        "low": 2
+      },
+      "min_confidence": "low",
+      "control_provenance": {
+        "13(b)": {
+          "control": "13(b)",
+          "via_nist": [
+            "SI-2"
+          ],
+          "confidence": "high",
+          "note": "13(b): patches applied and reviewed in a secure and timely manner; 26(e): identified vulnerabilities fixed in a time-bound manner. Flaw remediation.",
+          "sources": [
+            "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=12562"
+          ]
+        },
+        "15(a)": {
+          "control": "15(a)",
+          "via_nist": [
+            "AU-12",
+            "AU-2"
+          ],
+          "confidence": "high",
+          "note": "15(a): such applications provide audit trails, i.e. generate audit records.",
+          "sources": [
+            "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=12562"
+          ]
+        },
+        "15(c)": {
+          "control": "15(c)",
+          "via_nist": [
+            "AU-6",
+            "AU-6(1)",
+            "SI-4"
+          ],
+          "confidence": "high",
+          "note": "15(c): a system for regularly monitoring audit trails and system logs to detect unauthorised activity.",
+          "sources": [
+            "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=12562"
+          ]
+        },
+        "16": {
+          "control": "16",
+          "via_nist": [
+            "SC-12",
+            "SC-13",
+            "SC-8",
+            "SC-8(1)"
+          ],
+          "confidence": "high",
+          "note": "16 sets key length and algorithm strength; it says nothing about key establishment or management.",
+          "sources": [
+            "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=12562"
+          ]
+        },
+        "17(a)": {
+          "control": "17(a)",
+          "via_nist": [
+            "SI-7"
+          ],
+          "confidence": "low",
+          "note": "17(a): no manual intervention in or modification of data in transfer between critical applications, to prevent unauthorised modification; SI-7 detects such changes rather than preventing them.",
+          "sources": [
+            "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=12562"
+          ]
+        },
+        "19(a)": {
+          "control": "19(a)",
+          "via_nist": [
+            "AC-3",
+            "AC-6",
+            "AC-6(1)"
+          ],
+          "confidence": "high",
+          "note": "19(a): access to information assets only where a valid business need exists, under ITSC-approved standards for need-based access. That is chiefly the authorisation rule AC-3 enforces, not the enforcement mechanism itself.",
+          "sources": [
+            "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=12562"
+          ]
+        },
+        "19(b)": {
+          "control": "19(b)",
+          "via_nist": [
+            "AC-6(5)",
+            "AC-6(9)"
+          ],
+          "confidence": "high",
+          "note": "19(b): personnel with elevated system access entitlements are closely supervised; AC-6(5) restricts privileged accounts to defined personnel.",
+          "sources": [
+            "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=12562"
+          ]
+        },
+        "19(c)": {
+          "control": "19(c)",
+          "via_nist": [
+            "IA-2",
+            "IA-2(1)"
+          ],
+          "confidence": "medium",
+          "note": "19(c): MFA for privileged users of critical systems and activities; 20(b): MFA for teleworking access to critical systems. Both strengthen identification and authentication without restating IA-2.",
+          "sources": [
+            "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=12562"
+          ]
+        },
+        "20(b)": {
+          "control": "20(b)",
+          "via_nist": [
+            "IA-2"
+          ],
+          "confidence": "medium",
+          "note": "19(c): MFA for privileged users of critical systems and activities; 20(b): MFA for teleworking access to critical systems. Both strengthen identification and authentication without restating IA-2.",
+          "sources": [
+            "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=12562"
+          ]
+        },
+        "23(d)": {
+          "control": "23(d)",
+          "via_nist": [
+            "SC-28",
+            "SC-8"
+          ],
+          "confidence": "medium",
+          "note": "23(d): systems, procedures and controls to ensure secure storage of data; encryption at rest is one means, not named.",
+          "sources": [
+            "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=12562"
+          ]
+        },
+        "26(a)": {
+          "control": "26(a)",
+          "via_nist": [
+            "CA-8",
+            "RA-5"
+          ],
+          "confidence": "high",
+          "note": "26(a): penetration testing at least once in 12 months for critical systems and DMZ systems with a customer interface.",
+          "sources": [
+            "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=12562"
+          ]
+        },
+        "26(e)": {
+          "control": "26(e)",
+          "via_nist": [
+            "RA-5",
+            "RA-5(2)",
+            "SI-2"
+          ],
+          "confidence": "high",
+          "note": "26(a): vulnerability assessment at least every six months for critical and DMZ systems; 26(e): identified vulnerabilities fixed in a time-bound manner.",
+          "sources": [
+            "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=12562"
+          ]
+        },
+        "29(e)": {
+          "control": "29(e)",
+          "via_nist": [
+            "CP-9"
+          ],
+          "confidence": "high",
+          "note": "29(e): back up data, restore it periodically to check usability, preserve its integrity and secure it from unauthorised access.",
+          "sources": [
+            "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=12562"
+          ]
+        },
+        "9(c)": {
+          "control": "9(c)",
+          "via_nist": [
+            "CM-8"
+          ],
+          "confidence": "medium",
+          "note": "9(c): identification and security classification of information assets by criticality; CM-8 inventories the system components those assets live on.",
+          "sources": [
+            "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=12562"
+          ]
+        }
+      }
+    },
+    "RBI-CTRRA-CB-2026": {
+      "controls_total": 33,
+      "controls_passed": 0,
+      "controls_failed": 24,
+      "controls_not_evaluated": 9,
+      "pass_rate": 0.0,
+      "failed_controls": [
+        "104",
+        "106",
+        "108",
+        "109",
+        "110",
+        "111",
+        "140",
+        "141",
+        "143",
+        "149",
+        "151",
+        "153",
+        "169",
+        "215",
+        "47",
+        "58",
+        "66",
+        "70",
+        "71",
+        "75",
+        "77",
+        "93",
+        "94",
+        "99"
+      ],
+      "not_evaluated_controls": [
+        "105",
+        "107",
+        "112",
+        "179",
+        "211",
+        "57",
+        "95",
+        "96",
+        "98(3)"
+      ],
+      "derived": true,
+      "via": "NIST-800-53",
+      "confidence_mix": {
+        "high": 26,
+        "medium": 5,
+        "low": 2
+      },
+      "min_confidence": "low",
+      "control_provenance": {
+        "104": {
+          "control": "104",
+          "via_nist": [
+            "AC-3",
+            "AC-6"
+          ],
+          "confidence": "high",
+          "note": "104: access only where a valid business need exists; 109: centralised authorisation for applications, operating systems, databases and network devices. Authorisation rules more than their enforcement.",
+          "sources": [
+            "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+          ]
+        },
+        "106": {
+          "control": "106",
+          "via_nist": [
+            "SC-28",
+            "SC-8",
+            "SC-8(1)"
+          ],
+          "confidence": "high",
+          "note": "106: protect data at rest (e.g. using encryption, if supported by the device).",
+          "sources": [
+            "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+          ]
+        },
+        "108": {
+          "control": "108",
+          "via_nist": [
+            "AC-6(5)"
+          ],
+          "confidence": "high",
+          "note": "108: no administrative rights on end-user workstations, access need-to-know and time-bound; 111: privileged access to critical systems managed through controlled systems.",
+          "sources": [
+            "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+          ]
+        },
+        "109": {
+          "control": "109",
+          "via_nist": [
+            "AC-3",
+            "AC-6",
+            "IA-2",
+            "IA-5(1)"
+          ],
+          "confidence": "high",
+          "note": "104: access only where a valid business need exists; 109: centralised authorisation for applications, operating systems, databases and network devices. Authorisation rules more than their enforcement.",
+          "sources": [
+            "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+          ]
+        },
+        "110": {
+          "control": "110",
+          "via_nist": [
+            "IA-2",
+            "IA-2(1)"
+          ],
+          "confidence": "high",
+          "note": "109: centralised authentication for accessing and administering applications, operating systems, databases and devices; 110: two-factor or multi-factor authentication by risk. Neither states IA-2's unique identification of each user.",
+          "sources": [
+            "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+          ]
+        },
+        "111": {
+          "control": "111",
+          "via_nist": [
+            "AC-6(1)",
+            "AC-6(5)",
+            "AC-6(9)"
+          ],
+          "confidence": "high",
+          "note": "111: privileged, superuser and administrative access to critical systems allowed, managed, logged and monitored; AC-6(1) restricts access to security functions.",
+          "sources": [
+            "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+          ]
+        },
+        "140": {
+          "control": "140",
+          "via_nist": [
+            "SC-12",
+            "SC-13",
+            "SC-8(1)"
+          ],
+          "confidence": "high",
+          "note": "140 sets key length and algorithm strength; it says nothing about key establishment or management.",
+          "sources": [
+            "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+          ]
+        },
+        "141": {
+          "control": "141",
+          "via_nist": [
+            "SI-7"
+          ],
+          "confidence": "low",
+          "note": "141: no manual intervention in or modification of data in transfer between critical applications, to prevent unauthorised modification; SI-7 detects such changes rather than preventing them.",
+          "sources": [
+            "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+          ]
+        },
+        "143": {
+          "control": "143",
+          "via_nist": [
+            "SI-4"
+          ],
+          "confidence": "high",
+          "note": "75: detect and remedy unusual activity in systems, servers, network devices and endpoints; 143: a CSOC for continuous surveillance; 215: continuous SIEM monitoring that raises alerts.",
+          "sources": [
+            "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+          ]
+        },
+        "149": {
+          "control": "149",
+          "via_nist": [
+            "CA-8",
+            "RA-5"
+          ],
+          "confidence": "high",
+          "note": "149: VA and PT of all critical and internet-facing systems; 151: PT at least once in 12 months for critical systems and DMZ systems with a customer interface.",
+          "sources": [
+            "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+          ]
+        },
+        "151": {
+          "control": "151",
+          "via_nist": [
+            "CA-8",
+            "RA-5"
+          ],
+          "confidence": "high",
+          "note": "149: VA and PT of all critical and internet-facing systems; 151: PT at least once in 12 months for critical systems and DMZ systems with a customer interface.",
+          "sources": [
+            "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+          ]
+        },
+        "153": {
+          "control": "153",
+          "via_nist": [
+            "RA-5",
+            "SI-2"
+          ],
+          "confidence": "high",
+          "note": "149 and 151: vulnerability assessment of critical and internet-facing systems, at least every six months for critical and DMZ systems; 153: identified vulnerabilities fixed in a time-bound manner.",
+          "sources": [
+            "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+          ]
+        },
+        "169": {
+          "control": "169",
+          "via_nist": [
+            "CP-9"
+          ],
+          "confidence": "high",
+          "note": "169: back up data, restore it periodically to check usability, preserve its integrity and secure it from unauthorised access.",
+          "sources": [
+            "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+          ]
+        },
+        "215": {
+          "control": "215",
+          "via_nist": [
+            "AU-6(1)",
+            "SI-4"
+          ],
+          "confidence": "high",
+          "note": "215: collection, storage and correlation of logs through SIEM tools, with continuous monitoring of SIEM dashboards and alert generation.",
+          "sources": [
+            "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+          ]
+        },
+        "47": {
+          "control": "47",
+          "via_nist": [
+            "CM-8"
+          ],
+          "confidence": "high",
+          "note": "47: an up-to-date inventory of information assets (hardware, software, network devices, services) with business criticality; 70: an inventory of authorised devices connected to the network.",
+          "sources": [
+            "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+          ]
+        },
+        "58": {
+          "control": "58",
+          "via_nist": [
+            "RA-5(2)",
+            "SI-2"
+          ],
+          "confidence": "high",
+          "note": "58: continuously monitor vendor patch releases and CERT-In advisories, which keeps vulnerability knowledge current for patching rather than, in terms, for the scanned set.",
+          "sources": [
+            "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+          ]
+        },
+        "66": {
+          "control": "66",
+          "via_nist": [
+            "CM-6"
+          ],
+          "confidence": "high",
+          "note": "66: documented baseline security configurations applied to every device category throughout its lifecycle and reviewed periodically; 71: network devices configured appropriately and reassessed.",
+          "sources": [
+            "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+          ]
+        },
+        "70": {
+          "control": "70",
+          "via_nist": [
+            "CM-8"
+          ],
+          "confidence": "high",
+          "note": "47: an up-to-date inventory of information assets (hardware, software, network devices, services) with business criticality; 70: an inventory of authorised devices connected to the network.",
+          "sources": [
+            "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+          ]
+        },
+        "71": {
+          "control": "71",
+          "via_nist": [
+            "CM-6"
+          ],
+          "confidence": "high",
+          "note": "66: documented baseline security configurations applied to every device category throughout its lifecycle and reviewed periodically; 71: network devices configured appropriately and reassessed.",
+          "sources": [
+            "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+          ]
+        },
+        "75": {
+          "control": "75",
+          "via_nist": [
+            "SI-4"
+          ],
+          "confidence": "high",
+          "note": "75: detect and remedy unusual activity in systems, servers, network devices and endpoints; 143: a CSOC for continuous surveillance; 215: continuous SIEM monitoring that raises alerts.",
+          "sources": [
+            "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+          ]
+        },
+        "77": {
+          "control": "77",
+          "via_nist": [
+            "AC-4",
+            "SC-7",
+            "SC-7(8)"
+          ],
+          "confidence": "high",
+          "note": "77: real-time filtering of inbound and outbound network traffic at the boundary; AC-4 governs information flow within and between systems more broadly.",
+          "sources": [
+            "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+          ]
+        },
+        "93": {
+          "control": "93",
+          "via_nist": [
+            "AU-2"
+          ],
+          "confidence": "high",
+          "note": "93: audit logging on every application or system that can access or affect critical or sensitive information; 94: log-capture settings on each device, system and application.",
+          "sources": [
+            "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+          ]
+        },
+        "94": {
+          "control": "94",
+          "via_nist": [
+            "AU-12",
+            "AU-2"
+          ],
+          "confidence": "high",
+          "note": "94: implement and periodically validate log-capture settings for each device, system software and application, with the fields needed to identify each event.",
+          "sources": [
+            "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+          ]
+        },
+        "99": {
+          "control": "99",
+          "via_nist": [
+            "SI-2"
+          ],
+          "confidence": "high",
+          "note": "58: apply security patches expeditiously, with an emergency process for actively exploited critical vulnerabilities; 99: a risk-based strategy to apply applicable patches in a timely manner; 153: fix identified vulnerabilities in a time-bound manner.",
+          "sources": [
+            "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+          ]
+        }
+      }
+    },
     "SWIFT-CSCF-2026": {
       "controls_total": 19,
       "controls_passed": 0,
@@ -10570,9 +11112,9 @@
     }
   },
   "compliance_crosswalk_meta": {
-    "crosswalk_version": "cw-ca6c9d07fb22c164",
+    "crosswalk_version": "cw-23a81c27b35034be",
     "generated_from": "NIST-800-53-Rev5",
-    "frameworks": 38
+    "frameworks": 40
   },
   "finding_catalog": [
     {
@@ -11032,6 +11574,36 @@
       "distinct": 1
     },
     {
+      "check_id": "S3-01",
+      "section": "S3",
+      "severity": "HIGH",
+      "status": "FAIL",
+      "compliance": {
+        "CIS": "3.1.4",
+        "PCI-DSS": "1.3.1",
+        "HIPAA": "164.312(a)(1)",
+        "SOC2": "CC6.1",
+        "NIST": "AC-3"
+      },
+      "remediation_cmd": "Enable account BPA: aws s3control put-public-access-block --account-id <ACCT> --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true",
+      "risk": "Amazon S3 Block Public Access (BPA) is the account- and bucket-level backstop that overrides any ACL or bucket policy attempting to grant anonymous or public access. This check FAILs when the account-level BPA is not fully enabled (one or more of BlockPublicAcls, IgnorePublicAcls, BlockPublicPolicy, RestrictPublicBuckets is off), or when an individual bucket lacks a fully-enabled BPA config. With BPA relaxed, a single careless PutBucketAcl or a public bucket policy silently exposes objects to the entire internet, and attackers routinely enumerate S3 namespaces looking for exactly these openings to bulk-download data.",
+      "impact": "A misconfigured ACL or policy can expose the entire bucket contents to anonymous callers, leading to mass data exfiltration, regulatory breach (PCI/HIPAA), and public disclosure of customer records.",
+      "steps": [
+        "Confirm scope: check the account-level setting with aws s3control get-public-access-block --account-id <ACCT> and each bucket with aws s3api get-public-access-block --bucket <BUCKET> to see which of the four flags are false.",
+        "Enable BPA account-wide (covers all current and future buckets): aws s3control put-public-access-block --account-id <ACCT> --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true",
+        "For any bucket that must retain its own config, apply BPA at the bucket level: aws s3api put-public-access-block --bucket <BUCKET> --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true",
+        "If a bucket legitimately requires anonymous read (e.g. static website), front it with CloudFront + Origin Access Control instead of relaxing BPA on the bucket itself.",
+        "Verify: re-run aws s3control get-public-access-block --account-id <ACCT> and confirm all four values return true.",
+        "Prevent recurrence: deploy AWS Config managed rules s3-account-level-public-access-blocks and s3-bucket-public-read-prohibited, and add an SCP that denies s3:PutAccountPublicAccessBlock / s3:DeletePublicAccessBlock for non-admin principals."
+      ],
+      "affected": [
+        "account",
+        "golden-public-data"
+      ],
+      "count": 2,
+      "distinct": 2
+    },
+    {
       "check_id": "S3-03",
       "section": "S3",
       "severity": "HIGH",
@@ -11472,6 +12044,35 @@
       ],
       "count": 1,
       "distinct": 1
+    },
+    {
+      "check_id": "R53-05",
+      "section": "ROUTE53",
+      "severity": "MEDIUM",
+      "status": "FAIL",
+      "compliance": {
+        "PCI-DSS": "10.2",
+        "HIPAA": "164.312(b)",
+        "SOC2": "CC7.2",
+        "NIST": "AU-2"
+      },
+      "remediation_cmd": "Two controls under one id. For DNS Firewall, create a rule group with a domain list of known-bad and unwanted domains and associate it with the VPC: aws route53resolver create-firewall-rule-group --name <NAME>, add rules against a firewall domain list, then aws route53resolver associate-firewall-rule-group --firewall-rule-group-id <ID> --vpc-id <VPC> --priority 100 --name <NAME>. For Resolver query logging: aws route53resolver create-resolver-query-log-config --name <NAME> --destination-arn <S3_OR_LOGS_ARN> then aws route53resolver associate-resolver-query-log-config --resolver-query-log-config-id <ID> --resource-id <VPC>",
+      "risk": "This finding covers the two Route 53 Resolver controls: DNS Firewall associations and Resolver query logging, neither of which is configured. Together they are the detection and prevention layer for the DNS that VPC workloads actually use, and their absence leaves a specific, well-exercised gap. Almost every implant resolves a name before it does anything: to reach its command-and-control server, to fetch a second stage, or -- in the DNS-tunnelling case -- to exfiltrate data as a sequence of lookups against a domain the attacker controls. That last technique is deliberately chosen because it works where egress is otherwise well controlled, since DNS resolution is permitted almost everywhere and terminates at the VPC resolver rather than crossing a proxy. Without query logging, none of it is recorded, so an indicator arriving later cannot be matched against what the environment actually resolved. Without a DNS Firewall rule group, nothing blocks resolution of a known-bad domain even when the indicator is already known. The two are complementary: the firewall stops what you know about, the log is how you find what you did not.",
+      "impact": "Command-and-control resolution and DNS-based exfiltration are neither blocked nor recorded, and retrospective indicator matching against VPC DNS is impossible.",
+      "steps": [
+        "Start with the log, since it is non-disruptive: aws route53resolver create-resolver-query-log-config --name <NAME> --destination-arn <S3_OR_LOGS_ARN>",
+        "Associate it with each VPC: aws route53resolver associate-resolver-query-log-config --resolver-query-log-config-id <ID> --resource-id <VPC>",
+        "Create a firewall rule group and attach AWS-managed domain lists (AWSManagedDomainsMalwareDomainList, AWSManagedDomainsBotnetCommandandControl) before writing custom rules.",
+        "Associate it with the VPC: aws route53resolver associate-firewall-rule-group --firewall-rule-group-id <ID> --vpc-id <VPC> --priority 100 --name <NAME>",
+        "Run the firewall in ALERT before BLOCK for a period so legitimate resolutions caught by a list surface as findings rather than as an outage.",
+        "Forward the query log to your SIEM and alert on high-entropy subdomain patterns and unusual query volume per host -- the signature of DNS tunnelling."
+      ],
+      "affected": [
+        "dns-firewall",
+        "resolver-logging"
+      ],
+      "count": 2,
+      "distinct": 2
     },
     {
       "check_id": "S3-05",
@@ -12130,35 +12731,6 @@
       "distinct": 1
     },
     {
-      "check_id": "R53-05",
-      "section": "ROUTE53",
-      "severity": "LOW",
-      "status": "WARN",
-      "compliance": {
-        "PCI-DSS": "10.2",
-        "HIPAA": "164.312(b)",
-        "SOC2": "CC7.2",
-        "NIST": "AU-2"
-      },
-      "remediation_cmd": "Two controls under one id. For DNS Firewall, create a rule group with a domain list of known-bad and unwanted domains and associate it with the VPC: aws route53resolver create-firewall-rule-group --name <NAME>, add rules against a firewall domain list, then aws route53resolver associate-firewall-rule-group --firewall-rule-group-id <ID> --vpc-id <VPC> --priority 100 --name <NAME>. For Resolver query logging: aws route53resolver create-resolver-query-log-config --name <NAME> --destination-arn <S3_OR_LOGS_ARN> then aws route53resolver associate-resolver-query-log-config --resolver-query-log-config-id <ID> --resource-id <VPC>",
-      "risk": "This finding covers the two Route 53 Resolver controls: DNS Firewall associations and Resolver query logging, neither of which is configured. Together they are the detection and prevention layer for the DNS that VPC workloads actually use, and their absence leaves a specific, well-exercised gap. Almost every implant resolves a name before it does anything: to reach its command-and-control server, to fetch a second stage, or -- in the DNS-tunnelling case -- to exfiltrate data as a sequence of lookups against a domain the attacker controls. That last technique is deliberately chosen because it works where egress is otherwise well controlled, since DNS resolution is permitted almost everywhere and terminates at the VPC resolver rather than crossing a proxy. Without query logging, none of it is recorded, so an indicator arriving later cannot be matched against what the environment actually resolved. Without a DNS Firewall rule group, nothing blocks resolution of a known-bad domain even when the indicator is already known. The two are complementary: the firewall stops what you know about, the log is how you find what you did not.",
-      "impact": "Command-and-control resolution and DNS-based exfiltration are neither blocked nor recorded, and retrospective indicator matching against VPC DNS is impossible.",
-      "steps": [
-        "Start with the log, since it is non-disruptive: aws route53resolver create-resolver-query-log-config --name <NAME> --destination-arn <S3_OR_LOGS_ARN>",
-        "Associate it with each VPC: aws route53resolver associate-resolver-query-log-config --resolver-query-log-config-id <ID> --resource-id <VPC>",
-        "Create a firewall rule group and attach AWS-managed domain lists (AWSManagedDomainsMalwareDomainList, AWSManagedDomainsBotnetCommandandControl) before writing custom rules.",
-        "Associate it with the VPC: aws route53resolver associate-firewall-rule-group --firewall-rule-group-id <ID> --vpc-id <VPC> --priority 100 --name <NAME>",
-        "Run the firewall in ALERT before BLOCK for a period so legitimate resolutions caught by a list surface as findings rather than as an outage.",
-        "Forward the query log to your SIEM and alert on high-entropy subdomain patterns and unusual query volume per host -- the signature of DNS tunnelling."
-      ],
-      "affected": [
-        "dns-firewall",
-        "resolver-logging"
-      ],
-      "count": 2,
-      "distinct": 2
-    },
-    {
       "check_id": "RDS-01",
       "section": "RDS",
       "severity": "LOW",
@@ -12187,36 +12759,6 @@
       ],
       "count": 1,
       "distinct": 1
-    },
-    {
-      "check_id": "S3-01",
-      "section": "S3",
-      "severity": "LOW",
-      "status": "WARN",
-      "compliance": {
-        "CIS": "3.1.4",
-        "PCI-DSS": "1.3.1",
-        "HIPAA": "164.312(a)(1)",
-        "SOC2": "CC6.1",
-        "NIST": "AC-3"
-      },
-      "remediation_cmd": "Enable account BPA: aws s3control put-public-access-block --account-id <ACCT> --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true",
-      "risk": "Amazon S3 Block Public Access (BPA) is the account- and bucket-level backstop that overrides any ACL or bucket policy attempting to grant anonymous or public access. This check FAILs when the account-level BPA is not fully enabled (one or more of BlockPublicAcls, IgnorePublicAcls, BlockPublicPolicy, RestrictPublicBuckets is off), or when an individual bucket lacks a fully-enabled BPA config. With BPA relaxed, a single careless PutBucketAcl or a public bucket policy silently exposes objects to the entire internet, and attackers routinely enumerate S3 namespaces looking for exactly these openings to bulk-download data.",
-      "impact": "A misconfigured ACL or policy can expose the entire bucket contents to anonymous callers, leading to mass data exfiltration, regulatory breach (PCI/HIPAA), and public disclosure of customer records.",
-      "steps": [
-        "Confirm scope: check the account-level setting with aws s3control get-public-access-block --account-id <ACCT> and each bucket with aws s3api get-public-access-block --bucket <BUCKET> to see which of the four flags are false.",
-        "Enable BPA account-wide (covers all current and future buckets): aws s3control put-public-access-block --account-id <ACCT> --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true",
-        "For any bucket that must retain its own config, apply BPA at the bucket level: aws s3api put-public-access-block --bucket <BUCKET> --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true",
-        "If a bucket legitimately requires anonymous read (e.g. static website), front it with CloudFront + Origin Access Control instead of relaxing BPA on the bucket itself.",
-        "Verify: re-run aws s3control get-public-access-block --account-id <ACCT> and confirm all four values return true.",
-        "Prevent recurrence: deploy AWS Config managed rules s3-account-level-public-access-blocks and s3-bucket-public-read-prohibited, and add an SCP that denies s3:PutAccountPublicAccessBlock / s3:DeletePublicAccessBlock for non-admin principals."
-      ],
-      "affected": [
-        "account",
-        "golden-public-data"
-      ],
-      "count": 2,
-      "distinct": 2
     },
     {
       "check_id": "S3-11",
@@ -14472,5 +15014,70 @@
       "compliance": {},
       "remediation_cmd": ""
     }
-  ]
+  ],
+  "api_inventory": {
+    "provider": "aws",
+    "entries": [],
+    "summary": {
+      "total": 0,
+      "exposure": {
+        "public": 0,
+        "private": 0,
+        "not_established": 0
+      },
+      "issues": {
+        "unauthenticated": 0,
+        "api_key_only": 0,
+        "no_throttling": 0,
+        "no_waf": 0,
+        "weak_tls": 0,
+        "no_access_logging": 0
+      },
+      "not_established": {
+        "exposure": 0,
+        "auth": 0,
+        "throttling": 0,
+        "waf": 0,
+        "tls": 0,
+        "access_logging": 0,
+        "backends": 0,
+        "routes": 0
+      },
+      "by_provider": {},
+      "by_kind": {}
+    },
+    "sources": [
+      {
+        "source": "aws.apigateway.domain-names",
+        "read": true,
+        "detail": ""
+      },
+      {
+        "source": "aws.apigateway.rest",
+        "read": true,
+        "detail": ""
+      },
+      {
+        "source": "aws.apigatewayv2",
+        "read": true,
+        "detail": ""
+      },
+      {
+        "source": "aws.appsync",
+        "read": true,
+        "detail": ""
+      },
+      {
+        "source": "aws.lambda.function-urls",
+        "read": true,
+        "detail": ""
+      }
+    ],
+    "not_read": [
+      {
+        "surface": "Kubernetes Ingress and Gateway API objects",
+        "why": "the cluster reader does not list ingresses, gateways or HTTP routes (engine/k8s_source.RESOURCES); reading them is a new grant on the overwatch-reader ClusterRole"
+      }
+    ]
+  }
 }

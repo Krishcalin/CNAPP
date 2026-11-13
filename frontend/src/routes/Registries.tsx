@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import {
-  Server, ShieldCheck, ShieldQuestion, PlayCircle, Loader2, PackageCheck, GitBranch,
+  Server, ShieldCheck, ShieldQuestion, PlayCircle, Loader2, PackageCheck, GitBranch, AlertTriangle,
 } from 'lucide-react'
 import { useFetch } from '../lib/useFetch'
 import { api } from '../api/client'
 import { Card, Loader, ErrorNote, Empty, Chip, StackBar } from '../components/ui'
-import type { RegistryConnectorRow, OciImageRow } from '../api/types'
+import type { RegistryConnectorRow, OciImageRow, RegistryScanGap } from '../api/types'
 
 function RegistriesSummary({ rows }: { rows: RegistryConnectorRow[] }) {
   const connectors = rows.length
@@ -48,6 +48,14 @@ const TYPE_TONE: Record<string, { fg: string; bg: string; label: string }> = {
   dockerhub: { fg: 'var(--accent)', bg: 'var(--accentdim)', label: 'Docker Hub' },
   harbor: { fg: 'var(--low)', bg: 'var(--lowbg)', label: 'Harbor' },
   acr: { fg: 'var(--accent)', bg: 'var(--accentdim)', label: 'Azure ACR' },
+  // P0.7 named kinds (hub/aws_registry_kinds.py); jfrog and msr are the hub's aliases.
+  gar: { fg: 'var(--accent)', bg: 'var(--accentdim)', label: 'Google Artifact Registry' },
+  quay: { fg: 'var(--low)', bg: 'var(--lowbg)', label: 'Quay' },
+  artifactory: { fg: 'var(--low)', bg: 'var(--lowbg)', label: 'JFrog Artifactory' },
+  jfrog: { fg: 'var(--low)', bg: 'var(--lowbg)', label: 'JFrog Artifactory' },
+  nexus: { fg: 'var(--ink)', bg: 'var(--panel2)', label: 'Sonatype Nexus' },
+  dtr: { fg: 'var(--accent)', bg: 'var(--accentdim)', label: 'Mirantis MSR / DTR' },
+  msr: { fg: 'var(--accent)', bg: 'var(--accentdim)', label: 'Mirantis MSR / DTR' },
   generic: { fg: 'var(--ink2)', bg: 'var(--panel2)', label: 'OCI Registry' },
 }
 const typeTone = (t: string) => TYPE_TONE[t] ?? TYPE_TONE.generic
@@ -88,15 +96,19 @@ function ConnectorCard({ c }: { c: RegistryConnectorRow }) {
   const [imgs, setImgs] = useState<OciImageRow[] | null>(null)
   const [scanning, setScanning] = useState(false)
   const [note, setNote] = useState<string | null>(null)
+  const [gaps, setGaps] = useState<RegistryScanGap[]>([])
   const tone = typeTone(c.type)
 
   async function scan() {
     setScanning(true)
     setNote(null)
+    setGaps([])
     try {
       const r = await api.scanRegistry(c.connector_id)
       setImgs(r.images)
-      if (r.images.length === 0) setNote(r.notes[0] || 'No images returned — check the connector config.')
+      setGaps(r.gaps ?? [])
+      // An empty result WITH a gap means the scan could not look, not that nothing is there.
+      if (r.images.length === 0 && !(r.gaps && r.gaps.length)) setNote(r.notes[0] || 'No images returned — check the connector config.')
     } catch (e) {
       setNote(String((e as Error)?.message ?? e))
     } finally {
@@ -147,9 +159,26 @@ function ConnectorCard({ c }: { c: RegistryConnectorRow }) {
             last scan · {ls.ok}/{ls.images} ok
             {ls.critical > 0 && <span className="text-crit"> · {ls.critical} crit</span>}
             {ls.high > 0 && <span className="text-high"> · {ls.high} high</span>}
+            {(ls.gaps ?? 0) > 0 && <span className="text-med"> · incomplete ({ls.gaps} gap{ls.gaps === 1 ? '' : 's'})</span>}
           </span>
         )}
       </div>
+
+      {c.config_error && (
+        <p className="mt-3 text-xs rounded-lg px-3 py-2 flex items-start gap-1.5" style={{ background: 'var(--critbg)', color: 'var(--crit)' }}>
+          <AlertTriangle size={13} className="mt-0.5 shrink-0" />
+          <span>Not scanning — the configuration was rejected: {c.config_error}</span>
+        </p>
+      )}
+
+      {gaps.length > 0 && (
+        <div className="mt-3 text-xs rounded-lg px-3 py-2" style={{ background: 'var(--medbg)', color: 'var(--med)' }}>
+          <div className="font-semibold flex items-center gap-1.5"><AlertTriangle size={13} /> Incomplete — {gaps.length} part{gaps.length === 1 ? '' : 's'} of this registry could not be read, so the result is not a clean bill of health.</div>
+          <ul className="mt-1 list-disc pl-5 text-ink2">
+            {gaps.map((g, i) => <li key={i}><span className="font-mono">{g.stage}</span> {g.target}: {g.reason}</li>)}
+          </ul>
+        </div>
+      )}
 
       {note && <p className="mt-3 text-xs text-ink3 bg-panel2 rounded-lg px-3 py-2">{note}</p>}
 
@@ -172,8 +201,9 @@ export function Registries() {
         </h1>
         <p className="text-ink2 text-sm mt-1">
           Agentless vulnerability side-scan of your non-AWS container registries — GitHub GHCR,
-          Docker Hub, Harbor, Azure ACR — reusing the same SBOM + OSV engine as ECR. Read-only:
-          images are pulled and inspected, never modified.
+          Docker Hub, Harbor, Azure ACR, Google Artifact Registry, Quay, JFrog Artifactory,
+          Sonatype Nexus and Mirantis MSR/DTR — reusing the same SBOM + OSV engine as ECR.
+          Read-only: images are pulled and inspected, never modified.
         </p>
       </div>
       {loading && <Loader label="Loading registry connectors…" />}
@@ -181,7 +211,7 @@ export function Registries() {
       {data && data.length === 0 && (
         <Empty icon={<Server size={22} />}>
           No registry connectors configured. Set <span className="font-mono text-ink2">CNAPP_REGISTRIES</span> on
-          the hub to declare a GHCR / Docker Hub / Harbor / ACR registry to scan.
+          the hub to declare a registry to scan (GHCR, Docker Hub, Harbor, ACR, GAR, Quay, Artifactory, Nexus or MSR/DTR).
         </Empty>
       )}
       {data && data.length > 0 && (

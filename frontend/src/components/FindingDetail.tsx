@@ -53,11 +53,14 @@ function DemoNote({ children }: { children: ReactNode }) {
   return <div className="text-[11px] font-semibold rounded-md px-2 py-1 mb-2.5 inline-block" style={{ background: 'var(--medbg)', color: 'var(--med)' }}>{children}</div>
 }
 
-export function FindingDetail({ e, onPath, onClose, waiver = null, onWaive }: {
+export function FindingDetail({ e, onPath, onClose, waiver = null, onWaive, triage }: {
   e: FindingCatalogEntry; onPath: boolean; onClose: () => void
   /** a sample-mode demo waiver already on this finding (Findings holds them) */
   waiver?: DemoWaiver | null
   onWaive?: (checkId: string, w: DemoWaiver) => void
+  /** the workflow triage panel (assignee, labels, custom status, snooze), shown below the
+   *  finding's own facts and never in place of them (parity plan P0.5) */
+  triage?: ReactNode
 }) {
   const [panel, setPanel] = useState<'ticket' | 'waive' | 'iac' | null>(null)
   // Keyed by check id: the panel is reused when the open finding changes, and a demo
@@ -97,6 +100,8 @@ export function FindingDetail({ e, onPath, onClose, waiver = null, onWaive }: {
 
           {e.risk && <Prose label="Risk">{e.risk}</Prose>}
           {e.impact && <Prose label="Business impact">{e.impact}</Prose>}
+
+          {triage}
 
           {e.steps.length > 0 && (
             <div>

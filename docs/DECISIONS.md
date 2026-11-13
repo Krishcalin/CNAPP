@@ -33,6 +33,11 @@ without a guard drifts; that is the whole lesson of this codebase's Phase 0.
 | **D13** | Build the inbound connectors vendor-neutral? | **Taken** — yes, per the shipped precedent | `tests/test_decisions_d11_d13.py` |
 | **D15** | How does OverWatch talk to non-AWS clouds? | **Taken** — the official SDKs, confined per provider | Section B2, `tests/test_zero_telemetry.py` |
 | **D16** | One hub per sovereign partition, or one for all? | **Taken** — one hub serves commercial, US Gov and China tenants | `tests/test_decisions.py` |
+| **D24** | SAML 2.0 needs an XML-signature library: add one, or stay OIDC-only? | **Open** — OIDC built; SAML refused until decided | `tests/test_sso.py` (`sso_idp.protocol` admits `oidc` only) |
+| **D25** | Ship the AGPL `dissect` filesystem readers in the hub? | **Open** — owner's call; stdlib readers shipped meanwhile | `tests/test_decisions.py` |
+| **D26** | How does a program (CLI, IDE, CI) authenticate to the hub? | **Open** — the hub mints no API token; `overwatchctl` uses what each auth mode already accepts | `tests/test_ctl.py` |
+| **D27** | Publish the runner image and the CI wrappers under an OverWatch name? | **Open** — owner's call; every wrapper takes the customer's own image meanwhile | `tests/test_decisions.py`, `tests/test_ci_wrappers.py` |
+| **D28** | Host CIS from a snapshot: what may a disk image claim, and which editions to map? | **Taken** for Amazon Linux 2 (`COVERED`, or `CONFIGURED` on disk, never a runtime claim); Ubuntu and RHEL deferred until their numbering is verified | `tests/test_cis_al2_fs.py`, `tests/test_cis_al2.py` |
 
 None of these decisions left the product in a broken or dishonest state while they were
 open. D2 and D4 were questions about whether to *add* something, and the answer to each
@@ -658,3 +663,287 @@ also be able to reach every partition it serves: NETWORK.md lists each partition
 - **Not UK Government or the AWS European Sovereign Cloud.** The owner named commercial,
   US Gov and China. OCI's UK Government realm (oc4) and the AWS European Sovereign Cloud
   are not yet built, and are decided when they are.
+
+---
+
+## D24 · SAML 2.0 needs an XML-signature library: add one, or stay OIDC-only? — **OPEN**
+
+*Numbered after the D17–D23 the AccuKnox parity plan reserves; renumber on merge if
+needed.*
+
+**The ask.** P0.3 of `docs/ACCUKNOX_PARITY_PLAN.md`: single sign-on through OIDC *and*
+SAML 2.0. OIDC is built (`hub/cnapp_oidc.py`, `hub/cnapp_sso.py`): authorization-code
+flow with PKCE, signature checks through `cryptography`, explicit group-to-role
+mappings, fail-closed. SAML is not, and should not be until this is decided.
+
+**Why it is a decision and not a slice.** Verifying a SAML response is XML Signature
+over **Exclusive XML Canonicalization 1.0**, with reference URIs and transforms, plus the
+signature-*wrapping* defences: the element the code goes on to read must be the very
+element the signature covers. Python's standard library has neither (its
+`ElementTree.canonicalize` is C14N 2.0, a different algorithm), and the hub's wheelhouse
+has `cryptography` (the primitives) but no XML-signature implementation. Writing one
+from scratch is how SAML libraries have historically been broken: XML signature wrapping,
+and the 2018 comment-truncation class (one `NameID` read two ways by the verifier and
+the consumer) that hit python-saml, ruby-saml and others. That is not code to write
+without a vetted library, so none was written.
+
+**The options.**
+
+| | Option | Cost | Reach |
+|---|---|---|---|
+| A | Pin **`signxml`** (pure Python over `lxml` + `cryptography`) in `requirements.txt` | `lxml` is a binary wheel (libxml2/libxslt) to add to the offline wheelhouse, per architecture; one more parser in the hub | SAML-only IdPs, directly |
+| B | Pin **`python3-saml` + `xmlsec`** | needs the `libxmlsec1` C library in the runtime image, not just a wheel; heaviest | same as A, with a fuller SAML stack |
+| C | **Stay OIDC-only** | nothing | Okta, Entra ID, Auth0 and Google all speak OIDC. A SAML-only IdP (older ADFS, some Shibboleth and government federations) is bridged on the customer's side by an OIDC broker such as Keycloak or Dex, which this hub then trusts like any other issuer |
+
+**Recommendation: C now, A on the first customer who cannot broker.** Option A keeps the
+dependency pure-Python apart from `lxml`, and `signxml.XMLVerifier().verify()` returns the
+signed subtree, which is the property that defeats wrapping when the code consumes only
+what it returns.
+
+**The design, if A is chosen** (so the decision is about the dependency, not the shape):
+- SP-initiated only; an unsolicited (IdP-initiated) response is refused. HTTP-POST
+  binding to `/auth/saml/{idp_id}/acs`.
+- `InResponseTo` must equal the stored request id, and RelayState carries the same
+  single-use, browser-bound state as OIDC. The ACS is a cross-site POST, which a
+  SameSite=Lax cookie does not ride on, so the binding moves to a short-lived
+  `SameSite=None; Secure` cookie used for nothing else.
+- Signature by a certificate **pinned in the IdP configuration**; `KeyInfo` in the
+  message is never trusted. RSA-SHA256 or stronger; SHA-1 refused. The *Assertion* must be
+  signed, exactly one Assertion, and only the subtree the verifier returns is read.
+- `Issuer` equals the configured entity id; `Destination` and `Recipient` equal the ACS
+  URL; `AudienceRestriction` holds our entity id; `NotBefore`/`NotOnOrAfter` with the same
+  bounded skew as OIDC.
+- Identity is (IdP entity id, persistent `NameID`), digested under the `sso:` prefix
+  exactly as OIDC's (issuer, sub). Attributes feed the same mapping rules; the same
+  unverifiable-claim refusals and the same "no mapping, no session" apply. No mapping can
+  grant superadmin, by the same CHECK.
+- Schema: `sso_idp.protocol`'s CHECK widens to `'saml'` (a SQLite table rebuild, as
+  `SQLITE_ROLE_REBUILD` does for roles) and a `sso_saml` table holds the entity id, SSO
+  URL and signing certificates. SAML needs **no egress**: metadata is pasted, not fetched,
+  which suits an air-gapped hub better than OIDC does.
+
+**A related fact the owner should know.** OIDC verifies signatures with `cryptography`,
+which `requirements.txt` does not pin directly: it arrives as a dependency of the pinned
+`azure-identity`, `msal` and `google-auth`. If those ever stop requiring it, every SSO
+sign-in fails closed (`crypto_unavailable`), and
+`test_cryptography_reaches_the_hub_through_a_pinned_requirement` fails first. Pinning
+`cryptography` directly is a one-line change and is recommended; it was left to the owner
+because adding a dependency is a decision here.
+
+**What enforces the current answer.** `sso_idp.protocol` admits `'oidc'` only, by CHECK,
+and `test_saml_is_refused_until_d24_is_decided` in `tests/test_sso.py` holds it.
+
+## D25 · Ship Fox-IT's AGPL `dissect` filesystem readers in the hub? — **OPEN: THE OWNER'S CALL (STDLIB READERS SHIPPED MEANWHILE)**
+
+**The ask.** Slice P2.1 of `docs/ACCUKNOX_PARITY_PLAN.md` finishes the agentless side-scan:
+read ext4, XFS and LVM roots out of an EBS snapshot so the side-scan sees real packages,
+secrets and malware. The seam (`aws_sidescan_fs.DissectExtractor`) was first wired to Fox-IT's
+`dissect.extfs` / `dissect.xfs` (and, for LVM, `dissect.volume`), left unpinned and therefore
+always raising `SideScanUnavailable`.
+
+**The licence, verified from the wheels' own metadata** (`pip download`, 2026-11-10):
+
+| package | version | `License-Expression` |
+|---|---|---|
+| `dissect.extfs` | 3.15 | **AGPL-3.0-or-later** |
+| `dissect.xfs` | 3.13 | **AGPL-3.0-or-later** |
+| `dissect.volume` | 3.18 | **AGPL-3.0-or-later** |
+| `dissect.target` | 3.25.1 | **AGPL-3.0-or-later** |
+| `dissect.cstruct` | 4.7 | Apache-2.0 |
+| `dissect.util` | 3.24 | Apache-2.0 (ships a compiled `abi3` wheel) |
+
+**Why it is not engineering's to decide.** OverWatch is GPL-3.0 and ships a self-hosted hub
+(the Marketplace container, the air-gapped bundle). GPL-3.0 §13 lets a GPL work be combined
+with AGPL-3.0 code, but the combination's AGPL parts carry the AGPL's network-interaction
+clause: every operator who lets users interact with the hub over a network must offer them
+the corresponding source. That changes the distribution terms of the product the
+Marketplace listing sells, which is a commercial and legal decision, not a build choice.
+
+**What was done instead.** Pure-stdlib, read-only readers inside the existing seam:
+`engine/aws_sidescan_ext4.py`, `aws_sidescan_xfs.py`, `aws_sidescan_lvm.py` and
+`aws_sidescan_vfs.py`. They verify every metadata checksum the format carries, refuse by name
+any feature they do not implement, and are held byte-for-byte to golden images the real mkfs
+and LVM tools wrote (`tests/test_sidescan_fs_golden.py`, regenerated by
+`scripts/gen_sidescan_fs_fixtures.sh`), plus crafted hostile images and a byte-mutation fuzz
+(`tests/test_sidescan_fs_hostile.py`). Nothing new enters the wheelhouse.
+
+**What dissect would still add**, if the owner accepts the AGPL: NTFS (Windows roots; today
+Windows OS-vulnerability coverage comes from SSM patch data, `WINVULN`), btrfs, journal
+replay, LVM thin and RAID, LUKS with a supplied key, and a maintained upstream that tracks new
+on-disk features. None of it is needed for the Linux roots AWS ships by default (XFS on Amazon
+Linux and RHEL, ext4 on Ubuntu and Debian, linear LVM on RHEL installs).
+
+**The options.** (a) Keep stdlib only (today's state). (b) Make dissect an operator-installed,
+off-by-default extra, never in the shipped image, so OverWatch distributes no AGPL code.
+(c) Ship it, and accept AGPL-3.0 network terms for the combined hub. **Recommendation: (a)
+now; (b) if a buyer needs NTFS or btrfs.**
+
+## D26 · How does a program (CLI, IDE, CI) authenticate to the hub? — **OPEN: THE HUB MINTS NO API TOKEN; OVERWATCHCTL USES WHAT EACH AUTH MODE ALREADY ACCEPTS**
+
+**The ask.** P10.2 of `docs/ACCUKNOX_PARITY_PLAN.md` (`overwatchctl`, the platform CLI) and
+P10.1 (an IDE extension "over the hub API with a user token") both need a credential a
+program can present. The plan assumed one exists. It does not, and building one is an
+authentication scheme for the whole control plane, so it was not invented inside a CLI
+slice.
+
+**What exists, read from the code.**
+
+| Auth mode | What a non-browser client can present | What it cannot do |
+|---|---|---|
+| `CNAPP_AUTH_MODE=local` (`hub/cnapp_authn_api.py`) | The session cookie `overwatch_session`, minted by `POST /api/auth/login` with the password and, when enrolled, the authenticator code. Twelve hours sliding, seven days absolute; the role is read from the directory on every request | Run unattended: a session needs a person to type a password, and dies within a week. An account that must use single sign-on has no password sign-in at all (`sso_required`) |
+| `CNAPP_AUTH_MODE=idp` (`hub/cnapp_server.create_app_from_env`) | Whatever the operator's identity proxy, or their injected `current_principal`, accepts: a bearer JWT, a client certificate, a header. The hub validates nothing itself | Anything without that proxy: a self-hosted install with local users has no such component |
+
+The **`ingest` tier is a role, not a credential.** The overwatch-scan runner's "ingest
+token" is the operator's proxy token mapped to a principal that holds `ingest` in one
+workspace; the hub has no route that mints, lists or revokes a token, and no table that
+stores one.
+
+**What `overwatchctl` does meanwhile, and nothing more.** In `idp` mode it sends the token
+from `OW_TOKEN` or a 0600 file as `Authorization: Bearer` (another header or scheme for a
+proxy that wants one), and a client certificate for an mTLS proxy. In `local` mode
+`overwatchctl login` signs in with the password (and the code) and keeps the session in a
+0600 file bound to that hub's URL, which is never sent to another hub. It adds no header
+the hub does not already read: `test_d26_records_the_missing_api_token_and_the_cli_invents_no_auth_scheme`
+holds the CLI to exactly two credential headers.
+
+**The options.**
+
+| | Option | Shape | Cost |
+|---|---|---|---|
+| A | **Personal access tokens** | A user mints a token for one workspace, its role at most their own; stored only as a fingerprint, shown once, a mandatory expiry (90 days at most), revocable, last use recorded. The role is still read from the directory per request, so removing the membership kills the token at once | A table (a schema change), mint/list/revoke routes, a bearer branch beside the cookie in `session_principal_dependency`, a console page |
+| B | **Service principals with tokens** | A workspace admin creates a non-human principal (`svc:<name>`) with a role; its tokens are A's tokens. CI and the scan runner stop depending on a person who may leave | A's cost plus a principal kind; the role picker must refuse superadmin and must cap at the creator's role |
+| C | **OAuth 2.0 device authorization** (RFC 8628) through the configured SSO identity provider | Interactive sign-in for a CLI or IDE, single-sign-on accounts included | `cnapp_oidc` refuses access tokens by design (`typ: at+jwt`); this needs a token-exchange path to a hub session. Does nothing for CI |
+| D | **Stay as is** | Local mode is interactive only; automation needs `idp` mode and a proxy that validates tokens | Nothing; the self-hosted local-users install keeps no automation path |
+
+**Recommendation: B, built on A's table, then C for single-sign-on humans.** Whatever is
+chosen must keep these properties, which the session already has: the secret never
+stored (a fingerprint, as `aws_authn.token_fingerprint` does for sessions); a fixed
+prefix (`owpat_`) so secret scanners recognise a leaked one; the role never above the
+issuer's and never superadmin; one workspace per token; a mandatory expiry; revocation on
+the next request; every use rate-limited like sign-in and recorded.
+
+**What enforces the current answer.** `tests/test_ctl.py`: the CLI sends only the proxy
+token header or the session cookie, and this record stays in the status table until the
+owner decides.
+---
+
+## D27 · Publish the runner image and the CI wrappers under an OverWatch name? — **OPEN: THE OWNER'S CALL (EVERY WRAPPER TAKES THE CUSTOMER'S OWN IMAGE MEANWHILE)**
+
+**The ask.** Slice P1.2 of `docs/ACCUKNOX_PARITY_PLAN.md` wraps the overwatch-scan runner
+for nine CI platforms (`deploy/ci/`, `.github/actions/overwatch-scan`). Most of them have a
+public channel a vendor publishes into, and the parity plan lists "CI/CD plugins" as a
+gap:
+
+* GitHub Marketplace;
+* the GitLab CI/CD Catalog;
+* the Visual Studio Marketplace (an Azure DevOps `task.json` extension);
+* Bitbucket Pipes;
+* the CircleCI orb registry;
+* the Harness template library.
+
+Each channel, and every wrapper's default, would point at an image OverWatch publishes.
+
+**Why it is not engineering's to decide.** Publishing is a commercial and legal act, not a
+build step:
+
+* **The image redistributes third-party binaries.** These are Opengrep (LGPL-2.1), Gitleaks
+  (MIT), and Trivy, Syft and Checkov (Apache-2.0); `docs/SCAN_RUNNER_LICENSES.md` has the
+  detail. A public image makes OverWatch their distributor to everyone who pulls it, with
+  the source-offer and notice duties that carries. The image is built today from pinned,
+  checksummed artefacts, but only by its user.
+* **A public digest becomes a supply-chain promise.** Someone has to:
+  * sign it;
+  * rebuild it when an engine ships a fix;
+  * answer for what it contains.
+
+  Nobody owns that today.
+* **Each channel needs a publisher identity** that speaks for the company: a Marketplace
+  publisher, an orb namespace, a GitHub organisation listing.
+
+**What was done instead.** No wrapper names an OverWatch image:
+
+* Every wrapper takes the image as a required input, with no default, and refuses
+  anything not pinned by digest. The customer builds it (`deploy/scan-runner/build.sh`,
+  which also works offline) and pushes it to their own registry.
+* The Azure DevOps wrapper is a YAML step template, not a `task.json` extension, which
+  would need a Marketplace publisher.
+* The CircleCI orb is a packed file, used inline or under the customer's namespace.
+* The Bitbucket Pipe's `pipe.yml` carries an all-zero placeholder digest that matches no
+  image.
+
+`tests/test_ci_wrappers.py` (`test_no_wrapper_names_a_movable_image`) and
+`tests/test_decisions.py` (`test_d26_*`) keep it so.
+
+**The options.**
+
+* (a) Customer-built images only, which is today's state.
+* (b) Publish a signed image (cosign) to a public registry, with a release process that
+  rebuilds on engine fixes. The wrappers would still take the reference as an input.
+* (c) Also list the wrappers in each channel under an OverWatch publisher.
+
+**Recommendation:**
+
+* (a) now;
+* (b) once a release owner and a signing key exist, and the redistribution review in
+  `docs/SCAN_RUNNER_LICENSES.md` has been redone for public distribution;
+* (c) per channel, on customer demand.
+
+## D28 · Host CIS benchmarks from a snapshot: what a disk image may claim, and which editions to map — **TAKEN (AL2); UBUNTU AND RHEL DEFERRED**
+
+**The ask.** Slice P2.2 of `docs/ACCUKNOX_PARITY_PLAN.md`: with the side-scan able to read an
+instance's filesystem (P2.1, D25), decide the CIS Amazon Linux 2 v4.0.0 recommendations that
+`engine/aws_cis_al2_map.py` had recorded as waiting on it, and add Ubuntu and RHEL benchmarks
+"with the same decided / blocked discipline".
+
+**Decision 1 — two kinds of decided, never a runtime claim.** A snapshot shows configuration
+on disk when it was taken, not the running system. So the mapping gains a verdict:
+
+* `COVERED` — the benchmark's audit reads a file and the check reads the same file
+  (`sshd_config`, PAM, `/etc/shadow`, a mode). 162 rows.
+* `CONFIGURED` — the audit reads running state AND a durable configuration (sysctl and
+  `/etc/sysctl.d`, `findmnt` and `/etc/fstab`, `auditctl -l` and `/etc/audit/rules.d`,
+  `getenforce` and `/etc/selinux/config`). The check decides the durable half and every
+  finding says "configured on disk". 94 rows, including every decided `KERNEL` row.
+* Rows whose audit reads only running state stay `BLOCKED` on `RUNTIME` (13): the loaded
+  module review, unconfined processes, listening sockets, firewalld's active zones, root's
+  PATH, running-versus-disk audit rules. `tests/test_cis_al2_fs.py` pins that the engine never
+  emits a decision for one.
+
+A sysctl not set in any file is a **FAIL of the durable requirement**, not a guess about the
+kernel: the benchmark's own audit fails a parameter "not set in an included file" whatever the
+running value, and the finding says the running value was not read.
+
+**Decision 2 — absent is not off; version-dependent is not established.** Each parser follows
+its tool's documented default for an unset keyword (sshd_config(5), pam_faillock(8),
+login.defs(5), journald.conf(5), auditd.conf(5), sudoers(5)). Where the default changed between
+releases and the installed version is not known (OpenSSH's cipher/MAC/KEX lists, libpwquality's
+`difok`, sudo's `use_pty` before 1.9.14), the row is a WARN that says "not established". A file
+that exists and cannot be read, a directory that cannot be listed, and a path under an
+`/etc/fstab` mount the snapshot does not hold decide nothing (WARN) — never "absent", never
+"not installed".
+
+**Decision 3 — few check ids.** Nine (`AL2-FS-01..09`), grouped by what an operator fixes
+together, each emitting one row per recommendation with the recommendation number and its fix.
+Registering 221 ids would have been length without information. Their compliance tags reuse
+controls the catalogue already cites, so the native scorecard universes — and the AWS goldens —
+do not move. Each declares `ec2:DescribeSnapshots`, already in SecurityAudit; the disk-content
+read (`ebs:GetSnapshotBlock`) stays the opt-in side-scan grant and never enters the additive
+policy, the line MART-04 and FLOW-00 already hold.
+
+**Decision 4 — the numbering rule, and why Ubuntu and RHEL are not mapped.** No recommendation
+title is reproduced. The v4.0.0 AL2 numbering was verified from two independent public sources,
+neither of them the CIS document: Tenable's published audit listings for "CIS Amazon Linux 2
+v4.0.0 L1 Server" and "L2 Server", and the ansible-lockdown AMAZON2-CIS role (devel branch,
+"Based on CIS Amazon 2 Linux Benchmark v4.0.0"), whose 287 rule numbers are identical to this
+repository's mapping. For CIS Ubuntu 22.04 / 24.04 and RHEL 9 this slice did NOT perform that
+two-source verification of a specific edition's numbering, so **nothing is mapped for them** —
+the same rule `CLAUDE.md` applies to every CIS edition. The engine's parsers (sshd, sysctl,
+modprobe, fstab, PAM, auditd, journald, account files) are distribution-neutral; what a
+follow-up needs is the verified numbering per edition, the Debian-family file locations
+(`/etc/pam.d/common-*`, `/etc/default/grub`, AppArmor instead of SELinux) and an `os-release`
+gate per benchmark. A host that is not Amazon Linux 2 is reported per host as not assessed
+(`AL2-FS-00`), never as clean.
+
+**What enforces it.** `tests/test_cis_al2_fs.py` (the claims, the runtime rows, the secret
+material, the parser semantics, the golden images) and `tests/test_cis_al2.py` (the mapping
+counts: 162 / 94 / 31).

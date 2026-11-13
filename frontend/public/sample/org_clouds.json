@@ -96,7 +96,7 @@
         "PASS": 112,
         "FAIL": 1223,
         "WARN": 669,
-        "INFO": 29
+        "INFO": 44
       },
       "severity_counts": {
         "CRITICAL": 8,
@@ -132,10 +132,10 @@
       "scanned": 1,
       "covered": 1,
       "summary": {
-        "PASS": 25,
+        "PASS": 29,
         "FAIL": 14,
         "WARN": 2,
-        "INFO": 6
+        "INFO": 8
       },
       "severity_counts": {
         "CRITICAL": 0,

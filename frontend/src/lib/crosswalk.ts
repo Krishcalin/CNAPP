@@ -22,6 +22,14 @@ export function round1(x: number): number {
   return r / 10
 }
 
+// An edge's own citation when it carries one, else its framework's: Python's
+// `edge.get("sources") or meta.get("sources", [])`, so an empty list also falls back. The
+// RBI and EU CRA edges cite the paragraph's own page; this used the framework's list for
+// every edge and so diverged from the live fold on exactly those.
+export function edgeSources(edge: { sources?: string[] }, meta: { sources?: string[] }): string[] {
+  return edge.sources && edge.sources.length ? edge.sources : (meta.sources ?? [])
+}
+
 export function deriveCrosswalk(native: ComplianceScorecard, cw: CrosswalkData,
   minConfidence?: string | null): ComplianceScorecard {
   const floor = minConfidence ? (RANK[minConfidence] ?? 0) : 0
@@ -42,7 +50,7 @@ export function deriveCrosswalk(native: ComplianceScorecard, cw: CrosswalkData,
       if ((RANK[edge.confidence] ?? 0) < floor) continue
       for (const t of edge.targets) {
         universe.add(t)
-        const p = (prov[t] ??= { control: t, via_nist: [], confidence: 'low', note: edge.note, sources: meta.sources })
+        const p = (prov[t] ??= { control: t, via_nist: [], confidence: 'low', note: edge.note, sources: edgeSources(edge, meta) })
         p.via_nist.push(nist)
         if ((RANK[edge.confidence] ?? 0) > (RANK[p.confidence] ?? 0)) p.confidence = edge.confidence
         if (failedNist.has(nist)) failed.add(t)

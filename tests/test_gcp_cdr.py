@@ -180,8 +180,13 @@ def test_the_hub_ingests_scc_on_a_gcp_scope_with_the_gcp_engine_and_lists_the_in
                                                  "scc:organizations/123456789012/sources/555/findings/f2"}
     incidents = svc.list_incidents(F.ORG_SCOPE)
     assert [r["node_id"] for r in incidents] == [BASTION]
-    # a refresh re-resolves the stored CAI node ids and keeps the verdicts
-    assert svc.refresh_detection_escalation(F.ORG_SCOPE) == {"reevaluated": 2, "incident_count": 1}
+    # a refresh re-resolves the stored CAI node ids and keeps the verdicts, and says the
+    # bounded path search settled every one of them (tests/test_review_followups.py)
+    refreshed = svc.refresh_detection_escalation(F.ORG_SCOPE)
+    assert {k: refreshed[k] for k in ("reevaluated", "incident_count")} == {
+        "reevaluated": 2, "incident_count": 1}
+    assert refreshed["reachability"]["complete"] is True
+    assert out["reachability"] == refreshed["reachability"]
 
 
 def test_the_hub_refuses_a_source_of_another_cloud(graph_dict):

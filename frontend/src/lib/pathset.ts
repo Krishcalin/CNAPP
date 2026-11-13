@@ -76,6 +76,8 @@ export interface PathView {
   chokes: Ranked<ChokePoint>
   /** CRITICAL paths among ALL the hub ranked, not only those held */
   critical: number
+  /** What the scan's ranked lists could not cover, in the hub's words (non-AWS scopes). */
+  caveats: string[]
 }
 
 /** Where the path lists come from. The route passes the API client; tests pass fakes. */
@@ -105,6 +107,7 @@ export async function loadPathView(scope: string, src: PathSources): Promise<Pat
       paths: serverCapped(o.top_attack_paths, o.top_attack_paths_total),
       chokes: serverCapped(o.top_choke_points, o.top_choke_points_total),
       critical: o.critical_attack_paths,
+      caveats: [],
     }
   }
   if (isAwsScope(scope)) {
@@ -114,15 +117,26 @@ export async function loadPathView(scope: string, src: PathSources): Promise<Pat
       paths: fullList(all),
       chokes: serverCapped(s.choke_points, s.choke_points_total),
       critical: nCritical(all ?? []),
+      caveats: [],
     }
   }
   const p = await src.scopePaths(scope)
+  const caveats = p.caveats ?? []
   return {
     scanned: p.scanned,
-    paths: fullList(p.attack_paths),
-    chokes: fullList(p.choke_points),
+    paths: scopeList(p.attack_paths, caveats),
+    chokes: scopeList(p.choke_points, caveats),
     critical: nCritical(p.attack_paths ?? []),
+    caveats,
   }
+}
+
+/** A scope's list is whole unless the scan said otherwise. With a caveat the hub served
+ *  everything it RANKED, but the ranking itself did not cover the scope, so the list is
+ *  not complete and its true size is unknown. */
+function scopeList<T>(items: readonly T[] | null | undefined, caveats: readonly string[]): Ranked<T> {
+  const r = fullList(items)
+  return caveats.length ? { items: r.items, total: null, complete: false } : r
 }
 
 /** Only the paths: what the Findings on-path markers need. Same sources, same completeness. */
@@ -132,5 +146,6 @@ export async function loadPaths(scope: string, src: PathSources): Promise<Ranked
     return serverCapped(o.top_attack_paths, o.top_attack_paths_total)
   }
   if (isAwsScope(scope)) return fullList(await src.accountPaths(scope))
-  return fullList((await src.scopePaths(scope)).attack_paths)
+  const p = await src.scopePaths(scope)
+  return scopeList(p.attack_paths, p.caveats ?? [])
 }

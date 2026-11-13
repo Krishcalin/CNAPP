@@ -1,0 +1,107 @@
+{
+ "$schema": "http://cyclonedx.org/schema/bom-1.7.schema.json",
+ "bomFormat": "CycloneDX",
+ "specVersion": "1.7",
+ "serialNumber": "urn:uuid:173e45d5-9561-4a60-a0cd-dd93d27b62af",
+ "version": 1,
+ "metadata": {
+  "timestamp": "2026-11-11T02:37:40Z",
+  "tools": {
+   "components": [
+    {
+     "type": "application",
+     "author": "anchore",
+     "name": "syft",
+     "version": "1.55.0"
+    }
+   ]
+  },
+  "component": {
+   "bom-ref": "bda8217ed439cf92",
+   "type": "container",
+   "name": "/img/img.tar",
+   "version": "sha256:341e4913f690468eea162ffa78936903253a10f5b9753b0b5e4f3f5bd1d6f895"
+  }
+ },
+ "components": [
+  {
+   "bom-ref": "pkg:generic/busybox@1.37.0?package-id=690e6b1eb2814957",
+   "type": "application",
+   "name": "busybox",
+   "version": "1.37.0",
+   "cpe": "cpe:2.3:a:busybox:busybox:1.37.0:*:*:*:*:*:*:*",
+   "purl": "pkg:generic/busybox@1.37.0",
+   "properties": [
+    {
+     "name": "syft:package:foundBy",
+     "value": "binary-classifier-cataloger"
+    },
+    {
+     "name": "syft:package:type",
+     "value": "binary"
+    },
+    {
+     "name": "syft:package:metadataType",
+     "value": "binary-signature"
+    },
+    {
+     "name": "syft:location:0:layerID",
+     "value": "sha256:5a9bfd996c6d49c6c3cb4ddfb76e8d09cf16b6b7cf6601d1f2dffbdbc3edb5d4"
+    },
+    {
+     "name": "syft:location:0:path",
+     "value": "/bin/busybox"
+    }
+   ]
+  },
+  {
+   "bom-ref": "os:busybox@1.37.0",
+   "type": "operating-system",
+   "name": "busybox",
+   "version": "1.37.0",
+   "description": "BusyBox v1.37.0",
+   "swid": {
+    "tagId": "busybox",
+    "name": "busybox",
+    "version": "1.37.0"
+   },
+   "properties": [
+    {
+     "name": "syft:distro:extendedSupport",
+     "value": "false"
+    },
+    {
+     "name": "syft:distro:id",
+     "value": "busybox"
+    },
+    {
+     "name": "syft:distro:idLike:0",
+     "value": "busybox"
+    },
+    {
+     "name": "syft:distro:prettyName",
+     "value": "BusyBox v1.37.0"
+    },
+    {
+     "name": "syft:distro:versionID",
+     "value": "1.37.0"
+    }
+   ]
+  },
+  {
+   "bom-ref": "8b817e080aee7980",
+   "type": "file",
+   "name": "/bin/busybox",
+   "hashes": [
+    {
+     "alg": "SHA-1",
+     "content": "8dd52ce79dfc02f4af697c25783fbf34e334fd97"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "786295804cdc6f04ce18325a96b2a7bf17ecc29d89fbb76d23b6f46370deb451"
+    }
+   ]
+  }
+ ]
+}

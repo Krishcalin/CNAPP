@@ -104,7 +104,7 @@ def test_anonymous_public_registry():
 # ── parse_connector: rejects (config boundary) ────────────────────────────────
 @pytest.mark.parametrize("bad", [
     {},                                                             # no id
-    {"connector_id": "x", "type": "quay"},                          # unknown type
+    {"connector_id": "x", "type": "bogus"},                         # unknown type
     {"connector_id": "x", "type": "harbor"},                        # host required
     {"connector_id": "x", "type": "harbor", "host": "https://h/x"}, # scheme/path in host
     {"connector_id": "x", "type": "ghcr", "auth": "basic", "secret_ref": "ssm://p"},  # basic w/o user
@@ -121,7 +121,7 @@ def test_parse_rejects_malformed(bad):
 def test_load_skips_bad_and_dedupes():
     raw = {"registries": [
         {"connector_id": "ok", "type": "ghcr", "images": ["o/a"]},
-        {"connector_id": "bad", "type": "quay"},                    # dropped
+        {"connector_id": "bad", "type": "bogus"},                   # dropped
         {"connector_id": "ok", "type": "dockerhub"},                # dup id -> dropped
     ]}
     got = RC.load_connectors(raw)

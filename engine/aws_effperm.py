@@ -482,6 +482,12 @@ def _account_of_arn(arn: str) -> Optional[str]:
     return parts[4] if len(parts) >= 5 and parts[4].isdigit() else None
 
 
+def _partition_of_arn(arn: str) -> Optional[str]:
+    """The partition segment of an ARN (arn:<partition>:...), or None if not an ARN."""
+    parts = (arn or "").split(":", 2)
+    return parts[1] if len(parts) == 3 and parts[0] == "arn" and parts[1] else None
+
+
 _ORG_COND_KEYS = ("aws:principalorgid",)
 _ACCT_COND_KEYS = ("aws:principalaccount", "aws:sourceaccount", "kms:calleraccount")
 
@@ -548,7 +554,9 @@ def principal_matches(
     arns = {str(a).lower() for a in (princ.get("aws") or [])}
     acct = (caller_account or _account_of_arn(caller_arn) or "").strip()
     caller = (caller_arn or "").lower()
-    root = f"arn:aws:iam::{acct}:root" if acct else None
+    # The account root lives in the CALLER's partition: a GovCloud policy names
+    # arn:aws-us-gov:iam::<acct>:root, and a commercial literal matched none of them.
+    root = f"arn:{_partition_of_arn(caller_arn) or 'aws'}:iam::{acct}:root" if acct else None
 
     # 1. Explicit principal match (exact ARN, the caller's account root, or bare id).
     if caller and caller in arns:

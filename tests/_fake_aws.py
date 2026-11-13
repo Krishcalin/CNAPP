@@ -119,15 +119,26 @@ class _Paginator:
 
 
 class _Meta:
-    def __init__(self, service: str, region: str, model):
+    def __init__(self, service: str, region: str, model, endpoint_url: Optional[str] = None):
         self.region_name = region
         self.service_model = model
-        self.partition = "aws"
+        # The region's real partition, from botocore's own endpoint data, as boto3 reports
+        # it (P0.9: a GovCloud estate's clients say aws-us-gov, never aws).
+        self.partition = _partition_for(region)
+        self.endpoint_url = endpoint_url
         self.config = None
 
 
+def _partition_for(region: str) -> str:
+    try:
+        return _BOTOCORE.get_partition_for_region(region) or "aws"
+    except Exception:                                   # noqa: BLE001
+        return "aws"
+
+
 class FakeClient:
-    def __init__(self, session: "FakeSession", service: str, region: str):
+    def __init__(self, session: "FakeSession", service: str, region: str,
+                 endpoint_url: Optional[str] = None):
         self._session = session
         self._service = service
         self._region = region
@@ -140,7 +151,7 @@ class FakeClient:
         if service not in _EXC:
             _EXC[service] = _EXC_FACTORY.create_client_exceptions(model)
         self.exceptions = _EXC[service]
-        self.meta = _Meta(service, region, model)
+        self.meta = _Meta(service, region, model, endpoint_url)
 
     def _respond(self, op_name: str, kwargs: dict):
         self._session.calls.append((self._service, self._region, op_name))
@@ -220,9 +231,19 @@ class FakeSession:
         self.paged = paged
         self.calls: list = []
         self.split: list = []          # (service, op) of every response paged mode split
+        #: (service, region, endpoint_url) of every client built: a sovereign test asserts
+        #: no client was built for another partition's region or host (P0.9).
+        self.clients: list = []
 
-    def client(self, service: str, region_name: Optional[str] = None, **_kw) -> FakeClient:
-        return FakeClient(self, service, region_name or self.region_name)
+    @property
+    def partition(self) -> str:
+        return _partition_for(self.region_name)
+
+    def client(self, service: str, region_name: Optional[str] = None,
+               endpoint_url: Optional[str] = None, **_kw) -> FakeClient:
+        region = region_name or self.region_name
+        self.clients.append((service, region, endpoint_url))
+        return FakeClient(self, service, region, endpoint_url)
 
     def get_available_regions(self, service: str, *a, **k):
         return [self.region_name]

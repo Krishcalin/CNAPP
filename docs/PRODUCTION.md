@@ -37,6 +37,45 @@ an existing admin.
 For an IdP in front of the hub, set `CNAPP_AUTH_MODE=idp` and inject your own
 `current_principal` via `create_app_from_env`.
 
+### Single sign-on (OpenID Connect)
+
+`local` mode also serves single sign-on through your own identity provider: Okta,
+Microsoft Entra ID, Auth0, Google, or an internal one such as Keycloak or ADFS. It is
+inert until a platform superadmin configures it under **Single Sign-On** in the console
+(`/api/admin/sso/*`):
+
+1. Register the hub at the IdP as a confidential web client, redirect URI
+   `https://<hub>/api/auth/sso/<id>/callback`, authorization-code flow with PKCE.
+2. Add the provider: its **issuer** (Entra ID: the tenant-specific
+   `https://login.microsoftonline.com/<tenant-id>/v2.0`, never `/common`), the client id
+   and client secret. The secret goes to `CNAPP_SECRETS_BACKEND`; only its reference is
+   stored, and the API never returns it.
+3. **Map** groups to workspace roles: a claim value (`groups` from Okta or Entra, `roles`
+   for Entra app roles, your namespaced claim from Auth0, `hd` or a verified `email` for
+   Google) grants one role in one workspace. A person matching no mapping gets no
+   session at all. No mapping can grant platform superadmin; that stays a superadmin's
+   explicit grant.
+4. **Test**, then **enable**.
+
+An IdP on a private network must be vouched for by host name:
+
+```
+CNAPP_SSO_PRIVATE_HOSTS=keycloak.corp.internal
+```
+
+Without it the hub refuses any IdP host that resolves to a private address. Loopback,
+link-local and metadata addresses are refused regardless (NETWORK.md).
+
+**Break-glass.** Once SSO works, a superadmin can require it for everyone except named
+local accounts (`PUT /api/admin/sso/policy`). The hub refuses unless a provider is
+enabled and at least one break-glass account is a platform superadmin, so an IdP outage
+cannot lock everybody out. Turning it on ends every other password session; break-glass
+accounts keep their password, their second factor and the sign-in throttle (R-03).
+
+**SAML 2.0 is not available** yet: it needs an XML-signature library, which is the
+owner's decision (docs/DECISIONS.md, D24). A SAML-only IdP can be brokered to OIDC by
+Keycloak or Dex on the customer's side.
+
 ## Secrets — AWS Secrets Manager
 
 ```

@@ -1,11 +1,27 @@
 #!/usr/bin/env python3
 """
 aws_sidescan_ebs.py — EBS-snapshot block plane for agentless side-scanning
-(CNAPP Phase 6). The PURE orchestration core (block planning, checksum
-verification, sparse reassembly, provenance-guarded cleanup) ships and is
-unit-tested with an injected fake `ebs`/`ec2` client; the LIVE I/O runner and the
-real filesystem extractors (mount / loop / userspace-fs parsing of ext4/xfs/ntfs)
-are DEFERRED to Phase 7 and guarded by ``HAS_BOTO3``.
+(CNAPP Phase 6). The orchestration core (block planning, checksum verification,
+sparse reassembly, provenance-guarded cleanup) is unit-tested with an injected fake
+`ebs`/`ec2` client. The userspace filesystem extractor that reads the image (ext4, XFS,
+LVM, GPT/MBR; no mount, no loop device) is ``aws_sidescan_fs.DissectExtractor``,
+golden-image tested.
+
+The live path the scanner's SIDESCAN section opens per instance is
+:class:`LiveSnapshotScan`: root volume -> a snapshot (an EXISTING one by default, or one
+it CREATES when the operator opts in) -> :class:`LazySnapshotImage`, which fetches
+512 KiB blocks through the EBS direct APIs only when the filesystem reader asks for them
+and holds a bounded number in memory -> ``DissectExtractor``. Every refusal is a
+:class:`SideScanDenied` naming the IAM action, so the scanner reports a stated gap and
+never a clean host.
+
+Writes, and where they are gated. ``existing`` mode (the default) writes nothing: it
+needs only the read grant ``CnappSideScanReadOnly``. ``create`` mode is the operator's
+opt-in (``--side-scan-snapshot-mode create`` AND the ``CnappSideScanSnapshotOps`` grant,
+both in deploy/cnapp-scanner-role.yaml and deploy/terraform/scanner-role): it creates one
+snapshot per instance, born tagged ``cnapp:sidescan=<this run's tag>``, and deletes it
+when the instance is done, on every exit path. This module is the only one in the
+product allowed to make those calls (D11's frozen mutation surface).
 
 Read strategy: EBS Direct APIs (ListSnapshotBlocks / ListChangedBlocks /
 GetSnapshotBlock) — reads only WRITTEN blocks (cheap, sparse, incremental),
@@ -25,6 +41,7 @@ import base64
 import hashlib
 import io
 import time
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
@@ -44,8 +61,76 @@ class ChecksumMismatch(Exception):
 
 
 class SideScanUnavailable(RuntimeError):
-    """The live side-scan I/O runner / filesystem extractor is unavailable
-    (boto3 missing or the extractor is deferred). The caller degrades to INFO."""
+    """The live side-scan I/O runner or the filesystem extractor could not read the
+    volume (boto3 missing, an encrypted or unsupported volume, a refused feature, a
+    structure that failed its checksum). The caller degrades to INFO, never to clean."""
+
+
+class SideScanDenied(SideScanUnavailable):
+    """AWS refused an action the side-scan needs. ``action`` is the IAM action to name in
+    the report and the coverage ledger (``kms:Decrypt`` when the EBS direct API says the
+    snapshot's KMS key refused this role)."""
+
+    def __init__(self, action: str, detail: str):
+        super().__init__(f"{action} was refused ({detail})")
+        self.action = action
+
+
+#: Declared for scripts/gen_call_surface.py, which cannot see calls on injected clients:
+#: the READS this module makes. Its writes (ec2:CreateSnapshot, ec2:CreateTags on create,
+#: ec2:DeleteSnapshot, and the copy/share pair run_snapshot_sidescan can make) are not
+#: reads, so they are not declared here; tests/test_sidescan_live.py holds every one of
+#: them to the opt-in CnappSideScanSnapshotOps grant instead.
+CALL_SURFACE_EXTRA = ("ec2:describe_instances", "ec2:describe_snapshots",
+                      "ebs:list_snapshot_blocks", "ebs:get_snapshot_block")
+
+#: AWS error codes that mean "refused": EC2 says UnauthorizedOperation, the EBS direct
+#: APIs AccessDeniedException.
+_DENIED_CODES = frozenset({"AccessDenied", "AccessDeniedException", "UnauthorizedOperation",
+                           "UnauthorizedAccess", "AuthFailure"})
+_THROTTLE_CODES = frozenset({"RequestThrottledException", "ThrottlingException",
+                             "Throttling", "RequestLimitExceeded",
+                             "SnapshotCreationPerVolumeRateExceeded",
+                             "ServiceQuotaExceededException"})
+_GONE_CODES = frozenset({"InvalidSnapshot.NotFound", "InvalidVolume.NotFound"})
+
+
+def _aws_error(e: BaseException) -> Tuple[str, str]:
+    """(error code, modeled Reason) of a botocore ClientError; ("", "") for anything that
+    is not an answer from AWS (a timeout, a lost connection, missing credentials)."""
+    resp = getattr(e, "response", None)
+    if not isinstance(resp, dict):
+        return "", ""
+    err = resp.get("Error") or {}
+    return str(err.get("Code") or ""), str(resp.get("Reason") or err.get("Reason") or "")
+
+
+def classify(action: str, e: BaseException) -> SideScanUnavailable:
+    """The stated gap for a failed AWS call: a refusal names its action, a throttle says
+    so, anything else says what failed. Never a clean."""
+    code, reason = _aws_error(e)
+    if code in _DENIED_CODES:
+        if reason == "DEPENDENCY_ACCESS_DENIED":
+            return SideScanDenied("kms:Decrypt", f"{action} needs the snapshot's KMS key, "
+                                  f"and the key refused this role: {code}/{reason}")
+        return SideScanDenied(action, code + (f"/{reason}" if reason else ""))
+    if code in _THROTTLE_CODES:
+        return SideScanUnavailable(f"{action} was throttled ({code}) beyond the client's "
+                                   "retries")
+    if code:
+        return SideScanUnavailable(f"{action} failed: {code}" + (f"/{reason}" if reason else ""))
+    return SideScanUnavailable(f"{action} failed: {type(e).__name__}: {e}")
+
+
+def _call(action: str, fn: Callable, **kw):
+    try:
+        return fn(**kw)
+    except (KeyboardInterrupt, SystemExit):
+        raise
+    except SideScanUnavailable:
+        raise
+    except Exception as e:
+        raise classify(action, e) from e
 
 
 # ── plan data shapes ──────────────────────────────────────────────────────────
@@ -347,6 +432,9 @@ class ScanArtifacts:
     created_volume_id: Optional[str] = None
     attachment_device: Optional[str] = None
     shared_with: List[str] = field(default_factory=list)
+    #: snapshots found, by this run's own tag, after a CreateSnapshot whose answer never
+    #: arrived (a timeout or an interrupt): AWS may have created one anyway
+    recovered_snapshot_ids: List[str] = field(default_factory=list)
 
 
 def cleanup_plan(art: ScanArtifacts) -> List[Tuple[str, dict]]:
@@ -364,6 +452,9 @@ def cleanup_plan(art: ScanArtifacts) -> List[Tuple[str, dict]]:
         steps.append(("delete_snapshot", {"SnapshotId": art.copied_snapshot_id}))
     if art.created_snapshot_id:
         steps.append(("delete_snapshot", {"SnapshotId": art.created_snapshot_id}))
+    for sid in art.recovered_snapshot_ids:
+        if sid not in (art.created_snapshot_id, art.copied_snapshot_id):
+            steps.append(("delete_snapshot", {"SnapshotId": sid}))
     return steps
 
 
@@ -413,13 +504,15 @@ def _poll_snapshot_completed(ec2, snapshot_id: str, *, sleeper: Callable = time.
     Raises SideScanUnavailable on 'error' or timeout. ``sleeper`` injected -> deterministic."""
     waited = 0.0
     while waited <= timeout_s:
-        resp = ec2.describe_snapshots(SnapshotIds=[snapshot_id])
+        resp = _call("ec2:DescribeSnapshots", ec2.describe_snapshots, SnapshotIds=[snapshot_id])
         snaps = resp.get("Snapshots", [])
         state = snaps[0].get("State") if snaps else "pending"
         if state == "completed":
             return "completed"
         if state == "error":
-            raise SideScanUnavailable(f"snapshot {snapshot_id} entered error state")
+            why = (snaps[0].get("StateMessage") or "").strip() if snaps else ""
+            raise SideScanUnavailable(f"snapshot {snapshot_id} entered error state"
+                                      + (f": {why}" if why else ""))
         sleeper(interval_s)
         waited += interval_s
     raise SideScanUnavailable(f"snapshot {snapshot_id} did not complete within {timeout_s}s")
@@ -438,6 +531,30 @@ def _do_cleanup_step(ec2, ebs, action: str, kw: dict) -> None:
         ec2.delete_snapshot(SnapshotId=kw["SnapshotId"])
 
 
+#: ``describe_tags`` answers this for a snapshot that no longer exists: already gone is
+#: the outcome cleanup wants, so it counts as done rather than as "not ours".
+GONE = object()
+
+
+def cleanup_step(ec2, ebs, action: str, kw: dict, scan_id: str,
+                 describe_tags: Optional[Callable] = None) -> str:
+    """One teardown step: 'ok', 'failed' or 'skipped' (not provably ours, so untouched)."""
+    if action == "delete_snapshot" and describe_tags is not None:
+        try:
+            tags = describe_tags(kw.get("SnapshotId"))
+        except Exception:
+            tags = {}
+        if tags is GONE:
+            return "ok"
+        if not is_owned(tags or {}, scan_id):
+            return "skipped"
+    try:
+        _do_cleanup_step(ec2, ebs, action, kw)
+        return "ok"
+    except Exception as e:
+        return "ok" if _aws_error(e)[0] in _GONE_CODES else "failed"
+
+
 def run_cleanup(ec2, ebs, art: ScanArtifacts, *, describe_tags: Optional[Callable] = None) -> CleanupReport:
     """Tear down every scanner-created resource (dependents-first). Best-effort:
     one failure never aborts the rest. Before deleting a snapshot, re-check
@@ -445,20 +562,13 @@ def run_cleanup(ec2, ebs, art: ScanArtifacts, *, describe_tags: Optional[Callabl
     NEVER delete a resource we did not create."""
     attempted = succeeded = failed = skipped = 0
     for action, kw in cleanup_plan(art):
-        if action == "delete_snapshot" and describe_tags is not None:
-            try:
-                tags = describe_tags(kw.get("SnapshotId")) or {}
-            except Exception:
-                tags = {}
-            if not is_owned(tags, art.scan_id):
-                skipped += 1
-                continue
+        outcome = cleanup_step(ec2, ebs, action, kw, art.scan_id, describe_tags)
+        if outcome == "skipped":
+            skipped += 1
+            continue
         attempted += 1
-        try:
-            _do_cleanup_step(ec2, ebs, action, kw)
-            succeeded += 1
-        except Exception:
-            failed += 1
+        succeeded += outcome == "ok"
+        failed += outcome == "failed"
     return CleanupReport(attempted, succeeded, failed, skipped, failed == 0)
 
 
@@ -526,46 +636,548 @@ def run_snapshot_sidescan(ec2, ebs, instance_id: str, *, scan_id: str, region: s
                                   cleanup=cleanup, notes=notes, error=error)
 
 
-class _LiveMountedSnapshots:
-    """Context manager over run_snapshot_sidescan's prepare/cleanup halves so
-    ``aws_live_scanner._check_side_scan`` and the ``_sidescan_extractor_opener``
-    seam stay byte-for-byte unchanged. Yields a FilesystemExtractor; __exit__
-    guarantees is_owned-guarded cleanup. If no extractor factory is available
-    (dissect absent), raises SideScanUnavailable -> CWPP-04 INFO."""
+# ── the live path: one instance's root volume, read on demand ───────────────
+SNAPSHOT_MODES = ("existing", "create")
+#: Blocks held in memory at once (256 x 512 KiB = 128 MiB). The image is never assembled
+#: whole: a block is fetched when the filesystem reader first asks for it.
+DEFAULT_CACHE_BLOCKS = 256
+#: GetSnapshotBlock calls per volume (16384 x 512 KiB = 8 GiB). Past it the read stops and
+#: the host is reported PARTIAL; it bounds the transfer, the time and the cost per host.
+DEFAULT_MAX_FETCHES = 16384
+#: Block tokens listed per ListSnapshotBlocks call (the API allows 100..10000), and how many
+#: such windows are kept. Tokens are never held for the whole volume.
+LIST_WINDOW = 1000
+DEFAULT_TOKEN_WINDOWS = 64
+SNAPSHOT_TIMEOUT_S = 1800.0
+SNAPSHOT_POLL_S = 15.0
+_DESCRIBE_PAGES = 1000              # DescribeSnapshots pages before giving up, stated
 
-    def __init__(self, ec2, ebs, volume_ids, *, scan_id: str = "",
-                 extractor_factory: Optional[Callable] = None, region: str = ""):
-        self._ec2, self._ebs = ec2, ebs
-        self._scan_id, self._region = scan_id, region
-        self._factory = extractor_factory
-        self._art = ScanArtifacts(scan_id=scan_id)
-        self._cm = None
 
-    def __enter__(self):
-        if self._factory is None:
-            try:
-                from engine import aws_sidescan_fs   # optional dissect adapter (deferred)
-                self._factory = aws_sidescan_fs.DissectExtractor
-            except Exception:
+def _sleep(seconds: float) -> None:
+    time.sleep(seconds)             # resolved per call: a patched time.sleep is honoured
+
+
+class LazySnapshotImage(SparseImage):
+    """A completed EBS snapshot read through the EBS direct APIs only as far as the
+    filesystem reader asks, with at most ``cache_blocks`` blocks and ``token_windows`` pages
+    of block tokens in memory. It reads like a :class:`SparseImage` (unwritten blocks are
+    zeros), so ``aws_sidescan_fs.DissectExtractor`` takes it unchanged.
+
+    The first failure POISONS it: every later read raises the same error at once, and
+    :attr:`failure` keeps it, so whoever opened the image can report the read as stopped
+    even when a reader above it caught the exception and carried on."""
+
+    def __init__(self, ebs, snapshot_id: str, *, cache_blocks: int = DEFAULT_CACHE_BLOCKS,
+                 max_fetches: int = DEFAULT_MAX_FETCHES, window: int = LIST_WINDOW,
+                 token_windows: int = DEFAULT_TOKEN_WINDOWS, verify: bool = True):
+        super().__init__(0, BLOCK_SIZE)
+        self._ebs = ebs
+        self.snapshot_id = snapshot_id
+        self.cache_blocks = max(1, int(cache_blocks))
+        self.max_fetches = max(1, int(max_fetches))
+        self._window = max(100, min(10000, int(window)))
+        self._token_windows = max(1, int(token_windows))
+        self.verify = verify
+        self._cache: "OrderedDict[int, bytes]" = OrderedDict()
+        self._windows: "OrderedDict[int, Tuple[int, Dict[int, Optional[str]]]]" = OrderedDict()
+        self.volume_size_gib = 0
+        self.nblocks = 0
+        self.fetches = 0
+        self.lists = 0
+        self.failure: Optional[SideScanUnavailable] = None
+        self._opened = False
+
+    # ── opening: size the volume and prove the snapshot can be read ─────────
+    def open(self) -> "LazySnapshotImage":
+        """List the first window (it carries the volume's size) and fetch the first written
+        block. A refused ListSnapshotBlocks, GetSnapshotBlock or KMS key surfaces HERE, as a
+        :class:`SideScanDenied`, before any filesystem is parsed."""
+        toks, _end = self._list(0)
+        self._opened = True
+        if not toks:
+            raise self._poison(SideScanUnavailable(
+                f"snapshot {self.snapshot_id} holds no written blocks — there is nothing on "
+                "it to read"))
+        self._block(min(toks))
+        return self
+
+    def _poison(self, exc: SideScanUnavailable) -> SideScanUnavailable:
+        if self.failure is None:
+            self.failure = exc
+        return self.failure
+
+    # ── block tokens, a window at a time ─────────────────────────────────────
+    def _list(self, start: int) -> Tuple[Dict[int, Optional[str]], int]:
+        resp = _call("ebs:ListSnapshotBlocks", self._ebs.list_snapshot_blocks,
+                     SnapshotId=self.snapshot_id, StartingBlockIndex=start,
+                     MaxResults=self._window)
+        self.lists += 1
+        if not self._opened and self.nblocks == 0:
+            gib, bsize = resp.get("VolumeSize"), resp.get("BlockSize")
+            if not isinstance(gib, int) or gib <= 0 or gib > 65536:
+                raise SideScanUnavailable(f"ListSnapshotBlocks reported volume size {gib!r} GiB")
+            if bsize != BLOCK_SIZE:
+                raise SideScanUnavailable(f"ListSnapshotBlocks reported a {bsize!r}-byte block, "
+                                          f"not the API's {BLOCK_SIZE}")
+            self.volume_size_gib = gib
+            self.volume_size = gib * (1 << 30)
+            self.nblocks = self.volume_size // self.block_size
+        toks: Dict[int, Optional[str]] = {}
+        for b in resp.get("Blocks") or []:
+            if not isinstance(b, dict):
+                raise SideScanUnavailable("ListSnapshotBlocks returned a block that is not a "
+                                          "record")
+            i = b.get("BlockIndex")
+            if not isinstance(i, int) or i < start or i >= self.nblocks:
+                raise SideScanUnavailable(f"ListSnapshotBlocks returned block index {i!r}, "
+                                          f"outside {start}..{self.nblocks - 1}")
+            toks[i] = b.get("BlockToken")
+        if resp.get("NextToken"):
+            if not toks:
+                raise SideScanUnavailable("ListSnapshotBlocks returned an empty page that "
+                                          "says more follow")
+            end = max(toks) + 1                  # this page covers start..its last index
+        else:
+            end = self.nblocks                   # the rest of the volume is listed
+        for st in [st for st, (en, _t) in self._windows.items() if st >= start and en <= end]:
+            del self._windows[st]                # superseded by the fresher listing
+        self._windows[start] = (end, toks)
+        while len(self._windows) > self._token_windows:
+            self._windows.popitem(last=False)
+        return toks, end
+
+    def _token(self, idx: int) -> Tuple[bool, Optional[str]]:
+        """(written?, token) for block ``idx``."""
+        for st, (en, toks) in self._windows.items():
+            if st <= idx < en:
+                self._windows.move_to_end(st)
+                return (idx in toks), toks.get(idx)
+        toks, _end = self._list(idx)
+        return (idx in toks), toks.get(idx)
+
+    def _relist(self, idx: int) -> Optional[str]:
+        for st in [st for st, (en, _t) in self._windows.items() if st <= idx < en]:
+            del self._windows[st]
+        written, tok = self._token(idx)
+        if not written:
+            raise SideScanUnavailable(f"block {idx} vanished from the snapshot's listing")
+        return tok
+
+    # ── blocks ──────────────────────────────────────────────────────────────
+    def _fetch(self, idx: int, token: Optional[str]) -> bytes:
+        for attempt in (1, 2):
+            if self.fetches >= self.max_fetches:
                 raise SideScanUnavailable(
-                    "no filesystem extractor available (install dissect.target for "
-                    "userspace ext4/xfs parsing); live side-scan skipped")
-        # Live snapshot prepare is exercised via run_snapshot_sidescan; this CM is
-        # the thin seam kept for the scanner. Real preparation is integration-only.
-        raise SideScanUnavailable(
-            "interactive mounted_snapshots is integration-only; use "
-            "run_snapshot_sidescan(...) for the mock-testable orchestration")
+                    f"the per-volume read budget of {self.max_fetches} blocks "
+                    f"({self.max_fetches * self.block_size >> 20} MiB) was spent before the "
+                    "scan finished; the rest of the volume was not read")
+            self.fetches += 1
+            try:
+                resp = self._ebs.get_snapshot_block(SnapshotId=self.snapshot_id,
+                                                    BlockIndex=idx, BlockToken=token)
+            except (KeyboardInterrupt, SystemExit):
+                raise
+            except Exception as e:
+                code, reason = _aws_error(e)
+                if attempt == 1 and code == "ValidationException" and \
+                        reason == "INVALID_BLOCK_TOKEN":
+                    token = self._relist(idx)    # tokens expire; list this window afresh
+                    continue
+                raise classify("ebs:GetSnapshotBlock", e) from e
+            body = resp.get("BlockData")
+            try:
+                data = body.read() if hasattr(body, "read") else bytes(body or b"")
+            except (KeyboardInterrupt, SystemExit):
+                raise
+            except Exception as e:               # the stream broke after the answer began
+                if attempt == 1:
+                    continue
+                raise classify("ebs:GetSnapshotBlock", e) from e
+            finally:
+                close = getattr(body, "close", None)
+                if callable(close):
+                    close()
+            if len(data) > self.block_size:
+                raise SideScanUnavailable(f"block {idx} came back as {len(data)} bytes, more "
+                                          "than a block")
+            if self.verify and not verify_block_checksum(
+                    data, resp.get("Checksum", ""), resp.get("ChecksumAlgorithm", CHECKSUM_ALGO)):
+                if attempt == 1:
+                    continue
+                raise SideScanUnavailable(f"block {idx} failed its SHA-256 checksum twice")
+            return data
+        raise SideScanUnavailable(f"block {idx} could not be read")
 
-    def __exit__(self, *a):
-        run_cleanup(self._ec2, self._ebs, self._art)
+    def _block(self, idx: int) -> Optional[bytes]:
+        if idx in self._cache:
+            self._cache.move_to_end(idx)
+            return self._cache[idx]
+        try:
+            written, token = self._token(idx)
+            if not written:
+                return None                      # never written: reads as zeros
+            data = self._fetch(idx, token)
+        except SideScanUnavailable as e:
+            raise self._poison(e)
+        except (KeyboardInterrupt, SystemExit):
+            raise
+        except Exception as e:                   # an answer of the wrong shape: never data
+            raise self._poison(SideScanUnavailable(
+                f"block {idx} could not be read: {type(e).__name__}: {e}"))
+        self._cache[idx] = data
+        while len(self._cache) > self.cache_blocks:
+            self._cache.popitem(last=False)
+        return data
+
+    # ── the SparseImage surface ─────────────────────────────────────────────
+    def read(self, offset: int, length: int) -> bytes:
+        if self.failure is not None:
+            raise self.failure
+        if offset < 0 or length < 0 or offset + length > self.volume_size:
+            raise SideScanUnavailable(f"read of {length} bytes at {offset} is outside the "
+                                      f"{self.volume_size}-byte volume")
+        out = bytearray()
+        pos, end = offset, offset + length
+        while pos < end:
+            idx, within = divmod(pos, self.block_size)
+            take = min(self.block_size - within, end - pos)
+            blk = self._block(idx)
+            if blk is None:
+                out += bytes(take)
+            else:
+                chunk = blk[within:within + take]
+                out += chunk + bytes(take - len(chunk))
+            pos += take
+        return bytes(out)
+
+    def put(self, index: int, data: bytes) -> None:
+        raise SideScanUnavailable("a snapshot read through the EBS direct APIs is read-only")
+
+    def zero(self, index: int) -> None:
+        raise SideScanUnavailable("a snapshot read through the EBS direct APIs is read-only")
+
+    def written_indexes(self) -> set:
+        return set(self._cache)
+
+    def written_bytes(self) -> int:
+        return sum(len(b) for b in self._cache.values())
+
+    def flush_sparse_raw(self, path: str) -> None:
+        raise SideScanUnavailable("a lazily read snapshot is never written to disk")
+
+    def release(self) -> None:
+        """Drop every cached block and token (the failure, if any, is kept)."""
+        self._cache.clear()
+        self._windows.clear()
+
+
+def root_volume(describe_instances_page: dict, instance_id: str):
+    """(root EBS volume id or None, the other EBS volume ids, the instance record or None).
+    The root is the mapping whose device is the instance's RootDeviceName; an instance-store
+    root has none, and is not guessed at from the other volumes."""
+    for res in describe_instances_page.get("Reservations", []) or []:
+        for inst in res.get("Instances", []) or []:
+            if inst.get("InstanceId") != instance_id:
+                continue
+            root_name = inst.get("RootDeviceName", "")
+            root, others = None, []
+            for bdm in inst.get("BlockDeviceMappings", []) or []:
+                vid = (bdm.get("Ebs") or {}).get("VolumeId")
+                if not vid:
+                    continue
+                if root is None and root_name and bdm.get("DeviceName") == root_name:
+                    root = vid
+                else:
+                    others.append(vid)
+            return root, others, inst
+    return None, [], None
+
+
+def _when(v) -> str:
+    return v.isoformat() if hasattr(v, "isoformat") else str(v or "an unrecorded time")
+
+
+class LiveSnapshotScan:
+    """One instance's root volume as an ``aws_sidescan_vfs.FsExtractor``, for the scanner's
+    SIDESCAN section: ``with LiveSnapshotScan(ec2, ebs, iid, ...) as extractor: ...``.
+
+    ``mode='existing'`` (the default) reads the newest COMPLETED snapshot the account
+    already holds of the root volume, and writes nothing. ``mode='create'`` snapshots the
+    root volume now, born tagged ``cnapp:sidescan=<run_tag>`` (so there is no untagged
+    window), reads it, and deletes it.
+
+    Cleanup runs on every way out: a normal exit, any exception in the body, a failure
+    while opening (``__exit__`` never runs when ``__enter__`` raises, so ``__enter__``
+    cleans up itself), and an interrupt. A KeyboardInterrupt or SystemExit is never
+    swallowed: cleanup finishes every step — a second interrupt during cleanup is held, not
+    obeyed, until the steps are done — and then the interrupt is raised again. Only what
+    this run recorded creating is deleted, and only after its tags prove it is this run's.
+    What could not be deleted is in :attr:`leaked`, for the scanner to report by id.
+
+    Attributes the scanner reads afterwards: :attr:`notes` (which snapshot, taken when;
+    volumes not read), :attr:`read_failure` (the read stopped part-way), :attr:`leaked`,
+    :attr:`snapshot_id`, :attr:`fetches`."""
+
+    def __init__(self, ec2, ebs, instance_id: str, *, mode: str = "existing",
+                 run_tag: str = "", extractor_factory: Optional[Callable] = None,
+                 sleeper: Optional[Callable] = None,
+                 poll_timeout_s: float = SNAPSHOT_TIMEOUT_S,
+                 poll_interval_s: float = SNAPSHOT_POLL_S,
+                 cache_blocks: int = DEFAULT_CACHE_BLOCKS,
+                 max_fetches: int = DEFAULT_MAX_FETCHES):
+        if mode not in SNAPSHOT_MODES:
+            raise ValueError(f"snapshot mode must be one of {SNAPSHOT_MODES}, not {mode!r}")
+        if mode == "create" and not run_tag:
+            raise ValueError("create mode needs this run's provenance tag")
+        self._ec2, self._ebs = ec2, ebs
+        self.instance_id = instance_id
+        self.mode = mode
+        self.run_tag = run_tag
+        self._factory = extractor_factory
+        # None: time.sleep, looked up when the poll runs (not bound here), so a patched
+        # clock -- the golden harness's -- governs the snapshot wait too
+        self._sleeper = sleeper if sleeper is not None else _sleep
+        self._poll_timeout_s = poll_timeout_s
+        self._poll_interval_s = poll_interval_s
+        self._cache_blocks = cache_blocks
+        self._max_fetches = max_fetches
+        self.artifacts = ScanArtifacts(scan_id=run_tag)
+        self.notes: List[str] = []
+        self.volume_id: Optional[str] = None
+        self.snapshot_id: Optional[str] = None
+        self.image: Optional[LazySnapshotImage] = None
+        self.cleanup: Optional[CleanupReport] = None
+        self.leaked: List[str] = []
+        self._dx = None
+        self._torn = False
+
+    @property
+    def read_failure(self) -> Optional[SideScanUnavailable]:
+        return self.image.failure if self.image is not None else None
+
+    @property
+    def fetches(self) -> int:
+        return self.image.fetches if self.image is not None else 0
+
+    # ── context manager ─────────────────────────────────────────────────────
+    def __enter__(self):
+        try:
+            return self._open()
+        except BaseException:
+            self._teardown()
+            raise
+
+    def __exit__(self, *exc) -> bool:
+        self._teardown()
         return False
 
+    # ── opening ─────────────────────────────────────────────────────────────
+    def _open(self):
+        di = _call("ec2:DescribeInstances", self._ec2.describe_instances,
+                   InstanceIds=[self.instance_id])
+        root, others, inst = root_volume(di, self.instance_id)
+        if inst is None:
+            raise SideScanUnavailable(f"DescribeInstances did not return {self.instance_id}")
+        if root is None:
+            raise SideScanUnavailable(
+                f"no EBS volume is mapped at the root device "
+                f"{inst.get('RootDeviceName') or '(none reported)'} (an instance-store root, "
+                "or a mapping AWS did not report), so there is no root snapshot to read")
+        self.volume_id = root
+        if others:
+            self.notes.append(f"{len(others)} more EBS volume(s) attached "
+                              f"({', '.join(others)}) were NOT read — only the root volume "
+                              "is side-scanned, so anything stored only on them is not "
+                              "scanned")
+        if self.mode == "existing":
+            self.snapshot_id = self._newest_snapshot(root)
+        else:
+            self.snapshot_id = self._create_snapshot(root)
+        self.image = LazySnapshotImage(self._ebs, self.snapshot_id,
+                                       cache_blocks=self._cache_blocks,
+                                       max_fetches=self._max_fetches)
+        self.image.open()
+        factory = self._factory
+        if factory is None:
+            from engine import aws_sidescan_fs    # near use: aws_sidescan_fs imports this module
+            factory = aws_sidescan_fs.DissectExtractor
+        dx = factory(self.image)
+        try:
+            ext = dx.__enter__()
+        except SideScanUnavailable as e:
+            failure = self.image.failure
+            if failure is not None and failure is not e:
+                raise failure from e             # the reader saw the symptom; report the cause
+            raise
+        self._dx = dx                            # entered, so it is exited at teardown
+        return ext
 
-def mounted_snapshots(ec2, ebs, volume_ids, *, tag: str = OWNER_TAG, scan_id: str = "",
-                      extractor_factory: Optional[Callable] = None, region: str = ""):
-    """Context manager seam kept byte-compatible for aws_live_scanner. The live
-    per-instance orchestration is :func:`run_snapshot_sidescan` (mock-tested);
-    this CM degrades to SideScanUnavailable when no userspace fs extractor is
-    installed, so the scanner emits a clean CWPP-04 INFO."""
-    return _LiveMountedSnapshots(ec2, ebs, volume_ids, scan_id=scan_id,
-                                 extractor_factory=extractor_factory, region=region)
+    def _newest_snapshot(self, volume_id: str) -> str:
+        snaps: List[dict] = []
+        token = None
+        for _page in range(_DESCRIBE_PAGES):
+            kw = {"OwnerIds": ["self"],
+                  "Filters": [{"Name": "volume-id", "Values": [volume_id]},
+                              {"Name": "status", "Values": ["completed"]}]}
+            if token:
+                kw["NextToken"] = token
+            resp = _call("ec2:DescribeSnapshots", self._ec2.describe_snapshots, **kw)
+            snaps.extend(s for s in resp.get("Snapshots") or []
+                         if s.get("State") == "completed" and s.get("VolumeId") == volume_id
+                         and s.get("SnapshotId"))
+            token = resp.get("NextToken")
+            if not token:
+                break
+        else:
+            raise SideScanUnavailable(f"DescribeSnapshots did not finish listing the snapshots "
+                                      f"of {volume_id} within {_DESCRIBE_PAGES} pages")
+        if not snaps:
+            raise SideScanUnavailable(
+                f"no completed snapshot of root volume {volume_id} exists, and the side-scan "
+                "is in 'existing' mode, which reads only snapshots the account already holds "
+                "and never creates one (--side-scan-snapshot-mode create takes one, and needs "
+                "the CnappSideScanSnapshotOps grant)")
+        # a snapshot with no start time never outranks one with a time (its placeholder
+        # text would sort after every ISO date)
+        best = max(snaps, key=lambda s: (s.get("StartTime") is not None,
+                                         _when(s.get("StartTime")), s["SnapshotId"]))
+        self.notes.append(f"read existing snapshot {best['SnapshotId']} of root volume "
+                          f"{volume_id}, started {_when(best.get('StartTime'))} — the "
+                          "inventory is the disk as it was then, not as it is now")
+        return best["SnapshotId"]
+
+    def _create_snapshot(self, volume_id: str) -> str:
+        try:
+            resp = self._ec2.create_snapshot(
+                VolumeId=volume_id,
+                Description="OverWatch agentless side-scan (deleted when the scan of this "
+                            "instance ends)",
+                TagSpecifications=[_owner_tagspec(self.run_tag)])
+        except (KeyboardInterrupt, SystemExit):
+            self._recover_unanswered_create(volume_id)
+            raise
+        except Exception as e:
+            if not _aws_error(e)[0]:             # no answer from AWS: it may exist anyway
+                self._recover_unanswered_create(volume_id)
+            raise classify("ec2:CreateSnapshot", e) from e
+        sid = resp.get("SnapshotId")
+        if not sid:
+            self._recover_unanswered_create(volume_id)
+            raise SideScanUnavailable("CreateSnapshot answered without a snapshot id")
+        self.artifacts.created_snapshot_id = sid
+        self.notes.append(f"read snapshot {sid} of root volume {volume_id}, created for this "
+                          "scan and deleted after it")
+        _poll_snapshot_completed(self._ec2, sid, sleeper=self._sleeper,
+                                 timeout_s=self._poll_timeout_s,
+                                 interval_s=self._poll_interval_s)
+        return sid
+
+    def _recover_unanswered_create(self, volume_id: str) -> None:
+        """A CreateSnapshot whose answer never arrived may still have created a snapshot.
+        Find it by THIS run's tag (a value no earlier run and no customer resource carries)
+        so the teardown deletes it too."""
+        try:
+            resp = self._ec2.describe_snapshots(
+                OwnerIds=["self"],
+                Filters=[{"Name": f"tag:{OWNER_TAG}", "Values": [self.run_tag]},
+                         {"Name": "volume-id", "Values": [volume_id]}])
+            for snap in resp.get("Snapshots") or []:
+                tags = {t.get("Key"): t.get("Value") for t in snap.get("Tags") or []}
+                sid = snap.get("SnapshotId")
+                if sid and is_owned(tags, self.run_tag):
+                    self.artifacts.recovered_snapshot_ids.append(sid)
+        except Exception:                        # noqa: BLE001 — stated, never silent
+            self.notes.append(f"CreateSnapshot on {volume_id} got no answer and the follow-up "
+                              f"search failed: look for a snapshot tagged "
+                              f"{OWNER_TAG}={self.run_tag} and delete it")
+
+    # ── teardown ────────────────────────────────────────────────────────────
+    def _tags_of(self, snapshot_id: str):
+        try:
+            resp = self._ec2.describe_snapshots(SnapshotIds=[snapshot_id])
+        except Exception as e:
+            if _aws_error(e)[0] in _GONE_CODES:
+                return GONE
+            raise
+        snaps = resp.get("Snapshots") or []
+        if not snaps:
+            return GONE
+        return {t.get("Key"): t.get("Value") for t in snaps[0].get("Tags") or []}
+
+    def _teardown(self) -> None:
+        if self._torn:
+            return
+        self._torn = True
+        held: Optional[BaseException] = None
+        if self._dx is not None:
+            try:
+                self._dx.__exit__(None, None, None)
+            except (KeyboardInterrupt, SystemExit) as e:
+                held = e
+            except Exception:                    # noqa: BLE001 — the reader holds no resource
+                pass
+        if self.image is not None:
+            self.image.release()
+        steps = cleanup_plan(self.artifacts)
+        attempted = succeeded = failed = skipped = 0
+        for action, kw in steps:
+            outcome = "failed"
+            for _try in range(2):                # an interrupt mid-step: finish, then retry once
+                try:
+                    outcome = cleanup_step(self._ec2, self._ebs, action, kw,
+                                           self.artifacts.scan_id, self._tags_of)
+                    break
+                except (KeyboardInterrupt, SystemExit) as e:
+                    held = held or e
+            if outcome == "skipped":
+                skipped += 1
+            else:
+                attempted += 1
+                succeeded += outcome == "ok"
+                failed += outcome == "failed"
+            if outcome != "ok" and action == "delete_snapshot":
+                self.leaked.append(kw["SnapshotId"])
+        if steps:
+            self.cleanup = CleanupReport(attempted, succeeded, failed, skipped, failed == 0)
+        if held is not None:
+            raise held
+
+
+#: A snapshot another side-scan is still using is not a leftover. One instance's lifecycle
+#: is bounded by the snapshot wait plus the read, so a scanner-tagged snapshot younger than
+#: this may belong to a scan running right now (the hub and a CLI run, say) and is not
+#: reported; an older one is.
+LEFTOVER_MIN_AGE_S = 6 * 3600
+
+
+def leftover_snapshots(ec2, run_tag: str, *, now=None,
+                       min_age_s: float = LEFTOVER_MIN_AGE_S) -> List[Tuple[str, str]]:
+    """``[(snapshot id, its cnapp:sidescan tag)]`` for every snapshot the account holds that
+    an EARLIER side-scan created and did not delete (a process killed outright cannot clean
+    up after itself). Read-only: they are reported, never deleted, because this run did not
+    create them. With ``now``, one started less than ``min_age_s`` ago is left out (it may be
+    another scan's, in flight); one with no start time is kept (stated rather than hidden)."""
+    out: List[Tuple[str, str]] = []
+    token = None
+    for _page in range(_DESCRIBE_PAGES):
+        kw = {"OwnerIds": ["self"], "Filters": [{"Name": "tag-key", "Values": [OWNER_TAG]}]}
+        if token:
+            kw["NextToken"] = token
+        resp = _call("ec2:DescribeSnapshots", ec2.describe_snapshots, **kw)
+        for snap in resp.get("Snapshots") or []:
+            tags = {t.get("Key"): t.get("Value") for t in snap.get("Tags") or []}
+            sid = snap.get("SnapshotId")
+            if not (sid and OWNER_TAG in tags and tags[OWNER_TAG] != run_tag):
+                continue
+            started = snap.get("StartTime")
+            if now is not None and getattr(started, "tzinfo", None) is not None:
+                try:
+                    if (now - started).total_seconds() < min_age_s:
+                        continue
+                except TypeError:                # naive vs aware: keep it, stated
+                    pass
+            out.append((sid, str(tags[OWNER_TAG])))
+        token = resp.get("NextToken")
+        if not token:
+            break
+    return sorted(out)

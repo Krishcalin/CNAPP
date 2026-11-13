@@ -4,6 +4,1195 @@ All notable changes to the **AWS Live Security Scanner** (`aws_live_scanner.py`)
 are documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and the project aims to follow [Semantic Versioning](https://semver.org/).
 
+## Unreleased — AccuKnox parity
+
+### Added — AccuKnox parity P0.1 / P0.2: ticketing, chat, email and SIEM connectors
+
+Eleven more destinations on the existing render → request → interpret seams
+(`hub/cnapp_connectors.py`), schema **v34**, from `docs/ACCUKNOX_PARITY_PLAN.md`.
+
+- **Ticketing** — ServiceNow (Table API; impact/urgency from severity, `correlation_id`
+  carries the finding identity; a 200 without a `sys_id` is a failure, because an
+  instance behind SSO answers 200 with its login page), Freshservice (v2; the HTML
+  description escapes every resource name), ConnectWise Manage (REST 3.0 with the
+  mandatory `clientId` header) and GitHub Issues (customer data inside code fences, so a
+  bucket named `@team` pings nobody; Enterprise via `api_url`). Their connection tests are
+  read-only GETs: a credential test never files a ticket.
+- **Chat and email** — Microsoft Teams through a Workflows webhook (Adaptive Card; the
+  retired Office 365 connector reported failures inside a 200, so only 202, an empty 200
+  or `1` is success) and email over SMTP (implicit TLS or a STARTTLS the server must
+  advertise; plaintext refused; deterministic message so a retry sends the same bytes).
+- **SIEM** — syslog over TLS (RFC 5424 + RFC 5425 octet counting in BYTES; CEF, LEEF 2.0
+  or JSON), IBM QRadar (LEEF), Microsoft Sentinel (Logs Ingestion API; the Entra authority
+  comes from `engine/cnapp_endpoints` per sovereign cloud, the token is cached and both the
+  client secret and the token are scrubbed from errors; `deploy/sentinel/overwatch-dcr.json`
+  declares exactly the columns sent, held together by a test because Azure drops an
+  undeclared column without an error), Sumo Logic (HTTP source) and Elastic (ECS document,
+  one id per delivery state: a retry is idempotent, an escalation or resolve is a new
+  document; `op_type=create` for data streams).
+- **Jira custom-field mapping** (`field_map`: a template, a per-severity choice or a
+  literal), also for ServiceNow fields and Freshservice `custom_fields`.
+- **Ticket status read-back** (`config.status_sync`, hourly in the worker, `POST
+  /tickets/sync`, `GET /accounts/{id}/tickets`, a console Tickets tab) for the six
+  ticketing types. It **annotates** a finding — "ticket closed, finding still present" —
+  and never resolves one: resolution stays coverage-gated, verified by a rescan.
+- **Configuration is validated when it is saved** (`validate_config`), before the secret
+  is written, so a connector that cannot work is a 400 rather than a failed delivery. The
+  six original types keep their old latitude.
+- **One connector-type list** (`store.aws_state.CONNECTOR_TYPES`) now generates both CHECK
+  constraints, the migration probe, the API pattern and the engine's list; the console's
+  union is held to it by `tests/test_console_connector_types.py`. The sqlite probe used to
+  look for `'sdp'` alone and would have refused every later type on a database that
+  already had ServiceDesk Plus.
+
+### Added — CI/CD pipeline auditor (AccuKnox parity P1.7)
+
+- **`engine/cnapp_pipeline_audit.py`** — static analysis of GitHub Actions workflows and
+  composite actions, GitLab CI and Jenkinsfiles: 17 rules (`GHA-01..10`, `GL-01..04`,
+  `JK-01..03`) covering `pull_request_target` pwn requests, script injection through
+  `${{ github.event.* }}`, unpinned actions and includes, write tokens where untrusted input
+  reaches, self-hosted runners on pull requests, artifact poisoning, credential leaks and
+  pipe-to-shell installs. YAML is read as nodes (exact line numbers; the `on:` key is not
+  YAML 1.1's boolean `True`). A file it cannot parse is a coverage gap and the CLI exits 2:
+  an incomplete audit is never a pass. Facts that live in repository settings are reported
+  as "not established" rather than guessed.
+- **SARIF into the hub's SAST lane** (`aws_ingest._SAST_TOOLS` names the tool), so pipeline
+  findings appear under `/accounts/{id}/sast` with their CWE and line.
+- **`.github/actions/overwatch-pipeline-audit`** — a shell-only action that runs the auditor
+  by path and posts through the SAST action's hardened `sarif-file` mode.
+- **Its first run was over this repository**, and it found two workflows with no
+  `permissions:` block and seven tag-pinned actions. Both workflows now declare
+  `contents: read`, every action is pinned to a commit SHA, and
+  `test_overwatchs_own_pipelines_are_clean` keeps it that way.
+
+### Added — multi-cloud IaC and Azure/GCP code-to-cloud (AccuKnox parity P1.3)
+
+- **One IaC gate for every cloud.** `aws_offline_scanner` now hands everything the AWS rules
+  do not own to **`engine/cnapp_iac.py`**: Terraform `azurerm_*`, `google_*`, `kubernetes_*`
+  and `helm_release`; ARM templates (nested deployments, child resources, `languageVersion`
+  2.0); Kubernetes manifests (`List` included, JSON or YAML), which is also how the
+  **rendered** output of Helm and Kustomize is read; and Dockerfiles. 168 checks: Terraform
+  112 (Azure 29, GCP 63, Kubernetes 20), ARM 29, Kubernetes manifests 20, Dockerfile 7.
+- **Shift-left parity, not a second rulebook.** A block is turned into the record the live
+  scan will hold once it is deployed (`azure_inventory.ResourceRecord`,
+  `gcp_inventory.AssetRecord`, a pod spec) and judged by the **live check's own function**,
+  read from the live registries. The IaC finding carries the live id (`AZ-STG-01`,
+  `GCP-SQL-02`, `K8S-POD-01`) and its severity and compliance, CIS included only where the
+  live mapping holds it. Checks with no live counterpart (Dockerfile hygiene, an unpinned
+  image) carry `IAC-` ids and no framework citation. `GCP-STG-03` is not an IaC check: a
+  file can only say "enforced" or "inherited", so it could never fail.
+- **Not established is neither a pass nor a fail.** Every value the parser does not evaluate
+  is an `Unresolved` (a variable, a reference out of the module, a `dynamic` block, an ARM
+  `parameters()` expression, a provider default that changed between majors with no major
+  pinned); the record handed to a live check records any read of one, and that verdict is
+  reported as not established, never gated. A setting made by a **separate block** counts
+  (`azurerm_storage_account_network_rules`, `azurerm_network_security_rule`, bucket and key
+  IAM members, `data "google_iam_policy"`). An NSG rule left unresolved is probed at its most
+  restrictive (deny-all at its priority), so a literal open port it cannot shadow still
+  fails; project metadata outside the module is decided over every value it could hold.
+- **Coverage gaps make the gate incomplete (D5).** Bicep source, an unrendered Helm chart, a
+  Kustomize overlay (its patches are not judged as whole manifests), an Ansible playbook,
+  Terraform JSON, a YAML alias bomb, and any IaC file that does not parse are reported as
+  gaps; with no policy the run exits 2, and a declared block-mode policy blocks. The AWS path
+  had the same hole: a CloudFormation template that failed to parse was a warning and a
+  skip, and is now a gap. `--exclude` leaves a path out deliberately and the gate record
+  lists it. Helm and Kustomize are never run (they would execute customer templates in the
+  gate) and a remote chart or module is never fetched; both are noted.
+- **The HCL parser** is built on `aws_codetocloud`'s brace walker (`parse_tf`,
+  `tf_reference`), parses every `.tf` file in this repository (a test holds that), and
+  raises rather than guesses on text it cannot walk. The AWS extractor is unchanged.
+- **Checkov and KICS rule ids** (`engine/cnapp_iac_rulemap.py`): 77 Checkov and 71 KICS ids
+  mapped to the OverWatch control they decide, each verified on 2026-11-11 against the
+  published catalogues (Checkov's policy index and check source; KICS's query catalogue,
+  `metadata.json` and `query.rego`). Only a rule whose firing implies the control fails is
+  mapped; broader ones (KICS's public-storage rule, Checkov's private-cluster-only AKS rule,
+  the halves of `AZ-AI-01`, a stricter TLS rule) are left out and named. `aws_ingest` now
+  takes Checkov, KICS and OverWatch IaC SARIF in the SAST lane (they were dropped as
+  "non-advisory") under the OverWatch id, and one control at one line from several engines
+  converges on one row. The scanner's SARIF lists each rule's engine equivalents.
+- **Code-to-cloud for Azure and GCP** (`engine/cnapp_codetocloud.py`): an ARM resource id or
+  a Cloud Asset Inventory name is traced to its `azurerm_*` / `google_*` block or ARM
+  resource by exact name and scope (a literal resource group, project, zone or location that
+  disagrees excludes a block), a distinctive tag, or a name template that pins at least four
+  characters. Ambiguous is no answer and **type alone never matches**. Wired where the AWS
+  mapping is: `code_remediations` for a non-AWS scope and `GET /scopes/{uid}/code-remediations`,
+  read by a scope-aware Code Fixes screen. Advisory only (no source patch is synthesised for
+  these clouds), so a proposal names the file and line, never a guessed diff.
+- **The IaC gate action** takes an `exclude` input and documents the new formats and exit 2.
+
+### Fixed — connector resolution (AccuKnox parity P0.10)
+
+- **False resolve.** `resolve_stale` treated a finding that was still present but no
+  longer ROUTED (rule disabled or deleted, connector switched off, severity under the
+  floor, FAIL → WARN) as fixed: the ticket was resolved, a resolve notification could go
+  out, and the next match filed a second "reopened" ticket. Presence is now read from the
+  scan (`present_dedup_keys`), not from routing.
+- **False open.** The hub's synthetic checks (`VULN-ING*`, `THREAT-ING*`, `MAL-0x`,
+  `EDR-02`) counted as covered only while present, so once the last reachable CVE was
+  patched their tickets could never resolve. They are covered whenever their plane was read.
+- **ServiceDesk Plus digests** raised on every scan (`render_digest` had no SDP branch).
+
+### Added — named registry kinds and include/exclude patterns (P0.7)
+
+- **Five more registry `type`s over the one Registry v2 Bearer dance** — `gar` (Google Artifact
+  Registry), `quay`, `artifactory` (alias `jfrog`), `nexus` and `dtr` (alias `msr`). Their vendor
+  rules are data in the new pure module `hub/aws_registry_kinds.py`: host rules
+  (`LOCATION-docker.pkg.dev`), accepted usernames (`_json_key` / `_json_key_base64` /
+  `oauth2accesstoken`; Quay robots `namespace+robot`), Artifactory and Nexus layouts
+  (`config.layout`; the API path before `/v2/` is `api_base`), and whether a catalog exists.
+  GAR needed no RS256 signing after all: the registry's own token realm takes the key as a Basic
+  password, so the earlier deferral is gone. A GAR key is shape-checked before it is sent.
+- **The token realm is pinned for the named kinds** to the registry's own hostname (plus any
+  `config.realm_hosts`): a challenge naming another host is refused before the credential is
+  built. The original kinds keep their learned realm; `config.realm_hosts` pins them too.
+- **Repository discovery** (`"discover": true`) through `/v2/_catalog`, paged by `Link` on the
+  registry's own host, bounded by `max_repositories`, every name validated before it goes into a
+  URL. Refused at load where the vendor documents no catalog (GAR, GHCR, Docker Hub, Nexus
+  path routing). Tag listings now page too, drop invalid tag names, and report failures.
+- **Gaps instead of empty cleans.** A refused, missing, truncated, anonymous or empty catalog, a
+  failed tag listing and an unreadable credential are each a `gaps` entry on the scan, which
+  reports `complete: false` (and `last_scan.gaps`).
+- **`include` / `exclude` patterns** — `{"repositories": [...], "tags": [...]}` regexes,
+  `re.fullmatch` over `repository` and `repository:tag`, compiled at load. Tag patterns apply
+  before the `newest_n` cut; explicit `images` are never filtered; exclude wins. A pattern that
+  can backtrack catastrophically (nested or ambiguous repetition, alternation in a repetition, a
+  backreference, more than 3 wide repetitions or 6 optional parts) is refused with a message
+  naming it. An include pattern that matched nothing is reported in the scan's notes.
+- **A rejected connector is listed, not dropped**: `GET /registries` shows it disabled with its
+  `config_error`, scoped to its own workspace (a malformed binding only to an unscoped view).
+- Fixed on the way: a registry image's `image_uri` was cut at a `host:port` colon, and a
+  non-object `config` or a string `images` crashed or mis-parsed the load.
+
+### Fixed — follow-ups from the 2026-11-09 review (P0.10)
+
+- **The connection re-validation backoff reaches its documented 24 h cap.**
+  `hub/cnapp_validate.cadence` clamped the UNAUTHORIZED exponent at 6, so a refused
+  connection plateaued at 900 s x 2^6 = 16 h: the defect R-81 fixed in the scan backoff,
+  left behind in its sibling. The clamp is now 7 and the cap binds from the 7th
+  consecutive refusal. `tests/test_review_followups.py` walks the registry's own backoff
+  to the cap; the old test that pinned the 16 h plateau now pins the cap.
+- **A deep npm v1 lockfile is inventoried whole, or the scan says why not.**
+  `aws_sidescan.parse_package_lock` recursed once per nested `dependencies` level
+  (lockfileVersion 1). At ~1,000 levels it raised RecursionError and the side-scan dropped
+  every package of the file; deeper than `json.loads` reads, it swallowed the decoder's
+  RecursionError and returned an empty inventory with no note, so the file read as a
+  project with no dependencies (R-84's defect class, in the side-scan). The walk is now
+  iterative and pre-order, as before, and a document too deep to decode is a ValueError
+  the side-scan records as a note naming the file.
+- **Cross-region coverage: a sweep and a one-region scan no longer resolve each other's
+  findings.** Result rows carry no region, so the lifecycle store files a scan's findings
+  under the label the scan passes. `--all-regions` passed the region the scanner started
+  in, so a later single-region scan of that region resolved findings in regions it never
+  looked at, while a sweep could not resolve what a scan of another region had filed. A
+  sweep is now filed under `aws_state.ALL_REGIONS` (the hosted fold's `HOSTED_REGION`), and
+  its coverage reaches every regional partition. A sweep whose region list could not be
+  read ran in one region: the scanner now says so on its coverage manifest
+  (`not_enumerable["regions"]`), and both folds file it as a one-region scan
+  (`aws_live_scanner.lifecycle_region`; `PlatformService.record_lifecycle`). NOT EVALUATED
+  markers still exclude their check from the whole scan: per-region granularity would
+  need the region the rows do not carry, so a read denied in us-east-1 also holds open a
+  clean eu-west-1 evaluation of the same check. That conservative choice is now
+  documented on `coverage_exclusions` and pinned for the CLI and hosted folds.
+- **Path searches are bounded per connected component and say what they could not
+  settle.** The GCP detection engine (`gcp_cdr.compute_verdicts`) and the Azure, GCP and
+  Kubernetes scans' ranked lists (`azure_graph`, `gcp_graph`, `k8s_kiem`) each made ONE
+  `cnapp_correlate.enumerate_paths` call over the whole graph, against the Platform
+  slice 1 rule. It kept the top 200 paths and 25 routes per (entry, admin) and ran out of
+  budget without a word: thirty detections on thirty instances reaching one project
+  admin left five off-path and never incidents, and a project whose accounts impersonate
+  each other spent the budget another project's detection needed.
+  - `cnapp_estate.paths_through` searches only the components holding a detected node,
+    each on its own budget, recording only routes through a detected node; a component
+    whose pair cap was hit is re-searched node by node (up to `REFINE_LIMIT`). A node it
+    still cannot settle is `reachability_complete: false` with a `reachability_note`, and
+    a reachable one is escalated rather than read as off-path. The hub's ingest and
+    refresh responses carry a `reachability` summary.
+  - The scans rank with `cnapp_estate.enumerate_estate`, list the top 200, and state a
+    cut-short search or a capped list with `cnapp_estate.ranked_caveat`, carried as a scan
+    caveat (Azure and Kubernetes gained `caveats`, as GCP had since R-75) and served by
+    `GET /scopes/{uid}/paths`. The path checks are decided by reachability and unchanged.
+  - A ratchet in `tests/test_review_followups.py` fails any engine, hub or provider module
+    that calls `cnapp_correlate.enumerate_paths` outside `cnapp_estate`.
+
+### Added — single sign-on through OpenID Connect (P0.3)
+
+- **OIDC authorization-code flow with PKCE (S256)** for Okta, Entra ID, Auth0, Google and
+  any conforming provider, including an internal one on an air-gapped network
+  (`hub/cnapp_oidc.py`, `hub/cnapp_sso.py`, `hub/cnapp_sso_api.py`). The state is
+  single-use and bound to the browser by an HttpOnly cookie; the nonce and PKCE verifier
+  are derived from that cookie, so the database holds only fingerprints. ID tokens are
+  verified with `cryptography` (RS256, ES256): the algorithm comes from our allowlist
+  (`none` and HMAC refused), the key from the provider's JWKS (a token naming its own key
+  is refused), `iss` exact, `aud`/`azp`, `exp`/`iat`/`nbf` under a bounded skew, `nonce`.
+  An unknown `kid` triggers at most one JWKS refetch a minute.
+- **Explicit group → workspace-role mappings.** No mapping, no session; roles the IdP
+  granted are re-synced at every sign-in and withdrawn when the group goes; a mapping
+  can never grant platform superadmin (validation and a table CHECK). Identity is
+  (issuer, subject) under a reserved `sso:` username prefix, so an email claim can never
+  sign anyone in as an existing local account; claims users can edit are refused as
+  mapping keys, and `email` counts only when verified.
+- **Break-glass.** A superadmin can require SSO for everyone except named local accounts,
+  only with a provider enabled and a superadmin among the break-glass accounts. The R-03
+  throttle still applies; the "SSO required" reply comes only after both factors are
+  proven and counts as a failure, so it is not a username oracle.
+- **Egress**: the IdP is reached through the existing allowlisted
+  `aws_layer_fetch.registry_request` (HTTPS, TLS verified, one-host allowlist, byte cap)
+  behind the connector SSRF guard; a private-network IdP must be named in
+  `CNAPP_SSO_PRIVATE_HOSTS`. No new egress file; NETWORK.md lists the destination.
+- **Schema v35**: `sso_idp`, `sso_group_mapping`, `sso_identity`, `sso_login_state`,
+  `sso_policy` (SQLite and Postgres twins; created on any open that finds them missing).
+- **Console**: "Sign in with …" buttons and SSO error sentences on the sign-in page, and
+  a Single Sign-On screen (`/sso`) for providers, mappings and the break-glass policy.
+- **Not built**: SAML 2.0, which needs an XML-signature library (owner decision D24 in
+  `docs/DECISIONS.md`), and SCIM provisioning.
+
+### Added — a pushed Kubernetes audit feed, so "unused" can be decided (P0.11 follow-up)
+
+- `POST /scopes/{uid}/k8s-audit` (ingest tier): a customer-side forwarder posts batches
+  of `audit.k8s.io/v1` events with the window they cover and whether they are complete.
+  `hub/cnapp_k8s_audit.py` reduces each batch on arrival to "account used at t" and
+  "binding credited at t" facts (schema **v37**: `k8s_audit_activity`,
+  `k8s_audit_coverage`); raw events are never stored, because they can carry Secret data.
+- The log counts as complete only over the latest contiguous run of windows the forwarder
+  marked complete; a later partial batch makes it partial. The worker attaches the
+  assembled activity to a cluster scan (`ScanRequest.k8s_activity`), so K8S-KIEM-03/05 can
+  now FAIL an idle account or binding on a complete log of 90+ days. With no feed the
+  scan is exactly as before. Contract: `deploy/kubernetes/audit-feed.md`.
+
+### Fixed — KIEM: a RoleBinding's namespace-less ServiceAccount subject
+
+- RBAC reads it in the binding's namespace; `k8s_core` keyed it on namespace None, so
+  K8S-KIEM-02 missed the account's pods. `effective_subject` applies the authorizer's rule.
+
+### Added — KIEM: unused service accounts and bindings, dangling bindings (P0.11)
+
+- **`engine/k8s_unused.py`** (pure), wired into `engine/k8s_checks` and so into every
+  generic cluster scan. Three new checks continue the KIEM numbering, with no CIS
+  Kubernetes citation (section 5.1 holds no such recommendation):
+  - `K8S-KIEM-03` (LOW): a service account no pod names and the audit log shows unused;
+  - `K8S-KIEM-04` (MEDIUM): a binding to a service account, or a namespace's service
+    accounts, that does not exist. Decided from the API alone; the message names the
+    role a later-created account of that name would receive, and whether it reaches
+    cluster-admin. Users and groups have no API object and are never called dangling;
+  - `K8S-KIEM-05` (LOW): a binding the RBAC authorizer credited with no request.
+- **"Unused" needs evidence.** An account a pod names is in use. FAIL "unused" requires a
+  complete audit log (`k8s_unused.AuditActivity`) observing at least 90 days of the
+  identity's life, and states the window. No log, an unreadable, partial, short or other
+  cluster's log, a young identity, and a creation time not stated all report WARN "not
+  established". Use recorded before an account was created (a recreated name) or outside
+  the window is not evidence. A configured log that was not read whole is a gap on the
+  coverage ledger.
+- **No audit log is read yet.** The generic connector holds a cluster token and the API
+  serves no audit log, so its scans prove use from pods and report the rest "not
+  established". `activity_from_events` defines what counts as use in `audit.k8s.io/v1`
+  events (a request as the account, a TokenRequest for it, the binding named in
+  `authorization.k8s.io/reason`) for the producer that comes later. The EKS log in
+  CloudWatch Logs is a read of the AWS account, so it waits for a cross-scope join. The
+  `kubernetes.io/legacy-token-last-used` label is on Secrets, which the reader role never
+  lists. The reader role is unchanged.
+
+### Added — scheduled report delivery (P0.6, delivery through connectors)
+
+- **`hub/cnapp_report_schedule.py`** + schema **v36** (`report_schedules`): a report
+  template × format × scope (one account, or the workspace's organisation report) on a
+  daily, weekly or monthly cadence, mailed as an attachment through an email connector
+  (`cnapp_connectors.REPORT_CARRIERS`; a chat, SIEM or ticketing connector cannot carry a
+  file and is refused). The attachment is `PlatformService.build_report`'s output byte for
+  byte, so every withheld figure keeps its reason.
+- **Once per calendar window, retried on failure.** The hourly worker claims each
+  schedule's window (UTC day, ISO week, month) with one compare-and-set UPDATE, so a second
+  worker or a restart never mails the same report twice; a failed send gives the window back
+  and the next pass retries it. The MIME boundary is derived from the content, so a retry
+  sends identical bytes.
+- **Honest outcomes**: an account with no stored scan is a `skipped` delivery with that
+  reason — never an empty report mailed as if it were one; a report over the 15 MB
+  attachment cap is refused, never truncated. A connector still used by a schedule cannot
+  be deleted (409) rather than silently cancelling the reports.
+- Routes: `GET/POST /report-schedules`, `DELETE /report-schedules/{id}`,
+  `POST /report-schedules/{id}/enable|send-now` (another workspace's schedule is a 404);
+  a "Scheduled delivery" section on the Reports screen.
+
+### Added — DOCX and PDF reports with four templates (P0.6)
+
+- **Pure, stdlib-only renderers**, no new dependency. `engine/cnapp_docx.py` writes a
+  WordprocessingML package with `zipfile` and escaped XML. `engine/cnapp_pdf.py` is a
+  PDF 1.4 writer: exact xref offsets, standard Helvetica with WinAnsi, wrapping, page
+  breaks, and tables whose header repeats on every page. A table row taller than a page
+  is split across pages, not clipped.
+  - Text cannot become markup in either format. In the PDF, a character WinAnsi cannot
+    carry is shown as an ASCII equivalent or `[U+XXXX]`, never dropped, and the document
+    ends by counting them.
+  - Neither renderer reads a clock: the same input gives byte-identical output.
+- **One model, two formats.** `engine/cnapp_doc.py` holds the blocks.
+  `engine/cnapp_report.py` builds the four templates: `posture`, `vulnerability-summary`,
+  `compliance-mapping` and `pipeline-security`.
+  - A withheld grade prints its reason, and an unmeasured figure reads "not
+    established: …", never 0 or a dash.
+  - An input the hub does not have reads "not available: …": IaC gate records, stored CI
+    gate decisions, or anything needing the state store when none is configured.
+  - Crosswalk-derived controls carry "via NIST 800-53 X (crosswalk)" and the assessor
+    disclaimer.
+  - A capped table states the rows shown and the total, and totals count every row. A
+    store read that reaches the hub's row limit is reported as a lower bound.
+  - The org posture letter is withheld while any account's grade is withheld or any
+    active account has never been scanned.
+- **Scheduler entry point:** `cnapp_report.render_report(template, fmt, inputs, *,
+  scope_label, generated_at) -> bytes`, with `PlatformService.report_inputs()` and
+  `PlatformService.build_report()` gathering the inputs.
+- **Routes:** `GET /accounts/{id}/reports/{template}.{docx|pdf}` (account gate, auditor)
+  and `GET /org/reports/{template}.{docx|pdf}` (workspace-scoped). Both send
+  `Content-Disposition: attachment` and `Cache-Control: no-store`. An unknown template or
+  format, or another tenant's account, is a 404.
+- **Console:** the Reports screen downloads every template in both formats in live mode.
+  In sample mode the buttons are disabled and say why.
+- `tests/test_zero_telemetry.py` lists the OPC and WordprocessingML namespace URIs as
+  identifiers, matched on the full URI.
+### Added — P0.5: finding workflow rules and custom statuses (schema v38)
+
+"If a finding matches X, then assign, label, set a custom status, snooze until, file a
+ticket or notify", plus a workspace-defined status vocabulary with an audit trail. Every
+one of these is an ANNOTATION beside a finding: none can close, resolve or suppress it,
+free a connector ledger row, move the posture score, the compliance scorecard or
+`--fail-on` gating, or create a waiver (review R-04, plan §8).
+
+- **`hub/cnapp_workflow.py`** (pure) — the match predicate (check / section / severity /
+  account / attack path / framework / control / application / owner / label / custom
+  status / unassigned), action validation, and `plan()`, the ONE evaluation the dry-run
+  preview and the real run share. A rule acts on a finding at most once per action (the
+  ledger key hashes the action's content), predicates read the annotation snapshot taken
+  before the run, and the highest-priority rule wins a single-valued field per run, so a
+  label -> match -> label cycle stops and re-running a scan applies nothing.
+- **Closure-sounding statuses are refused**, not styled: a status or label containing a
+  closure word (resolved, closed, fixed, remediated, done, verified, ...) or a granted
+  exception (risk accepted, waived, false positive, won't fix, ...) is a 400 unless it says
+  the exception is only requested ("risk accepted pending approval"). Names are ASCII, so a
+  homoglyph cannot slip past. A chip in a CSV, a ticket or Slack loses the console's
+  styling; a refusal at write time holds in every renderer.
+- **Snooze** hides a finding from the default view only, for at most 90 days, and expires by
+  itself (a read-time comparison; no write). It is counted everywhere findings are counted,
+  and a rule's snooze is not renewed by the next scan.
+- **`hub/cnapp_workflow_store.py`** — five tables (`workflow_statuses`, `workflow_rules`,
+  `finding_workflow`, `finding_workflow_events`, `workflow_actions`), every one keyed by
+  workspace, in `store/aws_state.WORKFLOW_DDL` with Postgres twins; created on any open that
+  finds them missing (`aws_state_dialect.sqlite_needs_workflow`), like `hub_health`.
+- **Tickets and notifications** go through `cnapp_connectors.dispatch` (SSRF guard, transient
+  secret, scrubbed errors) under claim-then-send in the workflow's own ledger; the connector
+  must belong to the rule's workspace at write time AND at send time. A finding a connector
+  routing rule already delivered is not ticketed twice (the connector ledger is read, never
+  written).
+- **Routes**: `/workflow/rules[/{id}]`, `/workflow/statuses[/{id}]` (auditor read, admin
+  write), `POST /accounts/{id}/workflow/preview` (analyst, optional draft rule),
+  `POST /accounts/{id}/workflow/run` (admin), `GET /accounts/{id}/workflow/annotations|actions`,
+  `GET|PUT /accounts/{id}/findings/{check_id}/workflow` (annotate: analyst; a status or
+  snooze change needs a reason), `GET /org/workflow/annotations`. The worker runs the rules
+  after each AWS and scope scan, best-effort.
+- **Console** — a Workflow Rules screen (`/workflow`: statuses, rules, dry run, run now) and,
+  on Findings, the custom status / assignee / labels / snooze beside the scan-verified state,
+  a triage panel with history in the finding detail, and a "show snoozed" toggle. Sample mode
+  runs the preview in the browser through `lib/workflow.ts`, pinned to the Python by
+  `__fixtures__/workflow_parity.json` (`scripts/gen_workflow_parity.py`).
+- **Tests** — `test_workflow{,_service,_api,_invariants,_parity}.py`; the v2 route walk
+  (`test_api_v2.py`) now covers `/workflow`. The invariant suite diffs every non-workflow
+  table, the payload, the catalog, the summary, compliance and `--fail-on` before and after
+  every kind of rule and annotation, and statically holds the workflow store's SQL (and every
+  other module's) to the five tables.
+
+### Added — API inventory and OpenAPI spec posture (P6.1 / P6.2, schema v40)
+
+- **One API inventory for every cloud** (`engine/cnapp_api_inventory.py`): each API front
+  door in one shape: hosts with base paths, exposure, auth modes, unauthenticated and
+  key-only routes, throttling, WAF, TLS policy, access logging, and the backend each route
+  reaches by its graph node id. A property the read does not carry is `null` with its
+  reason in `not_established`, never a default; `issues` counts established facts only.
+  Every scan block lists its `sources` (read or refused) and the surfaces it does not read
+  (Kubernetes Ingress/Gateway objects everywhere; Apigee and Cloud Endpoints on GCP).
+  - AWS (`engine/aws_apisec.py`): REST, HTTP and WebSocket APIs, AppSync APIs and Lambda
+    function URLs, from the APIGATEWAY / APIGATEWAYV2 sections and the L7 pass, including
+    private REST APIs, custom domains (v1 base-path and v2 API mappings) and usage plans.
+  - Azure (`engine/azure_apis.py`): API Management services from Resource Graph (new
+    `apim` query). Its APIs, policies and backends are child resources Resource Graph does
+    not index, and the entry says so. An internal service published through a public
+    application gateway is public, and the gateway's WAF verdict is reused.
+  - GCP (`engine/gcp_apis.py`): Cloud Run services (ingress, invoker, IAP), HTTP-triggered
+    Cloud Functions and API Gateway gateways (new `api_gateways` CAI family, discovery
+    schema vendored).
+- **Checks.** AWS: `APIGW-06` (internet-facing REST stage with no throttling, stage-wide or
+  through a usage plan), `APIGW-07` (TLS_1_0 policy on a REST API or custom domain),
+  `APIGW-08` (a method authenticated by an API key alone whose backend's identity reaches
+  crown data or admin; decided in CORRELATE over the whole graph, WARN when the backend
+  cannot be resolved). Azure: `AZ-APIM-01` (TLS 1.0/1.1/SSL 3.0 on the gateway, applying
+  Azure's documented pre-April-2018 default), `AZ-APIM-02` (management-API floor below
+  2019-12-01). GCP needed none: unauthenticated invoke, ingress, plain HTTP, SSL policies,
+  Cloud Armor and API keys are already checked. New reads `apigateway:GetDomainNames`,
+  `GetBasePathMappings`, `GetUsagePlans`, `GetApiMappings` are granted in the CFN role and
+  the Terraform module.
+- **Attack paths through the API.** A REST or HTTP API route now draws `TARGETS` to the
+  function or load balancer its integration invokes, conditioned unless an open route
+  reaches it, and every internet-fronted function draws `HAS_ROLE` to its execution role,
+  so an unauthenticated route to a function whose role escalates is ranked by the
+  unchanged engine (`aws_correlate.py` untouched). The same join now serves ALB Lambda
+  targets and function URLs.
+- **OpenAPI 3.x / Swagger 2.0 ingest** (`engine/cnapp_openapi.py`), a new `apispec` lane on
+  `POST /accounts/{id}/ingest`. Measured before it is read (nodes, characters, depth) and
+  refused whole when over; internal `$ref`s followed with a cycle guard, an external `$ref`
+  never fetched and reported as a gap. Stored reduced (`api_specs`, schema v40) and bound
+  and judged on every read, so a spec posted before its API was scanned is bound by the
+  scan that finds it. Bound by server host and base path; a host two APIs share binds by
+  base path or reports both candidates as ambiguous. Rules `OAS-01..07`: operations with no
+  (or an optional `{}`) security requirement, severity by the bound API's exposure;
+  schemes declared but applied to nothing; API keys in the query; sensitive query
+  parameters (pagination tokens excluded); deprecated operations still routed (not
+  established when the routes were not read); plain-HTTP servers; and operations the spec
+  secures that the deployed API serves anonymously.
+- **Hub and console.** `GET /accounts/{id}/apis`, `GET /scopes/{uid}/apis` (`scanned` and
+  `read` say what an empty list means), `GET /org/apis` (capped, declared). A new APIs
+  screen (`routes/Apis.tsx`, logic in `lib/apis.ts`) shows each withheld property's reason
+  in its place, every spec's binding (ambiguous and unmatched visibly distinct) and the
+  surfaces not read.
+- **Fixed on the way** (found by the slice's own review): a WebSocket API was judged route
+  by route although only `$connect` carries authorization, so an IAM-authorized one read
+  as unauthenticated (AGW2-02 and the internet edge); a REST method with
+  `authorizationType` NONE behind a resource policy that admits only named principals or a
+  source range was reported as unauthenticated (`APIGW-05` is now NOT EVALUATED there and
+  the entry is conditioned); an API whose default endpoint is disabled with no custom
+  domain got an internet edge; the APIGATEWAY / APIGATEWAYV2 sections read the API list,
+  and the L7 pass read REST resources and HTTP routes, one page only; `APIGW-05` counted
+  at most 20 open methods; and a Cloud Run service with
+  `run.googleapis.com/invoker-iam-disabled` was not a public entry in the GCP graph.
+- **Fixed while regenerating `docs/CHECK_FIRING.md`**: the recording showed an
+  unregistered `IAM` FAIL. The golden `empty` estate and the GovCloud scan test answered
+  `GetAccountPasswordPolicy` with the model's empty output, an answer AWS never gives, and
+  the IAM section crashed on it. Both now answer `NoSuchEntity`, as AWS does. With the
+  crash gone the GovCloud test exposed a real defect it had been masking: the account-wide
+  IAM reads (IAM-11..15, ORG-01, the AWS-managed policy lookups) were pinned to us-east-1,
+  so a GovCloud scan sent them to a commercial endpoint. They now go to the partition's
+  home region (unchanged in the commercial partition).
+- AWS goldens moved by the new `api_inventory` block in `report.json` and the hub
+  projection (empty in both estates, which hold no API), and the `empty` estate's IAM
+  section now runs to completion instead of stopping at the crash above.
+
+### P0.9 — DISA STIG, the RBI IT directions, and GovCloud onboarding
+
+- **DISA STIGs, mapped as data** (`engine/cnapp_stig_map.py`, `docs/DISA_STIG.md`
+  generated by `scripts/stig_benchmark.py`). Every rule of the Kubernetes STIG V2R6, RHEL 9
+  V2R10, RHEL 8 V2R9 and Amazon Linux 2023 V1R5, read from DISA's XCCDF. DISA publishes no
+  STIG for AWS itself, and the map says so. Only rules an existing check decides are cited:
+  three Kubernetes rules, each narrowed (V-242383 K8S-NS-01, V-242415 K8S-SEC-01,
+  V-274884 K8S-RBAC-03/02), as the native `DISA-STIG-K8S` framework. The operating-system
+  STIGs decide nothing (their package rules are a gap, the rest blocked on the CIS AL2
+  capabilities) and are not registered.
+- **RBI.** The 2023 IT Governance Master Direction was repealed on 31 July 2026; it is a
+  derived framework labelled superseded (`RBI-MD-ITF-2023`), beside its commercial-bank
+  successor (`RBI-CTRRA-CB-2026`), each edge citing its paragraph. AWS goldens moved by
+  the two derived scorecards and `crosswalk_version` only.
+- **GovCloud onboarding** (`engine/aws_partition.py`). The region's partition decides the
+  role ARN (`arn:aws-us-gov:`), the console of the Launch-Stack link, the hub identity
+  (`CNAPP_AWS_PARTITIONS`), the regional STS endpoint and the scan region. A partition the
+  hub has no identity in is refused before anything is minted, and never denies an account.
+  CFN and Terraform build every ARN from `${AWS::Partition}` / `data.aws_partition`. The
+  console wizard offers the partition.
+
+### Added — the hub chart runs highly available, with real probes (P10.4)
+
+P0.8's `deploy/helm/overwatch-hub` is the hub's Helm chart; this extends it rather than
+adding a second one.
+
+- **`/healthz` and `/readyz`** on the hosted app. `/readyz` answers 200 only while the
+  database does, so a pod whose database is gone stops receiving traffic instead of serving
+  errors; `/healthz` never touches the database, so liveness does not restart a pod that a
+  restart cannot cure. Both are unauthenticated (a kubelet has no session) and say `ok`,
+  `ready` or `not ready` — no version, no error text. They are registered before the
+  console's history fallback, which would otherwise answer them with `index.html` and a 200
+  and make a dead database look ready.
+- The hub container's probes move from a bare TCP connect to those two routes, with a
+  startup probe that gives a first start's migrations five minutes. `helm test` asks for
+  `/readyz` instead of opening a socket.
+- **High availability (`ha.enabled`)**: hub replicas behind the Service (rolling, nothing
+  taken down first, a PodDisruptionBudget), and the worker as its own `Recreate`
+  Deployment. The chart refuses to render it without PostgreSQL — SQLite on one volume
+  cannot be shared — and refuses more than one worker on a metered release, because the
+  hourly usage record has one sender. Pods now carry `app.kubernetes.io/component`, and the
+  Service selects hub pods only, so console traffic never reaches a worker.
+- **An opt-in NetworkPolicy**: port 8080 on the hub pods from the listed peers, nothing into
+  the worker, and DNS plus a port list out. A connector on an unlisted port fails into its
+  delivery ledger, which the README says.
+- The default render differs from P0.8's only in those probes and labels (diffed with helm
+  3.16.4, also under OpenShift with a metered listing); `helm lint --strict` passes in both
+  layouts, and chart-verifier 1.16.1 gives the same 11 passes and 1 skip.
+
+### Added — Azure, Google Cloud and Red Hat marketplace packaging and metering (P0.8)
+
+- **One Helm chart, `deploy/helm/overwatch-hub`**, for every Kubernetes channel: hub and scan
+  worker in one pod, restricted-SCC compatible, no ServiceAccount, RBAC or CRD. `helm lint
+  --strict` passes, and chart-verifier 1.16.1 passes every check that needs no cluster.
+- **Azure Marketplace** (`deploy/marketplace/azure`): a Kubernetes application CNAB
+  (`manifest.yaml`, `mainTemplate.json`, `createUIDefinition.json`) billed on the custom meter
+  `accounts_under_mgmt` through the Marketplace Metering Service. The token comes from IMDS
+  for the extension's own managed identity (`providers/azure_client.MarketplaceMeteringClient`).
+- **Google Cloud Marketplace** (`deploy/marketplace/gcp`): a Helm deployer and a v2
+  `schema.yaml`. Usage goes to Service Control `services.check` then `services.report`
+  (`providers/gcp_client.MarketplaceReporter`), using the mounted reporting Secret.
+- **Red Hat OpenShift** (`deploy/marketplace/redhat`): a UBI 9 image variant
+  (`Dockerfile.ubi`, still `--no-index` offline) and the certified-chart route. Nothing is
+  metered: Red Hat Marketplace closed on 1 April 2025, and Red Hat has no ISV metering API.
+- **Metering generalised** (`hub/cnapp_marketplace_metering`, `hub/cnapp_worker`).
+  - The worker bills exactly ONE marketplace (AWS, Azure or Google), chosen from the billing
+    identity present. None configured is the default and bills nothing; two configured also
+    bills nothing, and the worker says why.
+  - The same three default-off gates and fail-open rule apply to all three marketplaces.
+  - Each delivered hour is recorded in the metering ledger, so a restarted worker does not
+    bill it again. A ledger that cannot be read sends nothing.
+- **The billable unit now counts scopes.** A completed Azure, GCP or cluster scope scan
+  records `scope.active`, and the quantity is the distinct accounts and scopes in the month.
+  Before this, an Azure or Google listing would have billed none of the subscriptions or
+  projects it scanned. An account moved between workspaces in a month is counted once.
+- The AWS listing's unit now says `account-hour`, which is what an hourly `MeterUsage`
+  record bills. `tests/test_marketplace_packaging.py` holds the dimension id, name and unit
+  equal across the three listings and the code.
+
+### Added — visibility groups inside a workspace (P0.4)
+
+- **Groups control visibility, roles control actions** (`hub/cnapp_visibility.py`). A
+  group is a named set of a workspace's accounts and scopes: explicit members (an account
+  id, or a scope uid that brings its descendants), account-id globs, and providers. A
+  member restricted to groups sees only what they select; a member with no restriction
+  sees the whole workspace, so a deployment that defines no group is unchanged.
+- **Declined, not approximated: tags and labels.** The hub stores none on an account or a
+  scope, so the store refuses a `tags` or `labels` selector and says why. It also refuses a
+  glob that matches every account (`*`, `[0-9]*`: at least one literal digit is required)
+  and a group that selects nothing.
+- **Enforced in the gates.** `account_gate` and `scope_gate` answer a hidden account or
+  scope with the same 404, and the same detail, as an unknown one, for every role. The org
+  views (overview, findings, attack paths, cross-cloud paths, external surface, threat
+  intel, vulns, incidents, data, CIEM, compliance, scorecards, projects, controls,
+  policies, the copilot) enumerate through `PlatformService._ws_accounts` / `_ws_scopes`,
+  so the rows inside a hidden account never reach them. Deliveries, digests and tickets are
+  filtered by account; connections by their root scope; a connector's rules and config,
+  applications and projects have hidden account ids removed. Registries and admission
+  decisions, which no group can select, are withheld from a restricted member and the
+  answer says so.
+- **A subset says it is one.** A restricted member's every answer carries
+  `X-OverWatch-Visibility: restricted`; a roll-up carries a `visibility` block naming the
+  groups and stating it is not a workspace total; `GET /me/visibility` feeds a banner shown
+  on every console screen.
+- **The estate is keyed by the view.** A restricted member's estate is computed over their
+  groups only (a path cannot cross into a hidden account's graph) and cached under the
+  workspace plus a digest of the groups, so no member is ever served another's.
+- **Live.** The restriction is read on every request: set, lifted or edited, it applies to
+  a session already open. A deleted group narrows a restriction and never widens it.
+- **Whole-workspace acts need an unrestricted admin**: onboarding, cloud connections,
+  delivery connectors, entitlements, authored controls and frameworks, members, usage,
+  visibility groups, and local-account creation or password reset (a restricted admin who
+  could do any of them could lift their own restriction). The last unrestricted admin
+  cannot be restricted. A platform superadmin is never restricted.
+- **Single sign-on** mappings may assign groups of their own workspace (`group_ids`). The
+  most restrictive matching mapping wins; a restriction an administrator set by hand is
+  never changed by a sign-in; a group a mapping names cannot be deleted.
+- **Schema v39**: `visibility_groups`, `visibility_restrictions`,
+  `visibility_restriction_groups`, `sso_mapping_visibility` (SQLite and Postgres twins;
+  created on any open that finds them missing).
+- **Console**: a Visibility Groups screen (`/visibility`) for groups and restrictions, the
+  restricted-view banner, and visibility groups on the SSO mapping form.
+- **Ratchet**: `tests/test_visibility_route_walk.py` walks the app's own route table. Every
+  account and scope route must 404 a hidden object; no answer to a restricted member may
+  name a hidden account, scope, connection or marker; every GET without an object must read
+  the caller's visibility or be declared as carrying no account data; every
+  workspace-wide write must refuse a restricted admin or be taught why it need not.
+- **Granularity, stated**: visibility is per account and per scope that holds a scan. A
+  group granting a subscription whose findings live in its tenant's scan shows the
+  subscription, not the tenant's findings; grant the tenant to see them. A visible
+  account's own configuration that names another account (a cross-account trust) is shown
+  as that account recorded it; the other account's scan data never is.
+
+### Added — P2.1: the agentless side-scan reads real filesystems
+
+`aws_sidescan_fs.DissectExtractor` no longer raises on every volume. It reads the root of
+an EBS snapshot in pure Python, from the block plane, with nothing mounted or executed.
+
+- **Readers:** ext2/3/4 (`aws_sidescan_ext4`), XFS v4/v5 (`aws_sidescan_xfs`), linear
+  LVM2 (`aws_sidescan_lvm`) and GPT/MBR, with shared bounded devices, checksums and the
+  `FsExtractor` contract in `aws_sidescan_vfs`. Every metadata checksum the format carries
+  is verified, a GPT's CRCs included.
+- **Refusals by name:** ext4 `encrypt`, `casefold`, `compression`, `bigalloc` and unknown
+  feature bits; XFS `needsrepair`, `metadir` and unknown bits; striped, thin, RAID,
+  snapshot and multi-disk logical volumes. LUKS stays unreadable.
+- **Root and mounts:** the root is the filesystem holding `/etc/os-release`, and the
+  root's `/etc/fstab` mounts are followed on the same volume. A mount the volume does not
+  hold is a PARTIAL note.
+- **Never a false clean:** unreadable entries, oversized files, walks cut short and
+  unmatched mounts are notes, and `sidescan_filesystem` now reports an extractor's notes.
+- **Golden images:** six real images under `tests/fixtures/sidescan_fs/` (about 420 KB
+  compressed, manifests included), built by `scripts/gen_sidescan_fs_fixtures.sh` with
+  e2fsprogs 1.47.2, xfsprogs 6.13.0 and lvm2 2.03.31. They are read byte-identically to
+  the source trees.
+- **Adversarial and fuzz tests:** `tests/test_sidescan_fs_hostile.py` covers crafted
+  hostile structures with their checksums recomputed, plus a byte-mutation fuzz with a
+  watchdog.
+- **Decision D25 (open):** Fox-IT's `dissect` readers are AGPL-3.0-or-later. Shipping them
+  is the owner's call; `tests/test_decisions.py` keeps them out until then.
+- **CIS Amazon Linux 2:** 199 recommendations were blocked on reading the filesystem. That
+  capability now exists, and P2.2 builds their checks; until then the rows stay BLOCKED.
+
+### Added — AI-SPM on Azure and GCP (AccuKnox parity P5.1)
+
+- **Azure (`engine/azure_ai.py`, AZ-AI-02..12):** Azure OpenAI / Foundry accounts (keys,
+  networks including an IP rule admitting the internet, CMK when classified, request-log
+  diagnostic settings), each model deployment's content filter, Machine Learning
+  workspaces / Foundry hubs (public access, high-business-impact flag and CMK when
+  classified) and AI Search (network, API keys, CMK enforcement). New Resource Graph
+  families `ml_workspace`, `search_service`; new Resource Manager reads in
+  `azure_arm.READS` (Cognitive Services `2024-10-01`): `deployments`, `raiPolicies`,
+  `diagnosticSettings` on an AI account, every one a `.../read` of configuration.
+- **A content filter is judged per deployment and as configured.** The policy is named
+  on the deployment, never assumed from the account; a harm category or prompt shield
+  off or non-blocking, or asynchronous completion filtering, is a FAIL; a PASS says it is
+  a configuration statement, not a measure of filtering. No policy named, or one the
+  listing does not hold, is a WARN.
+- **GCP (`engine/gcp_checks_ai.py`, GCP-AI-16..20):** public Vertex AI endpoints, the
+  identity a deployed model runs as (unnamed is NOT ESTABLISHED, never clean), public
+  Vector Search index endpoints, CMEK on Vector Search indexes and feature stores. New CAI
+  families `vertex_index_endpoints`, `vertex_indexes`, `vertex_feature_stores`; their
+  schemas are vendored by `tests/_gcp_discovery_refresh.py aiplatform.v1` (same upstream
+  revision, new roots only).
+- **Fixed: every v2 Workbench instance FAILED nine GCP-AI checks** whatever its settings.
+  CAI documents `notebooks.googleapis.com/Instance` in the v2 shape (`gceSetup`), and the
+  checks probed the v1 fields; the record's own shape now decides what is read.
+- **The AI blast radius on both graphs:** AZ-AI-13/14 and GCP-AI-21/22 — an AI resource's
+  identity reaching an administrator or a classified store, decided by reachability from
+  the resource (never off the capped ranked list). No ingress is drawn, so the ranked paths
+  and every AZ-PATH / GCP-PATH row are unchanged. New node kinds `AzureAIServicesAccount`,
+  `AzureMLWorkspace`, `AzureSearchService`, `VertexAiEndpoint`, `VertexWorkbenchInstance`.
+- **Not built, and why:** Copilot Studio agents are in Resource Graph's
+  `PowerPlatformResources` table, but reading it needs an Entra directory role (AI Reader
+  or Global Reader) on the scanner's principal, a new consent, and an unreadable table
+  answers empty rather than refused. Content-classification DSPM for Azure Blob and GCS
+  needs a separate opt-in data-plane principal, new data-plane egress hosts and a
+  scope-keyed classification store; it stays tag-based here.
+
+### Fixed — the scanner engine builds ARNs in the scan's partition (P0.9 follow-up)
+
+P0.9 onboarded GovCloud end to end; the engine still wrote `arn:aws:` wherever it built an
+ARN itself. None of it failed loudly. In a GovCloud scan a Macie crown bucket and Access
+Analyzer's public finding on it became two nodes, so the internet → crown path did not
+exist; a role's `s3:GetObject` grant never matched the read probe, so no `CAN_READ_DATA`;
+DynamoDB refused the tag read by a commercial ARN, so a confidential table was never
+classified; COG-06 PASSED on an anonymous role holding GovCloud `AdministratorAccess`;
+an HTTP API fronted no Lambda; instance and bucket nodes were keyed by ARNs that do not
+exist; the ASFF export carried a `ProductArn` Security Hub in GovCloud rejects.
+
+- `AWSLiveScanner.partition`, decided once per scan: seeded from the region
+  (`scan_partition`, on `aws_partition.partition_for_region`, with the air-gapped
+  partitions the hub refuses still named correctly for a scanner run inside them) and
+  settled in `run()` from the caller identity's ARN. `_iam_partition()` returns it rather
+  than re-deriving from `self.region` per call.
+- Every engine site that BUILDS an ARN uses it (graph keys for instances, S3, DSPM stores,
+  the GuardDuty and CloudFront S3 joins, Macie crown jewels, Access Analyzer's bare-name
+  fallback, the AWS-managed admin policies COG-06 compares, the TLS-deny bucket ARN, the
+  ASFF `ProductArn`, the remediation boundary ARN). Pure modules take the partition from
+  the ARN beside them: `aws_effperm`'s account root from the caller, `aws_shadowai`'s role
+  from the session, `aws_dataflow`'s export bucket from the snapshot, `aws_malware`'s
+  bucket from the finding, `aws_cdr`'s synthesized bucket from the graph (or a passed
+  `partition`). Every site that MATCHES one accepts any partition (`aws_vectorstore`'s
+  wildcard root, `aws_codetocloud`, `aws_remediate`, `aws_ingest`, `aws_pr_remediation`).
+- `tests/test_govcloud_scan.py`: the golden `exposed` estate moved into us-gov-west-1, plus
+  the data plane the joins need; every GovCloud assertion fails on the previous engine.
+  `tests/test_arn_partition_literals.py`: a ratchet that fails on a new `arn:aws:` string
+  literal in `engine/` outside a reasoned allowlist (remediation and documentation text
+  only). AWS goldens unchanged.
+
+### Added — the overwatch-scan runner and secrets detection (AccuKnox parity P1.1 / P1.4)
+
+- **Licence review first** (`docs/SCAN_RUNNER_LICENSES.md`). Opengrep (LGPL-2.1), Gitleaks
+  (MIT), Trivy, Syft and Checkov (Apache-2.0) ship in the image. The Semgrep registry rules
+  (Semgrep Rules License: internal use only, no distribution) and the `opengrep-rules` fork
+  (Commons Clause) do not, and are never fetched: Opengrep runs OverWatch-authored rules
+  only (`deploy/scan-runner/rules/opengrep/`). KICS is deferred for packaging (no release
+  binaries after v2.1.20), not licensing.
+- **`deploy/scan-runner/`**: a Dockerfile on a digest-pinned base, every engine pinned by
+  version and sha256 in `engines.lock` and verified twice (on download, and inside the
+  build before anything is unpacked); `fetch_artefacts.sh` + `build.sh --offline` build it
+  with no network. No `curl | sh`, no index installs.
+- **`engine/cnapp_scan_runner.py`**, the orchestrator (stdlib only, standalone like the
+  pipeline auditor): runs eleven engines (SAST, secrets, IaC, CI/CD, SCA, SBOM; repository
+  and image modes), normalises to SARIF 2.1.0 / CycloneDX and posts each document once to
+  `/api/accounts/{id}/ingest`. An engine that is missing, fails, times out or writes
+  unparseable output is posted as a gap (`executionSuccessful: false`, a notification
+  naming it) and the run exits 2 (D5); `--fail-on` gives 1. HTTPS only, TLS verified, no
+  redirect followed, the token never in argv, a log line or an engine's environment.
+- **Secrets (P1.4)**: gitleaks with `--redact` (behaviour verified in the 8.30.1 source),
+  plus OverWatch's own rules `OW-SEC-01..07` for Kubernetes Secret and ConfigMap
+  manifests, workload and compose env, Terraform, CloudFormation, Helm values and
+  Dockerfile `ENV`/`ARG`; Trivy's secret scanner for images. Detection only, never
+  verified against the service (D20). The value never reaches the hub: the runner keeps a
+  preview (at most a fifth of the value), the length, the entropy and a salted HMAC for
+  dedup, builds secret documents field by field, strips snippets from every SARIF (Checkov's
+  carried the passwords), and sweeps every document for every recovered value before it is
+  written or posted.
+- **Hub**: `aws_ingest` routes `opengrep`, `checkov`, `kics`, `trivy-misconfig` and the
+  secret scanners to the SAST lane (Trivy's CVEs stay in the CVE lane), and
+  `redact_sarif_for_ingest` strips snippets, fixes and embedded contents from every SARIF
+  and rebuilds secret-scanner results from an allowlist before parsing or hashing, so a
+  gitleaks SARIF posted by any other CI step stores no value either. A run reporting
+  `executionSuccessful: false` is recorded as `INCOMPLETE` in the ingest ledger and the
+  response carries `complete` / `coverage_gaps`.
+- **Section H** of `tests/test_zero_telemetry.py` (plan §8): the runner may start
+  processes only in `_default_exec` and reach the network only in `_default_post`, never
+  with a shell, and nothing the hub runs may import it. The hub's `EGRESS_ALLOWLIST` is
+  unchanged. Tests: `tests/test_scan_runner.py` (a loopback HTTPS hub, real engine output
+  captured from the pinned engines as fixtures) and `tests/test_scan_runner_image.py`.
+
+### Fixed — a workflow ticket is a row of the connector's delivery ledger (P0.5 follow-up)
+
+A ticket filed by a workflow rule (P0.5) was recorded only in the workflow's own ledger.
+The workflow already declined to file a finding a connector routing rule had ticketed,
+but not the reverse: a routing rule matching later filed a **second ticket** for the same
+finding in the same tracker, and ticket status sync (P0.1) and `/accounts/{id}/tickets`
+never saw the workflow's ticket at all. Now the workflow claims the connector-ledger row
+under the routing rule's own key (connector + finding) before it sends: one ticket per
+finding per tracker whichever path files first, a failed one retried on its own row, a row
+another delivery holds recorded as a noop with that row's status. The row carries no rule
+id, so the coverage-gated auto-resolve frees it when the finding goes but sends no resolve
+message no rule asked for. `tests/test_workflow_invariants.py` still compares every other
+ledger row byte for byte and now also proves each added row is the twin of a ticket the
+workflow sent.
+
+### Fixed — global AWS services are read in the scan's partition (P0.9c)
+
+The P0.9 follow-up put every ARN in the scan's partition, but not the clients. The global
+services (Organizations, IAM for IAM-13/15 and ORG-01, the Account API, Route 53, Route 53
+Domains, CloudFront, and WAFv2's CLOUDFRONT scope) were all built in us-east-1, which is in
+the commercial partition. Against real GovCloud or China, those reads went to commercial
+endpoints with sovereign credentials and were refused. The refusal then read as "this
+account is not a member of an AWS Organization", an ABSENT support role, or an empty
+Route 53. Even an unpinned CloudFront client built in us-gov-west-1 is resolved by the SDK
+onto `cloudfront.amazonaws.com`. P0.9's "no client left GovCloud" assertion ran the IAM
+section in one region, so it saw none of this.
+
+- **`engine/aws_partition.py`** now holds `GLOBAL_HOME`, which gives the region each global
+  control plane answers in, per partition.
+  - Values: commercial us-east-1; GovCloud us-gov-west-1; China cn-north-1 for IAM and
+    cn-northwest-1 for the rest.
+  - Source: the pinned botocore's `endpoints.json`, the `credentialScope.region` of
+    `partitionEndpoint`.
+- **`NOT_OFFERED`** lists what a partition lacks, each entry with its reason, checked
+  against AWS documentation:
+  - GovCloud: CloudFront, the Account API, Route 53 Domains, WAF's CLOUDFRONT scope and
+    ECR Public;
+  - China: Route 53 Domains and ECR Public.
+- **`UNCERTAIN`** holds the one row where the documentation disagrees with itself: WAF's
+  CLOUDFRONT scope in China. That read is attempted in cn-northwest-1, and a refusal is
+  reported as a gap.
+- **`client_region()`** raises `ServiceNotOffered` before any client is built. A partition
+  the table does not hold (the air-gapped ones) uses the scan's own region.
+- **The scanner** reads every pinned global client through `AWSLiveScanner._home`. A
+  service the partition does not offer becomes `_not_offered`: one NOT EVALUATED INFO per
+  check it costs, worded "`<service>` is not offered in partition `<p>`", plus a
+  `CoverageManifest.note_not_offered` ledger entry. The ledger entry is not a denial, so
+  nothing joins `missing_actions`. Both are written once per scan. A not-offered service is
+  never a PASS and never an error. In GovCloud the CloudFront axis of L7 exposure
+  withholds the EXPOSURE-02 all-clear in every region.
+- **`--all-regions`** sweeps only regions in the scan's partition. A DescribeRegions answer
+  that names no region of the partition counts as no list, and is recorded as
+  `REGION_LIST_UNREAD`.
+- **Adversarial review: R53-06 built clients from the region inside a DNS name.**
+  - A GovCloud zone aliasing a commercial ELB or Beanstalk name was checked against
+    commercial endpoints.
+  - A GovCloud `head_bucket` on a commercial bucket's name answers 404, which was reported
+    as a CONFIRMED takeover.
+  - A target in another partition is now a WARN, "not evaluated", and no client is built.
+  - GovCloud targets now parse; the region pattern required two words.
+  - China's `.com.cn` and `.cloudfront.cn` targets are classified. They used to fall
+    through to "not dangling" and count toward the PASS.
+- **Hub:** a GovCloud scan already started in the account's home region (P0.9), and a test
+  now runs the default spec (every section, every region) and confirms no client leaves
+  GovCloud. The worker's `connection_health` row recorded us-east-1 for every account; it
+  now records the account's region.
+- `list_org_accounts` (CLI `--org`) asks Organizations at its home in the region's
+  partition.
+- **Tests** are in `tests/test_govcloud_scan.py`:
+  - the table is re-derived from botocore's data and resolved through its endpoint ruleset;
+  - full default-section scans in GovCloud and in China, where every client built must
+    resolve to a host in the partition;
+  - every skipped service yields its INFO and its ledger note;
+  - commercial and air-gapped control cases, `--all-regions` and R53-06.
+
+  The hub test is in `tests/test_govcloud_onboarding.py`. The AWS goldens are unchanged.
+  Nothing has been run against a real GovCloud or China account.
+
+### Fixed — two false answers found by the GovCloud work (P0.9c follow-ups)
+
+- **ACCT-02 FAILed when the read failed.** Only `ResourceNotFoundException` means "no
+  security alternate contact"; a throttle, a server error or an endpoint that did not
+  answer fell through to the same FAIL. They are NOT EVALUATED now, named as a failure
+  (a denial still records the missing action). ACCT-01's message no longer calls every
+  failure a denial.
+- **ECR Public was read in the scan's own region.** It answers only in us-east-1 and
+  us-west-2, so a commercial scan run from any other region reached a host that does not
+  exist and said nothing: no repositories, no gap. Both regions are read now, whatever
+  region the scan runs in (the documentation does not say every repository lists from
+  one of them, and quotas are per Region), and ECRPUBLIC runs once under `--all-regions`.
+  A us-west-2 repository's resource carries its region (`name@us-west-2`); us-east-1 keeps
+  the bare name, so existing findings keep their keys. A region, or a repository policy,
+  that could not be read is a stated gap; "no policy" stays silent.
+
+### Added — P2.1b: the side-scan runs from the live scanner, and reads Amazon Linux 2's rpmdb
+
+Before this, `--side-scan` could not produce a result in a real scan: the SIDESCAN
+section's default opener raised "integration-only" for every instance. And an Amazon
+Linux 2, RHEL 7/8 or CentOS 7 host had no package inventory, because their rpmdb is a
+Berkeley DB hash file nothing could read.
+
+- **The live opener** (`aws_sidescan_ebs.LiveSnapshotScan`). Per target instance: find the
+  root EBS volume, take a snapshot of it, read it through the EBS direct APIs, open it with
+  `DissectExtractor` and run the existing scan (packages → OSV, secrets, malware).
+  - **`--side-scan-snapshot-mode existing`, the default, writes nothing.** It reads the
+    newest completed snapshot the account already holds of the root volume, needs only the
+    opt-in `CnappSideScanReadOnly` grant, and states the snapshot's start time ("the disk as
+    it was then"). An instance with no snapshot is NOT EVALUATED. This is the mode the IAM
+    files already documented, and the flag they named now exists.
+  - **`--side-scan-snapshot-mode create` is the opt-in write**, and it also needs the opt-in
+    `CnappSideScanSnapshotOps` grant. It creates one snapshot per instance, born tagged
+    `cnapp:sidescan=<this run's random tag>`, and deletes it. Cleanup runs on every exit: a
+    normal one, an exception mid-read, a failure while opening, an interrupt while waiting
+    for the snapshot, and an interrupt mid-read. A second interrupt during cleanup is held
+    until the steps finish, then raised. A CreateSnapshot whose answer never arrived is
+    found by the run's tag and deleted. Before each delete, the snapshot's own tags are read
+    again, and anything not carrying this run's value is left alone. A snapshot that could
+    not be deleted is a WARN with its id and the `delete-snapshot` command. Snapshots an
+    earlier run left behind (a killed process) are reported, never deleted, once they are
+    older than six hours.
+  - **A refusal is a stated gap.** Each of these is a CWPP-04 NOT EVALUATED row naming the
+    action, plus a coverage-ledger entry on CWPP-01/02/03/07 for the instances it cost:
+    a denied `ec2:CreateSnapshot`, `ebs:ListSnapshotBlocks` or `ebs:GetSnapshotBlock`, or a
+    KMS key that refuses the EBS direct API (`kms:Decrypt`). A read that stops part-way
+    keeps the findings it made, and the host is marked PARTIAL.
+  - **Bounded memory.** The volume is never assembled. `LazySnapshotImage` fetches 512 KiB
+    blocks only when the filesystem reader asks for them, holds at most 256 of them
+    (128 MiB) and 64 windows of block tokens, refetches an expired token's window once and
+    a failed checksum once, and stops at 16,384 fetches (8 GiB) per volume. A volume that
+    hits the budget is PARTIAL.
+  - Only the root volume is read. The other attached volumes are named in a note.
+  - `--side-scan-targets tagged` now selects instances by EC2 tag filters
+    (`--side-scan-tag K=V`, ANDed). Before, it silently behaved like `exposed`.
+  - The `--side-scan-max` cap now says which instances it left out.
+  - Under `--all-regions` each region scans only its own instances, and the report's
+    `side_scan` block accumulates across regions instead of keeping only the last.
+- **The Berkeley DB rpmdb** (`engine/aws_sidescan_bdb.py`, `aws_sidescan.parse_rpmdb_bdb`).
+  A pure-stdlib, read-only reader for libdb hash files (hash versions 8-10, either byte
+  order): the metadata page, the bucket map through `spares`, bucket chains and overflow
+  chains. Each page is checked against its self-address, type and back-pointer. A value's
+  chain must add up to exactly its declared length. An overflow page is used at most once,
+  so the output never exceeds the file. Encrypted, checksummed, sub-database, btree, queue
+  and unknown-version files are refused by name. Duplicate and blob items are stated.
+  Completeness is judged from orphaned live pages, not from the metadata's `nelem`: libdb
+  seeds `nelem` with the creator's sizing hint, so it is not a count. A partly readable
+  rpmdb returns what it holds and marks the host's inventory PARTIAL.
+- **Fixtures from Amazon Linux 2 itself** (`tests/fixtures/rpmdb_bdb/`, about 280 KB,
+  rebuilt by `scripts/gen_rpmdb_bdb_fixtures.sh`). They are:
+  - the rpmdb rpm 4.11.3 wrote, cut to seven packages;
+  - the same records re-written by libdb's `db_load` big-endian, at 512-byte pages with
+    one key per bucket, and at 64 KiB pages (headers stored on the bucket page);
+  - rpm's Name index re-loaded as a hash, with bucket chains and ~80 buckets;
+  - an Amazon Linux 2-shaped ext4 volume holding the rpmdb.
+
+  The oracles are `rpm -qa` and `db_dump`, not this reader. The full 107-package rpmdb of
+  the `amazonlinux:2` image was also checked against `rpm -qa` once (not committed: 830 KB).
+- **IAM corrections** (`deploy/cnapp-scanner-role.yaml` and `deploy/terraform/scanner-role`,
+  kept in parity).
+  - The create-mode policy allowed `ec2:DeleteSnapshot` only on snapshots tagged
+    `cnapp:sidescan=true`. The code tags them with the scan id, so every delete would have
+    been refused, and every created snapshot would have been left in the customer's account.
+  - `ec2:CreateTags` was conditioned on a tag the snapshot cannot carry before it exists.
+  - `ec2:CreateSnapshot` was granted on the volume only, not on the new snapshot.
+
+  Now: CreateSnapshot is allowed on the volume and on a snapshot the request tags
+  `cnapp:sidescan`; CreateTags only as part of that create (`ec2:CreateAction`); and
+  copy/share/delete only on a snapshot carrying the tag. None of this ran against real AWS.
+- **Guards.**
+  - D11's mutating-verb list gains `copy_`. `CopySnapshot` was invisible to it.
+  - `aws_sidescan_ebs` declares its reads in `CALL_SURFACE_EXTRA`, so
+    `ebs:ListSnapshotBlocks` / `GetSnapshotBlock` are in the call surface.
+  - `tests/test_sidescan_live.py` holds every write the module can make to the opt-in policy
+    and out of the read-only one.
+  - The Terraform parity test no longer reads a Condition key (`"ec2:CreateAction"`) as an
+    action.
+- **Hardening found in review.** `parse_rpm_header_blob` ignored negative tag offsets, which
+  sliced from the end of the store. A block whose stream broke after the answer began, or an
+  answer of the wrong shape, escaped as a raw exception instead of poisoning the image. An
+  undated snapshot outranked every dated one. Two concurrent scans would each have reported
+  the other's in-flight snapshot as leaked. Each has a regression test.
+- **Output changes, only when `--side-scan` runs:**
+  - the `side_scan` JSON block gains `snapshot_mode`;
+  - each `per_instance` entry gains `snapshot_id`, `blocks_fetched` and `complete`;
+  - new CWPP-04 rows: snapshot used, volumes not read, leaks, leftovers, the max cap.
+
+  The AWS goldens are unchanged.
+- Tests: `tests/test_sidescan_live.py` (the real scanner over `tests/_fake_aws.FakeSession`,
+  one of P2.1's golden images served as EBS blocks) and `tests/test_rpmdb_bdb.py` (golden,
+  crafted hostile structures, byte-mutation fuzz).
+
+### Added — `overwatchctl`, the platform CLI over the hub API (AccuKnox parity P10.2)
+
+- **`engine/cnapp_ctl.py`** (stdlib only, standalone like the scan runner; run it as
+  `python -m engine.cnapp_ctl` or by path): `whoami`, `login`/`logout`, `accounts`,
+  `scopes`, `scan trigger|status` (with `--wait`), `findings export` (JSON, CSV, SARIF;
+  one scope or the whole organisation), `sbom subjects|snapshots|diff|export` (JSON, CSV,
+  CycloneDX), `policies list|get`, `rules list|get|apply` for authored controls,
+  correlation rules, workflow rules and custom frameworks, `ingest` and the image `gate`.
+  Every verb is a hub route named in `ROUTES`; the hub's RBAC decides, the CLI adds nothing.
+  Usage: `docs/OVERWATCHCTL.md`.
+- **Credentials, and the gap (D26).** The hub mints no API token. In `idp` mode the CLI
+  sends the operator's proxy token as `Authorization: Bearer` (header and scheme
+  configurable) and a client certificate for an mTLS proxy; in `local` mode `login` signs
+  in with the password and authenticator code and keeps the session in a 0600 file bound to
+  that hub's URL, never sent to another. The token comes from `OW_TOKEN` or a 0600 file,
+  never argv; argparse no longer abbreviates (`--token X` would have been read as
+  `--token-file X`) or echoes unrecognised values, and every line written goes through one
+  scrubber. `docs/DECISIONS.md` **D26** records what is missing (personal access tokens,
+  service principals, device authorisation) and recommends service principals.
+- **Exit codes**: 0 success; 1 a FAIL at or above `--fail-on`, or the gate blocked; 2
+  incomplete (D5: a 5xx or 429, a timeout, TLS or connection failure, a refused redirect,
+  an oversized or non-JSON answer, a failed page, a list at a cap the hub does not declare,
+  a scope never scanned, a scan that errored or outlived `--wait-timeout`, an upload the
+  hub recorded as incomplete); 3 the hub refused the credential or role; 4 usage, argparse
+  included (its own 2 would read as incomplete); 5 not found.
+- **Nothing silently truncated.** An export pages through every active, in-scope scope and
+  states its count and coverage (scopes never scanned, covered by an ancestor's scan,
+  excluded, failed); a failed page writes no file unless `--partial-ok`, which declares the
+  gap; the catalog view declares each capped affected list. Three routes cap without saying
+  so (`/sbom/snapshots` 200, `/components` 5000, `/scopes/{uid}/scans` 50): an answer at the
+  cap is reported as possibly truncated and exits 2, the caps read from the hub's own
+  defaults by a test. `X-OverWatch-Visibility: restricted` (P0.4) is announced on stderr
+  and recorded in the export. CSV cells that a spreadsheet would read as a formula are
+  quoted, and no hub-supplied control character reaches the terminal.
+- **Transport**: HTTPS only, TLS verified (system store or `--ca-file`, never off), no
+  redirect followed, a per-operation timeout and a whole-request deadline, a response-size
+  cap that refuses an answer whole; `Proxy-Authorization` is refused as the token header
+  (urllib puts it on the clear CONNECT). No default host.
+- **Plane B**: the CLI is the second Plane B process (NETWORK.md, the parity plan §4).
+  Section H of `tests/test_zero_telemetry.py` holds it to one primitive in
+  `_default_request`, no process, its own refusing redirect handler and no relaxed TLS;
+  nothing the hub runs imports it. Declared in `ENTRY_POINTS`.
+- **An adversarial review** (read-only, run against the code in the test image) found one
+  HIGH, two MEDIUM and seven LOW; all fixed and pinned in `tests/test_ctl.py`. HIGH:
+  `--fail-on` over `--view catalog` read the catalog entry's status, which is the FIRST
+  result's for its check, so a WARN-then-FAIL check passed the gate; the gate now always
+  judges every result. MEDIUM: an organisation export left out a scope the cloud had
+  refused (`denied`) and still called itself complete; `--max-time` bounded only the body
+  reads, so a drip-fed header or body held the CLI past it (the request now runs under a
+  whole-request deadline). LOW: argparse echoed values it rejected; an apply that stopped
+  part-way kept the refusal's code; rows of an unexpected shape were dropped quietly; the
+  temporary file had a predictable name; `\r` and bidirectional overrides reached the
+  terminal; a JSON-escaped secret escaped the scrubber; `--poll-interval 0` and `nan`
+  timeouts were accepted; a float `exit_code` from the gate was taken as a verdict.
+- **Hub fix found by the CLI**: `GET /controls` evaluated the workspace's authored controls
+  and then listed only the config file's, so a control created through `POST /controls`
+  could never be read back.
+- Tests: `tests/test_ctl.py` drives every verb through the real `create_hosted_app` in
+  process (a bearer-token principal for `idp`, the real session provider for `local`),
+  checks `ROUTES` against the app's route table and the parser's verbs against
+  `VERB_ROUTES`, and runs the transport against a loopback TLS hub with its own CA.
+
+### Fixed — a finding-catalog entry is its check's verdict, not its first row's (found with P10.2)
+
+Each `finding_catalog` entry kept the status and severity of the FIRST result its check
+emitted. A WARN is forced to LOW, so a HIGH check whose first result happened to be a WARN
+was catalogued as a LOW warning — and the catalog is what the console's Findings queue,
+the HTML report's cards, the severity ranking and connector routing (a rule's severity
+floor) read. An entry is now FAIL when any of its results failed, at the most severe
+severity any result carried. The AWS goldens moved by exactly this: in the `exposed`
+estate S3-01 (account Block Public Access off, a public bucket) goes from LOW/WARN to
+HIGH/FAIL and R53-05 from LOW/WARN to MEDIUM/FAIL; nothing outside the catalog changed.
+
+### Added — CI integrations around the overwatch-scan runner (AccuKnox parity P1.2)
+
+**One thin wrapper per platform in `deploy/ci/`** (see `deploy/ci/README.md`):
+
+* a GitLab CI/CD component (`spec:inputs`);
+* a Jenkins shared library step (`vars/overwatchScan.groovy`);
+* an Azure DevOps step template;
+* a Bitbucket Pipe;
+* a CircleCI orb;
+* an AWS CodeBuild buildspec, with a CodePipeline note;
+* a Google Cloud Build step;
+* a Harness CI step template;
+* the GitHub Action `.github/actions/overwatch-scan`, which runs the full runner.
+
+**What every wrapper does:**
+
+* starts the runner with the same five flags (`--target`, `--hub-url`, `--account-id`,
+  `--fail-on`, `--offline`), with every other setting as an `OW_*` variable;
+* takes the image as a required input pinned by digest;
+* takes the token from the platform's secret store and passes it by environment variable
+  only;
+* passes the runner's exit code through.
+
+On a Docker host, the wrappers run one shared script, `deploy/ci/common/overwatch-docker-run.sh`.
+Azure DevOps, CodeBuild, CircleCI and Jenkins each carry a copy, held byte for byte to the
+original.
+
+**Runner 1.1.0** (`engine/cnapp_scan_runner.py`): the contract the wrappers need, and five
+defects they exposed.
+
+* **Every setting has an `OW_*` variable**, and an empty value means "not set".
+  `--offline` takes `=BOOL`, and `--trivy-cache-dir` is new. A Bitbucket Pipe runs the image
+  with no arguments, and a template can pass every setting unconditionally.
+* **An unreadable setting is exit 2.** `OW_FAIL_ON=hihg` reached the gate as an unknown
+  severity and switched it off silently. Observed with the 1.0.0 image: exit 0 over HIGH
+  findings.
+* **Engines run in the runner's private work directory.** A CI job starts the runner in the
+  checkout, where Trivy reads `trivy.yaml` and `.trivyignore` and Syft reads `.syft.yaml`.
+  A committed `trivy.yaml` with `skip-files: ["**/*.tf"]` cut `trivy config` from 8 HIGH
+  findings to 1, in a run that reported itself complete. That was observed with the pinned
+  0.76.1 in the real image.
+* **A CI variable reference the platform never resolved is refused.** Examples are
+  `$(NAME)`, `${NAME}`, `$NAME`, `$[[ … ]]`, `<+…>` and `%NAME%`. Azure DevOps leaves a
+  missing secret as the literal `$(NAME)`, which passed the token check and would have been
+  posted as the bearer token. The same shapes are refused for the salt, since a literal
+  salt is a public one.
+* **`OW_RUNNER_IMAGE` must be a digest.** The wrappers set it, and an unpinned reference is
+  refused before any engine runs. This is the only image check a Cloud Build step can have.
+* **An unwritable `--out` is caught before any engine runs.** Found at the end, it had
+  raised a traceback, and Python's exit 1 reads as "findings". The process entry point
+  (`cli()`) now turns any unanticipated exception into 2.
+* **The image has no `CMD`.** `CMD ["--help"]` made a bare `docker run`, such as a Pipe that
+  lost its settings, print usage and exit 0.
+
+**The existing actions:**
+
+* **`overwatch-sast-scan` no longer runs a scanner.** Its default was Semgrep's registry
+  ruleset `p/security-audit`, under the Semgrep Rules License, which OverWatch may not
+  ship. It now posts an existing SARIF (`sarif-file`, as the pipeline-audit action
+  already used it). Without one, it exits 2 and names `overwatch-scan`. The Semgrep inputs
+  carry a `deprecationMessage`.
+* **Both actions passed the token on curl's command line** (`-H "Authorization: Bearer …"`),
+  readable in the process list of a shared runner. It is now written by a shell builtin to
+  a 0600 header file that curl reads with `-H @file`. The token and workspace id are
+  checked so that neither can split a header.
+* **D5 exit codes in both actions:**
+  * an undelivered document, a Trivy failure, or a configuration or integrity refusal is
+    now 2, where it was 1, which reads as "blocked";
+  * an `ERR` trap turns any unplanned stop into 2;
+  * the image-scan gate's own 0/1/2 is unchanged.
+
+**Decision D27 (open):** should the runner image and the wrappers be published under an
+OverWatch name? Until the owner decides, no wrapper defaults to an image.
+
+**Tests.** `tests/test_ci_wrappers.py` is the conformance test the plan asks for. For each
+template it does the following:
+
+1. parses the template (YAML; Groovy by text extraction);
+2. renders it as its platform would, with the token supplied from a model of the platform's
+   secret store;
+3. runs what it runs under a real POSIX shell, with recording fakes for `docker`,
+   `overwatch-scan` and `aws`;
+4. parses the resulting runner command line with the runner's own parser, and requires the
+   same flags and settings everywhere;
+5. runs that command line with `cnapp_scan_runner.main` against a loopback HTTPS hub with a
+   test CA, so every document must arrive with the secret-store token in its Authorization
+   header.
+
+It also asserts the following:
+
+* no token or salt in any recorded argv;
+* the image is pinned by digest at every layer, including against `-v=…` option injection
+  and newline smuggling;
+* exit codes pass through, and docker's 125 becomes 2;
+* no masking construct;
+* no host and no downloader;
+* the air-gapped options are offered and reach the runner;
+* every embedded copy of the shared script matches the original;
+* OverWatch's own pipeline auditor finds nothing in the templates it reads.
+
+Any file or directory under `deploy/ci/`, or any action, that is not registered fails the
+test.
+
+A mutation pass applied 22 known-bad edits to a copy of the tree, among them `|| true`,
+the token by value, `allow_failure`, `continueOnError`, a dropped flag, a removed image
+regex, and a drifted embedded copy. The suite failed on every one, after one survivor
+(Harness's image regex, masked by the runner's own check) got a static test.
+
+**What ran outside the suite**, on a developer host with docker, against the real image
+(1.0.0's engines with the 1.1.0 runner, pushed to a local `registry:2` for a real digest)
+and a recording HTTPS hub:
+
+* **The GitLab job's script line,** read from the component, run in the image with its
+  entrypoint cleared and the checkout as the working directory. Exit 1, 7 documents
+  delivered with the right bearer token and workspace header.
+* **The Pipe form** (no arguments, `OW_*` variables only). Same result.
+* **The bare image.** 1.1.0 exits 2; 1.0.0 exits 0.
+* **The Cloud Build form** (args). A digest posts; a tag in `OW_RUNNER_IMAGE` exits 2 with
+  nothing posted.
+* **The shared docker-run script** under busybox `sh` in `docker:27.3.1-cli`, talking to the
+  host daemon.
+  * Exit 1, 7 documents delivered, results copied out, no container left behind.
+  * The token appeared in none of 257 process-list samples.
+  * A tag exits 2. A digest that does not exist (docker 125) exits 2.
+  * An unreachable hub with findings at or above `fail-on` exits 1. This is D5's "a breach
+    is still a breach", now pinned by a test. The READMEs therefore say to let findings
+    through with `fail-on: none`, never by allowing exit 1.
+
+**No real GitLab, Jenkins, Azure DevOps, Bitbucket, CircleCI, CodeBuild, Cloud Build or
+Harness instance has run a template.** Their interpretation is modelled, not observed. Each
+README says what is assumed.
+
+### Fixed — the scanner did not recognise EC2's refusals as denials (found with P2.1b)
+
+EC2 refuses with `UnauthorizedOperation`, not `AccessDenied` (SNS says
+`AuthorizationError`). The scanner's denial test knew only the AccessDenied family, so a
+refused EC2 read was handled as an ordinary failure: the coverage ledger never named the
+action it was missing, and an operator reading "what would unblock this" was told nothing.
+The hub worker and the EBS side-scan already knew the EC2 codes; the three now agree
+(`AWSLiveScanner.DENIED_CODES`, pinned against both). `AuthFailure` (credentials EC2 could
+not validate) stays out on purpose: it is not a missing permission.
+
+### Added — P2.2: CIS Amazon Linux 2 decided from the snapshot's filesystem
+
+- **`engine/aws_cis_al2_fs.py`** reads the side-scan's filesystem (P2.1) against CIS Amazon
+  Linux 2 v4.0.0: **221 recommendations moved from blocked to decided**, so the benchmark
+  is **256 of 287** decided (was 35). Nine checks, `AL2-FS-01..09` (SSH; kernel parameters
+  and modules; mounts; authentication policy; accounts; audit; logging; file permissions;
+  platform hardening), each emitting one row per recommendation with its number and the AL2
+  shell that fixes it. The catalogue goes **591 → 600** checks. They run inside `SIDESCAN`
+  (`--side-scan`) for hosts whose `os-release` says Amazon Linux 2; any other host gets an
+  `AL2-FS-00` "not assessed" row, never an empty result.
+- **What a disk image may claim.** The mapping gains a `CONFIGURED` verdict: 94 rows whose
+  audit reads running state are decided on their durable configuration only (sysctl.d,
+  fstab and mount units, audit rules.d, the SELinux config), and every finding says
+  "configured on disk". Thirteen rows that read only running state stay `BLOCKED` on
+  `RUNTIME`; nine judgements the benchmark hands to a person are `SITE_POLICY`; two need the
+  distribution's repository metadata (`REPOSITORY`); one is a stated gap. `docs/DECISIONS.md`
+  **D28**.
+- **Parsers follow their tools, not grep.** sshd: case-insensitive keywords, first value
+  wins, `Include` in place (globs, relative paths, Match context restored after it), `Match`
+  blocks judged separately and `Match all` applying to every connection. sysctl: systemd's
+  directory precedence and lexical order, an unlinked `/etc/sysctl.conf` not established.
+  modprobe: the first `install` command, and the blacklist. fstab: option order, `noauto`,
+  `user`, a `/etc/systemd/system` mount unit or drop-in overriding the line, systemd's own
+  `/dev/shm`. PAM `include`, faillock arguments over `faillock.conf`, sudoers `includedir`
+  skipping names with a dot. Unset keywords take the tool's documented default; a default
+  that changed between releases is "not established". An unreadable file, an unlistable
+  directory or a path under an fstab mount the snapshot does not hold decides nothing.
+- **No secret material in a finding**: account rows name accounts and facts (empty,
+  locked, not shadowed), never a password field or a key.
+- **Permissions**: each check declares `ec2:DescribeSnapshots` (already in SecurityAudit;
+  the shipped role's ledger baseline is unchanged). The disk-content read
+  (`ebs:GetSnapshotBlock`) stays the opt-in side-scan grant and never enters the additive
+  policy.
+- **`scripts/check_firing.py`** lists a section the scanner's crash net reported (a FAIL
+  whose id is a section name) under its own heading instead of counting it as an
+  unregistered check. Regenerating the doc surfaced one that predates this slice: the
+  empty golden estate pins "Unhandled error in section IAM: 'PasswordPolicy'".
+- **Reader**: `FsExtractor.gap_count` (absent versus unreadable) and `walk_nodes` (every
+  entry with its inode, for world-writable, unowned and setuid sweeps).
+- `docs/CIS_AL2_BENCHMARK.md` regenerated (`scripts/cis_al2_benchmark.py`, now held current by
+  a test); the AWS goldens do not move (the default path runs no side-scan, and the new
+  checks cite only controls the catalogue already cites).
+- **Not done:** Ubuntu 22.04 / 24.04 and RHEL 9 benchmarks — their edition numbering was not
+  verified from two independent public sources in this slice, so nothing is mapped (D28).
+  Tests: `tests/test_cis_al2_fs.py`, including the golden XFS and LVM images through the real
+  reader.
+
 ## [Unreleased]
 
 ### Added — GCP reads beyond Cloud Asset Inventory (Phase 2, slice 6)

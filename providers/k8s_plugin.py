@@ -126,7 +126,15 @@ class KubernetesProvider:
     def scan(self, session: KubernetesSession, request: ScanRequest) -> k8s_checks.K8sScan:
         col = k8s_source.collect(session.transport)
         issuer = k8s_source.read_issuer(session.transport)
-        return k8s_checks.evaluate(col, session.cluster, issuer=issuer)
+        # The API does not serve its audit log and this connection holds only a cluster
+        # token, so the audit activity comes from a forwarder the customer runs, pushed to
+        # the hub and attached to the request by the worker (hub/cnapp_k8s_audit). Without
+        # one, K8S-KIEM-03/05 prove use from pods and report the rest "not established"
+        # (engine/k8s_unused); they never call an identity unused on no evidence.
+        activity = request.k8s_activity
+        if activity is not None and getattr(activity, "state", "unread") == "unread":
+            activity = None                     # no feed: exactly the old behaviour
+        return k8s_checks.evaluate(col, session.cluster, issuer=issuer, activity=activity)
 
 
 PROVIDER = KubernetesProvider()

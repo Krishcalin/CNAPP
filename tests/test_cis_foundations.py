@@ -23,6 +23,8 @@ import os
 import sys
 from unittest.mock import MagicMock
 
+import pytest
+
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -355,6 +357,33 @@ def test_acct02_tells_not_set_apart_from_not_permitted():
     _not_evaluated(s, "ACCT-02", "denied")
 
 
+@pytest.mark.parametrize("err", [
+    MockClientError("ThrottlingException", "Rate exceeded"),
+    MockClientError("InternalServerException", "try again"),
+    ConnectionError("the endpoint did not answer"),
+])
+def test_acct02_a_failed_read_is_not_a_missing_contact(err):
+    """Only ResourceNotFound means "not set". A throttle, a server error or an endpoint
+    that did not answer used to fall through to the FAIL, reporting an account whose
+    contact could not be read as one without a security contact. It is NOT EVALUATED,
+    named as a failure, and no permission is recorded as missing for it."""
+    a = _quiet_account()
+    a.get_alternate_contact.side_effect = err
+    s = _org_scanner(org=_org_client(), account=a)
+    s._check_organizations()
+    _not_evaluated(s, "ACCT-02", "failed")
+    assert not [r for r in s.results if r.check_id == "ACCT-02" and r.status == "FAIL"]
+    assert "account:GetAlternateContact" not in s._coverage.missing_actions
+
+
+def test_acct01_names_a_failed_read_as_a_failure_not_a_denial():
+    a = _quiet_account()
+    a.get_contact_information.side_effect = MockClientError("ThrottlingException", "slow")
+    s = _org_scanner(org=_org_client(), account=a)
+    s._check_organizations()
+    _not_evaluated(s, "ACCT-01", "failed (ThrottlingException)")
+
+
 # ═════════════════════════════════════════════════════════════════════════════════
 # IAM — IAM-11..15
 # ═════════════════════════════════════════════════════════════════════════════════
@@ -491,14 +520,20 @@ def test_iam15_passes_when_nothing_holds_it():
 def test_the_managed_policy_arn_follows_the_partition():
     """Hard-coding arn:aws: would make IAM-13 unable to fire in China or GovCloud: the
     read would raise NoSuchEntity, be read as 'nothing holds it', and the check would
-    report the support role ABSENT in every account in those partitions."""
-    s = make_scanner(sections=["IAM"])
-    s.region = "cn-north-1"
-    assert s._iam_partition() == "aws-cn"
-    s.region = "us-gov-west-1"
+    report the support role ABSENT in every account in those partitions.
+
+    The partition is the scan's (``AWSLiveScanner.partition``), decided once from the
+    region the scanner was built for, so it is set at construction; moving
+    ``self.region`` afterwards (as --all-regions does, within one partition) no longer
+    re-derives it per call."""
+    from engine.aws_live_scanner import AWSLiveScanner
+    for region, partition in (("cn-north-1", "aws-cn"), ("us-gov-west-1", "aws-us-gov"),
+                              ("eu-west-2", "aws")):
+        s = AWSLiveScanner(region=region, sections=["IAM"])
+        assert s._iam_partition() == partition
+    s = AWSLiveScanner(region="us-gov-west-1", sections=["IAM"])
+    s.region = "us-gov-east-1"
     assert s._iam_partition() == "aws-us-gov"
-    s.region = "eu-west-2"
-    assert s._iam_partition() == "aws"
 
 
 # ═════════════════════════════════════════════════════════════════════════════════

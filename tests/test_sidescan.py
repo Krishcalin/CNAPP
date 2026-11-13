@@ -467,9 +467,12 @@ def test_detect_fs_unknown():
     assert ss.detect_fs(_reader(b"\x00" * 2048)) == "unknown"
 
 
-def test_rpmdb_bdb_deferred_raises_unsupported():
+def test_rpmdb_bdb_garbage_raises_unsupported():
+    # The Berkeley DB reader is no longer deferred (tests/test_rpmdb_bdb.py holds it to
+    # real Amazon Linux 2 databases); a file that is not one is still refused, by name.
+    osr = ss.parse_os_release(b'ID="centos"\nVERSION_ID="7"\n')
     with pytest.raises(ss.Unsupported):
-        ss.parse_rpmdb_bdb(b"\x00\x06\x15\x61rpmdb-bdb")
+        ss.parse_rpmdb_bdb(b"\x00\x06\x15\x61rpmdb-bdb", osr)
 
 
 # ── Phase 8: Windows SOFTWARE-hive detection (fail-open stub; no false-clean) ──

@@ -1,0 +1,4 @@
+  home:0:48:/dev/loop2:28-75
+  root:0:20:/dev/loop2:0-19
+  root:20:20:/dev/loop2:76-95
+  swap:0:8:/dev/loop2:20-27

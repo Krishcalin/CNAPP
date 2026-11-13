@@ -1,0 +1,242 @@
+{
+ "version": "2.1.0",
+ "$schema": "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/main/sarif-2.1/schema/sarif-schema-2.1.0.json",
+ "runs": [
+  {
+   "tool": {
+    "driver": {
+     "fullName": "Trivy Vulnerability Scanner",
+     "informationUri": "https://github.com/aquasecurity/trivy",
+     "name": "Trivy",
+     "rules": [
+      {
+       "id": "DS-0002",
+       "name": "Misconfiguration",
+       "shortDescription": {
+        "text": "Image user should not be 'root'"
+       },
+       "fullDescription": {
+        "text": "Running containers with 'root' user can lead to a container escape situation. It is a best practice to run containers as non-root users, which can be done by adding a 'USER' statement to the Dockerfile."
+       },
+       "defaultConfiguration": {
+        "level": "error"
+       },
+       "helpUri": "https://avd.aquasec.com/misconfig/ds-0002",
+       "help": {
+        "text": "Misconfiguration DS-0002\nType: Dockerfile Security Check\nSeverity: HIGH\nCheck: Image user should not be 'root'\nMessage: Specify at least 1 USER command in Dockerfile with non-root user as argument\nLink: [DS-0002](https://avd.aquasec.com/misconfig/ds-0002)\nRunning containers with 'root' user can lead to a container escape situation. It is a best practice to run containers as non-root users, which can be done by adding a 'USER' statement to the Dockerfile.",
+        "markdown": "**Misconfiguration DS-0002**\n| Type | Severity | Check | Message | Link |\n| --- | --- | --- | --- | --- |\n|Dockerfile Security Check|HIGH|Image user should not be 'root'|Specify at least 1 USER command in Dockerfile with non-root user as argument|[DS-0002](https://avd.aquasec.com/misconfig/ds-0002)|\n\nRunning containers with 'root' user can lead to a container escape situation. It is a best practice to run containers as non-root users, which can be done by adding a 'USER' statement to the Dockerfile."
+       },
+       "properties": {
+        "precision": "very-high",
+        "security-severity": "8.0",
+        "tags": [
+         "misconfiguration",
+         "security",
+         "HIGH"
+        ]
+       }
+      },
+      {
+       "id": "DS-0031",
+       "name": "Misconfiguration",
+       "shortDescription": {
+        "text": "Secrets passed via `build-args` or envs or copied secret files"
+       },
+       "fullDescription": {
+        "text": "Passing secrets via `build-args` or envs or copying secret files can leak them out"
+       },
+       "defaultConfiguration": {
+        "level": "error"
+       },
+       "helpUri": "https://avd.aquasec.com/misconfig/ds-0031",
+       "help": {
+        "text": "Misconfiguration DS-0031\nType: Dockerfile Security Check\nSeverity: CRITICAL\nCheck: Secrets passed via `build-args` or envs or copied secret files\nMessage: Possible exposure of secret env \"API_TOKEN\" in ENV\nLink: [DS-0031](https://avd.aquasec.com/misconfig/ds-0031)\nPassing secrets via `build-args` or envs or copying secret files can leak them out",
+        "markdown": "**Misconfiguration DS-0031**\n| Type | Severity | Check | Message | Link |\n| --- | --- | --- | --- | --- |\n|Dockerfile Security Check|CRITICAL|Secrets passed via `build-args` or envs or copied secret files|Possible exposure of secret env \"API_TOKEN\" in ENV|[DS-0031](https://avd.aquasec.com/misconfig/ds-0031)|\n\nPassing secrets via `build-args` or envs or copying secret files can leak them out"
+       },
+       "properties": {
+        "precision": "very-high",
+        "security-severity": "9.5",
+        "tags": [
+         "misconfiguration",
+         "security",
+         "CRITICAL"
+        ]
+       }
+      },
+      {
+       "id": "AWS-0086",
+       "name": "Misconfiguration",
+       "shortDescription": {
+        "text": "S3 Access block should block public ACL"
+       },
+       "fullDescription": {
+        "text": "S3 buckets should block public ACLs on buckets and any objects they contain. By blocking, PUTs with fail if the object has any public ACL a.\n"
+       },
+       "defaultConfiguration": {
+        "level": "error"
+       },
+       "helpUri": "https://avd.aquasec.com/misconfig/aws-0086",
+       "help": {
+        "text": "Misconfiguration AWS-0086\nType: Terraform Security Check\nSeverity: HIGH\nCheck: S3 Access block should block public ACL\nMessage: No public access block so not blocking public acls\nLink: [AWS-0086](https://avd.aquasec.com/misconfig/aws-0086)\nS3 buckets should block public ACLs on buckets and any objects they contain. By blocking, PUTs with fail if the object has any public ACL a.\n",
+        "markdown": "**Misconfiguration AWS-0086**\n| Type | Severity | Check | Message | Link |\n| --- | --- | --- | --- | --- |\n|Terraform Security Check|HIGH|S3 Access block should block public ACL|No public access block so not blocking public acls|[AWS-0086](https://avd.aquasec.com/misconfig/aws-0086)|\n\nS3 buckets should block public ACLs on buckets and any objects they contain. By blocking, PUTs with fail if the object has any public ACL a.\n"
+       },
+       "properties": {
+        "precision": "very-high",
+        "security-severity": "8.0",
+        "tags": [
+         "misconfiguration",
+         "security",
+         "HIGH"
+        ]
+       }
+      },
+      {
+       "id": "KSV-0109",
+       "name": "Misconfiguration",
+       "shortDescription": {
+        "text": "ConfigMap with secrets"
+       },
+       "fullDescription": {
+        "text": "Storing secrets in configMaps is unsafe"
+       },
+       "defaultConfiguration": {
+        "level": "error"
+       },
+       "helpUri": "https://avd.aquasec.com/misconfig/ksv-0109",
+       "help": {
+        "text": "Misconfiguration KSV-0109\nType: Kubernetes Security Check\nSeverity: HIGH\nCheck: ConfigMap with secrets\nMessage: ConfigMap 'app-config' in 'default' namespace stores secrets in key(s) or value(s) '{\"DB_PASSWORD\"}'\nLink: [KSV-0109](https://avd.aquasec.com/misconfig/ksv-0109)\nStoring secrets in configMaps is unsafe",
+        "markdown": "**Misconfiguration KSV-0109**\n| Type | Severity | Check | Message | Link |\n| --- | --- | --- | --- | --- |\n|Kubernetes Security Check|HIGH|ConfigMap with secrets|ConfigMap 'app-config' in 'default' namespace stores secrets in key(s) or value(s) '{\"DB_PASSWORD\"}'|[KSV-0109](https://avd.aquasec.com/misconfig/ksv-0109)|\n\nStoring secrets in configMaps is unsafe"
+       },
+       "properties": {
+        "precision": "very-high",
+        "security-severity": "8.0",
+        "tags": [
+         "misconfiguration",
+         "security",
+         "HIGH"
+        ]
+       }
+      }
+     ],
+     "version": "0.76.1"
+    }
+   },
+   "results": [
+    {
+     "ruleId": "DS-0002",
+     "ruleIndex": 0,
+     "level": "error",
+     "message": {
+      "text": "Artifact: Dockerfile\nType: dockerfile\nVulnerability DS-0002\nSeverity: HIGH\nMessage: Specify at least 1 USER command in Dockerfile with non-root user as argument\nLink: [DS-0002](https://avd.aquasec.com/misconfig/ds-0002)"
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "Dockerfile",
+         "uriBaseId": "ROOTPATH"
+        },
+        "region": {
+         "startLine": 1,
+         "startColumn": 1,
+         "endLine": 1,
+         "endColumn": 1
+        }
+       },
+       "message": {
+        "text": "Dockerfile"
+       }
+      }
+     ]
+    },
+    {
+     "ruleId": "DS-0031",
+     "ruleIndex": 1,
+     "level": "error",
+     "message": {
+      "text": "Artifact: Dockerfile\nType: dockerfile\nVulnerability DS-0031\nSeverity: CRITICAL\nMessage: Possible exposure of secret env \"API_TOKEN\" in ENV\nLink: [DS-0031](https://avd.aquasec.com/misconfig/ds-0031)"
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "Dockerfile",
+         "uriBaseId": "ROOTPATH"
+        },
+        "region": {
+         "startLine": 2,
+         "startColumn": 1,
+         "endLine": 2,
+         "endColumn": 1
+        }
+       },
+       "message": {
+        "text": "Dockerfile"
+       }
+      }
+     ]
+    },
+    {
+     "ruleId": "AWS-0086",
+     "ruleIndex": 2,
+     "level": "error",
+     "message": {
+      "text": "Artifact: infra/main.tf\nType: terraform\nVulnerability AWS-0086\nSeverity: HIGH\nMessage: No public access block so not blocking public acls\nLink: [AWS-0086](https://avd.aquasec.com/misconfig/aws-0086)"
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "infra/main.tf",
+         "uriBaseId": "ROOTPATH"
+        },
+        "region": {
+         "startLine": 1,
+         "startColumn": 1,
+         "endLine": 4,
+         "endColumn": 1
+        }
+       },
+       "message": {
+        "text": "infra/main.tf"
+       }
+      }
+     ]
+    },
+    {
+     "ruleId": "KSV-0109",
+     "ruleIndex": 3,
+     "level": "error",
+     "message": {
+      "text": "Artifact: k8s/cm.yaml\nType: kubernetes\nVulnerability KSV-0109\nSeverity: HIGH\nMessage: ConfigMap 'app-config' in 'default' namespace stores secrets in key(s) or value(s) '{\"DB_PASSWORD\"}'\nLink: [KSV-0109](https://avd.aquasec.com/misconfig/ksv-0109)"
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "k8s/cm.yaml",
+         "uriBaseId": "ROOTPATH"
+        },
+        "region": {
+         "startLine": 1,
+         "startColumn": 1,
+         "endLine": 1,
+         "endColumn": 1
+        }
+       },
+       "message": {
+        "text": "k8s/cm.yaml"
+       }
+      }
+     ]
+    }
+   ],
+   "columnKind": "utf16CodeUnits",
+   "originalUriBaseIds": {
+    "ROOTPATH": {
+     "uri": "file:///src/"
+    }
+   }
+  }
+ ]
+}

@@ -1,0 +1,16 @@
+{
+  "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+  "provider": "kubernetes",
+  "scanned": true,
+  "proposals": [],
+  "counts": {
+    "findings": 0,
+    "deliverable": 0,
+    "unmatched": 0,
+    "advisory": 0
+  },
+  "repo": "",
+  "ref": "main",
+  "iac_connected": false,
+  "vcs_opener_wired": false
+}

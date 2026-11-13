@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from typing import Dict, Tuple
 
-#: 388 IAM actions, each mapped to the engine modules that can issue it.
+#: 394 IAM actions, each mapped to the engine modules that can issue it.
 CALL_SURFACE: Dict[str, Tuple[str, ...]] = {
     "access-analyzer:GetFindingV2": ("aws_live_scanner.py",),
     "access-analyzer:ListAnalyzers": ("aws_live_scanner.py",),
@@ -35,13 +35,17 @@ CALL_SURFACE: Dict[str, Tuple[str, ...]] = {
     "aoss:ListAccessPolicies": ("aws_live_scanner.py",),
     "aoss:ListCollections": ("aws_live_scanner.py",),
     "aoss:ListSecurityPolicies": ("aws_live_scanner.py",),
+    "apigateway:GetApiMappings": ("aws_live_scanner.py",),
     "apigateway:GetApis": ("aws_live_scanner.py",),
     "apigateway:GetAuthorizers": ("aws_live_scanner.py",),
+    "apigateway:GetBasePathMappings": ("aws_live_scanner.py",),
+    "apigateway:GetDomainNames": ("aws_live_scanner.py",),
     "apigateway:GetIntegrations": ("aws_live_scanner.py",),
     "apigateway:GetResources": ("aws_live_scanner.py",),
     "apigateway:GetRestApis": ("aws_live_scanner.py",),
     "apigateway:GetRoutes": ("aws_live_scanner.py",),
     "apigateway:GetStages": ("aws_live_scanner.py",),
+    "apigateway:GetUsagePlans": ("aws_live_scanner.py",),
     "apprunner:DescribeService": ("aws_live_scanner.py",),
     "apprunner:ListServices": ("aws_live_scanner.py",),
     "appstream:DescribeFleets": ("aws_live_scanner.py",),
@@ -124,13 +128,15 @@ CALL_SURFACE: Dict[str, Tuple[str, ...]] = {
     "dynamodb:GetResourcePolicy": ("aws_live_scanner.py",),
     "dynamodb:ListTables": ("aws_live_scanner.py",),
     "dynamodb:ListTagsOfResource": ("aws_live_scanner.py",),
+    "ebs:GetSnapshotBlock": ("aws_sidescan_ebs.py",),
+    "ebs:ListSnapshotBlocks": ("aws_sidescan_ebs.py",),
     "ec2:DescribeAddresses": ("aws_live_scanner.py",),
     "ec2:DescribeFlowLogs": ("aws_live_scanner.py",),
     "ec2:DescribeImageAttribute": ("aws_live_scanner.py",),
     "ec2:DescribeImages": ("aws_live_scanner.py",),
     "ec2:DescribeInstanceAttribute": ("aws_live_scanner.py",),
     "ec2:DescribeInstanceTypes": ("aws_live_scanner.py",),
-    "ec2:DescribeInstances": ("aws_live_scanner.py",),
+    "ec2:DescribeInstances": ("aws_live_scanner.py", "aws_sidescan_ebs.py"),
     "ec2:DescribeLaunchTemplateVersions": ("aws_live_scanner.py",),
     "ec2:DescribeLaunchTemplates": ("aws_live_scanner.py",),
     "ec2:DescribeNetworkAcls": ("aws_live_scanner.py",),
@@ -138,7 +144,7 @@ CALL_SURFACE: Dict[str, Tuple[str, ...]] = {
     "ec2:DescribeRegions": ("aws_live_scanner.py",),
     "ec2:DescribeRouteTables": ("aws_live_scanner.py",),
     "ec2:DescribeSecurityGroups": ("aws_live_scanner.py",),
-    "ec2:DescribeSnapshots": ("aws_live_scanner.py",),
+    "ec2:DescribeSnapshots": ("aws_live_scanner.py", "aws_sidescan_ebs.py"),
     "ec2:DescribeVolumes": ("aws_live_scanner.py",),
     "ec2:DescribeVpcEndpoints": ("aws_live_scanner.py",),
     "ec2:DescribeVpcPeeringConnections": ("aws_live_scanner.py",),

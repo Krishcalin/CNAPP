@@ -1,76 +1,71 @@
-# Linux-CI validation for the agentless EBS filesystem extractor (aws_sidescan_fs.py).
+# Linux-CI validation for the agentless EBS filesystem readers
+# (engine/aws_sidescan_{fs,vfs,ext4,xfs,lvm}.py).
 #
-# The partition-table reader + root-fs selection are unit-tested with SYNTHETIC images on any
-# OS (tests/test_sidescan_fs.py). This job does what a Windows dev host CANNOT: it validates
-# the reader against REAL filesystems (mkfs.ext4 / mkfs.xfs) and stages the dissect.target
-# environment for the userspace ext4/xfs PARSE follow-on.
-#
-# FOLLOW-ON (flips the flagship EC2 VM scan live — see aws_sidescan_fs.py docstring):
-#   1. Pin dissect.target into requirements + the offline wheelhouse.
-#   2. Implement the DissectExtractor real parse (dissect volume/fs -> FilesystemExtractor).
-#   3. Add a golden-image test asserting a mkfs'd rootfs scans byte-identically to a
-#      DictExtractor double, then remove the `|| true` guard on the parse step and bump VERSION.
+# The committed golden images in tests/fixtures/sidescan_fs/ are checked on every runner by
+# the ordinary suite. This job does what a Windows dev host cannot: it REBUILDS the golden
+# images with this runner's own mkfs.ext4 / mkfs.xfs / LVM2 / sfdisk (a different version
+# from the one that wrote the committed images), then runs the golden and hostile suites
+# against those fresh images too. A reader that only agrees with one build of the tools is
+# caught here. Nothing is guarded with `|| true`: a parse that disagrees fails the job.
 name: extractor-fs-validation
 
 on:
   workflow_dispatch: {}
   push:
     paths:
-      # engine/ since the flat root was split into engine/ + hub/ + store/.
-      # A path filter naming a file that no longer exists does not error -- the
-      # job simply never runs again, which is the quietest way to lose CI.
+      # A path filter naming a file that no longer exists does not error -- the job
+      # simply never runs again, which is the quietest way to lose CI.
       - "engine/aws_sidescan_fs.py"
-      - "tests/test_sidescan_fs.py"
+      - "engine/aws_sidescan_vfs.py"
+      - "engine/aws_sidescan_ext4.py"
+      - "engine/aws_sidescan_xfs.py"
+      - "engine/aws_sidescan_lvm.py"
+      - "tests/test_sidescan_fs*.py"
+      - "tests/_sidescan_fs_tree.py"
+      - "tests/fixtures/sidescan_fs/**"
+      - "scripts/gen_sidescan_fs_fixtures.sh"
       - ".github/workflows/extractor-fs-validation.yml"
+
+# Read-only token (pipeline auditor GHA-05).
+permissions:
+  contents: read
 
 jobs:
   validate:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
         with:
           python-version: "3.12"
 
-      - name: Install test + (future) fs-parse deps
+      - name: Install test deps and the filesystem tools
         run: |
-          python -m pip install --upgrade pip pytest
-          # The parse follow-on rides dissect.target (pure-Python; ext4+xfs+LVM+NTFS).
-          # Installed here so the environment is proven now; the adapter validation is TODO.
-          python -m pip install "dissect.target" || echo "dissect.target install deferred"
-          sudo apt-get update && sudo apt-get install -y xfsprogs e2fsprogs
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-dev.txt
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends e2fsprogs xfsprogs lvm2 fdisk \
+            rpm sqlite3 xz-utils
 
-      - name: Unit tests (synthetic partition images — OS-agnostic)
-        run: python -m pytest tests/test_sidescan_fs.py -q
+      - name: Readers against the committed golden images
+        run: >-
+          python -m pytest -q -p no:randomly tests/test_sidescan_fs.py
+          tests/test_sidescan_fs_adapter.py tests/test_sidescan_fs_golden.py
+          tests/test_sidescan_fs_hostile.py
 
-      - name: Validate the partition reader against REAL mkfs filesystems
+      - name: Rebuild the golden images with this runner's tools
         run: |
-          set -euo pipefail
-          work="$(mktemp -d)"
-          # tiny real ext4 + xfs images (loopback, no mount — we only read raw bytes)
-          dd if=/dev/zero of="$work/ext4.img" bs=1M count=16 status=none
-          mkfs.ext4 -q -F "$work/ext4.img"
-          dd if=/dev/zero of="$work/xfs.img"  bs=1M count=32 status=none
-          mkfs.xfs -q -f "$work/xfs.img"
-          python - "$work" <<'PY'
-          import sys, aws_sidescan_fs as fsx
-          work = sys.argv[1]
-          # a bare (partitionless) mkfs image: probe_root sniffs the superblock at offset 0
-          for name, want in (("ext4.img", "ext"), ("xfs.img", "xfs")):
-              with open(f"{work}/{name}", "rb") as fh:
-                  r = fsx.probe_root(fh)
-              assert r.fstype == want and r.offset == 0, f"{name}: got {r}"
-              print(f"OK: real {name} -> fstype={r.fstype} offset={r.offset}")
-          print("partition reader validated against real mkfs filesystems")
-          PY
+          set -eu
+          mkdir -p "$RUNNER_TEMP/fsfix"
+          # LVM needs a loop device for pvcreate (nothing is mounted, no LV is activated)
+          sudo sh scripts/gen_sidescan_fs_fixtures.sh "$RUNNER_TEMP/fsfix"
+          sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/fsfix"
+          cat "$RUNNER_TEMP/fsfix/GENERATED.txt"
 
-      # FOLLOW-ON: once DissectExtractor implements the real parse, add a golden-image scan
-      # assertion here (a mkfs'd rootfs with a known dpkg/rpm DB must inventory correctly and
-      # match a DictExtractor double). Until then the parse stays inert (CWPP-04 INFO).
-      - name: DissectExtractor golden-image parse (pending — see follow-on)
-        # Block scalar on purpose: the message contains ": ", which YAML reads as a
-        # mapping separator in a plain scalar. As a one-liner this made the WHOLE
-        # workflow file unparseable, so GitHub never ran the job at all -- it was
-        # not that the step was inert, it was that the file was invalid.
-        run: |
-          echo "TODO: validate the dissect.target ext4/xfs parse against a golden rootfs, then flip VERSION"
+      - name: Readers against the freshly built images (deeper fuzz)
+        env:
+          OW_SIDESCAN_FS_FIXTURES: ${{ runner.temp }}/fsfix
+          OW_FUZZ_N: "40"
+        run: >-
+          python -m pytest -q -p no:randomly tests/test_sidescan_fs_golden.py
+          tests/test_sidescan_fs_hostile.py

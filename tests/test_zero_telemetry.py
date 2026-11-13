@@ -15,6 +15,11 @@ customer's prompts. A guard that only watches the exit is satisfied by a product
 reads prompt text into its own graph and then hands it to a customer-configured Jira
 connector -- egress the operator asked for, carrying content they never agreed to
 share. Sections A-E would pass that build green. Section F is why they no longer do.
+
+Section H is the Plane B scan runner (docs/ACCUKNOX_PARITY_PLAN.md §4 and §8: "Plane B
+and Plane C must pass the same tripwire, extended with Section H"): a process the
+customer runs, which must start engines and post to the hub, held to exactly those two
+acts in exactly two functions, and never imported by anything the hub runs.
 """
 import ast
 import functools
@@ -86,6 +91,23 @@ def test_no_telemetry_sdk_imports():
 # Its three default hosts are pinned in _ALLOWED_HOSTS below. See test_vulnfeed_fetch.py + NETWORK.md.
 EGRESS_ALLOWLIST = {"aws_kube.py", "cnapp_connectors.py", "aws_layer_fetch.py",
                     "aws_vulnfeed_fetch.py"}
+#: PLANE B: processes the CUSTOMER runs, never the hub. They are not in EGRESS_ALLOWLIST,
+#: which is the HUB's egress and stays pinned by D12; the plan's rule for Plane B is that
+#: "the hub gains no egress", and Section H proves the hub cannot reach these files. Each
+#: entry is held by Section H to its declared primitives inside its declared functions.
+#: Growing this is a decision, like growing EGRESS_ALLOWLIST.
+PLANE_B_PROCESSES = {
+    "cnapp_scan_runner.py":
+        "the overwatch-scan orchestrator (P1.1/P1.4): starts the pinned engines "
+        "(subprocess, argument lists, in _default_exec) and posts each document once to "
+        "the operator's own hub (urllib.request + ssl, HTTPS only, no redirect, in "
+        "_default_post). Runs in the customer's CI from deploy/scan-runner; NETWORK.md, "
+        "Plane B.",
+    "cnapp_ctl.py":
+        "overwatchctl, the platform CLI (P10.2): the operator runs it against their own "
+        "hub's API (urllib.request + ssl, HTTPS only, TLS verified, no redirect, a size cap "
+        "and a deadline, in _default_request). It starts no process. NETWORK.md, Plane B.",
+}
 # urllib.parse / urllib.error are NOT network I/O (string ops / exception types) and are
 # allowed anywhere; the real egress primitives are these (client + server + mail/ftp/rpc +
 # 3rd-party http + shell-out via subprocess):
@@ -248,7 +270,7 @@ def test_network_primitives_are_allowlisted():
     offenders = {}
     for f in _app_modules():
         base = os.path.basename(f)
-        if base in EGRESS_ALLOWLIST:
+        if base in EGRESS_ALLOWLIST or base in PLANE_B_PROCESSES:   # Plane B: Section H
             continue
         found = network_primitives_in(_src(f))
         if found:
@@ -407,8 +429,15 @@ _ALLOWED_HOSTS = {
     "console.aws.amazon.com", "signin.aws.amazon.com", "sts.",
     # operator opt-in connector renderer targets (only hit when that connector is enabled)
     "slack.com", "events.pagerduty.com", "events.eu.pagerduty.com",
+    # GitHub Issues connector default API (P0.1); GitHub Enterprise Server replaces it with
+    # the operator's own api_url. Reached only when a github connector is enabled.
+    "api.github.com",
     # defensive literal (BLOCKED by the SSRF guard), placeholders, and self-references
-    "169.254.169.254",          # IMDS — blocked in _is_blocked_host, never a destination
+    # IMDS — blocked in _is_blocked_host and never a connector destination. Its one use as a
+    # destination is providers/azure_client.MarketplaceMeteringClient: an Azure Kubernetes
+    # app's token for its OWN managed identity (named by client id) — the only authentication
+    # Microsoft documents for Marketplace metering. Opt-in, off by default (P0.8, NETWORK.md).
+    "169.254.169.254",
     "overwatch.local",          # sample/placeholder host
     "json.schemastore.org",     # SARIF $schema IDENTIFIER written into output, never fetched
     "github.com",               # this tool's own repo URL in SARIF helpUri/informationUri
@@ -420,6 +449,13 @@ _ALLOWED_HOSTS = {
     "osv-vulnerabilities.storage.googleapis.com",       # OSV bulk per-ecosystem archives
     "services.nvd.nist.gov",                            # NVD CVE API 2.0 (CVSS/CWE/description enrichment)
     "cwe.mitre.org",                                    # MITRE CWE weakness catalogue (id -> name)
+    # OPT-IN marketplace usage metering (P0.8; hub/cnapp_marketplace_metering). Each is the
+    # hub's OWN billing call to the ONE marketplace it was bought through, off unless that
+    # marketplace's billing identity is configured (three gates, cnapp_worker). Carries a
+    # count of accounts/scopes under management and nothing about the estate. NETWORK.md.
+    "marketplaceapi.microsoft.com",     # Azure Marketplace Metering Service (azure_client)
+    "servicecontrol.googleapis.com",    # Google Service Control services.check/report (gcp_client)
+    "oauth2.googleapis.com",            # the reporting key's token endpoint, pinned (gcp_client)
 }
 
 
@@ -444,6 +480,18 @@ _XML_NAMESPACES = (
     "http://www.w3.org/2000/svg",            # aws_qr.to_svg
     "http://www.w3.org/1999/xhtml",
     "http://www.w3.org/XML/1998/namespace",
+    # engine/cnapp_docx (P0.6 DOCX reports): the Open Packaging Conventions and
+    # WordprocessingML namespaces, and the relationship TYPES a .docx names its parts by.
+    # ECMA-376 spells them as URIs; Word and LibreOffice compare the strings and never
+    # dereference them, and a package without them does not open.
+    "http://schemas.openxmlformats.org/package/2006/content-types",
+    "http://schemas.openxmlformats.org/package/2006/relationships",
+    "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument",
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles",
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering",
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer",
 )
 #: OpenID issuer URLs are IDENTIFIERS too: a federated credential names its issuer, and the
 #: scanner compares that string; it never fetches the issuer's discovery document. Matched
@@ -460,6 +508,15 @@ _SCOPE_IDENTIFIERS = (
     "https://www.googleapis.com/auth/cloud-platform.read-only",   # providers/gcp_client.READ_SCOPE
     # providers/gcp_client.DIRECTORY_SCOPE: the Workspace directory read, opt-in per connection
     "https://www.googleapis.com/auth/admin.directory.user.readonly",
+    # hub/cnapp_connectors._SENTINEL_SCOPES (AccuKnox parity P0.2): the Azure Monitor Logs
+    # Ingestion API scope per sovereign cloud, sent in the body of the Entra token request.
+    # The token authority comes from engine/cnapp_endpoints; the ingestion host is the
+    # operator's own data collection endpoint. Nothing connects to monitor.azure.*.
+    "https://monitor.azure.com//.default",
+    "https://monitor.azure.us//.default",
+    "https://monitor.azure.cn//.default",
+    # providers/gcp_client.SERVICECONTROL_SCOPE: Marketplace usage reporting, opt-in (P0.8)
+    "https://www.googleapis.com/auth/servicecontrol",
 )
 
 
@@ -808,11 +865,12 @@ def test_kube_seam_is_ca_pinned_and_readonly():
 
 # ── E. Batch 6: the non-AWS registry pull adapters are PURE; the egress stays tight ──
 def test_registry_modules_are_pure():
-    """aws_registry_oci + aws_registry_connectors are the non-AWS registry PULL adapters. They must
+    """aws_registry_oci + aws_registry_connectors are the non-AWS registry PULL adapters, and
+    aws_registry_kinds (P0.7) is the named-kind table and pattern compiler they consult. They must
     take the http seams by INJECTION (from aws_layer_fetch) and never hold a network primitive of
     their own — so they are outside EGRESS_ALLOWLIST. (The generic sweep in
     test_network_primitives_are_allowlisted also enforces this; this pins the intent by name.)"""
-    for mod in ("aws_registry_oci.py", "aws_registry_connectors.py"):
+    for mod in ("aws_registry_oci.py", "aws_registry_connectors.py", "aws_registry_kinds.py"):
         assert mod not in EGRESS_ALLOWLIST                  # they are NOT egress files
         for node in ast.walk(ast.parse(_src(module_path(mod)), mod)):
             for m in _imported_modules(node):
@@ -1256,3 +1314,161 @@ def test_g4_the_server_writes_diagnostics_to_stderr_only():
         if isinstance(node, ast.Attribute) and node.attr in ("stdout",) \
                 and isinstance(node.value, ast.Name) and node.value.id == "sys":
             pass    # sys.stdout is legitimately the transport; print() is not
+
+
+# ── H. Plane B: the customer-side scan runner ────────────────────────────────
+# The overwatch-scan runner (deploy/scan-runner, engine/cnapp_scan_runner.py) must do two
+# things nothing else in the product does: start processes (the pinned engines) and POST
+# to a host it was given (the operator's hub). Section B lets it hold those primitives,
+# and this section holds it to them: each primitive only inside the one function declared
+# for it, engines started from argument lists and never a shell, the hub token and salt
+# kept out of every engine's environment, HTTPS only with no redirect followed, and no
+# module the hub runs importing it, because the plan's rule for Plane B is that the hub
+# gains no egress. The behavioural proofs (a loopback HTTPS hub, a refused http:// URL, a
+# redirect not followed, a token absent from every log) are in tests/test_scan_runner.py.
+#
+# overwatchctl (engine/cnapp_ctl.py, P10.2) is the second Plane B process: the operator's
+# CLI over their own hub's API. It holds ONE primitive, the request, and no process
+# primitive at all; its behavioural proofs are in tests/test_ctl.py.
+_PLANE_B_FUNCS = {"cnapp_scan_runner.py": {"subprocess": "_default_exec",
+                                           "urllib.request": "_default_post",
+                                           "ssl": "_default_post"},
+                  "cnapp_ctl.py": {"urllib.request": "_default_request",
+                                   "ssl": "_default_request"}}
+
+
+def _plane_b_path(name):
+    return module_path(name)
+
+
+def _enclosing_function(tree, line):
+    """The MODULE-LEVEL function a line sits in (a class or function nested inside it
+    belongs to it), or None at module level, where no primitive is admitted at all."""
+    for n in tree.body:
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and \
+                n.lineno <= line <= n.end_lineno:
+            return n.name
+    return None
+
+
+def test_h1_plane_b_is_pinned_and_swept():
+    assert set(PLANE_B_PROCESSES) == {"cnapp_scan_runner.py", "cnapp_ctl.py"}, (
+        "the Plane B process list changed. Growing it is a decision: record it in NETWORK.md "
+        "(Plane B) and docs/ACCUKNOX_PARITY_PLAN.md before widening it here.")
+    assert set(PLANE_B_PROCESSES) == set(_PLANE_B_FUNCS)
+    swept = {os.path.basename(f) for f in _app_modules()}
+    for name in PLANE_B_PROCESSES:
+        assert name in swept, (f"{name} is no longer in the shipped tree the tripwire reads; "
+                               f"moving it under deploy/ would take it out of every sweep")
+        assert name not in EGRESS_ALLOWLIST
+
+
+def test_h2_each_primitive_lives_only_in_its_declared_function():
+    for name, allowed in _PLANE_B_FUNCS.items():
+        src = _src(_plane_b_path(name))
+        tree = ast.parse(src)
+        found = network_primitives_in(src)
+        assert found, f"{name}: no primitive found, so this check would pass vacuously"
+        seen_in = set()
+        for line, what in found:
+            root = next((p for p in allowed if what == p or what.startswith(p + ".")), None)
+            assert root is not None, f"{name}:{line} reaches {what}, which Plane B does not admit"
+            fn = _enclosing_function(tree, line)
+            assert fn == allowed[root], (
+                f"{name}:{line} reaches {what} in {fn!r}; it is admitted only in "
+                f"{allowed[root]!r}")
+            seen_in.add(fn)
+        assert seen_in == set(allowed.values())
+
+
+def test_h3_engines_start_from_argument_lists_never_a_shell():
+    src = _src(_plane_b_path("cnapp_scan_runner.py"))
+    tree = ast.parse(src)
+    aliases = _module_aliases(tree)
+    for n in ast.walk(tree):                       # the function-local import counts too
+        if isinstance(n, ast.Import):
+            for a in n.names:
+                aliases.setdefault(a.asname or a.name.split(".")[0], a.name.split(".")[0])
+    calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
+             and (_dotted(n.func, aliases) or "").startswith("subprocess.")]
+    assert [_dotted(c.func, aliases) for c in calls] == ["subprocess.run"], (
+        "the runner starts processes in exactly one place, with subprocess.run")
+    for c in calls:
+        shell = next((k.value for k in c.keywords if k.arg == "shell"), None)
+        assert isinstance(shell, ast.Constant) and shell.value is False, (
+            "subprocess.run must say shell=False explicitly")
+        assert c.args and not isinstance(c.args[0], (ast.Constant, ast.JoinedStr, ast.BinOp)), (
+            "the command must be an argument list, never a string")
+    assert shell_outs_in(src) == []
+
+
+def test_h4_nothing_the_hub_runs_imports_a_plane_b_process():
+    stems = {n[:-3] for n in PLANE_B_PROCESSES}
+    offenders = {}
+    for f in _app_modules():
+        if os.path.basename(f) in PLANE_B_PROCESSES:
+            continue
+        for node in ast.walk(ast.parse(_src(f))):
+            hit = [m for m in _imported_modules(node) if m.split(".")[-1] in stems]
+            if isinstance(node, ast.ImportFrom):
+                hit += [a.name for a in node.names if a.name in stems]
+            if hit:
+                offenders.setdefault(os.path.relpath(f, ROOT), []).extend(hit)
+    assert offenders == {}, (
+        f"{offenders} import a Plane B process. The hub gains no egress (plan §4): the "
+        f"runner reaches the hub through the ingest route, never through an import")
+
+
+def test_h5_engines_never_receive_the_hub_token_or_the_salt():
+    from engine import cnapp_scan_runner as R
+    env = R.engine_env({"OW_TOKEN": "t0k3n-value", "OW_SECRET_SALT": "s4lt", "PATH": "/bin"})
+    assert "OW_TOKEN" not in env and "OW_SECRET_SALT" not in env
+    assert "t0k3n-value" not in repr(env) and "s4lt" not in repr(env)
+
+
+def test_h6_posting_is_https_only_and_never_follows_a_redirect():
+    from engine import cnapp_scan_runner as R
+    with pytest.raises(R.PostRefused):
+        R._default_post("http://127.0.0.1:9/api", b"{}", {}, timeout=1, cafile=None)
+    with pytest.raises(R.PostRefused):
+        R.validate_hub("http://hub.overwatch.local", "123456789012", None, "x" * 20)
+    tree = ast.parse(_src(_plane_b_path("cnapp_scan_runner.py")))
+    post = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)
+                and n.name == "_default_post")
+    handlers = [c for c in ast.walk(post) if isinstance(c, ast.ClassDef)
+                and any("HTTPRedirectHandler" in ast.unparse(b) for b in c.bases)]
+    assert handlers, "_default_post must install its own redirect handler"
+    meth = next(m for m in handlers[0].body if isinstance(m, ast.FunctionDef)
+                and m.name == "redirect_request")
+    rets = [r for r in ast.walk(meth) if isinstance(r, ast.Return)]
+    assert rets and all(isinstance(r.value, ast.Constant) and r.value.value is None
+                        for r in rets), "redirect_request must refuse every redirect"
+
+
+def test_h7_the_cli_reaches_only_https_never_follows_a_redirect_and_starts_nothing():
+    """overwatchctl: one request function, HTTPS only, its own redirect handler that
+    refuses every redirect, TLS verification never switched off, no process started."""
+    from engine import cnapp_ctl as C
+    with pytest.raises(C.TransportError):
+        C._default_request("GET", "http://127.0.0.1:9/api/accounts", {}, None, cafile=None,
+                           client_cert=None, timeout=1, max_time=1, max_bytes=1)
+    with pytest.raises(C.CtlError):
+        C.validate_hub_url("http://hub.overwatch.local")
+    src = _src(_plane_b_path("cnapp_ctl.py"))
+    tree = ast.parse(src)
+    req = next(n for n in tree.body if isinstance(n, ast.FunctionDef)
+               and n.name == "_default_request")
+    handlers = [c for c in ast.walk(req) if isinstance(c, ast.ClassDef)
+                and any("HTTPRedirectHandler" in ast.unparse(b) for b in c.bases)]
+    assert handlers, "_default_request must install its own redirect handler"
+    meth = next(m for m in handlers[0].body if isinstance(m, ast.FunctionDef)
+                and m.name == "redirect_request")
+    rets = [r for r in ast.walk(meth) if isinstance(r, ast.Return)]
+    assert rets and all(isinstance(r.value, ast.Constant) and r.value.value is None
+                        for r in rets), "redirect_request must refuse every redirect"
+    # verification is never relaxed: no CERT_NONE, no check_hostname = False, no
+    # _create_unverified_context, anywhere in the file
+    for banned in ("CERT_NONE", "check_hostname", "_create_unverified_context",
+                   "verify_mode"):
+        assert banned not in src, f"cnapp_ctl must not touch {banned}"
+    assert not shell_outs_in(src)

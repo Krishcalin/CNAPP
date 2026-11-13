@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Mapping, Tuple
 
 from engine import aws_checkdef as D
-from engine import aws_perm_ledger
+from engine import aws_perm_ledger, gcp_apis
 from engine import (gcp_checks_ai, gcp_checks_compute, gcp_checks_data, gcp_checks_gke,
                     gcp_checks_governance, gcp_checks_iam, gcp_checks_logging, gcp_checks_network,
                     gcp_checks_org, gcp_checks_serverless, gcp_checks_storage, gcp_checks_vuln,
@@ -106,6 +106,8 @@ class GcpScan:
     graph: object = None
     attack_paths: Tuple = ()
     choke_points: Tuple = ()
+    #: The API inventory (engine/gcp_apis, parity plan P6.1).
+    api_inventory: object = None
 
     @property
     def caveats(self) -> List[str]:
@@ -234,4 +236,5 @@ def evaluate(snap: Snapshot, *, environment: str = "public", vuln_feed=None) -> 
                 for status, cid, resource, message in analysis.rows]
     return GcpScan(account=snap.scope_uid, region="global", results=results,
                    _coverage=cov, snapshot=snap, graph=analysis.graph,
-                   attack_paths=tuple(analysis.paths), choke_points=tuple(analysis.chokes))
+                   attack_paths=tuple(analysis.paths), choke_points=tuple(analysis.chokes),
+                   api_inventory=gcp_apis.inventory(snap, inv))

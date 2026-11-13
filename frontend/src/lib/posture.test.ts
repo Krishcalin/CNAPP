@@ -180,3 +180,24 @@ describe('R-62 the grade distribution counts every account', () => {
     expect(src).not.toMatch(/scoreColor\(score \?\? 100\)/)
   })
 })
+
+describe('P0.6: the organisation letter follows the hub, which follows the org report', () => {
+  const scored = [{ account: '1', region: 'us-east-1', posture_score: 88, posture_grade: 'B', critical_paths: 0 }]
+  it('a letter the hub withheld is withheld here, with its reason', () => {
+    const v = orgPosture(org({ org_posture_score: 88, accounts_scanned: 1, accounts: scored,
+      org_posture_grade: null,
+      org_posture_grade_reason: '1 active account(s) has never completed a scan, so a letter '
+        + 'for the organisation would claim more than its scans established' }))
+    expect(v.state).toBe('withheld')
+    if (v.state === 'withheld') expect(v.reason).toContain('never completed a scan')
+  })
+  it("the hub's letter is used when it sends one", () => {
+    const v = orgPosture(org({ org_posture_score: 88, accounts_scanned: 1, accounts: scored,
+      org_posture_grade: 'B', org_posture_grade_reason: null }))
+    expect(v).toMatchObject({ state: 'graded', grade: 'B' })
+  })
+  it('an older hub without the field keeps the console letter', () => {
+    const v = orgPosture(org({ org_posture_score: 88, accounts_scanned: 1, accounts: scored }))
+    expect(v).toMatchObject({ state: 'graded', grade: 'B' })
+  })
+})

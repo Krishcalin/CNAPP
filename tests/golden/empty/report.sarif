@@ -217,13 +217,17 @@
               }
             },
             {
-              "id": "IAM",
-              "name": "IAM",
+              "id": "IAM-05",
+              "name": "IAM-05",
               "shortDescription": {
-                "text": "IAM: IAM"
+                "text": "IAM-05: This check flags an account password policy that is weaker than CIS 2.8 or absent entirely: minimum length under 14, missing symbol/number/uppercase requirements, maximum age over 90 days..."
               },
               "fullDescription": {
-                "text": "Unhandled error in section IAM: 'PasswordPolicy'"
+                "text": "This check flags an account password policy that is weaker than CIS 2.8 or absent entirely: minimum length under 14, missing symbol/number/uppercase requirements, maximum age over 90 days, or password-reuse prevention under 24. Weak policies let users choose short, simple, or recycled passwords that fall quickly to dictionary, brute-force, and credential-stuffing attacks, and a long max-age keeps a compromised password valid for months."
+              },
+              "help": {
+                "text": "This check flags an account password policy that is weaker than CIS 2.8 or absent entirely: minimum length under 14, missing symbol/number/uppercase requirements, maximum age over 90 days, or password-reuse prevention under 24. Weak policies let users choose short, simple, or recycled passwords that fall quickly to dictionary, brute-force, and credential-stuffing attacks, and a long max-age keeps a compromised password valid for months.\n\nImpact: Elevated likelihood of console credential compromise across all IAM users, plus a direct compliance failure against CIS, PCI-DSS, and NIST password controls.\n\nRemediation: 1) Review the current policy: aws iam get-account-password-policy (a NoSuchEntity error means no policy is set). 2) Apply a compliant policy: aws iam update-account-password-policy --minimum-password-length 14 --require-symbols --require-numbers --require-uppercase-characters --require-lowercase-characters --max-password-age 90 --password-reuse-prevention 24. 3) Verify: re-run aws iam get-account-password-policy and confirm each field meets the baseline. 4) Notify users that non-compliant passwords must be rotated at next sign-in, since the new rules apply on the next password change. 5) Prevent recurrence: enforce the AWS Config managed rule IAM_PASSWORD_POLICY and consider centralizing authentication in IAM Identity Center.\n\nCompliance: CIS AWS Foundations Benchmark v7.0.0/2.8; HIPAA Security Rule v2013/164.312(a)(2)(i); NIST SP 800-53 Rev 5/IA-5(1); PCI DSS v4.0/8.3.6; SOC 2 (TSC 2017)/CC6.1",
+                "markdown": "This check flags an account password policy that is weaker than CIS 2.8 or absent entirely: minimum length under 14, missing symbol/number/uppercase requirements, maximum age over 90 days, or password-reuse prevention under 24. Weak policies let users choose short, simple, or recycled passwords that fall quickly to dictionary, brute-force, and credential-stuffing attacks, and a long max-age keeps a compromised password valid for months.\n\n**Impact:** Elevated likelihood of console credential compromise across all IAM users, plus a direct compliance failure against CIS, PCI-DSS, and NIST password controls.\n\n**Remediation**\n1. Review the current policy: aws iam get-account-password-policy (a NoSuchEntity error means no policy is set).\n2. Apply a compliant policy: aws iam update-account-password-policy --minimum-password-length 14 --require-symbols --require-numbers --require-uppercase-characters --require-lowercase-characters --max-password-age 90 --password-reuse-prevention 24.\n3. Verify: re-run aws iam get-account-password-policy and confirm each field meets the baseline.\n4. Notify users that non-compliant passwords must be rotated at next sign-in, since the new rules apply on the next password change.\n5. Prevent recurrence: enforce the AWS Config managed rule IAM_PASSWORD_POLICY and consider centralizing authentication in IAM Identity Center.\n\n**Compliance:** CIS AWS Foundations Benchmark v7.0.0/2.8; HIPAA Security Rule v2013/164.312(a)(2)(i); NIST SP 800-53 Rev 5/IA-5(1); PCI DSS v4.0/8.3.6; SOC 2 (TSC 2017)/CC6.1"
               },
               "helpUri": "https://github.com/Krishcalin/AWS-Security-Scanner",
               "defaultConfiguration": {
@@ -232,9 +236,102 @@
               "properties": {
                 "tags": [
                   "security",
-                  "iam"
+                  "iam",
+                  "CIS:2.8",
+                  "PCI-DSS:8.3.6",
+                  "HIPAA:164.312(a)(2)(i)",
+                  "SOC2:CC6.1",
+                  "NIST:IA-5(1)"
                 ],
                 "security-severity": "5.5"
+              }
+            },
+            {
+              "id": "IAM-07",
+              "name": "IAM-07",
+              "shortDescription": {
+                "text": "IAM-07: This check flags that the root user was used within the last 30 days via console sign-in or an access key (credential report password_last_used or access_key_last_used within 30 days)."
+              },
+              "fullDescription": {
+                "text": "This check flags that the root user was used within the last 30 days via console sign-in or an access key (credential report password_last_used or access_key_last_used within 30 days). Root should be reserved for the rare tasks that truly require it; routine root use means the ultimate credential is being handled regularly, increasing its exposure, and root actions are not attributable to an individual admin. Frequent root activity is also a hallmark of either poor practice or an attacker who has already taken over root."
+              },
+              "help": {
+                "text": "This check flags that the root user was used within the last 30 days via console sign-in or an access key (credential report password_last_used or access_key_last_used within 30 days). Root should be reserved for the rare tasks that truly require it; routine root use means the ultimate credential is being handled regularly, increasing its exposure, and root actions are not attributable to an individual admin. Frequent root activity is also a hallmark of either poor practice or an attacker who has already taken over root.\n\nImpact: Increased risk of root credential compromise with no individual accountability, and a possible indicator of active root misuse.\n\nRemediation: 1) Investigate the activity in CloudTrail to confirm it was authorized: aws cloudtrail lookup-events --lookup-attributes AttributeKey=Username,AttributeValue=root --max-results 25. 2) Move whatever required root onto a scoped IAM role or an IAM Identity Center permission set so root is no longer needed for routine work. 3) Ensure root is otherwise hardened: MFA enabled (IAM-01) and no access keys (IAM-02). 4) Add a detective control tied to the CIS 5.3 metric filter: aws cloudwatch put-metric-alarm --alarm-name root-account-usage --metric-name RootAccountUsage --namespace CISBenchmark --statistic Sum --period 300 --threshold 1 --comparison-operator GreaterThanOrEqualToThreshold --evaluation-periods 1 --alarm-actions <SNS_TOPIC_ARN>. 5) Prevent recurrence: alert on every root sign-in through EventBridge to SNS, and where feasible apply an Organizations SCP that denies sensitive root actions.\n\nCompliance: CIS AWS Foundations Benchmark v7.0.0/2.7; NIST SP 800-53 Rev 5/AC-6(5); SOC 2 (TSC 2017)/CC6.1",
+                "markdown": "This check flags that the root user was used within the last 30 days via console sign-in or an access key (credential report password_last_used or access_key_last_used within 30 days). Root should be reserved for the rare tasks that truly require it; routine root use means the ultimate credential is being handled regularly, increasing its exposure, and root actions are not attributable to an individual admin. Frequent root activity is also a hallmark of either poor practice or an attacker who has already taken over root.\n\n**Impact:** Increased risk of root credential compromise with no individual accountability, and a possible indicator of active root misuse.\n\n**Remediation**\n1. Investigate the activity in CloudTrail to confirm it was authorized: aws cloudtrail lookup-events --lookup-attributes AttributeKey=Username,AttributeValue=root --max-results 25.\n2. Move whatever required root onto a scoped IAM role or an IAM Identity Center permission set so root is no longer needed for routine work.\n3. Ensure root is otherwise hardened: MFA enabled (IAM-01) and no access keys (IAM-02).\n4. Add a detective control tied to the CIS 5.3 metric filter: aws cloudwatch put-metric-alarm --alarm-name root-account-usage --metric-name RootAccountUsage --namespace CISBenchmark --statistic Sum --period 300 --threshold 1 --comparison-operator GreaterThanOrEqualToThreshold --evaluation-periods 1 --alarm-actions <SNS_TOPIC_ARN>.\n5. Prevent recurrence: alert on every root sign-in through EventBridge to SNS, and where feasible apply an Organizations SCP that denies sensitive root actions.\n\n**Compliance:** CIS AWS Foundations Benchmark v7.0.0/2.7; NIST SP 800-53 Rev 5/AC-6(5); SOC 2 (TSC 2017)/CC6.1"
+              },
+              "helpUri": "https://github.com/Krishcalin/AWS-Security-Scanner",
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "iam",
+                  "CIS:2.7",
+                  "SOC2:CC6.1",
+                  "NIST:AC-6(5)"
+                ],
+                "security-severity": "3.0"
+              }
+            },
+            {
+              "id": "IAM-13",
+              "name": "IAM-13",
+              "shortDescription": {
+                "text": "IAM-13: With nobody holding AWSSupportAccess, opening a support case requires an administrator."
+              },
+              "fullDescription": {
+                "text": "With nobody holding AWSSupportAccess, opening a support case requires an administrator. That constraint bites hardest during an incident, when the people triaging are the people who most need a case open with AWS and the only way to give them one is to grant administrator access under time pressure. The policy itself is narrow \u2014 it permits support case operations and nothing else \u2014 so the role is a genuinely least-privileged way to make escalation to AWS possible without widening anyone's access."
+              },
+              "help": {
+                "text": "With nobody holding AWSSupportAccess, opening a support case requires an administrator. That constraint bites hardest during an incident, when the people triaging are the people who most need a case open with AWS and the only way to give them one is to grant administrator access under time pressure. The policy itself is narrow \u2014 it permits support case operations and nothing else \u2014 so the role is a genuinely least-privileged way to make escalation to AWS possible without widening anyone's access.\n\nImpact: Raising a support case during an incident requires granting somebody administrator access to do it.\n\nRemediation: 1) Check whether anything holds the policy: aws iam list-entities-for-policy --policy-arn arn:aws:iam::aws:policy/AWSSupportAccess 2) Create a role trusted by the responders who need it: aws iam create-role --role-name AWSSupportRole --assume-role-policy-document file://trust.json 3) Attach the managed policy: aws iam attach-role-policy --role-name AWSSupportRole --policy-arn arn:aws:iam::aws:policy/AWSSupportAccess 4) Confirm the role now appears in list-entities-for-policy\n\nCompliance: CIS AWS Foundations Benchmark v7.0.0/2.15; HIPAA Security Rule v2013/164.308(a)(6)(ii); NIST SP 800-53 Rev 5/AC-6; PCI DSS v4.0/12.10.1; SOC 2 (TSC 2017)/CC7.3",
+                "markdown": "With nobody holding AWSSupportAccess, opening a support case requires an administrator. That constraint bites hardest during an incident, when the people triaging are the people who most need a case open with AWS and the only way to give them one is to grant administrator access under time pressure. The policy itself is narrow \u2014 it permits support case operations and nothing else \u2014 so the role is a genuinely least-privileged way to make escalation to AWS possible without widening anyone's access.\n\n**Impact:** Raising a support case during an incident requires granting somebody administrator access to do it.\n\n**Remediation**\n1. Check whether anything holds the policy: aws iam list-entities-for-policy --policy-arn arn:aws:iam::aws:policy/AWSSupportAccess\n2. Create a role trusted by the responders who need it: aws iam create-role --role-name AWSSupportRole --assume-role-policy-document file://trust.json\n3. Attach the managed policy: aws iam attach-role-policy --role-name AWSSupportRole --policy-arn arn:aws:iam::aws:policy/AWSSupportAccess\n4. Confirm the role now appears in list-entities-for-policy\n\n**Compliance:** CIS AWS Foundations Benchmark v7.0.0/2.15; HIPAA Security Rule v2013/164.308(a)(6)(ii); NIST SP 800-53 Rev 5/AC-6; PCI DSS v4.0/12.10.1; SOC 2 (TSC 2017)/CC7.3"
+              },
+              "helpUri": "https://github.com/Krishcalin/AWS-Security-Scanner",
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "iam",
+                  "CIS:2.15",
+                  "PCI-DSS:12.10.1",
+                  "HIPAA:164.308(a)(6)(ii)",
+                  "SOC2:CC7.3",
+                  "NIST:AC-6"
+                ],
+                "security-severity": "3.0"
+              }
+            },
+            {
+              "id": "IAM-14",
+              "name": "IAM-14",
+              "shortDescription": {
+                "text": "IAM-14: An IAM user with a console password is a local credential with its own password, its own MFA state and its own lifecycle, none of which the corporate directory governs."
+              },
+              "fullDescription": {
+                "text": "An IAM user with a console password is a local credential with its own password, its own MFA state and its own lifecycle, none of which the corporate directory governs. When someone leaves, they are disabled in the directory and this account keeps working until somebody remembers it exists. Federation makes the directory the single point of both grant and revocation, so joiner, mover and leaver processes reach AWS automatically. This check is deliberately scoped to users that have a console password: an IAM user without one is a service account, not a person bypassing federation, and failing it would push operators toward a migration that improves nothing."
+              },
+              "help": {
+                "text": "An IAM user with a console password is a local credential with its own password, its own MFA state and its own lifecycle, none of which the corporate directory governs. When someone leaves, they are disabled in the directory and this account keeps working until somebody remembers it exists. Federation makes the directory the single point of both grant and revocation, so joiner, mover and leaver processes reach AWS automatically. This check is deliberately scoped to users that have a console password: an IAM user without one is a service account, not a person bypassing federation, and failing it would push operators toward a migration that improves nothing.\n\nImpact: Human access to AWS survives removal from the corporate directory, because it does not depend on it.\n\nRemediation: 1) List the users with console passwords from the credential report: aws iam generate-credential-report then aws iam get-credential-report 2) Confirm or create an identity source: aws sso-admin list-instances , or aws iam list-saml-providers 3) Migrate each person to a permission set or federated role, and verify they can sign in that way 4) Remove the console password: aws iam delete-login-profile --user-name <USER>\n\nCompliance: CIS AWS Foundations Benchmark v7.0.0/2.19; HIPAA Security Rule v2013/164.312(a)(2)(i); NIST SP 800-53 Rev 5/IA-2; PCI DSS v4.0/8.2.1; SOC 2 (TSC 2017)/CC6.1",
+                "markdown": "An IAM user with a console password is a local credential with its own password, its own MFA state and its own lifecycle, none of which the corporate directory governs. When someone leaves, they are disabled in the directory and this account keeps working until somebody remembers it exists. Federation makes the directory the single point of both grant and revocation, so joiner, mover and leaver processes reach AWS automatically. This check is deliberately scoped to users that have a console password: an IAM user without one is a service account, not a person bypassing federation, and failing it would push operators toward a migration that improves nothing.\n\n**Impact:** Human access to AWS survives removal from the corporate directory, because it does not depend on it.\n\n**Remediation**\n1. List the users with console passwords from the credential report: aws iam generate-credential-report then aws iam get-credential-report\n2. Confirm or create an identity source: aws sso-admin list-instances , or aws iam list-saml-providers\n3. Migrate each person to a permission set or federated role, and verify they can sign in that way\n4. Remove the console password: aws iam delete-login-profile --user-name <USER>\n\n**Compliance:** CIS AWS Foundations Benchmark v7.0.0/2.19; HIPAA Security Rule v2013/164.312(a)(2)(i); NIST SP 800-53 Rev 5/IA-2; PCI DSS v4.0/8.2.1; SOC 2 (TSC 2017)/CC6.1"
+              },
+              "helpUri": "https://github.com/Krishcalin/AWS-Security-Scanner",
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "iam",
+                  "CIS:2.19",
+                  "PCI-DSS:8.2.1",
+                  "HIPAA:164.312(a)(2)(i)",
+                  "SOC2:CC6.1",
+                  "NIST:IA-2"
+                ],
+                "security-severity": "3.0"
               }
             },
             {
@@ -1336,17 +1433,17 @@
           }
         },
         {
-          "ruleId": "IAM",
+          "ruleId": "IAM-05",
           "ruleIndex": 7,
           "level": "warning",
           "message": {
-            "text": "Unhandled error in section IAM: 'PasswordPolicy' [resource: IAM]"
+            "text": "No account password policy set [resource: password-policy]"
           },
           "locations": [
             {
               "physicalLocation": {
                 "artifactLocation": {
-                  "uri": "IAM/IAM"
+                  "uri": "IAM/IAM-05"
                 },
                 "region": {
                   "startLine": 1,
@@ -1355,26 +1452,159 @@
               },
               "logicalLocations": [
                 {
-                  "name": "IAM",
-                  "fullyQualifiedName": "123456789012/us-east-1/IAM/IAM",
+                  "name": "password-policy",
+                  "fullyQualifiedName": "123456789012/us-east-1/IAM/password-policy",
                   "kind": "resource"
                 }
               ]
             }
           ],
           "partialFingerprints": {
-            "awsFinding": "IAM|IAM"
+            "awsFinding": "IAM-05|password-policy"
           },
           "properties": {
             "severity": "MEDIUM",
             "section": "IAM",
-            "compliance": {},
-            "remediation": ""
+            "compliance": {
+              "CIS": "2.8",
+              "PCI-DSS": "8.3.6",
+              "HIPAA": "164.312(a)(2)(i)",
+              "SOC2": "CC6.1",
+              "NIST": "IA-5(1)"
+            },
+            "remediation": "Update password policy: aws iam update-account-password-policy --minimum-password-length 14 --require-symbols --require-numbers --require-uppercase-characters --max-password-age 90 --password-reuse-prevention 24"
+          }
+        },
+        {
+          "ruleId": "IAM-07",
+          "ruleIndex": 8,
+          "level": "note",
+          "message": {
+            "text": "Credential report unavailable \u2014 IAM-07/08 root & unused-credential audit could not be evaluated (retry the scan) [resource: root]"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "IAM/IAM-07"
+                },
+                "region": {
+                  "startLine": 1,
+                  "startColumn": 1
+                }
+              },
+              "logicalLocations": [
+                {
+                  "name": "root",
+                  "fullyQualifiedName": "123456789012/us-east-1/IAM/root",
+                  "kind": "resource"
+                }
+              ]
+            }
+          ],
+          "partialFingerprints": {
+            "awsFinding": "IAM-07|root"
+          },
+          "properties": {
+            "severity": "LOW",
+            "section": "IAM",
+            "compliance": {
+              "CIS": "2.7",
+              "SOC2": "CC6.1",
+              "NIST": "AC-6(5)"
+            },
+            "remediation": "Stop using the root user for daily tasks (use IAM roles) and alarm on root usage: aws cloudwatch put-metric-alarm --alarm-name root-account-usage --metric-name RootAccountUsage --namespace CISBenchmark --statistic Sum --period 300 --threshold 1 --comparison-operator GreaterThanOrEqualToThreshold"
+          }
+        },
+        {
+          "ruleId": "IAM-13",
+          "ruleIndex": 9,
+          "level": "note",
+          "message": {
+            "text": "No role, user or group has the AWSSupportAccess policy, so raising a support case requires an administrator. During an incident that is precisely the wrong constraint: the people triaging are the people who most need a case open, and granting them administrator to get one is how an incident becomes two [resource: AWSSupportAccess]"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "IAM/IAM-13"
+                },
+                "region": {
+                  "startLine": 1,
+                  "startColumn": 1
+                }
+              },
+              "logicalLocations": [
+                {
+                  "name": "AWSSupportAccess",
+                  "fullyQualifiedName": "123456789012/us-east-1/IAM/AWSSupportAccess",
+                  "kind": "resource"
+                }
+              ]
+            }
+          ],
+          "partialFingerprints": {
+            "awsFinding": "IAM-13|AWSSupportAccess"
+          },
+          "properties": {
+            "severity": "LOW",
+            "section": "IAM",
+            "compliance": {
+              "CIS": "2.15",
+              "PCI-DSS": "12.10.1",
+              "HIPAA": "164.308(a)(6)(ii)",
+              "SOC2": "CC7.3",
+              "NIST": "AC-6"
+            },
+            "remediation": "Create a role that can raise support cases and nothing else: aws iam create-role --role-name AWSSupportRole --assume-role-policy-document file://trust.json ; aws iam attach-role-policy --role-name AWSSupportRole --policy-arn arn:aws:iam::aws:policy/AWSSupportAccess . Verify with aws iam list-entities-for-policy --policy-arn arn:aws:iam::aws:policy/AWSSupportAccess"
+          }
+        },
+        {
+          "ruleId": "IAM-14",
+          "ruleIndex": 10,
+          "level": "note",
+          "message": {
+            "text": "Credential report unavailable \u2014 whether human sign-in is federated could not be evaluated (retry the scan) [resource: console-users]"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "IAM/IAM-14"
+                },
+                "region": {
+                  "startLine": 1,
+                  "startColumn": 1
+                }
+              },
+              "logicalLocations": [
+                {
+                  "name": "console-users",
+                  "fullyQualifiedName": "123456789012/us-east-1/IAM/console-users",
+                  "kind": "resource"
+                }
+              ]
+            }
+          ],
+          "partialFingerprints": {
+            "awsFinding": "IAM-14|console-users"
+          },
+          "properties": {
+            "severity": "LOW",
+            "section": "IAM",
+            "compliance": {
+              "CIS": "2.19",
+              "PCI-DSS": "8.2.1",
+              "HIPAA": "164.312(a)(2)(i)",
+              "SOC2": "CC6.1",
+              "NIST": "IA-2"
+            },
+            "remediation": "Move human sign-in to IAM Identity Center or an existing federation, then remove the console passwords: aws sso-admin list-instances to find or confirm an Identity Center instance, and aws iam delete-login-profile --user-name <USER> once the person can sign in through the directory. Leave password-less service users alone \u2014 they are not the subject of this control"
           }
         },
         {
           "ruleId": "S3-01",
-          "ruleIndex": 8,
+          "ruleIndex": 11,
           "level": "note",
           "message": {
             "text": "S3-01 NOT EVALUATED \u2014 s3:GetAccountPublicAccessBlock failed ('PublicAccessBlockConfiguration'). Not assessed, not clean [resource: account]"
@@ -1417,7 +1647,7 @@
         },
         {
           "ruleId": "LOG-01",
-          "ruleIndex": 9,
+          "ruleIndex": 12,
           "level": "error",
           "message": {
             "text": "No CloudTrail trails configured \u2014 CRITICAL [resource: cloudtrail]"
@@ -1460,7 +1690,7 @@
         },
         {
           "ruleId": "LOG-03",
-          "ruleIndex": 10,
+          "ruleIndex": 13,
           "level": "error",
           "message": {
             "text": "No AWS Config recorders found [resource: config]"
@@ -1503,7 +1733,7 @@
         },
         {
           "ruleId": "LOG-04",
-          "ruleIndex": 11,
+          "ruleIndex": 14,
           "level": "error",
           "message": {
             "text": "GuardDuty NOT enabled \u2014 CRITICAL [resource: guardduty]"
@@ -1545,7 +1775,7 @@
         },
         {
           "ruleId": "LOG-05",
-          "ruleIndex": 12,
+          "ruleIndex": 15,
           "level": "warning",
           "message": {
             "text": "Security Hub enabled but no standards subscribed [resource: securityhub]"
@@ -1588,7 +1818,7 @@
         },
         {
           "ruleId": "CW-01",
-          "ruleIndex": 13,
+          "ruleIndex": 16,
           "level": "error",
           "message": {
             "text": "No multi-region CloudTrail delivering to CloudWatch Logs \u2014 CIS \u00a75 metric-filter alarms cannot exist [resource: cloudwatch]"
@@ -1631,7 +1861,7 @@
         },
         {
           "ruleId": "ENC-03",
-          "ruleIndex": 14,
+          "ruleIndex": 17,
           "level": "note",
           "message": {
             "text": "No customer-managed KMS keys found [resource: all-keys]"
@@ -1674,7 +1904,7 @@
         },
         {
           "ruleId": "EC2-10",
-          "ruleIndex": 15,
+          "ruleIndex": 18,
           "level": "note",
           "message": {
             "text": "The organisation has no tag policy. Tag policies are the only mechanism that makes tagging enforceable rather than aspirational, and every downstream control that selects resources by tag \u2014 cost allocation, backup selection, environment-scoped SCPs \u2014 silently under-selects when tags drift [resource: organizations]"
@@ -1717,7 +1947,7 @@
         },
         {
           "ruleId": "CNT-01",
-          "ruleIndex": 16,
+          "ruleIndex": 19,
           "level": "note",
           "message": {
             "text": "No ECR repositories found [resource: ecr]"
@@ -1759,7 +1989,7 @@
         },
         {
           "ruleId": "CNT-06",
-          "ruleIndex": 17,
+          "ruleIndex": 20,
           "level": "warning",
           "message": {
             "text": "ECR registry has no image-signing configuration \u2014 images are unsigned (no cryptographic provenance / supply-chain integrity) [resource: registry]"
@@ -1800,7 +2030,7 @@
         },
         {
           "ruleId": "BCK-01",
-          "ruleIndex": 18,
+          "ruleIndex": 21,
           "level": "warning",
           "message": {
             "text": "No AWS Backup vaults configured [resource: vaults]"
@@ -1843,7 +2073,7 @@
         },
         {
           "ruleId": "BCK-01",
-          "ruleIndex": 18,
+          "ruleIndex": 21,
           "level": "warning",
           "message": {
             "text": "No AWS Backup plans configured [resource: plans]"
@@ -1886,7 +2116,7 @@
         },
         {
           "ruleId": "RDS-01",
-          "ruleIndex": 19,
+          "ruleIndex": 22,
           "level": "note",
           "message": {
             "text": "No RDS instances found in this region [resource: rds]"
@@ -1930,7 +2160,7 @@
         },
         {
           "ruleId": "GLC-01",
-          "ruleIndex": 20,
+          "ruleIndex": 23,
           "level": "note",
           "message": {
             "text": "No Glacier vaults found in this region [resource: glacier]"
@@ -1972,7 +2202,7 @@
         },
         {
           "ruleId": "SNS-01",
-          "ruleIndex": 21,
+          "ruleIndex": 24,
           "level": "note",
           "message": {
             "text": "No SNS topics found in this region [resource: sns]"
@@ -2014,7 +2244,7 @@
         },
         {
           "ruleId": "SQS-01",
-          "ruleIndex": 22,
+          "ruleIndex": 25,
           "level": "note",
           "message": {
             "text": "No SQS queues found in this region [resource: sqs]"
@@ -2056,7 +2286,7 @@
         },
         {
           "ruleId": "CFN-01",
-          "ruleIndex": 23,
+          "ruleIndex": 26,
           "level": "note",
           "message": {
             "text": "No CloudFront distributions found [resource: cloudfront]"
@@ -2098,7 +2328,7 @@
         },
         {
           "ruleId": "R53-01",
-          "ruleIndex": 24,
+          "ruleIndex": 27,
           "level": "note",
           "message": {
             "text": "No Route 53 hosted zones found [resource: route53]"
@@ -2140,7 +2370,7 @@
         },
         {
           "ruleId": "R53-02",
-          "ruleIndex": 25,
+          "ruleIndex": 28,
           "level": "note",
           "message": {
             "text": "No public hosted zones found [resource: route53]"
@@ -2182,7 +2412,7 @@
         },
         {
           "ruleId": "R53-03",
-          "ruleIndex": 26,
+          "ruleIndex": 29,
           "level": "note",
           "message": {
             "text": "No Route 53 registered domains (may be registered elsewhere) [resource: domains]"
@@ -2224,7 +2454,7 @@
         },
         {
           "ruleId": "R53-04",
-          "ruleIndex": 27,
+          "ruleIndex": 30,
           "level": "note",
           "message": {
             "text": "No Route 53 health checks \u2014 failover routing may not function [resource: health-checks]"
@@ -2266,7 +2496,7 @@
         },
         {
           "ruleId": "R53-05",
-          "ruleIndex": 28,
+          "ruleIndex": 31,
           "level": "note",
           "message": {
             "text": "No Route 53 Resolver DNS Firewall associations \u2014 DNS exfiltration protection absent [resource: dns-firewall]"
@@ -2308,7 +2538,7 @@
         },
         {
           "ruleId": "R53-05",
-          "ruleIndex": 28,
+          "ruleIndex": 31,
           "level": "warning",
           "message": {
             "text": "Route 53 Resolver query logging NOT configured \u2014 DNS activity blind spot [resource: resolver-logging]"
@@ -2350,7 +2580,7 @@
         },
         {
           "ruleId": "BDR-01",
-          "ruleIndex": 29,
+          "ruleIndex": 32,
           "level": "error",
           "message": {
             "text": "Model invocation logging NOT configured \u2014 no audit trail for LLM calls [resource: bedrock]"
@@ -2392,7 +2622,7 @@
         },
         {
           "ruleId": "BDR-02",
-          "ruleIndex": 30,
+          "ruleIndex": 33,
           "level": "error",
           "message": {
             "text": "No Bedrock Guardrails \u2014 prompt injection, PII, and content risks unmitigated [resource: bedrock]"
@@ -2434,7 +2664,7 @@
         },
         {
           "ruleId": "BDR-04",
-          "ruleIndex": 31,
+          "ruleIndex": 34,
           "level": "note",
           "message": {
             "text": "No Bedrock VPC endpoints \u2014 traffic uses public internet; consider PrivateLink for data isolation [resource: bedrock]"
@@ -2476,7 +2706,7 @@
         },
         {
           "ruleId": "WAF-01",
-          "ruleIndex": 32,
+          "ruleIndex": 35,
           "level": "note",
           "message": {
             "text": "No WAFv2 Web ACLs (REGIONAL) [resource: REGIONAL]"
@@ -2518,7 +2748,7 @@
         },
         {
           "ruleId": "WAF-01",
-          "ruleIndex": 32,
+          "ruleIndex": 35,
           "level": "note",
           "message": {
             "text": "No WAFv2 Web ACLs (CLOUDFRONT) [resource: CLOUDFRONT]"
@@ -2560,7 +2790,7 @@
         },
         {
           "ruleId": "EBS-01",
-          "ruleIndex": 33,
+          "ruleIndex": 36,
           "level": "error",
           "message": {
             "text": "EBS encryption by default=OFF [resource: account]"
@@ -2603,7 +2833,7 @@
         },
         {
           "ruleId": "FMS-02",
-          "ruleIndex": 34,
+          "ruleIndex": 37,
           "level": "warning",
           "message": {
             "text": "Firewall Manager has no notification channel configured, so nothing is sent when a policy finds a non-compliant account or when Firewall Manager itself cannot act. Its whole value is noticing across accounts you are not looking at, which requires somebody being told | notifications [resource: notifications]"

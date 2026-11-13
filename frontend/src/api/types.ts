@@ -341,7 +341,7 @@ export interface CrosswalkData {
   schema: string
   spine: string
   frameworks: ComplianceFrameworkMeta[]
-  crosswalk: Record<string, Record<string, { targets: string[]; confidence: string; note: string }>>
+  crosswalk: Record<string, Record<string, { targets: string[]; confidence: string; note: string; sources?: string[] }>>
 }
 export interface AccountCompliance {
   account?: string
@@ -499,9 +499,17 @@ export interface OrgOverview {
   summary: StatusCount
   /** null when no scanned account carries a score: no posture, not a perfect one (R-36) */
   org_posture_score: number | null
+  /** The organisation's letter, or null with org_posture_grade_reason when withheld: the
+   *  same rule as the org posture report (cnapp_service.org_grade_qualification). Absent
+   *  from an older hub, which leaves the console's own letter in place. */
+  org_posture_grade?: string | null
+  org_posture_grade_reason?: string | null
+  /** Active accounts with no completed scan (capped; the hub declares the total). */
+  accounts_without_scan?: string[]
+  accounts_without_scan_total?: number
   critical_attack_paths: number
   crown_jewels_at_risk: number
-  accounts: { account: string; region: string; posture_score: number | null; critical_paths: number }[]
+  accounts: { account: string; region: string; posture_score: number | null; posture_grade?: string | null; critical_paths: number }[]
   top_attack_paths: AttackPath[]
   // Declared truncation (cnapp_service.capped): the server cut these lists and says
   // by how much. Absent on an older hub -- treat undefined as "not declared",
@@ -624,6 +632,7 @@ export interface OnboardResult {
   cfn_launch_url: string
   cli: string
   external_id?: string // plaintext, shown once (sample synthesizes; live embeds it in the URL)
+  partition?: string   // the AWS partition the account was onboarded into (aws | aws-us-gov | aws-cn)
 }
 export interface ValidationCheck { name: string; ok: boolean; detail?: string }
 export interface ValidationResult {
@@ -641,7 +650,53 @@ export interface ValidationResult {
 }
 
 // ── connector framework (Settings) — masked shapes; a secret is NEVER returned ──
-export type ConnectorType = 'jira' | 'slack' | 'pagerduty' | 'splunk' | 'webhook' | 'sdp'
+// Mirrors store/aws_state.CONNECTOR_TYPES (tests/test_console_connector_types.py holds them equal).
+export type ConnectorType =
+  | 'jira' | 'slack' | 'pagerduty' | 'splunk' | 'webhook' | 'sdp'
+  | 'servicenow' | 'freshservice' | 'connectwise' | 'github' | 'teams' | 'email'
+  | 'syslog' | 'qradar' | 'sentinel' | 'sumologic' | 'elastic'
+
+// ── ticket status read-back (GET /accounts/{id}/tickets) — annotates, never resolves ──
+export type TicketState = 'open' | 'in_progress' | 'resolved' | 'closed' | 'unknown'
+export interface TicketRow {
+  connector_id: string
+  connector_name: string
+  connector_type: ConnectorType
+  check_id: string | null
+  external_ref: string
+  state: TicketState
+  raw_status: string | null
+  synced_at: number
+  error: string | null
+  finding_present: boolean
+  discrepancy: 'ticket_closed_finding_open' | 'finding_resolved_ticket_open' | null
+}
+// Scheduled report delivery (hub/cnapp_report_schedule.ReportSchedule.view()).
+export interface ReportSchedule {
+  schedule_id: string
+  workspace_id: string
+  name: string
+  template: string
+  fmt: 'pdf' | 'docx'
+  account_id: string | null      // null: the organisation report
+  connector_id: string
+  cadence: 'daily' | 'weekly' | 'monthly'
+  enabled: boolean
+  last_window: string | null
+  last_status: 'sending' | 'sent' | 'failed' | 'skipped' | null
+  last_detail: string | null
+  last_sent_at: number | null
+  created_by: string | null
+  created_at: number
+  updated_at: number
+}
+
+export interface AccountTickets {
+  account: string
+  scanned: boolean
+  tickets: TicketRow[]
+  discrepancies: number
+}
 
 // The masked connector (cnapp_connectors.ConnectorStore._mask_connector): the API
 // exposes `secret_configured` (bool), never the secret ref or value.
@@ -992,6 +1047,13 @@ export interface CodeRemediationView {
   ref: string
   iac_connected: boolean
   vcs_opener_wired: boolean
+  /** The scope view's head (GET /scopes/{uid}/code-remediations): absent on the AWS
+   *  account route. `scanned: false` is a scope no scan has reached, never a clean one. */
+  scope_uid?: string
+  provider?: string
+  scanned?: boolean
+  /** IaC files the connected source holds that could not be parsed, so were not searched. */
+  unparsed_files?: string[]
 }
 
 // Controls — saved-WQL-query-as-Control (GET /controls). A config-driven saved query that
@@ -1123,7 +1185,10 @@ export interface ScopeRow {
 export interface ScopeHead { scope_uid: string; provider: string; scanned: boolean }
 export type ScopeSummary = (ScopeHead & { scanned: true } & AccountSummary) | (ScopeHead & { scanned: false })
 export type ScopeCatalog = ScopeHead & { findings: FindingCatalogEntry[] }
-export type ScopePaths = ScopeHead & { attack_paths: AttackPath[]; choke_points: ChokePoint[] }
+// caveats: what the scan's ranked lists could not cover (a search cut short by its budget,
+// pairs kept to their highest-ranked routes, a list capped). Present only when there is
+// one; a list WITH a caveat is not the whole picture (engine/cnapp_estate.ranked_caveat).
+export type ScopePaths = ScopeHead & { attack_paths: AttackPath[]; choke_points: ChokePoint[]; caveats?: string[] }
 export type ScopeGraph = ScopeHead & { graph: GraphFull | null }
 /** GET /org/clouds: posture by cloud. A cloud nobody scanned has `posture_score: null`. */
 export interface CloudScopeRow {
@@ -1502,6 +1567,12 @@ export interface RegistryConnectorRow {
   repositories: string[]
   newest_n: number
   max_image_bytes?: number | null
+  // P0.7: discovery, routing layout and the realm pin are configuration, shown as such.
+  discover?: boolean
+  layout?: string | null
+  // A connector the configuration REJECTED is listed disabled with its reason, rather
+  // than vanishing from the screen.
+  config_error?: string
   last_scan: {
     scanned_epoch: number
     images: number
@@ -1509,7 +1580,25 @@ export interface RegistryConnectorRow {
     critical: number
     high: number
     notes: string[]
+    gaps?: number          // enumeration shortfalls: an empty result with a gap is "could not look"
   } | null
+}
+
+// One enumeration shortfall of a registry scan (a refused or truncated catalog, a failed
+// tag listing, an unreadable credential).
+export interface RegistryScanGap {
+  connector_id: string
+  stage: string
+  target: string
+  reason: string
+}
+
+export interface RegistryScanResult {
+  connector_id?: string
+  images: OciImageRow[]
+  notes: string[]
+  gaps?: RegistryScanGap[]
+  complete?: boolean
 }
 
 // One pulled non-AWS registry image (source-agnostic; mirrors RegistryImage + provenance).

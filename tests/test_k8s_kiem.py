@@ -273,3 +273,27 @@ def test_the_default_pod_holds_an_api_token_and_no_exchange_token():
     a = _escalating()
     (edge,) = a.graph.edges("HAS_ROLE")
     assert edge["props"]["api_token"] is True and edge["props"]["exchange_audiences"] == []
+
+
+def test_a_rolebinding_service_account_without_a_namespace_is_the_bindings_own():
+    """RBAC reads a RoleBinding's ServiceAccount subject that omits ``namespace`` in the
+    binding's namespace. Keyed on namespace None, the account's pods looked unprivileged
+    and K8S-KIEM-02 missed them (found beside P0.11)."""
+    a = _analyze(
+        roles=[F.role("pod-maker", "app", F.rule([""], ["pods"], ["create"]))],
+        rolebindings=[F.rb("make", "app", "pod-maker",
+                           {"kind": "ServiceAccount", "name": "deployer"})],
+        serviceaccounts=[F.sa("deployer", "app")],
+        pods=[F.pod("ci", "app", sa="deployer")])
+    flagged = [r for r in a.rows["pod"] if r[0] in ("FAIL", "WARN")]
+    assert flagged and "runs as service account deployer" in flagged[0][2]
+    from engine import k8s_core
+    granted = k8s_core.subjects_granted([], [], [F.role("pod-maker", "app",
+                                                        F.rule([""], ["pods"], ["create"]))],
+                                        [F.rb("make", "app", "pod-maker",
+                                              {"kind": "ServiceAccount", "name": "deployer"})],
+                                        {"create"}, "", "pods")
+    assert granted[0]["subject"]["namespace"] == "app"
+    # a ClusterRoleBinding must name the namespace: nothing is defaulted there
+    assert k8s_core.effective_subject({"kind": "ServiceAccount", "name": "x"}, None,
+                                      True) == {"kind": "ServiceAccount", "name": "x"}

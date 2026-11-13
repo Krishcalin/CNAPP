@@ -20,7 +20,7 @@ Design guarantees:
 from __future__ import annotations
 
 import json
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Sequence
 
 from store.aws_state import make_scan_ts
 
@@ -71,6 +71,31 @@ class MeteringStore:
             sql.append("AND period<=?"); params.append(to_period)
         sql.append("GROUP BY period, metric ORDER BY period, metric")
         return [dict(r) for r in self._be.query_all(" ".join(sql), params)]
+
+    def billable_units(self, metrics: Sequence[str], *, period: Optional[str] = None) -> int:
+        """Distinct units (event keys) of ``metrics`` across every workspace — the
+        marketplace quantity. Distinct by key, so an account recorded in two workspaces in
+        one period (moved between tenants) is one unit. Raises on a read error: a
+        quantity the hub could not read must not be billed as zero."""
+        metrics = [m for m in metrics if m]
+        if not metrics:
+            return 0
+        sql = ["SELECT COUNT(DISTINCT event_key) n FROM usage_events WHERE metric IN (%s)"
+               % ",".join("?" * len(metrics))]
+        params: List = list(metrics)
+        if period:
+            sql.append("AND period=?"); params.append(period)
+        r = self._be.query_one(" ".join(sql), params)
+        return int(dict(r)["n"] or 0) if r is not None else 0
+
+    def has_event(self, workspace_id: str, metric: str, event_key: str) -> bool:
+        """Whether this exact event is in the ledger. NOT fail-open: the marketplace
+        emitter reads it to avoid billing an hour twice, and a read it cannot make must
+        stop the emission rather than look like "not yet billed"."""
+        r = self._be.query_one(
+            "SELECT 1 FROM usage_events WHERE workspace_id=? AND metric=? AND event_key=?",
+            (workspace_id, metric, event_key))
+        return r is not None
 
     def usage_rollup_all(self, *, period: Optional[str] = None) -> List[Dict]:
         """Cross-workspace rollup — the superadmin (MSSP operator) billing view."""

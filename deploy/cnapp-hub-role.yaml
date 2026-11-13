@@ -32,11 +32,13 @@ Resources:
           PolicyDocument:
             Version: '2012-10-17'
             Statement:
-              # Assume ONLY the fixed scanner role name, ONLY within this org.
+              # Assume ONLY the fixed scanner role name, ONLY within this org. The ARN is
+              # in THIS stack's partition: a GovCloud hub role is deployed in GovCloud and
+              # assumes GovCloud scanner roles (D16; IAM never crosses a partition).
               - Sid: AssumeScannerRoleInOrg
                 Effect: Allow
                 Action: sts:AssumeRole
-                Resource: 'arn:aws:iam::*:role/CnappScannerRole'
+                Resource: !Sub 'arn:${AWS::Partition}:iam::*:role/CnappScannerRole'
                 Condition:
                   StringEquals:
                     aws:ResourceOrgID: !Ref OrgId
@@ -52,7 +54,7 @@ Resources:
                 Effect: Allow
                 Action: [ secretsmanager:GetSecretValue, secretsmanager:CreateSecret,
                           secretsmanager:PutSecretValue ]
-                Resource: !Sub 'arn:aws:secretsmanager:*:${AWS::AccountId}:secret:${SecretPrefix}'
+                Resource: !Sub 'arn:${AWS::Partition}:secretsmanager:*:${AWS::AccountId}:secret:${SecretPrefix}'
       Tags:
         - { Key: 'cnapp:managed', Value: 'true' }
 

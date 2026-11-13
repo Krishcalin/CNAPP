@@ -22,6 +22,7 @@ export const PANEL_PARAMS = [
   'framework', 'controls', // Compliance          → framework drill + failing-controls reveal
   'principal',         // Identity                → PrincipalCard expander
   'view',              // Inventory               → list | tree
+  'api',               // APIs                    → entry detail panel (entry_id)
   'copilot',           // (global)                → Ask OverWatch slide-over chat
 ] as const
 

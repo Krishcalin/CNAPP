@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { assessedControls, deriveCrosswalk, mergeScorecard, frameworkRate } from './crosswalk'
+import { assessedControls, deriveCrosswalk, edgeSources, mergeScorecard, frameworkRate } from './crosswalk'
 import type { ComplianceScorecard, CrosswalkData } from '../api/types'
 
 const card = (passed: number, failed: number, notEval: number, failedIds: string[] = [], notEvalIds: string[] = []) => ({
@@ -74,5 +74,27 @@ describe('R-17 residual: a framework nothing assessed renders "not evaluated", n
     const src = fs.readFileSync(path.resolve(__dirname, '../routes/Overview.tsx'), 'utf8')
     expect(src).toMatch(/frameworkRate\(/)
     expect(src).not.toMatch(/c\.pass_rate\.toFixed/)
+  })
+})
+
+// P0.9: an edge that cites its own source (the RBI paragraphs, EU CRA) keeps it in the
+// provenance, as the Python fold does (`edge.get("sources") or meta.get("sources")`).
+describe('P0.9 crosswalk provenance follows the edge, and the RBI directions derive offline', () => {
+  it('prefers the edge citation and falls back to the framework list when it has none', () => {
+    expect(edgeSources({ sources: ['edge'] }, { sources: ['fw'] })).toEqual(['edge'])
+    expect(edgeSources({ sources: [] }, { sources: ['fw'] })).toEqual(['fw'])
+    expect(edgeSources({}, {})).toEqual([])
+  })
+
+  it('folds the bundled sample crosswalk onto the RBI paragraphs a failing NIST control reaches', () => {
+    const cw = JSON.parse(fs.readFileSync(
+      path.resolve(__dirname, '../../public/sample/crosswalk.json'), 'utf8')) as CrosswalkData
+    const out = deriveCrosswalk({ NIST: card(0, 1, 0, ['IA-2(1)']) }, cw)
+    expect(out['RBI-CTRRA-CB-2026'].failed_controls).toContain('110')
+    expect(out['RBI-MD-ITF-2023'].failed_controls).toContain('19(c)')
+    expect(out['RBI-CTRRA-CB-2026'].control_provenance?.['110'].sources).toEqual(
+      ['https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643'])
+    // the STIG is native: hand-tagged per check, never derived in the browser
+    expect(out['DISA-STIG-K8S']).toBeUndefined()
   })
 })

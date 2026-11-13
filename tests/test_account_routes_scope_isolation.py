@@ -64,6 +64,8 @@ def hub():
         scopes=cnapp_scopes.ScopeStore(reg._be, resolvable_schemes=("secretsmanager://",),
                                        now=lambda: 1000),
         clock=lambda: 5000)
+    from hub.cnapp_workflow_store import WorkflowStore     # the finding workflow (P0.5)
+    svc.workflow = WorkflowStore(reg._be, now=lambda: 5000)
     svc.scopes.create_connection("ws-a", {
         "provider": "gcp", "environment": "public", "root_scope_kind": "org",
         "root_scope_native_id": F.ORG, "auth_method": "service_account_key",
@@ -117,6 +119,9 @@ def test_the_walk_is_not_vacuous_the_owner_reads_its_scope_through_the_account_r
     svc, owner, client = hub
     for path in ("summary", "detections", "incidents"):
         assert owner.get(f"/accounts/{F.ORG_SCOPE}/{path}").status_code == 200, path
+    # the finding workflow reads another cloud's scope through the same twin (P0.5)
+    view = owner.get(f"/accounts/{F.ORG_SCOPE}/workflow/annotations")
+    assert view.status_code == 200 and view.json()["account"] == F.ORG_SCOPE
 
 
 def test_a_forged_detection_cannot_be_posted_through_the_account_twin(hub):

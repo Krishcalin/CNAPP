@@ -302,6 +302,36 @@ class SqliteBackend(Backend):
         if aws_state_dialect.sqlite_needs_hub_health(self.raw):
             self.raw.executescript(aws_state.HUB_HEALTH_DDL)
             self.raw.commit()
+        # v34 (AccuKnox parity P0.1): ticket_status. Additive, keyed on the table's existence.
+        if aws_state_dialect.sqlite_needs_ticket_status(self.raw):
+            self.raw.executescript(aws_state.TICKET_STATUS_DDL)
+            self.raw.commit()
+        # v35 (P0.3): single sign-on. Additive, and keyed on the tables' existence.
+        if aws_state_dialect.sqlite_needs_sso_tables(self.raw):
+            self.raw.executescript(aws_state.SSO_DDL)
+            self.raw.commit()
+        # v36 (AccuKnox parity P0.6): report_schedules. Additive, keyed on the table's existence.
+        if aws_state_dialect.sqlite_needs_report_schedules(self.raw):
+            self.raw.executescript(aws_state.REPORT_SCHEDULES_DDL)
+            self.raw.commit()
+        # v37 (P0.11 follow-up): pushed Kubernetes audit activity. Keyed on the tables' existence.
+        if aws_state_dialect.sqlite_needs_k8s_audit(self.raw):
+            self.raw.executescript(aws_state.K8S_AUDIT_DDL)
+            self.raw.commit()
+        # v38 (parity plan P0.5): the finding workflow. Additive, and keyed on the tables'
+        # existence, like hub_health.
+        if aws_state_dialect.sqlite_needs_workflow(self.raw):
+            self.raw.executescript(aws_state.WORKFLOW_DDL)
+            self.raw.commit()
+        # v39 (P0.4): visibility groups. Additive, keyed on the tables' existence, and
+        # after the SSO block (sso_mapping_visibility references sso_group_mapping).
+        if aws_state_dialect.sqlite_needs_visibility_tables(self.raw):
+            self.raw.executescript(aws_state.VISIBILITY_DDL)
+            self.raw.commit()
+        # v40 (parity plan P6.2): ingested OpenAPI specs. Additive, keyed on the table.
+        if aws_state_dialect.sqlite_needs_api_specs(self.raw):
+            self.raw.executescript(aws_state.API_SPECS_DDL)
+            self.raw.commit()
         # v32: at most one queued-or-running job per account / scope (review R-31). The
         # duplicates a live database may hold are failed first, in the SAME transaction as
         # the index (BEGIN IMMEDIATE keeps another process from adding one in between).
@@ -312,8 +342,9 @@ class SqliteBackend(Backend):
                     self.raw.execute(aws_state_dialect.outstanding_job_dedup_sql(table, key))
                     self.raw.execute(
                         aws_state_dialect.outstanding_job_index_sql(table, key, index))
-        # Widen the connectors type CHECK for ServiceDesk Plus. Same
-        # stored-schema test as the role upgrade, and for the same reason.
+        # Widen the connectors type CHECK to aws_state.CONNECTOR_TYPES (ServiceDesk
+        # Plus first, then the AccuKnox-parity types). Same stored-schema test as the
+        # role upgrade, and for the same reason.
         if aws_state_dialect.sqlite_needs_connector_type_upgrade(self.raw):
             # connector_rules cascades on a connectors delete, so the rebuild
             # must run with foreign keys off or it takes every rule with it.

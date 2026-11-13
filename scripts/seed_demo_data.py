@@ -1143,10 +1143,19 @@ ACCOUNT_CHILDREN = (
 
 #: Deleted by workspace_id, in this order. cloud_connections (v27) is last: its scopes
 #: and their closure rows go first, in purge(), because they reference it.
-WORKSPACE_CHILDREN = ("connector_workspace", "workspace_members", "workspace_scopes",
+WORKSPACE_CHILDREN = (
+                      # v36: visibility groups (P0.4), children first: the restriction
+                      # links, the restrictions, the single sign-on mapping links, then the
+                      # groups they all reference. Nothing here creates them.
+                      "visibility_restriction_groups", "visibility_restrictions",
+                      "sso_mapping_visibility", "visibility_groups",
+                      "connector_workspace", "workspace_members", "workspace_scopes",
                       "cloud_connections", "consent_requests",
                       # v30: the demo workspace's materialised estate and its job
-                      "estate_results", "estate_jobs")
+                      "estate_results", "estate_jobs",
+                      # v34: a single sign-on mapping an operator pointed at a demo
+                      # workspace. Nothing here creates one.
+                      "sso_group_mapping")
 
 #: The v27 scope rows a demo workspace's connections own, children first. Nothing in this
 #: script creates them; an operator trying the multi-cloud screens on a demo workspace does.

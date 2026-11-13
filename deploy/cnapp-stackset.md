@@ -39,6 +39,12 @@ aws cloudformation create-stack-set \
   --template-body file://cnapp-scanner-role.yaml
 ```
 
+**GovCloud (US) / China organisations.** An organisation lives in one partition, so its
+StackSet is created there, with the hub's role **in that partition**
+(`arn:aws-us-gov:iam::HUB_ACCOUNT_ID:role/CnappHubRole` for GovCloud) and `--region
+us-gov-west-1`. The template builds every ARN from `${AWS::Partition}`, so it is the same
+file; the hub needs an identity there (`CNAPP_AWS_PARTITIONS`).
+
 Then create stack instances against the OU(s) — or the org **root** if every
 new-anywhere account must onboard:
 
