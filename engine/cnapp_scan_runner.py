@@ -1478,6 +1478,21 @@ def rebuild_secret_doc(o: Outcome, salt_scope: str) -> None:
 _COMMIT_RE = re.compile(r"^(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})$")
 
 
+def clean_repo_uri(uri: Optional[str]) -> str:
+    """``--repo-uri`` without any ``user:password@``. GitLab's ``CI_REPOSITORY_URL`` and
+    many clone URLs embed a job token; the value is written into every SARIF document and
+    into the log, so the credential is removed before either. ``git@host:path`` names a
+    login, not a secret, and is kept."""
+    s = str(uri or "").strip()
+    head, sep, rest = s.partition("://")
+    if not sep:
+        return s
+    authority, slash, path = rest.partition("/")
+    if "@" in authority:
+        authority = authority.rsplit("@", 1)[1]
+    return head + sep + authority + slash + path
+
+
 def stamp_provenance(outcomes: List[Outcome], repo_uri: Optional[str],
                      commit: Optional[str], ref: Optional[str]) -> int:
     """Name the code every REPOSITORY engine's SARIF scanned (AccuKnox parity P1.8): each
@@ -1487,6 +1502,7 @@ def stamp_provenance(outcomes: List[Outcome], repo_uri: Optional[str],
     clean scan. Gap documents are stamped too: a scan that did not finish is a scan of
     that commit that cannot clear anything. Image engines are left alone, because what
     they scanned is an image, not this checkout. Returns how many runs were stamped."""
+    repo_uri = clean_repo_uri(repo_uri)
     if not repo_uri:
         return 0
     vcd = {"repositoryUri": repo_uri}
@@ -1890,9 +1906,10 @@ def main(argv: Optional[Sequence[str]] = None, *,
         shutil.rmtree(work, ignore_errors=True)
     reconcile_secret_outcomes(outcomes, salt_scope)
     if args.repo_uri:
-        n = stamp_provenance(outcomes, args.repo_uri.strip(),
+        repo_uri = clean_repo_uri(args.repo_uri)
+        n = stamp_provenance(outcomes, repo_uri,
                              (args.commit or "").strip() or None, (args.ref or "").strip() or None)
-        _log(f"{n} SARIF run(s) name {args.repo_uri.strip()}"
+        _log(f"{n} SARIF run(s) name {repo_uri}"
              + (f" at {args.commit.strip().lower()[:12]}" if args.commit else
                 " with no commit: findings cannot be traced to a build"))
     for n in finalise_documents(outcomes, known):

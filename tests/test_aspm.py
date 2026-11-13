@@ -497,3 +497,21 @@ def test_a_fixed_finding_with_no_evidence_its_build_runs_is_not_counted():
                  [scan(NOW - 5 * DAY), scan(NOW - DAY, commit=C2)])
     assert k["CODE-B"]["population"]["not_evaluated"] == 0
     assert k["CODE-B"]["verdict"] == aws_kra.MET
+
+
+def test_an_unread_attestation_means_nothing_is_built_and_not_running():
+    """Adversarial pass. The hub reads attestations under a cap. One it did not read may
+    name ANOTHER image built from the same commit, and that image may be running, so the
+    engine must not say 'built, not seen running' on a partial set."""
+    repo, commit = "github.com/acme/api", "a" * 40
+    fd = [{"key": "k", "account": "a", "weakness_id": "w", "repo": repo, "row": {},
+           "rows": [], "sightings": [{"repo": repo, "commit": commit, "last_epoch": 1}]}]
+    facts = [{"repo": repo, "commit": commit, "digest": "sha256:" + "1" * 64,
+              "name": "acme/api", "verified": True, "attestation_id": "x", "builder_id": "",
+              "account": "a", "why": ""}]
+    view = M.RuntimeView("a", 100, True, "", {})
+    whole = M.provenance(fd, facts, [view])["k"]
+    assert whole["tier"] == M.TIER_BUILT
+    part = M.provenance(fd, facts, [view], unread_attestations=3)["k"]
+    assert part["tier"] == M.TIER_UNKNOWN and part["verified_tier"] is None
+    assert "3 attestation(s) in scope were not read" in part["reason"]

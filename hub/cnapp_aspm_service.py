@@ -32,6 +32,11 @@ class AspmService:
     ASPM_FINDINGS_CAP = 500
     #: Workloads listed per finding; declared the same way.
     ASPM_WORKLOADS_CAP = 20
+    #: Attestations read per account, newest first, by the list route and by the join.
+    #: An ingest token can post them without end, and each is up to 32 sources x 1000
+    #: subjects of build facts on every read. What was not read is counted and declared,
+    #: and a finding the join could not place then says the cap may be why.
+    ATTESTATIONS_CAP = 5000
     #: The freshness bounds (days). A runtime view older than the first does not make a
     #: finding "running"; a repository no complete scan reached within the second has
     #: verified no remediation.
@@ -96,12 +101,19 @@ class AspmService:
                 "first_epoch", "last_epoch", "account")
         return {k: ev.get(k) for k in keep if k in ev}
 
-    def list_attestations(self, account_id: str) -> List[dict]:
+    def list_attestations(self, account_id: str) -> dict:
+        """The account's newest attestations, judged against today's trust root:
+        ``{attestations, attestations_total, attestations_truncated}``. The total is the
+        stored count, so a capped list never reads as the whole."""
         state = self._require_state()
         trust = self.attestation_trust
-        return [self._public_attestation(dict(cnapp_attest.evaluate(r, trust),
+        cap = int(self.ATTESTATIONS_CAP)
+        rows = [self._public_attestation(dict(cnapp_attest.evaluate(r, trust),
                                               account=account_id))
-                for r in state.list_attestations(account_id)]
+                for r in state.list_attestations(account_id, limit=cap)]
+        total = max(len(rows), state.count_attestations(account_id))
+        return {"attestations": rows, "attestations_total": total,
+                "attestations_truncated": total > len(rows)}
 
     # ── the view ─────────────────────────────────────────────────────────────
     def aspm(self, account_id: str) -> dict:
@@ -133,13 +145,16 @@ class AspmService:
         scans: List[dict] = []
         atts: List[dict] = []
         views: List[cnapp_aspm.RuntimeView] = []
+        cap = int(self.ATTESTATIONS_CAP)
+        stored = 0
         for a in accounts:
             rows.extend(dict(r, account=r.get("account") or a)
                         for r in state.account_sast_rows(a))
             sightings.extend(state.list_code_sightings(a))
             scans.extend(state.list_code_scans(a))
-            atts.extend(dict(cnapp_attest.evaluate(r, trust), account=a)
-                        for r in state.list_attestations(a))
+            mine = state.list_attestations(a, limit=cap)
+            stored += max(len(mine), state.count_attestations(a))
+            atts.extend(dict(cnapp_attest.evaluate(r, trust), account=a) for r in mine)
             p = self.results.get_latest(a) or {}
             acct = (self.registry.get_account(a) or {}) if self.registry else {}
             views.append(cnapp_aspm.runtime_view(
@@ -148,8 +163,20 @@ class AspmService:
                 max_age_days=self.aspm_runtime_max_age_days))
         out = cnapp_aspm.assemble(rows, sightings, scans, atts, views, now=now,
                                   stream_max_age_days=self.aspm_stream_max_age_days,
-                                  runtime_max_age_days=self.aspm_runtime_max_age_days)
+                                  runtime_max_age_days=self.aspm_runtime_max_age_days,
+                                  unread_attestations=max(0, stored - len(atts)))
         findings = out.pop("findings")
+        # ``total`` and the verified / unverified split describe the attestations READ.
+        # ``stored`` is every one on record, and ``truncated`` says the two differ.
+        at = out["attestations"]
+        at["cap_per_account"] = cap
+        if at["truncated"]:
+            # The engine already refused "not running" for every finding an unread
+            # attestation could place (cnapp_aspm.provenance); this says so once, in words.
+            at["statement"] = ("Only the newest %d of %d attestations were read (cap %d per "
+                               "account). No finding is shown as built and not running while "
+                               "that holds: an unread attestation may name the image that "
+                               "runs." % (len(atts), stored, cap))
         for f in findings:
             f.update(capped(f.pop("workloads"), self.ASPM_WORKLOADS_CAP, "workloads"))
         out.update(capped(findings, self.ASPM_FINDINGS_CAP, "findings"))

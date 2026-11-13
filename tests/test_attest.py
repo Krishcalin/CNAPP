@@ -331,3 +331,16 @@ def test_a_build_naming_more_git_sources_than_the_bound_is_refused():
              "digest": {"gitCommit": "%040x" % (i + 1)}} for i in range(A.MAX_SOURCES + 1)]
     with pytest.raises(A.AttestationError, match="git sources"):
         A.parse(F.statement_v1(deps=deps))
+
+
+def test_a_token_in_a_source_uri_is_never_stored():
+    """Adversarial pass. A clone URL can embed a CI job token, and a provenance generator
+    copies what it is given. The repository still joins; the credential is not kept."""
+    uri = "git+https://gitlab-ci-token:glcbt-SECRET@github.com/acme/api.git@refs/heads/main"
+    att = A.parse(F.statement_v1(repo_uri=uri))
+    (src,) = att.sources
+    assert src.repo == "github.com/acme/api" and src.ref == "refs/heads/main"
+    assert "SECRET" not in json.dumps(att.to_row())
+    assert src.uri == "git+https://github.com/acme/api.git@refs/heads/main"
+    assert A.uri_without_credentials("git@github.com:acme/api.git") == \
+        "git@github.com:acme/api.git"

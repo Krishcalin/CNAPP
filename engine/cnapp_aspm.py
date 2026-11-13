@@ -324,10 +324,18 @@ def _short(commit: str) -> str:
 
 
 def provenance(findings: Sequence[Mapping], build_facts: Sequence[Mapping],
-               views: Sequence[RuntimeView]) -> Dict[str, dict]:
+               views: Sequence[RuntimeView], *, unread_attestations: int = 0) -> Dict[str, dict]:
     """{finding key: provenance} for every code finding (``code_findings``).
     ``build_facts`` is ``cnapp_attest.facts(evaluated rows)``; ``views`` is every account
-    in scope."""
+    in scope.
+
+    ``unread_attestations`` is how many attestations in scope the caller did NOT pass (a
+    read cap). Any of them may name another image built from the same commit, and that
+    image may be running, so while it is non-zero nothing is "built, not seen running":
+    such a finding stays ``unknown`` and says why. A tier an attestation RAISED stands."""
+    unread = max(0, int(unread_attestations or 0))
+    unread_note = ("; %d attestation(s) in scope were not read (the read cap), and one of "
+                   "them may place it" % unread) if unread else ""
     builds: Dict[Tuple[str, str], List[Mapping]] = defaultdict(list)
     for f in build_facts:
         builds[(f["repo"], f["commit"])].append(f)
@@ -368,8 +376,8 @@ def provenance(findings: Sequence[Mapping], build_facts: Sequence[Mapping],
         if not facts:
             out[key] = dict(base, tier=TIER_UNKNOWN, reason=(
                 "no attestation names a build of %s at any of the %d commit(s) it was "
-                "reported at (latest %s)" % (", ".join(repos), len(commits),
-                                             _short(_latest_commit(ss)))))
+                "reported at (latest %s)%s" % (", ".join(repos), len(commits),
+                                               _short(_latest_commit(ss)), unread_note)))
             continue
         digests: Dict[str, bool] = {}
         for f in facts:
@@ -444,6 +452,13 @@ def provenance(findings: Sequence[Mapping], build_facts: Sequence[Mapping],
                 "not running is not established"
                 % (", ".join(d2[:19] for d2 in verified_digests), w.label, w.node_id,
                    w.account, "an unresolved digest" if w.digest_unproven else d[:19], r)))
+            continue
+        if unread:
+            out[key] = dict(base, tier=TIER_UNKNOWN, verified=True, reason=(
+                "built into %s (verified) and not seen running by that digest, but %d "
+                "attestation(s) in scope were not read (the read cap); one of them may name "
+                "another image built from the same commit, so not running is not established"
+                % (", ".join(d[:19] for d in verified_digests), unread)))
             continue
         note = ""
         if defs:
@@ -647,14 +662,16 @@ def assemble(rows: Sequence[Mapping], sightings: Sequence[Mapping],
              views: Sequence[RuntimeView], *, now: int,
              policy: Optional[aws_sla.SlaPolicy] = None,
              stream_max_age_days: int = STREAM_MAX_AGE_DAYS,
-             runtime_max_age_days: int = RUNTIME_MAX_AGE_DAYS) -> dict:
+             runtime_max_age_days: int = RUNTIME_MAX_AGE_DAYS,
+             unread_attestations: int = 0) -> dict:
     """Everything the ASPM screen and report state, from the stored facts. ``attestations``
-    are rows already judged by ``cnapp_attest.evaluate``. Lists come back whole; the hub
-    caps them and declares the cap."""
+    are rows already judged by ``cnapp_attest.evaluate``; ``unread_attestations`` counts
+    the ones in scope that were not passed (see ``provenance``). Lists come back whole;
+    the hub caps them and declares the cap."""
     policy = policy or aws_sla.SlaPolicy()
     groups = code_findings(rows, sightings)
     facts = cnapp_attest.facts(attestations)
-    prov = provenance(groups, facts, views)
+    prov = provenance(groups, facts, views, unread_attestations=unread_attestations)
     sla = code_sla(groups, scans, now=now, policy=policy,
                    stream_max_age_days=stream_max_age_days)
 
@@ -785,6 +802,8 @@ def assemble(rows: Sequence[Mapping], sightings: Sequence[Mapping],
                           "tier and never lower it."),
         },
         "attestations": {"total": len(attestations),
+                         "stored": len(attestations) + max(0, int(unread_attestations or 0)),
+                         "truncated": bool(unread_attestations),
                          "verified": sum(1 for a in attestations
                                          if a.get("status") == cnapp_attest.VERIFIED),
                          "unverified": sum(1 for a in attestations

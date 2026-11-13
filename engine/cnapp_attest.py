@@ -142,6 +142,22 @@ def canonical_repo(uri: Optional[str]) -> str:
     return f"{host}/{path}"
 
 
+def uri_without_credentials(uri: Optional[str]) -> str:
+    """A repository URI with any ``user:password@`` removed. A CI system hands out clone
+    URLs that embed a token (GitLab's ``CI_REPOSITORY_URL``), and a provenance generator
+    copies what it is given. The URI is display only (the join key is ``canonical_repo``),
+    so the credential is dropped before anything is stored or returned. The ``git@host:``
+    form names a login, not a secret, and is left alone."""
+    s = str(uri or "").strip()
+    head, sep, rest = s.partition("://")
+    if not sep:
+        return s
+    authority, slash, path = rest.partition("/")
+    if "@" in authority:
+        authority = authority.rsplit("@", 1)[1]
+    return head + sep + authority + slash + path
+
+
 def ref_of(uri: Optional[str]) -> str:
     """The ``@ref`` a SLSA material URI names (``refs/heads/main``), else empty."""
     s = str(uri or "")
@@ -515,7 +531,8 @@ def _git_source(uri, digest, notes: List[str], where: str) -> Optional[Source]:
     if not commit:
         notes.append(f"{where}: {repo} carries no full commit id, so it cannot join a finding")
         return None
-    return Source(repo=repo, commit=commit, ref=ref_of(u), uri=u[:500])
+    return Source(repo=repo, commit=commit, ref=ref_of(u),
+                  uri=uri_without_credentials(u)[:500])
 
 
 def _statement_facts(st: dict, notes: List[str]):

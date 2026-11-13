@@ -24,7 +24,10 @@
     }
   ],
   "attestations": {
+    "cap_per_account": 5000,
+    "stored": 3,
     "total": 3,
+    "truncated": false,
     "unverified": 1,
     "unverified_reasons": [
       {

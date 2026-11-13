@@ -2386,11 +2386,21 @@ class StateStore:
                                  "attestation_id=?", (account, attestation_id))
         return self._att_row(dict(row)) if row else None
 
-    def list_attestations(self, account: str) -> List[Dict]:
-        rows = self._be.query_all(
-            "SELECT * FROM attestations WHERE account=? ORDER BY last_epoch DESC, "
-            "attestation_id", (account,))
-        return [self._att_row(dict(r)) for r in rows]
+    def list_attestations(self, account: str, limit: Optional[int] = None) -> List[Dict]:
+        """Newest first. ``limit`` bounds the read; a caller that passes one must state
+        ``count_attestations`` beside what it read, or the prefix reads as the whole."""
+        sql = ("SELECT * FROM attestations WHERE account=? ORDER BY last_epoch DESC, "
+               "attestation_id")
+        params: List = [account]
+        if limit is not None:
+            sql += " LIMIT ?"
+            params.append(max(0, int(limit)))
+        return [self._att_row(dict(r)) for r in self._be.query_all(sql, tuple(params))]
+
+    def count_attestations(self, account: str) -> int:
+        row = self._be.query_one("SELECT COUNT(*) AS n FROM attestations WHERE account=?",
+                                 (account,))
+        return int(dict(row)["n"]) if row else 0
 
     @staticmethod
     def _att_row(r: Dict) -> Dict:

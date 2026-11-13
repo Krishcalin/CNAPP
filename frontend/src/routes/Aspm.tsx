@@ -289,8 +289,13 @@ export function Aspm() {
         <Card className="p-4">
           <div className="text-sm font-bold text-ink mb-2 flex items-center gap-1.5"><KeyRound size={15} className="text-accent" /> Attestations</div>
           <div className="text-xs text-ink2 mb-2">
-            {data.attestations.total} recorded · {data.attestations.verified} verified · {data.attestations.unverified} unverified
+            {data.attestations.truncated
+              ? `${data.attestations.total} read of ${data.attestations.stored} recorded`
+              : `${data.attestations.total} recorded`} · {data.attestations.verified} verified · {data.attestations.unverified} unverified
           </div>
+          {data.attestations.truncated && data.attestations.statement && (
+            <div className="text-xs text-high mb-2">{data.attestations.statement}</div>
+          )}
           {data.attestations.unverified_reasons.map((r) => (
             <div key={r.reason} className="text-xs text-ink3">{r.count} × {r.reason}</div>
           ))}

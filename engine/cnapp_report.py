@@ -1092,9 +1092,14 @@ def _aspm_tiers(a: Mapping) -> List:
                              "Sigstore bundles are not verified by this hub."
                              % ", ".join(str(k.get("name")) for k in trust.get("keys") or []),
                              tone="note"))
+    if at.get("truncated"):
+        out.append(Paragraph(str(at.get("statement") or "Not every recorded attestation "
+                                 "was read."), tone="withheld"))
     out.append(_table(("Measure", "Attestations"), [
-        ("Recorded", str(at.get("total", 0))), ("Verified", str(at.get("verified", 0))),
-        ("Unverified", str(at.get("unverified", 0)))], (2, 1)))
+        ("Recorded", str(at.get("stored", at.get("total", 0)))),
+        ("Read by this report", str(at.get("total", 0))),
+        ("Verified (of those read)", str(at.get("verified", 0))),
+        ("Unverified (of those read)", str(at.get("unverified", 0)))], (2, 1)))
     reasons = list(at.get("unverified_reasons") or [])
     if reasons:
         out.append(_table(("Why unverified", "Attestations"),

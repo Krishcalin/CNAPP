@@ -102,3 +102,23 @@ def test_repo_uri_needs_a_target(tmp_path, capsys):
     rc = R.main(["--image-archive", str(img), "--out", str(tmp_path / "o"),
                  "--repo-uri", "https://github.com/acme/api"], environ={})
     assert rc == R.EXIT_INCOMPLETE and "give --target" in capsys.readouterr().err
+
+
+def test_a_token_in_the_repo_uri_reaches_neither_the_sarif_nor_the_log(repo, tmp_path, capsys):
+    """Adversarial pass. GitLab's CI_REPOSITORY_URL is
+    https://gitlab-ci-token:<job token>@host/group/project.git, and it is the obvious
+    value to pass. The SARIF is posted to the hub and the log is kept by CI."""
+    out = tmp_path / "out"
+    rc = _run(repo, out, "--repo-uri",
+              "https://gitlab-ci-token:glcbt-T0KENVALUE@gitlab.example.com/acme/api.git",
+              "--commit", COMMIT)
+    assert rc in (0, 1)
+    stamped = 0
+    for name in os.listdir(out):
+        text = (out / name).read_text(encoding="utf-8")
+        assert "T0KENVALUE" not in text and "gitlab-ci-token" not in text, name
+        stamped += text.count("https://gitlab.example.com/acme/api.git")
+    assert stamped
+    io = capsys.readouterr()
+    assert "T0KENVALUE" not in io.out + io.err
+    assert R.clean_repo_uri("git@github.com:acme/api.git") == "git@github.com:acme/api.git"

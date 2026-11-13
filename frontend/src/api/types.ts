@@ -1856,7 +1856,12 @@ export interface AspmView {
   fixed_but_running_total: number
   fixed_but_running_truncated: boolean
   joins: { open_with_build: number; verified: number; unverified: number; unplaced: number; statement: string }
-  attestations: { total: number; verified: number; unverified: number; unverified_reasons: { reason: string; count: number }[] }
+  attestations: {
+    total: number; verified: number; unverified: number
+    unverified_reasons: { reason: string; count: number }[]
+    /** every attestation on record; `total` is how many of them the join read */
+    stored: number; truncated: boolean; cap_per_account: number; statement?: string
+  }
   runtime: { account: string; observed_epoch: number | null; fresh: boolean; reason: string; has_graph: boolean; images: number; running_workloads: number }[]
   sla: {
     policy_days: Record<string, number>

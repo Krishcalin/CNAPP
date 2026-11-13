@@ -215,7 +215,9 @@ def test_a_stripped_reupload_never_erases_an_earlier_verification(hub, key):
 def test_removing_the_key_unverifies_on_the_next_read_without_reingest(hub, key):
     hub.svc.ingest_attestation(A1, doc=F.envelope(F.statement_v1(), key))
     hub.svc._attestation_trust = F.trust(F.key_entry(F.ec_key(), "rotated"))
-    (row,) = hub.svc.list_attestations(A1)
+    out = hub.svc.list_attestations(A1)
+    (row,) = out["attestations"]
+    assert out["attestations_total"] == 1 and out["attestations_truncated"] is False
     assert row["status"] == A.UNVERIFIED and row["reason"] == A.KEY_RETIRED
 
 
@@ -403,7 +405,7 @@ def test_the_routes_ingest_list_and_serve_the_view(hub, key):
                  json={"attestation": F.envelope(F.statement_v1(), key)})
     assert r.status_code == 200 and r.json()["status"] == "verified"
     aud = client(hub, "auditor")
-    assert aud.get(f"/accounts/{A1}/attestations").json()[0]["status"] == "verified"
+    assert aud.get(f"/accounts/{A1}/attestations").json()["attestations"][0]["status"] == "verified"
     v = aud.get(f"/accounts/{A1}/aspm").json()
     assert v["findings"][0]["tier"] == M.TIER_BUILT
     o = aud.get("/org/aspm")
@@ -509,3 +511,47 @@ def test_a_clean_pull_request_scan_does_not_fix_the_default_branch(hub):
     assert f["status"] == "resolved"
     assert f["resolved_by"] == [{"tool": "opengrep", "epoch": NOW + 2 * DAY, "ref": "main",
                                  "doc_id": res["doc_id"]}]
+
+
+# ── bounded reads (adversarial pass) ─────────────────────────────────────────
+def _statement_for(i: int) -> dict:
+    st = F.statement_v1()
+    st["subject"] = [{"name": "ghcr.io/acme/other", "digest": {"sha256": "%064x" % (i + 1)}}]
+    return st
+
+
+def test_the_attestation_list_is_capped_and_says_so(hub, key):
+    """An ingest token can post attestations without end. The list an auditor reads is the
+    newest ones under a cap, with the total beside it: never a silent prefix."""
+    hub.svc.ATTESTATIONS_CAP = 3
+    for i in range(5):
+        hub.now[0] = NOW + i
+        hub.svc.ingest_attestation(A1, doc=F.envelope(_statement_for(i), key))
+    out = hub.svc.list_attestations(A1)
+    assert len(out["attestations"]) == 3
+    assert out["attestations_total"] == 5 and out["attestations_truncated"] is True
+    # newest first: the cap drops the oldest
+    assert [a["last_epoch"] for a in out["attestations"]] == [NOW + 4, NOW + 3, NOW + 2]
+
+
+def test_a_view_that_did_not_read_every_attestation_says_so_on_the_findings_it_could_not_place(
+        hub, key):
+    """The join reads the newest attestations under a cap. When the one that places a
+    finding fell outside it, the finding is 'unknown' (never 'not running'), the reason
+    names the cap, and the totals say how many were read of how many."""
+    hub.ingest()
+    hub.svc.ingest_attestation(A1, doc=F.envelope(F.statement_v1(), key))
+    hub.svc.ATTESTATIONS_CAP = 2
+    for i in range(3):
+        hub.now[0] = NOW + 1 + i
+        hub.svc.ingest_attestation(A1, doc=F.envelope(_statement_for(i), key))
+    v = hub.svc.org_aspm(workspace_id="ws-a")
+    at = v["attestations"]
+    assert at["stored"] == 4 and at["total"] == 2 and at["truncated"] is True
+    f = v["findings"][0]
+    assert f["tier"] == M.TIER_UNKNOWN
+    assert "2 attestation(s) in scope were not read" in f["tier_reason"]
+    assert f["verified_tier"] is None and "newest 2 of 4" in at["statement"]
+    # and with the cap lifted the same data places it
+    hub.svc.ATTESTATIONS_CAP = 5000
+    assert hub.svc.org_aspm(workspace_id="ws-a")["findings"][0]["tier"] == M.TIER_ON_PATH

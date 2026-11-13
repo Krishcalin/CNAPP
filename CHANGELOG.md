@@ -1330,8 +1330,8 @@ commit, complete or not), `code_sightings` (the commits a code finding was repor
   unverified as the not-evaluated remainder, and including findings fixed in source whose
   build still runs. MET only when the worst end holds; NOT_ESTABLISHED in its own column.
 - **Views and report.** `GET /accounts/{id}/aspm`, `GET /org/aspm` (the caller's visibility;
-  the join crosses accounts only inside it, never a workspace), `GET /accounts/{id}/attestations`;
-  every list capped and declared. A new `aspm` report template (DOCX/PDF) over the scanned
+  the join crosses accounts only inside it, never a workspace), `GET /accounts/{id}/attestations`
+  (newest first, capped, with the stored total); every list capped and declared. A new `aspm` report template (DOCX/PDF) over the scanned
   accounts in scope, with the tier table and its basis, the ranked findings, repositories and
   their coverage, the SLA with the MTTR definition and caveat, and the KRA table.
 - **Console**: an ASPM screen (`/aspm`, Govern) for an AWS account or the organisation: tier
@@ -1344,7 +1344,33 @@ commit, complete or not), `code_sightings` (the commits a code finding was repor
   commit inherits every finding at that commit. Non-ECR images (GHCR, Docker Hub) on EKS draw
   no image node, and the generic Kubernetes plugin draws no pod images, so neither can be
   joined yet. An ingest token is the trust boundary for code scans: a clean complete scan is
-  taken at its word, and `resolved_by` makes it auditable rather than anonymous.
+  taken at its word, and `resolved_by` makes it auditable rather than anonymous. The runtime
+  side of the join is the accounts in the view: the per-account view sees that account's
+  workloads only, so "built, not seen running" there means not seen in that one account
+  (the reason says how many accounts were observed), and the organisation view is the one
+  that crosses accounts. The `code_scans` and `code_sightings` ledgers have no retention yet
+  and are read whole per account, like the stored SAST rows they describe.
+- **What it refuses to do.** Verify a keyless Sigstore bundle (D30, open: recorded and stated
+  UNVERIFIED). Fetch a key, a certificate or a transparency-log entry. Join on a tag, a branch
+  or a short SHA. Count an ACTIVE task definition, or a digest resolved from a tag, as
+  running. Let an unverified attestation lower a finding's tier. Call a finding "built, not
+  seen running" when any account in scope is stale, when a running workload of the same
+  repository carries an unexplained digest, or when not every attestation was read. Close a
+  code finding on an incomplete scan, another engine's scan, another branch's scan or a
+  repository nobody scanned within the bound. Keep the attestation envelope, or a credential
+  embedded in a repository URI.
+- **Adversarial pass, fixed and pinned.** (1) Attestations were read without a bound by the
+  list route and by every view. They are now read newest-first under `ATTESTATIONS_CAP`
+  (5000 per account); the list route returns `{attestations, attestations_total,
+  attestations_truncated}` and the view states `stored`, `total` (read) and `truncated`.
+  (2) A capped read could have LOWERED a finding: with the attestation naming the running
+  image unread and another build of the same commit read, the finding read "built, not seen
+  running". `cnapp_aspm.provenance(unread_attestations=)` now refuses that tier on a partial
+  set and says why. (3) A clone URL carrying a CI job token (GitLab's `CI_REPOSITORY_URL`)
+  passed as `--repo-uri` was written into every SARIF the runner posts and into its log, and
+  a provenance source URI with credentials was stored and returned by the attestation
+  routes. Both now drop the `user:password@` part (`cnapp_scan_runner.clean_repo_uri`,
+  `cnapp_attest.uri_without_credentials`).
 
 ## [Unreleased]
 
