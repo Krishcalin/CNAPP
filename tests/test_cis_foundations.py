@@ -23,6 +23,8 @@ import os
 import sys
 from unittest.mock import MagicMock
 
+import pytest
+
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -353,6 +355,33 @@ def test_acct02_tells_not_set_apart_from_not_permitted():
     s = _org_scanner(org=_org_client(), account=a)
     s._check_organizations()
     _not_evaluated(s, "ACCT-02", "denied")
+
+
+@pytest.mark.parametrize("err", [
+    MockClientError("ThrottlingException", "Rate exceeded"),
+    MockClientError("InternalServerException", "try again"),
+    ConnectionError("the endpoint did not answer"),
+])
+def test_acct02_a_failed_read_is_not_a_missing_contact(err):
+    """Only ResourceNotFound means "not set". A throttle, a server error or an endpoint
+    that did not answer used to fall through to the FAIL, reporting an account whose
+    contact could not be read as one without a security contact. It is NOT EVALUATED,
+    named as a failure, and no permission is recorded as missing for it."""
+    a = _quiet_account()
+    a.get_alternate_contact.side_effect = err
+    s = _org_scanner(org=_org_client(), account=a)
+    s._check_organizations()
+    _not_evaluated(s, "ACCT-02", "failed")
+    assert not [r for r in s.results if r.check_id == "ACCT-02" and r.status == "FAIL"]
+    assert "account:GetAlternateContact" not in s._coverage.missing_actions
+
+
+def test_acct01_names_a_failed_read_as_a_failure_not_a_denial():
+    a = _quiet_account()
+    a.get_contact_information.side_effect = MockClientError("ThrottlingException", "slow")
+    s = _org_scanner(org=_org_client(), account=a)
+    s._check_organizations()
+    _not_evaluated(s, "ACCT-01", "failed (ThrottlingException)")
 
 
 # ═════════════════════════════════════════════════════════════════════════════════

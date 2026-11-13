@@ -9,9 +9,14 @@ against the CAPABILITY each is blocked on, and only the 35 that SSM Inventory ca
 became checks.
 
 These tests therefore assert two different things: that the three checks fire and render
-correctly, and that the mapping is honest about the other 252 — that nothing is filed as
-covered without a check, that every blocked row names a real blocker, and that no check
+correctly, and that the mapping is honest about the rest — that nothing is filed as
+decided without a check, that every blocked row names a real blocker, and that no check
 was registered for a row nothing can decide.
+
+P2.2 moved 221 of the 252 to decided (``engine/aws_cis_al2_fs.py``, nine AL2-FS checks
+reading the snapshot's filesystem); ``tests/test_cis_al2_fs.py`` holds those. The mapping
+assertions below now speak of DECIDED rows — COVERED or CONFIGURED — because a row decided
+on the weaker "configured on disk" claim is still a row a check stands behind.
 """
 from __future__ import annotations
 
@@ -213,8 +218,8 @@ def test_the_subsection_counts_agree_with_the_rows():
         rows = [r for r in M.RECOMMENDATIONS
                 if ".".join(r.split(".")[:2]) == num]
         assert len(rows) == count, f"{num}: declared {count}, has {len(rows)}"
-        got = sum(1 for r in rows if M.RECOMMENDATIONS[r][1] == M.COVERED)
-        assert got == covered, f"{num}: declared {covered} covered, has {got}"
+        got = sum(1 for r in rows if M.RECOMMENDATIONS[r][1] in M.DECIDED)
+        assert got == covered, f"{num}: declared {covered} decided, has {got}"
 
 
 def test_covered_means_a_real_check_and_blocked_means_a_real_blocker():
@@ -222,8 +227,8 @@ def test_covered_means_a_real_check_and_blocked_means_a_real_blocker():
     for rec, (src, verdict, checks, blocker) in M.RECOMMENDATIONS.items():
         assert src in M.SOURCES, f"{rec}: unknown source {src!r}"
         assert verdict in M.VERDICTS, f"{rec}: unknown verdict {verdict!r}"
-        if verdict == M.COVERED:
-            assert checks, f"{rec} is covered by nothing"
+        if verdict in M.DECIDED:
+            assert checks, f"{rec} is decided by nothing"
             for c in checks:
                 assert c in CHECK_SEVERITY, f"{rec} cites {c}, which does not exist"
             assert not blocker, f"{rec} is covered AND blocked"
@@ -248,7 +253,7 @@ def test_no_check_claims_a_recommendation_the_mapping_says_is_blocked():
         if not rec:
             continue
         assert rec in M.RECOMMENDATIONS, f"{check} cites {rec!r}, not in the benchmark"
-        assert M.RECOMMENDATIONS[rec][1] == M.COVERED, (
+        assert M.RECOMMENDATIONS[rec][1] in M.DECIDED, (
             f"{check} cites {rec}, which the mapping records as blocked")
 
 
@@ -258,9 +263,14 @@ def test_the_shape_of_the_problem_is_recorded_not_rounded_away():
     by = M.by_source()
     assert sum(by.values()) == 287
     covered = sum(1 for v in M.RECOMMENDATIONS.values() if v[1] == M.COVERED)
-    assert covered == 35, f"covered is {covered}; if that moved, say why in the commit"
-    # The overwhelming majority reads in-guest state, and that is why this benchmark
-    # cannot be covered by a control-plane scanner today.
+    configured = sum(1 for v in M.RECOMMENDATIONS.values() if v[1] == M.CONFIGURED)
+    blocked = sum(1 for v in M.RECOMMENDATIONS.values() if v[1] == M.BLOCKED)
+    # 35 through SSM Inventory (AL2-01..03) and 221 from the snapshot filesystem (P2.2),
+    # of which 94 only on the weaker "configured on disk" claim. If any of these moved,
+    # say why in the commit.
+    assert (covered, configured, blocked) == (162, 94, 31), (covered, configured, blocked)
+    # The overwhelming majority reads in-guest state, which a control-plane scanner
+    # cannot see without reading the instance's disk.
     assert by["FILE"] + by["FILEMODE"] + by["ACCOUNT"] + by["KERNEL"] > 200
 
 

@@ -35,6 +35,10 @@ import { applyDspm } from '../lib/dspm'
 import { controlsForAccount, rollupControls, type ControlDef } from '../lib/controls'
 import { policiesForAccount, rollupPolicies, type PolicyDef } from '../lib/policy'
 import { pickCopilotAnswer } from '../lib/copilot'
+import {
+  emptyView as emptyApiView, sortEntries as sortApiEntries, summarize as summarizeApis,
+  type ApiInventoryView, type OrgApiView,
+} from '../lib/apis'
 import { findingInProject, severityCounts, type ProjectMatch } from '../lib/projects'
 import type { PatchDataset } from '../lib/patch'
 import { safePath, pathSegment } from '../lib/urlpath'
@@ -1053,6 +1057,35 @@ async function fetchMitreCoverage(scope: string, lens: 'attack' | 'd3fend'): Pro
 // One org-wide fixture of managed instances + their missing patches. The screen
 // derives every KPI / heatmap / bar from it (lib/patch.summarize), so sample == live.
 // Account scope filters the same base set — the hub serves the account-scoped slice.
+// ── API inventory + OpenAPI spec posture (parity plan P6.1 / P6.2) ─────────────
+// One fixture holds every sample scope's answer in the hub's shape; the org view is
+// composed from it the way the hub composes /org/apis (every scope's entries, tagged).
+// A scope with no fixture answers as the hub answers one no scan has reached.
+interface ApisFixture { scopes: Record<string, ApiInventoryView> }
+let _apisFx: ApisFixture | null = null
+async function apisFixture(): Promise<ApisFixture> {
+  if (!_apisFx) {
+    _apisFx = await get<ApisFixture>('/sample/apis.json').catch(() => ({ scopes: {} }))
+  }
+  return _apisFx
+}
+const apisApi = {
+  scopeApis: async (uid: string): Promise<ApiInventoryView> => {
+    if (!SAMPLE) return get<ApiInventoryView>(API_BASE + safePath`/scopes/${uid}/apis`)
+    const fx = await apisFixture()
+    return Object.prototype.hasOwnProperty.call(fx.scopes, uid)
+      ? fx.scopes[uid] : emptyApiView(uid, providerOf(uid))
+  },
+  orgApis: async (): Promise<OrgApiView> => {
+    if (!SAMPLE) return get<OrgApiView>(`${API_BASE}/org/apis`)
+    const fx = await apisFixture()
+    const views = Object.values(fx.scopes)
+    const entries = sortApiEntries(views.flatMap((v) => v.entries.map((e) => ({ ...e, scope_uid: v.scope_uid }))))
+    return { scopes_scanned: views.filter((v) => v.scanned).length, summary: summarizeApis(entries),
+      entries, entries_total: entries.length, entries_truncated: false }
+  },
+}
+
 const patchApi = {
   patchOverview: async (scope: string): Promise<PatchDataset> => {
     if (!SAMPLE)
@@ -1099,6 +1132,7 @@ export const api = {
   ...codeApi,
   ...fr2Api,
   ...patchApi,
+  ...apisApi,
   copilot: (scope: string, question: string): Promise<CopilotAnswer> =>
     SAMPLE ? sampleAgenticCopilot(scope, question)
       : post<CopilotAnswer>(scope === 'org' ? '/org/copilot' : safePath`/accounts/${scope}/copilot`, { question }),

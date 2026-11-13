@@ -32,28 +32,45 @@ Licences and the decision to use OverWatch-authored SAST rules rather than the S
 docker run --rm \
   -v "$PWD:/src:ro" \
   -e OW_TOKEN -e OW_SECRET_SALT \
-  overwatch-scan:1.0.0 \
+  registry.example.internal/overwatch-scan@sha256:<64 hex> \
     --target /src \
     --hub-url https://overwatch.example.internal \
     --account-id 123456789012 \
     --target-resource arn:aws:lambda:eu-west-1:123456789012:function:orders
 ```
 
-Add `--image registry/app:1.4.2` (Trivy and Syft pull it with the CI's registry
-credentials) or `--image-archive app.tar` (a `docker save` tarball, no pull) to scan an image
-as well. `--out DIR` also writes every normalised document and a `summary.json` for your CI
-artifacts; with `--out` and no `--hub-url` nothing is posted.
+To run it from a CI platform, use one of the wrappers in
+[`deploy/ci`](../ci/README.md): GitHub Actions, GitLab, Jenkins, Azure DevOps, Bitbucket,
+CircleCI, CodeBuild/CodePipeline, Cloud Build and Harness.
+
+Add `--image registry/app:1.4.2` to scan an image as well; Trivy and Syft pull it with the
+CI's registry credentials. Or add `--image-archive app.tar`, a `docker save` tarball, which
+needs no pull. `--out DIR` also writes every normalised document and a `summary.json` for
+your CI artifacts. With `--out` and no `--hub-url`, nothing is posted.
+
+Every setting a CI wrapper passes has an environment variable as well as a flag, so a
+platform that can only set variables (a Bitbucket Pipe runs the image with no arguments)
+configures the same run. A flag wins over its variable. **An empty value means "not set"**,
+so a template may pass every setting unconditionally. A value the runner cannot read is a
+configuration error, exit 2, never a silent default: an `OW_FAIL_ON=hihg` that switched the
+gate off would read as a pass.
 
 | Setting | Flag | Environment |
 |---|---|---|
-| ingest token | `--token-file F` | `OW_TOKEN` (never on the command line: argv is visible to every process on the host) |
-| dedup salt for secret fingerprints | `--secret-salt-file F` | `OW_SECRET_SALT` (keep it stable per workspace; without it fingerprints dedup within one run only) |
+| ingest token | `--token-file F` | `OW_TOKEN`, never on the command line, because argv is visible to every process on the host. A CI variable reference the platform did not resolve (`$(NAME)`, `${NAME}`, `$NAME`, `$[[ … ]]`, `<+…>`) is refused, not posted. |
+| dedup salt for secret fingerprints | `--secret-salt-file F` | `OW_SECRET_SALT`. Keep it stable per workspace; without it, fingerprints dedup within one run only. |
+| what to scan | `--target DIR`, `--image REF`, `--image-archive TAR` | `OW_TARGET`, `OW_IMAGE`, `OW_IMAGE_ARCHIVE`. Set an image or an archive, not both. |
 | hub, account, workspace | `--hub-url`, `--account-id`, `--workspace-id` | `OW_HUB_URL`, `OW_ACCOUNT`, `OW_WORKSPACE` |
-| a hub behind a private CA | `--hub-ca-file PEM` | `OW_HUB_CA_FILE` (verification is never switched off) |
+| the resource the code deploys to | `--target-resource` | `OW_TARGET_RESOURCE` |
+| a hub behind a private CA | `--hub-ca-file PEM` | `OW_HUB_CA_FILE`. Verification is never switched off. |
 | gate | `--fail-on CRITICAL\|HIGH\|MEDIUM\|LOW\|none` | `OW_FAIL_ON` |
-| no engine fetches anything | `--offline` | Trivy then uses the database already in `TRIVY_CACHE_DIR` |
-| your own SAST rules | `--opengrep-rules PATH` (repeatable) | |
-| a subset | `--engines a,b` / `--skip-engines a,b` | |
+| no engine fetches anything | `--offline[=true\|false]` | `OW_OFFLINE`. Trivy then uses the database already in its cache. |
+| Trivy's database: a mirror, or a copy you brought in | `--trivy-db-repository`, `--trivy-cache-dir DIR` | `OW_TRIVY_DB_REPOSITORY`, `OW_TRIVY_CACHE_DIR` |
+| your own SAST rules | `--opengrep-rules PATH` (repeatable) | `OW_OPENGREP_RULES`, colon-separated |
+| a subset | `--engines a,b` / `--skip-engines a,b` | `OW_ENGINES`, `OW_SKIP_ENGINES` |
+| local copies for CI artifacts | `--out DIR` | `OW_OUT`. Checked before any engine runs. |
+| OverWatch's rules | `--rules-dir` | `OW_RULES_DIR`, which the image sets |
+| the image this run was started from | | `OW_RUNNER_IMAGE`. Set by the CI wrappers; a reference that is not pinned by digest is refused before any engine runs. |
 | the code `--target` is (P1.8) | `--repo-uri URL --commit SHA [--ref BRANCH]` | `OW_REPO_URI`, `OW_COMMIT`, `OW_REF` |
 
 `--repo-uri` and `--commit` (the full 40- or 64-character id; a branch or a short SHA is a
@@ -63,6 +80,15 @@ it through your build attestations to the image digest that is running, and veri
 a later complete scan. Pass `--ref` consistently (or never): remediation is judged per branch,
 so a clean scan of a pull request does not fix the default branch. In GitHub Actions:
 `--repo-uri "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" --commit "$GITHUB_SHA"`.
+
+Engines run in the runner's private work directory, not in the directory it was started in.
+A CI job starts it in the checkout. Trivy reads `trivy.yaml` and `.trivyignore` from its
+working directory, and Syft reads `.syft.yaml`. A committed `trivy.yaml` with
+`skip-files: ["**/*.tf"]` turned a tree with seven HIGH IaC findings into a complete, clean
+`trivy config` run. That was observed with the pinned 0.76.1 inside this image.
+
+The image has **no default command**. Run it with no arguments and nothing configured, and
+it exits 2 ("nothing to scan"). It does not print usage and exit 0.
 
 ## Exit codes (D5: incomplete is never a pass)
 
@@ -143,9 +169,9 @@ executable. The base image is pinned by digest. Nothing is ever piped into a she
 
 ```sh
 deploy/scan-runner/fetch_artefacts.sh --save-base   # connected host: download + verify
-deploy/scan-runner/build.sh overwatch-scan:1.0.0    # or, with no network at all:
+deploy/scan-runner/build.sh overwatch-scan:1.1.0    # or, with no network at all:
 docker load -i deploy/scan-runner/artefacts/base-image.tar
-deploy/scan-runner/build.sh --offline overwatch-scan:1.0.0
+deploy/scan-runner/build.sh --offline overwatch-scan:1.1.0
 ```
 
 linux/amd64 only for now: Checkov publishes no linux/arm64 binary.

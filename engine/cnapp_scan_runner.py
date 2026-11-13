@@ -70,7 +70,21 @@ CLI::
          [--hub-ca-file PEM] [--token-file F]]           # else env OW_TOKEN
         [--repo-uri URL [--commit SHA] [--ref BRANCH]]   # P1.8: the code --target is
         [--out DIR] [--fail-on SEV] [--engines a,b] [--skip-engines a,b]
-        [--offline] [--engine-timeout S] [--secret-salt-file F]   # else env OW_SECRET_SALT
+        [--offline[=BOOL]] [--trivy-db-repository REPO] [--trivy-cache-dir DIR]
+        [--engine-timeout S] [--secret-salt-file F]      # else env OW_SECRET_SALT
+
+THE CI CONTRACT (deploy/ci/, AccuKnox parity P1.2)
+--------------------------------------------------
+Every setting a CI wrapper passes has an ``OW_*`` environment equivalent (the README's
+table), so a platform that can only set environment variables (a Bitbucket Pipe runs the
+image's entrypoint with no arguments) configures the same run as one that passes flags.
+An empty value means "not set", so a template can pass every setting unconditionally. A
+value the runner cannot read (``OW_FAIL_ON=hihg``, ``OW_OFFLINE=maybe``) is a
+configuration error, exit 2, never a silent default: an unreadable gate is not "no gate".
+Engines run in the runner's private work directory, never in the caller's: a CI job's
+working directory is the checkout, and Trivy and Syft read their configuration
+(``trivy.yaml``, ``.trivyignore``, ``.syft.yaml``) from the working directory, which would
+let the repository being scanned switch its own findings off.
 """
 from __future__ import annotations
 
@@ -93,7 +107,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 RUNNER_NAME = "overwatch-scan"
-RUNNER_VERSION = "1.0.0"
+RUNNER_VERSION = "1.1.0"
 SARIF_SCHEMA = "https://json.schemastore.org/sarif-2.1.0.json"
 SEVERITIES = ("CRITICAL", "HIGH", "MEDIUM", "LOW")
 _SEV_RANK = {"LOW": 1, "MEDIUM": 2, "HIGH": 3, "CRITICAL": 4}
@@ -1177,14 +1191,18 @@ class RunContext:
     extra_opengrep_rules: Tuple[str, ...] = ()
     trivy_db_repository: Optional[str] = None
     auditor: str = ""
+    trivy_cache_dir: Optional[str] = None
 
 
 def _trivy_common(ctx: RunContext, *, vuln_db: bool = True) -> List[str]:
     """Trivy's flags. ``trivy config`` has no vulnerability database and REJECTS the
     database flags (``unknown flag: --offline-scan``, observed with 0.76.1), so they are
-    added only for the subcommands that read one."""
+    added only for the subcommands that read one. ``--cache-dir`` is global: an air-gapped
+    run points it at a database copied in from a connected host."""
     a = ["--quiet", "--skip-version-check", "--disable-telemetry", "--skip-check-update",
          "--timeout", f"{max(60, ctx.timeout - 30)}s"]
+    if ctx.trivy_cache_dir:
+        a += ["--cache-dir", ctx.trivy_cache_dir]
     if not vuln_db:
         return a
     a.append("--offline-scan")                         # no Maven Central lookups
@@ -1277,15 +1295,25 @@ def _default_exec(engine: str, argv: List[str], *, timeout: int, env: Dict[str, 
                   out: str) -> ExecResult:
     """THE ONLY PLACE A PROCESS IS STARTED. An argument list, never a shell; stdin closed;
     stdout discarded (every engine writes its report to ``out``); the engine killed at the
-    timeout. ``engine`` and ``out`` are unused here and exist for the test seam."""
+    timeout. ``engine`` is unused here and exists for the test seam.
+
+    The engine runs IN THE RUNNER'S PRIVATE WORK DIRECTORY (the one ``out`` sits in), never
+    in the caller's working directory. In CI that directory is the checkout being scanned;
+    Trivy reads ``trivy.yaml`` and ``.trivyignore`` from it and Syft ``.syft.yaml``. A
+    committed ``trivy.yaml`` with ``scan: skip-files: ["**/*.tf"]`` made ``trivy config``
+    report a COMPLETE, clean run over a tree with seven HIGH findings (observed with the
+    pinned 0.76.1 when the runner was started in the checkout, as a GitLab job starts it),
+    and one setting ``db: repository`` would have pointed the database download at a host
+    of the repository's choosing. Every path the runner hands an engine is absolute."""
     import subprocess                                  # noqa: PLC0415 - confined (Section H)
     exe = shutil.which(argv[0], path=env.get("PATH")) if not os.path.isabs(argv[0]) else argv[0]
     if not exe or not os.path.exists(exe):
         return ExecResult(None, missing=True)
+    cwd = os.path.dirname(os.path.abspath(out))         # the 0700 work dir, never the checkout
     try:
         cp = subprocess.run([exe, *argv[1:]], stdin=subprocess.DEVNULL,
                             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-                            timeout=timeout, env=env, shell=False, check=False)
+                            timeout=timeout, env=env, cwd=cwd, shell=False, check=False)
     except subprocess.TimeoutExpired:
         return ExecResult(None, timed_out=True)
     except OSError as e:
@@ -1304,6 +1332,21 @@ class PostRefused(ValueError):
 _ACCOUNT_RE = re.compile(r"^[0-9]{12}$")
 _WORKSPACE_RE = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
 _TOKEN_RE = re.compile(r"^[\x21-\x7e]{8,4096}$")
+#: A CI variable reference that its platform did not resolve, and so arrived as text:
+#: Azure DevOps ``$(NAME)``, shell/CircleCI ``${NAME}`` and ``$NAME``, GitLab ``$[[ … ]]``,
+#: Harness ``<+…>``, Concourse ``((…))``, Windows ``%NAME%``. A missing secret variable is
+#: left in place literally by Azure DevOps, and the literal passes the printable-token
+#: check: it would be posted as the bearer token, refused with a 401 and read as a hub
+#: problem. Said here instead, before anything runs. Hub tokens never take these shapes.
+UNRESOLVED_REFERENCE = re.compile(
+    r"^(?:\$\(.*\)|\$\{.*\}|\$\[\[.*\]\]|<\+.*>|\(\(.*\)\)|%[A-Za-z_]\w*%|\$[A-Za-z_]\w*)$")
+#: A container image reference that cannot move: a name (starting alphanumeric, so it can
+#: never be read as a docker option), then ``@sha256:`` and 64 lowercase hex.
+PINNED_IMAGE = re.compile(r"^[A-Za-z0-9][^\s@]*@sha256:[0-9a-f]{64}\Z")
+
+
+def unresolved_reference(value: Optional[str]) -> bool:
+    return bool(value) and bool(UNRESOLVED_REFERENCE.match(value.strip()))
 
 
 def validate_hub(hub_url: str, account_id: str, workspace_id: Optional[str],
@@ -1311,7 +1354,8 @@ def validate_hub(hub_url: str, account_id: str, workspace_id: Optional[str],
     """The ingest URL, or PostRefused. HTTPS only, a host and nothing else: no
     credentials in the URL, no query, no fragment. The account is 12 digits, the
     workspace a header-safe token, and the bearer token printable with no whitespace, so
-    nothing here can split a header."""
+    nothing here can split a header. A token that is a CI variable reference its platform
+    never resolved is refused by its shape, without echoing it."""
     parts = urllib.parse.urlsplit(hub_url or "")
     if parts.scheme != "https":
         raise PostRefused("hub URL must be https:// (the bearer token never travels in clear)")
@@ -1322,6 +1366,9 @@ def validate_hub(hub_url: str, account_id: str, workspace_id: Optional[str],
         raise PostRefused("account id must be exactly 12 digits")
     if workspace_id and not _WORKSPACE_RE.match(workspace_id):
         raise PostRefused("workspace id must be 1-128 characters of [A-Za-z0-9._:-]")
+    if unresolved_reference(token):
+        raise PostRefused("the ingest token is an unresolved CI variable reference, not a "
+                          "token: the secret was not found in your CI's secret store")
     if not _TOKEN_RE.match(token or ""):
         raise PostRefused("the ingest token is missing or malformed (set OW_TOKEN or "
                           "--token-file); refusing to post without it")
@@ -1641,19 +1688,41 @@ def _read_secret_file(path: str) -> str:
         return fh.read().strip()
 
 
-def build_parser() -> argparse.ArgumentParser:
-    env = os.environ.get
+_TRUE = ("1", "true", "yes", "on")
+_FALSE = ("", "0", "false", "no", "off")
+
+
+def parse_bool(value: Optional[str], name: str) -> bool:
+    """A boolean setting, strictly: a value that is neither true nor false is a
+    configuration error, never quietly false (``OW_OFFLINE=ture`` is not "online")."""
+    v = (value or "").strip().lower()
+    if v in _TRUE:
+        return True
+    if v in _FALSE:
+        return False
+    raise ValueError(f"{name} must be true or false")
+
+
+def build_parser(environ: Optional[Dict[str, str]] = None) -> argparse.ArgumentParser:
+    """The runner's CLI. Every setting a CI wrapper passes also reads an ``OW_*``
+    environment variable from ``environ`` (default: the process environment), and an empty
+    value means "not set", so a template may pass every setting unconditionally."""
+    env = (os.environ if environ is None else environ).get
     ap = argparse.ArgumentParser(
         prog=RUNNER_NAME,
         description="Run pinned OSS engines over source/images and post normalised "
                     "SARIF/CycloneDX to your OverWatch hub. Exit 0 complete, 1 findings at "
                     "or above --fail-on, 2 incomplete (never a pass).")
     ap.add_argument("--target", default=env("OW_TARGET"), help="source directory to scan")
-    g = ap.add_mutually_exclusive_group()
-    g.add_argument("--image", default=env("OW_IMAGE"), help="image reference (the engines pull it)")
-    g.add_argument("--image-archive", help="image tarball from `docker save` (no pull)")
-    ap.add_argument("--engines", default="", help="comma-separated subset to run")
-    ap.add_argument("--skip-engines", default="", help="comma-separated engines to skip")
+    # --image and --image-archive exclude each other, checked in main(): argparse's own
+    # exclusion counts an empty value as given and ignores the environment entirely.
+    ap.add_argument("--image", default=env("OW_IMAGE"), help="image reference (the engines pull it)")
+    ap.add_argument("--image-archive", default=env("OW_IMAGE_ARCHIVE"),
+                    help="image tarball from `docker save` (no pull)")
+    ap.add_argument("--engines", default=env("OW_ENGINES") or "",
+                    help="comma-separated subset to run")
+    ap.add_argument("--skip-engines", default=env("OW_SKIP_ENGINES") or "",
+                    help="comma-separated engines to skip")
     ap.add_argument("--hub-url", default=env("OW_HUB_URL"), help="your hub's base URL; HTTPS only")
     ap.add_argument("--account-id", default=env("OW_ACCOUNT"), help="12-digit account id")
     ap.add_argument("--workspace-id", default=env("OW_WORKSPACE"))
@@ -1672,17 +1741,26 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--token-file", help="file holding the ingest token (else env OW_TOKEN; "
                                          "never pass the token on the command line)")
     ap.add_argument("--secret-salt-file", help="file holding the dedup salt (else env OW_SECRET_SALT)")
-    ap.add_argument("--out", help="also write every normalised document and summary.json here")
+    ap.add_argument("--out", default=env("OW_OUT"),
+                    help="also write every normalised document and summary.json here")
     ap.add_argument("--fail-on", default=(env("OW_FAIL_ON") or "none").upper(),
                     choices=list(SEVERITIES) + ["NONE"], type=str.upper)
-    ap.add_argument("--offline", action="store_true",
-                    help="no engine fetches anything (Trivy uses the database already in its cache)")
+    ap.add_argument("--offline", nargs="?", const="true", default=env("OW_OFFLINE") or "false",
+                    metavar="BOOL",
+                    help="no engine fetches anything (Trivy uses the database already in its "
+                         "cache); --offline alone means true")
     ap.add_argument("--engine-timeout", type=int, default=DEFAULT_ENGINE_TIMEOUT)
     ap.add_argument("--post-timeout", type=float, default=60.0)
-    ap.add_argument("--opengrep-rules", action="append", default=[],
-                    help="an additional Opengrep rules file or directory (yours)")
+    ap.add_argument("--opengrep-rules", action="append",
+                    default=[p for p in (env("OW_OPENGREP_RULES") or "").split(os.pathsep)
+                             if p.strip()],
+                    help="an additional Opengrep rules file or directory (yours); "
+                         "OW_OPENGREP_RULES takes a colon-separated list")
     ap.add_argument("--trivy-db-repository", default=env("OW_TRIVY_DB_REPOSITORY"),
                     help="mirror for Trivy's vulnerability database")
+    ap.add_argument("--trivy-cache-dir", default=env("OW_TRIVY_CACHE_DIR"),
+                    help="Trivy's cache directory (with --offline: where the database you "
+                         "copied in lives)")
     ap.add_argument("--rules-dir", default=env("OW_RULES_DIR") or os.path.join(
         os.path.dirname(os.path.abspath(__file__)), "rules"))
     ap.add_argument("--list-engines", action="store_true")
@@ -1694,8 +1772,8 @@ def main(argv: Optional[Sequence[str]] = None, *,
          execute: Callable[..., ExecResult] = _default_exec,
          post: Callable[..., Tuple[int, bytes]] = _default_post,
          environ: Optional[Dict[str, str]] = None) -> int:
-    args = build_parser().parse_args(argv)
     environ = dict(os.environ if environ is None else environ)
+    args = build_parser(environ).parse_args(argv)
     if args.list_engines:
         for e in ENGINES:
             print(f"{e.name:20} {e.mode:6} {e.tool:26} {e.lane}")
@@ -1703,12 +1781,30 @@ def main(argv: Optional[Sequence[str]] = None, *,
 
     # ── configuration: everything is validated BEFORE any engine runs ──────────────────
     try:
+        # Values that arrived through the environment never met argparse's checks.
+        if args.fail_on not in (*SEVERITIES, "NONE"):
+            raise ValueError("--fail-on / OW_FAIL_ON must be one of "
+                             f"{', '.join(SEVERITIES)} or NONE: an unreadable gate is not "
+                             "'no gate'")
+        offline = parse_bool(args.offline, "--offline / OW_OFFLINE")
+        runner_image = environ.get("OW_RUNNER_IMAGE") or ""    # not stripped: "x\n" is not a pin
+        if runner_image and not PINNED_IMAGE.match(runner_image):
+            raise ValueError("OW_RUNNER_IMAGE (the image this run was started from) is not "
+                             "pinned by digest (name@sha256:<64 hex>): a tag can move")
         only = [x.strip() for x in args.engines.split(",") if x.strip()]
         skip = [x.strip() for x in args.skip_engines.split(",") if x.strip()]
         if args.target and not os.path.isdir(args.target):
             raise ValueError(f"--target {args.target} is not a directory")
+        if args.image and args.image_archive:
+            raise ValueError("give --image or --image-archive, not both")
         if args.image_archive and not os.path.isfile(args.image_archive):
             raise ValueError(f"--image-archive {args.image_archive} is not a file")
+        own_rules = tuple(os.path.abspath(p) for p in args.opengrep_rules if p and p.strip())
+        for p in own_rules:
+            if not os.path.exists(p):
+                raise ValueError(f"--opengrep-rules {p} does not exist")
+        if args.trivy_cache_dir and not os.path.isdir(args.trivy_cache_dir):
+            raise ValueError(f"--trivy-cache-dir {args.trivy_cache_dir} is not a directory")
         image = bool(args.image or args.image_archive)
         if not args.target and not image:
             raise ValueError("nothing to scan: give --target and/or --image/--image-archive")
@@ -1733,8 +1829,20 @@ def main(argv: Optional[Sequence[str]] = None, *,
                 raise ValueError(f"--hub-ca-file {args.hub_ca_file} is not a file")
         elif not args.out:
             raise ValueError("nowhere to deliver: give --hub-url (and OW_TOKEN) or --out")
+        if args.out:
+            # Checked now, not after every engine has run: an unwritable --out found at the
+            # end raised past main() and Python exits 1 on a traceback, which a pipeline
+            # reads as "findings".
+            os.makedirs(args.out, exist_ok=True)
+            if not os.access(args.out, os.W_OK):
+                raise ValueError(f"--out {args.out} is not writable")
         salt_raw = _read_secret_file(args.secret_salt_file) if args.secret_salt_file else \
             (environ.get("OW_SECRET_SALT") or "")
+        if unresolved_reference(salt_raw):
+            # A literal "$(OW_SECRET_SALT)" is the same public salt in every pipeline that
+            # lost its variable: anyone could test a guess against the fingerprints.
+            raise ValueError("the secret salt is an unresolved CI variable reference: the "
+                             "secret was not found in your CI's secret store")
         salt, salt_scope = (salt_raw.encode("utf-8"), "salt") if salt_raw else \
             (_secrets.token_bytes(32), "run")
     except (ValueError, OSError) as e:
@@ -1743,14 +1851,21 @@ def main(argv: Optional[Sequence[str]] = None, *,
     if salt_scope == "run":
         _log("no OW_SECRET_SALT: secret fingerprints dedup within this run only")
 
-    target = os.path.abspath(args.target) if args.target else None
+    # Engines run in the work directory (_default_exec), so every path they are handed is
+    # made absolute here, against the directory the runner was started in.
+    def _abs(p: Optional[str]) -> Optional[str]:
+        return os.path.abspath(p) if p else None
+
+    target = _abs(args.target)
     work = tempfile.mkdtemp(prefix="overwatch-scan-")
     os.chmod(work, 0o700)
-    ctx = RunContext(target=target, image=args.image, image_archive=args.image_archive,
-                     work=work, rules_dir=args.rules_dir, offline=args.offline,
+    ctx = RunContext(target=target, image=args.image or None,
+                     image_archive=_abs(args.image_archive),
+                     work=work, rules_dir=os.path.abspath(args.rules_dir), offline=offline,
                      timeout=max(30, args.engine_timeout),
-                     extra_opengrep_rules=tuple(args.opengrep_rules),
-                     trivy_db_repository=args.trivy_db_repository,
+                     extra_opengrep_rules=own_rules,
+                     trivy_db_repository=args.trivy_db_repository or None,
+                     trivy_cache_dir=_abs(args.trivy_cache_dir),
                      auditor=os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                           "cnapp_pipeline_audit.py"))
     known = KnownSecrets()
@@ -1783,12 +1898,20 @@ def main(argv: Optional[Sequence[str]] = None, *,
     for n in finalise_documents(outcomes, known):
         _log(n)
 
+    # A document the operator asked for on disk and did not get is as undelivered as one
+    # the hub refused: both make the run incomplete.
+    unwritten = 0
     if args.out:
-        os.makedirs(args.out, exist_ok=True)
-        for o in outcomes:
-            ext = "cdx.json" if o.doc.get("bomFormat") else "sarif.json"
-            with open(os.path.join(args.out, f"{o.engine}.{ext}"), "w", encoding="utf-8") as fh:
-                json.dump(o.doc, fh, indent=1)
+        try:
+            os.makedirs(args.out, exist_ok=True)
+            for o in outcomes:
+                ext = "cdx.json" if o.doc.get("bomFormat") else "sarif.json"
+                with open(os.path.join(args.out, f"{o.engine}.{ext}"), "w",
+                          encoding="utf-8") as fh:
+                    json.dump(o.doc, fh, indent=1)
+        except OSError as e:
+            unwritten = 1
+            _log(f"--out: the documents could not be written ({type(e).__name__})")
 
     undelivered = 0
     if url:
@@ -1796,17 +1919,23 @@ def main(argv: Optional[Sequence[str]] = None, *,
                               target_resource=args.target_resource, cafile=args.hub_ca_file,
                               timeout=args.post_timeout, post=post)
     fail_on = None if args.fail_on == "NONE" else args.fail_on
-    code = exit_code_for(outcomes, undelivered, fail_on)
+    code = exit_code_for(outcomes, undelivered + unwritten, fail_on)
     summary = {
         "runner": f"{RUNNER_NAME}/{RUNNER_VERSION}", "exit_code": code,
-        "complete": all(o.complete for o in outcomes) and not undelivered,
+        "complete": all(o.complete for o in outcomes) and not undelivered and not unwritten,
         "engines": [{"engine": o.engine, "tool": o.tool, "lane": o.lane, "complete": o.complete,
                      "reason": o.reason, "findings": o.counts, "posted": o.posted,
                      "http_status": o.http_status} for o in outcomes],
     }
-    if args.out:
-        with open(os.path.join(args.out, "summary.json"), "w", encoding="utf-8") as fh:
-            json.dump(summary, fh, indent=1)
+    if args.out and not unwritten:
+        try:
+            with open(os.path.join(args.out, "summary.json"), "w", encoding="utf-8") as fh:
+                json.dump(summary, fh, indent=1)
+        except OSError as e:
+            _log(f"--out: summary.json could not be written ({type(e).__name__})")
+            if code == EXIT_OK:
+                code = summary["exit_code"] = EXIT_INCOMPLETE
+                summary["complete"] = False
     print(json.dumps(summary, indent=1))
     verdict = {0: "complete", 1: f"findings at or above {fail_on}",
                2: "INCOMPLETE — not a pass"}[code]
@@ -1814,5 +1943,17 @@ def main(argv: Optional[Sequence[str]] = None, *,
     return code
 
 
+def cli(argv: Optional[Sequence[str]] = None) -> int:
+    """The process entry point. Python's exit status for an uncaught exception is 1, which
+    a pipeline reads as "findings at or above --fail-on"; a failure the runner did not
+    anticipate is an incomplete run, exit 2 (D5). argparse's own usage errors already exit 2.
+    """
+    try:
+        return main(argv)
+    except Exception as e:                             # noqa: BLE001 - see the docstring
+        _log(f"internal error ({type(e).__name__}): the run is INCOMPLETE, not a pass")
+        return EXIT_INCOMPLETE
+
+
 if __name__ == "__main__":                            # pragma: no cover
-    sys.exit(main())
+    sys.exit(cli())

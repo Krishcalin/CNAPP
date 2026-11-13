@@ -67,6 +67,7 @@ from engine.aws_graph import SecurityGraph
 from engine import aws_exposure
 from engine import aws_apisec
 from engine import aws_easm
+from engine import cnapp_api_inventory
 from engine import aws_deepplane
 from engine import aws_correlate
 from engine import aws_kube
@@ -101,6 +102,7 @@ from engine import aws_perimeter
 from engine import aws_checkdef
 from engine import aws_cis_compute
 from engine import aws_cis_al2
+from engine import aws_cis_al2_fs
 from engine import aws_cis_db
 from engine import aws_cis_db2
 from engine import aws_cis_foundations
@@ -2296,6 +2298,12 @@ def scan_partition(region) -> str:
         return aws_partition.COMMERCIAL
 
 
+#: An AWS region name as it appears inside a service DNS name, in any partition:
+#: ``us-east-1``, and also ``us-gov-west-1`` and ``cn-north-1`` (R53-06 used to require
+#: exactly two words before the number, so a GovCloud target never parsed).
+_DNS_REGION = r"([a-z]{2}(?:-[a-z]+)+-\d+)"
+
+
 # Condition keys that scope a grant to a specific account (own => not public/external)
 _ACCOUNT_SCOPE_KEYS = {"aws:sourceaccount", "aws:principalaccount", "kms:calleraccount",
                        "aws:sourceowner", "s3:resourceaccount", "aws:resourceaccount"}
@@ -2598,7 +2606,7 @@ EMPTY_INVENTORY_COVERS: Dict[str, Tuple[str, ...]] = {
     "OSR-01":   ("OSR-02", "OSR-03", "OSR-04", "OSR-05", "OSR-06", "OSR-07"),
     "DDB-01":   ("DDB-02", "DDB-03", "DDB-04", "DDB-05"),
     "SFN-01":   ("SFN-02", "SFN-03"),
-    "APIGW-01": ("APIGW-02", "APIGW-03", "APIGW-04"),
+    "APIGW-01": ("APIGW-02", "APIGW-03", "APIGW-04", "APIGW-06"),
     "ELB-01":   ("ELB-02", "ELB-03", "ELB-04", "ELB-05", "ELB-07", "ELB-08"),
     "CLB-01":   ("CLB-02",),
     "EFS-01":   ("EFS-02", "EFS-03"),
@@ -3020,14 +3028,18 @@ class AWSLiveScanner:
                        # region. Regional would emit each finding once per region.
                        "NHI",
                        # ORGANIZATIONS is global for NHI's reason and more strongly:
-                       # every client it builds is pinned to us-east-1, because
+                       # every client it builds is pinned to its partition's home
+                       # region (``_home``: us-east-1 commercially), because
                        # Organizations and the account contact APIs have no regional
                        # endpoints. Left regional, --all-regions would re-run the same
-                       # us-east-1 reads once per enabled region and emit every ORG-*
+                       # home-region reads once per enabled region and emit every ORG-*
                        # and ACCT-* finding N times over — including the "not evaluated"
                        # coverage statements, which is the worst version of it: a member
                        # account would report the same denial thirty times.
-                       "ORGANIZATIONS"}
+                       "ORGANIZATIONS",
+                       # ECRPUBLIC reads its two fixed regions whatever region the scan
+                       # is in (aws_partition.ECR_PUBLIC_REGIONS), for the same reason.
+                       "ECRPUBLIC"}
 
     def __init__(
         self,
@@ -3108,6 +3120,11 @@ class AWSLiveScanner:
         self.side_scan_tags: List[str] = []
         self.side_scan_max = 20                     # hard target ceiling
         self.side_scan_secrets = True
+        # existing (default): read a snapshot the account already holds; no write.
+        # create: snapshot the root volume, read it, delete it -- the operator's opt-in,
+        # and it needs the opt-in CnappSideScanSnapshotOps grant too (two keys).
+        self.side_scan_snapshot_mode = "existing"
+        self._sidescan_run: Optional[str] = None    # this run's cnapp:sidescan tag value
         # ── Phase 4 Slice-5: agentless ECR registry coverage ─────────────────
         # Tier A (always-on, no new grant): CNT-02 native-scan findings across the
         # newest-N *tagged* images per repo (was: newest image only). Bounded per
@@ -3170,6 +3187,11 @@ class AWSLiveScanner:
         # ALB ip-target / public-IP ENI resolves to the owning Fargate task node.
         self._ip_to_fargate: Dict[tuple, str] = {}   # (vpc_id, private_ip) -> taskArn
         self._exposed_fargate: set = set()           # internet-reachable Fargate task nodes
+        # P7.4: address -> [[workload node ids] per interface], for firewall/proxy log
+        # ingest (engine/cnapp_netlog). None until EXPOSURE runs; never serialised into a
+        # report (the hub stores it beside the scan: cnapp_service.net_index_block).
+        self.net_index: Optional[Dict[str, List[List[str]]]] = None
+        self.net_index_gaps: List[str] = []          # regions whose ENIs could not be read
         # Phase-3 KSPM/KIEM: K8s graph edges (principal->KubeAdminCap, SA->IRSA role, pod->SA,
         # SA->KubeAdminCap) stashed in EKS#18 (pre-clobber), replayed in VULN#40 so the
         # cross-plane path survives IAMPRIVESC's graph rebuild. Injected read-only K8s API seam.
@@ -3181,9 +3203,23 @@ class AWSLiveScanner:
         # CloudFront is GLOBAL but EXPOSURE runs per-region; guard so --all-regions does
         # not re-emit the same distributions once per region (the graph merges anyway).
         self._l7_cf_done = False
+        # P0.9c: each "not offered in this partition" statement, said once per scan even
+        # where --all-regions runs its section in every region
+        self._not_offered_said: set = set()
         self._identity_fusion_done = False          # IDENTITY-01 is global (IAM); run once
         self._l7_read_error = False                 # any L7 describe denied -> suppress phantom PASS
         self._l7_lb_dns: Dict[str, str] = {}        # DNS->LB node id, ACCUMULATED across regions
+        # P6.1 API inventory: what the API sections and the L7 pass read about each API,
+        # keyed by the API's graph node id, and which API sources were consulted. Built
+        # into ``api_inventory`` (engine/cnapp_api_inventory) when the report is written.
+        self._api_facts: Dict[str, dict] = {}
+        self._api_sources: Dict[str, dict] = {}
+        # (region, api id) -> get_resources(embed=methods) items, read once per API.
+        self._rest_resources_cache: Dict[tuple, object] = {}
+        self._http_routes_cache: Dict[tuple, object] = {}
+        # region -> {function arn: list_functions item}, from the L7 function-URL pass,
+        # so a function an API or load balancer invokes can be joined to its role.
+        self._lambda_index: Dict[str, Dict[str, dict]] = {}
         # AI-SPM: AI resources (SageMaker notebooks/domains, Bedrock agents) stashed pre-clobber
         # in BEDROCK_AGENTS#16 / SAGEMAKER#33 (name, execution role ARN, normalized network flags,
         # data_bearing) and fused onto the graph in DATA#42 (_collect_aispm) — post-clobber, where
@@ -3302,6 +3338,36 @@ class AWSLiveScanner:
                 config=self._boto_config(),
             )
         return self._clients[key]
+
+    def _home(self, service: str) -> Optional[str]:
+        """The region to build a GLOBAL service's client in: where its control plane
+        answers in THIS scan's partition (``aws_partition.client_region``, P0.9c).
+
+        Written as ``self._client("iam", region=self._home("iam"))`` so the argument is
+        evaluated first: where the partition does not offer the service, this raises
+        ``aws_partition.ServiceNotOffered`` and no client is ever built — CloudFront in
+        GovCloud resolves to the COMMERCIAL host, so building it at all is the defect.
+        None (a regional service, or a partition the table does not hold) means the
+        scan's own region, which ``_client`` then uses."""
+        return aws_partition.client_region(service, self.partition)
+
+    def _not_offered(self, e, check_ids, section: str, resource: str,
+                     scope: Optional[str] = None, status: str = "INFO") -> None:
+        """A service this partition does not offer: one NOT-EVALUATED row per check it
+        costs, and a coverage-ledger note for each. Never a PASS — the thing the check
+        asks about may exist in another partition's account — and never an error.
+
+        Once per scan: the partition does not change between regions, so a regional
+        section swept by --all-regions would otherwise repeat the same statement per
+        region, which is how a real gap gets skimmed past."""
+        key = (e.service, tuple(check_ids), resource)
+        if key in self._not_offered_said:
+            return
+        self._not_offered_said.add(key)
+        for cid in check_ids:
+            self._coverage.note_not_offered(cid, e.service, e.partition, scope=scope)
+            self._add(status, cid, section, resource,
+                      f"NOT EVALUATED — {e}. Not assessed, not clean")
 
     @property
     def k8s_get(self):
@@ -3455,22 +3521,36 @@ class AWSLiveScanner:
             return self._all_regions
         try:
             ec2 = self._client("ec2")
-            self._all_regions = [
-                r["RegionName"]
-                for r in ec2.describe_regions()["Regions"]
-            ]
+            listed = [r["RegionName"] for r in ec2.describe_regions()["Regions"]]
+            # DescribeRegions answers for the partition it is asked in, so a GovCloud
+            # scan sweeps GovCloud's regions and a China scan China's (P0.9c). Kept as a
+            # guard all the same: a region of another partition takes credentials this
+            # scan does not have, and sweeping it would send the account's reads to a
+            # foreign endpoint. A list with nothing of our own is no list at all.
+            foreign = [r for r in listed if scan_partition(r) != self.partition]
+            if foreign:
+                self._log(f"DescribeRegions named region(s) outside partition "
+                          f"{self.partition}, not swept: {', '.join(foreign)}")
+            self._all_regions = [r for r in listed if r not in foreign]
+            if listed and not self._all_regions:
+                self._all_regions = [self.region]
+                self._note_region_list_unread(
+                    f"ec2:DescribeRegions named no region in this scan's partition "
+                    f"({self.partition}; it named {', '.join(foreign)})")
         except Exception as e:
             self._all_regions = [self.region]
-            # Under --all-regions the sweep is now ONE region. Said on the coverage
-            # manifest, because the lifecycle folds read it there (lifecycle_region):
-            # unsaid, a one-region sweep resolved every other region's findings.
-            if getattr(self, "all_regions_scan", False) and \
-                    getattr(self, "_coverage", None) is not None:
-                self._coverage.not_enumerable[REGION_LIST_UNREAD] = (
-                    f"ec2:DescribeRegions failed ({type(e).__name__}): the enabled "
-                    f"regions could not be listed, so regional sections ran in "
-                    f"{self.region} only")
+            self._note_region_list_unread(f"ec2:DescribeRegions failed ({type(e).__name__})")
         return self._all_regions
+
+    def _note_region_list_unread(self, why: str) -> None:
+        """Under --all-regions the sweep is now ONE region. Said on the coverage manifest,
+        because the lifecycle folds read it there (lifecycle_region): unsaid, a one-region
+        sweep resolved every other region's findings."""
+        if getattr(self, "all_regions_scan", False) and \
+                getattr(self, "_coverage", None) is not None:
+            self._coverage.not_enumerable[REGION_LIST_UNREAD] = (
+                f"{why}: the enabled regions could not be listed, so regional sections "
+                f"ran in {self.region} only")
 
     # ══════════════════════════════════════════════════════════════════════════
     # SECTION 0: AWS ORGANIZATIONS — CIS AWS Foundations v7.0.0 §2.1, 2.2, 2.3
@@ -3539,7 +3619,7 @@ class AWSLiveScanner:
         org_meta: Dict = {}
         org_available = False
         try:
-            org = self._client("organizations", region="us-east-1")
+            org = self._client("organizations", region=self._home("organizations"))
             org_meta = org.describe_organization().get("Organization") or {}
             org_available = bool(org_meta)
         except Exception as e:
@@ -3565,7 +3645,7 @@ class AWSLiveScanner:
         """ORG-01 / 2.1.1 — centralized root access. Read through IAM, not Organizations."""
         self._log("ORG-01: centralized root access")
         try:
-            iam = self._client("iam", region="us-east-1")
+            iam = self._client("iam", region=self._home("iam"))
             feats = iam.list_organizations_features().get("EnabledFeatures")
         except Exception as e:
             if self._is_access_denied(e):
@@ -3808,7 +3888,12 @@ class AWSLiveScanner:
         the account rather than of the organisation."""
         self._log("ACCT-01/02: account contact information")
         try:
-            acct = self._client("account", region="us-east-1")
+            acct = self._client("account", region=self._home("account"))
+        except aws_partition.ServiceNotOffered as e:
+            # GovCloud: no Account Management endpoint exists in the partition, so the
+            # contact record is a stated gap rather than a read sent to commercial.
+            self._not_offered(e, ("ACCT-01", "ACCT-02"), "ORGANIZATIONS", "account")
+            return
         except Exception:
             self._org_not_evaluated("ACCT-01", "account",
                                     "the account API is unavailable in this SDK version")
@@ -3820,12 +3905,14 @@ class AWSLiveScanner:
             info = acct.get_contact_information().get("ContactInformation") or {}
         except Exception as e:
             info = None
+            denied = self._is_access_denied(e)
             self._org_not_evaluated(
                 "ACCT-01", "account",
-                "account:GetContactInformation is denied, so whether the contact record "
-                "is complete could not be read",
-                action="account:GetContactInformation" if self._is_access_denied(e)
-                else "")
+                "account:GetContactInformation %s, so whether the contact record is "
+                "complete could not be read" % (
+                    "is denied" if denied else
+                    "failed (%s)" % (self._error_code(e) or type(e).__name__)),
+                action="account:GetContactInformation" if denied else "")
         if info is not None:
             r = aws_cis_foundations.contact_details(info)
             if r.get("failed"):
@@ -3836,22 +3923,27 @@ class AWSLiveScanner:
                           "The account's primary contact record is fully populated "
                           "(currency is not readable and is not claimed)")
 
-        readable = True
         contact = None
+        failure = None                  # (denied, code) when the read did not answer
         try:
             contact = (acct.get_alternate_contact(AlternateContactType="SECURITY")
                        .get("AlternateContact") or {})
         except Exception as e:
             # ResourceNotFoundException means there is no security contact, which IS the
-            # finding. Only a denial makes the answer unknown.
-            if self._is_access_denied(e):
-                readable = False
-        if not readable:
+            # finding. Anything else leaves the answer unknown: a denial, and equally a
+            # throttle or an endpoint that did not answer. Reading those as "not set" made
+            # a throttled call a FAIL.
+            if self._error_code(e) != "ResourceNotFoundException":
+                failure = (self._is_access_denied(e),
+                           self._error_code(e) or type(e).__name__)
+        if failure is not None:
+            denied, code = failure
             self._org_not_evaluated(
                 "ACCT-02", "account",
-                "account:GetAlternateContact is denied, so whether a security contact is "
-                "registered could not be read",
-                action="account:GetAlternateContact")
+                "account:GetAlternateContact %s, so whether a security contact is "
+                "registered could not be read" % (
+                    "is denied" if denied else "failed (%s)" % code),
+                action="account:GetAlternateContact" if denied else "")
             return
         r = aws_cis_foundations.security_contact(contact, readable=True)
         if r.get("failed"):
@@ -4059,7 +4151,7 @@ class AWSLiveScanner:
         """Who holds an AWS-managed policy, or None if the read did not happen."""
         arn = f"arn:{self._iam_partition()}:iam::aws:policy/{policy}"
         try:
-            iam = self._client("iam", region="us-east-1")
+            iam = self._client("iam", region=self._home("iam"))
             out = {"PolicyRoles": [], "PolicyUsers": [], "PolicyGroups": []}
             for page in iam.get_paginator("list_entities_for_policy").paginate(
                     PolicyArn=arn):
@@ -4086,7 +4178,7 @@ class AWSLiveScanner:
         not warrant a section of their own."""
         iam = None
         try:
-            iam = self._client("iam", region="us-east-1")
+            iam = self._client("iam", region=self._home("iam"))
         except Exception:
             return
         report = self._get_credential_report()
@@ -5056,12 +5148,22 @@ class AWSLiveScanner:
             except Exception as e:
                 self._add("INFO", "LOG-10", "LOGGING", name, f"NOT EVALUATED — could not read trail status: {e}")
 
+    #: Error codes that mean AWS answered and REFUSED the action. EC2 does not say
+    #: AccessDenied: it says UnauthorizedOperation, and SNS says AuthorizationError. Without
+    #: them a denied EC2 read was handled as an ordinary failure, so the coverage ledger
+    #: never named the action it was missing. ``AuthFailure`` (credentials EC2 could not
+    #: validate) is deliberately absent: it is not a missing permission, and recording it
+    #: as one would send the operator to fix the wrong thing.
+    DENIED_CODES = frozenset({"AccessDenied", "AccessDeniedException",
+                              "UnauthorizedOperation", "UnauthorizedAccess",
+                              "AuthorizationError"})
+
     @staticmethod
     def _is_access_denied(e) -> bool:
         code = ""
         if hasattr(e, "response"):
             code = (getattr(e, "response", {}) or {}).get("Error", {}).get("Code", "")
-        return code in ("AccessDenied", "AccessDeniedException") or "AccessDenied" in str(e)
+        return code in AWSLiveScanner.DENIED_CODES or "AccessDenied" in str(e)
 
     def _db_parameters(self, client, group: str, *, service: str,
                        cluster: bool) -> List[Dict]:
@@ -5842,7 +5944,7 @@ class AWSLiveScanner:
         the management account can read them. Neither is a failure, and reporting one as
         a FAIL would put an unfixable finding in front of every member account in an org."""
         try:
-            org = self._client("organizations", region="us-east-1")
+            org = self._client("organizations", region=self._home("organizations"))
             policies = self._paginate_strict(org, "list_policies", "Policies",
                                              Filter="TAG_POLICY")
         except Exception as e:
@@ -5942,16 +6044,15 @@ class AWSLiveScanner:
     def _check_amazonlinux(self):
         """AL2-01..03 — CIS Amazon Linux 2 Benchmark v4.0.0, the part that is reachable.
 
-        THE BENCHMARK IS 287 RECOMMENDATIONS AND THIS SECTION DECIDES 44 OF THEM. The rest
-        read file content, file modes and kernel state, which needs a filesystem the
-        agentless side-scan cannot parse yet -- see engine/aws_cis_al2_map.py, which
-        records every one of them and what would unblock it. Registering checks for those
-        would put 250 registered-but-unreachable ids in the catalogue, which is the exact
-        failure docs/CHECK_FIRING.md exists to measure.
+        THE BENCHMARK IS 287 RECOMMENDATIONS AND THIS SECTION DECIDES 35 OF THEM: the
+        package and service rows SSM Inventory reports. The file, mode, account and
+        kernel-configuration rows are read from the instance's EBS snapshot by the
+        agentless side-scan (AL2-FS-01..09 in SIDESCAN, engine/aws_cis_al2_fs.py), and
+        engine/aws_cis_al2_map.py records which check decides each row.
 
-        SSM INVENTORY IS THE ONLY READ-ONLY PATH TO IN-GUEST STATE. Reading a file would
-        need ssm:SendCommand, which executes code on the host and is a write -- outside
-        the read-only-of-CONFIG charter this product's role is built on."""
+        SSM INVENTORY IS THE ONLY READ-ONLY PATH TO LIVE IN-GUEST STATE. Reading a file
+        on the running host would need ssm:SendCommand, which executes code and is a
+        write -- outside the read-only-of-CONFIG charter this product's role is built on."""
         self._section_header("AMAZONLINUX")
         try:
             ssm = self._client("ssm")
@@ -7715,8 +7816,18 @@ class AWSLiveScanner:
     # ══════════════════════════════════════════════════════════════════════════
     def _check_cloudfront(self):
         self._section_header("CLOUDFRONT")
-        # CloudFront is a global service — must use us-east-1
-        cf = self._client("cloudfront", region="us-east-1")
+        # CloudFront is a global service: its client lives in the partition's home region
+        # (us-east-1 commercially, cn-northwest-1 in China). GovCloud does not offer it,
+        # and the SDK would resolve a GovCloud CloudFront client onto the COMMERCIAL
+        # host, so there the section is a stated gap and no client is built.
+        try:
+            cf = self._client("cloudfront", region=self._home("cloudfront"))
+        except aws_partition.ServiceNotOffered as e:
+            # every check the distribution listing decides (R-80's declaration), so the
+            # list cannot drift from the checks the section actually runs
+            self._not_offered(e, ("CFN-01",) + EMPTY_INVENTORY_COVERS["CFN-01"],
+                              "CLOUDFRONT", "cloudfront")
+            return
 
         INSECURE_PROTOS = {"SSLv3", "TLSv1", "TLSv1_2016", "TLSv1.1_2016"}
 
@@ -7861,8 +7972,9 @@ class AWSLiveScanner:
     # ══════════════════════════════════════════════════════════════════════════
     def _check_route53(self):
         self._section_header("ROUTE53")
-        # Route 53 public APIs are in us-east-1
-        r53 = self._client("route53", region="us-east-1")
+        # Route 53's control plane is global: us-east-1 commercially, us-gov-west-1 in
+        # GovCloud, cn-northwest-1 in China (aws_partition.GLOBAL_HOME).
+        r53 = self._client("route53", region=self._home("route53"))
 
         # R53-01 — Query logging on hosted zones
         self._log("R53-01: Route 53 hosted zones — query logging")
@@ -7933,7 +8045,7 @@ class AWSLiveScanner:
         # R53-03 — Domain transfer lock + auto-renewal
         self._log("R53-03: Route 53 — domain transfer lock and auto-renewal")
         try:
-            r53d    = self._client("route53domains", region="us-east-1")
+            r53d    = self._client("route53domains", region=self._home("route53domains"))
             domains = r53d.list_domains().get("Domains", [])
             if not domains:
                 self._add("WARN", "R53-03", "ROUTE53", "domains",
@@ -7958,6 +8070,8 @@ class AWSLiveScanner:
                 else:
                     self._add("WARN", "R53-03", "ROUTE53", dname,
                               f"Auto-renew=OFF | {dname}")
+        except aws_partition.ServiceNotOffered as e:
+            self._not_offered(e, ("R53-03",), "ROUTE53", "domains")
         except Exception as e:
             self._add("WARN", "R53-03", "ROUTE53", "domains",
                       f"NOT EVALUATED — Route 53 Domains — {e}")
@@ -8035,7 +8149,7 @@ class AWSLiveScanner:
         so WARN. Read-only: describe/list + a head_bucket existence probe only."""
         self._log("R53-06: dangling DNS records / subdomain takeover")
         try:
-            r53 = self._client("route53", region="us-east-1")
+            r53 = self._client("route53", region=self._home("route53"))
             zones = []
             for page in r53.get_paginator("list_hosted_zones").paginate():
                 zones.extend(page.get("HostedZones", []))
@@ -8083,12 +8197,17 @@ class AWSLiveScanner:
         # matches CNAME form '<bucket>.s3-website-<region>...' AND the ALIAS bare
         # regional endpoint 's3-website.<region>...' / 's3-website-<region>...'
         if re.search(r"(^|\.)s3-website[.-]", target):
+            m = re.search(r"s3-website[.-]" + _DNS_REGION + r"\.", target)
+            if m and self._foreign_target(fqdn, target, scan_partition(m.group(1)), zname):
+                return True
             return self._dangling_s3(fqdn, target, rtype, zname)
-        if target.endswith(".elasticbeanstalk.com"):
+        # China's service domains end in .cn; matching only the commercial suffix let a
+        # China record fall through to "not dangling" and count toward the PASS
+        if target.endswith((".elasticbeanstalk.com", ".elasticbeanstalk.com.cn")):
             return self._dangling_beanstalk(fqdn, target, rtype, zname)
-        if target.endswith(".cloudfront.net"):
+        if target.endswith((".cloudfront.net", ".cloudfront.cn")):
             return self._dangling_cloudfront(fqdn, target, rtype, zname)
-        if target.endswith(".elb.amazonaws.com"):
+        if target.endswith((".elb.amazonaws.com", ".elb.amazonaws.com.cn")):
             return self._dangling_elb(fqdn, target, rtype, zname)
         if ".execute-api." in target:
             self._add("WARN", "R53-06", "ROUTE53", fqdn,
@@ -8096,6 +8215,23 @@ class AWSLiveScanner:
                       f"still exists | zone {zname}")
             return True
         return False
+
+    def _foreign_target(self, fqdn, target, partition, zname) -> bool:
+        """R53-06 for a record whose target lives in ANOTHER AWS partition (P0.9c): a
+        GovCloud zone aliasing a commercial bucket, load balancer or Beanstalk name.
+
+        This account's credentials do not work there, so the target is neither read nor
+        asked about: a client built for its region would send this account's reads to a
+        foreign endpoint, and a probe from here answers for the wrong partition — a
+        GovCloud head_bucket on a commercial bucket's name says 404, which used to be a
+        CONFIRMED takeover. A WARN, never a verdict either way."""
+        if partition == self.partition:
+            return False
+        self._add("WARN", "R53-06", "ROUTE53", fqdn,
+                  f"NOT EVALUATED — target {target} is in AWS partition {partition}, "
+                  f"outside this scan's partition {self.partition}: this account's "
+                  f"credentials cannot read it there; manually verify | zone {zname}")
+        return True
 
     def _emit_dangling(self, fqdn, target, rtype, zname, service, confirmed) -> None:
         g = self._ensure_graph()
@@ -8148,13 +8284,15 @@ class AWSLiveScanner:
             return True
 
     def _dangling_beanstalk(self, fqdn, target, rtype, zname) -> bool:
-        m = re.search(r"\.([a-z]{2}-[a-z]+-\d+)\.elasticbeanstalk\.com$", target)
+        m = re.search(r"\." + _DNS_REGION + r"\.elasticbeanstalk\.com(?:\.cn)?$", target)
         if not m:
             self._add("WARN", "R53-06", "ROUTE53", fqdn,
                       f"legacy non-regionalized Elastic Beanstalk name {target} — manually "
                       f"verify | zone {zname}")
             return True
         region = m.group(1)
+        if self._foreign_target(fqdn, target, scan_partition(region), zname):
+            return True
         try:
             eb = self._client("elasticbeanstalk", region=region)
             live, tok = set(), None
@@ -8182,14 +8320,25 @@ class AWSLiveScanner:
         return True
 
     def _dangling_cloudfront(self, fqdn, target, rtype, zname) -> bool:
+        # *.cloudfront.cn is China's CloudFront; *.cloudfront.net the commercial one
+        target_partition = (aws_partition.CHINA if target.endswith(".cloudfront.cn")
+                            else aws_partition.COMMERCIAL)
         try:
-            cf = self._client("cloudfront", region="us-east-1")
+            region = self._home("cloudfront")
+            if self._foreign_target(fqdn, target, target_partition, zname):
+                return True
+            cf = self._client("cloudfront", region=region)
             dom_aliases = {}
             for page in cf.get_paginator("list_distributions").paginate():
                 for d in (page.get("DistributionList", {}) or {}).get("Items", []):
                     dom_aliases[(d.get("DomainName") or "").lower()] = {
                         a.lower() for a in (d.get("Aliases", {}) or {}).get("Items", [])}
         except Exception as e:
+            if isinstance(e, aws_partition.ServiceNotOffered):
+                # GovCloud: the distribution lives in a commercial account, so whether
+                # this record still points at one is unknowable here — a WARN, not a pass.
+                self._coverage.note_not_offered("R53-06", e.service, e.partition,
+                                                scope="CloudFront alias targets")
             self._add("WARN", "R53-06", "ROUTE53", fqdn,
                       f"NOT EVALUATED — could not verify CloudFront target {target}: {e} | zone {zname}")
             return True
@@ -8209,13 +8358,15 @@ class AWSLiveScanner:
 
     def _dangling_elb(self, fqdn, target, rtype, zname) -> bool:
         norm = target[len("dualstack."):] if target.startswith("dualstack.") else target
-        m = re.search(r"\.([a-z]{2}-[a-z]+-\d+)\.elb\.amazonaws\.com$", norm)
+        m = re.search(r"\." + _DNS_REGION + r"\.elb\.amazonaws\.com(?:\.cn)?$", norm)
         if not m:
             self._add("WARN", "R53-06", "ROUTE53", fqdn,
                       f"could not parse region from ELB target {target} — manually verify "
                       f"| zone {zname}")
             return True
         region = m.group(1)
+        if self._foreign_target(fqdn, target, scan_partition(region), zname):
+            return True
         names = set()
         try:
             for page in self._client("elbv2", region=region).get_paginator(
@@ -10325,12 +10476,26 @@ class AWSLiveScanner:
         waf = self._client("wafv2")
 
         for scope in ("REGIONAL", "CLOUDFRONT"):
-            region = "us-east-1" if scope == "CLOUDFRONT" else None
-            client = self._client("wafv2", region=region) if region else waf
+            client, doubt = waf, None
+            if scope == "CLOUDFRONT":
+                # CLOUDFRONT-scope web ACLs are read where CloudFront's control plane
+                # lives in this partition (us-east-1 commercially). GovCloud has no
+                # CloudFront, so it has no such scope: a stated gap, not a read sent to
+                # a commercial region.
+                try:
+                    region = self._home(aws_partition.WAF_CLOUDFRONT)
+                except aws_partition.ServiceNotOffered as e:
+                    self._not_offered(e, ("WAF-01",), "WAF", scope,
+                                      scope="Scope=CLOUDFRONT")
+                    continue
+                client = self._client("wafv2", region=region) if region else waf
+                doubt = aws_partition.uncertain(aws_partition.WAF_CLOUDFRONT,
+                                                self.partition)
             try:
                 acls = client.list_web_acls(Scope=scope).get("WebACLs", [])
             except Exception as e:
-                self._add("WARN", "WAF-01", "WAF", scope, f"NOT EVALUATED — {e}")
+                self._add("WARN", "WAF-01", "WAF", scope,
+                          f"NOT EVALUATED — {e}" + (f" ({doubt})" if doubt else ""))
                 continue
 
             if not acls:
@@ -11424,28 +11589,118 @@ class AWSLiveScanner:
     # ══════════════════════════════════════════════════════════════════════════
     # SECTION 26: AMAZON API GATEWAY
     # ══════════════════════════════════════════════════════════════════════════
+    def _api_source(self, name: str, read: bool, detail: str = "") -> None:
+        """Record that an API source was consulted (P6.1 inventory). A source read in one
+        region and refused in another stays marked unread, with the refusal named."""
+        cur = self._api_sources.get(name)
+        if cur is None or (cur["read"] and not read):
+            self._api_sources[name] = {"source": name, "read": bool(read), "detail": detail}
+
+    def _api_region_suffix(self) -> str:
+        try:
+            from engine import aws_partition
+            return aws_partition.get(aws_partition.partition_for_region(self.region)).dns_suffix
+        except Exception:
+            return ""
+
+    def _apigw_domains(self, apigw) -> Optional[Dict[str, List[dict]]]:
+        """REST custom domain names in this region: APIGW-07 per domain, and
+        ``{rest api id: [{domain, base_path, security_policy, mtls}]}`` for the inventory.
+        None when the listing could not be read (the inventory then says so)."""
+        try:
+            domains: List[Dict] = []
+            for page in apigw.get_paginator("get_domain_names").paginate():
+                domains.extend(page.get("items", []))
+        except Exception as e:
+            self._read_failed("APIGW-07", "APIGATEWAY", "apigateway",
+                              "apigateway:GetDomainNames", e)
+            self._api_source("aws.apigateway.domain-names", False, str(e)[:200])
+            return None
+        self._api_source("aws.apigateway.domain-names", True)
+        by_api: Dict[str, List[dict]] = {}
+        for d in domains:
+            dn = d.get("domainName") or ""
+            if not dn:
+                continue
+            pol = d.get("securityPolicy")
+            mtls = bool((d.get("mutualTlsAuthentication") or {}).get("truststoreUri"))
+            if aws_apisec.tls_weak(pol):
+                self._add("FAIL", "APIGW-07", "APIGATEWAY", dn,
+                          f"Custom domain {dn} uses security policy {pol}, which accepts "
+                          f"TLS 1.0 and 1.1 | {dn}")
+            elif pol:
+                self._add("PASS", "APIGW-07", "APIGATEWAY", dn,
+                          f"Custom domain {dn} uses security policy {pol} | {dn}")
+            try:
+                maps: List[Dict] = []
+                for page in apigw.get_paginator("get_base_path_mappings").paginate(
+                        domainName=dn):
+                    maps.extend(page.get("items", []))
+            except Exception:
+                continue                      # the domain stays unmapped: hosts incomplete
+            for m in maps:
+                rid = m.get("restApiId")
+                if not rid:
+                    continue
+                bp = m.get("basePath") or ""
+                by_api.setdefault(rid, []).append({
+                    "domain": dn, "base_path": "" if bp == "(none)" else bp,
+                    "security_policy": pol, "mtls": mtls})
+        return by_api
+
     def _check_apigateway(self):
         self._section_header("APIGATEWAY")
         apigw = self._client("apigateway")
+        domains = self._apigw_domains(apigw)
 
         try:
-            apis = apigw.get_rest_apis().get("items", [])
+            # every page: an API past the first 25 was never checked (P6.1 review)
+            apis = self._all_pages(apigw.get_rest_apis, "items", "position")
         except Exception as e:
+            self._api_source("aws.apigateway.rest", False, str(e)[:200])
             self._add("WARN", "APIGW-01", "APIGATEWAY", "apigateway", f"NOT EVALUATED — {e}")
             return
+        self._api_source("aws.apigateway.rest", True)
         if not apis:
             self._add("INFO", "APIGW-01", "APIGATEWAY", "apigateway",
                       "No API Gateway REST APIs found")
             return
+        # Usage plans can throttle a stage the stage's own settings leave open (APIGW-06).
+        try:
+            plans: List[Dict] = []
+            for page in apigw.get_paginator("get_usage_plans").paginate():
+                plans.extend(page.get("items", []))
+            plan_throttles: Optional[set] = aws_apisec.usage_plan_throttles(plans)
+        except Exception as e:
+            plan_throttles = None
+            if self._is_access_denied(e):
+                self._coverage.note_denied("APIGW-06", "apigateway:GetUsagePlans")
+        suffix = self._api_region_suffix()
 
         for api in apis:
             api_id = api.get("id", "unknown")
             api_nm = api.get("name", api_id)
+            types = (api.get("endpointConfiguration") or {}).get("types") or []
+            public = any(t in ("EDGE", "REGIONAL") for t in types)
+            facts = self._api_facts.setdefault(f"apigw/{api_id}", {"kind": "rest"})
+            facts.update(item=api, region=self.region, dns_suffix=suffix,
+                         domains=(domains.get(api_id, []) if domains is not None else None),
+                         plan_throttles=plan_throttles)
+            pol = api.get("securityPolicy")
+            if aws_apisec.tls_weak(pol):
+                self._add("FAIL", "APIGW-07", "APIGATEWAY", api_nm,
+                          f"REST API {api_nm} ({api_id}) uses security policy {pol}, which "
+                          f"accepts TLS 1.0 and 1.1 | {api_nm}")
+            elif pol:
+                self._add("PASS", "APIGW-07", "APIGATEWAY", api_nm,
+                          f"REST API {api_nm} ({api_id}) uses security policy {pol} | {api_nm}")
             try:
                 stages = apigw.get_stages(restApiId=api_id).get("item", [])
             except Exception as e:
+                facts["stages_why"] = f"get_stages failed: {str(e)[:160]}"
                 self._add("WARN", "APIGW-01", "APIGATEWAY", api_nm, f"NOT EVALUATED — {e}")
                 continue
+            facts["stages"] = list(stages or [])
             if not stages:
                 self._add("INFO", "APIGW-01", "APIGATEWAY", api_nm,
                           f"No deployed stages | {api_nm}")
@@ -11455,6 +11710,24 @@ class AWSLiveScanner:
                 stage = st.get("stageName", "unknown")
                 label = f"{api_nm}/{stage}"
                 method_settings = st.get("methodSettings", {}).get("*/*", {})
+
+                # APIGW-06 — throttling on an internet-facing stage (stage-wide setting or
+                # a usage plan); unread usage plans leave an unthrottled stage undecided.
+                if not public:
+                    self._add("INFO", "APIGW-06", "APIGATEWAY", label,
+                              f"Private REST API stage; not internet-facing | {label}")
+                elif aws_apisec.stage_throttled(st) or (
+                        plan_throttles is not None and (api_id, stage) in plan_throttles):
+                    self._add("PASS", "APIGW-06", "APIGATEWAY", label,
+                              f"Stage throttling configured | {label}")
+                elif plan_throttles is None:
+                    self._add("WARN", "APIGW-06", "APIGATEWAY", label,
+                              f"APIGW-06 NOT EVALUATED — no stage-wide throttle, and the usage "
+                              f"plans that could throttle the stage were not read | {label}")
+                else:
+                    self._add("FAIL", "APIGW-06", "APIGATEWAY", label,
+                              f"Internet-facing stage has no throttling (no stage-wide "
+                              f"rate/burst limit and no throttled usage plan) | {label}")
 
                 # APIGW-01 — Stage logging (access logs or execution logging)
                 access_log = st.get("accessLogSettings", {}).get("destinationArn")
@@ -12693,35 +12966,72 @@ class AWSLiveScanner:
         """ECRPUB-01 — a public registry is readable by design; WRITE is the finding."""
         self._section_header("ECRPUBLIC")
         try:
-            ep = self._client("ecr-public")
+            # Not offered at all in GovCloud or China, where the host does not exist and
+            # this section used to say nothing — which reads as "no public repositories".
+            home = self._home("ecr-public")
+        except aws_partition.ServiceNotOffered as e:
+            self._not_offered(e, ("ECRPUB-01",), "ECRPUBLIC", "ecr-public")
+            return
+        # Commercially, both regions ECR Public answers in, whatever region the scan runs
+        # from (aws_partition.ECR_PUBLIC_REGIONS); elsewhere, as before.
+        regions = aws_partition.ECR_PUBLIC_REGIONS.get(self.partition) or (home,)
+        for region in regions:
+            self._ecrpublic_region(region)
+
+    def _ecrpublic_region(self, region: Optional[str]) -> None:
+        try:
+            ep = self._client("ecr-public", region=region)
             repos = self._tokens(ep.describe_repositories, "repositories",
                                  token_key="nextToken")
         except Exception as e:
-            if self._is_access_denied(e):
-                self._coverage.note_denied("ECRPUB-01",
-                                           "ecr-public:DescribeRepositories")
+            # A region that did not answer is a stated gap for that region, denied or
+            # not: silence here read as "no public repositories in this account".
+            denied = self._is_access_denied(e)
+            if denied:
+                self._coverage.note_denied("ECRPUB-01", "ecr-public:DescribeRepositories",
+                                           scope=f"ecr-public {region or self.region}")
+            self._add("INFO", "ECRPUB-01", "ECRPUBLIC", f"ecr-public:{region or self.region}",
+                      "NOT EVALUATED — ecr-public:DescribeRepositories %s in %s, so its "
+                      "public repositories could not be listed" % (
+                          "is denied" if denied else
+                          "failed (%s)" % (self._error_code(e) or type(e).__name__),
+                          region or self.region))
             return
 
         for r0 in repos:
             name = (r0 or {}).get("repositoryName")
             if not name:
                 continue
+            # Names are unique per region, not across the two: a us-west-2 repository
+            # carries its region so it never shares a finding key with a us-east-1 one.
+            label = name if region in (None, "us-east-1") else f"{name}@{region}"
             try:
                 pol = (ep.get_repository_policy(repositoryName=name) or {}
                        ).get("policyText")
             except Exception as e:
-                if self._is_access_denied(e):
+                # No policy at all grants nobody else a write: nothing to report. Any
+                # other failure leaves this repository unread, and says so.
+                if self._error_code(e) == "RepositoryPolicyNotFoundException":
+                    continue
+                denied = self._is_access_denied(e)
+                if denied:
                     self._coverage.note_denied("ECRPUB-01",
                                                "ecr-public:GetRepositoryPolicy")
+                self._add("INFO", "ECRPUB-01", "ECRPUBLIC", label,
+                          "NOT EVALUATED — ecr-public:GetRepositoryPolicy %s, so whether "
+                          "%s grants a public write could not be read | %s" % (
+                              "is denied" if denied else
+                              "failed (%s)" % (self._error_code(e) or type(e).__name__),
+                              label, label))
                 continue
             r = aws_extsvc7.ecr_public_policy(name, pol)
             if r["public_write"]:
-                self._add("FAIL", "ECRPUB-01", "ECRPUBLIC", name,
-                          f"{r['statement']} | {name}")
+                self._add("FAIL", "ECRPUB-01", "ECRPUBLIC", label,
+                          f"{r['statement']} | {label}")
             elif r["has_policy"]:
-                self._add("PASS", "ECRPUB-01", "ECRPUBLIC", name,
-                          f"ECR Public repository {name} grants no wildcard write "
-                          f"| {name}")
+                self._add("PASS", "ECRPUB-01", "ECRPUBLIC", label,
+                          f"ECR Public repository {label} grants no wildcard write "
+                          f"| {label}")
 
     def _check_multipartyapproval(self):
         """MPA-01 — one approver is not multi-party approval."""
@@ -16208,28 +16518,70 @@ class AWSLiveScanner:
     # ══════════════════════════════════════════════════════════════════════════
     # SECTION 34: API GATEWAY (HTTP APIs / v2)
     # ══════════════════════════════════════════════════════════════════════════
+    def _apigwv2_domains(self, api2) -> Optional[Dict[str, List[dict]]]:
+        """``{http api id: [{domain, base_path, security_policy}]}`` from the v2 custom
+        domains and their API mappings (P6.1 inventory hosts). TLS is judged once, as
+        APIGW-07, in the REST section: the two APIs list the same regional domains."""
+        try:
+            domains: List[Dict] = []
+            for page in api2.get_paginator("get_domain_names").paginate():
+                domains.extend(page.get("Items", []))
+        except Exception as e:
+            self._api_source("aws.apigatewayv2.domain-names", False, str(e)[:200])
+            return None
+        self._api_source("aws.apigatewayv2.domain-names", True)
+        by_api: Dict[str, List[dict]] = {}
+        for d in domains:
+            dn = d.get("DomainName") or ""
+            if not dn:
+                continue
+            pols = sorted({c.get("SecurityPolicy") for c in d.get("DomainNameConfigurations") or []
+                           if c.get("SecurityPolicy")})
+            try:
+                maps = self._all_pages(api2.get_api_mappings, "Items", "NextToken",
+                                       DomainName=dn)
+            except Exception:
+                continue
+            for m in maps:
+                if not m.get("ApiId"):
+                    continue
+                by_api.setdefault(m["ApiId"], []).append({
+                    "domain": dn, "base_path": m.get("ApiMappingKey") or "",
+                    "security_policy": pols[0] if len(pols) == 1 else (
+                        "TLS_1_0" if "TLS_1_0" in pols else (pols[0] if pols else None))})
+        return by_api
+
     def _check_apigatewayv2(self):
         self._section_header("APIGATEWAYV2")
         api2 = self._client("apigatewayv2")
 
         try:
-            apis = api2.get_apis().get("Items", [])
+            # every page: an API past the first page was never checked (P6.1 review)
+            apis = self._all_pages(api2.get_apis, "Items", "NextToken")
         except Exception as e:
+            self._api_source("aws.apigatewayv2", False, str(e)[:200])
             self._add("WARN", "AGW2-01", "APIGATEWAYV2", "apigatewayv2", f"NOT EVALUATED — {e}")
             return
+        self._api_source("aws.apigatewayv2", True)
         if not apis:
             self._add("INFO", "AGW2-01", "APIGATEWAYV2", "apigatewayv2",
                       "No API Gateway v2 (HTTP/WebSocket) APIs found")
             return
+        domains = self._apigwv2_domains(api2)
 
         for api in apis:
             api_id = api.get("ApiId", "unknown")
             api_nm = api.get("Name", api_id)
+            facts = self._api_facts.setdefault(f"apigwv2/{api_id}", {"kind": "http"})
+            facts.update(item=api, region=self.region,
+                         domains=(domains.get(api_id, []) if domains is not None else None))
 
             # AGW2-01 — Stage access logging
             try:
                 stages = api2.get_stages(ApiId=api_id).get("Items", [])
+                facts["stages"] = list(stages or [])
             except Exception as e:
+                facts["stages_why"] = f"get_stages failed: {str(e)[:160]}"
                 self._add("WARN", "AGW2-01", "APIGATEWAYV2", api_nm, f"NOT EVALUATED — {e}")
                 stages = []
             if not stages:
@@ -16259,7 +16611,7 @@ class AWSLiveScanner:
             except Exception as e:
                 self._add("WARN", "AGW2-02", "APIGATEWAYV2", api_nm, f"NOT EVALUATED — {e}")
                 continue
-            open_routes = [r.get("RouteKey", "?") for r in routes
+            open_routes = [r.get("RouteKey", "?") for r in aws_apisec.websocket_gate(routes)
                            if r.get("AuthorizationType", "NONE") == "NONE"]
             if open_routes:
                 self._add("FAIL", "AGW2-02", "APIGATEWAYV2", api_nm,
@@ -16620,7 +16972,7 @@ class AWSLiveScanner:
             return self._org_id
         self._org_id_fetched = True
         try:
-            org = self._client("organizations", region="us-east-1")
+            org = self._client("organizations", region=self._home("organizations"))
             meta = org.describe_organization().get("Organization") or {}
             self._org_id = meta.get("Id") or None
         except Exception:
@@ -17464,6 +17816,36 @@ class AWSLiveScanner:
     def _instance_arn(self, instance_id: str) -> str:
         return f"arn:{self.partition}:ec2:{self.region}:{self.account}:instance/{instance_id}"
 
+    def _index_addresses(self, enis: List[Dict], eni_to_task: Dict[str, str],
+                         read_ok: bool) -> None:
+        """Every address an interface in this region holds -> the workload nodes it can
+        map to (the instance, a Fargate task), one entry per interface. The firewall and
+        proxy log ingest (engine/cnapp_netlog, P7.4) maps a log line's address through it
+        onto the graph. A region whose interfaces could not be read is a gap, so an
+        address there reads "not indexed" rather than "not ours". Read from the ENIs
+        this section already fetched: no new call, no new grant, no report change."""
+        if getattr(self, "net_index", None) is None:
+            self.net_index = {}
+        if not read_ok:
+            self.net_index_gaps = [*getattr(self, "net_index_gaps", []), self.region]
+            return
+        for eni in enis:
+            instance_id = (eni.get("Attachment") or {}).get("InstanceId")
+            cands = [self._instance_arn(instance_id)] if instance_id else []
+            task = eni_to_task.get(eni.get("NetworkInterfaceId", ""))
+            if task:
+                cands.append(task)
+            if not cands:
+                continue
+            addrs = {eni.get("PrivateIpAddress"), (eni.get("Association") or {}).get("PublicIp")}
+            for p in eni.get("PrivateIpAddresses") or []:
+                addrs.add(p.get("PrivateIpAddress"))
+                addrs.add((p.get("Association") or {}).get("PublicIp"))
+            for a in eni.get("Ipv6Addresses") or []:
+                addrs.add(a.get("Ipv6Address"))
+            for addr in sorted(a for a in addrs if a):
+                self.net_index.setdefault(addr, []).append(cands)
+
     # Managed ENIs whose exposure belongs to their service, not a customer workload.
     # NB: the EC2 API is inconsistent — NAT gateways report the camelCase
     # "natGateway" while most managed types are snake_case; include both forms.
@@ -17744,6 +18126,9 @@ class AWSLiveScanner:
                     if addr:
                         self._ip_to_fargate[(vpc, addr)] = pl["node_id"]
         self._exposed_fargate = set()
+        # P7.4: which workload holds each address, for firewall/proxy log ingest. Kept on
+        # the scanner and stored by the hub BESIDE the scan, never in a report.
+        self._index_addresses(enis, eni_to_task, enis_ok)
 
         # Phase 3: an EKS pod IP (VPC-CNI) is a SECONDARY private IP on its node's ENI, so the
         # same (VpcId, ip) join resolves an ALB ip-target to a KubePod — internet -> LB -> pod.
@@ -18035,11 +18420,61 @@ class AWSLiveScanner:
         found = self._l7_classic_elb(g, internet, sg_perms,
                                      exposed_instances, lb_dns) or found
         found = self._l7_cloudfront(g, internet, lb_dns) or found
-        found = self._l7_apigateway(g, internet) or found
-        found = self._l7_apigatewayv2(g, internet) or found
+        found = self._l7_apigateway(g, internet, lb_dns) or found
+        found = self._l7_apigatewayv2(g, internet, lb_dns) or found
         found = self._l7_appsync(g, internet) or found
         found = self._l7_lambda_urls(g, internet) or found
+        self._l7_lambda_roles(g)
         return found
+
+    def _l7_backend_edges(self, g, node: str, methods: List[dict], basis: str,
+                          lb_dns: Dict[str, str]) -> List[dict]:
+        """TARGETS edges from an API node to the backend each route invokes (P6.1), so a
+        path continues through the API to the function or load balancer behind it.
+
+        The edge is ``conditioned`` unless some route reaching that backend needs no
+        credential at all: an authenticated route and an open one to the same function
+        leave the function open. A key-only route is conditioned (the caller needs the
+        key) and is judged on its own by APIGW-08. Returns the inventory's backend rows,
+        including backends the graph cannot hold (an HTTP endpoint outside the account)."""
+        rows: List[dict] = []
+        for (btype, ref), auth in sorted(aws_apisec.backend_auth(methods).items()):
+            cond = auth != "none"
+            if btype == "lambda":
+                g.add_node(ref, "LambdaFunction", function_arn=ref)
+                g.add_edge(node, ref, "TARGETS", basis=f"{basis}-lambda", target_type="lambda",
+                           auth=auth, conditioned=cond)
+                rows.append({"node": ref, "kind": "LambdaFunction", "auth": auth})
+            else:
+                inner = lb_dns.get(ref.lower())
+                if inner and g.node(inner):
+                    g.add_edge(node, inner, "TARGETS", basis=f"{basis}-http", target_type="lb",
+                               auth=auth, conditioned=cond)
+                    rows.append({"node": inner, "kind": "LoadBalancer", "auth": auth})
+                else:
+                    rows.append({"node": None, "kind": "HttpEndpoint", "target": ref,
+                                 "auth": auth})
+        return rows
+
+    def _l7_lambda_roles(self, g) -> None:
+        """``LambdaFunction -HAS_ROLE-> execution role`` for every function an internet
+        front reaches (an API route, a function URL, an ALB target group), so the attack
+        path continues from the function to what its identity can do. The role comes from
+        this region's list_functions answer, read once by the function-URL pass; a function
+        it did not list gets no edge (and the path stops there, as it did before)."""
+        # Every region's functions: an API may integrate a function in another region.
+        index = {arn: fn for idx in self._lambda_index.values() for arn, fn in idx.items()}
+        if not index:
+            return
+        fronted = {e["dst"] for e in g.edges("TARGETS")} | {e["dst"] for e in g.edges("EXPOSED_TO")}
+        for nid in sorted(fronted):
+            nd = g.node(nid) or {}
+            if nd.get("kind") != "LambdaFunction":
+                continue
+            role = (index.get(nid) or {}).get("Role")
+            if role:
+                g.add_edge(nid, role, "HAS_ROLE", basis="lambda-execution-role",
+                           role_type="lambda")
 
     def _l7_elbv2(self, g, internet, sg_perms, ip_to_instance,
                   exposed_instances, lb_dns) -> bool:
@@ -18266,10 +18701,19 @@ class AWSLiveScanner:
         if self._l7_cf_done:                # global service; enumerate once per scan
             return False
         try:
-            cf = self._client("cloudfront")
+            cf = self._client("cloudfront", region=self._home("cloudfront"))
             dists: List[Dict] = []
             for page in cf.get_paginator("list_distributions").paginate():
                 dists.extend((page.get("DistributionList") or {}).get("Items", []))
+        except aws_partition.ServiceNotOffered as e:
+            # GovCloud: a commercial-account distribution can still front a GovCloud
+            # origin, so this axis is unknowable from here. Every region is told so (no
+            # aggregate PASS anywhere — `_build_l7_exposure` resets the flag per region);
+            # `_not_offered` writes the INFO and the ledger note once.
+            self._l7_read_error = True
+            self._not_offered(e, ("EXPOSURE-03",), "EXPOSURE", "cloudfront",
+                              scope="CloudFront distributions")
+            return False
         except Exception as e:
             self._l7_read_error = True                       # F2: denied -> no phantom PASS
             self._add("INFO", "EXPOSURE-03", "EXPOSURE", "cloudfront",
@@ -18321,36 +18765,72 @@ class AWSLiveScanner:
                           f"(a cross-region origin may be unresolved under --all-regions) | {did}")
         return found
 
-    def _l7_apigateway(self, g, internet) -> bool:
+    def _l7_apigateway(self, g, internet, lb_dns: Optional[Dict[str, str]] = None) -> bool:
+        lb_dns = lb_dns if lb_dns is not None else self._l7_lb_dns
         try:
             api = self._client("apigateway")
             items: List[Dict] = []
             for page in api.get_paginator("get_rest_apis").paginate():
                 items.extend(page.get("items", []))
         except Exception as e:
+            self._api_source("aws.apigateway.rest", False, str(e)[:200])
             self._l7_read_error = True                       # F2: denied -> no phantom PASS
             self._add("INFO", "EXPOSURE-03", "EXPOSURE", "apigateway",
                       f"NOT EVALUATED — Could not enumerate REST APIs in {self.region}: {e}")
             return False
         found = False
+        self._api_source("aws.apigateway.rest", True)
         for it in items:
             types = (it.get("endpointConfiguration") or {}).get("types") or []
-            if not any(t in ("EDGE", "REGIONAL") for t in types):
-                continue                                        # PRIVATE = not internet-facing
             aid = it.get("id", "")
+            facts = self._api_facts.setdefault(f"apigw/{aid}", {"kind": "rest"})
+            facts.setdefault("item", it)
+            facts.setdefault("region", self.region)
+            facts.setdefault("dns_suffix", self._api_region_suffix())
+            if not any(t in ("EDGE", "REGIONAL") for t in types):
+                facts["methods_why"] = ("the methods of a private API are not read; the L7 "
+                                        "pass reads internet-facing APIs")
+                continue                                        # PRIVATE = not internet-facing
+            if it.get("disableExecuteApiEndpoint") and facts.get("domains") == []:
+                # The default endpoint is off and the APIGATEWAY section read the custom
+                # domains and found none mapping this API: nothing on the internet reaches it.
+                facts["methods_why"] = ("the API has no reachable endpoint, so its methods "
+                                        "were not read")
+                continue
             name = it.get("name", aid)
             node = f"apigw/{aid}"
+            resources = self._rest_resources(api, aid)
             posture = self._apigw_posture_rest(api, aid)        # auth posture (None if unread)
             g.add_node(node, "ApiGateway", name=name, protocol="REST",
                        endpoint=("/".join(types) or None),
                        **(aws_apisec.node_props(posture) if posture else {}))
-            # authenticated API => conditional internet entry (creds required); open/unknown => open door
-            cond = bool(posture and aws_apisec.internet_edge_conditioned(posture))
+            # authenticated API => conditional internet entry (creds required); open/unknown =>
+            # open door. A resource policy that narrows the callers (named principals, or a
+            # source condition such as aws:SourceIp) also makes the entry conditional (P6.1).
+            restricted = aws_apisec.policy_restricts_callers(it.get("policy"))
+            cond = bool(posture and aws_apisec.internet_edge_conditioned(posture)) or restricted
             g.add_edge(internet, node, "EXPOSED_TO", basis="l7-apigateway", conditioned=cond)
+            facts["graph_node"] = node
             found = True
-            if posture and posture["authless"]:
+            if isinstance(resources, list):
+                methods = aws_apisec.rest_methods(resources)
+                facts["methods"] = methods
+                facts["backends"] = self._l7_backend_edges(g, node, methods, "l7-apigateway",
+                                                           lb_dns)
+            else:
+                facts["methods_why"] = f"get_resources failed: {str(resources)[:160]}"
+            if posture and posture["authless"] and restricted:
+                # A NONE method behind a principal- or source-restricted resource policy is not
+                # thereby open to anonymous callers; that policy is not evaluated here.
+                self._add("WARN", "APIGW-05", "APIGATEWAY", name,
+                          f"APIGW-05 NOT EVALUATED — REST API {name} ({aid}) has methods with "
+                          f"authorizationType NONE, but its resource policy restricts which "
+                          f"callers are served; whether anonymous callers reach them is not "
+                          f"established | {name}")
+            elif posture and posture["authless"]:
+                n_open = posture.get("open_method_count", len(posture["open_methods"]))
                 self._add("FAIL", "APIGW-05", "APIGATEWAY", name,
-                          f"Internet-facing REST API {name} ({aid}) exposes {len(posture['open_methods'])} "
+                          f"Internet-facing REST API {name} ({aid}) exposes {n_open} "
                           f"method(s) with NO authorization (authorizationType=NONE, no API key) — "
                           f"unauthenticated internet access to its backend | {name}")
             else:
@@ -18360,55 +18840,92 @@ class AWSLiveScanner:
                           f"internet entry ({pl}) | {name}")
         return found
 
+    def _rest_resources(self, api, aid: str):
+        """A REST API's resources with their methods embedded, every page of them, read
+        once per (region, API) and shared by the posture and the backend edges. The
+        exception itself is returned (and cached) when the read fails."""
+        key = (self.region, aid)
+        if key not in self._rest_resources_cache:
+            try:
+                self._rest_resources_cache[key] = self._all_pages(
+                    api.get_resources, "items", "position", restApiId=aid, embed=["methods"])
+            except Exception as e:
+                self._rest_resources_cache[key] = e
+        return self._rest_resources_cache[key]
+
     def _apigw_posture_rest(self, api, aid: str):
         """Read a REST API's method auth config read-only and return its posture, or None if
         the read is denied / shapes are unexpected (fail-open: never a phantom unauthenticated)."""
+        resources = self._rest_resources(api, aid)
+        if not isinstance(resources, list):
+            return None
         try:
-            resources = api.get_resources(restApiId=aid, embed=["methods"]).get("items", [])
             authorizers = api.get_authorizers(restApiId=aid).get("items", [])
         except Exception:
-            return None
-        if not isinstance(resources, list):
             return None
         return aws_apisec.rest_auth_posture(
             resources, authorizers if isinstance(authorizers, list) else [])
 
-    def _l7_apigatewayv2(self, g, internet) -> bool:
+    def _l7_apigatewayv2(self, g, internet, lb_dns: Optional[Dict[str, str]] = None) -> bool:
+        lb_dns = lb_dns if lb_dns is not None else self._l7_lb_dns
         try:
             api = self._client("apigatewayv2")
             items: List[Dict] = []
             for page in api.get_paginator("get_apis").paginate():
                 items.extend(page.get("Items", []))
         except Exception as e:
+            self._api_source("aws.apigatewayv2", False, str(e)[:200])
             self._l7_read_error = True                       # F2: denied -> no phantom PASS
             self._add("INFO", "EXPOSURE-03", "EXPOSURE", "apigatewayv2",
                       f"NOT EVALUATED — Could not enumerate HTTP/WebSocket APIs in {self.region}: {e}")
             return False
         found = False
+        self._api_source("aws.apigatewayv2", True)
         for it in items:
             aid = it.get("ApiId", "")
             name = it.get("Name", aid)
             proto = it.get("ProtocolType", "HTTP")
             node = f"apigwv2/{aid}"
+            facts = self._api_facts.setdefault(node, {"kind": "http"})
+            facts.setdefault("item", it)
+            facts.setdefault("region", self.region)
+            if it.get("DisableExecuteApiEndpoint") and facts.get("domains") == []:
+                # Default endpoint off, and the custom domains were read with none mapping
+                # the API: nothing on the internet reaches it (P6.1 review).
+                facts["routes_why"] = ("the API has no reachable endpoint, so its routes "
+                                       "were not read")
+                continue
             posture = self._apigw_posture_http(api, aid)
             g.add_node(node, "ApiGateway", name=name, protocol=proto,
                        endpoint=(it.get("ApiEndpoint") or None),
                        **(aws_apisec.node_props(posture) if posture else {}))
             cond = bool(posture and aws_apisec.internet_edge_conditioned(posture))
             g.add_edge(internet, node, "EXPOSED_TO", basis="l7-apigatewayv2", conditioned=cond)
+            facts["graph_node"] = node
             found = True
-            # Best-effort Lambda integration target.
             try:
-                for integ in api.get_integrations(ApiId=aid).get("Items", []):
-                    uri = integ.get("IntegrationUri", "") or ""
-                    idx = uri.find(f"arn:{self.partition}:lambda:")
-                    if idx >= 0:
-                        larn = uri[idx:].split("/")[0]
+                integrations = self._all_pages(api.get_integrations, "Items", "NextToken",
+                                               ApiId=aid)
+            except Exception:
+                integrations = None
+            routes = self._apigw_routes_http(api, aid)
+            if isinstance(routes, list) and integrations is not None:
+                # Each route to the integration its Target names: the edge carries the
+                # weakest auth of the routes that reach that backend (P6.1).
+                rows = aws_apisec.http_routes(routes, integrations)
+                facts["routes"] = rows
+                facts["backends"] = self._l7_backend_edges(g, node, rows, "l7-apigatewayv2",
+                                                           lb_dns)
+            else:
+                facts["routes_why"] = ("the API's routes could not be read" if routes is None
+                                       else "the API's integrations could not be read")
+                # Routes unread: every Lambda integration is a best-effort target, as before.
+                for integ in integrations or []:
+                    larn = aws_apisec.lambda_function_arn(integ.get("IntegrationUri"))
+                    if larn:
                         g.add_node(larn, "LambdaFunction", function_arn=larn)
                         g.add_edge(node, larn, "TARGETS", basis="l7-apigatewayv2-lambda",
                                    target_type="lambda")
-            except Exception:
-                pass
             # The open-route FINDING is AGW2-02 (the config-check lane); here we add the
             # exposure/attack-path context: posture on the node + a conditioned entry edge.
             pl = posture["posture"] if posture else "auth posture unread"
@@ -18417,15 +18934,29 @@ class AWSLiveScanner:
                       f"Internet-facing {proto} API {name} ({aid}) — internet entry ({pl}){unauth} | {name}")
         return found
 
+    def _apigw_routes_http(self, api, aid: str):
+        key = (self.region, aid)
+        if key not in self._http_routes_cache:
+            self._http_routes_cache[key] = self._apigw_routes_http_read(api, aid)
+        return self._http_routes_cache[key]
+
+    def _apigw_routes_http_read(self, api, aid: str):
+        """Every route of an HTTP/WebSocket API, or None when the read fails."""
+        try:
+            routes = self._all_pages(api.get_routes, "Items", "NextToken", ApiId=aid)
+        except Exception:
+            return None
+        return routes if isinstance(routes, list) else None
+
     def _apigw_posture_http(self, api, aid: str):
         """Read an HTTP/WebSocket API's route auth config read-only and return its posture, or
         None if denied / unexpected shape (fail-open: never a phantom unauthenticated)."""
+        routes = self._apigw_routes_http(api, aid)
+        if routes is None:
+            return None
         try:
-            routes = api.get_routes(ApiId=aid).get("Items", [])
             authorizers = api.get_authorizers(ApiId=aid).get("Items", [])
         except Exception:
-            return None
-        if not isinstance(routes, list):
             return None
         return aws_apisec.http_auth_posture(
             routes, authorizers if isinstance(authorizers, list) else [])
@@ -18533,12 +19064,18 @@ class AWSLiveScanner:
             for page in api.get_paginator("list_graphql_apis").paginate():
                 items.extend(page.get("graphqlApis", []))
         except Exception as e:
+            self._api_source("aws.appsync", False, str(e)[:200])
             self._l7_read_error = True                       # F2: denied -> no phantom PASS
             self._add("INFO", "EXPOSURE-03", "EXPOSURE", "appsync",
                       f"NOT EVALUATED — Could not enumerate AppSync APIs in {self.region}: {e}")
             return False
+        self._api_source("aws.appsync", True)
         found = False
         for it in items:
+            private = str(it.get("visibility") or "GLOBAL").upper() == "PRIVATE"
+            self._api_facts[f"appsync/{it.get('apiId', '')}"] = {
+                "kind": "entry", "entry": aws_apisec.appsync_entry(
+                    it, self.region, None if private else f"appsync/{it.get('apiId', '')}")}
             if str(it.get("visibility") or "GLOBAL").upper() == "PRIVATE":
                 continue                                     # not internet-facing
             aid = it.get("apiId", "")
@@ -18578,9 +19115,13 @@ class AWSLiveScanner:
             funcs: List[Dict] = []
             for page in lmb.get_paginator("list_functions").paginate():
                 funcs.extend(page.get("Functions", []))
-        except Exception:
+        except Exception as e:
+            self._api_source("aws.lambda.function-urls", False, str(e)[:200])
             return False
         found = False
+        self._api_source("aws.lambda.function-urls", True)
+        self._lambda_index[self.region] = {f["FunctionArn"]: f for f in funcs
+                                           if isinstance(f, dict) and f.get("FunctionArn")}
         for fn in funcs:
             fname = fn.get("FunctionName")
             larn = fn.get("FunctionArn") or fname
@@ -18590,6 +19131,9 @@ class AWSLiveScanner:
                 continue                                     # no URL (the common case) -> not exposed
             if not isinstance(cfg, dict):
                 continue
+            if cfg.get("FunctionUrl"):
+                self._api_facts[f"lambda-url/{larn}"] = {
+                    "kind": "entry", "entry": aws_apisec.function_url_entry(fn, cfg, self.region)}
             posture = aws_apisec.function_url_posture(cfg.get("AuthType"))
             g.add_node(larn, "LambdaFunction", function_arn=larn, name=fname,
                        **aws_apisec.node_props(posture))
@@ -21353,6 +21897,45 @@ class AWSLiveScanner:
     # points. ATTACK-01/ATTACK-02 emission stays in the exposure/data sections
     # (byte-for-byte) — this section only adds CHOKEPOINT-01 + a PATHS-01 rollup.
     # ══════════════════════════════════════════════════════════════════════════
+    #: What a backend's identity is followed over to decide APIGW-08: into the workload
+    #: (an LB's targets, an instance's profile, a function's role) and on through the
+    #: identity graph to data and to admin. The same hops the attack paths walk.
+    _BACKEND_REACH = frozenset({"TARGETS", "ATTACHED_TO", "HAS_INSTANCE_PROFILE", "HAS_ROLE",
+                                "CAN_ASSUME", "CAN_PRIVESC_TO", "CAN_READ_DATA"})
+
+    def _check_api_key_backends(self, g, crown) -> None:
+        """APIGW-08 — an internet-facing REST API method authenticated by an API key alone,
+        whose backend's identity reaches crown-jewel data or the admin capability.
+
+        Runs in CORRELATE because "reaches" needs the whole graph: the function's role
+        (EXPOSURE), the identity edges (IAMPRIVESC) and the crown stores (DATA). A backend
+        the scan could not resolve (an unresolved integration, a function with no known
+        role) can only make the verdict WARN, never FAIL and never PASS."""
+        sinks = set(crown) | {self._admin_cap_id()}
+        for key, f in sorted(self._api_facts.items()):
+            if f.get("kind") != "rest" or not f.get("graph_node") or not f.get("methods"):
+                continue
+            keyonly = [m for m in f["methods"] if m["auth"] == "api_key"]
+            if not keyonly:
+                continue
+            name = (f.get("item") or {}).get("name") or key
+            reach: Dict[str, List[str]] = {}
+            unresolved: List[str] = []
+            for m in keyonly:
+                b = m.get("backend")
+                node = (b[1] if b and b[0] == "lambda"
+                        else self._l7_lb_dns.get(b[1].lower()) if b else None)
+                if not node or not g.node(node) or not g.out_edges(
+                        node, {"HAS_ROLE", "TARGETS", "HAS_INSTANCE_PROFILE"}):
+                    unresolved.append(m["route"])
+                    continue
+                hit = set(g.reachable(node, self._BACKEND_REACH, max_hops=8)) & sinks
+                reach[node] = sorted("an admin capability" if h == self._admin_cap_id()
+                                     else aws_correlate._label(g, h) for h in hit)
+            status, msg = aws_apisec.key_only_verdict(
+                name, [m["route"] for m in keyonly], reach, unresolved)
+            self._add(status, "APIGW-08", "APIGATEWAY", name, f"{msg} | {name}")
+
     def _check_correlate(self):
         self._section_header("CORRELATE")
         self._log("Ranking attack paths (gated-multiplicative scoring) + choke-point "
@@ -21363,6 +21946,7 @@ class AWSLiveScanner:
                       "No internet-facing attack surface in the graph; nothing to correlate")
             return
         crown = aws_correlate.crown_nodes(g)                # Phase 7: S3 + DSPM datastores
+        self._check_api_key_backends(g, crown)              # APIGW-08: needs the whole graph
         # Precompute the threat set ONCE — the enumerator calls node_has_threat per
         # edge expansion, so it must be O(1), not an O(E) scan of every graph edge.
         threatened = {e["dst"] for e in g.edges("THREAT_ON")}
@@ -21495,6 +22079,15 @@ class AWSLiveScanner:
     def _sidescan_scan_id(self) -> str:
         return f"{self.account or 'acct'}-sidescan"
 
+    def _sidescan_run_tag(self) -> str:
+        """This run's ``cnapp:sidescan`` tag value: what a snapshot created by THIS scan is
+        born carrying, and the only value its cleanup will delete. Random per run, so a
+        snapshot an earlier run left behind is never mistaken for this run's own."""
+        if not self._sidescan_run:
+            import secrets as _secrets
+            self._sidescan_run = f"{self.account or 'acct'}-{_secrets.token_hex(6)}"
+        return self._sidescan_run
+
     def _load_vuln_db(self):
         """Load the offline vulnerability feed from --vuln-db (OSVFeed, epss, kev, exploits)
         or None. MEMOIZED: the file is loaded — and any load-failure WARN emitted — AT MOST
@@ -21560,24 +22153,33 @@ class AWSLiveScanner:
             return None
 
     def _select_sidescan_targets(self, g):
-        """In-scope instances for side-scan. Default 'exposed' reuses the Phase-2
-        internet-reachable EC2 set (bounds cost to what actually matters); 'all'
-        takes every EC2Instance node; 'tagged' is applied by the live extractor.
-        Returns [(instance_id, volume_ids)], capped at side_scan_max."""
+        """In-scope instances for side-scan, in THIS region (a regional section runs once
+        per region under --all-regions, and an instance is read through its own region's
+        EBS endpoint). 'exposed' (default) reuses the Phase-2 internet-reachable EC2 set
+        (bounds cost to what actually matters); 'all' takes every EC2Instance node;
+        'tagged' asks EC2 for the instances carrying every --side-scan-tag. Returns
+        [(instance_id, volume_ids)] capped at side_scan_max -- a cap that bites is stated."""
+        def _here(nid: str) -> bool:
+            parts = nid.split(":")
+            return not (nid.startswith("arn:") and len(parts) > 3 and parts[3]
+                        and parts[3] != self.region)
         exposed: List[str] = []
         if g is not None and g.node("internet") is not None:
             # Phase 7: include TARGETS so LB-fronted private instances are side-scan-selected.
             reach = g.reachable("internet", {"EXPOSED_TO", "ATTACHED_TO", "TARGETS"}, max_hops=3)
             for nid in reach:
                 node = g.node(nid) or {}
-                if node.get("kind") == "EC2Instance":
+                if node.get("kind") == "EC2Instance" and _here(nid):
                     iid = (node.get("props") or {}).get("instance_id")
                     if iid:
                         exposed.append(iid)
         if self.side_scan_targets == "all":
             chosen = [(n.get("props") or {}).get("instance_id")
-                      for n in (g.nodes("EC2Instance") if g else [])]
-        else:                                   # exposed (default) or tagged
+                      for n in (g.nodes("EC2Instance") if g else [])
+                      if _here(str(n.get("id") or ""))]
+        elif self.side_scan_targets == "tagged":
+            chosen = self._sidescan_tagged_instances()
+        else:                                   # exposed (default)
             chosen = exposed
         seen: set = set()
         out: List = []
@@ -21586,22 +22188,134 @@ class AWSLiveScanner:
                 continue
             seen.add(iid)
             out.append((iid, []))               # volumes resolved by the live opener
-            if len(out) >= self.side_scan_max:
-                break
+        if len(out) > self.side_scan_max:
+            self._add("INFO", "CWPP-04", "SIDESCAN", "sidescan",
+                      f"{len(out)} instance(s) are in scope (target mode: "
+                      f"{self.side_scan_targets}) and --side-scan-max is "
+                      f"{self.side_scan_max}: the other {len(out) - self.side_scan_max} "
+                      f"were NOT side-scanned ({', '.join(i for i, _v in out[self.side_scan_max:])})")
+            out = out[:self.side_scan_max]
+        return out
+
+    def _sidescan_tagged_instances(self) -> List[str]:
+        """Instances carrying every ``--side-scan-tag K=V`` (a bare ``K`` matches any
+        value), read from EC2 with server-side tag filters."""
+        filters = []
+        for spec in self.side_scan_tags:
+            key, sep, val = str(spec).partition("=")
+            if not key:
+                continue
+            filters.append({"Name": f"tag:{key}", "Values": [val]} if sep
+                           else {"Name": "tag-key", "Values": [key]})
+        if not filters:
+            self._add("INFO", "CWPP-04", "SIDESCAN", "sidescan",
+                      "NOT EVALUATED — --side-scan-targets tagged needs at least one "
+                      "--side-scan-tag K=V; no instance was selected")
+            return []
+        out: List[str] = []
+        try:
+            ec2 = self._client("ec2")
+            for page in ec2.get_paginator("describe_instances").paginate(Filters=filters):
+                for res in page.get("Reservations", []) or []:
+                    for inst in res.get("Instances", []) or []:
+                        if (inst.get("State") or {}).get("Name") == "terminated":
+                            continue
+                        if inst.get("InstanceId"):
+                            out.append(inst["InstanceId"])
+        except Exception as e:
+            if self._is_access_denied(e):
+                self._coverage.note_denied("CWPP-04", "ec2:DescribeInstances",
+                                           scope="the tagged side-scan target list")
+            self._add("INFO", "CWPP-04", "SIDESCAN", "sidescan",
+                      f"NOT EVALUATED — the instances tagged {self.side_scan_tags} could not "
+                      f"be listed: {e}")
+            return []
         return out
 
     def _default_extractor_opener(self, vol_ids, iid):
-        """Live extractor factory (deferred): snapshot the volumes and mount them.
-        Raises SideScanUnavailable (no boto3 / deferred fs extraction) so the
-        caller emits a clean CWPP-04 INFO no-op."""
+        """The live opener: one instance's root volume, through the EBS direct APIs, into
+        the userspace filesystem reader (``aws_sidescan_ebs.LiveSnapshotScan``). In
+        'existing' mode (the default) it reads a snapshot the account already holds and
+        writes nothing; in 'create' mode it snapshots the volume, reads it and deletes it.
+        Every refusal is a SideScanDenied naming its action -> CWPP-04 NOT EVALUATED."""
         from engine import aws_sidescan_ebs
         try:
             ec2 = self._client("ec2")
             ebs = self._client("ebs")
         except Exception as e:
             raise aws_sidescan_ebs.SideScanUnavailable(str(e))
-        return aws_sidescan_ebs.mounted_snapshots(ec2, ebs, vol_ids,
-                                                  scan_id=self._sidescan_scan_id())
+        return aws_sidescan_ebs.LiveSnapshotScan(
+            ec2, ebs, iid, mode=self.side_scan_snapshot_mode,
+            run_tag=self._sidescan_run_tag())
+
+    def _sidescan_report_cleanup(self, cm, iid: str) -> None:
+        """A snapshot this scan created and could not delete is a copy of a customer's disk
+        left in their account: a WARN with its id and the command, every time."""
+        for sid in getattr(cm, "leaked", None) or []:
+            self._add("WARN", "CWPP-04", "SIDESCAN", sid,
+                      f"the side-scan of {iid} created snapshot {sid} and could NOT delete it; "
+                      f"it is a copy of the instance's disk — delete it now: "
+                      f"aws ec2 delete-snapshot --snapshot-id {sid} | {iid}")
+
+    def _sidescan_report_leftovers(self) -> None:
+        """Snapshots an EARLIER side-scan created and never deleted (a process killed
+        outright cannot clean up after itself). Reported, never deleted: this run did not
+        create them."""
+        from engine import aws_sidescan_ebs
+        try:
+            left = aws_sidescan_ebs.leftover_snapshots(self._client("ec2"),
+                                                       self._sidescan_run_tag(),
+                                                       now=datetime.now(timezone.utc))
+        except Exception as e:                  # noqa: BLE001 — stated, never silent
+            self._add("INFO", "CWPP-04", "SIDESCAN", "sidescan",
+                      f"NOT EVALUATED — could not check for snapshots an earlier side-scan "
+                      f"left behind: {e}")
+            return
+        for sid, tag in left:
+            self._add("WARN", "CWPP-04", "SIDESCAN", sid,
+                      f"snapshot {sid} was created by an earlier OverWatch side-scan "
+                      f"({aws_sidescan_ebs.OWNER_TAG}={tag}) and never deleted; this scan "
+                      f"does not delete what it did not create — delete it: "
+                      f"aws ec2 delete-snapshot --snapshot-id {sid}")
+
+    def _host_benchmark(self, extractor, res):
+        """CIS Amazon Linux 2 v4.0.0 decided from the snapshot's filesystem (P2.2,
+        engine/aws_cis_al2_fs.py). Never raises: a failure here is a NOT EVALUATED
+        statement, so the CVE, secret and malware findings of the same read still stand."""
+        try:
+            return aws_cis_al2_fs.assess(extractor, now_epoch=int(time.time()),
+                                         packages=res.packages)
+        except Exception as e:
+            return aws_cis_al2_fs.Assessment(
+                False, f"NOT EVALUATED — the host benchmark could not be run against this "
+                       f"snapshot ({type(e).__name__}); nothing about its configuration is "
+                       f"known")
+
+    def _emit_host_benchmark(self, iid: str, a) -> None:
+        """AL2-FS-00 says what was and was not assessed — always, because an empty list of
+        findings is otherwise indistinguishable from a compliant host. Then one FAIL or
+        WARN per recommendation, carrying the recommendation number and its fix, and one
+        PASS per check naming the recommendations that passed."""
+        self._add("INFO", "AL2-FS-00", "SIDESCAN", iid, f"{a.statement} | {iid}")
+        for note in a.notes:
+            self._add("INFO", "AL2-FS-00", "SIDESCAN", iid, f"{note} | {iid}")
+        if not a.applicable:
+            return
+        passed: Dict[str, List[str]] = {}
+        for d in a.decisions:
+            msg = f"{d.statement} (CIS-AL2 {d.rec})"
+            if d.status == aws_cis_al2_fs.FAIL:
+                fix = f" — fix: {d.fix}" if d.fix else ""
+                self._add("FAIL", d.check, "SIDESCAN", f"{iid}/{d.rec}", f"{msg}{fix} | {iid}")
+            elif d.status == aws_cis_al2_fs.WARN:
+                self._add("WARN", d.check, "SIDESCAN", f"{iid}/{d.rec}", f"{msg} | {iid}")
+            elif d.status == aws_cis_al2_fs.PASS:
+                passed.setdefault(d.check, []).append(d.rec)
+        for check in sorted(passed):
+            recs = passed[check]
+            self._add("PASS", check, "SIDESCAN", f"{iid}/{check}",
+                      f"{len(recs)} CIS-AL2 recommendation(s) pass as configured on disk: "
+                      f"{', '.join(recs)} | {iid}")
 
     def _check_side_scan(self):
         self._section_header("SIDESCAN")
@@ -21617,6 +22331,8 @@ class AWSLiveScanner:
                       "no --vuln-db supplied; inventory + secrets only, CVE match skipped")
         g = self._ensure_graph()
         targets = self._select_sidescan_targets(g)
+        if self._sidescan_extractor_opener is None:
+            self._sidescan_report_leftovers()
         if not targets:
             self._add("INFO", "CWPP-04", "SIDESCAN", "sidescan",
                       f"no in-scope instances (target mode: {self.side_scan_targets})")
@@ -21628,21 +22344,41 @@ class AWSLiveScanner:
         exploits = feed_bundle[3] if feed_bundle else set()
         scanned = 0
         per_instance: List[Dict] = []
+        denied: Dict[str, List[str]] = {}       # IAM action -> instances it cost
         for iid, vol_ids in targets:
             arn = self._instance_arn(iid)
+            cm = None
             try:
-                with opener(vol_ids, iid) as extractor:
+                cm = opener(vol_ids, iid)
+                with cm as extractor:
                     res = aws_sidescan.sidescan_filesystem(
                         extractor, feed, epss, kev, exploits,
                         instance_id=iid, do_secrets=self.side_scan_secrets)
+                    # The host benchmark reads the same mounted snapshot, so it runs
+                    # INSIDE the with-block: the snapshot is cleaned up on exit.
+                    host_cis = self._host_benchmark(extractor, res)
             except aws_sidescan_ebs.SideScanUnavailable as e:
+                if isinstance(e, aws_sidescan_ebs.SideScanDenied):
+                    denied.setdefault(e.action, []).append(iid)
                 self._add("INFO", "CWPP-04", "SIDESCAN", iid,
                           f"NOT EVALUATED — agentless side-scan unavailable for {iid} ({e})")
+                self._sidescan_report_cleanup(cm, iid)
                 continue
             except Exception as e:
                 self._add("WARN", "CWPP-04", "SIDESCAN", iid,
                           f"NOT EVALUATED — side-scan of {iid} failed: {e}")
+                self._sidescan_report_cleanup(cm, iid)
                 continue
+            self._sidescan_report_cleanup(cm, iid)
+            stopped = getattr(cm, "read_failure", None)
+            if stopped is not None:
+                if isinstance(stopped, aws_sidescan_ebs.SideScanDenied):
+                    denied.setdefault(stopped.action, []).append(iid)
+                res.notes.insert(0, f"the snapshot read stopped part-way ({stopped}) — the "
+                                    f"side-scan of {iid} is PARTIAL")
+            for note in getattr(cm, "notes", None) or []:
+                if isinstance(note, str) and note not in res.notes:
+                    res.notes.append(note)
             scanned += 1
             n_edges = aws_sidescan.emit_vuln_edges(g, arn, iid, res.vulns,
                                                    snapshot_id=self._sidescan_scan_id())
@@ -21663,25 +22399,51 @@ class AWSLiveScanner:
                           f"[sha256 {mal.sha256[:12]}] | {iid}")
             for note in res.notes:
                 self._add("INFO", "CWPP-04", "SIDESCAN", iid, f"{note} | {iid}")
+            if stopped is not None:
+                # A read that stopped part-way (the lazy image's fetch budget, a block
+                # that would not verify) can make a file the read never reached look
+                # absent, and an absent file is judged against the tool's default: no CIS
+                # row is decided from a partial filesystem (P2.1b x P2.2).
+                host_cis = aws_cis_al2_fs.Assessment(
+                    False, "NOT EVALUATED — the snapshot read stopped part-way, so no CIS "
+                           "Amazon Linux 2 recommendation is decided from it")
+            self._emit_host_benchmark(iid, host_cis)
             per_instance.append({
                 "instance_id": iid, "os": res.os.ecosystem if res.os else None,
                 "packages": len(res.packages), "vulns": len(res.vulns),
                 "secrets": len(res.secrets), "malware": len(res.malware),
-                "edges_added": n_edges, "notes": res.notes})
+                "edges_added": n_edges, "notes": res.notes,
+                "snapshot_id": getattr(cm, "snapshot_id", None),
+                "blocks_fetched": getattr(cm, "fetches", None),
+                "complete": stopped is None,
+                "cis_al2": {"assessed": host_cis.applicable,
+                            **({k.lower(): v for k, v in host_cis.counts().items()}
+                               if host_cis.applicable else {})}})
             # Retain the detected package set as an SBOM so the hub persists a durable,
             # diffable snapshot for this instance (SBOM DETECTION, not just CVE matching).
             if res.packages:
                 self.sidescan_sboms.append({
                     "node_id": arn, "node_kind": "EC2Instance", "source": "ebs-sidescan",
                     "doc": aws_sidescan.sbom_cyclonedx(res.packages, component_name=iid)})
+        for action, iids in sorted(denied.items()):
+            shown = ", ".join(iids[:10]) + (f" and {len(iids) - 10} more" if len(iids) > 10
+                                            else "")
+            for cid in ("CWPP-01", "CWPP-02", "CWPP-03", "CWPP-07"):
+                self._coverage.note_denied(
+                    cid, action, scope=f"the agentless side-scan of {len(iids)} "
+                                       f"instance(s): {shown}")
+        prev = self._side_scan_report or {}      # one block across --all-regions runs
         self._side_scan_report = {
             "enabled": True, "target_mode": self.side_scan_targets,
-            "targets_selected": len(targets), "targets_scanned": scanned,
-            "vuln_db": self.vuln_db_path, "per_instance": per_instance}
+            "snapshot_mode": self.side_scan_snapshot_mode,
+            "targets_selected": prev.get("targets_selected", 0) + len(targets),
+            "targets_scanned": prev.get("targets_scanned", 0) + scanned,
+            "vuln_db": self.vuln_db_path,
+            "per_instance": list(prev.get("per_instance", [])) + per_instance}
         if scanned == 0:
             self._add("INFO", "CWPP-04", "SIDESCAN", "sidescan",
-                      f"selected {len(targets)} instance(s) but none could be read "
-                      "(live EBS extraction is deferred to Phase 7)")
+                      f"selected {len(targets)} instance(s) but none could be read; each "
+                      "one's reason is stated above")
 
     # ══════════════════════════════════════════════════════════════════════════
     # ORCHESTRATION
@@ -21974,6 +22736,16 @@ class AWSLiveScanner:
                 order.append(r.check_id)
             else:
                 e["count"] += 1
+                # The entry is the CHECK's verdict, not its first row's: FAIL if any result
+                # failed, at the most severe severity any result carried. It used to keep
+                # the first row's, and a WARN is forced to LOW, so a HIGH check whose first
+                # result happened to be a WARN was catalogued, ranked and ROUTED (connector
+                # severity floors read this entry) as a LOW warning.
+                if r.status == "FAIL":
+                    e["status"] = "FAIL"
+                if (self._SEV_ORDER.get(r.severity, 4)
+                        < self._SEV_ORDER.get(e["severity"], 4)):
+                    e["severity"] = r.severity
                 if r.resource and r.resource not in seen_res[r.check_id]:
                     seen_res[r.check_id].add(r.resource)
                     e["distinct"] += 1
@@ -21990,6 +22762,33 @@ class AWSLiveScanner:
         refused. Scoring simply threw it away."""
         return qualified_posture(self.results,
                                  dict(getattr(self._coverage, "not_evaluated", {})))
+
+    @property
+    def api_inventory(self) -> Optional[dict]:
+        """Every API surface this scan read, in the neutral shape (engine/
+        cnapp_api_inventory, parity plan P6.1): REST, HTTP and WebSocket APIs, AppSync
+        APIs and Lambda function URLs, each with what the scan established about its
+        exposure, authentication, throttling, WAF, TLS, logging and backends, and the
+        reason for whatever it did not. None when no API source was consulted (a
+        ``--sections`` run without the API sections), so such a report is unchanged."""
+        if not self._api_sources:
+            return None
+        entries: List[dict] = []
+        sources = [dict(s) for s in self._api_sources.values()]
+        for key, f in sorted(self._api_facts.items()):
+            try:
+                if f.get("kind") == "rest" and f.get("item") is not None:
+                    entries.append(aws_apisec.rest_entry(f))
+                elif f.get("kind") == "http" and f.get("item") is not None:
+                    entries.append(aws_apisec.http_entry(f))
+                elif f.get("kind") == "entry":
+                    entries.append(f["entry"])
+            except Exception as e:                   # one malformed API never sinks the report
+                sources.append(cnapp_api_inventory.source(
+                    key, read=False, detail=f"the inventory entry could not be built: {e}"))
+        return cnapp_api_inventory.inventory(
+            entries, provider="aws", sources=sorted(sources, key=lambda s: s["source"]),
+            not_read=[cnapp_api_inventory.KUBERNETES_NOT_READ])
 
     def save_json(self, path: str):
         score = compute_risk_score(self.results)
@@ -22062,6 +22861,10 @@ class AWSLiveScanner:
             data["remediation"] = self._remediation_report
         if self._code_to_cloud_meta:
             data["code_to_cloud"] = self._code_to_cloud_meta
+        # P6.1: the API inventory — present when an API source was consulted.
+        inv = self.api_inventory
+        if inv is not None:
+            data["api_inventory"] = inv
         with open(path, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2, default=str)
         print(f"{BLUE}[*]{RESET} JSON report saved: {path}")
@@ -22651,9 +23454,13 @@ def assume_role_session(account_id: str, role: str, external_id: Optional[str] =
 
 def list_org_accounts(base_session=None, region: str = "us-east-1") -> List[str]:
     """Return the IDs of all ACTIVE accounts in the AWS Organization. Requires
-    ``organizations:ListAccounts`` from the management or a delegated-admin account."""
+    ``organizations:ListAccounts`` from the management or a delegated-admin account.
+
+    Asked of Organizations' home region in ``region``'s partition (P0.9c): us-east-1
+    commercially, us-gov-west-1 in GovCloud, where the org-root operations answer only."""
     base = base_session or boto3
-    org = base.client("organizations", region_name=region)
+    home = aws_partition.client_region("organizations", scan_partition(region)) or region
+    org = base.client("organizations", region_name=home)
     ids: List[str] = []
     for page in org.get_paginator("list_accounts").paginate():
         for a in page.get("Accounts", []):
@@ -23099,6 +23906,7 @@ def _apply_phase6_config(sc, args) -> None:
     sc.side_scan_tags = args.side_scan_tag or []
     sc.side_scan_max = max(1, min(args.side_scan_max, 500))
     sc.side_scan_secrets = args.side_scan_secrets
+    sc.side_scan_snapshot_mode = getattr(args, "side_scan_snapshot_mode", "existing")
     sc.side_scan_images = getattr(args, "side_scan_images", False)
     sc.side_scan_images_max = max(1, min(getattr(args, "side_scan_images_max", 1), 50))
     sc.side_scan_lambda = getattr(args, "side_scan_lambda", False)
@@ -23465,6 +24273,16 @@ examples:
     parser.add_argument(
         "--no-side-scan-secrets", dest="side_scan_secrets", action="store_false",
         help="Skip the on-disk secret scan during side-scan (CVEs only)",
+    )
+    parser.add_argument(
+        "--side-scan-snapshot-mode", dest="side_scan_snapshot_mode", default="existing",
+        choices=["existing", "create"],
+        help="Which snapshot --side-scan reads. existing (default): the newest completed "
+             "snapshot the account already holds of each root volume — no write, needs only "
+             "the opt-in CnappSideScanReadOnly grant; an instance with no snapshot is NOT "
+             "EVALUATED. create: snapshot each root volume now (tagged cnapp:sidescan), read "
+             "it and delete it — a write, so it also needs the opt-in "
+             "CnappSideScanSnapshotOps grant.",
     )
     parser.add_argument(
         "--side-scan-images", dest="side_scan_images", action="store_true",

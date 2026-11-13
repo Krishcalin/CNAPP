@@ -19,6 +19,7 @@ Production defaults wire to boto3 lazily; tests inject fakes and never import it
 from __future__ import annotations
 
 import json
+import re
 import secrets
 import time
 from collections import namedtuple
@@ -43,7 +44,10 @@ from engine import aws_threatintel
 from engine import aws_ingest
 from engine import aws_cdr
 from engine import aws_cdr_incident
+from engine import cnapp_api_inventory
+from engine import cnapp_openapi
 from engine import cnapp_ref
+from engine import cnapp_netlog
 from engine import cnapp_signals
 from engine import gcp_cdr
 from engine import aws_dataflow
@@ -296,6 +300,9 @@ def serialize_scanner(sc) -> dict:
     # what the scan could not see; the score itself is untouched.
     qual = als.qualified_posture(
         sc.results, dict(getattr(getattr(sc, "_coverage", None), "not_evaluated", {})))
+    # P6.1: every cloud's scan may carry its API inventory (engine/cnapp_api_inventory).
+    # Present only when the scan consulted an API source, like the caveats below.
+    apis = getattr(sc, "api_inventory", None)
     return {
         "account": sc.account,
         "region": sc.region,
@@ -325,10 +332,34 @@ def serialize_scanner(sc) -> dict:
         "attack_paths": [p.to_dict() for p in sc.attack_paths],
         "choke_points": [c.to_dict() for c in sc.choke_points],
         "finding_catalog": sc._build_finding_catalog(),
+        **({"api_inventory": apis} if isinstance(apis, dict) else {}),
         # The v1 row is defined once, in cnapp_finding (F7); the provider-neutral v2
         # finding adds provider / scope / location only where a reader asks for it.
         "results": [cnapp_finding.v1_row(r) for r in sc.results],
     }
+
+
+#: The most addresses one scan's index keeps (cnapp_netlog, P7.4). Past it the index says
+#: it was truncated, and an address it does not hold reads "not indexed", not "not ours".
+NET_INDEX_CAP = 250_000
+#: The detection sources the firewall / proxy log adapter writes (cnapp_netlog.FORMATS).
+_NETLOG_SOURCES = frozenset(cnapp_netlog.FORMATS)
+
+
+def net_index_block(sc) -> dict:
+    """The address index a scan collected (address -> the workload nodes it maps to), as
+    the hub stores it BESIDE the serialised scan: the worker merges it into the stored
+    payload after ``serialize_scanner``, which stays exactly what it was, so no report and
+    no AWS golden changes. Firewall and proxy log ingest (``ingest_netlog``) maps a log
+    line's address onto the graph through it. Empty when the scanner collected none (a
+    scan without its EXPOSURE section, or a scanner that predates the index)."""
+    raw = getattr(sc, "net_index", None)
+    if not isinstance(raw, dict):
+        return {}
+    addrs = cnapp_netlog.AddressIndex.normalise(raw)
+    return {"net_index": {**capped([[ip, addrs[ip]] for ip in addrs], NET_INDEX_CAP,
+                                   "addresses"),
+                          "gaps": list(getattr(sc, "net_index_gaps", None) or [])}}
 
 
 _PROVIDERS: Optional[cnapp_provider.ProviderRegistry] = None
@@ -1617,6 +1648,121 @@ class PlatformService(AspmService):
                                    -a.get("max_path_score", 0), a.get("id", "")))
         return {"assets": assets, "counts": aws_easm._counts(assets)}
 
+    # ── API inventory and OpenAPI spec posture (parity plan P6.1 / P6.2) ─────────
+    def _stored_api_inventory(self, scope_uid: str, payload: Optional[dict]) -> dict:
+        """The inventory the scope's latest scan carried, or an empty one that says why it
+        is empty: no scan, a scan from before the inventory existed, or (a Kubernetes
+        cluster) a surface the reader does not list."""
+        provider = cnapp_ref.provider_of_scope(scope_uid)
+        inv = (payload or {}).get("api_inventory")
+        if isinstance(inv, dict):
+            return {**inv, "read": True}
+        if not payload:
+            why = "no scan of this scope has completed"
+        else:
+            why = "the latest scan carries no API inventory (it predates it, or read no API source)"
+        not_read = [{"surface": "API inventory", "why": why}]
+        if provider == "kubernetes":
+            not_read.append(cnapp_api_inventory.KUBERNETES_NOT_READ)
+        return {**cnapp_api_inventory.inventory([], provider=provider, not_read=not_read),
+                "read": False}
+
+    def _judged_specs(self, scope_uid: str, entries: List[dict]) -> List[dict]:
+        """Every spec ingested for the scope, bound and judged NOW against ``entries``:
+        a spec posted before its API was scanned is bound by the scan that finds it."""
+        if self.state is None:
+            return []
+        out = []
+        for row in self.state.list_api_specs(scope_uid):
+            red = row.get("reduced") or {}
+            verdict = cnapp_openapi.judge(red, entries, row.get("target_resource"))
+            out.append({
+                "doc_id": row["doc_id"], "title": row.get("title") or "",
+                "version": row.get("version") or "", "source_format": row["source_format"],
+                "source_tool": row.get("source_tool"),
+                "target_resource": row.get("target_resource"),
+                "ingested_epoch": row["ingested_epoch"],
+                "operations": red.get("operations_total", 0),
+                "operations_truncated": bool(red.get("operations_truncated")),
+                "servers": [s.get("url") for s in red.get("servers") or ()],
+                **verdict})
+        return out
+
+    def api_inventory(self, scope_uid: str) -> dict:
+        """The APIs a scope's latest scan read, every spec ingested for it, and each
+        spec's binding and posture. ``scanned`` False is a scope no scan has reached,
+        never an estate with no APIs; ``read`` False says the scan carried no inventory."""
+        p = self.results.get_latest(scope_uid)
+        inv = self._stored_api_inventory(scope_uid, p)
+        entries = [dict(e) for e in inv.get("entries") or ()]
+        specs = self._judged_specs(scope_uid, entries)
+        by_entry: Dict[str, List[str]] = {}
+        for s in specs:
+            eid = (s.get("binding") or {}).get("entry_id")
+            if eid:
+                by_entry.setdefault(eid, []).append(s["doc_id"])
+        for e in entries:
+            e["specs"] = by_entry.get(e["entry_id"], [])
+        rules: Dict[str, int] = {}
+        for s in specs:
+            for f in s["findings"]:
+                rules[f["rule"]] = rules.get(f["rule"], 0) + 1
+        status = [(s.get("binding") or {}).get("status") for s in specs]
+        return {**self._scope_head(scope_uid, p), "read": inv["read"],
+                "entries": entries, "summary": inv.get("summary") or
+                cnapp_api_inventory.summary(entries),
+                "sources": inv.get("sources") or [], "not_read": inv.get("not_read") or [],
+                "specs": specs,
+                "spec_summary": {
+                    "total": len(specs),
+                    "bound": sum(1 for x in status if x in ("bound", "operator")),
+                    "ambiguous": status.count("ambiguous"),
+                    "unmatched": status.count("unmatched"),
+                    "findings": dict(sorted(rules.items()))}}
+
+    def org_api_inventory(self, *, workspace_id: Optional[str] = None,
+                          visible=None) -> dict:
+        """Every scope's API entries in the caller's workspace that the caller may see
+        (P0.4), each tagged with its scope. Capped and declared: the per-scope view carries
+        every entry and every spec."""
+        entries: List[dict] = []
+        scanned = 0
+        for s in self.list_scopes(workspace_id=workspace_id, visible=visible):
+            v = self.api_inventory(s["scope_uid"])
+            scanned += int(bool(v["scanned"]))
+            entries += [{**e, "scope_uid": s["scope_uid"]} for e in v["entries"]]
+        entries.sort(key=lambda e: (-len(e.get("issues") or ()), e["provider"], e["name"],
+                                    e["entry_id"]))
+        return {"scopes_scanned": scanned,
+                "summary": cnapp_api_inventory.summary(entries),
+                **capped(entries, 500, "entries")}
+
+    def _ingest_api_spec(self, account_id: str, parsed, doc_id: str,
+                         target_resource: Optional[str], tool: str, now: int) -> dict:
+        """The apispec lane (parity plan P6.2): store the REDUCED spec, then bind and judge
+        it against the latest scan. Nothing about the scanned estate changes."""
+        spec = parsed.api_spec
+        reduced = spec.reduced()
+        target = target_resource or None
+        if target is not None and len(target) > 512:          # an id, never a document
+            raise ValueError("target_resource is longer than 512 characters")
+        self.state.upsert_api_spec(account_id, doc_id, source_format=parsed.source_format,
+                                   title=spec.title, version=spec.version, source_tool=tool,
+                                   target_resource=target, reduced=reduced, epoch=now)
+        entries = self._stored_api_inventory(
+            account_id, self.results.get_latest(account_id)).get("entries") or []
+        verdict = cnapp_openapi.judge(reduced, entries, target)
+        entry = next((e for e in entries
+                      if e["entry_id"] == verdict["binding"].get("entry_id")), None)
+        return {"doc_id": doc_id, "lane": "apispec", "source_format": parsed.source_format,
+                "title": spec.title, "version": spec.version,
+                "operations": reduced["operations_total"],
+                "mapping_status": verdict["binding"]["status"],
+                "entry_id": verdict["binding"].get("entry_id"),
+                "resolved_node": (entry or {}).get("graph_node"),
+                "binding": verdict["binding"], "findings": verdict["findings"],
+                "gaps": verdict["gaps"], "notes": parsed.notes}
+
     def get_blast_radius(self, account_id: str, node: str,
                          *, max_hops: int = 8) -> Optional[dict]:
         """Blast radius of a graph node, computed ON DEMAND from the account's persisted
@@ -2493,7 +2639,11 @@ class PlatformService(AspmService):
                     slot["count"] += len(rows)
                     slot["accounts"].append(a["account_id"])
         out: List[dict] = []
-        for ctrl in self.controls:
+        # Every control rolled up above, the workspace's authored ones included. This loop
+        # read ``self.controls`` (the config file's alone), so a control created through
+        # POST /controls was evaluated and then never listed: an author could not read back
+        # what they had just written (found by overwatchctl's `rules list --kind controls`).
+        for ctrl in controls:
             slot = agg[str(ctrl.get("id"))]
             out.append({**aws_controls.control_meta(ctrl),
                         "match_count": slot["count"], "accounts_matched": slot["accounts"],
@@ -2770,6 +2920,9 @@ class PlatformService(AspmService):
         parsed = aws_ingest.apply_vcs_override(parsed, source_repo, source_commit,
                                                source_ref)      # ValueError → 400
         doc_id = aws_ingest.doc_content_id(doc)
+        if parsed.lane == "apispec":                            # an API description (P6.2)
+            return self._ingest_api_spec(account_id, parsed, doc_id, target_resource,
+                                         source_tool or parsed.source_tool, now)
 
         graph_dict = self.get_graph(account_id)
         g = aws_ingest.SecurityGraph.from_dict(graph_dict or {})
@@ -3657,8 +3810,18 @@ class PlatformService(AspmService):
         account, the shared engine with the GCP vocabulary (every project admin a
         terminal) for a GCP scope."""
         graph_dict = self.get_graph(account_id)
-        if self._scope_provider(account_id) == "gcp":
+        provider = self._scope_provider(account_id)
+        if provider == "gcp":
             return gcp_cdr.compute_verdicts(graph_dict, detections)
+        if provider == "azure":
+            # The same shared-engine path, with the Azure vocabulary and every
+            # subscription admin a terminal. Before P7.4 an Azure scope's detections went
+            # through the AWS enumerator, which knows one admin node and AWS edges only,
+            # and an Azure node id is not an ARN, so nothing on one could resolve.
+            from engine import azure_graph
+            return gcp_cdr.compute_verdicts(
+                graph_dict, detections, vocab=azure_graph.VOCAB, uncond=azure_graph._uncond,
+                entries=lambda _g: {"internet"}, resolve=gcp_cdr.resolve_exact)
         return aws_cdr.compute_detection_verdicts(graph_dict, detections, account=account_id)
 
     def list_detections(self, account_id: str, **filters) -> List[dict]:
@@ -4201,9 +4364,14 @@ class PlatformService(AspmService):
                     # node_key is the resource's CAI name), re-map once the graph grows
                     node_key=r.get("node_key"),
                     resource_arn=(r["node_id"]
-                                  if str(r.get("node_id") or "").startswith(("arn:", "//", "ow:"))
+                                  if str(r.get("node_id") or "").startswith(
+                                      ("arn:", "//", "ow:", "/subscriptions/"))
                                   else None))
                 for r in rows]
+        # A firewall / proxy detection maps through the scope's address index, which the
+        # latest scan rebuilt: an unmapped recent one may map now (_remap_netlog).
+        self._remap_netlog(account_id, [d for d in dets if d.source in _NETLOG_SOURCES],
+                           {r["detection_id"]: r for r in rows})
         verdicts, incidents, _ = self._detection_verdicts(account_id, dets)
         now = self.clock()
         with state._be.transaction():
@@ -5375,6 +5543,176 @@ class PlatformService(AspmService):
         return {"scope_uid": scope_uid, "state": a.state, "start": a.start, "end": a.end,
                 "reason": a.reason, "service_accounts_seen": len(a.service_accounts),
                 "bindings_seen": len(a.bindings), "source": a.source}
+
+    # ── firewall and proxy logs as detection sources (AccuKnox parity P7.4) ─────
+    # A customer-side forwarder pushes FortiGate / PAN-OS / Squid lines; engine/cnapp_netlog
+    # keeps the few with a security verdict and drops every line. The detections join the
+    # scope's others in cdr_detections and are ranked by the same verdict path; the
+    # windows the batches covered go to netlog_coverage (hub/cnapp_netlog_feed).
+    @property
+    def netlog_feed(self):
+        """The feed-coverage ledger, on the registry's backend (one database)."""
+        if getattr(self, "_netlog_feed", None) is None:
+            from hub import cnapp_netlog_feed
+            self._netlog_feed = cnapp_netlog_feed.NetlogFeedStore(self.registry._be)
+        return self._netlog_feed
+
+    def _netlog_provider(self, scope_uid: str) -> str:
+        """A firewall's logs attach to the cloud scope whose network it protects: one whose
+        scan indexes its workloads' addresses. Anything else is refused, never accepted
+        into a scope where no address could ever map."""
+        provider = self._scope_provider(scope_uid)
+        if provider not in cnapp_netlog.PROVIDERS:
+            raise ValueError(
+                f"firewall and proxy logs attach to the cloud scope whose network the "
+                f"device protects (an AWS account, an Azure subscription, a Google Cloud "
+                f"project); {scope_uid} is a {provider} scope")
+        return provider
+
+    def _address_index(self, scope_uid: str):
+        """(the scope's address index or None, its graph) from its latest scan."""
+        payload = self.results.get_latest(scope_uid) or {}
+        return (cnapp_netlog.AddressIndex.from_block(payload.get("net_index")),
+                payload.get("graph_full"))
+
+    def _map_netlog(self, scope_uid: str, dets) -> Dict[str, int]:
+        """Point firewall / proxy detections at their workload's node through THIS scope's
+        index and graph, or leave them unmapped; returns why each unmapped one is."""
+        if not dets:
+            return {}
+        index, graph_dict = self._address_index(scope_uid)
+        g = aws_graph.SecurityGraph.from_dict(graph_dict or {})
+        return cnapp_netlog.resolve_detections(dets, index, lambda nid: g.node(nid) is not None)
+
+    def _remap_netlog(self, scope_uid: str, dets, rows: Dict[str, dict]) -> None:
+        """A refresh. A firewall / proxy detection that resolved STAYS on the node it
+        resolved to: addresses are reused, and the next scan giving its address to another
+        workload must not move an old attack onto that one. An unmapped one is mapped again
+        through the latest index while it is recent (``cnapp_netlog.REMAP_SECONDS``), so a
+        hit posted before the first scan maps once the scan lands; an older one stays
+        unmapped rather than landing on whoever holds the address now."""
+        now = self.clock()
+        fresh = []
+        for d in dets:
+            row = rows.get(d.id) or {}
+            d.node_kind = None
+            if row.get("mapping_status") == "resolved" and row.get("node_id"):
+                d.resource_arn = row["node_id"]
+            elif now - int(row.get("last_seen_epoch") or 0) <= cnapp_netlog.REMAP_SECONDS:
+                fresh.append(d)
+            else:
+                d.resource_arn = None
+        self._map_netlog(scope_uid, fresh)
+
+    def _fold_stored(self, scope_uid: str, dets) -> None:
+        """A detection id is one signature on one workload on one day, and the store keeps
+        one row for it that each batch overwrites. A later batch of the same day must not
+        LOWER what an earlier one recorded: a blocked retry, or one forged low-severity
+        copy, would erase the record that the exploit got through. So the row keeps the
+        worst severity seen and the "not blocked" mark once set."""
+        be = self.state._be
+        for d in dets:
+            row = be.query_one("SELECT severity, band, title FROM cdr_detections "
+                               "WHERE account=? AND detection_id=?", (scope_uid, d.id))
+            if row is None:
+                continue
+            row = dict(row)
+            if float(row.get("severity") or 0.0) > float(d.severity):
+                d.severity, d.band = float(row["severity"]), row.get("band") or d.band
+            mark = cnapp_netlog.NOT_BLOCKED
+            if str(row.get("title") or "").endswith(mark) and not d.title.endswith(mark):
+                d.title += mark
+
+    def _ioc_matcher(self):
+        """host -> the indicator it matches in the hub's threat-intel feed, or None; None
+        when the feed holds no domain or network indicator (a Squid line is then skipped
+        and the response says why)."""
+        try:
+            feed = self._threat_feed()
+        except Exception:                            # noqa: BLE001 — an unreadable feed
+            return None
+        if not (feed.get("domains") or feed.get("cidrs")):
+            return None
+        seen: Dict[str, Optional[str]] = {}
+
+        def match(host: str) -> Optional[str]:
+            if host not in seen:
+                seen[host] = (aws_threatintel.match_cidr(feed, host)
+                              if cnapp_netlog.norm_ip(host) else
+                              aws_threatintel.match_domain(feed, host))
+            return seen[host]
+        return match
+
+    def ingest_netlog(self, scope_uid: str, *, fmt: str, feed: str, lines, start: int,
+                      end: int, complete: bool) -> dict:
+        """Reduce one pushed batch of firewall / proxy lines to detections, rank them with
+        the scope's other detections, and record the window. The lines are never kept.
+        Raises ValueError (a 400) for a scope no firewall log can attach to or a batch the
+        adapter will not take; RuntimeError (a 503) with no detection store."""
+        self._netlog_provider(scope_uid)
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", str(feed or "")):
+            raise ValueError("feed must be 1-64 characters of [A-Za-z0-9._-]")
+        now = self.clock()
+        cnapp_netlog.check_batch(fmt, lines, start, end, now)
+        state = self._require_state()
+        index, _ = self._address_index(scope_uid)
+        red = cnapp_netlog.reduce(fmt, lines, start=start, end=end, complete=complete,
+                                  known=index.knows if index is not None else None,
+                                  ioc=self._ioc_matcher() if fmt == "squid" else None,
+                                  now=now)
+        dets = cnapp_netlog.detections(red)
+        unmapped = self._map_netlog(scope_uid, dets)
+        self._fold_stored(scope_uid, dets)
+        verdicts: Dict[str, dict] = {}
+        incidents: List[dict] = []
+        if dets:
+            verdicts, incidents, _ = self._detection_verdicts(scope_uid, dets)
+        with state._be.transaction():
+            for v in verdicts.values():
+                state.upsert_cdr_detection(scope_uid, v, now)
+        self.netlog_feed.record(scope_uid, fmt, feed, start=start, end=end,
+                                complete=red.complete, lines=red.lines,
+                                unread=sum(red.unread.values()), detections=len(dets),
+                                received_at=now)
+        return {"scope_uid": scope_uid, "format": fmt, "feed": feed,
+                "window": {"start": start, "end": end, "declared_complete": bool(complete),
+                           "complete": red.complete, "why_partial": red.why_partial()},
+                "accepted": red.lines, "read": red.read,
+                "unread": dict(sorted(red.unread.items())),
+                "not_security_relevant": dict(sorted(red.skipped.items())),
+                "outside_window": red.outside_window, "undated": red.undated,
+                "normalized": len(dets), "withheld": red.withheld,
+                "mapped": sum(1 for v in verdicts.values()
+                              if v["mapping_status"] == "resolved"),
+                "unmapped": dict(sorted(unmapped.items())),
+                "address_index": index is not None,
+                "incident_count": len(incidents), **capped(incidents, 20, "incidents"),
+                **self._reachability_summary(verdicts)}
+
+    def netlog_coverage(self, scope_uid: str) -> dict:
+        """How far the scope's firewall / proxy log feed reaches, and whether its latest
+        scan carries the address index the detections map through."""
+        provider = self._scope_provider(scope_uid)
+        if provider not in cnapp_netlog.PROVIDERS:
+            return {"scope_uid": scope_uid, "provider": provider, "state": "not_applicable",
+                    "reason": "firewall and proxy logs attach to an AWS, Azure or Google "
+                              "Cloud scope"}
+        from hub import cnapp_netlog_feed
+        feeds = self.netlog_feed.coverage(scope_uid, now=self.clock())
+        state, reason = cnapp_netlog_feed.overall(feeds)
+        block = (self.results.get_latest(scope_uid) or {}).get("net_index")
+        if isinstance(block, dict):
+            index = {"present": True, "addresses": block.get("addresses_total"),
+                     "truncated": bool(block.get("addresses_truncated")),
+                     "gaps": list(block.get("gaps") or [])}
+        else:
+            index = {"present": False,
+                     "reason": "the scope's latest scan carries no address index (no scan "
+                               "yet, or one that predates it): firewall detections stay "
+                               "unmapped, and so never incidents, until the next scan"}
+        return {"scope_uid": scope_uid, "provider": provider, "state": state,
+                "reason": reason, "formats": list(cnapp_netlog.FORMATS), "feeds": feeds,
+                "address_index": index}
 
     # ── scheduled report delivery (AccuKnox parity P0.6) ────────────────────────
     @property

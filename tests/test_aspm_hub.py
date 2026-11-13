@@ -1,6 +1,6 @@
 """P1.8 / P1.10 through the hub: the code-provenance ledger written by SARIF ingest,
 attestation ingest against a configured trust root, the ASPM view per account and per
-organisation (visibility-aware), the ``aspm`` report template, the v40 tables, and the
+organisation (visibility-aware), the ``aspm`` report template, the v43 tables, and the
 CNAPP_ATTESTATION_TRUST loader."""
 import io
 import json
@@ -434,8 +434,8 @@ def test_a_bad_source_commit_is_a_400_not_a_stored_guess(hub):
     assert r.status_code == 400 and "full commit id" in r.json()["detail"]
 
 
-# ── schema v40 ───────────────────────────────────────────────────────────────
-def test_v40_tables_exist_in_both_dialects():
+# ── schema v43 ───────────────────────────────────────────────────────────────
+def test_v43_tables_exist_in_both_dialects():
     pg = "\n".join(dia.POSTGRES_DDL)
     for t in dia.ASPM_TABLES:
         assert f"CREATE TABLE IF NOT EXISTS {t}(" in aws_state.ASPM_DDL
@@ -445,7 +445,7 @@ def test_v40_tables_exist_in_both_dialects():
     assert set(dia.ASPM_TABLES) <= set(aws_state.StateStore.INGEST_TABLES)
 
 
-def test_the_v40_tables_are_created_on_an_open_that_finds_them_missing(tmp_path):
+def test_the_v43_tables_are_created_on_an_open_that_finds_them_missing(tmp_path):
     url = f"sqlite:///{tmp_path / 'old.db'}"
     be = cnapp_backend.backend_for(url)
     be.raw.executescript("DROP TABLE code_scans; DROP TABLE code_sightings; "

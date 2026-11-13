@@ -318,6 +318,10 @@ class SqliteBackend(Backend):
         if aws_state_dialect.sqlite_needs_k8s_audit(self.raw):
             self.raw.executescript(aws_state.K8S_AUDIT_DDL)
             self.raw.commit()
+        # v41 (P7.4): firewall / proxy log feed coverage. Keyed on the table's existence.
+        if aws_state_dialect.sqlite_needs_netlog(self.raw):
+            self.raw.executescript(aws_state.NETLOG_DDL)
+            self.raw.commit()
         # v38 (parity plan P0.5): the finding workflow. Additive, and keyed on the tables'
         # existence, like hub_health.
         if aws_state_dialect.sqlite_needs_workflow(self.raw):
@@ -328,7 +332,11 @@ class SqliteBackend(Backend):
         if aws_state_dialect.sqlite_needs_visibility_tables(self.raw):
             self.raw.executescript(aws_state.VISIBILITY_DDL)
             self.raw.commit()
-        # v40 (AccuKnox parity P1.8 / P1.10): code provenance. Additive, keyed on the
+        # v40 (parity plan P6.2): ingested OpenAPI specs. Additive, keyed on the table.
+        if aws_state_dialect.sqlite_needs_api_specs(self.raw):
+            self.raw.executescript(aws_state.API_SPECS_DDL)
+            self.raw.commit()
+        # v43 (AccuKnox parity P1.8 / P1.10): code provenance. Additive, keyed on the
         # tables' existence.
         if aws_state_dialect.sqlite_needs_aspm_tables(self.raw):
             self.raw.executescript(aws_state.ASPM_DDL)

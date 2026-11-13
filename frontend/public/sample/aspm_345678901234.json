@@ -342,7 +342,7 @@
   ],
   "trust": {
     "configured": true,
-    "keyless": "not verified by this hub (D26)",
+    "keyless": "not verified by this hub (D30)",
     "keys": [
       {
         "algorithm": "ed25519",

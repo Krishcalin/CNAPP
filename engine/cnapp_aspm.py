@@ -8,7 +8,7 @@ THE JOIN
                                                  what they are, not by the node a document
                                                  happened to be owned onto
       -> sighting (repository, commit)          the scan that reported it (SARIF
-                                                 versionControlProvenance), schema v40
+                                                 versionControlProvenance), schema v43
       -> attestation (repository, commit -> sha256 subject digest)   engine/cnapp_attest
       -> image node with THAT digest            the scan graph (ECRImage, by digest only)
       -> workload that RUNS_IMAGE it            a running task or pod, in a scan inside

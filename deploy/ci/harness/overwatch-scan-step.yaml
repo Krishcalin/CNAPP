@@ -1,0 +1,44 @@
+# OverWatch scan, as a Harness CI step template (AccuKnox parity P1.2). Import it into your
+# account, organisation or project template library, then add it to a CI stage.
+#
+# A Run step IN the overwatch-scan image. The image is a runtime input whose value must be
+# a digest reference (the .regex() on the input); OW_RUNNER_IMAGE carries the same value
+# into the step and the runner refuses one that is not a digest. The token comes from the
+# Harness secret manager through <+secrets.getValue()>: Harness resolves it into the
+# step's environment and masks it in the log; it is never on the command line.
+#
+# The step fails with the runner's exit code (1 findings at or above OW_FAIL_ON,
+# 2 incomplete). The template sets no failureStrategies: add one in your stage only if you
+# mean it, and never one that ignores exit code 2.
+template:
+  name: OverWatch Scan
+  identifier: overwatch_scan
+  versionLabel: "1.0.0"
+  type: Step
+  spec:
+    type: Run
+    timeout: 60m
+    spec:
+      connectorRef: <+input>
+      image: <+input>.regex(^[A-Za-z0-9][^\s@]*@sha256:[0-9a-f]{64}$)
+      shell: Sh
+      command: overwatch-scan --target "$OW_SRC" --hub-url "$OW_HUB_URL" --account-id "$OW_ACCOUNT" --fail-on "$OW_FAIL_ON" --offline="$OW_OFFLINE"
+      envVariables:
+        OW_RUNNER_IMAGE: <+input>.regex(^[A-Za-z0-9][^\s@]*@sha256:[0-9a-f]{64}$)
+        OW_SRC: /harness
+        OW_HUB_URL: <+input>.regex(^(https://\S+)?$)
+        OW_ACCOUNT: <+input>.regex(^([0-9]{12})?$)
+        OW_FAIL_ON: <+input>.allowedValues(CRITICAL,HIGH,MEDIUM,LOW,none)
+        OW_OFFLINE: <+input>.allowedValues(false,true)
+        OW_TOKEN: <+secrets.getValue("overwatch_ingest_token")>
+        OW_WORKSPACE: ""
+        OW_TARGET_RESOURCE: ""
+        OW_HUB_CA_FILE: ""
+        OW_TRIVY_DB_REPOSITORY: ""
+        OW_TRIVY_CACHE_DIR: ""
+        OW_IMAGE: ""
+        OW_IMAGE_ARCHIVE: ""
+        OW_ENGINES: ""
+        OW_SKIP_ENGINES: ""
+        OW_OPENGREP_RULES: ""
+        OW_OUT: ""

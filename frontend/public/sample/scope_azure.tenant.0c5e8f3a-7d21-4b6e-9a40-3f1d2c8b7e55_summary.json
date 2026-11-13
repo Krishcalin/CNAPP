@@ -10,7 +10,7 @@
     "PASS": 112,
     "FAIL": 1223,
     "WARN": 669,
-    "INFO": 42
+    "INFO": 44
   },
   "severity_counts": {
     "CRITICAL": 8,
@@ -1090,6 +1090,7 @@
       "activity_alerts",
       "ai_account",
       "aks",
+      "apim",
       "app_gateway",
       "app_insights",
       "bastion",
@@ -1138,13 +1139,13 @@
     "posture_grade": null,
     "posture_grade_provisional": false,
     "posture_grade_withheld": true,
-    "checks_evaluated": 120,
+    "checks_evaluated": 122,
     "checks_not_evaluated": 19,
-    "coverage_pct": 86.3,
+    "coverage_pct": 86.5,
     "unassessed_penalty": 0.0,
     "unassessed_penalty_is_lower_bound": true,
     "unassessed_unknown_severity": 19,
     "worst_case_score": 0.0,
-    "caveat": "19 of 139 checks were not evaluated (86% coverage). 19 of them carry no declared severity, so that figure is a lower bound on the damage, not the whole of it. Grade withheld: too much of the estate was not evaluated for a letter to mean anything. The score is still shown because it is a true statement about what was read \u2014 but it is a ceiling, not a verdict. Largest gaps: AZ-DEF-01 (NOT EVALUATED \u2014 the subscription's Defender plans do not list CloudPosture), AZ-DEF-02 (NOT EVALUATED \u2014 the subscription's Defender plans do not list Api), AZ-DEF-03 (NOT EVALUATED \u2014 the subscription's Defender plans do not list VirtualMachines)."
+    "caveat": "19 of 141 checks were not evaluated (87% coverage). 19 of them carry no declared severity, so that figure is a lower bound on the damage, not the whole of it. Grade withheld: too much of the estate was not evaluated for a letter to mean anything. The score is still shown because it is a true statement about what was read \u2014 but it is a ceiling, not a verdict. Largest gaps: AZ-DEF-01 (NOT EVALUATED \u2014 the subscription's Defender plans do not list CloudPosture), AZ-DEF-02 (NOT EVALUATED \u2014 the subscription's Defender plans do not list Api), AZ-DEF-03 (NOT EVALUATED \u2014 the subscription's Defender plans do not list VirtualMachines)."
   }
 }

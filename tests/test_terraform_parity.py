@@ -146,6 +146,14 @@ def test_tf_refuses_a_hub_role_from_another_partition_at_plan_time():
 
 
 _ACTION_RE = re.compile(r'"([a-z][a-z0-9-]*:[A-Za-z0-9*]+)"')
+#: A statement's Condition map. Its keys are quoted and shaped like actions
+#: ("ec2:CreateAction"), so they are removed before actions are collected; one level of
+#: nesting is all a Condition here ever has ({ Operator = { key = value } }).
+_CONDITION_RE = re.compile(r"Condition\s*=\s*\{[^{}]*\{[^{}]*\}[^{}]*\}")
+
+
+def _without_conditions(block):
+    return _CONDITION_RE.sub("", block)
 
 
 def _tf_always_on():
@@ -244,7 +252,7 @@ def test_tf_optin_blocks_match_cfn():
     cfn_text = open(CFN, encoding="utf-8").read()
     for res, actions in _OPTIN.items():
         block = _tf_block(res)                          # the count-gated TF resource
-        tf_actions = set(_ACTION_RE.findall(block))
+        tf_actions = set(_ACTION_RE.findall(_without_conditions(block)))
         assert tf_actions == set(actions), (
             f"opt-in {res} TF drift: TF-only={tf_actions - set(actions)}, "
             f"expected-only={set(actions) - tf_actions}")

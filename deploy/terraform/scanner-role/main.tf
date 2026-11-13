@@ -428,13 +428,17 @@ data "aws_iam_policy_document" "service_reads" {
     actions   = [
       "acm:DescribeCertificate",
       "acm:ListCertificates",
+      "apigateway:GetApiMappings",
       "apigateway:GetApis",
       "apigateway:GetAuthorizers",
+      "apigateway:GetBasePathMappings",
+      "apigateway:GetDomainNames",
       "apigateway:GetIntegrations",
       "apigateway:GetResources",
       "apigateway:GetRestApis",
       "apigateway:GetRoutes",
       "apigateway:GetStages",
+      "apigateway:GetUsagePlans",
       "cloudfront:GetDistributionConfig",
       "cloudfront:ListDistributions",
       "elasticloadbalancing:DescribeListeners",
@@ -564,7 +568,11 @@ resource "aws_iam_role_policy" "sidescan_read" {
 
 # Agentless EBS side-scan snapshot lifecycle (WRITES, tag-scoped to cnapp:sidescan) for
 # point-in-time create mode (--side-scan-snapshot-mode create). Superset: also carries the
-# block reads, so create mode needs only this key.
+# block reads, so create mode needs only this key. The statements mirror the CFN block
+# (see its comment): CreateSnapshot authorises against the volume AND the new snapshot,
+# which must be tagged cnapp:sidescan at birth; CreateTags only as part of that create;
+# copy/share/delete only on a snapshot carrying the tag (any value: the scanner writes a
+# per-run value and deletes only its own run's).
 resource "aws_iam_role_policy" "sidescan" {
   count = var.enable_sidescan ? 1 : 0
   name  = "CnappSideScanSnapshotOps"
@@ -576,9 +584,13 @@ resource "aws_iam_role_policy" "sidescan" {
         "ebs:ListSnapshotBlocks", "ebs:ListChangedBlocks", "ebs:GetSnapshotBlock",
       "ec2:DescribeSnapshots"] },
       { Effect = "Allow", Resource = "arn:${data.aws_partition.current.partition}:ec2:*:*:volume/*", Action = ["ec2:CreateSnapshot"] },
+      { Effect = "Allow", Resource = "arn:${data.aws_partition.current.partition}:ec2:*::snapshot/*", Action = ["ec2:CreateSnapshot"],
+      Condition = { StringLike = { "aws:RequestTag/cnapp:sidescan" = "?*" } } },
+      { Effect = "Allow", Resource = "arn:${data.aws_partition.current.partition}:ec2:*::snapshot/*", Action = ["ec2:CreateTags"],
+      Condition = { StringEquals = { "ec2:CreateAction" = ["CreateSnapshot", "CopySnapshot"] } } },
       { Effect = "Allow", Resource = "arn:${data.aws_partition.current.partition}:ec2:*:*:snapshot/*",
-        Action = ["ec2:CreateTags", "ec2:CopySnapshot", "ec2:ModifySnapshotAttribute", "ec2:DeleteSnapshot"],
-      Condition = { StringEquals = { "aws:ResourceTag/cnapp:sidescan" = "true" } } },
+        Action = ["ec2:CopySnapshot", "ec2:ModifySnapshotAttribute", "ec2:DeleteSnapshot"],
+      Condition = { StringLike = { "aws:ResourceTag/cnapp:sidescan" = "?*" } } },
     ]
   })
 }

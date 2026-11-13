@@ -321,6 +321,33 @@ def ai_arm() -> Dict[str, Dict[str, object]]:
     }
 
 
+APIM_T = "Microsoft.ApiManagement/service"
+_APIM_SEC = "Microsoft.WindowsAzure.ApiManagement.Gateway.Security."
+
+
+def apim(name, *, created="2023-05-01T00:00:00Z", legacy=None, min_api=None,
+         vnet="None", sku="Developer", custom_host=None, **props):
+    """An API Management service as Resource Graph indexes it. ``legacy`` maps a protocol
+    suffix (``Protocols.Tls10``) to "True"/"False"; absent means unset."""
+    p = {"gatewayUrl": f"https://{name}.azure-api.net", "createdAtUtc": created,
+         "virtualNetworkType": vnet,
+         "hostnameConfigurations": [{"type": "Proxy", "hostName": f"{name}.azure-api.net",
+                                     "defaultSslBinding": True}],
+         **props}
+    if custom_host:
+        p["hostnameConfigurations"].append({"type": "Proxy", "hostName": custom_host})
+    if legacy is not None:
+        p["customProperties"] = {_APIM_SEC + k: v for k, v in legacy.items()}
+    if min_api is not None:
+        p["apiVersionConstraint"] = {"minApiVersion": min_api}
+    return _row(APIM_T, name, properties=p, sku={"name": sku, "capacity": 1})
+
+
+APIM_OFF = {k: "False" for k in ("Protocols.Tls10", "Protocols.Tls11", "Protocols.Ssl30",
+                                  "Backend.Protocols.Tls10", "Backend.Protocols.Tls11",
+                                  "Backend.Protocols.Ssl30")}
+
+
 # ── public fronts and security admin rules (Azure L4/L7 exposure) ────────────
 LB_T = "Microsoft.Network/loadBalancers"
 AGW_T = "Microsoft.Network/applicationGateways"
@@ -803,6 +830,10 @@ def exposed_estate() -> Dict[str, List[dict]]:
         "aks": [aks("aks-private", disableLocalAccounts=True,
                     apiServerAccessProfile={"enablePrivateCluster": True}),
                 aks("aks-public", apiServerAccessProfile={})],
+        # API Management (P6.1): a modern service, and one created before April 2018 that
+        # still has the legacy protocols on by default and no management-API floor.
+        "apim": [apim("apim-good", legacy=APIM_OFF, min_api="2021-08-01"),
+                 apim("apim-legacy", created="2017-06-01T00:00:00Z")],
         # AI-SPM: foundry-good is configured; foundry-open accepts keys from every network,
         # is classified with no customer key, and runs as an identity that is Owner of the
         # subscription (AZ-AI-13) and can therefore grant itself kv-legacy's secrets

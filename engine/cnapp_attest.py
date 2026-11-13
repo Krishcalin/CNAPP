@@ -14,7 +14,7 @@ WHAT IS ACCEPTED
     envelope. Key-based bundles verify against a configured key exactly like a bare
     envelope. Keyless bundles (a Fulcio certificate) are stored UNVERIFIED with the reason:
     proving them needs the Fulcio chain, the certificate's identity extensions, a Rekor
-    inclusion proof and the signed entry timestamp, and none of that is built (D26);
+    inclusion proof and the signed entry timestamp, and none of that is built (D30);
   * a **bare in-toto Statement**: unsigned, so always UNVERIFIED.
 
 The statement must be in-toto Statement v0.1 or v1 and the predicate SLSA provenance v0.2
@@ -92,7 +92,7 @@ NO_TRUST_ROOT = ("no attestation trust root is configured (CNAPP_ATTESTATION_TRU
 UNSIGNED = "a bare in-toto statement carries no signature"
 NO_MATCH = "no signature verifies against any configured key"
 KEYLESS = ("a keyless Sigstore bundle (Fulcio certificate): its certificate chain, identity "
-           "and transparency-log proof are not verified by this hub (D26)")
+           "and transparency-log proof are not verified by this hub (D30)")
 CRYPTO_UNAVAILABLE = ("the cryptography package is not installed, so no signature can be "
                       "checked")
 KEY_RETIRED = ("verified at ingest by a key that is no longer in the configured trust root")
@@ -278,7 +278,7 @@ class TrustRoot:
 
     def describe(self) -> dict:
         return {"configured": self.configured, "keys": [k.describe() for k in self.keys],
-                "keyless": "not verified by this hub (D26)",
+                "keyless": "not verified by this hub (D30)",
                 "source": "operator configuration (CNAPP_ATTESTATION_TRUST); never fetched"}
 
     @classmethod

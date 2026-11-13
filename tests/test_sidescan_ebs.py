@@ -243,11 +243,14 @@ def test_is_owned_guard():
     assert eb.is_owned({eb.OWNER_TAG: ""}, "") is False   # empty scan_id never owns
 
 
-# ── deferred live extractor degrades cleanly ─────────────────────────────────
-def test_mounted_snapshots_deferred_raises():
-    cm = eb.mounted_snapshots(None, None, ["vol-1"], scan_id="s1")
-    with pytest.raises(eb.SideScanUnavailable):
-        cm.__enter__()
+# ── the live opener refuses a configuration it cannot honour ────────────────
+# (It is no longer deferred: tests/test_sidescan_live.py drives it end to end.)
+def test_live_snapshot_scan_refuses_an_unknown_mode_or_an_untagged_create():
+    with pytest.raises(ValueError):
+        eb.LiveSnapshotScan(None, None, "i-1", mode="borrow", run_tag="r")
+    with pytest.raises(ValueError):                  # no provenance tag, no snapshot
+        eb.LiveSnapshotScan(None, None, "i-1", mode="create", run_tag="")
+    assert not hasattr(eb, "mounted_snapshots")      # the integration-only stub is gone
 
 
 # ── live snapshot runner (mock-tested orchestration + guaranteed cleanup) ────

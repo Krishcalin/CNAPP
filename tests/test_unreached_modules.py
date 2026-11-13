@@ -61,6 +61,10 @@ ENTRY_POINTS = {
                          "(deploy/scan-runner/entrypoint.sh) in the customer's CI; it posts "
                          "to the hub's ingest route, and Section H of test_zero_telemetry "
                          "fails if anything the hub runs imports it",
+    "cnapp_ctl": "overwatchctl, the platform CLI (P10.2) — its own CLI, run by the "
+                 "operator as `python -m engine.cnapp_ctl` (or by file path) against their "
+                 "own hub's API; Section H of test_zero_telemetry fails if anything the hub "
+                 "runs imports it",
 }
 
 #: The debt, and it is EMPTY. It held four modules — real, tested, documented code
