@@ -1146,6 +1146,53 @@ The hub worker and the EBS side-scan already knew the EC2 codes; the three now a
 (`AWSLiveScanner.DENIED_CODES`, pinned against both). `AuthFailure` (credentials EC2 could
 not validate) stays out on purpose: it is not a missing permission.
 
+### Added — P2.2: CIS Amazon Linux 2 decided from the snapshot's filesystem
+
+- **`engine/aws_cis_al2_fs.py`** reads the side-scan's filesystem (P2.1) against CIS Amazon
+  Linux 2 v4.0.0: **221 recommendations moved from blocked to decided**, so the benchmark
+  is **256 of 287** decided (was 35). Nine checks, `AL2-FS-01..09` (SSH; kernel parameters
+  and modules; mounts; authentication policy; accounts; audit; logging; file permissions;
+  platform hardening), each emitting one row per recommendation with its number and the AL2
+  shell that fixes it. The catalogue goes **591 → 600** checks. They run inside `SIDESCAN`
+  (`--side-scan`) for hosts whose `os-release` says Amazon Linux 2; any other host gets an
+  `AL2-FS-00` "not assessed" row, never an empty result.
+- **What a disk image may claim.** The mapping gains a `CONFIGURED` verdict: 94 rows whose
+  audit reads running state are decided on their durable configuration only (sysctl.d,
+  fstab and mount units, audit rules.d, the SELinux config), and every finding says
+  "configured on disk". Thirteen rows that read only running state stay `BLOCKED` on
+  `RUNTIME`; nine judgements the benchmark hands to a person are `SITE_POLICY`; two need the
+  distribution's repository metadata (`REPOSITORY`); one is a stated gap. `docs/DECISIONS.md`
+  **D28**.
+- **Parsers follow their tools, not grep.** sshd: case-insensitive keywords, first value
+  wins, `Include` in place (globs, relative paths, Match context restored after it), `Match`
+  blocks judged separately and `Match all` applying to every connection. sysctl: systemd's
+  directory precedence and lexical order, an unlinked `/etc/sysctl.conf` not established.
+  modprobe: the first `install` command, and the blacklist. fstab: option order, `noauto`,
+  `user`, a `/etc/systemd/system` mount unit or drop-in overriding the line, systemd's own
+  `/dev/shm`. PAM `include`, faillock arguments over `faillock.conf`, sudoers `includedir`
+  skipping names with a dot. Unset keywords take the tool's documented default; a default
+  that changed between releases is "not established". An unreadable file, an unlistable
+  directory or a path under an fstab mount the snapshot does not hold decides nothing.
+- **No secret material in a finding**: account rows name accounts and facts (empty,
+  locked, not shadowed), never a password field or a key.
+- **Permissions**: each check declares `ec2:DescribeSnapshots` (already in SecurityAudit;
+  the shipped role's ledger baseline is unchanged). The disk-content read
+  (`ebs:GetSnapshotBlock`) stays the opt-in side-scan grant and never enters the additive
+  policy.
+- **`scripts/check_firing.py`** lists a section the scanner's crash net reported (a FAIL
+  whose id is a section name) under its own heading instead of counting it as an
+  unregistered check. Regenerating the doc surfaced one that predates this slice: the
+  empty golden estate pins "Unhandled error in section IAM: 'PasswordPolicy'".
+- **Reader**: `FsExtractor.gap_count` (absent versus unreadable) and `walk_nodes` (every
+  entry with its inode, for world-writable, unowned and setuid sweeps).
+- `docs/CIS_AL2_BENCHMARK.md` regenerated (`scripts/cis_al2_benchmark.py`, now held current by
+  a test); the AWS goldens do not move (the default path runs no side-scan, and the new
+  checks cite only controls the catalogue already cites).
+- **Not done:** Ubuntu 22.04 / 24.04 and RHEL 9 benchmarks — their edition numbering was not
+  verified from two independent public sources in this slice, so nothing is mapped (D28).
+  Tests: `tests/test_cis_al2_fs.py`, including the golden XFS and LVM images through the real
+  reader.
+
 ## [Unreleased]
 
 ### Added — GCP reads beyond Cloud Asset Inventory (Phase 2, slice 6)

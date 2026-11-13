@@ -366,6 +366,7 @@ class FsExtractor:
         self._truncated: List[str] = list(partial or [])   # stated gaps: incomplete
         self._dirs: OrderedDict = OrderedDict()
         self._dir_names = 0
+        self.last_walk_truncated = False
 
     # ── reporting ─────────────────────────────────────────────────────────────
     def _gap(self, what: str, err: Exception) -> None:
@@ -382,6 +383,14 @@ class FsExtractor:
     def complete(self) -> bool:
         """False once anything could not be read or a walk stopped early."""
         return not (self._gap_count or self._overcap or self._truncated)
+
+    @property
+    def gap_count(self) -> int:
+        """How many entries have failed to read so far. ``read_file`` answers None both for
+        a file that is not there and for one that could not be read; a caller that must
+        tell those apart (a host benchmark: an absent file follows the tool's default, an
+        unreadable one decides nothing) compares this across the call."""
+        return self._gap_count
 
     @property
     def notes(self) -> List[str]:
@@ -642,4 +651,88 @@ class FsExtractor:
                         return
                     files += 1
                     yield cpath
+            stack.extend(reversed(subdirs))
+
+    def walk_nodes(self, root: str = "/",
+                   max_entries: Optional[int] = None) -> Iterator[Tuple[str, Node]]:
+        """Every entry under ``root`` — directories, regular files, symlinks, devices,
+        fifos — with its inode record, ``root`` itself first. lstat semantics: a symlink
+        is reported and never followed, so the walk cannot leave the image or loop. A
+        directory that is a mount point is reported as the mounted filesystem's root,
+        because that is the inode whose mode and owner govern it.
+
+        For host-benchmark checks that judge modes and owners across a whole tree
+        (world-writable entries, unowned files, setuid binaries), which ``walk`` cannot
+        serve: it yields regular files only and drops the metadata. Stopping early is
+        recorded the way ``walk`` records it (``complete`` turns False and ``notes`` say
+        where), and ``last_walk_truncated`` says whether THIS walk stopped short."""
+        self.last_walk_truncated = False
+        budget = self.max_walk_entries if max_entries is None else int(max_entries)
+        comps = _split(root)
+        shown = "/" + "/".join(comps) if comps else "/"
+        try:
+            hit = self._resolve_full(shown, False)
+        except SideScanUnavailable as e:
+            self._gap(f"walk of {shown}", e)
+            self.last_walk_truncated = True
+            return
+        if hit is None:
+            return
+        yield shown, hit[1]
+        if not hit[1].is_dir:
+            return
+        stack = [(shown, hit[0], hit[1], 0, hit[2])]
+        visited = {(hit[0], hit[1].ino)}
+        entries = 0
+        while stack:
+            path, fsi, dnode, depth, canon = stack.pop()
+            try:
+                listing = sorted(self._listing(fsi, dnode).items())
+            except SideScanUnavailable as e:
+                self._gap(f"directory {path}", e)
+                self.last_walk_truncated = True
+                continue
+            subdirs = []
+            for name, ino in listing:
+                entries += 1
+                if entries > budget:
+                    self._trunc(f"metadata walk of {shown} stopped at its {budget}-entry "
+                                f"budget — entries under {shown} are PARTIALLY judged")
+                    self.last_walk_truncated = True
+                    return
+                cpath = (path.rstrip("/") or "") + "/" + name
+                try:
+                    child = self._fss[fsi].node(ino)
+                except SideScanUnavailable as e:
+                    self._gap(f"inode of {cpath}", e)
+                    self.last_walk_truncated = True
+                    continue
+                if child.is_dir:
+                    ccanon = canon + [name]
+                    m = self._mount_at(ccanon)
+                    cfsi, cnode = fsi, child
+                    if m is not None:
+                        try:
+                            cnode = self._fss[m].node(self._fss[m].root_ino)
+                            cfsi = m
+                        except SideScanUnavailable as e:
+                            self._gap(f"mounted filesystem at {cpath}", e)
+                            self.last_walk_truncated = True
+                            continue
+                    key = (cfsi, cnode.ino)
+                    if key in visited:
+                        self._gap(f"directory {cpath}", FsCorrupt("directory cycle"))
+                        self.last_walk_truncated = True
+                        continue
+                    yield cpath, cnode
+                    if depth + 1 > self.max_depth:
+                        self._trunc(f"metadata walk of {shown} stopped at depth "
+                                    f"{self.max_depth} under {path} — deeper entries are "
+                                    f"NOT judged")
+                        self.last_walk_truncated = True
+                        continue
+                    visited.add(key)
+                    subdirs.append((cpath, cfsi, cnode, depth + 1, ccanon))
+                else:
+                    yield cpath, child
             stack.extend(reversed(subdirs))
