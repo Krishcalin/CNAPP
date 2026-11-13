@@ -5232,6 +5232,7 @@ FINDING_DETAIL: Dict[str, Dict[str, object]] = {
 from engine import aws_checkdef          # noqa: E402
 from engine import aws_cis_compute
 from engine import aws_cis_al2           # noqa: E402,F401  (CIS Amazon Linux 2)
+from engine import aws_cis_al2_fs        # noqa: E402,F401  (CIS AL2 from the snapshot filesystem)
 from engine import aws_cis_db2           # noqa: E402,F401  (CIS-DB tranche 2)
 from engine import aws_cis_foundations   # noqa: E402,F401  (CIS Foundations v7.0.0)
 from engine import aws_nhi
@@ -5242,6 +5243,7 @@ from engine import aws_extsvc5
 from engine import aws_extsvc6
 from engine import aws_extsvc7
 from engine import aws_mcp           # noqa: E402,F401  (imported for its registrations)
+from engine import aws_apisec        # noqa: E402,F401  (APIGW-06/07/08, parity plan P6.1)
 
 aws_checkdef.merge_detail(FINDING_DETAIL)
 

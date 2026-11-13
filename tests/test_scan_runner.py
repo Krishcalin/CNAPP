@@ -477,6 +477,23 @@ def test_a_rejected_post_is_undelivered_and_exit_2(repo, pki, capsys):
     assert "HTTP 403" in capsys.readouterr().err
 
 
+def test_an_undelivered_run_that_found_a_breach_is_still_exit_1(repo, pki):
+    """D5 (docs/GUARDRAIL_FAILURE_MODE.md §3.4): "an incomplete evaluation that found a
+    breach is still a breach". Pinned because the CI wrappers' READMEs depend on it: a
+    pipeline that allows exit 1 to let findings through would also pass THIS run, so they
+    tell operators to use --fail-on none instead (observed live in P1.2 with the hub
+    unreachable)."""
+    def reject(path):
+        return 503, {"Content-Type": "application/json"}, b'{"detail":"down"}'
+    hub = Hub(pki, respond=reject)
+    try:
+        rc, _ = _run(repo, hub.url, pki["ca.pem"], extra=["--fail-on", "HIGH"])
+        rc_none, _ = _run(repo, hub.url, pki["ca.pem"], extra=["--fail-on", "none"])
+    finally:
+        hub.close()
+    assert rc == R.EXIT_FINDINGS and rc_none == R.EXIT_INCOMPLETE
+
+
 def test_local_mode_writes_documents_without_a_hub(repo, tmp_path):
     out = tmp_path / "out"
     rc = R.main(["--target", repo, "--out", str(out), "--rules-dir", RULES],
@@ -1015,7 +1032,10 @@ def _subcommand(argv):
     dict(), dict(offline=True), dict(trivy_db_repository="mirror.example/trivy-db:2"),
     dict(image="registry.example/app:1"), dict(image_archive="/i.tar", offline=True),
     dict(extra_opengrep_rules=("/mine",)),
-], ids=["default", "offline", "db-mirror", "image", "archive-offline", "own-rules"])
+    dict(trivy_cache_dir="/cache"), dict(trivy_cache_dir="/cache", offline=True,
+                                         image_archive="/i.tar"),
+], ids=["default", "offline", "db-mirror", "image", "archive-offline", "own-rules",
+        "cache-dir", "cache-dir-offline-archive"])
 def test_every_flag_the_runner_passes_is_one_the_pinned_engine_accepts(ctx):
     """The regression that found `trivy config` rejecting --offline-scan: the flags each
     pinned engine accepts were read from its --help inside the built image
@@ -1076,3 +1096,206 @@ def test_list_engines_and_version(capsys):
     assert R.main(["--list-engines"], environ={}) == 0
     out = capsys.readouterr().out
     assert all(name in out for name in R.ENGINE_NAMES)
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+#  The CI contract (AccuKnox parity P1.2): what the deploy/ci wrappers rely on
+# ═══════════════════════════════════════════════════════════════════════════════
+#: Every setting a CI wrapper passes through the environment, and the namespace field it
+#: lands in. tests/test_ci_wrappers.py checks each wrapper sets only names from here.
+CI_ENV = {
+    "OW_TARGET": "target", "OW_IMAGE": "image", "OW_IMAGE_ARCHIVE": "image_archive",
+    "OW_ENGINES": "engines", "OW_SKIP_ENGINES": "skip_engines", "OW_HUB_URL": "hub_url",
+    "OW_ACCOUNT": "account_id", "OW_WORKSPACE": "workspace_id",
+    "OW_TARGET_RESOURCE": "target_resource", "OW_HUB_CA_FILE": "hub_ca_file",
+    "OW_OUT": "out", "OW_FAIL_ON": "fail_on", "OW_OFFLINE": "offline",
+    "OW_TRIVY_DB_REPOSITORY": "trivy_db_repository", "OW_TRIVY_CACHE_DIR": "trivy_cache_dir",
+    "OW_OPENGREP_RULES": "opengrep_rules",
+}
+
+
+def test_every_ci_setting_reads_its_environment_variable():
+    env = {k: f"v-{k.lower()}" for k in CI_ENV}
+    env.update(OW_FAIL_ON="high", OW_OFFLINE="true", OW_OPENGREP_RULES="/a:/b")
+    ns = R.build_parser(env).parse_args([])
+    for var, field in CI_ENV.items():
+        got = getattr(ns, field)
+        if var == "OW_FAIL_ON":
+            assert got == "HIGH"
+        elif var == "OW_OFFLINE":
+            assert R.parse_bool(got, var) is True
+        elif var == "OW_OPENGREP_RULES":
+            assert got == ["/a", "/b"]
+        else:
+            assert got == env[var], var
+    # a flag still wins over its variable
+    assert R.build_parser(env).parse_args(["--hub-url", "https://h"]).hub_url == "https://h"
+
+
+def test_an_empty_setting_means_not_set(repo, pki):
+    """A template passes every setting unconditionally; an empty one must behave exactly
+    as an absent one (and argparse's own exclusion would count `--image ""` as given)."""
+    hub = Hub(pki)
+    try:
+        rc, fake = _run(repo, hub.url, pki["ca.pem"], extra=[
+            "--image", "", "--image-archive", "", "--target-resource", "",
+            "--trivy-db-repository", "", "--trivy-cache-dir", "", "--engines", "",
+            "--skip-engines", "", "--opengrep-rules", "", "--out", "", "--offline=",
+            "--fail-on", "none"])
+    finally:
+        hub.close()
+    assert rc == 0
+    ran = {engine for engine, _, _ in fake.calls}
+    assert ran and not ran & {"trivy-image", "trivy-image-secrets", "syft-image"}
+    og = next(argv for engine, argv, _ in fake.calls if engine == "opengrep")
+    assert og.count("--config") == 1                   # the empty rules path was dropped
+
+
+@pytest.mark.parametrize("argv,environ", [
+    ([], {"OW_FAIL_ON": "hihg"}),
+    ([], {"OW_OFFLINE": "maybe"}),
+    (["--offline=sometimes"], {}),
+    (["--image-archive", "x.tar"], {"OW_IMAGE": "registry.example/app:1"}),
+    ([], {"OW_RUNNER_IMAGE": "registry.example/overwatch-scan:1.0.0"}),
+    ([], {"OW_RUNNER_IMAGE": "registry.example/overwatch-scan@sha256:abc"}),
+    ([], {"OW_SECRET_SALT": "$(OVERWATCH_SECRET_SALT)"}),
+    (["--opengrep-rules", "/nonexistent-rules-for-test"], {}),
+    (["--trivy-cache-dir", "/nonexistent-cache-for-test"], {}),
+], ids=["fail-on-typo", "offline-typo", "offline-flag-typo", "image-and-archive",
+        "runner-image-tag", "runner-image-short-digest", "salt-unresolved",
+        "rules-missing", "cache-missing"])
+def test_an_unreadable_ci_setting_is_a_configuration_error(repo, tmp_path, argv, environ):
+    """OW_FAIL_ON=hihg used to reach exit_code_for as an unknown severity and switch the
+    gate off silently: an unreadable gate is not 'no gate'. Every value that arrives
+    through the environment is checked, and the run stops before any engine starts."""
+    (tmp_path / "x.tar").write_bytes(b"x")
+    fake = FakeEngines(repo)
+    env = {"PATH": os.environ.get("PATH", ""), **environ}
+    cwd = os.getcwd()
+    os.chdir(tmp_path)
+    try:
+        rc = R.main(["--target", repo, "--out", str(tmp_path / "o"), "--rules-dir", RULES,
+                     *argv], execute=fake, environ=env)
+    finally:
+        os.chdir(cwd)
+    assert rc == R.EXIT_INCOMPLETE and fake.calls == []
+
+
+def test_a_pinned_runner_image_is_accepted(repo, tmp_path):
+    env = {"PATH": os.environ.get("PATH", ""),
+           "OW_RUNNER_IMAGE": "registry.example/overwatch-scan@sha256:" + "a" * 64}
+    rc = R.main(["--target", repo, "--out", str(tmp_path / "o"), "--rules-dir", RULES],
+                execute=FakeEngines(repo), environ=env)
+    assert rc == 0
+
+
+@pytest.mark.parametrize("ref", [
+    "$(OVERWATCH_INGEST_TOKEN)", "${OVERWATCH_INGEST_TOKEN}", "$OVERWATCH_INGEST_TOKEN",
+    "$[[ inputs.token ]]", '<+secrets.getValue("overwatch_ingest_token")>',
+    "((overwatch-token))", "%OVERWATCH_INGEST_TOKEN%",
+])
+def test_an_unresolved_token_reference_is_refused_before_anything_runs(repo, ref, capsys):
+    """Azure DevOps leaves a missing secret variable as the literal "$(NAME)", which passes
+    the printable-token check: it would have been posted as the bearer token, refused with
+    a 401, and read as a hub outage."""
+    with pytest.raises(R.PostRefused, match="unresolved"):
+        R.validate_hub("https://hub.overwatch.local", ACCOUNT, None, ref)
+    fake = FakeEngines(repo)
+    rc = R.main(["--target", repo, "--hub-url", "https://hub.overwatch.local",
+                 "--account-id", ACCOUNT, "--rules-dir", RULES], execute=fake,
+                environ={"OW_TOKEN": ref, "PATH": os.environ.get("PATH", "")})
+    assert rc == R.EXIT_INCOMPLETE and fake.calls == []
+    assert "unresolved" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("token", [
+    "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJjaSJ9.c2lnbmF0dXJl", "0123456789abcdef" * 3,
+    "ow-ingest-TEST-TOKEN-7f3a9c1e5b", "a$b(c)d{e}",
+])
+def test_real_token_shapes_are_not_mistaken_for_references(token):
+    assert R.validate_hub("https://hub.overwatch.local", ACCOUNT, None, token).endswith("/ingest")
+
+
+def test_engines_run_in_the_private_work_dir_never_the_callers(tmp_path):
+    """A GitLab job starts the runner in the checkout, and Trivy reads trivy.yaml and
+    .trivyignore from its working directory: a committed trivy.yaml that skipped every .tf
+    file made `trivy config` report a COMPLETE, clean run over seven HIGH findings
+    (reproduced with the pinned 0.76.1 in the real image). Every engine now starts in the
+    runner's own 0700 work directory."""
+    if os.name == "nt":
+        pytest.skip("needs a POSIX shell")
+    work = tmp_path / "work"
+    work.mkdir()
+    probe = tmp_path / "probe.sh"
+    probe.write_text('#!/bin/sh\npwd -P > "$1"\n')
+    probe.chmod(0o755)
+    out = str(work / "probe.out")
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    cwd = os.getcwd()
+    os.chdir(checkout)
+    try:
+        res = R._default_exec("probe", [str(probe), out], timeout=10,
+                              env={"PATH": os.environ.get("PATH", "")}, out=out)
+    finally:
+        os.chdir(cwd)
+    assert res.returncode == 0
+    assert open(out).read().strip() == os.path.realpath(str(work))
+
+
+def test_every_path_handed_to_an_engine_is_absolute(repo, tmp_path):
+    """The corollary of running engines in the work directory: a relative --image-archive,
+    --opengrep-rules or --trivy-cache-dir would otherwise resolve against the wrong place."""
+    (tmp_path / "img.tar").write_bytes(b"x")
+    (tmp_path / "mine.yml").write_text("rules: []\n")
+    (tmp_path / "cache").mkdir()
+    fake = FakeEngines(repo)
+    cwd = os.getcwd()
+    os.chdir(tmp_path)
+    try:
+        R.main(["--target", repo, "--out", "o", "--rules-dir", RULES,
+                "--image-archive", "img.tar", "--opengrep-rules", "mine.yml",
+                "--trivy-cache-dir", "cache"], execute=fake,
+               environ={"PATH": os.environ.get("PATH", "")})
+    finally:
+        os.chdir(cwd)
+    argvs = {engine: argv for engine, argv, _ in fake.calls}
+    assert str(tmp_path / "img.tar") in argvs["trivy-image"]
+    assert str(tmp_path / "mine.yml") in argvs["opengrep"]
+    fs = argvs["trivy-fs"]
+    assert fs[fs.index("--cache-dir") + 1] == str(tmp_path / "cache")
+
+
+def test_an_unwritable_out_is_a_configuration_error_before_any_engine(repo, tmp_path):
+    blocked = tmp_path / "a-file"
+    blocked.write_text("not a directory")
+    fake = FakeEngines(repo)
+    rc = R.main(["--target", repo, "--out", str(blocked), "--rules-dir", RULES],
+                execute=fake, environ={"PATH": os.environ.get("PATH", "")})
+    assert rc == R.EXIT_INCOMPLETE and fake.calls == []
+
+
+def test_out_lost_during_the_run_is_incomplete_not_a_traceback(repo, tmp_path):
+    """Before P1.2 an unwritable --out raised past main(); Python exits 1 on a traceback,
+    which a pipeline reads as findings."""
+    out = tmp_path / "o"
+
+    class Vanishing(FakeEngines):
+        def __call__(self, engine, argv, **kw):
+            if out.is_dir():
+                import shutil
+                shutil.rmtree(out)
+                out.write_text("replaced by a file mid-run")
+            return super().__call__(engine, argv, **kw)
+    rc = R.main(["--target", repo, "--out", str(out), "--rules-dir", RULES],
+                execute=Vanishing(repo), environ={"PATH": os.environ.get("PATH", "")})
+    assert rc == R.EXIT_INCOMPLETE
+
+
+def test_the_process_entry_point_turns_an_unanticipated_failure_into_exit_2(monkeypatch,
+                                                                             capsys):
+    def boom(argv=None, **kw):
+        raise RuntimeError("unexpected")
+    monkeypatch.setattr(R, "main", boom)
+    assert R.cli([]) == R.EXIT_INCOMPLETE
+    assert "INCOMPLETE" in capsys.readouterr().err

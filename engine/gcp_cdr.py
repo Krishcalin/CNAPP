@@ -135,6 +135,17 @@ def resolve_node(graph: SecurityGraph, det: Detection) -> Tuple[str, str, str]:
     return f"cdr:unmapped:{det.id}", "CdrUnmapped", "unmapped"
 
 
+def resolve_exact(graph: SecurityGraph, det: Detection) -> Tuple[str, str, str]:
+    """The node a detection names by its exact id (``resource_arn``, else ``node_key``),
+    else a flagged ``cdr:unmapped`` node. The resolver for a scope whose graph keys its
+    nodes by the provider's own resource ids (Azure)."""
+    rid = str(det.resource_arn or det.node_key or "")
+    nd = graph.node(rid) if rid else None
+    if nd:
+        return rid, nd["kind"], "resolved"
+    return f"cdr:unmapped:{det.id}", "CdrUnmapped", "unmapped"
+
+
 def _entries(g: SecurityGraph) -> set:
     """The path sources: the internet, and every federation entry it exposes."""
     out = {"internet"}
@@ -144,11 +155,15 @@ def _entries(g: SecurityGraph) -> set:
     return out
 
 
-def compute_verdicts(graph_dict: Optional[dict], detections: List[Detection]
+def compute_verdicts(graph_dict: Optional[dict], detections: List[Detection], *,
+                     vocab=None, uncond=None, entries=None, resolve=None
                      ) -> Tuple[Dict[str, dict], List[dict], SecurityGraph]:
     """Fold, re-rank, escalate (``cnapp_cdr.compute_verdicts``, with the GCP join and the
     GCP vocabulary). Returns ({detection_id: verdict}, [incident, ...], graph), the verdict
-    rows in the hub's detection-store shape."""
-    return cnapp_cdr.compute_verdicts(graph_dict, detections, resolve=resolve_node,
-                                      entries=_entries, uncond=gcp_graph._uncond,
-                                      vocab=gcp_graph.VOCAB)
+    rows in the hub's detection-store shape. The keywords name another vocabulary, edge
+    predicate, path entries and node resolver; left out, they are Google Cloud's."""
+    return cnapp_cdr.compute_verdicts(graph_dict, detections,
+                                      resolve=resolve or resolve_node,
+                                      entries=entries or _entries,
+                                      uncond=uncond or gcp_graph._uncond,
+                                      vocab=vocab or gcp_graph.VOCAB)

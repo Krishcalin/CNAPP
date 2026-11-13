@@ -52,7 +52,10 @@
     "T1686.001": {"name": "Disable or Modify System Firewall: Cloud Firewall", "tactics": ["TA0112"]},
     "T1078.004": {"name": "Valid Accounts: Cloud Accounts", "tactics": ["TA0001", "TA0003", "TA0004", "TA0005"]},
     "T1110.003": {"name": "Brute Force: Password Spraying", "tactics": ["TA0006"]},
-    "T1530": {"name": "Data from Cloud Storage", "tactics": ["TA0009"]}
+    "T1530": {"name": "Data from Cloud Storage", "tactics": ["TA0009"]},
+    "T1595": {"name": "Active Scanning", "tactics": ["TA0043"]},
+    "T1046": {"name": "Network Service Discovery", "tactics": ["TA0007"]},
+    "T1498": {"name": "Network Denial of Service", "tactics": ["TA0040"]}
   },
   "categories": {
     "credential-access": {"label": "Credential access", "techniques": ["T1552", "T1528", "T1078"]},
@@ -70,6 +73,8 @@
     "lateral-movement": {"label": "Lateral movement", "techniques": ["T1021"]},
     "container-escape": {"label": "Container escape / host escape", "techniques": ["T1611", "T1548"]},
     "policy-violation": {"label": "Policy violation", "techniques": ["T1078"]},
+    "network-reconnaissance": {"label": "Network reconnaissance", "techniques": ["T1595", "T1046"]},
+    "network-denial-of-service": {"label": "Network denial of service", "techniques": ["T1498"]},
     "uncategorized": {"label": "Uncategorized", "techniques": []}
   },
   "guardduty_threatpurpose": {
@@ -124,6 +129,13 @@
     "discovery-recon": "discovery",
     "crypto-miner": "cryptomining",
     "lateral-ssh": "lateral-movement"
+  },
+  "netlog_class": {
+    "exploit": "initial-access",
+    "c2": "command-and-control",
+    "malware": "malware",
+    "recon": "network-reconnaissance",
+    "dos": "network-denial-of-service"
   },
   "ueba_type": {
     "new-region": "discovery",

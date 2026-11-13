@@ -1,5 +1,70 @@
 {
  "account": "123456789012",
+ "api_inventory": {
+  "entries": [],
+  "not_read": [
+   {
+    "surface": "Kubernetes Ingress and Gateway API objects",
+    "why": "the cluster reader does not list ingresses, gateways or HTTP routes (engine/k8s_source.RESOURCES); reading them is a new grant on the overwatch-reader ClusterRole"
+   }
+  ],
+  "provider": "aws",
+  "sources": [
+   {
+    "detail": "",
+    "read": true,
+    "source": "aws.apigateway.domain-names"
+   },
+   {
+    "detail": "",
+    "read": true,
+    "source": "aws.apigateway.rest"
+   },
+   {
+    "detail": "",
+    "read": true,
+    "source": "aws.apigatewayv2"
+   },
+   {
+    "detail": "",
+    "read": true,
+    "source": "aws.appsync"
+   },
+   {
+    "detail": "",
+    "read": true,
+    "source": "aws.lambda.function-urls"
+   }
+  ],
+  "summary": {
+   "by_kind": {},
+   "by_provider": {},
+   "exposure": {
+    "not_established": 0,
+    "private": 0,
+    "public": 0
+   },
+   "issues": {
+    "api_key_only": 0,
+    "no_access_logging": 0,
+    "no_throttling": 0,
+    "no_waf": 0,
+    "unauthenticated": 0,
+    "weak_tls": 0
+   },
+   "not_established": {
+    "access_logging": 0,
+    "auth": 0,
+    "backends": 0,
+    "exposure": 0,
+    "routes": 0,
+    "throttling": 0,
+    "tls": 0,
+    "waf": 0
+   },
+   "total": 0
+  }
+ },
  "attack_paths": [],
  "choke_points": [],
  "compliance_crosswalk": {
@@ -189,6 +254,22 @@
       "SC-20"
      ]
     },
+    "T1078": {
+     "confidence": "high",
+     "control": "T1078",
+     "note": "Disabling inactive accounts mitigates valid/cloud account abuse.",
+     "sources": [
+      "https://attack.mitre.org/matrices/enterprise/cloud/",
+      "https://center-for-threat-informed-defense.github.io/mappings-explorer/",
+      "https://github.com/center-for-threat-informed-defense/mappings-explorer"
+     ],
+     "via_nist": [
+      "AC-2(3)",
+      "IA-2",
+      "IA-5",
+      "IA-5(1)"
+     ]
+    },
     "T1078.004": {
      "confidence": "high",
      "control": "T1078.004",
@@ -226,6 +307,19 @@
       "AC-6",
       "AC-6(1)",
       "CM-5"
+     ]
+    },
+    "T1098.003": {
+     "confidence": "high",
+     "control": "T1098.003",
+     "note": "Privileged account control mitigates cloud accounts and additional cloud roles.",
+     "sources": [
+      "https://attack.mitre.org/matrices/enterprise/cloud/",
+      "https://center-for-threat-informed-defense.github.io/mappings-explorer/",
+      "https://github.com/center-for-threat-informed-defense/mappings-explorer"
+     ],
+     "via_nist": [
+      "AC-6(5)"
      ]
     },
     "T1110": {
@@ -373,6 +467,20 @@
       "SC-13",
       "SC-28",
       "SI-4"
+     ]
+    },
+    "T1548": {
+     "confidence": "high",
+     "control": "T1548",
+     "note": "Least privilege limits cloud accounts, account manipulation, elevation abuse.",
+     "sources": [
+      "https://attack.mitre.org/matrices/enterprise/cloud/",
+      "https://center-for-threat-informed-defense.github.io/mappings-explorer/",
+      "https://github.com/center-for-threat-informed-defense/mappings-explorer"
+     ],
+     "via_nist": [
+      "AC-6",
+      "AC-6(1)"
      ]
     },
     "T1552": {
@@ -527,8 +635,8 @@
      ]
     }
    },
-   "controls_failed": 26,
-   "controls_not_evaluated": 9,
+   "controls_failed": 29,
+   "controls_not_evaluated": 6,
    "controls_passed": 0,
    "controls_total": 35,
    "derived": true,
@@ -536,8 +644,10 @@
     "T1040",
     "T1048",
     "T1071.004",
+    "T1078",
     "T1078.004",
     "T1098",
+    "T1098.003",
     "T1110",
     "T1133",
     "T1190",
@@ -548,6 +658,7 @@
     "T1525",
     "T1526",
     "T1530",
+    "T1548",
     "T1552",
     "T1552.005",
     "T1554",
@@ -565,11 +676,8 @@
     "T1046",
     "T1068",
     "T1070",
-    "T1078",
-    "T1098.003",
     "T1498",
     "T1499",
-    "T1548",
     "T1565"
    ],
    "pass_rate": 0.0,
@@ -630,6 +738,31 @@
       "IA-2(1)"
      ]
     },
+    "IAM - identity management": {
+     "confidence": "low",
+     "control": "IAM - identity management",
+     "note": "Managed identities for users/services.",
+     "sources": [
+      "https://aws.amazon.com/partners/foundational-technical-review/",
+      "https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html"
+     ],
+     "via_nist": [
+      "IA-2"
+     ]
+    },
+    "IAM - least privilege": {
+     "confidence": "low",
+     "control": "IAM - least privilege",
+     "note": "FTR explicitly requires least-privilege IAM.",
+     "sources": [
+      "https://aws.amazon.com/partners/foundational-technical-review/",
+      "https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html"
+     ],
+     "via_nist": [
+      "AC-6",
+      "AC-6(1)"
+     ]
+    },
     "IAM - least-privilege policies": {
      "confidence": "low",
      "control": "IAM - least-privilege policies",
@@ -640,6 +773,30 @@
      ],
      "via_nist": [
       "AC-3"
+     ]
+    },
+    "IAM - restrict root / privileged use": {
+     "confidence": "low",
+     "control": "IAM - restrict root / privileged use",
+     "note": "FTR: don't use root for daily tasks; secure root.",
+     "sources": [
+      "https://aws.amazon.com/partners/foundational-technical-review/",
+      "https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html"
+     ],
+     "via_nist": [
+      "AC-6(5)"
+     ]
+    },
+    "IAM - strong password policy": {
+     "confidence": "low",
+     "control": "IAM - strong password policy",
+     "note": "Enforce account password policy.",
+     "sources": [
+      "https://aws.amazon.com/partners/foundational-technical-review/",
+      "https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html"
+     ],
+     "via_nist": [
+      "IA-5(1)"
      ]
     },
     "Logging - enable CloudTrail (all regions)": {
@@ -727,8 +884,8 @@
      ]
     }
    },
-   "controls_failed": 12,
-   "controls_not_evaluated": 15,
+   "controls_failed": 16,
+   "controls_not_evaluated": 11,
    "controls_passed": 0,
    "controls_total": 27,
    "derived": true,
@@ -737,7 +894,11 @@
     "Encryption at rest",
     "Encryption in transit (TLS)",
     "IAM - enable MFA (root + privileged)",
+    "IAM - identity management",
+    "IAM - least privilege",
     "IAM - least-privilege policies",
+    "IAM - restrict root / privileged use",
+    "IAM - strong password policy",
     "Logging - enable CloudTrail (all regions)",
     "Network - restrict security groups / VPC",
     "Reliability - backup & recovery",
@@ -750,11 +911,7 @@
    "not_evaluated_controls": [
     "Encryption at rest and in transit",
     "Encryption in transit",
-    "IAM - identity management",
-    "IAM - least privilege",
     "IAM - remove unused credentials",
-    "IAM - restrict root / privileged use",
-    "IAM - strong password policy",
     "Logging & monitoring - review/alerting",
     "Logging - CloudTrail enabled",
     "Logging - enable CloudTrail",
@@ -967,6 +1124,32 @@
       "AC-6"
      ]
     },
+    "IDM-06": {
+     "confidence": "low",
+     "control": "IDM-06",
+     "note": "Privileged access authorisations.",
+     "sources": [
+      "https://www.bsi.bund.de/EN/Themen/Unternehmen-und-Organisationen/Standards-und-Zertifizierung/C5/c5_node.html",
+      "https://www.bsi.bund.de/SharedDocs/Downloads/EN/BSI/CloudComputing/ComplianceControlsCatalogue/2020/C5_2020.html"
+     ],
+     "via_nist": [
+      "AC-6(1)",
+      "AC-6(5)"
+     ]
+    },
+    "IDM-08": {
+     "confidence": "low",
+     "control": "IDM-08",
+     "note": "Confidentiality/management of authentication information.",
+     "sources": [
+      "https://www.bsi.bund.de/EN/Themen/Unternehmen-und-Organisationen/Standards-und-Zertifizierung/C5/c5_node.html",
+      "https://www.bsi.bund.de/SharedDocs/Downloads/EN/BSI/CloudComputing/ComplianceControlsCatalogue/2020/C5_2020.html"
+     ],
+     "via_nist": [
+      "IA-5",
+      "IA-5(1)"
+     ]
+    },
     "IDM-09": {
      "confidence": "low",
      "control": "IDM-09",
@@ -1120,14 +1303,16 @@
      ]
     }
    },
-   "controls_failed": 14,
-   "controls_not_evaluated": 10,
+   "controls_failed": 16,
+   "controls_not_evaluated": 8,
    "controls_passed": 0,
    "controls_total": 24,
    "derived": true,
    "failed_controls": [
     "AM - Inventory of assets",
     "IDM-01",
+    "IDM-06",
+    "IDM-08",
     "IDM-09",
     "KOS - Communication security",
     "KOS - Network segregation/security",
@@ -1144,8 +1329,6 @@
    "min_confidence": "low",
    "not_evaluated_controls": [
     "IDM-05",
-    "IDM-06",
-    "IDM-08",
     "KOS - Communication security (DoS protection)",
     "KRY-01",
     "RB - Handling of vulnerabilities (patch management)",
@@ -1307,6 +1490,18 @@
       "CM-5"
      ]
     },
+    "1.17": {
+     "confidence": "high",
+     "control": "1.17",
+     "note": "1.15 group-scoped perms + 1.16 no full-admin policies + 1.17 dedicated support role = least privilege.",
+     "sources": [
+      "https://www.cisecurity.org/benchmark/amazon_web_services",
+      "https://docs.aws.amazon.com/securityhub/latest/userguide/cis-aws-foundations-benchmark.html"
+     ],
+     "via_nist": [
+      "AC-6"
+     ]
+    },
     "1.5": {
      "confidence": "high",
      "control": "1.5",
@@ -1329,6 +1524,44 @@
      ],
      "via_nist": [
       "IA-2(1)"
+     ]
+    },
+    "1.7": {
+     "confidence": "high",
+     "control": "1.7",
+     "note": "1.7 eliminate root for daily tasks + 1.16 no '*:*' admin policies = privileged-account restriction.",
+     "sources": [
+      "https://www.cisecurity.org/benchmark/amazon_web_services",
+      "https://docs.aws.amazon.com/securityhub/latest/userguide/cis-aws-foundations-benchmark.html"
+     ],
+     "via_nist": [
+      "AC-6(5)"
+     ]
+    },
+    "1.8": {
+     "confidence": "high",
+     "control": "1.8",
+     "note": "1.14 rotate access keys 90d + 1.8/1.9 password length/reuse = authenticator management.",
+     "sources": [
+      "https://www.cisecurity.org/benchmark/amazon_web_services",
+      "https://docs.aws.amazon.com/securityhub/latest/userguide/cis-aws-foundations-benchmark.html"
+     ],
+     "via_nist": [
+      "IA-5",
+      "IA-5(1)"
+     ]
+    },
+    "1.9": {
+     "confidence": "high",
+     "control": "1.9",
+     "note": "1.14 rotate access keys 90d + 1.8/1.9 password length/reuse = authenticator management.",
+     "sources": [
+      "https://www.cisecurity.org/benchmark/amazon_web_services",
+      "https://docs.aws.amazon.com/securityhub/latest/userguide/cis-aws-foundations-benchmark.html"
+     ],
+     "via_nist": [
+      "IA-5",
+      "IA-5(1)"
      ]
     },
     "2.1.1": {
@@ -1566,8 +1799,8 @@
      ]
     }
    },
-   "controls_failed": 23,
-   "controls_not_evaluated": 9,
+   "controls_failed": 27,
+   "controls_not_evaluated": 5,
    "controls_passed": 0,
    "controls_total": 32,
    "derived": true,
@@ -1575,8 +1808,12 @@
     "1.10",
     "1.15",
     "1.16",
+    "1.17",
     "1.5",
     "1.6",
+    "1.7",
+    "1.8",
+    "1.9",
     "2.1.1",
     "2.1.4",
     "2.2.1",
@@ -1600,11 +1837,7 @@
    "not_evaluated_controls": [
     "1.12",
     "1.14",
-    "1.17",
     "1.20",
-    "1.7",
-    "1.8",
-    "1.9",
     "2.3.2",
     "4.3"
    ],
@@ -1652,6 +1885,18 @@
      ],
      "via_nist": [
       "CP-9"
+     ]
+    },
+    "12.8": {
+     "confidence": "high",
+     "control": "12.8",
+     "note": "5.4 dedicated administrator accounts + 12.8 dedicated computing resources for admin work.",
+     "sources": [
+      "https://www.cisecurity.org/insights/white-papers/cis-controls-v8-mapping-to-nist-800-53-rev-5",
+      "https://www.cisecurity.org/controls/cis-controls-list"
+     ],
+     "via_nist": [
+      "AC-6(5)"
      ]
     },
     "13.1": {
@@ -1878,6 +2123,33 @@
       "SC-20"
      ]
     },
+    "5.2": {
+     "confidence": "high",
+     "control": "5.2",
+     "note": "6.7 Centralize Access Control + 5.2 Use Unique Passwords for user identification.",
+     "sources": [
+      "https://www.cisecurity.org/insights/white-papers/cis-controls-v8-mapping-to-nist-800-53-rev-5",
+      "https://www.cisecurity.org/controls/cis-controls-list"
+     ],
+     "via_nist": [
+      "IA-2",
+      "IA-5",
+      "IA-5(1)"
+     ]
+    },
+    "5.4": {
+     "confidence": "high",
+     "control": "5.4",
+     "note": "5.4 Restrict admin privileges to dedicated admin accounts + 6.8 RBAC = least privilege.",
+     "sources": [
+      "https://www.cisecurity.org/insights/white-papers/cis-controls-v8-mapping-to-nist-800-53-rev-5",
+      "https://www.cisecurity.org/controls/cis-controls-list"
+     ],
+     "via_nist": [
+      "AC-6",
+      "AC-6(5)"
+     ]
+    },
     "6.4": {
      "confidence": "high",
      "control": "6.4",
@@ -1900,6 +2172,18 @@
      ],
      "via_nist": [
       "IA-2(1)"
+     ]
+    },
+    "6.7": {
+     "confidence": "medium",
+     "control": "6.7",
+     "note": "6.7 Centralize Access Control + 5.2 Use Unique Passwords for user identification.",
+     "sources": [
+      "https://www.cisecurity.org/insights/white-papers/cis-controls-v8-mapping-to-nist-800-53-rev-5",
+      "https://www.cisecurity.org/controls/cis-controls-list"
+     ],
+     "via_nist": [
+      "IA-2"
      ]
     },
     "6.8": {
@@ -2006,8 +2290,8 @@
      ]
     }
    },
-   "controls_failed": 31,
-   "controls_not_evaluated": 16,
+   "controls_failed": 35,
+   "controls_not_evaluated": 12,
    "controls_passed": 0,
    "controls_total": 47,
    "derived": true,
@@ -2015,6 +2299,7 @@
     "1.1",
     "11.2",
     "11.3",
+    "12.8",
     "13.1",
     "13.10",
     "13.2",
@@ -2033,8 +2318,11 @@
     "4.4",
     "4.5",
     "4.9",
+    "5.2",
+    "5.4",
     "6.4",
     "6.5",
+    "6.7",
     "6.8",
     "7.1",
     "7.5",
@@ -2046,17 +2334,13 @@
    ],
    "min_confidence": "low",
    "not_evaluated_controls": [
-    "12.8",
     "18.2",
     "18.3",
     "18.5",
     "4.6",
     "4.8",
-    "5.2",
     "5.3",
-    "5.4",
     "6.6",
-    "6.7",
     "7.3",
     "7.4",
     "7.7",
@@ -2084,6 +2368,21 @@
      ],
      "via_nist": [
       "AC-3"
+     ]
+    },
+    "AC.L2-3.1.5": {
+     "confidence": "high",
+     "control": "AC.L2-3.1.5",
+     "note": "3.1.5 Least Privilege maps AC-6.",
+     "sources": [
+      "https://dodcio.defense.gov/cmmc/",
+      "https://csrc.nist.gov/pubs/sp/800/171/r2/upd1/final",
+      "https://dodcio.defense.gov/CMMC/Assessment/"
+     ],
+     "via_nist": [
+      "AC-6",
+      "AC-6(1)",
+      "AC-6(5)"
      ]
     },
     "AU.L2-3.3.1": {
@@ -2140,6 +2439,46 @@
       "CM-6"
      ]
     },
+    "IA.L2-3.5.1": {
+     "confidence": "high",
+     "control": "IA.L2-3.5.1",
+     "note": "3.5.1 identifies and 3.5.2 authenticates users/processes/devices (IA-2).",
+     "sources": [
+      "https://dodcio.defense.gov/cmmc/",
+      "https://csrc.nist.gov/pubs/sp/800/171/r2/upd1/final",
+      "https://dodcio.defense.gov/CMMC/Assessment/"
+     ],
+     "via_nist": [
+      "IA-2"
+     ]
+    },
+    "IA.L2-3.5.10": {
+     "confidence": "high",
+     "control": "IA.L2-3.5.10",
+     "note": "Authenticator management realized via password requirements (complexity 3.5.7, cryptographically-protected storage 3.5.10).",
+     "sources": [
+      "https://dodcio.defense.gov/cmmc/",
+      "https://csrc.nist.gov/pubs/sp/800/171/r2/upd1/final",
+      "https://dodcio.defense.gov/CMMC/Assessment/"
+     ],
+     "via_nist": [
+      "IA-5",
+      "IA-5(1)"
+     ]
+    },
+    "IA.L2-3.5.2": {
+     "confidence": "high",
+     "control": "IA.L2-3.5.2",
+     "note": "3.5.1 identifies and 3.5.2 authenticates users/processes/devices (IA-2).",
+     "sources": [
+      "https://dodcio.defense.gov/cmmc/",
+      "https://csrc.nist.gov/pubs/sp/800/171/r2/upd1/final",
+      "https://dodcio.defense.gov/CMMC/Assessment/"
+     ],
+     "via_nist": [
+      "IA-2"
+     ]
+    },
     "IA.L2-3.5.3": {
      "confidence": "high",
      "control": "IA.L2-3.5.3",
@@ -2151,6 +2490,46 @@
      ],
      "via_nist": [
       "IA-2(1)"
+     ]
+    },
+    "IA.L2-3.5.7": {
+     "confidence": "high",
+     "control": "IA.L2-3.5.7",
+     "note": "Authenticator management realized via password requirements (complexity 3.5.7, cryptographically-protected storage 3.5.10).",
+     "sources": [
+      "https://dodcio.defense.gov/cmmc/",
+      "https://csrc.nist.gov/pubs/sp/800/171/r2/upd1/final",
+      "https://dodcio.defense.gov/CMMC/Assessment/"
+     ],
+     "via_nist": [
+      "IA-5",
+      "IA-5(1)"
+     ]
+    },
+    "IA.L2-3.5.8": {
+     "confidence": "high",
+     "control": "IA.L2-3.5.8",
+     "note": "Password complexity/reuse/temporary/crypto-protected map directly to IA-5(1).",
+     "sources": [
+      "https://dodcio.defense.gov/cmmc/",
+      "https://csrc.nist.gov/pubs/sp/800/171/r2/upd1/final",
+      "https://dodcio.defense.gov/CMMC/Assessment/"
+     ],
+     "via_nist": [
+      "IA-5(1)"
+     ]
+    },
+    "IA.L2-3.5.9": {
+     "confidence": "high",
+     "control": "IA.L2-3.5.9",
+     "note": "Password complexity/reuse/temporary/crypto-protected map directly to IA-5(1).",
+     "sources": [
+      "https://dodcio.defense.gov/cmmc/",
+      "https://csrc.nist.gov/pubs/sp/800/171/r2/upd1/final",
+      "https://dodcio.defense.gov/CMMC/Assessment/"
+     ],
+     "via_nist": [
+      "IA-5(1)"
      ]
     },
     "RA.L2-3.11.2": {
@@ -2249,18 +2628,25 @@
      ]
     }
    },
-   "controls_failed": 13,
-   "controls_not_evaluated": 16,
+   "controls_failed": 20,
+   "controls_not_evaluated": 9,
    "controls_passed": 0,
    "controls_total": 29,
    "derived": true,
    "failed_controls": [
     "AC.L2-3.1.2",
+    "AC.L2-3.1.5",
     "AU.L2-3.3.1",
     "AU.L2-3.3.5",
     "CM.L2-3.4.1",
     "CM.L2-3.4.2",
+    "IA.L2-3.5.1",
+    "IA.L2-3.5.10",
+    "IA.L2-3.5.2",
     "IA.L2-3.5.3",
+    "IA.L2-3.5.7",
+    "IA.L2-3.5.8",
+    "IA.L2-3.5.9",
     "RA.L2-3.11.2",
     "SC.L2-3.13.1",
     "SC.L2-3.13.10",
@@ -2272,19 +2658,12 @@
    "min_confidence": "medium",
    "not_evaluated_controls": [
     "AC.L2-3.1.1",
-    "AC.L2-3.1.5",
     "AC.L2-3.1.7",
     "AU.L2-3.3.4",
     "AU.L2-3.3.8",
     "CM.L2-3.4.5",
     "CM.L2-3.4.6",
     "CM.L2-3.4.7",
-    "IA.L2-3.5.1",
-    "IA.L2-3.5.10",
-    "IA.L2-3.5.2",
-    "IA.L2-3.5.7",
-    "IA.L2-3.5.8",
-    "IA.L2-3.5.9",
     "SC.L2-3.13.11",
     "SI.L2-3.14.1"
    ],
@@ -2578,6 +2957,74 @@
       "CM-8"
      ]
     },
+    "IAM-02": {
+     "confidence": "high",
+     "control": "IAM-02",
+     "note": "Password policy + password management = authenticator management.",
+     "sources": [
+      "https://cloudsecurityalliance.org/artifacts/cloud-controls-matrix-v4",
+      "https://cloudsecurityalliance.org/artifacts/ccm-v4-0-addendum-nist-800-53-rev-5",
+      "https://cloudsecurityalliance.org/star/"
+     ],
+     "via_nist": [
+      "IA-5",
+      "IA-5(1)"
+     ]
+    },
+    "IAM-05": {
+     "confidence": "high",
+     "control": "IAM-05",
+     "note": "Least privilege is a direct CCM control.",
+     "sources": [
+      "https://cloudsecurityalliance.org/artifacts/cloud-controls-matrix-v4",
+      "https://cloudsecurityalliance.org/artifacts/ccm-v4-0-addendum-nist-800-53-rev-5",
+      "https://cloudsecurityalliance.org/star/"
+     ],
+     "via_nist": [
+      "AC-6",
+      "AC-6(1)"
+     ]
+    },
+    "IAM-09": {
+     "confidence": "high",
+     "control": "IAM-09",
+     "note": "Segregation and management of privileged access roles.",
+     "sources": [
+      "https://cloudsecurityalliance.org/artifacts/cloud-controls-matrix-v4",
+      "https://cloudsecurityalliance.org/artifacts/ccm-v4-0-addendum-nist-800-53-rev-5",
+      "https://cloudsecurityalliance.org/star/"
+     ],
+     "via_nist": [
+      "AC-6(5)"
+     ]
+    },
+    "IAM-10": {
+     "confidence": "high",
+     "control": "IAM-10",
+     "note": "Restrict security-function access via least privilege + privileged-role management.",
+     "sources": [
+      "https://cloudsecurityalliance.org/artifacts/cloud-controls-matrix-v4",
+      "https://cloudsecurityalliance.org/artifacts/ccm-v4-0-addendum-nist-800-53-rev-5",
+      "https://cloudsecurityalliance.org/star/"
+     ],
+     "via_nist": [
+      "AC-6(1)",
+      "AC-6(5)"
+     ]
+    },
+    "IAM-13": {
+     "confidence": "high",
+     "control": "IAM-13",
+     "note": "Uniquely identifiable users + strong authentication.",
+     "sources": [
+      "https://cloudsecurityalliance.org/artifacts/cloud-controls-matrix-v4",
+      "https://cloudsecurityalliance.org/artifacts/ccm-v4-0-addendum-nist-800-53-rev-5",
+      "https://cloudsecurityalliance.org/star/"
+     ],
+     "via_nist": [
+      "IA-2"
+     ]
+    },
     "IAM-14": {
      "confidence": "high",
      "control": "IAM-14",
@@ -2590,6 +3037,20 @@
      "via_nist": [
       "IA-2",
       "IA-2(1)"
+     ]
+    },
+    "IAM-15": {
+     "confidence": "high",
+     "control": "IAM-15",
+     "note": "Password policy + password management = authenticator management.",
+     "sources": [
+      "https://cloudsecurityalliance.org/artifacts/cloud-controls-matrix-v4",
+      "https://cloudsecurityalliance.org/artifacts/ccm-v4-0-addendum-nist-800-53-rev-5",
+      "https://cloudsecurityalliance.org/star/"
+     ],
+     "via_nist": [
+      "IA-5",
+      "IA-5(1)"
      ]
     },
     "IAM-16": {
@@ -2746,8 +3207,8 @@
      ]
     }
    },
-   "controls_failed": 19,
-   "controls_not_evaluated": 17,
+   "controls_failed": 25,
+   "controls_not_evaluated": 11,
    "controls_passed": 0,
    "controls_total": 36,
    "derived": true,
@@ -2759,7 +3220,13 @@
     "CEK-03",
     "CEK-10",
     "DCS-06",
+    "IAM-02",
+    "IAM-05",
+    "IAM-09",
+    "IAM-10",
+    "IAM-13",
     "IAM-14",
+    "IAM-15",
     "IAM-16",
     "IVS-03",
     "IVS-06",
@@ -2776,13 +3243,7 @@
    "not_evaluated_controls": [
     "CEK-04",
     "CEK-19",
-    "IAM-02",
-    "IAM-05",
     "IAM-07",
-    "IAM-09",
-    "IAM-10",
-    "IAM-13",
-    "IAM-15",
     "IVS-04",
     "LOG-02",
     "LOG-04",
@@ -3128,6 +3589,32 @@
       "AC-3"
      ]
     },
+    "AC-6": {
+     "confidence": "high",
+     "control": "AC-6",
+     "note": "Identical control; Moderate baseline.",
+     "sources": [
+      "https://www.fedramp.gov/rev5/baselines/",
+      "https://csrc.nist.gov/pubs/sp/800/53/b/upd1/final",
+      "https://csrc.nist.gov/projects/risk-management/about-rmf/select-step/nist-sp-800-53b"
+     ],
+     "via_nist": [
+      "AC-6"
+     ]
+    },
+    "AC-6(5)": {
+     "confidence": "high",
+     "control": "AC-6(5)",
+     "note": "Identical control; Moderate baseline.",
+     "sources": [
+      "https://www.fedramp.gov/rev5/baselines/",
+      "https://csrc.nist.gov/pubs/sp/800/53/b/upd1/final",
+      "https://csrc.nist.gov/projects/risk-management/about-rmf/select-step/nist-sp-800-53b"
+     ],
+     "via_nist": [
+      "AC-6(5)"
+     ]
+    },
     "AU-2": {
      "confidence": "high",
      "control": "AU-2",
@@ -3193,6 +3680,19 @@
       "CP-9"
      ]
     },
+    "IA-2": {
+     "confidence": "high",
+     "control": "IA-2",
+     "note": "Identical control; Moderate baseline.",
+     "sources": [
+      "https://www.fedramp.gov/rev5/baselines/",
+      "https://csrc.nist.gov/pubs/sp/800/53/b/upd1/final",
+      "https://csrc.nist.gov/projects/risk-management/about-rmf/select-step/nist-sp-800-53b"
+     ],
+     "via_nist": [
+      "IA-2"
+     ]
+    },
     "IA-2(1)": {
      "confidence": "high",
      "control": "IA-2(1)",
@@ -3204,6 +3704,19 @@
      ],
      "via_nist": [
       "IA-2(1)"
+     ]
+    },
+    "IA-5(1)": {
+     "confidence": "high",
+     "control": "IA-5(1)",
+     "note": "Identical control; Moderate baseline.",
+     "sources": [
+      "https://www.fedramp.gov/rev5/baselines/",
+      "https://csrc.nist.gov/pubs/sp/800/53/b/upd1/final",
+      "https://csrc.nist.gov/projects/risk-management/about-rmf/select-step/nist-sp-800-53b"
+     ],
+     "via_nist": [
+      "IA-5(1)"
      ]
     },
     "RA-5": {
@@ -3324,19 +3837,23 @@
      ]
     }
    },
-   "controls_failed": 16,
-   "controls_not_evaluated": 21,
+   "controls_failed": 20,
+   "controls_not_evaluated": 17,
    "controls_passed": 0,
    "controls_total": 37,
    "derived": true,
    "failed_controls": [
     "AC-3",
+    "AC-6",
+    "AC-6(5)",
     "AU-2",
     "AU-6(1)",
     "CM-6",
     "CM-8",
     "CP-9",
+    "IA-2",
     "IA-2(1)",
+    "IA-5(1)",
     "RA-5",
     "SC-12",
     "SC-20",
@@ -3351,9 +3868,7 @@
    "not_evaluated_controls": [
     "AC-14",
     "AC-2(3)",
-    "AC-6",
     "AC-6(1)",
-    "AC-6(5)",
     "AC-6(9)",
     "AU-12",
     "AU-5",
@@ -3362,9 +3877,7 @@
     "CA-8",
     "CM-5",
     "CM-7",
-    "IA-2",
     "IA-5",
-    "IA-5(1)",
     "RA-5(2)",
     "SC-13",
     "SC-5",
@@ -3629,6 +4142,20 @@
       "SI-4"
      ]
     },
+    "164.308(a)(3)(i)": {
+     "confidence": "medium",
+     "control": "164.308(a)(3)(i)",
+     "note": "Limit privileged accounts to authorized workforce members.",
+     "sources": [
+      "https://csrc.nist.gov/pubs/sp/800/66/r2/final",
+      "https://www.ecfr.gov/current/title-45/part-164/subpart-C",
+      "https://www.hhs.gov/hipaa/for-professionals/security/index.html"
+     ],
+     "via_nist": [
+      "AC-6(5)",
+      "CM-5"
+     ]
+    },
     "164.308(a)(4)(i)": {
      "confidence": "high",
      "control": "164.308(a)(4)(i)",
@@ -3643,6 +4170,19 @@
       "AC-6(5)"
      ]
     },
+    "164.308(a)(4)(ii)(B)": {
+     "confidence": "high",
+     "control": "164.308(a)(4)(ii)(B)",
+     "note": "Minimum-necessary / least-privilege via Access Authorization and Access Control.",
+     "sources": [
+      "https://csrc.nist.gov/pubs/sp/800/66/r2/final",
+      "https://www.ecfr.gov/current/title-45/part-164/subpart-C",
+      "https://www.hhs.gov/hipaa/for-professionals/security/index.html"
+     ],
+     "via_nist": [
+      "AC-6"
+     ]
+    },
     "164.308(a)(5)(ii)(C)": {
      "confidence": "high",
      "control": "164.308(a)(5)(ii)(C)",
@@ -3654,6 +4194,20 @@
      ],
      "via_nist": [
       "SI-4"
+     ]
+    },
+    "164.308(a)(5)(ii)(D)": {
+     "confidence": "high",
+     "control": "164.308(a)(5)(ii)(D)",
+     "note": "Authenticator management = Password Management spec.",
+     "sources": [
+      "https://csrc.nist.gov/pubs/sp/800/66/r2/final",
+      "https://www.ecfr.gov/current/title-45/part-164/subpart-C",
+      "https://www.hhs.gov/hipaa/for-professionals/security/index.html"
+     ],
+     "via_nist": [
+      "IA-5",
+      "IA-5(1)"
      ]
     },
     "164.308(a)(7)(ii)(A)": {
@@ -3723,6 +4277,19 @@
       "AC-6",
       "AC-6(1)",
       "CM-5"
+     ]
+    },
+    "164.312(a)(2)(i)": {
+     "confidence": "high",
+     "control": "164.312(a)(2)(i)",
+     "note": "Person/Entity Authentication + Unique User Identification.",
+     "sources": [
+      "https://csrc.nist.gov/pubs/sp/800/66/r2/final",
+      "https://www.ecfr.gov/current/title-45/part-164/subpart-C",
+      "https://www.hhs.gov/hipaa/for-professionals/security/index.html"
+     ],
+     "via_nist": [
+      "IA-2"
      ]
     },
     "164.312(a)(2)(iv)": {
@@ -3845,8 +4412,8 @@
      ]
     }
    },
-   "controls_failed": 19,
-   "controls_not_evaluated": 12,
+   "controls_failed": 23,
+   "controls_not_evaluated": 8,
    "controls_passed": 0,
    "controls_total": 31,
    "derived": true,
@@ -3855,13 +4422,17 @@
     "164.308(a)(1)(ii)(A)",
     "164.308(a)(1)(ii)(B)",
     "164.308(a)(1)(ii)(D)",
+    "164.308(a)(3)(i)",
     "164.308(a)(4)(i)",
+    "164.308(a)(4)(ii)(B)",
     "164.308(a)(5)(ii)(C)",
+    "164.308(a)(5)(ii)(D)",
     "164.308(a)(7)(ii)(A)",
     "164.308(a)(7)(ii)(B)",
     "164.308(a)(8)",
     "164.310(d)(1)",
     "164.312(a)(1)",
+    "164.312(a)(2)(i)",
     "164.312(a)(2)(iv)",
     "164.312(b)",
     "164.312(c)(1)",
@@ -3874,16 +4445,12 @@
    "min_confidence": "low",
    "not_evaluated_controls": [
     "164.306(a)(1)",
-    "164.308(a)(3)(i)",
     "164.308(a)(3)(ii)(A)",
     "164.308(a)(3)(ii)(C)",
-    "164.308(a)(4)(ii)(B)",
     "164.308(a)(4)(ii)(C)",
     "164.308(a)(5)(ii)(B)",
-    "164.308(a)(5)(ii)(D)",
     "164.308(a)(6)(ii)",
     "164.308(a)(7)(i)",
-    "164.312(a)(2)(i)",
     "164.312(a)(2)(ii)"
    ],
    "pass_rate": 0.0,
@@ -3910,6 +4477,19 @@
       "AC-6",
       "AC-6(1)",
       "AC-6(5)"
+     ]
+    },
+    "01.f": {
+     "confidence": "high",
+     "control": "01.f",
+     "note": "Password Use + Password Management System enforce password rules.",
+     "sources": [
+      "https://hitrustalliance.net/product-tool/hitrust-csf/",
+      "https://docs.alertlogic.com/analyze/reports/compliance/HITRUST-CSF-01.htm",
+      "https://docs.alertlogic.com/analyze/reports/compliance/HITRUST-CSF-09.0.htm"
+     ],
+     "via_nist": [
+      "IA-5(1)"
      ]
     },
     "01.j": {
@@ -3963,6 +4543,20 @@
      "via_nist": [
       "IA-2",
       "IA-2(1)"
+     ]
+    },
+    "01.r": {
+     "confidence": "high",
+     "control": "01.r",
+     "note": "User Password Management + Password Management System.",
+     "sources": [
+      "https://hitrustalliance.net/product-tool/hitrust-csf/",
+      "https://docs.alertlogic.com/analyze/reports/compliance/HITRUST-CSF-01.htm",
+      "https://docs.alertlogic.com/analyze/reports/compliance/HITRUST-CSF-09.0.htm"
+     ],
+     "via_nist": [
+      "IA-5",
+      "IA-5(1)"
      ]
     },
     "01.v": {
@@ -4150,17 +4744,19 @@
      ]
     }
    },
-   "controls_failed": 18,
-   "controls_not_evaluated": 10,
+   "controls_failed": 20,
+   "controls_not_evaluated": 8,
    "controls_passed": 0,
    "controls_total": 28,
    "derived": true,
    "failed_controls": [
     "01.c",
+    "01.f",
     "01.j",
     "01.n",
     "01.o",
     "01.q",
+    "01.r",
     "01.v",
     "06.d",
     "07.a",
@@ -4180,8 +4776,6 @@
     "01.b",
     "01.d",
     "01.e",
-    "01.f",
-    "01.r",
     "01.w",
     "06.h",
     "09.ac",
@@ -4198,6 +4792,19 @@
     "medium": 2
    },
    "control_provenance": {
+    "SR 1.1": {
+     "confidence": "high",
+     "control": "SR 1.1",
+     "note": "SR 1.1 Human user identification and authentication (FR1).",
+     "sources": [
+      "https://webstore.iec.ch/publication/7033",
+      "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-82r3.pdf",
+      "https://opensecurityarchitecture.org/frameworks/iec-62443/"
+     ],
+     "via_nist": [
+      "IA-2"
+     ]
+    },
     "SR 1.1 RE(1)": {
      "confidence": "high",
      "control": "SR 1.1 RE(1)",
@@ -4209,6 +4816,20 @@
      ],
      "via_nist": [
       "IA-2(1)"
+     ]
+    },
+    "SR 1.3": {
+     "confidence": "medium",
+     "control": "SR 1.3",
+     "note": "SR 1.3 Account management covers disabling inactive accounts.",
+     "sources": [
+      "https://webstore.iec.ch/publication/7033",
+      "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-82r3.pdf",
+      "https://opensecurityarchitecture.org/frameworks/iec-62443/"
+     ],
+     "via_nist": [
+      "AC-2(3)",
+      "AC-6(5)"
      ]
     },
     "SR 1.5": {
@@ -4223,6 +4844,19 @@
      "via_nist": [
       "IA-5",
       "SC-12"
+     ]
+    },
+    "SR 1.7": {
+     "confidence": "high",
+     "control": "SR 1.7",
+     "note": "SR 1.7 Strength of password-based authentication.",
+     "sources": [
+      "https://webstore.iec.ch/publication/7033",
+      "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-82r3.pdf",
+      "https://opensecurityarchitecture.org/frameworks/iec-62443/"
+     ],
+     "via_nist": [
+      "IA-5(1)"
      ]
     },
     "SR 2.1": {
@@ -4398,14 +5032,17 @@
      ]
     }
    },
-   "controls_failed": 14,
-   "controls_not_evaluated": 9,
+   "controls_failed": 17,
+   "controls_not_evaluated": 6,
    "controls_passed": 0,
    "controls_total": 23,
    "derived": true,
    "failed_controls": [
+    "SR 1.1",
     "SR 1.1 RE(1)",
+    "SR 1.3",
     "SR 1.5",
+    "SR 1.7",
     "SR 2.1",
     "SR 2.8",
     "SR 3.1",
@@ -4421,9 +5058,6 @@
    ],
    "min_confidence": "medium",
    "not_evaluated_controls": [
-    "SR 1.1",
-    "SR 1.3",
-    "SR 1.7",
     "SR 2.10",
     "SR 2.9",
     "SR 6.1",
@@ -4513,6 +5147,35 @@
       "AC-14",
       "AC-3",
       "AC-6"
+     ]
+    },
+    "A.5.16": {
+     "confidence": "high",
+     "control": "A.5.16",
+     "note": "Disable inactive/expired accounts = identity lifecycle (A.5.16) + access-rights review/removal (A.5.18); derived from NIST-published AC-2->A.9.2.1/9.2.6.",
+     "sources": [
+      "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final",
+      "https://csrc.nist.gov/files/pubs/sp/800/53/r5/upd1/final/docs/sp800-53r5-to-iso-27001-mapping.docx",
+      "https://www.iso.org/standard/27001"
+     ],
+     "via_nist": [
+      "AC-2(3)",
+      "IA-2"
+     ]
+    },
+    "A.5.17": {
+     "confidence": "high",
+     "control": "A.5.17",
+     "note": "NIST->A.9.2.1 -> A.5.16 Identity management; user authentication via A.8.5 Secure authentication, A.5.17 Authentication information.",
+     "sources": [
+      "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final",
+      "https://csrc.nist.gov/files/pubs/sp/800/53/r5/upd1/final/docs/sp800-53r5-to-iso-27001-mapping.docx",
+      "https://www.iso.org/standard/27001"
+     ],
+     "via_nist": [
+      "IA-2",
+      "IA-5",
+      "IA-5(1)"
      ]
     },
     "A.5.33": {
@@ -4821,14 +5484,16 @@
      ]
     }
    },
-   "controls_failed": 22,
-   "controls_not_evaluated": 7,
+   "controls_failed": 24,
+   "controls_not_evaluated": 5,
    "controls_passed": 0,
    "controls_total": 29,
    "derived": true,
    "failed_controls": [
     "A.5.14",
     "A.5.15",
+    "A.5.16",
+    "A.5.17",
     "A.5.33",
     "A.5.9",
     "A.8.13",
@@ -4852,8 +5517,6 @@
    ],
    "min_confidence": "low",
    "not_evaluated_controls": [
-    "A.5.16",
-    "A.5.17",
     "A.5.18",
     "A.5.25",
     "A.8.29",
@@ -4896,6 +5559,35 @@
       "AC-14",
       "AC-3",
       "AC-6"
+     ]
+    },
+    "5.16": {
+     "confidence": "high",
+     "control": "5.16",
+     "note": "Disable inactive/expired accounts = identity management (5.16) + access-rights review/removal (5.18).",
+     "sources": [
+      "https://csrc.nist.gov/files/pubs/sp/800/53/r5/upd1/final/docs/sp800-53r5-to-iso-27001-mapping.docx",
+      "https://www.iso.org/standard/75652.html",
+      "https://www.hicomply.com/hub/nist-800-53-vs-iso-27002"
+     ],
+     "via_nist": [
+      "AC-2(3)",
+      "IA-2"
+     ]
+    },
+    "5.17": {
+     "confidence": "high",
+     "control": "5.17",
+     "note": "I&A of users: secure authentication (8.5), identity management (5.16), authentication information (5.17).",
+     "sources": [
+      "https://csrc.nist.gov/files/pubs/sp/800/53/r5/upd1/final/docs/sp800-53r5-to-iso-27001-mapping.docx",
+      "https://www.iso.org/standard/75652.html",
+      "https://www.hicomply.com/hub/nist-800-53-vs-iso-27002"
+     ],
+     "via_nist": [
+      "IA-2",
+      "IA-5",
+      "IA-5(1)"
      ]
     },
     "5.33": {
@@ -5204,14 +5896,16 @@
      ]
     }
    },
-   "controls_failed": 22,
-   "controls_not_evaluated": 7,
+   "controls_failed": 24,
+   "controls_not_evaluated": 5,
    "controls_passed": 0,
    "controls_total": 29,
    "derived": true,
    "failed_controls": [
     "5.14",
     "5.15",
+    "5.16",
+    "5.17",
     "5.33",
     "5.9",
     "8.13",
@@ -5235,8 +5929,6 @@
    ],
    "min_confidence": "low",
    "not_evaluated_controls": [
-    "5.16",
-    "5.17",
     "5.18",
     "5.25",
     "8.29",
@@ -5506,6 +6198,35 @@
       "AC-3"
      ]
     },
+    "9.2.1": {
+     "confidence": "high",
+     "control": "9.2.1",
+     "note": "Account de-registration/removal for inactive cloud accounts (9.2.1/9.2.6).",
+     "sources": [
+      "https://www.iso.org/standard/43757.html",
+      "https://en.wikipedia.org/wiki/ISO/IEC_27017",
+      "https://csrc.nist.gov/files/pubs/sp/800/53/r5/upd1/final/docs/sp800-53r5-to-iso-27001-mapping.docx"
+     ],
+     "via_nist": [
+      "AC-2(3)",
+      "IA-2"
+     ]
+    },
+    "9.2.3": {
+     "confidence": "high",
+     "control": "9.2.3",
+     "note": "Least privilege = privileged access mgmt (9.2.3), privileged utilities (9.4.4), plus CLD.12.1.5 cloud administrator operational security.",
+     "sources": [
+      "https://www.iso.org/standard/43757.html",
+      "https://en.wikipedia.org/wiki/ISO/IEC_27017",
+      "https://csrc.nist.gov/files/pubs/sp/800/53/r5/upd1/final/docs/sp800-53r5-to-iso-27001-mapping.docx"
+     ],
+     "via_nist": [
+      "AC-6",
+      "AC-6(5)",
+      "CM-5"
+     ]
+    },
     "9.4.1": {
      "confidence": "high",
      "control": "9.4.1",
@@ -5534,6 +6255,20 @@
       "IA-2(1)"
      ]
     },
+    "9.4.3": {
+     "confidence": "high",
+     "control": "9.4.3",
+     "note": "Authenticator management via secret authentication info + password management (9.4.3).",
+     "sources": [
+      "https://www.iso.org/standard/43757.html",
+      "https://en.wikipedia.org/wiki/ISO/IEC_27017",
+      "https://csrc.nist.gov/files/pubs/sp/800/53/r5/upd1/final/docs/sp800-53r5-to-iso-27001-mapping.docx"
+     ],
+     "via_nist": [
+      "IA-5",
+      "IA-5(1)"
+     ]
+    },
     "9.4.4": {
      "confidence": "high",
      "control": "9.4.4",
@@ -5560,6 +6295,20 @@
      ],
      "via_nist": [
       "AC-3"
+     ]
+    },
+    "CLD.12.1.5": {
+     "confidence": "high",
+     "control": "CLD.12.1.5",
+     "note": "Least privilege = privileged access mgmt (9.2.3), privileged utilities (9.4.4), plus CLD.12.1.5 cloud administrator operational security.",
+     "sources": [
+      "https://www.iso.org/standard/43757.html",
+      "https://en.wikipedia.org/wiki/ISO/IEC_27017",
+      "https://csrc.nist.gov/files/pubs/sp/800/53/r5/upd1/final/docs/sp800-53r5-to-iso-27001-mapping.docx"
+     ],
+     "via_nist": [
+      "AC-6",
+      "CM-5"
      ]
     },
     "CLD.12.4.5": {
@@ -5621,8 +6370,8 @@
      ]
     }
    },
-   "controls_failed": 26,
-   "controls_not_evaluated": 18,
+   "controls_failed": 30,
+   "controls_not_evaluated": 14,
    "controls_passed": 0,
    "controls_total": 44,
    "derived": true,
@@ -5645,10 +6394,14 @@
     "8.1.2",
     "8.2.3",
     "9.1.2",
+    "9.2.1",
+    "9.2.3",
     "9.4.1",
     "9.4.2",
+    "9.4.3",
     "9.4.4",
     "9.4.5",
+    "CLD.12.1.5",
     "CLD.12.4.5",
     "CLD.13.1.4",
     "CLD.9.5.1",
@@ -5667,13 +6420,9 @@
     "16.1.4",
     "18.1.3",
     "9.1.1",
-    "9.2.1",
-    "9.2.3",
     "9.2.4",
     "9.2.6",
-    "9.3.1",
-    "9.4.3",
-    "CLD.12.1.5"
+    "9.3.1"
    ],
    "pass_rate": 0.0,
    "via": "NIST-800-53"
@@ -5758,6 +6507,33 @@
       "SC-28"
      ]
     },
+    "9.2.1": {
+     "confidence": "medium",
+     "control": "9.2.1",
+     "note": "Lifecycle/removal of accounts with access to PII (9.2.1/9.2.6).",
+     "sources": [
+      "https://www.iso.org/standard/76559.html",
+      "https://en.wikipedia.org/wiki/ISO/IEC_27018",
+      "https://www.kiteworks.com/risk-compliance-glossary/iso-27000-standards/"
+     ],
+     "via_nist": [
+      "AC-2(3)",
+      "IA-2"
+     ]
+    },
+    "9.2.3": {
+     "confidence": "medium",
+     "control": "9.2.3",
+     "note": "Least privilege over PII processing via privileged access management.",
+     "sources": [
+      "https://www.iso.org/standard/76559.html",
+      "https://en.wikipedia.org/wiki/ISO/IEC_27018",
+      "https://www.kiteworks.com/risk-compliance-glossary/iso-27000-standards/"
+     ],
+     "via_nist": [
+      "AC-6"
+     ]
+    },
     "9.4.1": {
      "confidence": "medium",
      "control": "9.4.1",
@@ -5785,6 +6561,20 @@
       "IA-2(1)"
      ]
     },
+    "9.4.3": {
+     "confidence": "medium",
+     "control": "9.4.3",
+     "note": "Authenticator/credential management for PII-processing accounts.",
+     "sources": [
+      "https://www.iso.org/standard/76559.html",
+      "https://en.wikipedia.org/wiki/ISO/IEC_27018",
+      "https://www.kiteworks.com/risk-compliance-glossary/iso-27000-standards/"
+     ],
+     "via_nist": [
+      "IA-5",
+      "IA-5(1)"
+     ]
+    },
     "9.4.4": {
      "confidence": "medium",
      "control": "9.4.4",
@@ -5800,8 +6590,8 @@
      ]
     }
    },
-   "controls_failed": 8,
-   "controls_not_evaluated": 8,
+   "controls_failed": 11,
+   "controls_not_evaluated": 5,
    "controls_passed": 0,
    "controls_total": 16,
    "derived": true,
@@ -5811,8 +6601,11 @@
     "12.4.1",
     "13.2.1",
     "8.2.3",
+    "9.2.1",
+    "9.2.3",
     "9.4.1",
     "9.4.2",
+    "9.4.3",
     "9.4.4"
    ],
    "min_confidence": "low",
@@ -5820,11 +6613,8 @@
     "12.4.2",
     "12.4.3",
     "16.1.2",
-    "9.2.1",
-    "9.2.3",
     "9.2.4",
-    "9.2.6",
-    "9.4.3"
+    "9.2.6"
    ],
    "pass_rate": 0.0,
    "via": "NIST-800-53"
@@ -5997,6 +6787,35 @@
       "AC-3"
      ]
     },
+    "6.6.2.1": {
+     "confidence": "high",
+     "control": "6.6.2.1",
+     "note": "User registration/removal for inactive accounts (6.6.2.1/6.6.2.6).",
+     "sources": [
+      "https://www.iso.org/standard/71670.html",
+      "https://www.isms.online/iso-27701/clause-6-6-access-control/",
+      "https://en.wikipedia.org/wiki/ISO/IEC_27701"
+     ],
+     "via_nist": [
+      "AC-2(3)",
+      "IA-2"
+     ]
+    },
+    "6.6.2.3": {
+     "confidence": "high",
+     "control": "6.6.2.3",
+     "note": "Least privilege: privileged access management (6.6.2.3) + privileged utilities (6.6.4.4).",
+     "sources": [
+      "https://www.iso.org/standard/71670.html",
+      "https://www.isms.online/iso-27701/clause-6-6-access-control/",
+      "https://en.wikipedia.org/wiki/ISO/IEC_27701"
+     ],
+     "via_nist": [
+      "AC-6",
+      "AC-6(5)",
+      "CM-5"
+     ]
+    },
     "6.6.4.1": {
      "confidence": "high",
      "control": "6.6.4.1",
@@ -6023,6 +6842,20 @@
      "via_nist": [
       "IA-2",
       "IA-2(1)"
+     ]
+    },
+    "6.6.4.3": {
+     "confidence": "high",
+     "control": "6.6.4.3",
+     "note": "Authenticator management via secret authentication info + password management (6.6.4.3).",
+     "sources": [
+      "https://www.iso.org/standard/71670.html",
+      "https://www.isms.online/iso-27701/clause-6-6-access-control/",
+      "https://en.wikipedia.org/wiki/ISO/IEC_27701"
+     ],
+     "via_nist": [
+      "IA-5",
+      "IA-5(1)"
      ]
     },
     "6.6.4.4": {
@@ -6158,8 +6991,8 @@
      ]
     }
    },
-   "controls_failed": 23,
-   "controls_not_evaluated": 19,
+   "controls_failed": 26,
+   "controls_not_evaluated": 16,
    "controls_passed": 0,
    "controls_total": 42,
    "derived": true,
@@ -6176,8 +7009,11 @@
     "6.5.1.2",
     "6.5.2.3",
     "6.6.1.2",
+    "6.6.2.1",
+    "6.6.2.3",
     "6.6.4.1",
     "6.6.4.2",
+    "6.6.4.3",
     "6.6.4.4",
     "6.6.4.5",
     "6.7.1.1",
@@ -6198,12 +7034,9 @@
     "6.15.1.3",
     "6.15.2.1",
     "6.6.1.1",
-    "6.6.2.1",
-    "6.6.2.3",
     "6.6.2.4",
     "6.6.2.6",
     "6.6.3.1",
-    "6.6.4.3",
     "6.9.1.3",
     "6.9.1.4",
     "6.9.4.2",
@@ -6528,6 +7361,22 @@
       "IA-5(1)"
      ]
     },
+    "B2.c": {
+     "confidence": "high",
+     "control": "B2.c",
+     "note": "Least privilege maps to authorisation (B2.a) and privileged-user management (B2.c).",
+     "sources": [
+      "https://www.ncsc.gov.uk/collection/cyber-assessment-framework",
+      "https://www.ncsc.gov.uk/sites/default/files/documents/NCSC-Cyber-Assessment-Framework-4.0.pdf",
+      "https://www.security.gov.uk/policy-and-guidance/introduction-to-the-cyber-assessment-framework-caf/"
+     ],
+     "via_nist": [
+      "AC-6",
+      "AC-6(1)",
+      "AC-6(5)",
+      "AC-6(9)"
+     ]
+    },
     "B3.b": {
      "confidence": "high",
      "control": "B3.b",
@@ -6675,14 +7524,15 @@
      ]
     }
    },
-   "controls_failed": 12,
-   "controls_not_evaluated": 5,
+   "controls_failed": 13,
+   "controls_not_evaluated": 4,
    "controls_passed": 0,
    "controls_total": 17,
    "derived": true,
    "failed_controls": [
     "A3.a",
     "B2.a",
+    "B2.c",
     "B3.b",
     "B3.c",
     "B3.d",
@@ -6696,7 +7546,6 @@
    ],
    "min_confidence": "low",
    "not_evaluated_controls": [
-    "B2.c",
     "B4.c",
     "C1.b",
     "C1.d",
@@ -6885,6 +7734,31 @@
       "AC-3"
      ]
     },
+    "03.01.05": {
+     "confidence": "high",
+     "control": "03.01.05",
+     "note": "Least Privilege.",
+     "sources": [
+      "https://csrc.nist.gov/pubs/sp/800/171/r3/final",
+      "https://csf.tools/reference/nist-sp-800-171/r3-0/"
+     ],
+     "via_nist": [
+      "AC-6",
+      "AC-6(1)"
+     ]
+    },
+    "03.01.06": {
+     "confidence": "high",
+     "control": "03.01.06",
+     "note": "Least Privilege \u2014 Privileged Accounts.",
+     "sources": [
+      "https://csrc.nist.gov/pubs/sp/800/171/r3/final",
+      "https://csf.tools/reference/nist-sp-800-171/r3-0/"
+     ],
+     "via_nist": [
+      "AC-6(5)"
+     ]
+    },
     "03.03.01": {
      "confidence": "high",
      "control": "03.03.01",
@@ -6934,6 +7808,18 @@
       "CM-8"
      ]
     },
+    "03.05.01": {
+     "confidence": "high",
+     "control": "03.05.01",
+     "note": "User Identification and Authentication.",
+     "sources": [
+      "https://csrc.nist.gov/pubs/sp/800/171/r3/final",
+      "https://csf.tools/reference/nist-sp-800-171/r3-0/"
+     ],
+     "via_nist": [
+      "IA-2"
+     ]
+    },
     "03.05.03": {
      "confidence": "high",
      "control": "03.05.03",
@@ -6944,6 +7830,18 @@
      ],
      "via_nist": [
       "IA-2(1)"
+     ]
+    },
+    "03.05.07": {
+     "confidence": "high",
+     "control": "03.05.07",
+     "note": "Password Management (compromised-password checks).",
+     "sources": [
+      "https://csrc.nist.gov/pubs/sp/800/171/r3/final",
+      "https://csf.tools/reference/nist-sp-800-171/r3-0/"
+     ],
+     "via_nist": [
+      "IA-5(1)"
      ]
     },
     "03.11.02": {
@@ -7012,18 +7910,22 @@
      ]
     }
    },
-   "controls_failed": 11,
-   "controls_not_evaluated": 14,
+   "controls_failed": 15,
+   "controls_not_evaluated": 10,
    "controls_passed": 0,
    "controls_total": 25,
    "derived": true,
    "failed_controls": [
     "03.01.02",
+    "03.01.05",
+    "03.01.06",
     "03.03.01",
     "03.03.05",
     "03.04.02",
     "03.04.10",
+    "03.05.01",
     "03.05.03",
+    "03.05.07",
     "03.11.02",
     "03.13.01",
     "03.13.08",
@@ -7033,16 +7935,12 @@
    "min_confidence": "high",
    "not_evaluated_controls": [
     "03.01.01",
-    "03.01.05",
-    "03.01.06",
     "03.01.07",
     "03.03.03",
     "03.03.04",
     "03.03.08",
     "03.04.05",
     "03.04.06",
-    "03.05.01",
-    "03.05.07",
     "03.05.12",
     "03.13.11",
     "03.14.01"
@@ -7109,6 +8007,18 @@
       "SI-4"
      ]
     },
+    "MAP 4.2": {
+     "confidence": "low",
+     "control": "MAP 4.2",
+     "note": "MAP 4.2 requires internal risk controls for AI components to be identified and documented; least privilege bounds what a compromised component reaches. No official NIST 800-53 -> AI RMF crosswalk exists; this is OverWatch's reading of the two texts.",
+     "sources": [
+      "https://nvlpubs.nist.gov/nistpubs/ai/nist.ai.100-1.pdf",
+      "https://airc.nist.gov/airmf-resources/airmf/5-sec-core/"
+     ],
+     "via_nist": [
+      "AC-6"
+     ]
+    },
     "MEASURE 2.10": {
      "confidence": "low",
      "control": "MEASURE 2.10",
@@ -7162,8 +8072,8 @@
      ]
     }
    },
-   "controls_failed": 8,
-   "controls_not_evaluated": 4,
+   "controls_failed": 9,
+   "controls_not_evaluated": 3,
    "controls_passed": 0,
    "controls_total": 12,
    "derived": true,
@@ -7172,6 +8082,7 @@
     "GOVERN 1.6",
     "MANAGE 2.2",
     "MANAGE 4.1",
+    "MAP 4.2",
     "MEASURE 2.10",
     "MEASURE 2.4",
     "MEASURE 2.5",
@@ -7181,8 +8092,7 @@
    "not_evaluated_controls": [
     "GOVERN 6.1",
     "MANAGE 2.4",
-    "MANAGE 4.3",
-    "MAP 4.2"
+    "MANAGE 4.3"
    ],
    "pass_rate": 0.0,
    "via": "NIST-800-53"
@@ -7271,6 +8181,21 @@
      "via_nist": [
       "RA-5",
       "RA-5(2)"
+     ]
+    },
+    "PR.AA-01": {
+     "confidence": "high",
+     "control": "PR.AA-01",
+     "note": "Identities and credentials are managed (includes disabling accounts).",
+     "sources": [
+      "https://nvlpubs.nist.gov/nistpubs/CSWP/NIST.CSWP.29.pdf",
+      "https://csrc.nist.gov/projects/cybersecurity-framework/filters",
+      "https://csf.tools/framework/csf-v2-0/"
+     ],
+     "via_nist": [
+      "AC-2(3)",
+      "IA-5",
+      "IA-5(1)"
      ]
     },
     "PR.AA-03": {
@@ -7397,8 +8322,8 @@
      ]
     }
    },
-   "controls_failed": 14,
-   "controls_not_evaluated": 5,
+   "controls_failed": 15,
+   "controls_not_evaluated": 4,
    "controls_passed": 0,
    "controls_total": 19,
    "derived": true,
@@ -7409,6 +8334,7 @@
     "ID.AM-01",
     "ID.AM-02",
     "ID.RA-01",
+    "PR.AA-01",
     "PR.AA-03",
     "PR.AA-05",
     "PR.DS-01",
@@ -7422,7 +8348,6 @@
    "not_evaluated_controls": [
     "DE.AE-02",
     "ID.IM-02",
-    "PR.AA-01",
     "PR.IR-04",
     "PR.PS-02"
    ],
@@ -7843,6 +8768,31 @@
       "AC-6"
      ]
     },
+    "7.2.2": {
+     "confidence": "high",
+     "control": "7.2.2",
+     "note": "Access assigned by job function and least privileges necessary.",
+     "sources": [
+      "https://www.pcisecuritystandards.org/document_library/",
+      "https://listings.pcisecuritystandards.org/documents/PCI-DSS-v3-2-1-to-v4-0-Summary-of-Changes-r1.pdf"
+     ],
+     "via_nist": [
+      "AC-6"
+     ]
+    },
+    "7.2.5": {
+     "confidence": "medium",
+     "control": "7.2.5",
+     "note": "System/application accounts and their access privileges restricted and managed.",
+     "sources": [
+      "https://www.pcisecuritystandards.org/document_library/",
+      "https://listings.pcisecuritystandards.org/documents/PCI-DSS-v3-2-1-to-v4-0-Summary-of-Changes-r1.pdf"
+     ],
+     "via_nist": [
+      "AC-6(1)",
+      "AC-6(5)"
+     ]
+    },
     "7.3.1": {
      "confidence": "high",
      "control": "7.3.1",
@@ -7853,6 +8803,54 @@
      ],
      "via_nist": [
       "AC-3"
+     ]
+    },
+    "8.2.1": {
+     "confidence": "high",
+     "control": "8.2.1",
+     "note": "Unique ID per user plus authentication before system access.",
+     "sources": [
+      "https://www.pcisecuritystandards.org/document_library/",
+      "https://listings.pcisecuritystandards.org/documents/PCI-DSS-v3-2-1-to-v4-0-Summary-of-Changes-r1.pdf"
+     ],
+     "via_nist": [
+      "IA-2"
+     ]
+    },
+    "8.3.1": {
+     "confidence": "high",
+     "control": "8.3.1",
+     "note": "Unique ID per user plus authentication before system access.",
+     "sources": [
+      "https://www.pcisecuritystandards.org/document_library/",
+      "https://listings.pcisecuritystandards.org/documents/PCI-DSS-v3-2-1-to-v4-0-Summary-of-Changes-r1.pdf"
+     ],
+     "via_nist": [
+      "IA-2"
+     ]
+    },
+    "8.3.6": {
+     "confidence": "high",
+     "control": "8.3.6",
+     "note": "Passwords >=12 chars, alphanumeric, no reuse of last 4 = password-based authentication.",
+     "sources": [
+      "https://www.pcisecuritystandards.org/document_library/",
+      "https://listings.pcisecuritystandards.org/documents/PCI-DSS-v3-2-1-to-v4-0-Summary-of-Changes-r1.pdf"
+     ],
+     "via_nist": [
+      "IA-5(1)"
+     ]
+    },
+    "8.3.7": {
+     "confidence": "high",
+     "control": "8.3.7",
+     "note": "Passwords >=12 chars, alphanumeric, no reuse of last 4 = password-based authentication.",
+     "sources": [
+      "https://www.pcisecuritystandards.org/document_library/",
+      "https://listings.pcisecuritystandards.org/documents/PCI-DSS-v3-2-1-to-v4-0-Summary-of-Changes-r1.pdf"
+     ],
+     "via_nist": [
+      "IA-5(1)"
      ]
     },
     "8.4.1": {
@@ -7878,10 +8876,22 @@
      "via_nist": [
       "IA-2(1)"
      ]
+    },
+    "8.6.1": {
+     "confidence": "medium",
+     "control": "8.6.1",
+     "note": "System/application and administrative accounts and their elevated privileges controlled = privileged accounts.",
+     "sources": [
+      "https://www.pcisecuritystandards.org/document_library/",
+      "https://listings.pcisecuritystandards.org/documents/PCI-DSS-v3-2-1-to-v4-0-Summary-of-Changes-r1.pdf"
+     ],
+     "via_nist": [
+      "AC-6(5)"
+     ]
     }
    },
-   "controls_failed": 23,
-   "controls_not_evaluated": 32,
+   "controls_failed": 30,
+   "controls_not_evaluated": 25,
    "controls_passed": 0,
    "controls_total": 55,
    "derived": true,
@@ -7906,9 +8916,16 @@
     "3.7.1",
     "4.2.1",
     "7.2.1",
+    "7.2.2",
+    "7.2.5",
     "7.3.1",
+    "8.2.1",
+    "8.3.1",
+    "8.3.6",
+    "8.3.7",
     "8.4.1",
-    "8.4.2"
+    "8.4.2",
+    "8.6.1"
    ],
    "min_confidence": "low",
    "not_evaluated_controls": [
@@ -7933,17 +8950,10 @@
     "6.3.3",
     "6.5.1",
     "6.5.3",
-    "7.2.2",
-    "7.2.5",
     "7.2.6",
-    "8.2.1",
     "8.2.6",
-    "8.3.1",
     "8.3.5",
-    "8.3.6",
-    "8.3.7",
-    "8.3.9",
-    "8.6.1"
+    "8.3.9"
    ],
    "pass_rate": 0.0,
    "via": "NIST-800-53"
@@ -8087,6 +9097,17 @@
       "SC-8(1)"
      ]
     },
+    "108": {
+     "confidence": "high",
+     "control": "108",
+     "note": "108: no administrative rights on end-user workstations, access need-to-know and time-bound; 111: privileged access to critical systems managed through controlled systems.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+     ],
+     "via_nist": [
+      "AC-6(5)"
+     ]
+    },
     "109": {
      "confidence": "high",
      "control": "109",
@@ -8111,6 +9132,19 @@
      "via_nist": [
       "IA-2",
       "IA-2(1)"
+     ]
+    },
+    "111": {
+     "confidence": "high",
+     "control": "111",
+     "note": "111: privileged, superuser and administrative access to critical systems allowed, managed, logged and monitored; AC-6(1) restricts access to security functions.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+     ],
+     "via_nist": [
+      "AC-6(1)",
+      "AC-6(5)",
+      "AC-6(9)"
      ]
     },
     "140": {
@@ -8299,16 +9333,18 @@
      ]
     }
    },
-   "controls_failed": 20,
-   "controls_not_evaluated": 13,
+   "controls_failed": 22,
+   "controls_not_evaluated": 11,
    "controls_passed": 0,
    "controls_total": 33,
    "derived": true,
    "failed_controls": [
     "104",
     "106",
+    "108",
     "109",
     "110",
+    "111",
     "140",
     "141",
     "143",
@@ -8330,8 +9366,6 @@
    "not_evaluated_controls": [
     "105",
     "107",
-    "108",
-    "111",
     "112",
     "179",
     "211",
@@ -8415,6 +9449,18 @@
       "AC-6(1)"
      ]
     },
+    "19(b)": {
+     "confidence": "high",
+     "control": "19(b)",
+     "note": "19(b): personnel with elevated system access entitlements are closely supervised; AC-6(5) restricts privileged accounts to defined personnel.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=12562"
+     ],
+     "via_nist": [
+      "AC-6(5)",
+      "AC-6(9)"
+     ]
+    },
     "19(c)": {
      "confidence": "medium",
      "control": "19(c)",
@@ -8425,6 +9471,17 @@
      "via_nist": [
       "IA-2",
       "IA-2(1)"
+     ]
+    },
+    "20(b)": {
+     "confidence": "medium",
+     "control": "20(b)",
+     "note": "19(c): MFA for privileged users of critical systems and activities; 20(b): MFA for teleworking access to critical systems. Both strengthen identification and authentication without restating IA-2.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=12562"
+     ],
+     "via_nist": [
+      "IA-2"
      ]
     },
     "23(d)": {
@@ -8487,8 +9544,8 @@
      ]
     }
    },
-   "controls_failed": 11,
-   "controls_not_evaluated": 5,
+   "controls_failed": 13,
+   "controls_not_evaluated": 3,
    "controls_passed": 0,
    "controls_total": 16,
    "derived": true,
@@ -8498,7 +9555,9 @@
     "16",
     "17(a)",
     "19(a)",
+    "19(b)",
     "19(c)",
+    "20(b)",
     "23(d)",
     "26(a)",
     "26(e)",
@@ -8509,9 +9568,7 @@
    "not_evaluated_controls": [
     "13(b)",
     "13(c)",
-    "15(b)",
-    "19(b)",
-    "20(b)"
+    "15(b)"
    ],
    "pass_rate": 0.0,
    "via": "NIST-800-53"
@@ -8534,6 +9591,21 @@
      ],
      "via_nist": [
       "SC-7"
+     ]
+    },
+    "1.2": {
+     "confidence": "high",
+     "control": "1.2",
+     "note": "OS Privileged Account Control + Logical Access Control enforce least privilege (OSA crosswalk).",
+     "sources": [
+      "https://www.swift.com/myswift/customer-security-programme/security-controls",
+      "https://opensecurityarchitecture.org/frameworks/swift-cscf/",
+      "https://www2.swift.com/knowledgecentre/rest/v1/publications/cscf_dd/70.0/CSCF_v2026_202507015.pdf"
+     ],
+     "via_nist": [
+      "AC-6",
+      "AC-6(5)",
+      "IA-2"
      ]
     },
     "1.4": {
@@ -8619,6 +9691,20 @@
      "via_nist": [
       "RA-5",
       "RA-5(2)"
+     ]
+    },
+    "4.1": {
+     "confidence": "high",
+     "control": "4.1",
+     "note": "Password Policy + Token Management + Password Storage = authenticator management (OSA IA-5).",
+     "sources": [
+      "https://www.swift.com/myswift/customer-security-programme/security-controls",
+      "https://opensecurityarchitecture.org/frameworks/swift-cscf/",
+      "https://www2.swift.com/knowledgecentre/rest/v1/publications/cscf_dd/70.0/CSCF_v2026_202507015.pdf"
+     ],
+     "via_nist": [
+      "IA-5",
+      "IA-5(1)"
      ]
     },
     "4.2": {
@@ -8753,19 +9839,21 @@
      ]
     }
    },
-   "controls_failed": 16,
-   "controls_not_evaluated": 3,
+   "controls_failed": 18,
+   "controls_not_evaluated": 1,
    "controls_passed": 0,
    "controls_total": 19,
    "derived": true,
    "failed_controls": [
     "1.1",
+    "1.2",
     "1.4",
     "2.1",
     "2.10",
     "2.3",
     "2.5A",
     "2.7",
+    "4.1",
     "4.2",
     "5.1",
     "5.2",
@@ -8778,9 +9866,7 @@
    ],
    "min_confidence": "high",
    "not_evaluated_controls": [
-    "1.2",
-    "2.2",
-    "4.1"
+    "2.2"
    ],
    "pass_rate": 0.0,
    "via": "NIST-800-53"
@@ -8833,6 +9919,19 @@
       "IA-2(1)",
       "IA-5",
       "IA-5(1)"
+     ]
+    },
+    "4.1.3": {
+     "confidence": "medium",
+     "control": "4.1.3",
+     "note": "Privileged-access management sits in ch.4 IAM (identity 4.1.x, access 4.2.1).",
+     "sources": [
+      "https://www.enx.com/en-US/TISAX/",
+      "https://www.vda.de/en/topics/digitization/data/information-security",
+      "https://www.itis-secure.com/blog/iso-27001-tisax-control-mapping"
+     ],
+     "via_nist": [
+      "AC-6(5)"
      ]
     },
     "4.2.1": {
@@ -8956,8 +10055,8 @@
      ]
     }
    },
-   "controls_failed": 10,
-   "controls_not_evaluated": 1,
+   "controls_failed": 11,
+   "controls_not_evaluated": 0,
    "controls_passed": 0,
    "controls_total": 11,
    "derived": true,
@@ -8965,6 +10064,7 @@
     "1",
     "1.3.4",
     "4.1",
+    "4.1.3",
     "4.2.1",
     "5",
     "5.2.4",
@@ -8974,9 +10074,7 @@
     "5.2.9"
    ],
    "min_confidence": "low",
-   "not_evaluated_controls": [
-    "4.1.3"
-   ],
+   "not_evaluated_controls": [],
    "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
@@ -9087,15 +10185,19 @@
  },
  "compliance_scorecard": {
   "CIS": {
-   "controls_failed": 12,
-   "controls_not_evaluated": 53,
+   "controls_failed": 16,
+   "controls_not_evaluated": 49,
    "controls_passed": 0,
    "controls_total": 65,
    "failed_controls": [
     "2.10",
+    "2.15",
+    "2.19",
     "2.2",
     "2.3",
     "2.5",
+    "2.7",
+    "2.8",
     "3.1.4",
     "3.2.1",
     "4.1",
@@ -9116,17 +10218,13 @@
     "2.12",
     "2.13",
     "2.14",
-    "2.15",
     "2.16",
     "2.17",
     "2.18",
-    "2.19",
     "2.20",
     "2.21",
     "2.4",
     "2.6",
-    "2.7",
-    "2.8",
     "3.1.1",
     "3.1.2",
     "3.1.3",
@@ -9163,8 +10261,8 @@
    "pass_rate": 0.0
   },
   "HIPAA": {
-   "controls_failed": 11,
-   "controls_not_evaluated": 18,
+   "controls_failed": 12,
+   "controls_not_evaluated": 17,
    "controls_passed": 0,
    "controls_total": 29,
    "failed_controls": [
@@ -9174,6 +10272,7 @@
     "164.308(a)(7)",
     "164.310(d)(1)",
     "164.312(a)(1)",
+    "164.312(a)(2)(i)",
     "164.312(a)(2)(iv)",
     "164.312(b)",
     "164.312(c)(1)",
@@ -9196,25 +10295,28 @@
     "164.308(a)(8)",
     "164.308(b)(1)",
     "164.310(d)(2)",
-    "164.312(a)(2)(i)",
     "164.312(a)(2)(iii)",
     "164.316(b)(2)"
    ],
    "pass_rate": 0.0
   },
   "NIST": {
-   "controls_failed": 16,
-   "controls_not_evaluated": 23,
+   "controls_failed": 20,
+   "controls_not_evaluated": 19,
    "controls_passed": 0,
    "controls_total": 39,
    "failed_controls": [
     "AC-3",
+    "AC-6",
+    "AC-6(5)",
     "AU-2",
     "AU-6(1)",
     "CM-6",
     "CM-8",
     "CP-9",
+    "IA-2",
     "IA-2(1)",
+    "IA-5(1)",
     "RA-5",
     "SC-12",
     "SC-20",
@@ -9229,9 +10331,7 @@
     "AC-14",
     "AC-2(3)",
     "AC-4",
-    "AC-6",
     "AC-6(1)",
-    "AC-6(5)",
     "AC-6(9)",
     "AU-12",
     "AU-5",
@@ -9240,9 +10340,7 @@
     "CA-8",
     "CM-5",
     "CM-7",
-    "IA-2",
     "IA-5",
-    "IA-5(1)",
     "RA-5(2)",
     "SC-12(1)",
     "SC-13",
@@ -9253,8 +10351,8 @@
    "pass_rate": 0.0
   },
   "PCI-DSS": {
-   "controls_failed": 19,
-   "controls_not_evaluated": 47,
+   "controls_failed": 21,
+   "controls_not_evaluated": 45,
    "controls_passed": 0,
    "controls_total": 66,
    "failed_controls": [
@@ -9276,7 +10374,9 @@
     "6.6",
     "7.1.1",
     "7.2.1",
-    "8.3.1"
+    "8.2.1",
+    "8.3.1",
+    "8.3.6"
    ],
    "not_evaluated_controls": [
     "1.2.1",
@@ -9317,11 +10417,9 @@
     "7.1.2",
     "7.2.2",
     "8.1.8",
-    "8.2.1",
     "8.2.2",
     "8.2.6",
     "8.3",
-    "8.3.6",
     "8.3.9",
     "8.4.1",
     "8.6.1",
@@ -9709,19 +10807,31 @@
   },
   {
    "affected": [
-    "IAM"
+    "password-policy"
    ],
-   "check_id": "IAM",
-   "compliance": {},
+   "check_id": "IAM-05",
+   "compliance": {
+    "CIS": "2.8",
+    "HIPAA": "164.312(a)(2)(i)",
+    "NIST": "IA-5(1)",
+    "PCI-DSS": "8.3.6",
+    "SOC2": "CC6.1"
+   },
    "count": 1,
    "distinct": 1,
-   "impact": "",
-   "remediation_cmd": "",
-   "risk": "",
+   "impact": "Elevated likelihood of console credential compromise across all IAM users, plus a direct compliance failure against CIS, PCI-DSS, and NIST password controls.",
+   "remediation_cmd": "Update password policy: aws iam update-account-password-policy --minimum-password-length 14 --require-symbols --require-numbers --require-uppercase-characters --max-password-age 90 --password-reuse-prevention 24",
+   "risk": "This check flags an account password policy that is weaker than CIS 2.8 or absent entirely: minimum length under 14, missing symbol/number/uppercase requirements, maximum age over 90 days, or password-reuse prevention under 24. Weak policies let users choose short, simple, or recycled passwords that fall quickly to dictionary, brute-force, and credential-stuffing attacks, and a long max-age keeps a compromised password valid for months.",
    "section": "IAM",
    "severity": "MEDIUM",
    "status": "FAIL",
-   "steps": []
+   "steps": [
+    "Review the current policy: aws iam get-account-password-policy (a NoSuchEntity error means no policy is set).",
+    "Apply a compliant policy: aws iam update-account-password-policy --minimum-password-length 14 --require-symbols --require-numbers --require-uppercase-characters --require-lowercase-characters --max-password-age 90 --password-reuse-prevention 24.",
+    "Verify: re-run aws iam get-account-password-policy and confirm each field meets the baseline.",
+    "Notify users that non-compliant passwords must be rotated at next sign-in, since the new rules apply on the next password change.",
+    "Prevent recurrence: enforce the AWS Config managed rule IAM_PASSWORD_POLICY and consider centralizing authentication in IAM Identity Center."
+   ]
   },
   {
    "affected": [
@@ -9831,6 +10941,35 @@
     "Exempt AWS acting on your behalf with aws:ViaAWSService: forward access sessions genuinely originate from AWS networks, and CloudFormation and Athena will break without it.",
     "Handle the services that run in AWS-owned networks separately: Lambda and SageMaker AI Studio can run outside your VPC entirely, so enforce VPC configuration for them rather than assuming a network condition covers them.",
     "Note the services whose data plane lives in your VPC and is not IAM-authorized at all -- RDS on 3306, for example. Security groups, not condition keys, are the network boundary for those."
+   ]
+  },
+  {
+   "affected": [
+    "dns-firewall",
+    "resolver-logging"
+   ],
+   "check_id": "R53-05",
+   "compliance": {
+    "HIPAA": "164.312(b)",
+    "NIST": "AU-2",
+    "PCI-DSS": "10.2",
+    "SOC2": "CC7.2"
+   },
+   "count": 2,
+   "distinct": 2,
+   "impact": "Command-and-control resolution and DNS-based exfiltration are neither blocked nor recorded, and retrospective indicator matching against VPC DNS is impossible.",
+   "remediation_cmd": "Two controls under one id. For DNS Firewall, create a rule group with a domain list of known-bad and unwanted domains and associate it with the VPC: aws route53resolver create-firewall-rule-group --name <NAME>, add rules against a firewall domain list, then aws route53resolver associate-firewall-rule-group --firewall-rule-group-id <ID> --vpc-id <VPC> --priority 100 --name <NAME>. For Resolver query logging: aws route53resolver create-resolver-query-log-config --name <NAME> --destination-arn <S3_OR_LOGS_ARN> then aws route53resolver associate-resolver-query-log-config --resolver-query-log-config-id <ID> --resource-id <VPC>",
+   "risk": "This finding covers the two Route 53 Resolver controls: DNS Firewall associations and Resolver query logging, neither of which is configured. Together they are the detection and prevention layer for the DNS that VPC workloads actually use, and their absence leaves a specific, well-exercised gap. Almost every implant resolves a name before it does anything: to reach its command-and-control server, to fetch a second stage, or -- in the DNS-tunnelling case -- to exfiltrate data as a sequence of lookups against a domain the attacker controls. That last technique is deliberately chosen because it works where egress is otherwise well controlled, since DNS resolution is permitted almost everywhere and terminates at the VPC resolver rather than crossing a proxy. Without query logging, none of it is recorded, so an indicator arriving later cannot be matched against what the environment actually resolved. Without a DNS Firewall rule group, nothing blocks resolution of a known-bad domain even when the indicator is already known. The two are complementary: the firewall stops what you know about, the log is how you find what you did not.",
+   "section": "ROUTE53",
+   "severity": "MEDIUM",
+   "status": "FAIL",
+   "steps": [
+    "Start with the log, since it is non-disruptive: aws route53resolver create-resolver-query-log-config --name <NAME> --destination-arn <S3_OR_LOGS_ARN>",
+    "Associate it with each VPC: aws route53resolver associate-resolver-query-log-config --resolver-query-log-config-id <ID> --resource-id <VPC>",
+    "Create a firewall rule group and attach AWS-managed domain lists (AWSManagedDomainsMalwareDomainList, AWSManagedDomainsBotnetCommandandControl) before writing custom rules.",
+    "Associate it with the VPC: aws route53resolver associate-firewall-rule-group --firewall-rule-group-id <ID> --vpc-id <VPC> --priority 100 --name <NAME>",
+    "Run the firewall in ALERT before BLOCK for a period so legitimate resolutions caught by a list surface as findings rather than as an outage.",
+    "Forward the query log to your SIEM and alert on high-entropy subdomain patterns and unusual query volume per host -- the signature of DNS tunnelling."
    ]
   },
   {
@@ -10054,6 +11193,86 @@
   },
   {
    "affected": [
+    "root"
+   ],
+   "check_id": "IAM-07",
+   "compliance": {
+    "CIS": "2.7",
+    "NIST": "AC-6(5)",
+    "SOC2": "CC6.1"
+   },
+   "count": 1,
+   "distinct": 1,
+   "impact": "Increased risk of root credential compromise with no individual accountability, and a possible indicator of active root misuse.",
+   "remediation_cmd": "Stop using the root user for daily tasks (use IAM roles) and alarm on root usage: aws cloudwatch put-metric-alarm --alarm-name root-account-usage --metric-name RootAccountUsage --namespace CISBenchmark --statistic Sum --period 300 --threshold 1 --comparison-operator GreaterThanOrEqualToThreshold",
+   "risk": "This check flags that the root user was used within the last 30 days via console sign-in or an access key (credential report password_last_used or access_key_last_used within 30 days). Root should be reserved for the rare tasks that truly require it; routine root use means the ultimate credential is being handled regularly, increasing its exposure, and root actions are not attributable to an individual admin. Frequent root activity is also a hallmark of either poor practice or an attacker who has already taken over root.",
+   "section": "IAM",
+   "severity": "LOW",
+   "status": "WARN",
+   "steps": [
+    "Investigate the activity in CloudTrail to confirm it was authorized: aws cloudtrail lookup-events --lookup-attributes AttributeKey=Username,AttributeValue=root --max-results 25.",
+    "Move whatever required root onto a scoped IAM role or an IAM Identity Center permission set so root is no longer needed for routine work.",
+    "Ensure root is otherwise hardened: MFA enabled (IAM-01) and no access keys (IAM-02).",
+    "Add a detective control tied to the CIS 5.3 metric filter: aws cloudwatch put-metric-alarm --alarm-name root-account-usage --metric-name RootAccountUsage --namespace CISBenchmark --statistic Sum --period 300 --threshold 1 --comparison-operator GreaterThanOrEqualToThreshold --evaluation-periods 1 --alarm-actions <SNS_TOPIC_ARN>.",
+    "Prevent recurrence: alert on every root sign-in through EventBridge to SNS, and where feasible apply an Organizations SCP that denies sensitive root actions."
+   ]
+  },
+  {
+   "affected": [
+    "AWSSupportAccess"
+   ],
+   "check_id": "IAM-13",
+   "compliance": {
+    "CIS": "2.15",
+    "HIPAA": "164.308(a)(6)(ii)",
+    "NIST": "AC-6",
+    "PCI-DSS": "12.10.1",
+    "SOC2": "CC7.3"
+   },
+   "count": 1,
+   "distinct": 1,
+   "impact": "Raising a support case during an incident requires granting somebody administrator access to do it.",
+   "remediation_cmd": "Create a role that can raise support cases and nothing else: aws iam create-role --role-name AWSSupportRole --assume-role-policy-document file://trust.json ; aws iam attach-role-policy --role-name AWSSupportRole --policy-arn arn:aws:iam::aws:policy/AWSSupportAccess . Verify with aws iam list-entities-for-policy --policy-arn arn:aws:iam::aws:policy/AWSSupportAccess",
+   "risk": "With nobody holding AWSSupportAccess, opening a support case requires an administrator. That constraint bites hardest during an incident, when the people triaging are the people who most need a case open with AWS and the only way to give them one is to grant administrator access under time pressure. The policy itself is narrow \u2014 it permits support case operations and nothing else \u2014 so the role is a genuinely least-privileged way to make escalation to AWS possible without widening anyone's access.",
+   "section": "IAM",
+   "severity": "LOW",
+   "status": "FAIL",
+   "steps": [
+    "Check whether anything holds the policy: aws iam list-entities-for-policy --policy-arn arn:aws:iam::aws:policy/AWSSupportAccess",
+    "Create a role trusted by the responders who need it: aws iam create-role --role-name AWSSupportRole --assume-role-policy-document file://trust.json",
+    "Attach the managed policy: aws iam attach-role-policy --role-name AWSSupportRole --policy-arn arn:aws:iam::aws:policy/AWSSupportAccess",
+    "Confirm the role now appears in list-entities-for-policy"
+   ]
+  },
+  {
+   "affected": [
+    "console-users"
+   ],
+   "check_id": "IAM-14",
+   "compliance": {
+    "CIS": "2.19",
+    "HIPAA": "164.312(a)(2)(i)",
+    "NIST": "IA-2",
+    "PCI-DSS": "8.2.1",
+    "SOC2": "CC6.1"
+   },
+   "count": 1,
+   "distinct": 1,
+   "impact": "Human access to AWS survives removal from the corporate directory, because it does not depend on it.",
+   "remediation_cmd": "Move human sign-in to IAM Identity Center or an existing federation, then remove the console passwords: aws sso-admin list-instances to find or confirm an Identity Center instance, and aws iam delete-login-profile --user-name <USER> once the person can sign in through the directory. Leave password-less service users alone \u2014 they are not the subject of this control",
+   "risk": "An IAM user with a console password is a local credential with its own password, its own MFA state and its own lifecycle, none of which the corporate directory governs. When someone leaves, they are disabled in the directory and this account keeps working until somebody remembers it exists. Federation makes the directory the single point of both grant and revocation, so joiner, mover and leaver processes reach AWS automatically. This check is deliberately scoped to users that have a console password: an IAM user without one is a service account, not a person bypassing federation, and failing it would push operators toward a migration that improves nothing.",
+   "section": "IAM",
+   "severity": "LOW",
+   "status": "WARN",
+   "steps": [
+    "List the users with console passwords from the credential report: aws iam generate-credential-report then aws iam get-credential-report",
+    "Confirm or create an identity source: aws sso-admin list-instances , or aws iam list-saml-providers",
+    "Migrate each person to a permission set or federated role, and verify they can sign in that way",
+    "Remove the console password: aws iam delete-login-profile --user-name <USER>"
+   ]
+  },
+  {
+   "affected": [
     "route53"
    ],
    "check_id": "R53-01",
@@ -10161,35 +11380,6 @@
     "Enable EnableSNI for HTTPS checks against a shared endpoint, and set a health-check path that reflects real dependency health rather than returning 200 unconditionally.",
     "Make sure the health-check path does not disclose internal detail: it is fetched by Route 53's public checkers from published IP ranges and by anyone else who finds it.",
     "Alarm on the health-check status metric so a check that is failing -- or flapping -- is visible before it silently changes routing."
-   ]
-  },
-  {
-   "affected": [
-    "dns-firewall",
-    "resolver-logging"
-   ],
-   "check_id": "R53-05",
-   "compliance": {
-    "HIPAA": "164.312(b)",
-    "NIST": "AU-2",
-    "PCI-DSS": "10.2",
-    "SOC2": "CC7.2"
-   },
-   "count": 2,
-   "distinct": 2,
-   "impact": "Command-and-control resolution and DNS-based exfiltration are neither blocked nor recorded, and retrospective indicator matching against VPC DNS is impossible.",
-   "remediation_cmd": "Two controls under one id. For DNS Firewall, create a rule group with a domain list of known-bad and unwanted domains and associate it with the VPC: aws route53resolver create-firewall-rule-group --name <NAME>, add rules against a firewall domain list, then aws route53resolver associate-firewall-rule-group --firewall-rule-group-id <ID> --vpc-id <VPC> --priority 100 --name <NAME>. For Resolver query logging: aws route53resolver create-resolver-query-log-config --name <NAME> --destination-arn <S3_OR_LOGS_ARN> then aws route53resolver associate-resolver-query-log-config --resolver-query-log-config-id <ID> --resource-id <VPC>",
-   "risk": "This finding covers the two Route 53 Resolver controls: DNS Firewall associations and Resolver query logging, neither of which is configured. Together they are the detection and prevention layer for the DNS that VPC workloads actually use, and their absence leaves a specific, well-exercised gap. Almost every implant resolves a name before it does anything: to reach its command-and-control server, to fetch a second stage, or -- in the DNS-tunnelling case -- to exfiltrate data as a sequence of lookups against a domain the attacker controls. That last technique is deliberately chosen because it works where egress is otherwise well controlled, since DNS resolution is permitted almost everywhere and terminates at the VPC resolver rather than crossing a proxy. Without query logging, none of it is recorded, so an indicator arriving later cannot be matched against what the environment actually resolved. Without a DNS Firewall rule group, nothing blocks resolution of a known-bad domain even when the indicator is already known. The two are complementary: the firewall stops what you know about, the log is how you find what you did not.",
-   "section": "ROUTE53",
-   "severity": "LOW",
-   "status": "WARN",
-   "steps": [
-    "Start with the log, since it is non-disruptive: aws route53resolver create-resolver-query-log-config --name <NAME> --destination-arn <S3_OR_LOGS_ARN>",
-    "Associate it with each VPC: aws route53resolver associate-resolver-query-log-config --resolver-query-log-config-id <ID> --resource-id <VPC>",
-    "Create a firewall rule group and attach AWS-managed domain lists (AWSManagedDomainsMalwareDomainList, AWSManagedDomainsBotnetCommandandControl) before writing custom rules.",
-    "Associate it with the VPC: aws route53resolver associate-firewall-rule-group --firewall-rule-group-id <ID> --vpc-id <VPC> --priority 100 --name <NAME>",
-    "Run the firewall in ALERT before BLOCK for a period so legitimate resolutions caught by a list surface as findings rather than as an outage.",
-    "Forward the query log to your SIEM and alert on high-entropy subdomain patterns and unusual query volume per host -- the signature of DNS tunnelling."
    ]
   },
   {
@@ -10362,21 +11552,21 @@
  },
  "permission_ledger": null,
  "posture_coverage": {
-  "caveat": "4 of 108 checks were not evaluated (96% coverage). Had they all failed the score would be at worst 0.0, so this posture is a ceiling rather than a measurement. 1 of them carries no declared severity, so that figure is a lower bound on the damage, not the whole of it. Grade is provisional. Largest gaps: S3-01 (S3-01 NOT EVALUATED \u2014 s3:GetAccountPublicAccessBlock failed ('PublicAccessBlockConfiguration'). Not assessed, not clean), DDB-06 (NOT EVALUATED \u2014 no IAM principals were resolved, so policy conditions could not be inspected), TS-03 (NOT EVALUATED \u2014 no IAM principals were resolved, so policy conditions could not be inspected).",
-  "checks_evaluated": 104,
+  "caveat": "4 of 113 checks were not evaluated (96% coverage). Had they all failed the score would be 0.0, so this posture is a ceiling rather than a measurement. Grade is provisional. Largest gaps: S3-01 (S3-01 NOT EVALUATED \u2014 s3:GetAccountPublicAccessBlock failed ('PublicAccessBlockConfiguration'). Not assessed, not clean), DDB-06 (NOT EVALUATED \u2014 no IAM principals were resolved, so policy conditions could not be inspected), IAM-11 (NOT EVALUATED \u2014 root has no MFA device at all; IAM-01 reports that, and it is the more serious finding).",
+  "checks_evaluated": 109,
   "checks_not_evaluated": 4,
-  "coverage_pct": 96.3,
+  "coverage_pct": 96.5,
   "posture_grade": "F",
   "posture_grade_provisional": true,
   "posture_grade_withheld": false,
-  "posture_score": 7.0,
-  "unassessed_penalty": 9.0,
-  "unassessed_penalty_is_lower_bound": true,
-  "unassessed_unknown_severity": 1,
+  "posture_score": 6.5,
+  "unassessed_penalty": 11.0,
+  "unassessed_penalty_is_lower_bound": false,
+  "unassessed_unknown_severity": 0,
   "worst_case_score": 0.0
  },
  "posture_grade": "F",
- "posture_score": 7.0,
+ "posture_score": 6.5,
  "region": "us-east-1",
  "results": [
   {
@@ -10509,14 +11699,86 @@
    "status": "WARN"
   },
   {
-   "check_id": "IAM",
-   "compliance": {},
-   "message": "Unhandled error in section IAM: 'PasswordPolicy'",
-   "remediation_cmd": "",
-   "resource": "IAM",
+   "check_id": "IAM-05",
+   "compliance": {
+    "CIS": "2.8",
+    "HIPAA": "164.312(a)(2)(i)",
+    "NIST": "IA-5(1)",
+    "PCI-DSS": "8.3.6",
+    "SOC2": "CC6.1"
+   },
+   "message": "No account password policy set",
+   "remediation_cmd": "Update password policy: aws iam update-account-password-policy --minimum-password-length 14 --require-symbols --require-numbers --require-uppercase-characters --max-password-age 90 --password-reuse-prevention 24",
+   "resource": "password-policy",
    "section": "IAM",
    "severity": "MEDIUM",
    "status": "FAIL"
+  },
+  {
+   "check_id": "IAM-07",
+   "compliance": {
+    "CIS": "2.7",
+    "NIST": "AC-6(5)",
+    "SOC2": "CC6.1"
+   },
+   "message": "Credential report unavailable \u2014 IAM-07/08 root & unused-credential audit could not be evaluated (retry the scan)",
+   "remediation_cmd": "",
+   "resource": "root",
+   "section": "IAM",
+   "severity": "LOW",
+   "status": "WARN"
+  },
+  {
+   "check_id": "IAM-11",
+   "compliance": {},
+   "message": "NOT EVALUATED \u2014 root has no MFA device at all; IAM-01 reports that, and it is the more serious finding",
+   "remediation_cmd": "",
+   "resource": "root",
+   "section": "IAM",
+   "severity": "",
+   "status": "INFO"
+  },
+  {
+   "check_id": "IAM-13",
+   "compliance": {
+    "CIS": "2.15",
+    "HIPAA": "164.308(a)(6)(ii)",
+    "NIST": "AC-6",
+    "PCI-DSS": "12.10.1",
+    "SOC2": "CC7.3"
+   },
+   "message": "No role, user or group has the AWSSupportAccess policy, so raising a support case requires an administrator. During an incident that is precisely the wrong constraint: the people triaging are the people who most need a case open, and granting them administrator to get one is how an incident becomes two",
+   "remediation_cmd": "Create a role that can raise support cases and nothing else: aws iam create-role --role-name AWSSupportRole --assume-role-policy-document file://trust.json ; aws iam attach-role-policy --role-name AWSSupportRole --policy-arn arn:aws:iam::aws:policy/AWSSupportAccess . Verify with aws iam list-entities-for-policy --policy-arn arn:aws:iam::aws:policy/AWSSupportAccess",
+   "resource": "AWSSupportAccess",
+   "section": "IAM",
+   "severity": "LOW",
+   "status": "FAIL"
+  },
+  {
+   "check_id": "IAM-14",
+   "compliance": {
+    "CIS": "2.19",
+    "HIPAA": "164.312(a)(2)(i)",
+    "NIST": "IA-2",
+    "PCI-DSS": "8.2.1",
+    "SOC2": "CC6.1"
+   },
+   "message": "Credential report unavailable \u2014 whether human sign-in is federated could not be evaluated (retry the scan)",
+   "remediation_cmd": "",
+   "resource": "console-users",
+   "section": "IAM",
+   "severity": "LOW",
+   "status": "WARN"
+  },
+  {
+   "check_id": "IAM-15",
+   "compliance": {},
+   "message": "No principal holds AWSCloudShellFullAccess",
+   "remediation_cmd": "",
+   "resource": "AWSCloudShellFullAccess",
+   "section": "IAM",
+   "severity": "",
+   "status": "PASS"
   },
   {
    "check_id": "S3-01",
@@ -11691,9 +12953,9 @@
   }
  ],
  "summary": {
-  "FAIL": 21,
-  "INFO": 61,
-  "PASS": 12,
-  "WARN": 17
+  "FAIL": 22,
+  "INFO": 62,
+  "PASS": 13,
+  "WARN": 19
  }
 }

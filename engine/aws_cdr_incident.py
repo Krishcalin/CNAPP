@@ -55,7 +55,7 @@ def load_map(path: Optional[str] = None) -> dict:
         for tid in spec.get("techniques", []):
             if tid not in techs:
                 raise CdrMapError(f"category {cat} references unknown technique {tid}")
-    for classifier in ("guardduty_threatpurpose", "cloudtrail_signal", "ueba_type", "source_default", "title_keyword", "runtime_signal"):
+    for classifier in ("guardduty_threatpurpose", "cloudtrail_signal", "ueba_type", "source_default", "title_keyword", "runtime_signal", "netlog_class"):
         for key, cat in (m.get(classifier) or {}).items():
             if cat not in cats:
                 raise CdrMapError(f"{classifier}[{key}] references unknown category {cat}")
@@ -100,6 +100,13 @@ def classify_detection(*, type_: str = "", source: str = "", title: str = "",
     # OverWatch's OWN eBPF-sensor runtime rule pack emits type "runtime:<signal>".
     if src == "owned-sensor" and t.startswith("runtime:"):
         cat = (m.get("runtime_signal") or {}).get(t[len("runtime:"):])
+        if cat:
+            return cat
+
+    # Firewall / proxy logs (engine/cnapp_netlog, P7.4) emit type "<source>:<class>:<kind>",
+    # and the class decides: a vendor's signature name is no keyword to guess from.
+    if src in ("fortigate", "panos", "squid") and t.startswith(src + ":"):
+        cat = (m.get("netlog_class") or {}).get(t.split(":")[1] if t.count(":") >= 2 else "")
         if cat:
             return cat
 
