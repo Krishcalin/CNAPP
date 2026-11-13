@@ -401,6 +401,19 @@ POSTGRES_DDL: List[str] = [
        complete INTEGER NOT NULL DEFAULT 0,
        received_at BIGINT NOT NULL)""",
     "CREATE INDEX IF NOT EXISTS ix_k8s_audit_cov ON k8s_audit_coverage(scope_uid, window_start)",
+    # v40 (P2.4): the in-cluster runner's reduced reports. Twin of aws_state.K8S_RUNNER_DDL.
+    """CREATE TABLE IF NOT EXISTS k8s_runner_reports(
+       scope_uid TEXT NOT NULL,
+       kind TEXT NOT NULL CHECK(kind IN ('cluster','node','image')),
+       subject TEXT NOT NULL,
+       node_ip TEXT,
+       window_start BIGINT NOT NULL,
+       window_end BIGINT NOT NULL,
+       interval_s BIGINT NOT NULL,
+       complete INTEGER NOT NULL DEFAULT 0,
+       facts_json TEXT NOT NULL,
+       received_at BIGINT NOT NULL,
+       PRIMARY KEY(scope_uid, kind, subject))""",
     # ── external-vuln ingest plane — sqlite twins in aws_state._DDL ───────────────
     """CREATE TABLE IF NOT EXISTS ingest_docs(
        doc_id TEXT PRIMARY KEY, account TEXT NOT NULL,
@@ -1062,6 +1075,13 @@ def sqlite_needs_k8s_audit(conn) -> bool:
         "SELECT name FROM sqlite_master WHERE type='table' AND name IN "
         "('k8s_audit_activity','k8s_audit_coverage')").fetchall()}
     return len(names) < 2
+
+
+def sqlite_needs_k8s_runner(conn) -> bool:
+    """True when the v40 in-cluster runner table is absent (AccuKnox parity P2.4)."""
+    return conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='k8s_runner_reports'"
+    ).fetchone() is None
 
 
 def sqlite_needs_report_schedules(conn) -> bool:

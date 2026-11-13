@@ -1,0 +1,19 @@
+{{- /*
+  Optional: a namespace of the node scan's own, labelled for Pod Security "privileged" (the
+  only level that admits hostPath volumes), so that level covers the node scan and nothing
+  else. The cluster runner stays in the release namespace, which can enforce "restricted".
+*/ -}}
+{{- if and (include "owcr.enabled" .) .Values.nodeScan.enabled .Values.nodeScan.createNamespace }}
+{{- if not .Values.nodeScan.namespace }}
+{{- fail "nodeScan.createNamespace needs nodeScan.namespace: a namespace of the node scan's own" }}
+{{- end }}
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ .Values.nodeScan.namespace | quote }}
+  labels:
+    {{- include "owcr.labels" . | nindent 4 }}
+    pod-security.kubernetes.io/enforce: privileged
+    pod-security.kubernetes.io/warn: baseline
+    pod-security.kubernetes.io/audit: baseline
+{{- end }}

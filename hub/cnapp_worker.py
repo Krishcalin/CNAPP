@@ -698,10 +698,27 @@ def run_scope_job(svc, job: dict) -> dict:
             raise
         except Exception:                             # noqa: BLE001
             k8s_activity = None
+    # What the cluster's in-cluster runner pushed (P2.4) rides the request too. Unlike the
+    # audit feed, a store the hub cannot read is NOT treated as "no runner": reports may be
+    # there, so every runner check becomes a stated gap rather than "not established".
+    k8s_runner_facts = None
+    if callable(getattr(svc, "k8s_runner_facts", None)):
+        from engine import cnapp_ref, k8s_runner
+        if cnapp_ref.provider_of_scope(scope_uid) == "kubernetes":
+            try:
+                k8s_runner_facts = svc.k8s_runner_facts(scope_uid)
+            except (KeyboardInterrupt, SystemExit):
+                raise
+            except Exception as e:                    # noqa: BLE001
+                k8s_runner_facts = k8s_runner.RunnerFacts(
+                    state="read", now=svc.clock(),
+                    cluster_gap=f"the hub could not read the runner's reports "
+                                f"({type(e).__name__})")
     try:
         sc = plugin.scan(session, cnapp_provider.ScanRequest(scope_uid=scope_uid,
                                                              vuln_bundle=bundle,
-                                                             k8s_activity=k8s_activity))
+                                                             k8s_activity=k8s_activity,
+                                                             k8s_runner=k8s_runner_facts))
         payload = serialize_scanner(sc)
         if not store.heartbeat_scan(job_id, svc.clock()):   # reaped mid-scan: write nothing (R-30)
             return store.get_scan(job_id)

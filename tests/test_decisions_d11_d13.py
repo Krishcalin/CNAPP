@@ -146,6 +146,9 @@ LOCAL_OK = {
     "set_defaults", "set_debuglevel", "setdefault", "update_from_dict",
     "put_nowait", "start_new_thread", "remove_option", "set_option",
     "remove_header",
+    # ssl.SSLContext.set_ciphers: which suites the in-cluster runner's TLS probe OFFERS
+    # (engine/cnapp_cluster_runner, P2.4). A local context setting, never a write anywhere.
+    "set_ciphers",
 }
 
 

@@ -54,6 +54,8 @@ Every outbound connection made by OverWatch falls into exactly one of three clas
 | Seam | **Live vuln-signature fetch** (the "update signatures" button) | `aws_vulnfeed_fetch.http_get` (`aws_vulnfeed_fetch.py`) | `www.cisa.gov` (KEV), `epss.empiricalsecurity.com` (EPSS), `osv-vulnerabilities.storage.googleapis.com` (OSV), `services.nvd.nist.gov` (NVD CVE API 2.0), `cwe.mitre.org` (MITRE CWE), or operator mirrors | **opt-in** (`CNAPP_VULNDB_LIVE_FETCH=1`, superadmin-gated); public INGRESS only | **leave disabled** (use the signed offline bundle) |
 | Plane B | **overwatch-scan runner → your hub**: one POST per normalised SARIF/CycloneDX document | `cnapp_scan_runner._default_post` (`engine/cnapp_scan_runner.py`; runs in the **customer's** CI from `deploy/scan-runner`, never in the hub) | your hub's `/api/accounts/{id}/ingest` (HTTPS only, TLS verified, no redirect followed) | only when you run the runner with `--hub-url` | the hub's internal address (`--hub-ca-file` for a private CA) |
 | Plane B (tool) | the runner's **engines'** own egress | Trivy's vulnerability database download; Trivy and Syft pulling an image given with `--image` | `mirror.gcr.io` / `ghcr.io` (trivy-db) or your `--trivy-db-repository` mirror; your registry | in the customer's CI, when the runner runs | `--offline` (with a populated Trivy cache) and `--image-archive` remove both |
+| Plane B | **in-cluster runner → your hub**: one POST per cluster, node and image batch | `cnapp_cluster_runner._default_post` (`engine/cnapp_cluster_runner.py`; runs in the **customer's cluster** from `deploy/helm/overwatch-cluster-runner`, never in the hub) | your hub's `/api/scopes/k8s.cluster.<uid>/k8s-runner` (HTTPS only, TLS verified, no redirect followed) | only when you install the chart with `hub.url` | the hub's address in the chart's NetworkPolicy (`networkPolicy.hubCIDRs`) |
+| Plane B (in-cluster) | **the in-cluster runner's connections to your own Services, from inside the cluster**: a TLS handshake per Service port (plus one per legacy version and weak suite family) and two documented GETs per AI inference server | `cnapp_cluster_runner._default_tls_probe`, `cnapp_cluster_runner._default_http_get`; the API reads go through `aws_kube`'s GET-only transport | the ClusterIPs (or a headless Service's pod IP) of Services whose every endpoint is a pod or node of the same cluster; never an ExternalName, an external IP, a load balancer, loopback, link-local or a metadata address | `tls.enabled` / `ai.enabled` (both on in the chart) | `tls.enabled=false`, `ai.enabled=false`; the NetworkPolicy confines the pod to `networkPolicy.clusterCIDRs` |
 
 ## Multi-cloud endpoints
 
@@ -170,6 +172,22 @@ provider's official SDK; `<region>` is the region a call targets.
   again on ingest (`aws_ingest.redact_sarif_for_ingest`). The engines' own egress is listed
   in the table above and removed by `--offline` and `--image-archive`. See
   `deploy/scan-runner/README.md`.
+- **Plane B, the in-cluster runner** (`engine/cnapp_cluster_runner.py`, P2.4/P5.7) is the
+  second Plane B process: the customer installs it in their own cluster
+  (`deploy/helm/overwatch-cluster-runner`), it pushes inbound, and nothing the hub runs may
+  import it. **It opens connections to your own Services, from inside your cluster** — that
+  is what a TLS posture check is. Section H holds it to three functions: `socket`/`ssl` in
+  `_default_tls_probe` (a handshake and nothing after it: no application data is ever
+  written), `http.client`/`ssl` in `_default_http_get` (a GET with no body to a path an
+  inference server documents, `server.version_path` or `server.list_path`; never a prompt,
+  never a redirect followed), and `urllib.request`/`ssl` in `_default_post` (the hub, HTTPS
+  only, no redirect). A probe target must be an address the cluster itself assigned: a
+  Service is probed only when every endpoint behind it is a pod or node the API lists, and
+  ExternalName Services, external IPs, loopback, link-local and metadata addresses are
+  refused before any packet (`engine/k8s_probe`). Its Kubernetes reads use `aws_kube`'s
+  GET-only, CA-pinned transport, and its RBAC is exactly those reads. The node scan
+  (opt-in) has no network reads at all beyond the hub. See
+  `deploy/helm/overwatch-cluster-runner/README.md`.
 - **Cloud SDKs** other than boto3/botocore carry their own HTTP stack, so each is an egress
   the primitive check cannot see. **D15** admits the official Azure, Google Cloud, Oracle
   Cloud and Alibaba SDKs **only inside that provider's own modules**

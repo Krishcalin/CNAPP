@@ -56,7 +56,10 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 # v39: visibility groups inside a workspace (hub/cnapp_visibility.py, P0.4):
 # visibility_groups, visibility_restrictions, visibility_restriction_groups,
 # sso_mapping_visibility. Created on every open when absent, like the SSO tables.
-SCHEMA_VERSION = 39
+# v40 (AccuKnox parity P2.4): k8s_runner_reports, the latest REDUCED report the in-cluster
+# runner pushed per cluster scope and subject (the cluster, a node, an image digest).
+# Created on every open when absent (K8S_RUNNER_DDL), like the audit tables.
+SCHEMA_VERSION = 40
 KEY_VERSION = 1
 
 #: Every connector type the hub can route findings to, and the ONE place the list lives.
@@ -1228,6 +1231,25 @@ CREATE TABLE IF NOT EXISTS k8s_audit_coverage(
 CREATE INDEX IF NOT EXISTS ix_k8s_audit_cov ON k8s_audit_coverage(scope_uid, window_start);
 """
 _DDL += K8S_AUDIT_DDL
+#: v40 (P2.4, hub/cnapp_k8s_runner.py): the in-cluster runner's latest report per cluster
+#: scope and subject ('cluster', a node name, an image manifest digest). ``facts_json`` is
+#: what ``engine.k8s_runner.reduce_batch`` rebuilt field by field from an allowlist: never
+#: a file, a certificate or a response body. A new report for a subject replaces the old.
+K8S_RUNNER_DDL = """
+CREATE TABLE IF NOT EXISTS k8s_runner_reports(
+  scope_uid TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK(kind IN ('cluster','node','image')),
+  subject TEXT NOT NULL,
+  node_ip TEXT,
+  window_start INTEGER NOT NULL,
+  window_end INTEGER NOT NULL,
+  interval_s INTEGER NOT NULL,
+  complete INTEGER NOT NULL DEFAULT 0,
+  facts_json TEXT NOT NULL,
+  received_at INTEGER NOT NULL,
+  PRIMARY KEY(scope_uid, kind, subject));
+"""
+_DDL += K8S_RUNNER_DDL
 #: v39 (AccuKnox parity P0.4, hub/cnapp_visibility.py): visibility groups inside a
 #: workspace. Groups control what a member SEES; their role still controls what they DO.
 #: Kept as its own script, like SSO_DDL, so ``cnapp_backend.migrate`` creates it on any

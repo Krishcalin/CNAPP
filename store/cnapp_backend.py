@@ -328,6 +328,11 @@ class SqliteBackend(Backend):
         if aws_state_dialect.sqlite_needs_visibility_tables(self.raw):
             self.raw.executescript(aws_state.VISIBILITY_DDL)
             self.raw.commit()
+        # v40 (AccuKnox parity P2.4): the in-cluster runner's reduced reports. Additive,
+        # keyed on the table's existence.
+        if aws_state_dialect.sqlite_needs_k8s_runner(self.raw):
+            self.raw.executescript(aws_state.K8S_RUNNER_DDL)
+            self.raw.commit()
         # v32: at most one queued-or-running job per account / scope (review R-31). The
         # duplicates a live database may hold are failed first, in the SAME transaction as
         # the index (BEGIN IMMEDIATE keeps another process from adding one in between).

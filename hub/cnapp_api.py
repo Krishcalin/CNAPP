@@ -1242,6 +1242,38 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
 
+    # ── the in-cluster runner (P2.4, with P5.7): it pushes, the hub reduces ──────
+    # The runner (deploy/helm/overwatch-cluster-runner) runs in the customer's cluster and
+    # posts here with an ingest-tier token; the hub never calls it. Each batch is rebuilt
+    # from an allowlist (engine/k8s_runner.reduce_batch) before it is kept.
+    @app.post("/scopes/{scope_uid}/k8s-runner", dependencies=[Depends(scope_gate("ingest"))])
+    def scope_k8s_runner_ingest(scope_uid: str, body: Optional[dict] = None):
+        if body is None:
+            raise HTTPException(status_code=400, detail="a runner batch needs a kind, a "
+                                                        "window, an interval and facts")
+        try:
+            return service.ingest_k8s_runner(scope_uid, body)
+        except ValueError as e:                     # not a cluster, a refused batch
+            raise HTTPException(status_code=400, detail=str(e))
+
+    @app.get("/scopes/{scope_uid}/k8s-runner", dependencies=[Depends(scope_gate("auditor"))])
+    def scope_k8s_runner_coverage(scope_uid: str):
+        try:
+            return service.k8s_runner_coverage(scope_uid)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+    @app.get("/scopes/{scope_uid}/k8s-runner/images",
+             dependencies=[Depends(scope_gate("auditor"))])
+    def scope_k8s_runner_images(scope_uid: str, digest: Optional[str] = None):
+        """The running images a node read; with ``digest``, that image's SBOM (CycloneDX)."""
+        try:
+            return service.k8s_runner_images(scope_uid, digest)
+        except KeyError:
+            raise HTTPException(status_code=404, detail="no image with that digest")
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
     @app.get("/scopes/{scope_uid}/detections", dependencies=[Depends(scope_gate("auditor"))])
     def scope_detections_list(scope_uid: str, source: Optional[str] = None,
                               incidents_only: bool = False, limit: int = Query(2000, ge=1)):

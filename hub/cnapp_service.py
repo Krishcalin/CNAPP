@@ -5352,6 +5352,81 @@ class PlatformService:
                 "reason": a.reason, "service_accounts_seen": len(a.service_accounts),
                 "bindings_seen": len(a.bindings), "source": a.source}
 
+    # ── the in-cluster runner (AccuKnox parity P2.4, with P5.7) ────────────────
+    @property
+    def k8s_runner(self):
+        """The runner-report store, on the registry's backend (one database)."""
+        if getattr(self, "_k8s_runner", None) is None:
+            from hub import cnapp_k8s_runner
+            self._k8s_runner = cnapp_k8s_runner.K8sRunnerStore(self.registry._be)
+        return self._k8s_runner
+
+    def ingest_k8s_runner(self, scope_uid: str, body) -> dict:
+        """Reduce one batch the cluster's runner pushed and keep it as that subject's latest
+        report. ValueError (the API's 400) when the scope is not a cluster or the batch is
+        refused (``engine.k8s_runner.reduce_batch`` says why); nothing is stored then."""
+        from engine import k8s_runner
+        report = k8s_runner.reduce_batch(self._runner_cluster_uid(scope_uid), body)
+        out = self.k8s_runner.record(scope_uid, report, received_at=self.clock())
+        return {"scope_uid": scope_uid, **out}
+
+    @staticmethod
+    def _runner_cluster_uid(scope_uid: str) -> str:
+        from engine import cnapp_ref
+        ref = cnapp_ref.parse_scope_uid(scope_uid)
+        if ref.provider != "kubernetes":
+            raise ValueError("in-cluster runner reports are for Kubernetes cluster scopes only")
+        return ref.native_id
+
+    def k8s_runner_facts(self, scope_uid: str):
+        """What a scan of this cluster reads (``engine.k8s_runner.RunnerFacts``), current as
+        of the hub's clock; ``unread`` when no runner has reported."""
+        self._runner_cluster_uid(scope_uid)
+        return self.k8s_runner.facts(scope_uid, self.clock())
+
+    def k8s_runner_coverage(self, scope_uid: str) -> dict:
+        """What the hub holds from the cluster's runner: whether the cluster runner is
+        current, and per node whether its node scan is."""
+        from engine import cnapp_ref, k8s_runner
+        if cnapp_ref.provider_of_scope(scope_uid) != "kubernetes":
+            return {"scope_uid": scope_uid, "state": "not_applicable",
+                    "reason": "the in-cluster runner applies to Kubernetes cluster scopes"}
+        summary = k8s_runner.reports_summary(self.k8s_runner_facts(scope_uid))
+        nodes = summary.pop("nodes")
+        return {"scope_uid": scope_uid, **summary, **capped(nodes, 500, "nodes"),
+                "chart": k8s_runner.RUNNER_CHART}
+
+    def k8s_runner_images(self, scope_uid: str, digest: Optional[str] = None) -> dict:
+        """The running images a node read, by manifest digest; with ``digest``, that image's
+        components as a CycloneDX document (the running-image SBOM). KeyError when the
+        digest is not one the hub holds for this cluster."""
+        from engine import aws_sidescan, cnapp_ref, k8s_runner
+        if cnapp_ref.provider_of_scope(scope_uid) != "kubernetes":
+            return {"scope_uid": scope_uid, "state": "not_applicable",
+                    "reason": "the in-cluster runner applies to Kubernetes cluster scopes"}
+        facts = self.k8s_runner_facts(scope_uid)
+        reports = {id(r): r for r in facts.images.values()}.values()
+        if digest is None:
+            rows = [{"digest": r.subject, "aliases": r.facts.get("aliases") or [],
+                     "state": r.facts.get("state"), "node": r.facts.get("node") or "",
+                     "components": int((r.facts.get("components") or {}).get("items_total") or 0),
+                     "received_at": r.received_at}
+                    for r in sorted(reports, key=lambda r: r.subject)]
+            return {"scope_uid": scope_uid, "state": facts.state, **capped(rows, 1000, "images")}
+        report = facts.image(digest)
+        if report is None:
+            raise KeyError(digest)
+        comps = report.facts.get("components") or {}
+        doc = aws_sidescan.sbom_cyclonedx(k8s_runner.packages_of(comps.get("items") or []))
+        doc.setdefault("metadata", {})["component"] = {
+            "type": "container", "name": report.subject, "bom-ref": report.subject}
+        doc["metadata"]["properties"] = [
+            {"name": "overwatch:source", "value": "in-cluster runner, node content store"},
+            {"name": "overwatch:components_total", "value": str(comps.get("items_total") or 0)},
+            {"name": "overwatch:components_truncated",
+             "value": str(bool(comps.get("items_truncated"))).lower()}]
+        return doc
+
     # ── scheduled report delivery (AccuKnox parity P0.6) ────────────────────────
     @property
     def report_schedules(self):
