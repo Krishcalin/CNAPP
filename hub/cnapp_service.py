@@ -5621,7 +5621,7 @@ class PlatformService:
         from hub import cnapp_audit_feed as F
         provider = self._scope_provider(scope_uid)
         F.check_source(provider, source)
-        F.check_window(start, end)
+        F.check_window(start, end, self.clock())
         if not isinstance(events, list):
             raise F.CloudAuditError("events must be a list of audit records")
         if len(events) > CA.MAX_EVENTS_PER_BATCH:
@@ -5644,6 +5644,9 @@ class PlatformService:
         else:
             batch = gcp_cdr_rules.run(events, scope=self._gcp_audit_scope(scope_uid, g),
                                       window=window, known=gcp_cdr_rules.known(g))
+        # A re-posted record keeps its detection id; a later copy must not LOWER what an
+        # earlier one recorded (the rule P7.4 set for every pushed source).
+        self._fold_stored(scope_uid, batch.detections)
         verdicts, incidents, _ = self._detection_verdicts(scope_uid, batch.detections)
         now = self.clock()
         with state._be.transaction():

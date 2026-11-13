@@ -63,11 +63,33 @@ def check_source(provider: str, source: str) -> None:
                               f"{provider} scope")
 
 
-def check_window(start, end) -> None:
+#: The bounds the firewall-log feed puts on a declared window (engine/cnapp_netlog), for
+#: the same reason: coverage is read off these windows, so one batch must not be able to
+#: declare years of it.
+MAX_WINDOW_SECONDS = 86_400
+CLOCK_SLACK = 300
+MAX_BACKFILL_SECONDS = 30 * 86_400
+MAX_EPOCH = 4_102_444_800
+
+
+def check_window(start, end, now: Optional[int] = None) -> None:
+    """Refuse a window that is not one. With ``now`` (the hub's clock), also one that ends
+    in the future or begins more than MAX_BACKFILL_SECONDS ago: a window years ahead would
+    read as fresh coverage for years, hiding a feed that has since gone quiet."""
     if not (isinstance(start, int) and isinstance(end, int)) or isinstance(start, bool) \
-            or isinstance(end, bool) or start <= 0 or end < start:
+            or isinstance(end, bool) or start <= 0 or end < start or end > MAX_EPOCH:
         raise CloudAuditError("window.start and window.end must be epoch seconds, "
                               "start <= end")
+    if end - start > MAX_WINDOW_SECONDS:
+        raise CloudAuditError(f"a batch's window covers at most {MAX_WINDOW_SECONDS} "
+                              f"seconds; split it")
+    if now is not None and end > now + CLOCK_SLACK:
+        raise CloudAuditError("the window ends in the future by the hub's clock; check "
+                              "the forwarder's clock")
+    if now is not None and start < now - MAX_BACKFILL_SECONDS:
+        raise CloudAuditError(f"the window begins more than "
+                              f"{MAX_BACKFILL_SECONDS // 86400} days ago; the hub takes no "
+                              f"older backfill")
 
 
 def _gaps(segments: Sequence[Segment]) -> List[Tuple[int, int]]:

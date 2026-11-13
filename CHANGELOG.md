@@ -1267,6 +1267,7 @@ the same empty incident list.
 - **Tests:** `tests/test_netlog.py` and `tests/test_netlog_hub.py`. The hub tests run
   real scans of the AWS golden estate and the GCP and Azure fixture estates. The lines
   are built from the vendors' documented fields and examples, not captured from devices.
+
 ### Added — Azure Activity Log / Entra and Google Cloud Audit Logs rule packs (AccuKnox parity P7.1)
 
 The CloudTrail rule pack's counterparts for Azure and Google Cloud, fed by a customer-side
@@ -1275,7 +1276,8 @@ forwarder that pushes inbound. No schema change; no new hub egress.
 - **Three sources**, each registered in `cnapp_signals.SOURCES` with its cloud:
   `azure-activity` (Activity Log, plus Key Vault `AuditEvent`), `entra` (sign-in and audit
   logs) and `gcp-audit` (Cloud Audit Logs). The rules are `engine/azure_cdr_rules.py` (16
-  Activity Log, 8 Entra) and `engine/gcp_cdr_rules.py` (14). The shared runner is
+  Activity Log, 8 Entra: 24) and `engine/gcp_cdr_rules.py` (24), against the CloudTrail
+  pack's 24 (`tests/test_cloud_audit_rules.py` holds the three counts together). The shared runner is
   `engine/cnapp_cloud_audit.py`, which flattens, places, matches and bursts. Every rule
   has its own ATT&CK technique in `mitre/cdr_attack_map.json` (`audit_rule`), and the
   incident shows that technique rather than its category's. The ids are ATT&CK v20.1:
@@ -1289,6 +1291,11 @@ forwarder that pushes inbound. No schema change; no new hub egress.
     not parsed.
   - A source of another cloud is a 400, as is `entra` anywhere but the connection's root
     scope. A Pub/Sub message that does not decode is also a 400 and records no window.
+- **A window is bounded the way P7.4 bounds a firewall feed's**: at most 24 hours, not in
+  the future by the hub's clock (five minutes of slack), not more than 30 days back. A
+  later copy of a record cannot lower the severity its detection already holds
+  (`_fold_stored`, shared with the firewall feed). The POST runs behind
+  `scope_gate("ingest", ingest=True)`.
 - **Placement before any rule.** A record of another subscription, project or tenant is
   `foreign`; one the hub cannot place is `unverified`. Neither is folded or stored; both
   are counted. GCP admin nodes now carry `project_id` and `folders`, because an audit log
@@ -1304,6 +1311,12 @@ forwarder that pushes inbound. No schema change; no new hub egress.
   - The windows reuse the v37 `k8s_audit_coverage` ledger under `<scope uid>|<source>`.
 - **Never kept:** a record, a request body, a claim set, a query string or a user agent.
   Only the verdict rows are stored.
+- **Refuses:** a source of another cloud; a batch for an AWS account; a window it cannot
+  bound; to call a window complete on the forwarder's word when a record in it could not
+  be read or placed; to read a role's permissions, a metadata value or a request body a
+  rule does not decide on (`gcp-custom-role-change` and `gcp-project-metadata-change` say
+  in their subject what the entry does not state). `gcp-secret-access-burst` reads a Data
+  Access log and is silent unless the customer exports it; the README says so.
 - **Declined:** GCP "actAs / getAccessToken by an unusual principal". There is no
   baseline, and the graph draws impersonation only toward admins and classified data.
 - **Field reads are checked against vendored schemas.**

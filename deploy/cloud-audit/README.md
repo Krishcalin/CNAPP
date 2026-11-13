@@ -44,6 +44,11 @@ Content-Type: application/json
   nothing is acknowledged and Pub/Sub redelivers it.
 - **At most 50,000 records per batch**, counted after the wrappers are opened. A request
   body over 64 KB inside a record is not parsed (the rule that needed it says so).
+- **A window is at most 24 hours, ends no later than the hub's clock plus five minutes, and
+  begins no more than 30 days back.** Anything else is a 400 that records nothing, so one
+  batch cannot declare years of coverage and a wrong forwarder clock shows up at once.
+- **A re-sent record never lowers its detection.** A detection is one record and one rule;
+  a later copy that states a milder fact keeps the severity already stored.
 - **Ingest tier.** An `ingest` token can post; `auditor` can read the coverage; another
   workspace gets 404.
 - **The source must belong to the scope's cloud.** `gcp-audit` on an Azure scope, or
@@ -186,6 +191,16 @@ Elastic's Azure integration fixtures hold.
 | `gcp-perimeter-change` | VPC Service Controls perimeter update / replace / commit, or a deletion (High) | T1686.001 | method |
 | `gcp-kms-destroy` | `DestroyCryptoKeyVersion` | T1485 | method, `resourceName` |
 | `gcp-resource-destruction` | `storage.buckets.delete`, `cloudsql.instances.delete` | T1485 | method |
+| `gcp-sa-impersonation-grant` | a policy delta on a service account ADDing token creator, service account user, workload identity user, OpenID token creator, key admin or service account admin (a public member is `gcp-public-grant`'s) | T1098.003 | `resourceName`, `policyDelta.bindingDeltas[]` |
+| `gcp-wif-provider-change` | `WorkloadIdentityPools.Create/Update/UndeleteWorkloadIdentityPoolProvider` | T1098.001 | method, `resourceName` |
+| `gcp-scc-tamper` | Security Command Center `DeleteNotificationConfig` / `DeleteBigQueryExport` (High), `CreateMuteConfig` / `UpdateMuteConfig` / `BulkMuteFindings` | T1685 | method |
+| `gcp-api-key-created` | `ApiKeys.CreateKey` | T1098.001 | method |
+| `gcp-log-bucket-deleted` | `ConfigServiceV2.DeleteBucket` | T1685.002 | method |
+| `gcp-secret-access-burst` | 5+ DISTINCT secrets read (`AccessSecretVersion`) by one principal in one batch. A Data Access log: silent unless you enable and export `DATA_READ` for Secret Manager | T1555.006 | method, `resourceName` |
+| `gcp-custom-role-change` | `google.iam.admin.v1.CreateRole` / `UpdateRole` / `UndeleteRole` (the permissions are not read; the scan judges the role) | T1098.003 | method, `resourceName` |
+| `gcp-sa-created` | `google.iam.admin.v1.CreateServiceAccount` (Medium: context for a key or a grant that follows) | T1136.003 | method |
+| `gcp-sql-export` | `cloudsql.instances.export` | T1537 | method, `resourceName` |
+| `gcp-project-metadata-change` | `compute.projects.setCommonInstanceMetadata` (project-wide SSH keys and startup scripts; the entry does not say which key) | T1098 | method |
 | `gcp-denied-burst` | 5+ distinct PERMISSION_DENIED (code 7) calls by one principal | T1580 | `status.code` |
 
 Fields common to every rule: `LogEntry.logName`, `insertId`, `timestamp`,

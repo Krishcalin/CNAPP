@@ -1293,7 +1293,8 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
             raise HTTPException(status_code=400, detail=str(e))
 
     # ── Azure / Google Cloud audit logs (P7.1): a forwarder pushes, the rule packs read ─
-    @app.post("/scopes/{scope_uid}/cloud-audit", dependencies=[Depends(scope_gate("ingest"))])
+    @app.post("/scopes/{scope_uid}/cloud-audit",
+              dependencies=[Depends(scope_gate("ingest", ingest=True))])
     def scope_cloud_audit_ingest(scope_uid: str, body: Optional[CloudAuditReq] = None):
         if body is None:
             raise HTTPException(status_code=400,

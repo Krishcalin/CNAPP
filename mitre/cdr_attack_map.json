@@ -53,6 +53,7 @@
     "T1078.004": {"name": "Valid Accounts: Cloud Accounts", "tactics": ["TA0001", "TA0003", "TA0004", "TA0005"]},
     "T1110.003": {"name": "Brute Force: Password Spraying", "tactics": ["TA0006"]},
     "T1530": {"name": "Data from Cloud Storage", "tactics": ["TA0009"]},
+    "T1136.003": {"name": "Create Account: Cloud Account", "tactics": ["TA0003"]},
     "T1595": {"name": "Active Scanning", "tactics": ["TA0043"]},
     "T1046": {"name": "Network Service Discovery", "tactics": ["TA0007"]},
     "T1498": {"name": "Network Denial of Service", "tactics": ["TA0040"]}
@@ -212,6 +213,16 @@
     "gcp-audit:gcp-perimeter-change": {"category": "defense-evasion", "techniques": ["T1686.001"]},
     "gcp-audit:gcp-kms-destroy": {"category": "impact", "techniques": ["T1485"]},
     "gcp-audit:gcp-resource-destruction": {"category": "impact", "techniques": ["T1485"]},
+    "gcp-audit:gcp-sa-impersonation-grant": {"category": "privilege-escalation", "techniques": ["T1098.003"]},
+    "gcp-audit:gcp-wif-provider-change": {"category": "persistence", "techniques": ["T1098.001"]},
+    "gcp-audit:gcp-scc-tamper": {"category": "defense-evasion", "techniques": ["T1685"]},
+    "gcp-audit:gcp-api-key-created": {"category": "persistence", "techniques": ["T1098.001"]},
+    "gcp-audit:gcp-log-bucket-deleted": {"category": "defense-evasion", "techniques": ["T1685.002"]},
+    "gcp-audit:gcp-secret-access-burst": {"category": "credential-access", "techniques": ["T1555.006"]},
+    "gcp-audit:gcp-custom-role-change": {"category": "privilege-escalation", "techniques": ["T1098.003"]},
+    "gcp-audit:gcp-sa-created": {"category": "persistence", "techniques": ["T1136.003"]},
+    "gcp-audit:gcp-sql-export": {"category": "exfiltration", "techniques": ["T1537"]},
+    "gcp-audit:gcp-project-metadata-change": {"category": "persistence", "techniques": ["T1098"]},
     "gcp-audit:gcp-denied-burst": {"category": "discovery", "techniques": ["T1580"]}
   }
 }

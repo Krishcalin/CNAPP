@@ -1095,3 +1095,121 @@ def test_the_gcp_admin_nodes_carry_the_folders_above_them():
     g = b.graph
     props = g.node("ow:gcp:admin:gcp.project.111")["props"]
     assert props["project_id"] == "acme" and props["folders"] == ["55", "7"]
+
+
+# ── the GCP pack's identity, detection-tamper and credential-access rules ─────────────
+SA_RES = f"projects/{PROJ}/serviceAccounts/app-sa@acme-prod.iam.gserviceaccount.com"
+
+
+@pytest.mark.parametrize("role, member, fires", [
+    ("roles/iam.serviceAccountTokenCreator", "user:eve@example.com", True),
+    ("roles/iam.serviceAccountUser", "serviceAccount:x@acme-prod.iam.gserviceaccount.com", True),
+    ("roles/iam.workloadIdentityUser", "principalSet://iam.googleapis.com/p", True),
+    ("roles/viewer", "user:eve@example.com", False),
+    # a public member is the public-grant rule's, never reported twice
+    ("roles/iam.serviceAccountTokenCreator", "allUsers", False),
+])
+def test_an_impersonation_role_granted_on_a_service_account(role, member, fires):
+    b = run_gcp(entry("google.iam.admin.v1.SetIAMPolicy", "iam.googleapis.com", SA_RES,
+                      deltas=[("ADD", role, member)]))
+    got = [d for d in b.detections if d.evidence["rule_id"] == "gcp-sa-impersonation-grant"]
+    assert bool(got) is fires
+    if fires:
+        assert got[0].severity == 7.0 and role.lower() in got[0].evidence["subject"]
+        # the account that can now be impersonated is what the detection is about
+        assert got[0].node_key == _sa("app-sa@acme-prod.iam.gserviceaccount.com")
+
+
+def _sa(email):
+    from engine import gcp_graph
+    return gcp_graph.sa_node(email)
+
+
+def test_an_impersonation_role_removed_fires_nothing():
+    b = run_gcp(entry("google.iam.admin.v1.SetIAMPolicy", "iam.googleapis.com", SA_RES,
+                      deltas=[("REMOVE", "roles/iam.serviceAccountTokenCreator", "user:e@x.com")]))
+    assert b.detections == []
+
+
+def test_identity_federation_detection_tamper_api_keys_and_log_buckets():
+    wif = f"projects/{PROJ}/locations/global/workloadIdentityPools/p/providers/gh"
+    scc = "securitycenter.googleapis.com"
+    b = run_gcp(
+        entry("google.iam.v1.WorkloadIdentityPools.CreateWorkloadIdentityPoolProvider",
+              "iam.googleapis.com", wif),
+        entry("google.cloud.securitycenter.v1.SecurityCenter.DeleteNotificationConfig", scc,
+              "organizations/123456789012/notificationConfigs/n", insert="i2"),
+        entry("google.cloud.securitycenter.v2.SecurityCenter.BulkMuteFindings", scc,
+              "organizations/123456789012", insert="i3"),
+        entry("google.api.apikeys.v2.ApiKeys.CreateKey", "apikeys.googleapis.com",
+              f"projects/{PROJ}/locations/global", insert="i4"),
+        entry("google.logging.v2.ConfigServiceV2.DeleteBucket", "logging.googleapis.com",
+              f"projects/{PROJ}/locations/global/buckets/b", insert="i5"),
+        # a read of the same services is nothing
+        entry("google.cloud.securitycenter.v1.SecurityCenter.ListFindings", scc,
+              "organizations/123456789012", insert="i6"),
+        # a method of the same NAME on another service is not the rule's
+        entry("x.Y.CreateKey", "cloudkms.googleapis.com", "k", insert="i7"))
+    got = sorted((d.evidence["rule_id"], d.severity) for d in b.detections)
+    assert got == [("gcp-api-key-created", 6.0), ("gcp-log-bucket-deleted", 8.0),
+                   ("gcp-scc-tamper", 6.5), ("gcp-scc-tamper", 7.5),
+                   ("gcp-wif-provider-change", 7.0)]
+
+
+def test_a_failed_tamper_call_fires_nothing():
+    b = run_gcp(entry("google.logging.v2.ConfigServiceV2.DeleteBucket", "logging.googleapis.com",
+                      "projects/p/locations/global/buckets/b", code=7))
+    assert b.detections == []
+
+
+def _access(secret, *, principal="app-sa@acme-prod.iam.gserviceaccount.com", n=0, code=0):
+    return entry("google.cloud.secretmanager.v1.SecretManagerService.AccessSecretVersion",
+                 "secretmanager.googleapis.com",
+                 f"projects/{PROJ}/secrets/{secret}/versions/{n + 1}", principal=principal,
+                 insert=f"s-{secret}-{n}", log="data_access", code=code)
+
+
+def test_a_secret_harvest_is_a_burst_of_distinct_secrets_never_of_versions_or_rereads():
+    harvest = [_access(f"s{i}") for i in range(5)]
+    (d,) = run_gcp(*harvest).detections
+    assert d.evidence["rule_id"] == "gcp-secret-access-burst"
+    assert d.evidence["event_count"] == 5
+    # one application reading five versions of its one secret, twenty times
+    assert run_gcp(*[_access("db-password", n=i % 5) for i in range(20)]).detections == []
+    # four secrets is under the threshold
+    assert run_gcp(*harvest[:4]).detections == []
+    # denied reads are the denied-burst rule's, never counted as secrets read
+    denied = [_access(f"s{i}", code=7) for i in range(5)]
+    assert [x.evidence["rule_id"] for x in run_gcp(*denied).detections] == ["gcp-denied-burst"]
+
+
+def test_the_gcp_pack_is_no_thinner_than_the_cloudtrail_pack_it_mirrors():
+    from engine import aws_cdr_rules
+    assert len(GC.RULES) + len(GC.BURSTS) >= len(aws_cdr_rules.RULES) + len(
+        aws_cdr_rules.AGGREGATE_RULES)
+    assert len(AZ.ACTIVITY_RULES + AZ.ACTIVITY_BURSTS) + len(AZ.entra_rules(None)) \
+        + len(AZ.ENTRA_BURSTS) >= len(aws_cdr_rules.RULES) + len(aws_cdr_rules.AGGREGATE_RULES)
+
+
+def test_role_account_export_and_project_metadata_changes():
+    b = run_gcp(
+        entry("google.iam.admin.v1.UpdateRole", "iam.googleapis.com",
+              f"projects/{PROJ}/roles/deployer"),
+        entry("google.iam.admin.v1.CreateServiceAccount", "iam.googleapis.com",
+              f"projects/{PROJ}", insert="i2"),
+        entry("cloudsql.instances.export", "sqladmin.googleapis.com",
+              f"projects/{PROJ}/instances/db", insert="i3"),
+        entry("v1.compute.projects.setCommonInstanceMetadata", "compute.googleapis.com",
+              f"projects/{PROJ}", insert="i4"),
+        # one instance's metadata, a role read and a failed export are not these rules'
+        entry("v1.compute.instances.setMetadata", "compute.googleapis.com",
+              f"projects/{PROJ}/zones/z/instances/i", insert="i5"),
+        entry("google.iam.admin.v1.GetRole", "iam.googleapis.com",
+              f"projects/{PROJ}/roles/deployer", insert="i6"),
+        entry("cloudsql.instances.export", "sqladmin.googleapis.com",
+              f"projects/{PROJ}/instances/db", insert="i7", code=7))
+    got = sorted((d.evidence["rule_id"], d.severity) for d in b.detections)
+    assert got == [("gcp-custom-role-change", 5.0), ("gcp-project-metadata-change", 5.5),
+                   ("gcp-sa-created", 4.0), ("gcp-sql-export", 6.0)]
+    meta = next(d for d in b.detections if d.evidence["rule_id"] == "gcp-project-metadata-change")
+    assert "does not say which key" in meta.evidence["subject"]

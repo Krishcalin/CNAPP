@@ -91,6 +91,10 @@ def svc(azure_graph, gcp_graph):
 
 
 def _push(svc, uid, source, events, window=W, complete=True):
+    # the hub's clock stands at the end of the window being pushed (a forwarder posts a
+    # window once it has closed); the tests of the clock bounds set svc.clock themselves
+    if type(window[1]) is int and not getattr(svc, "_fixed_clock", False):
+        svc.clock = lambda: max(5000, window[1])
     return svc.ingest_cloud_audit(uid, source=source, events=events, start=window[0],
                                   end=window[1], complete=complete)
 
@@ -281,6 +285,7 @@ def _body(source="azure-activity", events=None, complete=True):
 
 
 def test_the_ingest_tier_posts_an_auditor_reads_and_another_tenant_sees_nothing(svc):
+    svc.clock = lambda: W[1]
     ingest, auditor = _client(svc, "ws-a", "ingest"), _client(svc, "ws-a", "auditor")
     other = _client(svc, "ws-b", "admin")
     path = f"/scopes/{SUB_UID}/cloud-audit"
@@ -354,3 +359,39 @@ def test_the_readme_names_every_rule_and_every_source():
     assert missing == []
     for source in FEED.ALL_SOURCES:
         assert f"`{source}`" in text
+
+
+# ── the adversarial pass: what a batch may declare, and what a later one may undo ─────
+def test_a_window_in_the_future_too_long_or_too_old_is_refused_and_records_nothing(svc):
+    svc._fixed_clock = True
+    now = W[1]
+    svc.clock = lambda: now
+    for window, why in [((now, now + FEED.CLOCK_SLACK + 1), "future"),
+                        ((now - FEED.MAX_WINDOW_SECONDS - 1, now), "at most"),
+                        ((now - FEED.MAX_BACKFILL_SECONDS - 10, now - FEED.MAX_BACKFILL_SECONDS),
+                         "days ago")]:
+        with pytest.raises(ValueError, match=why):
+            _push(svc, SUB_UID, "azure-activity", [], window=window)
+    # one batch cannot declare years of coverage: nothing was recorded
+    assert svc.cloud_audit_coverage(SUB_UID)["feeds"][0]["state"] == "unread"
+    # a forwarder a few minutes ahead of the hub is still taken
+    _push(svc, SUB_UID, "azure-activity", [], window=(now - 60, now + FEED.CLOCK_SLACK))
+
+
+def test_a_later_copy_of_a_record_cannot_lower_what_an_earlier_one_recorded(svc):
+    """A detection id is one record and one rule. A forged or re-sent copy of the record
+    that states a milder fact must not overwrite the stored severity."""
+    grant = lambda role: [entry(                                         # noqa: E731
+        "SetIamPolicy", "cloudresourcemanager.googleapis.com", f"projects/{FG.PROJECT_ID}",
+        deltas=[("ADD", role, "user:eve@example.com")])]
+    _push(svc, FG.ORG_SCOPE, "gcp-audit", grant("roles/owner"))
+    (first,) = svc.list_detections(FG.ORG_SCOPE)
+    assert first["severity"] == 9.0
+    _push(svc, FG.ORG_SCOPE, "gcp-audit", grant("roles/editor"))
+    (after,) = svc.list_detections(FG.ORG_SCOPE)
+    assert after["severity"] == 9.0 and after["band"] == "Critical"
+
+
+def test_an_aws_account_is_refused_before_any_batch_is_read(svc):
+    with pytest.raises(ValueError, match="aws"):
+        _push(svc, "111111111111", "gcp-audit", [])

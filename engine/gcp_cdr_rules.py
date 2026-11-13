@@ -2,7 +2,8 @@
 P7.1), the counterpart of the CloudTrail pack (``aws_cdr_rules``).
 
 A customer-side forwarder pushes the entries inbound: a Log Router sink publishes Admin
-Activity audit logs to Pub/Sub, and a small forwarder posts them to the hub
+Activity audit logs (and Data Access logs where the customer enables them: only
+``gcp-secret-access-burst`` and the denied-call burst read those) to Pub/Sub, and a small forwarder posts them to the hub
 (``deploy/cloud-audit``). Nothing here calls Google and no SDK is imported. The source is
 ``gcp-audit``, a ``cnapp_signals.SOURCES`` entry of the ``gcp`` cloud.
 
@@ -205,7 +206,7 @@ def _adds(v: AuditEntry):
     return [(role, member) for action, role, member in v.deltas if action == "add"]
 
 
-_SET_IAM = re.compile(r"(^|\.)(SetIamPolicy|setIamPermissions|setIamPolicy)$")
+_SET_IAM = re.compile(r"(^|\.)(SetIamPolicy|SetIAMPolicy|setIamPermissions|setIamPolicy)$")
 
 
 def _admin_grant(v: AuditEntry) -> Optional[Hit]:
@@ -460,6 +461,112 @@ def _destruction(v: AuditEntry) -> Optional[Hit]:
     return None
 
 
+#: Roles that let their holder act as the service account they are granted on (mint its
+#: tokens, attach it to a workload, federate into it, or mint it a key).
+IMPERSONATION_ROLES = frozenset({
+    "roles/iam.serviceaccounttokencreator", "roles/iam.serviceaccountuser",
+    "roles/iam.workloadidentityuser", "roles/iam.serviceaccountopenidtokencreator",
+    "roles/iam.serviceaccountkeyadmin", "roles/iam.serviceaccountadmin"})
+
+
+def _impersonation_grant(v: AuditEntry) -> Optional[Hit]:
+    """An impersonation role ADDed on a service account's own policy. The same role
+    granted on a project is wider and is not this rule's: the entry is then about the
+    project, and the scan's access graph is what draws who can act as whom there."""
+    if not v.ok or "/serviceAccounts/" not in v.resource_name:
+        return None
+    grants = [(r, m) for r, m in _adds(v)
+              if r in IMPERSONATION_ROLES and _low(m) not in _PUBLIC]
+    if not grants:
+        return None
+    role, member = grants[0]
+    tail = v.resource_name.rsplit("/serviceAccounts/", 1)[-1].split("/")[0]
+    return Hit(targets=(gcp_graph.sa_node(tail) if "@" in tail else "", cai_name(v),
+                        _member_node(member), _actor(v)),
+               subject=f"{role} granted to {member.partition(':')[0] or 'a member'}")
+
+
+_WIF = ("CreateWorkloadIdentityPoolProvider", "UpdateWorkloadIdentityPoolProvider",
+        "UndeleteWorkloadIdentityPoolProvider")
+
+
+def _wif_provider(v: AuditEntry) -> Optional[Hit]:
+    m = v.method.rsplit(".", 1)[-1]
+    if v.service != "iam.googleapis.com" or m not in _WIF or not v.ok:
+        return None
+    return Hit(targets=(cai_name(v), _actor(v)),
+               subject=f"workload identity federation {m}")
+
+
+#: Security Command Center calls that stop a finding from reaching anyone: the export a
+#: SIEM (or this hub) reads deleted, or findings muted.
+_SCC_TAMPER = {"DeleteNotificationConfig": 7.5, "DeleteBigQueryExport": 7.5,
+               "CreateMuteConfig": 6.5, "UpdateMuteConfig": 6.5, "BulkMuteFindings": 6.5}
+
+
+def _scc_tamper(v: AuditEntry) -> Optional[Hit]:
+    if v.service != "securitycenter.googleapis.com" or not v.ok:
+        return None
+    m = v.method.rsplit(".", 1)[-1]
+    if m not in _SCC_TAMPER:
+        return None
+    return Hit(targets=(_actor(v),), subject=f"Security Command Center {m}",
+               severity=_SCC_TAMPER[m])
+
+
+def _api_key(v: AuditEntry) -> Optional[Hit]:
+    if v.service == "apikeys.googleapis.com" and v.method.endswith(".ApiKeys.CreateKey") \
+            and v.ok:
+        return Hit(targets=(_actor(v),), subject="API key created")
+    return None
+
+
+def _log_bucket_deleted(v: AuditEntry) -> Optional[Hit]:
+    if _logging("DeleteBucket")(v):
+        return Hit(targets=(_actor(v),), subject="log bucket deleted")
+    return None
+
+
+
+_ROLE_CHANGE = ("google.iam.admin.v1.CreateRole", "google.iam.admin.v1.UpdateRole",
+                "google.iam.admin.v1.UndeleteRole")
+
+
+def _custom_role(v: AuditEntry) -> Optional[Hit]:
+    """A custom role created or changed. Which permissions it gained is in the request
+    body, which this rule does not read: the scan's access graph judges the role."""
+    if v.method in _ROLE_CHANGE and v.ok:
+        return Hit(targets=(cai_name(v), _actor(v)),
+                   subject=f"custom role {v.method.rsplit('.', 1)[-1]}")
+    return None
+
+
+def _sa_created(v: AuditEntry) -> Optional[Hit]:
+    if v.method == "google.iam.admin.v1.CreateServiceAccount" and v.ok:
+        return Hit(targets=(_actor(v),), subject="service account created")
+    return None
+
+
+def _sql_export(v: AuditEntry) -> Optional[Hit]:
+    if v.method == "cloudsql.instances.export" and v.ok:
+        return Hit(targets=(cai_name(v), _actor(v)), subject="Cloud SQL instance exported")
+    return None
+
+
+_METADATA = re.compile(r"^(v1|beta|alpha)\.compute\.projects\.setCommonInstanceMetadata$")
+
+
+def _project_metadata(v: AuditEntry) -> Optional[Hit]:
+    """Project-wide instance metadata holds the SSH keys and startup scripts every
+    instance inherits. The entry does not say which key changed, and the subject says so."""
+    if _METADATA.match(v.method) and v.ok:
+        return Hit(targets=(_actor(v),),
+                   subject="project-wide instance metadata changed (SSH keys and startup "
+                           "scripts live there; the entry does not say which key)")
+    return None
+
+
+
 _LE = "logging.v2.LogEntry"
 _AL = "servicecontrol.v1.AuditLog"
 _AD = "iam.v1.AuditData"
@@ -509,6 +616,20 @@ RULES: Tuple[Rule, ...] = (
          _kms_destroy),
     Rule("gcp-resource-destruction", "Bucket or Cloud SQL instance deleted", 7.5, _COMMON,
          _destruction),
+    Rule("gcp-sa-impersonation-grant", "Impersonation role granted on a service account", 7.0,
+         _COMMON + _DELTAS, _impersonation_grant),
+    Rule("gcp-wif-provider-change", "Workload identity federation provider created or changed",
+         7.0, _COMMON, _wif_provider),
+    Rule("gcp-scc-tamper", "Security Command Center export deleted or findings muted", 6.5,
+         _COMMON, _scc_tamper),
+    Rule("gcp-api-key-created", "API key created", 6.0, _COMMON, _api_key),
+    Rule("gcp-log-bucket-deleted", "Log bucket deleted", 8.0, _COMMON, _log_bucket_deleted),
+    Rule("gcp-custom-role-change", "Custom IAM role created or changed", 5.0, _COMMON,
+         _custom_role),
+    Rule("gcp-sa-created", "Service account created", 4.0, _COMMON, _sa_created),
+    Rule("gcp-sql-export", "Cloud SQL instance exported", 6.0, _COMMON, _sql_export),
+    Rule("gcp-project-metadata-change", "Project-wide instance metadata changed", 5.5, _COMMON,
+         _project_metadata),
 )
 
 
@@ -517,7 +638,20 @@ def _denied(v: AuditEntry) -> Optional[str]:
     return f"{v.method} {v.resource_name}" if v.status_code == 7 else None
 
 
+def _secret_read(v: AuditEntry) -> Optional[str]:
+    """The SECRET a successful AccessSecretVersion read (its versions are one secret).
+    A Data Access entry: the rule sees nothing unless the customer exports those logs."""
+    if not (v.service == "secretmanager.googleapis.com" and v.ok
+            and v.method.endswith(".AccessSecretVersion")):
+        return None
+    name = v.resource_name.split("/versions/")[0]
+    return name if "/secrets/" in name else None
+
+
 BURSTS: Tuple[Burst, ...] = (
+    Burst("gcp-secret-access-burst", "Secret Manager harvest: many secrets read by one principal",
+          7.5, 5, _COMMON, group=lambda v: v.principal or None, member=_secret_read,
+          targets=lambda v: (_actor(v),)),
     Burst("gcp-denied-burst", "Permission-denied enumeration burst", 6.0, 5, _COMMON,
           group=lambda v: v.principal or None, member=_denied,
           targets=lambda v: (_actor(v),)),
