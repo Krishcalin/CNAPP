@@ -71,6 +71,8 @@ gate off would read as a pass.
 | local copies for CI artifacts | `--out DIR` | `OW_OUT`. Checked before any engine runs. |
 | OverWatch's rules | `--rules-dir` | `OW_RULES_DIR`, which the image sets |
 | the image this run was started from | | `OW_RUNNER_IMAGE`. Set by the CI wrappers; a reference that is not pinned by digest is refused before any engine runs. |
+| the SCM run that started this pipeline (1.2.0) | `--scm-run scmr-<32 hex>` | `OW_SCM_RUN`, passed by the hub's dispatch ([`deploy/scm/`](../scm/README.md)). Each document then names the run and its engine, and a completion record is posted after the last one; a completion the hub does not take makes the run incomplete (exit 2). Needs `--hub-url`. |
+| the commit the pipeline checked out | `--scm-sha SHA` | `OW_SCM_SHA`. The hub calls a run a pass only when this is the commit the webhook named; without it the run is incomplete. |
 
 Engines run in the runner's private work directory, not in the directory it was started in.
 A CI job starts it in the checkout. Trivy reads `trivy.yaml` and `.trivyignore` from its

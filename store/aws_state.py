@@ -58,7 +58,10 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 # sso_mapping_visibility. Created on every open when absent, like the SSO tables.
 # v40 (parity plan P6.2): api_specs, ingested OpenAPI / Swagger specs reduced to what spec
 # posture needs. Created on every open when absent (API_SPECS_DDL), like hub_health.
-SCHEMA_VERSION = 40
+# v41 (parity plan P1.5 / P1.6): the SCM integration (hub/cnapp_scm.py): scm_connections,
+# scm_bindings, scm_deliveries, scm_runs, scm_run_docs. Created on every open when absent
+# (SCM_DDL), like hub_health.
+SCHEMA_VERSION = 41
 KEY_VERSION = 1
 
 #: Every connector type the hub can route findings to, and the ONE place the list lives.
@@ -1385,6 +1388,109 @@ CREATE TABLE IF NOT EXISTS api_specs(
 CREATE INDEX IF NOT EXISTS ix_api_specs_acct ON api_specs(account, ingested_epoch);
 """
 _DDL += API_SPECS_DDL
+
+#: v41 (AccuKnox parity P1.5 / P1.6, hub/cnapp_scm.py): the SCM integration. A connection
+#: is one workspace's own GitHub App, GitLab or Bitbucket credentials (secret refs only); a
+#: binding maps ONE repository to one workspace and account, with its per-branch rules;
+#: the delivery ledger remembers each webhook by its delivery id AND its signed body, so a
+#: replayed body under a fresh delivery id is still a duplicate; a run is one dispatch of
+#: the customer's own pipeline and the verdict decided from what it delivered; a run doc
+#: is one engine's reduced findings for that run (never a secret's value). Created on every
+#: open when absent, like hub_health.
+SCM_DDL = """
+CREATE TABLE IF NOT EXISTS scm_connections(
+  connection_id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  provider TEXT NOT NULL CHECK(provider IN ('github','gitlab','bitbucket')),
+  name TEXT NOT NULL,
+  api_url TEXT NOT NULL,
+  host TEXT NOT NULL,
+  app_id TEXT NOT NULL DEFAULT '',
+  webhook_mode TEXT NOT NULL CHECK(webhook_mode IN ('hmac','signing','token')),
+  credential_ref TEXT NOT NULL,
+  webhook_secret_ref TEXT NOT NULL,
+  created_by TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS ix_scmconn_ws ON scm_connections(workspace_id);
+CREATE TABLE IF NOT EXISTS scm_bindings(
+  binding_id TEXT PRIMARY KEY,
+  connection_id TEXT NOT NULL REFERENCES scm_connections(connection_id),
+  workspace_id TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  host TEXT NOT NULL,
+  repo TEXT NOT NULL,
+  repo_key TEXT NOT NULL,
+  installation_id TEXT NOT NULL,
+  account_id TEXT NOT NULL,
+  config_json TEXT NOT NULL,
+  trigger_ref TEXT,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  created_by TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_scmbind_repo ON scm_bindings(provider, host, repo_key);
+CREATE INDEX IF NOT EXISTS ix_scmbind_conn ON scm_bindings(connection_id);
+CREATE INDEX IF NOT EXISTS ix_scmbind_ws ON scm_bindings(workspace_id);
+CREATE TABLE IF NOT EXISTS scm_deliveries(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  connection_id TEXT NOT NULL,
+  workspace_id TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  delivery_id TEXT NOT NULL,
+  body_sha256 TEXT NOT NULL,
+  event TEXT,
+  repo TEXT,
+  binding_id TEXT,
+  account_id TEXT,
+  run_id TEXT,
+  outcome TEXT NOT NULL,
+  detail TEXT,
+  received_at INTEGER NOT NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_scmdel_id ON scm_deliveries(connection_id, delivery_id);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_scmdel_body ON scm_deliveries(connection_id, body_sha256);
+CREATE INDEX IF NOT EXISTS ix_scmdel_ws ON scm_deliveries(workspace_id, received_at);
+CREATE TABLE IF NOT EXISTS scm_runs(
+  run_id TEXT PRIMARY KEY,
+  binding_id TEXT NOT NULL,
+  workspace_id TEXT NOT NULL,
+  account_id TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  repo TEXT NOT NULL,
+  event TEXT NOT NULL,
+  ref TEXT NOT NULL,
+  base_branch TEXT NOT NULL,
+  head_sha TEXT NOT NULL,
+  pr_number INTEGER,
+  mode TEXT NOT NULL,
+  fail_on TEXT NOT NULL,
+  status TEXT NOT NULL CHECK(status IN ('dispatched','dispatch_failed','completed','timed_out')),
+  dispatch_detail TEXT,
+  summary_json TEXT,
+  verdict_json TEXT,
+  check_ref TEXT,
+  comment_ref TEXT,
+  decoration_status TEXT,
+  decoration_detail TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  completed_at INTEGER);
+CREATE INDEX IF NOT EXISTS ix_scmrun_bind ON scm_runs(binding_id, created_at);
+CREATE INDEX IF NOT EXISTS ix_scmrun_status ON scm_runs(status, created_at);
+CREATE INDEX IF NOT EXISTS ix_scmrun_ws ON scm_runs(workspace_id, created_at);
+CREATE TABLE IF NOT EXISTS scm_run_docs(
+  run_id TEXT NOT NULL REFERENCES scm_runs(run_id),
+  engine TEXT NOT NULL,
+  doc_id TEXT NOT NULL,
+  source_tool TEXT,
+  lane TEXT,
+  complete INTEGER NOT NULL,
+  findings_json TEXT NOT NULL,
+  dropped INTEGER NOT NULL DEFAULT 0,
+  received_at INTEGER NOT NULL,
+  PRIMARY KEY(run_id, engine));
+"""
+_DDL += SCM_DDL
 
 
 # ── upsert column sets (Phase 9: routed through the Backend abstraction) ──────

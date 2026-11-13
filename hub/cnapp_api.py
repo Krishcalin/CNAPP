@@ -16,6 +16,7 @@ raises a clear error rather than breaking test collection of the pure backend.
 from dataclasses import dataclass, field
 
 from hub import cnapp_onboarding
+from hub import cnapp_scm
 from hub import cnapp_visibility
 from hub import cnapp_workspace
 from store.aws_state import CONNECTOR_TYPES as _CONNECTOR_TYPES
@@ -26,7 +27,7 @@ from typing import Dict, List, Optional, Union
 # to a query param (422). Real annotations keep the Pydantic body binding intact.
 
 try:
-    from fastapi import Body, Depends, FastAPI, Header, HTTPException, Query, Response
+    from fastapi import Body, Depends, FastAPI, Header, HTTPException, Query, Request, Response
     from pydantic import BaseModel, Field
     _HAVE_FASTAPI = True
 except Exception as _e:                              # pragma: no cover - deploy-only
@@ -358,6 +359,32 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
         doc: dict                                    # SARIF / CycloneDX / SPDX / OpenAPI / Swagger object
         source_tool: Optional[str] = None            # override the sniffed producer
         target_resource: Optional[str] = None        # explicit owner (EC2/Lambda ARN / image ref)
+        # P1.6: the SCM run this document belongs to (the hub minted it when it dispatched
+        # the pipeline) and the runner engine that produced it. Both or neither.
+        scm_run: Optional[str] = Field(default=None, pattern=r"^scmr-[0-9a-f]{32}$")
+        scm_engine: Optional[str] = Field(default=None, pattern=r"^[a-z0-9][a-z0-9-]{0,39}$")
+
+    class ScmConnectionReq(BaseModel):
+        """One workspace's own GitHub App, or GitLab / Bitbucket Cloud credentials. The
+        credential and the webhook secret are one-time plaintext, stored ONLY as refs."""
+        provider: str = Field(pattern=r"^(github|gitlab|bitbucket)$")
+        name: str = Field(min_length=1, max_length=80)
+        api_url: Optional[str] = Field(default=None, max_length=300)
+        app_id: Optional[str] = Field(default=None, max_length=20)
+        webhook_mode: Optional[str] = Field(default=None, pattern=r"^(hmac|signing|token)$")
+        credential: str = Field(min_length=8, max_length=16384)
+        webhook_secret: str = Field(min_length=16, max_length=1024)
+
+    class ScmBindingReq(BaseModel):
+        connection_id: str = Field(max_length=40)
+        repo: str = Field(min_length=3, max_length=600)
+        installation_id: str = Field(min_length=1, max_length=40)
+        account_id: str = Field(pattern=r"^[0-9]{12}$")
+        config: dict = Field(default_factory=dict)
+        trigger_token: Optional[str] = Field(default=None, max_length=1024)
+
+    class ScmCompleteReq(BaseModel):
+        summary: dict
 
     class ImageGateReq(BaseModel):
         """An image-assurance CI gate request: an SBOM to ingest + the gate policy to
@@ -1363,10 +1390,20 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
             body.question, workspace_id=scope.workspace_id, visible=scope.visibility))
 
     # ── external-vuln ingest + reachability-ranked inventory ──────────────────
-    @app.post("/accounts/{account_id}/ingest",
-              dependencies=[Depends(account_gate("ingest", ingest=True))])
-    def ingest(account_id: str, body: IngestReq):
+    @app.post("/accounts/{account_id}/ingest")
+    def ingest(account_id: str, body: IngestReq,
+               scope: Scope = Depends(account_gate("ingest", ingest=True))):
+        if bool(body.scm_run) != bool(body.scm_engine):
+            raise HTTPException(status_code=400,
+                                detail="scm_run and scm_engine travel together")
         try:
+            if body.scm_run:
+                # P1.6: the document also counts toward ONE SCM run, of THIS account, in the
+                # caller's workspace; another account's or workspace's run is a 404.
+                return _scm(lambda: service.scm.ingest(
+                    account_id, body.scm_run, engine=body.scm_engine, doc=body.doc,
+                    source_tool=body.source_tool, target_resource=body.target_resource,
+                    workspace_id=scope.workspace_id))
             return service.ingest_document(
                 account_id, doc=body.doc, source_tool=body.source_tool,
                 target_resource=body.target_resource)
@@ -1374,6 +1411,118 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
             raise HTTPException(status_code=400, detail=str(e))
         except RuntimeError as e:                   # ingest requires a state store
             raise HTTPException(status_code=503, detail=str(e))
+
+    # ── SCM integration: GitHub App, GitLab, Bitbucket (AccuKnox parity P1.5 / P1.6) ──
+    def _scm(fn):
+        """Map the SCM layer's refusals onto HTTP. A 404 never says whose it was, and a
+        409 never names another workspace."""
+        try:
+            return fn()
+        except cnapp_scm.ScmNotFound as e:
+            raise HTTPException(status_code=404, detail=str(e.args[0] if e.args else "not found"))
+        except cnapp_scm.ScmConflict as e:
+            raise HTTPException(status_code=409, detail=str(e))
+        except cnapp_scm.ScmRateLimited as e:
+            raise HTTPException(status_code=429, detail=str(e))
+        except cnapp_scm.ScmUnavailable as e:
+            raise HTTPException(status_code=503, detail=str(e))
+        except cnapp_scm.ScmError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+    def _scm_service():
+        try:
+            return service.scm
+        except RuntimeError as e:
+            raise HTTPException(status_code=501, detail=str(e))
+
+    @app.post("/scm/connections", status_code=201)
+    def create_scm_connection(body: ScmConnectionReq, scope: Scope = Depends(require("admin"))):
+        # admin, unrestricted: a connection is where this workspace's code events come from
+        return _scm(lambda: _scm_service().create_connection(
+            scope.workspace_id or DEFAULT_WORKSPACE, body.model_dump(),
+            created_by=scope.principal.subject))
+
+    @app.get("/scm/connections")
+    def scm_connections(scope: Scope = Depends(require("auditor"))):
+        # configuration naming no account; scrubbed for a restricted member all the same
+        return _config_as_seen(scope, _scm_service().list_connections(scope.workspace_id))
+
+    @app.delete("/scm/connections/{connection_id}", status_code=204)
+    def delete_scm_connection(connection_id: str, scope: Scope = Depends(require("admin"))):
+        _scm(lambda: _scm_service().delete_connection(connection_id, scope.workspace_id))
+        return Response(status_code=204)
+
+    @app.post("/scm/bindings", status_code=201)
+    def create_scm_binding(body: ScmBindingReq, scope: Scope = Depends(require("admin"))):
+        # admin, unrestricted: binding a repository decides where a whole repository's
+        # results land and which pipeline the hub may start
+        return _scm(lambda: _scm_service().create_binding(
+            scope.workspace_id or DEFAULT_WORKSPACE, body.model_dump(),
+            created_by=scope.principal.subject))
+
+    @app.get("/scm/bindings")
+    def scm_bindings(scope: Scope = Depends(require("auditor"))):
+        # each binding names one account: a restricted member sees only their groups'
+        return visible_rows(scope, _scm_service().list_bindings(scope.workspace_id),
+                            key="account_id")
+
+    @app.delete("/scm/bindings/{binding_id}", status_code=204)
+    def delete_scm_binding(binding_id: str, scope: Scope = Depends(require("admin"))):
+        _scm(lambda: _scm_service().delete_binding(binding_id, scope.workspace_id))
+        return Response(status_code=204)
+
+    @app.post("/scm/bindings/{binding_id}/test")
+    def test_scm_binding(binding_id: str, scope: Scope = Depends(require("admin"))):
+        # read-only calls to the provider; nothing is triggered
+        return _scm(lambda: _scm_service().test_binding(binding_id, scope.workspace_id))
+
+    @app.get("/scm/deliveries")
+    def scm_deliveries(binding_id: Optional[str] = None, limit: int = Query(200, ge=1),
+                       scope: Scope = Depends(require("auditor"))):
+        # a delivery for an unbound repository names no account and is shown to an
+        # unrestricted member only
+        return visible_rows(scope, _scm_service().list_deliveries(
+            scope.workspace_id, binding_id=binding_id, limit=_clamp(limit, 1000)),
+            key="account_id")
+
+    @app.get("/scm/runs")
+    def scm_runs(binding_id: Optional[str] = None, limit: int = Query(100, ge=1),
+                 scope: Scope = Depends(require("auditor"))):
+        return visible_rows(scope, _scm_service().list_runs(
+            scope.workspace_id, binding_id=binding_id, limit=_clamp(limit, 1000)),
+            key="account_id")
+
+    @app.post("/accounts/{account_id}/scm/runs/{run_id}/complete")
+    def complete_scm_run(account_id: str, run_id: str, body: ScmCompleteReq,
+                         scope: Scope = Depends(account_gate("ingest", ingest=True))):
+        # the runner's completion record: the hub decides the gate (aws_guardrail) and
+        # decorates the pull request. Ingest tier, the run's own account only.
+        return _scm(lambda: _scm_service().complete(account_id, run_id, body.summary,
+                                                    scope.workspace_id))
+
+    @app.post("/scm/{provider}/webhook")
+    async def scm_webhook(provider: str, request: Request, connection: str = ""):
+        """UNAUTHENTICATED by design: GitHub, GitLab and Bitbucket hold no OverWatch
+        session. The request authenticates itself, with the named connection's own
+        secret, BEFORE the body is parsed; every failure to do so is the same 401."""
+        from starlette.concurrency import run_in_threadpool
+        if provider not in ("github", "gitlab", "bitbucket"):
+            raise HTTPException(status_code=404, detail="not found")
+        declared = request.headers.get("content-length") or ""
+        if declared.isdigit() and int(declared) > cnapp_scm.S.MAX_BODY_BYTES:
+            raise HTTPException(status_code=413, detail="payload too large")
+        raw = b""
+        async for chunk in request.stream():
+            raw += chunk
+            if len(raw) > cnapp_scm.S.MAX_BODY_BYTES:
+                raise HTTPException(status_code=413, detail="payload too large")
+        headers = dict(request.headers)
+        try:
+            return await run_in_threadpool(
+                lambda: _scm(lambda: _scm_service().receive_webhook(
+                    provider, connection, headers, raw)))
+        except cnapp_scm.S.WebhookRejected:
+            raise HTTPException(status_code=401, detail="webhook verification failed")
 
     @app.post("/accounts/{account_id}/ingest/gate",
               dependencies=[Depends(account_gate("ingest", ingest=True))])

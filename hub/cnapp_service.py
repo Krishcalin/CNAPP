@@ -2863,12 +2863,17 @@ class PlatformService:
 
     def ingest_document(self, account_id: str, *, doc: dict,
                         source_tool: Optional[str] = None,
-                        target_resource: Optional[str] = None) -> dict:
+                        target_resource: Optional[str] = None,
+                        capture: Optional[dict] = None) -> dict:
         """Parse an uploaded SARIF/CycloneDX/SPDX doc → own its CVEs against the
         account's graph → enrich from OverWatch's own bundle → persist → re-run
         reachability. Read-only on the scanned account (works off the uploaded doc
         + stored graph_full only). Raises ValueError on an unparseable doc or a
-        cross-account target ARN (→ 400)."""
+        cross-account target ARN (→ 400).
+
+        ``capture`` (P1.6): a dict that receives this document's own parse (``parsed``)
+        and matched CVEs (``owned``), so an SCM run is decorated from ITS documents and
+        never from the account's shared rows, which a later document may overwrite."""
         state = self._require_state()
         now = self.clock()
         # P1.4: snippets, fix text and embedded file contents leave every SARIF document,
@@ -2877,6 +2882,8 @@ class PlatformService:
         doc = aws_ingest.redact_sarif_for_ingest(doc)
         parsed = aws_ingest.parse_document(doc)                 # ValueError → 400
         doc_id = aws_ingest.doc_content_id(doc)
+        if capture is not None:
+            capture["parsed"], capture["owned"] = parsed, []
         if parsed.lane == "apispec":                            # an API description (P6.2)
             return self._ingest_api_spec(account_id, parsed, doc_id, target_resource,
                                          source_tool or parsed.source_tool, now)
@@ -2902,6 +2909,8 @@ class PlatformService:
             for m in aws_sidescan.match_vulns(parsed.packages, feed, epss, kev, exploits,
                                               nvd=bundle.get("nvd")):
                 owned.append((m, False))
+        if capture is not None:
+            capture["owned"] = list(owned)
 
         tool = source_tool or parsed.source_tool
         with state._be.transaction():
@@ -2967,6 +2976,30 @@ class PlatformService:
                 "coverage_gaps": parsed.coverage_gaps,
                 "newly_reachable_kev": [x for x in became if x.get("kev")],
                 "top": state.list_ingested_vulns(account_id, limit=10)}
+
+    def ingest_document_captured(self, account_id: str, *, doc: dict,
+                                 source_tool: Optional[str] = None,
+                                 target_resource: Optional[str] = None):
+        """``ingest_document``, plus this document's own parse and matched CVEs:
+        ``(result, parsed, owned)``. The SCM integration's ingest path (P1.6)."""
+        cap: dict = {}
+        res = self.ingest_document(account_id, doc=doc, source_tool=source_tool,
+                                   target_resource=target_resource, capture=cap)
+        return res, cap.get("parsed"), cap.get("owned") or []
+
+    # ── SCM integration: GitHub / GitLab / Bitbucket (AccuKnox parity P1.5 / P1.6) ──
+    @property
+    def scm(self):
+        """The SCM integration (hub/cnapp_scm.ScmService) on the registry's database.
+        RuntimeError (→ 501) when this hub has no database behind its registry."""
+        if getattr(self, "_scm", None) is None:
+            be = getattr(self.registry, "_be", None)
+            if be is None:
+                raise RuntimeError("the SCM integration needs the hub's database; none is "
+                                   "configured on this service")
+            from hub import cnapp_scm
+            self._scm = cnapp_scm.ScmService(self, cnapp_scm.ScmStore(be))
+        return self._scm
 
     # ── image-assurance CI gate (P1 #5) ─────────────────────────────────────────
     @property

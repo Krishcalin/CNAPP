@@ -1,0 +1,50 @@
+# .github/workflows/overwatch-scan.yml in YOUR repository (AccuKnox parity P1.5).
+#
+# The OverWatch hub starts this workflow through workflow_dispatch when a pull request is
+# opened or updated (or a branch is pushed, if the binding's rules say so). It passes a run
+# id and the commit to scan; this job checks that commit out, runs the overwatch-scan
+# runner over it, and the runner posts its documents and a completion record back to the
+# hub, which decorates the pull request. The hub never clones your code.
+#
+# Pin every action by its full commit sha and the runner image by digest. The workflow
+# file is read from the branch the hub dispatches on, so it must exist on that branch.
+name: overwatch-scan
+on:
+  workflow_dispatch:
+    inputs:
+      overwatch_run_id:
+        description: "Set by the OverWatch hub"
+        required: true
+        type: string
+      overwatch_sha:
+        description: "The commit to scan, set by the OverWatch hub"
+        required: true
+        type: string
+      overwatch_pr:
+        description: "The pull request number, or empty for a branch scan"
+        required: false
+        type: string
+permissions:
+  contents: read
+jobs:
+  overwatch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    env:
+      OW_SCM_RUN: ${{ inputs.overwatch_run_id }}
+    steps:
+      - uses: actions/checkout@<full commit sha>
+        with:
+          ref: ${{ inputs.overwatch_sha }}
+          persist-credentials: false
+      - name: Record the commit actually checked out
+        run: echo "OW_SCM_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+      - uses: <org>/<overwatch-repo>/.github/actions/overwatch-scan@<full commit sha>
+        with:
+          runner-image: ${{ vars.OVERWATCH_RUNNER_IMAGE }}
+          hub-url: ${{ vars.OVERWATCH_HUB_URL }}
+          account-id: ${{ vars.OVERWATCH_ACCOUNT_ID }}
+          token: ${{ secrets.OVERWATCH_INGEST_TOKEN }}
+          secret-salt: ${{ secrets.OVERWATCH_SECRET_SALT }}
+          workspace-id: ${{ vars.OVERWATCH_WORKSPACE_ID }}
+          fail-on: none

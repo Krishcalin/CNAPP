@@ -332,6 +332,10 @@ class SqliteBackend(Backend):
         if aws_state_dialect.sqlite_needs_api_specs(self.raw):
             self.raw.executescript(aws_state.API_SPECS_DDL)
             self.raw.commit()
+        # v41 (parity plan P1.5 / P1.6): the SCM integration. Additive, keyed on the tables.
+        if aws_state_dialect.sqlite_needs_scm_tables(self.raw):
+            self.raw.executescript(aws_state.SCM_DDL)
+            self.raw.commit()
         # v32: at most one queued-or-running job per account / scope (review R-31). The
         # duplicates a live database may hold are failed first, in the SAME transaction as
         # the index (BEGIN IMMEDIATE keeps another process from adding one in between).

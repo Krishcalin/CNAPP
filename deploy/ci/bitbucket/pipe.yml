@@ -62,3 +62,7 @@ variables:
     description: Your own Opengrep rules file or directory. Optional.
   - name: OW_OUT
     description: Directory for the normalised documents and summary.json. Optional.
+  - name: OW_SCM_RUN
+    description: The run id an OverWatch hub passed to a custom pipeline it started ($OW_SCM_RUN). Optional (deploy/scm/).
+  - name: OW_SCM_SHA
+    description: The commit this pipeline checked out ($BITBUCKET_COMMIT), when OW_SCM_RUN is set. Optional.

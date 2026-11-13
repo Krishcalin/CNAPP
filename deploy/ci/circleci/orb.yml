@@ -150,6 +150,7 @@ commands:
             #   OW_RUNNER_IMAGE  required, digest-pinned        OW_SRC  directory to scan (default .)
             #   OW_HUB_URL OW_ACCOUNT OW_WORKSPACE OW_TARGET_RESOURCE OW_FAIL_ON OW_OFFLINE
             #   OW_TRIVY_DB_REPOSITORY OW_IMAGE OW_ENGINES OW_SKIP_ENGINES     (passed through)
+            #   OW_SCM_RUN OW_SCM_SHA  set by a pipeline the hub dispatched (P1.5; passed through)
             #   OW_HUB_CA_FILE OW_IMAGE_ARCHIVE OW_TRIVY_CACHE_DIR OW_OPENGREP_RULES  (host paths, mounted)
             #   OW_OUT           host directory the results are copied back to (optional)
             #   OW_TOKEN OW_SECRET_SALT                          (from the secret store; by name only)
@@ -191,7 +192,7 @@ commands:
             set -- run --name "$NAME" --cap-drop ALL --security-opt no-new-privileges \
               --mount "type=bind,source=$SRC,target=/src,readonly" \
               -e OW_RUNNER_IMAGE -e OW_WORKSPACE -e OW_TARGET_RESOURCE -e OW_TRIVY_DB_REPOSITORY \
-              -e OW_IMAGE -e OW_ENGINES -e OW_SKIP_ENGINES -e OW_TOKEN -e OW_SECRET_SALT
+              -e OW_IMAGE -e OW_ENGINES -e OW_SKIP_ENGINES -e OW_SCM_RUN -e OW_SCM_SHA -e OW_TOKEN -e OW_SECRET_SALT
 
             if [ -n "${OW_HUB_CA_FILE:-}" ]; then
               P="$(abspath "$OW_HUB_CA_FILE" OW_HUB_CA_FILE)" || exit 2
