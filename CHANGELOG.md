@@ -626,6 +626,72 @@ message no rule asked for. `tests/test_workflow_invariants.py` still compares ev
 ledger row byte for byte and now also proves each added row is the twin of a ticket the
 workflow sent.
 
+### Added — model-file scanning breadth and a CI path (AccuKnox parity P5.3)
+
+- **`engine/cnapp_modelscan.py`**: a stdlib-only static reader for the model formats people
+  ship. It never unpickles, imports, evaluates or loads a framework, and a test says so
+  structurally (no deserializer, framework, process or network import; no `eval`, `exec`,
+  `getattr`, `.load()` outside `json`). Rules `OW-MDL-01..17`.
+  - **pickle / joblib / PyTorch** (zip, legacy five-pickle, legacy tar): its own bounded
+    opcode interpreter models the stack, the marks and the memo the way `_pickle.c` does, so
+    `STACK_GLOBAL` is resolved through `MEMOIZE`/`BINGET`, decoy strings and protocol-1
+    string operands. The opcode table is pinned to `pickletools.opcodes`, the walk to
+    `pickletools.genops` over 185 real streams in every protocol, and resolution to what CPython's own
+    pickler emits (it memoizes a module string and fetches it back for the next global,
+    which a "last two strings" tracker gets wrong on ordinary pickles). Dangerous callables
+    (`-01`), names decided at load time and `EXT` (`-02`), anything outside the
+    reconstructors a model needs (`-03`, a WARN, never clean); dotted names are judged
+    component by component; every pickle in a stream is read; pickles nested in byte
+    strings are scanned.
+  - **Keras** (`.keras`, `keras_metadata.pb`): Lambda bytecode (Keras 3 `__lambda__`, Keras 2
+    `function_type: lambda`), modules outside Keras, `get_file` and file-touching
+    `TFOpLambda` functions. **TensorFlow** (`saved_model.pb`, frozen `.pb`): file, network
+    and PyFunc ops in the graph and every library function (checkpoint ops are not
+    flagged). **ONNX**: external data escaping the model directory, custom operator domains
+    (not `ai.onnx*`, not ONNX Runtime's built-ins, not a model-local function), absurd
+    shapes. **safetensors** (header): length, JSON, duplicate keys, dtype × shape, overlaps,
+    holes, unindexed trailing bytes; `__metadata__` is never echoed. **GGUF** (v2/v3, both
+    byte orders): every count and length against the bytes that remain, `n_dims`, type ids,
+    alignment, and `tokenizer.chat_template*` for the CVE-2024-34359 template-injection
+    shape. **NumPy** object arrays. **zip / gzip / zlib / bz2 / xz / tar**: path traversal and
+    links (`-15`), decompression bombs (`-16`), members dispatched by name and (in a tar)
+    by content, a zip appended to another format scanned too.
+  - **Bounds** on bytes read, header and string size, structural entries, archive members,
+    member size, inflated bytes, compression ratio, nesting depth, opcodes and stack+memo.
+    No reader allocates by a declared length (a `tracemalloc` test feeds each a terabyte
+    claim). Hitting a bound is NOT EVALUATED, never clean.
+  - **Stated gaps**: legacy Keras `.h5` (HDF5 is not parsed; every one is NOT EVALUATED),
+    TorchScript code, `.pbtxt`, GGUF v1, lz4, joblib's in-stream array bytes, Git LFS
+    pointers.
+  - **Adversarial review, fixed with regressions** (`test_r1..r17`): findings past the
+    per-file cap were dropped before the verdict was computed, so 200 harmless globals
+    could push an `os.system` from MALICIOUS down to SUSPICIOUS; junk before a `.keras` zip
+    hid it from the scan but not from Keras (zipfile reads past it); a zip appended to a
+    pickle, and a pickle whose first bytes also pass as a safetensors header, were read as
+    one format only; a tar member was judged by its name, not its bytes (a hard link gives
+    a model's name to any member); a file whose name claims a format its bytes do not match
+    read as "not a model"; compressed pickles (zlib/joblib, bz2, xz) were unread; a FIFO
+    would have been opened; an unreadable directory vanished from the walk; overlapping zip
+    entries are a WARNING in Python 3.12's zipfile, so the exception path never fired (found
+    by a 52,800-mutant fuzz, whose deterministic slice is now a test); and the gadget list
+    grew (`pathlib` write methods, `idlelib`, `lib2to3`, `pip`, `doctest`, `unittest`,
+    `logging.config`, `uuid` internals).
+- **MART-04 (D10)** reads the same ranged 8 MB `s3:GetObject` under the same opt-in policy,
+  now through the new reader: a SageMaker `model.tar.gz` is scanned instead of "could not
+  be parsed as a pickle stream", a checkpoint whose zip directory is past the read is walked
+  from its local headers, `ContentRange` supplies the real size, and a reference not
+  established safe is a `WARN`. No new check id, action or schema change. D10 records it.
+- **CI path**: the overwatch-scan runner gains a `model-scan` engine (`--models DIR`, or
+  `OW_MODELS`), run by path with `python3 -I` like the pipeline auditor and staged into
+  the image by `build.sh`. A finding gates `--fail-on`; a file not fully evaluated makes the
+  run exit 2. The hub routes `overwatch-modelscan` to the SAST lane (`aws_ingest`).
+- Tests: `tests/test_modelscan.py`, `tests/test_scan_runner_models.py`, and MART-04 cases in
+  `tests/test_modelartifact_wiring.py`, over fixtures built at test time by
+  `tests/_model_fixtures.py`. Pickles are written with the stdlib `pickle` module and never
+  loaded. PyTorch, Keras, ONNX and TensorFlow files are hand-built from their layouts and
+  protobuf field numbers (none of those frameworks is in the test image); the ONNX wire
+  reader is also checked against `google.protobuf`'s own encoder.
+
 ## [Unreleased]
 
 ### Added — GCP reads beyond Cloud Asset Inventory (Phase 2, slice 6)

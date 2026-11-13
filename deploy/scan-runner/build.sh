@@ -4,9 +4,9 @@
 #   deploy/scan-runner/build.sh [--offline] [--no-cache] [tag]
 #
 # The context is assembled from: this directory's Dockerfile, engines.lock, entrypoint.sh
-# and rules/; the verified artefacts (fetch_artefacts.sh); the two OverWatch Python files
-# the image runs (engine/cnapp_scan_runner.py, engine/cnapp_pipeline_audit.py); and the
-# licence texts. Staging keeps the repository (tests, frontend, hub) out of the image.
+# and rules/; the verified artefacts (fetch_artefacts.sh); the three OverWatch Python files
+# the image runs (engine/cnapp_scan_runner.py, engine/cnapp_pipeline_audit.py,
+# engine/cnapp_modelscan.py); and the licence texts. Staging keeps the repository (tests, frontend, hub) out of the image.
 #
 # --offline builds with --network=none. The base image must then already be in the local
 # image store: `docker load -i artefacts/base-image.tar` (fetch_artefacts.sh --save-base
@@ -42,7 +42,8 @@ while read -r name version kind sha file url; do
   case "$name" in ''|'#'*) continue ;; esac
   cp "${ART}/${file}" "$CTX/artefacts/"
 done < "${HERE}/engines.lock"
-cp "${ROOT}/engine/cnapp_scan_runner.py" "${ROOT}/engine/cnapp_pipeline_audit.py" "$CTX/overwatch/"
+cp "${ROOT}/engine/cnapp_scan_runner.py" "${ROOT}/engine/cnapp_pipeline_audit.py" \
+   "${ROOT}/engine/cnapp_modelscan.py" "$CTX/overwatch/"
 cp "${ROOT}/LICENSE" "$CTX/licenses/LICENSE"
 cp "${ROOT}/docs/SCAN_RUNNER_LICENSES.md" "$CTX/licenses/SCAN_RUNNER_LICENSES.md"
 

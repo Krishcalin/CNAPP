@@ -515,7 +515,10 @@ _SAST_TOOLS = ("codeql", "semgrep", "bandit", "gosec", "brakeman", "sonar",
                # the overwatch-scan runner (P1.1): Opengrep SAST, and IaC misconfiguration
                # from Checkov, KICS and Trivy's config scanner (renamed `trivy-misconfig` by
                # the runner, because plain `trivy` is the CVE lane's).
-               "opengrep", "checkov", "kics", "trivy-misconfig") + _SECRET_TOOLS
+               "opengrep", "checkov", "kics", "trivy-misconfig",
+               # engine/cnapp_modelscan (P5.3): model files that execute code on load,
+               # keyed by rule id and file like any other static-analysis result.
+               "overwatch-modelscan") + _SECRET_TOOLS
 _CWE_RE = re.compile(r"CWE[-_ ]?(\d{1,5})", re.IGNORECASE)
 
 

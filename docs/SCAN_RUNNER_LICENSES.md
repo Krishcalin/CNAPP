@@ -37,7 +37,7 @@ Two facts frame every answer:
 | KICS | 2.2.1 (latest) | (IaC breadth, alternative to Checkov) | Apache-2.0 | Its queries | Apache-2.0 | **No — deferred** | Not a licence problem. KICS stopped publishing release binaries after v2.1.20 (March 2026); every later release ships only as a container image, which this runner's one-file-one-sha256 scheme cannot take without pulling and trusting a second image. Checkov covers the same breadth, Trivy's misconfiguration scanner most of the rest, and the hub's SAST lane already accepts KICS SARIF from a customer's own KICS step |
 | **PyYAML** | 6.0.3 | YAML for the pipeline auditor and OverWatch's own secret rules | MIT | — | — | **Yes** | MIT text shipped |
 | Base image `python:3.12-slim-trixie` | digest `5e2bdb1b…4fa5b` | Python runtime | PSF-2.0 and Debian's packages (GPL, LGPL, BSD, MIT …) | — | — | **Yes** | Debian's per-package copyright files stay in `/usr/share/doc` |
-| OverWatch: `cnapp_scan_runner.py`, `cnapp_pipeline_audit.py`, the rules | this repository | Orchestrator, pipeline auditor, rules | GPL-3.0 | — | — | **Yes** | `LICENSE` at `/usr/share/doc/overwatch-scan/LICENSE` |
+| OverWatch: `cnapp_scan_runner.py`, `cnapp_pipeline_audit.py`, `cnapp_modelscan.py`, the rules | this repository | Orchestrator, pipeline auditor, model-file scanner (P5.3: stdlib only, no model framework or format library), rules | GPL-3.0 | — | — | **Yes** | `LICENSE` at `/usr/share/doc/overwatch-scan/LICENSE` |
 
 ## The decision
 

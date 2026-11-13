@@ -25,6 +25,10 @@ image (``--image REF`` or ``--image-archive TAR``)
   trivy-image         image CVEs                                      -> CycloneDX (CVE lane)
   trivy-image-secrets secrets in the image's files (Trivy masks them) -> SARIF  (SAST lane)
   syft-image          image SBOM                                      -> CycloneDX (inventory lane)
+models (``--models DIR``: a model or artefact directory, or the source tree again)
+  model-scan          engine/cnapp_modelscan.py (P5.3): pickle, PyTorch,
+                      Keras, SavedModel, ONNX, safetensors, GGUF, NumPy
+                      and their archives, read statically, never loaded -> SARIF  (SAST lane)
 
 HONESTY RULES
 -------------
@@ -68,7 +72,7 @@ CLI::
     python3 cnapp_scan_runner.py --target DIR [--image REF | --image-archive TAR]
         [--hub-url URL --account-id ID [--workspace-id W] [--target-resource ARN]
          [--hub-ca-file PEM] [--token-file F]]           # else env OW_TOKEN
-        [--out DIR] [--fail-on SEV] [--engines a,b] [--skip-engines a,b]
+        [--models DIR] [--out DIR] [--fail-on SEV] [--engines a,b] [--skip-engines a,b]
         [--offline] [--engine-timeout S] [--secret-salt-file F]   # else env OW_SECRET_SALT
 """
 from __future__ import annotations
@@ -1160,6 +1164,11 @@ ENGINES: Tuple[EngineSpec, ...] = (
     EngineSpec("trivy-image-secrets", "trivy-secret", "trivy", "image", "trivy-json",
                "sast:secrets"),
     EngineSpec("syft-image", "syft", "syft", "image", "cyclonedx", "inventory"),
+    # P5.3: OverWatch's own static model reader, run by path like the pipeline auditor.
+    # Exit 1 (findings) and 2 (a file not fully evaluated) are results, not failures: the
+    # document says which, and executionSuccessful carries the second.
+    EngineSpec("model-scan", "overwatch-modelscan", "python3", "models", "sarif",
+               "sast:model", (0, 1, 2)),
 )
 ENGINE_NAMES = tuple(e.name for e in ENGINES)
 
@@ -1176,6 +1185,8 @@ class RunContext:
     extra_opengrep_rules: Tuple[str, ...] = ()
     trivy_db_repository: Optional[str] = None
     auditor: str = ""
+    models: Optional[str] = None
+    modelscan: str = ""
 
 
 def _trivy_common(ctx: RunContext, *, vuln_db: bool = True) -> List[str]:
@@ -1222,6 +1233,9 @@ def engine_argv(spec: EngineSpec, ctx: RunContext, out: str) -> List[str]:
                 "--skip-framework", "secrets", "sca_package", "sca_image"]
     if spec.name == "pipeline-audit":
         return [sys.executable, "-I", ctx.auditor, t, "--sarif", out, "--fail-on", "CRITICAL"]
+    if spec.name == "model-scan":
+        return [sys.executable, "-I", ctx.modelscan, ctx.models or "", "--sarif", out,
+                "--fail-on", "CRITICAL"]
     if spec.name == "trivy-fs":
         return ["trivy", "fs", *_trivy_common(ctx), "--scanners", "vuln", "--format",
                 "cyclonedx", "--output", out, t]
@@ -1398,7 +1412,7 @@ def read_engine_versions(path: Optional[str] = None) -> Dict[str, str]:
 def _version_for(spec: EngineSpec, versions: Dict[str, str]) -> str:
     if spec.name == "overwatch-secrets":
         return RUNNER_VERSION
-    if spec.name == "pipeline-audit":
+    if spec.name in ("pipeline-audit", "model-scan"):
         return ""
     return versions.get(spec.binary, "")
 
@@ -1482,7 +1496,8 @@ def run_engine(spec: EngineSpec, ctx: RunContext, *, salt: bytes, salt_scope: st
             return _secret_outcome(spec, version, hits, complete=True, notes=[], reason="",
                                    salt_scope=salt_scope)
         if spec.output == "sarif":
-            doc = normalise_sarif(raw, tool=spec.tool, version=version, root=ctx.target,
+            root = ctx.models if spec.mode == "models" else ctx.target
+            doc = normalise_sarif(raw, tool=spec.tool, version=version, root=root,
                                   strip_rule_prefix=(spec.name == "opengrep"), engine=spec.name)
         else:
             doc = normalise_cyclonedx(raw, vulnerability_report=spec.lane == "cve")
@@ -1505,7 +1520,7 @@ def run_engine(spec: EngineSpec, ctx: RunContext, *, salt: bytes, salt_scope: st
 
 
 def select_engines(target: Optional[str], image: bool, only: Sequence[str],
-                   skip: Sequence[str]) -> List[EngineSpec]:
+                   skip: Sequence[str], models: Optional[str] = None) -> List[EngineSpec]:
     unknown = sorted((set(only) | set(skip)) - set(ENGINE_NAMES))
     if unknown:
         raise ValueError(f"unknown engine(s): {', '.join(unknown)} "
@@ -1515,6 +1530,8 @@ def select_engines(target: Optional[str], image: bool, only: Sequence[str],
         if e.mode == "repo" and not target:
             continue
         if e.mode == "image" and not image:
+            continue
+        if e.mode == "models" and not models:
             continue
         if only and e.name not in only:
             continue
@@ -1620,6 +1637,10 @@ def build_parser() -> argparse.ArgumentParser:
     g = ap.add_mutually_exclusive_group()
     g.add_argument("--image", default=env("OW_IMAGE"), help="image reference (the engines pull it)")
     g.add_argument("--image-archive", help="image tarball from `docker save` (no pull)")
+    ap.add_argument("--models", default=env("OW_MODELS"),
+                    help="a model or artefact directory (or file) to scan statically for "
+                         "model files that execute code on load; give the --target path "
+                         "again to scan the source tree's own models")
     ap.add_argument("--engines", default="", help="comma-separated subset to run")
     ap.add_argument("--skip-engines", default="", help="comma-separated engines to skip")
     ap.add_argument("--hub-url", default=env("OW_HUB_URL"), help="your hub's base URL; HTTPS only")
@@ -1669,10 +1690,13 @@ def main(argv: Optional[Sequence[str]] = None, *,
             raise ValueError(f"--target {args.target} is not a directory")
         if args.image_archive and not os.path.isfile(args.image_archive):
             raise ValueError(f"--image-archive {args.image_archive} is not a file")
+        if args.models and not os.path.exists(args.models):
+            raise ValueError(f"--models {args.models} does not exist")
         image = bool(args.image or args.image_archive)
-        if not args.target and not image:
-            raise ValueError("nothing to scan: give --target and/or --image/--image-archive")
-        specs = select_engines(args.target, image, only, skip)
+        if not args.target and not image and not args.models:
+            raise ValueError("nothing to scan: give --target, --image/--image-archive "
+                             "and/or --models")
+        specs = select_engines(args.target, image, only, skip, args.models)
         if not specs:
             raise ValueError("no engine selected: a run that scans nothing is not a pass")
         url = None
@@ -1704,7 +1728,10 @@ def main(argv: Optional[Sequence[str]] = None, *,
                      extra_opengrep_rules=tuple(args.opengrep_rules),
                      trivy_db_repository=args.trivy_db_repository,
                      auditor=os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                          "cnapp_pipeline_audit.py"))
+                                          "cnapp_pipeline_audit.py"),
+                     models=os.path.abspath(args.models) if args.models else None,
+                     modelscan=os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                            "cnapp_modelscan.py"))
     known = KnownSecrets()
     versions = read_engine_versions()
     env = engine_env(environ)
