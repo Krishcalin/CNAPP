@@ -21,6 +21,8 @@ Writes, under frontend/public/sample/:
   scope_<uid>_paths.json       GET /scopes/{uid}/paths    } cluster); an unscanned scope
   scope_<uid>_graph.json       GET /scopes/{uid}/graph    } has no file, and the console
                                                            reads that as "not scanned"
+  scope_<uid>_code-remediations.json  GET /scopes/{uid}/code-remediations (P1.3: the
+                               Azure tenant with a demo IaC repo connected, and the cluster)
 
     python scripts/gen_scope_samples.py            # regenerate
     python scripts/gen_scope_samples.py --check    # exit 1 if the committed files differ
@@ -163,7 +165,36 @@ def build() -> Dict[str, object]:
         out[f"scope_{uid}_catalog.json"] = svc.scope_catalog(uid)
         out[f"scope_{uid}_paths.json"] = svc.scope_paths(uid)
         out[f"scope_{uid}_graph.json"] = svc.scope_graph(uid)
+    # Code-to-cloud (P1.3): the Azure tenant with a demo provisioning repo connected that
+    # declares ONE of the estate's failing storage accounts, so the Code Fixes screen shows
+    # a traced finding beside untraced ones. Connected last: the views above are the scan's.
+    _connect_demo_iac(svc, SA.SCOPE, out)
+    out[f"scope_{SA.CLUSTER_SCOPE}_code-remediations.json"] = \
+        svc.scope_code_remediations(SA.CLUSTER_SCOPE)
     return out
+
+
+def _connect_demo_iac(svc, uid: str, out: Dict[str, object]) -> None:
+    import re
+    target = None
+    for e in sorted(svc.scope_catalog(uid)["findings"], key=lambda e: e["check_id"]):
+        for r in sorted(e.get("affected") or []):
+            m = re.fullmatch(r"/subscriptions/[^/]+/resourcegroups/([^/]+)/providers/"
+                             r"microsoft\.storage/storageaccounts/([^/]+)", r)
+            if m and e.get("status") == "FAIL":
+                target = target or (m.group(1), m.group(2))
+    files = {}
+    if target:
+        files["azure/storage.tf"] = (
+            'resource "azurerm_storage_account" "data" {\n'
+            f'  name                     = "{target[1]}"\n'
+            f'  resource_group_name      = "{target[0]}"\n'
+            '  location                 = "westeurope"\n'
+            '  account_tier             = "Standard"\n'
+            '  account_replication_type = "LRS"\n'
+            '}\n')
+    svc.connect_iac_source(uid, repo="contoso/infra (demo)", ref="main", files=files)
+    out[f"scope_{uid}_code-remediations.json"] = svc.scope_code_remediations(uid)
 
 
 def _dump(obj) -> str:

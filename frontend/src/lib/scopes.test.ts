@@ -159,7 +159,7 @@ describe('SCOPE_AWARE_ROUTES', () => {
 
 describe('the scope-aware screens', () => {
   it("each reads the hub's `scanned` and renders NotScanned in place of its data, never an empty estate", () => {
-    for (const f of ['routes/Overview.tsx', 'routes/Findings.tsx', 'routes/AttackPaths.tsx', 'routes/Inventory.tsx']) {
+    for (const f of ['routes/Overview.tsx', 'routes/Findings.tsx', 'routes/AttackPaths.tsx', 'routes/Inventory.tsx', 'routes/Apis.tsx']) {
       const src = fs.readFileSync(path.resolve(__dirname, '..', f), 'utf8')
       expect(src, f).toMatch(/import \{ NotScanned \} from '\.\.\/components\/NotScanned'/)
       // the gate itself: an `if` on `scanned` that returns or opens a block, not merely a

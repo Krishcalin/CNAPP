@@ -124,6 +124,10 @@ QUERIES: Dict[str, Query] = {q.name: q for q in (
           "Microsoft.Network/loadBalancers/read", "load balancers"),
     Query("app_gateway", ("microsoft.network/applicationgateways",),
           "Microsoft.Network/applicationGateways/read", "application gateways"),
+    # API Management services (parity plan P6.1, engine/azure_apis): the service resource
+    # only. Its APIs, policies and backends are child resources Resource Graph does not index.
+    Query("apim", ("microsoft.apimanagement/service",),
+          "Microsoft.ApiManagement/service/read", "API Management services"),
     # Azure Virtual Network Manager: the security admin configurations in effect on each
     # virtual network (one row per network, id <vnet>/providers/Microsoft.Network/
     # effectiveSecurityAdminRules/default). Their rules are evaluated BEFORE the NSGs and

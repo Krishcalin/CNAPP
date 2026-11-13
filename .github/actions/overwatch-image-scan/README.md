@@ -15,6 +15,17 @@ shows up as SBOM drift the next time you look.
   hub over HTTPS with **no redirects** (mirroring the hub's SSRF guard), and fails closed if
   the token is empty. Trivy's own vulnerability-DB fetch is the tool's egress (documented,
   and suppressible with `offline: true`).
+- **The token is never on a command line.** It is written by a shell builtin to a 0600
+  header file that curl reads (`-H @file`), so it does not appear in the process list a
+  shared runner exposes to every other job.
+- **Exit codes follow D5:**
+  - `0` delivered (or the gate passed);
+  - `1` the gate blocked the image;
+  - `2` anything incomplete: a configuration error, a Trivy failure, a delivery the hub
+    did not accept, or a gate that could not decide. `2` is never a pass.
+
+For the full scanner set (SAST, secrets, IaC, SBOM and image), use
+[`overwatch-scan`](../overwatch-scan/README.md), which runs the overwatch-scan runner image.
 - **Least privilege** — the `token` is an **ingest-scoped** bearer credential (the hub's
   below-admin `ingest` RBAC tier). It can post SBOMs but **cannot** onboard or delete
   accounts, or run scans — so a leaked CI token can't compromise the account. Prefer a

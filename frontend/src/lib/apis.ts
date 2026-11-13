@@ -1,0 +1,385 @@
+/**
+ * apis — the APIs screen's logic (parity plan P6.1 / P6.2), pure and typed.
+ *
+ * The hub serves one shape for every cloud's API front doors (engine/
+ * cnapp_api_inventory.py): `GET /scopes/{uid}/apis` for a scope (an AWS account id is a
+ * scope uid too) and `GET /org/apis` for the workspace. Each entry states what the scan
+ * established about exposure, authentication, throttling, WAF, TLS, logging and backends,
+ * and for every property it did NOT establish, `not_established[prop]` says why.
+ *
+ * THE RULE THIS FILE ENFORCES: a withheld figure shows its REASON in place of the value,
+ * never a dash. A dash reads as "none" or "off", and `null` here means "OverWatch did not
+ * read this", which is the opposite claim. `cellOf` is the only place a property becomes
+ * text, so the rule holds on every row and in the detail panel alike.
+ *
+ * `summarize` and `issuesOf` mirror `cnapp_api_inventory.summary` / `issues`, so the
+ * sample fixture is checked against the hub's own arithmetic (apis.test.ts).
+ */
+
+export type Exposure = 'public' | 'private' | null
+
+/** A list the hub cut, with its true total beside it (cnapp_api_inventory.capped_list). */
+export interface CappedList { items: string[]; total: number; truncated: boolean }
+
+export interface ApiHost { host: string; base_path: string; source: string }
+
+export interface ApiBackend {
+  node: string | null
+  kind: string
+  auth: string
+  target?: string
+  identity?: string
+}
+
+export interface ApiEntry {
+  provider: string
+  entry_id: string
+  kind: string
+  name: string
+  region: string
+  hosts: ApiHost[]
+  exposure: Exposure
+  auth: string[] | null
+  unauthenticated_routes: CappedList | null
+  api_key_only_routes: CappedList | null
+  routes: CappedList | null
+  throttling: boolean | null
+  waf: boolean | null
+  tls: { policy: string | null; weak: boolean | null }
+  access_logging: boolean | null
+  backends: ApiBackend[] | null
+  graph_node: string | null
+  detail: Record<string, unknown>
+  not_established: Record<string, string>
+  issues: string[]
+  /** doc ids of the specs bound to this entry (scope view only) */
+  specs?: string[]
+  /** the scope it belongs to (org view only) */
+  scope_uid?: string
+}
+
+export interface ApiSummary {
+  total: number
+  exposure: { public: number; private: number; not_established: number }
+  issues: Record<string, number>
+  not_established: Record<string, number>
+  by_provider: Record<string, number>
+  by_kind: Record<string, number>
+}
+
+export interface ApiSource { source: string; read: boolean; detail: string }
+export interface NotRead { surface: string; why: string }
+
+export type BindingStatus = 'bound' | 'operator' | 'ambiguous' | 'unmatched'
+
+export interface SpecBinding {
+  status: BindingStatus
+  entry_id: string | null
+  candidates: string[]
+  notes: string[]
+}
+
+export interface SpecFinding {
+  rule: string
+  status: 'FAIL' | 'WARN'
+  severity: string
+  title: string
+  count: number
+  items: string[]
+  truncated: boolean
+  detail: string
+}
+
+export interface ApiSpec {
+  doc_id: string
+  title: string
+  version: string
+  source_format: string
+  source_tool: string | null
+  target_resource: string | null
+  ingested_epoch: number
+  operations: number
+  operations_truncated: boolean
+  servers: string[]
+  binding: SpecBinding
+  findings: SpecFinding[]
+  exposure: Exposure
+  gaps: string[]
+}
+
+export interface SpecSummary {
+  total: number
+  bound: number
+  ambiguous: number
+  unmatched: number
+  findings: Record<string, number>
+}
+
+/** `GET /scopes/{uid}/apis` (PlatformService.api_inventory). */
+export interface ApiInventoryView {
+  scope_uid: string
+  provider: string | null
+  scanned: boolean
+  read: boolean
+  entries: ApiEntry[]
+  summary: ApiSummary
+  sources: ApiSource[]
+  not_read: NotRead[]
+  specs: ApiSpec[]
+  spec_summary: SpecSummary
+}
+
+/** `GET /org/apis` (PlatformService.org_api_inventory). */
+export interface OrgApiView {
+  scopes_scanned: number
+  summary: ApiSummary
+  entries: ApiEntry[]
+  entries_total: number
+  entries_truncated: boolean
+}
+
+/** The properties every entry states or explains (cnapp_api_inventory.PROPERTIES). */
+export const PROPERTIES = ['exposure', 'auth', 'throttling', 'waf', 'tls', 'access_logging',
+  'backends', 'routes'] as const
+export type Property = (typeof PROPERTIES)[number]
+
+/** The issue codes the hub derives (cnapp_api_inventory.ISSUES), in its order. */
+export const ISSUES = ['unauthenticated', 'api_key_only', 'no_throttling', 'no_waf', 'weak_tls',
+  'no_access_logging'] as const
+
+export const ISSUE_LABEL: Record<string, string> = {
+  unauthenticated: 'Unauthenticated route',
+  api_key_only: 'API key only',
+  no_throttling: 'No throttling',
+  no_waf: 'No WAF',
+  weak_tls: 'Weak TLS',
+  no_access_logging: 'Access logging off',
+}
+
+export const PROPERTY_LABEL: Record<string, string> = {
+  exposure: 'Exposure', auth: 'Authentication', throttling: 'Throttling', waf: 'WAF',
+  tls: 'TLS', access_logging: 'Access logging', backends: 'Backends', routes: 'Routes',
+  hosts: 'Hosts',
+}
+
+export const KIND_LABEL: Record<string, string> = {
+  'aws.apigateway.rest': 'API Gateway REST API',
+  'aws.apigateway.http': 'API Gateway HTTP API',
+  'aws.apigateway.websocket': 'API Gateway WebSocket API',
+  'aws.appsync': 'AppSync GraphQL API',
+  'aws.lambda.url': 'Lambda function URL',
+  'azure.apim': 'API Management',
+  'gcp.cloud_run': 'Cloud Run service',
+  'gcp.cloud_function': 'Cloud Function',
+  'gcp.api_gateway': 'API Gateway (Google Cloud)',
+}
+
+export const AUTH_LABEL: Record<string, string> = {
+  none: 'none', iam: 'IAM', jwt: 'JWT', oidc: 'OIDC', cognito: 'Cognito', api_key: 'API key',
+  subscription_key: 'subscription key', mtls: 'mTLS', custom: 'custom authorizer', iap: 'IAP',
+}
+
+export const kindLabel = (kind: string): string => KIND_LABEL[kind] ?? kind
+export const issueLabel = (code: string): string => ISSUE_LABEL[code] ?? code.replace(/_/g, ' ')
+
+/** What a property's cell says, and how it is toned. `unknown` is a withheld figure. */
+export interface Cell {
+  text: string
+  tone: 'ok' | 'bad' | 'warn' | 'unknown' | 'neutral'
+  /** set only on a withheld figure: the reason the hub gave */
+  reason?: string
+}
+
+/** The reason a withheld property carries, never a placeholder. */
+export function reasonOf(e: Pick<ApiEntry, 'not_established'>, prop: string): string {
+  const r = e.not_established?.[prop]
+  return r && r.trim() ? r : `${PROPERTY_LABEL[prop] ?? prop} was not established by this scan`
+}
+
+const withheld = (e: ApiEntry, prop: string): Cell => {
+  const reason = reasonOf(e, prop)
+  return { text: reason, tone: 'unknown', reason }
+}
+
+const onOff = (e: ApiEntry, prop: 'throttling' | 'waf' | 'access_logging'): Cell => {
+  const v = e[prop]
+  if (v === null || v === undefined) return withheld(e, prop)
+  return v ? { text: 'On', tone: 'ok' } : { text: 'Off', tone: prop === 'waf' && e.exposure !== 'public' ? 'neutral' : 'bad' }
+}
+
+/** One property of one entry as text. A null property renders its reason, always. */
+export function cellOf(e: ApiEntry, prop: Property | 'unauthenticated'): Cell {
+  switch (prop) {
+    case 'exposure':
+      if (e.exposure === null || e.exposure === undefined) return withheld(e, 'exposure')
+      return e.exposure === 'public' ? { text: 'Public', tone: 'warn' } : { text: 'Private', tone: 'ok' }
+    case 'auth': {
+      if (!e.auth) return withheld(e, 'auth')
+      if (e.auth.length === 0) return { text: 'none stated', tone: 'warn' }
+      const text = e.auth.map((m) => AUTH_LABEL[m] ?? m).join(', ')
+      return { text, tone: e.auth.includes('none') ? 'bad' : e.auth.every((m) => m === 'api_key') ? 'warn' : 'ok' }
+    }
+    case 'unauthenticated': {
+      const u = e.unauthenticated_routes
+      if (!u) return withheld(e, 'auth')
+      if (u.total === 0) return { text: '0', tone: 'ok' }
+      return { text: String(u.total), tone: e.exposure === 'public' ? 'bad' : 'warn' }
+    }
+    case 'throttling':
+    case 'waf':
+    case 'access_logging':
+      return onOff(e, prop)
+    case 'tls': {
+      const t = e.tls ?? { policy: null, weak: null }
+      if (t.weak === null || t.weak === undefined) return withheld(e, 'tls')
+      const policy = t.policy || (t.weak ? 'weak policy' : 'TLS 1.2+')
+      return t.weak ? { text: `${policy} (weak)`, tone: 'bad' } : { text: policy, tone: 'ok' }
+    }
+    case 'backends': {
+      if (!e.backends) return withheld(e, 'backends')
+      return { text: String(e.backends.length), tone: 'neutral' }
+    }
+    case 'routes': {
+      if (!e.routes) return withheld(e, 'routes')
+      return { text: String(e.routes.total), tone: 'neutral' }
+    }
+  }
+}
+
+/** Every property the entry did not establish, with its reason, in PROPERTIES order
+ *  (plus `hosts` when the read named none). */
+export function withheldOf(e: ApiEntry): { prop: string; label: string; reason: string }[] {
+  const keys = [...PROPERTIES, 'hosts'].filter((p) => p in (e.not_established ?? {}))
+  return keys.map((p) => ({ prop: p, label: PROPERTY_LABEL[p] ?? p, reason: reasonOf(e, p) }))
+}
+
+// ── the hub's arithmetic, mirrored ─────────────────────────────────────────────
+/** cnapp_api_inventory.issues: only ESTABLISHED facts raise an issue. */
+export function issuesOf(e: ApiEntry): string[] {
+  const out: string[] = []
+  const pub = e.exposure === 'public'
+  if (pub && e.unauthenticated_routes && e.unauthenticated_routes.total) out.push('unauthenticated')
+  if (pub && e.api_key_only_routes && e.api_key_only_routes.total) out.push('api_key_only')
+  if (e.throttling === false) out.push('no_throttling')
+  if (pub && e.waf === false) out.push('no_waf')
+  if (e.tls?.weak === true) out.push('weak_tls')
+  if (e.access_logging === false) out.push('no_access_logging')
+  return out
+}
+
+/** cnapp_api_inventory.summary over a list of entries. */
+export function summarize(entries: ApiEntry[]): ApiSummary {
+  const issues: Record<string, number> = Object.fromEntries(ISSUES.map((k) => [k, 0]))
+  const ne: Record<string, number> = Object.fromEntries(PROPERTIES.map((k) => [k, 0]))
+  const byProvider: Record<string, number> = {}
+  const byKind: Record<string, number> = {}
+  const exposure = { public: 0, private: 0, not_established: 0 }
+  for (const e of entries) {
+    byProvider[e.provider] = (byProvider[e.provider] ?? 0) + 1
+    byKind[e.kind] = (byKind[e.kind] ?? 0) + 1
+    exposure[e.exposure ?? 'not_established'] += 1
+    for (const i of e.issues ?? []) issues[i] = (issues[i] ?? 0) + 1
+    for (const p of Object.keys(e.not_established ?? {})) if (p in ne) ne[p] += 1
+  }
+  const sorted = (o: Record<string, number>) =>
+    Object.fromEntries(Object.entries(o).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+  return { total: entries.length, exposure, issues, not_established: ne,
+    by_provider: sorted(byProvider), by_kind: sorted(byKind) }
+}
+
+// ── filters and ordering ───────────────────────────────────────────────────────
+export interface ApiFilter {
+  q?: string
+  publicOnly?: boolean
+  withIssues?: boolean
+  provider?: string | null
+  issue?: string | null
+}
+
+export function filterEntries(entries: ApiEntry[], f: ApiFilter): ApiEntry[] {
+  const q = (f.q ?? '').trim().toLowerCase()
+  return entries.filter((e) => {
+    if (f.publicOnly && e.exposure !== 'public') return false
+    if (f.withIssues && !(e.issues?.length)) return false
+    if (f.provider && e.provider !== f.provider) return false
+    if (f.issue && !(e.issues ?? []).includes(f.issue)) return false
+    if (q) {
+      const hay = [e.name, e.entry_id, e.kind, kindLabel(e.kind), e.region,
+        ...(e.hosts ?? []).map((h) => h.host + h.base_path)].join(' ').toLowerCase()
+      if (!hay.includes(q)) return false
+    }
+    return true
+  })
+}
+
+/** Most issues first, then provider, then name: what needs looking at leads. */
+export function sortEntries(entries: ApiEntry[]): ApiEntry[] {
+  return [...entries].sort((a, b) =>
+    (b.issues?.length ?? 0) - (a.issues?.length ?? 0)
+    || a.provider.localeCompare(b.provider) || a.name.localeCompare(b.name)
+    || a.entry_id.localeCompare(b.entry_id))
+}
+
+/** "host/base" for a host row, or the host alone at the root. */
+export const hostText = (h: ApiHost): string => `${h.host}${h.base_path || ''}`
+
+// ── specs ──────────────────────────────────────────────────────────────────────
+export interface BindingLabel { text: string; tone: 'ok' | 'warn' | 'bad'; detail: string }
+
+/** How a spec's binding reads: bound specs name their API; an ambiguous one names the
+ *  candidates it could describe; an unmatched one says it describes nothing in the scan. */
+export function bindingLabel(b: SpecBinding, entries: ApiEntry[] = []): BindingLabel {
+  const nameOf = (id: string | null) => {
+    const e = entries.find((x) => x.entry_id === id)
+    return e ? e.name : (id ?? '')
+  }
+  switch (b.status) {
+    case 'bound':
+      return { text: `Bound to ${nameOf(b.entry_id)}`, tone: 'ok', detail: 'matched by its servers\' host and base path' }
+    case 'operator':
+      return { text: `Bound to ${nameOf(b.entry_id)}`, tone: 'ok', detail: 'bound by the target_resource it was ingested with' }
+    case 'ambiguous':
+      return { text: `Ambiguous: ${b.candidates.length} candidate APIs`, tone: 'warn',
+        detail: `could describe ${b.candidates.map(nameOf).join(', ')}; it is not bound to any of them` }
+    default:
+      return { text: 'Unmatched', tone: 'bad', detail: 'no API in the latest scan serves its hosts; its exposure is not established' }
+  }
+}
+
+/** The specs bound to one entry. */
+export function specsFor(e: ApiEntry, specs: ApiSpec[]): ApiSpec[] {
+  return specs.filter((s) => s.binding?.entry_id === e.entry_id)
+}
+
+/** A spec finding's status tone: FAIL is a finding, WARN is "not established". */
+export const findingIsWithheld = (f: SpecFinding): boolean => f.status === 'WARN'
+
+const SEV_RANK: Record<string, number> = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3 }
+
+/** A spec's findings, worst first. */
+export function sortFindings(fs: SpecFinding[]): SpecFinding[] {
+  return [...fs].sort((a, b) => (a.status === b.status ? 0 : a.status === 'FAIL' ? -1 : 1)
+    || (SEV_RANK[a.severity] ?? 9) - (SEV_RANK[b.severity] ?? 9) || a.rule.localeCompare(b.rule))
+}
+
+/** The org view, in the scope view's shape, so the screen renders one thing. */
+export function fromOrg(o: OrgApiView): ApiInventoryView & { entries_total: number; entries_truncated: boolean } {
+  return {
+    scope_uid: 'org', provider: null, scanned: true, read: true,
+    entries: o.entries ?? [], summary: o.summary ?? summarize(o.entries ?? []),
+    sources: [], not_read: [], specs: [],
+    spec_summary: { total: 0, bound: 0, ambiguous: 0, unmatched: 0, findings: {} },
+    entries_total: o.entries_total ?? (o.entries ?? []).length,
+    entries_truncated: !!o.entries_truncated,
+  }
+}
+
+/** An empty scope view: what sample mode answers for a scope with no fixture, and what a
+ *  hub answers for a scope no scan has reached. */
+export function emptyView(uid: string, provider: string | null, scanned = false): ApiInventoryView {
+  return {
+    scope_uid: uid, provider, scanned, read: false, entries: [], summary: summarize([]),
+    sources: [], not_read: [], specs: [],
+    spec_summary: { total: 0, bound: 0, ambiguous: 0, unmatched: 0, findings: {} },
+  }
+}

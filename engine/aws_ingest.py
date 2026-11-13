@@ -39,6 +39,8 @@ from typing import Dict, List, Optional, Tuple
 from urllib.parse import unquote
 
 from engine import aws_reachability
+from engine import cnapp_iac_rulemap
+from engine import cnapp_openapi
 
 from engine.aws_sidescan import (
     Package, EnrichedMatch, _ECO, _pep503, _lang_pkg, _OSV_ECO, prefer_cve, _band,
@@ -91,6 +93,11 @@ class SastFinding:
     # (SARIF codeFlows) to the sink; None = unknown (no flow emitted). Never False here —
     # a proven-not-reachable verdict only comes from the SCA call-graph lane.
     code_reachable: Optional[bool] = None
+    # IaC results (P1.3): the OverWatch control a result decides, whichever engine found
+    # it. Set, it keys the weakness id on the control instead of the tool, so the same
+    # misconfiguration at the same line from Checkov, KICS and OverWatch is ONE row (its
+    # ``sources`` name every engine), not three.
+    iac_control: str = ""
 
 
 @dataclass(frozen=True)
@@ -140,7 +147,7 @@ class Component:
 @dataclass
 class ParsedDoc:
     """The pure output of a parser: exactly one lane is populated."""
-    lane: str                               # "findings" | "inventory" | "vex" | "sast"
+    lane: str                               # "findings" | "inventory" | "vex" | "sast" | "apispec"
     findings: List[IngestedFinding] = field(default_factory=list)
     packages: List[Package] = field(default_factory=list)
     components: List[Component] = field(default_factory=list)   # full SBOM set (inventory lane)
@@ -148,7 +155,10 @@ class ParsedDoc:
     sast: List[SastFinding] = field(default_factory=list)       # SAST lane (CodeQL/Semgrep)
     subject_locator: Optional[str] = None   # image ref / bom subject / repo uri
     source_tool: str = ""
-    source_format: str = ""                 # sarif | cyclonedx | spdx | openvex | csaf
+    source_format: str = ""                 # sarif | cyclonedx | spdx | openvex | csaf | openapi | swagger
+    #: apispec lane (parity plan P6.2): the parsed OpenAPI / Swagger document
+    #: (``engine.cnapp_openapi.Spec``), size-checked and reference-resolved.
+    api_spec: Optional[object] = None
     notes: List[str] = field(default_factory=list)
     # A SARIF run that says it did not finish (invocations[].executionSuccessful false):
     # what it did not evaluate. Non-empty means the document's results are NOT a clean
@@ -254,11 +264,16 @@ def sniff_format(doc: dict) -> Optional[str]:
     if "runs" in doc and (doc.get("version") == "2.1.0"
                           or "sarif" in str(doc.get("$schema", "")).lower()):
         return "sarif"
+    # An API description, not a vulnerability report: its own lane (parity plan P6.2).
+    api = cnapp_openapi.sniff(doc)
+    if api:
+        return api                                        # "openapi" | "swagger"
     return None
 
 
 def parse_document(doc: dict, doc_id: str = "") -> ParsedDoc:
-    """Sniff + route. Raises ValueError on an unrecognizable document."""
+    """Sniff + route. Raises ValueError on an unrecognizable document (and on an
+    OpenAPI spec over a size bound: ``cnapp_openapi.SpecError`` is a ValueError)."""
     fmt = sniff_format(doc)
     if fmt == "sarif":
         return parse_sarif(doc, doc_id)
@@ -270,8 +285,12 @@ def parse_document(doc: dict, doc_id: str = "") -> ParsedDoc:
         _fmt, stmts = parse_vex(doc)
         return ParsedDoc(lane="vex", vex_statements=stmts, source_format=fmt,
                          source_tool=fmt, subject_locator=None)
+    if fmt in ("openapi", "swagger"):
+        spec = cnapp_openapi.parse(doc)
+        return ParsedDoc(lane="apispec", api_spec=spec, source_format=fmt,
+                         source_tool=fmt, subject_locator=None, notes=list(spec.gaps))
     raise ValueError("unrecognized document: expected SARIF 2.1.0, CycloneDX, SPDX, "
-                     "OpenVEX, or CSAF-VEX")
+                     "OpenVEX, CSAF-VEX, OpenAPI 3.x or Swagger 2.0")
 
 
 # ── purl -> Package (inverse of _purl / _lang_purl) ──────────────────────────
@@ -512,13 +531,17 @@ _SAST_TOOLS = ("codeql", "semgrep", "bandit", "gosec", "brakeman", "sonar",
                # engine/cnapp_pipeline_audit (P1.7): CI/CD configuration weaknesses, keyed by
                # rule id and file:line like any other static-analysis result.
                "overwatch-pipeline-audit",
-               # the overwatch-scan runner (P1.1): Opengrep SAST, and IaC misconfiguration
-               # from Checkov, KICS and Trivy's config scanner (renamed `trivy-misconfig` by
-               # the runner, because plain `trivy` is the CVE lane's).
-               "opengrep", "checkov", "kics", "trivy-misconfig",
-               # engine/cnapp_modelscan (P5.3): model files that execute code on load,
-               # keyed by rule id and file like any other static-analysis result.
-               "overwatch-modelscan") + _SECRET_TOOLS
+                # the overwatch-scan runner (P1.1): Opengrep SAST, and IaC misconfiguration
+                # from Checkov, KICS and Trivy's config scanner (renamed `trivy-misconfig` by
+                # the runner, because plain `trivy` is the CVE lane's); and OverWatch's own
+                # IaC scanner (P1.3). Their results are file:line weaknesses with no CVE,
+                # which the findings lane used to drop as "non-advisory".
+                "opengrep", "checkov", "kics", "trivy-misconfig", "overwatch iac",
+                # engine/cnapp_modelscan (P5.3): model files that execute code on load,
+                # keyed by rule id and file like any other static-analysis result.
+                "overwatch-modelscan") + _SECRET_TOOLS
+#: The engines whose rule ids engine/cnapp_iac_rulemap translates to OverWatch check ids.
+_IAC_ENGINES = ("checkov", "kics")
 _CWE_RE = re.compile(r"CWE[-_ ]?(\d{1,5})", re.IGNORECASE)
 
 
@@ -743,6 +766,27 @@ def _sast_adapter(tool: str, res: dict, rule: dict, doc_id: str) -> Optional[Sas
         code_reachable=aws_reachability.is_dataflow_reachable(res))
 
 
+def _iac_rows(tool: str, sf: SastFinding) -> List[SastFinding]:
+    """An IaC engine's result under the OverWatch control it decides.
+
+    A Checkov or KICS rule that ``cnapp_iac_rulemap`` maps is filed under the OverWatch
+    id (one row per control it decides; the engine's id stays in the rule name). An
+    unmapped rule keeps the engine's id: it is never guessed onto a control. OverWatch's
+    own IaC scanner already reports control ids."""
+    t = (tool or "").lower()
+    engine = next((e for e in _IAC_ENGINES if e in t), None)
+    if engine is not None:
+        controls = cnapp_iac_rulemap.overwatch_ids(engine, sf.rule_id)
+        if not controls:
+            return [sf]
+        return [replace(sf, rule_id=c, iac_control=c,
+                        rule_name=f"{sf.rule_name} ({engine} {sf.rule_id})"[:200])
+                for c in controls]
+    if t.startswith("overwatch iac"):
+        return [replace(sf, iac_control=sf.rule_id)]
+    return [sf]
+
+
 def parse_sarif(doc: dict, doc_id: str = "") -> ParsedDoc:
     findings: List[IngestedFinding] = []
     sast: List[SastFinding] = []
@@ -782,7 +826,7 @@ def parse_sarif(doc: dict, doc_id: str = "") -> ParsedDoc:
                 if is_sast:
                     sf = _sast_adapter(tool, res, rule, doc_id)
                     if sf:
-                        sast.append(sf)
+                        sast.extend(_iac_rows(tool, sf))
                 else:
                     findings.extend(_sarif_adapter(tool, res, rule, doc_id, notes))
             except Exception as e:                        # never let one bad row kill the doc
@@ -1296,7 +1340,14 @@ _SAST_BAND_SCORE = {"CRITICAL": 90, "HIGH": 70, "MEDIUM": 40, "LOW": 15}
 def sast_weakness_id(f: "SastFinding") -> str:
     """Stable, idempotent id for a code-weakness annotation node. Keyed by tool + rule
     + location + line so re-ingesting the same scan converges rather than duplicates,
-    and two findings of the same rule at different lines stay distinct."""
+    and two findings of the same rule at different lines stay distinct.
+
+    An IaC result that names an OverWatch control (``iac_control``) is keyed on the control
+    rather than the tool, so two engines reporting one control at one line converge."""
+    control = getattr(f, "iac_control", "")
+    if control:
+        raw = "|".join(("iac", control, f.location, str(f.start_line or "")))
+        return f"sast:iac:{control}:{_short_hash(raw)}"
     raw = "|".join((f.source_tool, f.rule_id, f.location, str(f.start_line or "")))
     return f"sast:{f.source_tool}:{f.rule_id}:{_short_hash(raw)}"
 

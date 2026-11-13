@@ -30,7 +30,7 @@ function ScopeGate({ children }: { children: ReactNode }) {
             <div className="font-semibold text-ink">This screen reads AWS account data</div>
             <p>
               The scope is {/^[aeiou]/i.test(scopeKindLabel(scope)) ? 'an' : 'a'} {scopeKindLabel(scope)}. For it, Overview, Findings,
-              Attack Paths and Inventory read the scope's own scan; this screen does not yet, and showing it empty
+              Attack Paths, Inventory and Code Fixes read the scope's own scan; this screen does not yet, and showing it empty
               would read as a clean result.
             </p>
             <div className="flex items-center gap-4 flex-wrap">

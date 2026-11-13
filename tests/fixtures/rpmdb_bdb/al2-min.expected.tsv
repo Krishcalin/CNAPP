@@ -1,0 +1,7 @@
+basesystem	-	10.0	7.amzn2.0.1	noarch	basesystem-10.0-7.amzn2.0.1.src.rpm
+bash	-	4.2.46	34.amzn2	x86_64	bash-4.2.46-34.amzn2.src.rpm
+gpg-pubkey	-	c87f5b1a	593863f8	(none)	(none)
+openssl-libs	1	1.0.2k	24.amzn2.0.23	x86_64	openssl-1.0.2k-24.amzn2.0.23.src.rpm
+system-release	1	2	18.amzn2	x86_64	system-release-2-18.amzn2.src.rpm
+xz-libs	-	5.2.2	1.amzn2.0.3	x86_64	xz-5.2.2-1.amzn2.0.3.src.rpm
+zlib	-	1.2.7	19.amzn2.0.3	x86_64	zlib-1.2.7-19.amzn2.0.3.src.rpm

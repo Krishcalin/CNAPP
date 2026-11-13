@@ -157,7 +157,7 @@ The "Plan" column points at the slices in §6.
 
 | AccuKnox | OverWatch | Plan |
 |---|---|---|
-| Agentless VM vulnerability and malware scan | ◐ EBS side-scan core, OSV matching, malware scan, Windows via SSM; **real ext4/xfs extraction deferred** (`DissectExtractor` raises on purpose) | P2.1 |
+| Agentless VM vulnerability and malware scan | ✅ EBS side-scan, live from the SIDESCAN section (existing snapshot by default, create-and-delete opt-in), userspace ext4/xfs/LVM, Berkeley DB rpmdb (AL2, RHEL 7/8), OSV matching, malware scan, Windows via SSM · not yet validated against a real account | P2.1, P2.1b |
 | VM CIS/STIG benchmarking (AccuKnox "RAT") | ◐ CIS AL2: 35 of 287 decided, 199 blocked on `DissectExtractor` | P2.2 |
 | Container image / registry scanning (9+ registries) | ✅ ECR native + own SBOM; GHCR, Docker Hub, Harbor, ACR, generic v2 · ✗ named GAR, Quay, JFrog, Nexus, DTR; no regex scan patterns | P0.7 |
 | Lambda / serverless | ✅ Lambda artifact side-scan; Cloud Run/Functions checks | — |
@@ -187,7 +187,7 @@ The "Plan" column points at the slices in §6.
 | IaC: Terraform, Helm, K8s manifests, CloudFormation, CDK, Ansible, ARM, Dockerfile | ◐ AWS Terraform and CloudFormation only (100+ checks) | P1.3 |
 | Container scan in CI | ✅ GitHub Action (Trivy → CycloneDX → hub), image-assurance gate | P1.2 |
 | DAST (ZAP, Burp, Nuclei), authenticated | ✗ · ⛔ adjacent to D4 (active testing) | D20 → P1.11 |
-| CI/CD plugins: Jenkins, GitLab, Azure DevOps, Bitbucket, CircleCI, CodePipeline, Cloud Build, Harness, Bamboo | ◐ GitHub Actions only | P1.2 |
+| CI/CD plugins: Jenkins, GitLab, Azure DevOps, Bitbucket, CircleCI, CodePipeline, Cloud Build, Harness, Bamboo | ✅ `deploy/ci/`: GitLab component, Jenkins library, Azure DevOps template, Bitbucket Pipe, CircleCI orb, CodeBuild/CodePipeline, Cloud Build, Harness, plus the GitHub Action, all around the same runner; conformance-tested, none run on its real platform · ✗ Bamboo · ⛔ marketplace listings (D26) | P1.2 |
 | Native SCM app (GitHub, GitLab, Bitbucket; per-branch scan config) | ✗ | P1.5 |
 | PR decoration, quality gates, IDE extension (planned at AccuKnox) | ◐ PR remediation bodies; CI gate (`aws_guardrail`) · ✗ PR comments, IDE | P1.6, P10.1 |
 | Pipeline auditor (GitHub Actions misconfiguration) | ✗ | P1.7 |
@@ -300,6 +300,12 @@ Rules for Plane B:
 - **The hub gains no egress** and no new data.
 - **Engines are pinned, open-source and checksum-verified.** The R-89 lesson applies:
   never pipe a mutable script into `sh`.
+
+`overwatchctl` (P10.2, `engine/cnapp_ctl.py`) is the second Plane B process and follows
+the same rules: the operator runs it against their own hub, every call is inbound to an
+existing route under the caller's own RBAC, and the hub imports nothing from it (Section H).
+It is a client of the whole API rather than of the `ingest` tier alone, so it presents
+whatever credential the deployment accepts; that the hub mints no API token for it is D26.
 
 **Plane C: the enforcement plane (new; opt-in SKU; behind owner decisions).** Signed
 artifacts that run in the customer's environment and *act*:
@@ -689,3 +695,47 @@ the marketing would cost honesty.
   `docs/AI_CNAPP_ROADMAP.md`; `docs/MULTICLOUD_ROADMAP.md`;
   `docs/reviews/2026-11-09-adversarial-review.md`.
 - `deploy/sensor/` and `deploy/admission/`, whose images are placeholders.
+
+## 11. Progress
+
+*Living section. "Merged" means merged into `feat/accuknox-parity`, the integration branch
+for this plan; nothing below is on `main` yet. Each merged slice has its own entry, with
+what it refuses to do, under "Unreleased — AccuKnox parity" in `CHANGELOG.md`.*
+
+**Track 1 (inside the current charter).**
+
+| Phase | Merged | In progress | Not started |
+|---|---|---|---|
+| P0 | P0.1, P0.2, P0.3 (OIDC), P0.4, P0.5, P0.6, P0.7, P0.8, P0.9 (with the engine and global services partition-aware), P0.10, P0.11 | — | — |
+| P1 | P1.1, P1.2, P1.3, P1.4, P1.7 | P1.5, P1.6, P1.8, P1.9, P1.10 | — |
+| P2 | P2.1 (with the live snapshot opener and the Amazon Linux 2 rpmdb) | P2.2, P2.4 | P2.3, P2.5 |
+| P5 | P5.1 | P5.3, P5.7 (with P2.4) | — |
+| P6 | P6.1, P6.2 | — | — |
+| P7 | — | P7.1, P7.4 | — |
+| P10 | P10.2, P10.4 (on P0.8's chart) | — | P10.3, P10.5 |
+
+Follow-ups merged beside the slices: the scanner engine builds every ARN in the scan's
+partition; a workflow ticket is a row of the connector's delivery ledger, so a finding is
+never ticketed twice.
+
+**Held for a decision (docs/DECISIONS.md and §5).**
+
+| Slice | Waits on |
+|---|---|
+| P0.3 SAML 2.0 | D24: an XML-signature library, or stay OIDC-only |
+| P1.11, P6.4 | D20: active testing |
+| P3, P4, P9 | D17 (and D18 for P3) |
+| P5.4 | D19 |
+| P5.5 | D20 |
+| P5.6 | D17 |
+| P6.3 | D19 |
+| P7.2 | D21, tier 1: the plan calls it in-charter; held until D21 itself is answered |
+| P7.3 | D21, tier 2, with the dated owner approval D11 asks for |
+| P5.2 AIBOM | D3b |
+| Shipping the AGPL `dissect` readers | D25 (stdlib readers shipped meanwhile) |
+| P10.1 IDE extension; unattended `overwatchctl` in local-auth hubs | D26: the hub mints no API token |
+| Publishing the runner image and the CI wrappers under an OverWatch name | D27 (every wrapper takes the operator's own image meanwhile) |
+
+**Sequenced elsewhere.** P8 (Oracle, then Alibaba International) follows
+`docs/MULTICLOUD_ROADMAP.md`, whose order this plan does not change: it starts when that
+roadmap's GCP phase closes.

@@ -313,9 +313,9 @@
   },
   {
     "SchemaVersion": "2018-10-08",
-    "Id": "us-east-1/IAM/IAM",
+    "Id": "us-east-1/IAM-05/password-policy",
     "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
-    "GeneratorId": "aws-live-scanner/IAM",
+    "GeneratorId": "aws-live-scanner/IAM-05",
     "AwsAccountId": "123456789012",
     "Types": [
       "Software and Configuration Checks/AWS Security Best Practices"
@@ -325,21 +325,167 @@
     "Severity": {
       "Label": "MEDIUM"
     },
-    "Title": "IAM: IAM",
-    "Description": "Unhandled error in section IAM: 'PasswordPolicy'",
+    "Title": "IAM-05: This check flags an account password policy that is weaker than CIS 2.8 or absent entirely: minimum length under 14, missing symbol/number/uppercase requirements, maximum age over 90 days, or password-reuse prevention under 24.",
+    "Description": "No account password policy set | Impact: Elevated likelihood of console credential compromise across all IAM users, plus a direct compliance failure against CIS, PCI-DSS, and NIST password controls.",
     "Resources": [
       {
         "Type": "Other",
-        "Id": "IAM",
+        "Id": "password-policy",
         "Region": "us-east-1"
       }
     ],
     "Compliance": {
-      "Status": "FAILED"
+      "Status": "FAILED",
+      "RelatedRequirements": [
+        "CIS AWS Foundations Benchmark v7.0.0/2.8",
+        "PCI DSS v4.0/8.3.6",
+        "HIPAA Security Rule v2013/164.312(a)(2)(i)",
+        "SOC 2 (TSC 2017)/CC6.1",
+        "NIST SP 800-53 Rev 5/IA-5(1)"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Update password policy: aws iam update-account-password-policy --minimum-password-length 14 --require-symbols --require-numbers --require-uppercase-characters --max-password-age 90 --password-reuse-prevention 24",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
     },
     "ProductFields": {
       "Section": "IAM",
-      "CheckId": "IAM"
+      "CheckId": "IAM-05"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/IAM-07/root",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/IAM-07",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "LOW"
+    },
+    "Title": "IAM-07: This check flags that the root user was used within the last 30 days via console sign-in or an access key (credential report password_last_used or access_key_last_used within 30 days).",
+    "Description": "Credential report unavailable \u2014 IAM-07/08 root & unused-credential audit could not be evaluated (retry the scan) | Impact: Increased risk of root credential compromise with no individual accountability, and a possible indicator of active root misuse.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "root",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "WARNING",
+      "RelatedRequirements": [
+        "CIS AWS Foundations Benchmark v7.0.0/2.7",
+        "SOC 2 (TSC 2017)/CC6.1",
+        "NIST SP 800-53 Rev 5/AC-6(5)"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Stop using the root user for daily tasks (use IAM roles) and alarm on root usage: aws cloudwatch put-metric-alarm --alarm-name root-account-usage --metric-name RootAccountUsage --namespace CISBenchmark --statistic Sum --period 300 --threshold 1 --comparison-operator GreaterThanOrEqualToThreshold",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "IAM",
+      "CheckId": "IAM-07"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/IAM-13/AWSSupportAccess",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/IAM-13",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "LOW"
+    },
+    "Title": "IAM-13: With nobody holding AWSSupportAccess, opening a support case requires an administrator.",
+    "Description": "No role, user or group has the AWSSupportAccess policy, so raising a support case requires an administrator. During an incident that is precisely the wrong constraint: the people triaging are the people who most need a case open, and granting them administrator to get one is how an incident becomes two | Impact: Raising a support case during an incident requires granting somebody administrator access to do it.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "AWSSupportAccess",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "FAILED",
+      "RelatedRequirements": [
+        "CIS AWS Foundations Benchmark v7.0.0/2.15",
+        "PCI DSS v4.0/12.10.1",
+        "HIPAA Security Rule v2013/164.308(a)(6)(ii)",
+        "SOC 2 (TSC 2017)/CC7.3",
+        "NIST SP 800-53 Rev 5/AC-6"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Create a role that can raise support cases and nothing else: aws iam create-role --role-name AWSSupportRole --assume-role-policy-document file://trust.json ; aws iam attach-role-policy --role-name AWSSupportRole --policy-arn arn:aws:iam::aws:policy/AWSSupportAccess . Verify with aws iam list-entities-for-policy --policy-arn arn:aws:iam::aws:policy/AWSSupportAccess",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "IAM",
+      "CheckId": "IAM-13"
+    },
+    "RecordState": "ACTIVE"
+  },
+  {
+    "SchemaVersion": "2018-10-08",
+    "Id": "us-east-1/IAM-14/console-users",
+    "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
+    "GeneratorId": "aws-live-scanner/IAM-14",
+    "AwsAccountId": "123456789012",
+    "Types": [
+      "Software and Configuration Checks/AWS Security Best Practices"
+    ],
+    "CreatedAt": "2026-01-15T12:00:00+00:00",
+    "UpdatedAt": "2026-01-15T12:00:00+00:00",
+    "Severity": {
+      "Label": "LOW"
+    },
+    "Title": "IAM-14: An IAM user with a console password is a local credential with its own password, its own MFA state and its own lifecycle, none of which the corporate directory governs.",
+    "Description": "Credential report unavailable \u2014 whether human sign-in is federated could not be evaluated (retry the scan) | Impact: Human access to AWS survives removal from the corporate directory, because it does not depend on it.",
+    "Resources": [
+      {
+        "Type": "Other",
+        "Id": "console-users",
+        "Region": "us-east-1"
+      }
+    ],
+    "Compliance": {
+      "Status": "WARNING",
+      "RelatedRequirements": [
+        "CIS AWS Foundations Benchmark v7.0.0/2.19",
+        "PCI DSS v4.0/8.2.1",
+        "HIPAA Security Rule v2013/164.312(a)(2)(i)",
+        "SOC 2 (TSC 2017)/CC6.1",
+        "NIST SP 800-53 Rev 5/IA-2"
+      ]
+    },
+    "Remediation": {
+      "Recommendation": {
+        "Text": "Move human sign-in to IAM Identity Center or an existing federation, then remove the console passwords: aws sso-admin list-instances to find or confirm an Identity Center instance, and aws iam delete-login-profile --user-name <USER> once the person can sign in through the directory. Leave password-less service users alone \u2014 they are not the subject of this control",
+        "Url": "https://github.com/Krishcalin/AWS-Security-Scanner"
+      }
+    },
+    "ProductFields": {
+      "Section": "IAM",
+      "CheckId": "IAM-14"
     },
     "RecordState": "ACTIVE"
   },

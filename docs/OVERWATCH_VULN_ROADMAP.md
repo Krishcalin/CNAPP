@@ -112,8 +112,8 @@ Delivered as 28 checks across 6 families (branch `overwatch-phase2-misconfigs`),
 Turn the flagship side-scan from test-only to live; the shared foundation Phases 4 & 8 reuse verbatim.
 - ✅ **Language-manifest → `CWPP-06` agentless app-dependency CVE** via the **unchanged** OSV matcher (the headline). 7 lockfile parsers (npm package-lock v1/v2/v3 + yarn v1/Berry, Pipfile.lock, poetry.lock, Cargo.lock, go.mod w/ replace-exclude, Gemfile.lock) + best-effort requirements.txt. 3 ecosystem-correct comparators (`semver_vercmp` npm/Go/crates, `pep440_vercmp` PyPI, `gem_vercmp` RubyGems) keyed by `cmp_for`. Two blocking matcher fixes: `_record_affects` now evaluates OSV **SEMVER** ranges (npm/Go were ~100% FN) and gates the EVR-strip fallback to rpm/dpkg. `collect_app_packages` walks the app tree; app deps scanned even on an OS-less scratch image.
 - ✅ **CycloneDX 1.5 + SPDX 2.3 SBOM export** (`sbom_cyclonedx`/`sbom_spdx`, pure + deterministic).
-- ⏸️ **DEFERRED — `parse_rpmdb_bdb`** (legacy RHEL7 Berkeley-DB walker): FP-risky binary format, needs a real captured fixture; still fails-open to an INFO note (never a false-clean).
-- ⏸️ **DEFERRED — live `DissectExtractor` / `_LiveMountedSnapshots`** (userspace ext4/xfs over an EBS snapshot): needs the `dissect` library + a real snapshot, so it can't be offline-tested — kept out until it can be validated in a lab (matches the Phase-6/7 deferral of live filesystem I/O). The engine already runs against ANY `FilesystemExtractor`.
+- ✅ **`parse_rpmdb_bdb`** (AccuKnox parity P2.1b): the legacy Berkeley DB rpmdb walker (`aws_sidescan_bdb.py`, both byte orders, bucket and overflow chains, hostile-input bounded) — held to real Amazon Linux 2 databases captured by `scripts/gen_rpmdb_bdb_fixtures.sh`. Amazon Linux 2, RHEL/CentOS/Oracle 7 and 8 hosts now have a package inventory.
+- ✅ **Live `DissectExtractor` over an EBS snapshot** (P2.1 readers + P2.1b wiring): the SIDESCAN section opens each instance through `aws_sidescan_ebs.LiveSnapshotScan` — an existing snapshot by default, or one it creates and deletes with `--side-scan-snapshot-mode create` — read lazily through the EBS direct APIs. Never run against real AWS in this repository; the end-to-end test is `tests/test_sidescan_live.py` over the botocore-model fake.
 - Verified by a 3-agent scoping-research pass + a 10-defect (7-unique) read-only adversarial-verify pass (all fixed).
 
 ### Phase 4 — Container image + Lambda dependency scanning · **L** — ✅ SHIPPED (v2.14.0)
@@ -231,7 +231,7 @@ exploitability). 4 checks. Hardened by a 29-agent read-only adversarial-verify (
   supersedence matcher (superseded by the native `CVEIds`; a match over the sparse
   `AWS:WindowsUpdate` set would false-positive patched CVEs — the roadmap's exact caution); the
   full **regf SOFTWARE-hive value-walker + NTFS/EBS byte-source** (needs a committed golden hive
-  to validate, like `parse_rpmdb_bdb` / the live `DissectExtractor`); the UBR build-currency
+  to validate, as `parse_rpmdb_bdb` and `DissectExtractor` were before P2.1/P2.1b); the UBR build-currency
   signal (`PlatformVersion` lacks the 4th UBR octet); `AWS:Application` app→CVE (CPE-not-OSV).
 
 **The 8-phase vuln/misconfig roadmap is now COMPLETE (Phases 1–8, v2.18.0).**

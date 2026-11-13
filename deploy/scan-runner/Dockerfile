@@ -79,5 +79,9 @@ RUN chmod 0755 /usr/local/bin/overwatch-scan \
 USER overwatch
 WORKDIR /home/overwatch
 # The source to scan is mounted read-only at /src (or passed with --target).
+# NO CMD, deliberately. A CI platform that runs the image with no arguments (a Bitbucket
+# Pipe, a Cloud Build step whose args were lost) configures it through OW_* variables, and
+# with nothing configured the runner exits 2 ("nothing to scan"). `CMD ["--help"]` made that
+# same misconfigured step print the usage and exit 0: a green build that scanned nothing.
+# (Setting ENTRYPOINT also clears the CMD the base image declares.)
 ENTRYPOINT ["/usr/local/bin/overwatch-scan"]
-CMD ["--help"]

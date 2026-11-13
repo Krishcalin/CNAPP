@@ -99,7 +99,8 @@ VERDICTS = (COVERED, ELSEWHERE, NO_CHECK, BLOCKED, DECLINED, PROCESS, VACUOUS,
 #: is the same problem: the benchmark's FSx and DRS sections audit the inside of an
 #: instance. Since P2.1 `aws_sidescan_fs.DissectExtractor` can read an instance's root
 #: filesystem from an EBS snapshot, but no check reads these rows yet. This is the same
-#: ceiling that caps CIS Amazon Linux 2 at 35 of 287 -- see engine/aws_cis_al2_map.py.
+#: ceiling that capped CIS Amazon Linux 2 at 35 of 287 until P2.2 read those rows from the
+#: snapshot (engine/aws_cis_al2_fs.py); these rows await the same treatment.
 BLOCKERS: Dict[str, str] = {
     "FILESYSTEM": (
         "reading state inside the instance -- an installed package, the running "
