@@ -456,7 +456,27 @@ _ALLOWED_HOSTS = {
     "marketplaceapi.microsoft.com",     # Azure Marketplace Metering Service (azure_client)
     "servicecontrol.googleapis.com",    # Google Service Control services.check/report (gcp_client)
     "oauth2.googleapis.com",            # the reporting key's token endpoint, pinned (gcp_client)
+    # OPT-IN inbound code-scanner pulls (AccuKnox parity P1.9; hub/cnapp_scanner_pull through
+    # cnapp_connectors.default_http_post). INGRESS of the operator's OWN findings, read-only
+    # GETs, reached only when an operator creates AND enables a sonarqube / snyk connector
+    # with its own token. A self-hosted SonarQube Server is the operator's base_url, judged
+    # by the SSRF guard; these are the SaaS defaults. NETWORK.md, D31.
+    "sonarcloud.io",                    # SonarQube Cloud Web API (edition: cloud)
+    "api.snyk.io", "api.us.snyk.io",    # Snyk REST API, SNYK-US-01 / SNYK-US-02
+    "api.eu.snyk.io", "api.au.snyk.io",  # Snyk REST API, SNYK-EU-01 / SNYK-AU-01
 }
+
+
+def test_inbound_scanner_hosts_are_declared():
+    """The Snyk regional hosts sit in a table as BARE host names (the URL is assembled from
+    the region at request time), which the URL sweep below cannot see. Pinned here instead:
+    every host an inbound scanner connector can reach is declared, and no other."""
+    from urllib.parse import urlsplit
+    from hub import cnapp_connectors as cc
+    hosts = set(cc.SNYK_API_HOSTS.values()) | {urlsplit(cc.SONARCLOUD_URL).hostname}
+    assert hosts <= _ALLOWED_HOSTS, hosts - _ALLOWED_HOSTS
+    assert hosts == {"sonarcloud.io", "api.snyk.io", "api.us.snyk.io", "api.eu.snyk.io",
+                     "api.au.snyk.io"}, "an inbound scanner host changed: update NETWORK.md"
 
 
 def _host_ok(host):

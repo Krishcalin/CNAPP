@@ -69,6 +69,8 @@ from engine import aws_forensics
 from engine import aws_malware
 from engine import aws_policy
 from hub import aws_registry_connectors
+from hub import cnapp_scanner_pull
+from engine import cnapp_scanner_ingest
 from engine import aws_license
 from engine import aws_sbom_diff
 from engine import aws_sidescan
@@ -2940,7 +2942,8 @@ class PlatformService(AspmService):
             cve_index = aws_ingest.build_cve_index(bundle["records"])
             for f in parsed.findings:
                 m = aws_ingest.enrich_finding(f, cve_index, epss, kev, exploits)
-                owned.append((m, aws_ingest.vex_suppressed(f.vex_state)))
+                # P1.9: a SARIF suppression (or baselineState absent) is never open either.
+                owned.append((m, aws_ingest.vex_suppressed(f.vex_state) or f.suppressed))
         else:                                                   # inventory lane
             feed = self._osv_feed(bundle)
             for m in aws_sidescan.match_vulns(parsed.packages, feed, epss, kev, exploits,
@@ -2987,6 +2990,9 @@ class PlatformService(AspmService):
             sast_count = 0
             if parsed.sast:
                 for sf in parsed.sast:
+                    # P1.9: what the document says about the result is kept: a suppressed
+                    # or baseline-absent result is stored suppressed, never open, and the
+                    # band carries how it was reached.
                     state.upsert_sast_finding({
                         "account": account_id, "node_id": node_id,
                         "weakness_id": aws_ingest.sast_weakness_id(sf),
@@ -2995,7 +3001,12 @@ class PlatformService(AspmService):
                         "severity": sf.severity, "cvss_base": sf.cvss_base, "cwe": sf.cwe,
                         "location": sf.location, "start_line": sf.start_line,
                         "source_tool": sf.source_tool, "sources": [f"ingest:{sf.source_tool}"],
-                        "suppressed": False, "mapping_status": mapping_status,
+                        "suppressed": sf.suppressed, "status": sf.status,
+                        "vendor": {"vendor": sf.vendor, "lane": sf.lane,
+                                   "vendor_status": sf.vendor_status,
+                                   "vendor_severity": sf.vendor_severity,
+                                   "severity_basis": sf.severity_basis},
+                        "mapping_status": mapping_status,
                         "code_reachable": sf.code_reachable,
                         "last_seen_epoch": now, "doc_id": doc_id})
                     sast_count += 1
@@ -3011,6 +3022,9 @@ class PlatformService(AspmService):
         return {"doc_id": doc_id, "resolved_node": node_id, "node_kind": node_kind,
                 "mapping_status": mapping_status, "lane": parsed.lane,
                 "finding_count": len(owned), "sast_count": sast_count,
+                # P1.9: how many arrived suppressed / resolved by the document itself
+                "not_open": {"findings": sum(1 for _m, s in owned if s),
+                             "sast": sum(1 for sf in parsed.sast if sf.suppressed)},
                 "notes": parsed.notes,
                 "complete": not parsed.coverage_gaps,
                 "coverage_gaps": parsed.coverage_gaps,
@@ -5413,6 +5427,12 @@ class PlatformService(AspmService):
         # Validate BEFORE the secret is written: a config that cannot work must not leave
         # an orphaned credential in the secret store (P0.1/P0.2 types are checked in full).
         cc.validate_config(type, config or {})
+        if type in cc.INBOUND_TYPES:
+            # the workspace the connector is about to be bound to (below): a None here on a
+            # multi-tenant hub would read as "unscoped" and admit any account
+            self._check_scanner_bindings(
+                config or {}, (workspace_id or DEFAULT_WORKSPACE)
+                if self.workspaces is not None else None)
         if cc.requires_secret(type) and not secret:
             raise ValueError(f"a {type} connector needs its secret to deliver anything; "
                              "supply it when creating the connector")
@@ -5470,8 +5490,34 @@ class PlatformService(AspmService):
             raise KeyError(f"connector {connector_id} not found")
         if config is not None:
             cc.validate_config(existing.type, config)
+            if existing.type in cc.INBOUND_TYPES:
+                self._check_scanner_bindings(config, self._connector_ws(connector_id))
         store.upsert_connector(connector_id, now_epoch=self.clock(), name=name, config=config)
         return cc.ConnectorStore._mask_connector(store.get_connector(connector_id))
+
+    # ── P1.9: inbound code-scanner connectors (SonarQube, Snyk) ─────────────────
+    def _connector_ws(self, connector_id: str) -> Optional[str]:
+        """The workspace a connector belongs to: None on a single-tenant hub."""
+        if self.workspaces is None:
+            return None
+        return self.workspaces.workspace_of_connector(connector_id) or DEFAULT_WORKSPACE
+
+    def _scanner_binding_refusal(self, account: str, workspace_id: Optional[str]
+                                 ) -> Optional[str]:
+        """Why findings from a connector of ``workspace_id`` may NOT land on ``account``,
+        or None. The same gate an ingest token passes (``account_accepts_ingest``): the
+        account must be an onboarded, active account (or a scope) of that workspace."""
+        if self.account_accepts_ingest(account, workspace_id=workspace_id):
+            return None
+        return (f"account {account} is not an active account or scope of this connector's "
+                "workspace")
+
+    def _check_scanner_bindings(self, config: dict, workspace_id: Optional[str]) -> None:
+        bad = [r for r in (self._scanner_binding_refusal(b.get("account", ""), workspace_id)
+                           for b in (config.get("bindings") or []) if isinstance(b, dict))
+               if r]
+        if bad:
+            raise ValueError("; ".join(sorted(set(bad))))
 
     def set_connector_enabled(self, connector_id: str, enabled: bool) -> dict:
         store = self._require_connectors()
@@ -6047,8 +6093,12 @@ class PlatformService(AspmService):
 
     def create_rule(self, connector_id: str, spec: dict, *, created_by: str = "") -> dict:
         store = self._require_connectors()
-        if not store.get_connector(connector_id):
+        c = store.get_connector(connector_id)
+        if not c:
             raise KeyError(f"connector {connector_id} not found")
+        if c.type in cc.INBOUND_TYPES:
+            raise ValueError(f"a {c.type} connector reads findings and delivers nothing: a "
+                             "delivery rule cannot be attached to it")
         spec = dict(spec or {}); spec["created_by"] = created_by
         rid = store.upsert_rule(connector_id, now_epoch=self.clock(), spec=spec)
         return _rule_dict(store.get_rule(rid))
@@ -6180,6 +6230,145 @@ class PlatformService(AspmService):
         return cc.sync_ticket_status(store, http_post=self.http_post,
                                      secret_reader=self.secret_reader, now_epoch=self.clock(),
                                      workspace_id=self._scoped_ws(workspace_id), limit=limit)
+
+    # ── P1.9: pull findings from the operators' code scanners ───────────────────
+    def pull_scanner_connectors(self, *, workspace_id: Optional[str] = None,
+                                connector_id: Optional[str] = None, force: bool = False,
+                                full: bool = False) -> dict:
+        """Pull every DUE binding of every enabled inbound connector (SonarQube, Snyk) in
+        the workspace, or of one connector (``connector_id``; ``force`` ignores the
+        interval, ``full`` forces a full re-sync). Read-only toward the scanner; writes the
+        SAST store and the pull ledger. A binding whose account is not an active account
+        of the CONNECTOR's workspace imports nothing, checked at every pull because an
+        account can move after the connector was saved."""
+        store = self._require_connectors()
+        if self.state is None:
+            raise RuntimeError("scanner pulls need a state store")
+        now = int(self.clock())
+        out = {"connectors": 0, "bindings": 0, "complete": 0, "partial": 0, "failed": 0,
+               "not_due": 0, "imported": 0, "resolved": 0, "results": []}
+        for c in store.list_connectors(workspace_id=self._scoped_ws(workspace_id)):
+            if connector_id and c.connector_id != connector_id:
+                continue
+            if c.type not in cc.INBOUND_TYPES:
+                continue
+            if not c.enabled:
+                if connector_id:
+                    raise ValueError("enable the connector before pulling")
+                continue
+            out["connectors"] += 1
+            ws = self._connector_ws(c.connector_id)
+            secret, secret_error = None, None
+            try:
+                secret = cc._resolve_secret(c, self.secret_reader)
+            except Exception as e:                      # noqa: BLE001
+                secret_error = f"secret unavailable: {type(e).__name__}"
+            if not secret and not secret_error:
+                secret_error = "no secret configured"
+            for b in [x for x in (c.config or {}).get("bindings") or [] if isinstance(x, dict)]:
+                account = str(b.get("account") or "")
+                project = cnapp_scanner_pull.binding_project(c, b)
+                prev = store.pull_state(c.connector_id, account, project)
+                if not force and not cnapp_scanner_pull.is_due(c, prev, now_epoch=now):
+                    out["not_due"] += 1
+                    continue
+                out["bindings"] += 1
+                mode, since = cnapp_scanner_pull.pull_mode(c, prev, now_epoch=now,
+                                                           force_full=full)
+                refusal = self._scanner_binding_refusal(account, ws) or secret_error
+                if refusal:
+                    res = cnapp_scanner_pull.PullResult(mode=mode, failed=True,
+                                                        gap=refusal + "; nothing imported")
+                else:
+                    try:
+                        res = cnapp_scanner_pull.pull_binding(
+                            c, b, http_post=self.http_post, secret=secret, mode=mode,
+                            since_epoch=since)
+                    except Exception as e:              # noqa: BLE001 — fail open, per binding
+                        res = cnapp_scanner_pull.PullResult(
+                            mode=mode, failed=True,
+                            gap=cc._scrub(f"{type(e).__name__}: {e}", secret) or "pull failed")
+                row = self._persist_scanner_pull(c, b, account, project, res, now)
+                out[row["status"]] += 1
+                out["imported"] += row["imported"]
+                out["resolved"] += row["resolved"]
+                out["results"].append(row)
+        return out
+
+    def _persist_scanner_pull(self, c, binding: dict, account: str, project: str,
+                              res, now: int) -> dict:
+        """Write one binding's pull: every issue read is upserted with the vendor's status
+        (a resolved, closed, won't-fix, false-positive or ignored issue is stored
+        suppressed, never open); then, ONLY after a complete FULL pull, the rows this
+        connector imported for this project that the vendor no longer reports are resolved.
+        A delta, partial or failed pull resolves nothing. The ledger row records what was
+        and was not read."""
+        state, store = self.state, self.connectors
+        imported = resolved = 0
+        gap = res.gap
+        failed = res.failed
+        if not failed:
+            graph_dict = self.get_graph(account)
+            g = aws_ingest.SecurityGraph.from_dict(graph_dict or {})
+            try:
+                node_id, node_kind, mapping_status = aws_ingest.resolve_owner(
+                    g, account, binding.get("target_resource"), f"{c.type}:{project}")
+            except ValueError as e:                     # a target ARN of another account
+                failed, gap = True, f"{e}; nothing imported"
+        if not failed:
+            origin = f"{c.connector_id}:{project}"
+            seen = set()
+            with state._be.transaction():
+                for i in res.issues:
+                    wid = aws_ingest.pulled_weakness_id(i, origin)
+                    seen.add((node_id, wid))
+                    state.upsert_sast_finding({
+                        "account": account, "node_id": node_id, "weakness_id": wid,
+                        "node_kind": node_kind, "rule_id": i.rule_id,
+                        "rule_name": i.rule_name, "message": i.message,
+                        "severity": i.severity, "cvss_base": None, "cwe": i.cwe,
+                        "location": i.location, "start_line": i.start_line,
+                        "source_tool": i.vendor, "sources": [f"pull:{i.vendor}"],
+                        "suppressed": not i.is_open, "status": i.status,
+                        "vendor": {"vendor": i.vendor, "lane": i.lane,
+                                   "issue_key": i.issue_key, "project": project,
+                                   "connector_id": c.connector_id,
+                                   "vendor_status": i.vendor_status,
+                                   "vendor_severity": i.vendor_severity,
+                                   "severity_basis": i.severity_basis},
+                        "mapping_status": mapping_status, "code_reachable": None,
+                        "last_seen_epoch": now, "doc_id": f"pull:{c.connector_id}"})
+                    imported += 1
+                if res.complete and res.mode == "full":
+                    stale = [(r["node_id"], r["weakness_id"])
+                             for r in state.account_sast_rows(account)
+                             if (r.get("vendor") or {}).get("connector_id") == c.connector_id
+                             and (r.get("vendor") or {}).get("project") == project
+                             and (r["node_id"], r["weakness_id"]) not in seen
+                             and r.get("status") not in ("resolved", "closed")]
+                    resolved = state.resolve_pulled_sast(
+                        account, stale, epoch=now,
+                        vendor_status=f"no longer reported by {c.type} (full re-sync)")
+                self._recompute_sast_verdicts(account, graph_dict)
+        status = "failed" if failed else ("complete" if res.complete else "partial")
+        counts = cnapp_scanner_ingest.summarize(res.issues)
+        if resolved:
+            counts["no_longer_reported"] = resolved
+        store.record_pull(
+            c.connector_id, account, project, now_epoch=now, mode=res.mode, status=status,
+            gap=gap or None, pages=res.pages, items=len(res.issues), counts=counts,
+            watermark_epoch=(now if status == "complete" else None),
+            full_epoch=(now if status == "complete" and res.mode == "full" else None))
+        return {"connector_id": c.connector_id, "account": account, "project": project,
+                "mode": res.mode, "status": status, "gap": gap or None, "pages": res.pages,
+                "items": len(res.issues), "imported": imported, "resolved": resolved,
+                "counts": counts, "unread_records": res.unread_records,
+                **capped(res.notes, 20, "notes")}
+
+    def connector_pulls(self, connector_id: str) -> List[dict]:
+        """The pull ledger of one inbound connector: per binding, the last attempt, its
+        mode and outcome, what it did not read, and the watermark a delta starts from."""
+        return self._require_connectors().list_pulls(connector_id)
 
     def account_tickets(self, account_id: str) -> dict:
         """The tickets OverWatch filed for an account, each beside its finding.

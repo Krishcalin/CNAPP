@@ -46,3 +46,18 @@ describe('toFormValues', () => {
     expect(fromFormValues(form, FIELDS)).toEqual(rest)
   })
 })
+
+describe('jsonlist (an inbound scanner connector\'s bindings, P1.9)', () => {
+  const B: FieldSpec[] = [{ key: 'bindings', label: 'Bindings', kind: 'jsonlist' }]
+  it('round-trips a list of objects', () => {
+    const cfg = { bindings: [{ project: 'web', account: '123456789012' }] }
+    const form = toFormValues(cfg, B)
+    expect(form.bindings).toBe(JSON.stringify(cfg.bindings, null, 2))
+    expect(fromFormValues(form, B)).toEqual(cfg)
+  })
+  it('refuses anything that is not a list of objects, naming the field', () => {
+    expect(() => fromFormValues({ bindings: '{"project": "web"}' }, B)).toThrow(/Bindings must be a JSON list/)
+    expect(() => fromFormValues({ bindings: '["web"]' }, B)).toThrow(/JSON list of objects/)
+    expect(() => fromFormValues({ bindings: '[{' }, B)).toThrow(/Bindings is not valid JSON/)
+  })
+})

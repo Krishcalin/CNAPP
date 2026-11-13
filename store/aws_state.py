@@ -65,7 +65,12 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 # a repository at a commit, complete or not), code_sightings (which commits a code
 # finding was reported at) and attestations (the reduced facts of in-toto / SLSA
 # provenance). Created on every open when absent (ASPM_DDL), like hub_health.
-SCHEMA_VERSION = 43
+# v44 (AccuKnox parity P1.9, commercial scanner connectors): sast_findings gains `status`
+# (open, resolved, closed, wont_fix, false_positive, suppressed, unknown) and `vendor_json`
+# (vendor, issue key, raw status and severity, how the band was reached); scanner_pulls is
+# the per-(connector, account, project) pull ledger (SCANNER_PULLS_DDL). Both are applied
+# on any open that finds them missing, whatever the version stamp says.
+SCHEMA_VERSION = 44
 KEY_VERSION = 1
 
 #: Every connector type the hub can route findings to, and the ONE place the list lives.
@@ -79,6 +84,10 @@ CONNECTOR_TYPES: Tuple[str, ...] = (
     "servicenow", "freshservice", "connectwise", "github", "teams", "email",
     # P0.2 SIEM
     "syslog", "qradar", "sentinel", "sumologic", "elastic",
+    # P1.9: INBOUND code-scanner connectors. They read findings from the operator's
+    # scanner and deliver nothing (cnapp_connectors.INBOUND_TYPES keeps them out of every
+    # outbound path: rules, digests, reports, ticket sync).
+    "sonarqube", "snyk",
 )
 
 
@@ -770,6 +779,7 @@ CREATE TABLE IF NOT EXISTS sast_findings(
   mapping_status TEXT NOT NULL DEFAULT 'resolved',
   first_ingested_epoch INTEGER NOT NULL, last_seen_epoch INTEGER NOT NULL, doc_id TEXT,
   code_reachable INTEGER,
+  status TEXT, vendor_json TEXT,
   PRIMARY KEY(account, node_id, weakness_id));
 CREATE INDEX IF NOT EXISTS ix_sast_rank ON sast_findings(account, priority_score);
 CREATE INDEX IF NOT EXISTS ix_sast_cwe  ON sast_findings(account, cwe);
@@ -1392,6 +1402,29 @@ CREATE TABLE IF NOT EXISTS api_specs(
 CREATE INDEX IF NOT EXISTS ix_api_specs_acct ON api_specs(account, ingested_epoch);
 """
 _DDL += API_SPECS_DDL
+#: v44 (AccuKnox parity P1.9): one row per (connector, account, project) an inbound
+#: code-scanner connector pulls. It is the delta pull's memory and the coverage gate on
+#: resolution: ``watermark_epoch`` advances only on a COMPLETE pull, ``last_full_epoch``
+#: only on a complete FULL re-sync, and only such a re-sync may resolve an issue the
+#: vendor no longer reports. ``gap`` says what a partial or failed pull did not read.
+SCANNER_PULLS_DDL = """
+CREATE TABLE IF NOT EXISTS scanner_pulls(
+  connector_id TEXT NOT NULL REFERENCES connectors(connector_id),
+  account TEXT NOT NULL,
+  project TEXT NOT NULL,
+  last_attempt_epoch INTEGER,
+  last_mode TEXT CHECK(last_mode IN ('full','delta')),
+  last_status TEXT CHECK(last_status IN ('complete','partial','failed')),
+  gap TEXT,
+  watermark_epoch INTEGER,
+  last_full_epoch INTEGER,
+  pages INTEGER NOT NULL DEFAULT 0,
+  items INTEGER NOT NULL DEFAULT 0,
+  counts_json TEXT NOT NULL DEFAULT '{}',
+  PRIMARY KEY(connector_id, account, project));
+CREATE INDEX IF NOT EXISTS ix_scanner_pulls_acct ON scanner_pulls(account);
+"""
+_DDL += SCANNER_PULLS_DDL
 
 #: v41 (AccuKnox parity P7.4, hub/cnapp_netlog_feed.py): the windows a scope's firewall
 #: and proxy log feed has covered. One row per declared window (contiguous complete
@@ -2218,7 +2251,8 @@ class StateStore:
                         "rule_name", "message", "severity", "cvss_base", "cwe",
                         "location", "start_line", "source_tool", "sources_json",
                         "suppressed", "mapping_status", "first_ingested_epoch",
-                        "last_seen_epoch", "doc_id", "code_reachable"]
+                        "last_seen_epoch", "doc_id", "code_reachable", "status",
+                        "vendor_json"]
 
     def upsert_sast_finding(self, row: Dict) -> None:
         """Upsert the OWNED facts for one (account, node_id, weakness_id). N reporting
@@ -2245,7 +2279,32 @@ class StateStore:
              row.get("start_line"), row.get("source_tool"), json.dumps(sorted(sources)),
              int(bool(row.get("suppressed"))), row.get("mapping_status", "resolved"),
              first, int(row["last_seen_epoch"]), row.get("doc_id"),
-             (None if row.get("code_reachable") is None else int(bool(row.get("code_reachable"))))))
+             (None if row.get("code_reachable") is None else int(bool(row.get("code_reachable")))),
+             row.get("status") or ("suppressed" if row.get("suppressed") else "open"),
+             json.dumps({k: v for k, v in (row.get("vendor") or {}).items()
+                         if v not in (None, "")}, sort_keys=True)))
+
+    def resolve_pulled_sast(self, account: str, keys: Iterable[Tuple[str, str]], *,
+                            vendor_status: str, epoch: int) -> int:
+        """Mark pulled SAST rows ``resolved`` (and so suppressed): the vendor no longer
+        reports them. The CALLER is the coverage gate: only a complete full re-sync may
+        pass keys here (hub/cnapp_scanner_pull). The row is kept, with its history and the
+        reason in ``vendor_json``, so a reappearance reopens the same row."""
+        n = 0
+        for node, wid in keys:
+            row = self._be.query_one(
+                "SELECT vendor_json FROM sast_findings WHERE account=? AND node_id=? "
+                "AND weakness_id=?", (account, node, wid))
+            if not row:
+                continue
+            vendor = _load_json_obj(dict(row).get("vendor_json"))
+            vendor["vendor_status"] = vendor_status
+            self._be.execute(
+                "UPDATE sast_findings SET status='resolved', suppressed=1, last_seen_epoch=?, "
+                "vendor_json=? WHERE account=? AND node_id=? AND weakness_id=?",
+                (int(epoch), json.dumps(vendor, sort_keys=True), account, node, wid))
+            n += 1
+        return n
 
     def write_sast_verdict(self, account: str, node_id: str, weakness_id: str, v: Dict) -> None:
         self._be.execute(
@@ -2293,6 +2352,9 @@ class StateStore:
             r[f] = bool(r.get(f))
         cr = r.get("code_reachable")
         r["code_reachable"] = None if cr is None else bool(cr)   # tri-state: unknown/False/True
+        # v44 (P1.9): a row written before v44 has no status; the boolean decides it.
+        r["status"] = r.get("status") or ("suppressed" if r["suppressed"] else "open")
+        r["vendor"] = _load_json_obj(r.pop("vendor_json", None))
         return r
 
     # ── code provenance (v43, AccuKnox parity P1.8 / P1.10) ──────────────────────
@@ -2851,6 +2913,18 @@ def _load_json_list(raw) -> List:
         return v if isinstance(v, list) else []
     except Exception:
         return []
+
+
+def _load_json_obj(raw) -> Dict:
+    if not raw:
+        return {}
+    try:
+        v = json.loads(raw)
+        return v if isinstance(v, dict) else {}
+    except Exception:
+        return {}
+
+
 def _grade(score: float) -> str:
     if score >= 90: return "A"
     if score >= 80: return "B"

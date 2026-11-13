@@ -456,6 +456,7 @@ POSTGRES_DDL: List[str] = [
        mapping_status TEXT NOT NULL DEFAULT 'resolved',
        first_ingested_epoch BIGINT NOT NULL, last_seen_epoch BIGINT NOT NULL, doc_id TEXT,
        code_reachable INTEGER,
+       status TEXT, vendor_json TEXT,
        PRIMARY KEY(account, node_id, weakness_id))""",
     "CREATE INDEX IF NOT EXISTS ix_sast_rank ON sast_findings(account, priority_score)",
     "CREATE INDEX IF NOT EXISTS ix_sast_cwe  ON sast_findings(account, cwe)",
@@ -934,6 +935,23 @@ POSTGRES_DDL: List[str] = [
        unverified_reason TEXT NOT NULL DEFAULT '', notes_json TEXT NOT NULL DEFAULT '[]',
        first_epoch BIGINT NOT NULL, last_epoch BIGINT NOT NULL,
        PRIMARY KEY(account, attestation_id))""",
+    # v44 (AccuKnox parity P1.9): the inbound code-scanner pull ledger. Twin of
+    # aws_state.SCANNER_PULLS_DDL; only diff: the epochs are BIGINT.
+    """CREATE TABLE IF NOT EXISTS scanner_pulls(
+       connector_id TEXT NOT NULL REFERENCES connectors(connector_id),
+       account TEXT NOT NULL,
+       project TEXT NOT NULL,
+       last_attempt_epoch BIGINT,
+       last_mode TEXT CHECK(last_mode IN ('full','delta')),
+       last_status TEXT CHECK(last_status IN ('complete','partial','failed')),
+       gap TEXT,
+       watermark_epoch BIGINT,
+       last_full_epoch BIGINT,
+       pages INTEGER NOT NULL DEFAULT 0,
+       items INTEGER NOT NULL DEFAULT 0,
+       counts_json TEXT NOT NULL DEFAULT '{}',
+       PRIMARY KEY(connector_id, account, project))""",
+    "CREATE INDEX IF NOT EXISTS ix_scanner_pulls_acct ON scanner_pulls(account)",
 ]
 
 
@@ -1014,6 +1032,9 @@ POSTGRES_ALTERS: List[str] = [
     "ALTER TABLE scan_jobs ADD COLUMN IF NOT EXISTS heartbeat_at BIGINT",
     # v19: code reachability on SAST findings (NULL=unknown, 0=not reachable, 1=reachable).
     "ALTER TABLE sast_findings ADD COLUMN IF NOT EXISTS code_reachable INTEGER",
+    # v44 (P1.9): the vendor-neutral status and the vendor provenance of a SAST finding.
+    "ALTER TABLE sast_findings ADD COLUMN IF NOT EXISTS status TEXT",
+    "ALTER TABLE sast_findings ADD COLUMN IF NOT EXISTS vendor_json TEXT",
     # v20: opt-in owned-sensor SKU entitlement on an existing workspaces table.
     "ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS owned_sensor_enabled INTEGER NOT NULL DEFAULT 0",
     # v21: opt-in remediation write-mode entitlement on an existing workspaces table.
@@ -1168,6 +1189,28 @@ def sqlite_needs_sast_code_reachable(conn) -> bool:
         return False                       # table not created yet; DDL covers it
     cols = {r[1] for r in conn.execute("PRAGMA table_info(sast_findings)").fetchall()}
     return "code_reachable" not in cols
+
+
+#: v44 (P1.9): the columns sast_findings gained, in the order they are added.
+SAST_V44_COLUMNS = (("status", "TEXT"), ("vendor_json", "TEXT"))
+
+
+def sqlite_missing_sast_v44_columns(conn) -> List[Tuple[str, str]]:
+    """The v44 sast_findings columns an existing table lacks. Read from the stored schema
+    (PRAGMA), not the version stamp, like the v19 column above."""
+    row = conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='sast_findings'").fetchone()
+    if not row:
+        return []                          # table not created yet; DDL covers it
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(sast_findings)").fetchall()}
+    return [c for c in SAST_V44_COLUMNS if c[0] not in cols]
+
+
+def sqlite_needs_scanner_pulls(conn) -> bool:
+    """True when the v44 scanner_pulls table is absent (P1.9). Keyed on the stored schema."""
+    return conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='scanner_pulls'"
+    ).fetchone() is None
 
 
 def sqlite_needs_owned_sensor_entitlement(conn) -> bool:

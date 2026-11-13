@@ -5,7 +5,7 @@
 import type {
   OrgOverview, Account, AccountSummary, Finding, AttackPath, FindingCatalogEntry,
   OnboardRequest, OnboardResult, ValidationResult, GraphFull,
-  Connector, ConnectorRule, TestResult, Delivery, PreviewHit,
+  Connector, ConnectorRule, TestResult, Delivery, PreviewHit, PullSummary,
   CrosswalkData, CrosswalkEdge, AccountCompliance, ComplianceFrameworkMeta,
   TrendRow, DriftDigest, DigestDelivery, MttrStat,
   IngestedVuln, IngestDoc, IngestResult, SastFinding, VulnDbStatus,
@@ -214,6 +214,13 @@ const connectorApi = {
     c.last_test_at = nowEpoch(); c.last_test_status = ok ? 'ok' : 'failed'
     c.last_test_detail = ok ? 'reachable · credentials valid' : 'enable + set a secret first'
     return { ok, http_status: ok ? 200 : 0, detail: c.last_test_detail, error: ok ? null : c.last_test_detail, external_ref: null }
+  },
+  // P1.9: pull an inbound code-scanner connector now. Sample mode contacts no scanner, so it
+  // reports nothing pulled rather than inventing findings.
+  pullConnector: async (id: string, full = false): Promise<PullSummary> => {
+    if (!SAMPLE) return post<PullSummary>(safePath`/connectors/${id}/pull`, { full })
+    return { connectors: 0, bindings: 0, complete: 0, partial: 0, failed: 0, not_due: 0,
+      imported: 0, resolved: 0, results: [] }
   },
   deleteConnector: async (id: string): Promise<void> => {
     if (!SAMPLE) { await del(safePath`/connectors/${id}`); return }

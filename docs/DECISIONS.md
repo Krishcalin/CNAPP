@@ -39,6 +39,7 @@ without a guard drifts; that is the whole lesson of this codebase's Phase 0.
 | **D27** | Publish the runner image and the CI wrappers under an OverWatch name? | **Open** — owner's call; every wrapper takes the customer's own image meanwhile | `tests/test_decisions.py`, `tests/test_ci_wrappers.py` |
 | **D28** | Host CIS from a snapshot: what may a disk image claim, and which editions to map? | **Taken** for Amazon Linux 2 (`COVERED`, or `CONFIGURED` on disk, never a runtime claim); Ubuntu and RHEL deferred until their numbering is verified | `tests/test_cis_al2_fs.py`, `tests/test_cis_al2.py` |
 | **D30** | Keyless (Sigstore / Fulcio) build attestations: verify them in the hub, or configured keys only? | **Open** — keys only; keyless recorded UNVERIFIED and said so | `tests/test_attest.py` (`test_a_keyless_bundle_is_unverified_and_says_why`) |
+| **D31** | May the hub PULL findings from a commercial code scanner's API? | **Taken** for SonarQube and Snyk, through the existing connector seam, off by default; Checkmarx, Veracode and Fortify by their SARIF only | `tests/test_scanner_pull.py`, `tests/test_scanner_ingest.py`, `tests/test_zero_telemetry.py` |
 
 None of these decisions left the product in a broken or dishonest state while they were
 open. D2 and D4 were questions about whether to *add* something, and the answer to each
@@ -993,3 +994,72 @@ trusted root and identity policy as configuration, never fetched.
 `test_without_a_trust_root_a_valid_signature_is_still_unverified`, and the
 `engine/cnapp_aspm.py` rule pinned by `tests/test_aspm.py`
 `test_an_unverified_claim_never_lowers_a_finding_below_unknown`.
+
+---
+
+## D31 · May the hub pull findings from a commercial code scanner's API? — **TAKEN: SONARQUBE AND SNYK, THROUGH THE EXISTING SEAM, OFF BY DEFAULT; THE OTHER THREE BY SARIF**
+
+**The ask.** Parity plan P1.9: SonarQube, Checkmarx, Veracode, Snyk and Fortify findings in
+OverWatch, "API pull or SARIF", vendor-neutral per D13.
+
+**Why it looked like a decision.** Every connector so far SENDS. A pull is the hub reading a
+third party on a schedule with a credential the operator hands it, and for two vendors the
+host is a fixed SaaS name rather than something the operator types. D12 pins the egress
+allowlist; D13 says an inbound connector is built against a neutral record and performs no
+egress of its own.
+
+**What D12 and D13 already decide.** Neither holds a pull for the owner.
+- **D12** pins the FILES that may open a connection. `hub/cnapp_scanner_pull.py` opens none:
+  every request is a GET through `cnapp_connectors.default_http_post`, the file D12 already
+  lists, with its https-only rule, its metadata/private-address guard and its refusal of a
+  cross-host redirect. The allowlist does not grow. The seam gained one argument,
+  `max_bytes`, because a pulled page is the vendor's and a page that never ends must not be
+  held in memory.
+- **D13** is followed literally: `engine/cnapp_scanner_ingest.py` holds every vendor field
+  name in `ALIASES` and the declared severity / status / lane tables, names no host and
+  makes no call. It is the third entry in `VENDOR_NEUTRAL_INGESTS`.
+
+**What is new, and therefore written down here.** Five host names appear in the product
+that did not before: `sonarcloud.io` and Snyk's four regional API hosts. They are declared
+in `tests/test_zero_telemetry.py` and in `NETWORK.md`, and `test_inbound_scanner_hosts_are_declared`
+fails when the set changes. A Snyk connector takes a REGION, never a URL, so a Snyk token
+can only ever be sent to Snyk. Snyk's government region is absent: Snyk documents its web
+login there and not its API host, and a guessed host is a host the product phones.
+
+**The decision.**
+1. **Pull is built for SonarQube and Snyk only.** Their read APIs were written against the
+   vendors' published contracts. **Checkmarx One, Veracode and Fortify are SARIF-only**:
+   their pull APIs need a tenant-specific OAuth or HMAC flow this slice could not verify
+   against a live tenant, and D13's own reason applies: a connector built on an unverified
+   contract compiles and does not work. Their SARIF is recognised by driver name and split
+   per result into the SAST, IaC, secret and CVE lanes.
+2. **Off by default, like every connector.** Reached only when an admin creates AND enables
+   a connector with its own token, held as a secret reference.
+3. **Read-only toward the scanner, and nothing leaves.** GETs only. An inbound connector is
+   refused by every outbound path (`dispatch`, rule matching, digests, rule creation), so
+   estate data is never sent to a system that was only trusted to be read.
+4. **A pull may resolve a finding only when it provably read everything.** Only a complete
+   FULL re-sync resolves an issue the vendor no longer reports. A delta, a partial pull, a
+   failed pull, a page with a record that could not be read, a 200 without a result list and
+   a project the token cannot see all resolve nothing. The last one is checked first on
+   every pull, because SonarQube answers a search over an unbrowsable project with 200 and
+   zero issues.
+5. **Snyk package and license issues are not pulled.** A CVE row is shared by every source
+   reporting it, so one connector could not resolve it without resolving it for the others.
+   They arrive through `snyk test --sarif` or an SBOM.
+6. **A binding names one account of the connector's own workspace**, checked when the
+   connector is saved and again at every pull.
+
+**Not verified.** No pull has run against a live SonarQube or Snyk tenant: the tests drive a
+fake behind the seam. The request and response shapes are from the vendors' documentation.
+The first live run should confirm `api/components/show` (SonarQube 9.9 LTA, 10.x and Cloud)
+and the Snyk REST version pinned in `cnapp_connectors.SNYK_API_VERSION`.
+
+**The owner may still reverse it.** Deleting the two types from `INBOUND_TYPES` and the five
+hosts from the allowlist removes the pull and leaves the SARIF path whole.
+
+**What enforces it.** `tests/test_scanner_pull.py` (read-only, the token in a header only,
+the false-clean guards, coverage-gated resolution, tenancy, the byte cap),
+`tests/test_scanner_ingest.py` (the neutral record and the SARIF lanes),
+`tests/test_decisions_d11_d13.py` (D13's pattern) and `tests/test_zero_telemetry.py` (the
+declared hosts).
