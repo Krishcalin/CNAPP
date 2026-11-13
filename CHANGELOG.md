@@ -1557,6 +1557,83 @@ cluster: the host is a temporary tree, the API server a fake, every peer a loopb
   assign, to scan control-plane nodes unless the operator adds the toleration, to decide
   CIS 4.3.1 or sections 1 to 3, and to count a missing runner as a clean cluster.
 
+### Added — SCM integration, pull-request decoration and quality gates (AccuKnox parity P1.5 / P1.6) — SCHEMA v42
+
+GitHub (a GitHub App), GitLab and Bitbucket Cloud. A webhook says a commit is ready, the
+hub asks the customer's OWN pipeline to scan it, the runner posts its documents and one
+completion record, and the hub decides an `aws_guardrail` verdict and reports it on the
+pull request. `engine/cnapp_scm.py` holds the decisions (pure); `hub/cnapp_scm.py` keeps
+the ledgers and talks to the provider.
+
+- **The hub never clones code.** It reads no file, tree or archive. The one repository
+  read is a pull request's changed-file list on GitHub, used only to place annotations
+  on changed lines. Scanning happens in the customer's runner (P1.1 / P1.2); the
+  dispatch templates are in `deploy/scm/` (GitHub `workflow_dispatch`, the GitLab
+  pipeline trigger API, Bitbucket "Run a pipeline").
+- **No OverWatch app is published (D29, open, the owner's call).** Each workspace
+  registers its own private GitHub App from `deploy/scm/github/app-manifest.json`, or
+  gives its own GitLab / Bitbucket access token. The hub signs in as the App before it
+  accepts the connection, an App is registered by one workspace only, and a repository
+  is bound once across the hub.
+- **Permissions, stated exactly.** GitHub: Actions write, Checks write, Pull requests
+  write, Metadata read; every installation token is minted for one repository with only
+  the permissions the operation needs, and a token granted more than was asked is
+  refused. Starting a pipeline and writing a status are writes on the SCM, so "read-only
+  scopes" in the plan row holds for repository CONTENTS only: no contents permission is
+  requested (`repository_dispatch`, which needs Contents write, is supported, discouraged
+  and flagged by the binding test). GitLab has no scope narrower than `api` that can
+  write a commit status or a note.
+- **Per-branch scan configuration** on a binding: ordered rules of branch globs, each
+  with a mode and a severity floor. Fork pull requests are never dispatched; a stale
+  event is not dispatched; a second event for a commit with an open run does not start
+  a second pipeline.
+- **Webhook intake** (`POST /scm/{provider}/webhook?connection=…`) is the one SCM route
+  without a session. It is rate limited per connection before the secret is read,
+  verified with that connection's own secret before anything is parsed, answers one 401
+  for every failure to verify, and treats a replayed body as a duplicate. An unreadable
+  secret store is "unavailable", never accepted. An unbound repository is acknowledged
+  and ignored.
+- **The gate (D5).** Success is a complete, clean scan of the named commit and nothing
+  else. A pipeline that could not be started, never reported (closed by the worker's
+  sweep after the binding's timeout), reported an incomplete run, exited 2, scanned
+  another commit, or delivered a document from an engine it did not report is NOT a
+  pass: in `block` mode it fails, in `warn` mode it is GitHub `neutral`, GitLab `skipped`,
+  Bitbucket `STOPPED`, and the comment says "This is not a pass". No break-glass exists on
+  a pull request.
+- **Decoration:** a GitHub check run with annotations (only on lines the pull request
+  changed; withheld when the changed lines cannot be read), a GitLab commit status, a
+  Bitbucket build status, and one summary comment per pull request updated in place.
+  Comments and annotations can be turned off; the status cannot. Everything the scanned
+  repository can influence is rendered in a code span or made inert (no mention, link,
+  image or HTML), and every credential shape is redacted. A decoration failure is
+  recorded and never changes the verdict.
+- **Secrets** (the App key, webhook secrets, tokens, GitLab trigger tokens) are kept only
+  as secret refs, scrubbed from every stored error, and never returned by the API.
+- **Routes:** `/scm/connections`, `/scm/bindings` (with `/test`, a read-only check that
+  names what is missing), `/scm/deliveries`, `/scm/runs`, and
+  `POST /accounts/{id}/scm/runs/{run}/complete` for the runner (an `ingest` token for the
+  run's own account). All workspace-scoped.
+- **Schema v42:** `scm_connections`, `scm_bindings`, `scm_deliveries`, `scm_runs`,
+  `scm_run_docs`, on both dialects. Delivery rows and a closed run's reduced findings are
+  pruned after retention; the run row and its verdict stay.
+- **Egress:** the connector seam (`cnapp_connectors.default_http_post`), to the three
+  providers' cloud APIs only once a workspace creates a connection for that provider, or
+  to the GitHub Enterprise Server / GitLab self-managed host the connection names.
+  NETWORK.md lists them.
+- **Not built, stated:** no console screen (the API only); Bitbucket Data Center (a
+  different API); line annotations on GitLab and Bitbucket. **Not verified:** nothing
+  here has run against a real GitHub, GitLab or Bitbucket; the provider is
+  `tests/_fake_scm.py`, written from the providers' API references.
+- **Fixed while finishing the slice:** the hub refused the runner's own `sast:ci-cd`
+  lane, so every real run would have been a 400 at completion and then a timeout; a
+  runner that exited 2 while calling itself complete was believed; the gate's headline
+  reached the comment as live markdown; GitHub's mandatory `metadata: read` on every
+  token read as "broader than asked"; a Bitbucket pipeline was pinned to a 12-character
+  commit prefix; a run accepted an unbounded number of engine documents.
+- **Tests:** `tests/test_scm_engine.py`, `tests/test_scm_hub.py` (including two end-to-end
+  runs of the real runner against the hub's routes) and `test_d29_*` in
+  `tests/test_decisions.py`.
+
 ## [Unreleased]
 
 ### Added — GCP reads beyond Cloud Asset Inventory (Phase 2, slice 6)

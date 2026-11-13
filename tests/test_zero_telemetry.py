@@ -437,8 +437,15 @@ _ALLOWED_HOSTS = {
     # operator opt-in connector renderer targets (only hit when that connector is enabled)
     "slack.com", "events.pagerduty.com", "events.eu.pagerduty.com",
     # GitHub Issues connector default API (P0.1); GitHub Enterprise Server replaces it with
-    # the operator's own api_url. Reached only when a github connector is enabled.
+    # the operator's own api_url. Reached only when a github connector is enabled. Also the
+    # SCM integration's GitHub App API (P1.5 / P1.6, hub/cnapp_scm.py).
     "api.github.com",
+    # The SCM integration (P1.5 / P1.6, hub/cnapp_scm.py): GitLab.com and Bitbucket Cloud's
+    # APIs, reached only once a workspace creates a connection for that provider, through
+    # cnapp_connectors.default_http_post (HTTPS only, SSRF guard, no cross-host redirect),
+    # to start the customer's own pipeline and decorate its pull request. A GitLab
+    # self-managed server replaces gitlab.com with the connection's own api_url. NETWORK.md.
+    "gitlab.com", "api.bitbucket.org",
     # defensive literal (BLOCKED by the SSRF guard), placeholders, and self-references
     # IMDS — blocked in _is_blocked_host and never a connector destination. Its one use as a
     # destination is providers/azure_client.MarketplaceMeteringClient: an Azure Kubernetes

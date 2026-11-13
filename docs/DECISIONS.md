@@ -38,6 +38,7 @@ without a guard drifts; that is the whole lesson of this codebase's Phase 0.
 | **D26** | How does a program (CLI, IDE, CI) authenticate to the hub? | **Open** — the hub mints no API token; `overwatchctl` uses what each auth mode already accepts | `tests/test_ctl.py` |
 | **D27** | Publish the runner image and the CI wrappers under an OverWatch name? | **Open** — owner's call; every wrapper takes the customer's own image meanwhile | `tests/test_decisions.py`, `tests/test_ci_wrappers.py` |
 | **D28** | Host CIS from a snapshot: what may a disk image claim, and which editions to map? | **Taken** for Amazon Linux 2 (`COVERED`, or `CONFIGURED` on disk, never a runtime claim); Ubuntu and RHEL deferred until their numbering is verified | `tests/test_cis_al2_fs.py`, `tests/test_cis_al2.py` |
+| **D29** | Publish an OverWatch GitHub App (and GitLab / Bitbucket apps)? | **Open** — owner's call; each workspace registers its own app and tokens meanwhile | `tests/test_decisions.py`, `tests/test_scm_hub.py` |
 | **D30** | Keyless (Sigstore / Fulcio) build attestations: verify them in the hub, or configured keys only? | **Open** — keys only; keyless recorded UNVERIFIED and said so | `tests/test_attest.py` (`test_a_keyless_bundle_is_unverified_and_says_why`) |
 | **D31** | May the hub PULL findings from a commercial code scanner's API? | **Taken** for SonarQube and Snyk, through the existing connector seam, off by default; Checkmarx, Veracode and Fortify by their SARIF only | `tests/test_scanner_pull.py`, `tests/test_scanner_ingest.py`, `tests/test_zero_telemetry.py` |
 | **D32** | May the in-cluster runner connect to the customer's services and read a node's files? | **Taken** — yes, from inside their cluster, bounded; the node scan opt-in | Section H, `tests/test_zero_telemetry.py`; `tests/test_cluster_runner.py` |
@@ -950,6 +951,59 @@ gate per benchmark. A host that is not Amazon Linux 2 is reported per host as no
 **What enforces it.** `tests/test_cis_al2_fs.py` (the claims, the runtime rows, the secret
 material, the parser semantics, the golden images) and `tests/test_cis_al2.py` (the mapping
 counts: 162 / 94 / 31).
+---
+
+## D29 · Publish an OverWatch GitHub App (and GitLab / Bitbucket apps) under an OverWatch name? — **OPEN: THE OWNER'S CALL (EACH WORKSPACE REGISTERS ITS OWN APP MEANWHILE)**
+
+**The ask.** Slice P1.5 of `docs/ACCUKNOX_PARITY_PLAN.md` is a native SCM integration: a
+GitHub App, and GitLab and Bitbucket equivalents, that start a scan when a pull request
+changes and report the gate back on the pull request. The usual shape is ONE public app
+that every customer installs from a marketplace listing:
+
+* a public GitHub App (and a GitHub Marketplace listing);
+* a GitLab OAuth application or a listed integration;
+* an Atlassian Marketplace (Forge or Connect) app for Bitbucket Cloud.
+
+**Why it is not engineering's to decide.** It is the D27 question again, with sharper
+consequences:
+
+* **A public app's private key and webhook secret are one key for every customer.** Who
+  holds it, where, and who rotates it, is an operational commitment nobody owns today.
+  A self-hosted hub cannot hold it at all without every customer's hub holding the same
+  key, so a public app implies an OverWatch-run relay, which is egress the zero-telemetry
+  charter forbids (D12, NETWORK.md).
+* **Each listing needs a publisher identity** that speaks for the company, and Atlassian
+  and GitHub both put terms on it.
+* **A shared app is a shared routing key.** Every installation's events reach the same
+  webhook URL, and the hub must then decide which tenant an installation belongs to from
+  something the installer claims. A per-workspace app does not have that problem: a
+  private GitHub App can be installed only on the account that owns it.
+
+**What was done instead.** OverWatch publishes no app:
+
+* **GitHub.** Each workspace registers its OWN GitHub App (private: installable only on
+  its owner's account) from `deploy/scm/github/app-manifest.json`, and gives the hub the
+  App id, the private key and the webhook secret (`POST /scm/connections`). The hub signs
+  in as the App (`GET /app` with a JWT from that key) before it accepts the connection,
+  so a workspace cannot claim an App it does not hold, and an App can be registered by
+  one workspace only.
+* **GitLab and Bitbucket Cloud.** No app at all: a project (or group / workspace) access
+  token, a webhook with a secret (GitLab: a signing token), and, for GitLab, a pipeline
+  trigger token, all the customer's own and all held as secret refs.
+* The webhook URL names the connection (`/api/scm/{provider}/webhook?connection=…`), and
+  the hub verifies each delivery with that connection's own secret.
+
+`tests/test_decisions.py` (`test_d29_*`) and `tests/test_scm_hub.py` keep it so.
+
+**The options.**
+
+* (a) Workspace-registered apps and tokens only, which is today's state.
+* (b) Publish an OverWatch GitHub App for hubs that opt in, with a relay OverWatch runs:
+  needs a key-custody owner and a D12-style egress decision.
+* (c) Also list Atlassian and GitLab integrations under an OverWatch publisher.
+
+**Recommendation:** (a). (b) only if customers ask for one-click installation strongly
+enough to justify running a relay, and never as the default for an air-gapped hub.
 ---
 
 ## D30 · Keyless (Sigstore / Fulcio) build attestations: verify them in the hub, or configured keys only? — **OPEN**

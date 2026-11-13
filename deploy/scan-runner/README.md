@@ -72,6 +72,8 @@ gate off would read as a pass.
 | OverWatch's rules | `--rules-dir` | `OW_RULES_DIR`, which the image sets |
 | the image this run was started from | | `OW_RUNNER_IMAGE`. Set by the CI wrappers; a reference that is not pinned by digest is refused before any engine runs. |
 | the code `--target` is (P1.8) | `--repo-uri URL --commit SHA [--ref BRANCH]` | `OW_REPO_URI`, `OW_COMMIT`, `OW_REF` |
+| the SCM run that started this pipeline (1.2.0) | `--scm-run scmr-<32 hex>` | `OW_SCM_RUN`, passed by the hub's dispatch ([`deploy/scm/`](../scm/README.md)). Each document then names the run and its engine, and a completion record is posted after the last one; a completion the hub does not take makes the run incomplete (exit 2). Needs `--hub-url`. |
+| the commit the pipeline checked out | `--scm-sha SHA` | `OW_SCM_SHA`. The hub calls a run a pass only when this is the commit the webhook named; without it the run is incomplete. |
 
 `--repo-uri` and `--commit` (the full 40- or 64-character id; a branch or a short SHA is a
 configuration error) are written into every repository engine's SARIF as

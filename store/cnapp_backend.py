@@ -341,6 +341,10 @@ class SqliteBackend(Backend):
         if aws_state_dialect.sqlite_needs_api_specs(self.raw):
             self.raw.executescript(aws_state.API_SPECS_DDL)
             self.raw.commit()
+        # v42 (parity plan P1.5 / P1.6): the SCM integration. Additive, keyed on the tables.
+        if aws_state_dialect.sqlite_needs_scm_tables(self.raw):
+            self.raw.executescript(aws_state.SCM_DDL)
+            self.raw.commit()
         # v43 (AccuKnox parity P1.8 / P1.10): code provenance. Additive, keyed on the
         # tables' existence.
         if aws_state_dialect.sqlite_needs_aspm_tables(self.raw):

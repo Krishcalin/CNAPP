@@ -368,6 +368,17 @@ def _proof_read_only(hub):
     """POST routes that read: their answer is walked for leaks above."""
 
 
+def _proof_scm_webhook_takes_nothing_from_a_session(hub):
+    """The SCM webhook has no session: a delivery authenticates itself with its
+    connection's own secret. A restricted admin's session buys nothing there; an
+    unverified delivery is refused and writes no ledger row."""
+    carol = hub.client("carol", "admin")
+    for provider in ("github", "gitlab", "bitbucket"):
+        r = carol.post(f"/scm/{provider}/webhook?connection=scmc-none", json={})
+        assert r.status_code == 401, (provider, r.status_code, r.text[:120])
+    assert hub.svc.scm.list_deliveries(WS) == []
+
+
 #: Non-GET routes without an account or scope in the path that a restricted caller MAY
 #: reach, and the proof that they keep to the caller's groups.
 TAUGHT_WRITES = {
@@ -377,6 +388,8 @@ TAUGHT_WRITES = {
     # the webhook forwards one object it already holds; the ledger it writes is withheld
     # from restricted members (GET /admission/decisions)
     ("POST", "/clusters/{cluster}/admission/review"): _proof_read_only,
+    # unauthenticated by design (the providers hold no session); verified per delivery
+    ("POST", "/scm/{provider}/webhook"): _proof_scm_webhook_takes_nothing_from_a_session,
 }
 
 

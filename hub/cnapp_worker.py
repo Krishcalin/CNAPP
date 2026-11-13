@@ -927,6 +927,27 @@ def pull_code_scanners(svc, *, log=None) -> Optional[dict]:
     return out
 
 
+def sweep_scm_runs(svc, *, log=None) -> Optional[dict]:
+    """Every tick (AccuKnox parity P1.6): an SCM run whose pipeline never reported within
+    its binding's timeout is closed as TIMEOUT and its pull request decorated with that
+    verdict, which is never a pass; delivery-ledger rows past retention are dropped. A
+    hub with no database behind its registry does nothing. Fail-open like metering: an
+    SCM provider outage must never stop scanning."""
+    if getattr(getattr(svc, "registry", None), "_be", None) is None:
+        return None
+    try:
+        out = svc.scm.sweep()
+    except (KeyboardInterrupt, SystemExit):
+        raise
+    except Exception as e:                                # noqa: BLE001
+        if log:
+            log("SCM sweep FAILED: %s: %s" % (type(e).__name__, e))
+        return {"error": "%s: %s" % (type(e).__name__, e)}
+    if log and out.get("timed_out"):
+        log("SCM: %d run(s) timed out with no result from the pipeline" % out["timed_out"])
+    return out
+
+
 def deliver_scheduled_reports(svc, *, log=None) -> Optional[dict]:
     """Hourly pass over the report schedules (AccuKnox parity P0.6). Each schedule's
     calendar window is claimed once, so a restart or a second worker never mails the same
@@ -1099,6 +1120,8 @@ def run_forever(svc, *, spec: ScanSpec = None, interval: int = 300,
         except Exception as e:                        # noqa: BLE001
             totals["errors"] += 1
             log("tick %d FAILED: %s: %s" % (n, type(e).__name__, e))
+        # SCM runs time out in minutes, so the sweep runs every tick (P1.6).
+        sweep_scm_runs(svc, log=log)
         # Marketplace metering is HOURLY while the tick interval is typically five
         # minutes, so it is rate-limited here rather than called every tick. This local
         # hour check only saves pointless calls: the correctness guarantee across a

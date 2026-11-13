@@ -107,7 +107,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 RUNNER_NAME = "overwatch-scan"
-RUNNER_VERSION = "1.1.0"
+RUNNER_VERSION = "1.2.0"
 SARIF_SCHEMA = "https://json.schemastore.org/sarif-2.1.0.json"
 SEVERITIES = ("CRITICAL", "HIGH", "MEDIUM", "LOW")
 _SEV_RANK = {"LOW": 1, "MEDIUM": 2, "HIGH": 3, "CRITICAL": 4}
@@ -1640,19 +1640,33 @@ def finalise_documents(outcomes: List[Outcome], known: KnownSecrets) -> List[str
     return notes
 
 
-def deliver(outcomes: List[Outcome], *, url: str, token: str, workspace_id: Optional[str],
-            target_resource: Optional[str], cafile: Optional[str], timeout: float,
-            post: Callable[..., Tuple[int, bytes]]) -> int:
-    """POST each document once. Returns how many were NOT delivered."""
-    failures = 0
+#: An SCM run id, minted by the hub when it started this pipeline (P1.5/P1.6).
+SCM_RUN_RE = re.compile(r"^scmr-[0-9a-f]{32}\Z")
+_SHA_RE = re.compile(r"^[0-9a-f]{7,64}\Z")
+
+
+def _hub_headers(token: str, workspace_id: Optional[str]) -> Dict[str, str]:
     headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json",
                "User-Agent": f"{RUNNER_NAME}/{RUNNER_VERSION}"}
     if workspace_id:
         headers["X-Workspace-Id"] = workspace_id
+    return headers
+
+
+def deliver(outcomes: List[Outcome], *, url: str, token: str, workspace_id: Optional[str],
+            target_resource: Optional[str], cafile: Optional[str], timeout: float,
+            post: Callable[..., Tuple[int, bytes]], scm_run: Optional[str] = None) -> int:
+    """POST each document once. Returns how many were NOT delivered. With ``scm_run``
+    each document also names the run and the engine that produced it, so the hub can
+    decorate the pull request from this run's documents alone."""
+    failures = 0
+    headers = _hub_headers(token, workspace_id)
     for o in outcomes:
-        body = json.dumps({"doc": o.doc, "source_tool": o.tool,
-                           "target_resource": target_resource or None},
-                          sort_keys=True, separators=(",", ":")).encode("utf-8")
+        payload = {"doc": o.doc, "source_tool": o.tool,
+                   "target_resource": target_resource or None}
+        if scm_run:
+            payload["scm_run"], payload["scm_engine"] = scm_run, o.engine
+        body = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
         try:
             status, data = post(url, body, headers, timeout=timeout, cafile=cafile)
         except PostRefused as e:
@@ -1697,6 +1711,55 @@ def exit_code_for(outcomes: List[Outcome], undelivered: int, fail_on: Optional[s
     if undelivered or any(not o.complete for o in outcomes):
         return EXIT_INCOMPLETE
     return EXIT_OK
+
+
+def scm_complete_url(ingest_url: str, run_id: str) -> str:
+    """The run's completion route, beside the ingest route ``validate_hub`` built."""
+    base = ingest_url[:-len("/ingest")] if ingest_url.endswith("/ingest") else ingest_url
+    return f"{base}/scm/runs/{run_id}/complete"
+
+
+def scm_summary(outcomes: List[Outcome], *, code: int, undelivered: int, complete: bool,
+                scanned_sha: str) -> dict:
+    """What the hub decides an SCM run's gate from (engine/cnapp_scm.validate_summary):
+    each engine's completeness and delivery, the commit actually scanned, and this
+    runner's own exit code. Nothing from any document."""
+    return {"summary": {
+        "complete": bool(complete), "exit_code": int(code), "undelivered": int(undelivered),
+        "scanned_sha": scanned_sha or "",
+        "engines": [{"engine": o.engine, "lane": o.lane, "complete": bool(o.complete),
+                     "posted": bool(o.posted), "reason": (o.reason or "")[:300]}
+                    for o in outcomes]}}
+
+
+def report_scm_run(url: str, summary: dict, *, token: str, workspace_id: Optional[str],
+                   cafile: Optional[str], timeout: float,
+                   post: Callable[..., Tuple[int, bytes]]) -> bool:
+    """POST the completion record once. False (logged, without the request) when the hub
+    did not take it: the hub then times the run out, which is never a pass."""
+    body = json.dumps(summary, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    try:
+        status, data = post(url, body, _hub_headers(token, workspace_id), timeout=timeout,
+                            cafile=cafile)
+    except Exception as e:                             # noqa: BLE001 - never crash on delivery
+        reason = getattr(e, "reason", e) if isinstance(e, urllib.error.URLError) else e
+        _log(f"scm run: completion not posted: {type(e).__name__}: {str(reason)[:200]}")
+        return False
+    if not 200 <= status < 300:
+        detail = ""
+        try:
+            detail = str(json.loads(data or b"{}").get("detail") or "")[:200]
+        except (ValueError, AttributeError):
+            pass
+        _log(f"scm run: completion NOT accepted (HTTP {status}){': ' + detail if detail else ''}")
+        return False
+    concl = ""
+    try:
+        concl = str(json.loads(data or b"{}").get("conclusion") or "")
+    except (ValueError, AttributeError):
+        pass
+    _log(f"scm run: completion accepted{' (status ' + concl + ')' if concl else ''}")
+    return True
 
 
 def _read_secret_file(path: str) -> str:
@@ -1754,6 +1817,12 @@ def build_parser(environ: Optional[Dict[str, str]] = None) -> argparse.ArgumentP
                     help="the branch, if remediation should be judged per branch")
     ap.add_argument("--hub-ca-file", default=env("OW_HUB_CA_FILE"),
                     help="PEM CA bundle for a hub behind a private CA (verification is never off)")
+    ap.add_argument("--scm-run", default=env("OW_SCM_RUN"),
+                    help="the SCM run id the hub passed to this pipeline (scmr-<32 hex>); "
+                         "the documents count toward it and a completion record is posted")
+    ap.add_argument("--scm-sha", default=env("OW_SCM_SHA"),
+                    help="the commit this run scanned (the pipeline's own checkout); the hub "
+                         "refuses to call a run of another commit a pass")
     ap.add_argument("--token-file", help="file holding the ingest token (else env OW_TOKEN; "
                                          "never pass the token on the command line)")
     ap.add_argument("--secret-salt-file", help="file holding the dedup salt (else env OW_SECRET_SALT)")
@@ -1845,6 +1914,19 @@ def main(argv: Optional[Sequence[str]] = None, *,
                 raise ValueError(f"--hub-ca-file {args.hub_ca_file} is not a file")
         elif not args.out:
             raise ValueError("nowhere to deliver: give --hub-url (and OW_TOKEN) or --out")
+        scm_run = (args.scm_run or "").strip()
+        scm_sha = (args.scm_sha or "").strip().lower()
+        if scm_run:
+            if unresolved_reference(scm_run):
+                raise ValueError("OW_SCM_RUN is an unresolved CI variable reference: the "
+                                 "pipeline was not started by the hub's dispatch")
+            if not SCM_RUN_RE.match(scm_run):
+                raise ValueError("--scm-run / OW_SCM_RUN is not an OverWatch run id "
+                                 "(scmr-<32 hex>)")
+            if not url:
+                raise ValueError("--scm-run needs --hub-url: the run reports to the hub")
+        if scm_sha and (unresolved_reference(scm_sha) or not _SHA_RE.match(scm_sha)):
+            raise ValueError("--scm-sha / OW_SCM_SHA is not a commit id")
         if args.out:
             # Checked now, not after every engine has run: an unwritable --out found at the
             # end raised past main() and Python exits 1 on a traceback, which a pipeline
@@ -1934,9 +2016,20 @@ def main(argv: Optional[Sequence[str]] = None, *,
     if url:
         undelivered = deliver(outcomes, url=url, token=token, workspace_id=args.workspace_id,
                               target_resource=args.target_resource, cafile=args.hub_ca_file,
-                              timeout=args.post_timeout, post=post)
+                              timeout=args.post_timeout, post=post, scm_run=scm_run or None)
     fail_on = None if args.fail_on == "NONE" else args.fail_on
     code = exit_code_for(outcomes, undelivered + unwritten, fail_on)
+    if url and scm_run:
+        # The completion record says what this run was, before it knows whether the hub
+        # took it; a completion the hub did not take is one more thing undelivered.
+        done = all(o.complete for o in outcomes) and not undelivered and not unwritten
+        if not report_scm_run(scm_complete_url(url, scm_run),
+                              scm_summary(outcomes, code=code, undelivered=undelivered,
+                                          complete=done, scanned_sha=scm_sha),
+                              token=token, workspace_id=args.workspace_id,
+                              cafile=args.hub_ca_file, timeout=args.post_timeout, post=post):
+            undelivered += 1
+            code = exit_code_for(outcomes, undelivered + unwritten, fail_on)
     summary = {
         "runner": f"{RUNNER_NAME}/{RUNNER_VERSION}", "exit_code": code,
         "complete": all(o.complete for o in outcomes) and not undelivered and not unwritten,

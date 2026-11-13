@@ -188,8 +188,8 @@ The "Plan" column points at the slices in §6.
 | Container scan in CI | ✅ GitHub Action (Trivy → CycloneDX → hub), image-assurance gate | P1.2 |
 | DAST (ZAP, Burp, Nuclei), authenticated | ✗ · ⛔ adjacent to D4 (active testing) | D20 → P1.11 |
 | CI/CD plugins: Jenkins, GitLab, Azure DevOps, Bitbucket, CircleCI, CodePipeline, Cloud Build, Harness, Bamboo | ✅ `deploy/ci/`: GitLab component, Jenkins library, Azure DevOps template, Bitbucket Pipe, CircleCI orb, CodeBuild/CodePipeline, Cloud Build, Harness, plus the GitHub Action, all around the same runner; conformance-tested, none run on its real platform · ✗ Bamboo · ⛔ marketplace listings (D26) | P1.2 |
-| Native SCM app (GitHub, GitLab, Bitbucket; per-branch scan config) | ✗ | P1.5 |
-| PR decoration, quality gates, IDE extension (planned at AccuKnox) | ◐ PR remediation bodies; CI gate (`aws_guardrail`) · ✗ PR comments, IDE | P1.6, P10.1 |
+| Native SCM app (GitHub, GitLab, Bitbucket; per-branch scan config) | ✅ `hub/cnapp_scm.py`: a webhook starts the customer's own pipeline, with per-branch rules on the binding; the hub clones nothing; exercised against a fake provider only · ⛔ a published OverWatch app (D29: each workspace registers its own) · ✗ Bitbucket Data Center, a console screen | P1.5 |
+| PR decoration, quality gates, IDE extension (planned at AccuKnox) | ✅ status checks, one summary comment updated in place and GitHub line annotations, the verdict from `aws_guardrail` (an incomplete scan is never a pass) · ✗ IDE (D26) | P1.6, P10.1 |
 | Pipeline auditor (GitHub Actions misconfiguration) | ✗ | P1.7 |
 | Code-to-cloud / code-to-runtime | ✅ code-to-cloud T1–T5 matcher, closed-loop PR remediation · ◐ no commit → image → workload provenance | P1.8 |
 | Commercial scanner connectors (SonarQube, Checkmarx, Veracode, Snyk, Fortify) | ◐ SARIF/CycloneDX/SPDX ingest only | P1.9 |
@@ -707,7 +707,7 @@ what it refuses to do, under "Unreleased — AccuKnox parity" in `CHANGELOG.md`.
 | Phase | Merged | In progress | Not started |
 |---|---|---|---|
 | P0 | P0.1, P0.2, P0.3 (OIDC), P0.4, P0.5, P0.6, P0.7, P0.8, P0.9 (with the engine and global services partition-aware), P0.10, P0.11 | — | — |
-| P1 | P1.1, P1.2, P1.3, P1.4, P1.7, P1.8 (key-signed attestations; keyless held on D30), P1.9 (SARIF for all five; API pull for SonarQube and Snyk), P1.10 | P1.5, P1.6 | — |
+| P1 | P1.1, P1.2, P1.3, P1.4, P1.5 and P1.6 (through each workspace's own app or token; D29), P1.7, P1.8 (key-signed attestations; keyless held on D30), P1.9 (SARIF for all five; API pull for SonarQube and Snyk), P1.10 | — | — |
 | P2 | P2.1 (with the live snapshot opener and the Amazon Linux 2 rpmdb), P2.2 (CIS Amazon Linux 2 from the snapshot), P2.4 (the in-cluster runner; not yet run in a real cluster) | — | P2.3, P2.5 |
 | P5 | P5.1, P5.7 (with P2.4) | P5.3 | — |
 | P6 | P6.1, P6.2 | — | — |
@@ -736,6 +736,7 @@ never ticketed twice.
 | P10.1 IDE extension; unattended `overwatchctl` in local-auth hubs | D26: the hub mints no API token |
 | Publishing the runner image and the CI wrappers under an OverWatch name | D27 (every wrapper takes the operator's own image meanwhile) |
 | Verifying keyless (Sigstore / Fulcio) build attestations for P1.8 | D30 (configured keys only meanwhile; a keyless bundle is recorded and stated UNVERIFIED) |
+| Publishing an OverWatch GitHub App, or GitLab / Bitbucket apps | D29 (each workspace registers its own app or token meanwhile) |
 
 **Sequenced elsewhere.** P8 (Oracle, then Alibaba International) follows
 `docs/MULTICLOUD_ROADMAP.md`, whose order this plan does not change: it starts when that

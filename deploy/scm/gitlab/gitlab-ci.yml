@@ -1,0 +1,24 @@
+# .gitlab-ci.yml in YOUR project (AccuKnox parity P1.5): the part an OverWatch hub starts.
+#
+# The hub calls the pipeline trigger API (POST /projects/:id/trigger/pipeline) with the
+# project's trigger token, the merge request's source branch and one variable, OW_SCM_RUN.
+# The overwatch-scan component's job (deploy/ci/gitlab) runs in the runner image and reads
+# OW_SCM_RUN and OW_SCM_SHA from its environment; the runner posts its documents and a
+# completion record back to the hub, which sets the commit status and the merge request
+# note. OW_TOKEN stays a masked, protected CI/CD variable, as deploy/ci/gitlab says.
+#
+# GitLab runs the branch's HEAD, which can be newer than the commit the webhook named. The
+# runner reports the commit it scanned (OW_SCM_SHA); the hub calls a run of another commit
+# incomplete, never a pass, and the push that moved the branch starts its own run anyway.
+variables:
+  OW_SCM_SHA: $CI_COMMIT_SHA
+
+include:
+  - component: $CI_SERVER_FQDN/<group>/overwatch-ci/overwatch-scan@<version>
+    inputs:
+      runner-image: registry.example.internal/overwatch-scan@sha256:<64 hex>
+      hub-url: https://overwatch.example.internal
+      account-id: "123456789012"
+      fail-on: none
+    rules:
+      - if: $CI_PIPELINE_SOURCE == "trigger" && $OW_SCM_RUN
