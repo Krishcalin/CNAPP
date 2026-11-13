@@ -17,7 +17,7 @@ carries neither - so a check that never fails never renders what the catalogue
 advertises for it.
 
 
-**594 registered checks.** 536 are proven to FAIL in the suite; 58 run but have never been driven to a failure; 0 were never observed at all.
+**603 registered checks.** 545 are proven to FAIL in the suite; 58 run but have never been driven to a failure; 0 were never observed at all.
 
 
 ## Never observed
@@ -84,7 +84,7 @@ These emit only WARN/INFO/PASS in the suite. Where the declared severity is abov
 | `SQS-03` | LOW | WARN |
 | `SQS-04` | LOW | PASS |
 | `VPC-06` | LOW | INFO/PASS/WARN |
-| `WAF-01` | LOW | WARN |
+| `WAF-01` | LOW | INFO/WARN |
 | `WINVULN-03` | LOW | INFO/WARN |
 | `WINVULN-04` | LOW | PASS |
 | `WKR-01` | INFO | INFO |
@@ -105,6 +105,7 @@ A finding whose id the catalogue does not know renders with the default severity
 - `AISPM-00` (INFO)
 - `AITHR-00` (INFO)
 - `AL2-00` (INFO)
+- `AL2-FS-00` (INFO)
 - `AMEM-00` (INFO)
 - `CIEM-00` (INFO)
 - `CIEM-01` (WARN)
@@ -131,3 +132,7 @@ A finding whose id the catalogue does not know renders with the default severity
 - `VEC-00` (INFO)
 - `ZZZ-99` (WARN)
 
+
+## Sections that raised in the suite
+
+None - no section raised anywhere in the suite.

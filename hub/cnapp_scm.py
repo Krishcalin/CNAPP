@@ -154,7 +154,7 @@ def _row(r) -> Optional[dict]:
 
 
 class ScmStore:
-    """The five v41 tables. Every list is filtered by workspace in SQL."""
+    """The five v42 tables. Every list is filtered by workspace in SQL."""
 
     def __init__(self, be):
         self._be = be

@@ -79,7 +79,7 @@ advertises for it.
 
 
 def build(observed) -> str:
-    from engine.aws_live_scanner import CHECK_SEVERITY
+    from engine.aws_live_scanner import CHECK_SEVERITY, SECTION_LABELS
 
     status_of = {}
     for cid, st in observed:
@@ -99,6 +99,13 @@ def build(observed) -> str:
     # Emitted but absent from CHECK_SEVERITY: such a finding renders with the default
     # severity and no remediation, because `_add` looks both up by check id.
     unregistered = sorted(c for c in status_of if c not in CHECK_SEVERITY)
+    # `AWSLiveScanner.run`'s crash net reports a section that RAISED as a FAIL whose id
+    # is the section's own name (tests/test_read_failure_is_not_a_finding.py,
+    # CRASH_NET_IS_NOT_A_READ_FAILURE). That is not a check missing from the catalogue,
+    # it is the scanner failing where a test reached it, so it gets its own heading
+    # rather than being counted as an unregistered check id or left out.
+    crashed = sorted(c for c in unregistered if c in SECTION_LABELS)
+    unregistered = [c for c in unregistered if c not in SECTION_LABELS]
 
     out = [HEADER]
     out.append("**%d registered checks.** %d are proven to FAIL in the suite; %d run "
@@ -140,6 +147,16 @@ def build(observed) -> str:
                       if failing_unreg else "none - all are INFO/WARN/PASS markers"))
         for cid in unregistered:
             out.append("- `%s` (%s)" % (cid, "/".join(sorted(status_of[cid]))))
+
+    out.append("\n\n## Sections that raised in the suite\n")
+    if crashed:
+        out.append("The scanner's crash net reports a section that raised an unhandled "
+                   "exception as a FAIL whose id is the section name. Each line is a "
+                   "scanner defect some test reached, not a check:\n")
+        for cid in crashed:
+            out.append("- `%s` (%s)" % (cid, "/".join(sorted(status_of[cid]))))
+    else:
+        out.append("None - no section raised anywhere in the suite.")
 
     out.append("")
     return "\n".join(out)

@@ -338,6 +338,19 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
         window: K8sAuditWindow
         events: List[dict] = Field(default_factory=list)
 
+    class NetlogWindow(BaseModel):
+        start: int = Field(gt=0)                  # epoch seconds
+        end: int = Field(gt=0)
+        complete: bool = False                    # the forwarder's word: every line is here
+
+    class NetlogReq(BaseModel):
+        """A batch of firewall / proxy syslog lines (P7.4). Reduced on arrival to
+        detections; the lines are never stored."""
+        format: str = Field(pattern=r"^(fortigate|panos|squid)$")
+        feed: str = Field(default="default", pattern=r"^[A-Za-z0-9._-]{1,64}$")
+        window: NetlogWindow
+        lines: List[str] = Field(default_factory=list)
+
     class ReportScheduleReq(BaseModel):
         name: str = Field(min_length=1, max_length=120)
         template: str
@@ -1064,15 +1077,24 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
                 detail="select a workspace before adding a cloud connection")
         return scope.workspace_id
 
-    def scope_gate(min_role: str):
+    def scope_gate(min_role: str, *, ingest: bool = False):
         """Role gate + tenant isolation for a scope route; a scope outside a restricted
-        caller's visibility groups is the same 404 as one in another workspace."""
+        caller's visibility groups is the same 404 as one in another workspace.
+
+        ``ingest=True`` is ``account_gate``'s ingest rule for a scope route that WRITES
+        pushed data (review R-57): an AWS account must also be onboarded, active and bound
+        to the caller's workspace, never the legacy ws-default fallback the read gate
+        allows, so an ingest token cannot seed an account another workspace onboards
+        later. Another cloud's scope is already bound to the workspace that connected it."""
         def dep(scope_uid: str,
                 scope: Scope = Depends(require(min_role, object_scoped=True))):
             if not service.scope_in_scope(scope_uid, workspace_id=scope.workspace_id,
                                           is_superadmin=scope.principal.is_superadmin) \
                     or not visible(scope, scope_uid) \
-                    or service.get_scope(scope_uid) is None:
+                    or service.get_scope(scope_uid) is None \
+                    or (ingest and not service.account_accepts_ingest(
+                        scope_uid, workspace_id=scope.workspace_id,
+                        is_superadmin=scope.principal.is_superadmin)):
                 raise HTTPException(status_code=404, detail="scope not found")
             return scope
         return dep
@@ -1289,6 +1311,29 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
             return service.k8s_audit_coverage(scope_uid)
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
+
+    # ── firewall and proxy logs (P7.4): a forwarder pushes, the hub keeps detections ─
+    # Ingest tier, and the ingest rule of the gate: an AWS account must be active and bound
+    # to the caller's workspace. The body is optional on the wire so a bodiless probe is a
+    # 400 for the owner and the gate's 404 for anyone else, never a 422 that answers first.
+    @app.post("/scopes/{scope_uid}/netlog",
+              dependencies=[Depends(scope_gate("ingest", ingest=True))])
+    def scope_netlog_ingest(scope_uid: str, body: Optional[NetlogReq] = None):
+        if body is None:
+            raise HTTPException(status_code=400,
+                                detail="a log batch needs a format, a window and lines")
+        try:
+            return service.ingest_netlog(scope_uid, fmt=body.format, feed=body.feed,
+                                         lines=body.lines, start=body.window.start,
+                                         end=body.window.end, complete=body.window.complete)
+        except ValueError as e:                     # a scope no log attaches to, a bad batch
+            raise HTTPException(status_code=400, detail=str(e))
+        except RuntimeError as e:                   # detection ingest requires a state store
+            raise HTTPException(status_code=503, detail=str(e))
+
+    @app.get("/scopes/{scope_uid}/netlog", dependencies=[Depends(scope_gate("auditor"))])
+    def scope_netlog_coverage(scope_uid: str):
+        return service.netlog_coverage(scope_uid)
 
     @app.get("/scopes/{scope_uid}/detections", dependencies=[Depends(scope_gate("auditor"))])
     def scope_detections_list(scope_uid: str, source: Optional[str] = None,

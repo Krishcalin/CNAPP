@@ -37,7 +37,8 @@ without a guard drifts; that is the whole lesson of this codebase's Phase 0.
 | **D25** | Ship the AGPL `dissect` filesystem readers in the hub? | **Open** — owner's call; stdlib readers shipped meanwhile | `tests/test_decisions.py` |
 | **D26** | How does a program (CLI, IDE, CI) authenticate to the hub? | **Open** — the hub mints no API token; `overwatchctl` uses what each auth mode already accepts | `tests/test_ctl.py` |
 | **D27** | Publish the runner image and the CI wrappers under an OverWatch name? | **Open** — owner's call; every wrapper takes the customer's own image meanwhile | `tests/test_decisions.py`, `tests/test_ci_wrappers.py` |
-| **D28** | Publish an OverWatch GitHub App (and GitLab / Bitbucket apps)? | **Open** — owner's call; each workspace registers its own app and tokens meanwhile | `tests/test_decisions.py`, `tests/test_scm_hub.py` |
+| **D28** | Host CIS from a snapshot: what may a disk image claim, and which editions to map? | **Taken** for Amazon Linux 2 (`COVERED`, or `CONFIGURED` on disk, never a runtime claim); Ubuntu and RHEL deferred until their numbering is verified | `tests/test_cis_al2_fs.py`, `tests/test_cis_al2.py` |
+| **D29** | Publish an OverWatch GitHub App (and GitLab / Bitbucket apps)? | **Open** — owner's call; each workspace registers its own app and tokens meanwhile | `tests/test_decisions.py`, `tests/test_scm_hub.py` |
 
 None of these decisions left the product in a broken or dishonest state while they were
 open. D2 and D4 were questions about whether to *add* something, and the answer to each
@@ -888,7 +889,66 @@ build step:
   `docs/SCAN_RUNNER_LICENSES.md` has been redone for public distribution;
 * (c) per channel, on customer demand.
 
-## D28 · Publish an OverWatch GitHub App (and GitLab / Bitbucket apps) under an OverWatch name? — **OPEN: THE OWNER'S CALL (EACH WORKSPACE REGISTERS ITS OWN APP MEANWHILE)**
+## D28 · Host CIS benchmarks from a snapshot: what a disk image may claim, and which editions to map — **TAKEN (AL2); UBUNTU AND RHEL DEFERRED**
+
+**The ask.** Slice P2.2 of `docs/ACCUKNOX_PARITY_PLAN.md`: with the side-scan able to read an
+instance's filesystem (P2.1, D25), decide the CIS Amazon Linux 2 v4.0.0 recommendations that
+`engine/aws_cis_al2_map.py` had recorded as waiting on it, and add Ubuntu and RHEL benchmarks
+"with the same decided / blocked discipline".
+
+**Decision 1 — two kinds of decided, never a runtime claim.** A snapshot shows configuration
+on disk when it was taken, not the running system. So the mapping gains a verdict:
+
+* `COVERED` — the benchmark's audit reads a file and the check reads the same file
+  (`sshd_config`, PAM, `/etc/shadow`, a mode). 162 rows.
+* `CONFIGURED` — the audit reads running state AND a durable configuration (sysctl and
+  `/etc/sysctl.d`, `findmnt` and `/etc/fstab`, `auditctl -l` and `/etc/audit/rules.d`,
+  `getenforce` and `/etc/selinux/config`). The check decides the durable half and every
+  finding says "configured on disk". 94 rows, including every decided `KERNEL` row.
+* Rows whose audit reads only running state stay `BLOCKED` on `RUNTIME` (13): the loaded
+  module review, unconfined processes, listening sockets, firewalld's active zones, root's
+  PATH, running-versus-disk audit rules. `tests/test_cis_al2_fs.py` pins that the engine never
+  emits a decision for one.
+
+A sysctl not set in any file is a **FAIL of the durable requirement**, not a guess about the
+kernel: the benchmark's own audit fails a parameter "not set in an included file" whatever the
+running value, and the finding says the running value was not read.
+
+**Decision 2 — absent is not off; version-dependent is not established.** Each parser follows
+its tool's documented default for an unset keyword (sshd_config(5), pam_faillock(8),
+login.defs(5), journald.conf(5), auditd.conf(5), sudoers(5)). Where the default changed between
+releases and the installed version is not known (OpenSSH's cipher/MAC/KEX lists, libpwquality's
+`difok`, sudo's `use_pty` before 1.9.14), the row is a WARN that says "not established". A file
+that exists and cannot be read, a directory that cannot be listed, and a path under an
+`/etc/fstab` mount the snapshot does not hold decide nothing (WARN) — never "absent", never
+"not installed".
+
+**Decision 3 — few check ids.** Nine (`AL2-FS-01..09`), grouped by what an operator fixes
+together, each emitting one row per recommendation with the recommendation number and its fix.
+Registering 221 ids would have been length without information. Their compliance tags reuse
+controls the catalogue already cites, so the native scorecard universes — and the AWS goldens —
+do not move. Each declares `ec2:DescribeSnapshots`, already in SecurityAudit; the disk-content
+read (`ebs:GetSnapshotBlock`) stays the opt-in side-scan grant and never enters the additive
+policy, the line MART-04 and FLOW-00 already hold.
+
+**Decision 4 — the numbering rule, and why Ubuntu and RHEL are not mapped.** No recommendation
+title is reproduced. The v4.0.0 AL2 numbering was verified from two independent public sources,
+neither of them the CIS document: Tenable's published audit listings for "CIS Amazon Linux 2
+v4.0.0 L1 Server" and "L2 Server", and the ansible-lockdown AMAZON2-CIS role (devel branch,
+"Based on CIS Amazon 2 Linux Benchmark v4.0.0"), whose 287 rule numbers are identical to this
+repository's mapping. For CIS Ubuntu 22.04 / 24.04 and RHEL 9 this slice did NOT perform that
+two-source verification of a specific edition's numbering, so **nothing is mapped for them** —
+the same rule `CLAUDE.md` applies to every CIS edition. The engine's parsers (sshd, sysctl,
+modprobe, fstab, PAM, auditd, journald, account files) are distribution-neutral; what a
+follow-up needs is the verified numbering per edition, the Debian-family file locations
+(`/etc/pam.d/common-*`, `/etc/default/grub`, AppArmor instead of SELinux) and an `os-release`
+gate per benchmark. A host that is not Amazon Linux 2 is reported per host as not assessed
+(`AL2-FS-00`), never as clean.
+
+**What enforces it.** `tests/test_cis_al2_fs.py` (the claims, the runtime rows, the secret
+material, the parser semantics, the golden images) and `tests/test_cis_al2.py` (the mapping
+counts: 162 / 94 / 31).
+## D29 · Publish an OverWatch GitHub App (and GitLab / Bitbucket apps) under an OverWatch name? — **OPEN: THE OWNER'S CALL (EACH WORKSPACE REGISTERS ITS OWN APP MEANWHILE)**
 
 **The ask.** Slice P1.5 of `docs/ACCUKNOX_PARITY_PLAN.md` is a native SCM integration: a
 GitHub App, and GitLab and Bitbucket equivalents, that start a scan when a pull request
@@ -928,7 +988,7 @@ consequences:
 * The webhook URL names the connection (`/api/scm/{provider}/webhook?connection=…`), and
   the hub verifies each delivery with that connection's own secret.
 
-`tests/test_decisions.py` (`test_d28_*`) and `tests/test_scm_hub.py` keep it so.
+`tests/test_decisions.py` (`test_d29_*`) and `tests/test_scm_hub.py` keep it so.
 
 **The options.**
 

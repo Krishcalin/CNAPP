@@ -66,6 +66,13 @@ SOURCES = {
     "ocsf": SHARED,
     "clamav": SHARED,
     "yara": SHARED,
+    # Firewall and proxy logs (engine/cnapp_netlog, P7.4). A FortiGate, a PAN-OS firewall
+    # or a Squid proxy guards whichever network it is deployed in, so the source belongs
+    # to no one cloud; the scope it attaches to must be one whose scan indexes addresses
+    # (cnapp_netlog.PROVIDERS), which PlatformService._netlog_provider enforces.
+    "fortigate": SHARED,
+    "panos": SHARED,
+    "squid": SHARED,
 }
 
 

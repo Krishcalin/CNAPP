@@ -22,7 +22,7 @@ Pure: no SDK, no I/O.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Callable, Dict, List, Mapping, Tuple
+from typing import Callable, Dict, List, Mapping, Optional, Tuple
 
 from engine import aws_checkdef as D
 from engine import aws_perm_ledger, gcp_apis
@@ -112,6 +112,21 @@ class GcpScan:
     @property
     def caveats(self) -> List[str]:
         return list(self.snapshot.caveats) if self.snapshot is not None else []
+
+    @property
+    def net_index(self) -> Optional[Dict[str, List[List[str]]]]:
+        """Address -> workload nodes, for firewall and proxy log ingest (P7.4,
+        engine/cnapp_netlog). The hub stores it beside the scan, never in a report."""
+        if self.snapshot is None:
+            return None
+        return gcp_graph.address_index(normalize(self.snapshot))
+
+    @property
+    def net_index_gaps(self) -> List[str]:
+        """The families the index is built from that could not be read."""
+        if self.snapshot is None:
+            return []
+        return [f for f in ("instances",) if f in self.snapshot.gaps]
 
     def _build_finding_catalog(self) -> List[dict]:
         seen: Dict[str, dict] = {}
