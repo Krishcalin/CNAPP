@@ -280,3 +280,101 @@ def test_the_opt_in_policy_is_documented_in_the_deploy_template():
     assert "CnappModelArtifactRead" in text
     assert "--scan-model-artifacts" in text
     assert "s3:GetObject" in text
+
+
+# ── P5.3: the same read, every format ───────────────────────────────────────
+# The opt-in read is unchanged (one ranged s3:GetObject of at most MAX_SCAN_BYTES, under
+# the same CnappModelArtifactRead policy); what changed is what reads the bytes. The
+# fixtures are tests/_model_fixtures.py, which states which are hand-crafted.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _model_fixtures as MF  # noqa: E402
+
+
+def _s3_ranged(body: bytes, total=None):
+    c = MagicMock()
+    resp = {"Body": io.BytesIO(body)}
+    if total is not None:
+        resp["ContentRange"] = f"bytes 0-{len(body) - 1}/{total}"
+    c.get_object.return_value = resp
+    return c
+
+
+def _scan_uri(uri, body, total=None):
+    s = _scanner(scan=True, s3=_s3_ranged(body, total))
+    with patch.object(s, "_bucket_write_scope", return_value=None):
+        s._emit_model_artifacts("m1", {"PrimaryContainer": _container(uri, etag="e")})
+    return s
+
+
+@pytest.mark.parametrize("uri,body,needle", [
+    ("s3://a/model.tar.gz", MF.sagemaker_tar(MF.torch_zip(MF.torch_data_pkl(True))),
+     "posix.system"),
+    ("s3://a/model.gguf", MF.gguf([("tokenizer.chat_template", "str", MF.SSTI_TEMPLATE)]),
+     "OW-MDL-13"),
+    ("s3://a/model.onnx", MF.onnx_external("../../../root/.aws/credentials"), "OW-MDL-09"),
+    ("s3://a/model.keras", MF.keras_zip(MF.keras_config([MF.LAMBDA3])), "OW-MDL-04"),
+    ("s3://a/m/saved_model.pb", MF.tf_readfile_in_function(), "ReadFile"),
+    ("s3://a/model.pkl", MF.memo_stack_global(), "os.system"),
+])
+def test_every_format_reaches_mart_04(uri, body, needle, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    s = _scan_uri(uri, body)
+    f = _ids(s, "MART-04", "FAIL")
+    assert len(f) == 1 and needle in f[0].message, [r.message for r in s.results]
+    assert "Do NOT load it to investigate" in f[0].message
+    assert not os.path.exists(MF.MARKER)
+
+
+def test_a_global_not_established_safe_is_a_warn():
+    s = _scan_uri("s3://a/model.pkl", MF.unknown_global())
+    assert _ids(s, "MART-04", "WARN") and not _ids(s, "MART-04", "FAIL")
+
+
+def test_a_clean_complete_artifact_raises_nothing():
+    for uri, body in (("s3://a/w.safetensors", MF.safetensors()),
+                      ("s3://a/model.pt", MF.torch_zip(MF.torch_data_pkl())),
+                      ("s3://a/model.tar.gz", MF.sagemaker_tar(MF.torch_zip(MF.torch_data_pkl())))):
+        s = _scan_uri(uri, body)
+        scan_notes = [r for r in _ids(s, "MART-00") if r.message.startswith("Artifact s3")]
+        assert not _ids(s, "MART-04") and not scan_notes, uri
+
+
+def test_a_ranged_prefix_still_finds_the_payload_and_says_what_it_missed():
+    """The 8 MiB read of a big checkpoint: the zip's central directory is at the end,
+    beyond the read, so data.pkl is reached from the local headers. ContentRange says the
+    object is bigger, so the result is reported as partial, never clean."""
+    full = MF.big_torch_zip(malicious=True)
+    s = _scan_uri("s3://a/model.pt", full[:MA.MAX_SCAN_BYTES], total=len(full))
+    assert _ids(s, "MART-04", "FAIL")
+    assert any("scanned in part" in r.message for r in _ids(s, "MART-00"))
+    benign = MF.big_torch_zip(malicious=False)
+    s = _scan_uri("s3://a/model.pt", benign[:MA.MAX_SCAN_BYTES], total=len(benign))
+    assert not _ids(s, "MART-04")
+    assert any("not clean" in r.message for r in _ids(s, "MART-00"))
+
+
+def test_an_h5_artifact_is_never_reported_clean():
+    s = _scan_uri("s3://a/model.h5", MF.fake_h5(MF.keras_config([MF.DENSE])))
+    assert not _ids(s, "MART-04")
+    assert any("HDF5" in r.message for r in _ids(s, "MART-00"))
+
+
+def test_the_object_size_comes_from_content_range_and_never_from_a_guess():
+    assert MA.object_total_size({"ContentRange": "bytes 0-8388607/52428800"}, 8388608) \
+        == 52428800
+    assert MA.object_total_size({}, 1000) == 1000
+    assert MA.object_total_size({}, MA.MAX_SCAN_BYTES) == MA.scan_artifact.__globals__[
+        "_ms"].UNKNOWN_SIZE
+    assert MA.object_total_size({"ContentRange": "bytes 0-9/*"}, MA.MAX_SCAN_BYTES) < 0
+
+
+def test_the_read_itself_is_unchanged_by_p5_3():
+    """D10's shape: one ranged GetObject per artifact, bounded, under the opt-in flag."""
+    s3 = _s3_ranged(MF.safetensors())
+    s = _scanner(scan=True, s3=s3)
+    with patch.object(s, "_bucket_write_scope", return_value=None):
+        s._emit_model_artifacts("m1", {"PrimaryContainer": _container("s3://a/w.safetensors",
+                                                                      etag="e")})
+    assert s3.get_object.call_count == 1
+    assert s3.get_object.call_args.kwargs["Range"] == f"bytes=0-{MA.MAX_SCAN_BYTES - 1}"
+    assert set(s3.method_calls[0][2]) == {"Bucket", "Key", "Range"}

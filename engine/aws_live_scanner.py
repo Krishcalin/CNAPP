@@ -16031,10 +16031,14 @@ class AWSLiveScanner:
         return bool(acct) and acct not in bucket and _looks_like_account_scoped(bucket)
 
     def _scan_one_artifact(self, model_name, where, bucket, uri):
-        """MART-04 — the static opcode scan. The one check that reads object bytes.
+        """MART-04 — the static artifact scan. The one check that reads object bytes.
 
-        Bounded, opt-in, and never unpickled. A refused read is reported as refused: an
-        artifact we could not fetch is not a clean one."""
+        Bounded, opt-in, and never loaded: the same ranged read as ever, now read by
+        ``cnapp_modelscan`` in whatever format it holds (pickle, PyTorch, Keras,
+        SavedModel, ONNX, safetensors, GGUF, and the tar.gz SageMaker wraps them in). A
+        refused read is reported as refused, and a part the read did not reach as not
+        examined: an artifact we could not fetch, or fetched only in part, is not a clean
+        one."""
         key = uri.replace("s3://", "", 1).split("/", 1)[1] if "/" in \
             uri.replace("s3://", "", 1) else ""
         if not bucket or not key or key.endswith("/"):
@@ -16049,6 +16053,7 @@ class AWSLiveScanner:
                 Bucket=bucket, Key=key,
                 Range=f"bytes=0-{aws_modelartifact.MAX_SCAN_BYTES - 1}")
             data = body["Body"].read(aws_modelartifact.MAX_SCAN_BYTES)
+            total = aws_modelartifact.object_total_size(body, len(data or b""))
         except Exception as e:
             if self._is_access_denied(e):
                 self._coverage.note_denied("MART-04", "s3:GetObject")
@@ -16060,23 +16065,30 @@ class AWSLiveScanner:
                 self._add("WARN", "MART-04", "SAGEMAKER", where, f"NOT EVALUATED — {e}")
             return
 
-        scan = aws_modelartifact.scan_opcodes(data)
+        scan = aws_modelartifact.scan_artifact(data, uri=key, total_size=total)
         verdict = aws_modelartifact.verdict_for(scan)
+        found = aws_modelartifact.describe_findings(scan)
+        gaps = "; ".join(scan.get("gaps") or [])[:600]
         if verdict == "MALICIOUS":
             self._add("FAIL", "MART-04", "SAGEMAKER", where,
-                      f"Model '{model_name}' artifact {uri} references "
-                      f"{', '.join(scan['dangerous_globals'])} — there is no legitimate "
-                      f"reason for a serialized model to invoke that. Do NOT load it to "
-                      f"investigate. {aws_modelartifact.CONTENTS_NOT_READ} | {where}")
+                      f"Model '{model_name}' artifact {uri} ({scan.get('format')}): "
+                      f"{found} — there is no legitimate reason for a serialized model to "
+                      f"do that. Do NOT load it to investigate. "
+                      f"{aws_modelartifact.CONTENTS_NOT_READ} | {where}")
+        elif verdict == "SUSPICIOUS":
+            self._add("WARN", "MART-04", "SAGEMAKER", where,
+                      f"Model '{model_name}' artifact {uri} ({scan.get('format')}) is not "
+                      f"established safe: {found}. Confirm it is code you intend to run "
+                      f"before the next deploy | {where}")
         elif verdict == "UNKNOWN":
             self._add("INFO", "MART-00", "SAGEMAKER", where,
-                      f"Artifact {uri} could not be parsed as a pickle stream "
-                      f"({scan.get('reason')}) — unreadable, not clean")
-        elif scan.get("truncated"):
+                      f"Artifact {uri} could not be parsed as a model format "
+                      f"({gaps or 'not a format this scan reads'}) — unreadable, not clean")
+        if verdict != "UNKNOWN" and not scan.get("complete"):
             self._add("INFO", "MART-00", "SAGEMAKER", where,
-                      f"Artifact {uri} was scanned to the first "
-                      f"{aws_modelartifact.MAX_SCAN_BYTES} bytes only; anything beyond "
-                      f"that was not examined")
+                      f"Artifact {uri} was scanned in part (at most the first "
+                      f"{aws_modelartifact.MAX_SCAN_BYTES} bytes are read): {gaps} — what "
+                      f"was not examined is not clean")
 
     def _check_sagemaker_monitoring(self, sm):
         """SM-13..SM-22 — the same two questions across five resource types.

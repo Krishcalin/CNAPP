@@ -592,7 +592,10 @@ _SAST_TOOLS = ("codeql", "semgrep", "bandit", "gosec", "brakeman", "sonar",
                 # the runner, because plain `trivy` is the CVE lane's); and OverWatch's own
                 # IaC scanner (P1.3). Their results are file:line weaknesses with no CVE,
                 # which the findings lane used to drop as "non-advisory".
-                "opengrep", "checkov", "kics", "trivy-misconfig", "overwatch iac") + _SECRET_TOOLS
+                "opengrep", "checkov", "kics", "trivy-misconfig", "overwatch iac",
+                # engine/cnapp_modelscan (P5.3): model files that execute code on load,
+                # keyed by rule id and file like any other static-analysis result.
+                "overwatch-modelscan") + _SECRET_TOOLS
 #: The engines whose rule ids engine/cnapp_iac_rulemap translates to OverWatch check ids.
 _IAC_ENGINES = ("checkov", "kics")
 _CWE_RE = re.compile(r"CWE[-_ ]?(\d{1,5})", re.IGNORECASE)

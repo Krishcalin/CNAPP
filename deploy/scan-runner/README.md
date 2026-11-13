@@ -22,6 +22,7 @@ runs imports the runner (Section H of `tests/test_zero_telemetry.py`).
 | `trivy-image` | 0.76.1 | image CVEs | CycloneDX `trivy` | CVE |
 | `trivy-image-secrets` | 0.76.1 | secrets in the image's files (Trivy masks them) | SARIF `trivy-secret` | SAST |
 | `syft-image` | 1.55.0 | image SBOM | CycloneDX `syft` | inventory |
+| `model-scan` | this repo | model files that run code on load: pickle, PyTorch, joblib, Keras, TensorFlow SavedModel, ONNX, safetensors, GGUF, NumPy, and their zip/tar.gz archives (P5.3, `engine/cnapp_modelscan.py`; only with `--models DIR`) | SARIF `overwatch-modelscan` | SAST |
 
 Licences and the decision to use OverWatch-authored SAST rules rather than the Semgrep or
 `opengrep-rules` sets: [`docs/SCAN_RUNNER_LICENSES.md`](../../docs/SCAN_RUNNER_LICENSES.md).
@@ -68,6 +69,7 @@ gate off would read as a pass.
 | Trivy's database: a mirror, or a copy you brought in | `--trivy-db-repository`, `--trivy-cache-dir DIR` | `OW_TRIVY_DB_REPOSITORY`, `OW_TRIVY_CACHE_DIR` |
 | your own SAST rules | `--opengrep-rules PATH` (repeatable) | `OW_OPENGREP_RULES`, colon-separated |
 | a subset | `--engines a,b` / `--skip-engines a,b` | `OW_ENGINES`, `OW_SKIP_ENGINES` |
+| scan model files too | `--models DIR` (an artefact directory, a single model file, or the `--target` path again) | `OW_MODELS` |
 | local copies for CI artifacts | `--out DIR` | `OW_OUT`. Checked before any engine runs. |
 | OverWatch's rules | `--rules-dir` | `OW_RULES_DIR`, which the image sets |
 | the image this run was started from | | `OW_RUNNER_IMAGE`. Set by the CI wrappers; a reference that is not pinned by digest is refused before any engine runs. |
@@ -152,6 +154,39 @@ Not covered, stated rather than implied:
   by their engines.
 * **Values gitleaks reports that cannot be re-read** (the file changed, or a decoded value):
   posted with no preview, never guessed.
+
+## Model files: what is covered, and what is not
+
+`--models DIR` runs `model-scan` (`engine/cnapp_modelscan.py`, AccuKnox parity P5.3) over a
+model or artefact directory: the same static reader the hub uses for SageMaker artifacts
+(`MART-04`, decision D10). **It never loads a model**: no `pickle.load`, no framework, no
+`eval`. Its pickle reader is its own bounded opcode interpreter, checked against CPython's
+`pickletools`. Every bound it hits (bytes read, header and string sizes, archive members,
+inflated bytes and compression ratio, nesting depth, opcodes) is reported as **NOT
+EVALUATED** and makes the run exit 2, never a clean pass.
+
+| Format | Found | Stated as not evaluated |
+|---|---|---|
+| pickle, joblib (`.pkl` `.pickle` `.joblib`) | dangerous callables (`OW-MDL-01`), names decided at load time (`-02`), globals outside the known-safe reconstructors (`-03`, a warning), through memo tricks, decoys, dotted names, every pickle in the stream and pickles nested in byte strings | the bytes joblib writes inside the stream after its first array |
+| PyTorch (`.pt` `.pth` `.bin` `.ckpt`) | the same, in every `*.pkl` of the zip, the legacy five-pickle form and the legacy tar | TorchScript `code/` |
+| Keras (`.keras`, `keras_metadata.pb`) | Lambda bytecode (`-04`), code outside Keras (`-05`), dangerous functions and Keras gadgets such as `get_file` (`-06`) | **legacy `.h5`**: HDF5 is not parsed; the config is searched for as text, so a finding is real but a clean result is never claimed |
+| TensorFlow (`saved_model.pb`, frozen `.pb`) | file, network (`-07`) and Python-callback (`-08`) ops in the graph and every function | `.pbtxt` |
+| ONNX (`.onnx`) | external data outside the model directory (`-09`), custom operator domains (`-10`), absurd shapes (`-11`) | — |
+| safetensors | header length, JSON, dtype × shape, overlaps, holes and trailing bytes (`-12`) | — |
+| GGUF | template injection in `tokenizer.chat_template` (`-13`, pattern-based), malformed counts and lengths (`-14`) | GGUF v1 |
+| NumPy (`.npy` `.npz`) | the pickle inside an object array | — |
+| zip, tar, tar.gz | paths escaping the extraction directory (`-15`), decompression bombs (`-16`) | — |
+
+A model in a format that can execute on load but carries nothing malicious is reported once
+as `OW-MDL-17` (LOW), so `--fail-on LOW` can require safetensors. A Git LFS pointer is NOT
+EVALUATED: run `git lfs pull` first.
+
+Files are chosen by name and by content. A file whose name says nothing (`weights`,
+`model.txt`) is scanned when its first bytes open as a pickle, a GGUF file or a NumPy
+array; archives are chosen by name only. A symbolic link to a file inside the directory is
+scanned. One that leaves it is never followed: under a model's name it is NOT EVALUATED
+(exit 2), under any other name it is a note. `vendor`, `.venv`, `node_modules` and the
+like are not walked; the scanner's own output and JSON report name each one it skipped.
 
 ## Network
 

@@ -709,7 +709,7 @@ what it refuses to do, under "Unreleased — AccuKnox parity" in `CHANGELOG.md`.
 | P0 | P0.1, P0.2, P0.3 (OIDC), P0.4, P0.5, P0.6, P0.7, P0.8, P0.9 (with the engine and global services partition-aware), P0.10, P0.11 | — | — |
 | P1 | P1.1, P1.2, P1.3, P1.4, P1.5 and P1.6 (through each workspace's own app or token; D29), P1.7, P1.8 (key-signed attestations; keyless held on D30), P1.9 (SARIF for all five; API pull for SonarQube and Snyk), P1.10 | — | — |
 | P2 | P2.1 (with the live snapshot opener and the Amazon Linux 2 rpmdb), P2.2 (CIS Amazon Linux 2 from the snapshot), P2.4 (the in-cluster runner; not yet run in a real cluster) | — | P2.3, P2.5 |
-| P5 | P5.1, P5.7 (with P2.4) | P5.3 | — |
+| P5 | P5.1, P5.3 (with MART-04 on the new reader and the runner's `model-scan` engine), P5.7 (with P2.4) | — | — |
 | P6 | P6.1, P6.2 | — | — |
 | P7 | P7.1 (Azure Activity Log, Entra and Google Cloud Audit Logs rule packs, each as wide as the CloudTrail pack), P7.4 | — | — |
 | P10 | P10.2, P10.4 (on P0.8's chart) | — | P10.3, P10.5 |

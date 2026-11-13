@@ -314,6 +314,27 @@ asserts the table names what CPython actually emits. `os.system` likewise pickle
 `posix.system` on Linux and `nt.system` on Windows, and both are listed because the
 platform that matters is the artifact's, not the scanner's.
 
+**P5.3 widened what reads the bytes, not the read.** The crossing is exactly as above:
+one ranged `s3:GetObject` of at most 8 MB per artifact, behind `--scan-model-artifacts`
+and the `CnappModelArtifactRead` policy, no new action and no new check id. What changed
+is the reader. The bytes now go to `engine/cnapp_modelscan.py`, which reads pickle,
+PyTorch (zip, legacy, tar), joblib, Keras, TensorFlow SavedModel, ONNX, safetensors,
+GGUF and NumPy object arrays, and the zip / gzip / tar a SageMaker `model.tar.gz` wraps
+them in, so the commonest SageMaker artifact is no longer "could not be parsed as a
+pickle stream". Three things in the table above moved, and each in the stricter direction:
+
+| | before | now |
+|---|---|---|
+| parser | `pickletools.genops` | an own bounded opcode interpreter that models the stack and memo, checked opcode for opcode against `genops` and CPython's opcode table; `genops` reads only the operands an opcode carries, so it could not resolve a `STACK_GLOBAL` built from memoized or decoy strings, and the old tracker of "the last two strings" resolved `os.system` behind one decoy as `system.collections` |
+| what earns a finding | a short danger table | the table plus whole modules, framework loaders and attribute traversal (`FAIL`), and any global outside the reconstructors a model needs (`WARN`, never clean) |
+| a partial read | "scanned to 8 MB only" | the format says what it did not reach: a zip whose directory is past the read is walked from its local headers, and `ContentRange` supplies the real size |
+
+What is still not read is stated, not implied: legacy Keras `.h5` (HDF5 is not parsed;
+every one is NOT EVALUATED), TorchScript code, `.pbtxt`, GGUF v1, lz4, and joblib's
+in-stream array bytes. The same module runs in the customer's CI as the overwatch-scan
+runner's `model-scan` engine (`--models DIR`), where there is no crossing at all: the
+customer scans their own files and posts SARIF to their own hub.
+
 ## Declared non-goals
 
 Scope statements, not gaps. Each of these is something OverWatch will not build, recorded
