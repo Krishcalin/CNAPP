@@ -62,10 +62,6 @@ EXEMPT = {
     ("validate_connection", 500):
         "bounds an exception's text to the 500 characters health_detail stores "
         "(set_connection_health cuts at the same length). A string slice, not a list cap.",
-    ("delete_connector", 5):
-        "names at most five of the report schedules that still use the connector in the "
-        "409's message; the message states the full count first. An error text, not a "
-        "response list, so nothing a caller reads is dropped.",
 }
 
 CAPPED_FILES = ("cnapp_service.py", "cnapp_api.py")

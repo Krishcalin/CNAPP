@@ -3187,6 +3187,11 @@ class AWSLiveScanner:
         # ALB ip-target / public-IP ENI resolves to the owning Fargate task node.
         self._ip_to_fargate: Dict[tuple, str] = {}   # (vpc_id, private_ip) -> taskArn
         self._exposed_fargate: set = set()           # internet-reachable Fargate task nodes
+        # P7.4: address -> [[workload node ids] per interface], for firewall/proxy log
+        # ingest (engine/cnapp_netlog). None until EXPOSURE runs; never serialised into a
+        # report (the hub stores it beside the scan: cnapp_service.net_index_block).
+        self.net_index: Optional[Dict[str, List[List[str]]]] = None
+        self.net_index_gaps: List[str] = []          # regions whose ENIs could not be read
         # Phase-3 KSPM/KIEM: K8s graph edges (principal->KubeAdminCap, SA->IRSA role, pod->SA,
         # SA->KubeAdminCap) stashed in EKS#18 (pre-clobber), replayed in VULN#40 so the
         # cross-plane path survives IAMPRIVESC's graph rebuild. Injected read-only K8s API seam.
@@ -17800,6 +17805,36 @@ class AWSLiveScanner:
     def _instance_arn(self, instance_id: str) -> str:
         return f"arn:{self.partition}:ec2:{self.region}:{self.account}:instance/{instance_id}"
 
+    def _index_addresses(self, enis: List[Dict], eni_to_task: Dict[str, str],
+                         read_ok: bool) -> None:
+        """Every address an interface in this region holds -> the workload nodes it can
+        map to (the instance, a Fargate task), one entry per interface. The firewall and
+        proxy log ingest (engine/cnapp_netlog, P7.4) maps a log line's address through it
+        onto the graph. A region whose interfaces could not be read is a gap, so an
+        address there reads "not indexed" rather than "not ours". Read from the ENIs
+        this section already fetched: no new call, no new grant, no report change."""
+        if getattr(self, "net_index", None) is None:
+            self.net_index = {}
+        if not read_ok:
+            self.net_index_gaps = [*getattr(self, "net_index_gaps", []), self.region]
+            return
+        for eni in enis:
+            instance_id = (eni.get("Attachment") or {}).get("InstanceId")
+            cands = [self._instance_arn(instance_id)] if instance_id else []
+            task = eni_to_task.get(eni.get("NetworkInterfaceId", ""))
+            if task:
+                cands.append(task)
+            if not cands:
+                continue
+            addrs = {eni.get("PrivateIpAddress"), (eni.get("Association") or {}).get("PublicIp")}
+            for p in eni.get("PrivateIpAddresses") or []:
+                addrs.add(p.get("PrivateIpAddress"))
+                addrs.add((p.get("Association") or {}).get("PublicIp"))
+            for a in eni.get("Ipv6Addresses") or []:
+                addrs.add(a.get("Ipv6Address"))
+            for addr in sorted(a for a in addrs if a):
+                self.net_index.setdefault(addr, []).append(cands)
+
     # Managed ENIs whose exposure belongs to their service, not a customer workload.
     # NB: the EC2 API is inconsistent — NAT gateways report the camelCase
     # "natGateway" while most managed types are snake_case; include both forms.
@@ -18080,6 +18115,9 @@ class AWSLiveScanner:
                     if addr:
                         self._ip_to_fargate[(vpc, addr)] = pl["node_id"]
         self._exposed_fargate = set()
+        # P7.4: which workload holds each address, for firewall/proxy log ingest. Kept on
+        # the scanner and stored by the hub BESIDE the scan, never in a report.
+        self._index_addresses(enis, eni_to_task, enis_ok)
 
         # Phase 3: an EKS pod IP (VPC-CNI) is a SECONDARY private IP on its node's ENI, so the
         # same (VpcId, ip) join resolves an ALB ip-target to a KubePod — internet -> LB -> pod.

@@ -1192,6 +1192,81 @@ not validate) stays out on purpose: it is not a missing permission.
   verified from two independent public sources in this slice, so nothing is mapped (D28).
   Tests: `tests/test_cis_al2_fs.py`, including the golden XFS and LVM images through the real
   reader.
+### Added — firewall and proxy logs as detection sources (AccuKnox parity P7.4) — SCHEMA v41
+
+**Schema v41: `netlog_coverage`** (both dialects, created by an existence probe like the
+k8s audit tables). It holds the windows a scope's firewall / proxy feed covered, never a
+line. Without it, a forwarder that stopped sending and a firewall that saw no attack are
+the same empty incident list.
+
+- **`engine/cnapp_netlog.py`**: pure parsers, each with the source it was built from.
+  - **FortiGate** key=value logs, by field name. Built from the FortiOS Log Message
+    Reference: the types/subtypes list (7.4.2) and message 16384 (7.6.2).
+  - **PAN-OS** CSV TRAFFIC and THREAT logs, by position. Positions 1–40 are identical in
+    the 9.1, 10.2 and 11.1 "Syslog Field Descriptions". PAN-OS's documented escaping is
+    enforced: the threat log's Misc field is always quoted and a quote in it is doubled.
+  - **Squid** native `access.log` (`logformat squid`).
+- **Only verdicts become detections.**
+  - FortiGate:
+    - IPS signature, botnet and malicious-URL hits;
+    - DoS anomalies;
+    - virus infections;
+    - FortiGuard ratings of Malicious Websites or Phishing.
+  - PAN-OS: vulnerability, spyware, virus, scan and flood threats; malware, phishing and
+    command-and-control URL categories; malicious WildFire verdicts.
+  - Either firewall: a denied internet probe of a sensitive port (the exposure oracle's
+    own port table).
+  - Squid: a request to an indicator on the hub's threat-intel feed. Squid itself
+    records no verdict.
+  - Allowed traffic is never a detection.
+- **Nothing free-text is read**: no URL, file name, user, user agent or subject.
+  - A title is built from a label charset no connector renders as markup.
+  - One detection is one signature on one workload address on one UTC day.
+  - A later batch never lowers the stored severity or clears "not blocked".
+- **A line that is not read is never clean.** Every line is counted read, unread (with
+  the reason) or outside the window. Any of those, or the per-batch cap of 2,000
+  detections, makes the window partial whatever the forwarder declared. One bad line
+  costs that line only.
+- **Mapping through the scope's own address index.** Each scan now records which workload
+  holds each address:
+  - AWS: `AWSLiveScanner.net_index`, from the ENIs EXPOSURE already reads;
+  - Google Cloud: `gcp_graph.address_index`;
+  - Azure: `azure_graph.address_index`.
+
+  The worker stores the index beside the serialised scan (`net_index_block`), so no report
+  and no AWS golden changed. An address the index does not hold, or that two workloads
+  share, is unmapped: never guessed, never dropped. A spoofed internet source is never
+  taken for the workload. A refresh never moves a resolved detection onto whoever holds
+  its address now.
+- **Escalation is the existing verdict path.** A hit on an internet-to-admin or
+  internet-to-data workload is an incident. ATT&CK categories come from a new
+  `netlog_class` classifier (T1190, T1071, T1595 / T1046, T1498).
+- **An Azure scope's detections now rank on the shared engine with the Azure vocabulary**
+  (`gcp_cdr.compute_verdicts`, now parameterised). They had gone through the AWS
+  enumerator, where an Azure node id resolved to nothing.
+- **Routes:**
+  - `POST /scopes/{uid}/netlog`: ingest tier, behind `scope_gate(ingest=True)`. That is
+    the R-57 ingest rule, so an unbound AWS account takes nothing from ws-default. AWS,
+    Azure and Google Cloud scopes only.
+  - `GET /scopes/{uid}/netlog`: the feed coverage and whether the address index is
+    present.
+  - A batch holds at most 20,000 lines and covers at most one day. Its window may not end
+    in the future by the hub's clock or begin more than 30 days ago.
+- **`deploy/netlog/README.md`**: what becomes a detection, and an rsyslog plus
+  `curl -H @file` forwarder recipe.
+- **An independent adversarial review** found nine defects; all are fixed and pinned:
+  - one poisoned line refused the whole batch (sometimes a 500);
+  - a quadratic PAN-OS start pattern;
+  - severity was last-write-wins;
+  - a refresh moved old attacks to reused addresses;
+  - a PAN-OS column shift;
+  - a spoofed source was taken for the workload;
+  - IPS fields smuggled into a virus log;
+  - an origin's 403 read as "blocked";
+  - a window far in the future masked a dead feed.
+- **Tests:** `tests/test_netlog.py` and `tests/test_netlog_hub.py`. The hub tests run
+  real scans of the AWS golden estate and the GCP and Azure fixture estates. The lines
+  are built from the vendors' documented fields and examples, not captured from devices.
 
 ## [Unreleased]
 

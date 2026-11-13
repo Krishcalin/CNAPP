@@ -58,7 +58,10 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 # sso_mapping_visibility. Created on every open when absent, like the SSO tables.
 # v40 (parity plan P6.2): api_specs, ingested OpenAPI / Swagger specs reduced to what spec
 # posture needs. Created on every open when absent (API_SPECS_DDL), like hub_health.
-SCHEMA_VERSION = 40
+# v41 (AccuKnox parity P7.4, hub/cnapp_netlog_feed.py): netlog_coverage, the windows a
+# scope's firewall / proxy log feed covered (never the lines). Created on every open when
+# absent (NETLOG_DDL), like the k8s audit tables.
+SCHEMA_VERSION = 41
 KEY_VERSION = 1
 
 #: Every connector type the hub can route findings to, and the ONE place the list lives.
@@ -1385,6 +1388,29 @@ CREATE TABLE IF NOT EXISTS api_specs(
 CREATE INDEX IF NOT EXISTS ix_api_specs_acct ON api_specs(account, ingested_epoch);
 """
 _DDL += API_SPECS_DDL
+
+#: v41 (AccuKnox parity P7.4, hub/cnapp_netlog_feed.py): the windows a scope's firewall
+#: and proxy log feed has covered. One row per declared window (contiguous complete
+#: windows folded together), with how many lines were read, unread and turned into
+#: detections. The lines themselves are never stored; the detections they become live in
+#: cdr_detections like any other. Without this a forwarder that stopped sending and a
+#: firewall that saw no attack would be the same empty incident list.
+NETLOG_DDL = """
+CREATE TABLE IF NOT EXISTS netlog_coverage(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  scope_uid TEXT NOT NULL,
+  format TEXT NOT NULL,
+  feed TEXT NOT NULL,
+  window_start INTEGER NOT NULL,
+  window_end INTEGER NOT NULL,
+  complete INTEGER NOT NULL DEFAULT 0,
+  lines INTEGER NOT NULL DEFAULT 0,
+  unread INTEGER NOT NULL DEFAULT 0,
+  detections INTEGER NOT NULL DEFAULT 0,
+  received_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS ix_netlog_cov ON netlog_coverage(scope_uid, format, feed, window_end);
+"""
+_DDL += NETLOG_DDL
 
 
 # ── upsert column sets (Phase 9: routed through the Backend abstraction) ──────
