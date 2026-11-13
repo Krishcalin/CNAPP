@@ -58,12 +58,15 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 # sso_mapping_visibility. Created on every open when absent, like the SSO tables.
 # v40 (parity plan P6.2): api_specs, ingested OpenAPI / Swagger specs reduced to what spec
 # posture needs. Created on every open when absent (API_SPECS_DDL), like hub_health.
-# v41 (AccuKnox parity P1.9, commercial scanner connectors): sast_findings gains `status`
+# v41 (AccuKnox parity P7.4, hub/cnapp_netlog_feed.py): netlog_coverage, the windows a
+# scope's firewall / proxy log feed covered (never the lines). Created on every open when
+# absent (NETLOG_DDL), like the k8s audit tables.
+# v44 (AccuKnox parity P1.9, commercial scanner connectors): sast_findings gains `status`
 # (open, resolved, closed, wont_fix, false_positive, suppressed, unknown) and `vendor_json`
 # (vendor, issue key, raw status and severity, how the band was reached); scanner_pulls is
 # the per-(connector, account, project) pull ledger (SCANNER_PULLS_DDL). Both are applied
 # on any open that finds them missing, whatever the version stamp says.
-SCHEMA_VERSION = 41
+SCHEMA_VERSION = 44
 KEY_VERSION = 1
 
 #: Every connector type the hub can route findings to, and the ONE place the list lives.
@@ -1395,7 +1398,7 @@ CREATE TABLE IF NOT EXISTS api_specs(
 CREATE INDEX IF NOT EXISTS ix_api_specs_acct ON api_specs(account, ingested_epoch);
 """
 _DDL += API_SPECS_DDL
-#: v41 (AccuKnox parity P1.9): one row per (connector, account, project) an inbound
+#: v44 (AccuKnox parity P1.9): one row per (connector, account, project) an inbound
 #: code-scanner connector pulls. It is the delta pull's memory and the coverage gate on
 #: resolution: ``watermark_epoch`` advances only on a COMPLETE pull, ``last_full_epoch``
 #: only on a complete FULL re-sync, and only such a re-sync may resolve an issue the
@@ -1418,6 +1421,29 @@ CREATE TABLE IF NOT EXISTS scanner_pulls(
 CREATE INDEX IF NOT EXISTS ix_scanner_pulls_acct ON scanner_pulls(account);
 """
 _DDL += SCANNER_PULLS_DDL
+
+#: v41 (AccuKnox parity P7.4, hub/cnapp_netlog_feed.py): the windows a scope's firewall
+#: and proxy log feed has covered. One row per declared window (contiguous complete
+#: windows folded together), with how many lines were read, unread and turned into
+#: detections. The lines themselves are never stored; the detections they become live in
+#: cdr_detections like any other. Without this a forwarder that stopped sending and a
+#: firewall that saw no attack would be the same empty incident list.
+NETLOG_DDL = """
+CREATE TABLE IF NOT EXISTS netlog_coverage(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  scope_uid TEXT NOT NULL,
+  format TEXT NOT NULL,
+  feed TEXT NOT NULL,
+  window_start INTEGER NOT NULL,
+  window_end INTEGER NOT NULL,
+  complete INTEGER NOT NULL DEFAULT 0,
+  lines INTEGER NOT NULL DEFAULT 0,
+  unread INTEGER NOT NULL DEFAULT 0,
+  detections INTEGER NOT NULL DEFAULT 0,
+  received_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS ix_netlog_cov ON netlog_coverage(scope_uid, format, feed, window_end);
+"""
+_DDL += NETLOG_DDL
 
 
 # ── upsert column sets (Phase 9: routed through the Backend abstraction) ──────
@@ -2276,7 +2302,7 @@ class StateStore:
             r[f] = bool(r.get(f))
         cr = r.get("code_reachable")
         r["code_reachable"] = None if cr is None else bool(cr)   # tri-state: unknown/False/True
-        # v41 (P1.9): a row written before v41 has no status; the boolean decides it.
+        # v44 (P1.9): a row written before v44 has no status; the boolean decides it.
         r["status"] = r.get("status") or ("suppressed" if r["suppressed"] else "open")
         r["vendor"] = _load_json_obj(r.pop("vendor_json", None))
         return r

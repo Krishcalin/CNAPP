@@ -318,6 +318,10 @@ class SqliteBackend(Backend):
         if aws_state_dialect.sqlite_needs_k8s_audit(self.raw):
             self.raw.executescript(aws_state.K8S_AUDIT_DDL)
             self.raw.commit()
+        # v41 (P7.4): firewall / proxy log feed coverage. Keyed on the table's existence.
+        if aws_state_dialect.sqlite_needs_netlog(self.raw):
+            self.raw.executescript(aws_state.NETLOG_DDL)
+            self.raw.commit()
         # v38 (parity plan P0.5): the finding workflow. Additive, and keyed on the tables'
         # existence, like hub_health.
         if aws_state_dialect.sqlite_needs_workflow(self.raw):
@@ -332,9 +336,9 @@ class SqliteBackend(Backend):
         if aws_state_dialect.sqlite_needs_api_specs(self.raw):
             self.raw.executescript(aws_state.API_SPECS_DDL)
             self.raw.commit()
-        # v41 (AccuKnox parity P1.9): sast_findings.status / vendor_json and the
+        # v44 (AccuKnox parity P1.9): sast_findings.status / vendor_json and the
         # scanner_pulls ledger. Additive, keyed on the stored schema.
-        for col, typ in aws_state_dialect.sqlite_missing_sast_v41_columns(self.raw):
+        for col, typ in aws_state_dialect.sqlite_missing_sast_v44_columns(self.raw):
             self.raw.execute(f"ALTER TABLE sast_findings ADD COLUMN {col} {typ}")
             self.raw.commit()
         if aws_state_dialect.sqlite_needs_scanner_pulls(self.raw):

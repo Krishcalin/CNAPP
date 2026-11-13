@@ -98,3 +98,36 @@ def test_no_policy_is_silent_and_an_unread_policy_is_a_gap():
 
 def test_ecr_public_runs_once_under_all_regions():
     assert "ECRPUBLIC" in A.AWSLiveScanner.GLOBAL_SECTIONS
+
+
+# ── the scanner's denial vocabulary (found with P2.1b) ───────────────────────
+@pytest.mark.parametrize("code", ["AccessDenied", "AccessDeniedException",
+                                  "UnauthorizedOperation", "UnauthorizedAccess",
+                                  "AuthorizationError"])
+def test_every_aws_refusal_code_is_a_denial(code):
+    assert A.AWSLiveScanner._is_access_denied(MockClientError(code, "no"))
+
+
+@pytest.mark.parametrize("code", ["AuthFailure", "ThrottlingException", "NoSuchEntity"])
+def test_bad_credentials_and_other_failures_are_not_a_missing_permission(code):
+    assert not A.AWSLiveScanner._is_access_denied(MockClientError(code, "no"))
+
+
+def test_the_scanner_agrees_with_the_worker_and_the_side_scan_on_ec2():
+    """Three places classify AWS refusals. They had drifted: the worker and the EBS
+    side-scan knew EC2's UnauthorizedOperation and the scanner did not."""
+    from engine import aws_sidescan_ebs
+    from hub import cnapp_worker
+    for code in ("UnauthorizedOperation", "UnauthorizedAccess"):
+        assert code in A.AWSLiveScanner.DENIED_CODES
+        assert code in aws_sidescan_ebs._DENIED_CODES
+        assert code in cnapp_worker._REFUSAL_CODES
+
+
+def test_a_denied_ec2_read_names_its_action():
+    """A refused ECR Public listing used to be noted only for AccessDenied; EC2-shaped
+    refusals now land in the coverage ledger the same way."""
+    bad = MagicMock()
+    bad.describe_repositories.side_effect = MockClientError("UnauthorizedOperation", "no")
+    s = _scan("us-east-1", us_east_1=bad, us_west_2=_ep([]))
+    assert "ecr-public:DescribeRepositories" in s._coverage.missing_actions

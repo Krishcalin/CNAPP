@@ -14,15 +14,14 @@ their own audit commands read gives:
     unclassified    10 ( 3%)
 
 Everything except the packages and services needs to read a filesystem. That capability
-now exists — ``aws_sidescan_fs.DissectExtractor`` reads ext4, XFS and LVM roots from an EBS
-snapshot (P2.1) — but no check reads those recommendations yet, and registering checks
-before they are built would put the largest block of registered-but-unreachable checks in
-this product's history into the catalogue, the exact failure ``docs/CHECK_FIRING.md`` and
-the firing ratchets exist to prevent. P2.2 builds them from the map.
+exists — ``aws_sidescan_fs.DissectExtractor`` reads ext4, XFS and LVM roots from an EBS
+snapshot (P2.1) — and ``aws_cis_al2_fs`` (P2.2) reads 221 of those recommendations
+through it, inside the agentless side-scan, as the ``AL2-FS-01..09`` checks.
 
-SO THIS MODULE COVERS THE PACKAGE AND SERVICE CONTROLS, THROUGH SSM INVENTORY, and
-``aws_cis_al2_map.py`` records what every other recommendation would need. Now that the
-filesystem extractor has landed, the map is P2.2's work list.
+SO THIS MODULE COVERS THE PACKAGE AND SERVICE CONTROLS, THROUGH SSM INVENTORY, which
+works on every SSM-managed host whether or not anybody snapshots it.
+``aws_cis_al2_map.py`` records which check decides each recommendation, and why the rest
+are still blocked.
 
 ON ``AWS:Service`` — AN ASSUMPTION DELIBERATELY NOT MADE. SSM Inventory's ``AWS:Service``
 type collects Windows services; whether a given Linux host reports anything under it is

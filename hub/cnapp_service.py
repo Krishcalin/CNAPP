@@ -19,6 +19,7 @@ Production defaults wire to boto3 lazily; tests inject fakes and never import it
 from __future__ import annotations
 
 import json
+import re
 import secrets
 import time
 from collections import namedtuple
@@ -46,6 +47,7 @@ from engine import aws_cdr_incident
 from engine import cnapp_api_inventory
 from engine import cnapp_openapi
 from engine import cnapp_ref
+from engine import cnapp_netlog
 from engine import cnapp_signals
 from engine import gcp_cdr
 from engine import aws_dataflow
@@ -335,6 +337,29 @@ def serialize_scanner(sc) -> dict:
         # finding adds provider / scope / location only where a reader asks for it.
         "results": [cnapp_finding.v1_row(r) for r in sc.results],
     }
+
+
+#: The most addresses one scan's index keeps (cnapp_netlog, P7.4). Past it the index says
+#: it was truncated, and an address it does not hold reads "not indexed", not "not ours".
+NET_INDEX_CAP = 250_000
+#: The detection sources the firewall / proxy log adapter writes (cnapp_netlog.FORMATS).
+_NETLOG_SOURCES = frozenset(cnapp_netlog.FORMATS)
+
+
+def net_index_block(sc) -> dict:
+    """The address index a scan collected (address -> the workload nodes it maps to), as
+    the hub stores it BESIDE the serialised scan: the worker merges it into the stored
+    payload after ``serialize_scanner``, which stays exactly what it was, so no report and
+    no AWS golden changes. Firewall and proxy log ingest (``ingest_netlog``) maps a log
+    line's address onto the graph through it. Empty when the scanner collected none (a
+    scan without its EXPOSURE section, or a scanner that predates the index)."""
+    raw = getattr(sc, "net_index", None)
+    if not isinstance(raw, dict):
+        return {}
+    addrs = cnapp_netlog.AddressIndex.normalise(raw)
+    return {"net_index": {**capped([[ip, addrs[ip]] for ip in addrs], NET_INDEX_CAP,
+                                   "addresses"),
+                          "gaps": list(getattr(sc, "net_index_gaps", None) or [])}}
 
 
 _PROVIDERS: Optional[cnapp_provider.ProviderRegistry] = None
@@ -3775,8 +3800,18 @@ class PlatformService:
         account, the shared engine with the GCP vocabulary (every project admin a
         terminal) for a GCP scope."""
         graph_dict = self.get_graph(account_id)
-        if self._scope_provider(account_id) == "gcp":
+        provider = self._scope_provider(account_id)
+        if provider == "gcp":
             return gcp_cdr.compute_verdicts(graph_dict, detections)
+        if provider == "azure":
+            # The same shared-engine path, with the Azure vocabulary and every
+            # subscription admin a terminal. Before P7.4 an Azure scope's detections went
+            # through the AWS enumerator, which knows one admin node and AWS edges only,
+            # and an Azure node id is not an ARN, so nothing on one could resolve.
+            from engine import azure_graph
+            return gcp_cdr.compute_verdicts(
+                graph_dict, detections, vocab=azure_graph.VOCAB, uncond=azure_graph._uncond,
+                entries=lambda _g: {"internet"}, resolve=gcp_cdr.resolve_exact)
         return aws_cdr.compute_detection_verdicts(graph_dict, detections, account=account_id)
 
     def list_detections(self, account_id: str, **filters) -> List[dict]:
@@ -4319,9 +4354,14 @@ class PlatformService:
                     # node_key is the resource's CAI name), re-map once the graph grows
                     node_key=r.get("node_key"),
                     resource_arn=(r["node_id"]
-                                  if str(r.get("node_id") or "").startswith(("arn:", "//", "ow:"))
+                                  if str(r.get("node_id") or "").startswith(
+                                      ("arn:", "//", "ow:", "/subscriptions/"))
                                   else None))
                 for r in rows]
+        # A firewall / proxy detection maps through the scope's address index, which the
+        # latest scan rebuilt: an unmapped recent one may map now (_remap_netlog).
+        self._remap_netlog(account_id, [d for d in dets if d.source in _NETLOG_SOURCES],
+                           {r["detection_id"]: r for r in rows})
         verdicts, incidents, _ = self._detection_verdicts(account_id, dets)
         now = self.clock()
         with state._be.transaction():
@@ -5525,6 +5565,176 @@ class PlatformService:
         return {"scope_uid": scope_uid, "state": a.state, "start": a.start, "end": a.end,
                 "reason": a.reason, "service_accounts_seen": len(a.service_accounts),
                 "bindings_seen": len(a.bindings), "source": a.source}
+
+    # ── firewall and proxy logs as detection sources (AccuKnox parity P7.4) ─────
+    # A customer-side forwarder pushes FortiGate / PAN-OS / Squid lines; engine/cnapp_netlog
+    # keeps the few with a security verdict and drops every line. The detections join the
+    # scope's others in cdr_detections and are ranked by the same verdict path; the
+    # windows the batches covered go to netlog_coverage (hub/cnapp_netlog_feed).
+    @property
+    def netlog_feed(self):
+        """The feed-coverage ledger, on the registry's backend (one database)."""
+        if getattr(self, "_netlog_feed", None) is None:
+            from hub import cnapp_netlog_feed
+            self._netlog_feed = cnapp_netlog_feed.NetlogFeedStore(self.registry._be)
+        return self._netlog_feed
+
+    def _netlog_provider(self, scope_uid: str) -> str:
+        """A firewall's logs attach to the cloud scope whose network it protects: one whose
+        scan indexes its workloads' addresses. Anything else is refused, never accepted
+        into a scope where no address could ever map."""
+        provider = self._scope_provider(scope_uid)
+        if provider not in cnapp_netlog.PROVIDERS:
+            raise ValueError(
+                f"firewall and proxy logs attach to the cloud scope whose network the "
+                f"device protects (an AWS account, an Azure subscription, a Google Cloud "
+                f"project); {scope_uid} is a {provider} scope")
+        return provider
+
+    def _address_index(self, scope_uid: str):
+        """(the scope's address index or None, its graph) from its latest scan."""
+        payload = self.results.get_latest(scope_uid) or {}
+        return (cnapp_netlog.AddressIndex.from_block(payload.get("net_index")),
+                payload.get("graph_full"))
+
+    def _map_netlog(self, scope_uid: str, dets) -> Dict[str, int]:
+        """Point firewall / proxy detections at their workload's node through THIS scope's
+        index and graph, or leave them unmapped; returns why each unmapped one is."""
+        if not dets:
+            return {}
+        index, graph_dict = self._address_index(scope_uid)
+        g = aws_graph.SecurityGraph.from_dict(graph_dict or {})
+        return cnapp_netlog.resolve_detections(dets, index, lambda nid: g.node(nid) is not None)
+
+    def _remap_netlog(self, scope_uid: str, dets, rows: Dict[str, dict]) -> None:
+        """A refresh. A firewall / proxy detection that resolved STAYS on the node it
+        resolved to: addresses are reused, and the next scan giving its address to another
+        workload must not move an old attack onto that one. An unmapped one is mapped again
+        through the latest index while it is recent (``cnapp_netlog.REMAP_SECONDS``), so a
+        hit posted before the first scan maps once the scan lands; an older one stays
+        unmapped rather than landing on whoever holds the address now."""
+        now = self.clock()
+        fresh = []
+        for d in dets:
+            row = rows.get(d.id) or {}
+            d.node_kind = None
+            if row.get("mapping_status") == "resolved" and row.get("node_id"):
+                d.resource_arn = row["node_id"]
+            elif now - int(row.get("last_seen_epoch") or 0) <= cnapp_netlog.REMAP_SECONDS:
+                fresh.append(d)
+            else:
+                d.resource_arn = None
+        self._map_netlog(scope_uid, fresh)
+
+    def _fold_stored(self, scope_uid: str, dets) -> None:
+        """A detection id is one signature on one workload on one day, and the store keeps
+        one row for it that each batch overwrites. A later batch of the same day must not
+        LOWER what an earlier one recorded: a blocked retry, or one forged low-severity
+        copy, would erase the record that the exploit got through. So the row keeps the
+        worst severity seen and the "not blocked" mark once set."""
+        be = self.state._be
+        for d in dets:
+            row = be.query_one("SELECT severity, band, title FROM cdr_detections "
+                               "WHERE account=? AND detection_id=?", (scope_uid, d.id))
+            if row is None:
+                continue
+            row = dict(row)
+            if float(row.get("severity") or 0.0) > float(d.severity):
+                d.severity, d.band = float(row["severity"]), row.get("band") or d.band
+            mark = cnapp_netlog.NOT_BLOCKED
+            if str(row.get("title") or "").endswith(mark) and not d.title.endswith(mark):
+                d.title += mark
+
+    def _ioc_matcher(self):
+        """host -> the indicator it matches in the hub's threat-intel feed, or None; None
+        when the feed holds no domain or network indicator (a Squid line is then skipped
+        and the response says why)."""
+        try:
+            feed = self._threat_feed()
+        except Exception:                            # noqa: BLE001 — an unreadable feed
+            return None
+        if not (feed.get("domains") or feed.get("cidrs")):
+            return None
+        seen: Dict[str, Optional[str]] = {}
+
+        def match(host: str) -> Optional[str]:
+            if host not in seen:
+                seen[host] = (aws_threatintel.match_cidr(feed, host)
+                              if cnapp_netlog.norm_ip(host) else
+                              aws_threatintel.match_domain(feed, host))
+            return seen[host]
+        return match
+
+    def ingest_netlog(self, scope_uid: str, *, fmt: str, feed: str, lines, start: int,
+                      end: int, complete: bool) -> dict:
+        """Reduce one pushed batch of firewall / proxy lines to detections, rank them with
+        the scope's other detections, and record the window. The lines are never kept.
+        Raises ValueError (a 400) for a scope no firewall log can attach to or a batch the
+        adapter will not take; RuntimeError (a 503) with no detection store."""
+        self._netlog_provider(scope_uid)
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", str(feed or "")):
+            raise ValueError("feed must be 1-64 characters of [A-Za-z0-9._-]")
+        now = self.clock()
+        cnapp_netlog.check_batch(fmt, lines, start, end, now)
+        state = self._require_state()
+        index, _ = self._address_index(scope_uid)
+        red = cnapp_netlog.reduce(fmt, lines, start=start, end=end, complete=complete,
+                                  known=index.knows if index is not None else None,
+                                  ioc=self._ioc_matcher() if fmt == "squid" else None,
+                                  now=now)
+        dets = cnapp_netlog.detections(red)
+        unmapped = self._map_netlog(scope_uid, dets)
+        self._fold_stored(scope_uid, dets)
+        verdicts: Dict[str, dict] = {}
+        incidents: List[dict] = []
+        if dets:
+            verdicts, incidents, _ = self._detection_verdicts(scope_uid, dets)
+        with state._be.transaction():
+            for v in verdicts.values():
+                state.upsert_cdr_detection(scope_uid, v, now)
+        self.netlog_feed.record(scope_uid, fmt, feed, start=start, end=end,
+                                complete=red.complete, lines=red.lines,
+                                unread=sum(red.unread.values()), detections=len(dets),
+                                received_at=now)
+        return {"scope_uid": scope_uid, "format": fmt, "feed": feed,
+                "window": {"start": start, "end": end, "declared_complete": bool(complete),
+                           "complete": red.complete, "why_partial": red.why_partial()},
+                "accepted": red.lines, "read": red.read,
+                "unread": dict(sorted(red.unread.items())),
+                "not_security_relevant": dict(sorted(red.skipped.items())),
+                "outside_window": red.outside_window, "undated": red.undated,
+                "normalized": len(dets), "withheld": red.withheld,
+                "mapped": sum(1 for v in verdicts.values()
+                              if v["mapping_status"] == "resolved"),
+                "unmapped": dict(sorted(unmapped.items())),
+                "address_index": index is not None,
+                "incident_count": len(incidents), **capped(incidents, 20, "incidents"),
+                **self._reachability_summary(verdicts)}
+
+    def netlog_coverage(self, scope_uid: str) -> dict:
+        """How far the scope's firewall / proxy log feed reaches, and whether its latest
+        scan carries the address index the detections map through."""
+        provider = self._scope_provider(scope_uid)
+        if provider not in cnapp_netlog.PROVIDERS:
+            return {"scope_uid": scope_uid, "provider": provider, "state": "not_applicable",
+                    "reason": "firewall and proxy logs attach to an AWS, Azure or Google "
+                              "Cloud scope"}
+        from hub import cnapp_netlog_feed
+        feeds = self.netlog_feed.coverage(scope_uid, now=self.clock())
+        state, reason = cnapp_netlog_feed.overall(feeds)
+        block = (self.results.get_latest(scope_uid) or {}).get("net_index")
+        if isinstance(block, dict):
+            index = {"present": True, "addresses": block.get("addresses_total"),
+                     "truncated": bool(block.get("addresses_truncated")),
+                     "gaps": list(block.get("gaps") or [])}
+        else:
+            index = {"present": False,
+                     "reason": "the scope's latest scan carries no address index (no scan "
+                               "yet, or one that predates it): firewall detections stay "
+                               "unmapped, and so never incidents, until the next scan"}
+        return {"scope_uid": scope_uid, "provider": provider, "state": state,
+                "reason": reason, "formats": list(cnapp_netlog.FORMATS), "feeds": feeds,
+                "address_index": index}
 
     # ── scheduled report delivery (AccuKnox parity P0.6) ────────────────────────
     @property

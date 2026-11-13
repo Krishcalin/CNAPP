@@ -102,6 +102,7 @@ from engine import aws_perimeter
 from engine import aws_checkdef
 from engine import aws_cis_compute
 from engine import aws_cis_al2
+from engine import aws_cis_al2_fs
 from engine import aws_cis_db
 from engine import aws_cis_db2
 from engine import aws_cis_foundations
@@ -3186,6 +3187,11 @@ class AWSLiveScanner:
         # ALB ip-target / public-IP ENI resolves to the owning Fargate task node.
         self._ip_to_fargate: Dict[tuple, str] = {}   # (vpc_id, private_ip) -> taskArn
         self._exposed_fargate: set = set()           # internet-reachable Fargate task nodes
+        # P7.4: address -> [[workload node ids] per interface], for firewall/proxy log
+        # ingest (engine/cnapp_netlog). None until EXPOSURE runs; never serialised into a
+        # report (the hub stores it beside the scan: cnapp_service.net_index_block).
+        self.net_index: Optional[Dict[str, List[List[str]]]] = None
+        self.net_index_gaps: List[str] = []          # regions whose ENIs could not be read
         # Phase-3 KSPM/KIEM: K8s graph edges (principal->KubeAdminCap, SA->IRSA role, pod->SA,
         # SA->KubeAdminCap) stashed in EKS#18 (pre-clobber), replayed in VULN#40 so the
         # cross-plane path survives IAMPRIVESC's graph rebuild. Injected read-only K8s API seam.
@@ -5142,12 +5148,22 @@ class AWSLiveScanner:
             except Exception as e:
                 self._add("INFO", "LOG-10", "LOGGING", name, f"NOT EVALUATED — could not read trail status: {e}")
 
+    #: Error codes that mean AWS answered and REFUSED the action. EC2 does not say
+    #: AccessDenied: it says UnauthorizedOperation, and SNS says AuthorizationError. Without
+    #: them a denied EC2 read was handled as an ordinary failure, so the coverage ledger
+    #: never named the action it was missing. ``AuthFailure`` (credentials EC2 could not
+    #: validate) is deliberately absent: it is not a missing permission, and recording it
+    #: as one would send the operator to fix the wrong thing.
+    DENIED_CODES = frozenset({"AccessDenied", "AccessDeniedException",
+                              "UnauthorizedOperation", "UnauthorizedAccess",
+                              "AuthorizationError"})
+
     @staticmethod
     def _is_access_denied(e) -> bool:
         code = ""
         if hasattr(e, "response"):
             code = (getattr(e, "response", {}) or {}).get("Error", {}).get("Code", "")
-        return code in ("AccessDenied", "AccessDeniedException") or "AccessDenied" in str(e)
+        return code in AWSLiveScanner.DENIED_CODES or "AccessDenied" in str(e)
 
     def _db_parameters(self, client, group: str, *, service: str,
                        cluster: bool) -> List[Dict]:
@@ -6028,16 +6044,15 @@ class AWSLiveScanner:
     def _check_amazonlinux(self):
         """AL2-01..03 — CIS Amazon Linux 2 Benchmark v4.0.0, the part that is reachable.
 
-        THE BENCHMARK IS 287 RECOMMENDATIONS AND THIS SECTION DECIDES 44 OF THEM. The rest
-        read file content, file modes and kernel state, which needs a filesystem the
-        agentless side-scan cannot parse yet -- see engine/aws_cis_al2_map.py, which
-        records every one of them and what would unblock it. Registering checks for those
-        would put 250 registered-but-unreachable ids in the catalogue, which is the exact
-        failure docs/CHECK_FIRING.md exists to measure.
+        THE BENCHMARK IS 287 RECOMMENDATIONS AND THIS SECTION DECIDES 35 OF THEM: the
+        package and service rows SSM Inventory reports. The file, mode, account and
+        kernel-configuration rows are read from the instance's EBS snapshot by the
+        agentless side-scan (AL2-FS-01..09 in SIDESCAN, engine/aws_cis_al2_fs.py), and
+        engine/aws_cis_al2_map.py records which check decides each row.
 
-        SSM INVENTORY IS THE ONLY READ-ONLY PATH TO IN-GUEST STATE. Reading a file would
-        need ssm:SendCommand, which executes code on the host and is a write -- outside
-        the read-only-of-CONFIG charter this product's role is built on."""
+        SSM INVENTORY IS THE ONLY READ-ONLY PATH TO LIVE IN-GUEST STATE. Reading a file
+        on the running host would need ssm:SendCommand, which executes code and is a
+        write -- outside the read-only-of-CONFIG charter this product's role is built on."""
         self._section_header("AMAZONLINUX")
         try:
             ssm = self._client("ssm")
@@ -17790,6 +17805,36 @@ class AWSLiveScanner:
     def _instance_arn(self, instance_id: str) -> str:
         return f"arn:{self.partition}:ec2:{self.region}:{self.account}:instance/{instance_id}"
 
+    def _index_addresses(self, enis: List[Dict], eni_to_task: Dict[str, str],
+                         read_ok: bool) -> None:
+        """Every address an interface in this region holds -> the workload nodes it can
+        map to (the instance, a Fargate task), one entry per interface. The firewall and
+        proxy log ingest (engine/cnapp_netlog, P7.4) maps a log line's address through it
+        onto the graph. A region whose interfaces could not be read is a gap, so an
+        address there reads "not indexed" rather than "not ours". Read from the ENIs
+        this section already fetched: no new call, no new grant, no report change."""
+        if getattr(self, "net_index", None) is None:
+            self.net_index = {}
+        if not read_ok:
+            self.net_index_gaps = [*getattr(self, "net_index_gaps", []), self.region]
+            return
+        for eni in enis:
+            instance_id = (eni.get("Attachment") or {}).get("InstanceId")
+            cands = [self._instance_arn(instance_id)] if instance_id else []
+            task = eni_to_task.get(eni.get("NetworkInterfaceId", ""))
+            if task:
+                cands.append(task)
+            if not cands:
+                continue
+            addrs = {eni.get("PrivateIpAddress"), (eni.get("Association") or {}).get("PublicIp")}
+            for p in eni.get("PrivateIpAddresses") or []:
+                addrs.add(p.get("PrivateIpAddress"))
+                addrs.add((p.get("Association") or {}).get("PublicIp"))
+            for a in eni.get("Ipv6Addresses") or []:
+                addrs.add(a.get("Ipv6Address"))
+            for addr in sorted(a for a in addrs if a):
+                self.net_index.setdefault(addr, []).append(cands)
+
     # Managed ENIs whose exposure belongs to their service, not a customer workload.
     # NB: the EC2 API is inconsistent — NAT gateways report the camelCase
     # "natGateway" while most managed types are snake_case; include both forms.
@@ -18070,6 +18115,9 @@ class AWSLiveScanner:
                     if addr:
                         self._ip_to_fargate[(vpc, addr)] = pl["node_id"]
         self._exposed_fargate = set()
+        # P7.4: which workload holds each address, for firewall/proxy log ingest. Kept on
+        # the scanner and stored by the hub BESIDE the scan, never in a report.
+        self._index_addresses(enis, eni_to_task, enis_ok)
 
         # Phase 3: an EKS pod IP (VPC-CNI) is a SECONDARY private IP on its node's ENI, so the
         # same (VpcId, ip) join resolves an ALB ip-target to a KubePod — internet -> LB -> pod.
@@ -22219,6 +22267,45 @@ class AWSLiveScanner:
                       f"does not delete what it did not create — delete it: "
                       f"aws ec2 delete-snapshot --snapshot-id {sid}")
 
+    def _host_benchmark(self, extractor, res):
+        """CIS Amazon Linux 2 v4.0.0 decided from the snapshot's filesystem (P2.2,
+        engine/aws_cis_al2_fs.py). Never raises: a failure here is a NOT EVALUATED
+        statement, so the CVE, secret and malware findings of the same read still stand."""
+        try:
+            return aws_cis_al2_fs.assess(extractor, now_epoch=int(time.time()),
+                                         packages=res.packages)
+        except Exception as e:
+            return aws_cis_al2_fs.Assessment(
+                False, f"NOT EVALUATED — the host benchmark could not be run against this "
+                       f"snapshot ({type(e).__name__}); nothing about its configuration is "
+                       f"known")
+
+    def _emit_host_benchmark(self, iid: str, a) -> None:
+        """AL2-FS-00 says what was and was not assessed — always, because an empty list of
+        findings is otherwise indistinguishable from a compliant host. Then one FAIL or
+        WARN per recommendation, carrying the recommendation number and its fix, and one
+        PASS per check naming the recommendations that passed."""
+        self._add("INFO", "AL2-FS-00", "SIDESCAN", iid, f"{a.statement} | {iid}")
+        for note in a.notes:
+            self._add("INFO", "AL2-FS-00", "SIDESCAN", iid, f"{note} | {iid}")
+        if not a.applicable:
+            return
+        passed: Dict[str, List[str]] = {}
+        for d in a.decisions:
+            msg = f"{d.statement} (CIS-AL2 {d.rec})"
+            if d.status == aws_cis_al2_fs.FAIL:
+                fix = f" — fix: {d.fix}" if d.fix else ""
+                self._add("FAIL", d.check, "SIDESCAN", f"{iid}/{d.rec}", f"{msg}{fix} | {iid}")
+            elif d.status == aws_cis_al2_fs.WARN:
+                self._add("WARN", d.check, "SIDESCAN", f"{iid}/{d.rec}", f"{msg} | {iid}")
+            elif d.status == aws_cis_al2_fs.PASS:
+                passed.setdefault(d.check, []).append(d.rec)
+        for check in sorted(passed):
+            recs = passed[check]
+            self._add("PASS", check, "SIDESCAN", f"{iid}/{check}",
+                      f"{len(recs)} CIS-AL2 recommendation(s) pass as configured on disk: "
+                      f"{', '.join(recs)} | {iid}")
+
     def _check_side_scan(self):
         self._section_header("SIDESCAN")
         if not self.side_scan:
@@ -22256,6 +22343,9 @@ class AWSLiveScanner:
                     res = aws_sidescan.sidescan_filesystem(
                         extractor, feed, epss, kev, exploits,
                         instance_id=iid, do_secrets=self.side_scan_secrets)
+                    # The host benchmark reads the same mounted snapshot, so it runs
+                    # INSIDE the with-block: the snapshot is cleaned up on exit.
+                    host_cis = self._host_benchmark(extractor, res)
             except aws_sidescan_ebs.SideScanUnavailable as e:
                 if isinstance(e, aws_sidescan_ebs.SideScanDenied):
                     denied.setdefault(e.action, []).append(iid)
@@ -22298,6 +22388,15 @@ class AWSLiveScanner:
                           f"[sha256 {mal.sha256[:12]}] | {iid}")
             for note in res.notes:
                 self._add("INFO", "CWPP-04", "SIDESCAN", iid, f"{note} | {iid}")
+            if stopped is not None:
+                # A read that stopped part-way (the lazy image's fetch budget, a block
+                # that would not verify) can make a file the read never reached look
+                # absent, and an absent file is judged against the tool's default: no CIS
+                # row is decided from a partial filesystem (P2.1b x P2.2).
+                host_cis = aws_cis_al2_fs.Assessment(
+                    False, "NOT EVALUATED — the snapshot read stopped part-way, so no CIS "
+                           "Amazon Linux 2 recommendation is decided from it")
+            self._emit_host_benchmark(iid, host_cis)
             per_instance.append({
                 "instance_id": iid, "os": res.os.ecosystem if res.os else None,
                 "packages": len(res.packages), "vulns": len(res.vulns),
@@ -22305,7 +22404,10 @@ class AWSLiveScanner:
                 "edges_added": n_edges, "notes": res.notes,
                 "snapshot_id": getattr(cm, "snapshot_id", None),
                 "blocks_fetched": getattr(cm, "fetches", None),
-                "complete": stopped is None})
+                "complete": stopped is None,
+                "cis_al2": {"assessed": host_cis.applicable,
+                            **({k.lower(): v for k, v in host_cis.counts().items()}
+                               if host_cis.applicable else {})}})
             # Retain the detected package set as an SBOM so the hub persists a durable,
             # diffable snapshot for this instance (SBOM DETECTION, not just CVE matching).
             if res.packages:

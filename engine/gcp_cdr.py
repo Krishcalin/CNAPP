@@ -135,6 +135,17 @@ def resolve_node(graph: SecurityGraph, det: Detection) -> Tuple[str, str, str]:
     return f"cdr:unmapped:{det.id}", "CdrUnmapped", "unmapped"
 
 
+def resolve_exact(graph: SecurityGraph, det: Detection) -> Tuple[str, str, str]:
+    """The node a detection names by its exact id (``resource_arn``, else ``node_key``),
+    else a flagged ``cdr:unmapped`` node. The resolver for a scope whose graph keys its
+    nodes by the provider's own resource ids (Azure)."""
+    rid = str(det.resource_arn or det.node_key or "")
+    nd = graph.node(rid) if rid else None
+    if nd:
+        return rid, nd["kind"], "resolved"
+    return f"cdr:unmapped:{det.id}", "CdrUnmapped", "unmapped"
+
+
 def _entries(g: SecurityGraph) -> set:
     """The path sources: the internet, and every federation entry it exposes."""
     out = {"internet"}
@@ -144,14 +155,23 @@ def _entries(g: SecurityGraph) -> set:
     return out
 
 
-def compute_verdicts(graph_dict: Optional[dict], detections: List[Detection]
-                     ) -> Tuple[Dict[str, dict], List[dict], SecurityGraph]:
+def compute_verdicts(graph_dict: Optional[dict], detections: List[Detection], *,
+                     vocab: Optional[C.Vocabulary] = None, uncond=None, entries=None,
+                     resolve=None) -> Tuple[Dict[str, dict], List[dict], SecurityGraph]:
     """Fold, re-rank, escalate. Returns ({detection_id: verdict}, [incident, ...], graph),
-    the verdict rows in the hub's detection-store shape."""
+    the verdict rows in the hub's detection-store shape.
+
+    The keywords name another cloud's vocabulary, edge predicate, path entries and node
+    resolver; left out, they are Google Cloud's. An Azure scope's detections go through
+    here with ``azure_graph``'s (the hub's ``_detection_verdicts``)."""
+    vocab = vocab or gcp_graph.VOCAB
+    uncond = uncond or gcp_graph._uncond
+    entries = entries or _entries
+    resolve = resolve or resolve_node
     g = SecurityGraph.from_dict(graph_dict or {})
     resolved = []
     for det in detections:
-        node_id, node_kind, status = resolve_node(g, det)
+        node_id, node_kind, status = resolve(g, det)
         aws_cdr.emit_threat_edges(g, node_id, node_kind, det)
         resolved.append((det, node_id, node_kind, status))
 
@@ -166,10 +186,10 @@ def compute_verdicts(graph_dict: Optional[dict], detections: List[Detection]
         # and kept 25 routes per (entry, admin): a detection on any other path's node
         # read as "not on a path", and was never an incident.
         through = cnapp_estate.paths_through(
-            g, _entries(g), admins, crowns, {node_id for _d, node_id, _k, _s in resolved},
-            gcp_graph._uncond, aws_deepplane.is_exploitable, lambda nid: nid in threatened,
-            vocab=gcp_graph.VOCAB)
-        reach_internet = set(g.reachable("internet", gcp_graph.VOCAB.path_edges, max_hops=64))
+            g, entries(g), admins, crowns, {node_id for _d, node_id, _k, _s in resolved},
+            uncond, aws_deepplane.is_exploitable, lambda nid: nid in threatened,
+            vocab=vocab)
+        reach_internet = set(g.reachable("internet", vocab.path_edges, max_hops=64))
 
     verdicts: Dict[str, dict] = {}
     incidents: List[dict] = []
