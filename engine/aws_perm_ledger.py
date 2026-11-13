@@ -912,6 +912,7 @@ REQUIREMENTS: Mapping[str, Tuple[Requirement, ...]] = {
 from engine import aws_checkdef          # noqa: E402
 from engine import aws_cis_compute
 from engine import aws_cis_al2           # noqa: E402,F401  (CIS Amazon Linux 2)
+from engine import aws_cis_al2_fs        # noqa: E402,F401  (CIS AL2 from the snapshot filesystem)
 from engine import aws_cis_db2           # noqa: E402,F401  (CIS-DB tranche 2)
 from engine import aws_cis_foundations   # noqa: E402,F401  (CIS Foundations v7.0.0)
 from engine import aws_nhi
@@ -922,6 +923,7 @@ from engine import aws_extsvc5
 from engine import aws_extsvc6
 from engine import aws_extsvc7
 from engine import aws_mcp           # noqa: E402,F401  (imported for its registrations)
+from engine import aws_apisec        # noqa: E402,F401  (APIGW-06/07/08, parity plan P6.1)
 
 aws_checkdef.merge_requirements(REQUIREMENTS, _req)
 
@@ -1083,6 +1085,17 @@ class CoverageManifest:
             else f"AccessDenied — missing {action}")
         if action not in self.missing_actions:
             self.missing_actions.append(action)
+
+    def note_not_offered(self, check_id: str, service: str, partition: str,
+                         scope: Optional[str] = None) -> None:
+        """Record a check as NOT EVALUATED because the scan's AWS partition does not
+        offer the service it reads (P0.9c: CloudFront in GovCloud, Route 53 Domains in
+        China). Not a denial, so no action joins ``missing_actions``: no grant would
+        answer it. Still not a pass — the thing it asks about may exist in another
+        partition's account, and this scan cannot see there."""
+        self.not_evaluated[check_id] = (
+            f"{service} is not offered in partition {partition}"
+            + (f" ({scope})" if scope else ""))
 
     @property
     def complete(self) -> bool:

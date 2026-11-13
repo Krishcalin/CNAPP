@@ -185,3 +185,21 @@ def test_the_freshness_window_is_three_intervals_within_bounds():
     assert R.fresh_for(DAY) == 3 * DAY
     assert R.fresh_for(600) == R.MIN_FRESH
     assert R.fresh_for(30 * DAY) == R.MAX_FRESH
+
+
+def test_an_alias_never_displaces_an_images_own_report():
+    """A later report for ANOTHER image that names this digest as an alias (an index two
+    manifests share, or a forged batch) must not answer for it: its own report does."""
+    def img(digest, aliases, items):
+        return R.reduce_batch(UID, _batch("image", {
+            "digest": digest, "aliases": aliases, "state": "scanned", "node": "n1",
+            "components": {"state": "read", "items": items}}))
+    row = ["openssl", "3.0.11-1", "amd64", "openssl", "3.0.11-1", "Debian:12",
+           "pkg:deb/debian/openssl@3.0.11-1", "dpkg"]
+    own = _at(img(D1, [], [row]), NOW - 100)
+    other = _at(img(D2, [D1], []), NOW)
+    for order in ([own, other], [other, own]):
+        facts = R.assemble([_at(_cluster(), NOW)] + order, NOW)
+        assert facts.image(D1).subject == D1
+        assert facts.image(D1).facts["components"]["items"] == [row]
+        assert facts.image(D2).subject == D2

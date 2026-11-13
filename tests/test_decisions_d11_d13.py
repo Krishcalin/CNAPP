@@ -94,7 +94,7 @@ def test_each_new_decision_appears_in_the_status_table(d):
 
 #: boto3 verbs that change something in an AWS account.
 MUTATING = (
-    "create_", "delete_", "put_", "update_", "modify_", "attach_", "detach_",
+    "create_", "delete_", "put_", "update_", "modify_", "attach_", "detach_", "copy_",
     "terminate_", "stop_", "start_", "reboot_", "revoke_", "authorize_",
     "disable_", "enable_", "tag_", "untag_", "remove_", "associate_",
     "disassociate_", "restore_", "replace_", "reset_", "set_",

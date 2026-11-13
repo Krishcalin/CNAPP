@@ -1,0 +1,113 @@
+name: "OverWatch Scan"
+description: >-
+  Run the overwatch-scan runner image (Opengrep with OverWatch-authored rules, Gitleaks and
+  OverWatch's own secret rules, Trivy, Syft, Checkov and the pipeline auditor) over this
+  checkout and an optional image, and post the normalised SARIF and CycloneDX to your
+  self-hosted OverWatch hub. The image must be pinned by digest. The token reaches the
+  container by name, never on a command line. Exit codes pass through unchanged: 0 complete,
+  1 findings at or above fail-on, 2 incomplete (never a pass).
+branding:
+  icon: shield
+  color: blue
+inputs:
+  runner-image:
+    description: "The overwatch-scan image you built (deploy/scan-runner), pinned by digest: registry.example.internal/overwatch-scan@sha256:<64 hex>. A tag is refused."
+    required: true
+  path:
+    description: "Directory to scan, mounted read-only (default: the whole checkout)."
+    required: false
+    default: "."
+  hub-url:
+    description: "Base URL of your OverWatch hub (https only). Leave empty to write results to `out` without posting. Pass from `vars`."
+    required: false
+    default: ""
+  account-id:
+    description: "The 12-digit account id the code deploys into. Required with hub-url."
+    required: false
+    default: ""
+  token:
+    description: "An OverWatch ingest-scoped token (the below-admin `ingest` RBAC tier). Pass from `secrets`; it reaches the runner only through its environment."
+    required: false
+    default: ""
+  secret-salt:
+    description: "Dedup salt for secret fingerprints, stable per workspace. Pass from `secrets`. Without it fingerprints dedup within one run only."
+    required: false
+    default: ""
+  workspace-id:
+    description: "Workspace id sent as X-Workspace-Id (MSSP / multi-tenant hubs)."
+    required: false
+    default: ""
+  target-resource:
+    description: "The resource this code or image deploys to (ARN or image ref); binds the findings to it on the hub."
+    required: false
+    default: ""
+  hub-ca-file:
+    description: "PEM CA bundle for a hub behind a private CA (TLS verification is never switched off)."
+    required: false
+    default: ""
+  fail-on:
+    description: "Exit 1 on a finding at or above CRITICAL, HIGH, MEDIUM or LOW; `none` gates on completeness only. An incomplete run always exits 2."
+    required: false
+    default: "none"
+  offline:
+    description: "true: no engine fetches anything. Trivy then needs a database in trivy-cache-dir."
+    required: false
+    default: "false"
+  trivy-db-repository:
+    description: "Your mirror for Trivy's vulnerability database."
+    required: false
+    default: ""
+  trivy-cache-dir:
+    description: "A Trivy cache directory holding a database copied in from a connected host (for offline). Must be writable by the runner's uid 10001."
+    required: false
+    default: ""
+  image:
+    description: "An image reference to scan as well (Trivy and Syft pull it from inside the container, so it must be pullable without this job's docker login; prefer image-archive)."
+    required: false
+    default: ""
+  image-archive:
+    description: "A `docker save` tarball to scan as well, with no pull. Must be readable by uid 10001."
+    required: false
+    default: ""
+  engines:
+    description: "Comma-separated subset of engines to run."
+    required: false
+    default: ""
+  skip-engines:
+    description: "Comma-separated engines to skip."
+    required: false
+    default: ""
+  opengrep-rules:
+    description: "Your own Opengrep rules file or directory, run in addition to OverWatch's."
+    required: false
+    default: ""
+  out:
+    description: "Directory to copy every normalised document and summary.json into (for artifacts)."
+    required: false
+    default: ""
+runs:
+  using: composite
+  steps:
+    - name: OverWatch scan
+      shell: sh
+      env:
+        OW_RUNNER_IMAGE: ${{ inputs.runner-image }}
+        OW_SRC: ${{ inputs.path }}
+        OW_HUB_URL: ${{ inputs.hub-url }}
+        OW_ACCOUNT: ${{ inputs.account-id }}
+        OW_TOKEN: ${{ inputs.token }}
+        OW_SECRET_SALT: ${{ inputs.secret-salt }}
+        OW_WORKSPACE: ${{ inputs.workspace-id }}
+        OW_TARGET_RESOURCE: ${{ inputs.target-resource }}
+        OW_HUB_CA_FILE: ${{ inputs.hub-ca-file }}
+        OW_FAIL_ON: ${{ inputs.fail-on }}
+        OW_OFFLINE: ${{ inputs.offline }}
+        OW_TRIVY_DB_REPOSITORY: ${{ inputs.trivy-db-repository }}
+        OW_TRIVY_CACHE_DIR: ${{ inputs.trivy-cache-dir }}
+        OW_IMAGE: ${{ inputs.image }}
+        OW_IMAGE_ARCHIVE: ${{ inputs.image-archive }}
+        OW_ENGINES: ${{ inputs.engines }}
+        OW_SKIP_ENGINES: ${{ inputs.skip-engines }}
+        OW_OPENGREP_RULES: ${{ inputs.opengrep-rules }}
+        OW_OUT: ${{ inputs.out }}
+      run: sh "${{ github.action_path }}/../../../deploy/ci/common/overwatch-docker-run.sh"

@@ -22,10 +22,10 @@ Pure: no SDK, no I/O.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Callable, Dict, List, Mapping, Tuple
+from typing import Callable, Dict, List, Mapping, Optional, Tuple
 
 from engine import aws_checkdef as D
-from engine import aws_perm_ledger
+from engine import aws_perm_ledger, gcp_apis
 from engine import (gcp_checks_ai, gcp_checks_compute, gcp_checks_data, gcp_checks_gke,
                     gcp_checks_governance, gcp_checks_iam, gcp_checks_logging, gcp_checks_network,
                     gcp_checks_org, gcp_checks_serverless, gcp_checks_storage, gcp_checks_vuln,
@@ -106,10 +106,27 @@ class GcpScan:
     graph: object = None
     attack_paths: Tuple = ()
     choke_points: Tuple = ()
+    #: The API inventory (engine/gcp_apis, parity plan P6.1).
+    api_inventory: object = None
 
     @property
     def caveats(self) -> List[str]:
         return list(self.snapshot.caveats) if self.snapshot is not None else []
+
+    @property
+    def net_index(self) -> Optional[Dict[str, List[List[str]]]]:
+        """Address -> workload nodes, for firewall and proxy log ingest (P7.4,
+        engine/cnapp_netlog). The hub stores it beside the scan, never in a report."""
+        if self.snapshot is None:
+            return None
+        return gcp_graph.address_index(normalize(self.snapshot))
+
+    @property
+    def net_index_gaps(self) -> List[str]:
+        """The families the index is built from that could not be read."""
+        if self.snapshot is None:
+            return []
+        return [f for f in ("instances",) if f in self.snapshot.gaps]
 
     def _build_finding_catalog(self) -> List[dict]:
         seen: Dict[str, dict] = {}
@@ -234,4 +251,5 @@ def evaluate(snap: Snapshot, *, environment: str = "public", vuln_feed=None) -> 
                 for status, cid, resource, message in analysis.rows]
     return GcpScan(account=snap.scope_uid, region="global", results=results,
                    _coverage=cov, snapshot=snap, graph=analysis.graph,
-                   attack_paths=tuple(analysis.paths), choke_points=tuple(analysis.chokes))
+                   attack_paths=tuple(analysis.paths), choke_points=tuple(analysis.chokes),
+                   api_inventory=gcp_apis.inventory(snap, inv))

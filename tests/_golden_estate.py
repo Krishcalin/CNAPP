@@ -150,6 +150,11 @@ _EXPOSED = {
 }
 
 ESTATES = {
-    "empty": dict(_IDENTITY),
+    # An empty account has no password policy, which AWS answers with NoSuchEntity. The
+    # model's empty output (no PasswordPolicy key) is an answer AWS never gives, and the
+    # IAM section crashed on it here, which left an unregistered "IAM" FAIL in every
+    # recording of the suite (docs/CHECK_FIRING.md).
+    "empty": {**_IDENTITY,
+              ("iam", "GetAccountPasswordPolicy"): ClientErrorSpec("NoSuchEntity")},
     "exposed": {**_IDENTITY, **_EXPOSED},
 }

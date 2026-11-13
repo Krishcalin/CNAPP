@@ -6,6 +6,7 @@
 aws_kube
 aws_layer_fetch
 aws_sidescan
+aws_sidescan_bdb
 aws_sidescan_malware
 cnapp_cluster_runner
 cnapp_collect

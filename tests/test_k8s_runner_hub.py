@@ -1,5 +1,5 @@
 """The hub side of the in-cluster runner (AccuKnox parity P2.4, with P5.7):
-POST/GET /scopes/{uid}/k8s-runner, hub/cnapp_k8s_runner, schema v40, and the worker
+POST/GET /scopes/{uid}/k8s-runner, hub/cnapp_k8s_runner, schema v45, and the worker
 handing what the runner pushed to the cluster's scan.
 
 Pinned here:
@@ -10,7 +10,7 @@ Pinned here:
 * the worker attaches the assembled facts to the scan, and a store the hub cannot read is a
   stated gap on every runner check, never "no runner";
 * the running-image SBOM is served as CycloneDX;
-* a v39 database gains the v40 table on open.
+* a v39 database gains the v45 table on open.
 """
 import json
 import os
@@ -230,3 +230,35 @@ def test_assembly_runs_on_the_hubs_clock(hub):
     facts = svc.k8s_runner_facts(SCOPE)
     assert facts.cluster is None and "10 day(s) ago" in facts.cluster_gap
     assert isinstance(facts, R.RunnerFacts)
+
+
+def _image(n):
+    return _batch("image", {"digest": "sha256:" + f"{n:064x}", "state": "scanned",
+                            "node": "n1", "components": {"state": "read", "items": []}})
+
+
+def test_the_hub_keeps_a_bounded_number_of_subjects_per_cluster(hub, monkeypatch):
+    """An ingest token must not be able to grow the table (and every scan's read of it)
+    without bound by inventing digests or node names."""
+    monkeypatch.setattr(R, "MAX_IMAGES", 2)
+    a = hub("ws-a", role="ingest")
+    assert a.post(f"/scopes/{SCOPE}/k8s-runner", json=_image(1)).status_code == 200
+    assert a.post(f"/scopes/{SCOPE}/k8s-runner", json=_image(2)).status_code == 200
+    r = a.post(f"/scopes/{SCOPE}/k8s-runner", json=_image(3))
+    assert r.status_code == 400 and "2 image reports" in r.json()["detail"]
+    # a subject the hub already holds is still replaced, and another kind is not affected
+    assert a.post(f"/scopes/{SCOPE}/k8s-runner", json=_image(2)).status_code == 200
+    assert a.post(f"/scopes/{SCOPE}/k8s-runner", json=CLUSTER).status_code == 200
+    rows = hub.service.registry._be.query_all("SELECT kind FROM k8s_runner_reports")
+    assert sorted(r["kind"] for r in rows) == ["cluster", "image", "image"]
+
+
+def test_a_report_too_old_to_ever_be_used_is_dropped_on_the_next_push(hub):
+    """Image digests churn: without this every image a cluster ever ran stays stored."""
+    a, svc = hub("ws-a", role="ingest"), hub.service
+    t = svc.clock()
+    assert a.post(f"/scopes/{SCOPE}/k8s-runner", json=_image(1)).status_code == 200
+    svc.clock = lambda: t + R.MAX_FRESH + 1
+    assert a.post(f"/scopes/{SCOPE}/k8s-runner", json=_image(2)).status_code == 200
+    rows = svc.registry._be.query_all("SELECT subject FROM k8s_runner_reports")
+    assert [r["subject"] for r in rows] == ["sha256:" + f"{2:064x}"]

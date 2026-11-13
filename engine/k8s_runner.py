@@ -55,6 +55,9 @@ MAX_AI_SERVERS = 1000
 MAX_PACKAGES = 30000
 MAX_COMPONENTS = 30000
 MAX_MANIFESTS = 2000
+#: How many image reports the hub keeps per cluster (node reports: MAX_NODES). A batch for a
+#: subject beyond the bound is refused, never an older one evicted for it.
+MAX_IMAGES = 5000
 MAX_NOTES = 50
 MAX_STR = 256
 #: A report is current for three of the runner's own intervals, never less than a day and
@@ -439,11 +442,16 @@ def assemble(reports: Iterable[Report], now: int) -> RunnerFacts:
                 view.report = r
             out.nodes[name] = view
         out.unmatched = sorted(set(node_reports) - set(listed))
-    for r in sorted((r for r in reports if r.kind == "image" and current(r)),
-                    key=lambda r: r.received_at):
-        out.images[r.subject] = r
+    # Aliases first (the newest report wins one), then each report under its own digest: an
+    # alias never displaces an image's own report, so a batch for another image (an index
+    # two manifests share, or a forged one) cannot answer for this one.
+    images = sorted((r for r in reports if r.kind == "image" and current(r)),
+                    key=lambda r: (r.received_at, r.subject))
+    for r in images:
         for a in r.facts.get("aliases") or []:
             out.images[a] = r
+    for r in images:
+        out.images[r.subject] = r
     return out
 
 

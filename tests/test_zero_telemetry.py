@@ -103,6 +103,10 @@ PLANE_B_PROCESSES = {
         "the operator's own hub (urllib.request + ssl, HTTPS only, no redirect, in "
         "_default_post). Runs in the customer's CI from deploy/scan-runner; NETWORK.md, "
         "Plane B.",
+    "cnapp_ctl.py":
+        "overwatchctl, the platform CLI (P10.2): the operator runs it against their own "
+        "hub's API (urllib.request + ssl, HTTPS only, TLS verified, no redirect, a size cap "
+        "and a deadline, in _default_request). It starts no process. NETWORK.md, Plane B.",
     "cnapp_cluster_runner.py":
         "the in-cluster runner (P2.4/P5.7): from INSIDE the customer's cluster, TLS "
         "handshakes to the cluster's own Service addresses (socket + ssl, in "
@@ -1329,9 +1333,15 @@ def test_g4_the_server_writes_diagnostics_to_stderr_only():
 # module the hub runs importing it, because the plan's rule for Plane B is that the hub
 # gains no egress. The behavioural proofs (a loopback HTTPS hub, a refused http:// URL, a
 # redirect not followed, a token absent from every log) are in tests/test_scan_runner.py.
+#
+# overwatchctl (engine/cnapp_ctl.py, P10.2) is the second Plane B process: the operator's
+# CLI over their own hub's API. It holds ONE primitive, the request, and no process
+# primitive at all; its behavioural proofs are in tests/test_ctl.py.
 _PLANE_B_FUNCS = {"cnapp_scan_runner.py": {"subprocess": "_default_exec",
                                            "urllib.request": "_default_post",
                                            "ssl": "_default_post"},
+                  "cnapp_ctl.py": {"urllib.request": "_default_request",
+                                   "ssl": "_default_request"},
                   # P2.4: the in-cluster runner. No subprocess at all; the Kubernetes API is
                   # read through aws_kube's GET-only transport, which it imports, not holds.
                   "cnapp_cluster_runner.py": {
@@ -1356,7 +1366,8 @@ def _enclosing_function(tree, line):
 
 
 def test_h1_plane_b_is_pinned_and_swept():
-    assert set(PLANE_B_PROCESSES) == {"cnapp_scan_runner.py", "cnapp_cluster_runner.py"}, (
+    assert set(PLANE_B_PROCESSES) == {"cnapp_scan_runner.py", "cnapp_ctl.py",
+                                      "cnapp_cluster_runner.py"}, (
         "the Plane B process list changed. Growing it is a decision: record it in NETWORK.md "
         "(Plane B) and docs/ACCUKNOX_PARITY_PLAN.md before widening it here.")
     assert set(PLANE_B_PROCESSES) == set(_PLANE_B_FUNCS)
@@ -1456,6 +1467,35 @@ def test_h6_posting_is_https_only_and_never_follows_a_redirect():
                         for r in rets), "redirect_request must refuse every redirect"
 
 
+def test_h7_the_cli_reaches_only_https_never_follows_a_redirect_and_starts_nothing():
+    """overwatchctl: one request function, HTTPS only, its own redirect handler that
+    refuses every redirect, TLS verification never switched off, no process started."""
+    from engine import cnapp_ctl as C
+    with pytest.raises(C.TransportError):
+        C._default_request("GET", "http://127.0.0.1:9/api/accounts", {}, None, cafile=None,
+                           client_cert=None, timeout=1, max_time=1, max_bytes=1)
+    with pytest.raises(C.CtlError):
+        C.validate_hub_url("http://hub.overwatch.local")
+    src = _src(_plane_b_path("cnapp_ctl.py"))
+    tree = ast.parse(src)
+    req = next(n for n in tree.body if isinstance(n, ast.FunctionDef)
+               and n.name == "_default_request")
+    handlers = [c for c in ast.walk(req) if isinstance(c, ast.ClassDef)
+                and any("HTTPRedirectHandler" in ast.unparse(b) for b in c.bases)]
+    assert handlers, "_default_request must install its own redirect handler"
+    meth = next(m for m in handlers[0].body if isinstance(m, ast.FunctionDef)
+                and m.name == "redirect_request")
+    rets = [r for r in ast.walk(meth) if isinstance(r, ast.Return)]
+    assert rets and all(isinstance(r.value, ast.Constant) and r.value.value is None
+                        for r in rets), "redirect_request must refuse every redirect"
+    # verification is never relaxed: no CERT_NONE, no check_hostname = False, no
+    # _create_unverified_context, anywhere in the file
+    for banned in ("CERT_NONE", "check_hostname", "_create_unverified_context",
+                   "verify_mode"):
+        assert banned not in src, f"cnapp_ctl must not touch {banned}"
+    assert not shell_outs_in(src)
+
+
 # ── H, the in-cluster runner (P2.4/P5.7) ─────────────────────────────────────
 # It holds three primitives (H2 pins where). These hold what each may do with them: the hub
 # POST is HTTPS only and follows no redirect; the TLS probe sends a handshake and never
@@ -1467,7 +1507,7 @@ def _cluster_runner_fn(name):
     return tree, next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == name)
 
 
-def test_h7_the_cluster_runner_posts_https_only_and_never_follows_a_redirect():
+def test_h8_the_cluster_runner_posts_https_only_and_never_follows_a_redirect():
     from engine import cnapp_cluster_runner as R
     with pytest.raises(R.PostRefused):
         R._default_post("http://127.0.0.1:9/api", b"{}", {}, timeout=1, cafile=None)
@@ -1483,7 +1523,7 @@ def test_h7_the_cluster_runner_posts_https_only_and_never_follows_a_redirect():
                         for r in rets), "redirect_request must refuse every redirect"
 
 
-def test_h8_the_tls_probe_sends_a_handshake_and_never_application_data():
+def test_h9_the_tls_probe_sends_a_handshake_and_never_application_data():
     _tree, fn = _cluster_runner_fn("_default_tls_probe")
     writes = [c for c in ast.walk(fn) if isinstance(c, ast.Call)
               and isinstance(c.func, ast.Attribute) and c.func.attr in ("write", "send",
@@ -1494,7 +1534,7 @@ def test_h8_the_tls_probe_sends_a_handshake_and_never_application_data():
             f"the TLS probe sends something other than handshake records: {what}")
 
 
-def test_h9_the_ai_probe_sends_only_gets_to_documented_paths():
+def test_h10_the_ai_probe_sends_only_gets_to_documented_paths():
     tree, fn = _cluster_runner_fn("_default_http_get")
     reqs = [c for c in ast.walk(fn) if isinstance(c, ast.Call)
             and isinstance(c.func, ast.Attribute) and c.func.attr == "request"]
@@ -1509,7 +1549,7 @@ def test_h9_the_ai_probe_sends_only_gets_to_documented_paths():
             f"an AI GET to a path that is not a documented one: {ast.unparse(c)}")
 
 
-def test_h10_no_probe_reaches_an_address_the_cluster_did_not_assign():
+def test_h11_no_probe_reaches_an_address_the_cluster_did_not_assign():
     from engine import cnapp_cluster_runner as R
     from engine import k8s_probe
     seen = []

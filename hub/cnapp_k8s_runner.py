@@ -22,14 +22,31 @@ from engine import k8s_runner
 
 
 class K8sRunnerStore:
-    """Persistence over a ``cnapp_backend.Backend`` (``k8s_runner_reports``, schema v40)."""
+    """Persistence over a ``cnapp_backend.Backend`` (``k8s_runner_reports``, schema v45)."""
 
     def __init__(self, backend):
         self._be = backend
 
     def record(self, scope_uid: str, report: k8s_runner.Report, *, received_at: int) -> dict:
         facts = json.dumps(report.facts, sort_keys=True, separators=(",", ":"))
+        bound = {"node": k8s_runner.MAX_NODES, "image": k8s_runner.MAX_IMAGES}.get(report.kind)
         with self._be.transaction():
+            # A report older than the longest freshness window can never be used again
+            # (``assemble`` judges on received_at): drop it, or every image digest the
+            # cluster ever ran stays stored and is read by every scan.
+            self._be.execute(
+                "DELETE FROM k8s_runner_reports WHERE scope_uid=? AND received_at<?",
+                (scope_uid, int(received_at) - k8s_runner.MAX_FRESH))
+            if bound is not None and self._be.query_one(
+                    "SELECT 1 AS held FROM k8s_runner_reports WHERE scope_uid=? AND kind=? "
+                    "AND subject=?", (scope_uid, report.kind, report.subject)) is None:
+                held = int(self._be.scalar(
+                    "SELECT COUNT(*) FROM k8s_runner_reports WHERE scope_uid=? AND kind=?",
+                    (scope_uid, report.kind)) or 0)
+                if held >= bound:
+                    raise k8s_runner.RunnerBatchError(
+                        f"the hub already holds {bound} {report.kind} reports for this "
+                        f"cluster, its bound; this one is not kept")
             self._be.upsert(
                 "k8s_runner_reports",
                 ["scope_uid", "kind", "subject", "node_ip", "window_start", "window_end",

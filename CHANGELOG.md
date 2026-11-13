@@ -396,6 +396,81 @@ free a connector ledger row, move the posture score, the compliance scorecard or
   table, the payload, the catalog, the summary, compliance and `--fail-on` before and after
   every kind of rule and annotation, and statically holds the workflow store's SQL (and every
   other module's) to the five tables.
+
+### Added — API inventory and OpenAPI spec posture (P6.1 / P6.2, schema v40)
+
+- **One API inventory for every cloud** (`engine/cnapp_api_inventory.py`): each API front
+  door in one shape: hosts with base paths, exposure, auth modes, unauthenticated and
+  key-only routes, throttling, WAF, TLS policy, access logging, and the backend each route
+  reaches by its graph node id. A property the read does not carry is `null` with its
+  reason in `not_established`, never a default; `issues` counts established facts only.
+  Every scan block lists its `sources` (read or refused) and the surfaces it does not read
+  (Kubernetes Ingress/Gateway objects everywhere; Apigee and Cloud Endpoints on GCP).
+  - AWS (`engine/aws_apisec.py`): REST, HTTP and WebSocket APIs, AppSync APIs and Lambda
+    function URLs, from the APIGATEWAY / APIGATEWAYV2 sections and the L7 pass, including
+    private REST APIs, custom domains (v1 base-path and v2 API mappings) and usage plans.
+  - Azure (`engine/azure_apis.py`): API Management services from Resource Graph (new
+    `apim` query). Its APIs, policies and backends are child resources Resource Graph does
+    not index, and the entry says so. An internal service published through a public
+    application gateway is public, and the gateway's WAF verdict is reused.
+  - GCP (`engine/gcp_apis.py`): Cloud Run services (ingress, invoker, IAP), HTTP-triggered
+    Cloud Functions and API Gateway gateways (new `api_gateways` CAI family, discovery
+    schema vendored).
+- **Checks.** AWS: `APIGW-06` (internet-facing REST stage with no throttling, stage-wide or
+  through a usage plan), `APIGW-07` (TLS_1_0 policy on a REST API or custom domain),
+  `APIGW-08` (a method authenticated by an API key alone whose backend's identity reaches
+  crown data or admin; decided in CORRELATE over the whole graph, WARN when the backend
+  cannot be resolved). Azure: `AZ-APIM-01` (TLS 1.0/1.1/SSL 3.0 on the gateway, applying
+  Azure's documented pre-April-2018 default), `AZ-APIM-02` (management-API floor below
+  2019-12-01). GCP needed none: unauthenticated invoke, ingress, plain HTTP, SSL policies,
+  Cloud Armor and API keys are already checked. New reads `apigateway:GetDomainNames`,
+  `GetBasePathMappings`, `GetUsagePlans`, `GetApiMappings` are granted in the CFN role and
+  the Terraform module.
+- **Attack paths through the API.** A REST or HTTP API route now draws `TARGETS` to the
+  function or load balancer its integration invokes, conditioned unless an open route
+  reaches it, and every internet-fronted function draws `HAS_ROLE` to its execution role,
+  so an unauthenticated route to a function whose role escalates is ranked by the
+  unchanged engine (`aws_correlate.py` untouched). The same join now serves ALB Lambda
+  targets and function URLs.
+- **OpenAPI 3.x / Swagger 2.0 ingest** (`engine/cnapp_openapi.py`), a new `apispec` lane on
+  `POST /accounts/{id}/ingest`. Measured before it is read (nodes, characters, depth) and
+  refused whole when over; internal `$ref`s followed with a cycle guard, an external `$ref`
+  never fetched and reported as a gap. Stored reduced (`api_specs`, schema v40) and bound
+  and judged on every read, so a spec posted before its API was scanned is bound by the
+  scan that finds it. Bound by server host and base path; a host two APIs share binds by
+  base path or reports both candidates as ambiguous. Rules `OAS-01..07`: operations with no
+  (or an optional `{}`) security requirement, severity by the bound API's exposure;
+  schemes declared but applied to nothing; API keys in the query; sensitive query
+  parameters (pagination tokens excluded); deprecated operations still routed (not
+  established when the routes were not read); plain-HTTP servers; and operations the spec
+  secures that the deployed API serves anonymously.
+- **Hub and console.** `GET /accounts/{id}/apis`, `GET /scopes/{uid}/apis` (`scanned` and
+  `read` say what an empty list means), `GET /org/apis` (capped, declared). A new APIs
+  screen (`routes/Apis.tsx`, logic in `lib/apis.ts`) shows each withheld property's reason
+  in its place, every spec's binding (ambiguous and unmatched visibly distinct) and the
+  surfaces not read.
+- **Fixed on the way** (found by the slice's own review): a WebSocket API was judged route
+  by route although only `$connect` carries authorization, so an IAM-authorized one read
+  as unauthenticated (AGW2-02 and the internet edge); a REST method with
+  `authorizationType` NONE behind a resource policy that admits only named principals or a
+  source range was reported as unauthenticated (`APIGW-05` is now NOT EVALUATED there and
+  the entry is conditioned); an API whose default endpoint is disabled with no custom
+  domain got an internet edge; the APIGATEWAY / APIGATEWAYV2 sections read the API list,
+  and the L7 pass read REST resources and HTTP routes, one page only; `APIGW-05` counted
+  at most 20 open methods; and a Cloud Run service with
+  `run.googleapis.com/invoker-iam-disabled` was not a public entry in the GCP graph.
+- **Fixed while regenerating `docs/CHECK_FIRING.md`**: the recording showed an
+  unregistered `IAM` FAIL. The golden `empty` estate and the GovCloud scan test answered
+  `GetAccountPasswordPolicy` with the model's empty output, an answer AWS never gives, and
+  the IAM section crashed on it. Both now answer `NoSuchEntity`, as AWS does. With the
+  crash gone the GovCloud test exposed a real defect it had been masking: the account-wide
+  IAM reads (IAM-11..15, ORG-01, the AWS-managed policy lookups) were pinned to us-east-1,
+  so a GovCloud scan sent them to a commercial endpoint. They now go to the partition's
+  home region (unchanged in the commercial partition).
+- AWS goldens moved by the new `api_inventory` block in `report.json` and the hub
+  projection (empty in both estates, which hold no API), and the `empty` estate's IAM
+  section now runs to completion instead of stopping at the crash above.
+
 ### P0.9 — DISA STIG, the RBI IT directions, and GovCloud onboarding
 
 - **DISA STIGs, mapped as data** (`engine/cnapp_stig_map.py`, `docs/DISA_STIG.md`
@@ -681,10 +756,522 @@ message no rule asked for. `tests/test_workflow_invariants.py` still compares ev
 ledger row byte for byte and now also proves each added row is the twin of a ticket the
 workflow sent.
 
+### Fixed — global AWS services are read in the scan's partition (P0.9c)
+
+The P0.9 follow-up put every ARN in the scan's partition, but not the clients. The global
+services (Organizations, IAM for IAM-13/15 and ORG-01, the Account API, Route 53, Route 53
+Domains, CloudFront, and WAFv2's CLOUDFRONT scope) were all built in us-east-1, which is in
+the commercial partition. Against real GovCloud or China, those reads went to commercial
+endpoints with sovereign credentials and were refused. The refusal then read as "this
+account is not a member of an AWS Organization", an ABSENT support role, or an empty
+Route 53. Even an unpinned CloudFront client built in us-gov-west-1 is resolved by the SDK
+onto `cloudfront.amazonaws.com`. P0.9's "no client left GovCloud" assertion ran the IAM
+section in one region, so it saw none of this.
+
+- **`engine/aws_partition.py`** now holds `GLOBAL_HOME`, which gives the region each global
+  control plane answers in, per partition.
+  - Values: commercial us-east-1; GovCloud us-gov-west-1; China cn-north-1 for IAM and
+    cn-northwest-1 for the rest.
+  - Source: the pinned botocore's `endpoints.json`, the `credentialScope.region` of
+    `partitionEndpoint`.
+- **`NOT_OFFERED`** lists what a partition lacks, each entry with its reason, checked
+  against AWS documentation:
+  - GovCloud: CloudFront, the Account API, Route 53 Domains, WAF's CLOUDFRONT scope and
+    ECR Public;
+  - China: Route 53 Domains and ECR Public.
+- **`UNCERTAIN`** holds the one row where the documentation disagrees with itself: WAF's
+  CLOUDFRONT scope in China. That read is attempted in cn-northwest-1, and a refusal is
+  reported as a gap.
+- **`client_region()`** raises `ServiceNotOffered` before any client is built. A partition
+  the table does not hold (the air-gapped ones) uses the scan's own region.
+- **The scanner** reads every pinned global client through `AWSLiveScanner._home`. A
+  service the partition does not offer becomes `_not_offered`: one NOT EVALUATED INFO per
+  check it costs, worded "`<service>` is not offered in partition `<p>`", plus a
+  `CoverageManifest.note_not_offered` ledger entry. The ledger entry is not a denial, so
+  nothing joins `missing_actions`. Both are written once per scan. A not-offered service is
+  never a PASS and never an error. In GovCloud the CloudFront axis of L7 exposure
+  withholds the EXPOSURE-02 all-clear in every region.
+- **`--all-regions`** sweeps only regions in the scan's partition. A DescribeRegions answer
+  that names no region of the partition counts as no list, and is recorded as
+  `REGION_LIST_UNREAD`.
+- **Adversarial review: R53-06 built clients from the region inside a DNS name.**
+  - A GovCloud zone aliasing a commercial ELB or Beanstalk name was checked against
+    commercial endpoints.
+  - A GovCloud `head_bucket` on a commercial bucket's name answers 404, which was reported
+    as a CONFIRMED takeover.
+  - A target in another partition is now a WARN, "not evaluated", and no client is built.
+  - GovCloud targets now parse; the region pattern required two words.
+  - China's `.com.cn` and `.cloudfront.cn` targets are classified. They used to fall
+    through to "not dangling" and count toward the PASS.
+- **Hub:** a GovCloud scan already started in the account's home region (P0.9), and a test
+  now runs the default spec (every section, every region) and confirms no client leaves
+  GovCloud. The worker's `connection_health` row recorded us-east-1 for every account; it
+  now records the account's region.
+- `list_org_accounts` (CLI `--org`) asks Organizations at its home in the region's
+  partition.
+- **Tests** are in `tests/test_govcloud_scan.py`:
+  - the table is re-derived from botocore's data and resolved through its endpoint ruleset;
+  - full default-section scans in GovCloud and in China, where every client built must
+    resolve to a host in the partition;
+  - every skipped service yields its INFO and its ledger note;
+  - commercial and air-gapped control cases, `--all-regions` and R53-06.
+
+  The hub test is in `tests/test_govcloud_onboarding.py`. The AWS goldens are unchanged.
+  Nothing has been run against a real GovCloud or China account.
+
+### Fixed — two false answers found by the GovCloud work (P0.9c follow-ups)
+
+- **ACCT-02 FAILed when the read failed.** Only `ResourceNotFoundException` means "no
+  security alternate contact"; a throttle, a server error or an endpoint that did not
+  answer fell through to the same FAIL. They are NOT EVALUATED now, named as a failure
+  (a denial still records the missing action). ACCT-01's message no longer calls every
+  failure a denial.
+- **ECR Public was read in the scan's own region.** It answers only in us-east-1 and
+  us-west-2, so a commercial scan run from any other region reached a host that does not
+  exist and said nothing: no repositories, no gap. Both regions are read now, whatever
+  region the scan runs in (the documentation does not say every repository lists from
+  one of them, and quotas are per Region), and ECRPUBLIC runs once under `--all-regions`.
+  A us-west-2 repository's resource carries its region (`name@us-west-2`); us-east-1 keeps
+  the bare name, so existing findings keep their keys. A region, or a repository policy,
+  that could not be read is a stated gap; "no policy" stays silent.
+
+### Added — P2.1b: the side-scan runs from the live scanner, and reads Amazon Linux 2's rpmdb
+
+Before this, `--side-scan` could not produce a result in a real scan: the SIDESCAN
+section's default opener raised "integration-only" for every instance. And an Amazon
+Linux 2, RHEL 7/8 or CentOS 7 host had no package inventory, because their rpmdb is a
+Berkeley DB hash file nothing could read.
+
+- **The live opener** (`aws_sidescan_ebs.LiveSnapshotScan`). Per target instance: find the
+  root EBS volume, take a snapshot of it, read it through the EBS direct APIs, open it with
+  `DissectExtractor` and run the existing scan (packages → OSV, secrets, malware).
+  - **`--side-scan-snapshot-mode existing`, the default, writes nothing.** It reads the
+    newest completed snapshot the account already holds of the root volume, needs only the
+    opt-in `CnappSideScanReadOnly` grant, and states the snapshot's start time ("the disk as
+    it was then"). An instance with no snapshot is NOT EVALUATED. This is the mode the IAM
+    files already documented, and the flag they named now exists.
+  - **`--side-scan-snapshot-mode create` is the opt-in write**, and it also needs the opt-in
+    `CnappSideScanSnapshotOps` grant. It creates one snapshot per instance, born tagged
+    `cnapp:sidescan=<this run's random tag>`, and deletes it. Cleanup runs on every exit: a
+    normal one, an exception mid-read, a failure while opening, an interrupt while waiting
+    for the snapshot, and an interrupt mid-read. A second interrupt during cleanup is held
+    until the steps finish, then raised. A CreateSnapshot whose answer never arrived is
+    found by the run's tag and deleted. Before each delete, the snapshot's own tags are read
+    again, and anything not carrying this run's value is left alone. A snapshot that could
+    not be deleted is a WARN with its id and the `delete-snapshot` command. Snapshots an
+    earlier run left behind (a killed process) are reported, never deleted, once they are
+    older than six hours.
+  - **A refusal is a stated gap.** Each of these is a CWPP-04 NOT EVALUATED row naming the
+    action, plus a coverage-ledger entry on CWPP-01/02/03/07 for the instances it cost:
+    a denied `ec2:CreateSnapshot`, `ebs:ListSnapshotBlocks` or `ebs:GetSnapshotBlock`, or a
+    KMS key that refuses the EBS direct API (`kms:Decrypt`). A read that stops part-way
+    keeps the findings it made, and the host is marked PARTIAL.
+  - **Bounded memory.** The volume is never assembled. `LazySnapshotImage` fetches 512 KiB
+    blocks only when the filesystem reader asks for them, holds at most 256 of them
+    (128 MiB) and 64 windows of block tokens, refetches an expired token's window once and
+    a failed checksum once, and stops at 16,384 fetches (8 GiB) per volume. A volume that
+    hits the budget is PARTIAL.
+  - Only the root volume is read. The other attached volumes are named in a note.
+  - `--side-scan-targets tagged` now selects instances by EC2 tag filters
+    (`--side-scan-tag K=V`, ANDed). Before, it silently behaved like `exposed`.
+  - The `--side-scan-max` cap now says which instances it left out.
+  - Under `--all-regions` each region scans only its own instances, and the report's
+    `side_scan` block accumulates across regions instead of keeping only the last.
+- **The Berkeley DB rpmdb** (`engine/aws_sidescan_bdb.py`, `aws_sidescan.parse_rpmdb_bdb`).
+  A pure-stdlib, read-only reader for libdb hash files (hash versions 8-10, either byte
+  order): the metadata page, the bucket map through `spares`, bucket chains and overflow
+  chains. Each page is checked against its self-address, type and back-pointer. A value's
+  chain must add up to exactly its declared length. An overflow page is used at most once,
+  so the output never exceeds the file. Encrypted, checksummed, sub-database, btree, queue
+  and unknown-version files are refused by name. Duplicate and blob items are stated.
+  Completeness is judged from orphaned live pages, not from the metadata's `nelem`: libdb
+  seeds `nelem` with the creator's sizing hint, so it is not a count. A partly readable
+  rpmdb returns what it holds and marks the host's inventory PARTIAL.
+- **Fixtures from Amazon Linux 2 itself** (`tests/fixtures/rpmdb_bdb/`, about 280 KB,
+  rebuilt by `scripts/gen_rpmdb_bdb_fixtures.sh`). They are:
+  - the rpmdb rpm 4.11.3 wrote, cut to seven packages;
+  - the same records re-written by libdb's `db_load` big-endian, at 512-byte pages with
+    one key per bucket, and at 64 KiB pages (headers stored on the bucket page);
+  - rpm's Name index re-loaded as a hash, with bucket chains and ~80 buckets;
+  - an Amazon Linux 2-shaped ext4 volume holding the rpmdb.
+
+  The oracles are `rpm -qa` and `db_dump`, not this reader. The full 107-package rpmdb of
+  the `amazonlinux:2` image was also checked against `rpm -qa` once (not committed: 830 KB).
+- **IAM corrections** (`deploy/cnapp-scanner-role.yaml` and `deploy/terraform/scanner-role`,
+  kept in parity).
+  - The create-mode policy allowed `ec2:DeleteSnapshot` only on snapshots tagged
+    `cnapp:sidescan=true`. The code tags them with the scan id, so every delete would have
+    been refused, and every created snapshot would have been left in the customer's account.
+  - `ec2:CreateTags` was conditioned on a tag the snapshot cannot carry before it exists.
+  - `ec2:CreateSnapshot` was granted on the volume only, not on the new snapshot.
+
+  Now: CreateSnapshot is allowed on the volume and on a snapshot the request tags
+  `cnapp:sidescan`; CreateTags only as part of that create (`ec2:CreateAction`); and
+  copy/share/delete only on a snapshot carrying the tag. None of this ran against real AWS.
+- **Guards.**
+  - D11's mutating-verb list gains `copy_`. `CopySnapshot` was invisible to it.
+  - `aws_sidescan_ebs` declares its reads in `CALL_SURFACE_EXTRA`, so
+    `ebs:ListSnapshotBlocks` / `GetSnapshotBlock` are in the call surface.
+  - `tests/test_sidescan_live.py` holds every write the module can make to the opt-in policy
+    and out of the read-only one.
+  - The Terraform parity test no longer reads a Condition key (`"ec2:CreateAction"`) as an
+    action.
+- **Hardening found in review.** `parse_rpm_header_blob` ignored negative tag offsets, which
+  sliced from the end of the store. A block whose stream broke after the answer began, or an
+  answer of the wrong shape, escaped as a raw exception instead of poisoning the image. An
+  undated snapshot outranked every dated one. Two concurrent scans would each have reported
+  the other's in-flight snapshot as leaked. Each has a regression test.
+- **Output changes, only when `--side-scan` runs:**
+  - the `side_scan` JSON block gains `snapshot_mode`;
+  - each `per_instance` entry gains `snapshot_id`, `blocks_fetched` and `complete`;
+  - new CWPP-04 rows: snapshot used, volumes not read, leaks, leftovers, the max cap.
+
+  The AWS goldens are unchanged.
+- Tests: `tests/test_sidescan_live.py` (the real scanner over `tests/_fake_aws.FakeSession`,
+  one of P2.1's golden images served as EBS blocks) and `tests/test_rpmdb_bdb.py` (golden,
+  crafted hostile structures, byte-mutation fuzz).
+
+### Added — `overwatchctl`, the platform CLI over the hub API (AccuKnox parity P10.2)
+
+- **`engine/cnapp_ctl.py`** (stdlib only, standalone like the scan runner; run it as
+  `python -m engine.cnapp_ctl` or by path): `whoami`, `login`/`logout`, `accounts`,
+  `scopes`, `scan trigger|status` (with `--wait`), `findings export` (JSON, CSV, SARIF;
+  one scope or the whole organisation), `sbom subjects|snapshots|diff|export` (JSON, CSV,
+  CycloneDX), `policies list|get`, `rules list|get|apply` for authored controls,
+  correlation rules, workflow rules and custom frameworks, `ingest` and the image `gate`.
+  Every verb is a hub route named in `ROUTES`; the hub's RBAC decides, the CLI adds nothing.
+  Usage: `docs/OVERWATCHCTL.md`.
+- **Credentials, and the gap (D26).** The hub mints no API token. In `idp` mode the CLI
+  sends the operator's proxy token as `Authorization: Bearer` (header and scheme
+  configurable) and a client certificate for an mTLS proxy; in `local` mode `login` signs
+  in with the password and authenticator code and keeps the session in a 0600 file bound to
+  that hub's URL, never sent to another. The token comes from `OW_TOKEN` or a 0600 file,
+  never argv; argparse no longer abbreviates (`--token X` would have been read as
+  `--token-file X`) or echoes unrecognised values, and every line written goes through one
+  scrubber. `docs/DECISIONS.md` **D26** records what is missing (personal access tokens,
+  service principals, device authorisation) and recommends service principals.
+- **Exit codes**: 0 success; 1 a FAIL at or above `--fail-on`, or the gate blocked; 2
+  incomplete (D5: a 5xx or 429, a timeout, TLS or connection failure, a refused redirect,
+  an oversized or non-JSON answer, a failed page, a list at a cap the hub does not declare,
+  a scope never scanned, a scan that errored or outlived `--wait-timeout`, an upload the
+  hub recorded as incomplete); 3 the hub refused the credential or role; 4 usage, argparse
+  included (its own 2 would read as incomplete); 5 not found.
+- **Nothing silently truncated.** An export pages through every active, in-scope scope and
+  states its count and coverage (scopes never scanned, covered by an ancestor's scan,
+  excluded, failed); a failed page writes no file unless `--partial-ok`, which declares the
+  gap; the catalog view declares each capped affected list. Three routes cap without saying
+  so (`/sbom/snapshots` 200, `/components` 5000, `/scopes/{uid}/scans` 50): an answer at the
+  cap is reported as possibly truncated and exits 2, the caps read from the hub's own
+  defaults by a test. `X-OverWatch-Visibility: restricted` (P0.4) is announced on stderr
+  and recorded in the export. CSV cells that a spreadsheet would read as a formula are
+  quoted, and no hub-supplied control character reaches the terminal.
+- **Transport**: HTTPS only, TLS verified (system store or `--ca-file`, never off), no
+  redirect followed, a per-operation timeout and a whole-request deadline, a response-size
+  cap that refuses an answer whole; `Proxy-Authorization` is refused as the token header
+  (urllib puts it on the clear CONNECT). No default host.
+- **Plane B**: the CLI is the second Plane B process (NETWORK.md, the parity plan §4).
+  Section H of `tests/test_zero_telemetry.py` holds it to one primitive in
+  `_default_request`, no process, its own refusing redirect handler and no relaxed TLS;
+  nothing the hub runs imports it. Declared in `ENTRY_POINTS`.
+- **An adversarial review** (read-only, run against the code in the test image) found one
+  HIGH, two MEDIUM and seven LOW; all fixed and pinned in `tests/test_ctl.py`. HIGH:
+  `--fail-on` over `--view catalog` read the catalog entry's status, which is the FIRST
+  result's for its check, so a WARN-then-FAIL check passed the gate; the gate now always
+  judges every result. MEDIUM: an organisation export left out a scope the cloud had
+  refused (`denied`) and still called itself complete; `--max-time` bounded only the body
+  reads, so a drip-fed header or body held the CLI past it (the request now runs under a
+  whole-request deadline). LOW: argparse echoed values it rejected; an apply that stopped
+  part-way kept the refusal's code; rows of an unexpected shape were dropped quietly; the
+  temporary file had a predictable name; `\r` and bidirectional overrides reached the
+  terminal; a JSON-escaped secret escaped the scrubber; `--poll-interval 0` and `nan`
+  timeouts were accepted; a float `exit_code` from the gate was taken as a verdict.
+- **Hub fix found by the CLI**: `GET /controls` evaluated the workspace's authored controls
+  and then listed only the config file's, so a control created through `POST /controls`
+  could never be read back.
+- Tests: `tests/test_ctl.py` drives every verb through the real `create_hosted_app` in
+  process (a bearer-token principal for `idp`, the real session provider for `local`),
+  checks `ROUTES` against the app's route table and the parser's verbs against
+  `VERB_ROUTES`, and runs the transport against a loopback TLS hub with its own CA.
+
+### Fixed — a finding-catalog entry is its check's verdict, not its first row's (found with P10.2)
+
+Each `finding_catalog` entry kept the status and severity of the FIRST result its check
+emitted. A WARN is forced to LOW, so a HIGH check whose first result happened to be a WARN
+was catalogued as a LOW warning — and the catalog is what the console's Findings queue,
+the HTML report's cards, the severity ranking and connector routing (a rule's severity
+floor) read. An entry is now FAIL when any of its results failed, at the most severe
+severity any result carried. The AWS goldens moved by exactly this: in the `exposed`
+estate S3-01 (account Block Public Access off, a public bucket) goes from LOW/WARN to
+HIGH/FAIL and R53-05 from LOW/WARN to MEDIUM/FAIL; nothing outside the catalog changed.
+
+### Added — CI integrations around the overwatch-scan runner (AccuKnox parity P1.2)
+
+**One thin wrapper per platform in `deploy/ci/`** (see `deploy/ci/README.md`):
+
+* a GitLab CI/CD component (`spec:inputs`);
+* a Jenkins shared library step (`vars/overwatchScan.groovy`);
+* an Azure DevOps step template;
+* a Bitbucket Pipe;
+* a CircleCI orb;
+* an AWS CodeBuild buildspec, with a CodePipeline note;
+* a Google Cloud Build step;
+* a Harness CI step template;
+* the GitHub Action `.github/actions/overwatch-scan`, which runs the full runner.
+
+**What every wrapper does:**
+
+* starts the runner with the same five flags (`--target`, `--hub-url`, `--account-id`,
+  `--fail-on`, `--offline`), with every other setting as an `OW_*` variable;
+* takes the image as a required input pinned by digest;
+* takes the token from the platform's secret store and passes it by environment variable
+  only;
+* passes the runner's exit code through.
+
+On a Docker host, the wrappers run one shared script, `deploy/ci/common/overwatch-docker-run.sh`.
+Azure DevOps, CodeBuild, CircleCI and Jenkins each carry a copy, held byte for byte to the
+original.
+
+**Runner 1.1.0** (`engine/cnapp_scan_runner.py`): the contract the wrappers need, and five
+defects they exposed.
+
+* **Every setting has an `OW_*` variable**, and an empty value means "not set".
+  `--offline` takes `=BOOL`, and `--trivy-cache-dir` is new. A Bitbucket Pipe runs the image
+  with no arguments, and a template can pass every setting unconditionally.
+* **An unreadable setting is exit 2.** `OW_FAIL_ON=hihg` reached the gate as an unknown
+  severity and switched it off silently. Observed with the 1.0.0 image: exit 0 over HIGH
+  findings.
+* **Engines run in the runner's private work directory.** A CI job starts the runner in the
+  checkout, where Trivy reads `trivy.yaml` and `.trivyignore` and Syft reads `.syft.yaml`.
+  A committed `trivy.yaml` with `skip-files: ["**/*.tf"]` cut `trivy config` from 8 HIGH
+  findings to 1, in a run that reported itself complete. That was observed with the pinned
+  0.76.1 in the real image.
+* **A CI variable reference the platform never resolved is refused.** Examples are
+  `$(NAME)`, `${NAME}`, `$NAME`, `$[[ … ]]`, `<+…>` and `%NAME%`. Azure DevOps leaves a
+  missing secret as the literal `$(NAME)`, which passed the token check and would have been
+  posted as the bearer token. The same shapes are refused for the salt, since a literal
+  salt is a public one.
+* **`OW_RUNNER_IMAGE` must be a digest.** The wrappers set it, and an unpinned reference is
+  refused before any engine runs. This is the only image check a Cloud Build step can have.
+* **An unwritable `--out` is caught before any engine runs.** Found at the end, it had
+  raised a traceback, and Python's exit 1 reads as "findings". The process entry point
+  (`cli()`) now turns any unanticipated exception into 2.
+* **The image has no `CMD`.** `CMD ["--help"]` made a bare `docker run`, such as a Pipe that
+  lost its settings, print usage and exit 0.
+
+**The existing actions:**
+
+* **`overwatch-sast-scan` no longer runs a scanner.** Its default was Semgrep's registry
+  ruleset `p/security-audit`, under the Semgrep Rules License, which OverWatch may not
+  ship. It now posts an existing SARIF (`sarif-file`, as the pipeline-audit action
+  already used it). Without one, it exits 2 and names `overwatch-scan`. The Semgrep inputs
+  carry a `deprecationMessage`.
+* **Both actions passed the token on curl's command line** (`-H "Authorization: Bearer …"`),
+  readable in the process list of a shared runner. It is now written by a shell builtin to
+  a 0600 header file that curl reads with `-H @file`. The token and workspace id are
+  checked so that neither can split a header.
+* **D5 exit codes in both actions:**
+  * an undelivered document, a Trivy failure, or a configuration or integrity refusal is
+    now 2, where it was 1, which reads as "blocked";
+  * an `ERR` trap turns any unplanned stop into 2;
+  * the image-scan gate's own 0/1/2 is unchanged.
+
+**Decision D27 (open):** should the runner image and the wrappers be published under an
+OverWatch name? Until the owner decides, no wrapper defaults to an image.
+
+**Tests.** `tests/test_ci_wrappers.py` is the conformance test the plan asks for. For each
+template it does the following:
+
+1. parses the template (YAML; Groovy by text extraction);
+2. renders it as its platform would, with the token supplied from a model of the platform's
+   secret store;
+3. runs what it runs under a real POSIX shell, with recording fakes for `docker`,
+   `overwatch-scan` and `aws`;
+4. parses the resulting runner command line with the runner's own parser, and requires the
+   same flags and settings everywhere;
+5. runs that command line with `cnapp_scan_runner.main` against a loopback HTTPS hub with a
+   test CA, so every document must arrive with the secret-store token in its Authorization
+   header.
+
+It also asserts the following:
+
+* no token or salt in any recorded argv;
+* the image is pinned by digest at every layer, including against `-v=…` option injection
+  and newline smuggling;
+* exit codes pass through, and docker's 125 becomes 2;
+* no masking construct;
+* no host and no downloader;
+* the air-gapped options are offered and reach the runner;
+* every embedded copy of the shared script matches the original;
+* OverWatch's own pipeline auditor finds nothing in the templates it reads.
+
+Any file or directory under `deploy/ci/`, or any action, that is not registered fails the
+test.
+
+A mutation pass applied 22 known-bad edits to a copy of the tree, among them `|| true`,
+the token by value, `allow_failure`, `continueOnError`, a dropped flag, a removed image
+regex, and a drifted embedded copy. The suite failed on every one, after one survivor
+(Harness's image regex, masked by the runner's own check) got a static test.
+
+**What ran outside the suite**, on a developer host with docker, against the real image
+(1.0.0's engines with the 1.1.0 runner, pushed to a local `registry:2` for a real digest)
+and a recording HTTPS hub:
+
+* **The GitLab job's script line,** read from the component, run in the image with its
+  entrypoint cleared and the checkout as the working directory. Exit 1, 7 documents
+  delivered with the right bearer token and workspace header.
+* **The Pipe form** (no arguments, `OW_*` variables only). Same result.
+* **The bare image.** 1.1.0 exits 2; 1.0.0 exits 0.
+* **The Cloud Build form** (args). A digest posts; a tag in `OW_RUNNER_IMAGE` exits 2 with
+  nothing posted.
+* **The shared docker-run script** under busybox `sh` in `docker:27.3.1-cli`, talking to the
+  host daemon.
+  * Exit 1, 7 documents delivered, results copied out, no container left behind.
+  * The token appeared in none of 257 process-list samples.
+  * A tag exits 2. A digest that does not exist (docker 125) exits 2.
+  * An unreachable hub with findings at or above `fail-on` exits 1. This is D5's "a breach
+    is still a breach", now pinned by a test. The READMEs therefore say to let findings
+    through with `fail-on: none`, never by allowing exit 1.
+
+**No real GitLab, Jenkins, Azure DevOps, Bitbucket, CircleCI, CodeBuild, Cloud Build or
+Harness instance has run a template.** Their interpretation is modelled, not observed. Each
+README says what is assumed.
+
+### Fixed — the scanner did not recognise EC2's refusals as denials (found with P2.1b)
+
+EC2 refuses with `UnauthorizedOperation`, not `AccessDenied` (SNS says
+`AuthorizationError`). The scanner's denial test knew only the AccessDenied family, so a
+refused EC2 read was handled as an ordinary failure: the coverage ledger never named the
+action it was missing, and an operator reading "what would unblock this" was told nothing.
+The hub worker and the EBS side-scan already knew the EC2 codes; the three now agree
+(`AWSLiveScanner.DENIED_CODES`, pinned against both). `AuthFailure` (credentials EC2 could
+not validate) stays out on purpose: it is not a missing permission.
+
+### Added — P2.2: CIS Amazon Linux 2 decided from the snapshot's filesystem
+
+- **`engine/aws_cis_al2_fs.py`** reads the side-scan's filesystem (P2.1) against CIS Amazon
+  Linux 2 v4.0.0: **221 recommendations moved from blocked to decided**, so the benchmark
+  is **256 of 287** decided (was 35). Nine checks, `AL2-FS-01..09` (SSH; kernel parameters
+  and modules; mounts; authentication policy; accounts; audit; logging; file permissions;
+  platform hardening), each emitting one row per recommendation with its number and the AL2
+  shell that fixes it. The catalogue goes **591 → 600** checks. They run inside `SIDESCAN`
+  (`--side-scan`) for hosts whose `os-release` says Amazon Linux 2; any other host gets an
+  `AL2-FS-00` "not assessed" row, never an empty result.
+- **What a disk image may claim.** The mapping gains a `CONFIGURED` verdict: 94 rows whose
+  audit reads running state are decided on their durable configuration only (sysctl.d,
+  fstab and mount units, audit rules.d, the SELinux config), and every finding says
+  "configured on disk". Thirteen rows that read only running state stay `BLOCKED` on
+  `RUNTIME`; nine judgements the benchmark hands to a person are `SITE_POLICY`; two need the
+  distribution's repository metadata (`REPOSITORY`); one is a stated gap. `docs/DECISIONS.md`
+  **D28**.
+- **Parsers follow their tools, not grep.** sshd: case-insensitive keywords, first value
+  wins, `Include` in place (globs, relative paths, Match context restored after it), `Match`
+  blocks judged separately and `Match all` applying to every connection. sysctl: systemd's
+  directory precedence and lexical order, an unlinked `/etc/sysctl.conf` not established.
+  modprobe: the first `install` command, and the blacklist. fstab: option order, `noauto`,
+  `user`, a `/etc/systemd/system` mount unit or drop-in overriding the line, systemd's own
+  `/dev/shm`. PAM `include`, faillock arguments over `faillock.conf`, sudoers `includedir`
+  skipping names with a dot. Unset keywords take the tool's documented default; a default
+  that changed between releases is "not established". An unreadable file, an unlistable
+  directory or a path under an fstab mount the snapshot does not hold decides nothing.
+- **No secret material in a finding**: account rows name accounts and facts (empty,
+  locked, not shadowed), never a password field or a key.
+- **Permissions**: each check declares `ec2:DescribeSnapshots` (already in SecurityAudit;
+  the shipped role's ledger baseline is unchanged). The disk-content read
+  (`ebs:GetSnapshotBlock`) stays the opt-in side-scan grant and never enters the additive
+  policy.
+- **`scripts/check_firing.py`** lists a section the scanner's crash net reported (a FAIL
+  whose id is a section name) under its own heading instead of counting it as an
+  unregistered check. Regenerating the doc surfaced one that predates this slice: the
+  empty golden estate pins "Unhandled error in section IAM: 'PasswordPolicy'".
+- **Reader**: `FsExtractor.gap_count` (absent versus unreadable) and `walk_nodes` (every
+  entry with its inode, for world-writable, unowned and setuid sweeps).
+- `docs/CIS_AL2_BENCHMARK.md` regenerated (`scripts/cis_al2_benchmark.py`, now held current by
+  a test); the AWS goldens do not move (the default path runs no side-scan, and the new
+  checks cite only controls the catalogue already cites).
+- **Not done:** Ubuntu 22.04 / 24.04 and RHEL 9 benchmarks — their edition numbering was not
+  verified from two independent public sources in this slice, so nothing is mapped (D28).
+  Tests: `tests/test_cis_al2_fs.py`, including the golden XFS and LVM images through the real
+  reader.
+### Added — firewall and proxy logs as detection sources (AccuKnox parity P7.4) — SCHEMA v41
+
+**Schema v41: `netlog_coverage`** (both dialects, created by an existence probe like the
+k8s audit tables). It holds the windows a scope's firewall / proxy feed covered, never a
+line. Without it, a forwarder that stopped sending and a firewall that saw no attack are
+the same empty incident list.
+
+- **`engine/cnapp_netlog.py`**: pure parsers, each with the source it was built from.
+  - **FortiGate** key=value logs, by field name. Built from the FortiOS Log Message
+    Reference: the types/subtypes list (7.4.2) and message 16384 (7.6.2).
+  - **PAN-OS** CSV TRAFFIC and THREAT logs, by position. Positions 1–40 are identical in
+    the 9.1, 10.2 and 11.1 "Syslog Field Descriptions". PAN-OS's documented escaping is
+    enforced: the threat log's Misc field is always quoted and a quote in it is doubled.
+  - **Squid** native `access.log` (`logformat squid`).
+- **Only verdicts become detections.**
+  - FortiGate:
+    - IPS signature, botnet and malicious-URL hits;
+    - DoS anomalies;
+    - virus infections;
+    - FortiGuard ratings of Malicious Websites or Phishing.
+  - PAN-OS: vulnerability, spyware, virus, scan and flood threats; malware, phishing and
+    command-and-control URL categories; malicious WildFire verdicts.
+  - Either firewall: a denied internet probe of a sensitive port (the exposure oracle's
+    own port table).
+  - Squid: a request to an indicator on the hub's threat-intel feed. Squid itself
+    records no verdict.
+  - Allowed traffic is never a detection.
+- **Nothing free-text is read**: no URL, file name, user, user agent or subject.
+  - A title is built from a label charset no connector renders as markup.
+  - One detection is one signature on one workload address on one UTC day.
+  - A later batch never lowers the stored severity or clears "not blocked".
+- **A line that is not read is never clean.** Every line is counted read, unread (with
+  the reason) or outside the window. Any of those, or the per-batch cap of 2,000
+  detections, makes the window partial whatever the forwarder declared. One bad line
+  costs that line only.
+- **Mapping through the scope's own address index.** Each scan now records which workload
+  holds each address:
+  - AWS: `AWSLiveScanner.net_index`, from the ENIs EXPOSURE already reads;
+  - Google Cloud: `gcp_graph.address_index`;
+  - Azure: `azure_graph.address_index`.
+
+  The worker stores the index beside the serialised scan (`net_index_block`), so no report
+  and no AWS golden changed. An address the index does not hold, or that two workloads
+  share, is unmapped: never guessed, never dropped. A spoofed internet source is never
+  taken for the workload. A refresh never moves a resolved detection onto whoever holds
+  its address now.
+- **Escalation is the existing verdict path.** A hit on an internet-to-admin or
+  internet-to-data workload is an incident. ATT&CK categories come from a new
+  `netlog_class` classifier (T1190, T1071, T1595 / T1046, T1498).
+- **An Azure scope's detections now rank on the shared engine with the Azure vocabulary**
+  (`gcp_cdr.compute_verdicts`, now parameterised). They had gone through the AWS
+  enumerator, where an Azure node id resolved to nothing.
+- **Routes:**
+  - `POST /scopes/{uid}/netlog`: ingest tier, behind `scope_gate(ingest=True)`. That is
+    the R-57 ingest rule, so an unbound AWS account takes nothing from ws-default. AWS,
+    Azure and Google Cloud scopes only.
+  - `GET /scopes/{uid}/netlog`: the feed coverage and whether the address index is
+    present.
+  - A batch holds at most 20,000 lines and covers at most one day. Its window may not end
+    in the future by the hub's clock or begin more than 30 days ago.
+- **`deploy/netlog/README.md`**: what becomes a detection, and an rsyslog plus
+  `curl -H @file` forwarder recipe.
+- **An independent adversarial review** found nine defects; all are fixed and pinned:
+  - one poisoned line refused the whole batch (sometimes a 500);
+  - a quadratic PAN-OS start pattern;
+  - severity was last-write-wins;
+  - a refresh moved old attacks to reused addresses;
+  - a PAN-OS column shift;
+  - a spoofed source was taken for the workload;
+  - IPS fields smuggled into a virus log;
+  - an origin's 403 read as "blocked";
+  - a window far in the future masked a dead feed.
+- **Tests:** `tests/test_netlog.py` and `tests/test_netlog_hub.py`. The hub tests run
+  real scans of the AWS golden estate and the GCP and Azure fixture estates. The lines
+  are built from the vendors' documented fields and examples, not captured from devices.
+
 ### Added — the in-cluster runner: node CIS and packages, running-image SBOM, TLS posture, AI servers (P2.4, with P5.7)
 
-**Schema v40** (`k8s_runner_reports`). **A second Plane B process** (Section H of
-`tests/test_zero_telemetry.py`; NETWORK.md; decision **D26**). Nothing here has run in a real
+**Schema v45** (`k8s_runner_reports`). **A third Plane B process** (Section H of
+`tests/test_zero_telemetry.py`; NETWORK.md; decision **D31**). Nothing here has run in a real
 cluster: the host is a temporary tree, the API server a fake, every peer a loopback server.
 
 - **`deploy/helm/overwatch-cluster-runner`**, a chart the customer installs per cluster, runs
@@ -739,7 +1326,16 @@ cluster: the host is a temporary tree, the API server a fake, every peer a loopb
   name); a layer of endless links and a drip-fed HTTP answer could hold the runner (now
   bounded); 37 "not established" INFO rows on every cluster without a runner counted as
   evaluated checks and doubled the posture-coverage denominator (now not run, and said in a
-  caveat).
+  caveat). A second pass after the merge: the hub kept a report for every image digest and
+  node name ever pushed, read whole by every scan (now a report past the longest freshness
+  window is dropped on the next push, and a cluster holds at most 5,000 node and 5,000
+  image reports: one more is a 400, never an eviction); and a later report naming another
+  image's digest as an alias answered for that image (now an image's own report always
+  does).
+- **Refuses:** to pull an image with the cluster's pull secrets, to read a Secret, to send a
+  prompt or any POST to an inference server, to probe an address the cluster did not
+  assign, to scan control-plane nodes unless the operator adds the toleration, to decide
+  CIS 4.3.1 or sections 1 to 3, and to count a missing runner as a clean cluster.
 
 ## [Unreleased]
 
