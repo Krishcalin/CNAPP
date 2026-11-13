@@ -38,6 +38,7 @@ without a guard drifts; that is the whole lesson of this codebase's Phase 0.
 | **D26** | How does a program (CLI, IDE, CI) authenticate to the hub? | **Open** — the hub mints no API token; `overwatchctl` uses what each auth mode already accepts | `tests/test_ctl.py` |
 | **D27** | Publish the runner image and the CI wrappers under an OverWatch name? | **Open** — owner's call; every wrapper takes the customer's own image meanwhile | `tests/test_decisions.py`, `tests/test_ci_wrappers.py` |
 | **D28** | Host CIS from a snapshot: what may a disk image claim, and which editions to map? | **Taken** for Amazon Linux 2 (`COVERED`, or `CONFIGURED` on disk, never a runtime claim); Ubuntu and RHEL deferred until their numbering is verified | `tests/test_cis_al2_fs.py`, `tests/test_cis_al2.py` |
+| **D30** | Keyless (Sigstore / Fulcio) build attestations: verify them in the hub, or configured keys only? | **Open** — keys only; keyless recorded UNVERIFIED and said so | `tests/test_attest.py` (`test_a_keyless_bundle_is_unverified_and_says_why`) |
 
 None of these decisions left the product in a broken or dishonest state while they were
 open. D2 and D4 were questions about whether to *add* something, and the answer to each
@@ -947,3 +948,48 @@ gate per benchmark. A host that is not Amazon Linux 2 is reported per host as no
 **What enforces it.** `tests/test_cis_al2_fs.py` (the claims, the runtime rows, the secret
 material, the parser semantics, the golden images) and `tests/test_cis_al2.py` (the mapping
 counts: 162 / 94 / 31).
+---
+
+## D30 · Keyless (Sigstore / Fulcio) build attestations: verify them in the hub, or configured keys only? — **OPEN**
+
+**The ask.** P1.8 of `docs/ACCUKNOX_PARITY_PLAN.md` ranks a code finding by whether the image
+built from its commit is running, and that join rests on build provenance (in-toto / SLSA).
+`engine/cnapp_attest.py` verifies a DSSE envelope, bare or inside a Sigstore bundle, against
+public keys the operator configures (`CNAPP_ATTESTATION_TRUST`: ECDSA P-256/384/521, Ed25519,
+RSA of at least 2048 bits, each optionally restricted to repository and builder globs). A
+stored verdict is re-judged against the trust root on every read, so removing a key takes
+effect without re-ingesting anything.
+
+The most common provenance today is not key-signed. GitHub's artifact attestations and the
+SLSA GitHub generator sign **keyless**: a ten-minute Fulcio certificate for the workflow's
+OIDC identity, recorded in the Rekor transparency log. Such a bundle is recorded with its
+facts and stated **UNVERIFIED** ("a keyless Sigstore bundle ... not verified by this hub").
+An unverified attestation may raise a finding's tier (the risk is shown, labelled) and never
+lowers it.
+
+**Why it is a decision and not a slice.** Verifying keyless means: the certificate chain to
+a configured Fulcio root; the identity in the certificate (the SAN, and the issuer and
+workflow extensions under OID 1.3.6.1.4.1.57264) matched against a configured identity
+policy; the Rekor inclusion proof and signed entry timestamp checked with Rekor's key; the
+certificate-transparency SCT; and the integrated time inside the certificate's validity.
+Every part has a known way to be wrong (an unchecked identity accepts any GitHub workflow in
+the world; an unchecked log time accepts a signature made after a leaked ephemeral key
+expired). That is not code to write from primitives, for the same reason D24 gives for XML
+signatures.
+
+**The options.**
+
+| | Option | Cost | Reach |
+|---|---|---|---|
+| A | Pin **`sigstore`** (sigstore-python) and verify against an **operator-supplied `trusted_root.json`** (no TUF refresh: that would be egress) plus an identity policy per repository | a new dependency tree in the wheelhouse; the trusted root must be refreshed by the operator when Sigstore rotates keys | GitHub artifact attestations and the SLSA generators, directly |
+| B | Implement keyless verification in-house over `cryptography`'s X.509 verifier | the full checklist above, owned here | same as A |
+| C | **Keys only** (today) | none | key-signed provenance (`cosign attest --key`, in-toto signers, a pipeline that re-attests keyless provenance with its own key after `gh attestation verify`) |
+
+**Recommendation: C now, A on the first customer whose builds are keyless only**, with the
+trusted root and identity policy as configuration, never fetched.
+
+**What enforces the current answer.** `tests/test_attest.py`:
+`test_a_keyless_bundle_is_unverified_and_says_why` (a keyless bundle never verifies),
+`test_without_a_trust_root_a_valid_signature_is_still_unverified`, and the
+`engine/cnapp_aspm.py` rule pinned by `tests/test_aspm.py`
+`test_an_unverified_claim_never_lowers_a_finding_below_unknown`.

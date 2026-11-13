@@ -480,3 +480,29 @@ def test_exposure_emits_has_role_and_runs_image_without_vuln_replay():
     # and the path is now discoverable
     paths = _enum(g)
     assert any(p.terminal_kind == "admin" and TASK in p.nodes for p in paths)
+
+
+# P1.8 — a digest the scanner resolved from the image TAG is marked on the RUNS_IMAGE edge,
+# so code provenance never reads "the tag points at D now" as "the task runs D". A digest
+# the task REPORTED (imageDigest) or the spec pinned carries no mark.
+def test_a_tag_resolved_digest_is_marked_on_the_runs_image_edge():
+    s = make_scanner(["ECS"])
+    s.graph = aws_graph.SecurityGraph()
+    ecs = _ecs_client([_task(image=f"{OWN}.dkr.ecr.us-east-1.amazonaws.com/api:v9")],
+                      td={"family": "api", "taskRoleArn": TASK_ROLE, "containerDefinitions": []})
+    s._clients["ecs:us-east-1"] = ecs
+    ecr = MagicMock()
+    ecr.describe_images.return_value = {"imageDetails": [{"imageDigest": "sha256:cafe"}]}
+    s._clients["ecr:us-east-1"] = ecr
+    s._check_fargate_tasks(ecs, [CLUSTER])
+    s._replay_fargate_edges()
+    edges = s.graph.out_edges(TASK, ["RUNS_IMAGE"])
+    assert len(edges) == 2 and all(e["props"].get("digest_from_tag") is True for e in edges)
+
+
+def test_a_reported_or_pinned_digest_is_not_marked():
+    s = _scanner([_task(image=f"{OWN}.dkr.ecr.us-east-1.amazonaws.com/api@sha256:deadbeef")])
+    s._check_fargate_tasks(s._clients["ecs:us-east-1"], [CLUSTER])
+    s._replay_fargate_edges()
+    assert all("digest_from_tag" not in e["props"]
+               for e in s.graph.out_edges(TASK, ["RUNS_IMAGE"]))

@@ -71,6 +71,15 @@ gate off would read as a pass.
 | local copies for CI artifacts | `--out DIR` | `OW_OUT`. Checked before any engine runs. |
 | OverWatch's rules | `--rules-dir` | `OW_RULES_DIR`, which the image sets |
 | the image this run was started from | | `OW_RUNNER_IMAGE`. Set by the CI wrappers; a reference that is not pinned by digest is refused before any engine runs. |
+| the code `--target` is (P1.8) | `--repo-uri URL --commit SHA [--ref BRANCH]` | `OW_REPO_URI`, `OW_COMMIT`, `OW_REF` |
+
+`--repo-uri` and `--commit` (the full 40- or 64-character id; a branch or a short SHA is a
+configuration error) are written into every repository engine's SARIF as
+`versionControlProvenance`. The hub then records which commit each finding was seen at, joins
+it through your build attestations to the image digest that is running, and verifies a fix by
+a later complete scan. Pass `--ref` consistently (or never): remediation is judged per branch,
+so a clean scan of a pull request does not fix the default branch. In GitHub Actions:
+`--repo-uri "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" --commit "$GITHUB_SHA"`.
 
 Engines run in the runner's private work directory, not in the directory it was started in.
 A CI job starts it in the checkout. Trivy reads `trivy.yaml` and `.trivyignore` from its

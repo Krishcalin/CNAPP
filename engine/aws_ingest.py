@@ -39,6 +39,7 @@ from typing import Dict, List, Optional, Tuple
 from urllib.parse import unquote
 
 from engine import aws_reachability
+from engine import cnapp_attest
 from engine import cnapp_iac_rulemap
 from engine import cnapp_openapi
 
@@ -98,6 +99,13 @@ class SastFinding:
     # misconfiguration at the same line from Checkov, KICS and OverWatch is ONE row (its
     # ``sources`` name every engine), not three.
     iac_control: str = ""
+    # Code provenance (P1.8): the repository and commit the scan ran over, from the run's
+    # SARIF versionControlProvenance (or the ingest request). Canonical repo, full commit
+    # id or "", never part of the weakness id: the same weakness at the next commit is the
+    # same finding, seen again.
+    repo: str = ""
+    commit: str = ""
+    ref: str = ""
 
 
 @dataclass(frozen=True)
@@ -165,6 +173,9 @@ class ParsedDoc:
     # verdict for what it was pointed at (the overwatch-scan runner posts exactly this in
     # place of an engine that failed or timed out).
     coverage_gaps: List[str] = field(default_factory=list)
+    # One entry per SAST-lane run (P1.8): {tool, complete, repo, commit, ref, results}. A
+    # run is a scan of a repository by one engine; a clean run is how a fix is verified.
+    code_runs: List[dict] = field(default_factory=list)
 
 
 # ── purl-identity + subject-key (SBOM diff axes) ──────────────────────────────
@@ -714,6 +725,80 @@ def _sarif_coverage_gaps(run: dict, tool: str) -> List[str]:
     return gaps
 
 
+def normalize_ref(ref: Optional[str]) -> str:
+    """A branch name in one spelling: ``refs/heads/main`` (CodeQL's SARIF) and ``main``
+    (``--ref main``) are the same branch, and the SLA judges a fix per branch, so the two
+    must compare equal. Other refs (``refs/pull/7/merge``) are kept whole. Bounded."""
+    s = str(ref or "").strip()
+    if s.startswith("refs/heads/"):
+        s = s[len("refs/heads/"):]
+    return s[:200]
+
+
+def _sarif_vcs(run: dict, tool: str, notes: List[str]) -> dict:
+    """The repository a run scanned, from ``run.versionControlProvenance``:
+    ``{repo, commit, ref}`` (canonical repo, full commit id or "", branch). A run that
+    names two different repositories is ambiguous and records none, with a note: guessing
+    one would attach a finding to code it may not be in."""
+    none = {"repo": "", "commit": "", "ref": ""}
+    vcp = run.get("versionControlProvenance")
+    if not isinstance(vcp, list) or not vcp:
+        return none
+    found = []
+    for v in vcp:
+        if not isinstance(v, dict):
+            continue
+        repo = cnapp_attest.canonical_repo(v.get("repositoryUri"))
+        if repo:
+            found.append((repo, cnapp_attest.normalize_commit(v.get("revisionId")) or "",
+                          normalize_ref(_text(v.get("branch"))), v.get("revisionId")))
+    if len({f[0] for f in found}) > 1:
+        notes.append(f"sarif: {tool or 'a run'} names {len({f[0] for f in found})} "
+                     "repositories in versionControlProvenance; none was recorded")
+        return none
+    if not found:
+        return none
+    repo, commit, ref, raw = found[0]
+    if not commit and raw:
+        notes.append(f"sarif: {tool or 'a run'} names revision {str(raw)[:40]!r}, which is "
+                     "not a full commit id; the scan is recorded without one")
+    return {"repo": repo, "commit": commit, "ref": ref}
+
+
+def apply_vcs_override(parsed: "ParsedDoc", repo: Optional[str], commit: Optional[str],
+                       ref: Optional[str] = None) -> "ParsedDoc":
+    """Fill a SAST run's repository and commit from the ingest request when its SARIF did
+    not carry them. A request that DISAGREES with what the SARIF says raises ValueError
+    (the API's 400): two answers to "which code is this" leave the finding unplaceable,
+    and silently preferring either would be a guess."""
+    if not (repo or commit or ref):
+        return parsed
+    crepo = cnapp_attest.canonical_repo(repo) if repo else ""
+    if repo and not crepo:
+        raise ValueError("source_repo does not name a repository")
+    ccommit = (cnapp_attest.normalize_commit(commit) or "") if commit else ""
+    if commit and not ccommit:
+        raise ValueError("source_commit must be a full commit id (40 or 64 hex characters); "
+                         "a branch, a tag or a short SHA names something that moves")
+    if ccommit and not crepo and not any(r["repo"] for r in parsed.code_runs):
+        raise ValueError("source_commit needs source_repo: a commit id alone names no code")
+    cref = normalize_ref(str(ref or ""))
+    for run in parsed.code_runs:
+        if run["repo"] and crepo and run["repo"] != crepo:
+            raise ValueError(f"source_repo names {crepo} but the SARIF's "
+                             f"versionControlProvenance names {run['repo']}")
+        if run["commit"] and ccommit and run["commit"] != ccommit:
+            raise ValueError("source_commit disagrees with the SARIF's "
+                             "versionControlProvenance revisionId")
+    for run in parsed.code_runs:
+        run["repo"] = run["repo"] or crepo
+        run["commit"] = run["commit"] or ccommit
+        run["ref"] = run["ref"] or cref
+    parsed.sast = [replace(sf, repo=sf.repo or crepo, commit=sf.commit or ccommit,
+                           ref=sf.ref or cref) for sf in parsed.sast]
+    return parsed
+
+
 def _sast_cwe(res: dict, rule: dict) -> Optional[str]:
     """Recover a CWE id from the rule's tags/properties or the result text.
     CodeQL puts ``external/cwe/cwe-089`` in rule.properties.tags; Semgrep puts
@@ -789,6 +874,7 @@ def parse_sarif(doc: dict, doc_id: str = "") -> ParsedDoc:
     sast: List[SastFinding] = []
     notes: List[str] = []
     gaps: List[str] = []
+    code_runs: List[dict] = []
     subject: Optional[str] = None
     tools: List[str] = []
     sast_tools: List[str] = []
@@ -802,15 +888,23 @@ def parse_sarif(doc: dict, doc_id: str = "") -> ParsedDoc:
         driver = ((run.get("tool") or {}).get("driver")) or {}
         tool = (driver.get("name") or "").lower()
         tools.append(tool)
-        gaps.extend(_sarif_coverage_gaps(run, tool))
+        run_gaps = _sarif_coverage_gaps(run, tool)
+        gaps.extend(run_gaps)
         rules = driver.get("rules") or []
         rule_by_id: Dict[str, dict] = {}
         for r in rules:
             if isinstance(r, dict) and r.get("id") is not None:
                 rule_by_id.setdefault(r["id"], r)
         is_sast = _is_sast_tool(tool)
+        vcs = {"repo": "", "commit": "", "ref": ""}
+        code_run: dict = {}
         if is_sast:
             sast_tools.append(tool)
+            vcs = _sarif_vcs(run, tool, notes)
+            # a run is one engine's scan of one repository; a clean, complete one is how a
+            # fix is verified, so it is recorded even with no results (P1.10)
+            code_run = {"tool": tool or "sast", "complete": not run_gaps, "results": 0, **vcs}
+            code_runs.append(code_run)
         for res in run.get("results", []) or []:
             if not isinstance(res, dict):
                 notes.append("sarif: skipped malformed result (not an object)")
@@ -823,7 +917,9 @@ def parse_sarif(doc: dict, doc_id: str = "") -> ParsedDoc:
                 if is_sast:
                     sf = _sast_adapter(tool, res, rule, doc_id)
                     if sf:
-                        sast.extend(_iac_rows(tool, sf))
+                        rows = [replace(x, **vcs) for x in _iac_rows(tool, sf)]
+                        sast.extend(rows)
+                        code_run["results"] += len(rows)
                 else:
                     findings.extend(_sarif_adapter(tool, res, rule, doc_id, notes))
             except Exception as e:                        # never let one bad row kill the doc
@@ -835,7 +931,8 @@ def parse_sarif(doc: dict, doc_id: str = "") -> ParsedDoc:
     if sast and not findings:
         return ParsedDoc(lane="sast", sast=sast, subject_locator=subject,
                          source_tool=(sast_tools[0] if sast_tools else "sast"),
-                         source_format="sarif", notes=notes, coverage_gaps=gaps)
+                         source_format="sarif", notes=notes, coverage_gaps=gaps,
+                         code_runs=code_runs)
     # A SAST tool's run with no results (a clean scan, or the runner's gap document for
     # an engine that did not finish) still names its lane.
     lane = "sast" if (not findings and tools and all(_is_sast_tool(t) for t in tools)) \
@@ -843,7 +940,8 @@ def parse_sarif(doc: dict, doc_id: str = "") -> ParsedDoc:
     return ParsedDoc(lane=lane, findings=findings, sast=sast,
                      subject_locator=subject,
                      source_tool=(tools[0] if tools else "sarif"),
-                     source_format="sarif", notes=notes, coverage_gaps=gaps)
+                     source_format="sarif", notes=notes, coverage_gaps=gaps,
+                     code_runs=code_runs)
 
 
 # ── CycloneDX 1.5/1.6 ────────────────────────────────────────────────────────

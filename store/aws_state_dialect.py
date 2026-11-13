@@ -909,6 +909,31 @@ POSTGRES_DDL: List[str] = [
        ingested_epoch BIGINT NOT NULL,
        PRIMARY KEY(account, doc_id))""",
     "CREATE INDEX IF NOT EXISTS ix_api_specs_acct ON api_specs(account, ingested_epoch)",
+    # ── v43 (AccuKnox parity P1.8 / P1.10): code provenance. Twins of
+    # aws_state.ASPM_DDL; only the epochs differ (BIGINT).
+    """CREATE TABLE IF NOT EXISTS code_scans(
+       account TEXT NOT NULL, doc_id TEXT NOT NULL, tool TEXT NOT NULL,
+       repo TEXT NOT NULL, commit_sha TEXT NOT NULL DEFAULT '', ref TEXT NOT NULL DEFAULT '',
+       complete INTEGER NOT NULL DEFAULT 0, finding_count INTEGER NOT NULL DEFAULT 0,
+       first_epoch BIGINT NOT NULL, last_epoch BIGINT NOT NULL,
+       PRIMARY KEY(account, doc_id, tool, repo, commit_sha))""",
+    "CREATE INDEX IF NOT EXISTS ix_code_scans_repo ON code_scans(account, repo, tool)",
+    """CREATE TABLE IF NOT EXISTS code_sightings(
+       account TEXT NOT NULL, node_id TEXT NOT NULL, weakness_id TEXT NOT NULL,
+       repo TEXT NOT NULL, commit_sha TEXT NOT NULL DEFAULT '', ref TEXT NOT NULL DEFAULT '',
+       first_epoch BIGINT NOT NULL, last_epoch BIGINT NOT NULL,
+       PRIMARY KEY(account, node_id, weakness_id, repo, commit_sha, ref))""",
+    "CREATE INDEX IF NOT EXISTS ix_code_sight_commit ON code_sightings(account, repo, commit_sha)",
+    """CREATE TABLE IF NOT EXISTS attestations(
+       account TEXT NOT NULL, attestation_id TEXT NOT NULL,
+       envelope TEXT NOT NULL, statement_type TEXT NOT NULL, predicate_type TEXT NOT NULL,
+       slsa_version TEXT NOT NULL, builder_id TEXT NOT NULL DEFAULT '',
+       build_type TEXT NOT NULL DEFAULT '',
+       subjects_json TEXT NOT NULL DEFAULT '[]', sources_json TEXT NOT NULL DEFAULT '[]',
+       signatures INTEGER NOT NULL DEFAULT 0, verified_key TEXT,
+       unverified_reason TEXT NOT NULL DEFAULT '', notes_json TEXT NOT NULL DEFAULT '[]',
+       first_epoch BIGINT NOT NULL, last_epoch BIGINT NOT NULL,
+       PRIMARY KEY(account, attestation_id))""",
 ]
 
 
@@ -1245,6 +1270,19 @@ def sqlite_needs_api_specs(conn) -> bool:
     return conn.execute(
         "SELECT name FROM sqlite_master WHERE type='table' AND name='api_specs'"
     ).fetchone() is None
+
+
+#: The v43 code-provenance tables (P1.8 / P1.10, aws_state.ASPM_DDL).
+ASPM_TABLES = ("code_scans", "code_sightings", "attestations")
+
+
+def sqlite_needs_aspm_tables(conn) -> bool:
+    """True when any v43 code-provenance table is absent. Keyed on the stored schema
+    rather than the version stamp, like hub_health: a database another branch stamped
+    v43 still gets them, and the script is all IF NOT EXISTS."""
+    have = {r[0] for r in conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+    return not set(ASPM_TABLES) <= have
 
 
 def sqlite_needs_aidr_ingest_entitlement(conn) -> bool:

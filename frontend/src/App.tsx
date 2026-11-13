@@ -22,6 +22,7 @@ import { Findings } from './routes/Findings'
 import { Vulnerabilities } from './routes/Vulnerabilities'
 import { Signatures } from './routes/Signatures'
 import { SupplyChain } from './routes/SupplyChain'
+import { Aspm } from './routes/Aspm'
 import { CloudAccounts } from './routes/CloudAccounts'
 import { CloudConnections } from './routes/CloudConnections'
 import { AzureConsentReturn } from './routes/AzureConsentReturn'
@@ -87,6 +88,7 @@ export default function App() {
               <Route path="/vulnerabilities" element={<Vulnerabilities />} />
               <Route path="/signatures" element={<Signatures />} />
             <Route path="/supply-chain" element={<SupplyChain />} />
+              <Route path="/aspm" element={<Aspm />} />
               <Route path="/registries" element={<Registries />} />
               <Route path="/inventory" element={<Inventory />} />
               <Route path="/apis" element={<Apis />} />

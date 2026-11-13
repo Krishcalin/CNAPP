@@ -1,0 +1,474 @@
+{
+  "accounts": [
+    "234567890123"
+  ],
+  "accounts_without_scan": [],
+  "age": [
+    {
+      "bucket": "0-7 days",
+      "open": 1
+    },
+    {
+      "bucket": "8-30 days",
+      "open": 0
+    },
+    {
+      "bucket": "31-90 days",
+      "open": 0
+    },
+    {
+      "bucket": "over 90 days",
+      "open": 0
+    }
+  ],
+  "attestations": {
+    "cap_per_account": 5000,
+    "stored": 1,
+    "total": 1,
+    "truncated": false,
+    "unverified": 1,
+    "unverified_reasons": [
+      {
+        "count": 1,
+        "reason": "a bare in-toto statement carries no signature"
+      }
+    ],
+    "verified": 0
+  },
+  "bounds": {
+    "runtime_max_age_days": 7,
+    "stream_max_age_days": 30
+  },
+  "counts": {
+    "findings": 1,
+    "open": 1,
+    "resolved": 0,
+    "suppressed_included": 0
+  },
+  "findings": [
+    {
+      "account": "234567890123",
+      "age_days": 5.0,
+      "builds": [
+        {
+          "attestations": [
+            "sha256:4d15ea12b65cb76f87ef288f36fe144f3b040af0598fde6ecbd1ae5828f68d77"
+          ],
+          "digest": "sha256:0f1e2d3c0f1e2d3c0f1e2d3c0f1e2d3c0f1e2d3c0f1e2d3c0f1e2d3c0f1e2d3c",
+          "verified": false
+        }
+      ],
+      "commits": [
+        {
+          "commit": "c0ffee12c0ffee12c0ffee12c0ffee12c0ffee12",
+          "repo": "github.com/acme/checkout-web"
+        }
+      ],
+      "coverage": "",
+      "cwe": "CWE-798",
+      "disregarded_branches": [],
+      "first_seen_epoch": 1699568000,
+      "key": "code:234567890123|sast:gitleaks:generic-api-key:3ff66d7132c1|github.com/acme/checkout-web",
+      "location": "deploy/values.yaml",
+      "node_ids": [
+        "ingest:image:deploy/values.yaml"
+      ],
+      "priority_band": "HIGH",
+      "priority_score": 76,
+      "rank": 1,
+      "refs": [
+        "main"
+      ],
+      "remediation_verified": true,
+      "repos": [
+        "github.com/acme/checkout-web"
+      ],
+      "resolved_by": [],
+      "resolved_epoch": null,
+      "rule_id": "generic-api-key",
+      "rule_name": "Hard-coded API key in deployment values",
+      "severity": "HIGH",
+      "sla": {
+        "due_epoch": 1702160000,
+        "pct_elapsed": 16.7,
+        "reason": "",
+        "remaining_seconds": 2160000,
+        "state": "within",
+        "window_days": 30
+      },
+      "source_tool": "gitleaks",
+      "start_line": 7,
+      "status": "open",
+      "suppressed": false,
+      "target_on_path": false,
+      "tier": "unknown",
+      "tier_label": "provenance unknown",
+      "tier_reason": "built into sha256:0f1e2d3c0f1e per an UNVERIFIED attestation only (a bare in-toto statement carries no signature); an unverified claim never lowers a finding's rank",
+      "tools": [
+        "gitleaks"
+      ],
+      "verified": false,
+      "verified_tier": null,
+      "weakness_id": "sast:gitleaks:generic-api-key:3ff66d7132c1",
+      "workloads": [],
+      "workloads_total": 0,
+      "workloads_truncated": false
+    }
+  ],
+  "findings_total": 1,
+  "findings_truncated": false,
+  "fixed_but_running": [],
+  "fixed_but_running_total": 0,
+  "fixed_but_running_truncated": false,
+  "generated_at_epoch": 1700000000,
+  "joins": {
+    "open_with_build": 1,
+    "statement": "A tier marked verified rests on an attestation whose signature a configured key verified and whose key is trusted for that repository and builder. An unverified one can raise a finding's tier and never lower it.",
+    "unplaced": 0,
+    "unverified": 1,
+    "verified": 0
+  },
+  "kra": {
+    "dictionary": {
+      "metrics": [
+        {
+          "cadence": "recomputed on every read; reported monthly",
+          "definition": "Share of CRITICAL code findings (SAST, IaC, secrets) whose verified remediation occurred within 15 days of first detection. Verified means a later complete scan of the same repository by every engine that reported the finding no longer reported it. A finding in a repository no complete scan has reached within the freshness bound, or posted with no repository, is not evaluated: it may have been fixed or not, and nothing has looked.",
+          "direction": "higher-is-better",
+          "id": "CODE-A",
+          "label": "Critical code findings closed within SLA",
+          "source": "sast_findings + code_scans + code_sightings via engine/cnapp_aspm and aws_sla",
+          "srs_ref": "OW2-KM-001(a) applied to code findings (AccuKnox parity P1.10)",
+          "target": 100.0,
+          "unit": "percent"
+        },
+        {
+          "cadence": "recomputed on every read; reported beside CODE-A",
+          "definition": "Count of CRITICAL code findings counted as closed within SLA only because an approved exception paused the clock. No exception workflow applies to code findings today, so every closure is unassisted; the count is reported so CODE-A can never be quoted without it.",
+          "direction": "lower-is-better",
+          "id": "CODE-F",
+          "label": "Exception-assisted code closures",
+          "source": "aws_sla.ClosureRate.exception_assisted over code findings",
+          "srs_ref": "OW2-KM-001(f) applied to code findings",
+          "target": 0.0,
+          "unit": "count"
+        },
+        {
+          "cadence": "recomputed on every read; reported beside CODE-A",
+          "definition": "Count of open code findings past their SLA window whose breach a live exception is holding off the books. Zero by construction while no exception workflow applies to code findings; reported so CODE-A is never alone.",
+          "direction": "lower-is-better",
+          "id": "CODE-G",
+          "label": "Deferred code-finding SLA breaches",
+          "source": "aws_sla.SlaState.breach_deferred over code findings",
+          "srs_ref": "OW2-KM-001(g) applied to code findings",
+          "target": 0.0,
+          "unit": "count"
+        },
+        {
+          "cadence": "recomputed on every read; reported monthly",
+          "definition": "Count of CRITICAL and HIGH code findings whose commit was built, per a VERIFIED attestation joined by image digest, into an image a running workload uses, where that workload sits on an internet-to-crown or internet-to-admin path in a scan inside the freshness bound. A finding fixed in source still counts while its vulnerable build runs: the exposure is the running image. Open findings whose provenance is unknown, and any resting only on an unverified attestation, are not evaluated: each could be one.",
+          "direction": "lower-is-better",
+          "id": "CODE-B",
+          "label": "Code findings running on an attack path",
+          "source": "attestations (engine/cnapp_attest) + the scan graph's RUNS_IMAGE edges and attack-path reachability, via engine/cnapp_aspm",
+          "srs_ref": "AccuKnox parity P1.8 / P1.10",
+          "target": 0.0,
+          "unit": "count"
+        }
+      ],
+      "rule": "Proposed OW2-KM-007: every metric states the population it was computed over and enumerates what could not be evaluated, with the reason. A check whose read was refused is never reported as passing.",
+      "verdicts": {
+        "MET": "The target is met, and would still be met if every unevaluated member turned out adverse.",
+        "NOT_ESTABLISHED": "The unevaluated remainder is large enough to decide the target either way. This is not a failure of the estate; it is an absence of evidence, and the remedy is to restore the missing read.",
+        "NOT_MET": "The target is missed, and would still be missed if every unevaluated member turned out compliant."
+      }
+    },
+    "established": 2,
+    "metrics": [
+      {
+        "cadence": "recomputed on every read; reported monthly",
+        "definition": "Share of CRITICAL code findings (SAST, IaC, secrets) whose verified remediation occurred within 15 days of first detection. Verified means a later complete scan of the same repository by every engine that reported the finding no longer reported it. A finding in a repository no complete scan has reached within the freshness bound, or posted with no repository, is not evaluated: it may have been fixed or not, and nothing has looked.",
+        "direction": "higher-is-better",
+        "headline": "Critical code findings closed within SLA: not established \u2014 the population is empty, so there is nothing to measure",
+        "id": "CODE-A",
+        "label": "Critical code findings closed within SLA",
+        "population": {
+          "complete": true,
+          "counted": 0,
+          "coverage_pct": 100.0,
+          "denominator_known": true,
+          "described": "computed over all 0 members of the population",
+          "not_evaluated": 0,
+          "reasons": []
+        },
+        "range_best": null,
+        "range_worst": null,
+        "reason": "the population is empty, so there is nothing to measure",
+        "source": "sast_findings + code_scans + code_sightings via engine/cnapp_aspm and aws_sla",
+        "srs_ref": "OW2-KM-001(a) applied to code findings (AccuKnox parity P1.10)",
+        "target": 100.0,
+        "unit": "percent",
+        "value": null,
+        "verdict": "NOT_ESTABLISHED"
+      },
+      {
+        "cadence": "recomputed on every read; reported beside CODE-A",
+        "definition": "Count of CRITICAL code findings counted as closed within SLA only because an approved exception paused the clock. No exception workflow applies to code findings today, so every closure is unassisted; the count is reported so CODE-A can never be quoted without it.",
+        "direction": "lower-is-better",
+        "headline": "Exception-assisted code closures: 0 (target 0 or fewer) \u2014 met",
+        "id": "CODE-F",
+        "label": "Exception-assisted code closures",
+        "population": {
+          "complete": true,
+          "counted": 0,
+          "coverage_pct": 100.0,
+          "denominator_known": true,
+          "described": "computed over all 0 members of the population",
+          "not_evaluated": 0,
+          "reasons": []
+        },
+        "range_best": 0.0,
+        "range_worst": 0.0,
+        "reason": "",
+        "source": "aws_sla.ClosureRate.exception_assisted over code findings",
+        "srs_ref": "OW2-KM-001(f) applied to code findings",
+        "target": 0.0,
+        "unit": "count",
+        "value": 0.0,
+        "verdict": "MET"
+      },
+      {
+        "cadence": "recomputed on every read; reported beside CODE-A",
+        "definition": "Count of open code findings past their SLA window whose breach a live exception is holding off the books. Zero by construction while no exception workflow applies to code findings; reported so CODE-A is never alone.",
+        "direction": "lower-is-better",
+        "headline": "Deferred code-finding SLA breaches: 0 (target 0 or fewer) \u2014 met",
+        "id": "CODE-G",
+        "label": "Deferred code-finding SLA breaches",
+        "population": {
+          "complete": true,
+          "counted": 0,
+          "coverage_pct": 100.0,
+          "denominator_known": true,
+          "described": "computed over all 0 members of the population",
+          "not_evaluated": 0,
+          "reasons": []
+        },
+        "range_best": 0.0,
+        "range_worst": 0.0,
+        "reason": "",
+        "source": "aws_sla.SlaState.breach_deferred over code findings",
+        "srs_ref": "OW2-KM-001(g) applied to code findings",
+        "target": 0.0,
+        "unit": "count",
+        "value": 0.0,
+        "verdict": "MET"
+      },
+      {
+        "cadence": "recomputed on every read; reported monthly",
+        "definition": "Count of CRITICAL and HIGH code findings whose commit was built, per a VERIFIED attestation joined by image digest, into an image a running workload uses, where that workload sits on an internet-to-crown or internet-to-admin path in a scan inside the freshness bound. A finding fixed in source still counts while its vulnerable build runs: the exposure is the running image. Open findings whose provenance is unknown, and any resting only on an unverified attestation, are not evaluated: each could be one.",
+        "direction": "lower-is-better",
+        "headline": "Code findings running on an attack path: 0 (target 0 or fewer) \u2014 NOT ESTABLISHED: the true value lies in 0\u20131. computed over 0 of 1 members (0% of the population); 1 could not be evaluated, and the unevaluated remainder is enough to decide the target either way. Restore the missing read rather than reading this as a pass.",
+        "id": "CODE-B",
+        "label": "Code findings running on an attack path",
+        "population": {
+          "complete": false,
+          "counted": 0,
+          "coverage_pct": 0.0,
+          "denominator_known": true,
+          "described": "computed over 0 of 1 members (0% of the population); 1 could not be evaluated",
+          "not_evaluated": 1,
+          "reasons": [
+            {
+              "reason": "provenance unknown (1 finding)",
+              "subject": "github.com/acme/checkout-web"
+            }
+          ]
+        },
+        "range_best": 0.0,
+        "range_worst": 1.0,
+        "reason": "computed over 0 of 1 members (0% of the population); 1 could not be evaluated, and the unevaluated remainder is enough to decide the target either way. Restore the missing read rather than reading this as a pass.",
+        "source": "attestations (engine/cnapp_attest) + the scan graph's RUNS_IMAGE edges and attack-path reachability, via engine/cnapp_aspm",
+        "srs_ref": "AccuKnox parity P1.8 / P1.10",
+        "target": 0.0,
+        "unit": "count",
+        "value": 0.0,
+        "verdict": "NOT_ESTABLISHED"
+      }
+    ],
+    "not_established": 2,
+    "summary": "2 of 4 KRA targets met; 2 not established \u2014 the data needed to decide them was not readable, so they are neither passes nor failures."
+  },
+  "ordering": "open findings first; then by provenance tier (running on an attack path, running, unknown, built but not seen running), severity and priority score",
+  "repos": [
+    {
+      "accounts": [
+        "234567890123"
+      ],
+      "by_severity": {
+        "CRITICAL": 0,
+        "HIGH": 1,
+        "LOW": 0,
+        "MEDIUM": 0
+      },
+      "by_tier": {
+        "built_not_seen_running": 0,
+        "running": 0,
+        "running_on_path": 0,
+        "unknown": 1
+      },
+      "fresh": true,
+      "last_complete_scan_epoch": 1699568000,
+      "last_scan_epoch": 1699568000,
+      "oldest_open_days": 5.0,
+      "open": 1,
+      "repo": "github.com/acme/checkout-web",
+      "stale_reason": "",
+      "tools": [
+        "gitleaks"
+      ]
+    }
+  ],
+  "runtime": [
+    {
+      "account": "234567890123",
+      "fresh": true,
+      "has_graph": true,
+      "images": 0,
+      "observed_epoch": 1699913600,
+      "reason": "",
+      "running_workloads": 0
+    }
+  ],
+  "scope": "account",
+  "severity": {
+    "CRITICAL": 0,
+    "HIGH": 1,
+    "LOW": 0,
+    "MEDIUM": 0,
+    "other": 0
+  },
+  "sla": {
+    "at_risk": 0,
+    "breached": 0,
+    "by_state": {
+      "within": 1
+    },
+    "closure": {
+      "considered": 0,
+      "deferred_breaches": 0,
+      "exception_assisted": 0,
+      "exception_derived_points": 0.0,
+      "headline": "No CRITICAL findings with an SLA policy in scope, so no closure rate can be computed.",
+      "in_sla": 0,
+      "pct": 0.0,
+      "severity": "CRITICAL",
+      "unadjusted_pct": 0.0
+    },
+    "mttr": {
+      "bands": [
+        {
+          "breached": 0,
+          "closed": 0,
+          "mean_days": null,
+          "median_days": null,
+          "oldest_open_days": null,
+          "open": 0,
+          "severity": "CRITICAL"
+        },
+        {
+          "breached": 0,
+          "closed": 0,
+          "mean_days": null,
+          "median_days": null,
+          "oldest_open_days": 5.0,
+          "open": 1,
+          "severity": "HIGH"
+        },
+        {
+          "breached": 0,
+          "closed": 0,
+          "mean_days": null,
+          "median_days": null,
+          "oldest_open_days": null,
+          "open": 0,
+          "severity": "MEDIUM"
+        },
+        {
+          "breached": 0,
+          "closed": 0,
+          "mean_days": null,
+          "median_days": null,
+          "oldest_open_days": null,
+          "open": 0,
+          "severity": "LOW"
+        }
+      ],
+      "caveat": "No findings have reached verified remediation in this scope, so no MTTR can be computed.",
+      "definition": "Mean elapsed time from a finding's first detection to its verified remediation, where verified means a later scan that provably executed the same check no longer observed it. Time spent under an approved, unexpired exception is subtracted. Findings still open are excluded from the mean and counted separately, because the slowest remediations are the ones most likely to still be open.",
+      "excluded_no_policy": 0,
+      "total_closed": 0,
+      "total_open": 1
+    },
+    "not_verified": 0,
+    "policy_days": {
+      "CRITICAL": 15,
+      "HIGH": 30,
+      "LOW": 90,
+      "MEDIUM": 60
+    },
+    "rule": "Remediated means a later complete scan of the same repository by every engine that reported the finding no longer reports it. A repository that stopped being scanned has remediated nothing."
+  },
+  "tiers": [
+    {
+      "label": "running on an attack path",
+      "no_attestation": 0,
+      "open": 0,
+      "tier": "running_on_path",
+      "unverified": 0,
+      "verified": 0
+    },
+    {
+      "label": "running",
+      "no_attestation": 0,
+      "open": 0,
+      "tier": "running",
+      "unverified": 0,
+      "verified": 0
+    },
+    {
+      "label": "provenance unknown",
+      "no_attestation": 0,
+      "open": 1,
+      "tier": "unknown",
+      "unverified": 1,
+      "verified": 0
+    },
+    {
+      "label": "built, not seen running",
+      "no_attestation": 0,
+      "open": 0,
+      "tier": "built_not_seen_running",
+      "unverified": 0,
+      "verified": 0
+    }
+  ],
+  "trust": {
+    "configured": true,
+    "keyless": "not verified by this hub (D30)",
+    "keys": [
+      {
+        "algorithm": "ed25519",
+        "builders": [
+          "https://github.com/slsa-framework/*"
+        ],
+        "fingerprint": "b5cc6947ead7d8062b72bb0fbcaeab459a1953272f576c11d6df0657e7f064ef",
+        "keyid": "acme-ci",
+        "name": "acme-ci (sample key)",
+        "repos": [
+          "github.com/acme/*"
+        ]
+      }
+    ],
+    "source": "operator configuration (CNAPP_ATTESTATION_TRUST); never fetched"
+  }
+}

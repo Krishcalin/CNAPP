@@ -707,7 +707,7 @@ what it refuses to do, under "Unreleased — AccuKnox parity" in `CHANGELOG.md`.
 | Phase | Merged | In progress | Not started |
 |---|---|---|---|
 | P0 | P0.1, P0.2, P0.3 (OIDC), P0.4, P0.5, P0.6, P0.7, P0.8, P0.9 (with the engine and global services partition-aware), P0.10, P0.11 | — | — |
-| P1 | P1.1, P1.2, P1.3, P1.4, P1.7 | P1.5, P1.6, P1.8, P1.9, P1.10 | — |
+| P1 | P1.1, P1.2, P1.3, P1.4, P1.7, P1.8 (key-signed attestations; keyless held on D30), P1.10 | P1.5, P1.6, P1.9 | — |
 | P2 | P2.1 (with the live snapshot opener and the Amazon Linux 2 rpmdb) | P2.2, P2.4 | P2.3, P2.5 |
 | P5 | P5.1 | P5.3, P5.7 (with P2.4) | — |
 | P6 | P6.1, P6.2 | — | — |
@@ -735,6 +735,7 @@ never ticketed twice.
 | Shipping the AGPL `dissect` readers | D25 (stdlib readers shipped meanwhile) |
 | P10.1 IDE extension; unattended `overwatchctl` in local-auth hubs | D26: the hub mints no API token |
 | Publishing the runner image and the CI wrappers under an OverWatch name | D27 (every wrapper takes the operator's own image meanwhile) |
+| Verifying keyless (Sigstore / Fulcio) build attestations for P1.8 | D30 (configured keys only meanwhile; a keyless bundle is recorded and stated UNVERIFIED) |
 
 **Sequenced elsewhere.** P8 (Oracle, then Alibaba International) follows
 `docs/MULTICLOUD_ROADMAP.md`, whose order this plan does not change: it starts when that

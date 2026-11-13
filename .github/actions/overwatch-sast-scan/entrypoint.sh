@@ -69,10 +69,32 @@ if [ -n "$OW_WORKSPACE" ]; then printf 'X-Workspace-Id: %s\n' "$OW_WORKSPACE" >>
 # hub re-derives the real tool from the SARIF driver name.
 TOOL="${OW_SCANNER:-}"; [ -n "$TOOL" ] || TOOL="sast"
 OW_TARGET="${OW_TARGET:-}"
+# P1.8: name the code this SARIF scanned (repository + commit, from the variables GitHub
+# sets), so the hub can trace a finding to the image built from that commit and verify a
+# fix by a later clean scan. Sent only when the SARIF carries no versionControlProvenance
+# of its own (CodeQL's does): the hub refuses two answers that disagree.
+REPO_URI=""
+if [ -n "${GITHUB_SERVER_URL:-}" ] && [ -n "${GITHUB_REPOSITORY:-}" ]; then
+  REPO_URI="${GITHUB_SERVER_URL%/}/${GITHUB_REPOSITORY}"
+fi
+COMMIT="${GITHUB_SHA:-}"
 if command -v jq >/dev/null 2>&1; then
-  jq -n --slurpfile doc "$OW_SARIF_FILE" --arg tool "$TOOL" --arg tr "$OW_TARGET" \
-    '{doc: $doc[0], source_tool: $tool, target_resource: (if $tr == "" then null else $tr end)}' > "$BODY"
+  # The provenance-adding filter first; should it fail for any reason, the plain envelope
+  # (what this action always posted) rather than a failed step.
+  if ! jq -n --slurpfile doc "$OW_SARIF_FILE" --arg tool "$TOOL" --arg tr "$OW_TARGET" \
+      --arg repo "$REPO_URI" --arg commit "$COMMIT" \
+      '($doc[0]) as $d
+       | ([$d.runs[]? | .versionControlProvenance // empty] | length == 0) as $none
+       | {doc: $d, source_tool: $tool, target_resource: (if $tr == "" then null else $tr end)}
+         + (if $none and $repo != "" then {source_repo: $repo} else {} end)
+         + (if $none and $repo != "" and $commit != "" then {source_commit: $commit} else {} end)' \
+      > "$BODY" 2>/dev/null; then
+    jq -n --slurpfile doc "$OW_SARIF_FILE" --arg tool "$TOOL" --arg tr "$OW_TARGET" \
+      '{doc: $doc[0], source_tool: $tool, target_resource: (if $tr == "" then null else $tr end)}' > "$BODY"
+  fi
 else
+  # Without jq the SARIF cannot be inspected, so no provenance is added: the scan is
+  # recorded without a repository rather than with one that might disagree with its own.
   { printf '{"doc":'; cat "$OW_SARIF_FILE"; printf ',"source_tool":"%s","target_resource":' "$TOOL"; \
     if [ -z "$OW_TARGET" ]; then printf 'null'; else printf '"%s"' "$OW_TARGET"; fi; \
     printf '}'; } > "$BODY"

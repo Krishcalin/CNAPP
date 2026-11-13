@@ -68,6 +68,7 @@ CLI::
     python3 cnapp_scan_runner.py --target DIR [--image REF | --image-archive TAR]
         [--hub-url URL --account-id ID [--workspace-id W] [--target-resource ARN]
          [--hub-ca-file PEM] [--token-file F]]           # else env OW_TOKEN
+        [--repo-uri URL [--commit SHA] [--ref BRANCH]]   # P1.8: the code --target is
         [--out DIR] [--fail-on SEV] [--engines a,b] [--skip-engines a,b]
         [--offline[=BOOL]] [--trivy-db-repository REPO] [--trivy-cache-dir DIR]
         [--engine-timeout S] [--secret-salt-file F]      # else env OW_SECRET_SALT
@@ -1474,6 +1475,53 @@ def rebuild_secret_doc(o: Outcome, salt_scope: str) -> None:
                                else None)
 
 
+_COMMIT_RE = re.compile(r"^(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})$")
+
+
+def clean_repo_uri(uri: Optional[str]) -> str:
+    """``--repo-uri`` without any ``user:password@``. GitLab's ``CI_REPOSITORY_URL`` and
+    many clone URLs embed a job token; the value is written into every SARIF document and
+    into the log, so the credential is removed before either. ``git@host:path`` names a
+    login, not a secret, and is kept."""
+    s = str(uri or "").strip()
+    head, sep, rest = s.partition("://")
+    if not sep:
+        return s
+    authority, slash, path = rest.partition("/")
+    if "@" in authority:
+        authority = authority.rsplit("@", 1)[1]
+    return head + sep + authority + slash + path
+
+
+def stamp_provenance(outcomes: List[Outcome], repo_uri: Optional[str],
+                     commit: Optional[str], ref: Optional[str]) -> int:
+    """Name the code every REPOSITORY engine's SARIF scanned (AccuKnox parity P1.8): each
+    run gets a SARIF ``versionControlProvenance`` entry (repositoryUri, revisionId,
+    branch), which the hub reads to record which repository and commit a finding was seen
+    at, to trace it to the image built from that commit, and to verify a fix by a later
+    clean scan. Gap documents are stamped too: a scan that did not finish is a scan of
+    that commit that cannot clear anything. Image engines are left alone, because what
+    they scanned is an image, not this checkout. Returns how many runs were stamped."""
+    repo_uri = clean_repo_uri(repo_uri)
+    if not repo_uri:
+        return 0
+    vcd = {"repositoryUri": repo_uri}
+    if commit:
+        vcd["revisionId"] = commit.lower()
+    if ref:
+        vcd["branch"] = ref
+    modes = {e.name: e.mode for e in ENGINES}
+    n = 0
+    for o in outcomes:
+        if modes.get(o.engine) != "repo" or not isinstance(o.doc, dict):
+            continue
+        for run in o.doc.get("runs") or []:
+            if isinstance(run, dict):
+                run["versionControlProvenance"] = [dict(vcd)]
+                n += 1
+    return n
+
+
 def reconcile_secret_outcomes(outcomes: List[Outcome], salt_scope: str) -> None:
     """Apply :func:`reconcile_secret_hits` across the gitleaks and overwatch-secrets
     outcomes and rebuild both documents."""
@@ -1696,6 +1744,14 @@ def build_parser(environ: Optional[Dict[str, str]] = None) -> argparse.ArgumentP
     ap.add_argument("--workspace-id", default=env("OW_WORKSPACE"))
     ap.add_argument("--target-resource", default=env("OW_TARGET_RESOURCE"),
                     help="the resource this code/image deploys to (ARN or image ref)")
+    ap.add_argument("--repo-uri", default=env("OW_REPO_URI"),
+                    help="the repository --target is a checkout of (e.g. https://github.com/"
+                         "acme/api); stamped into every repository engine's SARIF so the hub "
+                         "can trace a finding to the image built from it")
+    ap.add_argument("--commit", default=env("OW_COMMIT"),
+                    help="the full commit id --target is checked out at (40 or 64 hex)")
+    ap.add_argument("--ref", default=env("OW_REF"),
+                    help="the branch, if remediation should be judged per branch")
     ap.add_argument("--hub-ca-file", default=env("OW_HUB_CA_FILE"),
                     help="PEM CA bundle for a hub behind a private CA (verification is never off)")
     ap.add_argument("--token-file", help="file holding the ingest token (else env OW_TOKEN; "
@@ -1771,6 +1827,14 @@ def main(argv: Optional[Sequence[str]] = None, *,
         specs = select_engines(args.target, image, only, skip)
         if not specs:
             raise ValueError("no engine selected: a run that scans nothing is not a pass")
+        if args.commit and not _COMMIT_RE.match(args.commit.strip()):
+            raise ValueError("--commit must be a full commit id (40 or 64 hex characters); "
+                             "a branch, a tag or a short SHA names something that moves")
+        if (args.commit or args.ref) and not args.repo_uri:
+            raise ValueError("--commit and --ref need --repo-uri: a commit alone names no code")
+        if args.repo_uri and not args.target:
+            raise ValueError("--repo-uri names the repository --target is a checkout of; "
+                             "give --target")
         url = None
         token = ""
         if args.hub_url:
@@ -1841,6 +1905,13 @@ def main(argv: Optional[Sequence[str]] = None, *,
     finally:
         shutil.rmtree(work, ignore_errors=True)
     reconcile_secret_outcomes(outcomes, salt_scope)
+    if args.repo_uri:
+        repo_uri = clean_repo_uri(args.repo_uri)
+        n = stamp_provenance(outcomes, repo_uri,
+                             (args.commit or "").strip() or None, (args.ref or "").strip() or None)
+        _log(f"{n} SARIF run(s) name {repo_uri}"
+             + (f" at {args.commit.strip().lower()[:12]}" if args.commit else
+                " with no commit: findings cannot be traced to a build"))
     for n in finalise_documents(outcomes, known):
         _log(n)
 

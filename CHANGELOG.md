@@ -1267,6 +1267,110 @@ the same empty incident list.
 - **Tests:** `tests/test_netlog.py` and `tests/test_netlog_hub.py`. The hub tests run
   real scans of the AWS golden estate and the GCP and Azure fixture estates. The lines
   are built from the vendors' documented fields and examples, not captured from devices.
+### Added — ASPM: code → image → workload provenance, an ASPM screen, and the SLA and KRAs of code findings (AccuKnox parity P1.8 / P1.10)
+
+**SCHEMA v43.** Three push-ingest tables, created on any open that finds them missing
+(`aws_state.ASPM_DDL`, Postgres twins, `sqlite_needs_aspm_tables`) and cleared with the rest
+of an account's ingest by `purge_ingest`: `code_scans` (one engine's scan of a repository at a
+commit, complete or not), `code_sightings` (the commits a code finding was reported at) and
+`attestations` (reduced facts only, never the envelope).
+
+- **Attestation ingest** (`engine/cnapp_attest.py`, `POST /accounts/{id}/attestations` on the
+  `ingest` tier). in-toto Statement v0.1/v1 with SLSA provenance v0.2/v1, as a DSSE envelope, a
+  Sigstore bundle or a bare statement. The DSSE signature is checked over the pre-authentication
+  encoding of the exact payload that is parsed, against keys the operator configures
+  (`CNAPP_ATTESTATION_TRUST`: ECDSA, Ed25519 or RSA ≥ 2048, each optionally restricted to
+  repository and builder globs; fail-loud at start-up; never fetched). The keyid is a hint,
+  never an authority. No trust root, no signature, an unconfigured key, or a **keyless**
+  Sigstore bundle: recorded and stated UNVERIFIED with the reason (D30). Strict parsing: one
+  base64 alphabet, no duplicate JSON keys, no NaN, and bounds on payload size (2 MiB), depth,
+  subjects, materials, git sources and signatures. Extracted: sha256 subject digests, git
+  sources (repository + full commit from `materials` / `invocation.configSource` /
+  `resolvedDependencies`; a branch, tag or short SHA never joins), builder id, build type.
+  Verification is monotonic across uploads (a stripped re-upload cannot erase it) and re-judged
+  against the trust root on every read (a removed key stops counting at once).
+- **Code provenance from the scan.** `aws_ingest` reads SARIF `versionControlProvenance`
+  (repository, full commit, branch normalised) per SAST/IaC/secrets run; the ingest request may
+  supply `source_repo` / `source_commit` / `source_ref` where the SARIF has none, and a value
+  that disagrees with the SARIF's is a 400. The overwatch-scan runner stamps every repository
+  engine's SARIF from `--repo-uri` / `--commit` / `--ref` (gap documents too; image engines
+  never); the SAST GitHub Action sends GitHub's repository and SHA when the SARIF carries none.
+- **The join and its tiers** (`engine/cnapp_aspm.py`): code finding → commits it was seen at →
+  attestation subject digest → image node with exactly that digest → workload that
+  `RUNS_IMAGE` it in the latest scan → on an attack path (internet-reachable and reaching a
+  crown datastore or admin capability, or a hop of a stored ranked path). Tiers, in rank order:
+  running on an attack path, running, provenance unknown, built but not seen running. Unknown
+  ranks above "not running" on purpose. Computed on every read, never stored. Only a running
+  Fargate task or a pod counts as running; an ACTIVE ECS task definition does not; a scan
+  older than 7 days makes it "unknown, last seen running". Each tier carries its basis
+  (verified attestation, UNVERIFIED attestation, none) and `verified_tier`, what verified
+  evidence alone establishes: an unverified attestation can raise a tier and never lower it.
+  "Not seen running" needs every account in scope observed within the bound and no running
+  workload of the same image repository whose digest no attestation explains (an image index
+  and its per-platform manifests carry different digests).
+- **The scanner marks a tag-resolved digest.** A Fargate task whose running digest was not
+  reported is resolved from its tag at scan time; its `RUNS_IMAGE` edge now says
+  `digest_from_tag`, and provenance never reads it as proof. AWS goldens unchanged (the
+  golden estate has no ECS tasks).
+- **Code findings are what they are, not where a document landed.** Stored SAST rows are
+  grouped per (account, weakness, repository): a document posted without `target_resource` is
+  owned onto a node named after its first result, so a reordered rescan filed the same
+  weakness under another node and the old row read as fixed.
+- **SLA and MTTR for code findings** through `aws_sla`: remediated only when every engine that
+  reported the finding has a later COMPLETE scan, on every branch it was seen on, that no
+  longer reports it. A clean pull-request scan does not fix the default branch; a branch whose
+  scans stopped is disregarded only once another branch verified the fix, and is named; an
+  incomplete run, another engine's run or another repository's run clears nothing. A
+  repository not completely scanned within 30 days has remediated nothing: its findings stay
+  open on the clock and are NOT EVALUATED in the KRAs. Each fix names the scans that verified
+  it (`resolved_by`). Findings fixed in source whose vulnerable build still runs are listed.
+- **KRAs** (`aws_kra.CODE_KRAS`, outside the published seven): CODE-A critical code findings
+  closed within SLA, never without CODE-F / CODE-G beside it (`PAIRED_WITH`); CODE-B code
+  findings running on an attack path, counted on verified evidence only, with unknown and
+  unverified as the not-evaluated remainder, and including findings fixed in source whose
+  build still runs. MET only when the worst end holds; NOT_ESTABLISHED in its own column.
+- **Views and report.** `GET /accounts/{id}/aspm`, `GET /org/aspm` (the caller's visibility;
+  the join crosses accounts only inside it, never a workspace), `GET /accounts/{id}/attestations`
+  (newest first, capped, with the stored total); every list capped and declared. A new `aspm` report template (DOCX/PDF) over the scanned
+  accounts in scope, with the tier table and its basis, the ranked findings, repositories and
+  their coverage, the SLA with the MTTR definition and caveat, and the KRA table.
+- **Console**: an ASPM screen (`/aspm`, Govern) for an AWS account or the organisation: tier
+  tiles with their basis split, the KRA table with NOT ESTABLISHED as its own column, the
+  repositories and their coverage, the SLA, the ranked findings with the reason for each tier,
+  the workloads (capped and declared), the scans that verified a fix, attestations and runtime
+  observations. Every withheld figure shows its reason. Sample fixtures are the hub's own
+  answers (`scripts/gen_aspm_samples.py --check`).
+- **Stated, not solved.** The join is per commit: in a monorepo every image built from a
+  commit inherits every finding at that commit. Non-ECR images (GHCR, Docker Hub) on EKS draw
+  no image node, and the generic Kubernetes plugin draws no pod images, so neither can be
+  joined yet. An ingest token is the trust boundary for code scans: a clean complete scan is
+  taken at its word, and `resolved_by` makes it auditable rather than anonymous. The runtime
+  side of the join is the accounts in the view: the per-account view sees that account's
+  workloads only, so "built, not seen running" there means not seen in that one account
+  (the reason says how many accounts were observed), and the organisation view is the one
+  that crosses accounts. The `code_scans` and `code_sightings` ledgers have no retention yet
+  and are read whole per account, like the stored SAST rows they describe.
+- **What it refuses to do.** Verify a keyless Sigstore bundle (D30, open: recorded and stated
+  UNVERIFIED). Fetch a key, a certificate or a transparency-log entry. Join on a tag, a branch
+  or a short SHA. Count an ACTIVE task definition, or a digest resolved from a tag, as
+  running. Let an unverified attestation lower a finding's tier. Call a finding "built, not
+  seen running" when any account in scope is stale, when a running workload of the same
+  repository carries an unexplained digest, or when not every attestation was read. Close a
+  code finding on an incomplete scan, another engine's scan, another branch's scan or a
+  repository nobody scanned within the bound. Keep the attestation envelope, or a credential
+  embedded in a repository URI.
+- **Adversarial pass, fixed and pinned.** (1) Attestations were read without a bound by the
+  list route and by every view. They are now read newest-first under `ATTESTATIONS_CAP`
+  (5000 per account); the list route returns `{attestations, attestations_total,
+  attestations_truncated}` and the view states `stored`, `total` (read) and `truncated`.
+  (2) A capped read could have LOWERED a finding: with the attestation naming the running
+  image unread and another build of the same commit read, the finding read "built, not seen
+  running". `cnapp_aspm.provenance(unread_attestations=)` now refuses that tier on a partial
+  set and says why. (3) A clone URL carrying a CI job token (GitLab's `CI_REPOSITORY_URL`)
+  passed as `--repo-uri` was written into every SARIF the runner posts and into its log, and
+  a provenance source URI with credentials was stored and returned by the attestation
+  routes. Both now drop the `user:password@` part (`cnapp_scan_runner.clean_repo_uri`,
+  `cnapp_attest.uri_without_credentials`).
 
 ### Added — Azure Activity Log / Entra and Google Cloud Audit Logs rule packs (AccuKnox parity P7.1)
 
