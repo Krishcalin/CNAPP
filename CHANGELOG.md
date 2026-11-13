@@ -1268,6 +1268,69 @@ the same empty incident list.
   real scans of the AWS golden estate and the GCP and Azure fixture estates. The lines
   are built from the vendors' documented fields and examples, not captured from devices.
 
+### Added — Azure Activity Log / Entra and Google Cloud Audit Logs rule packs (AccuKnox parity P7.1)
+
+The CloudTrail rule pack's counterparts for Azure and Google Cloud, fed by a customer-side
+forwarder that pushes inbound. No schema change; no new hub egress.
+
+- **Three sources**, each registered in `cnapp_signals.SOURCES` with its cloud:
+  `azure-activity` (Activity Log, plus Key Vault `AuditEvent`), `entra` (sign-in and audit
+  logs) and `gcp-audit` (Cloud Audit Logs). The rules are `engine/azure_cdr_rules.py` (16
+  Activity Log, 8 Entra: 24) and `engine/gcp_cdr_rules.py` (24), against the CloudTrail
+  pack's 24 (`tests/test_cloud_audit_rules.py` holds the three counts together). The shared runner is
+  `engine/cnapp_cloud_audit.py`, which flattens, places, matches and bursts. Every rule
+  has its own ATT&CK technique in `mitre/cdr_attack_map.json` (`audit_rule`), and the
+  incident shows that technique rather than its category's. The ids are ATT&CK v20.1:
+  Impair Defenses became T1685/T1686 under Defense Impairment (TA0112), which the map
+  gains.
+- **`POST /scopes/{uid}/cloud-audit`** (ingest tier) takes a windowed batch:
+  `{source, window: {start, end, complete}, events}`.
+  - Event Hubs bodies, Pub/Sub push and pull envelopes (slice 5's shape), `entries.list`
+    pages and Graph pages are opened as they come.
+  - A batch holds at most 50,000 records after flattening. A request body over 64 KB is
+    not parsed.
+  - A source of another cloud is a 400, as is `entra` anywhere but the connection's root
+    scope. A Pub/Sub message that does not decode is also a 400 and records no window.
+- **A window is bounded the way P7.4 bounds a firewall feed's**: at most 24 hours, not in
+  the future by the hub's clock (five minutes of slack), not more than 30 days back. A
+  later copy of a record cannot lower the severity its detection already holds
+  (`_fold_stored`, shared with the firewall feed). The POST runs behind
+  `scope_gate("ingest", ingest=True)`.
+- **Placement before any rule.** A record of another subscription, project or tenant is
+  `foreign`; one the hub cannot place is `unverified`. Neither is folded or stored; both
+  are counted. GCP admin nodes now carry `project_id` and `folders`, because an audit log
+  names a project by its id.
+- **Escalation reuses each cloud's engine.** The verdict loop is factored out of
+  `gcp_cdr` into `engine/cnapp_cdr.py` without changing it. `engine/azure_cdr.py` runs it
+  with the Azure vocabulary. Before this, an Azure scope's detections fell through to the
+  AWS enumerator. A key the graph does not hold is `unmapped` and re-resolves on refresh.
+- **Coverage is a statement: `GET /scopes/{uid}/cloud-audit`.**
+  - Each source is `unread`, `read` over the latest contiguous run of complete windows,
+    or `partial`. The gaps are listed.
+  - A window is recorded complete only when every record was read and placed.
+  - The windows reuse the v37 `k8s_audit_coverage` ledger under `<scope uid>|<source>`.
+- **Never kept:** a record, a request body, a claim set, a query string or a user agent.
+  Only the verdict rows are stored.
+- **Refuses:** a source of another cloud; a batch for an AWS account; a window it cannot
+  bound; to call a window complete on the forwarder's word when a record in it could not
+  be read or placed; to read a role's permissions, a metadata value or a request body a
+  rule does not decide on (`gcp-custom-role-change` and `gcp-project-metadata-change` say
+  in their subject what the entry does not state). `gcp-secret-access-burst` reads a Data
+  Access log and is silent unless the customer exports it; the README says so.
+- **Declined:** GCP "actAs / getAccessToken by an unusual principal". There is no
+  baseline, and the graph draws impersonation only toward admins and classified data.
+- **Field reads are checked against vendored schemas.**
+  - GCP: Logging v2 `LogEntry`, Service Control v1 `AuditLog`, IAM v1 `AuditData` and
+    Pub/Sub v1 join `tests/_gcp_discovery.EXTRA_DOCUMENTS`.
+  - Azure: `tests/azure_schemas/` holds the Activity Log REST spec and Graph CSDL
+    (`tests/_azure_schemas_refresh.py`), plus the documented record shapes, each citing
+    its page.
+- **Forwarder recipes:** `deploy/cloud-audit/` (Azure Container Apps job over Event Hubs;
+  Cloud Run job over a Pub/Sub pull subscription). The token comes from Key Vault or
+  Secret Manager.
+- Tests: `tests/test_cloud_audit_rules.py` and `tests/test_cloud_audit_hub.py`. The
+  records are built from documentation samples, not captured from a live tenant.
+
 ## [Unreleased]
 
 ### Added — GCP reads beyond Cloud Asset Inventory (Phase 2, slice 6)

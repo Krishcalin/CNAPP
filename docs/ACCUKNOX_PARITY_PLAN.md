@@ -711,7 +711,7 @@ what it refuses to do, under "Unreleased — AccuKnox parity" in `CHANGELOG.md`.
 | P2 | P2.1 (with the live snapshot opener and the Amazon Linux 2 rpmdb) | P2.2, P2.4 | P2.3, P2.5 |
 | P5 | P5.1 | P5.3, P5.7 (with P2.4) | — |
 | P6 | P6.1, P6.2 | — | — |
-| P7 | — | P7.1, P7.4 | — |
+| P7 | P7.1 (Azure Activity Log, Entra and Google Cloud Audit Logs rule packs, each as wide as the CloudTrail pack), P7.4 | — | — |
 | P10 | P10.2, P10.4 (on P0.8's chart) | — | P10.3, P10.5 |
 
 Follow-ups merged beside the slices: the scanner engine builds every ARN in the scan's

@@ -24,7 +24,7 @@ import secrets
 import time
 from collections import namedtuple
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, Iterable, List, Optional, Protocol
+from typing import Any, Callable, Dict, Iterable, List, Optional, Protocol, Tuple
 
 from engine import aws_copilot
 from engine import aws_copilot_agent
@@ -50,6 +50,7 @@ from engine import cnapp_ref
 from engine import cnapp_netlog
 from engine import cnapp_signals
 from engine import gcp_cdr
+from engine import azure_cdr
 from engine import aws_dataflow
 from engine import aws_dspm
 from engine import aws_ciem
@@ -3664,6 +3665,10 @@ class PlatformService:
         now = self.clock()
         norm = self._CDR_NORMALIZERS.get(source)
         if norm is None:
+            from hub import cnapp_audit_feed
+            if source in cnapp_audit_feed.ALL_SOURCES:
+                raise ValueError(f"{source!r} records are an audit-log feed: post them in "
+                                 f"windowed batches to /scopes/<uid>/cloud-audit")
             raise ValueError(f"unknown detection source {source!r}")
         # A detection source belongs to a cloud (cnapp_signals.SOURCES): GuardDuty findings
         # posted to a GCP scope, or Security Command Center findings to an AWS account, would
@@ -3784,20 +3789,15 @@ class PlatformService:
         """Fold detections onto the stored graph and rank them by reachability, with the
         engine the scope's graph was drawn for: the frozen AWS enumerator for an AWS
         account, the shared engine with the GCP vocabulary (every project admin a
-        terminal) for a GCP scope."""
+        terminal) for a GCP scope, and with the Azure vocabulary (every subscription
+        admin a terminal) for an Azure scope (P7.1; an Azure scope's detections used to
+        fall through to the AWS enumerator, which joins by ARN and found nothing)."""
         graph_dict = self.get_graph(account_id)
         provider = self._scope_provider(account_id)
         if provider == "gcp":
             return gcp_cdr.compute_verdicts(graph_dict, detections)
         if provider == "azure":
-            # The same shared-engine path, with the Azure vocabulary and every
-            # subscription admin a terminal. Before P7.4 an Azure scope's detections went
-            # through the AWS enumerator, which knows one admin node and AWS edges only,
-            # and an Azure node id is not an ARN, so nothing on one could resolve.
-            from engine import azure_graph
-            return gcp_cdr.compute_verdicts(
-                graph_dict, detections, vocab=azure_graph.VOCAB, uncond=azure_graph._uncond,
-                entries=lambda _g: {"internet"}, resolve=gcp_cdr.resolve_exact)
+            return azure_cdr.compute_verdicts(graph_dict, detections)
         return aws_cdr.compute_detection_verdicts(graph_dict, detections, account=account_id)
 
     def list_detections(self, account_id: str, **filters) -> List[dict]:
@@ -5520,6 +5520,179 @@ class PlatformService:
                 "reason": a.reason, "service_accounts_seen": len(a.service_accounts),
                 "bindings_seen": len(a.bindings), "source": a.source}
 
+    # ── Azure / Google Cloud audit logs pushed by a forwarder (AccuKnox parity P7.1) ─
+    @property
+    def audit_feed(self):
+        """The declared-window ledger of the cloud audit feeds, on the registry's backend
+        (the Kubernetes audit feed's table; hub/cnapp_audit_feed)."""
+        if getattr(self, "_audit_feed", None) is None:
+            from hub import cnapp_audit_feed
+            self._audit_feed = cnapp_audit_feed.CloudAuditStore(self.registry._be)
+        return self._audit_feed
+
+    def _azure_root(self, scope_uid: str) -> Tuple[bool, Optional[str], str]:
+        """(is the connection's root scope, the root scope uid, the tenant id lowercased).
+        Tenant-level records (Entra; Activity Log records with no subscription) belong to
+        the root scope alone, the one whose scan reads the directory."""
+        ref = cnapp_ref.parse_scope_uid(scope_uid)
+        conn = None
+        if self.scopes is not None:
+            s = self.scopes.get_scope(scope_uid)
+            if s:
+                conn = self.scopes.get_connection(None, s["connection_id"])
+        if conn:
+            tenant = str((conn.get("trust_binding") or {}).get("tenant_id") or "").lower()
+            root_uid = conn.get("root_scope_uid")
+            return root_uid == scope_uid, root_uid, tenant or (
+                ref.native_id.lower() if ref.kind == "tenant" else "")
+        return ref.kind == "tenant", None, ref.native_id.lower() if ref.kind == "tenant" else ""
+
+    def _azure_audit_scope(self, scope_uid: str, g):
+        """What the Azure rule pack places a record against: the scope's subscriptions (its
+        own for a subscription scope; those its last scan drew for a tenant or management
+        group, None before a scan), whether it is the root, and the tenant."""
+        from engine import azure_cdr_rules
+        ref = cnapp_ref.parse_scope_uid(scope_uid)
+        root, _root_uid, tenant = self._azure_root(scope_uid)
+        if ref.kind == "sub":
+            subs, exact = frozenset({ref.native_id.lower()}), True
+        else:
+            prefix = "ow:azure:admin:azure.sub."
+            found = {n["id"][len(prefix):].lower() for n in g.nodes("AdminCapability")
+                     if n["id"].startswith(prefix)}
+            subs, exact = (frozenset(found) if found else None), False
+        return azure_cdr_rules.AzureScope(subscriptions=subs, root=root, tenant=tenant,
+                                          exact=exact)
+
+    def _gcp_audit_scope(self, scope_uid: str, g):
+        """The GCP scope as the rule pack places an entry against it: its kind and native
+        id, and the projects (ids and numbers) its last scan drew. An audit log names a
+        project by its ID; a graph that predates the project id on its admin nodes can
+        place nothing, so it is None ("rescan"), never a guess."""
+        from engine import gcp_cdr_rules
+        ref = cnapp_ref.parse_scope_uid(scope_uid)
+        prefix = "ow:gcp:admin:gcp.project."
+        numbers, ids, folders = set(), set(), set()
+        for n in g.nodes("AdminCapability"):
+            if n["id"].startswith(prefix):
+                numbers.add(n["id"][len(prefix):].lower())
+                props = n.get("props") or {}
+                if props.get("project_id"):
+                    ids.add(str(props["project_id"]).lower())
+                folders.update(str(f).lower() for f in props.get("folders") or [])
+        return gcp_cdr_rules.GcpScope(kind=ref.kind, native=ref.native_id.lower(),
+                                      projects=frozenset(numbers | ids) if ids else None,
+                                      folders=frozenset(folders))
+
+    def _admins_without_mfa(self, scope_uid: str) -> Optional[frozenset]:
+        """The administrators the scope's last scan found with no MFA method registered
+        (AZ-ENT-09 FAIL rows, by user object id); None when AZ-ENT-09 was not evaluated,
+        so the sign-in rule says it could not judge rather than calling nobody an admin."""
+        p = self.results.get_latest(scope_uid) or {}
+        rows = [r for r in p.get("results") or [] if r.get("check_id") == "AZ-ENT-09"]
+        judged = [r for r in rows if not str(r.get("message") or "").startswith("NOT EVALUATED")
+                  or r.get("status") == "WARN"]
+        if not judged:
+            return None
+        return frozenset(str(r.get("resource") or "").lower() for r in rows
+                         if r.get("status") == "FAIL" and r.get("resource"))
+
+    def _audit_coverage_view(self, scope_uid: str, source: str) -> dict:
+        from hub import cnapp_audit_feed
+        segs, total = self.audit_feed.segments(scope_uid, source)
+        a = cnapp_audit_feed.assess(source, segs)
+        gaps = [{"start": s, "end": e} for s, e in a.pop("gaps")]
+        partial = [{"start": s, "end": e} for s, e in a.pop("partial_windows")]
+        return {**a, **capped(gaps, 50, "gaps"), **capped(partial, 50, "partial_windows"),
+                "batches_total": total, "older_batches_not_assessed": total - len(segs)}
+
+    def ingest_cloud_audit(self, scope_uid: str, *, source: str, events, start: int,
+                           end: int, complete: bool) -> dict:
+        """Run one pushed batch of Azure Activity Log / Entra / Cloud Audit Logs records
+        through its cloud's rule pack, fold the detections onto the scope's graph with
+        that cloud's engine, keep the verdict rows and the batch's window, and never the
+        records. ``complete`` is the forwarder's word that the batch holds every record
+        of [start, end]; the hub records it as complete only when it could also read and
+        place every record (a malformed or unplaceable record may have been this scope's).
+        Raises ValueError (-> 400) on a source of another cloud, a bad window, an oversized
+        batch or a delivery that does not decode; RuntimeError (-> 503) with no state."""
+        from engine import azure_cdr_rules, gcp_cdr_rules
+        from engine import cnapp_cloud_audit as CA
+        from hub import cnapp_audit_feed as F
+        provider = self._scope_provider(scope_uid)
+        F.check_source(provider, source)
+        F.check_window(start, end, self.clock())
+        if not isinstance(events, list):
+            raise F.CloudAuditError("events must be a list of audit records")
+        if len(events) > CA.MAX_EVENTS_PER_BATCH:
+            raise F.CloudAuditError(f"a batch holds at most {CA.MAX_EVENTS_PER_BATCH} "
+                                    f"records; split it")
+        state = self._require_state()
+        g = aws_graph.SecurityGraph.from_dict(self.get_graph(scope_uid) or {})
+        window = (int(start), int(end))
+        if provider == "azure":
+            scope = self._azure_audit_scope(scope_uid, g)
+            if source == azure_cdr_rules.SOURCE_ENTRA and not scope.root:
+                _root, root_uid, _t = self._azure_root(scope_uid)
+                raise F.CloudAuditError(
+                    f"Entra logs belong to the tenant: post them to the connection's root "
+                    f"scope{' ' + root_uid if root_uid else ''}")
+            admins = (self._admins_without_mfa(scope_uid)
+                      if source == azure_cdr_rules.SOURCE_ENTRA else None)
+            batch = azure_cdr_rules.run(source, events, scope=scope, window=window,
+                                        known=azure_cdr.known(g), admins_without_mfa=admins)
+        else:
+            batch = gcp_cdr_rules.run(events, scope=self._gcp_audit_scope(scope_uid, g),
+                                      window=window, known=gcp_cdr_rules.known(g))
+        # A re-posted record keeps its detection id; a later copy must not LOWER what an
+        # earlier one recorded (the rule P7.4 set for every pushed source).
+        self._fold_stored(scope_uid, batch.detections)
+        verdicts, incidents, _ = self._detection_verdicts(scope_uid, batch.detections)
+        now = self.clock()
+        with state._be.transaction():
+            for v in verdicts.values():
+                state.upsert_cdr_detection(scope_uid, v, now)
+        st = batch.stats
+        unread = st.malformed + st.unverified + st.rule_errors
+        recorded = bool(complete) and unread == 0
+        self.audit_feed.record(scope_uid, source, start=window[0], end=window[1],
+                               complete=recorded, received_at=now)
+        stats = st.to_dict()
+        homes = [{"home": h, "records": n} for h, n in sorted(stats.pop("foreign_homes").items())]
+        return {"scope_uid": scope_uid, "source": source,
+                "window": {"start": window[0], "end": window[1],
+                           "complete_declared": bool(complete), "complete_recorded": recorded,
+                           "why_not_complete": (None if recorded or not complete else
+                                                f"{unread} record(s) could not be read or "
+                                                f"placed against this scope")},
+                **stats, **capped(homes, 20, "foreign_homes"),
+                "detections": len(batch.detections),
+                "mapped": sum(1 for v in verdicts.values() if v["mapping_status"] == "resolved"),
+                "incident_count": len(incidents), **capped(incidents, 20, "incidents"),
+                **self._reachability_summary(verdicts),
+                "coverage": self._audit_coverage_view(scope_uid, source)}
+
+    def cloud_audit_coverage(self, scope_uid: str) -> dict:
+        """What the pushed audit feeds have established for a scope, source by source: a
+        window no batch covered is a gap, never "no detections"."""
+        from hub import cnapp_audit_feed as F
+        provider = self._scope_provider(scope_uid)
+        sources = F.SOURCES_BY_PROVIDER.get(provider)
+        if not sources:
+            return {"scope_uid": scope_uid, "provider": provider, "state": "not_applicable",
+                    "reason": "cloud audit-log feeds apply to Azure and Google Cloud scopes"}
+        feeds = []
+        for source in sources:
+            if source == "entra":
+                root, root_uid, _t = self._azure_root(scope_uid)
+                if not root:
+                    feeds.append({"source": source, "state": "not_applicable",
+                                  "reason": "Entra logs belong to the tenant; they are read "
+                                            "on the connection's root scope"
+                                            + (f" ({root_uid})" if root_uid else "")})
+                    continue
+            feeds.append(self._audit_coverage_view(scope_uid, source))
+        return {"scope_uid": scope_uid, "provider": provider, "feeds": feeds}
     # ── firewall and proxy logs as detection sources (AccuKnox parity P7.4) ─────
     # A customer-side forwarder pushes FortiGate / PAN-OS / Squid lines; engine/cnapp_netlog
     # keeps the few with a security verdict and drops every line. The detections join the

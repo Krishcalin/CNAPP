@@ -148,6 +148,16 @@ EXTRA_DOCUMENTS: Dict[Tuple[str, str], Tuple[str, ...]] = {
     ("orgpolicy", "v2"): ("GoogleCloudOrgpolicyV2Policy",),
     ("accessapproval", "v1"): ("AccessApprovalSettings",),
     ("admin", "directory_v1"): ("User", "Users"),
+    # The Cloud Audit Logs rule pack (engine/gcp_cdr_rules, P7.1): the LogEntry and the
+    # entries.list page around it, the AuditLog its protoPayload is (Service Control v1
+    # publishes the google.cloud.audit.AuditLog message as a schema; Logging's own
+    # document leaves protoPayload free-form), IAM's AuditData (the policy delta of a
+    # SetIamPolicy), the CreateServiceAccountKey request, and the Pub/Sub message and
+    # pull response a forwarder may post as they arrived.
+    ("logging", "v2"): ("LogEntry", "ListLogEntriesResponse"),
+    ("servicecontrol", "v1"): ("AuditLog",),
+    ("iam", "v1"): ("AuditData", "CreateServiceAccountKeyRequest"),
+    ("pubsub", "v1"): ("PubsubMessage", "PullResponse"),
 }
 
 #: The IAM_POLICY content type is a google.iam.v1.Policy; the ORG_POLICY content type is
