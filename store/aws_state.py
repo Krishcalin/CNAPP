@@ -58,7 +58,25 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 # sso_mapping_visibility. Created on every open when absent, like the SSO tables.
 # v40 (parity plan P6.2): api_specs, ingested OpenAPI / Swagger specs reduced to what spec
 # posture needs. Created on every open when absent (API_SPECS_DDL), like hub_health.
-SCHEMA_VERSION = 40
+# v41 (AccuKnox parity P7.4, hub/cnapp_netlog_feed.py): netlog_coverage, the windows a
+# scope's firewall / proxy log feed covered (never the lines). Created on every open when
+# absent (NETLOG_DDL), like the k8s audit tables.
+# v42 (parity plan P1.5 / P1.6): the SCM integration (hub/cnapp_scm.py): scm_connections,
+# scm_bindings, scm_deliveries, scm_runs, scm_run_docs. Created on every open when absent
+# (SCM_DDL), like hub_health.
+# v43 (AccuKnox parity P1.8 / P1.10): code provenance. code_scans (each engine's scan of
+# a repository at a commit, complete or not), code_sightings (which commits a code
+# finding was reported at) and attestations (the reduced facts of in-toto / SLSA
+# provenance). Created on every open when absent (ASPM_DDL), like hub_health.
+# v44 (AccuKnox parity P1.9, commercial scanner connectors): sast_findings gains `status`
+# (open, resolved, closed, wont_fix, false_positive, suppressed, unknown) and `vendor_json`
+# (vendor, issue key, raw status and severity, how the band was reached); scanner_pulls is
+# the per-(connector, account, project) pull ledger (SCANNER_PULLS_DDL). Both are applied
+# on any open that finds them missing, whatever the version stamp says.
+# v45 (AccuKnox parity P2.4): k8s_runner_reports, the latest REDUCED report the in-cluster
+# runner pushed per cluster scope and subject (the cluster, a node, an image digest).
+# Created on every open when absent (K8S_RUNNER_DDL), like the audit tables.
+SCHEMA_VERSION = 45
 KEY_VERSION = 1
 
 #: Every connector type the hub can route findings to, and the ONE place the list lives.
@@ -72,6 +90,10 @@ CONNECTOR_TYPES: Tuple[str, ...] = (
     "servicenow", "freshservice", "connectwise", "github", "teams", "email",
     # P0.2 SIEM
     "syslog", "qradar", "sentinel", "sumologic", "elastic",
+    # P1.9: INBOUND code-scanner connectors. They read findings from the operator's
+    # scanner and deliver nothing (cnapp_connectors.INBOUND_TYPES keeps them out of every
+    # outbound path: rules, digests, reports, ticket sync).
+    "sonarqube", "snyk",
 )
 
 
@@ -763,6 +785,7 @@ CREATE TABLE IF NOT EXISTS sast_findings(
   mapping_status TEXT NOT NULL DEFAULT 'resolved',
   first_ingested_epoch INTEGER NOT NULL, last_seen_epoch INTEGER NOT NULL, doc_id TEXT,
   code_reachable INTEGER,
+  status TEXT, vendor_json TEXT,
   PRIMARY KEY(account, node_id, weakness_id));
 CREATE INDEX IF NOT EXISTS ix_sast_rank ON sast_findings(account, priority_score);
 CREATE INDEX IF NOT EXISTS ix_sast_cwe  ON sast_findings(account, cwe);
@@ -1230,6 +1253,25 @@ CREATE TABLE IF NOT EXISTS k8s_audit_coverage(
 CREATE INDEX IF NOT EXISTS ix_k8s_audit_cov ON k8s_audit_coverage(scope_uid, window_start);
 """
 _DDL += K8S_AUDIT_DDL
+#: v45 (P2.4, hub/cnapp_k8s_runner.py): the in-cluster runner's latest report per cluster
+#: scope and subject ('cluster', a node name, an image manifest digest). ``facts_json`` is
+#: what ``engine.k8s_runner.reduce_batch`` rebuilt field by field from an allowlist: never
+#: a file, a certificate or a response body. A new report for a subject replaces the old.
+K8S_RUNNER_DDL = """
+CREATE TABLE IF NOT EXISTS k8s_runner_reports(
+  scope_uid TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK(kind IN ('cluster','node','image')),
+  subject TEXT NOT NULL,
+  node_ip TEXT,
+  window_start INTEGER NOT NULL,
+  window_end INTEGER NOT NULL,
+  interval_s INTEGER NOT NULL,
+  complete INTEGER NOT NULL DEFAULT 0,
+  facts_json TEXT NOT NULL,
+  received_at INTEGER NOT NULL,
+  PRIMARY KEY(scope_uid, kind, subject));
+"""
+_DDL += K8S_RUNNER_DDL
 #: v39 (AccuKnox parity P0.4, hub/cnapp_visibility.py): visibility groups inside a
 #: workspace. Groups control what a member SEES; their role still controls what they DO.
 #: Kept as its own script, like SSO_DDL, so ``cnapp_backend.migrate`` creates it on any
@@ -1385,6 +1427,198 @@ CREATE TABLE IF NOT EXISTS api_specs(
 CREATE INDEX IF NOT EXISTS ix_api_specs_acct ON api_specs(account, ingested_epoch);
 """
 _DDL += API_SPECS_DDL
+#: v44 (AccuKnox parity P1.9): one row per (connector, account, project) an inbound
+#: code-scanner connector pulls. It is the delta pull's memory and the coverage gate on
+#: resolution: ``watermark_epoch`` advances only on a COMPLETE pull, ``last_full_epoch``
+#: only on a complete FULL re-sync, and only such a re-sync may resolve an issue the
+#: vendor no longer reports. ``gap`` says what a partial or failed pull did not read.
+SCANNER_PULLS_DDL = """
+CREATE TABLE IF NOT EXISTS scanner_pulls(
+  connector_id TEXT NOT NULL REFERENCES connectors(connector_id),
+  account TEXT NOT NULL,
+  project TEXT NOT NULL,
+  last_attempt_epoch INTEGER,
+  last_mode TEXT CHECK(last_mode IN ('full','delta')),
+  last_status TEXT CHECK(last_status IN ('complete','partial','failed')),
+  gap TEXT,
+  watermark_epoch INTEGER,
+  last_full_epoch INTEGER,
+  pages INTEGER NOT NULL DEFAULT 0,
+  items INTEGER NOT NULL DEFAULT 0,
+  counts_json TEXT NOT NULL DEFAULT '{}',
+  PRIMARY KEY(connector_id, account, project));
+CREATE INDEX IF NOT EXISTS ix_scanner_pulls_acct ON scanner_pulls(account);
+"""
+_DDL += SCANNER_PULLS_DDL
+
+#: v41 (AccuKnox parity P7.4, hub/cnapp_netlog_feed.py): the windows a scope's firewall
+#: and proxy log feed has covered. One row per declared window (contiguous complete
+#: windows folded together), with how many lines were read, unread and turned into
+#: detections. The lines themselves are never stored; the detections they become live in
+#: cdr_detections like any other. Without this a forwarder that stopped sending and a
+#: firewall that saw no attack would be the same empty incident list.
+NETLOG_DDL = """
+CREATE TABLE IF NOT EXISTS netlog_coverage(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  scope_uid TEXT NOT NULL,
+  format TEXT NOT NULL,
+  feed TEXT NOT NULL,
+  window_start INTEGER NOT NULL,
+  window_end INTEGER NOT NULL,
+  complete INTEGER NOT NULL DEFAULT 0,
+  lines INTEGER NOT NULL DEFAULT 0,
+  unread INTEGER NOT NULL DEFAULT 0,
+  detections INTEGER NOT NULL DEFAULT 0,
+  received_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS ix_netlog_cov ON netlog_coverage(scope_uid, format, feed, window_end);
+"""
+_DDL += NETLOG_DDL
+#: v42 (AccuKnox parity P1.5 / P1.6, hub/cnapp_scm.py): the SCM integration. A connection
+#: is one workspace's own GitHub App, GitLab or Bitbucket credentials (secret refs only); a
+#: binding maps ONE repository to one workspace and account, with its per-branch rules;
+#: the delivery ledger remembers each webhook by its delivery id AND its signed body, so a
+#: replayed body under a fresh delivery id is still a duplicate; a run is one dispatch of
+#: the customer's own pipeline and the verdict decided from what it delivered; a run doc
+#: is one engine's reduced findings for that run (never a secret's value). Created on every
+#: open when absent, like hub_health.
+SCM_DDL = """
+CREATE TABLE IF NOT EXISTS scm_connections(
+  connection_id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  provider TEXT NOT NULL CHECK(provider IN ('github','gitlab','bitbucket')),
+  name TEXT NOT NULL,
+  api_url TEXT NOT NULL,
+  host TEXT NOT NULL,
+  app_id TEXT NOT NULL DEFAULT '',
+  webhook_mode TEXT NOT NULL CHECK(webhook_mode IN ('hmac','signing','token')),
+  credential_ref TEXT NOT NULL,
+  webhook_secret_ref TEXT NOT NULL,
+  created_by TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS ix_scmconn_ws ON scm_connections(workspace_id);
+CREATE TABLE IF NOT EXISTS scm_bindings(
+  binding_id TEXT PRIMARY KEY,
+  connection_id TEXT NOT NULL REFERENCES scm_connections(connection_id),
+  workspace_id TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  host TEXT NOT NULL,
+  repo TEXT NOT NULL,
+  repo_key TEXT NOT NULL,
+  installation_id TEXT NOT NULL,
+  account_id TEXT NOT NULL,
+  config_json TEXT NOT NULL,
+  trigger_ref TEXT,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  created_by TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_scmbind_repo ON scm_bindings(provider, host, repo_key);
+CREATE INDEX IF NOT EXISTS ix_scmbind_conn ON scm_bindings(connection_id);
+CREATE INDEX IF NOT EXISTS ix_scmbind_ws ON scm_bindings(workspace_id);
+CREATE TABLE IF NOT EXISTS scm_deliveries(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  connection_id TEXT NOT NULL,
+  workspace_id TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  delivery_id TEXT NOT NULL,
+  body_sha256 TEXT NOT NULL,
+  event TEXT,
+  repo TEXT,
+  binding_id TEXT,
+  account_id TEXT,
+  run_id TEXT,
+  outcome TEXT NOT NULL,
+  detail TEXT,
+  received_at INTEGER NOT NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_scmdel_id ON scm_deliveries(connection_id, delivery_id);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_scmdel_body ON scm_deliveries(connection_id, body_sha256);
+CREATE INDEX IF NOT EXISTS ix_scmdel_ws ON scm_deliveries(workspace_id, received_at);
+CREATE TABLE IF NOT EXISTS scm_runs(
+  run_id TEXT PRIMARY KEY,
+  binding_id TEXT NOT NULL,
+  workspace_id TEXT NOT NULL,
+  account_id TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  repo TEXT NOT NULL,
+  event TEXT NOT NULL,
+  ref TEXT NOT NULL,
+  base_branch TEXT NOT NULL,
+  head_sha TEXT NOT NULL,
+  pr_number INTEGER,
+  mode TEXT NOT NULL,
+  fail_on TEXT NOT NULL,
+  status TEXT NOT NULL CHECK(status IN ('dispatched','dispatch_failed','completed','timed_out')),
+  dispatch_detail TEXT,
+  summary_json TEXT,
+  verdict_json TEXT,
+  check_ref TEXT,
+  comment_ref TEXT,
+  decoration_status TEXT,
+  decoration_detail TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  completed_at INTEGER);
+CREATE INDEX IF NOT EXISTS ix_scmrun_bind ON scm_runs(binding_id, created_at);
+CREATE INDEX IF NOT EXISTS ix_scmrun_status ON scm_runs(status, created_at);
+CREATE INDEX IF NOT EXISTS ix_scmrun_ws ON scm_runs(workspace_id, created_at);
+CREATE TABLE IF NOT EXISTS scm_run_docs(
+  run_id TEXT NOT NULL REFERENCES scm_runs(run_id),
+  engine TEXT NOT NULL,
+  doc_id TEXT NOT NULL,
+  source_tool TEXT,
+  lane TEXT,
+  complete INTEGER NOT NULL,
+  findings_json TEXT NOT NULL,
+  dropped INTEGER NOT NULL DEFAULT 0,
+  received_at INTEGER NOT NULL,
+  PRIMARY KEY(run_id, engine));
+"""
+_DDL += SCM_DDL
+
+#: v43 (AccuKnox parity P1.8 / P1.10, engine/cnapp_aspm.py): code provenance. Push-ingest
+#: tables keyed on the account (StateStore.INGEST_TABLES), REDUCED on arrival:
+#:
+#:   code_scans      one row per (ingested document, engine): the repository and commit
+#:                   an engine scanned and whether its run COMPLETED. A complete run that
+#:                   no longer reports a finding is what verifies its remediation; an
+#:                   incomplete one never clears anything.
+#:   code_sightings  the commits a code finding was reported at (the join key into
+#:                   attestations). Never the source text: repository, commit, branch.
+#:   attestations    in-toto / SLSA provenance reduced to subject digests, git sources,
+#:                   builder and build type, and the fingerprint of the configured key
+#:                   that verified it (NULL when none did). Never the envelope itself;
+#:                   the verdict is re-judged against the trust root on every read.
+#:
+#: Kept as its own script so ``cnapp_backend.migrate`` creates it on any open that finds
+#: it missing, whatever the stored version stamp says. Postgres twins in
+#: aws_state_dialect.POSTGRES_DDL.
+ASPM_DDL = """
+CREATE TABLE IF NOT EXISTS code_scans(
+  account TEXT NOT NULL, doc_id TEXT NOT NULL, tool TEXT NOT NULL,
+  repo TEXT NOT NULL, commit_sha TEXT NOT NULL DEFAULT '', ref TEXT NOT NULL DEFAULT '',
+  complete INTEGER NOT NULL DEFAULT 0, finding_count INTEGER NOT NULL DEFAULT 0,
+  first_epoch INTEGER NOT NULL, last_epoch INTEGER NOT NULL,
+  PRIMARY KEY(account, doc_id, tool, repo, commit_sha));
+CREATE INDEX IF NOT EXISTS ix_code_scans_repo ON code_scans(account, repo, tool);
+CREATE TABLE IF NOT EXISTS code_sightings(
+  account TEXT NOT NULL, node_id TEXT NOT NULL, weakness_id TEXT NOT NULL,
+  repo TEXT NOT NULL, commit_sha TEXT NOT NULL DEFAULT '', ref TEXT NOT NULL DEFAULT '',
+  first_epoch INTEGER NOT NULL, last_epoch INTEGER NOT NULL,
+  PRIMARY KEY(account, node_id, weakness_id, repo, commit_sha, ref));
+CREATE INDEX IF NOT EXISTS ix_code_sight_commit ON code_sightings(account, repo, commit_sha);
+CREATE TABLE IF NOT EXISTS attestations(
+  account TEXT NOT NULL, attestation_id TEXT NOT NULL,
+  envelope TEXT NOT NULL, statement_type TEXT NOT NULL, predicate_type TEXT NOT NULL,
+  slsa_version TEXT NOT NULL, builder_id TEXT NOT NULL DEFAULT '',
+  build_type TEXT NOT NULL DEFAULT '',
+  subjects_json TEXT NOT NULL DEFAULT '[]', sources_json TEXT NOT NULL DEFAULT '[]',
+  signatures INTEGER NOT NULL DEFAULT 0, verified_key TEXT,
+  unverified_reason TEXT NOT NULL DEFAULT '', notes_json TEXT NOT NULL DEFAULT '[]',
+  first_epoch INTEGER NOT NULL, last_epoch INTEGER NOT NULL,
+  PRIMARY KEY(account, attestation_id));
+"""
+_DDL += ASPM_DDL
 
 
 # ── upsert column sets (Phase 9: routed through the Backend abstraction) ──────
@@ -1944,7 +2178,9 @@ class StateStore:
     #: SBOM snapshot children are cleared through their snapshot, not listed here.
     INGEST_TABLES = ("ingested_vulns", "ingest_docs", "sast_findings", "vex_statements",
                      "sbom_snapshots", "cdr_detections", "edr_sensors", "owned_sensors",
-                     "dspm_content", "aidr_decisions")
+                     "dspm_content", "aidr_decisions",
+                     # v43 (P1.8): code provenance, pushed by pipelines like the rest
+                     "code_scans", "code_sightings", "attestations")
 
     def purge_ingest(self, account: str) -> Dict[str, int]:
         """Delete every push-ingested row keyed on ``account``; returns the rows removed
@@ -2142,7 +2378,8 @@ class StateStore:
                         "rule_name", "message", "severity", "cvss_base", "cwe",
                         "location", "start_line", "source_tool", "sources_json",
                         "suppressed", "mapping_status", "first_ingested_epoch",
-                        "last_seen_epoch", "doc_id", "code_reachable"]
+                        "last_seen_epoch", "doc_id", "code_reachable", "status",
+                        "vendor_json"]
 
     def upsert_sast_finding(self, row: Dict) -> None:
         """Upsert the OWNED facts for one (account, node_id, weakness_id). N reporting
@@ -2169,7 +2406,32 @@ class StateStore:
              row.get("start_line"), row.get("source_tool"), json.dumps(sorted(sources)),
              int(bool(row.get("suppressed"))), row.get("mapping_status", "resolved"),
              first, int(row["last_seen_epoch"]), row.get("doc_id"),
-             (None if row.get("code_reachable") is None else int(bool(row.get("code_reachable"))))))
+             (None if row.get("code_reachable") is None else int(bool(row.get("code_reachable")))),
+             row.get("status") or ("suppressed" if row.get("suppressed") else "open"),
+             json.dumps({k: v for k, v in (row.get("vendor") or {}).items()
+                         if v not in (None, "")}, sort_keys=True)))
+
+    def resolve_pulled_sast(self, account: str, keys: Iterable[Tuple[str, str]], *,
+                            vendor_status: str, epoch: int) -> int:
+        """Mark pulled SAST rows ``resolved`` (and so suppressed): the vendor no longer
+        reports them. The CALLER is the coverage gate: only a complete full re-sync may
+        pass keys here (hub/cnapp_scanner_pull). The row is kept, with its history and the
+        reason in ``vendor_json``, so a reappearance reopens the same row."""
+        n = 0
+        for node, wid in keys:
+            row = self._be.query_one(
+                "SELECT vendor_json FROM sast_findings WHERE account=? AND node_id=? "
+                "AND weakness_id=?", (account, node, wid))
+            if not row:
+                continue
+            vendor = _load_json_obj(dict(row).get("vendor_json"))
+            vendor["vendor_status"] = vendor_status
+            self._be.execute(
+                "UPDATE sast_findings SET status='resolved', suppressed=1, last_seen_epoch=?, "
+                "vendor_json=? WHERE account=? AND node_id=? AND weakness_id=?",
+                (int(epoch), json.dumps(vendor, sort_keys=True), account, node, wid))
+            n += 1
+        return n
 
     def write_sast_verdict(self, account: str, node_id: str, weakness_id: str, v: Dict) -> None:
         self._be.execute(
@@ -2217,6 +2479,123 @@ class StateStore:
             r[f] = bool(r.get(f))
         cr = r.get("code_reachable")
         r["code_reachable"] = None if cr is None else bool(cr)   # tri-state: unknown/False/True
+        # v44 (P1.9): a row written before v44 has no status; the boolean decides it.
+        r["status"] = r.get("status") or ("suppressed" if r["suppressed"] else "open")
+        r["vendor"] = _load_json_obj(r.pop("vendor_json", None))
+        return r
+
+    # ── code provenance (v43, AccuKnox parity P1.8 / P1.10) ──────────────────────
+    _CODE_SCAN_COLS = ["account", "doc_id", "tool", "repo", "commit_sha", "ref", "complete",
+                       "finding_count", "first_epoch", "last_epoch"]
+    _SIGHT_COLS = ["account", "node_id", "weakness_id", "repo", "commit_sha", "ref",
+                   "first_epoch", "last_epoch"]
+    _ATT_COLS = ["account", "attestation_id", "envelope", "statement_type", "predicate_type",
+                 "slsa_version", "builder_id", "build_type", "subjects_json", "sources_json",
+                 "signatures", "verified_key", "unverified_reason", "notes_json",
+                 "first_epoch", "last_epoch"]
+
+    def record_code_scan(self, row: Dict) -> None:
+        """One engine's run over a repository, from one ingested document. Idempotent by
+        (account, doc_id, tool, repo, commit): a re-post refreshes ``last_epoch`` and keeps
+        the first. The repository and commit are in the key because the document's content
+        hash need not change between commits (a scan with identical results), and the
+        same document posted for two commits is two scans."""
+        self._be.upsert(
+            "code_scans", self._CODE_SCAN_COLS,
+            ["account", "doc_id", "tool", "repo", "commit_sha"],
+            ["ref", "complete", "finding_count", "last_epoch"],
+            (row["account"], row["doc_id"], row["tool"], row["repo"],
+             row.get("commit") or "", row.get("ref") or "", int(bool(row.get("complete"))),
+             int(row.get("finding_count") or 0), int(row["epoch"]), int(row["epoch"])))
+
+    def upsert_code_sighting(self, row: Dict) -> None:
+        """A code finding reported at a commit. ``first_epoch`` survives every later report."""
+        self._be.upsert(
+            "code_sightings", self._SIGHT_COLS,
+            ["account", "node_id", "weakness_id", "repo", "commit_sha", "ref"], ["last_epoch"],
+            (row["account"], row["node_id"], row["weakness_id"], row["repo"],
+             row.get("commit") or "", row.get("ref") or "", int(row["epoch"]),
+             int(row["epoch"])))
+
+    def list_code_scans(self, account: str) -> List[Dict]:
+        rows = self._be.query_all(
+            "SELECT * FROM code_scans WHERE account=? ORDER BY repo, tool, last_epoch, doc_id",
+            (account,))
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["commit"] = d.pop("commit_sha", "") or ""
+            d["complete"] = bool(d.get("complete"))
+            out.append(d)
+        return out
+
+    def list_code_sightings(self, account: str) -> List[Dict]:
+        rows = self._be.query_all(
+            "SELECT * FROM code_sightings WHERE account=? "
+            "ORDER BY node_id, weakness_id, repo, commit_sha, ref", (account,))
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["commit"] = d.pop("commit_sha", "") or ""
+            out.append(d)
+        return out
+
+    def upsert_attestation(self, account: str, att: Dict, epoch: int) -> Dict:
+        """Record an attestation's reduced facts (``cnapp_attest.Attestation.to_row``).
+
+        Verification is MONOTONIC across uploads of the same statement: once a configured
+        key has verified it, a later upload whose signatures do not verify (a stripped or
+        re-signed copy, posted by anyone holding an ingest token) does not erase that.
+        Revocation is not this method's job: ``cnapp_attest.evaluate`` re-judges the
+        stored fingerprint against the trust root on every read, so removing the key
+        takes effect without touching this row. Returns the stored row."""
+        prev = self._be.query_one(
+            "SELECT verified_key, unverified_reason, first_epoch FROM attestations "
+            "WHERE account=? AND attestation_id=?", (account, att["attestation_id"]))
+        key = att.get("verified_key")
+        reason = att.get("unverified_reason") or ""
+        first = int(epoch)
+        if prev:
+            p = dict(prev)
+            first = min(first, int(p.get("first_epoch") or first))
+            if not key and p.get("verified_key"):
+                key, reason = p["verified_key"], ""
+        self._be.upsert(
+            "attestations", self._ATT_COLS, ["account", "attestation_id"],
+            self._ATT_COLS[2:],
+            (account, att["attestation_id"], att["envelope"], att["statement_type"],
+             att["predicate_type"], att["slsa_version"], att.get("builder_id") or "",
+             att.get("build_type") or "", json.dumps(att.get("subjects") or []),
+             json.dumps(att.get("sources") or []), int(att.get("signatures") or 0), key,
+             reason, json.dumps(att.get("notes") or []), first, int(epoch)))
+        return self.get_attestation(account, att["attestation_id"])
+
+    def get_attestation(self, account: str, attestation_id: str) -> Optional[Dict]:
+        row = self._be.query_one("SELECT * FROM attestations WHERE account=? AND "
+                                 "attestation_id=?", (account, attestation_id))
+        return self._att_row(dict(row)) if row else None
+
+    def list_attestations(self, account: str, limit: Optional[int] = None) -> List[Dict]:
+        """Newest first. ``limit`` bounds the read; a caller that passes one must state
+        ``count_attestations`` beside what it read, or the prefix reads as the whole."""
+        sql = ("SELECT * FROM attestations WHERE account=? ORDER BY last_epoch DESC, "
+               "attestation_id")
+        params: List = [account]
+        if limit is not None:
+            sql += " LIMIT ?"
+            params.append(max(0, int(limit)))
+        return [self._att_row(dict(r)) for r in self._be.query_all(sql, tuple(params))]
+
+    def count_attestations(self, account: str) -> int:
+        row = self._be.query_one("SELECT COUNT(*) AS n FROM attestations WHERE account=?",
+                                 (account,))
+        return int(dict(row)["n"]) if row else 0
+
+    @staticmethod
+    def _att_row(r: Dict) -> Dict:
+        r["subjects"] = _load_json_list(r.pop("subjects_json", None))
+        r["sources"] = _load_json_list(r.pop("sources_json", None))
+        r["notes"] = _load_json_list(r.pop("notes_json", None))
         return r
 
     # ── supply-chain: SBOM snapshots + components + immutable CVE set + VEX (v8) ──
@@ -2661,6 +3040,18 @@ def _load_json_list(raw) -> List:
         return v if isinstance(v, list) else []
     except Exception:
         return []
+
+
+def _load_json_obj(raw) -> Dict:
+    if not raw:
+        return {}
+    try:
+        v = json.loads(raw)
+        return v if isinstance(v, dict) else {}
+    except Exception:
+        return {}
+
+
 def _grade(score: float) -> str:
     if score >= 90: return "A"
     if score >= 80: return "B"

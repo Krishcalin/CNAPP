@@ -2,7 +2,8 @@
 // hub validates typed values (cnapp_connectors.validate_config), so each field declares
 // its KIND and is converted here, in one tested place, both ways.
 
-export type FieldKind = 'text' | 'select' | 'int' | 'list' | 'textarea' | 'json' | 'bool'
+// 'jsonlist': a JSON ARRAY of objects (an inbound scanner connector's bindings, P1.9).
+export type FieldKind = 'text' | 'select' | 'int' | 'list' | 'textarea' | 'json' | 'jsonlist' | 'bool'
 
 export interface FieldSpec {
   key: string
@@ -20,7 +21,8 @@ export function toFormValues(config: Record<string, unknown>, fields: FieldSpec[
   for (const f of fields) {
     const v = config[f.key]
     if (v === undefined || v === null) continue
-    if (Array.isArray(v)) out[f.key] = v.map(String).join(', ')
+    if (f.kind === 'jsonlist') out[f.key] = JSON.stringify(v, null, 2)
+    else if (Array.isArray(v)) out[f.key] = v.map(String).join(', ')
     else if (typeof v === 'object') out[f.key] = JSON.stringify(v, null, 2)
     else out[f.key] = String(v)
   }
@@ -53,6 +55,15 @@ export function fromFormValues(values: Record<string, string>, fields: FieldSpec
         try { parsed = JSON.parse(s) } catch { throw new FieldError(`${f.label} is not valid JSON`) }
         if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
           throw new FieldError(`${f.label} must be a JSON object`)
+        }
+        out[f.key] = parsed
+        break
+      }
+      case 'jsonlist': {
+        let parsed: unknown
+        try { parsed = JSON.parse(s) } catch { throw new FieldError(`${f.label} is not valid JSON`) }
+        if (!Array.isArray(parsed) || !parsed.every((x) => x !== null && typeof x === 'object' && !Array.isArray(x))) {
+          throw new FieldError(`${f.label} must be a JSON list of objects`)
         }
         out[f.key] = parsed
         break

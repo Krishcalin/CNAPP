@@ -3187,6 +3187,11 @@ class AWSLiveScanner:
         # ALB ip-target / public-IP ENI resolves to the owning Fargate task node.
         self._ip_to_fargate: Dict[tuple, str] = {}   # (vpc_id, private_ip) -> taskArn
         self._exposed_fargate: set = set()           # internet-reachable Fargate task nodes
+        # P7.4: address -> [[workload node ids] per interface], for firewall/proxy log
+        # ingest (engine/cnapp_netlog). None until EXPOSURE runs; never serialised into a
+        # report (the hub stores it beside the scan: cnapp_service.net_index_block).
+        self.net_index: Optional[Dict[str, List[List[str]]]] = None
+        self.net_index_gaps: List[str] = []          # regions whose ENIs could not be read
         # Phase-3 KSPM/KIEM: K8s graph edges (principal->KubeAdminCap, SA->IRSA role, pod->SA,
         # SA->KubeAdminCap) stashed in EKS#18 (pre-clobber), replayed in VULN#40 so the
         # cross-plane path survives IAMPRIVESC's graph rebuild. Injected read-only K8s API seam.
@@ -10217,11 +10222,17 @@ class AWSLiveScanner:
             imgs = [(c.get("name", ""), c.get("image", ""), None) for c in
                     (td.get("containerDefinitions") or []) if c.get("image")]
         image_nodes: List[tuple] = []
+        # Image nodes whose digest is what the TAG points at now (describe_images), not what
+        # the task reported running: a task started before the tag moved runs another image.
+        # Their RUNS_IMAGE edge says so (digest_from_tag), so code provenance (P1.8,
+        # engine/cnapp_aspm) never reads it as proof the task runs that digest.
+        tag_resolved: List[str] = []
         for container, image, running_digest in imgs:
             p = parse_ecr_image_ref(image)
             if not p:
                 continue                      # non-ECR (Docker Hub etc.) — no ECRImage node
             digest = p["digest"] or running_digest      # embedded @sha256, else the resolved one
+            from_tag = False
             if not digest and p["tag"] and p["account"] == self.account:
                 try:
                     di = self._client("ecr", p["region"]).describe_images(
@@ -10229,11 +10240,14 @@ class AWSLiveScanner:
                     ).get("imageDetails", [])
                     if di:
                         digest = di[0].get("imageDigest")
+                        from_tag = bool(digest)
                 except Exception:
                     digest = None
             if digest:
                 for node in ecr_image_node_ids(p["account"], p["region"], p["repo"], digest):
                     image_nodes.append((node, {"repository": p["repo"], "digest": digest}, container))
+                    if from_tag:
+                        tag_resolved.append(node)
             else:
                 node = (f"{p['account']}.dkr.ecr.{p['region']}.amazonaws.com/"
                         f"{p['repo']}:{p['tag'] or 'latest'}")
@@ -10247,7 +10261,7 @@ class AWSLiveScanner:
         self._fargate_payloads.append({
             "node_id": task_arn, "node_props": props, "task_role_arn": task_role,
             "image_nodes": image_nodes, "eni_ids": eni_ids, "private_ips": private_ips,
-            "subnet_id": subnet_id, "cluster": cluster})
+            "subnet_id": subnet_id, "cluster": cluster, "tag_resolved": tag_resolved})
         self._add("INFO", "FARGATE-01", "ECS", cluster,
                   f"Running Fargate task {task_arn.split('/')[-1]} "
                   f"(family {td.get('family') or '?'}, {len(image_nodes)} image ref(s), "
@@ -10261,10 +10275,12 @@ class AWSLiveScanner:
         DATA#42/CORRELATE#43 even when VULN is deselected) and the VULN#40 full replay."""
         g.add_node(pl["node_id"], "ECSFargateTask",
                    **{k: v for k, v in pl["node_props"].items() if v is not None})
+        from_tag = set(pl.get("tag_resolved") or ())
         for node, nprops, container in pl["image_nodes"]:
             g.add_node(node, "ECRImage", **{k: v for k, v in nprops.items() if v is not None})
             g.add_edge(pl["node_id"], node, "RUNS_IMAGE",
-                       container=container, scan_source="ecs-fargate")
+                       container=container, scan_source="ecs-fargate",
+                       digest_from_tag=(True if node in from_tag else None))
         if pl.get("task_role_arn"):
             g.add_edge(pl["node_id"], pl["task_role_arn"], "HAS_ROLE", role_type="task")
 
@@ -16015,10 +16031,14 @@ class AWSLiveScanner:
         return bool(acct) and acct not in bucket and _looks_like_account_scoped(bucket)
 
     def _scan_one_artifact(self, model_name, where, bucket, uri):
-        """MART-04 — the static opcode scan. The one check that reads object bytes.
+        """MART-04 — the static artifact scan. The one check that reads object bytes.
 
-        Bounded, opt-in, and never unpickled. A refused read is reported as refused: an
-        artifact we could not fetch is not a clean one."""
+        Bounded, opt-in, and never loaded: the same ranged read as ever, now read by
+        ``cnapp_modelscan`` in whatever format it holds (pickle, PyTorch, Keras,
+        SavedModel, ONNX, safetensors, GGUF, and the tar.gz SageMaker wraps them in). A
+        refused read is reported as refused, and a part the read did not reach as not
+        examined: an artifact we could not fetch, or fetched only in part, is not a clean
+        one."""
         key = uri.replace("s3://", "", 1).split("/", 1)[1] if "/" in \
             uri.replace("s3://", "", 1) else ""
         if not bucket or not key or key.endswith("/"):
@@ -16033,6 +16053,7 @@ class AWSLiveScanner:
                 Bucket=bucket, Key=key,
                 Range=f"bytes=0-{aws_modelartifact.MAX_SCAN_BYTES - 1}")
             data = body["Body"].read(aws_modelartifact.MAX_SCAN_BYTES)
+            total = aws_modelartifact.object_total_size(body, len(data or b""))
         except Exception as e:
             if self._is_access_denied(e):
                 self._coverage.note_denied("MART-04", "s3:GetObject")
@@ -16044,23 +16065,30 @@ class AWSLiveScanner:
                 self._add("WARN", "MART-04", "SAGEMAKER", where, f"NOT EVALUATED — {e}")
             return
 
-        scan = aws_modelartifact.scan_opcodes(data)
+        scan = aws_modelartifact.scan_artifact(data, uri=key, total_size=total)
         verdict = aws_modelartifact.verdict_for(scan)
+        found = aws_modelartifact.describe_findings(scan)
+        gaps = "; ".join(scan.get("gaps") or [])[:600]
         if verdict == "MALICIOUS":
             self._add("FAIL", "MART-04", "SAGEMAKER", where,
-                      f"Model '{model_name}' artifact {uri} references "
-                      f"{', '.join(scan['dangerous_globals'])} — there is no legitimate "
-                      f"reason for a serialized model to invoke that. Do NOT load it to "
-                      f"investigate. {aws_modelartifact.CONTENTS_NOT_READ} | {where}")
+                      f"Model '{model_name}' artifact {uri} ({scan.get('format')}): "
+                      f"{found} — there is no legitimate reason for a serialized model to "
+                      f"do that. Do NOT load it to investigate. "
+                      f"{aws_modelartifact.CONTENTS_NOT_READ} | {where}")
+        elif verdict == "SUSPICIOUS":
+            self._add("WARN", "MART-04", "SAGEMAKER", where,
+                      f"Model '{model_name}' artifact {uri} ({scan.get('format')}) is not "
+                      f"established safe: {found}. Confirm it is code you intend to run "
+                      f"before the next deploy | {where}")
         elif verdict == "UNKNOWN":
             self._add("INFO", "MART-00", "SAGEMAKER", where,
-                      f"Artifact {uri} could not be parsed as a pickle stream "
-                      f"({scan.get('reason')}) — unreadable, not clean")
-        elif scan.get("truncated"):
+                      f"Artifact {uri} could not be parsed as a model format "
+                      f"({gaps or 'not a format this scan reads'}) — unreadable, not clean")
+        if verdict != "UNKNOWN" and not scan.get("complete"):
             self._add("INFO", "MART-00", "SAGEMAKER", where,
-                      f"Artifact {uri} was scanned to the first "
-                      f"{aws_modelartifact.MAX_SCAN_BYTES} bytes only; anything beyond "
-                      f"that was not examined")
+                      f"Artifact {uri} was scanned in part (at most the first "
+                      f"{aws_modelartifact.MAX_SCAN_BYTES} bytes are read): {gaps} — what "
+                      f"was not examined is not clean")
 
     def _check_sagemaker_monitoring(self, sm):
         """SM-13..SM-22 — the same two questions across five resource types.
@@ -17800,6 +17828,36 @@ class AWSLiveScanner:
     def _instance_arn(self, instance_id: str) -> str:
         return f"arn:{self.partition}:ec2:{self.region}:{self.account}:instance/{instance_id}"
 
+    def _index_addresses(self, enis: List[Dict], eni_to_task: Dict[str, str],
+                         read_ok: bool) -> None:
+        """Every address an interface in this region holds -> the workload nodes it can
+        map to (the instance, a Fargate task), one entry per interface. The firewall and
+        proxy log ingest (engine/cnapp_netlog, P7.4) maps a log line's address through it
+        onto the graph. A region whose interfaces could not be read is a gap, so an
+        address there reads "not indexed" rather than "not ours". Read from the ENIs
+        this section already fetched: no new call, no new grant, no report change."""
+        if getattr(self, "net_index", None) is None:
+            self.net_index = {}
+        if not read_ok:
+            self.net_index_gaps = [*getattr(self, "net_index_gaps", []), self.region]
+            return
+        for eni in enis:
+            instance_id = (eni.get("Attachment") or {}).get("InstanceId")
+            cands = [self._instance_arn(instance_id)] if instance_id else []
+            task = eni_to_task.get(eni.get("NetworkInterfaceId", ""))
+            if task:
+                cands.append(task)
+            if not cands:
+                continue
+            addrs = {eni.get("PrivateIpAddress"), (eni.get("Association") or {}).get("PublicIp")}
+            for p in eni.get("PrivateIpAddresses") or []:
+                addrs.add(p.get("PrivateIpAddress"))
+                addrs.add((p.get("Association") or {}).get("PublicIp"))
+            for a in eni.get("Ipv6Addresses") or []:
+                addrs.add(a.get("Ipv6Address"))
+            for addr in sorted(a for a in addrs if a):
+                self.net_index.setdefault(addr, []).append(cands)
+
     # Managed ENIs whose exposure belongs to their service, not a customer workload.
     # NB: the EC2 API is inconsistent — NAT gateways report the camelCase
     # "natGateway" while most managed types are snake_case; include both forms.
@@ -18080,6 +18138,9 @@ class AWSLiveScanner:
                     if addr:
                         self._ip_to_fargate[(vpc, addr)] = pl["node_id"]
         self._exposed_fargate = set()
+        # P7.4: which workload holds each address, for firewall/proxy log ingest. Kept on
+        # the scanner and stored by the hub BESIDE the scan, never in a report.
+        self._index_addresses(enis, eni_to_task, enis_ok)
 
         # Phase 3: an EKS pod IP (VPC-CNI) is a SECONDARY private IP on its node's ENI, so the
         # same (VpcId, ip) join resolves an ALB ip-target to a KubePod — internet -> LB -> pod.

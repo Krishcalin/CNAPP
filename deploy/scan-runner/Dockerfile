@@ -6,7 +6,7 @@
 # (/api/accounts/{id}/ingest, the `ingest` RBAC tier). The hub gains no egress.
 #
 # Build it with build.sh, never `docker build` on this directory by hand: build.sh stages
-# the context (this file, engines.lock, the verified artefacts, the rules and the two
+# the context (this file, engines.lock, the verified artefacts, the rules and the three
 # OverWatch Python files) and, with --offline, builds with --network=none.
 #
 #   deploy/scan-runner/fetch_artefacts.sh            # connected host: download + verify

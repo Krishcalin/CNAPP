@@ -905,6 +905,29 @@ def _ports_text(ports) -> str:
     return ",".join(f"{p}/{lo}" if lo == hi else f"{p}/{lo}-{hi}" for p, lo, hi in ports or ())
 
 
+def address_index(inv: Mapping[str, List[ResourceRecord]]) -> Dict[str, List[List[str]]]:
+    """Every address a network interface holds (each ip configuration's private address
+    and the address of the public IP it takes) -> the VM it is attached to, then the NIC
+    itself, one entry per interface. Firewall and proxy logs (engine/cnapp_netlog, P7.4)
+    map onto the graph through it; ``build`` draws a node for every NIC and VM, by the
+    same lower-cased ids. A public IP whose record states no address adds nothing."""
+    pips = {_low(p.id): str((p.properties or {}).get("ipAddress") or "")
+            for p in inv.get("public_ip", [])}
+    out: Dict[str, List[List[str]]] = {}
+    for nic in inv.get("nic", []):
+        props = nic.properties or {}
+        cands = [c for c in (_low((props.get("virtualMachine") or {}).get("id")), _low(nic.id))
+                 if c]
+        addrs = set()
+        for cfg in props.get("ipConfigurations") or []:
+            p = (cfg.get("properties") or {}) if isinstance(cfg, Mapping) else {}
+            addrs.add(p.get("privateIPAddress"))
+            addrs.add(pips.get(_low((p.get("publicIPAddress") or {}).get("id"))))
+        for addr in sorted(a for a in addrs if isinstance(a, str) and a):
+            out.setdefault(addr, []).append(list(cands))
+    return out
+
+
 def _role_grants(definition: Optional[ResourceRecord], actions: Sequence[str]) -> Optional[bool]:
     """Whether a role definition grants any of ``actions`` (an ``Action`` is matched by a
     rule's ``actions``, a ``.../action`` too; both are refused when a ``notActions`` glob

@@ -5,7 +5,7 @@
 import type {
   OrgOverview, Account, AccountSummary, Finding, AttackPath, FindingCatalogEntry,
   OnboardRequest, OnboardResult, ValidationResult, GraphFull,
-  Connector, ConnectorRule, TestResult, Delivery, PreviewHit,
+  Connector, ConnectorRule, TestResult, Delivery, PreviewHit, PullSummary,
   CrosswalkData, CrosswalkEdge, AccountCompliance, ComplianceFrameworkMeta,
   TrendRow, DriftDigest, DigestDelivery, MttrStat,
   IngestedVuln, IngestDoc, IngestResult, SastFinding, VulnDbStatus,
@@ -19,6 +19,7 @@ import type {
   AidrView, OrgAidr, CustomFramework, CustomFrameworkCompliance,
   CorrelationRule, CorrelatedCases,
   ScopeRow, ScopeSummary, ScopeCatalog, ScopePaths, ScopeGraph, Clouds,
+  AspmView,
 } from './types'
 import { providerOf } from '../lib/scopes'
 import { deriveCrosswalk, edgeSources } from '../lib/crosswalk'
@@ -213,6 +214,13 @@ const connectorApi = {
     c.last_test_at = nowEpoch(); c.last_test_status = ok ? 'ok' : 'failed'
     c.last_test_detail = ok ? 'reachable · credentials valid' : 'enable + set a secret first'
     return { ok, http_status: ok ? 200 : 0, detail: c.last_test_detail, error: ok ? null : c.last_test_detail, external_ref: null }
+  },
+  // P1.9: pull an inbound code-scanner connector now. Sample mode contacts no scanner, so it
+  // reports nothing pulled rather than inventing findings.
+  pullConnector: async (id: string, full = false): Promise<PullSummary> => {
+    if (!SAMPLE) return post<PullSummary>(safePath`/connectors/${id}/pull`, { full })
+    return { connectors: 0, bindings: 0, complete: 0, partial: 0, failed: 0, not_due: 0,
+      imported: 0, resolved: 0, results: [] }
   },
   deleteConnector: async (id: string): Promise<void> => {
     if (!SAMPLE) { await del(safePath`/connectors/${id}`); return }
@@ -1279,6 +1287,19 @@ export const api = {
       get<RegistryImage[]>(`/sample/registry_images.json`).catch(() => [] as RegistryImage[]),
       get<IngestedVuln[]>(`/sample/vulns.json`).catch(() => [] as IngestedVuln[])])
     return computeImageAssurance(imgs, vulns, IMAGE_GATE_DEFAULT)
+  },
+
+  // ASPM (P1.8 / P1.10): code findings traced commit -> attestation -> image digest ->
+  // running workload. Sample mode reads the hub's OWN answers over the sample estate
+  // (scripts/gen_aspm_samples.py), never a client-side recomputation that could disagree.
+  // A missing fixture is an error, not an empty view: an empty view would read as clean.
+  aspm: async (id: string): Promise<AspmView> => {
+    if (!SAMPLE) return get<AspmView>(API_BASE + safePath`/accounts/${id}/aspm`)
+    return get<AspmView>(safePath`/sample/aspm_${id}.json`)
+  },
+  orgAspm: async (): Promise<AspmView> => {
+    if (!SAMPLE) return get<AspmView>(`${API_BASE}/org/aspm`)
+    return get<AspmView>('/sample/aspm_org.json')
   },
 
   // Threat-intel enrichment (P1 #6). Live hits the read-only hub route; sample

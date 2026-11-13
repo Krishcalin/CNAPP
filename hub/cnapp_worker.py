@@ -29,7 +29,20 @@ from typing import Callable, List, NamedTuple, Optional, Set
 
 from engine import aws_partition, cnapp_provider
 from hub import cnapp_onboarding, cnapp_registry, cnapp_validate
-from hub.cnapp_service import ScanSpec, provider_registry, serialize_scanner
+from hub.cnapp_service import ScanSpec, net_index_block, provider_registry, serialize_scanner
+
+
+def _net_index(sc) -> dict:
+    """The scan's address index, stored beside it for firewall / proxy log ingest (P7.4).
+    Best-effort: an index that cannot be built leaves the scan exactly as it was, and an
+    ingest against it says the scan carries no index."""
+    try:
+        return net_index_block(sc)
+    except (KeyboardInterrupt, SystemExit):
+        raise
+    except Exception:                                 # noqa: BLE001
+        return {}
+
 
 #: The hub_health component a refusal of the hub's own AWS call is recorded against.
 HUB_ASSUME_ROLE = "aws.assume_role"
@@ -481,7 +494,7 @@ def run_scan_job(svc, job: dict, *, spec: ScanSpec = None,
         return lost()
     try:
         prev_payload = svc.results.get_latest(account_id) if getattr(svc, "state", None) else None
-        payload = serialize_scanner(sc)
+        payload = {**serialize_scanner(sc), **_net_index(sc)}
         svc.results.put(account_id, payload)
         _request_estate(svc, account_id)
         findings = payload.get("summary", {}).get("FAIL", 0)
@@ -704,11 +717,28 @@ def run_scope_job(svc, job: dict) -> dict:
             raise
         except Exception:                             # noqa: BLE001
             k8s_activity = None
+    # What the cluster's in-cluster runner pushed (P2.4) rides the request too. Unlike the
+    # audit feed, a store the hub cannot read is NOT treated as "no runner": reports may be
+    # there, so every runner check becomes a stated gap rather than "not established".
+    k8s_runner_facts = None
+    if callable(getattr(svc, "k8s_runner_facts", None)):
+        from engine import cnapp_ref, k8s_runner
+        if cnapp_ref.provider_of_scope(scope_uid) == "kubernetes":
+            try:
+                k8s_runner_facts = svc.k8s_runner_facts(scope_uid)
+            except (KeyboardInterrupt, SystemExit):
+                raise
+            except Exception as e:                    # noqa: BLE001
+                k8s_runner_facts = k8s_runner.RunnerFacts(
+                    state="read", now=svc.clock(),
+                    cluster_gap=f"the hub could not read the runner's reports "
+                                f"({type(e).__name__})")
     try:
         sc = plugin.scan(session, cnapp_provider.ScanRequest(scope_uid=scope_uid,
                                                              vuln_bundle=bundle,
-                                                             k8s_activity=k8s_activity))
-        payload = serialize_scanner(sc)
+                                                             k8s_activity=k8s_activity,
+                                                             k8s_runner=k8s_runner_facts))
+        payload = {**serialize_scanner(sc), **_net_index(sc)}
         if not store.heartbeat_scan(job_id, svc.clock()):   # reaped mid-scan: write nothing (R-30)
             return store.get_scan(job_id)
         svc.results.put(scope_uid, payload)
@@ -869,6 +899,52 @@ def sync_tickets(svc, *, log=None) -> Optional[dict]:
     if log and out.get("connectors"):
         log("ticket status: %d synced, %d errors across %d connector(s)"
             % (out.get("synced", 0), out.get("errors", 0), out.get("connectors", 0)))
+    return out
+
+
+def pull_code_scanners(svc, *, log=None) -> Optional[dict]:
+    """Pull findings from the operators' code scanners (AccuKnox parity P1.9): every due
+    binding of every enabled SonarQube / Snyk connector. Each binding carries its own
+    interval (``pull_interval_minutes``, default an hour), so calling this on every tick is
+    safe. Fail-open like ticket sync: a scanner outage, a refused token or a bug here must
+    never stop scanning, and a binding that fails is recorded as failed, never as clean."""
+    if (getattr(svc, "connectors", None) is None or getattr(svc, "state", None) is None
+            or getattr(svc, "pull_scanner_connectors", None) is None):
+        return None
+    try:
+        out = svc.pull_scanner_connectors()
+    except (KeyboardInterrupt, SystemExit):
+        raise
+    except Exception as e:                                # noqa: BLE001
+        if log:
+            log("code-scanner pull FAILED: %s: %s" % (type(e).__name__, e))
+        return {"error": "%s: %s" % (type(e).__name__, e)}
+    if log and out.get("bindings"):
+        log("code scanners: %d binding(s) pulled (%d complete, %d partial, %d failed), "
+            "%d issue(s) imported, %d resolved"
+            % (out.get("bindings", 0), out.get("complete", 0), out.get("partial", 0),
+               out.get("failed", 0), out.get("imported", 0), out.get("resolved", 0)))
+    return out
+
+
+def sweep_scm_runs(svc, *, log=None) -> Optional[dict]:
+    """Every tick (AccuKnox parity P1.6): an SCM run whose pipeline never reported within
+    its binding's timeout is closed as TIMEOUT and its pull request decorated with that
+    verdict, which is never a pass; delivery-ledger rows past retention are dropped. A
+    hub with no database behind its registry does nothing. Fail-open like metering: an
+    SCM provider outage must never stop scanning."""
+    if getattr(getattr(svc, "registry", None), "_be", None) is None:
+        return None
+    try:
+        out = svc.scm.sweep()
+    except (KeyboardInterrupt, SystemExit):
+        raise
+    except Exception as e:                                # noqa: BLE001
+        if log:
+            log("SCM sweep FAILED: %s: %s" % (type(e).__name__, e))
+        return {"error": "%s: %s" % (type(e).__name__, e)}
+    if log and out.get("timed_out"):
+        log("SCM: %d run(s) timed out with no result from the pipeline" % out["timed_out"])
     return out
 
 
@@ -1044,6 +1120,8 @@ def run_forever(svc, *, spec: ScanSpec = None, interval: int = 300,
         except Exception as e:                        # noqa: BLE001
             totals["errors"] += 1
             log("tick %d FAILED: %s: %s" % (n, type(e).__name__, e))
+        # SCM runs time out in minutes, so the sweep runs every tick (P1.6).
+        sweep_scm_runs(svc, log=log)
         # Marketplace metering is HOURLY while the tick interval is typically five
         # minutes, so it is rate-limited here rather than called every tick. This local
         # hour check only saves pointless calls: the correctness guarantee across a
@@ -1075,6 +1153,10 @@ def run_forever(svc, *, spec: ScanSpec = None, interval: int = 300,
             sync_tickets(svc, log=log)
             deliver_scheduled_reports(svc, log=log)
             synced_hour = _hour_of(now)
+        # Code-scanner pulls (P1.9) are offered every tick: each binding keeps its own
+        # interval (an hour by default), so a due binding is not held to the top of the hour
+        # and nothing is re-read before its interval.
+        pull_code_scanners(svc, log=log)
         totals["ticks"] = n
         if ticks is None or n < ticks:
             sleep(interval)
@@ -1147,6 +1229,9 @@ def main(argv=None) -> int:
     metered = meter_marketplace_usage(svc, log=print)
     if metered and metered.get("skipped"):
         metered = None
+    # Code-scanner pulls (P1.9): each binding's own interval gates it, so a cron that fires
+    # every few minutes pulls each binding at most once per interval.
+    pull_code_scanners(svc, log=print)
 
     # Per-status counts, because "ran 12" hides twelve failures.
     by_status = {}

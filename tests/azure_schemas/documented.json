@@ -1,0 +1,411 @@
+{
+ "fetched": "2026-11-11",
+ "note": "Hand-condensed from documentation that publishes no machine-readable schema; each root names its page. Only the fields engine/azure_cdr_rules reads, and their siblings, are kept.",
+ "roots": [
+  "ActivityResourceLog",
+  "ArmNetworkSecurityGroup",
+  "ArmPricing",
+  "ArmRoleAssignment",
+  "ArmSecurityRule",
+  "ArmVaultAccessPolicy",
+  "ArmVmExtension",
+  "EntraResourceLog",
+  "KeyVaultAuditEvent"
+ ],
+ "schemas": {
+  "ActivityAuthorization": {
+   "properties": {
+    "action": {
+     "type": "string"
+    },
+    "evidence": {
+     "properties": {
+      "principalId": {
+       "type": "string"
+      },
+      "principalType": {
+       "type": "string"
+      },
+      "role": {
+       "type": "string"
+      },
+      "roleAssignmentId": {
+       "type": "string"
+      },
+      "roleAssignmentScope": {
+       "type": "string"
+      },
+      "roleDefinitionId": {
+       "type": "string"
+      }
+     },
+     "type": "object"
+    },
+    "scope": {
+     "type": "string"
+    }
+   },
+   "type": "object"
+  },
+  "ActivityIdentity": {
+   "properties": {
+    "authorization": {
+     "$ref": "ActivityAuthorization"
+    },
+    "claims": {
+     "additionalProperties": {
+      "type": "string"
+     },
+     "type": "object"
+    }
+   },
+   "type": "object"
+  },
+  "ActivityResourceLog": {
+   "properties": {
+    "callerIpAddress": {
+     "type": "string"
+    },
+    "category": {
+     "type": "string"
+    },
+    "correlationId": {
+     "type": "string"
+    },
+    "durationMs": {
+     "type": "integer"
+    },
+    "identity": {
+     "$ref": "ActivityIdentity"
+    },
+    "level": {
+     "type": "string"
+    },
+    "location": {
+     "type": "string"
+    },
+    "operationName": {
+     "type": "string"
+    },
+    "properties": {
+     "additionalProperties": {
+      "type": "any"
+     },
+     "properties": {
+      "eventCategory": {
+       "type": "string"
+      },
+      "eventProperties": {
+       "type": "any"
+      },
+      "requestbody": {
+       "type": "string"
+      },
+      "responseBody": {
+       "type": "string"
+      },
+      "serviceRequestId": {
+       "type": "string"
+      },
+      "statusCode": {
+       "type": "string"
+      }
+     },
+     "type": "object"
+    },
+    "resourceId": {
+     "type": "string"
+    },
+    "resultDescription": {
+     "type": "string"
+    },
+    "resultSignature": {
+     "type": "string"
+    },
+    "resultType": {
+     "type": "string"
+    },
+    "time": {
+     "type": "string"
+    }
+   },
+   "type": "object"
+  },
+  "ArmNetworkSecurityGroup": {
+   "properties": {
+    "properties": {
+     "properties": {
+      "securityRules": {
+       "items": {
+        "$ref": "ArmSecurityRule"
+       },
+       "type": "array"
+      }
+     },
+     "type": "object"
+    }
+   },
+   "type": "object"
+  },
+  "ArmPricing": {
+   "properties": {
+    "properties": {
+     "properties": {
+      "pricingTier": {
+       "type": "string"
+      },
+      "subPlan": {
+       "type": "string"
+      }
+     },
+     "type": "object"
+    }
+   },
+   "type": "object"
+  },
+  "ArmRoleAssignment": {
+   "properties": {
+    "properties": {
+     "properties": {
+      "condition": {
+       "type": "string"
+      },
+      "principalId": {
+       "type": "string"
+      },
+      "principalType": {
+       "type": "string"
+      },
+      "roleDefinitionId": {
+       "type": "string"
+      },
+      "scope": {
+       "type": "string"
+      }
+     },
+     "type": "object"
+    }
+   },
+   "type": "object"
+  },
+  "ArmSecurityRule": {
+   "properties": {
+    "properties": {
+     "properties": {
+      "access": {
+       "type": "string"
+      },
+      "destinationPortRange": {
+       "type": "string"
+      },
+      "destinationPortRanges": {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      "direction": {
+       "type": "string"
+      },
+      "priority": {
+       "type": "integer"
+      },
+      "protocol": {
+       "type": "string"
+      },
+      "sourceAddressPrefix": {
+       "type": "string"
+      },
+      "sourceAddressPrefixes": {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      }
+     },
+     "type": "object"
+    }
+   },
+   "type": "object"
+  },
+  "ArmVaultAccessPolicy": {
+   "properties": {
+    "properties": {
+     "properties": {
+      "accessPolicies": {
+       "items": {
+        "properties": {
+         "objectId": {
+          "type": "string"
+         },
+         "permissions": {
+          "type": "any"
+         },
+         "tenantId": {
+          "type": "string"
+         }
+        },
+        "type": "object"
+       },
+       "type": "array"
+      }
+     },
+     "type": "object"
+    }
+   },
+   "type": "object"
+  },
+  "ArmVmExtension": {
+   "properties": {
+    "properties": {
+     "properties": {
+      "publisher": {
+       "type": "string"
+      },
+      "type": {
+       "type": "string"
+      },
+      "typeHandlerVersion": {
+       "type": "string"
+      }
+     },
+     "type": "object"
+    }
+   },
+   "type": "object"
+  },
+  "EntraResourceLog": {
+   "properties": {
+    "callerIpAddress": {
+     "type": "string"
+    },
+    "category": {
+     "type": "string"
+    },
+    "correlationId": {
+     "type": "string"
+    },
+    "durationMs": {
+     "type": "integer"
+    },
+    "identity": {
+     "type": "string"
+    },
+    "level": {
+     "type": "string"
+    },
+    "location": {
+     "type": "string"
+    },
+    "operationName": {
+     "type": "string"
+    },
+    "operationVersion": {
+     "type": "string"
+    },
+    "properties": {
+     "additionalProperties": {
+      "type": "any"
+     },
+     "type": "object"
+    },
+    "resourceId": {
+     "type": "string"
+    },
+    "resultDescription": {
+     "type": "string"
+    },
+    "resultSignature": {
+     "type": "string"
+    },
+    "resultType": {
+     "type": "string"
+    },
+    "tenantId": {
+     "type": "string"
+    },
+    "time": {
+     "type": "string"
+    }
+   },
+   "type": "object"
+  },
+  "KeyVaultAuditEvent": {
+   "properties": {
+    "callerIpAddress": {
+     "type": "string"
+    },
+    "category": {
+     "type": "string"
+    },
+    "correlationId": {
+     "type": "string"
+    },
+    "durationMs": {
+     "type": "integer"
+    },
+    "identity": {
+     "properties": {
+      "claim": {
+       "additionalProperties": {
+        "type": "string"
+       },
+       "type": "object"
+      }
+     },
+     "type": "object"
+    },
+    "operationName": {
+     "type": "string"
+    },
+    "operationVersion": {
+     "type": "string"
+    },
+    "properties": {
+     "additionalProperties": {
+      "type": "any"
+     },
+     "properties": {
+      "clientInfo": {
+       "type": "string"
+      },
+      "httpStatusCode": {
+       "type": "integer"
+      },
+      "id": {
+       "type": "string"
+      },
+      "requestUri": {
+       "type": "string"
+      }
+     },
+     "type": "object"
+    },
+    "resourceId": {
+     "type": "string"
+    },
+    "resultSignature": {
+     "type": "string"
+    },
+    "resultType": {
+     "type": "string"
+    },
+    "time": {
+     "type": "string"
+    }
+   },
+   "type": "object"
+  }
+ },
+ "sources": {
+  "ActivityResourceLog": "https://learn.microsoft.com/en-us/azure/azure-monitor/platform/activity-log-schema (section 'Schema from storage account and event hubs': the property mapping table and its sample record)",
+  "ArmNetworkSecurityGroup": "https://learn.microsoft.com/en-us/rest/api/virtualnetwork/network-security-groups/create-or-update (NetworkSecurityGroup.properties.securityRules)",
+  "ArmPricing": "https://learn.microsoft.com/en-us/rest/api/defenderforcloud/pricings/update (Pricing)",
+  "ArmRoleAssignment": "https://learn.microsoft.com/en-us/rest/api/authorization/role-assignments/create (RoleAssignmentCreateParameters)",
+  "ArmSecurityRule": "https://learn.microsoft.com/en-us/rest/api/virtualnetwork/security-rules/create-or-update (SecurityRule)",
+  "ArmVaultAccessPolicy": "https://learn.microsoft.com/en-us/rest/api/keyvault/keyvault/vaults/update-access-policy (VaultAccessPolicyParameters)",
+  "ArmVmExtension": "https://learn.microsoft.com/en-us/rest/api/compute/virtual-machine-extensions/create-or-update (VirtualMachineExtension)",
+  "EntraResourceLog": "https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/signinlogs and https://learn.microsoft.com/en-us/entra/identity/monitoring-health/concept-activity-log-schemas (the record Diagnostic Settings streams; its 'properties' is the Graph signIn / directoryAudit object). Corroborated by the raw-record fixtures of Elastic's Azure integration (packages/azure/data_stream/{signinlogs,auditlogs})",
+  "KeyVaultAuditEvent": "https://learn.microsoft.com/en-us/azure/key-vault/general/logging (the AuditEvent sample record and its field table)"
+ }
+}

@@ -11,14 +11,24 @@ import { useDeepLinkPanel } from '../lib/deeplink'
 import { capNote } from '../lib/cap'
 import { fromFormValues, toFormValues, type FieldSpec } from '../lib/connectorConfig'
 import { DISCREPANCY_TEXT, STATE_LABEL } from '../lib/tickets'
-import type { AccountTickets, Connector, ConnectorRule, ConnectorType, Delivery, TestResult, PreviewHit } from '../api/types'
+import type { AccountTickets, Connector, ConnectorRule, ConnectorType, Delivery, TestResult, PreviewHit, PullSummary } from '../api/types'
 
 // ── per-type metadata: label, accent, config fields, and the secret's name ──────
-type Group = 'Ticketing' | 'Chat & email' | 'SIEM' | 'Paging & webhooks'
+type Group = 'Ticketing' | 'Chat & email' | 'SIEM' | 'Paging & webhooks' | 'Code scanners (inbound)'
 interface TypeMeta {
   label: string; color: string; group: Group; secretLabel: string; secretOptional?: boolean
   fields: FieldSpec[]; blurb: string; ticketing?: boolean
+  // P1.9: reads findings FROM the operator's scanner and delivers nothing
+  // (cnapp_connectors.INBOUND_TYPES): no rules, no digests, a Pull button instead.
+  inbound?: boolean
 }
+
+// Which project lands on which account (cnapp_connectors._scanner_bindings).
+const BINDINGS = (projectKey: string, placeholder: string): FieldSpec => ({
+  key: 'bindings', label: 'Bindings (JSON list)', kind: 'jsonlist',
+  placeholder: `[\n  {"${projectKey}": "${placeholder}", "account": "123456789012",\n   "target_resource": "arn:aws:lambda:us-east-1:123456789012:function:api"}\n]`,
+  hint: 'Each project lands on exactly one account or scope of this workspace; target_resource (optional) pins the resource the code is deployed to.',
+})
 
 // A ticketing type can read its tickets' status back (cnapp_connectors._TICKETING).
 const STATUS_SYNC: FieldSpec = {
@@ -207,9 +217,37 @@ const TYPES: Record<ConnectorType, TypeMeta> = {
       { key: 'op_type', label: 'Write mode', kind: 'select', opts: ['index', 'create'] },
     ],
   },
+  sonarqube: {
+    label: 'SonarQube', color: '#126ed3', group: 'Code scanners (inbound)', inbound: true,
+    secretLabel: 'User token (Browse on each project)',
+    blurb: 'Pull security issues (and, if you opt in, security hotspots) from SonarQube Server or SonarQube Cloud into each bound account’s code findings. Every pull is a full re-sync (the API has no updated-since filter); SonarQube returns at most 10,000 results per search, and a project with more is reported as a partial pull. Resolved, won’t-fix and false-positive issues are imported with that status and never counted open.',
+    fields: [
+      { key: 'edition', label: 'Edition', kind: 'select', opts: ['server', 'cloud'] },
+      { key: 'base_url', label: 'Base URL (Server)', placeholder: 'https://sonarqube.acme.internal', hint: 'An internal host must be listed in CNAPP_CONNECTOR_PRIVATE_HOSTS' },
+      { key: 'organization', label: 'Organization (Cloud)', placeholder: 'acme' },
+      { key: 'auth', label: 'Token scheme', kind: 'select', opts: ['bearer', 'basic'] },
+      { key: 'hotspots', label: 'Also pull security hotspots (review candidates)', kind: 'bool' },
+      { key: 'pull_interval_minutes', label: 'Pull interval (minutes, optional)', kind: 'int', placeholder: '60' },
+      BINDINGS('project', 'acme:web-api'),
+    ],
+  },
+  snyk: {
+    label: 'Snyk', color: '#4b45a1', group: 'Code scanners (inbound)', inbound: true,
+    secretLabel: 'API token (or OAuth access token)',
+    blurb: 'Pull Snyk Code and Snyk IaC issues from the Snyk REST API into each bound account’s code findings: a delta by updated time every interval, and a full re-sync (which resolves what Snyk no longer reports) once a day. Open-source package issues come in through `snyk test --sarif` or an SBOM upload instead.',
+    fields: [
+      { key: 'region', label: 'Region', kind: 'select', opts: ['us-01', 'us-02', 'eu-01', 'au-01'] },
+      { key: 'org_id', label: 'Org ID', placeholder: '00000000-0000-0000-0000-000000000000' },
+      { key: 'auth', label: 'Token scheme', kind: 'select', opts: ['token', 'bearer'] },
+      { key: 'types', label: 'Issue types (optional)', kind: 'list', placeholder: 'code, config' },
+      { key: 'full_sync_hours', label: 'Full re-sync every (hours, optional)', kind: 'int', placeholder: '24' },
+      { key: 'pull_interval_minutes', label: 'Pull interval (minutes, optional)', kind: 'int', placeholder: '60' },
+      BINDINGS('project_id', '00000000-0000-0000-0000-000000000000'),
+    ],
+  },
 }
 
-const GROUPS: Group[] = ['Ticketing', 'Chat & email', 'SIEM', 'Paging & webhooks']
+const GROUPS: Group[] = ['Ticketing', 'Chat & email', 'SIEM', 'Paging & webhooks', 'Code scanners (inbound)']
 const TYPE_ORDER: ConnectorType[] = GROUPS.flatMap((g) =>
   (Object.keys(TYPES) as ConnectorType[]).filter((t) => TYPES[t].group === g))
 
@@ -263,7 +301,8 @@ function ConnectorModal({ existing, onClose, onSaved }:
       const kept = Object.fromEntries(Object.entries(existing?.config ?? {})
         .filter(([k]) => !fieldKeys.has(k) && k !== 'digest'))
       const cfg: Record<string, unknown> = { ...kept, ...fromFormValues(config, meta.fields) }
-      if (digestOn) cfg.digest = { enabled: true, only_on_material_change: digestMaterial, min_new: Number(digestMinNew) || 0 }
+      // an inbound connector delivers nothing, so it never carries a digest (the hub refuses one)
+      if (digestOn && !meta.inbound) cfg.digest = { enabled: true, only_on_material_change: digestMaterial, min_new: Number(digestMinNew) || 0 }
       if (editing) {
         await api.updateConnector(existing!.connector_id, { name, config: cfg })
         if (secret) await api.rotateSecret(existing!.connector_id, secret)
@@ -322,7 +361,7 @@ function ConnectorModal({ existing, onClose, onSaved }:
                 ? <select className={inputCls} value={config[f.key] ?? f.opts![0]} onChange={(e) => setCfg(f.key, e.target.value)}>
                     {f.opts!.map((o) => <option key={o} value={o}>{o}</option>)}
                   </select>
-                : f.kind === 'textarea' || f.kind === 'json'
+                : f.kind === 'textarea' || f.kind === 'json' || f.kind === 'jsonlist'
                   ? <textarea className={`${inputCls} font-mono text-xs min-h-[84px]`} value={config[f.key] ?? ''}
                       onChange={(e) => setCfg(f.key, e.target.value)} placeholder={f.placeholder} spellCheck={false} />
                   : <input className={inputCls} value={config[f.key] ?? ''} onChange={(e) => setCfg(f.key, e.target.value)}
@@ -330,8 +369,9 @@ function ConnectorModal({ existing, onClose, onSaved }:
             </Field>
           ))}
 
-          {/* drift digest — one summary per scan (independent of per-finding rules) */}
-          <div className="rounded-xl border border-line p-3 flex flex-col gap-2.5" style={{ background: 'var(--panel2)' }}>
+          {/* drift digest — one summary per scan (independent of per-finding rules); an
+              inbound connector delivers nothing, so it has none */}
+          {!meta.inbound && <div className="rounded-xl border border-line p-3 flex flex-col gap-2.5" style={{ background: 'var(--panel2)' }}>
             <label className="flex items-center gap-2 text-sm font-semibold text-ink cursor-pointer">
               <input type="checkbox" checked={digestOn} onChange={(e) => setDigestOn(e.target.checked)} className="accent-[var(--accent)]" />
               <Bell size={13} className="text-accent" /> Send drift digests
@@ -350,7 +390,7 @@ function ConnectorModal({ existing, onClose, onSaved }:
                 </label>
               </div>
             )}
-          </div>
+          </div>}
 
           <Field label={`${meta.secretLabel}${meta.secretOptional ? ' (optional)' : ''}`}
             hint={editing ? (existing!.secret_configured ? '•••••••• set — enter a new value to rotate, or leave blank to keep' : 'no secret set') : 'stored as a secret reference only — never shown again'}>
@@ -485,6 +525,16 @@ function ConnectorRow({ c, previewAccount, accountScoped, onChanged, onEdit, dat
   const [testing, setTesting] = useState(false)
   const toggle = async () => { await api.enableConnector(c.connector_id, !c.enabled); onChanged() }
   const runTest = async () => { setTesting(true); try { setTest(await api.testConnector(c.connector_id)) } finally { setTesting(false) } }
+  // P1.9: an inbound code-scanner connector is pulled, not sent to
+  const inbound = !!TYPES[c.type].inbound
+  const [pull, setPull] = useState<PullSummary | null>(null)
+  const [pullErr, setPullErr] = useState<string | null>(null)
+  const [pulling, setPulling] = useState(false)
+  const runPull = async () => {
+    setPulling(true); setPullErr(null)
+    try { setPull(await api.pullConnector(c.connector_id)); onChanged() }
+    catch (e) { setPullErr(String((e as Error)?.message ?? e)) } finally { setPulling(false) }
+  }
   const remove = async () => { if (confirm(`Delete connector “${c.name}” and its rules?`)) { await api.deleteConnector(c.connector_id); onChanged() } }
 
   return (
@@ -504,6 +554,12 @@ function ConnectorRow({ c, previewAccount, accountScoped, onChanged, onEdit, dat
           </span>
         )}
         <div className="ml-auto flex items-center gap-1">
+          {inbound && (
+            <button onClick={runPull} disabled={pulling || !c.enabled} title={c.enabled ? 'Pull findings from the scanner now' : 'Enable the connector first'}
+              className="h-8 px-2.5 grid place-items-center rounded-lg border border-line text-ink3 hover:text-ink text-xs font-semibold gap-1 flex disabled:opacity-50">
+              <Inbox size={13} /> {pulling ? 'Pulling…' : 'Pull now'}
+            </button>
+          )}
           <button onClick={runTest} disabled={testing} title="Send a harmless test"
             className="h-8 px-2.5 grid place-items-center rounded-lg border border-line text-ink3 hover:text-ink text-xs font-semibold gap-1 flex disabled:opacity-50">
             <Send size={13} /> {testing ? 'Testing…' : 'Test'}
@@ -526,7 +582,27 @@ function ConnectorRow({ c, previewAccount, accountScoped, onChanged, onEdit, dat
           {test.ok ? `Delivered — ${test.detail || 'reachable'}` : `Failed — ${test.error || test.detail || 'HTTP ' + test.http_status}`}
         </div>
       )}
-      {open && <RulesPanel connector={c} previewAccount={previewAccount} accountScoped={accountScoped} />}
+      {(pull || pullErr) && (
+        <div className="mx-4 mb-2 rounded-lg px-3 py-2 text-xs flex flex-col gap-1"
+          style={{ background: pullErr || (pull && pull.failed + pull.partial > 0) ? 'var(--critbg)' : 'color-mix(in srgb, var(--low) 10%, transparent)',
+            color: pullErr || (pull && pull.failed + pull.partial > 0) ? 'var(--crit)' : 'var(--low)' }}>
+          {pullErr ? `Pull failed — ${pullErr}` : pull && (
+            <>
+              <span>{pull.bindings} binding(s): {pull.complete} complete, {pull.partial} partial, {pull.failed} failed · {pull.imported} issue(s) imported, {pull.resolved} resolved</span>
+              {pull.results.filter((r) => r.gap).map((r) => (
+                <span key={`${r.account}-${r.project}`}>{r.project} → {r.account}: {r.status} — {r.gap}</span>
+              ))}
+            </>
+          )}
+        </div>
+      )}
+      {open && !inbound && <RulesPanel connector={c} previewAccount={previewAccount} accountScoped={accountScoped} />}
+      {open && inbound && (
+        <div className="mx-4 mb-3 text-xs text-ink3">
+          An inbound connector reads findings from the scanner and delivers nothing, so it has no rules.
+          Pulled findings appear on each bound account’s code findings.
+        </div>
+      )}
     </div>
   )
 }

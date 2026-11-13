@@ -47,6 +47,11 @@ Environment:
                          (absent = ws-default) may list or scan a registry. Fail-safe per entry: a
                          bad entry never pulls and is listed disabled with its config_error; a
                          secret is a secretsmanager://|ssm:// REF, never plaintext.
+  CNAPP_ATTESTATION_TRUST  the keys in-toto / SLSA build attestations are verified against
+                         (P1.8), as JSON or a path to a JSON file: {"keys": [{name,
+                         public_key_pem, keyid?, repos?, builders?, rsa_padding?}]}. Never
+                         fetched. Unset: every attestation is recorded and shown UNVERIFIED.
+                         Fail-loud: a malformed key stops the hub at start-up.
   CNAPP_SCANNER_ROLE_NAME  spoke role the worker assumes per account (default
                          ``CnappScannerRole``); must match the onboarding template.
   AWS_REGION             region for the AssumeRole call the scan executor makes
@@ -166,6 +171,29 @@ def _load_registry_connectors():
         return [c for c in data if isinstance(c, dict)]
     except Exception:
         return []
+
+
+def _load_attestation_trust(env=None):
+    """The attestation trust root (P1.8) from ``CNAPP_ATTESTATION_TRUST``: a JSON object
+    ``{"keys": [...]}`` or list, or a path to a JSON file. Each key: ``name``,
+    ``public_key_pem``, optional ``keyid``, ``repos`` / ``builders`` globs and
+    ``rsa_padding``. Unset: no trust root, and every attestation is recorded UNVERIFIED.
+
+    FAIL-LOUD, unlike the display-only loaders above: a trust root that silently dropped a
+    malformed key would leave an operator believing attestations are being verified. A
+    local env/file read only; no key is ever fetched."""
+    import json
+    from engine import cnapp_attest
+    env = os.environ if env is None else env
+    raw = (env.get("CNAPP_ATTESTATION_TRUST") or "").strip()
+    if not raw:
+        return cnapp_attest.TrustRoot(())
+    try:
+        data = json.loads(raw) if raw[0] in "[{" else json.loads(_read_text(raw))
+    except (OSError, ValueError) as e:
+        raise ValueError(f"CNAPP_ATTESTATION_TRUST is neither JSON nor a readable JSON "
+                         f"file: {type(e).__name__}") from None
+    return cnapp_attest.TrustRoot.from_config(data)
 
 
 def _read_text(path: str) -> str:
@@ -456,6 +484,8 @@ def build_service():
                                  os.environ.get("AWS_REGION") or None))),
         policies=_load_policies(),
         registry_connectors=_load_registry_connectors(),
+        # P1.8: the keys build attestations are verified against. Configuration only.
+        attestation_trust=_load_attestation_trust(),
         # ── Marketplace metering (AWS, Azure or Google Cloud): OPT-IN, exactly one ──
         # Only a METERED listing carries a marketplace billing identity (an AWS product
         # code; the Azure extension's resource id, plan id and identity; the Google

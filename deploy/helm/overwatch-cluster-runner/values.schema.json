@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "title": "overwatch-cluster-runner values",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["hub", "image", "nodeScan", "networkPolicy", "tls", "ai"],
+  "properties": {
+    "global": {"type": "object"},
+    "hub": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "url": {"type": "string", "pattern": "^(https://[^\\s?#@]+)?$",
+                "description": "Your hub's https URL; empty deploys nothing."},
+        "scopeUid": {"type": "string", "pattern": "^(k8s\\.cluster\\.[0-9a-f-]{8,64})?$"},
+        "tokenSecret": {
+          "type": "object", "additionalProperties": false,
+          "properties": {"name": {"type": "string"}, "key": {"type": "string", "minLength": 1}}
+        },
+        "caConfigMap": {
+          "type": "object", "additionalProperties": false,
+          "properties": {"name": {"type": "string"}, "key": {"type": "string", "minLength": 1}}
+        }
+      }
+    },
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "repository": {"type": "string", "minLength": 1},
+        "digest": {"type": "string", "pattern": "^(sha256:[0-9a-f]{64})?$"},
+        "pullPolicy": {"type": "string", "enum": ["Always", "IfNotPresent", "Never"]}
+      }
+    },
+    "imagePullSecrets": {"type": "array"},
+    "schedule": {"type": "string", "minLength": 9},
+    "intervalSeconds": {"type": "integer", "minimum": 300, "maximum": 2592000},
+    "clusterDomain": {"type": "string", "pattern": "^[a-z0-9.-]*$"},
+    "deadlineSeconds": {"type": "integer", "minimum": 60, "maximum": 21600},
+    "tls": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "maxTargets": {"type": "integer", "minimum": 1, "maximum": 5000},
+        "concurrency": {"type": "integer", "minimum": 1, "maximum": 64}
+      }
+    },
+    "ai": {
+      "type": "object", "additionalProperties": false,
+      "properties": {"enabled": {"type": "boolean"}}
+    },
+    "resources": {"type": "object"},
+    "nodeScan": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "namespace": {"type": "string", "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?)?$"},
+        "createNamespace": {"type": "boolean"},
+        "intervalSeconds": {"type": "integer", "minimum": 300, "maximum": 2592000},
+        "runAsUser": {"type": "integer", "minimum": 1,
+                      "description": "Never 0: root reads every pod's mounted Secrets under /var/lib/kubelet."},
+        "hostDirs": {"type": "array", "items": {"type": "string", "pattern": "^/[A-Za-z0-9._/-]+$"}},
+        "hostFiles": {"type": "array", "items": {"type": "string", "pattern": "^/[A-Za-z0-9._/-]+$"}},
+        "images": {"type": "boolean"},
+        "maxImages": {"type": "integer", "minimum": 0, "maximum": 2000},
+        "maxImageBytes": {"type": "integer", "minimum": 1048576},
+        "contentStore": {"type": "string", "pattern": "^/[A-Za-z0-9._/-]+$"},
+        "nodeSelector": {"type": "object"},
+        "tolerations": {"type": "array"},
+        "resources": {"type": "object"}
+      }
+    },
+    "networkPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "hubCIDRs": {"type": "array", "items": {"type": "string"}},
+        "hubPort": {"type": "integer", "minimum": 1, "maximum": 65535},
+        "apiServerCIDRs": {"type": "array", "items": {"type": "string"}},
+        "apiServerPorts": {"type": "array", "items": {"type": "integer", "minimum": 1, "maximum": 65535}},
+        "clusterCIDRs": {"type": "array", "items": {"type": "string"}}
+      }
+    }
+  }
+}

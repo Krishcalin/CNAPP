@@ -756,6 +756,98 @@ message no rule asked for. `tests/test_workflow_invariants.py` still compares ev
 ledger row byte for byte and now also proves each added row is the twin of a ticket the
 workflow sent.
 
+### Added — model-file scanning breadth and a CI path (AccuKnox parity P5.3)
+
+- **`engine/cnapp_modelscan.py`**: a stdlib-only static reader for the model formats people
+  ship. It never unpickles, imports, evaluates or loads a framework, and a test says so
+  structurally (no deserializer, framework, process or network import; no `eval`, `exec`,
+  `getattr`, `.load()` outside `json`). Rules `OW-MDL-01..17`.
+  - **pickle / joblib / PyTorch** (zip, legacy five-pickle, legacy tar): its own bounded
+    opcode interpreter models the stack, the marks and the memo the way `_pickle.c` does, so
+    `STACK_GLOBAL` is resolved through `MEMOIZE`/`BINGET`, decoy strings and protocol-1
+    string operands. The opcode table is pinned to `pickletools.opcodes`, the walk to
+    `pickletools.genops` over 185 real streams in every protocol, and resolution to what CPython's own
+    pickler emits (it memoizes a module string and fetches it back for the next global,
+    which a "last two strings" tracker gets wrong on ordinary pickles). Dangerous callables
+    (`-01`), names decided at load time and `EXT` (`-02`), anything outside the
+    reconstructors a model needs (`-03`, a WARN, never clean); dotted names are judged
+    component by component; every pickle in a stream is read; pickles nested in byte
+    strings are scanned.
+  - **Keras** (`.keras`, `keras_metadata.pb`): Lambda bytecode (Keras 3 `__lambda__`, Keras 2
+    `function_type: lambda`), modules outside Keras, `get_file` and file-touching
+    `TFOpLambda` functions. **TensorFlow** (`saved_model.pb`, frozen `.pb`): file, network
+    and PyFunc ops in the graph and every library function (checkpoint ops are not
+    flagged). **ONNX**: external data escaping the model directory, custom operator domains
+    (not `ai.onnx*`, not ONNX Runtime's built-ins, not a model-local function), absurd
+    shapes. **safetensors** (header): length, JSON, duplicate keys, dtype × shape, overlaps,
+    holes, unindexed trailing bytes; `__metadata__` is never echoed. **GGUF** (v2/v3, both
+    byte orders): every count and length against the bytes that remain, `n_dims`, type ids,
+    alignment, and `tokenizer.chat_template*` for the CVE-2024-34359 template-injection
+    shape. **NumPy** object arrays. **zip / gzip / zlib / bz2 / xz / tar**: path traversal and
+    links (`-15`), decompression bombs (`-16`), members dispatched by name and (in a tar)
+    by content, a zip appended to another format scanned too.
+  - **Bounds** on bytes read, header and string size, structural entries, archive members,
+    member size, inflated bytes, compression ratio, nesting depth, opcodes and stack+memo.
+    No reader allocates by a declared length (a `tracemalloc` test feeds each a terabyte
+    claim). Hitting a bound is NOT EVALUATED, never clean.
+  - **Stated gaps**: legacy Keras `.h5` (HDF5 is not parsed; every one is NOT EVALUATED),
+    TorchScript code, `.pbtxt`, GGUF v1, lz4, joblib's in-stream array bytes, Git LFS
+    pointers.
+  - **Adversarial review, fixed with regressions** (`test_r1..r17`): findings past the
+    per-file cap were dropped before the verdict was computed, so 200 harmless globals
+    could push an `os.system` from MALICIOUS down to SUSPICIOUS; junk before a `.keras` zip
+    hid it from the scan but not from Keras (zipfile reads past it); a zip appended to a
+    pickle, and a pickle whose first bytes also pass as a safetensors header, were read as
+    one format only; a tar member was judged by its name, not its bytes (a hard link gives
+    a model's name to any member); a file whose name claims a format its bytes do not match
+    read as "not a model"; compressed pickles (zlib/joblib, bz2, xz) were unread; a FIFO
+    would have been opened; an unreadable directory vanished from the walk; overlapping zip
+    entries are a WARNING in Python 3.12's zipfile, so the exception path never fired (found
+    by a 52,800-mutant fuzz, whose deterministic slice is now a test); and the gadget list
+    grew (`pathlib` write methods, `idlelib`, `lib2to3`, `pip`, `doctest`, `unittest`,
+    `logging.config`, `uuid` internals).
+  - **Finishing pass, fixed with regressions** (`test_r19..r23`): the tree walk chose files
+    by NAME only, so a repository whose one pickle was called `weights`, `model.dat` or
+    `model.pkl.gz` scanned zero files and was a complete, clean run. The walk now also
+    reads the first 512 bytes of every regular file its name did not select and scans the
+    ones that open as a pickle, a GGUF file or a NumPy array; a model under one
+    compression suffix is selected by name. A protocol-0 pickle named `m.pb` read as "some
+    other protobuf", UNKNOWN and complete: the bytes now win over every name, and bytes no
+    format claims are probed as a pickle (kept only when a loader would act on them, so a
+    text file that begins with an opcode letter is neither a finding nor a gap). A symlink
+    to a model outside the tree was a note nobody saw: it is NOT EVALUATED now, and a link
+    to a file inside the tree (the Hugging Face cache layout) is scanned. Skipped
+    dependency directories (`vendor`, `.venv`, `node_modules`, ...) are stated.
+  - **Bounds that could be talked past, fixed with regressions** (`test_r24..r27`): the
+    zip member bound read the end record's entry count, which `zipfile` ignores (it parses
+    directory records until the declared size is used up), so a directory of 300,000
+    records declaring one was walked in full and was a complete scan; the records are now
+    counted from their own length fields before `zipfile` sees them, for an appended zip
+    too. A pickle nested in a byte string that ran out of opcode budget before its
+    `os.system` was INERT and complete: a bound reached inside a nested pickle is NOT
+    EVALUATED (its parse failures still are not gaps). The nested-candidate list and the
+    tree walk's gap list are capped, with the remainder counted. A negative pax `size` in
+    a tar stops the walk as malformed.
+  - **What it refuses to do**: load, import or execute anything; follow a link out of the
+    tree; open a FIFO or device; open every zip and tarball in a source tree on content
+    alone (archives are selected by name); call a file clean when a bound, a gap or an
+    undecoded compression stopped the read; and judge what the weights contain.
+- **MART-04 (D10)** reads the same ranged 8 MB `s3:GetObject` under the same opt-in policy,
+  now through the new reader: a SageMaker `model.tar.gz` is scanned instead of "could not
+  be parsed as a pickle stream", a checkpoint whose zip directory is past the read is walked
+  from its local headers, `ContentRange` supplies the real size, and a reference not
+  established safe is a `WARN`. No new check id, action or schema change. D10 records it.
+- **CI path**: the overwatch-scan runner gains a `model-scan` engine (`--models DIR`, or
+  `OW_MODELS`), run by path with `python3 -I` like the pipeline auditor and staged into
+  the image by `build.sh`. A finding gates `--fail-on`; a file not fully evaluated makes the
+  run exit 2. The hub routes `overwatch-modelscan` to the SAST lane (`aws_ingest`).
+- Tests: `tests/test_modelscan.py`, `tests/test_scan_runner_models.py`, and MART-04 cases in
+  `tests/test_modelartifact_wiring.py`, over fixtures built at test time by
+  `tests/_model_fixtures.py`. Pickles are written with the stdlib `pickle` module and never
+  loaded. PyTorch, Keras, ONNX and TensorFlow files are hand-built from their layouts and
+  protobuf field numbers (none of those frameworks is in the test image); the ONNX wire
+  reader is also checked against `google.protobuf`'s own encoder.
+
 ### Fixed — global AWS services are read in the scan's partition (P0.9c)
 
 The P0.9 follow-up put every ARN in the scan's partition, but not the clients. The global
@@ -1192,6 +1284,447 @@ not validate) stays out on purpose: it is not a missing permission.
   verified from two independent public sources in this slice, so nothing is mapped (D28).
   Tests: `tests/test_cis_al2_fs.py`, including the golden XFS and LVM images through the real
   reader.
+### Added — firewall and proxy logs as detection sources (AccuKnox parity P7.4) — SCHEMA v41
+
+**Schema v41: `netlog_coverage`** (both dialects, created by an existence probe like the
+k8s audit tables). It holds the windows a scope's firewall / proxy feed covered, never a
+line. Without it, a forwarder that stopped sending and a firewall that saw no attack are
+the same empty incident list.
+
+- **`engine/cnapp_netlog.py`**: pure parsers, each with the source it was built from.
+  - **FortiGate** key=value logs, by field name. Built from the FortiOS Log Message
+    Reference: the types/subtypes list (7.4.2) and message 16384 (7.6.2).
+  - **PAN-OS** CSV TRAFFIC and THREAT logs, by position. Positions 1–40 are identical in
+    the 9.1, 10.2 and 11.1 "Syslog Field Descriptions". PAN-OS's documented escaping is
+    enforced: the threat log's Misc field is always quoted and a quote in it is doubled.
+  - **Squid** native `access.log` (`logformat squid`).
+- **Only verdicts become detections.**
+  - FortiGate:
+    - IPS signature, botnet and malicious-URL hits;
+    - DoS anomalies;
+    - virus infections;
+    - FortiGuard ratings of Malicious Websites or Phishing.
+  - PAN-OS: vulnerability, spyware, virus, scan and flood threats; malware, phishing and
+    command-and-control URL categories; malicious WildFire verdicts.
+  - Either firewall: a denied internet probe of a sensitive port (the exposure oracle's
+    own port table).
+  - Squid: a request to an indicator on the hub's threat-intel feed. Squid itself
+    records no verdict.
+  - Allowed traffic is never a detection.
+- **Nothing free-text is read**: no URL, file name, user, user agent or subject.
+  - A title is built from a label charset no connector renders as markup.
+  - One detection is one signature on one workload address on one UTC day.
+  - A later batch never lowers the stored severity or clears "not blocked".
+- **A line that is not read is never clean.** Every line is counted read, unread (with
+  the reason) or outside the window. Any of those, or the per-batch cap of 2,000
+  detections, makes the window partial whatever the forwarder declared. One bad line
+  costs that line only.
+- **Mapping through the scope's own address index.** Each scan now records which workload
+  holds each address:
+  - AWS: `AWSLiveScanner.net_index`, from the ENIs EXPOSURE already reads;
+  - Google Cloud: `gcp_graph.address_index`;
+  - Azure: `azure_graph.address_index`.
+
+  The worker stores the index beside the serialised scan (`net_index_block`), so no report
+  and no AWS golden changed. An address the index does not hold, or that two workloads
+  share, is unmapped: never guessed, never dropped. A spoofed internet source is never
+  taken for the workload. A refresh never moves a resolved detection onto whoever holds
+  its address now.
+- **Escalation is the existing verdict path.** A hit on an internet-to-admin or
+  internet-to-data workload is an incident. ATT&CK categories come from a new
+  `netlog_class` classifier (T1190, T1071, T1595 / T1046, T1498).
+- **An Azure scope's detections now rank on the shared engine with the Azure vocabulary**
+  (`gcp_cdr.compute_verdicts`, now parameterised). They had gone through the AWS
+  enumerator, where an Azure node id resolved to nothing.
+- **Routes:**
+  - `POST /scopes/{uid}/netlog`: ingest tier, behind `scope_gate(ingest=True)`. That is
+    the R-57 ingest rule, so an unbound AWS account takes nothing from ws-default. AWS,
+    Azure and Google Cloud scopes only.
+  - `GET /scopes/{uid}/netlog`: the feed coverage and whether the address index is
+    present.
+  - A batch holds at most 20,000 lines and covers at most one day. Its window may not end
+    in the future by the hub's clock or begin more than 30 days ago.
+- **`deploy/netlog/README.md`**: what becomes a detection, and an rsyslog plus
+  `curl -H @file` forwarder recipe.
+- **An independent adversarial review** found nine defects; all are fixed and pinned:
+  - one poisoned line refused the whole batch (sometimes a 500);
+  - a quadratic PAN-OS start pattern;
+  - severity was last-write-wins;
+  - a refresh moved old attacks to reused addresses;
+  - a PAN-OS column shift;
+  - a spoofed source was taken for the workload;
+  - IPS fields smuggled into a virus log;
+  - an origin's 403 read as "blocked";
+  - a window far in the future masked a dead feed.
+- **Tests:** `tests/test_netlog.py` and `tests/test_netlog_hub.py`. The hub tests run
+  real scans of the AWS golden estate and the GCP and Azure fixture estates. The lines
+  are built from the vendors' documented fields and examples, not captured from devices.
+### Added — ASPM: code → image → workload provenance, an ASPM screen, and the SLA and KRAs of code findings (AccuKnox parity P1.8 / P1.10)
+
+**SCHEMA v43.** Three push-ingest tables, created on any open that finds them missing
+(`aws_state.ASPM_DDL`, Postgres twins, `sqlite_needs_aspm_tables`) and cleared with the rest
+of an account's ingest by `purge_ingest`: `code_scans` (one engine's scan of a repository at a
+commit, complete or not), `code_sightings` (the commits a code finding was reported at) and
+`attestations` (reduced facts only, never the envelope).
+
+- **Attestation ingest** (`engine/cnapp_attest.py`, `POST /accounts/{id}/attestations` on the
+  `ingest` tier). in-toto Statement v0.1/v1 with SLSA provenance v0.2/v1, as a DSSE envelope, a
+  Sigstore bundle or a bare statement. The DSSE signature is checked over the pre-authentication
+  encoding of the exact payload that is parsed, against keys the operator configures
+  (`CNAPP_ATTESTATION_TRUST`: ECDSA, Ed25519 or RSA ≥ 2048, each optionally restricted to
+  repository and builder globs; fail-loud at start-up; never fetched). The keyid is a hint,
+  never an authority. No trust root, no signature, an unconfigured key, or a **keyless**
+  Sigstore bundle: recorded and stated UNVERIFIED with the reason (D30). Strict parsing: one
+  base64 alphabet, no duplicate JSON keys, no NaN, and bounds on payload size (2 MiB), depth,
+  subjects, materials, git sources and signatures. Extracted: sha256 subject digests, git
+  sources (repository + full commit from `materials` / `invocation.configSource` /
+  `resolvedDependencies`; a branch, tag or short SHA never joins), builder id, build type.
+  Verification is monotonic across uploads (a stripped re-upload cannot erase it) and re-judged
+  against the trust root on every read (a removed key stops counting at once).
+- **Code provenance from the scan.** `aws_ingest` reads SARIF `versionControlProvenance`
+  (repository, full commit, branch normalised) per SAST/IaC/secrets run; the ingest request may
+  supply `source_repo` / `source_commit` / `source_ref` where the SARIF has none, and a value
+  that disagrees with the SARIF's is a 400. The overwatch-scan runner stamps every repository
+  engine's SARIF from `--repo-uri` / `--commit` / `--ref` (gap documents too; image engines
+  never); the SAST GitHub Action sends GitHub's repository and SHA when the SARIF carries none.
+- **The join and its tiers** (`engine/cnapp_aspm.py`): code finding → commits it was seen at →
+  attestation subject digest → image node with exactly that digest → workload that
+  `RUNS_IMAGE` it in the latest scan → on an attack path (internet-reachable and reaching a
+  crown datastore or admin capability, or a hop of a stored ranked path). Tiers, in rank order:
+  running on an attack path, running, provenance unknown, built but not seen running. Unknown
+  ranks above "not running" on purpose. Computed on every read, never stored. Only a running
+  Fargate task or a pod counts as running; an ACTIVE ECS task definition does not; a scan
+  older than 7 days makes it "unknown, last seen running". Each tier carries its basis
+  (verified attestation, UNVERIFIED attestation, none) and `verified_tier`, what verified
+  evidence alone establishes: an unverified attestation can raise a tier and never lower it.
+  "Not seen running" needs every account in scope observed within the bound and no running
+  workload of the same image repository whose digest no attestation explains (an image index
+  and its per-platform manifests carry different digests).
+- **The scanner marks a tag-resolved digest.** A Fargate task whose running digest was not
+  reported is resolved from its tag at scan time; its `RUNS_IMAGE` edge now says
+  `digest_from_tag`, and provenance never reads it as proof. AWS goldens unchanged (the
+  golden estate has no ECS tasks).
+- **Code findings are what they are, not where a document landed.** Stored SAST rows are
+  grouped per (account, weakness, repository): a document posted without `target_resource` is
+  owned onto a node named after its first result, so a reordered rescan filed the same
+  weakness under another node and the old row read as fixed.
+- **SLA and MTTR for code findings** through `aws_sla`: remediated only when every engine that
+  reported the finding has a later COMPLETE scan, on every branch it was seen on, that no
+  longer reports it. A clean pull-request scan does not fix the default branch; a branch whose
+  scans stopped is disregarded only once another branch verified the fix, and is named; an
+  incomplete run, another engine's run or another repository's run clears nothing. A
+  repository not completely scanned within 30 days has remediated nothing: its findings stay
+  open on the clock and are NOT EVALUATED in the KRAs. Each fix names the scans that verified
+  it (`resolved_by`). Findings fixed in source whose vulnerable build still runs are listed.
+- **KRAs** (`aws_kra.CODE_KRAS`, outside the published seven): CODE-A critical code findings
+  closed within SLA, never without CODE-F / CODE-G beside it (`PAIRED_WITH`); CODE-B code
+  findings running on an attack path, counted on verified evidence only, with unknown and
+  unverified as the not-evaluated remainder, and including findings fixed in source whose
+  build still runs. MET only when the worst end holds; NOT_ESTABLISHED in its own column.
+- **Views and report.** `GET /accounts/{id}/aspm`, `GET /org/aspm` (the caller's visibility;
+  the join crosses accounts only inside it, never a workspace), `GET /accounts/{id}/attestations`
+  (newest first, capped, with the stored total); every list capped and declared. A new `aspm` report template (DOCX/PDF) over the scanned
+  accounts in scope, with the tier table and its basis, the ranked findings, repositories and
+  their coverage, the SLA with the MTTR definition and caveat, and the KRA table.
+- **Console**: an ASPM screen (`/aspm`, Govern) for an AWS account or the organisation: tier
+  tiles with their basis split, the KRA table with NOT ESTABLISHED as its own column, the
+  repositories and their coverage, the SLA, the ranked findings with the reason for each tier,
+  the workloads (capped and declared), the scans that verified a fix, attestations and runtime
+  observations. Every withheld figure shows its reason. Sample fixtures are the hub's own
+  answers (`scripts/gen_aspm_samples.py --check`).
+- **Stated, not solved.** The join is per commit: in a monorepo every image built from a
+  commit inherits every finding at that commit. Non-ECR images (GHCR, Docker Hub) on EKS draw
+  no image node, and the generic Kubernetes plugin draws no pod images, so neither can be
+  joined yet. An ingest token is the trust boundary for code scans: a clean complete scan is
+  taken at its word, and `resolved_by` makes it auditable rather than anonymous. The runtime
+  side of the join is the accounts in the view: the per-account view sees that account's
+  workloads only, so "built, not seen running" there means not seen in that one account
+  (the reason says how many accounts were observed), and the organisation view is the one
+  that crosses accounts. The `code_scans` and `code_sightings` ledgers have no retention yet
+  and are read whole per account, like the stored SAST rows they describe.
+- **What it refuses to do.** Verify a keyless Sigstore bundle (D30, open: recorded and stated
+  UNVERIFIED). Fetch a key, a certificate or a transparency-log entry. Join on a tag, a branch
+  or a short SHA. Count an ACTIVE task definition, or a digest resolved from a tag, as
+  running. Let an unverified attestation lower a finding's tier. Call a finding "built, not
+  seen running" when any account in scope is stale, when a running workload of the same
+  repository carries an unexplained digest, or when not every attestation was read. Close a
+  code finding on an incomplete scan, another engine's scan, another branch's scan or a
+  repository nobody scanned within the bound. Keep the attestation envelope, or a credential
+  embedded in a repository URI.
+- **Adversarial pass, fixed and pinned.** (1) Attestations were read without a bound by the
+  list route and by every view. They are now read newest-first under `ATTESTATIONS_CAP`
+  (5000 per account); the list route returns `{attestations, attestations_total,
+  attestations_truncated}` and the view states `stored`, `total` (read) and `truncated`.
+  (2) A capped read could have LOWERED a finding: with the attestation naming the running
+  image unread and another build of the same commit read, the finding read "built, not seen
+  running". `cnapp_aspm.provenance(unread_attestations=)` now refuses that tier on a partial
+  set and says why. (3) A clone URL carrying a CI job token (GitLab's `CI_REPOSITORY_URL`)
+  passed as `--repo-uri` was written into every SARIF the runner posts and into its log, and
+  a provenance source URI with credentials was stored and returned by the attestation
+  routes. Both now drop the `user:password@` part (`cnapp_scan_runner.clean_repo_uri`,
+  `cnapp_attest.uri_without_credentials`).
+
+### Added — Azure Activity Log / Entra and Google Cloud Audit Logs rule packs (AccuKnox parity P7.1)
+
+The CloudTrail rule pack's counterparts for Azure and Google Cloud, fed by a customer-side
+forwarder that pushes inbound. No schema change; no new hub egress.
+
+- **Three sources**, each registered in `cnapp_signals.SOURCES` with its cloud:
+  `azure-activity` (Activity Log, plus Key Vault `AuditEvent`), `entra` (sign-in and audit
+  logs) and `gcp-audit` (Cloud Audit Logs). The rules are `engine/azure_cdr_rules.py` (16
+  Activity Log, 8 Entra: 24) and `engine/gcp_cdr_rules.py` (24), against the CloudTrail
+  pack's 24 (`tests/test_cloud_audit_rules.py` holds the three counts together). The shared runner is
+  `engine/cnapp_cloud_audit.py`, which flattens, places, matches and bursts. Every rule
+  has its own ATT&CK technique in `mitre/cdr_attack_map.json` (`audit_rule`), and the
+  incident shows that technique rather than its category's. The ids are ATT&CK v20.1:
+  Impair Defenses became T1685/T1686 under Defense Impairment (TA0112), which the map
+  gains.
+- **`POST /scopes/{uid}/cloud-audit`** (ingest tier) takes a windowed batch:
+  `{source, window: {start, end, complete}, events}`.
+  - Event Hubs bodies, Pub/Sub push and pull envelopes (slice 5's shape), `entries.list`
+    pages and Graph pages are opened as they come.
+  - A batch holds at most 50,000 records after flattening. A request body over 64 KB is
+    not parsed.
+  - A source of another cloud is a 400, as is `entra` anywhere but the connection's root
+    scope. A Pub/Sub message that does not decode is also a 400 and records no window.
+- **A window is bounded the way P7.4 bounds a firewall feed's**: at most 24 hours, not in
+  the future by the hub's clock (five minutes of slack), not more than 30 days back. A
+  later copy of a record cannot lower the severity its detection already holds
+  (`_fold_stored`, shared with the firewall feed). The POST runs behind
+  `scope_gate("ingest", ingest=True)`.
+- **Placement before any rule.** A record of another subscription, project or tenant is
+  `foreign`; one the hub cannot place is `unverified`. Neither is folded or stored; both
+  are counted. GCP admin nodes now carry `project_id` and `folders`, because an audit log
+  names a project by its id.
+- **Escalation reuses each cloud's engine.** The verdict loop is factored out of
+  `gcp_cdr` into `engine/cnapp_cdr.py` without changing it. `engine/azure_cdr.py` runs it
+  with the Azure vocabulary. Before this, an Azure scope's detections fell through to the
+  AWS enumerator. A key the graph does not hold is `unmapped` and re-resolves on refresh.
+- **Coverage is a statement: `GET /scopes/{uid}/cloud-audit`.**
+  - Each source is `unread`, `read` over the latest contiguous run of complete windows,
+    or `partial`. The gaps are listed.
+  - A window is recorded complete only when every record was read and placed.
+  - The windows reuse the v37 `k8s_audit_coverage` ledger under `<scope uid>|<source>`.
+- **Never kept:** a record, a request body, a claim set, a query string or a user agent.
+  Only the verdict rows are stored.
+- **Refuses:** a source of another cloud; a batch for an AWS account; a window it cannot
+  bound; to call a window complete on the forwarder's word when a record in it could not
+  be read or placed; to read a role's permissions, a metadata value or a request body a
+  rule does not decide on (`gcp-custom-role-change` and `gcp-project-metadata-change` say
+  in their subject what the entry does not state). `gcp-secret-access-burst` reads a Data
+  Access log and is silent unless the customer exports it; the README says so.
+- **Declined:** GCP "actAs / getAccessToken by an unusual principal". There is no
+  baseline, and the graph draws impersonation only toward admins and classified data.
+- **Field reads are checked against vendored schemas.**
+  - GCP: Logging v2 `LogEntry`, Service Control v1 `AuditLog`, IAM v1 `AuditData` and
+    Pub/Sub v1 join `tests/_gcp_discovery.EXTRA_DOCUMENTS`.
+  - Azure: `tests/azure_schemas/` holds the Activity Log REST spec and Graph CSDL
+    (`tests/_azure_schemas_refresh.py`), plus the documented record shapes, each citing
+    its page.
+- **Forwarder recipes:** `deploy/cloud-audit/` (Azure Container Apps job over Event Hubs;
+  Cloud Run job over a Pub/Sub pull subscription). The token comes from Key Vault or
+  Secret Manager.
+- Tests: `tests/test_cloud_audit_rules.py` and `tests/test_cloud_audit_hub.py`. The
+  records are built from documentation samples, not captured from a live tenant.
+
+### Added — AccuKnox parity P1.9: commercial code-scanner connectors
+
+SonarQube, Snyk, Checkmarx One, Veracode and Fortify findings on one vendor-neutral record
+(`engine/cnapp_scanner_ingest.py`, decision D13), by the SARIF each exports and, for
+SonarQube and Snyk, by an API pull (`hub/cnapp_scanner_pull.py`, decision **D31**). Schema
+**v44**.
+
+- **SARIF.** A run is recognised by its driver name and split PER RESULT into lanes: a
+  Checkmarx One document carries SAST, KICS (IaC, filed under the OverWatch control its
+  query decides), SCA (the CVE lane) and secret detection (rebuilt from an allowlist, like
+  a secret scanner's). The vendor's rule id is kept.
+- **What the document says is kept.** A result with accepted `suppressions`, or
+  `baselineState: absent`, is stored not-open (`status`: resolved, closed, wont_fix,
+  false_positive, suppressed) and stays out of the open code findings; a suppression under
+  review or rejected stays open. The ingest answer counts them (`not_open`).
+- **Severity and status go through declared tables** and the finding carries the basis:
+  SonarQube's legacy `CRITICAL` is the second of five levels and is filed HIGH, "lowered by
+  name". A label or state the tables do not hold is MEDIUM / `unknown`, stated, and stays
+  visible.
+- **API pull** for two new INBOUND connector types, `sonarqube` (Server and Cloud) and
+  `snyk` (four regions). Read-only GETs through the existing connector seam: https only, the
+  SSRF guard, no cross-host redirect, a 16 MB cap per response, the token in a header only
+  and stored as a secret reference. Every page is followed under a budget; Snyk pulls a
+  delta by update time and a full re-sync daily; SonarQube has no updated-since filter, so
+  every pull is full. `POST /connectors/{id}/pull` (admin), `GET /connectors/{id}/pulls`
+  (the ledger), and the worker pulls each due binding on its own interval.
+- **Console.** Settings shows the two types under "Code scanners (inbound)" with a Pull now
+  button and the per-binding outcome; an inbound connector has no rules and no digest.
+
+**What it refuses.**
+- **To read an unreadable project as a clean one.** SonarQube answers a search over a
+  project the token cannot browse with 200 and zero issues. Each pull reads the project
+  itself first and FAILS unless the scanner names it; a 200 without a result list is not an
+  empty page.
+- **To resolve on partial knowledge.** Only a complete full re-sync resolves an issue the
+  vendor no longer reports. A delta, a partial pull (budget, SonarQube's 10,000-result
+  window, a failed page, a repeated cursor, a record that could not be read) and a failed
+  pull resolve nothing and do not move the watermark; the ledger says what was not read.
+- **To follow a link the server supplies.** Only the cursor is read from Snyk's next link;
+  the URL is rebuilt on the connector's own host. A Snyk connector takes a region, never a
+  URL.
+- **To send anything to a scanner.** `dispatch`, rule matching, digests and rule creation
+  all refuse an inbound connector.
+- **To land findings on another tenant's account.** A binding must name an active account
+  or scope of the connector's workspace, checked at save and at every pull.
+- **To pull Snyk package or license issues** (a CVE row is shared between sources; use
+  `snyk test --sarif` or an SBOM), or cloud and custom-rule issues.
+- **To pull Checkmarx, Veracode or Fortify by API.** Their pull flows were not verified
+  against a live tenant; their SARIF is supported instead (D31).
+
+**Not verified live:** the SonarQube and Snyk request shapes come from the vendors'
+documentation and are exercised against a fake behind the seam.
+
+### Added — the in-cluster runner: node CIS and packages, running-image SBOM, TLS posture, AI servers (P2.4, with P5.7)
+
+**Schema v45** (`k8s_runner_reports`). **A third Plane B process** (Section H of
+`tests/test_zero_telemetry.py`; NETWORK.md; decision **D32**). Nothing here has run in a real
+cluster: the host is a temporary tree, the API server a fake, every peer a loopback server.
+
+- **`deploy/helm/overwatch-cluster-runner`**, a chart the customer installs per cluster, runs
+  `engine/cnapp_cluster_runner.py` (image: `deploy/cluster-runner`, pinned base, PyYAML wheel
+  verified by sha256, exactly the runner's import closure). It **pushes** to
+  `POST /scopes/{uid}/k8s-runner` on the ingest tier; the hub never calls it.
+  - **A CronJob** (Pod Security `restricted`) lists nodes, pods, Services and EndpointSlices
+    and GETs the `kube-system` namespace alone; its ClusterRole is exactly those reads
+    (`READS`/`GETS`, held by a test). It refuses to post when the cluster's UID is not the
+    configured scope's.
+  - **An opt-in DaemonSet** (`nodeScan.enabled`) reads each node through read-only, typed
+    hostPath mounts; the only reason its namespace needs Pod Security `privileged`. Non-root
+    (the schema refuses uid 0), no capabilities, read-only root, no hostPID/IPC/network and
+    **no Kubernetes API token**. A DaemonSet because it is the one controller that places a
+    pod on every node without the runner holding a write grant.
+  - A NetworkPolicy admits no ingress and egress only to the hub, DNS, the API server and the
+    cluster's own ranges. A real install refuses to render without an image digest.
+- **Node CIS** (`engine/k8s_node_cis.py`, `K8S-NODE-01..10`, `K8S-KUBELET-01..14`): CIS
+  Kubernetes 4.1 and 4.2, edition 2.0, numbers checked against kube-bench's `cfg/cis-2.0`.
+  File modes and owners (a kubeconfig is stat'ed, never read), the kubelet config reduced to
+  the keys the checks read, its flags as the systemd unit declares them; without a unit, a
+  verdict a flag could reverse is a WARN. 4.3.1 is not decided.
+- **Node packages** (`K8S-NVULN-01/02`) through `aws_sidescan`'s dpkg/rpm/apk parsers,
+  matched against the hub's bundle; an ecosystem the bundle has no advisory for (Amazon
+  Linux) and an empty inventory are WARN, never PASS.
+- **Running-image SBOM** (`K8S-IMG-01/02`, `GET /scopes/{uid}/k8s-runner/images`): layers
+  read read-only from containerd's content store, streamed and filtered to the package files,
+  joined to running containers by manifest, index or config digest and reported on the
+  registry plane's `<repository>@<digest>` identity. Pulling with the cluster's pull secrets
+  was declined (Secret reads, registry egress).
+- **TLS posture** (`engine/k8s_probe.py`, `K8S-TLS-01..07`, a K8TLS equivalent). **It opens
+  connections to the customer's own Services, from inside their cluster**, only at addresses
+  the cluster assigned and only when every endpoint is a pod or node the API lists. A
+  handshake per port, one per legacy version and weak suite family; expiry, naming, weak
+  signatures and keys, plaintext HTTP. A version the runner cannot offer is "untested".
+- **Shadow AI in clusters** (`K8S-SHAI-01/02`): Ollama, vLLM, Triton, TGI, LocalAI and
+  llama.cpp servers by image or command, confirmed by a documented version GET, and judged on
+  whether their model listing answers without a credential. Never a prompt; only a model
+  count leaves the cluster. Declared with the `overwatch.io/ai-declared=true` label.
+- **The hub** (`hub/cnapp_k8s_runner.py`) rebuilds every batch field by field from an
+  allowlist (`engine/k8s_runner.py`), keeps the latest report per subject, and the worker
+  attaches the assembled facts to the cluster's scan (`ScanRequest.k8s_runner`). No runner
+  (or a part switched off): those checks do not run, a scan caveat names them, the ledger is
+  untouched, and they add nothing to the posture coverage the grade is withheld on. Once one
+  reports, a node that did not, a stale report, a Service that did not answer and a running
+  image no node read are gaps on the ledger; a node report is used only when the hub's own
+  pod list corroborates the node.
+- Adversarial review, fixed with regressions: an AI server's Service with a hand-written
+  endpoint outside the cluster would have taken a GET out (now the pod's own IP); a forged or
+  misdirected node or image report was taken at its word (now corroborated by the
+  connector's pod list); "no AI server found" read as PASS (now INFO: recognition is by
+  name); a layer of endless links and a drip-fed HTTP answer could hold the runner (now
+  bounded); 37 "not established" INFO rows on every cluster without a runner counted as
+  evaluated checks and doubled the posture-coverage denominator (now not run, and said in a
+  caveat). A second pass after the merge: the hub kept a report for every image digest and
+  node name ever pushed, read whole by every scan (now a report past the longest freshness
+  window is dropped on the next push, and a cluster holds at most 5,000 node and 5,000
+  image reports: one more is a 400, never an eviction); and a later report naming another
+  image's digest as an alias answered for that image (now an image's own report always
+  does).
+- **Refuses:** to pull an image with the cluster's pull secrets, to read a Secret, to send a
+  prompt or any POST to an inference server, to probe an address the cluster did not
+  assign, to scan control-plane nodes unless the operator adds the toleration, to decide
+  CIS 4.3.1 or sections 1 to 3, and to count a missing runner as a clean cluster.
+
+### Added — SCM integration, pull-request decoration and quality gates (AccuKnox parity P1.5 / P1.6) — SCHEMA v42
+
+GitHub (a GitHub App), GitLab and Bitbucket Cloud. A webhook says a commit is ready, the
+hub asks the customer's OWN pipeline to scan it, the runner posts its documents and one
+completion record, and the hub decides an `aws_guardrail` verdict and reports it on the
+pull request. `engine/cnapp_scm.py` holds the decisions (pure); `hub/cnapp_scm.py` keeps
+the ledgers and talks to the provider.
+
+- **The hub never clones code.** It reads no file, tree or archive. The one repository
+  read is a pull request's changed-file list on GitHub, used only to place annotations
+  on changed lines. Scanning happens in the customer's runner (P1.1 / P1.2); the
+  dispatch templates are in `deploy/scm/` (GitHub `workflow_dispatch`, the GitLab
+  pipeline trigger API, Bitbucket "Run a pipeline").
+- **No OverWatch app is published (D29, open, the owner's call).** Each workspace
+  registers its own private GitHub App from `deploy/scm/github/app-manifest.json`, or
+  gives its own GitLab / Bitbucket access token. The hub signs in as the App before it
+  accepts the connection, an App is registered by one workspace only, and a repository
+  is bound once across the hub.
+- **Permissions, stated exactly.** GitHub: Actions write, Checks write, Pull requests
+  write, Metadata read; every installation token is minted for one repository with only
+  the permissions the operation needs, and a token granted more than was asked is
+  refused. Starting a pipeline and writing a status are writes on the SCM, so "read-only
+  scopes" in the plan row holds for repository CONTENTS only: no contents permission is
+  requested (`repository_dispatch`, which needs Contents write, is supported, discouraged
+  and flagged by the binding test). GitLab has no scope narrower than `api` that can
+  write a commit status or a note.
+- **Per-branch scan configuration** on a binding: ordered rules of branch globs, each
+  with a mode and a severity floor. Fork pull requests are never dispatched; a stale
+  event is not dispatched; a second event for a commit with an open run does not start
+  a second pipeline.
+- **Webhook intake** (`POST /scm/{provider}/webhook?connection=…`) is the one SCM route
+  without a session. It is rate limited per connection before the secret is read,
+  verified with that connection's own secret before anything is parsed, answers one 401
+  for every failure to verify, and treats a replayed body as a duplicate. An unreadable
+  secret store is "unavailable", never accepted. An unbound repository is acknowledged
+  and ignored.
+- **The gate (D5).** Success is a complete, clean scan of the named commit and nothing
+  else. A pipeline that could not be started, never reported (closed by the worker's
+  sweep after the binding's timeout), reported an incomplete run, exited 2, scanned
+  another commit, or delivered a document from an engine it did not report is NOT a
+  pass: in `block` mode it fails, in `warn` mode it is GitHub `neutral`, GitLab `skipped`,
+  Bitbucket `STOPPED`, and the comment says "This is not a pass". No break-glass exists on
+  a pull request.
+- **Decoration:** a GitHub check run with annotations (only on lines the pull request
+  changed; withheld when the changed lines cannot be read), a GitLab commit status, a
+  Bitbucket build status, and one summary comment per pull request updated in place.
+  Comments and annotations can be turned off; the status cannot. Everything the scanned
+  repository can influence is rendered in a code span or made inert (no mention, link,
+  image or HTML), and every credential shape is redacted. A decoration failure is
+  recorded and never changes the verdict.
+- **Secrets** (the App key, webhook secrets, tokens, GitLab trigger tokens) are kept only
+  as secret refs, scrubbed from every stored error, and never returned by the API.
+- **Routes:** `/scm/connections`, `/scm/bindings` (with `/test`, a read-only check that
+  names what is missing), `/scm/deliveries`, `/scm/runs`, and
+  `POST /accounts/{id}/scm/runs/{run}/complete` for the runner (an `ingest` token for the
+  run's own account). All workspace-scoped.
+- **Schema v42:** `scm_connections`, `scm_bindings`, `scm_deliveries`, `scm_runs`,
+  `scm_run_docs`, on both dialects. Delivery rows and a closed run's reduced findings are
+  pruned after retention; the run row and its verdict stay.
+- **Egress:** the connector seam (`cnapp_connectors.default_http_post`), to the three
+  providers' cloud APIs only once a workspace creates a connection for that provider, or
+  to the GitHub Enterprise Server / GitLab self-managed host the connection names.
+  NETWORK.md lists them.
+- **Not built, stated:** no console screen (the API only); Bitbucket Data Center (a
+  different API); line annotations on GitLab and Bitbucket. **Not verified:** nothing
+  here has run against a real GitHub, GitLab or Bitbucket; the provider is
+  `tests/_fake_scm.py`, written from the providers' API references.
+- **Fixed while finishing the slice:** the hub refused the runner's own `sast:ci-cd`
+  lane, so every real run would have been a 400 at completion and then a timeout; a
+  runner that exited 2 while calling itself complete was believed; the gate's headline
+  reached the comment as live markdown; GitHub's mandatory `metadata: read` on every
+  token read as "broader than asked"; a Bitbucket pipeline was pinned to a 12-character
+  commit prefix; a run accepted an unbounded number of engine documents.
+- **Tests:** `tests/test_scm_engine.py`, `tests/test_scm_hub.py` (including two end-to-end
+  runs of the real runner against the hub's routes) and `test_d29_*` in
+  `tests/test_decisions.py`.
 
 ## [Unreleased]
 

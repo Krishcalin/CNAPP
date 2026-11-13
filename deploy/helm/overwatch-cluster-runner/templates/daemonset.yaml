@@ -1,0 +1,123 @@
+{{- /*
+  The node scan (OPT-IN): one pod per node, because a DaemonSet is the one controller that
+  places exactly one pod on every node, including nodes added later, without the runner
+  holding any write grant (a CronJob spawning per-node pods would need "create pods").
+
+  What it asks for, exactly:
+    * read-only hostPath volumes: the directories in nodeScan.hostDirs (type Directory) and
+      the files in nodeScan.hostFiles (type File). A typed volume that does not exist stops
+      the pod; the runtime never creates anything on the host. hostPath is why the
+      namespace must admit Pod Security "privileged";
+    * nothing else: non-root (the schema refuses uid 0), every capability dropped, no
+      privilege escalation, read-only root, RuntimeDefault seccomp, hostPID / hostIPC /
+      hostNetwork false, and no Kubernetes API token.
+*/ -}}
+{{- if and (include "owcr.enabled" .) .Values.nodeScan.enabled }}
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: {{ include "owcr.fullname" . }}-node
+  namespace: {{ include "owcr.nodeNamespace" . | quote }}
+  labels:
+    {{- include "owcr.labels" . | nindent 4 }}
+    app.kubernetes.io/component: node
+spec:
+  selector:
+    matchLabels:
+      {{- include "owcr.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: node
+  updateStrategy:
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        {{- include "owcr.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: node
+    spec:
+      serviceAccountName: {{ include "owcr.fullname" . }}-node
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      hostPID: false
+      hostIPC: false
+      hostNetwork: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.nodeScan.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.nodeScan.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: {{ .Values.nodeScan.runAsUser }}
+        runAsGroup: {{ .Values.nodeScan.runAsUser }}
+        fsGroup: {{ .Values.nodeScan.runAsUser }}
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: node-scan
+          image: {{ include "owcr.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - node
+            - --loop
+            - --host-root=/host
+            {{- range .Values.nodeScan.hostDirs }}
+            - --host-dir={{ . }}
+            {{- end }}
+            {{- range $i, $f := .Values.nodeScan.hostFiles }}
+            - --host-file={{ $f }}=/hostfile/{{ $i }}
+            {{- end }}
+            - --content-store={{ .Values.nodeScan.contentStore }}
+            - --images={{ .Values.nodeScan.images }}
+            - --max-images={{ .Values.nodeScan.maxImages }}
+            - --max-image-bytes={{ .Values.nodeScan.maxImageBytes | int64 }}
+            - --interval={{ .Values.nodeScan.intervalSeconds }}
+            - --deadline={{ .Values.deadlineSeconds }}
+          env:
+            - name: OW_NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            - name: OW_HOST_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIP
+            {{- include "owcr.hubEnv" . | nindent 12 }}
+          securityContext:
+            {{- include "owcr.containerSecurity" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.nodeScan.resources | nindent 12 }}
+          volumeMounts:
+            {{- include "owcr.hubMounts" . | nindent 12 }}
+            {{- range $i, $d := .Values.nodeScan.hostDirs }}
+            - name: host-dir-{{ $i }}
+              mountPath: /host{{ $d }}
+              readOnly: true
+              mountPropagation: None
+            {{- end }}
+            {{- range $i, $f := .Values.nodeScan.hostFiles }}
+            - name: host-file-{{ $i }}
+              mountPath: /hostfile/{{ $i }}
+              readOnly: true
+            {{- end }}
+      volumes:
+        {{- include "owcr.hubVolumes" . | nindent 8 }}
+        {{- range $i, $d := .Values.nodeScan.hostDirs }}
+        - name: host-dir-{{ $i }}
+          hostPath:
+            path: {{ $d | quote }}
+            type: Directory
+        {{- end }}
+        {{- range $i, $f := .Values.nodeScan.hostFiles }}
+        - name: host-file-{{ $i }}
+          hostPath:
+            path: {{ $f | quote }}
+            type: File
+        {{- end }}
+{{- end }}

@@ -39,8 +39,10 @@ from typing import Dict, List, Optional, Tuple
 from urllib.parse import unquote
 
 from engine import aws_reachability
+from engine import cnapp_attest
 from engine import cnapp_iac_rulemap
 from engine import cnapp_openapi
+from engine import cnapp_scanner_ingest
 
 from engine.aws_sidescan import (
     Package, EnrichedMatch, _ECO, _pep503, _lang_pkg, _OSV_ECO, prefer_cve, _band,
@@ -68,6 +70,14 @@ class IngestedFinding:
     vex_state: Optional[str] = None         # CycloneDX analysis.state, else None
     raw_locator: str = ""                   # image ref / lockfile path
     doc_id: str = ""
+    # P1.9: what the document says about the result (SARIF suppressions / baselineState).
+    # A status in cnapp_scanner_ingest.NOT_OPEN is persisted suppressed, never open.
+    status: str = "open"
+    vendor_status: str = ""
+
+    @property
+    def suppressed(self) -> bool:
+        return not cnapp_scanner_ingest.is_open(self.status)
 
 
 @dataclass(frozen=True)
@@ -98,6 +108,26 @@ class SastFinding:
     # misconfiguration at the same line from Checkov, KICS and OverWatch is ONE row (its
     # ``sources`` name every engine), not three.
     iac_control: str = ""
+    # Code provenance (P1.8): the repository and commit the scan ran over, from the run's
+    # SARIF versionControlProvenance (or the ingest request). Canonical repo, full commit
+    # id or "", never part of the weakness id: the same weakness at the next commit is the
+    # same finding, seen again.
+    repo: str = ""
+    commit: str = ""
+    ref: str = ""
+    # P1.9 (commercial scanners): the lane the result belongs to (sast | iac | secret), the
+    # vendor that wrote it, what the document or the vendor says about it, and how its band
+    # was reached. A status in cnapp_scanner_ingest.NOT_OPEN is persisted suppressed.
+    lane: str = "sast"
+    vendor: str = ""
+    status: str = "open"
+    vendor_status: str = ""
+    vendor_severity: str = ""
+    severity_basis: str = ""
+
+    @property
+    def suppressed(self) -> bool:
+        return not cnapp_scanner_ingest.is_open(self.status)
 
 
 @dataclass(frozen=True)
@@ -165,6 +195,9 @@ class ParsedDoc:
     # verdict for what it was pointed at (the overwatch-scan runner posts exactly this in
     # place of an engine that failed or timed out).
     coverage_gaps: List[str] = field(default_factory=list)
+    # One entry per SAST-lane run (P1.8): {tool, complete, repo, commit, ref, results}. A
+    # run is a scan of a repository by one engine; a clean run is how a fix is verified.
+    code_runs: List[dict] = field(default_factory=list)
 
 
 # ── purl-identity + subject-key (SBOM diff axes) ──────────────────────────────
@@ -410,12 +443,25 @@ def _sarif_locator(res: dict) -> Optional[str]:
 
 
 def _sarif_severity(res: dict, rule: dict) -> Tuple[str, Optional[float]]:
+    band, cvss, _label, _basis = _sarif_severity_basis(res, rule)
+    return band, cvss
+
+
+def _sarif_severity_basis(res: dict, rule: dict
+                          ) -> Tuple[str, Optional[float], str, str]:
+    """``(band, cvss, vendor_label, basis)``: the band, the score it came from, the
+    document's own severity word or number, and HOW the band was reached (P1.9: the mapping
+    travels with the finding). Order: a numeric score (security-severity / CVSS) through
+    the CVSS bands, then a severity word in the rule's tags, then the result's ``level``
+    through the declared ``sarif.level`` table; no level is SARIF's default, ``warning``."""
     props = (rule or {}).get("properties") or {}
     cvss: Optional[float] = None
+    key = ""
     ss = props.get("security-severity")
     if ss not in (None, "", "undefined", "null"):
         try:
             cvss = float(ss)
+            key = "security-severity"
         except (TypeError, ValueError):
             cvss = None
     if cvss is None:
@@ -424,17 +470,25 @@ def _sarif_severity(res: dict, rule: dict) -> Tuple[str, Optional[float]]:
             if v is not None:
                 try:
                     cvss = float(v)
+                    key = k
                     break
                 except (TypeError, ValueError):
                     pass
     if cvss is not None:
-        return _band(cvss), cvss                          # numeric wins (spec R6)
+        band = _band(cvss)                                # numeric wins (spec R6)
+        return band, cvss, f"{cvss:g}", (f"{key} {cvss:g} -> {band} (CVSS bands: >=9 "
+                                          f"CRITICAL, >=7 HIGH, >=4 MEDIUM, else LOW)")
     tags = [str(t).upper() for t in (props.get("tags") or [])]
     for t in ("CRITICAL", "HIGH", "MEDIUM", "LOW"):
         if t in tags:
-            return t, None
-    band = _LEVEL_BAND.get(str(res.get("level", "")).lower())
-    return (band or "MEDIUM"), None
+            return t, None, t, f"rule tag {t!r} -> {t}"
+    level = str(res.get("level", "") or "").lower()
+    if level in _LEVEL_BAND:
+        band, basis = cnapp_scanner_ingest.map_severity("sarif.level", level)
+        return band, None, level, basis
+    band, basis = cnapp_scanner_ingest.map_severity("sarif.level", "warning")
+    return band, None, "", ("no level stated: SARIF's default 'warning' -> " + band
+                            if band == "MEDIUM" else basis)
 
 
 def _regex1(pattern: str, *texts: str) -> Optional[str]:
@@ -477,6 +531,8 @@ def _sarif_adapter(tool: str, res: dict, rule: dict, doc_id: str,
     rid = res.get("ruleId") or (rule or {}).get("id") or ""
     band, cvss = _sarif_severity(res, rule)
     locator = _sarif_locator(res) or ""
+    # P1.9: a suppressed (or baseline-absent) result is imported as such, never as open.
+    status, vstat = cnapp_scanner_ingest.sarif_disposition(res)
 
     if tool.startswith("snyk"):
         name, installed, fixed = "", "", None
@@ -495,7 +551,7 @@ def _sarif_adapter(tool: str, res: dict, rule: dict, doc_id: str,
                 cve=cve, osv_id=rid, source_tool="snyk", source_format="sarif",
                 package=name, installed_version=installed, fixed_version=fixed,
                 purl=None, ecosystem="", severity=band, cvss_base=cvss,
-                raw_locator=locator, doc_id=doc_id))
+                raw_locator=locator, doc_id=doc_id, status=status, vendor_status=vstat))
         return out
 
     # Trivy / Grype / generic
@@ -514,7 +570,7 @@ def _sarif_adapter(tool: str, res: dict, rule: dict, doc_id: str,
         cve=cve, osv_id=vulnid, source_tool=(tool or "sarif"), source_format="sarif",
         package=name, installed_version=installed, fixed_version=fixed,
         purl=None, ecosystem="", severity=band, cvss_base=cvss,
-        raw_locator=locator, doc_id=doc_id)]
+        raw_locator=locator, doc_id=doc_id, status=status, vendor_status=vstat)]
 
 
 # ── SARIF 2.1.0 (SAST lane — CodeQL / Semgrep) ───────────────────────────────
@@ -536,7 +592,10 @@ _SAST_TOOLS = ("codeql", "semgrep", "bandit", "gosec", "brakeman", "sonar",
                 # the runner, because plain `trivy` is the CVE lane's); and OverWatch's own
                 # IaC scanner (P1.3). Their results are file:line weaknesses with no CVE,
                 # which the findings lane used to drop as "non-advisory".
-                "opengrep", "checkov", "kics", "trivy-misconfig", "overwatch iac") + _SECRET_TOOLS
+                "opengrep", "checkov", "kics", "trivy-misconfig", "overwatch iac",
+                # engine/cnapp_modelscan (P5.3): model files that execute code on load,
+                # keyed by rule id and file like any other static-analysis result.
+                "overwatch-modelscan") + _SECRET_TOOLS
 #: The engines whose rule ids engine/cnapp_iac_rulemap translates to OverWatch check ids.
 _IAC_ENGINES = ("checkov", "kics")
 _CWE_RE = re.compile(r"CWE[-_ ]?(\d{1,5})", re.IGNORECASE)
@@ -642,6 +701,10 @@ def _secret_result(res: dict, rule_name: str) -> dict:
         keep["secret"] = secret
     if keep:
         out["properties"] = keep
+    # P1.9: whether the result is still open survives the rebuild (a suppressed secret must
+    # not come back open), as facts from an allowlist: a suppression's justification is free
+    # text, and free text is where a matched value can hide, so it is not kept.
+    out.update(cnapp_scanner_ingest.suppression_facts(res))
     return out
 
 
@@ -674,13 +737,28 @@ def redact_sarif_for_ingest(doc):
         tool = str(driver.get("name") or "")
         results = [x for x in (r.get("results") or []) if isinstance(x, dict)] \
             if isinstance(r.get("results"), list) else []
+        names = {}
+        rules = [x for x in (driver.get("rules") or []) if isinstance(x, dict)] \
+            if isinstance(driver.get("rules"), list) else []
+        by_id: Dict[str, dict] = {}
+        for rule in rules:
+            if rule.get("id") is not None:
+                names[rule["id"]] = (_text(rule.get("name"))
+                                     or _text(rule.get("shortDescription")))
+                by_id.setdefault(rule["id"], rule)
+        profile = cnapp_scanner_ingest.sarif_profile(tool)
         if is_secret_tool(tool):
-            names = {}
-            for rule in driver.get("rules") or []:
-                if isinstance(rule, dict) and rule.get("id") is not None:
-                    names[rule["id"]] = (_text(rule.get("name"))
-                                         or _text(rule.get("shortDescription")))
             r["results"] = [_secret_result(x, names.get(x.get("ruleId"), "")) for x in results]
+        elif profile is not None:
+            # P1.9: a commercial scanner's run mixes engines (Checkmarx One carries its
+            # secret detection beside SAST and SCA; SonarQube files secrets under its own
+            # rule repository), so a SECRET-lane result is rebuilt from the allowlist like a
+            # secret scanner's, whatever the run's name says.
+            r["results"] = [
+                _secret_result(x, names.get(x.get("ruleId"), ""))
+                if cnapp_scanner_ingest.sarif_lane(
+                    profile, x, _sarif_rule_for(x, rules, by_id)) == "secret"
+                else _drop_content(x) for x in results]
         else:
             r["results"] = [_drop_content(x) for x in results]
         runs.append(r)
@@ -712,6 +790,80 @@ def _sarif_coverage_gaps(run: dict, tool: str) -> List[str]:
             gaps.append(f"{tool or 'sarif'}: the run did not complete"
                         + (f" ({'; '.join(notes[:5])})" if notes else ""))
     return gaps
+
+
+def normalize_ref(ref: Optional[str]) -> str:
+    """A branch name in one spelling: ``refs/heads/main`` (CodeQL's SARIF) and ``main``
+    (``--ref main``) are the same branch, and the SLA judges a fix per branch, so the two
+    must compare equal. Other refs (``refs/pull/7/merge``) are kept whole. Bounded."""
+    s = str(ref or "").strip()
+    if s.startswith("refs/heads/"):
+        s = s[len("refs/heads/"):]
+    return s[:200]
+
+
+def _sarif_vcs(run: dict, tool: str, notes: List[str]) -> dict:
+    """The repository a run scanned, from ``run.versionControlProvenance``:
+    ``{repo, commit, ref}`` (canonical repo, full commit id or "", branch). A run that
+    names two different repositories is ambiguous and records none, with a note: guessing
+    one would attach a finding to code it may not be in."""
+    none = {"repo": "", "commit": "", "ref": ""}
+    vcp = run.get("versionControlProvenance")
+    if not isinstance(vcp, list) or not vcp:
+        return none
+    found = []
+    for v in vcp:
+        if not isinstance(v, dict):
+            continue
+        repo = cnapp_attest.canonical_repo(v.get("repositoryUri"))
+        if repo:
+            found.append((repo, cnapp_attest.normalize_commit(v.get("revisionId")) or "",
+                          normalize_ref(_text(v.get("branch"))), v.get("revisionId")))
+    if len({f[0] for f in found}) > 1:
+        notes.append(f"sarif: {tool or 'a run'} names {len({f[0] for f in found})} "
+                     "repositories in versionControlProvenance; none was recorded")
+        return none
+    if not found:
+        return none
+    repo, commit, ref, raw = found[0]
+    if not commit and raw:
+        notes.append(f"sarif: {tool or 'a run'} names revision {str(raw)[:40]!r}, which is "
+                     "not a full commit id; the scan is recorded without one")
+    return {"repo": repo, "commit": commit, "ref": ref}
+
+
+def apply_vcs_override(parsed: "ParsedDoc", repo: Optional[str], commit: Optional[str],
+                       ref: Optional[str] = None) -> "ParsedDoc":
+    """Fill a SAST run's repository and commit from the ingest request when its SARIF did
+    not carry them. A request that DISAGREES with what the SARIF says raises ValueError
+    (the API's 400): two answers to "which code is this" leave the finding unplaceable,
+    and silently preferring either would be a guess."""
+    if not (repo or commit or ref):
+        return parsed
+    crepo = cnapp_attest.canonical_repo(repo) if repo else ""
+    if repo and not crepo:
+        raise ValueError("source_repo does not name a repository")
+    ccommit = (cnapp_attest.normalize_commit(commit) or "") if commit else ""
+    if commit and not ccommit:
+        raise ValueError("source_commit must be a full commit id (40 or 64 hex characters); "
+                         "a branch, a tag or a short SHA names something that moves")
+    if ccommit and not crepo and not any(r["repo"] for r in parsed.code_runs):
+        raise ValueError("source_commit needs source_repo: a commit id alone names no code")
+    cref = normalize_ref(str(ref or ""))
+    for run in parsed.code_runs:
+        if run["repo"] and crepo and run["repo"] != crepo:
+            raise ValueError(f"source_repo names {crepo} but the SARIF's "
+                             f"versionControlProvenance names {run['repo']}")
+        if run["commit"] and ccommit and run["commit"] != ccommit:
+            raise ValueError("source_commit disagrees with the SARIF's "
+                             "versionControlProvenance revisionId")
+    for run in parsed.code_runs:
+        run["repo"] = run["repo"] or crepo
+        run["commit"] = run["commit"] or ccommit
+        run["ref"] = run["ref"] or cref
+    parsed.sast = [replace(sf, repo=sf.repo or crepo, commit=sf.commit or ccommit,
+                           ref=sf.ref or cref) for sf in parsed.sast]
+    return parsed
 
 
 def _sast_cwe(res: dict, rule: dict) -> Optional[str]:
@@ -749,39 +901,62 @@ def _sast_startline(res: dict) -> Optional[int]:
     return None
 
 
-def _sast_adapter(tool: str, res: dict, rule: dict, doc_id: str) -> Optional[SastFinding]:
+def _sast_adapter(tool: str, res: dict, rule: dict, doc_id: str, *,
+                  lane: str = "sast", vendor: str = "") -> Optional[SastFinding]:
     rid = res.get("ruleId") or (rule or {}).get("id") or ""
     rname = (_text((rule or {}).get("name"))
              or _text((rule or {}).get("shortDescription")) or rid)
-    band, cvss = _sarif_severity(res, rule)
+    band, cvss, vlabel, basis = _sarif_severity_basis(res, rule)
+    status, vstat = cnapp_scanner_ingest.sarif_disposition(res)
     msg = _text(res.get("message")) or rname
     return SastFinding(
         rule_id=str(rid), rule_name=rname[:200], message=msg[:500],
         severity=band, cvss_base=cvss, location=(_sarif_locator(res) or ""),
         start_line=_sast_startline(res), cwe=_sast_cwe(res, rule),
         source_tool=(tool or "sast"), source_format="sarif", doc_id=doc_id,
-        code_reachable=aws_reachability.is_dataflow_reachable(res))
+        code_reachable=aws_reachability.is_dataflow_reachable(res),
+        lane=lane, vendor=vendor, status=status, vendor_status=vstat,
+        vendor_severity=vlabel, severity_basis=basis)
 
 
-def _iac_rows(tool: str, sf: SastFinding) -> List[SastFinding]:
+def _iac_rows(tool: str, sf: SastFinding, kics_query: str = "") -> List[SastFinding]:
     """An IaC engine's result under the OverWatch control it decides.
 
     A Checkov or KICS rule that ``cnapp_iac_rulemap`` maps is filed under the OverWatch
     id (one row per control it decides; the engine's id stays in the rule name). An
     unmapped rule keeps the engine's id: it is never guessed onto a control. OverWatch's
-    own IaC scanner already reports control ids."""
+    own IaC scanner already reports control ids.
+
+    ``kics_query`` (P1.9): Checkmarx One runs KICS as its IaC engine and writes the KICS
+    query id into its own rule id, so its IaC results go through the same table, keyed on
+    the query id; the Checkmarx rule id stays in the rule name."""
     t = (tool or "").lower()
+    if kics_query:
+        controls = cnapp_iac_rulemap.overwatch_ids("kics", kics_query)
+        if controls:
+            return [replace(sf, rule_id=c, iac_control=c, lane="iac",
+                            rule_name=f"{sf.rule_name} ({tool} {sf.rule_id})"[:200])
+                    for c in controls]
+        return [sf]
     engine = next((e for e in _IAC_ENGINES if e in t), None)
     if engine is not None:
         controls = cnapp_iac_rulemap.overwatch_ids(engine, sf.rule_id)
         if not controls:
-            return [sf]
-        return [replace(sf, rule_id=c, iac_control=c,
+            return [replace(sf, lane="iac")]
+        return [replace(sf, rule_id=c, iac_control=c, lane="iac",
                         rule_name=f"{sf.rule_name} ({engine} {sf.rule_id})"[:200])
                 for c in controls]
     if t.startswith("overwatch iac"):
-        return [replace(sf, iac_control=sf.rule_id)]
+        return [replace(sf, iac_control=sf.rule_id, lane="iac")]
     return [sf]
+
+
+def _result_lane(profile, tool: str, res: dict, rule: dict) -> str:
+    """The lane of one SARIF result: a commercial scanner's run decides it per result
+    (cnapp_scanner_ingest), any other run by its tool, as before."""
+    if profile is not None:
+        return cnapp_scanner_ingest.sarif_lane(profile, res, rule)
+    return "sast" if _is_sast_tool(tool) else "sca"
 
 
 def parse_sarif(doc: dict, doc_id: str = "") -> ParsedDoc:
@@ -789,6 +964,7 @@ def parse_sarif(doc: dict, doc_id: str = "") -> ParsedDoc:
     sast: List[SastFinding] = []
     notes: List[str] = []
     gaps: List[str] = []
+    code_runs: List[dict] = []
     subject: Optional[str] = None
     tools: List[str] = []
     sast_tools: List[str] = []
@@ -802,15 +978,24 @@ def parse_sarif(doc: dict, doc_id: str = "") -> ParsedDoc:
         driver = ((run.get("tool") or {}).get("driver")) or {}
         tool = (driver.get("name") or "").lower()
         tools.append(tool)
-        gaps.extend(_sarif_coverage_gaps(run, tool))
+        run_gaps = _sarif_coverage_gaps(run, tool)
+        gaps.extend(run_gaps)
         rules = driver.get("rules") or []
         rule_by_id: Dict[str, dict] = {}
         for r in rules:
             if isinstance(r, dict) and r.get("id") is not None:
                 rule_by_id.setdefault(r["id"], r)
-        is_sast = _is_sast_tool(tool)
+        profile = cnapp_scanner_ingest.sarif_profile(tool)
+        is_sast = _is_sast_tool(tool) or (profile is not None and profile.lane != "sca")
+        vcs = {"repo": "", "commit": "", "ref": ""}
+        code_run: dict = {}
         if is_sast:
             sast_tools.append(tool)
+            vcs = _sarif_vcs(run, tool, notes)
+            # a run is one engine's scan of one repository; a clean, complete one is how a
+            # fix is verified, so it is recorded even with no results (P1.10)
+            code_run = {"tool": tool or "sast", "complete": not run_gaps, "results": 0, **vcs}
+            code_runs.append(code_run)
         for res in run.get("results", []) or []:
             if not isinstance(res, dict):
                 notes.append("sarif: skipped malformed result (not an object)")
@@ -820,12 +1005,18 @@ def parse_sarif(doc: dict, doc_id: str = "") -> ParsedDoc:
             if subject is None and loc:
                 subject = loc
             try:
-                if is_sast:
-                    sf = _sast_adapter(tool, res, rule, doc_id)
-                    if sf:
-                        sast.extend(_iac_rows(tool, sf))
-                else:
+                lane = _result_lane(profile, tool, res, rule)
+                if lane == "sca":
                     findings.extend(_sarif_adapter(tool, res, rule, doc_id, notes))
+                else:
+                    sf = _sast_adapter(tool, res, rule, doc_id, lane=lane,
+                                       vendor=(profile.vendor if profile else ""))
+                    if sf:
+                        rows = [replace(x, **vcs) for x in _iac_rows(
+                            tool, sf, cnapp_scanner_ingest.kics_query_id(profile, res, rule))]
+                        sast.extend(rows)
+                        if code_run:
+                            code_run["results"] += len(rows)
             except Exception as e:                        # never let one bad row kill the doc
                 notes.append(f"sarif: skipped malformed result: {e}")
 
@@ -835,15 +1026,17 @@ def parse_sarif(doc: dict, doc_id: str = "") -> ParsedDoc:
     if sast and not findings:
         return ParsedDoc(lane="sast", sast=sast, subject_locator=subject,
                          source_tool=(sast_tools[0] if sast_tools else "sast"),
-                         source_format="sarif", notes=notes, coverage_gaps=gaps)
+                         source_format="sarif", notes=notes, coverage_gaps=gaps,
+                         code_runs=code_runs)
     # A SAST tool's run with no results (a clean scan, or the runner's gap document for
     # an engine that did not finish) still names its lane.
-    lane = "sast" if (not findings and tools and all(_is_sast_tool(t) for t in tools)) \
+    lane = "sast" if (not findings and tools and all(t in sast_tools for t in tools)) \
         else "findings"
     return ParsedDoc(lane=lane, findings=findings, sast=sast,
                      subject_locator=subject,
                      source_tool=(tools[0] if tools else "sarif"),
-                     source_format="sarif", notes=notes, coverage_gaps=gaps)
+                     source_format="sarif", notes=notes, coverage_gaps=gaps,
+                     code_runs=code_runs)
 
 
 # ── CycloneDX 1.5/1.6 ────────────────────────────────────────────────────────
@@ -1347,6 +1540,15 @@ def sast_weakness_id(f: "SastFinding") -> str:
         return f"sast:iac:{control}:{_short_hash(raw)}"
     raw = "|".join((f.source_tool, f.rule_id, f.location, str(f.start_line or "")))
     return f"sast:{f.source_tool}:{f.rule_id}:{_short_hash(raw)}"
+
+
+def pulled_weakness_id(issue, origin: str) -> str:
+    """The weakness id of an issue PULLED from a scanner's API (P1.9). Keyed on the
+    vendor's own issue key within its origin (connector and project) rather than on file
+    and line, so an issue that moves lines when code above it changes stays one row and
+    keeps its history, and a full re-sync can tell "no longer reported" from "moved"."""
+    raw = "|".join(("pull", origin, str(issue.issue_key)))
+    return f"sast:{issue.vendor}:{issue.rule_id}:{_short_hash(raw)}"
 
 
 def _short_hash(s: str) -> str:

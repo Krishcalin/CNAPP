@@ -3,5 +3,8 @@
   "provider": "kubernetes",
   "scanned": true,
   "attack_paths": [],
-  "choke_points": []
+  "choke_points": [],
+  "caveats": [
+    "37 in-cluster runner check(s) were not run (K8S-IMG-01, K8S-IMG-02, K8S-KUBELET-01, ...): no in-cluster runner has reported for this cluster (deploy/helm/overwatch-cluster-runner); node, image, TLS and AI facts need one"
+  ]
 }

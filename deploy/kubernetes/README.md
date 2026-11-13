@@ -60,5 +60,9 @@ refused, because the request carries the token.
 The checks cover RBAC, service accounts, Pod Security, admission control, network policy,
 Secrets in environment variables, and the default namespace (`engine/k8s_checks.py`). Each
 check cites the CIS Kubernetes Benchmark recommendation it decides, edition 2.0
-(`engine/k8s_cis.py`). Recommendations about files and flags on the nodes need the in-cluster
-collector, which comes later.
+(`engine/k8s_cis.py`). Recommendations about files and flags on the nodes, the packages in a
+node's and a running image's filesystem, the TLS posture of in-cluster Services and the AI
+inference servers running in the cluster need a process inside the cluster: the in-cluster
+runner, [`deploy/helm/overwatch-cluster-runner`](../helm/overwatch-cluster-runner/README.md).
+It is a separate install with its own, equally exact read-only role; this reader role does not
+change.

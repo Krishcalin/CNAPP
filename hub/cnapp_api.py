@@ -16,9 +16,11 @@ raises a clear error rather than breaking test collection of the pure backend.
 from dataclasses import dataclass, field
 
 from hub import cnapp_onboarding
+from hub import cnapp_scm
 from hub import cnapp_visibility
 from hub import cnapp_workspace
 from store.aws_state import CONNECTOR_TYPES as _CONNECTOR_TYPES
+from hub.cnapp_connectors import INBOUND_TYPES as _INBOUND_TYPES
 from typing import Dict, List, Optional, Union
 # NOTE: deliberately NO `from __future__ import annotations` here — with PEP 563
 # the route annotations become strings and FastAPI's get_type_hints cannot resolve
@@ -26,7 +28,7 @@ from typing import Dict, List, Optional, Union
 # to a query param (422). Real annotations keep the Pydantic body binding intact.
 
 try:
-    from fastapi import Body, Depends, FastAPI, Header, HTTPException, Query, Response
+    from fastapi import Body, Depends, FastAPI, Header, HTTPException, Query, Request, Response
     from pydantic import BaseModel, Field
     _HAVE_FASTAPI = True
 except Exception as _e:                              # pragma: no cover - deploy-only
@@ -328,6 +330,9 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
     class EnableReq(BaseModel):
         enabled: bool
 
+    class PullReq(BaseModel):
+        full: bool = False                  # force a full re-sync instead of a delta
+
     class K8sAuditWindow(BaseModel):
         start: int = Field(gt=0)                  # epoch seconds
         end: int = Field(gt=0)
@@ -336,6 +341,26 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
     class K8sAuditReq(BaseModel):
         window: K8sAuditWindow
         events: List[dict] = Field(default_factory=list)
+
+    class CloudAuditReq(BaseModel):
+        """One pushed batch of Azure / Google Cloud audit records (P7.1). The window is
+        event time; ``complete`` is the forwarder's word that every record of it is here."""
+        source: str = Field(min_length=1)         # azure-activity | entra | gcp-audit
+        window: K8sAuditWindow
+        events: List[dict] = Field(default_factory=list)
+
+    class NetlogWindow(BaseModel):
+        start: int = Field(gt=0)                  # epoch seconds
+        end: int = Field(gt=0)
+        complete: bool = False                    # the forwarder's word: every line is here
+
+    class NetlogReq(BaseModel):
+        """A batch of firewall / proxy syslog lines (P7.4). Reduced on arrival to
+        detections; the lines are never stored."""
+        format: str = Field(pattern=r"^(fortigate|panos|squid)$")
+        feed: str = Field(default="default", pattern=r"^[A-Za-z0-9._-]{1,64}$")
+        window: NetlogWindow
+        lines: List[str] = Field(default_factory=list)
 
     class ReportScheduleReq(BaseModel):
         name: str = Field(min_length=1, max_length=120)
@@ -358,6 +383,42 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
         doc: dict                                    # SARIF / CycloneDX / SPDX / OpenAPI / Swagger object
         source_tool: Optional[str] = None            # override the sniffed producer
         target_resource: Optional[str] = None        # explicit owner (EC2/Lambda ARN / image ref)
+        # P1.8: the code a SAST run scanned, when its SARIF has no versionControlProvenance.
+        # Disagreeing with the SARIF's own is a 400, never a silent preference.
+        source_repo: Optional[str] = Field(default=None, max_length=2048)
+        source_commit: Optional[str] = Field(default=None, max_length=64)
+        source_ref: Optional[str] = Field(default=None, max_length=200)
+        # P1.6: the SCM run this document belongs to (the hub minted it when it dispatched
+        # the pipeline) and the runner engine that produced it. Both or neither.
+        scm_run: Optional[str] = Field(default=None, pattern=r"^scmr-[0-9a-f]{32}$")
+        scm_engine: Optional[str] = Field(default=None, pattern=r"^[a-z0-9][a-z0-9-]{0,39}$")
+
+    class AttestationReq(BaseModel):
+        """One in-toto / SLSA provenance attestation: a DSSE envelope, a Sigstore bundle
+        or a bare statement (P1.8). Verified against the configured trust root only."""
+        attestation: dict
+
+    class ScmConnectionReq(BaseModel):
+        """One workspace's own GitHub App, or GitLab / Bitbucket Cloud credentials. The
+        credential and the webhook secret are one-time plaintext, stored ONLY as refs."""
+        provider: str = Field(pattern=r"^(github|gitlab|bitbucket)$")
+        name: str = Field(min_length=1, max_length=80)
+        api_url: Optional[str] = Field(default=None, max_length=300)
+        app_id: Optional[str] = Field(default=None, max_length=20)
+        webhook_mode: Optional[str] = Field(default=None, pattern=r"^(hmac|signing|token)$")
+        credential: str = Field(min_length=8, max_length=16384)
+        webhook_secret: str = Field(min_length=16, max_length=1024)
+
+    class ScmBindingReq(BaseModel):
+        connection_id: str = Field(max_length=40)
+        repo: str = Field(min_length=3, max_length=600)
+        installation_id: str = Field(min_length=1, max_length=40)
+        account_id: str = Field(pattern=r"^[0-9]{12}$")
+        config: dict = Field(default_factory=dict)
+        trigger_token: Optional[str] = Field(default=None, max_length=1024)
+
+    class ScmCompleteReq(BaseModel):
+        summary: dict
 
     class ImageGateReq(BaseModel):
         """An image-assurance CI gate request: an SBOM to ingest + the gate policy to
@@ -1037,15 +1098,24 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
                 detail="select a workspace before adding a cloud connection")
         return scope.workspace_id
 
-    def scope_gate(min_role: str):
+    def scope_gate(min_role: str, *, ingest: bool = False):
         """Role gate + tenant isolation for a scope route; a scope outside a restricted
-        caller's visibility groups is the same 404 as one in another workspace."""
+        caller's visibility groups is the same 404 as one in another workspace.
+
+        ``ingest=True`` is ``account_gate``'s ingest rule for a scope route that WRITES
+        pushed data (review R-57): an AWS account must also be onboarded, active and bound
+        to the caller's workspace, never the legacy ws-default fallback the read gate
+        allows, so an ingest token cannot seed an account another workspace onboards
+        later. Another cloud's scope is already bound to the workspace that connected it."""
         def dep(scope_uid: str,
                 scope: Scope = Depends(require(min_role, object_scoped=True))):
             if not service.scope_in_scope(scope_uid, workspace_id=scope.workspace_id,
                                           is_superadmin=scope.principal.is_superadmin) \
                     or not visible(scope, scope_uid) \
-                    or service.get_scope(scope_uid) is None:
+                    or service.get_scope(scope_uid) is None \
+                    or (ingest and not service.account_accepts_ingest(
+                        scope_uid, workspace_id=scope.workspace_id,
+                        is_superadmin=scope.principal.is_superadmin)):
                 raise HTTPException(status_code=404, detail="scope not found")
             return scope
         return dep
@@ -1263,6 +1333,83 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
 
+    # ── Azure / Google Cloud audit logs (P7.1): a forwarder pushes, the rule packs read ─
+    @app.post("/scopes/{scope_uid}/cloud-audit",
+              dependencies=[Depends(scope_gate("ingest", ingest=True))])
+    def scope_cloud_audit_ingest(scope_uid: str, body: Optional[CloudAuditReq] = None):
+        if body is None:
+            raise HTTPException(status_code=400,
+                                detail="an audit batch needs a source, a window and events")
+        try:
+            return service.ingest_cloud_audit(scope_uid, source=body.source, events=body.events,
+                                              start=body.window.start, end=body.window.end,
+                                              complete=body.window.complete)
+        except ValueError as e:     # another cloud's source, a bad window, too large, undecodable
+            raise HTTPException(status_code=400, detail=str(e))
+        except RuntimeError as e:   # detection ingest requires a state store
+            raise HTTPException(status_code=503, detail=str(e))
+
+    @app.get("/scopes/{scope_uid}/cloud-audit", dependencies=[Depends(scope_gate("auditor"))])
+    def scope_cloud_audit_coverage(scope_uid: str):
+        try:
+            return service.cloud_audit_coverage(scope_uid)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+    # ── firewall and proxy logs (P7.4): a forwarder pushes, the hub keeps detections ─
+    # Ingest tier, and the ingest rule of the gate: an AWS account must be active and bound
+    # to the caller's workspace. The body is optional on the wire so a bodiless probe is a
+    # 400 for the owner and the gate's 404 for anyone else, never a 422 that answers first.
+    @app.post("/scopes/{scope_uid}/netlog",
+              dependencies=[Depends(scope_gate("ingest", ingest=True))])
+    def scope_netlog_ingest(scope_uid: str, body: Optional[NetlogReq] = None):
+        if body is None:
+            raise HTTPException(status_code=400,
+                                detail="a log batch needs a format, a window and lines")
+        try:
+            return service.ingest_netlog(scope_uid, fmt=body.format, feed=body.feed,
+                                         lines=body.lines, start=body.window.start,
+                                         end=body.window.end, complete=body.window.complete)
+        except ValueError as e:                     # a scope no log attaches to, a bad batch
+            raise HTTPException(status_code=400, detail=str(e))
+        except RuntimeError as e:                   # detection ingest requires a state store
+            raise HTTPException(status_code=503, detail=str(e))
+
+    @app.get("/scopes/{scope_uid}/netlog", dependencies=[Depends(scope_gate("auditor"))])
+    def scope_netlog_coverage(scope_uid: str):
+        return service.netlog_coverage(scope_uid)
+    # ── the in-cluster runner (P2.4, with P5.7): it pushes, the hub reduces ──────
+    # The runner (deploy/helm/overwatch-cluster-runner) runs in the customer's cluster and
+    # posts here with an ingest-tier token; the hub never calls it. Each batch is rebuilt
+    # from an allowlist (engine/k8s_runner.reduce_batch) before it is kept.
+    @app.post("/scopes/{scope_uid}/k8s-runner", dependencies=[Depends(scope_gate("ingest"))])
+    def scope_k8s_runner_ingest(scope_uid: str, body: Optional[dict] = None):
+        if body is None:
+            raise HTTPException(status_code=400, detail="a runner batch needs a kind, a "
+                                                        "window, an interval and facts")
+        try:
+            return service.ingest_k8s_runner(scope_uid, body)
+        except ValueError as e:                     # not a cluster, a refused batch
+            raise HTTPException(status_code=400, detail=str(e))
+
+    @app.get("/scopes/{scope_uid}/k8s-runner", dependencies=[Depends(scope_gate("auditor"))])
+    def scope_k8s_runner_coverage(scope_uid: str):
+        try:
+            return service.k8s_runner_coverage(scope_uid)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+    @app.get("/scopes/{scope_uid}/k8s-runner/images",
+             dependencies=[Depends(scope_gate("auditor"))])
+    def scope_k8s_runner_images(scope_uid: str, digest: Optional[str] = None):
+        """The running images a node read; with ``digest``, that image's SBOM (CycloneDX)."""
+        try:
+            return service.k8s_runner_images(scope_uid, digest)
+        except KeyError:
+            raise HTTPException(status_code=404, detail="no image with that digest")
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
     @app.get("/scopes/{scope_uid}/detections", dependencies=[Depends(scope_gate("auditor"))])
     def scope_detections_list(scope_uid: str, source: Optional[str] = None,
                               incidents_only: bool = False, limit: int = Query(2000, ge=1)):
@@ -1363,17 +1510,178 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
             body.question, workspace_id=scope.workspace_id, visible=scope.visibility))
 
     # ── external-vuln ingest + reachability-ranked inventory ──────────────────
-    @app.post("/accounts/{account_id}/ingest",
-              dependencies=[Depends(account_gate("ingest", ingest=True))])
-    def ingest(account_id: str, body: IngestReq):
+    @app.post("/accounts/{account_id}/ingest")
+    def ingest(account_id: str, body: IngestReq,
+               scope: Scope = Depends(account_gate("ingest", ingest=True))):
+        if bool(body.scm_run) != bool(body.scm_engine):
+            raise HTTPException(status_code=400,
+                                detail="scm_run and scm_engine travel together")
         try:
+            if body.scm_run:
+                # P1.6: the document also counts toward ONE SCM run, of THIS account, in the
+                # caller's workspace; another account's or workspace's run is a 404.
+                return _scm(lambda: service.scm.ingest(
+                    account_id, body.scm_run, engine=body.scm_engine, doc=body.doc,
+                    source_tool=body.source_tool, target_resource=body.target_resource,
+                    workspace_id=scope.workspace_id,
+                    source_repo=body.source_repo, source_commit=body.source_commit,
+                    source_ref=body.source_ref))
             return service.ingest_document(
                 account_id, doc=body.doc, source_tool=body.source_tool,
-                target_resource=body.target_resource)
+                target_resource=body.target_resource, source_repo=body.source_repo,
+                source_commit=body.source_commit, source_ref=body.source_ref)
         except ValueError as e:                     # unparseable doc / cross-account ARN
             raise HTTPException(status_code=400, detail=str(e))
         except RuntimeError as e:                   # ingest requires a state store
             raise HTTPException(status_code=503, detail=str(e))
+
+    # ── ASPM: build provenance + the code -> runtime view (P1.8 / P1.10) ─────────
+    @app.post("/accounts/{account_id}/attestations",
+              dependencies=[Depends(account_gate("ingest", ingest=True))])
+    def attestation_ingest(account_id: str, body: AttestationReq):
+        # Verified against the operator's configured keys only; recorded UNVERIFIED (and
+        # said so) when no key verifies it. Never a fetch of a key or a log entry.
+        try:
+            return service.ingest_attestation(account_id, doc=body.attestation)
+        except ValueError as e:                     # not SLSA provenance / malformed / limits
+            raise HTTPException(status_code=400, detail=str(e))
+        except RuntimeError as e:
+            raise HTTPException(status_code=503, detail=str(e))
+
+    @app.get("/accounts/{account_id}/attestations",
+             dependencies=[Depends(account_gate("auditor"))])
+    def attestation_list(account_id: str):
+        try:
+            return service.list_attestations(account_id)
+        except RuntimeError as e:
+            raise HTTPException(status_code=503, detail=str(e))
+
+    @app.get("/accounts/{account_id}/aspm", dependencies=[Depends(account_gate("auditor"))])
+    def aspm_view(account_id: str):
+        try:
+            return service.aspm(account_id)
+        except RuntimeError as e:
+            raise HTTPException(status_code=503, detail=str(e))
+
+    @app.get("/org/aspm")
+    def org_aspm_view(scope: Scope = Depends(require("auditor"))):
+        try:
+            return declared(scope, service.org_aspm(workspace_id=scope.workspace_id,
+                                                    visible=scope.visibility))
+        except RuntimeError as e:
+            raise HTTPException(status_code=503, detail=str(e))
+
+    # ── SCM integration: GitHub App, GitLab, Bitbucket (AccuKnox parity P1.5 / P1.6) ──
+    def _scm(fn):
+        """Map the SCM layer's refusals onto HTTP. A 404 never says whose it was, and a
+        409 never names another workspace."""
+        try:
+            return fn()
+        except cnapp_scm.ScmNotFound as e:
+            raise HTTPException(status_code=404, detail=str(e.args[0] if e.args else "not found"))
+        except cnapp_scm.ScmConflict as e:
+            raise HTTPException(status_code=409, detail=str(e))
+        except cnapp_scm.ScmRateLimited as e:
+            raise HTTPException(status_code=429, detail=str(e))
+        except cnapp_scm.ScmUnavailable as e:
+            raise HTTPException(status_code=503, detail=str(e))
+        except cnapp_scm.ScmError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+    def _scm_service():
+        try:
+            return service.scm
+        except RuntimeError as e:
+            raise HTTPException(status_code=501, detail=str(e))
+
+    @app.post("/scm/connections", status_code=201)
+    def create_scm_connection(body: ScmConnectionReq, scope: Scope = Depends(require("admin"))):
+        # admin, unrestricted: a connection is where this workspace's code events come from
+        return _scm(lambda: _scm_service().create_connection(
+            scope.workspace_id or DEFAULT_WORKSPACE, body.model_dump(),
+            created_by=scope.principal.subject))
+
+    @app.get("/scm/connections")
+    def scm_connections(scope: Scope = Depends(require("auditor"))):
+        # configuration naming no account; scrubbed for a restricted member all the same
+        return _config_as_seen(scope, _scm_service().list_connections(scope.workspace_id))
+
+    @app.delete("/scm/connections/{connection_id}", status_code=204)
+    def delete_scm_connection(connection_id: str, scope: Scope = Depends(require("admin"))):
+        _scm(lambda: _scm_service().delete_connection(connection_id, scope.workspace_id))
+        return Response(status_code=204)
+
+    @app.post("/scm/bindings", status_code=201)
+    def create_scm_binding(body: ScmBindingReq, scope: Scope = Depends(require("admin"))):
+        # admin, unrestricted: binding a repository decides where a whole repository's
+        # results land and which pipeline the hub may start
+        return _scm(lambda: _scm_service().create_binding(
+            scope.workspace_id or DEFAULT_WORKSPACE, body.model_dump(),
+            created_by=scope.principal.subject))
+
+    @app.get("/scm/bindings")
+    def scm_bindings(scope: Scope = Depends(require("auditor"))):
+        # each binding names one account: a restricted member sees only their groups'
+        return visible_rows(scope, _scm_service().list_bindings(scope.workspace_id),
+                            key="account_id")
+
+    @app.delete("/scm/bindings/{binding_id}", status_code=204)
+    def delete_scm_binding(binding_id: str, scope: Scope = Depends(require("admin"))):
+        _scm(lambda: _scm_service().delete_binding(binding_id, scope.workspace_id))
+        return Response(status_code=204)
+
+    @app.post("/scm/bindings/{binding_id}/test")
+    def test_scm_binding(binding_id: str, scope: Scope = Depends(require("admin"))):
+        # read-only calls to the provider; nothing is triggered
+        return _scm(lambda: _scm_service().test_binding(binding_id, scope.workspace_id))
+
+    @app.get("/scm/deliveries")
+    def scm_deliveries(binding_id: Optional[str] = None, limit: int = Query(200, ge=1),
+                       scope: Scope = Depends(require("auditor"))):
+        # a delivery for an unbound repository names no account and is shown to an
+        # unrestricted member only
+        return visible_rows(scope, _scm_service().list_deliveries(
+            scope.workspace_id, binding_id=binding_id, limit=_clamp(limit, 1000)),
+            key="account_id")
+
+    @app.get("/scm/runs")
+    def scm_runs(binding_id: Optional[str] = None, limit: int = Query(100, ge=1),
+                 scope: Scope = Depends(require("auditor"))):
+        return visible_rows(scope, _scm_service().list_runs(
+            scope.workspace_id, binding_id=binding_id, limit=_clamp(limit, 1000)),
+            key="account_id")
+
+    @app.post("/accounts/{account_id}/scm/runs/{run_id}/complete")
+    def complete_scm_run(account_id: str, run_id: str, body: ScmCompleteReq,
+                         scope: Scope = Depends(account_gate("ingest", ingest=True))):
+        # the runner's completion record: the hub decides the gate (aws_guardrail) and
+        # decorates the pull request. Ingest tier, the run's own account only.
+        return _scm(lambda: _scm_service().complete(account_id, run_id, body.summary,
+                                                    scope.workspace_id))
+
+    @app.post("/scm/{provider}/webhook")
+    async def scm_webhook(provider: str, request: Request, connection: str = ""):
+        """UNAUTHENTICATED by design: GitHub, GitLab and Bitbucket hold no OverWatch
+        session. The request authenticates itself, with the named connection's own
+        secret, BEFORE the body is parsed; every failure to do so is the same 401."""
+        from starlette.concurrency import run_in_threadpool
+        if provider not in ("github", "gitlab", "bitbucket"):
+            raise HTTPException(status_code=404, detail="not found")
+        declared = request.headers.get("content-length") or ""
+        if declared.isdigit() and int(declared) > cnapp_scm.S.MAX_BODY_BYTES:
+            raise HTTPException(status_code=413, detail="payload too large")
+        raw = b""
+        async for chunk in request.stream():
+            raw += chunk
+            if len(raw) > cnapp_scm.S.MAX_BODY_BYTES:
+                raise HTTPException(status_code=413, detail="payload too large")
+        headers = dict(request.headers)
+        try:
+            return await run_in_threadpool(
+                lambda: _scm(lambda: _scm_service().receive_webhook(
+                    provider, connection, headers, raw)))
+        except cnapp_scm.S.WebhookRejected:
+            raise HTTPException(status_code=401, detail="webhook verification failed")
 
     @app.post("/accounts/{account_id}/ingest/gate",
               dependencies=[Depends(account_gate("ingest", ingest=True))])
@@ -2423,6 +2731,31 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
             return service.update_connector(connector_id, name=body.name, config=body.config)
         except KeyError as e:
             raise HTTPException(status_code=404, detail=str(e))
+        except ValueError as e:                 # an invalid config is the caller's, not a 500
+            raise HTTPException(status_code=400, detail=str(e))
+
+    # ── P1.9: inbound code-scanner connectors (SonarQube, Snyk) ─────────────────
+    @app.post("/connectors/{connector_id}/pull", dependencies=[Depends(connector_gate("admin"))])
+    def pull_connector(connector_id: str, body: Optional[PullReq] = None):
+        """Pull this connector's bindings now (whether due or not). Read-only toward the
+        scanner; findings land on the bound accounts' SAST stores."""
+        c = service.get_connector(connector_id)
+        if not c:
+            raise HTTPException(status_code=404, detail="connector not found")
+        if c.get("type") not in _INBOUND_TYPES:
+            raise HTTPException(status_code=400,
+                                detail="only an inbound scanner connector can be pulled")
+        try:
+            return service.pull_scanner_connectors(connector_id=connector_id, force=True,
+                                                   full=bool(body and body.full))
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        except RuntimeError as e:
+            raise HTTPException(status_code=503, detail=str(e))
+
+    @app.get("/connectors/{connector_id}/pulls")
+    def connector_pulls(connector_id: str, scope: Scope = Depends(connector_gate("viewer"))):
+        return visible_rows(scope, service.connector_pulls(connector_id))
 
     @app.post("/connectors/{connector_id}/enable", dependencies=[Depends(connector_gate("admin"))])
     def enable_connector(connector_id: str, body: EnableReq):
@@ -2477,6 +2810,8 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
             return service.create_rule(connector_id, body.spec, created_by=principal.subject)
         except KeyError as e:
             raise HTTPException(status_code=404, detail=str(e))
+        except ValueError as e:                 # e.g. a rule on an inbound connector
+            raise HTTPException(status_code=400, detail=str(e))
 
     @app.put("/connectors/{connector_id}/rules/{rule_id}",
              dependencies=[Depends(connector_gate("admin"))])

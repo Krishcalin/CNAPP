@@ -1,0 +1,72 @@
+{{- /*
+  The cluster runner: one Job per schedule, Pod Security "restricted" (non-root, no
+  capabilities, no privilege escalation, RuntimeDefault seccomp, read-only root). It reads
+  the API through its own service account token and posts one batch to the hub.
+*/ -}}
+{{- if include "owcr.enabled" . }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "owcr.fullname" . }}-cluster
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "owcr.labels" . | nindent 4 }}
+    app.kubernetes.io/component: cluster
+spec:
+  schedule: {{ .Values.schedule | quote }}
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: {{ add .Values.deadlineSeconds 600 }}
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            {{- include "owcr.selectorLabels" . | nindent 12 }}
+            app.kubernetes.io/component: cluster
+        spec:
+          serviceAccountName: {{ include "owcr.fullname" . }}-cluster
+          automountServiceAccountToken: true
+          enableServiceLinks: false
+          restartPolicy: Never
+          {{- with .Values.imagePullSecrets }}
+          imagePullSecrets:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            fsGroup: 65532
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: runner
+              image: {{ include "owcr.image" . | quote }}
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              args:
+                - cluster
+                - --namespace={{ .Release.Namespace }}
+                - --cluster-domain={{ .Values.clusterDomain }}
+                - --node-scan={{ .Values.nodeScan.enabled }}
+                - --tls={{ .Values.tls.enabled }}
+                - --ai={{ .Values.ai.enabled }}
+                - --max-targets={{ .Values.tls.maxTargets }}
+                - --concurrency={{ .Values.tls.concurrency }}
+                - --interval={{ .Values.intervalSeconds }}
+                - --deadline={{ .Values.deadlineSeconds }}
+              env:
+                {{- include "owcr.hubEnv" . | nindent 16 }}
+              securityContext:
+                {{- include "owcr.containerSecurity" . | nindent 16 }}
+              resources:
+                {{- toYaml .Values.resources | nindent 16 }}
+              volumeMounts:
+                {{- include "owcr.hubMounts" . | nindent 16 }}
+          volumes:
+            {{- include "owcr.hubVolumes" . | nindent 12 }}
+{{- end }}

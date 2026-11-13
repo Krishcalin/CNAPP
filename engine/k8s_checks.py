@@ -31,6 +31,7 @@ from typing import Callable, Dict, List, Mapping, Optional, Set, Tuple
 from engine import aws_checkdef as D
 from engine import aws_perm_ledger, cnapp_stig_map, k8s_cis, k8s_kiem, k8s_unused
 from engine import k8s_core as C
+from engine import k8s_runner_checks
 from engine.k8s_source import RESOURCES, ClusterInfo, Collection
 
 # The four frameworks, as the EKS checks that decide the same things carry them.
@@ -552,7 +553,7 @@ class K8sScan:
                 continue
             e = seen.get(r.check_id)
             if e is None:
-                d = DEFS[r.check_id]
+                d = _definition(r.check_id)
                 e = seen[r.check_id] = {
                     "check_id": r.check_id, "section": r.section, "severity": r.severity,
                     "status": r.status, "compliance": dict(d.compliance),
@@ -567,8 +568,14 @@ class K8sScan:
                       key=lambda x: (_SEV_ORDER.get(x["severity"], 4), x["check_id"]))
 
 
+def _definition(cid: str) -> D.CheckDef:
+    """A check's definition: the API checks here, or the in-cluster runner's
+    (``engine/k8s_runner_checks``), which read facts the API does not serve."""
+    return DEFS[cid] if cid in DEFS else k8s_runner_checks.DEFS[cid]
+
+
 def _result(status: str, cid: str, resource: str, message: str) -> K8sResult:
-    d = DEFS[cid]
+    d = _definition(cid)
     if status == "FAIL":
         return K8sResult(status, cid, d.section, resource, message, d.severity,
                          dict(d.compliance), d.remediation)
@@ -901,7 +908,7 @@ CHECKS: Dict[str, Callable[[_Ctx], List[Row]]] = {
 
 
 def evaluate(col: Collection, cluster: ClusterInfo, *, issuer=None,
-             activity=None) -> K8sScan:
+             activity=None, runner=None, vuln_bundle=None) -> K8sScan:
     """Every check over ``col``. A check whose reads did not all complete is NOT
     EVALUATED, and the coverage ledger names the refused grant where there was one.
     ``issuer`` is the cluster's OpenID issuer (``k8s_source.read_issuer``, or the issuer
@@ -912,7 +919,16 @@ def evaluate(col: Collection, cluster: ClusterInfo, *, issuer=None,
     ``activity`` is the cluster's API-server audit log as a ``k8s_unused.AuditActivity``,
     the only evidence that an identity no pod names is unused. None (no log was read)
     leaves those rows "not established" and the ledger untouched, as an issuer the caller
-    did not read does; a log that was configured and not read whole is a gap on it."""
+    did not read does; a log that was configured and not read whole is a gap on it.
+
+    ``runner`` is what the in-cluster runner pushed (``k8s_runner.RunnerFacts``; the
+    plugin always passes one, ``k8s_runner.UNREAD`` when nothing was pushed), and its
+    checks (``engine/k8s_runner_checks``) join the scan: node CIS, node and running-image
+    CVEs against ``vuln_bundle``, in-cluster TLS posture and AI inference servers. Unread
+    (or a part switched off), those checks do not run, the scan carries a caveat naming
+    them and the ledger is untouched, as with no audit feed; once a runner reports, what it
+    should have seen and did not is a gap on the ledger. None (a caller that does not hold
+    runner facts at all) leaves those checks out without a caveat."""
     from engine.k8s_source import ISSUER_PATH, as_issuer, cluster_scope_uid
     ctx = _Ctx(col, cluster)
     ctx.activity = activity
@@ -957,7 +973,16 @@ def evaluate(col: Collection, cluster: ClusterInfo, *, issuer=None,
             continue
         results += [_result(status, cid, resource, message)
                     for status, resource, message in check(ctx)]
+    caveats = list(ctx.kiem.caveats)
+    if runner is not None:
+        rows, gaps, notes = k8s_runner_checks.evaluate(col, cluster, runner,
+                                                       vuln_bundle=vuln_bundle)
+        results += [_result(status, cid, resource, message)
+                    for status, cid, resource, message in rows]
+        for cid, why in sorted(gaps.items()):
+            cov.not_evaluated[cid] = why
+        caveats += notes
     return K8sScan(account=cluster_scope_uid(cluster.uid), region=cluster.distro,
                    results=results, _coverage=cov, cluster=cluster, collection=col,
                    graph=ctx.kiem.graph, attack_paths=tuple(ctx.kiem.paths),
-                   choke_points=tuple(ctx.kiem.chokes), caveats=tuple(ctx.kiem.caveats))
+                   choke_points=tuple(ctx.kiem.chokes), caveats=tuple(caveats))

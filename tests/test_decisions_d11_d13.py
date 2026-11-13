@@ -146,6 +146,9 @@ LOCAL_OK = {
     "set_defaults", "set_debuglevel", "setdefault", "update_from_dict",
     "put_nowait", "start_new_thread", "remove_option", "set_option",
     "remove_header",
+    # ssl.SSLContext.set_ciphers: which suites the in-cluster runner's TLS probe OFFERS
+    # (engine/cnapp_cluster_runner, P2.4). A local context setting, never a write anywhere.
+    "set_ciphers",
 }
 
 
@@ -369,7 +372,10 @@ def test_d12_is_recorded_as_needing_no_widening():
 # reason to leave it. The existence check below is now an ASSERTION rather than a skip,
 # so the next move breaks the build instead of silencing it.
 VENDOR_NEUTRAL_INGESTS = ("engine/aws_ingest_aidr.py",
-                          "engine/aws_ingest_credexp.py")
+                          "engine/aws_ingest_credexp.py",
+                          # P1.9: commercial code scanners (SonarQube, Snyk, Checkmarx One,
+                          # Veracode, Fortify): field names in ALIASES, no host, no egress.
+                          "engine/cnapp_scanner_ingest.py")
 
 
 def _ingest_path(mod: str) -> str:

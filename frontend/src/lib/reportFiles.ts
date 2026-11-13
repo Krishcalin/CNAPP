@@ -36,6 +36,11 @@ export const REPORT_TEMPLATES = [
     label: 'Pipeline security',
     blurb: 'Gate verdicts, SBOM coverage, licence policy, VEX, and what pipelines have posted to the hub.',
   },
+  {
+    id: 'aspm',
+    label: 'Application security (ASPM)',
+    blurb: 'Code findings traced from commit to image to running workload, ranked by provenance tier, with the remediation SLA and the code KRAs.',
+  },
 ] as const
 
 export type ReportTemplate = (typeof REPORT_TEMPLATES)[number]['id']

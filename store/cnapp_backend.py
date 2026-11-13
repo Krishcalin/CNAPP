@@ -318,6 +318,10 @@ class SqliteBackend(Backend):
         if aws_state_dialect.sqlite_needs_k8s_audit(self.raw):
             self.raw.executescript(aws_state.K8S_AUDIT_DDL)
             self.raw.commit()
+        # v41 (P7.4): firewall / proxy log feed coverage. Keyed on the table's existence.
+        if aws_state_dialect.sqlite_needs_netlog(self.raw):
+            self.raw.executescript(aws_state.NETLOG_DDL)
+            self.raw.commit()
         # v38 (parity plan P0.5): the finding workflow. Additive, and keyed on the tables'
         # existence, like hub_health.
         if aws_state_dialect.sqlite_needs_workflow(self.raw):
@@ -328,9 +332,31 @@ class SqliteBackend(Backend):
         if aws_state_dialect.sqlite_needs_visibility_tables(self.raw):
             self.raw.executescript(aws_state.VISIBILITY_DDL)
             self.raw.commit()
+        # v45 (AccuKnox parity P2.4): the in-cluster runner's reduced reports. Additive,
+        # keyed on the table's existence.
+        if aws_state_dialect.sqlite_needs_k8s_runner(self.raw):
+            self.raw.executescript(aws_state.K8S_RUNNER_DDL)
+            self.raw.commit()
         # v40 (parity plan P6.2): ingested OpenAPI specs. Additive, keyed on the table.
         if aws_state_dialect.sqlite_needs_api_specs(self.raw):
             self.raw.executescript(aws_state.API_SPECS_DDL)
+            self.raw.commit()
+        # v42 (parity plan P1.5 / P1.6): the SCM integration. Additive, keyed on the tables.
+        if aws_state_dialect.sqlite_needs_scm_tables(self.raw):
+            self.raw.executescript(aws_state.SCM_DDL)
+            self.raw.commit()
+        # v43 (AccuKnox parity P1.8 / P1.10): code provenance. Additive, keyed on the
+        # tables' existence.
+        if aws_state_dialect.sqlite_needs_aspm_tables(self.raw):
+            self.raw.executescript(aws_state.ASPM_DDL)
+            self.raw.commit()
+        # v44 (AccuKnox parity P1.9): sast_findings.status / vendor_json and the
+        # scanner_pulls ledger. Additive, keyed on the stored schema.
+        for col, typ in aws_state_dialect.sqlite_missing_sast_v44_columns(self.raw):
+            self.raw.execute(f"ALTER TABLE sast_findings ADD COLUMN {col} {typ}")
+            self.raw.commit()
+        if aws_state_dialect.sqlite_needs_scanner_pulls(self.raw):
+            self.raw.executescript(aws_state.SCANNER_PULLS_DDL)
             self.raw.commit()
         # v32: at most one queued-or-running job per account / scope (review R-31). The
         # duplicates a live database may hold are failed first, in the SAME transaction as

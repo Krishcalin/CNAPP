@@ -22,6 +22,10 @@ TEMPLATES
                             crosswalk-derived ones with their NIST 800-53 provenance
     pipeline-security       gate verdicts (IaC, image assurance, CI), SBOM coverage,
                             licence policy, VEX, pipeline-ingested documents and SAST
+    aspm                    code findings traced commit -> attestation -> image digest ->
+                            running workload, ranked by provenance tier; attestations and
+                            the trust root; repositories and their scan coverage; the
+                            remediation SLA, MTTR and the code KRAs (P1.8 / P1.10)
 
 THE RULES EVERY TEMPLATE KEEPS (the product's, not this module's)
 
@@ -54,6 +58,8 @@ INPUTS (a plain, JSON-able dict; every key optional unless the template needs it
     compliance:      compliance {native, derived, crosswalk_version}, frameworks
     pipeline:        image_assurance, ingest_docs, sast, sbom_estate, sbom_subjects,
                      license_findings, vex
+    aspm:            aspm (``PlatformService._aspm_view``: tiers, findings + findings_total,
+                     repos, sla, kra, runtime, attestations, trust)
 
 Pure: stdlib only (plus the engine's own riskscore floor), no I/O, no clock.
 """
@@ -71,6 +77,7 @@ TEMPLATES: Dict[str, str] = {
     "vulnerability-summary": "Vulnerability summary",
     "compliance-mapping": "Compliance mapping",
     "pipeline-security": "Pipeline security",
+    "aspm": "Application security (ASPM)",
 }
 FORMATS: Dict[str, str] = {"docx": cnapp_docx.MEDIA_TYPE, "pdf": cnapp_pdf.MEDIA_TYPE}
 
@@ -1034,11 +1041,234 @@ def _pipeline(inputs: Mapping) -> List:
     return blocks
 
 
+# ── ASPM: code to runtime (P1.8 / P1.10) ─────────────────────────────────────
+
+ASPM_TIER_MEANING = (
+    "Each code finding is traced from the commit a pipeline scanned, through a build "
+    "attestation naming that commit, to an image digest, to the workloads the latest scan "
+    "saw running it. Running on an attack path ranks first, then running, then provenance "
+    "unknown, then built but not seen running. Unknown ranks above not running on purpose: "
+    "a finding nobody could place may be running.")
+
+
+def _basis(f: Mapping) -> str:
+    v = f.get("verified")
+    if v is None:
+        return "no attestation joined"
+    return "verified attestation" if v else "UNVERIFIED attestation"
+
+
+def _aspm_tiers(a: Mapping) -> List:
+    out: List = [Heading("Provenance tiers (open findings)", 2),
+                 Paragraph(ASPM_TIER_MEANING, tone="note")]
+    b = a.get("bounds") or {}
+    out.append(Paragraph(
+        "A workload counts as running only when the scan that saw it completed within %s "
+        "days; a repository's remediation is verified only by a complete scan within %s "
+        "days." % (b.get("runtime_max_age_days", "the configured"),
+                   b.get("stream_max_age_days", "the configured")), tone="note"))
+    out.append(_table(("Tier", "Open findings", "Verified", "Unverified",
+                       "No attestation joined"),
+                      [(t.get("label"), str(t.get("open", 0)), str(t.get("verified", 0)),
+                        str(t.get("unverified", 0)), str(t.get("no_attestation", 0)))
+                       for t in a.get("tiers") or []], (2.2, 1, 1, 1, 1.4)))
+    j = a.get("joins") or {}
+    if j.get("statement"):
+        out.append(Paragraph(j["statement"], tone="note"))
+    fbr = a.get("fixed_but_running_total") or 0
+    if fbr:
+        out.append(Paragraph(
+            "%s resolved in source still traces to a build a workload is running: the "
+            "fix has not reached production." % _plural(fbr, "finding"), tone="withheld"))
+    at = a.get("attestations") or {}
+    out.append(Heading("Attestations", 2))
+    trust = a.get("trust") or {}
+    if not trust.get("configured"):
+        out.append(Paragraph(not_available(
+            "no attestation trust root is configured on this hub, so no attestation can be "
+            "verified and every join below rests on unverified claims"), tone="withheld"))
+    else:
+        out.append(Paragraph("Trusted keys (configuration, never fetched): %s. Keyless "
+                             "Sigstore bundles are not verified by this hub."
+                             % ", ".join(str(k.get("name")) for k in trust.get("keys") or []),
+                             tone="note"))
+    if at.get("truncated"):
+        out.append(Paragraph(str(at.get("statement") or "Not every recorded attestation "
+                                 "was read."), tone="withheld"))
+    out.append(_table(("Measure", "Attestations"), [
+        ("Recorded", str(at.get("stored", at.get("total", 0)))),
+        ("Read by this report", str(at.get("total", 0))),
+        ("Verified (of those read)", str(at.get("verified", 0))),
+        ("Unverified (of those read)", str(at.get("unverified", 0)))], (2, 1)))
+    reasons = list(at.get("unverified_reasons") or [])
+    if reasons:
+        out.append(_table(("Why unverified", "Attestations"),
+                          [(r.get("reason"), str(r.get("count"))) for r in reasons], (4, 1)))
+    return out
+
+
+def _open_days(f: Mapping) -> str:
+    if f.get("status") == "resolved":
+        return "resolved"
+    return _num(f["age_days"]) if f.get("age_days") is not None else ""
+
+
+def _aspm_findings(a: Mapping, org: bool) -> List:
+    out: List = [Heading("Code findings, ranked", 2)]
+    rows = list(a.get("findings") or [])
+    total = int(a.get("findings_total") or len(rows))
+    if not total:
+        out.append(Paragraph("No SAST, IaC or secrets result has been ingested for this "
+                             "scope. That is not a clean result: no pipeline has posted one."))
+        return out
+    shown = rows[:ROWS_DEFAULT]
+    if len(shown) < total:
+        out.append(Paragraph(
+            "Showing the first %d of %d code findings, %s. Every total in this report "
+            "counts all %d." % (len(shown), total, a.get("ordering") or "ranked", total),
+            tone="note"))
+    out.append(_table((("Account",) if org else ()) + (
+        "Rank", "Rule", "Severity", "Tier", "Basis", "Repository", "Open (days)", "SLA"),
+        [((str(f.get("account") or ""),) if org else ()) + (
+            str(f.get("rank")), str(f.get("rule_id") or ""), str(f.get("severity") or ""),
+            str(f.get("tier_label") or ""), _basis(f),
+            ", ".join(f.get("repos") or []) or "not recorded",
+            _open_days(f), str((f.get("sla") or {}).get("state") or "")) for f in shown],
+        ((1.2,) if org else ()) + (0.5, 1.6, 0.8, 1.3, 1.2, 1.8, 0.7, 0.9)))
+    return out
+
+
+def _aspm_repos(a: Mapping) -> List:
+    out: List = [Heading("Repositories", 2)]
+    repos = list(a.get("repos") or [])
+    if not repos:
+        out.append(Paragraph("No repository has been named by an ingested scan."))
+        return out
+    rows, note = _capped(repos, ROWS_DEFAULT, "repositories", "alphabetically")
+    out.append(_table(("Repository", "Open", "Critical", "High", "Oldest open (days)",
+                       "Last complete scan", "Coverage"),
+                      [(r.get("repo"), str(r.get("open", 0)),
+                        str((r.get("by_severity") or {}).get("CRITICAL", 0)),
+                        str((r.get("by_severity") or {}).get("HIGH", 0)),
+                        _num(r["oldest_open_days"]) if r.get("oldest_open_days") is not None
+                        else "no open finding",
+                        _when(r.get("last_complete_scan_epoch")),
+                        "current" if r.get("fresh") else (r.get("stale_reason") or "stale"))
+                       for r in rows], (2.2, 0.6, 0.7, 0.6, 1, 1.4, 2.4)))
+    out.extend(note)
+    return out
+
+
+def _aspm_sla(a: Mapping) -> List:
+    s = a.get("sla") or {}
+    out: List = [Heading("Remediation SLA", 2)]
+    if s.get("rule"):
+        out.append(Paragraph(s["rule"], tone="note"))
+    pol = s.get("policy_days") or {}
+    out.append(_table(("Severity", "SLA (days)"),
+                      [(k, str(pol[k])) for k in SEVERITIES if k in pol], (1, 1)))
+    out.append(_table(("Clock", "Findings"), sorted(
+        (k, str(v)) for k, v in (s.get("by_state") or {}).items()), (1.5, 1)))
+    if s.get("not_verified"):
+        out.append(Paragraph(
+            "%s cannot be verified either way (no repository recorded, or a repository not "
+            "rescanned within the bound). They stay open on the clock and are not evaluated "
+            "in the KRAs below." % _plural(int(s["not_verified"]), "finding"),
+            tone="withheld"))
+    m = s.get("mttr") or {}
+    out.append(Heading("Mean time to remediate", 3))
+    if m.get("definition"):
+        out.append(Paragraph(m["definition"], tone="note"))
+    bands = list(m.get("bands") or [])
+    if bands:
+        out.append(_table(("Severity", "Mean (days)", "Median (days)", "Closed", "Open",
+                           "Breached", "Oldest open (days)"),
+                          [(b.get("severity"),
+                            _num(b["mean_days"]) if b.get("mean_days") is not None
+                            else not_established("nothing closed"),
+                            _num(b["median_days"]) if b.get("median_days") is not None
+                            else not_established("nothing closed"),
+                            str(b.get("closed", 0)), str(b.get("open", 0)),
+                            str(b.get("breached", 0)),
+                            _num(b["oldest_open_days"]) if b.get("oldest_open_days")
+                            is not None else "none open") for b in bands],
+                          (0.9, 1.1, 1.1, 0.6, 0.6, 0.7, 1.1)))
+    if m.get("caveat"):
+        out.append(Paragraph(m["caveat"], tone="note"))
+    cl = s.get("closure") or {}
+    if cl.get("headline"):
+        out.append(Paragraph(cl["headline"]))
+    return out
+
+
+def _aspm_kra(a: Mapping) -> List:
+    k = a.get("kra") or {}
+    out: List = [Heading("Key risk indicators", 2)]
+    if k.get("summary"):
+        out.append(Paragraph(k["summary"]))
+    rows = []
+    for m in k.get("metrics") or []:
+        v = m.get("verdict")
+        value = (not_established(m.get("reason") or "no value")
+                 if m.get("value") is None else
+                 ("%.1f%%" % m["value"] if m.get("unit") == "percent" else _num(m["value"])))
+        # NOT_ESTABLISHED has a column of its own: folding it into "met" is the defect
+        # aws_kra exists to prevent, folding it into "not met" blames the estate for a gap.
+        rows.append((m.get("label"), value,
+                     "yes" if v == "MET" else "no",
+                     "yes" if v == "NOT_MET" else "no",
+                     (m.get("reason") or "yes") if v == "NOT_ESTABLISHED" else "no",
+                     (m.get("population") or {}).get("described") or ""))
+    if rows:
+        out.append(_table(("Metric", "Value", "Met", "Not met", "Not established",
+                           "Population"), rows, (1.8, 1.2, 0.5, 0.6, 2, 2)))
+    for m in k.get("metrics") or []:
+        if m.get("headline"):
+            out.append(Paragraph(m["headline"], tone="note"))
+    return out
+
+
+def _aspm_runtime(a: Mapping, org: bool) -> List:
+    out: List = [Heading("Runtime observations", 2)]
+    rt = list(a.get("runtime") or [])
+    if not rt:
+        out.append(Paragraph(not_available("no account in scope"), tone="withheld"))
+        return out
+    out.append(_table(("Account", "Scan completed", "Current", "Images seen",
+                       "Why not current"),
+                      [(r.get("account"), _when(r.get("observed_epoch")),
+                        "yes" if r.get("fresh") else "no", str(r.get("images", 0)),
+                        r.get("reason") or ("not applicable: current" if r.get("fresh")
+                                            else "")) for r in rt],
+                      (1.3, 1.4, 0.6, 0.8, 3)))
+    return out
+
+
+def _aspm(inputs: Mapping) -> List:
+    org = inputs.get("scope") == "org"
+    why = _unavailable(inputs, "aspm")
+    a = inputs.get("aspm")
+    if why or a is None:
+        return [Heading("Code to runtime", 1),
+                Paragraph(not_available(why or "the hub returned no ASPM view"),
+                          tone="withheld")]
+    blocks: List = [Heading("Code to runtime", 1)]
+    blocks += _aspm_tiers(a)
+    blocks += _aspm_findings(a, org)
+    blocks += _aspm_repos(a)
+    blocks.append(Heading("Remediation and indicators", 1))
+    blocks += _aspm_sla(a)
+    blocks += _aspm_kra(a)
+    blocks += _aspm_runtime(a, org)
+    return blocks
+
+
 _BUILDERS: Dict[str, Callable[[Mapping], List]] = {
     "posture": _posture,
     "vulnerability-summary": _vulnerability,
     "compliance-mapping": _compliance,
     "pipeline-security": _pipeline,
+    "aspm": _aspm,
 }
 
 

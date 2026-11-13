@@ -249,6 +249,12 @@ def _never_a_cluster(ip) -> bool:
     return any(_never_a_cluster(v4) for v4 in _embedded_v4(ip))
 
 
+def never_a_cluster(ip) -> bool:
+    """Public name of ``_never_a_cluster``: the in-cluster runner (``engine/k8s_probe``)
+    refuses the same addresses as a probe target that the hub refuses as an API server."""
+    return _never_a_cluster(ip)
+
+
 def _host_problem(raw: str) -> Optional[str]:
     """Why the hub must not connect to API-server host ``raw``, or None.
 

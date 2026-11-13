@@ -469,7 +469,87 @@ def _all_inputs():
                                                                "derived": {"X": {}}}}),
         ("pipeline-security", full_pipeline),
         ("pipeline-security", dict(full_pipeline, scope="org")),
+        ("aspm", {"scope": "account", "aspm": _aspm_view()}),
+        ("aspm", {"scope": "org", "aspm": _aspm_view()}),
+        ("aspm", {"scope": "account", "aspm": _aspm_sparse()}),
+        ("aspm", {"scope": "account", "unavailable": {"aspm": "no state store"}}),
     ]
+
+
+def _aspm_view():
+    """A real view: the engine's own assembly over one open, one stale and one resolved
+    finding, one unverified attestation and one stale runtime scan (P1.8 / P1.10)."""
+    from engine import cnapp_aspm as M
+    from engine.aws_graph import SecurityGraph
+    now, day, repo = 1_800_000_000, 86_400, "github.com/acme/api"
+    g = SecurityGraph()
+    g.add_node("t", "ECSFargateTask")
+    g.add_node("img@sha256:" + "1" * 64, "ECRImage", digest="sha256:" + "1" * 64)
+    g.add_edge("t", "img@sha256:" + "1" * 64, "RUNS_IMAGE")
+    rows = [{"account": "1", "node_id": "n", "weakness_id": w, "severity": s,
+             "source_tool": "opengrep", "sources": ["ingest:opengrep"], "rule_id": "r",
+             "first_ingested_epoch": now - d * day}
+            for w, s, d in (("a", "CRITICAL", 3), ("b", "HIGH", 60), ("c", "LOW", 2))]
+    sights = [{"account": "1", "node_id": "n", "weakness_id": w, "repo": r, "commit": "a" * 40,
+               "ref": "", "first_epoch": e, "last_epoch": e}
+              for w, r, e in (("a", repo, now - 3 * day), ("b", "github.com/acme/old",
+                                                           now - 60 * day))]
+    scans = [{"account": "1", "repo": repo, "tool": "opengrep", "last_epoch": now - 3 * day,
+              "complete": True},
+             {"account": "1", "repo": "github.com/acme/old", "tool": "opengrep",
+              "last_epoch": now - 60 * day, "complete": True}]
+    att = [{"status": "unverified", "reason": "a bare in-toto statement carries no signature",
+            "attestation_id": "x", "builder_id": "b",
+            "subjects": [{"digest": "sha256:" + "1" * 64}],
+            "sources": [{"repo": repo, "commit": "a" * 40, "admitted": False}]}]
+    views = [M.runtime_view("1", g.to_dict(), observed_epoch=now - 30 * day, now=now)]
+    out = M.assemble(rows, sights, scans, att, views, now=now)
+    out["findings_total"] = len(out["findings"])
+    out["fixed_but_running_total"] = len(out["fixed_but_running"])
+    out["trust"] = {"configured": False, "keys": []}
+    return out
+
+
+def _aspm_sparse():
+    return {"tiers": [{"label": "running"}], "findings": [{"rank": 1, "verified": None}],
+            "findings_total": 1,
+            "repos": [{"repo": "r", "oldest_open_days": None,
+                       "last_complete_scan_epoch": None}],
+            "sla": {"policy_days": {"CRITICAL": 15}, "by_state": {"within": 1},
+                    "mttr": {"bands": [{"severity": "CRITICAL", "mean_days": None,
+                                        "median_days": None, "oldest_open_days": None}]}},
+            "kra": {"metrics": [{"label": "x", "value": None, "verdict": "NOT_ESTABLISHED",
+                                 "population": {}}]},
+            "runtime": [{"account": "1", "observed_epoch": None, "fresh": False}],
+            "trust": {"configured": True, "keys": [{"name": "ci"}]}}
+
+
+def test_the_aspm_kra_table_gives_not_established_its_own_column():
+    doc = _doc("aspm", {"scope": "account", "aspm": _aspm_view()})
+    (kra,) = [b for b in doc.blocks if isinstance(b, D.Table) and "Not established" in b.columns]
+    assert kra.columns[2:5] == ("Met", "Not met", "Not established")
+    by = {r[0]: r for r in kra.rows}
+    for r in kra.rows:                                  # exactly one verdict column speaks
+        assert sum(c != "no" for c in r[2:5]) == 1, r
+    # an open critical inside its window is not closed in SLA: NOT MET survives the unknown
+    assert by["Critical code findings closed within SLA"][3] == "yes"
+    # every open finding is provenance-unknown: running-on-path is NOT ESTABLISHED, a reason
+    b = by["Code findings running on an attack path"]
+    assert b[2] == "no" and b[3] == "no" and "unevaluated remainder" in b[4]
+    assert "not available: no attestation trust root" in _text(doc)
+
+
+def test_the_aspm_findings_table_declares_its_cap():
+    view = _aspm_view()
+    view["findings_total"] = 999
+    text = _text(_doc("aspm", {"scope": "account", "aspm": view}))
+    assert "Showing the first 3 of 999 code findings" in text
+
+
+def test_an_aspm_scope_with_no_code_finding_says_it_is_not_clean():
+    text = _text(_doc("aspm", {"scope": "account", "aspm": {"findings": [],
+                                                            "findings_total": 0}}))
+    assert "That is not a clean result: no pipeline has posted one." in text
 
 
 @pytest.mark.parametrize("template,inputs", _all_inputs())

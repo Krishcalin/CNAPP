@@ -626,6 +626,26 @@ def has_external_address(inst: AssetRecord) -> bool:
     return any(n.families for n in instance_nics(inst))
 
 
+def address_index(inv: Mapping[str, List[AssetRecord]]) -> Dict[str, List[List[str]]]:
+    """Every address a Compute Engine instance holds (internal, external, IPv6) -> the
+    instance's node, one entry per interface. Firewall and proxy logs (engine/cnapp_netlog,
+    P7.4) map onto the graph through it. Read from the same instance records the graph
+    draws, so every entry names a node the graph holds."""
+    out: Dict[str, List[List[str]]] = {}
+    for inst in inv.get("instances", []):
+        for nic in G.prop(inst, "networkInterfaces") or []:
+            if not isinstance(nic, Mapping):
+                continue
+            addrs = {nic.get("networkIP"), nic.get("ipv6Address")}
+            addrs |= {ac.get("natIP") for ac in nic.get("accessConfigs") or []
+                      if isinstance(ac, Mapping)}
+            addrs |= {ac.get("externalIpv6") for ac in nic.get("ipv6AccessConfigs") or []
+                      if isinstance(ac, Mapping)}
+            for addr in sorted(a for a in addrs if isinstance(a, str) and a):
+                out.setdefault(addr, []).append([inst.id])
+    return out
+
+
 def _of_family(ranges: Iterable, family: int) -> List[str]:
     """The source ranges of one address family (``*`` is both)."""
     out = []
@@ -1370,7 +1390,12 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
 
     admins = {p: admin_node(p) for p in snap.projects}
     for p, a in admins.items():
-        node(a, "AdminCapability", scope=f"gcp.project.{p}")
+        # the project id beside the number: an audit log names a project by its id, and
+        # the cloud audit-log ingest places an entry against the scope by it (P7.1)
+        pid = snap.project_ids.get(p)
+        folders = [x.split("/", 1)[1] for x in snap.ancestors.get(p, []) if x.startswith("folders/")]
+        node(a, "AdminCapability", scope=f"gcp.project.{p}", **({"project_id": pid} if pid else {}),
+             **({"folders": folders} if folders else {}))
 
     customs = {str(G.prop(r, "name") or ""): r for r in inv.get("custom_roles", [])}
     hier = hierarchy_holdings(inv.get("resource_manager_iam", []))

@@ -25,6 +25,10 @@ image (``--image REF`` or ``--image-archive TAR``)
   trivy-image         image CVEs                                      -> CycloneDX (CVE lane)
   trivy-image-secrets secrets in the image's files (Trivy masks them) -> SARIF  (SAST lane)
   syft-image          image SBOM                                      -> CycloneDX (inventory lane)
+models (``--models DIR``: a model or artefact directory, or the source tree again)
+  model-scan          engine/cnapp_modelscan.py (P5.3): pickle, PyTorch,
+                      Keras, SavedModel, ONNX, safetensors, GGUF, NumPy
+                      and their archives, read statically, never loaded -> SARIF  (SAST lane)
 
 HONESTY RULES
 -------------
@@ -68,7 +72,8 @@ CLI::
     python3 cnapp_scan_runner.py --target DIR [--image REF | --image-archive TAR]
         [--hub-url URL --account-id ID [--workspace-id W] [--target-resource ARN]
          [--hub-ca-file PEM] [--token-file F]]           # else env OW_TOKEN
-        [--out DIR] [--fail-on SEV] [--engines a,b] [--skip-engines a,b]
+        [--repo-uri URL [--commit SHA] [--ref BRANCH]]   # P1.8: the code --target is
+        [--models DIR] [--out DIR] [--fail-on SEV] [--engines a,b] [--skip-engines a,b]
         [--offline[=BOOL]] [--trivy-db-repository REPO] [--trivy-cache-dir DIR]
         [--engine-timeout S] [--secret-salt-file F]      # else env OW_SECRET_SALT
 
@@ -106,7 +111,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 RUNNER_NAME = "overwatch-scan"
-RUNNER_VERSION = "1.1.0"
+RUNNER_VERSION = "1.2.0"
 SARIF_SCHEMA = "https://json.schemastore.org/sarif-2.1.0.json"
 SEVERITIES = ("CRITICAL", "HIGH", "MEDIUM", "LOW")
 _SEV_RANK = {"LOW": 1, "MEDIUM": 2, "HIGH": 3, "CRITICAL": 4}
@@ -1174,6 +1179,11 @@ ENGINES: Tuple[EngineSpec, ...] = (
     EngineSpec("trivy-image-secrets", "trivy-secret", "trivy", "image", "trivy-json",
                "sast:secrets"),
     EngineSpec("syft-image", "syft", "syft", "image", "cyclonedx", "inventory"),
+    # P5.3: OverWatch's own static model reader, run by path like the pipeline auditor.
+    # Exit 1 (findings) and 2 (a file not fully evaluated) are results, not failures: the
+    # document says which, and executionSuccessful carries the second.
+    EngineSpec("model-scan", "overwatch-modelscan", "python3", "models", "sarif",
+               "sast:model", (0, 1, 2)),
 )
 ENGINE_NAMES = tuple(e.name for e in ENGINES)
 
@@ -1190,6 +1200,8 @@ class RunContext:
     extra_opengrep_rules: Tuple[str, ...] = ()
     trivy_db_repository: Optional[str] = None
     auditor: str = ""
+    models: Optional[str] = None
+    modelscan: str = ""
     trivy_cache_dir: Optional[str] = None
 
 
@@ -1240,6 +1252,9 @@ def engine_argv(spec: EngineSpec, ctx: RunContext, out: str) -> List[str]:
                 "--skip-framework", "secrets", "sca_package", "sca_image"]
     if spec.name == "pipeline-audit":
         return [sys.executable, "-I", ctx.auditor, t, "--sarif", out, "--fail-on", "CRITICAL"]
+    if spec.name == "model-scan":
+        return [sys.executable, "-I", ctx.modelscan, ctx.models or "", "--sarif", out,
+                "--fail-on", "CRITICAL"]
     if spec.name == "trivy-fs":
         return ["trivy", "fs", *_trivy_common(ctx), "--scanners", "vuln", "--format",
                 "cyclonedx", "--output", out, t]
@@ -1445,7 +1460,7 @@ def read_engine_versions(path: Optional[str] = None) -> Dict[str, str]:
 def _version_for(spec: EngineSpec, versions: Dict[str, str]) -> str:
     if spec.name == "overwatch-secrets":
         return RUNNER_VERSION
-    if spec.name == "pipeline-audit":
+    if spec.name in ("pipeline-audit", "model-scan"):
         return ""
     return versions.get(spec.binary, "")
 
@@ -1472,6 +1487,53 @@ def rebuild_secret_doc(o: Outcome, salt_scope: str) -> None:
                                notifications=o.notes, salt_scope=salt_scope,
                                rule_specs=OW_SECRET_RULES if o.engine == "overwatch-secrets"
                                else None)
+
+
+_COMMIT_RE = re.compile(r"^(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})$")
+
+
+def clean_repo_uri(uri: Optional[str]) -> str:
+    """``--repo-uri`` without any ``user:password@``. GitLab's ``CI_REPOSITORY_URL`` and
+    many clone URLs embed a job token; the value is written into every SARIF document and
+    into the log, so the credential is removed before either. ``git@host:path`` names a
+    login, not a secret, and is kept."""
+    s = str(uri or "").strip()
+    head, sep, rest = s.partition("://")
+    if not sep:
+        return s
+    authority, slash, path = rest.partition("/")
+    if "@" in authority:
+        authority = authority.rsplit("@", 1)[1]
+    return head + sep + authority + slash + path
+
+
+def stamp_provenance(outcomes: List[Outcome], repo_uri: Optional[str],
+                     commit: Optional[str], ref: Optional[str]) -> int:
+    """Name the code every REPOSITORY engine's SARIF scanned (AccuKnox parity P1.8): each
+    run gets a SARIF ``versionControlProvenance`` entry (repositoryUri, revisionId,
+    branch), which the hub reads to record which repository and commit a finding was seen
+    at, to trace it to the image built from that commit, and to verify a fix by a later
+    clean scan. Gap documents are stamped too: a scan that did not finish is a scan of
+    that commit that cannot clear anything. Image engines are left alone, because what
+    they scanned is an image, not this checkout. Returns how many runs were stamped."""
+    repo_uri = clean_repo_uri(repo_uri)
+    if not repo_uri:
+        return 0
+    vcd = {"repositoryUri": repo_uri}
+    if commit:
+        vcd["revisionId"] = commit.lower()
+    if ref:
+        vcd["branch"] = ref
+    modes = {e.name: e.mode for e in ENGINES}
+    n = 0
+    for o in outcomes:
+        if modes.get(o.engine) != "repo" or not isinstance(o.doc, dict):
+            continue
+        for run in o.doc.get("runs") or []:
+            if isinstance(run, dict):
+                run["versionControlProvenance"] = [dict(vcd)]
+                n += 1
+    return n
 
 
 def reconcile_secret_outcomes(outcomes: List[Outcome], salt_scope: str) -> None:
@@ -1529,7 +1591,8 @@ def run_engine(spec: EngineSpec, ctx: RunContext, *, salt: bytes, salt_scope: st
             return _secret_outcome(spec, version, hits, complete=True, notes=[], reason="",
                                    salt_scope=salt_scope)
         if spec.output == "sarif":
-            doc = normalise_sarif(raw, tool=spec.tool, version=version, root=ctx.target,
+            root = ctx.models if spec.mode == "models" else ctx.target
+            doc = normalise_sarif(raw, tool=spec.tool, version=version, root=root,
                                   strip_rule_prefix=(spec.name == "opengrep"), engine=spec.name)
         else:
             doc = normalise_cyclonedx(raw, vulnerability_report=spec.lane == "cve")
@@ -1552,7 +1615,7 @@ def run_engine(spec: EngineSpec, ctx: RunContext, *, salt: bytes, salt_scope: st
 
 
 def select_engines(target: Optional[str], image: bool, only: Sequence[str],
-                   skip: Sequence[str]) -> List[EngineSpec]:
+                   skip: Sequence[str], models: Optional[str] = None) -> List[EngineSpec]:
     unknown = sorted((set(only) | set(skip)) - set(ENGINE_NAMES))
     if unknown:
         raise ValueError(f"unknown engine(s): {', '.join(unknown)} "
@@ -1562,6 +1625,8 @@ def select_engines(target: Optional[str], image: bool, only: Sequence[str],
         if e.mode == "repo" and not target:
             continue
         if e.mode == "image" and not image:
+            continue
+        if e.mode == "models" and not models:
             continue
         if only and e.name not in only:
             continue
@@ -1592,19 +1657,33 @@ def finalise_documents(outcomes: List[Outcome], known: KnownSecrets) -> List[str
     return notes
 
 
-def deliver(outcomes: List[Outcome], *, url: str, token: str, workspace_id: Optional[str],
-            target_resource: Optional[str], cafile: Optional[str], timeout: float,
-            post: Callable[..., Tuple[int, bytes]]) -> int:
-    """POST each document once. Returns how many were NOT delivered."""
-    failures = 0
+#: An SCM run id, minted by the hub when it started this pipeline (P1.5/P1.6).
+SCM_RUN_RE = re.compile(r"^scmr-[0-9a-f]{32}\Z")
+_SHA_RE = re.compile(r"^[0-9a-f]{7,64}\Z")
+
+
+def _hub_headers(token: str, workspace_id: Optional[str]) -> Dict[str, str]:
     headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json",
                "User-Agent": f"{RUNNER_NAME}/{RUNNER_VERSION}"}
     if workspace_id:
         headers["X-Workspace-Id"] = workspace_id
+    return headers
+
+
+def deliver(outcomes: List[Outcome], *, url: str, token: str, workspace_id: Optional[str],
+            target_resource: Optional[str], cafile: Optional[str], timeout: float,
+            post: Callable[..., Tuple[int, bytes]], scm_run: Optional[str] = None) -> int:
+    """POST each document once. Returns how many were NOT delivered. With ``scm_run``
+    each document also names the run and the engine that produced it, so the hub can
+    decorate the pull request from this run's documents alone."""
+    failures = 0
+    headers = _hub_headers(token, workspace_id)
     for o in outcomes:
-        body = json.dumps({"doc": o.doc, "source_tool": o.tool,
-                           "target_resource": target_resource or None},
-                          sort_keys=True, separators=(",", ":")).encode("utf-8")
+        payload = {"doc": o.doc, "source_tool": o.tool,
+                   "target_resource": target_resource or None}
+        if scm_run:
+            payload["scm_run"], payload["scm_engine"] = scm_run, o.engine
+        body = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
         try:
             status, data = post(url, body, headers, timeout=timeout, cafile=cafile)
         except PostRefused as e:
@@ -1651,6 +1730,55 @@ def exit_code_for(outcomes: List[Outcome], undelivered: int, fail_on: Optional[s
     return EXIT_OK
 
 
+def scm_complete_url(ingest_url: str, run_id: str) -> str:
+    """The run's completion route, beside the ingest route ``validate_hub`` built."""
+    base = ingest_url[:-len("/ingest")] if ingest_url.endswith("/ingest") else ingest_url
+    return f"{base}/scm/runs/{run_id}/complete"
+
+
+def scm_summary(outcomes: List[Outcome], *, code: int, undelivered: int, complete: bool,
+                scanned_sha: str) -> dict:
+    """What the hub decides an SCM run's gate from (engine/cnapp_scm.validate_summary):
+    each engine's completeness and delivery, the commit actually scanned, and this
+    runner's own exit code. Nothing from any document."""
+    return {"summary": {
+        "complete": bool(complete), "exit_code": int(code), "undelivered": int(undelivered),
+        "scanned_sha": scanned_sha or "",
+        "engines": [{"engine": o.engine, "lane": o.lane, "complete": bool(o.complete),
+                     "posted": bool(o.posted), "reason": (o.reason or "")[:300]}
+                    for o in outcomes]}}
+
+
+def report_scm_run(url: str, summary: dict, *, token: str, workspace_id: Optional[str],
+                   cafile: Optional[str], timeout: float,
+                   post: Callable[..., Tuple[int, bytes]]) -> bool:
+    """POST the completion record once. False (logged, without the request) when the hub
+    did not take it: the hub then times the run out, which is never a pass."""
+    body = json.dumps(summary, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    try:
+        status, data = post(url, body, _hub_headers(token, workspace_id), timeout=timeout,
+                            cafile=cafile)
+    except Exception as e:                             # noqa: BLE001 - never crash on delivery
+        reason = getattr(e, "reason", e) if isinstance(e, urllib.error.URLError) else e
+        _log(f"scm run: completion not posted: {type(e).__name__}: {str(reason)[:200]}")
+        return False
+    if not 200 <= status < 300:
+        detail = ""
+        try:
+            detail = str(json.loads(data or b"{}").get("detail") or "")[:200]
+        except (ValueError, AttributeError):
+            pass
+        _log(f"scm run: completion NOT accepted (HTTP {status}){': ' + detail if detail else ''}")
+        return False
+    concl = ""
+    try:
+        concl = str(json.loads(data or b"{}").get("conclusion") or "")
+    except (ValueError, AttributeError):
+        pass
+    _log(f"scm run: completion accepted{' (status ' + concl + ')' if concl else ''}")
+    return True
+
+
 def _read_secret_file(path: str) -> str:
     with open(path, encoding="utf-8") as fh:
         return fh.read().strip()
@@ -1687,6 +1815,10 @@ def build_parser(environ: Optional[Dict[str, str]] = None) -> argparse.ArgumentP
     ap.add_argument("--image", default=env("OW_IMAGE"), help="image reference (the engines pull it)")
     ap.add_argument("--image-archive", default=env("OW_IMAGE_ARCHIVE"),
                     help="image tarball from `docker save` (no pull)")
+    ap.add_argument("--models", default=env("OW_MODELS"),
+                    help="a model or artefact directory (or file) to scan statically for "
+                         "model files that execute code on load; give the --target path "
+                         "again to scan the source tree's own models")
     ap.add_argument("--engines", default=env("OW_ENGINES") or "",
                     help="comma-separated subset to run")
     ap.add_argument("--skip-engines", default=env("OW_SKIP_ENGINES") or "",
@@ -1696,8 +1828,22 @@ def build_parser(environ: Optional[Dict[str, str]] = None) -> argparse.ArgumentP
     ap.add_argument("--workspace-id", default=env("OW_WORKSPACE"))
     ap.add_argument("--target-resource", default=env("OW_TARGET_RESOURCE"),
                     help="the resource this code/image deploys to (ARN or image ref)")
+    ap.add_argument("--repo-uri", default=env("OW_REPO_URI"),
+                    help="the repository --target is a checkout of (e.g. https://github.com/"
+                         "acme/api); stamped into every repository engine's SARIF so the hub "
+                         "can trace a finding to the image built from it")
+    ap.add_argument("--commit", default=env("OW_COMMIT"),
+                    help="the full commit id --target is checked out at (40 or 64 hex)")
+    ap.add_argument("--ref", default=env("OW_REF"),
+                    help="the branch, if remediation should be judged per branch")
     ap.add_argument("--hub-ca-file", default=env("OW_HUB_CA_FILE"),
                     help="PEM CA bundle for a hub behind a private CA (verification is never off)")
+    ap.add_argument("--scm-run", default=env("OW_SCM_RUN"),
+                    help="the SCM run id the hub passed to this pipeline (scmr-<32 hex>); "
+                         "the documents count toward it and a completion record is posted")
+    ap.add_argument("--scm-sha", default=env("OW_SCM_SHA"),
+                    help="the commit this run scanned (the pipeline's own checkout); the hub "
+                         "refuses to call a run of another commit a pass")
     ap.add_argument("--token-file", help="file holding the ingest token (else env OW_TOKEN; "
                                          "never pass the token on the command line)")
     ap.add_argument("--secret-salt-file", help="file holding the dedup salt (else env OW_SECRET_SALT)")
@@ -1759,6 +1905,8 @@ def main(argv: Optional[Sequence[str]] = None, *,
             raise ValueError("give --image or --image-archive, not both")
         if args.image_archive and not os.path.isfile(args.image_archive):
             raise ValueError(f"--image-archive {args.image_archive} is not a file")
+        if args.models and not os.path.exists(args.models):
+            raise ValueError(f"--models {args.models} does not exist")
         own_rules = tuple(os.path.abspath(p) for p in args.opengrep_rules if p and p.strip())
         for p in own_rules:
             if not os.path.exists(p):
@@ -1766,11 +1914,20 @@ def main(argv: Optional[Sequence[str]] = None, *,
         if args.trivy_cache_dir and not os.path.isdir(args.trivy_cache_dir):
             raise ValueError(f"--trivy-cache-dir {args.trivy_cache_dir} is not a directory")
         image = bool(args.image or args.image_archive)
-        if not args.target and not image:
-            raise ValueError("nothing to scan: give --target and/or --image/--image-archive")
-        specs = select_engines(args.target, image, only, skip)
+        if not args.target and not image and not args.models:
+            raise ValueError("nothing to scan: give --target, --image/--image-archive "
+                             "and/or --models")
+        specs = select_engines(args.target, image, only, skip, args.models)
         if not specs:
             raise ValueError("no engine selected: a run that scans nothing is not a pass")
+        if args.commit and not _COMMIT_RE.match(args.commit.strip()):
+            raise ValueError("--commit must be a full commit id (40 or 64 hex characters); "
+                             "a branch, a tag or a short SHA names something that moves")
+        if (args.commit or args.ref) and not args.repo_uri:
+            raise ValueError("--commit and --ref need --repo-uri: a commit alone names no code")
+        if args.repo_uri and not args.target:
+            raise ValueError("--repo-uri names the repository --target is a checkout of; "
+                             "give --target")
         url = None
         token = ""
         if args.hub_url:
@@ -1781,6 +1938,19 @@ def main(argv: Optional[Sequence[str]] = None, *,
                 raise ValueError(f"--hub-ca-file {args.hub_ca_file} is not a file")
         elif not args.out:
             raise ValueError("nowhere to deliver: give --hub-url (and OW_TOKEN) or --out")
+        scm_run = (args.scm_run or "").strip()
+        scm_sha = (args.scm_sha or "").strip().lower()
+        if scm_run:
+            if unresolved_reference(scm_run):
+                raise ValueError("OW_SCM_RUN is an unresolved CI variable reference: the "
+                                 "pipeline was not started by the hub's dispatch")
+            if not SCM_RUN_RE.match(scm_run):
+                raise ValueError("--scm-run / OW_SCM_RUN is not an OverWatch run id "
+                                 "(scmr-<32 hex>)")
+            if not url:
+                raise ValueError("--scm-run needs --hub-url: the run reports to the hub")
+        if scm_sha and (unresolved_reference(scm_sha) or not _SHA_RE.match(scm_sha)):
+            raise ValueError("--scm-sha / OW_SCM_SHA is not a commit id")
         if args.out:
             # Checked now, not after every engine has run: an unwritable --out found at the
             # end raised past main() and Python exits 1 on a traceback, which a pipeline
@@ -1819,7 +1989,10 @@ def main(argv: Optional[Sequence[str]] = None, *,
                      trivy_db_repository=args.trivy_db_repository or None,
                      trivy_cache_dir=_abs(args.trivy_cache_dir),
                      auditor=os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                          "cnapp_pipeline_audit.py"))
+                                          "cnapp_pipeline_audit.py"),
+                     models=os.path.abspath(args.models) if args.models else None,
+                     modelscan=os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                            "cnapp_modelscan.py"))
     known = KnownSecrets()
     versions = read_engine_versions()
     env = engine_env(environ)
@@ -1841,6 +2014,13 @@ def main(argv: Optional[Sequence[str]] = None, *,
     finally:
         shutil.rmtree(work, ignore_errors=True)
     reconcile_secret_outcomes(outcomes, salt_scope)
+    if args.repo_uri:
+        repo_uri = clean_repo_uri(args.repo_uri)
+        n = stamp_provenance(outcomes, repo_uri,
+                             (args.commit or "").strip() or None, (args.ref or "").strip() or None)
+        _log(f"{n} SARIF run(s) name {repo_uri}"
+             + (f" at {args.commit.strip().lower()[:12]}" if args.commit else
+                " with no commit: findings cannot be traced to a build"))
     for n in finalise_documents(outcomes, known):
         _log(n)
 
@@ -1863,9 +2043,20 @@ def main(argv: Optional[Sequence[str]] = None, *,
     if url:
         undelivered = deliver(outcomes, url=url, token=token, workspace_id=args.workspace_id,
                               target_resource=args.target_resource, cafile=args.hub_ca_file,
-                              timeout=args.post_timeout, post=post)
+                              timeout=args.post_timeout, post=post, scm_run=scm_run or None)
     fail_on = None if args.fail_on == "NONE" else args.fail_on
     code = exit_code_for(outcomes, undelivered + unwritten, fail_on)
+    if url and scm_run:
+        # The completion record says what this run was, before it knows whether the hub
+        # took it; a completion the hub did not take is one more thing undelivered.
+        done = all(o.complete for o in outcomes) and not undelivered and not unwritten
+        if not report_scm_run(scm_complete_url(url, scm_run),
+                              scm_summary(outcomes, code=code, undelivered=undelivered,
+                                          complete=done, scanned_sha=scm_sha),
+                              token=token, workspace_id=args.workspace_id,
+                              cafile=args.hub_ca_file, timeout=args.post_timeout, post=post):
+            undelivered += 1
+            code = exit_code_for(outcomes, undelivered + unwritten, fail_on)
     summary = {
         "runner": f"{RUNNER_NAME}/{RUNNER_VERSION}", "exit_code": code,
         "complete": all(o.complete for o in outcomes) and not undelivered and not unwritten,

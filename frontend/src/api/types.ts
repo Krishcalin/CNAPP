@@ -655,6 +655,33 @@ export type ConnectorType =
   | 'jira' | 'slack' | 'pagerduty' | 'splunk' | 'webhook' | 'sdp'
   | 'servicenow' | 'freshservice' | 'connectwise' | 'github' | 'teams' | 'email'
   | 'syslog' | 'qradar' | 'sentinel' | 'sumologic' | 'elastic'
+  | 'sonarqube' | 'snyk'
+
+// ── inbound code-scanner pull (POST /connectors/{id}/pull, P1.9) ──
+export interface PullBindingResult {
+  connector_id: string
+  account: string
+  project: string
+  mode: 'full' | 'delta'
+  status: 'complete' | 'partial' | 'failed'
+  gap: string | null
+  pages: number
+  items: number
+  imported: number
+  resolved: number
+  counts: Record<string, number>
+}
+export interface PullSummary {
+  connectors: number
+  bindings: number
+  complete: number
+  partial: number
+  failed: number
+  not_due: number
+  imported: number
+  resolved: number
+  results: PullBindingResult[]
+}
 
 // ── ticket status read-back (GET /accounts/{id}/tickets) — annotates, never resolves ──
 export type TicketState = 'open' | 'in_progress' | 'resolved' | 'closed' | 'unknown'
@@ -1714,4 +1741,173 @@ export interface ScorecardPack {
     headline: string
   }
   scorecards: Scorecard[]
+}
+
+// ── ASPM: code -> image -> workload provenance (P1.8 / P1.10) ──────────────────
+// The shape of GET /accounts/{id}/aspm and GET /org/aspm (engine/cnapp_aspm.assemble,
+// capped and declared by hub/cnapp_aspm_service). Tiers rank in this order; `unknown`
+// ranks ABOVE `built_not_seen_running` because a finding nobody could place may be running.
+export type AspmTier = 'running_on_path' | 'running' | 'unknown' | 'built_not_seen_running'
+
+export interface AspmTierCount {
+  tier: AspmTier
+  label: string
+  open: number
+  verified: number
+  unverified: number
+  no_attestation: number
+}
+
+export interface AspmWorkload {
+  account: string
+  node_id: string
+  kind: string
+  label: string
+  running: boolean
+  on_path: boolean
+  digest: string
+  verified: boolean
+  fresh: boolean
+}
+
+export interface AspmBuild { digest: string; verified: boolean; attestations: string[] }
+
+export interface AspmSlaState {
+  state: string
+  reason: string
+  due_epoch: number | null
+  remaining_seconds: number | null
+  pct_elapsed: number | null
+  window_days: number | null
+}
+
+export interface AspmFinding {
+  key: string
+  rank: number
+  account: string
+  node_ids: string[]
+  weakness_id: string
+  rule_id: string | null
+  rule_name: string | null
+  severity: string | null
+  cwe: string | null
+  location: string | null
+  start_line: number | null
+  source_tool: string | null
+  tools: string[]
+  priority_score: number
+  priority_band: string | null
+  suppressed: boolean
+  target_on_path: boolean
+  repos: string[]
+  refs: string[]
+  commits: { repo: string; commit: string }[]
+  status: 'open' | 'resolved'
+  first_seen_epoch: number
+  resolved_epoch: number | null
+  age_days: number
+  sla: AspmSlaState
+  remediation_verified: boolean
+  /** the complete scans that verified the fix: engine, branch, document, epoch */
+  resolved_by: { tool: string; epoch: number; ref: string; doc_id: string }[]
+  /** branches whose scans stopped, disregarded once another branch verified the fix */
+  disregarded_branches: string[]
+  coverage: string
+  tier: AspmTier
+  tier_label: string
+  /** true: the tier rests on a verified attestation; false: on an unverified one; null: none joined */
+  verified: boolean | null
+  verified_tier: AspmTier | null
+  tier_reason: string
+  builds: AspmBuild[]
+  workloads: AspmWorkload[]
+  workloads_total: number
+  workloads_truncated: boolean
+}
+
+export interface AspmRepo {
+  repo: string
+  accounts: string[]
+  tools: string[]
+  open: number
+  by_severity: Record<string, number>
+  by_tier: Record<string, number>
+  oldest_open_days: number | null
+  last_scan_epoch: number | null
+  last_complete_scan_epoch: number | null
+  fresh: boolean
+  stale_reason: string
+}
+
+export interface KraMetricView {
+  id: string
+  label: string
+  definition: string
+  source: string
+  cadence: string
+  target: number
+  direction: string
+  unit: string
+  value: number | null
+  range_best: number | null
+  range_worst: number | null
+  verdict: 'MET' | 'NOT_MET' | 'NOT_ESTABLISHED'
+  reason: string
+  population: {
+    counted: number
+    not_evaluated: number
+    coverage_pct: number
+    complete: boolean
+    denominator_known: boolean
+    described: string
+    reasons: { subject: string; reason: string }[]
+  }
+  headline: string
+}
+
+export interface AspmView {
+  generated_at_epoch: number
+  scope: 'account' | 'org'
+  accounts: string[]
+  accounts_without_scan: string[]
+  bounds: { runtime_max_age_days: number; stream_max_age_days: number }
+  counts: { findings: number; open: number; resolved: number; suppressed_included: number }
+  tiers: AspmTierCount[]
+  severity: Record<string, number>
+  age: { bucket: string; open: number }[]
+  repos: AspmRepo[]
+  findings: AspmFinding[]
+  findings_total: number
+  findings_truncated: boolean
+  fixed_but_running: string[]
+  fixed_but_running_total: number
+  fixed_but_running_truncated: boolean
+  joins: { open_with_build: number; verified: number; unverified: number; unplaced: number; statement: string }
+  attestations: {
+    total: number; verified: number; unverified: number
+    unverified_reasons: { reason: string; count: number }[]
+    /** every attestation on record; `total` is how many of them the join read */
+    stored: number; truncated: boolean; cap_per_account: number; statement?: string
+  }
+  runtime: { account: string; observed_epoch: number | null; fresh: boolean; reason: string; has_graph: boolean; images: number; running_workloads: number }[]
+  sla: {
+    policy_days: Record<string, number>
+    by_state: Record<string, number>
+    at_risk: number
+    breached: number
+    not_verified: number
+    rule: string
+    mttr: {
+      definition: string
+      caveat: string
+      total_closed: number
+      total_open: number
+      excluded_no_policy: number
+      bands: { severity: string; mean_days: number | null; median_days: number | null; closed: number; open: number; breached: number; oldest_open_days: number | null }[]
+    }
+    closure: { severity: string; pct: number; unadjusted_pct: number; in_sla: number; considered: number; exception_assisted: number; deferred_breaches: number; headline: string }
+  }
+  kra: { summary: string; established: number; not_established: number; metrics: KraMetricView[] }
+  trust: { configured: boolean; keys: { name: string; fingerprint: string; algorithm: string; repos: string[]; builders: string[] }[]; keyless: string; source: string }
+  ordering: string
 }

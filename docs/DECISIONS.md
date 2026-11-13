@@ -38,6 +38,10 @@ without a guard drifts; that is the whole lesson of this codebase's Phase 0.
 | **D26** | How does a program (CLI, IDE, CI) authenticate to the hub? | **Open** — the hub mints no API token; `overwatchctl` uses what each auth mode already accepts | `tests/test_ctl.py` |
 | **D27** | Publish the runner image and the CI wrappers under an OverWatch name? | **Open** — owner's call; every wrapper takes the customer's own image meanwhile | `tests/test_decisions.py`, `tests/test_ci_wrappers.py` |
 | **D28** | Host CIS from a snapshot: what may a disk image claim, and which editions to map? | **Taken** for Amazon Linux 2 (`COVERED`, or `CONFIGURED` on disk, never a runtime claim); Ubuntu and RHEL deferred until their numbering is verified | `tests/test_cis_al2_fs.py`, `tests/test_cis_al2.py` |
+| **D29** | Publish an OverWatch GitHub App (and GitLab / Bitbucket apps)? | **Open** — owner's call; each workspace registers its own app and tokens meanwhile | `tests/test_decisions.py`, `tests/test_scm_hub.py` |
+| **D30** | Keyless (Sigstore / Fulcio) build attestations: verify them in the hub, or configured keys only? | **Open** — keys only; keyless recorded UNVERIFIED and said so | `tests/test_attest.py` (`test_a_keyless_bundle_is_unverified_and_says_why`) |
+| **D31** | May the hub PULL findings from a commercial code scanner's API? | **Taken** for SonarQube and Snyk, through the existing connector seam, off by default; Checkmarx, Veracode and Fortify by their SARIF only | `tests/test_scanner_pull.py`, `tests/test_scanner_ingest.py`, `tests/test_zero_telemetry.py` |
+| **D32** | May the in-cluster runner connect to the customer's services and read a node's files? | **Taken** — yes, from inside their cluster, bounded; the node scan opt-in | Section H, `tests/test_zero_telemetry.py`; `tests/test_cluster_runner.py` |
 
 None of these decisions left the product in a broken or dishonest state while they were
 open. D2 and D4 were questions about whether to *add* something, and the answer to each
@@ -309,6 +313,27 @@ correctly. It is now driven by observation, with a test that pickles each callab
 asserts the table names what CPython actually emits. `os.system` likewise pickles as
 `posix.system` on Linux and `nt.system` on Windows, and both are listed because the
 platform that matters is the artifact's, not the scanner's.
+
+**P5.3 widened what reads the bytes, not the read.** The crossing is exactly as above:
+one ranged `s3:GetObject` of at most 8 MB per artifact, behind `--scan-model-artifacts`
+and the `CnappModelArtifactRead` policy, no new action and no new check id. What changed
+is the reader. The bytes now go to `engine/cnapp_modelscan.py`, which reads pickle,
+PyTorch (zip, legacy, tar), joblib, Keras, TensorFlow SavedModel, ONNX, safetensors,
+GGUF and NumPy object arrays, and the zip / gzip / tar a SageMaker `model.tar.gz` wraps
+them in, so the commonest SageMaker artifact is no longer "could not be parsed as a
+pickle stream". Three things in the table above moved, and each in the stricter direction:
+
+| | before | now |
+|---|---|---|
+| parser | `pickletools.genops` | an own bounded opcode interpreter that models the stack and memo, checked opcode for opcode against `genops` and CPython's opcode table; `genops` reads only the operands an opcode carries, so it could not resolve a `STACK_GLOBAL` built from memoized or decoy strings, and the old tracker of "the last two strings" resolved `os.system` behind one decoy as `system.collections` |
+| what earns a finding | a short danger table | the table plus whole modules, framework loaders and attribute traversal (`FAIL`), and any global outside the reconstructors a model needs (`WARN`, never clean) |
+| a partial read | "scanned to 8 MB only" | the format says what it did not reach: a zip whose directory is past the read is walked from its local headers, and `ContentRange` supplies the real size |
+
+What is still not read is stated, not implied: legacy Keras `.h5` (HDF5 is not parsed;
+every one is NOT EVALUATED), TorchScript code, `.pbtxt`, GGUF v1, lz4, and joblib's
+in-stream array bytes. The same module runs in the customer's CI as the overwatch-scan
+runner's `model-scan` engine (`--models DIR`), where there is no crossing at all: the
+customer scans their own files and posts SARIF to their own hub.
 
 ## Declared non-goals
 
@@ -947,3 +972,213 @@ gate per benchmark. A host that is not Amazon Linux 2 is reported per host as no
 **What enforces it.** `tests/test_cis_al2_fs.py` (the claims, the runtime rows, the secret
 material, the parser semantics, the golden images) and `tests/test_cis_al2.py` (the mapping
 counts: 162 / 94 / 31).
+---
+
+## D29 · Publish an OverWatch GitHub App (and GitLab / Bitbucket apps) under an OverWatch name? — **OPEN: THE OWNER'S CALL (EACH WORKSPACE REGISTERS ITS OWN APP MEANWHILE)**
+
+**The ask.** Slice P1.5 of `docs/ACCUKNOX_PARITY_PLAN.md` is a native SCM integration: a
+GitHub App, and GitLab and Bitbucket equivalents, that start a scan when a pull request
+changes and report the gate back on the pull request. The usual shape is ONE public app
+that every customer installs from a marketplace listing:
+
+* a public GitHub App (and a GitHub Marketplace listing);
+* a GitLab OAuth application or a listed integration;
+* an Atlassian Marketplace (Forge or Connect) app for Bitbucket Cloud.
+
+**Why it is not engineering's to decide.** It is the D27 question again, with sharper
+consequences:
+
+* **A public app's private key and webhook secret are one key for every customer.** Who
+  holds it, where, and who rotates it, is an operational commitment nobody owns today.
+  A self-hosted hub cannot hold it at all without every customer's hub holding the same
+  key, so a public app implies an OverWatch-run relay, which is egress the zero-telemetry
+  charter forbids (D12, NETWORK.md).
+* **Each listing needs a publisher identity** that speaks for the company, and Atlassian
+  and GitHub both put terms on it.
+* **A shared app is a shared routing key.** Every installation's events reach the same
+  webhook URL, and the hub must then decide which tenant an installation belongs to from
+  something the installer claims. A per-workspace app does not have that problem: a
+  private GitHub App can be installed only on the account that owns it.
+
+**What was done instead.** OverWatch publishes no app:
+
+* **GitHub.** Each workspace registers its OWN GitHub App (private: installable only on
+  its owner's account) from `deploy/scm/github/app-manifest.json`, and gives the hub the
+  App id, the private key and the webhook secret (`POST /scm/connections`). The hub signs
+  in as the App (`GET /app` with a JWT from that key) before it accepts the connection,
+  so a workspace cannot claim an App it does not hold, and an App can be registered by
+  one workspace only.
+* **GitLab and Bitbucket Cloud.** No app at all: a project (or group / workspace) access
+  token, a webhook with a secret (GitLab: a signing token), and, for GitLab, a pipeline
+  trigger token, all the customer's own and all held as secret refs.
+* The webhook URL names the connection (`/api/scm/{provider}/webhook?connection=…`), and
+  the hub verifies each delivery with that connection's own secret.
+
+`tests/test_decisions.py` (`test_d29_*`) and `tests/test_scm_hub.py` keep it so.
+
+**The options.**
+
+* (a) Workspace-registered apps and tokens only, which is today's state.
+* (b) Publish an OverWatch GitHub App for hubs that opt in, with a relay OverWatch runs:
+  needs a key-custody owner and a D12-style egress decision.
+* (c) Also list Atlassian and GitLab integrations under an OverWatch publisher.
+
+**Recommendation:** (a). (b) only if customers ask for one-click installation strongly
+enough to justify running a relay, and never as the default for an air-gapped hub.
+---
+
+## D30 · Keyless (Sigstore / Fulcio) build attestations: verify them in the hub, or configured keys only? — **OPEN**
+
+**The ask.** P1.8 of `docs/ACCUKNOX_PARITY_PLAN.md` ranks a code finding by whether the image
+built from its commit is running, and that join rests on build provenance (in-toto / SLSA).
+`engine/cnapp_attest.py` verifies a DSSE envelope, bare or inside a Sigstore bundle, against
+public keys the operator configures (`CNAPP_ATTESTATION_TRUST`: ECDSA P-256/384/521, Ed25519,
+RSA of at least 2048 bits, each optionally restricted to repository and builder globs). A
+stored verdict is re-judged against the trust root on every read, so removing a key takes
+effect without re-ingesting anything.
+
+The most common provenance today is not key-signed. GitHub's artifact attestations and the
+SLSA GitHub generator sign **keyless**: a ten-minute Fulcio certificate for the workflow's
+OIDC identity, recorded in the Rekor transparency log. Such a bundle is recorded with its
+facts and stated **UNVERIFIED** ("a keyless Sigstore bundle ... not verified by this hub").
+An unverified attestation may raise a finding's tier (the risk is shown, labelled) and never
+lowers it.
+
+**Why it is a decision and not a slice.** Verifying keyless means: the certificate chain to
+a configured Fulcio root; the identity in the certificate (the SAN, and the issuer and
+workflow extensions under OID 1.3.6.1.4.1.57264) matched against a configured identity
+policy; the Rekor inclusion proof and signed entry timestamp checked with Rekor's key; the
+certificate-transparency SCT; and the integrated time inside the certificate's validity.
+Every part has a known way to be wrong (an unchecked identity accepts any GitHub workflow in
+the world; an unchecked log time accepts a signature made after a leaked ephemeral key
+expired). That is not code to write from primitives, for the same reason D24 gives for XML
+signatures.
+
+**The options.**
+
+| | Option | Cost | Reach |
+|---|---|---|---|
+| A | Pin **`sigstore`** (sigstore-python) and verify against an **operator-supplied `trusted_root.json`** (no TUF refresh: that would be egress) plus an identity policy per repository | a new dependency tree in the wheelhouse; the trusted root must be refreshed by the operator when Sigstore rotates keys | GitHub artifact attestations and the SLSA generators, directly |
+| B | Implement keyless verification in-house over `cryptography`'s X.509 verifier | the full checklist above, owned here | same as A |
+| C | **Keys only** (today) | none | key-signed provenance (`cosign attest --key`, in-toto signers, a pipeline that re-attests keyless provenance with its own key after `gh attestation verify`) |
+
+**Recommendation: C now, A on the first customer whose builds are keyless only**, with the
+trusted root and identity policy as configuration, never fetched.
+
+**What enforces the current answer.** `tests/test_attest.py`:
+`test_a_keyless_bundle_is_unverified_and_says_why` (a keyless bundle never verifies),
+`test_without_a_trust_root_a_valid_signature_is_still_unverified`, and the
+`engine/cnapp_aspm.py` rule pinned by `tests/test_aspm.py`
+`test_an_unverified_claim_never_lowers_a_finding_below_unknown`.
+
+---
+
+## D31 · May the hub pull findings from a commercial code scanner's API? — **TAKEN: SONARQUBE AND SNYK, THROUGH THE EXISTING SEAM, OFF BY DEFAULT; THE OTHER THREE BY SARIF**
+
+**The ask.** Parity plan P1.9: SonarQube, Checkmarx, Veracode, Snyk and Fortify findings in
+OverWatch, "API pull or SARIF", vendor-neutral per D13.
+
+**Why it looked like a decision.** Every connector so far SENDS. A pull is the hub reading a
+third party on a schedule with a credential the operator hands it, and for two vendors the
+host is a fixed SaaS name rather than something the operator types. D12 pins the egress
+allowlist; D13 says an inbound connector is built against a neutral record and performs no
+egress of its own.
+
+**What D12 and D13 already decide.** Neither holds a pull for the owner.
+- **D12** pins the FILES that may open a connection. `hub/cnapp_scanner_pull.py` opens none:
+  every request is a GET through `cnapp_connectors.default_http_post`, the file D12 already
+  lists, with its https-only rule, its metadata/private-address guard and its refusal of a
+  cross-host redirect. The allowlist does not grow. The seam gained one argument,
+  `max_bytes`, because a pulled page is the vendor's and a page that never ends must not be
+  held in memory.
+- **D13** is followed literally: `engine/cnapp_scanner_ingest.py` holds every vendor field
+  name in `ALIASES` and the declared severity / status / lane tables, names no host and
+  makes no call. It is the third entry in `VENDOR_NEUTRAL_INGESTS`.
+
+**What is new, and therefore written down here.** Five host names appear in the product
+that did not before: `sonarcloud.io` and Snyk's four regional API hosts. They are declared
+in `tests/test_zero_telemetry.py` and in `NETWORK.md`, and `test_inbound_scanner_hosts_are_declared`
+fails when the set changes. A Snyk connector takes a REGION, never a URL, so a Snyk token
+can only ever be sent to Snyk. Snyk's government region is absent: Snyk documents its web
+login there and not its API host, and a guessed host is a host the product phones.
+
+**The decision.**
+1. **Pull is built for SonarQube and Snyk only.** Their read APIs were written against the
+   vendors' published contracts. **Checkmarx One, Veracode and Fortify are SARIF-only**:
+   their pull APIs need a tenant-specific OAuth or HMAC flow this slice could not verify
+   against a live tenant, and D13's own reason applies: a connector built on an unverified
+   contract compiles and does not work. Their SARIF is recognised by driver name and split
+   per result into the SAST, IaC, secret and CVE lanes.
+2. **Off by default, like every connector.** Reached only when an admin creates AND enables
+   a connector with its own token, held as a secret reference.
+3. **Read-only toward the scanner, and nothing leaves.** GETs only. An inbound connector is
+   refused by every outbound path (`dispatch`, rule matching, digests, rule creation), so
+   estate data is never sent to a system that was only trusted to be read.
+4. **A pull may resolve a finding only when it provably read everything.** Only a complete
+   FULL re-sync resolves an issue the vendor no longer reports. A delta, a partial pull, a
+   failed pull, a page with a record that could not be read, a 200 without a result list and
+   a project the token cannot see all resolve nothing. The last one is checked first on
+   every pull, because SonarQube answers a search over an unbrowsable project with 200 and
+   zero issues.
+5. **Snyk package and license issues are not pulled.** A CVE row is shared by every source
+   reporting it, so one connector could not resolve it without resolving it for the others.
+   They arrive through `snyk test --sarif` or an SBOM.
+6. **A binding names one account of the connector's own workspace**, checked when the
+   connector is saved and again at every pull.
+
+**Not verified.** No pull has run against a live SonarQube or Snyk tenant: the tests drive a
+fake behind the seam. The request and response shapes are from the vendors' documentation.
+The first live run should confirm `api/components/show` (SonarQube 9.9 LTA, 10.x and Cloud)
+and the Snyk REST version pinned in `cnapp_connectors.SNYK_API_VERSION`.
+
+**The owner may still reverse it.** Deleting the two types from `INBOUND_TYPES` and the five
+hosts from the allowlist removes the pull and leaves the SARIF path whole.
+
+**What enforces it.** `tests/test_scanner_pull.py` (read-only, the token in a header only,
+the false-clean guards, coverage-gated resolution, tenancy, the byte cap),
+`tests/test_scanner_ingest.py` (the neutral record and the SARIF lanes),
+`tests/test_decisions_d11_d13.py` (D13's pattern) and `tests/test_zero_telemetry.py` (the
+declared hosts).
+
+---
+
+## D32 · May the in-cluster runner open connections to the customer's own services, and read a node's files? — **TAKEN: YES, FROM INSIDE THEIR CLUSTER, BOUNDED; THE NODE SCAN IS OPT-IN**
+
+**The ask.** Slice P2.4 of `docs/ACCUKNOX_PARITY_PLAN.md` (with P5.7) is a runner the customer
+installs in their cluster (`deploy/helm/overwatch-cluster-runner`, `engine/cnapp_cluster_runner.py`).
+Two of its collections do things no other part of OverWatch does: a TLS posture check is a
+connection to the customer's services, and a node CIS / package scan reads a node's files.
+
+**Answer: both, inside Plane B's rules (it pushes inbound, the hub gains no egress), and no
+further.**
+
+* **Connections, only to what the cluster itself assigned.** A Service is probed at its
+  ClusterIP (a headless one at one ready pod) only when every endpoint behind it is a pod or
+  node the API lists; an ExternalName, an external IP, a load balancer, loopback, link-local
+  and metadata addresses are refused before any packet (`engine/k8s_probe`). The TLS probe is
+  a handshake and nothing after it. An AI inference server gets at most two GETs, to the
+  version and model-listing paths its own documentation names: never a prompt, never a POST,
+  never a redirect followed, so D4 (no adversarial probing, no inference spend) is untouched.
+  Bounded concurrency, per-connection timeouts and a run deadline. The chart's NetworkPolicy
+  confines the pod to the hub, DNS, the API server and the cluster's own ranges.
+* **The node scan is opt-in** (`nodeScan.enabled`), and its ask is stated exactly: read-only
+  hostPath volumes of typed paths (Directory / File, so the runtime never creates one on the
+  host), which Pod Security admits only at `privileged`, so its namespace must carry that
+  label (`nodeScan.createNamespace` makes a namespace of its own). Nothing else: non-root (the
+  schema refuses uid 0), every capability dropped, no privilege escalation, read-only root, no
+  hostPID / hostIPC / hostNetwork, and no Kubernetes API token. It reads what an unprivileged
+  local user of the node could read under the mounted paths, plus single files the operator
+  mounts explicitly; a kubeconfig is stat'ed, never read. Control-plane nodes are not
+  scanned unless the operator adds the toleration (there `/etc/kubernetes` holds the CA key).
+* **The RBAC is exactly the reads.** `list` on nodes, pods, Services and EndpointSlices and
+  `get` on the `kube-system` namespace alone; never Secrets, never `nodes/proxy`, never a
+  write. The connector's `overwatch-reader` role is unchanged.
+* **What the hub keeps** is rebuilt field by field from an allowlist
+  (`engine/k8s_runner.reduce_batch`), and a pushed node or image report is used only when the
+  hub's own pod list (the connector's read, not the runner's) corroborates the node.
+
+**What enforces it.** Section H of `tests/test_zero_telemetry.py` (each primitive in its own
+function; the TLS probe writes no application data; the AI probe sends only GETs to documented
+paths; no probe reaches an address the cluster did not assign), `tests/test_cluster_runner.py`
+(the chart's RBAC equals the declared reads; the node scan's security context and typed,
+read-only mounts) and `tests/test_k8s_probe.py`.

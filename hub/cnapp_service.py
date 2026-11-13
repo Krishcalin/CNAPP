@@ -19,11 +19,12 @@ Production defaults wire to boto3 lazily; tests inject fakes and never import it
 from __future__ import annotations
 
 import json
+import re
 import secrets
 import time
 from collections import namedtuple
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, Iterable, List, Optional, Protocol
+from typing import Any, Callable, Dict, Iterable, List, Optional, Protocol, Tuple
 
 from engine import aws_copilot
 from engine import aws_copilot_agent
@@ -46,8 +47,10 @@ from engine import aws_cdr_incident
 from engine import cnapp_api_inventory
 from engine import cnapp_openapi
 from engine import cnapp_ref
+from engine import cnapp_netlog
 from engine import cnapp_signals
 from engine import gcp_cdr
+from engine import azure_cdr
 from engine import aws_dataflow
 from engine import aws_dspm
 from engine import aws_ciem
@@ -66,6 +69,8 @@ from engine import aws_forensics
 from engine import aws_malware
 from engine import aws_policy
 from hub import aws_registry_connectors
+from hub import cnapp_scanner_pull
+from engine import cnapp_scanner_ingest
 from engine import aws_license
 from engine import aws_sbom_diff
 from engine import aws_sidescan
@@ -83,6 +88,8 @@ from hub import cnapp_connectors as cc
 from hub import cnapp_workspace
 from hub import cnapp_onboarding
 from hub import cnapp_validate
+from hub.cnapp_aspm_service import AspmService
+from engine import cnapp_attest
 from hub.cnapp_validate import ConnectionHealth
 
 # Lightweight result row reconstructed from the serialized payload — enough for the
@@ -335,6 +342,29 @@ def serialize_scanner(sc) -> dict:
     }
 
 
+#: The most addresses one scan's index keeps (cnapp_netlog, P7.4). Past it the index says
+#: it was truncated, and an address it does not hold reads "not indexed", not "not ours".
+NET_INDEX_CAP = 250_000
+#: The detection sources the firewall / proxy log adapter writes (cnapp_netlog.FORMATS).
+_NETLOG_SOURCES = frozenset(cnapp_netlog.FORMATS)
+
+
+def net_index_block(sc) -> dict:
+    """The address index a scan collected (address -> the workload nodes it maps to), as
+    the hub stores it BESIDE the serialised scan: the worker merges it into the stored
+    payload after ``serialize_scanner``, which stays exactly what it was, so no report and
+    no AWS golden changes. Firewall and proxy log ingest (``ingest_netlog``) maps a log
+    line's address onto the graph through it. Empty when the scanner collected none (a
+    scan without its EXPOSURE section, or a scanner that predates the index)."""
+    raw = getattr(sc, "net_index", None)
+    if not isinstance(raw, dict):
+        return {}
+    addrs = cnapp_netlog.AddressIndex.normalise(raw)
+    return {"net_index": {**capped([[ip, addrs[ip]] for ip in addrs], NET_INDEX_CAP,
+                                   "addresses"),
+                          "gaps": list(getattr(sc, "net_index_gaps", None) or [])}}
+
+
 _PROVIDERS: Optional[cnapp_provider.ProviderRegistry] = None
 
 
@@ -363,7 +393,7 @@ def default_scan_runner(session, spec: ScanSpec):
 
 
 # ── the service ───────────────────────────────────────────────────────────────
-class PlatformService:
+class PlatformService(AspmService):
     def __init__(self, *, registry, results: ResultStore, hub_role_arn: str,
                  cfn_template_url: str, secret_writer: cnapp_onboarding.SecretWriter,
                  secret_reader: cnapp_onboarding.SecretReader,
@@ -409,8 +439,15 @@ class PlatformService:
                  smtp_send: Optional[Callable] = None,
                  syslog_send: Optional[Callable] = None,
                  aws_partitions: Optional[Dict[str, Dict[str, str]]] = None,
+                 attestation_trust=None,
                  clock: Callable[[], int] = None):
         import time
+        # P1.8: the keys attestations are verified against, from configuration only
+        # (CNAPP_ATTESTATION_TRUST). A TrustRoot, or its config; None verifies nothing,
+        # and every attestation is then recorded and stated UNVERIFIED.
+        self._attestation_trust = (
+            attestation_trust if isinstance(attestation_trust, cnapp_attest.TrustRoot)
+            else cnapp_attest.TrustRoot.from_config(attestation_trust))
         # Optional grounded-copilot LLM seam (system, question, context) -> str. None (default)
         # -> the offline EXTRACTIVE answerer (no network, no hallucination). Inject a Claude/
         # Bedrock caller to get fluent answers; the context is always the retrieved scan corpus.
@@ -2863,12 +2900,24 @@ class PlatformService:
 
     def ingest_document(self, account_id: str, *, doc: dict,
                         source_tool: Optional[str] = None,
-                        target_resource: Optional[str] = None) -> dict:
+                        target_resource: Optional[str] = None,
+                        source_repo: Optional[str] = None,
+                        source_commit: Optional[str] = None,
+                        source_ref: Optional[str] = None,
+                        capture: Optional[dict] = None) -> dict:
         """Parse an uploaded SARIF/CycloneDX/SPDX doc → own its CVEs against the
         account's graph → enrich from OverWatch's own bundle → persist → re-run
         reachability. Read-only on the scanned account (works off the uploaded doc
         + stored graph_full only). Raises ValueError on an unparseable doc or a
-        cross-account target ARN (→ 400)."""
+        cross-account target ARN (→ 400).
+
+        ``source_repo`` / ``source_commit`` / ``source_ref`` (P1.8) name the code a SAST
+        run scanned when its SARIF carries no versionControlProvenance; a value that
+        disagrees with the SARIF's own is a ValueError rather than a guess.
+
+        ``capture`` (P1.6): a dict that receives this document's own parse (``parsed``)
+        and matched CVEs (``owned``), so an SCM run is decorated from ITS documents and
+        never from the account's shared rows, which a later document may overwrite."""
         state = self._require_state()
         now = self.clock()
         # P1.4: snippets, fix text and embedded file contents leave every SARIF document,
@@ -2876,7 +2925,11 @@ class PlatformService:
         # hash: the doc id must not be a hash over a credential either.
         doc = aws_ingest.redact_sarif_for_ingest(doc)
         parsed = aws_ingest.parse_document(doc)                 # ValueError → 400
+        parsed = aws_ingest.apply_vcs_override(parsed, source_repo, source_commit,
+                                               source_ref)      # ValueError → 400
         doc_id = aws_ingest.doc_content_id(doc)
+        if capture is not None:
+            capture["parsed"], capture["owned"] = parsed, []
         if parsed.lane == "apispec":                            # an API description (P6.2)
             return self._ingest_api_spec(account_id, parsed, doc_id, target_resource,
                                          source_tool or parsed.source_tool, now)
@@ -2896,12 +2949,15 @@ class PlatformService:
             cve_index = aws_ingest.build_cve_index(bundle["records"])
             for f in parsed.findings:
                 m = aws_ingest.enrich_finding(f, cve_index, epss, kev, exploits)
-                owned.append((m, aws_ingest.vex_suppressed(f.vex_state)))
+                # P1.9: a SARIF suppression (or baselineState absent) is never open either.
+                owned.append((m, aws_ingest.vex_suppressed(f.vex_state) or f.suppressed))
         else:                                                   # inventory lane
             feed = self._osv_feed(bundle)
             for m in aws_sidescan.match_vulns(parsed.packages, feed, epss, kev, exploits,
                                               nvd=bundle.get("nvd")):
                 owned.append((m, False))
+        if capture is not None:
+            capture["owned"] = list(owned)
 
         tool = source_tool or parsed.source_tool
         with state._be.transaction():
@@ -2943,6 +2999,9 @@ class PlatformService:
             sast_count = 0
             if parsed.sast:
                 for sf in parsed.sast:
+                    # P1.9: what the document says about the result is kept: a suppressed
+                    # or baseline-absent result is stored suppressed, never open, and the
+                    # band carries how it was reached.
                     state.upsert_sast_finding({
                         "account": account_id, "node_id": node_id,
                         "weakness_id": aws_ingest.sast_weakness_id(sf),
@@ -2951,10 +3010,20 @@ class PlatformService:
                         "severity": sf.severity, "cvss_base": sf.cvss_base, "cwe": sf.cwe,
                         "location": sf.location, "start_line": sf.start_line,
                         "source_tool": sf.source_tool, "sources": [f"ingest:{sf.source_tool}"],
-                        "suppressed": False, "mapping_status": mapping_status,
+                        "suppressed": sf.suppressed, "status": sf.status,
+                        "vendor": {"vendor": sf.vendor, "lane": sf.lane,
+                                   "vendor_status": sf.vendor_status,
+                                   "vendor_severity": sf.vendor_severity,
+                                   "severity_basis": sf.severity_basis},
+                        "mapping_status": mapping_status,
                         "code_reachable": sf.code_reachable,
                         "last_seen_epoch": now, "doc_id": doc_id})
                     sast_count += 1
+            # P1.8 / P1.10: which repository and commit each SAST run scanned, and at which
+            # commit each finding was seen. A clean, complete run is what later verifies a
+            # fix; a run that names no repository is recorded nowhere here.
+            code_scans = self._record_code_provenance(state, account_id, parsed, doc_id,
+                                                      node_id, int(now))
             became, _ = self._recompute_account_verdicts(account_id, graph_dict)
             if parsed.sast:
                 self._recompute_sast_verdicts(account_id, graph_dict)
@@ -2962,11 +3031,44 @@ class PlatformService:
         return {"doc_id": doc_id, "resolved_node": node_id, "node_kind": node_kind,
                 "mapping_status": mapping_status, "lane": parsed.lane,
                 "finding_count": len(owned), "sast_count": sast_count,
+                # P1.9: how many arrived suppressed / resolved by the document itself
+                "not_open": {"findings": sum(1 for _m, s in owned if s),
+                             "sast": sum(1 for sf in parsed.sast if sf.suppressed)},
                 "notes": parsed.notes,
                 "complete": not parsed.coverage_gaps,
                 "coverage_gaps": parsed.coverage_gaps,
+                "code_scans": code_scans,
                 "newly_reachable_kev": [x for x in became if x.get("kev")],
                 "top": state.list_ingested_vulns(account_id, limit=10)}
+
+    def ingest_document_captured(self, account_id: str, *, doc: dict,
+                                 source_tool: Optional[str] = None,
+                                 target_resource: Optional[str] = None,
+                                 source_repo: Optional[str] = None,
+                                 source_commit: Optional[str] = None,
+                                 source_ref: Optional[str] = None):
+        """``ingest_document``, plus this document's own parse and matched CVEs:
+        ``(result, parsed, owned)``. The SCM integration's ingest path (P1.6)."""
+        cap: dict = {}
+        res = self.ingest_document(account_id, doc=doc, source_tool=source_tool,
+                                   target_resource=target_resource, source_repo=source_repo,
+                                   source_commit=source_commit, source_ref=source_ref,
+                                   capture=cap)
+        return res, cap.get("parsed"), cap.get("owned") or []
+
+    # ── SCM integration: GitHub / GitLab / Bitbucket (AccuKnox parity P1.5 / P1.6) ──
+    @property
+    def scm(self):
+        """The SCM integration (hub/cnapp_scm.ScmService) on the registry's database.
+        RuntimeError (→ 501) when this hub has no database behind its registry."""
+        if getattr(self, "_scm", None) is None:
+            be = getattr(self.registry, "_be", None)
+            if be is None:
+                raise RuntimeError("the SCM integration needs the hub's database; none is "
+                                   "configured on this service")
+            from hub import cnapp_scm
+            self._scm = cnapp_scm.ScmService(self, cnapp_scm.ScmStore(be))
+        return self._scm
 
     # ── image-assurance CI gate (P1 #5) ─────────────────────────────────────────
     @property
@@ -3639,6 +3741,10 @@ class PlatformService:
         now = self.clock()
         norm = self._CDR_NORMALIZERS.get(source)
         if norm is None:
+            from hub import cnapp_audit_feed
+            if source in cnapp_audit_feed.ALL_SOURCES:
+                raise ValueError(f"{source!r} records are an audit-log feed: post them in "
+                                 f"windowed batches to /scopes/<uid>/cloud-audit")
             raise ValueError(f"unknown detection source {source!r}")
         # A detection source belongs to a cloud (cnapp_signals.SOURCES): GuardDuty findings
         # posted to a GCP scope, or Security Command Center findings to an AWS account, would
@@ -3759,10 +3865,15 @@ class PlatformService:
         """Fold detections onto the stored graph and rank them by reachability, with the
         engine the scope's graph was drawn for: the frozen AWS enumerator for an AWS
         account, the shared engine with the GCP vocabulary (every project admin a
-        terminal) for a GCP scope."""
+        terminal) for a GCP scope, and with the Azure vocabulary (every subscription
+        admin a terminal) for an Azure scope (P7.1; an Azure scope's detections used to
+        fall through to the AWS enumerator, which joins by ARN and found nothing)."""
         graph_dict = self.get_graph(account_id)
-        if self._scope_provider(account_id) == "gcp":
+        provider = self._scope_provider(account_id)
+        if provider == "gcp":
             return gcp_cdr.compute_verdicts(graph_dict, detections)
+        if provider == "azure":
+            return azure_cdr.compute_verdicts(graph_dict, detections)
         return aws_cdr.compute_detection_verdicts(graph_dict, detections, account=account_id)
 
     def list_detections(self, account_id: str, **filters) -> List[dict]:
@@ -4305,9 +4416,14 @@ class PlatformService:
                     # node_key is the resource's CAI name), re-map once the graph grows
                     node_key=r.get("node_key"),
                     resource_arn=(r["node_id"]
-                                  if str(r.get("node_id") or "").startswith(("arn:", "//", "ow:"))
+                                  if str(r.get("node_id") or "").startswith(
+                                      ("arn:", "//", "ow:", "/subscriptions/"))
                                   else None))
                 for r in rows]
+        # A firewall / proxy detection maps through the scope's address index, which the
+        # latest scan rebuilt: an unmapped recent one may map now (_remap_netlog).
+        self._remap_netlog(account_id, [d for d in dets if d.source in _NETLOG_SOURCES],
+                           {r["detection_id"]: r for r in rows})
         verdicts, incidents, _ = self._detection_verdicts(account_id, dets)
         now = self.clock()
         with state._be.transaction():
@@ -5349,6 +5465,12 @@ class PlatformService:
         # Validate BEFORE the secret is written: a config that cannot work must not leave
         # an orphaned credential in the secret store (P0.1/P0.2 types are checked in full).
         cc.validate_config(type, config or {})
+        if type in cc.INBOUND_TYPES:
+            # the workspace the connector is about to be bound to (below): a None here on a
+            # multi-tenant hub would read as "unscoped" and admit any account
+            self._check_scanner_bindings(
+                config or {}, (workspace_id or DEFAULT_WORKSPACE)
+                if self.workspaces is not None else None)
         if cc.requires_secret(type) and not secret:
             raise ValueError(f"a {type} connector needs its secret to deliver anything; "
                              "supply it when creating the connector")
@@ -5406,8 +5528,34 @@ class PlatformService:
             raise KeyError(f"connector {connector_id} not found")
         if config is not None:
             cc.validate_config(existing.type, config)
+            if existing.type in cc.INBOUND_TYPES:
+                self._check_scanner_bindings(config, self._connector_ws(connector_id))
         store.upsert_connector(connector_id, now_epoch=self.clock(), name=name, config=config)
         return cc.ConnectorStore._mask_connector(store.get_connector(connector_id))
+
+    # ── P1.9: inbound code-scanner connectors (SonarQube, Snyk) ─────────────────
+    def _connector_ws(self, connector_id: str) -> Optional[str]:
+        """The workspace a connector belongs to: None on a single-tenant hub."""
+        if self.workspaces is None:
+            return None
+        return self.workspaces.workspace_of_connector(connector_id) or DEFAULT_WORKSPACE
+
+    def _scanner_binding_refusal(self, account: str, workspace_id: Optional[str]
+                                 ) -> Optional[str]:
+        """Why findings from a connector of ``workspace_id`` may NOT land on ``account``,
+        or None. The same gate an ingest token passes (``account_accepts_ingest``): the
+        account must be an onboarded, active account (or a scope) of that workspace."""
+        if self.account_accepts_ingest(account, workspace_id=workspace_id):
+            return None
+        return (f"account {account} is not an active account or scope of this connector's "
+                "workspace")
+
+    def _check_scanner_bindings(self, config: dict, workspace_id: Optional[str]) -> None:
+        bad = [r for r in (self._scanner_binding_refusal(b.get("account", ""), workspace_id)
+                           for b in (config.get("bindings") or []) if isinstance(b, dict))
+               if r]
+        if bad:
+            raise ValueError("; ".join(sorted(set(bad))))
 
     def set_connector_enabled(self, connector_id: str, enabled: bool) -> dict:
         store = self._require_connectors()
@@ -5479,6 +5627,423 @@ class PlatformService:
         return {"scope_uid": scope_uid, "state": a.state, "start": a.start, "end": a.end,
                 "reason": a.reason, "service_accounts_seen": len(a.service_accounts),
                 "bindings_seen": len(a.bindings), "source": a.source}
+
+    # ── Azure / Google Cloud audit logs pushed by a forwarder (AccuKnox parity P7.1) ─
+    @property
+    def audit_feed(self):
+        """The declared-window ledger of the cloud audit feeds, on the registry's backend
+        (the Kubernetes audit feed's table; hub/cnapp_audit_feed)."""
+        if getattr(self, "_audit_feed", None) is None:
+            from hub import cnapp_audit_feed
+            self._audit_feed = cnapp_audit_feed.CloudAuditStore(self.registry._be)
+        return self._audit_feed
+
+    def _azure_root(self, scope_uid: str) -> Tuple[bool, Optional[str], str]:
+        """(is the connection's root scope, the root scope uid, the tenant id lowercased).
+        Tenant-level records (Entra; Activity Log records with no subscription) belong to
+        the root scope alone, the one whose scan reads the directory."""
+        ref = cnapp_ref.parse_scope_uid(scope_uid)
+        conn = None
+        if self.scopes is not None:
+            s = self.scopes.get_scope(scope_uid)
+            if s:
+                conn = self.scopes.get_connection(None, s["connection_id"])
+        if conn:
+            tenant = str((conn.get("trust_binding") or {}).get("tenant_id") or "").lower()
+            root_uid = conn.get("root_scope_uid")
+            return root_uid == scope_uid, root_uid, tenant or (
+                ref.native_id.lower() if ref.kind == "tenant" else "")
+        return ref.kind == "tenant", None, ref.native_id.lower() if ref.kind == "tenant" else ""
+
+    def _azure_audit_scope(self, scope_uid: str, g):
+        """What the Azure rule pack places a record against: the scope's subscriptions (its
+        own for a subscription scope; those its last scan drew for a tenant or management
+        group, None before a scan), whether it is the root, and the tenant."""
+        from engine import azure_cdr_rules
+        ref = cnapp_ref.parse_scope_uid(scope_uid)
+        root, _root_uid, tenant = self._azure_root(scope_uid)
+        if ref.kind == "sub":
+            subs, exact = frozenset({ref.native_id.lower()}), True
+        else:
+            prefix = "ow:azure:admin:azure.sub."
+            found = {n["id"][len(prefix):].lower() for n in g.nodes("AdminCapability")
+                     if n["id"].startswith(prefix)}
+            subs, exact = (frozenset(found) if found else None), False
+        return azure_cdr_rules.AzureScope(subscriptions=subs, root=root, tenant=tenant,
+                                          exact=exact)
+
+    def _gcp_audit_scope(self, scope_uid: str, g):
+        """The GCP scope as the rule pack places an entry against it: its kind and native
+        id, and the projects (ids and numbers) its last scan drew. An audit log names a
+        project by its ID; a graph that predates the project id on its admin nodes can
+        place nothing, so it is None ("rescan"), never a guess."""
+        from engine import gcp_cdr_rules
+        ref = cnapp_ref.parse_scope_uid(scope_uid)
+        prefix = "ow:gcp:admin:gcp.project."
+        numbers, ids, folders = set(), set(), set()
+        for n in g.nodes("AdminCapability"):
+            if n["id"].startswith(prefix):
+                numbers.add(n["id"][len(prefix):].lower())
+                props = n.get("props") or {}
+                if props.get("project_id"):
+                    ids.add(str(props["project_id"]).lower())
+                folders.update(str(f).lower() for f in props.get("folders") or [])
+        return gcp_cdr_rules.GcpScope(kind=ref.kind, native=ref.native_id.lower(),
+                                      projects=frozenset(numbers | ids) if ids else None,
+                                      folders=frozenset(folders))
+
+    def _admins_without_mfa(self, scope_uid: str) -> Optional[frozenset]:
+        """The administrators the scope's last scan found with no MFA method registered
+        (AZ-ENT-09 FAIL rows, by user object id); None when AZ-ENT-09 was not evaluated,
+        so the sign-in rule says it could not judge rather than calling nobody an admin."""
+        p = self.results.get_latest(scope_uid) or {}
+        rows = [r for r in p.get("results") or [] if r.get("check_id") == "AZ-ENT-09"]
+        judged = [r for r in rows if not str(r.get("message") or "").startswith("NOT EVALUATED")
+                  or r.get("status") == "WARN"]
+        if not judged:
+            return None
+        return frozenset(str(r.get("resource") or "").lower() for r in rows
+                         if r.get("status") == "FAIL" and r.get("resource"))
+
+    def _audit_coverage_view(self, scope_uid: str, source: str) -> dict:
+        from hub import cnapp_audit_feed
+        segs, total = self.audit_feed.segments(scope_uid, source)
+        a = cnapp_audit_feed.assess(source, segs)
+        gaps = [{"start": s, "end": e} for s, e in a.pop("gaps")]
+        partial = [{"start": s, "end": e} for s, e in a.pop("partial_windows")]
+        return {**a, **capped(gaps, 50, "gaps"), **capped(partial, 50, "partial_windows"),
+                "batches_total": total, "older_batches_not_assessed": total - len(segs)}
+
+    def ingest_cloud_audit(self, scope_uid: str, *, source: str, events, start: int,
+                           end: int, complete: bool) -> dict:
+        """Run one pushed batch of Azure Activity Log / Entra / Cloud Audit Logs records
+        through its cloud's rule pack, fold the detections onto the scope's graph with
+        that cloud's engine, keep the verdict rows and the batch's window, and never the
+        records. ``complete`` is the forwarder's word that the batch holds every record
+        of [start, end]; the hub records it as complete only when it could also read and
+        place every record (a malformed or unplaceable record may have been this scope's).
+        Raises ValueError (-> 400) on a source of another cloud, a bad window, an oversized
+        batch or a delivery that does not decode; RuntimeError (-> 503) with no state."""
+        from engine import azure_cdr_rules, gcp_cdr_rules
+        from engine import cnapp_cloud_audit as CA
+        from hub import cnapp_audit_feed as F
+        provider = self._scope_provider(scope_uid)
+        F.check_source(provider, source)
+        F.check_window(start, end, self.clock())
+        if not isinstance(events, list):
+            raise F.CloudAuditError("events must be a list of audit records")
+        if len(events) > CA.MAX_EVENTS_PER_BATCH:
+            raise F.CloudAuditError(f"a batch holds at most {CA.MAX_EVENTS_PER_BATCH} "
+                                    f"records; split it")
+        state = self._require_state()
+        g = aws_graph.SecurityGraph.from_dict(self.get_graph(scope_uid) or {})
+        window = (int(start), int(end))
+        if provider == "azure":
+            scope = self._azure_audit_scope(scope_uid, g)
+            if source == azure_cdr_rules.SOURCE_ENTRA and not scope.root:
+                _root, root_uid, _t = self._azure_root(scope_uid)
+                raise F.CloudAuditError(
+                    f"Entra logs belong to the tenant: post them to the connection's root "
+                    f"scope{' ' + root_uid if root_uid else ''}")
+            admins = (self._admins_without_mfa(scope_uid)
+                      if source == azure_cdr_rules.SOURCE_ENTRA else None)
+            batch = azure_cdr_rules.run(source, events, scope=scope, window=window,
+                                        known=azure_cdr.known(g), admins_without_mfa=admins)
+        else:
+            batch = gcp_cdr_rules.run(events, scope=self._gcp_audit_scope(scope_uid, g),
+                                      window=window, known=gcp_cdr_rules.known(g))
+        # A re-posted record keeps its detection id; a later copy must not LOWER what an
+        # earlier one recorded (the rule P7.4 set for every pushed source).
+        self._fold_stored(scope_uid, batch.detections)
+        verdicts, incidents, _ = self._detection_verdicts(scope_uid, batch.detections)
+        now = self.clock()
+        with state._be.transaction():
+            for v in verdicts.values():
+                state.upsert_cdr_detection(scope_uid, v, now)
+        st = batch.stats
+        unread = st.malformed + st.unverified + st.rule_errors
+        recorded = bool(complete) and unread == 0
+        self.audit_feed.record(scope_uid, source, start=window[0], end=window[1],
+                               complete=recorded, received_at=now)
+        stats = st.to_dict()
+        homes = [{"home": h, "records": n} for h, n in sorted(stats.pop("foreign_homes").items())]
+        return {"scope_uid": scope_uid, "source": source,
+                "window": {"start": window[0], "end": window[1],
+                           "complete_declared": bool(complete), "complete_recorded": recorded,
+                           "why_not_complete": (None if recorded or not complete else
+                                                f"{unread} record(s) could not be read or "
+                                                f"placed against this scope")},
+                **stats, **capped(homes, 20, "foreign_homes"),
+                "detections": len(batch.detections),
+                "mapped": sum(1 for v in verdicts.values() if v["mapping_status"] == "resolved"),
+                "incident_count": len(incidents), **capped(incidents, 20, "incidents"),
+                **self._reachability_summary(verdicts),
+                "coverage": self._audit_coverage_view(scope_uid, source)}
+
+    def cloud_audit_coverage(self, scope_uid: str) -> dict:
+        """What the pushed audit feeds have established for a scope, source by source: a
+        window no batch covered is a gap, never "no detections"."""
+        from hub import cnapp_audit_feed as F
+        provider = self._scope_provider(scope_uid)
+        sources = F.SOURCES_BY_PROVIDER.get(provider)
+        if not sources:
+            return {"scope_uid": scope_uid, "provider": provider, "state": "not_applicable",
+                    "reason": "cloud audit-log feeds apply to Azure and Google Cloud scopes"}
+        feeds = []
+        for source in sources:
+            if source == "entra":
+                root, root_uid, _t = self._azure_root(scope_uid)
+                if not root:
+                    feeds.append({"source": source, "state": "not_applicable",
+                                  "reason": "Entra logs belong to the tenant; they are read "
+                                            "on the connection's root scope"
+                                            + (f" ({root_uid})" if root_uid else "")})
+                    continue
+            feeds.append(self._audit_coverage_view(scope_uid, source))
+        return {"scope_uid": scope_uid, "provider": provider, "feeds": feeds}
+    # ── firewall and proxy logs as detection sources (AccuKnox parity P7.4) ─────
+    # A customer-side forwarder pushes FortiGate / PAN-OS / Squid lines; engine/cnapp_netlog
+    # keeps the few with a security verdict and drops every line. The detections join the
+    # scope's others in cdr_detections and are ranked by the same verdict path; the
+    # windows the batches covered go to netlog_coverage (hub/cnapp_netlog_feed).
+    @property
+    def netlog_feed(self):
+        """The feed-coverage ledger, on the registry's backend (one database)."""
+        if getattr(self, "_netlog_feed", None) is None:
+            from hub import cnapp_netlog_feed
+            self._netlog_feed = cnapp_netlog_feed.NetlogFeedStore(self.registry._be)
+        return self._netlog_feed
+
+    def _netlog_provider(self, scope_uid: str) -> str:
+        """A firewall's logs attach to the cloud scope whose network it protects: one whose
+        scan indexes its workloads' addresses. Anything else is refused, never accepted
+        into a scope where no address could ever map."""
+        provider = self._scope_provider(scope_uid)
+        if provider not in cnapp_netlog.PROVIDERS:
+            raise ValueError(
+                f"firewall and proxy logs attach to the cloud scope whose network the "
+                f"device protects (an AWS account, an Azure subscription, a Google Cloud "
+                f"project); {scope_uid} is a {provider} scope")
+        return provider
+
+    def _address_index(self, scope_uid: str):
+        """(the scope's address index or None, its graph) from its latest scan."""
+        payload = self.results.get_latest(scope_uid) or {}
+        return (cnapp_netlog.AddressIndex.from_block(payload.get("net_index")),
+                payload.get("graph_full"))
+
+    def _map_netlog(self, scope_uid: str, dets) -> Dict[str, int]:
+        """Point firewall / proxy detections at their workload's node through THIS scope's
+        index and graph, or leave them unmapped; returns why each unmapped one is."""
+        if not dets:
+            return {}
+        index, graph_dict = self._address_index(scope_uid)
+        g = aws_graph.SecurityGraph.from_dict(graph_dict or {})
+        return cnapp_netlog.resolve_detections(dets, index, lambda nid: g.node(nid) is not None)
+
+    def _remap_netlog(self, scope_uid: str, dets, rows: Dict[str, dict]) -> None:
+        """A refresh. A firewall / proxy detection that resolved STAYS on the node it
+        resolved to: addresses are reused, and the next scan giving its address to another
+        workload must not move an old attack onto that one. An unmapped one is mapped again
+        through the latest index while it is recent (``cnapp_netlog.REMAP_SECONDS``), so a
+        hit posted before the first scan maps once the scan lands; an older one stays
+        unmapped rather than landing on whoever holds the address now."""
+        now = self.clock()
+        fresh = []
+        for d in dets:
+            row = rows.get(d.id) or {}
+            d.node_kind = None
+            if row.get("mapping_status") == "resolved" and row.get("node_id"):
+                d.resource_arn = row["node_id"]
+            elif now - int(row.get("last_seen_epoch") or 0) <= cnapp_netlog.REMAP_SECONDS:
+                fresh.append(d)
+            else:
+                d.resource_arn = None
+        self._map_netlog(scope_uid, fresh)
+
+    def _fold_stored(self, scope_uid: str, dets) -> None:
+        """A detection id is one signature on one workload on one day, and the store keeps
+        one row for it that each batch overwrites. A later batch of the same day must not
+        LOWER what an earlier one recorded: a blocked retry, or one forged low-severity
+        copy, would erase the record that the exploit got through. So the row keeps the
+        worst severity seen and the "not blocked" mark once set."""
+        be = self.state._be
+        for d in dets:
+            row = be.query_one("SELECT severity, band, title FROM cdr_detections "
+                               "WHERE account=? AND detection_id=?", (scope_uid, d.id))
+            if row is None:
+                continue
+            row = dict(row)
+            if float(row.get("severity") or 0.0) > float(d.severity):
+                d.severity, d.band = float(row["severity"]), row.get("band") or d.band
+            mark = cnapp_netlog.NOT_BLOCKED
+            if str(row.get("title") or "").endswith(mark) and not d.title.endswith(mark):
+                d.title += mark
+
+    def _ioc_matcher(self):
+        """host -> the indicator it matches in the hub's threat-intel feed, or None; None
+        when the feed holds no domain or network indicator (a Squid line is then skipped
+        and the response says why)."""
+        try:
+            feed = self._threat_feed()
+        except Exception:                            # noqa: BLE001 — an unreadable feed
+            return None
+        if not (feed.get("domains") or feed.get("cidrs")):
+            return None
+        seen: Dict[str, Optional[str]] = {}
+
+        def match(host: str) -> Optional[str]:
+            if host not in seen:
+                seen[host] = (aws_threatintel.match_cidr(feed, host)
+                              if cnapp_netlog.norm_ip(host) else
+                              aws_threatintel.match_domain(feed, host))
+            return seen[host]
+        return match
+
+    def ingest_netlog(self, scope_uid: str, *, fmt: str, feed: str, lines, start: int,
+                      end: int, complete: bool) -> dict:
+        """Reduce one pushed batch of firewall / proxy lines to detections, rank them with
+        the scope's other detections, and record the window. The lines are never kept.
+        Raises ValueError (a 400) for a scope no firewall log can attach to or a batch the
+        adapter will not take; RuntimeError (a 503) with no detection store."""
+        self._netlog_provider(scope_uid)
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", str(feed or "")):
+            raise ValueError("feed must be 1-64 characters of [A-Za-z0-9._-]")
+        now = self.clock()
+        cnapp_netlog.check_batch(fmt, lines, start, end, now)
+        state = self._require_state()
+        index, _ = self._address_index(scope_uid)
+        red = cnapp_netlog.reduce(fmt, lines, start=start, end=end, complete=complete,
+                                  known=index.knows if index is not None else None,
+                                  ioc=self._ioc_matcher() if fmt == "squid" else None,
+                                  now=now)
+        dets = cnapp_netlog.detections(red)
+        unmapped = self._map_netlog(scope_uid, dets)
+        self._fold_stored(scope_uid, dets)
+        verdicts: Dict[str, dict] = {}
+        incidents: List[dict] = []
+        if dets:
+            verdicts, incidents, _ = self._detection_verdicts(scope_uid, dets)
+        with state._be.transaction():
+            for v in verdicts.values():
+                state.upsert_cdr_detection(scope_uid, v, now)
+        self.netlog_feed.record(scope_uid, fmt, feed, start=start, end=end,
+                                complete=red.complete, lines=red.lines,
+                                unread=sum(red.unread.values()), detections=len(dets),
+                                received_at=now)
+        return {"scope_uid": scope_uid, "format": fmt, "feed": feed,
+                "window": {"start": start, "end": end, "declared_complete": bool(complete),
+                           "complete": red.complete, "why_partial": red.why_partial()},
+                "accepted": red.lines, "read": red.read,
+                "unread": dict(sorted(red.unread.items())),
+                "not_security_relevant": dict(sorted(red.skipped.items())),
+                "outside_window": red.outside_window, "undated": red.undated,
+                "normalized": len(dets), "withheld": red.withheld,
+                "mapped": sum(1 for v in verdicts.values()
+                              if v["mapping_status"] == "resolved"),
+                "unmapped": dict(sorted(unmapped.items())),
+                "address_index": index is not None,
+                "incident_count": len(incidents), **capped(incidents, 20, "incidents"),
+                **self._reachability_summary(verdicts)}
+
+    def netlog_coverage(self, scope_uid: str) -> dict:
+        """How far the scope's firewall / proxy log feed reaches, and whether its latest
+        scan carries the address index the detections map through."""
+        provider = self._scope_provider(scope_uid)
+        if provider not in cnapp_netlog.PROVIDERS:
+            return {"scope_uid": scope_uid, "provider": provider, "state": "not_applicable",
+                    "reason": "firewall and proxy logs attach to an AWS, Azure or Google "
+                              "Cloud scope"}
+        from hub import cnapp_netlog_feed
+        feeds = self.netlog_feed.coverage(scope_uid, now=self.clock())
+        state, reason = cnapp_netlog_feed.overall(feeds)
+        block = (self.results.get_latest(scope_uid) or {}).get("net_index")
+        if isinstance(block, dict):
+            index = {"present": True, "addresses": block.get("addresses_total"),
+                     "truncated": bool(block.get("addresses_truncated")),
+                     "gaps": list(block.get("gaps") or [])}
+        else:
+            index = {"present": False,
+                     "reason": "the scope's latest scan carries no address index (no scan "
+                               "yet, or one that predates it): firewall detections stay "
+                               "unmapped, and so never incidents, until the next scan"}
+        return {"scope_uid": scope_uid, "provider": provider, "state": state,
+                "reason": reason, "formats": list(cnapp_netlog.FORMATS), "feeds": feeds,
+                "address_index": index}
+    # ── the in-cluster runner (AccuKnox parity P2.4, with P5.7) ────────────────
+    @property
+    def k8s_runner(self):
+        """The runner-report store, on the registry's backend (one database)."""
+        if getattr(self, "_k8s_runner", None) is None:
+            from hub import cnapp_k8s_runner
+            self._k8s_runner = cnapp_k8s_runner.K8sRunnerStore(self.registry._be)
+        return self._k8s_runner
+
+    def ingest_k8s_runner(self, scope_uid: str, body) -> dict:
+        """Reduce one batch the cluster's runner pushed and keep it as that subject's latest
+        report. ValueError (the API's 400) when the scope is not a cluster or the batch is
+        refused (``engine.k8s_runner.reduce_batch`` says why); nothing is stored then."""
+        from engine import k8s_runner
+        report = k8s_runner.reduce_batch(self._runner_cluster_uid(scope_uid), body)
+        out = self.k8s_runner.record(scope_uid, report, received_at=self.clock())
+        return {"scope_uid": scope_uid, **out}
+
+    @staticmethod
+    def _runner_cluster_uid(scope_uid: str) -> str:
+        from engine import cnapp_ref
+        ref = cnapp_ref.parse_scope_uid(scope_uid)
+        if ref.provider != "kubernetes":
+            raise ValueError("in-cluster runner reports are for Kubernetes cluster scopes only")
+        return ref.native_id
+
+    def k8s_runner_facts(self, scope_uid: str):
+        """What a scan of this cluster reads (``engine.k8s_runner.RunnerFacts``), current as
+        of the hub's clock; ``unread`` when no runner has reported."""
+        self._runner_cluster_uid(scope_uid)
+        return self.k8s_runner.facts(scope_uid, self.clock())
+
+    def k8s_runner_coverage(self, scope_uid: str) -> dict:
+        """What the hub holds from the cluster's runner: whether the cluster runner is
+        current, and per node whether its node scan is."""
+        from engine import cnapp_ref, k8s_runner
+        if cnapp_ref.provider_of_scope(scope_uid) != "kubernetes":
+            return {"scope_uid": scope_uid, "state": "not_applicable",
+                    "reason": "the in-cluster runner applies to Kubernetes cluster scopes"}
+        summary = k8s_runner.reports_summary(self.k8s_runner_facts(scope_uid))
+        nodes = summary.pop("nodes")
+        return {"scope_uid": scope_uid, **summary, **capped(nodes, 500, "nodes"),
+                "chart": k8s_runner.RUNNER_CHART}
+
+    def k8s_runner_images(self, scope_uid: str, digest: Optional[str] = None) -> dict:
+        """The running images a node read, by manifest digest; with ``digest``, that image's
+        components as a CycloneDX document (the running-image SBOM). KeyError when the
+        digest is not one the hub holds for this cluster."""
+        from engine import aws_sidescan, cnapp_ref, k8s_runner
+        if cnapp_ref.provider_of_scope(scope_uid) != "kubernetes":
+            return {"scope_uid": scope_uid, "state": "not_applicable",
+                    "reason": "the in-cluster runner applies to Kubernetes cluster scopes"}
+        facts = self.k8s_runner_facts(scope_uid)
+        reports = {id(r): r for r in facts.images.values()}.values()
+        if digest is None:
+            rows = [{"digest": r.subject, "aliases": r.facts.get("aliases") or [],
+                     "state": r.facts.get("state"), "node": r.facts.get("node") or "",
+                     "components": int((r.facts.get("components") or {}).get("items_total") or 0),
+                     "received_at": r.received_at}
+                    for r in sorted(reports, key=lambda r: r.subject)]
+            return {"scope_uid": scope_uid, "state": facts.state, **capped(rows, 1000, "images")}
+        report = facts.image(digest)
+        if report is None:
+            raise KeyError(digest)
+        comps = report.facts.get("components") or {}
+        doc = aws_sidescan.sbom_cyclonedx(k8s_runner.packages_of(comps.get("items") or []))
+        doc.setdefault("metadata", {})["component"] = {
+            "type": "container", "name": report.subject, "bom-ref": report.subject}
+        doc["metadata"]["properties"] = [
+            {"name": "overwatch:source", "value": "in-cluster runner, node content store"},
+            {"name": "overwatch:components_total", "value": str(comps.get("items_total") or 0)},
+            {"name": "overwatch:components_truncated",
+             "value": str(bool(comps.get("items_truncated"))).lower()}]
+        return doc
 
     # ── scheduled report delivery (AccuKnox parity P0.6) ────────────────────────
     @property
@@ -5640,8 +6205,12 @@ class PlatformService:
 
     def create_rule(self, connector_id: str, spec: dict, *, created_by: str = "") -> dict:
         store = self._require_connectors()
-        if not store.get_connector(connector_id):
+        c = store.get_connector(connector_id)
+        if not c:
             raise KeyError(f"connector {connector_id} not found")
+        if c.type in cc.INBOUND_TYPES:
+            raise ValueError(f"a {c.type} connector reads findings and delivers nothing: a "
+                             "delivery rule cannot be attached to it")
         spec = dict(spec or {}); spec["created_by"] = created_by
         rid = store.upsert_rule(connector_id, now_epoch=self.clock(), spec=spec)
         return _rule_dict(store.get_rule(rid))
@@ -5773,6 +6342,145 @@ class PlatformService:
         return cc.sync_ticket_status(store, http_post=self.http_post,
                                      secret_reader=self.secret_reader, now_epoch=self.clock(),
                                      workspace_id=self._scoped_ws(workspace_id), limit=limit)
+
+    # ── P1.9: pull findings from the operators' code scanners ───────────────────
+    def pull_scanner_connectors(self, *, workspace_id: Optional[str] = None,
+                                connector_id: Optional[str] = None, force: bool = False,
+                                full: bool = False) -> dict:
+        """Pull every DUE binding of every enabled inbound connector (SonarQube, Snyk) in
+        the workspace, or of one connector (``connector_id``; ``force`` ignores the
+        interval, ``full`` forces a full re-sync). Read-only toward the scanner; writes the
+        SAST store and the pull ledger. A binding whose account is not an active account
+        of the CONNECTOR's workspace imports nothing, checked at every pull because an
+        account can move after the connector was saved."""
+        store = self._require_connectors()
+        if self.state is None:
+            raise RuntimeError("scanner pulls need a state store")
+        now = int(self.clock())
+        out = {"connectors": 0, "bindings": 0, "complete": 0, "partial": 0, "failed": 0,
+               "not_due": 0, "imported": 0, "resolved": 0, "results": []}
+        for c in store.list_connectors(workspace_id=self._scoped_ws(workspace_id)):
+            if connector_id and c.connector_id != connector_id:
+                continue
+            if c.type not in cc.INBOUND_TYPES:
+                continue
+            if not c.enabled:
+                if connector_id:
+                    raise ValueError("enable the connector before pulling")
+                continue
+            out["connectors"] += 1
+            ws = self._connector_ws(c.connector_id)
+            secret, secret_error = None, None
+            try:
+                secret = cc._resolve_secret(c, self.secret_reader)
+            except Exception as e:                      # noqa: BLE001
+                secret_error = f"secret unavailable: {type(e).__name__}"
+            if not secret and not secret_error:
+                secret_error = "no secret configured"
+            for b in [x for x in (c.config or {}).get("bindings") or [] if isinstance(x, dict)]:
+                account = str(b.get("account") or "")
+                project = cnapp_scanner_pull.binding_project(c, b)
+                prev = store.pull_state(c.connector_id, account, project)
+                if not force and not cnapp_scanner_pull.is_due(c, prev, now_epoch=now):
+                    out["not_due"] += 1
+                    continue
+                out["bindings"] += 1
+                mode, since = cnapp_scanner_pull.pull_mode(c, prev, now_epoch=now,
+                                                           force_full=full)
+                refusal = self._scanner_binding_refusal(account, ws) or secret_error
+                if refusal:
+                    res = cnapp_scanner_pull.PullResult(mode=mode, failed=True,
+                                                        gap=refusal + "; nothing imported")
+                else:
+                    try:
+                        res = cnapp_scanner_pull.pull_binding(
+                            c, b, http_post=self.http_post, secret=secret, mode=mode,
+                            since_epoch=since)
+                    except Exception as e:              # noqa: BLE001 — fail open, per binding
+                        res = cnapp_scanner_pull.PullResult(
+                            mode=mode, failed=True,
+                            gap=cc._scrub(f"{type(e).__name__}: {e}", secret) or "pull failed")
+                row = self._persist_scanner_pull(c, b, account, project, res, now)
+                out[row["status"]] += 1
+                out["imported"] += row["imported"]
+                out["resolved"] += row["resolved"]
+                out["results"].append(row)
+        return out
+
+    def _persist_scanner_pull(self, c, binding: dict, account: str, project: str,
+                              res, now: int) -> dict:
+        """Write one binding's pull: every issue read is upserted with the vendor's status
+        (a resolved, closed, won't-fix, false-positive or ignored issue is stored
+        suppressed, never open); then, ONLY after a complete FULL pull, the rows this
+        connector imported for this project that the vendor no longer reports are resolved.
+        A delta, partial or failed pull resolves nothing. The ledger row records what was
+        and was not read."""
+        state, store = self.state, self.connectors
+        imported = resolved = 0
+        gap = res.gap
+        failed = res.failed
+        if not failed:
+            graph_dict = self.get_graph(account)
+            g = aws_ingest.SecurityGraph.from_dict(graph_dict or {})
+            try:
+                node_id, node_kind, mapping_status = aws_ingest.resolve_owner(
+                    g, account, binding.get("target_resource"), f"{c.type}:{project}")
+            except ValueError as e:                     # a target ARN of another account
+                failed, gap = True, f"{e}; nothing imported"
+        if not failed:
+            origin = f"{c.connector_id}:{project}"
+            seen = set()
+            with state._be.transaction():
+                for i in res.issues:
+                    wid = aws_ingest.pulled_weakness_id(i, origin)
+                    seen.add((node_id, wid))
+                    state.upsert_sast_finding({
+                        "account": account, "node_id": node_id, "weakness_id": wid,
+                        "node_kind": node_kind, "rule_id": i.rule_id,
+                        "rule_name": i.rule_name, "message": i.message,
+                        "severity": i.severity, "cvss_base": None, "cwe": i.cwe,
+                        "location": i.location, "start_line": i.start_line,
+                        "source_tool": i.vendor, "sources": [f"pull:{i.vendor}"],
+                        "suppressed": not i.is_open, "status": i.status,
+                        "vendor": {"vendor": i.vendor, "lane": i.lane,
+                                   "issue_key": i.issue_key, "project": project,
+                                   "connector_id": c.connector_id,
+                                   "vendor_status": i.vendor_status,
+                                   "vendor_severity": i.vendor_severity,
+                                   "severity_basis": i.severity_basis},
+                        "mapping_status": mapping_status, "code_reachable": None,
+                        "last_seen_epoch": now, "doc_id": f"pull:{c.connector_id}"})
+                    imported += 1
+                if res.complete and res.mode == "full":
+                    stale = [(r["node_id"], r["weakness_id"])
+                             for r in state.account_sast_rows(account)
+                             if (r.get("vendor") or {}).get("connector_id") == c.connector_id
+                             and (r.get("vendor") or {}).get("project") == project
+                             and (r["node_id"], r["weakness_id"]) not in seen
+                             and r.get("status") not in ("resolved", "closed")]
+                    resolved = state.resolve_pulled_sast(
+                        account, stale, epoch=now,
+                        vendor_status=f"no longer reported by {c.type} (full re-sync)")
+                self._recompute_sast_verdicts(account, graph_dict)
+        status = "failed" if failed else ("complete" if res.complete else "partial")
+        counts = cnapp_scanner_ingest.summarize(res.issues)
+        if resolved:
+            counts["no_longer_reported"] = resolved
+        store.record_pull(
+            c.connector_id, account, project, now_epoch=now, mode=res.mode, status=status,
+            gap=gap or None, pages=res.pages, items=len(res.issues), counts=counts,
+            watermark_epoch=(now if status == "complete" else None),
+            full_epoch=(now if status == "complete" and res.mode == "full" else None))
+        return {"connector_id": c.connector_id, "account": account, "project": project,
+                "mode": res.mode, "status": status, "gap": gap or None, "pages": res.pages,
+                "items": len(res.issues), "imported": imported, "resolved": resolved,
+                "counts": counts, "unread_records": res.unread_records,
+                **capped(res.notes, 20, "notes")}
+
+    def connector_pulls(self, connector_id: str) -> List[dict]:
+        """The pull ledger of one inbound connector: per binding, the last attempt, its
+        mode and outcome, what it did not read, and the watermark a delta starts from."""
+        return self._require_connectors().list_pulls(connector_id)
 
     def account_tickets(self, account_id: str) -> dict:
         """The tickets OverWatch filed for an account, each beside its finding.
@@ -6061,6 +6769,16 @@ class PlatformService:
                     inputs, "license_findings", scanned, self.list_license_findings)
                 inputs["vex"] = self._report_reads(inputs, "vex", scanned,
                                                    self.list_vex_statements)
+
+        elif template == "aspm":
+            # P1.8 / P1.10: over the SAME accounts every other section of an org report
+            # describes (the scanned ones, inside the caller's visibility), so the code ->
+            # runtime join never reaches an account the report says it does not cover.
+            if self.state is None:
+                unavailable["aspm"] = self._NO_STATE
+            else:
+                inputs["aspm"] = self._aspm_view(list(scanned),
+                                                 scope="org" if org else "account")
         return inputs
 
     def build_report(self, template: str, fmt: str, *, account_id: Optional[str] = None,
