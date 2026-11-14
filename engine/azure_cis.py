@@ -2516,16 +2516,19 @@ CHECKS.update({
 D.register(*DEFS.values())
 
 
-def evaluate(snap: Snapshot, directory: Optional[DirectorySnapshot] = None
+def evaluate(snap: Snapshot, directory: Optional[DirectorySnapshot] = None,
+             checks: Optional[Mapping[str, Tuple[Tuple[str, ...], Callable]]] = None
              ) -> Tuple[List[Tuple[str, str, str, str]], Dict[str, str], Dict[str, str], set]:
     """Every check over ``snap``: (rows of (status, check_id, resource, message),
     {check_id: why it was not, or not wholly, evaluated}, {check_id: the refused action},
-    the checks evaluated for some resources but not all)."""
+    the checks evaluated for some resources but not all). ``checks`` is a table in the
+    shape of ``CHECKS`` (``engine/azure_ai`` runs its own through the same gap rules);
+    None means this module's."""
     ctx = Ctx(snap, normalize(snap), directory)
     rows, not_evaluated, denied, partly = [], {}, {}, set()
     unread = {n: "it was not read: the session has no Resource Manager reader"
               for n, r in A.READS.items() if n not in snap.arm and r.parent != A.TENANT}
-    for cid, (needs, check) in CHECKS.items():
+    for cid, (needs, check) in (CHECKS if checks is None else checks).items():
         # A Resource Manager read that never ran is a gap, never an empty answer: "no
         # diagnostic setting" read from nothing would FAIL a configured subscription, and
         # "no key without expiry" would PASS a vault nobody looked in.

@@ -15,6 +15,7 @@
  * window becomes a real due date, age and overdue flag — see slaFor(…, since).
  */
 import type { FindingCatalogEntry } from '../api/types'
+import { capNote } from './cap'
 
 export type Sev = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW'
 
@@ -191,7 +192,9 @@ export function ticketFor(e: FindingCatalogEntry, system: 'jira' | 'servicenow' 
     '',
     `*Risk*`, e.risk || '', '',
     e.impact ? `*Impact*\n${e.impact}\n` : '',
-    affected.length ? `*Affected resources* (${e.affected.length})\n${affected.map((a) => `- ${a}`).join('\n')}\n` : '',
+    // the ticket leaves the console, so a trimmed list says so in the list itself
+    affected.length ? `*Affected resources* (${e.affected.length})\n${affected.map((a) => `- ${a}`).join('\n')}\n`
+      + (capNote(affected.length, e.affected.length) ? `- (${capNote(affected.length, e.affected.length)})\n` : '') : '',
     steps ? `*Remediation steps*\n${steps}\n` : '',
     e.remediation_cmd ? `*CLI fix*\n{code}\n${e.remediation_cmd}\n{code}` : '',
   ].filter(Boolean).join('\n')

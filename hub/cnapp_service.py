@@ -19,11 +19,12 @@ Production defaults wire to boto3 lazily; tests inject fakes and never import it
 from __future__ import annotations
 
 import json
+import re
 import secrets
 import time
 from collections import namedtuple
 from dataclasses import dataclass, field
-from typing import Callable, Dict, Iterable, List, Optional, Protocol
+from typing import Any, Callable, Dict, Iterable, List, Optional, Protocol, Tuple
 
 from engine import aws_copilot
 from engine import aws_copilot_agent
@@ -43,6 +44,13 @@ from engine import aws_threatintel
 from engine import aws_ingest
 from engine import aws_cdr
 from engine import aws_cdr_incident
+from engine import cnapp_api_inventory
+from engine import cnapp_openapi
+from engine import cnapp_ref
+from engine import cnapp_netlog
+from engine import cnapp_signals
+from engine import gcp_cdr
+from engine import azure_cdr
 from engine import aws_dataflow
 from engine import aws_dspm
 from engine import aws_ciem
@@ -61,12 +69,16 @@ from engine import aws_forensics
 from engine import aws_malware
 from engine import aws_policy
 from hub import aws_registry_connectors
+from hub import cnapp_scanner_pull
+from engine import cnapp_scanner_ingest
 from engine import aws_license
 from engine import aws_sbom_diff
 from engine import aws_sidescan
 from engine import aws_trend
+from engine import aws_partition
 from store import aws_state
 from engine import aws_vex
+from engine import cnapp_codetocloud
 from engine import cnapp_correlate
 from engine import cnapp_estate
 from engine import cnapp_finding
@@ -76,6 +88,8 @@ from hub import cnapp_connectors as cc
 from hub import cnapp_workspace
 from hub import cnapp_onboarding
 from hub import cnapp_validate
+from hub.cnapp_aspm_service import AspmService
+from engine import cnapp_attest
 from hub.cnapp_validate import ConnectionHealth
 
 # Lightweight result row reconstructed from the serialized payload — enough for the
@@ -85,7 +99,12 @@ _LR = namedtuple("_LR", "status check_id section resource message severity")
 
 ROLE_NAME = "CnappScannerRole"
 SLA_DAYS = 30                # open-finding SLA window for MTTR / drift-digest breaches
-HOSTED_REGION = "all"        # byte-stable lifecycle partition label for a full multi-region hosted scan
+HOSTED_REGION = aws_state.ALL_REGIONS   # 'all': the lifecycle partition of a full multi-region hosted scan
+#: The check ids the hub synthesises from the ingest plane (_ingested_finding_entries) and
+#: the detection plane (_detection_finding_entries). Covered whenever those planes were
+#: read, present or not, so their connector tickets can resolve (P0.10).
+_SYNTHETIC_PLANE_CHECKS = ("VULN-ING-KEV", "VULN-ING", "THREAT-ING-KEV", "THREAT-ING",
+                           "MAL-01", "MAL-02", "MAL-03", "EDR-02")
 
 
 # ── scan spec + result store protocol ────────────────────────────────────────
@@ -98,6 +117,9 @@ class ScanSpec:
     #: from the job's account; None (a direct caller) means an AWS scan, the only kind
     #: there was before the plugin contract.
     scope_uid: Optional[str] = None
+    #: The hub's vulnerability bundle for a provider that matches an OS inventory itself
+    #: (GCP). The worker attaches it for non-AWS scopes; the AWS engine takes its own.
+    vuln_bundle: Optional[Any] = None
 
 
 DEFAULT_SPEC = ScanSpec()
@@ -281,6 +303,9 @@ def serialize_scanner(sc) -> dict:
     # what the scan could not see; the score itself is untouched.
     qual = als.qualified_posture(
         sc.results, dict(getattr(getattr(sc, "_coverage", None), "not_evaluated", {})))
+    # P6.1: every cloud's scan may carry its API inventory (engine/cnapp_api_inventory).
+    # Present only when the scan consulted an API source, like the caveats below.
+    apis = getattr(sc, "api_inventory", None)
     return {
         "account": sc.account,
         "region": sc.region,
@@ -310,10 +335,34 @@ def serialize_scanner(sc) -> dict:
         "attack_paths": [p.to_dict() for p in sc.attack_paths],
         "choke_points": [c.to_dict() for c in sc.choke_points],
         "finding_catalog": sc._build_finding_catalog(),
+        **({"api_inventory": apis} if isinstance(apis, dict) else {}),
         # The v1 row is defined once, in cnapp_finding (F7); the provider-neutral v2
         # finding adds provider / scope / location only where a reader asks for it.
         "results": [cnapp_finding.v1_row(r) for r in sc.results],
     }
+
+
+#: The most addresses one scan's index keeps (cnapp_netlog, P7.4). Past it the index says
+#: it was truncated, and an address it does not hold reads "not indexed", not "not ours".
+NET_INDEX_CAP = 250_000
+#: The detection sources the firewall / proxy log adapter writes (cnapp_netlog.FORMATS).
+_NETLOG_SOURCES = frozenset(cnapp_netlog.FORMATS)
+
+
+def net_index_block(sc) -> dict:
+    """The address index a scan collected (address -> the workload nodes it maps to), as
+    the hub stores it BESIDE the serialised scan: the worker merges it into the stored
+    payload after ``serialize_scanner``, which stays exactly what it was, so no report and
+    no AWS golden changes. Firewall and proxy log ingest (``ingest_netlog``) maps a log
+    line's address onto the graph through it. Empty when the scanner collected none (a
+    scan without its EXPOSURE section, or a scanner that predates the index)."""
+    raw = getattr(sc, "net_index", None)
+    if not isinstance(raw, dict):
+        return {}
+    addrs = cnapp_netlog.AddressIndex.normalise(raw)
+    return {"net_index": {**capped([[ip, addrs[ip]] for ip in addrs], NET_INDEX_CAP,
+                                   "addresses"),
+                          "gaps": list(getattr(sc, "net_index_gaps", None) or [])}}
 
 
 _PROVIDERS: Optional[cnapp_provider.ProviderRegistry] = None
@@ -324,9 +373,10 @@ def provider_registry() -> cnapp_provider.ProviderRegistry:
     hub never imports a provider (or boto3) — tests that inject a scan_runner never do."""
     global _PROVIDERS
     if _PROVIDERS is None:
-        from providers import aws_plugin, azure_plugin, k8s_plugin
+        from providers import aws_plugin, azure_plugin, gcp_plugin, k8s_plugin
         _PROVIDERS = cnapp_provider.ProviderRegistry([aws_plugin.PROVIDER,
                                                       azure_plugin.PROVIDER,
+                                                      gcp_plugin.PROVIDER,
                                                       k8s_plugin.PROVIDER])
     return _PROVIDERS
 
@@ -339,11 +389,11 @@ def default_scan_runner(session, spec: ScanSpec):
     plugin = registry.for_scope(spec.scope_uid) if spec.scope_uid else registry.get("aws")
     return plugin.scan(session, cnapp_provider.ScanRequest(
         scope_uid=spec.scope_uid or "", region=spec.region, sections=spec.sections,
-        all_regions=spec.all_regions))
+        all_regions=spec.all_regions, vuln_bundle=spec.vuln_bundle))
 
 
 # ── the service ───────────────────────────────────────────────────────────────
-class PlatformService:
+class PlatformService(AspmService):
     def __init__(self, *, registry, results: ResultStore, hub_role_arn: str,
                  cfn_template_url: str, secret_writer: cnapp_onboarding.SecretWriter,
                  secret_reader: cnapp_onboarding.SecretReader,
@@ -366,6 +416,7 @@ class PlatformService:
                  custom_controls=None,
                  custom_frameworks=None,
                  correlation_rules=None,
+                 workflow=None,
                  applications=None,
                  scopes=None,
                  scope_session_factory: Optional[Callable] = None,
@@ -382,10 +433,21 @@ class PlatformService:
                  registry_blob_get: Optional[Callable] = None,
                  marketplace_product_code: str = "",
                  marketplace_client: Optional[Callable] = None,
+                 marketplace_settings=None,
                  remediation_executor: Optional[Callable] = None,
                  vcs_pr_opener: Optional[Callable] = None,
+                 smtp_send: Optional[Callable] = None,
+                 syslog_send: Optional[Callable] = None,
+                 aws_partitions: Optional[Dict[str, Dict[str, str]]] = None,
+                 attestation_trust=None,
                  clock: Callable[[], int] = None):
         import time
+        # P1.8: the keys attestations are verified against, from configuration only
+        # (CNAPP_ATTESTATION_TRUST). A TrustRoot, or its config; None verifies nothing,
+        # and every attestation is then recorded and stated UNVERIFIED.
+        self._attestation_trust = (
+            attestation_trust if isinstance(attestation_trust, cnapp_attest.TrustRoot)
+            else cnapp_attest.TrustRoot.from_config(attestation_trust))
         # Optional grounded-copilot LLM seam (system, question, context) -> str. None (default)
         # -> the offline EXTRACTIVE answerer (no network, no hallucination). Inject a Claude/
         # Bedrock caller to get fluent answers; the context is always the retrieved scan corpus.
@@ -407,6 +469,11 @@ class PlatformService:
         self.estate_store = estate_store
         self.hub_role_arn = hub_role_arn
         self.cfn_template_url = cfn_template_url
+        # P0.9 / D16: the hub's identity in each AWS partition it serves beyond commercial,
+        # {partition: {"hub_role_arn", "cfn_template_url"}}. An IAM principal cannot be
+        # trusted across a partition, so a GovCloud account trusts a GovCloud hub role and
+        # deploys a template served from GovCloud. Unset: the hub serves commercial only.
+        self.aws_partitions = dict(aws_partitions or {})
         self.secret_writer = secret_writer
         self.secret_reader = secret_reader
         self.session_factory = session_factory
@@ -436,6 +503,10 @@ class PlatformService:
         # connection — the same seam discipline as session_factory.
         self.marketplace_product_code = marketplace_product_code or ""
         self.marketplace_client = marketplace_client
+        # P0.8: which ONE marketplace (AWS, Azure or Google Cloud) a metered listing
+        # bills — a cnapp_marketplace_metering.Settings that cnapp_server builds from the
+        # environment. None keeps the pre-P0.8 meaning: a product code alone is AWS.
+        self.marketplace_settings = marketplace_settings
         # ── remediation WRITE-MODE executor seam (P2 #2) ──────────────────────
         # OverWatch is read-only by default, so this is None unless a deployment wires a
         # scoped executor behind a SEPARATE role (CnappRemediatorRole) — the FACTORY-not-
@@ -473,6 +544,9 @@ class PlatformService:
         self._threat_intel_pubkey = threat_intel_pubkey
         self._threat_intel_cache = None
         self._http_post = http_post             # None -> lazy urllib default (see http_post)
+        # P0.1/P0.2: the email (SMTP) and syslog-over-TLS seams, beside http_post.
+        self._smtp_send = smtp_send
+        self._syslog_send = syslog_send
         # ── Projects (LBI/MBI/HBI business-impact grouping) ───────────────────
         # Read-only, config-driven resource groupings ({id,name,tier,match:{accounts,resource_globs}}).
         # DISPLAY-ONLY: a project rolls up its EXISTING findings; the tier NEVER feeds the posture
@@ -495,6 +569,9 @@ class PlatformService:
         self.custom_controls = custom_controls
         self.custom_frameworks = custom_frameworks
         self.correlation_rules = correlation_rules
+        # The finding workflow (v34, parity plan P0.5): a cnapp_workflow_store.WorkflowStore
+        # or None, in which case the routes 501. Annotations only: see run_workflow.
+        self.workflow = workflow
         # The FR-2 application registry (schema v17). Optional for the same
         # reason custom_controls is: an offline or single-account deployment has
         # no workspace store to scope it to, and the routes 501 rather than
@@ -535,7 +612,11 @@ class PlatformService:
         # allowlisted file); the two seams below default-bind to it lazily so tests inject fakes and
         # never touch a socket. Results are cached in-memory (last scan), never fed to the posture
         # score or the frozen attack-path graph.
-        self.registry_connectors = aws_registry_connectors.load_connectors(registry_connectors or [])
+        # Entries the configuration rejects are kept beside the live ones WITH their error, so a
+        # bad regex or an unknown kind is listed as not scanning rather than silently dropped.
+        self.registry_connector_rejections: List[dict] = []
+        self.registry_connectors = aws_registry_connectors.load_connectors(
+            registry_connectors or [], rejected=self.registry_connector_rejections)
         self._registry_request = registry_request
         self._registry_blob_get = registry_blob_get
         self._registry_scan_cache: Dict[str, dict] = {}
@@ -549,8 +630,81 @@ class PlatformService:
             self._http_post = cc.default_http_post
         return self._http_post
 
-    def _role_arn(self, account_id: str) -> str:
-        return f"arn:aws:iam::{account_id}:role/{ROLE_NAME}"
+    @property
+    def smtp_send(self):
+        """The email seam (implicit TLS or mandatory STARTTLS); lazily the smtplib impl."""
+        if self._smtp_send is None:
+            self._smtp_send = cc.default_smtp_send
+        return self._smtp_send
+
+    @property
+    def syslog_send(self):
+        """The syslog-over-TLS seam (RFC 5425); lazily the socket impl."""
+        if self._syslog_send is None:
+            self._syslog_send = cc.default_syslog_send
+        return self._syslog_send
+
+    def _role_arn(self, account_id: str, partition: str = aws_partition.COMMERCIAL) -> str:
+        return aws_partition.role_arn(account_id, ROLE_NAME, partition)
+
+    @staticmethod
+    def _account_partition(acct: dict) -> str:
+        """The AWS partition an onboarded account lives in: its role ARN's, else its first
+        enabled region's, else commercial (every account onboarded before P0.9). A bare
+        role NAME carries no partition, so the regions decide."""
+        if str(acct.get("role_arn") or "").startswith("arn:"):
+            return aws_partition.partition_of_arn(acct["role_arn"])
+        for r in acct.get("enabled_regions") or []:
+            try:
+                return aws_partition.partition_for_region(r)
+            except aws_partition.UnsupportedPartition:
+                continue
+        return aws_partition.COMMERCIAL
+
+    def _hub_for(self, partition: str):
+        """(hub role ARN, scanner-role template URL) for ``partition``. Refuses — before
+        any secret is written or any call made — a partition this hub has no identity in,
+        or one configured with a hub role from another partition: such a trust can never
+        be assumed, and onboarding against it would hand the customer a stack that fails
+        silently at its first scan."""
+        cfg = self.aws_partitions.get(partition) or {}
+        hub, template = cfg.get("hub_role_arn"), cfg.get("cfn_template_url")
+        if hub and template:
+            if aws_partition.partition_of_arn(hub) != partition:
+                raise ValueError(
+                    f"the hub role configured for {partition} is not a {partition} ARN; "
+                    f"IAM cannot trust a principal across partitions")
+            return hub, template
+        if not cfg and partition == self._own_partition():
+            return self.hub_role_arn, self.cfn_template_url
+        raise ValueError(
+            f"this hub has no identity in AWS partition {partition}: configure its hub "
+            f"role and scanner-role template URL for {partition} (CNAPP_AWS_PARTITIONS) "
+            f"before onboarding an account there")
+
+    def _own_partition(self) -> str:
+        """The partition of the hub's own role (``hub_role_arn``): commercial for every
+        hub before P0.9, GovCloud for a hub deployed in GovCloud."""
+        try:
+            return aws_partition.partition_of_arn(self.hub_role_arn)
+        except aws_partition.UnsupportedPartition:
+            return aws_partition.COMMERCIAL
+
+    def _validation_region(self, acct: dict, region: Optional[str]) -> str:
+        """The region an account's validation calls STS in. A caller's region in the
+        account's own partition wins. Otherwise a commercial account keeps the behaviour
+        it always had (us-east-1), and a sovereign one goes to its own home region: a
+        GovCloud role is only reachable on a GovCloud STS endpoint."""
+        partition = self._account_partition(acct)
+        if region:
+            try:
+                if aws_partition.partition_for_region(region) == partition:
+                    return region
+            except aws_partition.UnsupportedPartition:
+                pass
+        if partition == aws_partition.COMMERCIAL:
+            return "us-east-1"
+        return aws_partition.home_region(partition, acct.get("enabled_regions"))
 
     # ── onboarding ────────────────────────────────────────────────────────────
     def init_onboarding(self, account_id: str, *, region: str = "us-east-1",
@@ -569,11 +723,25 @@ class PlatformService:
 
         ``method`` is normalised FIRST ('stackset' -> 'org'; an unknown value raises
         ValueError) — before the ExternalId is minted, so a method the accounts table
-        would reject can no longer leave an orphaned secret behind."""
+        would reject can no longer leave an orphaned secret behind.
+
+        THE REGION'S PARTITION DECIDES EVERYTHING ELSE (P0.9, D16). ``us-gov-west-1``
+        onboards a GovCloud account: an ``arn:aws-us-gov:`` role, the GovCloud console and
+        the hub's GovCloud identity. A partition this hub has no identity in, or one it
+        does not serve at all, is refused here, before anything is minted or stored."""
         method = cnapp_onboarding.normalize_method(method)
+        partition = aws_partition.partition_for_region(region)
+        hub_role_arn, template_url = self._hub_for(partition)
         now = self.clock()
         ws = workspace_id or DEFAULT_WORKSPACE
         existing = self.registry.get_account(account_id)
+        if existing and existing.get("role_arn") \
+                and self._account_partition(existing) != partition:
+            # One account id, one partition: re-onboarding it into another would point
+            # the registry at a role that does not exist and keep the old ExternalId.
+            raise ValueError(
+                f"account {account_id} is onboarded in AWS partition "
+                f"{self._account_partition(existing)}, not {partition}")
         if existing and existing.get("external_id_ref"):
             ref = existing["external_id_ref"]
             external_id = cnapp_onboarding.resolve_external_id(
@@ -586,35 +754,51 @@ class PlatformService:
             self._meter("account.onboarded", event_key=account_id, account_id=account_id,
                         workspace_id=ws, meta={"method": method})
             return {"account_id": account_id, "role_name": cnapp_onboarding.ROLE_NAME,
-                    "external_id_ref": ref, "reused": True,
+                    "external_id_ref": ref, "reused": True, "partition": partition,
                     "cfn_launch_url": cnapp_onboarding.build_launch_url(
-                        self.cfn_template_url, self.hub_role_arn, external_id, region),
+                        template_url, hub_role_arn, external_id, region),
                     "cli": cnapp_onboarding.build_cli(
-                        self.cfn_template_url, self.hub_role_arn, external_id, region)}
+                        template_url, hub_role_arn, external_id, region)}
         init = cnapp_onboarding.init_onboarding(
             account_id, region, id_gen=self.id_gen, secret_writer=self.secret_writer,
-            hub_role_arn=self.hub_role_arn, cfn_template_url=self.cfn_template_url)
+            hub_role_arn=hub_role_arn, cfn_template_url=template_url)
+        # FIRST BINDING (review R-57): anything already stored against this id was pushed
+        # while it belonged to no workspace, so it is not this tenant's data. Dropped
+        # before the account becomes theirs; the ingest routes now refuse an unbound or
+        # inactive account (account_accepts_ingest), so nothing new can be planted.
+        if (self.workspaces is not None and self.state is not None
+                and self.workspaces.workspace_of_account(account_id) is None):
+            self.state.purge_ingest(account_id)
         with self.registry._be.transaction():
             self.registry.upsert_account(
                 account_id, now_epoch=now, alias=alias, onboarding_method=method,
-                role_arn=self._role_arn(account_id), external_id_ref=init.external_id_ref,
-                enabled_regions=[region])
+                role_arn=self._role_arn(account_id, partition),
+                external_id_ref=init.external_id_ref, enabled_regions=[region])
             self.registry.bind_account(account_id, ws, now)
         self._meter("account.onboarded", event_key=account_id, account_id=account_id,
                     workspace_id=ws, meta={"method": method})
         return {"account_id": account_id, "role_name": init.role_name,
                 "external_id_ref": init.external_id_ref, "reused": False,
+                "partition": partition,
                 "cfn_launch_url": init.cfn_launch_url, "cli": init.cli}
 
     # ── validation ────────────────────────────────────────────────────────────
     def validate_account(self, account_id: str, *, org_mode: bool = False,
-                         region: str = "us-east-1") -> dict:
+                         region: Optional[str] = None) -> dict:
         """Assume the role and confirm read access, persist the health verdict, and
-        flip onboarding_status: healthy -> active, unauthorized -> denied."""
+        flip onboarding_status: healthy -> active, unauthorized -> denied.
+
+        A sovereign account is validated in its own partition (``_validation_region``),
+        and a partition the hub has no identity in is a ValueError BEFORE any call: the
+        hub's missing configuration says nothing about the customer's trust, so it must
+        not reach ``validate_connection``, which would read it as a refusal and deny."""
         acct = self.registry.get_account(account_id)
         if not acct:
             raise KeyError(f"account {account_id} is not onboarded")
-        role_arn = acct.get("role_arn") or self._role_arn(account_id)
+        partition = self._account_partition(acct)
+        self._hub_for(partition)
+        region = self._validation_region(acct, region)
+        role_arn = acct.get("role_arn") or self._role_arn(account_id, partition)
         external_id = cnapp_onboarding.resolve_external_id(
             acct.get("external_id_ref"), secret_reader=self.secret_reader, region=region)
         now = self.clock()
@@ -638,6 +822,98 @@ class PlatformService:
         dropped ⇒ global, byte-identical behavior."""
         return workspace_id if self.workspaces is not None else None
 
+    # ── visibility groups inside a workspace (v36, hub/cnapp_visibility.py) ────
+    # ``visible`` on every enumeration below is a ``cnapp_visibility.Visibility`` (a
+    # restricted member's groups) or None (the whole workspace, today's behaviour). The
+    # two helpers are the ONLY places an org-level view enumerates a workspace's accounts
+    # and scopes, so a view cannot filter the account list and forget the rows inside it.
+    def visibility_for(self, subject: str, workspace_id: Optional[str], *,
+                       is_superadmin: bool = False):
+        """The caller's visibility in ``workspace_id``: None when unrestricted. A platform
+        superadmin always sees everything, and so does a call with no workspace (the
+        superadmin's all-workspaces view) or a hub with no WorkspaceStore. Read on every
+        request, so a restriction set or lifted applies to a session already open."""
+        if is_superadmin or not workspace_id or self.workspaces is None:
+            return None
+        store = getattr(self.workspaces, "visibility", None)
+        if store is None:
+            return None
+        return store.resolve(workspace_id, subject or "", ancestors=self._scope_ancestors)
+
+    def _scope_ancestors(self, uid: str) -> List[str]:
+        if self.scopes is None or cnapp_ref.provider_of_scope(uid) == "aws":
+            return [uid]
+        return self.scopes.ancestors(uid) or [uid]
+
+    def _ws_accounts(self, workspace_id: Optional[str], visible=None, **filters) -> List[dict]:
+        """The workspace's accounts (``registry.list_accounts`` filters), narrowed to what
+        ``visible`` grants."""
+        rows = self.registry.list_accounts(workspace_id=self._scoped_ws(workspace_id),
+                                           **filters)
+        return rows if visible is None else visible.keep(rows)
+
+    def _ws_scopes(self, workspace_id: Optional[str], visible=None) -> List[dict]:
+        """The workspace's non-AWS scopes, narrowed to what ``visible`` grants. A visible
+        scope whose parent is hidden has the parent's uid withheld: the record would
+        otherwise name a scope the member cannot see."""
+        if self.scopes is None:
+            return []
+        rows = self.scopes.list_scopes(self._scoped_ws(workspace_id))
+        if visible is None:
+            return rows
+        return [self._visible_scope_row(s, visible) for s in visible.keep(rows, "scope_uid")]
+
+    @staticmethod
+    def _visible_scope_row(row: dict, visible) -> dict:
+        if visible is None or not row.get("parent_uid") or visible.sees(row["parent_uid"]):
+            return row
+        return {**row, "parent_uid": None}
+
+    @staticmethod
+    def sees(visible, uid) -> bool:
+        """``visible`` grants ``uid`` (None grants everything)."""
+        return visible is None or visible.sees(uid)
+
+    def visibility_group_view(self, workspace_id: str, group: dict) -> dict:
+        """A group as the administrator sees it: its definition, what it selects in the
+        workspace today, and warnings for an explicit member the workspace does not hold
+        (it grants nothing until it does)."""
+        from hub import cnapp_visibility
+        accounts = [a["account_id"] for a in self._ws_accounts(workspace_id)]
+        scopes = [s["scope_uid"] for s in self._ws_scopes(workspace_id)]
+        held = set(accounts) | set(scopes)
+        pick = [uid for uid in accounts + scopes
+                if cnapp_visibility.group_selects(group, uid, self._scope_ancestors)]
+        warnings = [f"{m} is not an account or scope of this workspace today; it grants "
+                    "nothing until it is" for m in group.get("members") or []
+                    if m not in held]
+        if not pick:
+            warnings.append("this group selects nothing in the workspace today: a member "
+                            "restricted to it alone sees nothing")
+        return {**group, "selects": {"accounts": [u for u in pick if u in set(accounts)],
+                                     "scopes": [u for u in pick if u not in set(accounts)]},
+                "warnings": warnings}
+
+    def set_visibility_restriction(self, workspace_id: str, principal: str, group_ids, *,
+                                   set_by: str = "") -> dict:
+        """Restrict a member to groups. Refused when it would leave the workspace with no
+        unrestricted active admin: groups are managed only by an unrestricted admin, so
+        that restriction would leave nobody but a platform superadmin able to lift it."""
+        from hub import cnapp_visibility
+        store = self.workspaces.visibility
+        if (self.workspaces.member_role(workspace_id, principal) == "admin"
+                and not self._other_unrestricted_admin(workspace_id, principal)):
+            raise cnapp_visibility.VisibilityConflict(
+                "this is the workspace's last unrestricted admin: restricting them would leave "
+                "nobody able to manage visibility groups")
+        return store.set_restriction(workspace_id, principal, group_ids, set_by=set_by)
+
+    def _other_unrestricted_admin(self, workspace_id: str, principal: str) -> bool:
+        restricted = self.workspaces.visibility.restricted_principals(workspace_id)
+        return any(m["principal"] != principal and m.get("status") == "active"
+                   and m.get("role") == "admin" and m["principal"] not in restricted
+                   for m in self.workspaces.list_members(workspace_id))
+
     def account_in_scope(self, account_id: str, *, workspace_id: Optional[str] = None,
                          is_superadmin: bool = False) -> bool:
         """Tenant-isolation gate: may a caller scoped to ``workspace_id`` touch this
@@ -647,8 +923,44 @@ class PlatformService:
         ``ws-default``. The API maps a False here to a 404 (existence-hiding)."""
         if is_superadmin or workspace_id is None or self.workspaces is None:
             return True
+        # Every /accounts/{id} route is a twin of a /scopes/{uid} route once {id} is
+        # another cloud's scope uid, and such a uid never has a workspace_accounts
+        # row: the legacy "unbound counts as ws-default" fallback below handed any
+        # ws-default member another tenant's Azure / GCP / Kubernetes scope, read and
+        # write. A non-AWS scope is gated exactly as /scopes/ gates it.
+        if (cnapp_ref.is_scope_uid(account_id)
+                and cnapp_ref.provider_of_scope(account_id) != "aws"):
+            return self.scope_in_scope(account_id, workspace_id=workspace_id,
+                                       is_superadmin=is_superadmin)
         acct_ws = self.workspaces.workspace_of_account(account_id) or DEFAULT_WORKSPACE
         return acct_ws == workspace_id
+
+    def account_accepts_ingest(self, account_id: str, *, workspace_id: Optional[str] = None,
+                               is_superadmin: bool = False) -> bool:
+        """May a caller scoped to ``workspace_id`` WRITE externally supplied data (an SBOM,
+        a SARIF report, a detection, sensor telemetry) keyed on this account? Stricter than
+        ``account_in_scope`` (review R-57): the account must be onboarded and ``active``,
+        and BOUND to the caller's workspace. The read gate's "an unbound account counts as
+        ws-default" is exactly what let a ws-default ingest token seed CVE rows against an
+        account id nobody had onboarded yet, which then surfaced as findings in whichever
+        workspace onboarded it. A superadmin may write to any active, bound account. A
+        single-tenant hub (no WorkspaceStore) keeps its old behaviour: with one tenant there
+        is nobody else for a pre-seeded row to surface to. The API maps False to a 404."""
+        if self.workspaces is None or (workspace_id is None and not is_superadmin):
+            return self.account_in_scope(account_id, workspace_id=workspace_id,
+                                         is_superadmin=is_superadmin)
+        if (cnapp_ref.is_scope_uid(account_id)
+                and cnapp_ref.provider_of_scope(account_id) != "aws"):
+            # Another cloud's scope is created bound to its workspace (cnapp_scopes).
+            return self.scope_in_scope(account_id, workspace_id=workspace_id,
+                                       is_superadmin=is_superadmin)
+        acct = self.registry.get_account(account_id)
+        if not acct or acct.get("onboarding_status") != "active":
+            return False
+        bound = self.workspaces.workspace_of_account(account_id)
+        if bound is None:
+            return False
+        return is_superadmin or bound == workspace_id
 
     def connector_in_scope(self, connector_id: str, *, workspace_id: Optional[str] = None,
                            is_superadmin: bool = False) -> bool:
@@ -672,10 +984,10 @@ class PlatformService:
         return self.workspaces.workspace_of_account(account_id) or DEFAULT_WORKSPACE
 
     def list_accounts(self, *, onboarding_status=None, health=None,
-                      workspace_id: Optional[str] = None) -> List[dict]:
+                      workspace_id: Optional[str] = None, visible=None) -> List[dict]:
         rows = [_mask_account(a) for a in
-                self.registry.list_accounts(onboarding_status=onboarding_status, health=health,
-                                            workspace_id=self._scoped_ws(workspace_id))]
+                self._ws_accounts(workspace_id, visible, onboarding_status=onboarding_status,
+                                  health=health)]
         # Enrich each row with the latest scan's posture (the registry holds only
         # lifecycle/health metadata). The console's accounts list shows a posture
         # column, drawn from the SAME source get_account_summary/org_overview use;
@@ -701,18 +1013,17 @@ class PlatformService:
                 "billable": True, "status": a.get("onboarding_status")}
 
     def list_scopes(self, *, workspace_id: Optional[str] = None,
-                    provider: Optional[str] = None) -> List[dict]:
+                    provider: Optional[str] = None, visible=None) -> List[dict]:
         """Every scope the caller's workspace holds: its AWS accounts, projected, and its
         stored scopes for every other provider (each with its connection's status).
         ``provider`` narrows it to one cloud."""
         out = []
         if provider in (None, "aws"):
-            out = [self._aws_scope(a) for a in self.registry.list_accounts(
-                workspace_id=self._scoped_ws(workspace_id))]
+            out = [self._aws_scope(a) for a in self._ws_accounts(workspace_id, visible)]
         if self.scopes is not None and provider != "aws":
             status = {c["connection_id"]: c["status"]
                       for c in self.scopes.list_connections(self._scoped_ws(workspace_id))}
-            for s in self.scopes.list_scopes(self._scoped_ws(workspace_id)):
+            for s in self._ws_scopes(workspace_id, visible):
                 if provider is None or s["provider"] == provider:
                     out.append({**s, "status": status.get(s["connection_id"])})
         return out
@@ -742,7 +1053,12 @@ class PlatformService:
             return True
         if self.scopes is None:
             return False
-        return (self.scopes.workspace_of_scope(scope_uid) or DEFAULT_WORKSPACE) == workspace_id
+        # A non-AWS scope exists only through a connection, and a connection is always
+        # bound to the workspace that made it. A scope with no bound ancestor is
+        # therefore nobody's: never ws-default's, or a ws-default member could write
+        # detections onto a scope uid before the tenant who owns it connects it.
+        owner = self.scopes.workspace_of_scope(scope_uid)
+        return owner is not None and owner == workspace_id
 
     def scope_findings(self, scope_uid: str) -> dict:
         """The scope's latest findings as provider-neutral v2 findings (F7).
@@ -798,17 +1114,33 @@ class PlatformService:
 
     def scope_paths(self, scope_uid: str) -> dict:
         """Every ranked attack path and choke point of the scope's latest scan. Uncapped,
-        like ``get_paths``: the summary carries the capped ten."""
+        like ``get_paths``: the summary carries the capped ten. The scan's caveats ride
+        along when it has any: a scan whose path search was cut short says so in them
+        (``cnapp_estate.ranked_caveat``), and a list without them reads as complete."""
         p = self.results.get_latest(scope_uid)
         return {**self._scope_head(scope_uid, p),
                 "attack_paths": list((p or {}).get("attack_paths", [])),
-                "choke_points": list((p or {}).get("choke_points", []))}
+                "choke_points": list((p or {}).get("choke_points", [])),
+                **({"caveats": list(p["caveats"])} if (p or {}).get("caveats") else {})}
 
     def scope_graph(self, scope_uid: str) -> dict:
         p = self.results.get_latest(scope_uid)
         return {**self._scope_head(scope_uid, p), "graph": (p or {}).get("graph_full")}
 
-    def clouds(self, *, workspace_id: Optional[str] = None) -> dict:
+    def scope_code_remediations(self, scope_uid: str) -> dict:
+        """The Code Fixes view of any scope (``code_remediations`` under a head that says
+        whether there was a scan). An unscanned scope is ``scanned: false`` with no
+        proposals, never a 404 and never an empty view that reads as clean."""
+        p = self.results.get_latest(scope_uid)
+        head = self._scope_head(scope_uid, p)
+        view = self.code_remediations(scope_uid) if p else None
+        if view is None:
+            view = {"proposals": [], "repo": "", "ref": "main", "iac_connected": False,
+                    "vcs_opener_wired": self.vcs_pr_opener is not None,
+                    "counts": {"findings": 0, "deliverable": 0, "unmatched": 0, "advisory": 0}}
+        return {**head, **view}
+
+    def clouds(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
         """Posture by cloud: every provider the workspace holds a scope for, how many
         of its scopes a scan covers, and what the covered ones found.
 
@@ -816,9 +1148,9 @@ class PlatformService:
         scan reads every subscription its identity can see, and a subscription under
         it is a scope of its own with no payload. The posture is the mean over the
         stored scans and None where there is none. An unscanned cloud has no posture,
-        not a perfect one; ``aggregate_overview``'s 100.0 for an empty estate is the
-        AWS org view's own and is not repeated here."""
-        rows = self.list_scopes(workspace_id=workspace_id)
+        not a perfect one, exactly as ``aggregate_overview`` reports no posture for an
+        AWS estate with no scored account."""
+        rows = self.list_scopes(workspace_id=workspace_id, visible=visible)
         payloads = {s["scope_uid"]: self.results.get_latest(s["scope_uid"]) for s in rows}
         by: Dict[str, dict] = {}
         for s in rows:
@@ -881,20 +1213,22 @@ class PlatformService:
     # ── scanning ──────────────────────────────────────────────────────────────
     def trigger_scan(self, account_ids: Optional[List[str]] = None, *, all: bool = False,
                      spec: ScanSpec = DEFAULT_SPEC, workspace_id: Optional[str] = None,
-                     is_superadmin: bool = False) -> List[str]:
-        """Enqueue scan jobs for ACTIVE accounts only. Returns the new job ids.
+                     is_superadmin: bool = False, visible=None) -> List[str]:
+        """Enqueue scan jobs for ACTIVE accounts only. Returns one job id per account: the
+        new job, or the one already queued or running for it — an account has at most one
+        outstanding scan, so asking again joins it rather than scanning twice (review R-31).
         (The worker drains the queue; this never blocks on a scan.) Tenant-scoped: an
         ``all`` sweep covers only the caller's workspace; explicit ids outside the
         caller's workspace are silently skipped (never scan another tenant's account)."""
         if all:
             targets = [a["account_id"] for a in
-                       self.registry.list_accounts(onboarding_status="active",
-                                                   workspace_id=self._scoped_ws(workspace_id))]
+                       self._ws_accounts(workspace_id, visible, onboarding_status="active")]
         else:
             targets = []
             for aid in (account_ids or []):
                 if not self.account_in_scope(aid, workspace_id=workspace_id,
-                                             is_superadmin=is_superadmin):
+                                             is_superadmin=is_superadmin) \
+                        or not self.sees(visible, aid):
                     continue
                 a = self.registry.get_account(aid)
                 if a and a.get("onboarding_status") == "active":
@@ -902,9 +1236,10 @@ class PlatformService:
         now = self.clock()
         job_ids = []
         for aid in targets:
-            jid = self.job_id_gen()
-            self.registry.record_scan_job(aid, jid, "queued", now_epoch=now)
-            job_ids.append(jid)
+            jid, _created = self.registry.enqueue_scan_job(aid, self.job_id_gen(),
+                                                          now_epoch=now)
+            if jid not in job_ids:
+                job_ids.append(jid)
         return job_ids
 
     def get_scan_job(self, job_id: str) -> Optional[dict]:
@@ -1132,17 +1467,23 @@ class PlatformService:
 
     def schedule_due_scans(self, *, workspace_id: Optional[str] = None) -> List[str]:
         """Enqueue a scan for every active account whose cadence has elapsed and which
-        has no queued/running job. Returns the new job ids. The whole read+enqueue is
-        one transaction so a concurrent tick can't double-enqueue (single-process).
-        ``workspace_id`` scopes the sweep to one tenant (None => every tenant — the
-        platform cron); the filter only engages when a WorkspaceStore is wired."""
+        has no queued/running job. Returns the new job ids. ``workspace_id`` scopes the
+        sweep to one tenant (None => every tenant — the platform cron); the filter only
+        engages when a WorkspaceStore is wired.
+
+        A concurrent tick cannot double-enqueue: the transaction only made the read and
+        the inserts atomic in ONE process, and every ``--interval`` worker schedules. On
+        Postgres two ticks both passed the ``NOT EXISTS`` read. The v32 partial unique
+        index refuses the second job, and an account another tick queued first is simply
+        not reported as enqueued here (review R-31)."""
         now = self.clock()
         job_ids: List[str] = []
         with self.registry._be.transaction():
             for a in self.registry.scans_due(now, workspace_id=self._scoped_ws(workspace_id)):
-                jid = self.job_id_gen()
-                self.registry.record_scan_job(a["account_id"], jid, "queued", now_epoch=now)
-                job_ids.append(jid)
+                jid, created = self.registry.enqueue_scan_job(
+                    a["account_id"], self.job_id_gen(), now_epoch=now)
+                if created:
+                    job_ids.append(jid)
         return job_ids
 
     # ── lifecycle / drift readers (fail-open when no state store) ────────────────
@@ -1241,17 +1582,28 @@ class PlatformService:
         record_posture). Region is pinned to ``HOSTED_REGION`` ('all') for a full
         multi-region hosted scan — a byte-stable coverage partition, never
         ``payload['region']`` (the engine mutates self.region during iteration).
+        The one exception is a sweep whose region list could not be read
+        (``als.REGION_LIST_UNREAD`` on its coverage): it ran in its own region only,
+        and is filed as a one-region scan of it, so it cannot resolve the findings
+        of regions it never looked at (``als.lifecycle_region``, the CLI's twin).
         Returns the drift dict."""
         from engine import aws_live_scanner as als
         ts = aws_state.make_scan_ts(scan_epoch)
         rows = [_LR(r.get("status", ""), r.get("check_id", ""), r.get("section", ""),
                     r.get("resource", ""), r.get("message", ""), r.get("severity", ""))
                 for r in payload.get("results", [])]
+        coverage = payload.get("coverage") or {}
+        region = HOSTED_REGION
+        if als.REGION_LIST_UNREAD in (coverage.get("not_enumerable") or {}):
+            region = str(payload.get("region") or "unswept")
         counts = aws_state.severity_counts(rows)
         self.state.record_scan(account_id, scan_id, ts, payload.get("posture_score", 0.0),
-                               counts, region=HOSTED_REGION, scanner_version=als.VERSION)
-        drift = self.state.classify_and_diff(account_id, scan_id, ts, rows, region=HOSTED_REGION,
-                                             global_sections=als.AWSLiveScanner.GLOBAL_SECTIONS)
+                               counts, region=region, scanner_version=als.VERSION)
+        drift = self.state.classify_and_diff(
+            account_id, scan_id, ts, rows, region=region,
+            global_sections=als.AWSLiveScanner.GLOBAL_SECTIONS,
+            not_evaluated=(coverage.get("not_evaluated") or {}),
+            empty_inventory_covers=als.EMPTY_INVENTORY_COVERS)
         self.state.record_posture(account_id, scan_id, drift)
         return drift
 
@@ -1282,14 +1634,13 @@ class PlatformService:
         g = aws_graph.SecurityGraph.from_dict(gd)
         return aws_easm.build_surface(g, p.get("attack_paths") or [])
 
-    def org_external_surface(self, *, workspace_id: Optional[str] = None) -> dict:
+    def org_external_surface(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
         """The external attack surface merged across every active account — the fleet
         EASM view. Each asset is tagged with the account it belongs to; counts are
         re-aggregated over the union. Scoped to ``workspace_id`` (a tenant); None =>
         every workspace (superadmin / single-tenant)."""
         assets: List[dict] = []
-        for a in self.registry.list_accounts(onboarding_status="active",
-                                              workspace_id=self._scoped_ws(workspace_id)):
+        for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
             acct = a["account_id"]
             surf = self.get_external_surface(acct)
             if not surf:
@@ -1299,6 +1650,121 @@ class PlatformService:
         assets.sort(key=lambda a: (-aws_easm._SEV_RANK.get(a.get("severity", ""), 0),
                                    -a.get("max_path_score", 0), a.get("id", "")))
         return {"assets": assets, "counts": aws_easm._counts(assets)}
+
+    # ── API inventory and OpenAPI spec posture (parity plan P6.1 / P6.2) ─────────
+    def _stored_api_inventory(self, scope_uid: str, payload: Optional[dict]) -> dict:
+        """The inventory the scope's latest scan carried, or an empty one that says why it
+        is empty: no scan, a scan from before the inventory existed, or (a Kubernetes
+        cluster) a surface the reader does not list."""
+        provider = cnapp_ref.provider_of_scope(scope_uid)
+        inv = (payload or {}).get("api_inventory")
+        if isinstance(inv, dict):
+            return {**inv, "read": True}
+        if not payload:
+            why = "no scan of this scope has completed"
+        else:
+            why = "the latest scan carries no API inventory (it predates it, or read no API source)"
+        not_read = [{"surface": "API inventory", "why": why}]
+        if provider == "kubernetes":
+            not_read.append(cnapp_api_inventory.KUBERNETES_NOT_READ)
+        return {**cnapp_api_inventory.inventory([], provider=provider, not_read=not_read),
+                "read": False}
+
+    def _judged_specs(self, scope_uid: str, entries: List[dict]) -> List[dict]:
+        """Every spec ingested for the scope, bound and judged NOW against ``entries``:
+        a spec posted before its API was scanned is bound by the scan that finds it."""
+        if self.state is None:
+            return []
+        out = []
+        for row in self.state.list_api_specs(scope_uid):
+            red = row.get("reduced") or {}
+            verdict = cnapp_openapi.judge(red, entries, row.get("target_resource"))
+            out.append({
+                "doc_id": row["doc_id"], "title": row.get("title") or "",
+                "version": row.get("version") or "", "source_format": row["source_format"],
+                "source_tool": row.get("source_tool"),
+                "target_resource": row.get("target_resource"),
+                "ingested_epoch": row["ingested_epoch"],
+                "operations": red.get("operations_total", 0),
+                "operations_truncated": bool(red.get("operations_truncated")),
+                "servers": [s.get("url") for s in red.get("servers") or ()],
+                **verdict})
+        return out
+
+    def api_inventory(self, scope_uid: str) -> dict:
+        """The APIs a scope's latest scan read, every spec ingested for it, and each
+        spec's binding and posture. ``scanned`` False is a scope no scan has reached,
+        never an estate with no APIs; ``read`` False says the scan carried no inventory."""
+        p = self.results.get_latest(scope_uid)
+        inv = self._stored_api_inventory(scope_uid, p)
+        entries = [dict(e) for e in inv.get("entries") or ()]
+        specs = self._judged_specs(scope_uid, entries)
+        by_entry: Dict[str, List[str]] = {}
+        for s in specs:
+            eid = (s.get("binding") or {}).get("entry_id")
+            if eid:
+                by_entry.setdefault(eid, []).append(s["doc_id"])
+        for e in entries:
+            e["specs"] = by_entry.get(e["entry_id"], [])
+        rules: Dict[str, int] = {}
+        for s in specs:
+            for f in s["findings"]:
+                rules[f["rule"]] = rules.get(f["rule"], 0) + 1
+        status = [(s.get("binding") or {}).get("status") for s in specs]
+        return {**self._scope_head(scope_uid, p), "read": inv["read"],
+                "entries": entries, "summary": inv.get("summary") or
+                cnapp_api_inventory.summary(entries),
+                "sources": inv.get("sources") or [], "not_read": inv.get("not_read") or [],
+                "specs": specs,
+                "spec_summary": {
+                    "total": len(specs),
+                    "bound": sum(1 for x in status if x in ("bound", "operator")),
+                    "ambiguous": status.count("ambiguous"),
+                    "unmatched": status.count("unmatched"),
+                    "findings": dict(sorted(rules.items()))}}
+
+    def org_api_inventory(self, *, workspace_id: Optional[str] = None,
+                          visible=None) -> dict:
+        """Every scope's API entries in the caller's workspace that the caller may see
+        (P0.4), each tagged with its scope. Capped and declared: the per-scope view carries
+        every entry and every spec."""
+        entries: List[dict] = []
+        scanned = 0
+        for s in self.list_scopes(workspace_id=workspace_id, visible=visible):
+            v = self.api_inventory(s["scope_uid"])
+            scanned += int(bool(v["scanned"]))
+            entries += [{**e, "scope_uid": s["scope_uid"]} for e in v["entries"]]
+        entries.sort(key=lambda e: (-len(e.get("issues") or ()), e["provider"], e["name"],
+                                    e["entry_id"]))
+        return {"scopes_scanned": scanned,
+                "summary": cnapp_api_inventory.summary(entries),
+                **capped(entries, 500, "entries")}
+
+    def _ingest_api_spec(self, account_id: str, parsed, doc_id: str,
+                         target_resource: Optional[str], tool: str, now: int) -> dict:
+        """The apispec lane (parity plan P6.2): store the REDUCED spec, then bind and judge
+        it against the latest scan. Nothing about the scanned estate changes."""
+        spec = parsed.api_spec
+        reduced = spec.reduced()
+        target = target_resource or None
+        if target is not None and len(target) > 512:          # an id, never a document
+            raise ValueError("target_resource is longer than 512 characters")
+        self.state.upsert_api_spec(account_id, doc_id, source_format=parsed.source_format,
+                                   title=spec.title, version=spec.version, source_tool=tool,
+                                   target_resource=target, reduced=reduced, epoch=now)
+        entries = self._stored_api_inventory(
+            account_id, self.results.get_latest(account_id)).get("entries") or []
+        verdict = cnapp_openapi.judge(reduced, entries, target)
+        entry = next((e for e in entries
+                      if e["entry_id"] == verdict["binding"].get("entry_id")), None)
+        return {"doc_id": doc_id, "lane": "apispec", "source_format": parsed.source_format,
+                "title": spec.title, "version": spec.version,
+                "operations": reduced["operations_total"],
+                "mapping_status": verdict["binding"]["status"],
+                "entry_id": verdict["binding"].get("entry_id"),
+                "resolved_node": (entry or {}).get("graph_node"),
+                "binding": verdict["binding"], "findings": verdict["findings"],
+                "gaps": verdict["gaps"], "notes": parsed.notes}
 
     def get_blast_radius(self, account_id: str, node: str,
                          *, max_hops: int = 8) -> Optional[dict]:
@@ -1419,13 +1885,15 @@ class PlatformService:
         control marks its countermeasure(s) a gap. Same shape as ATT&CK."""
         return aws_mitre.d3fend_rollup(self.get_finding_catalog(account_id))
 
-    def org_attack_coverage(self, *, workspace_id: Optional[str] = None) -> dict:
+    def org_attack_coverage(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
         """ATT&CK alignment across every active account's findings (the org offence lens)."""
-        return aws_mitre.attack_rollup(self.org_findings(workspace_id=workspace_id))
+        return aws_mitre.attack_rollup(self.org_findings(workspace_id=workspace_id,
+                                                         visible=visible))
 
-    def org_d3fend_coverage(self, *, workspace_id: Optional[str] = None) -> dict:
+    def org_d3fend_coverage(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
         """D3FEND alignment across every active account's findings (the org defence lens)."""
-        return aws_mitre.d3fend_rollup(self.org_findings(workspace_id=workspace_id))
+        return aws_mitre.d3fend_rollup(self.org_findings(workspace_id=workspace_id,
+                                                         visible=visible))
 
     def _sast_findings_catalog(self, account_id: str) -> List[dict]:
         """Fold ingested SAST findings into the finding_catalog, GROUPED BY CWE so the
@@ -1508,16 +1976,16 @@ class PlatformService:
                 account_id, node, max_hops=max_hops),
         }
 
-    def _org_copilot_tools(self, workspace_id: Optional[str]) -> dict:
+    def _org_copilot_tools(self, workspace_id: Optional[str], visible=None) -> dict:
         """The org-level capability set (no per-node blast-radius / single-account
         posture — those need an account)."""
         return {
-            "external_surface": lambda: self.org_external_surface(workspace_id=workspace_id),
-            "image_assurance": lambda: self.org_image_assurance(workspace_id=workspace_id),
-            "threat_intel": lambda: self.org_threat_intel(workspace_id=workspace_id),
-            "attack_paths": lambda: self.org_attack_paths(workspace_id=workspace_id),
-            "vulns": lambda **f: self.org_vulns(workspace_id=workspace_id, **f),
-            "findings": lambda: self.org_findings(workspace_id=workspace_id),
+            "external_surface": lambda: self.org_external_surface(workspace_id=workspace_id, visible=visible),
+            "image_assurance": lambda: self.org_image_assurance(workspace_id=workspace_id, visible=visible),
+            "threat_intel": lambda: self.org_threat_intel(workspace_id=workspace_id, visible=visible),
+            "attack_paths": lambda: self.org_attack_paths(workspace_id=workspace_id, visible=visible),
+            "vulns": lambda **f: self.org_vulns(workspace_id=workspace_id, visible=visible, **f),
+            "findings": lambda: self.org_findings(workspace_id=workspace_id, visible=visible),
         }
 
     def copilot_answer(self, account_id: str, question: str) -> Optional[dict]:
@@ -1537,12 +2005,12 @@ class PlatformService:
             question, tools=self._account_copilot_tools(account_id),
             corpus=corpus, llm=self._copilot_llm)
 
-    def org_copilot_answer(self, question: str, *, workspace_id: Optional[str] = None) -> dict:
+    def org_copilot_answer(self, question: str, *, workspace_id: Optional[str] = None, visible=None) -> dict:
         """Agentic copilot over the portfolio: org-level tools + the merged RAG corpus
         across ACTIVE accounts. Scoped to ``workspace_id`` (a tenant); None => every
         workspace (superadmin/single-tenant)."""
         findings, paths, chokes = [], [], []
-        for a in self.registry.list_accounts(onboarding_status="active", workspace_id=self._scoped_ws(workspace_id)):
+        for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
             p = self.results.get_latest(a["account_id"])
             if not p:
                 continue
@@ -1551,7 +2019,7 @@ class PlatformService:
             chokes += p.get("choke_points", [])
         corpus = aws_copilot.build_corpus(findings=findings, paths=paths, chokes=chokes)
         return aws_copilot_agent.answer(
-            question, tools=self._org_copilot_tools(workspace_id),
+            question, tools=self._org_copilot_tools(workspace_id, visible),
             corpus=corpus, llm=self._copilot_llm)
 
     def get_account_summary(self, account_id: str) -> Optional[dict]:
@@ -1585,6 +2053,10 @@ class PlatformService:
             # A grade rendered without it is a grade whose denominator is unknown.
             "coverage": p.get("coverage"),
             "permission_ledger": p.get("permission_ledger"),
+            # Why posture_grade is None when it is (R-37): serialize_scanner withholds
+            # the letter below the coverage floor and records the qualification here.
+            # Without it the console could only draw a letterless dial and say nothing.
+            "posture_coverage": p.get("posture_coverage"),
         }
 
     def patch_overview(self, account_id: str) -> Optional[dict]:
@@ -1599,13 +2071,13 @@ class PlatformService:
         return {"as_of_epoch": int(pc.get("as_of_epoch") or 0),
                 "instances": list(pc.get("instances", []))}
 
-    def org_patch(self, *, workspace_id: Optional[str] = None) -> dict:
+    def org_patch(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
         """Patch compliance merged across all active accounts — the fleet Patch Management
         view. ``as_of`` is the most recent account scan's reference time. Scoped to
         ``workspace_id`` (a tenant); None => every workspace (superadmin/single-tenant)."""
         as_of = 0
         instances: List[dict] = []
-        for a in self.registry.list_accounts(onboarding_status="active", workspace_id=self._scoped_ws(workspace_id)):
+        for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
             p = self.results.get_latest(a["account_id"])
             if not p:
                 continue
@@ -1614,15 +2086,22 @@ class PlatformService:
             instances += list(pc.get("instances", []))
         return {"as_of_epoch": as_of, "instances": instances}
 
-    def org_overview(self, *, workspace_id: Optional[str] = None) -> dict:
+    def org_overview(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
         """Roll every active account's latest scan into an org posture summary.
         (Metadata aggregation across per-account results; cross-account graph-union
         correlation is a separate follow-on — see docs.)"""
-        payloads = [self.results.get_latest(a["account_id"])
-                    for a in self.registry.list_accounts(onboarding_status="active", workspace_id=self._scoped_ws(workspace_id))]
-        return aggregate_overview([p for p in payloads if p])
+        # Over the accounts this member may see (P0.4): an unscanned account a visibility
+        # group hides is neither listed nor counted against the member's grade.
+        active = [a["account_id"] for a in self._ws_accounts(
+            workspace_id, visible, onboarding_status="active")]
+        payloads = [(a, self.results.get_latest(a)) for a in active]
+        ov = aggregate_overview([p for _a, p in payloads if p])
+        unscanned = [a for a, p in payloads if not p]
+        ov.update(capped(unscanned, 50, "accounts_without_scan"))
+        ov.update(org_grade_qualification(ov, unscanned))
+        return ov
 
-    def org_findings(self, *, workspace_id: Optional[str] = None,
+    def org_findings(self, *, workspace_id: Optional[str] = None, visible=None,
                      include_controls: bool = True) -> List[dict]:
         """Flat, severity-ranked finding_catalog across all active accounts, each entry tagged
         with its account — the org-wide Findings queue. Control WARN overlays are included by
@@ -1631,7 +2110,7 @@ class PlatformService:
         controls (and so it matches the SAMPLE Projects path, which reads raw findings)."""
         order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3, "": 4}
         out: List[dict] = []
-        for a in self.registry.list_accounts(onboarding_status="active", workspace_id=self._scoped_ws(workspace_id)):
+        for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
             p = self.results.get_latest(a["account_id"]) or {}
             for e in p.get("finding_catalog", []):
                 tagged = dict(e)
@@ -1646,36 +2125,46 @@ class PlatformService:
         return out
 
     # ── the estate (Platform slice): materialised, recomputed only when inputs change ──
-    def _estate_key(self, workspace_id: Optional[str]) -> str:
+    def _estate_key(self, workspace_id: Optional[str], visible=None) -> str:
         """The materialised estate a call reads: its workspace's, or ``cnapp_estate.ALL``
-        for an unscoped call (and for every call on a single-tenant hub)."""
+        for an unscoped call (and for every call on a single-tenant hub).
+
+        A RESTRICTED member's estate is a different estate and has its own key, the
+        workspace plus the digest of the groups it was computed over. Keyed by the
+        workspace alone, the first member to ask would decide what every other member of
+        the workspace is served: a restricted member handed the whole workspace's cached
+        paths, or an unrestricted one handed a subset as if it were the whole."""
         from hub import cnapp_estate as ES
         scoped = self._scoped_ws(workspace_id)
-        return ES.ALL if scoped is None else scoped
+        key = ES.ALL if scoped is None else scoped
+        return key if visible is None else f"{key}#visible:{visible.digest()}"
 
-    def _estate_inputs(self, key: str):
-        """(the active AWS accounts, the non-AWS scopes by their workspace) the estate
-        ``key`` is computed from."""
-        from hub import cnapp_estate as ES
-        ws = None if key == ES.ALL else key
+    def _estate_inputs(self, workspace_id: Optional[str], visible=None):
+        """(the active AWS accounts, the non-AWS scopes by their workspace) an estate is
+        computed from: the workspace's, narrowed to ``visible``. A hidden account's graph
+        is never read, so a path cannot cross into it and name what is there."""
+        ws = self._scoped_ws(workspace_id)
         aws = [a["account_id"] for a in
-               self.registry.list_accounts(onboarding_status="active", workspace_id=ws)]
+               self._ws_accounts(ws, visible, onboarding_status="active")]
         parts: Dict[Optional[str], List[str]] = {}
         if self.scopes is not None:
-            for s in self.scopes.list_scopes(ws):
+            for s in self._ws_scopes(ws, visible):
                 parts.setdefault(self.scopes.workspace_of_scope(s["scope_uid"]),
                                  []).append(s["scope_uid"])
         return aws, parts
 
-    def estate(self, *, workspace_id: Optional[str] = None, force: bool = False) -> dict:
+    def estate(self, *, workspace_id: Optional[str] = None, visible=None,
+               force: bool = False) -> dict:
         """Both estate views for a workspace, served from the materialised estate when the
         graphs it was computed from are unchanged (``cnapp_estate.fingerprint``), and
         recomputed (then stored) when any changed. ``force`` recomputes regardless (the
         estate job). A cached estate is therefore never served stale: the worker keeps it
-        warm, and a request that finds it cold computes it."""
+        warm, and a request that finds it cold computes it. A restricted member's estate
+        (``visible``) is computed over their groups only, under its own key; the worker
+        never warms it, so the first such request computes it."""
         from hub import cnapp_estate as ES
-        key = self._estate_key(workspace_id)
-        aws, parts = self._estate_inputs(key)
+        key = self._estate_key(workspace_id, visible)
+        aws, parts = self._estate_inputs(workspace_id, visible)
         keys = aws + [uid for part in parts.values() for uid in part]
         versions = self.results.graph_versions(keys)
         fp = ES.fingerprint(versions)
@@ -1740,16 +2229,17 @@ class PlatformService:
                          "error": error})
         return done
 
-    def org_attack_paths(self, *, workspace_id: Optional[str] = None) -> dict:
+    def org_attack_paths(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
         """Cross-account attack paths across the onboarded estate, from the materialised
         estate (``estate``). See ``_aws_estate_view`` for how they are found."""
-        e = self.estate(workspace_id=workspace_id)
+        e = self.estate(workspace_id=workspace_id, visible=visible)
         return {**e["aws"], "computed_at": e["computed_at"]}
 
-    def cross_cloud_attack_paths(self, *, workspace_id: Optional[str] = None) -> dict:
+    def cross_cloud_attack_paths(self, *, workspace_id: Optional[str] = None,
+                                 visible=None) -> dict:
         """Attack paths that cross from one cloud into another, from the materialised
         estate (``estate``). See ``_cross_cloud_view``."""
-        e = self.estate(workspace_id=workspace_id)
+        e = self.estate(workspace_id=workspace_id, visible=visible)
         return {**e["cross_cloud"], "computed_at": e["computed_at"]}
 
     def _aws_estate_view(self, graphs: Dict[str, dict]) -> dict:
@@ -1832,7 +2322,10 @@ class PlatformService:
             res = cnapp_join.analyze(part)
             edges += [{"service_account": e.service_account,
                        "managed_identity": e.managed_identity, "issuer": e.issuer,
-                       "subject": e.subject, "fic_name": e.fic_name} for e in res.wi_edges]
+                       "subject": e.subject, "fic_name": e.fic_name,
+                       "conditioned": e.conditioned,
+                       **({"condition": e.condition} if e.condition else {})}
+                      for e in res.wi_edges]
             paths += res.paths
             complete = complete and res.coverage["complete"]
             truncated += res.coverage["truncated"]
@@ -1854,7 +2347,7 @@ class PlatformService:
         }
 
     # ── Scorecards (FR-2) ────────────────────────────────────────────────────
-    def scorecards(self, *, workspace_id: Optional[str] = None,
+    def scorecards(self, *, workspace_id: Optional[str] = None, visible=None,
                    since_epoch: Optional[int] = None, period: str = "") -> dict:
         """Assemble the FR-2 portfolio pack for a workspace.
 
@@ -1883,8 +2376,7 @@ class PlatformService:
         waived: set = set()
         windows: Dict[str, list] = {}
         now = self.clock()
-        for a in self.registry.list_accounts(onboarding_status="active",
-                                             workspace_id=self._scoped_ws(workspace_id)):
+        for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
             acct = a["account_id"]
             rows.extend(self.state.findings_for_period(acct, since_epoch))
             for w in self.state.list_waivers(acct, scan_epoch=now):
@@ -1900,8 +2392,7 @@ class PlatformService:
         # aws_factors returns an excluded factor with a reason rather than a value
         # that flatters, and aws_riskscore then redistributes its weight or refuses
         # the composite outright.
-        acct_ids = [a["account_id"] for a in self.registry.list_accounts(
-            onboarding_status="active", workspace_id=self._scoped_ws(workspace_id))]
+        acct_ids = [a["account_id"] for a in self._ws_accounts(workspace_id, visible, onboarding_status="active")]
         # `paths=[]` and `paths=None` mean DIFFERENT things to aws_factors: an
         # empty list is "the graph was built and found nothing", None is "no graph
         # exists". Passing [] for an account that was never scanned would score
@@ -1953,35 +2444,81 @@ class PlatformService:
             return any(_glob(g, str(r)) for r in (entry.get("affected") or []) for g in globs)
         return bool(accts)                       # account-only project (globs omitted)
 
-    @staticmethod
-    def _project_rollup(proj: dict, matched: List[dict]) -> dict:
+    def _project_rollup(self, proj: dict, matched: List[dict], *,
+                        workspace_id: Optional[str] = None, visible=None) -> dict:
         sev = {"CRITICAL": 0, "HIGH": 0, "MEDIUM": 0, "LOW": 0}
         for e in matched:
             s = e.get("severity", "")
             if s in sev:
                 sev[s] += 1
         return {"id": proj.get("id"), "name": proj.get("name", proj.get("id")),
-                "tier": proj.get("tier", ""), "match": proj.get("match") or {},
+                "tier": proj.get("tier", ""),
+                "match": self._project_match_view(proj, workspace_id, visible),
                 "severity_counts": sev, "finding_count": len(matched)}
 
-    def list_projects(self, *, workspace_id: Optional[str] = None) -> List[dict]:
-        """All configured projects with a per-project severity roll-up over the CURRENT
-        finding catalog (scoped to a tenant). Empty when no projects are configured."""
-        if not self.projects:
-            return []
-        findings = self.org_findings(workspace_id=workspace_id, include_controls=False)
-        return [self._project_rollup(p, [f for f in findings if self._finding_in_project(f, p)])
-                for p in self.projects]
+    @staticmethod
+    def _project_ws(proj: dict) -> str:
+        """The workspace a configured project belongs to. Projects are operator config
+        (CNAPP_PROJECTS), so the binding is a field of the entry; one without it is a
+        legacy, pre-tenancy project and belongs to ws-default, as an unbound account does."""
+        return str(proj.get("workspace_id") or DEFAULT_WORKSPACE)
 
-    def project_summary(self, project_id: str, *, workspace_id: Optional[str] = None) -> Optional[dict]:
+    def _projects_in_scope(self, workspace_id: Optional[str]) -> List[dict]:
+        """The configured projects a caller scoped to ``workspace_id`` may see (review
+        R-27). Single-tenant (no WorkspaceStore) and the superadmin's all-workspaces view
+        see every project; a tenant sees only its own workspace's."""
+        ws = self._scoped_ws(workspace_id)
+        if ws is None:
+            return list(self.projects)
+        return [p for p in self.projects if self._project_ws(p) == ws]
+
+    def _project_match_view(self, proj: dict, workspace_id: Optional[str],
+                            visible=None) -> dict:
+        """The project's ``match`` as the caller may see it. A project bound to one
+        workspace can still NAME another tenant's account (an operator typo, or a legacy
+        project defaulted to ws-default): that literal id is dropped from a tenant's view
+        rather than disclosed. Matching is unaffected (the findings are already scoped).
+        The same holds inside a workspace for a member restricted to visibility groups: an
+        account, or a resource glob naming one, outside their groups is dropped."""
+        m = dict(proj.get("match") or {})
+        ws = self._scoped_ws(workspace_id)
+        if ws is not None and m.get("accounts"):
+            m["accounts"] = [a for a in m["accounts"]
+                             if self.account_in_scope(str(a), workspace_id=ws)
+                             and self.sees(visible, str(a))]
+        if visible is not None and m.get("resource_globs"):
+            m["resource_globs"] = [g for g in m["resource_globs"]
+                                   if not visible.names_hidden_account(str(g))]
+        return m
+
+    def list_projects(self, *, workspace_id: Optional[str] = None, visible=None) -> List[dict]:
+        """The caller's workspace's configured projects with a per-project severity roll-up
+        over the CURRENT finding catalog (scoped to the same tenant). Empty when none are
+        configured for it."""
+        projects = self._projects_in_scope(workspace_id)
+        if not projects:
+            return []
+        findings = self.org_findings(workspace_id=workspace_id, visible=visible,
+                                     include_controls=False)
+        return [self._project_rollup(p, [f for f in findings if self._finding_in_project(f, p)],
+                                     workspace_id=workspace_id, visible=visible)
+                for p in projects]
+
+    def project_summary(self, project_id: str, *, workspace_id: Optional[str] = None,
+                        visible=None) -> Optional[dict]:
         """One project's roll-up PLUS its matched findings (for the project detail view).
-        None when the project id is unknown (→404)."""
-        proj = next((p for p in self.projects if p.get("id") == project_id), None)
+        None when the project id is unknown OR belongs to another workspace (→404, the same
+        answer, so a tenant cannot learn another's project exists)."""
+        proj = next((p for p in self._projects_in_scope(workspace_id)
+                     if p.get("id") == project_id), None)
         if proj is None:
             return None
-        matched = [f for f in self.org_findings(workspace_id=workspace_id, include_controls=False)
+        matched = [f for f in self.org_findings(workspace_id=workspace_id, visible=visible,
+                                                include_controls=False)
                    if self._finding_in_project(f, proj)]
-        return {**self._project_rollup(proj, matched), "findings": matched}
+        return {**self._project_rollup(proj, matched, workspace_id=workspace_id,
+                                       visible=visible),
+                "findings": matched}
 
     # ── Controls (saved-WQL-query-as-Control; read-only, display-only) ──────────
     def _controls_for_account(self, account_id: str) -> List[dict]:
@@ -2009,7 +2546,7 @@ class PlatformService:
                 out.append(aws_controls.control_finding(ctrl, account_id, rows))
         return out
 
-    def preview_control_query(self, query, *, workspace_id: Optional[str] = None,
+    def preview_control_query(self, query, *, workspace_id: Optional[str] = None, visible=None,
                               max_accounts: int = 25) -> dict:
         """Evaluate a candidate control query across the workspace's active accounts
         WITHOUT persisting anything.
@@ -2027,8 +2564,7 @@ class PlatformService:
         except aws_wql.WQLError as e:
             raise ValueError(f"query is not valid WQL: {e}") from e
 
-        accounts = self.registry.list_accounts(
-            onboarding_status="active", workspace_id=self._scoped_ws(workspace_id))
+        accounts = self._ws_accounts(workspace_id, visible, onboarding_status="active")
         truncated = len(accounts) > max_accounts
         matches, per_account = [], []
         for a in accounts[:max_accounts]:
@@ -2081,7 +2617,7 @@ class PlatformService:
                 ws = None
         return self._all_controls(ws)
 
-    def list_controls(self, *, workspace_id: Optional[str] = None) -> List[dict]:
+    def list_controls(self, *, workspace_id: Optional[str] = None, visible=None) -> List[dict]:
         """All configured controls with an org-wide roll-up: how many nodes each matches and in
         which active accounts. ``status`` is WARN when a control matches anything, else PASS (the
         control is satisfied). Empty when no controls are configured. Read-only; scoped to a tenant."""
@@ -2091,7 +2627,7 @@ class PlatformService:
         from engine import aws_controls
         from engine import aws_wql
         agg = {str(c.get("id")): {"count": 0, "accounts": []} for c in controls}
-        for a in self.registry.list_accounts(onboarding_status="active", workspace_id=self._scoped_ws(workspace_id)):
+        for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
             gd = self.get_graph(a["account_id"])
             if gd is None:
                 continue
@@ -2106,7 +2642,11 @@ class PlatformService:
                     slot["count"] += len(rows)
                     slot["accounts"].append(a["account_id"])
         out: List[dict] = []
-        for ctrl in self.controls:
+        # Every control rolled up above, the workspace's authored ones included. This loop
+        # read ``self.controls`` (the config file's alone), so a control created through
+        # POST /controls was evaluated and then never listed: an author could not read back
+        # what they had just written (found by overwatchctl's `rules list --kind controls`).
+        for ctrl in controls:
             slot = agg[str(ctrl.get("id"))]
             out.append({**aws_controls.control_meta(ctrl),
                         "match_count": slot["count"], "accounts_matched": slot["accounts"],
@@ -2125,6 +2665,15 @@ class PlatformService:
         cat = self.get_finding_catalog(account_id)
         return {str(e.get("check_id")) for e in cat
                 if e.get("check_id") and str(e.get("status") or "").upper() in ("FAIL", "WARN")}
+
+    def _evaluated_check_ids(self, account_id: str) -> set:
+        """check_ids of the account's findings that were actually ASSESSED (status
+        PASS, FAIL or WARN). A custom-framework control whose check ids are all absent
+        from this set was NOT evaluated and must not be scored as passed."""
+        cat = self.get_finding_catalog(account_id)
+        return {str(e.get("check_id")) for e in cat
+                if e.get("check_id")
+                and str(e.get("status") or "").upper() in ("PASS", "FAIL", "WARN")}
 
     def _known_check_ids(self) -> set:
         try:
@@ -2178,20 +2727,26 @@ class PlatformService:
                 ws = None
         frameworks = self.custom_frameworks.list(ws) if self.custom_frameworks is not None else []
         failing = self._failing_check_ids(account_id) if frameworks else set()
+        evaluated = self._evaluated_check_ids(account_id) if frameworks else set()
         return {"account": account_id,
-                "frameworks": [aws_customframework.evaluate(fw, failing) for fw in frameworks]}
+                "frameworks": [aws_customframework.evaluate(fw, failing,
+                                                            evaluated_check_ids=evaluated)
+                               for fw in frameworks]}
 
-    def org_custom_framework_compliance(self, *, workspace_id: Optional[str] = None) -> dict:
+    def org_custom_framework_compliance(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
         """Org roll-up: each custom framework scored against the UNION of failing checks over
         the workspace's active accounts (a control fails for the org if it fails anywhere)."""
         frameworks = self.custom_frameworks.list(workspace_id) if self.custom_frameworks is not None else []
         if not frameworks:
             return {"frameworks": []}
         failing: set = set()
-        for a in self.registry.list_accounts(onboarding_status="active",
-                                             workspace_id=self._scoped_ws(workspace_id)):
+        evaluated: set = set()
+        for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
             failing |= self._failing_check_ids(a["account_id"])
-        return {"frameworks": [aws_customframework.evaluate(fw, failing) for fw in frameworks]}
+            evaluated |= self._evaluated_check_ids(a["account_id"])
+        return {"frameworks": [aws_customframework.evaluate(fw, failing,
+                                                            evaluated_check_ids=evaluated)
+                               for fw in frameworks]}
 
     # ── Policies (policy-as-code; read-only, display-only) ──────────────────────
     def _policies_for_account(self, account_id: str) -> List[dict]:
@@ -2221,7 +2776,7 @@ class PlatformService:
                 out.append(aws_policy.policy_finding(pol, account_id, matched))
         return out
 
-    def list_policies(self, *, workspace_id: Optional[str] = None) -> List[dict]:
+    def list_policies(self, *, workspace_id: Optional[str] = None, visible=None) -> List[dict]:
         """All configured policies with an org-wide roll-up: how many items each matches and in
         which active accounts. ``status`` is WARN when a policy fires anywhere, else PASS (the
         policy holds). Empty when no policies are configured. Read-only; scoped to a tenant."""
@@ -2229,7 +2784,7 @@ class PlatformService:
             return []
         agg = {str(pol.get("id")): {"count": 0, "accounts": []} for pol in self.policies}
         need_graph = any(aws_policy.needs_graph(pol) for pol in self.policies)
-        for a in self.registry.list_accounts(onboarding_status="active", workspace_id=self._scoped_ws(workspace_id)):
+        for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
             p = self.results.get_latest(a["account_id"])
             if not p:
                 continue
@@ -2345,16 +2900,39 @@ class PlatformService:
 
     def ingest_document(self, account_id: str, *, doc: dict,
                         source_tool: Optional[str] = None,
-                        target_resource: Optional[str] = None) -> dict:
+                        target_resource: Optional[str] = None,
+                        source_repo: Optional[str] = None,
+                        source_commit: Optional[str] = None,
+                        source_ref: Optional[str] = None,
+                        capture: Optional[dict] = None) -> dict:
         """Parse an uploaded SARIF/CycloneDX/SPDX doc → own its CVEs against the
         account's graph → enrich from OverWatch's own bundle → persist → re-run
         reachability. Read-only on the scanned account (works off the uploaded doc
         + stored graph_full only). Raises ValueError on an unparseable doc or a
-        cross-account target ARN (→ 400)."""
+        cross-account target ARN (→ 400).
+
+        ``source_repo`` / ``source_commit`` / ``source_ref`` (P1.8) name the code a SAST
+        run scanned when its SARIF carries no versionControlProvenance; a value that
+        disagrees with the SARIF's own is a ValueError rather than a guess.
+
+        ``capture`` (P1.6): a dict that receives this document's own parse (``parsed``)
+        and matched CVEs (``owned``), so an SCM run is decorated from ITS documents and
+        never from the account's shared rows, which a later document may overwrite."""
         state = self._require_state()
         now = self.clock()
+        # P1.4: snippets, fix text and embedded file contents leave every SARIF document,
+        # and a secret scanner's results are rebuilt from an allowlist, BEFORE the content
+        # hash: the doc id must not be a hash over a credential either.
+        doc = aws_ingest.redact_sarif_for_ingest(doc)
         parsed = aws_ingest.parse_document(doc)                 # ValueError → 400
+        parsed = aws_ingest.apply_vcs_override(parsed, source_repo, source_commit,
+                                               source_ref)      # ValueError → 400
         doc_id = aws_ingest.doc_content_id(doc)
+        if capture is not None:
+            capture["parsed"], capture["owned"] = parsed, []
+        if parsed.lane == "apispec":                            # an API description (P6.2)
+            return self._ingest_api_spec(account_id, parsed, doc_id, target_resource,
+                                         source_tool or parsed.source_tool, now)
 
         graph_dict = self.get_graph(account_id)
         g = aws_ingest.SecurityGraph.from_dict(graph_dict or {})
@@ -2371,12 +2949,15 @@ class PlatformService:
             cve_index = aws_ingest.build_cve_index(bundle["records"])
             for f in parsed.findings:
                 m = aws_ingest.enrich_finding(f, cve_index, epss, kev, exploits)
-                owned.append((m, aws_ingest.vex_suppressed(f.vex_state)))
+                # P1.9: a SARIF suppression (or baselineState absent) is never open either.
+                owned.append((m, aws_ingest.vex_suppressed(f.vex_state) or f.suppressed))
         else:                                                   # inventory lane
             feed = self._osv_feed(bundle)
             for m in aws_sidescan.match_vulns(parsed.packages, feed, epss, kev, exploits,
                                               nvd=bundle.get("nvd")):
                 owned.append((m, False))
+        if capture is not None:
+            capture["owned"] = list(owned)
 
         tool = source_tool or parsed.source_tool
         with state._be.transaction():
@@ -2391,10 +2972,13 @@ class PlatformService:
                             "purl_identity": "*", "status": "not_affected",
                             "justification": f.vex_state, "vex_format": "cyclonedx",
                             "doc_id": doc_id, "last_seen_epoch": now})
+            # A run that says it did not finish is recorded as such in the upload ledger:
+            # zero results from an engine that failed is a gap, never a clean scan.
+            gap_text = aws_ingest.coverage_gap_summary(parsed.coverage_gaps)
             state.upsert_ingest_doc(
                 account_id, doc_id, parsed.source_format, tool, target_resource,
                 node_id, len(owned),
-                "unmapped" if mapping_status == "unmapped" else "ingested", None, now)
+                "unmapped" if mapping_status == "unmapped" else "ingested", gap_text, now)
             for m, suppressed in owned:
                 # a durable VEX that arrived BEFORE this scan suppresses the new row too
                 suppressed = suppressed or self._vex_suppresses(account_id, node_id, m.cve)
@@ -2415,6 +2999,9 @@ class PlatformService:
             sast_count = 0
             if parsed.sast:
                 for sf in parsed.sast:
+                    # P1.9: what the document says about the result is kept: a suppressed
+                    # or baseline-absent result is stored suppressed, never open, and the
+                    # band carries how it was reached.
                     state.upsert_sast_finding({
                         "account": account_id, "node_id": node_id,
                         "weakness_id": aws_ingest.sast_weakness_id(sf),
@@ -2423,10 +3010,20 @@ class PlatformService:
                         "severity": sf.severity, "cvss_base": sf.cvss_base, "cwe": sf.cwe,
                         "location": sf.location, "start_line": sf.start_line,
                         "source_tool": sf.source_tool, "sources": [f"ingest:{sf.source_tool}"],
-                        "suppressed": False, "mapping_status": mapping_status,
+                        "suppressed": sf.suppressed, "status": sf.status,
+                        "vendor": {"vendor": sf.vendor, "lane": sf.lane,
+                                   "vendor_status": sf.vendor_status,
+                                   "vendor_severity": sf.vendor_severity,
+                                   "severity_basis": sf.severity_basis},
+                        "mapping_status": mapping_status,
                         "code_reachable": sf.code_reachable,
                         "last_seen_epoch": now, "doc_id": doc_id})
                     sast_count += 1
+            # P1.8 / P1.10: which repository and commit each SAST run scanned, and at which
+            # commit each finding was seen. A clean, complete run is what later verifies a
+            # fix; a run that names no repository is recorded nowhere here.
+            code_scans = self._record_code_provenance(state, account_id, parsed, doc_id,
+                                                      node_id, int(now))
             became, _ = self._recompute_account_verdicts(account_id, graph_dict)
             if parsed.sast:
                 self._recompute_sast_verdicts(account_id, graph_dict)
@@ -2434,9 +3031,44 @@ class PlatformService:
         return {"doc_id": doc_id, "resolved_node": node_id, "node_kind": node_kind,
                 "mapping_status": mapping_status, "lane": parsed.lane,
                 "finding_count": len(owned), "sast_count": sast_count,
+                # P1.9: how many arrived suppressed / resolved by the document itself
+                "not_open": {"findings": sum(1 for _m, s in owned if s),
+                             "sast": sum(1 for sf in parsed.sast if sf.suppressed)},
                 "notes": parsed.notes,
+                "complete": not parsed.coverage_gaps,
+                "coverage_gaps": parsed.coverage_gaps,
+                "code_scans": code_scans,
                 "newly_reachable_kev": [x for x in became if x.get("kev")],
                 "top": state.list_ingested_vulns(account_id, limit=10)}
+
+    def ingest_document_captured(self, account_id: str, *, doc: dict,
+                                 source_tool: Optional[str] = None,
+                                 target_resource: Optional[str] = None,
+                                 source_repo: Optional[str] = None,
+                                 source_commit: Optional[str] = None,
+                                 source_ref: Optional[str] = None):
+        """``ingest_document``, plus this document's own parse and matched CVEs:
+        ``(result, parsed, owned)``. The SCM integration's ingest path (P1.6)."""
+        cap: dict = {}
+        res = self.ingest_document(account_id, doc=doc, source_tool=source_tool,
+                                   target_resource=target_resource, source_repo=source_repo,
+                                   source_commit=source_commit, source_ref=source_ref,
+                                   capture=cap)
+        return res, cap.get("parsed"), cap.get("owned") or []
+
+    # ── SCM integration: GitHub / GitLab / Bitbucket (AccuKnox parity P1.5 / P1.6) ──
+    @property
+    def scm(self):
+        """The SCM integration (hub/cnapp_scm.ScmService) on the registry's database.
+        RuntimeError (→ 501) when this hub has no database behind its registry."""
+        if getattr(self, "_scm", None) is None:
+            be = getattr(self.registry, "_be", None)
+            if be is None:
+                raise RuntimeError("the SCM integration needs the hub's database; none is "
+                                   "configured on this service")
+            from hub import cnapp_scm
+            self._scm = cnapp_scm.ScmService(self, cnapp_scm.ScmStore(be))
+        return self._scm
 
     # ── image-assurance CI gate (P1 #5) ─────────────────────────────────────────
     @property
@@ -2511,13 +3143,12 @@ class PlatformService:
         return {"policy": pol, "images": out,
                 "counts": {"total": len(out), "passed": passed, "failed": len(out) - passed}}
 
-    def org_image_assurance(self, *, workspace_id: Optional[str] = None) -> dict:
+    def org_image_assurance(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
         """Fleet image-assurance posture: every active account's registry images,
         each tagged with its account. Default policy across the estate."""
         pol = self.image_policy
         images: List[dict] = []
-        for a in self.registry.list_accounts(onboarding_status="active",
-                                              workspace_id=self._scoped_ws(workspace_id)):
+        for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
             r = self.image_assurance(a["account_id"])
             if not r:
                 continue
@@ -2649,15 +3280,14 @@ class PlatformService:
         snaps = self.state.list_sbom_snapshots(account_id, limit=100000)
         return aws_sbom_coverage.build_estate(self._account_node_kinds(account_id), snaps)
 
-    def org_sbom_estate(self, *, workspace_id: Optional[str] = None) -> dict:
+    def org_sbom_estate(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
         """Org-wide SBOM detection coverage: node_kinds summed and snapshots unioned across
         active accounts, then rolled up once (same shape as the per-account view)."""
         if self.state is None:
             return aws_sbom_coverage.build_estate({}, [])
         kinds: List[dict] = []
         snaps: List[dict] = []
-        for a in self.registry.list_accounts(onboarding_status="active",
-                                              workspace_id=self._scoped_ws(workspace_id)):
+        for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
             kinds.append(self._account_node_kinds(a["account_id"]))
             snaps.extend(self.state.list_sbom_snapshots(a["account_id"], limit=100000))
         return aws_sbom_coverage.build_estate(aws_sbom_coverage.merge_node_kinds(kinds), snaps)
@@ -2775,11 +3405,39 @@ class PlatformService:
             self._registry_blob_get = aws_layer_fetch.registry_blob_get
         return self._registry_blob_get
 
-    def list_registry_connectors(self) -> List[dict]:
-        """The declared non-AWS registries (SECRET-MASKED), each annotated with its last-scan
-        summary from the in-memory cache. Read-only + config-driven — no network, no scan."""
+    @staticmethod
+    def _registry_ws(rc) -> str:
+        """The workspace a registry connector belongs to; an unbound (legacy) entry counts as
+        ws-default — the same rule ``connector_in_scope`` applies to delivery connectors."""
+        return rc.workspace_id or DEFAULT_WORKSPACE
+
+    def _registry_connectors_in_scope(self, workspace_id: Optional[str]) -> List:
+        """The registry connectors a caller scoped to ``workspace_id`` may see (review R-28).
+        Single-tenant (no WorkspaceStore) and the superadmin's all-workspaces view see all."""
+        ws = self._scoped_ws(workspace_id)
+        return [rc for rc in self.registry_connectors
+                if ws is None or self._registry_ws(rc) == ws]
+
+    def registry_connector_in_scope(self, connector_id: str, *,
+                                    workspace_id: Optional[str] = None,
+                                    is_superadmin: bool = False) -> bool:
+        """Tenant-isolation gate for a registry connector (the registry twin of
+        ``connector_in_scope``). An id no configuration declares is False for EVERY caller,
+        so the API answers an unknown and another tenant's connector with the same 404 and a
+        tenant cannot probe which registry ids exist."""
+        rc = self._get_registry_connector(connector_id)
+        if rc is None:
+            return False
+        if is_superadmin or workspace_id is None or self.workspaces is None:
+            return True
+        return self._registry_ws(rc) == workspace_id
+
+    def list_registry_connectors(self, *, workspace_id: Optional[str] = None) -> List[dict]:
+        """The caller's workspace's declared non-AWS registries (SECRET-MASKED), each annotated
+        with its last-scan summary from the in-memory cache. Read-only + config-driven — no
+        network, no scan."""
         out = []
-        for rc in self.registry_connectors:
+        for rc in self._registry_connectors_in_scope(workspace_id):
             row = aws_registry_connectors.mask_connector(rc)
             cached = self._registry_scan_cache.get(rc.connector_id)
             row["last_scan"] = (
@@ -2787,8 +3445,26 @@ class PlatformService:
                  "ok": sum(1 for im in cached["images"] if im["ok"]),
                  "critical": sum(im["critical"] for im in cached["images"]),
                  "high": sum(im["high"] for im in cached["images"]),
+                 "gaps": len(cached.get("gaps", [])),
                  **capped(cached["notes"], 20, "notes")}
                 if cached else None)
+            out.append(row)
+        # A connector the configuration rejected (a bad regex, an unknown kind, a host the kind
+        # refuses) is listed disabled WITH its error, so the operator learns why it is not
+        # scanning instead of watching it vanish. Scoped like a live connector; a malformed
+        # workspace binding is shown only to an unscoped view, never widened to a tenant.
+        ws = self._scoped_ws(workspace_id)
+        live = {rc.connector_id for rc in self.registry_connectors}
+        listed = set(live)
+        for r in self.registry_connector_rejections:
+            row = aws_registry_connectors.mask_rejection(r)
+            if row["connector_id"] in listed:
+                continue                              # a twin of a live id is never a second row
+            if ws is not None and (not r["binding_ok"]
+                                   or (r["workspace_id"] or DEFAULT_WORKSPACE) != ws):
+                continue
+            listed.add(row["connector_id"])
+            row["last_scan"] = None
             out.append(row)
         return out
 
@@ -2801,26 +3477,42 @@ class PlatformService:
         connector returns an empty result rather than an error (safe-by-default)."""
         rc = self._get_registry_connector(connector_id)
         if rc is None or not rc.enabled:
-            return {"connector_id": connector_id, "images": [], "notes": [
-                "unknown connector" if rc is None else "connector disabled"], "scanned_epoch": self.clock()}
+            why = "connector disabled"
+            if rc is None:
+                rej = next((r for r in self.registry_connector_rejections
+                            if r["connector_id"] == connector_id), None)
+                why = (f"connector rejected by its configuration: {rej['error']}" if rej
+                       else "unknown connector")
+            return {"connector_id": connector_id, "images": [], "notes": [why], "gaps": [],
+                    "complete": False, "scanned_epoch": self.clock()}
         bundle = self._vuln_bundle()
         feed = self._osv_feed(bundle)
         notes: List[str] = []
+        gaps: List[dict] = []
+        enumeration: dict = {}
         results = aws_registry_connectors.scan_connector(
             rc, request=(request or self.registry_request),
             blob_get=(blob_get or self.registry_blob_get),
             secret_reader=self.secret_reader, feed=feed, epss=bundle["epss"],
-            kev=bundle["kev"], exploits=bundle["exploits"], notes=notes)
+            kev=bundle["kev"], exploits=bundle["exploits"], notes=notes, gaps=gaps,
+            stats=enumeration)
         images = [aws_registry_connectors.registry_image_view(rc, ref, res) for ref, res in results]
+        # ``complete`` is False whenever enumeration fell short (a refused or empty catalog, a
+        # failed tag listing, an unreadable credential): an empty ``images`` with a gap is "we
+        # could not look", never "there is nothing there".
         entry = {"connector_id": connector_id, "images": images, "notes": notes,
+                 "gaps": gaps, "complete": not gaps, "enumeration": enumeration,
                  "scanned_epoch": self.clock()}
         self._registry_scan_cache[connector_id] = entry
         return entry
 
-    def list_registry_connector_images(self, connector_id: Optional[str] = None) -> List[dict]:
-        """The cached image rows from the last connector scan(s). Read-only — returns [] until a
-        scan has been triggered (never blocks on a live pull)."""
-        cids = [connector_id] if connector_id else [rc.connector_id for rc in self.registry_connectors]
+    def list_registry_connector_images(self, connector_id: Optional[str] = None, *,
+                                       workspace_id: Optional[str] = None) -> List[dict]:
+        """The cached image rows from the last connector scan(s) of the caller's workspace's
+        registries. Read-only — returns [] until a scan has been triggered (never blocks on a
+        live pull), and [] for a connector id that is unknown or another tenant's."""
+        mine = [rc.connector_id for rc in self._registry_connectors_in_scope(workspace_id)]
+        cids = [c for c in mine if c == connector_id] if connector_id else mine
         out: List[dict] = []
         for cid in cids:
             cached = self._registry_scan_cache.get(cid)
@@ -2949,13 +3641,13 @@ class PlatformService:
             became, gone = self._recompute_account_verdicts(account_id, graph_dict)
         return {"became_reachable": became, "became_unreachable": gone}
 
-    def org_vulns(self, *, workspace_id: Optional[str] = None, **filters) -> List[dict]:
+    def org_vulns(self, *, workspace_id: Optional[str] = None, visible=None, **filters) -> List[dict]:
         """Org-wide ranked owned inventory, each row account-tagged."""
         if self.state is None:
             return []
         feed = self._threat_feed()
         out: List[dict] = []
-        for a in self.registry.list_accounts(onboarding_status="active", workspace_id=self._scoped_ws(workspace_id)):
+        for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
             for r in self.state.list_ingested_vulns(a["account_id"], **filters):
                 r = aws_reachability.stamp_code_to_cloud(aws_threatintel.enrich_vuln(feed, r))
                 r["account"] = a["account_id"]
@@ -3007,13 +3699,12 @@ class PlatformService:
                     hits.append({"kind": "hash", "indicator": h, "node": nid, "node_kind": kind})
         return hits
 
-    def org_threat_intel(self, *, workspace_id: Optional[str] = None) -> dict:
+    def org_threat_intel(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
         """Fleet adversary-context roll-up across every active account."""
         feed = self._threat_feed()
         cves: List[dict] = []
         ioc: List[dict] = []
-        for a in self.registry.list_accounts(onboarding_status="active",
-                                              workspace_id=self._scoped_ws(workspace_id)):
+        for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
             r = self.threat_intel(a["account_id"])
             if not r:
                 continue
@@ -3034,6 +3725,7 @@ class PlatformService:
     _CDR_NORMALIZERS = {"guardduty": aws_cdr.normalize_guardduty,
                         "securityhub": aws_cdr.normalize_asff,
                         "cloudtrail": aws_cdr.normalize_cloudtrail_anomaly,
+                        "scc": gcp_cdr.normalize_scc,
                         **aws_edr.NORMALIZERS, **aws_malware.NORMALIZERS,
                         **aws_sensor.NORMALIZERS}
 
@@ -3049,7 +3741,19 @@ class PlatformService:
         now = self.clock()
         norm = self._CDR_NORMALIZERS.get(source)
         if norm is None:
+            from hub import cnapp_audit_feed
+            if source in cnapp_audit_feed.ALL_SOURCES:
+                raise ValueError(f"{source!r} records are an audit-log feed: post them in "
+                                 f"windowed batches to /scopes/<uid>/cloud-audit")
             raise ValueError(f"unknown detection source {source!r}")
+        # A detection source belongs to a cloud (cnapp_signals.SOURCES): GuardDuty findings
+        # posted to a GCP scope, or Security Command Center findings to an AWS account, would
+        # resolve onto nothing and read as unmapped noise rather than as the mistake they are.
+        provider = self._scope_provider(account_id)
+        owner = cnapp_signals.SOURCES.get(source)
+        if owner not in (None, getattr(cnapp_signals, "SHARED", "shared"), provider):
+            raise ValueError(f"detection source {source!r} is a {owner} signal; {account_id} is a "
+                             f"{provider} scope")
         raw = events if isinstance(events, list) else [events]
         detections, notes = [], []
         if source == "cloudtrail":
@@ -3065,6 +3769,11 @@ class PlatformService:
             for ev in raw:
                 try:
                     d = norm(ev)
+                except gcp_cdr.MalformedEnvelope as e:
+                    # A Pub/Sub push delivery that does not decode: refuse the batch (400) so
+                    # Pub/Sub retries or dead-letters it. A 200 with nothing normalised would
+                    # make Pub/Sub acknowledge, and lose, the finding.
+                    raise ValueError(f"undecodable {source} push delivery: {e}") from e
                 except Exception as e:                   # malformed row -> note, never crash
                     notes.append(f"skipped malformed {source} event: {e}")
                     continue
@@ -3083,10 +3792,8 @@ class PlatformService:
                             seen.add(d.id)
                 except Exception as e:                   # noqa: BLE001 — never fail the batch
                     notes.append(f"runtime rule pack failed: {e}")
-        graph_dict = self.get_graph(account_id)
         # cross-account ARN -> ValueError -> 400 (one account can't fold onto another's node)
-        verdicts, incidents, _ = aws_cdr.compute_detection_verdicts(
-            graph_dict, detections, account=account_id)
+        verdicts, incidents, _ = self._detection_verdicts(account_id, detections)
         with state._be.transaction():
             for v in verdicts.values():
                 state.upsert_cdr_detection(account_id, v, now)
@@ -3095,7 +3802,19 @@ class PlatformService:
                               if v["mapping_status"] == "resolved"),
                 "incident_count": len(incidents),
                 **capped(incidents, 20, "incidents"),
+                **self._reachability_summary(verdicts),
                 "notes": notes, "top": state.list_cdr_detections(account_id, limit=10)}
+
+    @staticmethod
+    def _reachability_summary(verdicts: Dict[str, dict]) -> dict:
+        """How many verdicts the bounded path search could not settle, from an engine
+        that says so (``reachability_complete``, gcp_cdr). Absent for an engine that
+        does not report it: a count of zero there would be a claim nobody checked."""
+        if not any("reachability_complete" in v for v in verdicts.values()):
+            return {}
+        open_ = sorted(v["id"] for v in verdicts.values()
+                       if v.get("reachability_complete") is False)
+        return {"reachability": {"complete": not open_, **capped(open_, 20, "unsettled")}}
 
     def ingest_malware(self, account_id: str, *, source: str, events) -> dict:
         """Ingest a malware-scan finding batch (GuardDuty Malware Protection / ClamAV / YARA) →
@@ -3133,6 +3852,30 @@ class PlatformService:
                 "incident_count": len(incidents),
                 **capped(incidents, 20, "incidents")}
 
+    @staticmethod
+    def _scope_provider(account_id: str) -> str:
+        """The cloud an account or scope id belongs to; anything that is not a scope uid is
+        an AWS account (the only kind there was before the plugin contract)."""
+        try:
+            return cnapp_ref.provider_of_scope(account_id)
+        except ValueError:
+            return "aws"
+
+    def _detection_verdicts(self, account_id: str, detections):
+        """Fold detections onto the stored graph and rank them by reachability, with the
+        engine the scope's graph was drawn for: the frozen AWS enumerator for an AWS
+        account, the shared engine with the GCP vocabulary (every project admin a
+        terminal) for a GCP scope, and with the Azure vocabulary (every subscription
+        admin a terminal) for an Azure scope (P7.1; an Azure scope's detections used to
+        fall through to the AWS enumerator, which joins by ARN and found nothing)."""
+        graph_dict = self.get_graph(account_id)
+        provider = self._scope_provider(account_id)
+        if provider == "gcp":
+            return gcp_cdr.compute_verdicts(graph_dict, detections)
+        if provider == "azure":
+            return azure_cdr.compute_verdicts(graph_dict, detections)
+        return aws_cdr.compute_detection_verdicts(graph_dict, detections, account=account_id)
+
     def list_detections(self, account_id: str, **filters) -> List[dict]:
         # Reads fail OPEN: no state store yet = nothing streamed (empty), never a 500.
         return [] if self.state is None else self.state.list_cdr_detections(account_id, **filters)
@@ -3144,15 +3887,29 @@ class PlatformService:
         return aws_cdr_incident.attach_attack(
             self.state.list_cdr_detections(account_id, incidents_only=True, limit=limit))
 
-    def org_incidents(self, limit: int = 200, *, workspace_id: Optional[str] = None) -> List[dict]:
-        """Org-wide ranked incidents, each row account-tagged + ATT&CK-labelled (SOC view)."""
+    def org_incidents(self, limit: int = 200, *, workspace_id: Optional[str] = None,
+                      visible=None) -> List[dict]:
+        """Org-wide ranked incidents, each row account-tagged + ATT&CK-labelled (SOC view).
+
+        Every cloud's (review R-77): the active AWS accounts AND the workspace's non-AWS
+        scopes, whose detections are stored under the scope uid. A scope is listed by
+        ``ScopeStore.list_scopes``, which decides membership by the nearest bound
+        ancestor exactly as ``scope_in_scope`` gates ``/scopes/{uid}/incidents``, so a
+        caller never sees another workspace's scope here either. A scope the operator
+        excluded, or that is gone, is left out, as an inactive account is."""
         if self.state is None:
             return []
+        ws = self._scoped_ws(workspace_id)
+        owners = [(a["account_id"], "aws") for a in
+                  self._ws_accounts(ws, visible, onboarding_status="active")]
+        if self.scopes is not None:
+            owners += [(s["scope_uid"], s["provider"]) for s in self._ws_scopes(ws, visible)
+                       if s.get("lifecycle") not in ("excluded", "gone")]
         out: List[dict] = []
-        for a in self.registry.list_accounts(onboarding_status="active", workspace_id=self._scoped_ws(workspace_id)):
-            for r in self.state.list_cdr_detections(a["account_id"], incidents_only=True,
-                                                     limit=limit):
-                r["account"] = a["account_id"]
+        for owner, provider in owners:
+            for r in self.state.list_cdr_detections(owner, incidents_only=True, limit=limit):
+                r["account"] = owner
+                r["provider"] = provider
                 out.append(r)
         out.sort(key=lambda r: -(r.get("priority_score") or 0))
         return aws_cdr_incident.attach_attack(out[:limit])
@@ -3212,14 +3969,13 @@ class PlatformService:
         return {"account": account_id, "cases": cases,
                 "rules_evaluated": len(rules), "case_count": len(cases)}
 
-    def org_correlated_cases(self, *, workspace_id: Optional[str] = None) -> dict:
+    def org_correlated_cases(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
         """Org roll-up: each active account's correlated cases, account-tagged (SOC view)."""
         rules = self._enabled_correlation_rules(workspace_id)
         if not rules or self.state is None:
             return {"cases": [], "rules_evaluated": len(rules), "case_count": 0}
         cases: List[dict] = []
-        for a in self.registry.list_accounts(onboarding_status="active",
-                                             workspace_id=self._scoped_ws(workspace_id)):
+        for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
             dets = self.state.list_cdr_detections(a["account_id"])
             for rule in rules:
                 try:
@@ -3231,6 +3987,392 @@ class PlatformService:
         cases.sort(key=lambda c: (-c.get("sources_count", 0), -c.get("detection_count", 0),
                                   -c.get("last_epoch", 0)))
         return {"cases": cases, "rules_evaluated": len(rules), "case_count": len(cases)}
+
+    # ── finding workflow (parity plan P0.5): rules, custom statuses, annotations ──
+    # Everything below writes ONLY through hub/cnapp_workflow_store (the five v34 tables)
+    # and delivers only through cnapp_connectors.dispatch. It never touches the lifecycle
+    # store, the waivers, the connector ledgers, the stored scan payload or the finding
+    # catalog, so a rule or a custom status cannot close, resolve, suppress, re-score or
+    # waive a finding (tests/test_workflow_invariants.py). The preview and the run are the
+    # same evaluation (_workflow_plan); the run applies the entries it marks `apply`.
+    def _require_workflow(self):
+        if self.workflow is None:
+            raise ValueError("the finding workflow is not enabled on this deployment")
+        return self.workflow
+
+    def _workflow_ws(self, account_id: str) -> Optional[str]:
+        """The workspace that OWNS an account's (or another cloud's scope's) workflow: its
+        rules act on the account and its annotations are keyed by it. Single-tenant: the
+        default workspace. A non-AWS scope no workspace has connected belongs to nobody, and
+        then no rule acts on it and nothing can be annotated."""
+        if self.workspaces is None:
+            return DEFAULT_WORKSPACE
+        if (cnapp_ref.is_scope_uid(account_id)
+                and cnapp_ref.provider_of_scope(account_id) != "aws"):
+            return self.scopes.workspace_of_scope(account_id) if self.scopes is not None else None
+        return self.workspaces.workspace_of_account(account_id) or DEFAULT_WORKSPACE
+
+    def _workflow_connectors(self, workspace_id: Optional[str]) -> Dict[str, tuple]:
+        """The workspace's OWN connectors, id -> (type, enabled). A rule can name nothing
+        else, and the run re-checks the binding before it sends."""
+        if self.connectors is None or workspace_id is None:
+            return {}
+        return {c.connector_id: (c.type, bool(c.enabled))
+                for c in self.connectors.list_connectors(workspace_id=self._scoped_ws(workspace_id))}
+
+    def list_workflow_statuses(self, *, workspace_id: Optional[str]) -> List[dict]:
+        return self._require_workflow().list_statuses(workspace_id)
+
+    def get_workflow_status(self, workspace_id: Optional[str], status_id: str) -> Optional[dict]:
+        return self._require_workflow().get_status(workspace_id, status_id)
+
+    def create_workflow_status(self, workspace_id: str, body: dict, *, created_by: str = "") -> dict:
+        return self._require_workflow().create_status(workspace_id, body, created_by=created_by)
+
+    def update_workflow_status(self, workspace_id: str, status_id: str, body: dict) -> Optional[dict]:
+        return self._require_workflow().update_status(workspace_id, status_id, body)
+
+    def delete_workflow_status(self, workspace_id: str, status_id: str) -> bool:
+        """A status a rule names, or a finding carries, is not deleted: that would rewrite
+        triage history and silently disarm the rule."""
+        from hub import cnapp_workflow as W
+        store = self._require_workflow()
+        if store.get_status(workspace_id, status_id) is None:
+            return False
+        rules, findings = store.status_in_use(workspace_id, status_id)
+        if rules or findings:
+            parts = ([f"rule(s) {', '.join(sorted(rules))}"] if rules else []) + (
+                [f"{findings} finding(s)"] if findings else [])
+            raise W.WorkflowInUse(f"the status is in use by {' and '.join(parts)}; "
+                                  f"change those first")
+        return store.delete_status(workspace_id, status_id)
+
+    def list_workflow_rules(self, *, workspace_id: Optional[str]) -> List[dict]:
+        return self._require_workflow().list_rules(workspace_id)
+
+    def get_workflow_rule(self, workspace_id: Optional[str], rule_id: str) -> Optional[dict]:
+        return self._require_workflow().get_rule(workspace_id, rule_id)
+
+    def _validate_workflow_rule(self, workspace_id: str, body: dict, *,
+                                rule_id: Optional[str] = None,
+                                trusted_actions: Optional[list] = None) -> dict:
+        from hub import cnapp_workflow as W
+        store = self._require_workflow()
+        conns = {cid: t for cid, (t, _on) in self._workflow_connectors(workspace_id).items()}
+        return W.validate_rule(body, statuses=store.status_names(workspace_id),
+                               connectors=conns, now_epoch=self.clock(), rule_id=rule_id,
+                               trusted_actions=trusted_actions)
+
+    def create_workflow_rule(self, workspace_id: str, body: dict, *, created_by: str = "") -> dict:
+        rule = self._validate_workflow_rule(workspace_id, body)
+        return self._require_workflow().create_rule(workspace_id, rule, created_by=created_by)
+
+    def update_workflow_rule(self, workspace_id: str, rule_id: str, body: dict) -> Optional[dict]:
+        """A partial update. Actions not resent are kept as stored rather than re-validated,
+        so disabling a rule whose snooze date has since passed does not fail."""
+        store = self._require_workflow()
+        cur = store.get_rule(workspace_id, rule_id)
+        if cur is None:
+            return None
+        body = {k: v for k, v in (body or {}).items() if v is not None}
+        merged = {**cur, **body}
+        rule = self._validate_workflow_rule(
+            workspace_id, merged, rule_id=rule_id,
+            trusted_actions=None if "actions" in body else cur["actions"])
+        return store.update_rule(workspace_id, rule_id, rule)
+
+    def delete_workflow_rule(self, workspace_id: str, rule_id: str) -> bool:
+        return self._require_workflow().delete_rule(workspace_id, rule_id)
+
+    def _workflow_entries(self, account_id: str) -> Dict[str, dict]:
+        """The account's finding-catalog entries by check id (the catalog is one entry per
+        check per account; a duplicate id keeps its first entry). READ ONLY: nothing here
+        writes the catalog or the stored payload."""
+        out: Dict[str, dict] = {}
+        for e in self.get_finding_catalog(account_id):
+            cid = str(e.get("check_id") or "")
+            if cid and cid not in out:
+                out[cid] = e
+        return out
+
+    def _workflow_views(self, account_id: str, workspace_id: str,
+                        entries: Dict[str, dict]) -> List[dict]:
+        """The predicate input per finding: scan facts + the annotation SNAPSHOT + the
+        applications it is attributed to (explicit pin or whole-account ownership; the tag
+        tier needs resource tags the catalog does not carry, and an AMBIGUOUS resource
+        attributes to nobody rather than to a guess)."""
+        from engine import aws_ownership
+        from hub import cnapp_workflow as W
+        store = self._require_workflow()
+        payload = self.results.get_latest(account_id) or {}
+        onpath = {str(df).split(":")[0] for ap in payload.get("attack_paths", []) or []
+                  for df in ap.get("driving_findings", []) or []}
+        anns = {a["check_id"]: a for a in store.annotations(workspace_id, account_id)}
+        apps = (self.applications.applications(self._scoped_ws(workspace_id))
+                if self.applications is not None else [])
+        views = []
+        for cid, e in entries.items():
+            ids, owners = set(), set()
+            for res in (list(e.get("affected") or []) or [""]):
+                att = aws_ownership.attribute(str(res), None, account_id, apps)
+                if att.attributed:
+                    ids.add(att.app_id)
+                    owner = aws_ownership.owner_of(att.app_id, apps)
+                    if owner:
+                        owners.add(owner)
+            views.append(W.finding_view(
+                e, account_id, on_attack_path=bool(e.get("on_attack_path")) or cid in onpath,
+                annotation=anns.get(cid), apps=ids, owners=owners))
+        return views
+
+    def _workflow_delivered(self, workspace_id: str):
+        """Whether a finding was already delivered to a connector, read from the
+        connector ledger: by a routing rule, or by a workflow ticket, which claims a
+        ledger row of its own (``_claim_ticket_ledger``). One ticket per finding per
+        tracker, whichever path files it first."""
+        if self.connectors is None:
+            return lambda cid, acct, check: False
+        snap = self.connectors.ledger_snapshot(list(self._workflow_connectors(workspace_id)))
+
+        def delivered(cid: str, acct: str, check: str) -> bool:
+            row = snap.get(cc.dedup_key(cid, f"{acct}|{check}"))
+            return bool(row and row.state == "open" and row.status == "sent")
+        return delivered
+
+    def _workflow_plan(self, account_id: str, *, draft: Optional[dict] = None):
+        """THE evaluation. Returns (workspace_id, planned, entries). The preview returns
+        ``planned``; the run applies its ``apply`` entries; nothing else differs."""
+        from hub import cnapp_workflow as W
+        store = self._require_workflow()
+        ws = self._workflow_ws(account_id)
+        if ws is None:
+            return None, [], {}
+        entries = self._workflow_entries(account_id)
+        views = self._workflow_views(account_id, ws, entries)
+        rules = [draft] if draft is not None else store.list_rules(ws, enabled_only=True)
+        done = store.done_keys(ws, account_id) if draft is None else set()
+        planned = W.plan(rules, views, is_done=lambda r, k, a, c: (r, k, a, c) in done,
+                         now_epoch=self.clock(), statuses=store.status_names(ws),
+                         connectors=self._workflow_connectors(ws),
+                         delivered=self._workflow_delivered(ws))
+        return ws, planned, entries
+
+    def preview_workflow(self, account_id: str, *, draft: Optional[dict] = None) -> dict:
+        """Dry run: what the workspace's enabled rules (or one unsaved ``draft`` rule) WOULD
+        do to the account's findings now. Zero writes, zero outbound HTTP. The same
+        ``_workflow_plan`` the run uses, so what it shows as ``apply`` is what a run with
+        the same state applies."""
+        from hub import cnapp_workflow as W
+        rule = None
+        if draft is not None:
+            ws = self._workflow_ws(account_id)
+            if ws is None:
+                raise W.WorkflowError("the account belongs to no workspace")
+            rule = self._validate_workflow_rule(ws, draft, rule_id="draft")
+        _ws, planned, entries = self._workflow_plan(account_id, draft=rule)
+        return {"account": account_id, "dry_run": True, "draft": rule is not None,
+                "findings_evaluated": len(entries), "evaluated_at": self.clock(),
+                "counts": W.summarize(planned), "actions": [p.to_dict() for p in planned],
+                "note": W.ANNOTATION_NOTE}
+
+    def run_workflow(self, account_id: str, *, scan_id: Optional[str] = None) -> dict:
+        """Apply the workspace's enabled rules to the account's latest findings (after each
+        scan, and on demand). Idempotent: each (rule, action, finding) acts at most once,
+        so re-running the same scan applies nothing."""
+        from hub import cnapp_workflow as W
+        store = self._require_workflow()
+        ws, planned, entries = self._workflow_plan(account_id)
+        applied: List[dict] = []
+        counts = {"applied": 0, "recorded": 0, "sent": 0, "failed": 0, "skipped": 0}
+        for p in planned:
+            if p.outcome in ("noop", "superseded"):
+                if store.record(ws, p, scan_id=scan_id):
+                    counts["recorded"] += 1
+                continue
+            if p.outcome != "apply":
+                if p.outcome == "skip":
+                    counts["skipped"] += 1
+                continue
+            if p.action_type in ("ticket", "notify"):
+                result = self._workflow_deliver(ws, p, entries.get(p.check_id) or {}, scan_id)
+                if result in ("sent", "failed"):
+                    counts[result] += 1
+                    applied.append({**p.to_dict(), "result": result})
+                else:
+                    counts["skipped"] += 1
+            elif store.apply_annotation_action(ws, p, scan_id=scan_id):
+                counts["applied"] += 1
+                applied.append({**p.to_dict(), "result": "applied"})
+        return {"account": account_id, "dry_run": False, "scan_id": scan_id,
+                "findings_evaluated": len(entries), "evaluated_at": self.clock(),
+                "counts": counts, "plan_counts": W.summarize(planned), "applied": applied,
+                "note": W.ANNOTATION_NOTE}
+
+    def _workflow_deliver(self, workspace_id: str, p, entry: dict,
+                          scan_id: Optional[str]) -> str:
+        """File a ticket / send a notification through the connector's own delivery entry
+        point (cnapp_connectors.dispatch: SSRF guard, transient secret, scrubbed errors).
+        The connector must still belong to the rule's workspace and be enabled; the ledger
+        row is claimed BEFORE the send, so two runs cannot both send it."""
+        import hashlib
+        store = self._require_workflow()
+        cid = p.effect.get("connector_id")
+        c = self.connectors.get_connector(cid) if (self.connectors is not None and cid) else None
+        if (c is None or not c.enabled
+                or not self.connector_in_scope(cid, workspace_id=self._scoped_ws(workspace_id))):
+            return "skipped"
+        nid = store.claim_delivery(workspace_id, p, scan_id=scan_id)
+        if nid is None:
+            return "already"
+        finding = cc.to_finding(entry, p.account, bool(entry.get("on_attack_path")))
+        # A TICKET is also a row of the connector's own delivery ledger, claimed before the
+        # send under the key a connector routing rule uses for the same finding and
+        # destination. Without it a routing rule matching later files a second ticket, and
+        # ticket status sync and /accounts/{id}/tickets never see this one.
+        ledger_id = None
+        if p.action_type == "ticket":
+            ledger_id, held = self._claim_ticket_ledger(cid, p, finding)
+            if ledger_id is None:
+                store.mark_delivery_noop(
+                    nid, external_ref=(held or {}).get("external_ref"),
+                    detail="this finding is already in the connector's delivery ledger "
+                           "(status %s); a ticket is not filed twice"
+                           % ((held or {}).get("status") or "unknown"))
+                return "noop"
+        # the full digest: an event id the receiver dedups on, never a truncated list
+        evt = "ow_wf_" + hashlib.sha1("|".join(
+            (workspace_id, p.rule_id, p.action_key, p.account, p.check_id)).encode()).hexdigest()
+        res = cc.dispatch(c, finding, http_post=self.http_post, secret_reader=self.secret_reader,
+                          now_epoch=self.clock(), event_id=evt, hub_base=self.hub_base)
+        if ledger_id is not None:
+            (self.connectors.mark_sent if res.ok else self.connectors.mark_failed)(
+                ledger_id, res, self.clock())
+        store.mark_delivery(nid, ok=res.ok, detail=(res.error or res.detail or ""),
+                            external_ref=res.external_ref)
+        return "sent" if res.ok else "failed"
+
+    def _claim_ticket_ledger(self, connector_id: str, p, finding):
+        """(row id, None) when this workflow ticket owns the connector-ledger row for its
+        finding: a fresh claim, or a take-over of a FAILED row for a retry. (None, row)
+        when the ledger already holds the finding otherwise (sent, or pending in another
+        delivery), so nothing is sent."""
+        ident = f"{p.account}|{p.check_id}"
+        dk = cc.dedup_key(connector_id, ident)
+        now = int(self.clock())
+        fp = cc.fingerprint(finding)
+        up = cc.LedgerUpsert(
+            action=cc.ConnectorAction(
+                connector_id=connector_id, rule_id=None, account=p.account,
+                check_id=p.check_id, identity=ident, dedup_key=dk, fingerprint=fp,
+                severity=finding.severity, kind="new", finding=finding),
+            is_new=True, state="open", kind="new", fingerprint=fp, notify_epoch=now,
+            notify_count=1)
+        fkey = cc.finding_key(p.check_id, finding.affected[0] if finding.affected else "")
+        rid = self.connectors.claim_notification(up, now_epoch=now, finding_key_str=fkey)
+        if rid is None:
+            rid = self.connectors.take_failed_notification(connector_id, dk)
+        if rid is not None:
+            return rid, None
+        return None, self.connectors.notification(connector_id, dk)
+
+    def _annotation_view(self, a: dict, statuses: Dict[str, str], now: int,
+                         present: Optional[set] = None) -> dict:
+        """One annotation as the API shows it. The custom status is ``custom_status`` and
+        never ``status``: the finding's ``status`` stays its scan-verified FAIL/WARN."""
+        from hub import cnapp_workflow as W
+        sid = a.get("status_id")
+        until = a.get("snoozed_until")
+        return {"account": a["account"], "check_id": a["check_id"], "annotation": True,
+                "assignee": a.get("assignee"), "assignee_kind": W.assignee_kind(a.get("assignee")),
+                "labels": list(a.get("labels") or []),
+                "custom_status": ({"id": sid, "name": statuses.get(sid, "(deleted status)")}
+                                  if sid else None),
+                "snoozed_until": until, "snoozed": W.is_snoozed(a, now_epoch=now),
+                "snooze_expired": bool(until) and not W.is_snoozed(a, now_epoch=now),
+                "finding_present": None if present is None else a["check_id"] in present,
+                "updated_by": a.get("updated_by"), "updated_at": a.get("updated_at")}
+
+    def workflow_annotations(self, account_id: str) -> dict:
+        """Every annotation on the account's findings, with the counts that stay honest: a
+        snoozed finding is in ``findings`` like any other, and ``snoozed`` only says how
+        many a default view hides."""
+        from hub import cnapp_workflow as W
+        store = self._require_workflow()
+        ws = self._workflow_ws(account_id)
+        now = self.clock()
+        present = set(self._workflow_entries(account_id))
+        statuses = store.status_names(ws) if ws else {}
+        rows = [self._annotation_view(a, statuses, now, present)
+                for a in (store.annotations(ws, account_id) if ws else [])]
+        live = [r for r in rows if r["finding_present"]]
+        return {"account": account_id, "evaluated_at": now, "annotations": rows,
+                "statuses": store.list_statuses(ws) if ws else [],
+                "counts": {"findings": len(present),
+                           "snoozed": sum(1 for r in live if r["snoozed"]),
+                           "assigned": sum(1 for r in live if r["assignee"]),
+                           "with_status": sum(1 for r in live if r["custom_status"]),
+                           "labelled": sum(1 for r in live if r["labels"])},
+                "note": W.ANNOTATION_NOTE}
+
+    def org_workflow_annotations(self, *, workspace_id: Optional[str] = None,
+                                 visible=None) -> dict:
+        """The annotations of every active account in the caller's workspace that the
+        caller may see (P0.4); the counts are over the same accounts."""
+        from hub import cnapp_workflow as W
+        out: List[dict] = []
+        counts = {"findings": 0, "snoozed": 0, "assigned": 0, "with_status": 0, "labelled": 0}
+        for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
+            view = self.workflow_annotations(a["account_id"])
+            out.extend(view["annotations"])
+            for k in counts:
+                counts[k] += view["counts"][k]
+        return {"evaluated_at": self.clock(), "annotations": out, "counts": counts,
+                "statuses": self._require_workflow().list_statuses(workspace_id),
+                "note": W.ANNOTATION_NOTE}
+
+    def finding_workflow(self, account_id: str, check_id: str) -> dict:
+        """One finding's annotation, its audit trail and what rules did to it."""
+        from hub import cnapp_workflow as W
+        store = self._require_workflow()
+        ws = self._workflow_ws(account_id)
+        now = self.clock()
+        statuses = store.status_names(ws) if ws else {}
+        a = store.annotation(ws, account_id, check_id) if ws else None
+        a = a or {"account": account_id, "check_id": check_id, "assignee": None, "labels": [],
+                  "status_id": None, "snoozed_until": None, "updated_by": None,
+                  "updated_at": None}
+        present = check_id in self._workflow_entries(account_id)
+        return {"account": account_id, "check_id": check_id, "finding_present": present,
+                "annotation": self._annotation_view(a, statuses, now),
+                "events": store.events(ws, account_id, check_id) if ws else [],
+                "rule_actions": store.actions(ws, account_id, check_id) if ws else [],
+                "statuses": store.list_statuses(ws) if ws else [],
+                "note": W.ANNOTATION_NOTE}
+
+    def annotate_finding(self, account_id: str, check_id: str, body: dict, *,
+                         actor: str) -> Optional[dict]:
+        """A person's change to one finding's assignee / labels / custom status / snooze.
+        None when the finding is not in the account's latest catalog (nothing to annotate).
+        A status or snooze change carries a reason into the audit trail."""
+        from hub import cnapp_workflow as W
+        store = self._require_workflow()
+        ws = self._workflow_ws(account_id)
+        if ws is None or check_id not in self._workflow_entries(account_id):
+            return None
+        cur = store.annotation(ws, account_id, check_id) or {}
+        changes, reason = W.validate_annotation_change(
+            body, statuses=store.status_names(ws), current=cur, now_epoch=self.clock())
+        events = store.change_annotation(ws, account_id, check_id, changes,
+                                         actor=actor or "unknown", reason=reason)
+        out = self.finding_workflow(account_id, check_id)
+        out["changed"] = [e["field"] for e in events]
+        return out
+
+    def workflow_actions(self, account_id: str) -> List[dict]:
+        """The rule ledger for an account: what each rule did, to which finding, when."""
+        store = self._require_workflow()
+        ws = self._workflow_ws(account_id)
+        return store.actions(ws, account_id) if ws else []
 
     def incident_detail(self, account_id: str, incident_id: str) -> Optional[dict]:
         """One incident, enriched to detection-and-response parity: ATT&CK technique(s),
@@ -3270,18 +4412,25 @@ class PlatformService:
                     id=r["detection_id"], source=r["source"], type=r.get("type") or "",
                     title=r.get("title") or "", severity=r.get("severity") or 0.0,
                     band=r.get("band") or "Unknown", node_kind=r.get("node_kind"),
-                    node_key=r.get("node_key"),      # restored so unmapped GuardDuty/EC2/IAM
-                    resource_arn=(r["node_id"]       # detections can re-map once the graph grows
-                                  if str(r.get("node_id") or "").startswith("arn:") else None))
+                    # restored so unmapped GuardDuty/EC2/IAM detections, and SCC findings (whose
+                    # node_key is the resource's CAI name), re-map once the graph grows
+                    node_key=r.get("node_key"),
+                    resource_arn=(r["node_id"]
+                                  if str(r.get("node_id") or "").startswith(
+                                      ("arn:", "//", "ow:", "/subscriptions/"))
+                                  else None))
                 for r in rows]
-        graph_dict = self.get_graph(account_id)
-        verdicts, incidents, _ = aws_cdr.compute_detection_verdicts(
-            graph_dict, dets, account=account_id)
+        # A firewall / proxy detection maps through the scope's address index, which the
+        # latest scan rebuilt: an unmapped recent one may map now (_remap_netlog).
+        self._remap_netlog(account_id, [d for d in dets if d.source in _NETLOG_SOURCES],
+                           {r["detection_id"]: r for r in rows})
+        verdicts, incidents, _ = self._detection_verdicts(account_id, dets)
         now = self.clock()
         with state._be.transaction():
             for v in verdicts.values():
                 state.upsert_cdr_detection(account_id, v, now)
-        return {"reevaluated": len(verdicts), "incident_count": len(incidents)}
+        return {"reevaluated": len(verdicts), "incident_count": len(incidents),
+                **self._reachability_summary(verdicts)}
 
     def _detection_finding_entries(self, account_id: str) -> List[dict]:
         """Two synthetic finding_catalog entries from the account's escalated CDR
@@ -3500,12 +4649,11 @@ class PlatformService:
         return {"sensors": aws_sensor.decorate(rows, now_epoch=now),
                 "summary": aws_sensor.summarize(rows, now_epoch=now)}
 
-    def org_sensors(self, *, workspace_id: Optional[str] = None) -> dict:
+    def org_sensors(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
         now = self.clock()
         rows: List[dict] = []
         if self.state is not None:
-            for a in self.registry.list_accounts(onboarding_status="active",
-                                                 workspace_id=self._scoped_ws(workspace_id)):
+            for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
                 for r in self.state.list_owned_sensors(a["account_id"]):
                     rows.append({**r, "account": a["account_id"]})
         return {"sensors": aws_sensor.decorate(rows, now_epoch=now),
@@ -3667,7 +4815,17 @@ class PlatformService:
         p = self.results.get_latest(account_id)
         if p is None:
             return None
-        files = {str(k): str(v) for k, v in (files or {}).items()}
+        def _safe_key(k: str) -> bool:
+            # SECURITY (C1 defence-in-depth): never store a key that could escape
+            # the temp dir when the IaC is later materialised by
+            # aws_pr_remediation._index_from_files. Reject absolute, drive-qualified
+            # and ``..`` keys; the write site drops them too, but the repo should
+            # not carry them in the first place.
+            kk = str(k).replace("\\", "/")
+            return bool(kk) and not kk.startswith("/") \
+                and ".." not in kk.split("/") \
+                and not (len(kk) >= 2 and kk[1] == ":")
+        files = {str(k): str(v) for k, v in (files or {}).items() if _safe_key(k)}
         p["iac_source"] = {"repo": str(repo or ""), "ref": str(ref or "main"), "files": files}
         self.results.put(account_id, p)
         return {"account": account_id, "repo": repo, "ref": ref or "main",
@@ -3684,6 +4842,17 @@ class PlatformService:
         if p is None:
             return None
         src = p.get("iac_source") or {}
+        if cnapp_ref.is_scope_uid(account_id) and \
+                cnapp_ref.provider_of_scope(account_id) != "aws":
+            # Another cloud's scope (P1.3): its findings name ARM resource ids or Cloud
+            # Asset Inventory names, which cnapp_codetocloud maps to azurerm_* / google_*
+            # blocks and ARM resources. Advisory only: no source patch is synthesised for
+            # these clouds yet, so a proposal names the file and line, never a guessed diff.
+            out = cnapp_codetocloud.plan(
+                list(p.get("finding_catalog", [])), src.get("files") or {},
+                {"repo": src.get("repo"), "ref": src.get("ref")}, scope=account_id)
+            out["vcs_opener_wired"] = self.vcs_pr_opener is not None
+            return out
         out = aws_pr_remediation.plan(
             self.get_finding_catalog(account_id), src.get("files") or {},
             {"repo": src.get("repo"), "ref": src.get("ref")}, account=account_id)
@@ -3743,7 +4912,14 @@ class PlatformService:
                          workspace_id: Optional[str] = None, policy: Optional[dict] = None) -> dict:
         """Decide a K8s AdmissionReview (SKU-gated) and audit a DENY/WARN to the ledger.
         Returns the AdmissionReview RESPONSE the webhook returns to the API server. Pure
-        decision (engine) + a durable record; no cluster call."""
+        decision (engine) + a durable record; no cluster call.
+
+        ``cluster`` is the label the in-cluster webhook was deployed with (its ``cluster_id``),
+        not a registered object: the webhook is independent of the read-only connector, and an
+        EKS cluster is no scope at all. So the ledger is NAMESPACED by workspace (review R-29):
+        a decision is keyed by (workspace_id, cluster), the workspace is the one the caller was
+        authorised in, and a tenant that names another tenant's cluster writes into its own
+        namespace only. No workspace, no record: the entitlement check refuses first."""
         self._ensure_admission_webhook(workspace_id)
         pol = aws_admission.normalize_policy(policy) if policy is not None else self.admission_policy
         resp = aws_admission.admission_response(review, pol)
@@ -3760,17 +4936,24 @@ class PlatformService:
     def admission_decisions(self, *, cluster: Optional[str] = None,
                             workspace_id: Optional[str] = None) -> dict:
         """Recent DENY/WARN admission decisions + a roll-up, for the console (auditor).
-        Scoped to the caller's workspace so one tenant never reads another's clusters."""
-        rows = (self.state.list_admission_decisions(cluster=cluster,
-                                                    workspace_id=self._scoped_ws(workspace_id))
+        Scoped to the caller's workspace so one tenant never reads another's clusters.
+
+        A cluster is (workspace_id, cluster): two tenants may both run a "prod". Within one
+        workspace the roll-up lists bare names; a view spanning workspaces (the superadmin's,
+        with no workspace selected) lists ``<workspace_id>/<cluster>``, so two tenants'
+        same-named clusters stay two entries rather than merging into one."""
+        ws = self._scoped_ws(workspace_id)
+        rows = (self.state.list_admission_decisions(cluster=cluster, workspace_id=ws)
                 if self.state is not None else [])
         summ = {"deny": 0, "warn": 0}
         for r in rows:
             if r["decision"] in summ:
                 summ[r["decision"]] += 1
+        spans = ws is None and len({r.get("workspace_id") for r in rows}) > 1
+        clusters = sorted({(f"{r.get('workspace_id')}/{r['cluster']}" if spans else r["cluster"])
+                           for r in rows if r.get("cluster")})
         return {"decisions": rows, "summary": {"total": len(rows), **summ},
-                "policy": self.admission_policy,
-                "clusters": sorted({r["cluster"] for r in rows if r.get("cluster")})}
+                "policy": self.admission_policy, "clusters": clusters}
 
     def _edr_coverage_findings(self, account_id: str) -> List[dict]:
         """A synthetic WARN finding (EDR-01) for the expected-runtime workloads with no sensor
@@ -3813,11 +4996,11 @@ class PlatformService:
         g = aws_graph.SecurityGraph.from_dict(gd)
         return aws_edr.compute_coverage(g, self._edr_sensor_records(account_id), account=account_id)
 
-    def org_edr_coverage(self, *, workspace_id: Optional[str] = None) -> dict:
+    def org_edr_coverage(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
         """Org-wide runtime coverage roll-up, each account tagged (portfolio view)."""
         mon = tot = 0
         accounts: List[dict] = []
-        for a in self.registry.list_accounts(onboarding_status="active", workspace_id=self._scoped_ws(workspace_id)):
+        for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
             cov = self.edr_coverage(a["account_id"])
             if cov is None:
                 continue
@@ -3847,12 +5030,12 @@ class PlatformService:
             inv = aws_dspm_content.overlay_inventory(inv, rows)
         return inv
 
-    def org_data_inventory(self, *, workspace_id: Optional[str] = None) -> dict:
+    def org_data_inventory(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
         """Org-wide sensitive-data roll-up, each account tagged."""
         tot = exposed = unenc = 0
         by_type: dict = {}
         accounts: List[dict] = []
-        for a in self.registry.list_accounts(onboarding_status="active", workspace_id=self._scoped_ws(workspace_id)):
+        for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
             inv = self.data_inventory(a["account_id"])
             if inv is None:
                 continue
@@ -3881,14 +5064,13 @@ class PlatformService:
         g = aws_graph.SecurityGraph.from_dict(gd)
         return aws_ciem.summarize_graph(g, account=account_id)
 
-    def org_ciem(self, *, workspace_id: Optional[str] = None) -> dict:
+    def org_ciem(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
         """Org-wide CIEM roll-up: over-privileged principals across every active account,
         each tagged, worst first, with estate counts (the portfolio least-privilege view)."""
         principals: List[dict] = []
         n_priv = 0
         accounts: List[dict] = []
-        for a in self.registry.list_accounts(onboarding_status="active",
-                                              workspace_id=self._scoped_ws(workspace_id)):
+        for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
             c = self.ciem(a["account_id"])
             if c is None:
                 continue
@@ -3918,14 +5100,13 @@ class PlatformService:
         g = aws_graph.SecurityGraph.from_dict(gd)
         return aws_dspm_sharing.sharing_exposure(g, account=account_id)
 
-    def org_data_sharing(self, *, workspace_id: Optional[str] = None) -> dict:
+    def org_data_sharing(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
         """Org-wide sensitive-data sharing exposure, each store + flow account-tagged (the SOC
         view of data leaving a trust boundary)."""
         stores: List[dict] = []
         flows: List[dict] = []
         accounts: List[dict] = []
-        for a in self.registry.list_accounts(onboarding_status="active",
-                                              workspace_id=self._scoped_ws(workspace_id)):
+        for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
             sh = self.data_sharing(a["account_id"])
             if sh is None:
                 continue
@@ -3959,11 +5140,10 @@ class PlatformService:
         g = aws_graph.SecurityGraph.from_dict(gd)
         return aws_dataflow.movement_flows(g)
 
-    def org_data_movement(self, *, workspace_id: Optional[str] = None) -> dict:
+    def org_data_movement(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
         """Org-wide data-movement lineage, each flow account-tagged."""
         flows: List[dict] = []
-        for a in self.registry.list_accounts(onboarding_status="active",
-                                              workspace_id=self._scoped_ws(workspace_id)):
+        for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
             mv = self.data_movement(a["account_id"])
             if mv is None:
                 continue
@@ -4080,12 +5260,11 @@ class PlatformService:
         rows = self.state.list_aidr_decisions(account_id) if self.state is not None else []
         return {"decisions": rows, "summary": aws_aidr_lane.summarize(rows)}
 
-    def org_ai_detections(self, *, workspace_id: Optional[str] = None) -> dict:
+    def org_ai_detections(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
         """Org-wide AI-runtime-detection roll-up, each account tagged (portfolio view)."""
         accounts: List[dict] = []
         tot = reached = blocked = 0
-        for a in self.registry.list_accounts(onboarding_status="active",
-                                             workspace_id=self._scoped_ws(workspace_id)):
+        for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
             rows = self.state.list_aidr_decisions(a["account_id"]) if self.state is not None else []
             if not rows:
                 continue
@@ -4202,6 +5381,32 @@ class PlatformService:
                     meta={"findings": findings, "resources": resources})
         self._meter("account.active", event_key=f"{account_id}:{period}", account_id=account_id)
 
+    def meter_scope_completed(self, scope_uid: str, job_id: str) -> None:
+        """Metering hook the worker calls after a 'done' scope scan (fail-open): the
+        billable ``scope.active`` gauge — an Azure subscription, a Google Cloud project or a
+        cluster was under management this period — in the scope's own workspace, plus a
+        ``scope.scan_completed`` observability event.
+
+        The marketplace quantity counts accounts AND scopes. Before P0.8 it counted only
+        AWS accounts, so a hub billing through Azure or Google Cloud Marketplace for the
+        subscriptions and projects it scanned would have billed none of them. An AWS scope
+        is never metered here: AWS accounts are scanned and metered (``account.active``)
+        by the AWS path, and counting one twice would bill it twice."""
+        if self.metering is None or not cnapp_ref.is_scope_uid(scope_uid) \
+                or cnapp_ref.provider_of_scope(scope_uid) == "aws":
+            return
+        ws = None
+        scopes = getattr(self, "scopes", None)
+        if scopes is not None:
+            ws = scopes.workspace_of_scope(scope_uid)
+        # The billing month, YYYY-MM in UTC: the same period MeteringStore.record files
+        # the event under, and the one account.active keys carry.
+        period = time.strftime("%Y-%m", time.gmtime(int(self.clock())))
+        self._meter("scope.scan_completed", event_key=job_id, account_id=scope_uid,
+                    workspace_id=ws)
+        self._meter("scope.active", event_key=f"{scope_uid}:{period}", account_id=scope_uid,
+                    workspace_id=ws)
+
     def usage_summary(self, workspace_id: str, *, period: Optional[str] = None) -> List[dict]:
         return [] if self.metering is None else self.metering.usage_summary(
             workspace_id, period=period)
@@ -4257,6 +5462,18 @@ class PlatformService:
         In a multi-tenant hub the connector is BOUND to the caller's workspace in the
         same transaction (single-tenant / no WorkspaceStore ⇒ unbound, global)."""
         store = self._require_connectors()
+        # Validate BEFORE the secret is written: a config that cannot work must not leave
+        # an orphaned credential in the secret store (P0.1/P0.2 types are checked in full).
+        cc.validate_config(type, config or {})
+        if type in cc.INBOUND_TYPES:
+            # the workspace the connector is about to be bound to (below): a None here on a
+            # multi-tenant hub would read as "unscoped" and admit any account
+            self._check_scanner_bindings(
+                config or {}, (workspace_id or DEFAULT_WORKSPACE)
+                if self.workspaces is not None else None)
+        if cc.requires_secret(type) and not secret:
+            raise ValueError(f"a {type} connector needs its secret to deliver anything; "
+                             "supply it when creating the connector")
         now = self.clock()
         cid = self.connector_id_gen()
         ref = cc.store_secret(cid, secret, secret_writer=self.secret_writer) if secret else None
@@ -4306,10 +5523,39 @@ class PlatformService:
                         config: Optional[dict] = None) -> dict:
         """Partial update of NON-secret fields only. Never accepts/rotates the secret."""
         store = self._require_connectors()
-        if not store.get_connector(connector_id):
+        existing = store.get_connector(connector_id)
+        if not existing:
             raise KeyError(f"connector {connector_id} not found")
+        if config is not None:
+            cc.validate_config(existing.type, config)
+            if existing.type in cc.INBOUND_TYPES:
+                self._check_scanner_bindings(config, self._connector_ws(connector_id))
         store.upsert_connector(connector_id, now_epoch=self.clock(), name=name, config=config)
         return cc.ConnectorStore._mask_connector(store.get_connector(connector_id))
+
+    # ── P1.9: inbound code-scanner connectors (SonarQube, Snyk) ─────────────────
+    def _connector_ws(self, connector_id: str) -> Optional[str]:
+        """The workspace a connector belongs to: None on a single-tenant hub."""
+        if self.workspaces is None:
+            return None
+        return self.workspaces.workspace_of_connector(connector_id) or DEFAULT_WORKSPACE
+
+    def _scanner_binding_refusal(self, account: str, workspace_id: Optional[str]
+                                 ) -> Optional[str]:
+        """Why findings from a connector of ``workspace_id`` may NOT land on ``account``,
+        or None. The same gate an ingest token passes (``account_accepts_ingest``): the
+        account must be an onboarded, active account (or a scope) of that workspace."""
+        if self.account_accepts_ingest(account, workspace_id=workspace_id):
+            return None
+        return (f"account {account} is not an active account or scope of this connector's "
+                "workspace")
+
+    def _check_scanner_bindings(self, config: dict, workspace_id: Optional[str]) -> None:
+        bad = [r for r in (self._scanner_binding_refusal(b.get("account", ""), workspace_id)
+                           for b in (config.get("bindings") or []) if isinstance(b, dict))
+               if r]
+        if bad:
+            raise ValueError("; ".join(sorted(set(bad))))
 
     def set_connector_enabled(self, connector_id: str, enabled: bool) -> dict:
         store = self._require_connectors()
@@ -4327,7 +5573,614 @@ class PlatformService:
         return cc.ConnectorStore._mask_connector(store.get_connector(connector_id))
 
     def delete_connector(self, connector_id: str) -> None:
+        """Delete a connector, unless a report schedule still delivers through it: deleting
+        it would silently cancel those reports, so the operator repoints or removes them
+        first (the API's 409)."""
+        users = self.report_schedules.list(connector_id=connector_id)
+        if users:
+            raise ValueError("connector is used by %d report schedule(s) (%s); delete or "
+                             "repoint them first" % (len(users), ", ".join(
+                                 s.name for s in users)))
         self._require_connectors().delete_connector(connector_id)
+
+    # ── Kubernetes audit activity pushed by a forwarder (P0.11 follow-up) ───────
+    @property
+    def k8s_audit(self):
+        """The audit-activity store, on the registry's backend (one database)."""
+        if getattr(self, "_k8s_audit", None) is None:
+            from hub import cnapp_k8s_audit
+            self._k8s_audit = cnapp_k8s_audit.K8sAuditStore(self.registry._be)
+        return self._k8s_audit
+
+    @staticmethod
+    def _k8s_cluster_uid(scope_uid: str) -> str:
+        from engine import cnapp_ref
+        ref = cnapp_ref.parse_scope_uid(scope_uid)
+        if ref.provider != "kubernetes":
+            raise ValueError("audit activity is for Kubernetes cluster scopes only")
+        return ref.native_id
+
+    def ingest_k8s_audit(self, scope_uid: str, *, events, start: int, end: int,
+                         complete: bool) -> dict:
+        """Reduce one pushed batch of audit.k8s.io/v1 events to activity facts and keep
+        those, never the events (they can carry Secret data). ``complete`` is the
+        forwarder's word that the batch holds every request in [start, end]."""
+        from hub import cnapp_k8s_audit
+        cluster = self._k8s_cluster_uid(scope_uid)
+        activity = cnapp_k8s_audit.reduce_batch(cluster, events, start=start, end=end,
+                                                complete=complete)
+        out = self.k8s_audit.record(scope_uid, activity, complete=complete,
+                                    received_at=self.clock())
+        return {"scope_uid": scope_uid, "events": len(events), **out}
+
+    def k8s_audit_activity(self, scope_uid: str):
+        """The assembled AuditActivity a scan of this cluster reads (``unread`` when no
+        forwarder has pushed anything, which leaves the checks exactly as before)."""
+        return self.k8s_audit.activity(scope_uid, self._k8s_cluster_uid(scope_uid))
+
+    def k8s_audit_coverage(self, scope_uid: str) -> dict:
+        from engine import cnapp_ref
+        if cnapp_ref.provider_of_scope(scope_uid) != "kubernetes":
+            return {"scope_uid": scope_uid, "state": "not_applicable",
+                    "reason": "an API-server audit feed applies to Kubernetes cluster scopes"}
+        a = self.k8s_audit_activity(scope_uid)
+        return {"scope_uid": scope_uid, "state": a.state, "start": a.start, "end": a.end,
+                "reason": a.reason, "service_accounts_seen": len(a.service_accounts),
+                "bindings_seen": len(a.bindings), "source": a.source}
+
+    # ── Azure / Google Cloud audit logs pushed by a forwarder (AccuKnox parity P7.1) ─
+    @property
+    def audit_feed(self):
+        """The declared-window ledger of the cloud audit feeds, on the registry's backend
+        (the Kubernetes audit feed's table; hub/cnapp_audit_feed)."""
+        if getattr(self, "_audit_feed", None) is None:
+            from hub import cnapp_audit_feed
+            self._audit_feed = cnapp_audit_feed.CloudAuditStore(self.registry._be)
+        return self._audit_feed
+
+    def _azure_root(self, scope_uid: str) -> Tuple[bool, Optional[str], str]:
+        """(is the connection's root scope, the root scope uid, the tenant id lowercased).
+        Tenant-level records (Entra; Activity Log records with no subscription) belong to
+        the root scope alone, the one whose scan reads the directory."""
+        ref = cnapp_ref.parse_scope_uid(scope_uid)
+        conn = None
+        if self.scopes is not None:
+            s = self.scopes.get_scope(scope_uid)
+            if s:
+                conn = self.scopes.get_connection(None, s["connection_id"])
+        if conn:
+            tenant = str((conn.get("trust_binding") or {}).get("tenant_id") or "").lower()
+            root_uid = conn.get("root_scope_uid")
+            return root_uid == scope_uid, root_uid, tenant or (
+                ref.native_id.lower() if ref.kind == "tenant" else "")
+        return ref.kind == "tenant", None, ref.native_id.lower() if ref.kind == "tenant" else ""
+
+    def _azure_audit_scope(self, scope_uid: str, g):
+        """What the Azure rule pack places a record against: the scope's subscriptions (its
+        own for a subscription scope; those its last scan drew for a tenant or management
+        group, None before a scan), whether it is the root, and the tenant."""
+        from engine import azure_cdr_rules
+        ref = cnapp_ref.parse_scope_uid(scope_uid)
+        root, _root_uid, tenant = self._azure_root(scope_uid)
+        if ref.kind == "sub":
+            subs, exact = frozenset({ref.native_id.lower()}), True
+        else:
+            prefix = "ow:azure:admin:azure.sub."
+            found = {n["id"][len(prefix):].lower() for n in g.nodes("AdminCapability")
+                     if n["id"].startswith(prefix)}
+            subs, exact = (frozenset(found) if found else None), False
+        return azure_cdr_rules.AzureScope(subscriptions=subs, root=root, tenant=tenant,
+                                          exact=exact)
+
+    def _gcp_audit_scope(self, scope_uid: str, g):
+        """The GCP scope as the rule pack places an entry against it: its kind and native
+        id, and the projects (ids and numbers) its last scan drew. An audit log names a
+        project by its ID; a graph that predates the project id on its admin nodes can
+        place nothing, so it is None ("rescan"), never a guess."""
+        from engine import gcp_cdr_rules
+        ref = cnapp_ref.parse_scope_uid(scope_uid)
+        prefix = "ow:gcp:admin:gcp.project."
+        numbers, ids, folders = set(), set(), set()
+        for n in g.nodes("AdminCapability"):
+            if n["id"].startswith(prefix):
+                numbers.add(n["id"][len(prefix):].lower())
+                props = n.get("props") or {}
+                if props.get("project_id"):
+                    ids.add(str(props["project_id"]).lower())
+                folders.update(str(f).lower() for f in props.get("folders") or [])
+        return gcp_cdr_rules.GcpScope(kind=ref.kind, native=ref.native_id.lower(),
+                                      projects=frozenset(numbers | ids) if ids else None,
+                                      folders=frozenset(folders))
+
+    def _admins_without_mfa(self, scope_uid: str) -> Optional[frozenset]:
+        """The administrators the scope's last scan found with no MFA method registered
+        (AZ-ENT-09 FAIL rows, by user object id); None when AZ-ENT-09 was not evaluated,
+        so the sign-in rule says it could not judge rather than calling nobody an admin."""
+        p = self.results.get_latest(scope_uid) or {}
+        rows = [r for r in p.get("results") or [] if r.get("check_id") == "AZ-ENT-09"]
+        judged = [r for r in rows if not str(r.get("message") or "").startswith("NOT EVALUATED")
+                  or r.get("status") == "WARN"]
+        if not judged:
+            return None
+        return frozenset(str(r.get("resource") or "").lower() for r in rows
+                         if r.get("status") == "FAIL" and r.get("resource"))
+
+    def _audit_coverage_view(self, scope_uid: str, source: str) -> dict:
+        from hub import cnapp_audit_feed
+        segs, total = self.audit_feed.segments(scope_uid, source)
+        a = cnapp_audit_feed.assess(source, segs)
+        gaps = [{"start": s, "end": e} for s, e in a.pop("gaps")]
+        partial = [{"start": s, "end": e} for s, e in a.pop("partial_windows")]
+        return {**a, **capped(gaps, 50, "gaps"), **capped(partial, 50, "partial_windows"),
+                "batches_total": total, "older_batches_not_assessed": total - len(segs)}
+
+    def ingest_cloud_audit(self, scope_uid: str, *, source: str, events, start: int,
+                           end: int, complete: bool) -> dict:
+        """Run one pushed batch of Azure Activity Log / Entra / Cloud Audit Logs records
+        through its cloud's rule pack, fold the detections onto the scope's graph with
+        that cloud's engine, keep the verdict rows and the batch's window, and never the
+        records. ``complete`` is the forwarder's word that the batch holds every record
+        of [start, end]; the hub records it as complete only when it could also read and
+        place every record (a malformed or unplaceable record may have been this scope's).
+        Raises ValueError (-> 400) on a source of another cloud, a bad window, an oversized
+        batch or a delivery that does not decode; RuntimeError (-> 503) with no state."""
+        from engine import azure_cdr_rules, gcp_cdr_rules
+        from engine import cnapp_cloud_audit as CA
+        from hub import cnapp_audit_feed as F
+        provider = self._scope_provider(scope_uid)
+        F.check_source(provider, source)
+        F.check_window(start, end, self.clock())
+        if not isinstance(events, list):
+            raise F.CloudAuditError("events must be a list of audit records")
+        if len(events) > CA.MAX_EVENTS_PER_BATCH:
+            raise F.CloudAuditError(f"a batch holds at most {CA.MAX_EVENTS_PER_BATCH} "
+                                    f"records; split it")
+        state = self._require_state()
+        g = aws_graph.SecurityGraph.from_dict(self.get_graph(scope_uid) or {})
+        window = (int(start), int(end))
+        if provider == "azure":
+            scope = self._azure_audit_scope(scope_uid, g)
+            if source == azure_cdr_rules.SOURCE_ENTRA and not scope.root:
+                _root, root_uid, _t = self._azure_root(scope_uid)
+                raise F.CloudAuditError(
+                    f"Entra logs belong to the tenant: post them to the connection's root "
+                    f"scope{' ' + root_uid if root_uid else ''}")
+            admins = (self._admins_without_mfa(scope_uid)
+                      if source == azure_cdr_rules.SOURCE_ENTRA else None)
+            batch = azure_cdr_rules.run(source, events, scope=scope, window=window,
+                                        known=azure_cdr.known(g), admins_without_mfa=admins)
+        else:
+            batch = gcp_cdr_rules.run(events, scope=self._gcp_audit_scope(scope_uid, g),
+                                      window=window, known=gcp_cdr_rules.known(g))
+        # A re-posted record keeps its detection id; a later copy must not LOWER what an
+        # earlier one recorded (the rule P7.4 set for every pushed source).
+        self._fold_stored(scope_uid, batch.detections)
+        verdicts, incidents, _ = self._detection_verdicts(scope_uid, batch.detections)
+        now = self.clock()
+        with state._be.transaction():
+            for v in verdicts.values():
+                state.upsert_cdr_detection(scope_uid, v, now)
+        st = batch.stats
+        unread = st.malformed + st.unverified + st.rule_errors
+        recorded = bool(complete) and unread == 0
+        self.audit_feed.record(scope_uid, source, start=window[0], end=window[1],
+                               complete=recorded, received_at=now)
+        stats = st.to_dict()
+        homes = [{"home": h, "records": n} for h, n in sorted(stats.pop("foreign_homes").items())]
+        return {"scope_uid": scope_uid, "source": source,
+                "window": {"start": window[0], "end": window[1],
+                           "complete_declared": bool(complete), "complete_recorded": recorded,
+                           "why_not_complete": (None if recorded or not complete else
+                                                f"{unread} record(s) could not be read or "
+                                                f"placed against this scope")},
+                **stats, **capped(homes, 20, "foreign_homes"),
+                "detections": len(batch.detections),
+                "mapped": sum(1 for v in verdicts.values() if v["mapping_status"] == "resolved"),
+                "incident_count": len(incidents), **capped(incidents, 20, "incidents"),
+                **self._reachability_summary(verdicts),
+                "coverage": self._audit_coverage_view(scope_uid, source)}
+
+    def cloud_audit_coverage(self, scope_uid: str) -> dict:
+        """What the pushed audit feeds have established for a scope, source by source: a
+        window no batch covered is a gap, never "no detections"."""
+        from hub import cnapp_audit_feed as F
+        provider = self._scope_provider(scope_uid)
+        sources = F.SOURCES_BY_PROVIDER.get(provider)
+        if not sources:
+            return {"scope_uid": scope_uid, "provider": provider, "state": "not_applicable",
+                    "reason": "cloud audit-log feeds apply to Azure and Google Cloud scopes"}
+        feeds = []
+        for source in sources:
+            if source == "entra":
+                root, root_uid, _t = self._azure_root(scope_uid)
+                if not root:
+                    feeds.append({"source": source, "state": "not_applicable",
+                                  "reason": "Entra logs belong to the tenant; they are read "
+                                            "on the connection's root scope"
+                                            + (f" ({root_uid})" if root_uid else "")})
+                    continue
+            feeds.append(self._audit_coverage_view(scope_uid, source))
+        return {"scope_uid": scope_uid, "provider": provider, "feeds": feeds}
+    # ── firewall and proxy logs as detection sources (AccuKnox parity P7.4) ─────
+    # A customer-side forwarder pushes FortiGate / PAN-OS / Squid lines; engine/cnapp_netlog
+    # keeps the few with a security verdict and drops every line. The detections join the
+    # scope's others in cdr_detections and are ranked by the same verdict path; the
+    # windows the batches covered go to netlog_coverage (hub/cnapp_netlog_feed).
+    @property
+    def netlog_feed(self):
+        """The feed-coverage ledger, on the registry's backend (one database)."""
+        if getattr(self, "_netlog_feed", None) is None:
+            from hub import cnapp_netlog_feed
+            self._netlog_feed = cnapp_netlog_feed.NetlogFeedStore(self.registry._be)
+        return self._netlog_feed
+
+    def _netlog_provider(self, scope_uid: str) -> str:
+        """A firewall's logs attach to the cloud scope whose network it protects: one whose
+        scan indexes its workloads' addresses. Anything else is refused, never accepted
+        into a scope where no address could ever map."""
+        provider = self._scope_provider(scope_uid)
+        if provider not in cnapp_netlog.PROVIDERS:
+            raise ValueError(
+                f"firewall and proxy logs attach to the cloud scope whose network the "
+                f"device protects (an AWS account, an Azure subscription, a Google Cloud "
+                f"project); {scope_uid} is a {provider} scope")
+        return provider
+
+    def _address_index(self, scope_uid: str):
+        """(the scope's address index or None, its graph) from its latest scan."""
+        payload = self.results.get_latest(scope_uid) or {}
+        return (cnapp_netlog.AddressIndex.from_block(payload.get("net_index")),
+                payload.get("graph_full"))
+
+    def _map_netlog(self, scope_uid: str, dets) -> Dict[str, int]:
+        """Point firewall / proxy detections at their workload's node through THIS scope's
+        index and graph, or leave them unmapped; returns why each unmapped one is."""
+        if not dets:
+            return {}
+        index, graph_dict = self._address_index(scope_uid)
+        g = aws_graph.SecurityGraph.from_dict(graph_dict or {})
+        return cnapp_netlog.resolve_detections(dets, index, lambda nid: g.node(nid) is not None)
+
+    def _remap_netlog(self, scope_uid: str, dets, rows: Dict[str, dict]) -> None:
+        """A refresh. A firewall / proxy detection that resolved STAYS on the node it
+        resolved to: addresses are reused, and the next scan giving its address to another
+        workload must not move an old attack onto that one. An unmapped one is mapped again
+        through the latest index while it is recent (``cnapp_netlog.REMAP_SECONDS``), so a
+        hit posted before the first scan maps once the scan lands; an older one stays
+        unmapped rather than landing on whoever holds the address now."""
+        now = self.clock()
+        fresh = []
+        for d in dets:
+            row = rows.get(d.id) or {}
+            d.node_kind = None
+            if row.get("mapping_status") == "resolved" and row.get("node_id"):
+                d.resource_arn = row["node_id"]
+            elif now - int(row.get("last_seen_epoch") or 0) <= cnapp_netlog.REMAP_SECONDS:
+                fresh.append(d)
+            else:
+                d.resource_arn = None
+        self._map_netlog(scope_uid, fresh)
+
+    def _fold_stored(self, scope_uid: str, dets) -> None:
+        """A detection id is one signature on one workload on one day, and the store keeps
+        one row for it that each batch overwrites. A later batch of the same day must not
+        LOWER what an earlier one recorded: a blocked retry, or one forged low-severity
+        copy, would erase the record that the exploit got through. So the row keeps the
+        worst severity seen and the "not blocked" mark once set."""
+        be = self.state._be
+        for d in dets:
+            row = be.query_one("SELECT severity, band, title FROM cdr_detections "
+                               "WHERE account=? AND detection_id=?", (scope_uid, d.id))
+            if row is None:
+                continue
+            row = dict(row)
+            if float(row.get("severity") or 0.0) > float(d.severity):
+                d.severity, d.band = float(row["severity"]), row.get("band") or d.band
+            mark = cnapp_netlog.NOT_BLOCKED
+            if str(row.get("title") or "").endswith(mark) and not d.title.endswith(mark):
+                d.title += mark
+
+    def _ioc_matcher(self):
+        """host -> the indicator it matches in the hub's threat-intel feed, or None; None
+        when the feed holds no domain or network indicator (a Squid line is then skipped
+        and the response says why)."""
+        try:
+            feed = self._threat_feed()
+        except Exception:                            # noqa: BLE001 — an unreadable feed
+            return None
+        if not (feed.get("domains") or feed.get("cidrs")):
+            return None
+        seen: Dict[str, Optional[str]] = {}
+
+        def match(host: str) -> Optional[str]:
+            if host not in seen:
+                seen[host] = (aws_threatintel.match_cidr(feed, host)
+                              if cnapp_netlog.norm_ip(host) else
+                              aws_threatintel.match_domain(feed, host))
+            return seen[host]
+        return match
+
+    def ingest_netlog(self, scope_uid: str, *, fmt: str, feed: str, lines, start: int,
+                      end: int, complete: bool) -> dict:
+        """Reduce one pushed batch of firewall / proxy lines to detections, rank them with
+        the scope's other detections, and record the window. The lines are never kept.
+        Raises ValueError (a 400) for a scope no firewall log can attach to or a batch the
+        adapter will not take; RuntimeError (a 503) with no detection store."""
+        self._netlog_provider(scope_uid)
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", str(feed or "")):
+            raise ValueError("feed must be 1-64 characters of [A-Za-z0-9._-]")
+        now = self.clock()
+        cnapp_netlog.check_batch(fmt, lines, start, end, now)
+        state = self._require_state()
+        index, _ = self._address_index(scope_uid)
+        red = cnapp_netlog.reduce(fmt, lines, start=start, end=end, complete=complete,
+                                  known=index.knows if index is not None else None,
+                                  ioc=self._ioc_matcher() if fmt == "squid" else None,
+                                  now=now)
+        dets = cnapp_netlog.detections(red)
+        unmapped = self._map_netlog(scope_uid, dets)
+        self._fold_stored(scope_uid, dets)
+        verdicts: Dict[str, dict] = {}
+        incidents: List[dict] = []
+        if dets:
+            verdicts, incidents, _ = self._detection_verdicts(scope_uid, dets)
+        with state._be.transaction():
+            for v in verdicts.values():
+                state.upsert_cdr_detection(scope_uid, v, now)
+        self.netlog_feed.record(scope_uid, fmt, feed, start=start, end=end,
+                                complete=red.complete, lines=red.lines,
+                                unread=sum(red.unread.values()), detections=len(dets),
+                                received_at=now)
+        return {"scope_uid": scope_uid, "format": fmt, "feed": feed,
+                "window": {"start": start, "end": end, "declared_complete": bool(complete),
+                           "complete": red.complete, "why_partial": red.why_partial()},
+                "accepted": red.lines, "read": red.read,
+                "unread": dict(sorted(red.unread.items())),
+                "not_security_relevant": dict(sorted(red.skipped.items())),
+                "outside_window": red.outside_window, "undated": red.undated,
+                "normalized": len(dets), "withheld": red.withheld,
+                "mapped": sum(1 for v in verdicts.values()
+                              if v["mapping_status"] == "resolved"),
+                "unmapped": dict(sorted(unmapped.items())),
+                "address_index": index is not None,
+                "incident_count": len(incidents), **capped(incidents, 20, "incidents"),
+                **self._reachability_summary(verdicts)}
+
+    def netlog_coverage(self, scope_uid: str) -> dict:
+        """How far the scope's firewall / proxy log feed reaches, and whether its latest
+        scan carries the address index the detections map through."""
+        provider = self._scope_provider(scope_uid)
+        if provider not in cnapp_netlog.PROVIDERS:
+            return {"scope_uid": scope_uid, "provider": provider, "state": "not_applicable",
+                    "reason": "firewall and proxy logs attach to an AWS, Azure or Google "
+                              "Cloud scope"}
+        from hub import cnapp_netlog_feed
+        feeds = self.netlog_feed.coverage(scope_uid, now=self.clock())
+        state, reason = cnapp_netlog_feed.overall(feeds)
+        block = (self.results.get_latest(scope_uid) or {}).get("net_index")
+        if isinstance(block, dict):
+            index = {"present": True, "addresses": block.get("addresses_total"),
+                     "truncated": bool(block.get("addresses_truncated")),
+                     "gaps": list(block.get("gaps") or [])}
+        else:
+            index = {"present": False,
+                     "reason": "the scope's latest scan carries no address index (no scan "
+                               "yet, or one that predates it): firewall detections stay "
+                               "unmapped, and so never incidents, until the next scan"}
+        return {"scope_uid": scope_uid, "provider": provider, "state": state,
+                "reason": reason, "formats": list(cnapp_netlog.FORMATS), "feeds": feeds,
+                "address_index": index}
+    # ── the in-cluster runner (AccuKnox parity P2.4, with P5.7) ────────────────
+    @property
+    def k8s_runner(self):
+        """The runner-report store, on the registry's backend (one database)."""
+        if getattr(self, "_k8s_runner", None) is None:
+            from hub import cnapp_k8s_runner
+            self._k8s_runner = cnapp_k8s_runner.K8sRunnerStore(self.registry._be)
+        return self._k8s_runner
+
+    def ingest_k8s_runner(self, scope_uid: str, body) -> dict:
+        """Reduce one batch the cluster's runner pushed and keep it as that subject's latest
+        report. ValueError (the API's 400) when the scope is not a cluster or the batch is
+        refused (``engine.k8s_runner.reduce_batch`` says why); nothing is stored then."""
+        from engine import k8s_runner
+        report = k8s_runner.reduce_batch(self._runner_cluster_uid(scope_uid), body)
+        out = self.k8s_runner.record(scope_uid, report, received_at=self.clock())
+        return {"scope_uid": scope_uid, **out}
+
+    @staticmethod
+    def _runner_cluster_uid(scope_uid: str) -> str:
+        from engine import cnapp_ref
+        ref = cnapp_ref.parse_scope_uid(scope_uid)
+        if ref.provider != "kubernetes":
+            raise ValueError("in-cluster runner reports are for Kubernetes cluster scopes only")
+        return ref.native_id
+
+    def k8s_runner_facts(self, scope_uid: str):
+        """What a scan of this cluster reads (``engine.k8s_runner.RunnerFacts``), current as
+        of the hub's clock; ``unread`` when no runner has reported."""
+        self._runner_cluster_uid(scope_uid)
+        return self.k8s_runner.facts(scope_uid, self.clock())
+
+    def k8s_runner_coverage(self, scope_uid: str) -> dict:
+        """What the hub holds from the cluster's runner: whether the cluster runner is
+        current, and per node whether its node scan is."""
+        from engine import cnapp_ref, k8s_runner
+        if cnapp_ref.provider_of_scope(scope_uid) != "kubernetes":
+            return {"scope_uid": scope_uid, "state": "not_applicable",
+                    "reason": "the in-cluster runner applies to Kubernetes cluster scopes"}
+        summary = k8s_runner.reports_summary(self.k8s_runner_facts(scope_uid))
+        nodes = summary.pop("nodes")
+        return {"scope_uid": scope_uid, **summary, **capped(nodes, 500, "nodes"),
+                "chart": k8s_runner.RUNNER_CHART}
+
+    def k8s_runner_images(self, scope_uid: str, digest: Optional[str] = None) -> dict:
+        """The running images a node read, by manifest digest; with ``digest``, that image's
+        components as a CycloneDX document (the running-image SBOM). KeyError when the
+        digest is not one the hub holds for this cluster."""
+        from engine import aws_sidescan, cnapp_ref, k8s_runner
+        if cnapp_ref.provider_of_scope(scope_uid) != "kubernetes":
+            return {"scope_uid": scope_uid, "state": "not_applicable",
+                    "reason": "the in-cluster runner applies to Kubernetes cluster scopes"}
+        facts = self.k8s_runner_facts(scope_uid)
+        reports = {id(r): r for r in facts.images.values()}.values()
+        if digest is None:
+            rows = [{"digest": r.subject, "aliases": r.facts.get("aliases") or [],
+                     "state": r.facts.get("state"), "node": r.facts.get("node") or "",
+                     "components": int((r.facts.get("components") or {}).get("items_total") or 0),
+                     "received_at": r.received_at}
+                    for r in sorted(reports, key=lambda r: r.subject)]
+            return {"scope_uid": scope_uid, "state": facts.state, **capped(rows, 1000, "images")}
+        report = facts.image(digest)
+        if report is None:
+            raise KeyError(digest)
+        comps = report.facts.get("components") or {}
+        doc = aws_sidescan.sbom_cyclonedx(k8s_runner.packages_of(comps.get("items") or []))
+        doc.setdefault("metadata", {})["component"] = {
+            "type": "container", "name": report.subject, "bom-ref": report.subject}
+        doc["metadata"]["properties"] = [
+            {"name": "overwatch:source", "value": "in-cluster runner, node content store"},
+            {"name": "overwatch:components_total", "value": str(comps.get("items_total") or 0)},
+            {"name": "overwatch:components_truncated",
+             "value": str(bool(comps.get("items_truncated"))).lower()}]
+        return doc
+
+    # ── scheduled report delivery (AccuKnox parity P0.6) ────────────────────────
+    @property
+    def report_schedules(self):
+        """The schedule store, on the connector store's backend (one database)."""
+        store = self._require_connectors()
+        if getattr(self, "_report_schedules", None) is None:
+            from hub import cnapp_report_schedule
+            self._report_schedules = cnapp_report_schedule.ReportScheduleStore(store._be)
+        return self._report_schedules
+
+    def _schedule_in_scope(self, schedule_id: str, workspace_id: Optional[str]):
+        """The schedule, or None when it does not exist or belongs to another workspace
+        (the API's 404 either way: existence is not disclosed across tenants)."""
+        s = self.report_schedules.get(schedule_id)
+        if s is None:
+            return None
+        ws = self._scoped_ws(workspace_id)
+        if ws is not None and s.workspace_id != ws:
+            return None
+        return s
+
+    def create_report_schedule(self, *, name: str, template: str, fmt: str, cadence: str,
+                               connector_id: str, account_id: Optional[str] = None,
+                               created_by: str = "", workspace_id: Optional[str] = None,
+                               is_superadmin: bool = False) -> dict:
+        """Validate everything before writing: the template and format, the cadence, a
+        connector in the caller's workspace that can CARRY a file, and an account the caller
+        may see. Anything else is a 400 rather than a schedule that fails every window."""
+        from engine import cnapp_report
+        from hub import cnapp_report_schedule as rs
+        import secrets as _secrets
+        try:
+            cnapp_report.check(template, fmt)
+        except Exception as e:                        # noqa: BLE001 - ReportError -> 400
+            raise ValueError(str(e))
+        if cadence not in rs.CADENCES:
+            raise ValueError("cadence must be one of %s" % ", ".join(rs.CADENCES))
+        if not (name or "").strip() or len(name) > 120:
+            raise ValueError("name is required (at most 120 characters)")
+        visible = {c.connector_id: c for c in self._require_connectors().list_connectors(
+            workspace_id=self._scoped_ws(workspace_id))}
+        conn = visible.get(connector_id)
+        if conn is None:
+            raise ValueError("connector not found")
+        if conn.type not in cc.REPORT_CARRIERS:
+            raise ValueError("a %s connector cannot carry a report file; use an email "
+                             "connector" % conn.type)
+        if account_id is not None and not self.account_in_scope(
+                account_id, workspace_id=workspace_id, is_superadmin=is_superadmin):
+            raise ValueError("account not found")
+        now = self.clock()
+        sched = rs.ReportSchedule(
+            schedule_id="rsch-" + _secrets.token_hex(6),
+            workspace_id=workspace_id or DEFAULT_WORKSPACE, name=name.strip(),
+            template=template, fmt=fmt, account_id=account_id, connector_id=connector_id,
+            cadence=cadence, enabled=True, created_by=created_by, created_at=now,
+            updated_at=now)
+        return self.report_schedules.create(sched).view()
+
+    def list_report_schedules(self, *, workspace_id: Optional[str] = None) -> List[dict]:
+        return [s.view() for s in self.report_schedules.list(
+            workspace_id=self._scoped_ws(workspace_id))]
+
+    def delete_report_schedule(self, schedule_id: str, *,
+                               workspace_id: Optional[str] = None) -> bool:
+        if self._schedule_in_scope(schedule_id, workspace_id) is None:
+            return False
+        self.report_schedules.delete(schedule_id)
+        return True
+
+    def set_report_schedule_enabled(self, schedule_id: str, enabled: bool, *,
+                                    workspace_id: Optional[str] = None) -> Optional[dict]:
+        if self._schedule_in_scope(schedule_id, workspace_id) is None:
+            return None
+        self.report_schedules.set_enabled(schedule_id, enabled, self.clock())
+        return self.report_schedules.get(schedule_id).view()
+
+    def _deliver_schedule(self, sched, *, event_id: str) -> dict:
+        """Render and send one schedule's report; return the outcome (not yet recorded)."""
+        report = self.build_report(sched.template, sched.fmt, account_id=sched.account_id,
+                                   workspace_id=sched.workspace_id)
+        if report is None:
+            return {"status": "skipped",
+                    "detail": "the account has no stored scan; nothing was sent rather "
+                              "than an empty report"}
+        conn = self._require_connectors().get_connector(sched.connector_id)
+        if conn is None:
+            return {"status": "failed", "detail": "the connector no longer exists"}
+        res = cc.deliver_report(
+            conn, report, secret_reader=self.secret_reader, smtp_send=self.smtp_send,
+            now_epoch=self.clock(), event_id=event_id,
+            scope_label=self._report_scope_label(sched.account_id, sched.workspace_id),
+            template=sched.template)
+        return ({"status": "sent", "detail": "%s · %s" % (report["filename"], res.detail)}
+                if res.ok else {"status": "failed", "detail": res.error or res.detail})
+
+    def send_report_now(self, schedule_id: str, *,
+                        workspace_id: Optional[str] = None) -> Optional[dict]:
+        """Deliver a schedule's report immediately, outside its window (the window is left
+        alone, so the scheduled send still happens)."""
+        sched = self._schedule_in_scope(schedule_id, workspace_id)
+        if sched is None:
+            return None
+        now = self.clock()
+        out = self._deliver_schedule(sched, event_id="ow_rpt_%s_now%d" % (sched.schedule_id, now))
+        self.report_schedules.record(sched.schedule_id, status=out["status"],
+                                     detail=out["detail"], now_epoch=now)
+        return {"schedule_id": schedule_id, **out}
+
+    def run_report_schedules(self) -> dict:
+        """The worker's hourly pass: claim each enabled schedule's current window, deliver,
+        record. A failed delivery gives the window back so the next pass retries it."""
+        from hub import cnapp_report_schedule as rs
+        now = self.clock()
+        results = []
+        for sched in self.report_schedules.list():
+            if not sched.enabled:
+                continue
+            window = rs.window_id(sched.cadence, now)
+            previous = sched.last_window
+            if not self.report_schedules.claim(sched, window, now):
+                continue
+            try:
+                out = self._deliver_schedule(
+                    sched, event_id="ow_rpt_%s_%s" % (sched.schedule_id, window))
+            except Exception as e:                    # noqa: BLE001 - recorded, retried
+                out = {"status": "failed", "detail": "%s: %s" % (type(e).__name__, e)}
+            if out["status"] == "failed":
+                self.report_schedules.record(sched.schedule_id, status="failed",
+                                             detail=out["detail"], now_epoch=now,
+                                             release_window_to=previous)
+            else:
+                self.report_schedules.record(sched.schedule_id, status=out["status"],
+                                             detail=out["detail"], now_epoch=now)
+            results.append({"schedule_id": sched.schedule_id, **out})
+        return rs.summary(results)
 
     def test_connector(self, connector_id: str) -> dict:
         """Send the one harmless test through the injected http_post; record the
@@ -4339,7 +6192,8 @@ class PlatformService:
             raise KeyError(f"connector {connector_id} not found")
         now = self.clock()
         res = cc.test_ping(c, http_post=self.http_post, secret_reader=self.secret_reader,
-                           now_epoch=now)
+                           now_epoch=now, smtp_send=self.smtp_send,
+                           syslog_send=self.syslog_send)
         store.record_test(connector_id, "ok" if res.ok else "failed",
                           res.detail or res.error or "", now)
         return {"ok": res.ok, "http_status": res.http_status, "detail": res.detail,
@@ -4351,8 +6205,12 @@ class PlatformService:
 
     def create_rule(self, connector_id: str, spec: dict, *, created_by: str = "") -> dict:
         store = self._require_connectors()
-        if not store.get_connector(connector_id):
+        c = store.get_connector(connector_id)
+        if not c:
             raise KeyError(f"connector {connector_id} not found")
+        if c.type in cc.INBOUND_TYPES:
+            raise ValueError(f"a {c.type} connector reads findings and delivers nothing: a "
+                             "delivery rule cannot be attached to it")
         spec = dict(spec or {}); spec["created_by"] = created_by
         rid = store.upsert_rule(connector_id, now_epoch=self.clock(), spec=spec)
         return _rule_dict(store.get_rule(rid))
@@ -4389,9 +6247,23 @@ class PlatformService:
         # CDR-lite: escalated live detections ride the same on_attack_path rule engine
         for e in self._detection_finding_entries(account_id):
             findings.append(cc.to_finding(e, account_id, True))
-        coverage = {(account_id, r.get("check_id")) for r in p.get("results", [])
-                    if r.get("check_id")}
-        coverage |= {(account_id, f.check_id) for f in findings}
+        # The same exclusions the lifecycle fold applies (aws_state.coverage_exclusions):
+        # a check the scan could not evaluate must not auto-resolve its ticket.
+        results = p.get("results", []) or []
+        unevaluated = aws_state.coverage_exclusions(
+            results, (p.get("coverage") or {}).get("not_evaluated") or {})
+        coverage = {(account_id, r.get("check_id")) for r in results
+                    if r.get("check_id") and r.get("check_id") not in unevaluated}
+        coverage |= {(account_id, f.check_id) for f in findings
+                     if f.check_id not in unevaluated}
+        # The ingest and detection planes are EVALUATED whenever the state store is wired:
+        # the two reads above ran (an error would have raised out of here). Their
+        # synthetic checks used to count as covered only while PRESENT, so once the last
+        # reachable CVE was patched or the last incident cleared, the check was "not
+        # inspected" forever and its ticket could never auto-resolve (a false-open).
+        if self.state is not None:
+            coverage |= {(account_id, cid) for cid in _SYNTHETIC_PLANE_CHECKS
+                         if cid not in unevaluated}
         return findings, coverage
 
     def _ingested_finding_entries(self, account_id: str) -> List[dict]:
@@ -4455,9 +6327,186 @@ class PlatformService:
         findings, coverage = self._enriched_findings(account_id)
         res = cc.run_rules(store, findings, coverage, http_post=self.http_post,
                            secret_reader=self.secret_reader, now_epoch=self.clock(),
-                           hub_base=self.hub_base, workspace_id=self._account_ws(account_id))
+                           hub_base=self.hub_base, workspace_id=self._account_ws(account_id),
+                           smtp_send=self.smtp_send, syslog_send=self.syslog_send)
         return {"sent": res.sent, "suppressed": res.suppressed, "resolved": res.resolved,
                 "failed": res.failed, "digested": res.digested}
+
+    # ── ticket status read-back (P0.1) — annotates, never resolves ──────────────
+    def sync_ticket_status(self, *, workspace_id: Optional[str] = None,
+                           limit: int = 200) -> dict:
+        """Read back the state of delivered tickets for every opted-in ticketing
+        connector (``config.status_sync``) in the workspace. Read-only toward the
+        tracker; writes only ticket_status."""
+        store = self._require_connectors()
+        return cc.sync_ticket_status(store, http_post=self.http_post,
+                                     secret_reader=self.secret_reader, now_epoch=self.clock(),
+                                     workspace_id=self._scoped_ws(workspace_id), limit=limit)
+
+    # ── P1.9: pull findings from the operators' code scanners ───────────────────
+    def pull_scanner_connectors(self, *, workspace_id: Optional[str] = None,
+                                connector_id: Optional[str] = None, force: bool = False,
+                                full: bool = False) -> dict:
+        """Pull every DUE binding of every enabled inbound connector (SonarQube, Snyk) in
+        the workspace, or of one connector (``connector_id``; ``force`` ignores the
+        interval, ``full`` forces a full re-sync). Read-only toward the scanner; writes the
+        SAST store and the pull ledger. A binding whose account is not an active account
+        of the CONNECTOR's workspace imports nothing, checked at every pull because an
+        account can move after the connector was saved."""
+        store = self._require_connectors()
+        if self.state is None:
+            raise RuntimeError("scanner pulls need a state store")
+        now = int(self.clock())
+        out = {"connectors": 0, "bindings": 0, "complete": 0, "partial": 0, "failed": 0,
+               "not_due": 0, "imported": 0, "resolved": 0, "results": []}
+        for c in store.list_connectors(workspace_id=self._scoped_ws(workspace_id)):
+            if connector_id and c.connector_id != connector_id:
+                continue
+            if c.type not in cc.INBOUND_TYPES:
+                continue
+            if not c.enabled:
+                if connector_id:
+                    raise ValueError("enable the connector before pulling")
+                continue
+            out["connectors"] += 1
+            ws = self._connector_ws(c.connector_id)
+            secret, secret_error = None, None
+            try:
+                secret = cc._resolve_secret(c, self.secret_reader)
+            except Exception as e:                      # noqa: BLE001
+                secret_error = f"secret unavailable: {type(e).__name__}"
+            if not secret and not secret_error:
+                secret_error = "no secret configured"
+            for b in [x for x in (c.config or {}).get("bindings") or [] if isinstance(x, dict)]:
+                account = str(b.get("account") or "")
+                project = cnapp_scanner_pull.binding_project(c, b)
+                prev = store.pull_state(c.connector_id, account, project)
+                if not force and not cnapp_scanner_pull.is_due(c, prev, now_epoch=now):
+                    out["not_due"] += 1
+                    continue
+                out["bindings"] += 1
+                mode, since = cnapp_scanner_pull.pull_mode(c, prev, now_epoch=now,
+                                                           force_full=full)
+                refusal = self._scanner_binding_refusal(account, ws) or secret_error
+                if refusal:
+                    res = cnapp_scanner_pull.PullResult(mode=mode, failed=True,
+                                                        gap=refusal + "; nothing imported")
+                else:
+                    try:
+                        res = cnapp_scanner_pull.pull_binding(
+                            c, b, http_post=self.http_post, secret=secret, mode=mode,
+                            since_epoch=since)
+                    except Exception as e:              # noqa: BLE001 — fail open, per binding
+                        res = cnapp_scanner_pull.PullResult(
+                            mode=mode, failed=True,
+                            gap=cc._scrub(f"{type(e).__name__}: {e}", secret) or "pull failed")
+                row = self._persist_scanner_pull(c, b, account, project, res, now)
+                out[row["status"]] += 1
+                out["imported"] += row["imported"]
+                out["resolved"] += row["resolved"]
+                out["results"].append(row)
+        return out
+
+    def _persist_scanner_pull(self, c, binding: dict, account: str, project: str,
+                              res, now: int) -> dict:
+        """Write one binding's pull: every issue read is upserted with the vendor's status
+        (a resolved, closed, won't-fix, false-positive or ignored issue is stored
+        suppressed, never open); then, ONLY after a complete FULL pull, the rows this
+        connector imported for this project that the vendor no longer reports are resolved.
+        A delta, partial or failed pull resolves nothing. The ledger row records what was
+        and was not read."""
+        state, store = self.state, self.connectors
+        imported = resolved = 0
+        gap = res.gap
+        failed = res.failed
+        if not failed:
+            graph_dict = self.get_graph(account)
+            g = aws_ingest.SecurityGraph.from_dict(graph_dict or {})
+            try:
+                node_id, node_kind, mapping_status = aws_ingest.resolve_owner(
+                    g, account, binding.get("target_resource"), f"{c.type}:{project}")
+            except ValueError as e:                     # a target ARN of another account
+                failed, gap = True, f"{e}; nothing imported"
+        if not failed:
+            origin = f"{c.connector_id}:{project}"
+            seen = set()
+            with state._be.transaction():
+                for i in res.issues:
+                    wid = aws_ingest.pulled_weakness_id(i, origin)
+                    seen.add((node_id, wid))
+                    state.upsert_sast_finding({
+                        "account": account, "node_id": node_id, "weakness_id": wid,
+                        "node_kind": node_kind, "rule_id": i.rule_id,
+                        "rule_name": i.rule_name, "message": i.message,
+                        "severity": i.severity, "cvss_base": None, "cwe": i.cwe,
+                        "location": i.location, "start_line": i.start_line,
+                        "source_tool": i.vendor, "sources": [f"pull:{i.vendor}"],
+                        "suppressed": not i.is_open, "status": i.status,
+                        "vendor": {"vendor": i.vendor, "lane": i.lane,
+                                   "issue_key": i.issue_key, "project": project,
+                                   "connector_id": c.connector_id,
+                                   "vendor_status": i.vendor_status,
+                                   "vendor_severity": i.vendor_severity,
+                                   "severity_basis": i.severity_basis},
+                        "mapping_status": mapping_status, "code_reachable": None,
+                        "last_seen_epoch": now, "doc_id": f"pull:{c.connector_id}"})
+                    imported += 1
+                if res.complete and res.mode == "full":
+                    stale = [(r["node_id"], r["weakness_id"])
+                             for r in state.account_sast_rows(account)
+                             if (r.get("vendor") or {}).get("connector_id") == c.connector_id
+                             and (r.get("vendor") or {}).get("project") == project
+                             and (r["node_id"], r["weakness_id"]) not in seen
+                             and r.get("status") not in ("resolved", "closed")]
+                    resolved = state.resolve_pulled_sast(
+                        account, stale, epoch=now,
+                        vendor_status=f"no longer reported by {c.type} (full re-sync)")
+                self._recompute_sast_verdicts(account, graph_dict)
+        status = "failed" if failed else ("complete" if res.complete else "partial")
+        counts = cnapp_scanner_ingest.summarize(res.issues)
+        if resolved:
+            counts["no_longer_reported"] = resolved
+        store.record_pull(
+            c.connector_id, account, project, now_epoch=now, mode=res.mode, status=status,
+            gap=gap or None, pages=res.pages, items=len(res.issues), counts=counts,
+            watermark_epoch=(now if status == "complete" else None),
+            full_epoch=(now if status == "complete" and res.mode == "full" else None))
+        return {"connector_id": c.connector_id, "account": account, "project": project,
+                "mode": res.mode, "status": status, "gap": gap or None, "pages": res.pages,
+                "items": len(res.issues), "imported": imported, "resolved": resolved,
+                "counts": counts, "unread_records": res.unread_records,
+                **capped(res.notes, 20, "notes")}
+
+    def connector_pulls(self, connector_id: str) -> List[dict]:
+        """The pull ledger of one inbound connector: per binding, the last attempt, its
+        mode and outcome, what it did not read, and the watermark a delta starts from."""
+        return self._require_connectors().list_pulls(connector_id)
+
+    def account_tickets(self, account_id: str) -> dict:
+        """The tickets OverWatch filed for an account, each beside its finding.
+
+        ``finding_present`` is read from the latest scan's catalog; ``discrepancy`` names
+        a disagreement between the tracker and the scan. Nothing here changes a finding:
+        a closed ticket on a present finding is reported, not obeyed."""
+        store = self._require_connectors()
+        ws = self._account_ws(account_id)
+        conns = {c.connector_id: c for c in store.list_connectors(workspace_id=ws)}
+        p = self.results.get_latest(account_id) or {}
+        present = {e.get("check_id") for e in p.get("finding_catalog", []) or []}
+        rows = []
+        for r in store.list_ticket_status(account=account_id, workspace_id=ws):
+            c = conns.get(r["connector_id"])
+            if c is None:
+                continue
+            fp = r.get("check_id") in present
+            rows.append({"connector_id": r["connector_id"], "connector_name": c.name,
+                         "connector_type": c.type, "check_id": r.get("check_id"),
+                         "external_ref": r.get("external_ref"), "state": r.get("state"),
+                         "raw_status": r.get("raw_status"), "synced_at": r.get("synced_at"),
+                         "error": r.get("error"), "finding_present": fp,
+                         "discrepancy": cc.ticket_discrepancy(r.get("state") or "", fp)})
+        return {"account": account_id, "scanned": bool(p), "tickets": rows,
+                "discrepancies": sum(1 for x in rows if x["discrepancy"])}
 
     def list_deliveries(self, connector_id: Optional[str] = None, *,
                        account: Optional[str] = None, status: Optional[str] = None,
@@ -4502,7 +6551,8 @@ class PlatformService:
                                     became_reachable=became_reachable)
         res = cc.run_digest(self.connectors, digest, http_post=self.http_post,
                             secret_reader=self.secret_reader, now_epoch=self.clock(),
-                            hub_base=self.hub_base, workspace_id=self._account_ws(account_id))
+                            hub_base=self.hub_base, workspace_id=self._account_ws(account_id),
+                            smtp_send=self.smtp_send, syslog_send=self.syslog_send)
         return {"digested": res.digested, "failed": res.failed}
 
     def preview_digest(self, account_id: str) -> Optional[dict]:
@@ -4585,6 +6635,180 @@ class PlatformService:
             seed=seed,
         )
 
+    # ── formatted reports (P0.6): DOCX / PDF over what the JSON routes serve ───────
+    #: The row limit for the store reads a report makes. A read that reaches it is named
+    #: in the report as a lower bound (``truncated_reads``), never passed off as a total.
+    REPORT_READ_LIMIT = 100_000
+
+    _NO_STATE = ("this hub has no state store configured, so it keeps no ingested CVEs, "
+                 "SBOMs, licence verdicts, VEX statements or SAST results")
+
+    def _report_scope_label(self, account_id: Optional[str],
+                            workspace_id: Optional[str], visible=None) -> str:
+        if account_id is None:
+            label = ("Organisation: workspace %s" % workspace_id if workspace_id
+                     else "Organisation: every workspace")
+            if visible is not None:
+                # The cover states the subset: an org report over a member's visibility
+                # groups must never read as the whole workspace (P0.4).
+                names = [g["name"] for g in visible.describe()["groups"]]
+                label += ", restricted to visibility group%s %s" % (
+                    "" if len(names) == 1 else "s", ", ".join(names) or "(none)")
+            return label
+        aws = len(account_id) == 12 and account_id.isdigit()
+        alias = ((self.registry.get_account(account_id) or {}).get("alias")
+                 if aws else None)
+        return "%s %s%s" % ("AWS account" if aws else "Scope", account_id,
+                            (" (%s)" % alias) if alias else "")
+
+    def _report_reads(self, inputs: dict, key: str, accounts: List[str],
+                      read: Callable[[str], Iterable[dict]]) -> List[dict]:
+        """``read(account)`` for every account, each row tagged with its account at org
+        scope. An account whose read reached REPORT_READ_LIMIT is recorded in
+        ``truncated_reads``, so the report states its figures as lower bounds."""
+        out: List[dict] = []
+        for acct in accounts:
+            rows = list(read(acct) or [])
+            if len(rows) >= self.REPORT_READ_LIMIT:
+                inputs.setdefault("truncated_reads", {}).setdefault(key, []).append(acct)
+            if inputs["scope"] == "org":
+                rows = [dict(r, account=r.get("account") or acct) for r in rows]
+            out.extend(rows)
+        return out
+
+    def report_inputs(self, template: str, *, account_id: Optional[str] = None,
+                      workspace_id: Optional[str] = None, visible=None) -> Optional[dict]:
+        """Everything ``cnapp_report.build_document`` needs for one report, gathered from
+        the same service methods the JSON routes serve. ``account_id=None`` is the
+        organisation report over ``workspace_id``'s active accounts, narrowed to
+        ``visible`` for a member restricted to visibility groups (P0.4); such a report
+        carries a ``visibility`` input naming the groups, so it says it is a subset.
+
+        None for an account with no stored scan (the route's 404, like its siblings).
+        An input the hub cannot supply is named in ``unavailable`` with its reason rather
+        than passed as an empty list, because an empty list reads as a clean result."""
+        from engine import aws_live_scanner as als
+        from engine import cnapp_report
+        if template not in cnapp_report.TEMPLATES:
+            raise cnapp_report.ReportError("unknown report template %r" % (template,))
+        org = account_id is None
+        if org:
+            active = [a["account_id"] for a in self._ws_accounts(
+                workspace_id, visible, onboarding_status="active")]
+            scanned = [a for a in active if self.results.get_latest(a)]
+        else:
+            if not self.results.get_latest(account_id):
+                return None
+            active = scanned = [account_id]
+        unavailable: Dict[str, str] = {}
+        # `scanned` and `accounts_without_scan` travel with every report, so an org report
+        # names the accounts it does not describe instead of reading as their clean bill.
+        inputs: dict = {"scope": "org" if org else "account", "unavailable": unavailable,
+                        "read_limit": self.REPORT_READ_LIMIT, "scanned": list(scanned),
+                        "accounts_without_scan": [a for a in active if a not in scanned]}
+        if org and visible is not None:
+            inputs["visibility"] = visible.describe()
+        limit = self.REPORT_READ_LIMIT
+
+        if template == "posture":
+            if org:
+                ov = self.org_overview(workspace_id=workspace_id, visible=visible)
+                inputs["overview"] = ov
+                inputs["accounts"] = [{"account": a, "summary": self.get_account_summary(a)}
+                                      for a in scanned]
+                if ov.get("org_posture_score") is not None:
+                    inputs["org_grade"] = als.score_to_grade(ov["org_posture_score"])
+                inputs["catalog"] = self.org_findings(workspace_id=workspace_id, visible=visible)
+                # The /scorecards route answers 501 for the same ValueError; a report
+                # states the reason in the section instead of failing the whole document.
+                try:
+                    inputs["scorecards"] = self.scorecards(workspace_id=workspace_id, visible=visible)
+                except (ValueError, RuntimeError) as e:
+                    unavailable["scorecards"] = str(e)
+            else:
+                inputs["summary"] = self.get_account_summary(account_id)
+                inputs["catalog"] = self.get_finding_catalog(account_id)
+
+        elif template == "vulnerability-summary":
+            inputs["catalog"] = (self.org_findings(workspace_id=workspace_id, visible=visible)
+                                 if org
+                                 else self.get_finding_catalog(account_id))
+            if self.state is None:
+                unavailable["vulns"] = self._NO_STATE
+            else:
+                inputs["vulns"] = self._report_reads(
+                    inputs, "vulns", scanned, lambda a: self.list_vulns(a, limit=limit))
+
+        elif template == "compliance-mapping":
+            inputs["compliance"] = (self.org_compliance(workspace_id=workspace_id, visible=visible)
+                                    if org
+                                    else self.get_account_compliance(account_id))
+            inputs["frameworks"] = self.list_compliance_frameworks().get("frameworks") or []
+
+        elif template == "pipeline-security":
+            inputs["image_assurance"] = (self.org_image_assurance(workspace_id=workspace_id,
+                                                               visible=visible)
+                                         if org else self.image_assurance(account_id))
+            if self.state is None:
+                for k in ("ingest_docs", "sast", "sbom_estate", "sbom_subjects",
+                          "license_findings", "vex"):
+                    unavailable[k] = self._NO_STATE
+            else:
+                inputs["sbom_estate"] = (self.org_sbom_estate(workspace_id=workspace_id,
+                                                           visible=visible)
+                                         if org else self.sbom_estate(account_id))
+                inputs["ingest_docs"] = self._report_reads(
+                    inputs, "ingest_docs", scanned,
+                    lambda a: self.state.list_ingest_docs(a, limit))
+                inputs["sast"] = self._report_reads(
+                    inputs, "sast", scanned,
+                    lambda a: self.state.list_sast_findings(a, limit=limit))
+                inputs["sbom_subjects"] = self._report_reads(
+                    inputs, "sbom_subjects", scanned, self.list_sbom_subjects)
+                inputs["license_findings"] = self._report_reads(
+                    inputs, "license_findings", scanned, self.list_license_findings)
+                inputs["vex"] = self._report_reads(inputs, "vex", scanned,
+                                                   self.list_vex_statements)
+
+        elif template == "aspm":
+            # P1.8 / P1.10: over the SAME accounts every other section of an org report
+            # describes (the scanned ones, inside the caller's visibility), so the code ->
+            # runtime join never reaches an account the report says it does not cover.
+            if self.state is None:
+                unavailable["aspm"] = self._NO_STATE
+            else:
+                inputs["aspm"] = self._aspm_view(list(scanned),
+                                                 scope="org" if org else "account")
+        return inputs
+
+    def build_report(self, template: str, fmt: str, *, account_id: Optional[str] = None,
+                     workspace_id: Optional[str] = None, visible=None,
+                     generated_at: Optional[str] = None) -> Optional[dict]:
+        """A rendered report: ``{content, media_type, filename, generated_at}``, or None
+        when the account has no stored scan. Raises ``cnapp_report.ReportError`` for an
+        unknown template or format, before anything is read.
+
+        ``generated_at`` defaults to the service clock; a scheduler that wants a
+        reproducible artefact passes its own and gets identical bytes. The rendering
+        itself is ``cnapp_report.render_report``, which a scheduler may also call
+        directly with ``report_inputs``' result."""
+        from engine import cnapp_report
+        cnapp_report.check(template, fmt)
+        inputs = self.report_inputs(template, account_id=account_id, workspace_id=workspace_id,
+                                    visible=visible)
+        if inputs is None:
+            return None
+        when = generated_at or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self.clock()))
+        content = cnapp_report.render_report(
+            template, fmt, inputs,
+            scope_label=self._report_scope_label(account_id, workspace_id, visible),
+            generated_at=when)
+        return {"content": content, "media_type": cnapp_report.FORMATS[fmt],
+                "generated_at": when,
+                "filename": cnapp_report.filename(template, fmt,
+                                                  scope_slug=account_id or "org",
+                                                  generated_at=when)}
+
     # ── compliance breadth (crosswalk from the NIST 800-53 spine) ───────────────
     def _get_crosswalk(self):
         """(CROSSWALK, FRAMEWORKS, digest). Injected for tests, else the memoized
@@ -4637,13 +6861,13 @@ class PlatformService:
                 "min_confidence": min_confidence}
 
     def org_compliance(self, *, min_confidence: Optional[str] = None,
-                       workspace_id: Optional[str] = None) -> dict:
+                       workspace_id: Optional[str] = None, visible=None) -> dict:
         """Portfolio roll-up of native + derived scorecards across active accounts
         (a SUM of controls, mirroring the console's existing org merge — read org
         numbers as portfolio totals, not a dedup)."""
         merged_native: Dict[str, dict] = {}
         merged_derived: Dict[str, dict] = {}
-        for a in self.registry.list_accounts(onboarding_status="active", workspace_id=self._scoped_ws(workspace_id)):
+        for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
             comp = self.get_account_compliance(a["account_id"], min_confidence=min_confidence)
             if not comp:
                 continue
@@ -4660,11 +6884,15 @@ def _merge_scorecard(acc: Dict[str, dict], card: Dict[str, dict]) -> None:
     control_provenance so org numbers carry the same provenance as per-account ones."""
     for fw, c in (card or {}).items():
         cur = acc.setdefault(fw, {"controls_total": 0, "controls_passed": 0,
-                                  "controls_failed": 0, "failed_controls": []})
+                                  "controls_failed": 0, "controls_not_evaluated": 0,
+                                  "failed_controls": [], "not_evaluated_controls": []})
         cur["controls_total"] += c.get("controls_total", 0)
         cur["controls_passed"] += c.get("controls_passed", 0)
         cur["controls_failed"] += c.get("controls_failed", 0)
+        cur["controls_not_evaluated"] += c.get("controls_not_evaluated", 0)
         cur["failed_controls"] = sorted(set(cur["failed_controls"]) | set(c.get("failed_controls", [])))
+        cur["not_evaluated_controls"] = sorted(
+            set(cur["not_evaluated_controls"]) | set(c.get("not_evaluated_controls", [])))
         for k in ("derived", "via", "min_confidence"):
             if k in c:
                 cur[k] = c[k]
@@ -4674,8 +6902,8 @@ def _merge_scorecard(acc: Dict[str, dict], card: Dict[str, dict]) -> None:
                 mix[tier] += c["confidence_mix"].get(tier, 0)
         if c.get("control_provenance"):
             cur.setdefault("control_provenance", {}).update(c["control_provenance"])
-        t = cur["controls_total"]
-        cur["pass_rate"] = round(100 * cur["controls_passed"] / t, 1) if t else 100.0
+        assessed = cur["controls_passed"] + cur["controls_failed"]
+        cur["pass_rate"] = round(100 * cur["controls_passed"] / assessed, 1) if assessed else 0.0
 
 
 def _ingest_digest_items(became_reachable: List[dict]) -> List[dict]:
@@ -4712,6 +6940,36 @@ def _rule_dict(r) -> dict:
     }
 
 
+def org_grade_qualification(ov: dict, unscanned: List[str]) -> dict:
+    """The organisation's letter grade, or the reason it is withheld — the SAME rule the
+    org posture report applies (engine/cnapp_report), so the console and the report can
+    never disagree about whether the organisation has a grade.
+
+    A mean score is a fact; a LETTER for the organisation claims every account was graded.
+    So the letter is withheld when any scanned account's own grade was withheld (or it has
+    none), or when an active account has never completed a scan."""
+    score = ov.get("org_posture_score")
+    if score is None:
+        return {"org_posture_grade": None,
+                "org_posture_grade_reason": ov.get("org_posture_reason")
+                or "there is no organisation score"}
+    rows = ov.get("accounts") or []
+    unqualified = [a for a in rows if not a.get("posture_grade")]
+    bits = []
+    if unqualified:
+        bits.append("%d of %d scanned account(s) %s no qualified grade (withheld or unscored)"
+                    % (len(unqualified), len(rows), "has" if len(unqualified) == 1 else "have"))
+    if unscanned:
+        bits.append("%d active account(s) %s never completed a scan"
+                    % (len(unscanned), "has" if len(unscanned) == 1 else "have"))
+    if bits:
+        return {"org_posture_grade": None,
+                "org_posture_grade_reason": " and ".join(bits) + ", so a letter for the "
+                "organisation would claim more than its scans established"}
+    from engine import aws_live_scanner as als
+    return {"org_posture_grade": als.score_to_grade(score), "org_posture_grade_reason": None}
+
+
 def aggregate_overview(payloads: List[dict]) -> dict:
     """Pure fold over per-account serialized scans -> org dashboard numbers."""
     totals = {"PASS": 0, "FAIL": 0, "WARN": 0, "INFO": 0}
@@ -4723,6 +6981,8 @@ def aggregate_overview(payloads: List[dict]) -> dict:
             totals[k] += int(s.get(k, 0) or 0)
         accounts.append({"account": p.get("account"), "region": p.get("region"),
                          "posture_score": p.get("posture_score"),
+                         # None when the account's own grade was withheld (or it has none)
+                         "posture_grade": p.get("posture_grade"),
                          "critical_paths": sum(1 for ap in p.get("attack_paths", [])
                                                if ap.get("severity") == "CRITICAL")})
         for ap in p.get("attack_paths", []):
@@ -4737,15 +6997,26 @@ def aggregate_overview(payloads: List[dict]) -> dict:
     all_chokes.sort(key=lambda x: -float(x.get("weighted_score", 0)))
     n_critical = sum(1 for ap in all_paths if ap.get("severity") == "CRITICAL")
     scores = [a["posture_score"] for a in accounts if a["posture_score"] is not None]
+    # No scored account means no posture, not a perfect one. This used to be 100.0, which
+    # the console drew as grade A for an organisation nobody had scanned yet (R-36). The
+    # withheld figure travels with its reason, so a reader is told why there is no number
+    # rather than shown a blank they could read as zero.
+    if scores:
+        org_score, org_reason = round(sum(scores) / len(scores), 1), None
+    elif not payloads:
+        org_score, org_reason = None, "no account has a completed scan"
+    else:
+        org_score, org_reason = None, "no scanned account carries a posture score"
     return {
         "accounts_scanned": len(payloads),
         "summary": totals,
-        "org_posture_score": round(sum(scores) / len(scores), 1) if scores else 100.0,
+        "org_posture_score": org_score,
         "critical_attack_paths": n_critical,
         "crown_jewels_at_risk": len(crown_terminals),
         "accounts": sorted(accounts, key=lambda a: -(a["critical_paths"] or 0)),
         **capped(all_paths, 10, "top_attack_paths"),
         **capped(all_chokes, 10, "top_choke_points"),
+        "org_posture_reason": org_reason,
     }
 
 

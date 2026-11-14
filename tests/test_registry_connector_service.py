@@ -86,8 +86,60 @@ def test_list_connectors_masks_secret_and_precedes_scan():
 
 
 def test_bad_connector_dropped_on_load():
-    svc = _svc([GHCR_CONN, {"connector_id": "x", "type": "quay"}])  # unknown type dropped
+    # An unknown type never pulls — but it is LISTED with its config error, disabled, so the
+    # operator learns why it is not scanning instead of watching it silently vanish.
+    svc = _svc([GHCR_CONN, {"connector_id": "x", "type": "bogus"}])
+    rows = {r["connector_id"]: r for r in svc.list_registry_connectors()}
+    assert set(rows) == {"ghcr-main", "x"}
+    assert "config_error" not in rows["ghcr-main"]
+    assert rows["x"]["enabled"] is False and "unknown registry type" in rows["x"]["config_error"]
+    assert rows["x"]["images"] == [] and rows["x"]["last_scan"] is None
+    assert [rc.connector_id for rc in svc.registry_connectors] == ["ghcr-main"]
+    res = svc.scan_registry_connector("x")
+    assert res["images"] == [] and any("rejected" in n for n in res["notes"])
+
+
+def test_a_bad_regex_is_listed_with_its_message_and_never_pulls():
+    bad = {"connector_id": "rx", "type": "harbor", "host": "harbor.corp", "enabled": True,
+           "repositories": ["team/app"], "include": {"tags": ["(a+)+"]}}
+    svc = _svc([bad])
+    row = svc.list_registry_connectors()[0]
+    assert row["connector_id"] == "rx" and "include.tags[0]" in row["config_error"]
+    assert svc.scan_registry_connector("rx")["images"] == []
+
+
+def test_a_rejected_entry_is_shown_only_to_its_own_workspace():
+    svc = _svc([{"connector_id": "a", "type": "bogus", "workspace_id": "ws-a"},
+                {"connector_id": "b", "type": "bogus", "workspace_id": "ws-b"},
+                {"connector_id": "z", "type": "bogus", "workspace_id": 7}])
+    svc.workspaces = object()                     # a multi-tenant hub
+    assert [r["connector_id"] for r in svc.list_registry_connectors(workspace_id="ws-a")] == ["a"]
+    assert [r["connector_id"] for r in svc.list_registry_connectors(workspace_id="ws-b")] == ["b"]
+    # a malformed binding is never widened to a tenant; only the unscoped view sees it
+    assert {r["connector_id"] for r in svc.list_registry_connectors()} == {"a", "b", "z"}
+
+
+def test_a_duplicate_id_is_not_listed_twice():
+    # a second definition of a live id — valid or not — is recorded, never listed as a twin row
+    svc = _svc([GHCR_CONN, dict(GHCR_CONN, name="dup"), dict(GHCR_CONN, type="bogus")])
     assert [r["connector_id"] for r in svc.list_registry_connectors()] == ["ghcr-main"]
+    errors = [r["error"] for r in svc.registry_connector_rejections]
+    assert len(errors) == 2 and "duplicate" in errors[0] and "unknown registry type" in errors[1]
+
+
+def test_scan_entry_reports_enumeration_gaps():
+    conn = {"connector_id": "disc", "type": "generic", "host": "reg.corp", "enabled": True,
+            "discover": True}
+    svc = _svc([conn])                            # _Reg serves no /v2/_catalog -> 404
+    res = svc.scan_registry_connector("disc")
+    assert res["images"] == [] and res["complete"] is False
+    assert res["gaps"][0]["stage"] == "catalog" and "404" in res["gaps"][0]["reason"]
+    assert svc.list_registry_connectors()[0]["last_scan"]["gaps"] == 1
+
+
+def test_a_clean_scan_is_complete():
+    res = _svc([GHCR_CONN]).scan_registry_connector("ghcr-main")
+    assert res["complete"] is True and res["gaps"] == []
 
 
 # ── scan (agentless pull + side-scan via injected seams) ──────────────────────

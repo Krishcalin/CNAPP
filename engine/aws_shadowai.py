@@ -87,7 +87,12 @@ def _principal(event: dict) -> str:
         head, _, rest = arn.partition(":assumed-role/")
         role = rest.split("/", 1)[0]
         acct = head.rsplit(":", 1)[-1] if ":" in head else ""
-        return f"arn:aws:iam::{acct}:role/{role}" if acct else f"role/{role}"
+        # The role lives in the session's own partition (arn:<p>:sts::...). A commercial
+        # literal made every GovCloud creator mismatch its declared role ARN, so every
+        # one of them read as undeclared.
+        seg = head.split(":", 2)
+        part = seg[1] if len(seg) == 3 and seg[0] == "arn" and seg[1] else "aws"
+        return f"arn:{part}:iam::{acct}:role/{role}" if acct else f"role/{role}"
     return arn or ui.get("userName") or ui.get("principalId") or ""
 
 
@@ -133,7 +138,7 @@ def undeclared_creators(found: Optional[Dict[str, dict]],
     out = []
     for who, row in sorted((found or {}).items()):
         low = who.lower()
-        if any(low == a or low.endswith("/" + a) or a in low for a in allow):
+        if any(low == a or low.endswith("/" + a) for a in allow):
             continue
         out.append(row)
     return out

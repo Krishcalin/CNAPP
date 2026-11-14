@@ -26,3 +26,32 @@ deploy/**/*.tf          text eol=lf
 # The golden AWS parity outputs (tests/test_aws_golden_parity.py) are compared with
 # universal newlines and stored LF; pin them so a Windows checkout does not rewrite them.
 tests/golden/**         text eol=lf
+
+# The side-scan filesystem golden images (binary, compared byte-for-byte by
+# tests/test_sidescan_fs_golden.py) and their generator, which runs in a Linux container
+# from this checkout: a CRLF shell script would not run there.
+tests/fixtures/sidescan_fs/*.xz     binary
+scripts/gen_sidescan_fs_fixtures.sh text eol=lf
+
+# The Amazon Linux 2 Berkeley DB rpmdb fixtures (tests/test_rpmdb_bdb.py): binary databases
+# and image, rpm's and db_dump's own listings (compared line by line), and their generator,
+# which runs in Linux containers from this checkout.
+tests/fixtures/rpmdb_bdb/*.xz       binary
+tests/fixtures/rpmdb_bdb/*.tsv      text eol=lf
+tests/fixtures/rpmdb_bdb/*.txt      text eol=lf
+tests/fixtures/rpmdb_bdb/*.os-release text eol=lf
+scripts/gen_rpmdb_bdb_fixtures.sh   text eol=lf
+
+# The overwatch-scan runner (deploy/scan-runner): its scripts, Dockerfile and lock are read
+# by Linux tools during the image build, where a CR breaks a shebang and a `read` field.
+deploy/scan-runner/*.sh         text eol=lf
+deploy/scan-runner/Dockerfile   text eol=lf
+deploy/scan-runner/engines.lock text eol=lf
+deploy/scan-runner/rules/**     text eol=lf
+tests/fixtures/scan_runner/**   text eol=lf
+
+# The CI wrappers around the runner (deploy/ci, P1.2): their shell runs on Linux CI hosts,
+# and tests/test_ci_wrappers.py compares each embedded copy of the shared docker-run script
+# with deploy/ci/common/overwatch-docker-run.sh byte for byte.
+deploy/ci/**                    text eol=lf
+.github/actions/**/*.sh         text eol=lf

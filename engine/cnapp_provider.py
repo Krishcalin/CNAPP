@@ -33,6 +33,19 @@ class ScanRequest:
     region: str = "us-east-1"
     sections: Optional[Sequence[str]] = None
     all_regions: bool = True
+    #: The hub's vulnerability bundle (OSV records, EPSS, KEV, exploit sets), for a
+    #: provider that matches an OS inventory itself (GCP, engine/gcp_osvuln). None means
+    #: no own matching; Google's own vulnerability reports are still read. The AWS plugin
+    #: ignores it: the AWS engine takes its bundle through its own arguments.
+    vuln_bundle: Optional[Any] = None
+    #: A Kubernetes cluster's audit activity as the hub assembled it from a forwarder's
+    #: pushed batches (an ``engine.k8s_unused.AuditActivity``). None: no feed, and the
+    #: unused-identity checks prove use from pods only. Every other plugin ignores it.
+    k8s_activity: Optional[Any] = None
+    #: What a cluster's in-cluster runner pushed, as the hub assembled it (an
+    #: ``engine.k8s_runner.RunnerFacts``, P2.4). None: the hub holds none, the runner's
+    #: checks do not run and the scan says so in a caveat. Every other plugin ignores it.
+    k8s_runner: Optional[Any] = None
 
 
 class Provider(Protocol):

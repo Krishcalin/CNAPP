@@ -66,6 +66,48 @@ describe('scanIac checks', () => {
   })
 })
 
+describe('scanIac standalone security-group rules (H4)', () => {
+  it('flags a world-open sensitive port in aws_security_group_rule (top-level fields)', () => {
+    const tf = { resource: { aws_security_group_rule: { ssh: {
+      type: 'ingress', from_port: 22, to_port: 22, protocol: 'tcp', cidr_blocks: ['0.0.0.0/0'] } } } }
+    const res = scanIac(JSON.stringify(tf))
+    expect(res.findings.find((f) => f.id === 'IAC-SG-WORLD-SENSITIVE')?.severity).toBe('CRITICAL')
+    expect(res.gate.verdict).toBe('block')
+  })
+  it('flags aws_vpc_security_group_ingress_rule (cidr_ipv4 at top level)', () => {
+    const tf = { resource: { aws_vpc_security_group_ingress_rule: { rdp: {
+      from_port: 3389, to_port: 3389, ip_protocol: 'tcp', cidr_ipv4: '0.0.0.0/0' } } } }
+    const res = scanIac(JSON.stringify(tf))
+    expect(res.findings.find((f) => f.id === 'IAC-SG-WORLD-SENSITIVE')?.severity).toBe('CRITICAL')
+  })
+  it('flags a standalone CloudFormation SecurityGroupIngress', () => {
+    const cfn = { Resources: { In: { Type: 'AWS::EC2::SecurityGroupIngress', Properties: {
+      CidrIp: '0.0.0.0/0', FromPort: 22, ToPort: 22, IpProtocol: 'tcp' } } } }
+    expect(scanIac(JSON.stringify(cfn)).gate.verdict).toBe('block')
+  })
+  it('does NOT flag egress rules as an inbound exposure', () => {
+    const egr = { resource: { aws_security_group_rule: { out: {
+      type: 'egress', from_port: 22, to_port: 22, protocol: 'tcp', cidr_blocks: ['0.0.0.0/0'] } } } }
+    expect(scanIac(JSON.stringify(egr)).findings).toHaveLength(0)
+    const egr2 = { resource: { aws_vpc_security_group_egress_rule: { out2: {
+      from_port: 3389, to_port: 3389, ip_protocol: 'tcp', cidr_ipv4: '0.0.0.0/0' } } } }
+    expect(scanIac(JSON.stringify(egr2)).findings).toHaveLength(0)
+  })
+})
+
+describe('the PR gate on unparseable input (M5)', () => {
+  it('blocks — never passes — a template it could not parse (e.g. YAML CloudFormation)', () => {
+    const res = scanIac('Resources:\n  Bucket:\n    Type: AWS::S3::Bucket')   // YAML, not JSON
+    expect(res.error).toBeTruthy()
+    expect(res.gate.verdict).toBe('block')
+  })
+  it('prComment says the template could not be scanned, not "passed"', () => {
+    const md = prComment(scanIac('not json at all'))
+    expect(md).toMatch(/could not be scanned/i)
+    expect(md).not.toMatch(/passed/)
+  })
+})
+
 describe('the PR gate', () => {
   it('blocks on HIGH+ by default but a MEDIUM-only change passes', () => {
     const tf = { resource: { aws_ebs_volume: { v: { encrypted: false } } } }  // MEDIUM only

@@ -16,8 +16,11 @@ Parameters:
   HubRoleArn:
     Type: String
     Default: arn:aws:iam::HUB_ACCOUNT_ID:role/CnappHubRole
-    AllowedPattern: '^arn:aws:iam::\d{12}:role/.+$'
-    Description: The CNAPP hub role ARN (the sole trusted principal).
+    # aws (commercial), aws-us-gov (GovCloud) or aws-cn (China). The hub role must be in
+    # THIS stack's partition: IAM cannot trust a principal across partitions, and the
+    # role creation fails if it is not. The onboarding link fills in the right one.
+    AllowedPattern: '^arn:aws(-us-gov|-cn)?:iam::\d{12}:role/.+$'
+    Description: The CNAPP hub role ARN in this account's partition (the sole trusted principal).
 
 Resources:
   CnappScannerRole:
@@ -37,8 +40,10 @@ Resources:
               StringEquals:
                 sts:ExternalId: !Ref ExternalId
       ManagedPolicyArns:
-        - arn:aws:iam::aws:policy/SecurityAudit
-        - arn:aws:iam::aws:policy/job-function/ViewOnlyAccess
+        # ${AWS::Partition}, never a literal partition — the same template deploys in
+        # commercial (aws), GovCloud (aws-us-gov) and China (aws-cn).
+        - !Sub 'arn:${AWS::Partition}:iam::aws:policy/SecurityAudit'
+        - !Sub 'arn:${AWS::Partition}:iam::aws:policy/job-function/ViewOnlyAccess'
         # NOTE: intentionally NOT ReadOnlyAccess — that grants workload DATA reads
         # (s3:GetObject, dynamodb:GetItem, sqs:ReceiveMessage, ...) which would
         # violate the read-only-of-CONFIG contract. SecurityAudit + ViewOnlyAccess
@@ -54,7 +59,8 @@ Resources:
         #       --principal-arn <THIS_ROLE_ARN> --type STANDARD
         #   aws eks associate-access-policy --cluster-name <CLUSTER> \
         #       --principal-arn <THIS_ROLE_ARN> --access-scope type=cluster \
-        #       --policy-arn arn:aws:eks::aws:cluster-access-policy/AmazonEKSViewPolicy
+        #       --policy-arn arn:<PARTITION>:eks::aws:cluster-access-policy/AmazonEKSViewPolicy
+        # (<PARTITION> is aws, aws-us-gov or aws-cn — the account's own partition.)
         # AmazonEKSViewPolicy covers pods/SA/PSA/NetworkPolicy. For the RBAC identity
         # graph (list roles/bindings) use AmazonEKSAdminViewPolicy, or — least privilege —
         # bind a custom read-only ClusterRole (get/list/watch on rbac.authorization.k8s.io
@@ -293,7 +299,7 @@ Resources:
         # derives from the source by AST and resolves through botocore's signingName.
         # tests/test_call_surface.py fails the build if the two drift apart.
         #
-        # These 215 actions were previously ASSUMED to come from the SecurityAudit and
+        # These 247 actions were previously ASSUMED to come from the SecurityAudit and
         # ViewOnlyAccess managed policies attached above. Mostly they do -- but nothing
         # verified it, AWS can revise a managed policy without telling anyone, and the
         # assumption was wrong at least once: six drs: and backup: reads shipped with no
@@ -304,7 +310,7 @@ Resources:
         # A SECOND inline policy rather than more Sids in the first: an inline policy
         # document caps at 10,240 characters, and one document holding the whole surface
         # renders past 9,300 -- about thirty checks of headroom for a catalogue that
-        # grows every release. Split, the two sit at 4,751 and 6,766 characters, and
+        # grows every release. Split, the two sit at 4,751 and 7,877 characters, and
         # tests/test_call_surface.py fails either past 80% of the limit.
         #
         # Every action is read-only-of-CONFIG. No Put/Create/Delete/Update, and none of
@@ -389,6 +395,13 @@ Resources:
                   - lightsail:GetBuckets
                   - states:DescribeStateMachine
                   - states:ListStateMachines
+                  # Reads the call-surface deriver could not see: an operation NAME handed
+                  # to a pagination helper (_paginate_all / _paginate_strict), found when
+                  # review R-18 routed more listings through those helpers.
+                  - ec2:DescribeNetworkInterfaces
+                  - ec2:DescribeRouteTables
+                  - ecs:ListServices
+                  - lambda:ListLayers
                 Resource: '*'
               # Principals, policies and the organisation they sit in. No credential
               # VALUES are readable through any of these -- iam:GetCredentialReport
@@ -429,8 +442,16 @@ Resources:
                   - organizations:DescribeOrganization
                   - organizations:DescribePolicy
                   - organizations:DescribeResourcePolicy
+                  - organizations:ListAWSServiceAccessForOrganization
+                  - organizations:ListAccounts
+                  - organizations:ListAccountsForParent
+                  - organizations:ListDelegatedAdministrators
+                  - organizations:ListDelegatedServicesForAccount
+                  - organizations:ListOrganizationalUnitsForParent
                   - organizations:ListParents
+                  - organizations:ListPolicies
                   - organizations:ListPoliciesForTarget
+                  - organizations:ListRoots
                   - sso:DescribePermissionSet
                   - sts:GetCallerIdentity
                 Resource: '*'
@@ -445,6 +466,7 @@ Resources:
                   - backup:GetBackupPlan
                   - backup:GetBackupVaultAccessPolicy
                   - backup:ListBackupPlans
+                  - backup:ListBackupSelections
                   - backup:ListBackupVaults
                   - drs:DescribeReplicationConfigurationTemplates
                   - drs:DescribeSourceServers
@@ -469,6 +491,8 @@ Resources:
                   - rds:DescribeDBInstances
                   - rds:DescribeDBSnapshotAttributes
                   - rds:DescribeDBSnapshots
+                  - rds:DescribeEventSubscriptions
+                  - rds:DescribePendingMaintenanceActions
                   - redshift-serverless:ListNamespaces
                   - redshift-serverless:ListWorkgroups
                   - redshift:DescribeClusterParameters
@@ -489,13 +513,17 @@ Resources:
                 Action:
                   - acm:DescribeCertificate
                   - acm:ListCertificates
+                  - apigateway:GetApiMappings
                   - apigateway:GetApis
                   - apigateway:GetAuthorizers
+                  - apigateway:GetBasePathMappings
+                  - apigateway:GetDomainNames
                   - apigateway:GetIntegrations
                   - apigateway:GetResources
                   - apigateway:GetRestApis
                   - apigateway:GetRoutes
                   - apigateway:GetStages
+                  - apigateway:GetUsagePlans
                   - cloudfront:GetDistributionConfig
                   - cloudfront:ListDistributions
                   - elasticloadbalancing:DescribeListeners
@@ -559,6 +587,9 @@ Resources:
                   - sagemaker:DescribeNotebookInstance
                   - sagemaker:ListDomains
                   - sagemaker:ListEndpointConfigs
+                  - sagemaker:ListFeatureGroups
+                  - sagemaker:ListInferenceExperiments
+                  - sagemaker:ListModels
                   - sagemaker:ListNotebookInstances
                   - sagemaker:ListTags
                   - secretsmanager:GetResourcePolicy
@@ -622,6 +653,20 @@ Resources:
   #     needs only this one policy (tag-scoped to cnapp:sidescan; mirrors aws_sidescan_ebs
   #     OWNER_TAG / is_owned).
   #
+  #     How the tag scoping works, statement by statement:
+  #       * CreateSnapshot authorises against the VOLUME and the NEW SNAPSHOT; the snapshot
+  #         statement admits only a request that tags it cnapp:sidescan at birth.
+  #       * CreateTags is allowed only as part of that create (ec2:CreateAction), so the
+  #         role can never tag, or re-tag, an existing snapshot into its own scope.
+  #       * Copy / share / delete need the cnapp:sidescan tag to be ON the snapshot. The
+  #         scanner writes a per-run value there (<account>-<random>) and deletes only a
+  #         snapshot carrying THIS run's value; the policy accepts any non-empty value,
+  #         because the run's value is not known when the role is deployed.
+  #     Encrypted volumes: reading a snapshot of a volume encrypted under a customer-managed
+  #     KMS key also needs that key to let this role decrypt (kms:Decrypt, in the key policy
+  #     or a grant). OverWatch does not ask for it; a refusal is reported per instance as
+  #     NOT EVALUATED naming kms:Decrypt, never as a clean host.
+  #
   #   - PolicyName: CnappSideScanSnapshotOps
   #     PolicyDocument:
   #       Version: '2012-10-17'
@@ -632,12 +677,19 @@ Resources:
   #           Resource: '*'
   #         - Effect: Allow
   #           Action: [ ec2:CreateSnapshot ]
-  #           Resource: 'arn:aws:ec2:*:*:volume/*'
+  #           Resource: !Sub 'arn:${AWS::Partition}:ec2:*:*:volume/*'
   #         - Effect: Allow
-  #           Action: [ ec2:CreateTags, ec2:CopySnapshot, ec2:ModifySnapshotAttribute,
-  #                     ec2:DeleteSnapshot ]
-  #           Resource: 'arn:aws:ec2:*:*:snapshot/*'
-  #           Condition: { StringEquals: { 'aws:ResourceTag/cnapp:sidescan': 'true' } }
+  #           Action: [ ec2:CreateSnapshot ]
+  #           Resource: !Sub 'arn:${AWS::Partition}:ec2:*::snapshot/*'
+  #           Condition: { StringLike: { 'aws:RequestTag/cnapp:sidescan': '?*' } }
+  #         - Effect: Allow
+  #           Action: [ ec2:CreateTags ]
+  #           Resource: !Sub 'arn:${AWS::Partition}:ec2:*::snapshot/*'
+  #           Condition: { StringEquals: { 'ec2:CreateAction': [ CreateSnapshot, CopySnapshot ] } }
+  #         - Effect: Allow
+  #           Action: [ ec2:CopySnapshot, ec2:ModifySnapshotAttribute, ec2:DeleteSnapshot ]
+  #           Resource: !Sub 'arn:${AWS::Partition}:ec2:*:*:snapshot/*'
+  #           Condition: { StringLike: { 'aws:ResourceTag/cnapp:sidescan': '?*' } }
 
   # ── OPT-IN ONLY (disabled by default) ──────────────────────────────────────
   # Agentless VPC Flow-Log observed-traffic overlay (--flow-logs → FLOW-01/02/03): evidence-
@@ -659,7 +711,7 @@ Resources:
   #       Statement:
   #         - Effect: Allow
   #           Action: [ logs:StartQuery ]
-  #           Resource: 'arn:aws:logs:*:<ACCOUNT_ID>:log-group:<FLOW_LOG_LOG_GROUP>:*'
+  #           Resource: !Sub 'arn:${AWS::Partition}:logs:*:${AWS::AccountId}:log-group:<FLOW_LOG_LOG_GROUP>:*'
   #         - Effect: Allow    # GetQueryResults/StopQuery authorize on the queryId, not a
   #           Action: [ logs:GetQueryResults, logs:StopQuery ]   # log-group ARN, so Resource
   #           Resource: '*'    # is '*' — they only read a query THIS role started.
@@ -712,7 +764,7 @@ Resources:
   #         - Effect: Allow
   #           Action: [ s3:GetObject ]
   #           Resource:
-  #             - 'arn:aws:s3:::<MODEL_ARTIFACT_BUCKET>/<PREFIX>/*'
+  #             - !Sub 'arn:${AWS::Partition}:s3:::<MODEL_ARTIFACT_BUCKET>/<PREFIX>/*'
   #
   # Scope the Resource to the artifact prefixes and nothing wider. A wildcard here would
   # hand OverWatch read access to every object in the account, which is precisely the
@@ -779,7 +831,7 @@ Resources:
   #         - Effect: Allow
   #           Action: [ ecr:BatchGetImage, ecr:GetDownloadUrlForLayer,
   #                     ecr:BatchCheckLayerAvailability ]
-  #           Resource: 'arn:aws:ecr:*:*:repository/*'
+  #           Resource: !Sub 'arn:${AWS::Partition}:ecr:*:*:repository/*'
   #           Condition: { StringEquals: { 'aws:ResourceTag/cnapp:imagescan': 'true' } }
 
 Outputs:
@@ -795,3 +847,7 @@ Outputs:
 #  * IAM is global — deploy in exactly ONE region per account (a second region
 #    errors on the duplicate global role).
 #  * Quick-create URL (params pre-filled) is produced by cnapp_onboarding.init_onboarding.
+#  * GovCloud (US) and China: the same template, deployed from that partition's console
+#    (onboarding a us-gov-* or cn-* region produces the right link). HubRoleArn must be
+#    the hub's role IN THAT PARTITION, and the template must be hosted in an S3 bucket of
+#    that partition; the hub learns both from CNAPP_AWS_PARTITIONS.

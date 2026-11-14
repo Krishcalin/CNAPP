@@ -90,8 +90,11 @@ export function buildExecHtml(opts: {
 <div class="head">
   <div style="flex:1"><h1>OverWatch — Executive Security Report</h1>
   <div class="sub">${_esc(isOrg ? 'Organization' : 'Account ' + scope)} · ${findings.length} findings</div></div>
-  <div style="text-align:right"><div class="gauge">${score == null ? '—' : _esc(score)}</div>
-  <div class="grade">${grade ? 'grade ' + _esc(grade) : 'posture score'}</div></div>
+  <div style="text-align:right">${score == null
+    // No posture is not a dash (a dash reads as zero) and, since the hub stopped sending
+    // 100.0 for an unscanned organisation (R-36), it is the common case on a fresh hub.
+    ? `<div class="gauge" style="font-size:22px">not scored</div><div class="grade">${isOrg ? 'no scanned account carries a posture score' : 'this scan carries no posture score'}</div>`
+    : `<div class="gauge">${_esc(score)}</div><div class="grade">${grade ? 'grade ' + _esc(grade) : (!isOrg && summary?.posture_grade === null ? 'grade withheld: coverage below the floor' : 'posture score')}</div>`}</div>
 </div>
 <h2>Severity summary</h2><div>${sevRow}</div>
 <h2>Assessment</h2><p style="font-size:13px;color:#334155">${_esc(assessment)}</p>

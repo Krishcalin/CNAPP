@@ -7,7 +7,8 @@ any cluster through ``engine/k8s_source`` and decide with ``engine/k8s_core``, t
 functions EKS uses. They cover RBAC, service accounts, Pod Security, admission, network
 policy, secrets in the environment and the default namespace, and each cites the CIS
 Kubernetes Benchmark recommendation it decides (``engine/k8s_cis``, edition 2.0) next to
-the four frameworks every check carries.
+the four frameworks every check carries. The few that genuinely decide a DISA Kubernetes
+STIG rule cite it too (``engine/cnapp_stig_map``, the Kubernetes STIG V2R6).
 
 NEVER FALSE-CLEAN. A check whose reads did not all complete reports NOT EVALUATED and
 reaches the coverage ledger, naming the refused grant when there was one. A check with
@@ -28,8 +29,9 @@ from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Mapping, Optional, Set, Tuple
 
 from engine import aws_checkdef as D
-from engine import aws_perm_ledger, k8s_cis, k8s_kiem
+from engine import aws_perm_ledger, cnapp_stig_map, k8s_cis, k8s_kiem, k8s_unused
 from engine import k8s_core as C
+from engine import k8s_runner_checks
 from engine.k8s_source import RESOURCES, ClusterInfo, Collection
 
 # The four frameworks, as the EKS checks that decide the same things carry them.
@@ -39,6 +41,9 @@ _LEAST = {"PCI-DSS": "7.1.2", "HIPAA": "164.312(a)(1)", "SOC2": "CC6.3", "NIST":
 _HARDEN = {"PCI-DSS": "2.2.6", "HIPAA": "164.312(a)(1)", "SOC2": "CC6.1", "NIST": "CM-7"}
 _NETWORK = {"PCI-DSS": "1.3.1", "HIPAA": "164.312(e)(1)", "SOC2": "CC6.6", "NIST": "SC-7"}
 _SECRET = {"PCI-DSS": "3.4", "HIPAA": "164.312(a)(2)(iv)", "SOC2": "CC6.1", "NIST": "SC-28"}
+# Inactive identities, as the AWS check that decides the same thing (IAM-08) carries them.
+_INACTIVE = {"PCI-DSS": "8.2.6", "HIPAA": "164.312(a)(2)(i)", "SOC2": "CC6.1",
+             "NIST": "AC-2(3)"}
 
 _RBAC = ("clusterroles", "clusterrolebindings", "roles", "rolebindings")
 _WHY = {
@@ -67,10 +72,16 @@ def _perms(reads) -> Tuple[D.Perm, ...]:
 #: check id -> the reads it needs. A gap in any of them makes it NOT EVALUATED.
 READS: Dict[str, Tuple[str, ...]] = {}
 
+#: check id -> the DISA Kubernetes STIG rule it owns (P0.9). Read from the mapping, never
+#: typed, so a check can only carry a STIG id the mapping records it as deciding.
+_STIG_HOMES = cnapp_stig_map.homes()
+
 
 def _def(cid, section, severity, cis, compliance, reads, remediation, risk, impact, steps):
     READS[cid] = tuple(reads)
     comp = dict(compliance, **({k8s_cis.FRAMEWORK: cis} if cis else {}))
+    if cid in _STIG_HOMES:
+        comp[cnapp_stig_map.FRAMEWORK_K8S] = _STIG_HOMES[cid]
     return D.CheckDef(id=cid, section=section, severity=severity, compliance=comp,
                       remediation=remediation, risk=risk, impact=impact, steps=tuple(steps),
                       permissions=_perms(reads), provider="kubernetes")
@@ -143,13 +154,16 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
          ("Replace each '*' with the API groups, resources and verbs the role's users need.",
           "Bind the narrowed role and remove the wildcard one.",
           "Re-scan and confirm the role no longer appears.")),
-    _grant("K8S-RBAC-05", "5.1.4", "create pods",
+    _grant("K8S-RBAC-05", "5.1.4", "create pods, directly or through a workload controller",
            "run any image, with any service account in the namespace, and mount its "
            "token", "MEDIUM",
            "kubectl create role deployer --verb=get,list --resource=pods -n <NS>",
            "Creating a pod is choosing what runs with which service account: a pod can "
            "mount any service account in its namespace and so act with that account's "
-           "grants. "),
+           "grants. Writing a Deployment, DaemonSet, StatefulSet, ReplicaSet, Job, CronJob "
+           "or ReplicationController is the same choice, since the controller creates the "
+           "pod from its template, and updating a running pod swaps the image that runs "
+           "with its account. "),
     _grant("K8S-RBAC-06", "5.1.8", "bind, escalate or impersonate",
            "grant themselves any role, or act as any user, group or service account",
            "HIGH",
@@ -389,12 +403,16 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
          "kubectl get clusterrolebindings,rolebindings -A -o wide",
          "A subject outside the Kubernetes system components holds an escalation "
          "primitive — binding or escalating roles, impersonating identities, creating "
-         "pods, running commands in pods, injecting ephemeral containers, reading "
-         "Secrets, minting service-account tokens, reaching the kubelet API, approving "
-         "certificate requests, writing admission webhooks, or creating host-mounting "
+         "pods or writing the workload controllers that create them, replacing a running "
+         "pod's image, running commands in pods, injecting ephemeral containers, reading "
+         "or rewriting Secrets, creating service-account token Secrets, minting "
+         "service-account tokens, reaching the kubelet API, approving certificate "
+         "requests, writing admission webhooks, or creating host-mounting "
          "PersistentVolumes. Each is a documented route from a narrow grant to full "
          "control of the cluster, so the subject is effectively cluster-admin whether or "
-         "not any binding says so, and a token stolen from it is too.",
+         "not any binding says so, and a token stolen from it is too. A group that is a "
+         "population (every service account, a namespace's, every node) is such a "
+         "subject, and every member holds what it holds.",
          "Whoever holds the subject's credentials can become cluster-admin.",
          _PRIVILEGE_STEPS),
     _def("K8S-KIEM-02", "K8S-KIEM", "HIGH", None, _LEAST,
@@ -412,7 +430,11 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
           "Remove the escalating grant from the old account, or set "
           "automountServiceAccountToken: false where the token is not needed.",
           "Re-scan and confirm the pod no longer runs as an escalating account.")),
-    _def("K8S-WI-01", "K8S-KIEM", "LOW", None, _LEAST, ("serviceaccounts",),
+    # The RBAC reads are K8S-WI-01's as well: its rows are built with the identity graph
+    # (k8s_kiem.analyze), which needs them, and that graph is what the cross-cloud join
+    # draws the path to the cloud identity on. Declaring only service accounts left the
+    # check with no row at all when RBAC was refused (review 2026-11-09, R-52).
+    _def("K8S-WI-01", "K8S-KIEM", "LOW", None, _LEAST, _RBAC + ("serviceaccounts",),
          "kubectl get serviceaccount <SA> -n <NS> -o "
          "jsonpath='{.metadata.annotations}'",
          "A service account is annotated to federate with a cloud identity (Azure "
@@ -427,7 +449,63 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
           "issuer and this exact service-account subject, and nothing wider.",
           "Scope the cloud identity to least privilege, and connect the tenant so "
           "OverWatch can trace the full path.")),
+    # AccuKnox parity P0.11: identities and grants nobody uses (engine/k8s_unused). The
+    # API records no last use, so "unused" needs an audit log, and without one the rows
+    # say "not established"; a binding to an account that does not exist is decided from
+    # the API alone. CIS Kubernetes 2.0 section 5.1 has no recommendation on either, so
+    # they carry the four frameworks alone.
+    _def("K8S-KIEM-03", "K8S-KIEM", "LOW", None, _INACTIVE, ("serviceaccounts", "pods"),
+         "kubectl delete serviceaccount <SA> -n <NS>",
+         "A service account outside the system namespaces is not used: no pod runs as it, "
+         f"and over at least {k8s_unused.UNUSED_DAYS} days of its life the API server's "
+         "audit log shows no request made as it and no token issued for it. An identity "
+         "nobody uses still authenticates: a long-lived token Secret minted for it, or "
+         "anyone who can create pods or tokens in its namespace, acts with whatever it is "
+         "bound to, and nobody notices the use because nobody expects any. The Kubernetes "
+         "API records no last use, so without an audit log this is reported as not "
+         "established, never guessed.",
+         "Standing grants nobody needs, held by an identity nobody watches.",
+         ("Confirm nothing will run as it: kubectl get deploy,sts,ds,job,cronjob -n <NS> -o "
+          "jsonpath='{..serviceAccountName}', and check operators and CI that may name it.",
+          "See what it holds: kubectl get rolebindings,clusterrolebindings -A -o wide | grep "
+          "<SA>, and kubectl get secrets -n <NS> --field-selector "
+          "type=kubernetes.io/service-account-token for long-lived tokens minted for it.",
+          "Delete it and the bindings that name only it, then re-scan.")),
+    _def("K8S-KIEM-04", "K8S-KIEM", "MEDIUM", None, _LEAST,
+         _RBAC + ("serviceaccounts", "namespaces"),
+         "kubectl delete clusterrolebinding <BINDING>",
+         "A binding names a service account that does not exist, or the service accounts "
+         "of a namespace that does not exist. It grants nothing today, so nobody reviews "
+         "it; but RBAC matches a subject by name, so whoever next creates an account of "
+         "that name (create serviceaccounts in the namespace is enough, or create "
+         "namespaces when the namespace is gone) receives the binding's role the moment it "
+         "exists. That is how a deleted workload's grant, often a broad one, passes to a "
+         "stranger. Users and groups are not judged: they have no API object, so their "
+         "absence cannot be read.",
+         "Whoever can create an account of that name inherits the role the binding grants.",
+         ("Confirm the account is gone for good: kubectl get serviceaccount <SA> -n <NS>.",
+          "Delete the binding (kubectl delete clusterrolebinding <BINDING>, or kubectl "
+          "delete rolebinding <BINDING> -n <NS>), or remove the absent subject from it.",
+          "Re-scan and confirm the binding no longer appears.")),
+    _def("K8S-KIEM-05", "K8S-KIEM", "LOW", None, _INACTIVE, _RBAC,
+         "kubectl delete clusterrolebinding <BINDING>",
+         f"An operator's binding allowed no request in at least {k8s_unused.UNUSED_DAYS} "
+         "days of the API server's audit log: the RBAC authorizer, which names the binding "
+         "that allowed each request, never named it. Every request the log records would "
+         "have been allowed without it, so it is standing access nobody exercises: a former "
+         "team member's, a removed tool's, or a forgotten break-glass grant. The Kubernetes "
+         "API does not serve the audit log, so without one this is reported as not "
+         "established, never guessed.",
+         "A grant nobody uses, waiting for whoever obtains its subject's credentials.",
+         ("Confirm it is not a break-glass or seasonal grant that is meant to sit idle.",
+          "Delete it: kubectl delete clusterrolebinding <BINDING>, or kubectl delete "
+          "rolebinding <BINDING> -n <NS>.",
+          "Re-scan and confirm it no longer appears.")),
 )}
+
+#: The checks an audit log decides; a log that was configured and not read whole is a gap
+#: on the coverage ledger for each.
+_AUDIT_CHECKS = ("K8S-KIEM-03", "K8S-KIEM-05")
 
 D.register(*DEFS.values())
 
@@ -464,6 +542,9 @@ class K8sScan:
     _perm_ledger: Optional[object] = None
     attack_paths: Tuple = ()
     choke_points: Tuple = ()
+    #: what the scan says it could not cover (the identity graph's ranked paths, when
+    #: their search was cut short); the hub stores it with the scan
+    caveats: Tuple[str, ...] = ()
 
     def _build_finding_catalog(self) -> List[dict]:
         seen: Dict[str, dict] = {}
@@ -472,7 +553,7 @@ class K8sScan:
                 continue
             e = seen.get(r.check_id)
             if e is None:
-                d = DEFS[r.check_id]
+                d = _definition(r.check_id)
                 e = seen[r.check_id] = {
                     "check_id": r.check_id, "section": r.section, "severity": r.severity,
                     "status": r.status, "compliance": dict(d.compliance),
@@ -487,8 +568,14 @@ class K8sScan:
                       key=lambda x: (_SEV_ORDER.get(x["severity"], 4), x["check_id"]))
 
 
+def _definition(cid: str) -> D.CheckDef:
+    """A check's definition: the API checks here, or the in-cluster runner's
+    (``engine/k8s_runner_checks``), which read facts the API does not serve."""
+    return DEFS[cid] if cid in DEFS else k8s_runner_checks.DEFS[cid]
+
+
 def _result(status: str, cid: str, resource: str, message: str) -> K8sResult:
-    d = DEFS[cid]
+    d = _definition(cid)
     if status == "FAIL":
         return K8sResult(status, cid, d.section, resource, message, d.severity,
                          dict(d.compliance), d.remediation)
@@ -507,6 +594,8 @@ class _Ctx:
         self.col, self.uid = col, cluster.uid
         self.cluster_id = f"k8s:{cluster.uid}:_:Cluster:{cluster.uid}"
         self._webhooks = None
+        #: the API server's audit log (``k8s_unused.AuditActivity``), when one was read
+        self.activity = None
 
     def get(self, name: str) -> List[dict]:
         return self.col.get(name) or []
@@ -599,23 +688,32 @@ def _rbac_wildcard(ctx: _Ctx) -> List[Row]:
 
 def _granted(verbs: Set[str], targets: Tuple[Tuple[str, str], ...], what: str):
     """A check that some non-system subject holds ``verbs`` on any of ``targets``."""
+    return _granted_any(((verbs, targets, what),), what)
+
+
+def _granted_any(specs, what: str):
+    """A check that some non-system subject holds any of several grants, each
+    ``(verbs, targets, label)``: one row per subject and binding, naming every grant it
+    holds through that binding."""
     def check(ctx: _Ctx) -> List[Row]:
         crs, crbs, roles, rbs = ctx.rbac()
         admins = _cluster_admins(ctx)
-        seen, rows = set(), []
-        for group, resource in targets:
-            for g in C.subjects_granted(crs, _operator_bindings(crbs), roles,
-                                        _operator_bindings(rbs), verbs, group, resource):
-                s = g["subject"]
-                if C.is_system_subject(s) or C._subject_key(s) in admins:
-                    continue                # admins are K8S-RBAC-02's; components are not findings
-                key = (C._subject_key(s), g["binding"], g["scope"])
-                if key in seen:
-                    continue
-                seen.add(key)
-                rows.append(("FAIL", _binding_id(ctx, g),
-                             f"{C.subject_label(s)} can {what} through {g['binding']} "
-                             f"({g['role']}, {g['scope']})"))
+        found: Dict[tuple, Tuple[dict, List[str]]] = {}
+        for verbs, targets, label in specs:
+            for group, resource in targets:
+                for g in C.subjects_granted(crs, _operator_bindings(crbs), roles,
+                                            _operator_bindings(rbs), verbs, group, resource):
+                    s = g["subject"]
+                    if C.is_system_subject(s) or C._subject_key(s) in admins:
+                        continue            # admins are K8S-RBAC-02's; components are not findings
+                    key = (C._subject_key(s), g["binding"], g["scope"])
+                    labels = found.setdefault(key, (g, []))[1]
+                    if label not in labels:
+                        labels.append(label)
+        rows = [("FAIL", _binding_id(ctx, g),
+                 f"{C.subject_label(g['subject'])} can {' and '.join(labels)} through "
+                 f"{g['binding']} ({g['role']}, {g['scope']})")
+                for g, labels in found.values()]
         return rows or [("PASS", ctx.cluster_id, f"No operator-granted subject can {what}")]
     return check
 
@@ -754,7 +852,14 @@ CHECKS: Dict[str, Callable[[_Ctx], List[Row]]] = {
     "K8S-RBAC-02": _rbac_admin,
     "K8S-RBAC-03": _granted({"get", "list", "watch"}, (("", "secrets"),), "read Secrets"),
     "K8S-RBAC-04": _rbac_wildcard,
-    "K8S-RBAC-05": _granted({"create"}, (("", "pods"),), "create pods"),
+    # Review 2026-11-09, R-20: a workload controller creates the pod its writer chose, and
+    # an update swaps a running pod's image; both are "create pods" by another name.
+    "K8S-RBAC-05": _granted_any(
+        (({"create"}, (("", "pods"),), "create pods"),
+         ({"create", "update", "patch"}, k8s_kiem.WORKLOAD_CONTROLLERS,
+          "create or change workload controllers"),
+         ({"update", "patch"}, (("", "pods"),), "change running pods")),
+        "create pods, directly or through a workload controller"),
     "K8S-RBAC-06": _privesc,
     "K8S-RBAC-07": _granted({"create"}, (("", "persistentvolumes"),),
                             "create PersistentVolumes"),
@@ -794,21 +899,59 @@ CHECKS: Dict[str, Callable[[_Ctx], List[Row]]] = {
     "K8S-KIEM-01": lambda ctx: ctx.kiem.rows["subject"],
     "K8S-KIEM-02": lambda ctx: ctx.kiem.rows["pod"],
     "K8S-WI-01": lambda ctx: ctx.kiem.rows["wi"],
+    # P0.11: use is proven by a pod or the audit log, never assumed from silence.
+    "K8S-KIEM-03": lambda ctx: k8s_unused.unused_service_accounts(ctx.col, ctx.uid,
+                                                                  ctx.activity),
+    "K8S-KIEM-04": lambda ctx: k8s_unused.dangling_bindings(ctx.col, ctx.uid),
+    "K8S-KIEM-05": lambda ctx: k8s_unused.unused_bindings(ctx.col, ctx.uid, ctx.activity),
 }
 
 
-def evaluate(col: Collection, cluster: ClusterInfo, *,
-             issuer: Optional[str] = None) -> K8sScan:
+def evaluate(col: Collection, cluster: ClusterInfo, *, issuer=None,
+             activity=None, runner=None, vuln_bundle=None) -> K8sScan:
     """Every check over ``col``. A check whose reads did not all complete is NOT
     EVALUATED, and the coverage ledger names the refused grant where there was one.
-    ``issuer`` is the cluster's OpenID issuer (``k8s_source.oidc_issuer``), carried onto
-    the KIEM graph so the workload-identity join can match it."""
-    from engine.k8s_source import cluster_scope_uid
+    ``issuer`` is the cluster's OpenID issuer (``k8s_source.read_issuer``, or the issuer
+    string), carried onto the KIEM graph so the workload-identity join can match it. An
+    issuer read that was refused, throttled or failed is a gap on the ledger: the join
+    can then only condition the paths it draws (review 2026-11-09, R-26).
+
+    ``activity`` is the cluster's API-server audit log as a ``k8s_unused.AuditActivity``,
+    the only evidence that an identity no pod names is unused. None (no log was read)
+    leaves those rows "not established" and the ledger untouched, as an issuer the caller
+    did not read does; a log that was configured and not read whole is a gap on it.
+
+    ``runner`` is what the in-cluster runner pushed (``k8s_runner.RunnerFacts``; the
+    plugin always passes one, ``k8s_runner.UNREAD`` when nothing was pushed), and its
+    checks (``engine/k8s_runner_checks``) join the scan: node CIS, node and running-image
+    CVEs against ``vuln_bundle``, in-cluster TLS posture and AI inference servers. Unread
+    (or a part switched off), those checks do not run, the scan carries a caveat naming
+    them and the ledger is untouched, as with no audit feed; once a runner reports, what it
+    should have seen and did not is a gap on the ledger. None (a caller that does not hold
+    runner facts at all) leaves those checks out without a caveat."""
+    from engine.k8s_source import ISSUER_PATH, as_issuer, cluster_scope_uid
     ctx = _Ctx(col, cluster)
-    ctx.kiem = k8s_kiem.analyze(col, cluster, issuer)
+    ctx.activity = activity
+    iss = as_issuer(issuer)
+    ctx.kiem = k8s_kiem.analyze(col, cluster, iss)
     cov = aws_perm_ledger.CoverageManifest(
         enumerated=sorted(col.items),
         not_enumerable={n: col.denied.get(n, why) for n, why in sorted(col.not_evaluated.items())})
+    if iss is not None and iss.unread:
+        if iss.denied:
+            cov.note_denied("K8S-WI-01", iss.denied, scope="the cluster's OpenID issuer")
+        else:
+            cov.not_evaluated["K8S-WI-01"] = (
+                f"GET {ISSUER_PATH} {iss.reason}: the cluster's OpenID issuer, which the "
+                f"workload-identity join matches a cloud trust on, NOT established")
+    gap = k8s_unused.ledger_gap(activity, cluster.uid)
+    if gap is not None:
+        why, refused = gap
+        for cid in _AUDIT_CHECKS:
+            if refused:
+                cov.note_denied(cid, refused, scope="the API-server audit log")
+            else:
+                cov.not_evaluated[cid] = why
     results: List[K8sResult] = []
     for cid, check in CHECKS.items():
         gaps = [n for n in READS[cid] if col.get(n) is None]
@@ -830,7 +973,16 @@ def evaluate(col: Collection, cluster: ClusterInfo, *,
             continue
         results += [_result(status, cid, resource, message)
                     for status, resource, message in check(ctx)]
+    caveats = list(ctx.kiem.caveats)
+    if runner is not None:
+        rows, gaps, notes = k8s_runner_checks.evaluate(col, cluster, runner,
+                                                       vuln_bundle=vuln_bundle)
+        results += [_result(status, cid, resource, message)
+                    for status, cid, resource, message in rows]
+        for cid, why in sorted(gaps.items()):
+            cov.not_evaluated[cid] = why
+        caveats += notes
     return K8sScan(account=cluster_scope_uid(cluster.uid), region=cluster.distro,
                    results=results, _coverage=cov, cluster=cluster, collection=col,
                    graph=ctx.kiem.graph, attack_paths=tuple(ctx.kiem.paths),
-                   choke_points=tuple(ctx.kiem.chokes))
+                   choke_points=tuple(ctx.kiem.chokes), caveats=tuple(caveats))

@@ -97,6 +97,16 @@ def test_an_undeclared_creator_is_reported():
     assert len(out) == 1 and out[0]["principal"] == APP_ROLE
 
 
+def test_a_substring_of_a_creator_arn_does_not_suppress_it():
+    """M7: a declared owner token that merely APPEARS inside a creator's ARN (e.g.
+    'pay' in '.../PaymentsApp', or 'prod' in 'reproduction-bot') must NOT hide that
+    creator. Only an exact match or a '/<role-name>' suffix counts as declared."""
+    found = SA.creators([ev(arn=APP_ROLE)])              # .../role/PaymentsApp
+    assert SA.undeclared_creators(found, ["pay"]) != []          # substring: not suppressed
+    assert SA.undeclared_creators(found, ["paymentsapp"]) == []  # role name: suppressed
+    assert SA.undeclared_creators(found, [APP_ROLE]) == []       # full ARN: suppressed
+
+
 def test_a_declared_set_may_name_bare_role_names():
     """Operators write 'MLPlatform', not the full ARN, and refusing that would make the
     feature annoying enough to go unused."""

@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/OverWatch-CNAPP%20v4.1.0-38bdf8?style=flat-square" alt="OverWatch CNAPP v4.1.0"/>
   <img src="https://img.shields.io/badge/pillars-CSPM%20%7C%20CIEM%20%7C%20CWPP%20%7C%20DSPM%20%7C%20AI--SPM%20%7C%20CDR-6366f1?style=flat-square" alt="CNAPP pillars"/>
   <img src="https://img.shields.io/badge/compliance-CIS%20%7C%20PCI--DSS%20%7C%20HIPAA%20%7C%20SOC2%20%7C%20NIST-purple?style=flat-square" alt="5 Compliance Frameworks"/>
-  <img src="https://img.shields.io/badge/checks-591%20severity--mapped-red?style=flat-square" alt="591 severity-mapped checks"/>
+  <img src="https://img.shields.io/badge/checks-603%20severity--mapped-red?style=flat-square" alt="603 severity-mapped checks"/>
   <img src="https://img.shields.io/badge/tests-7122%20passing-brightgreen?style=flat-square" alt="7122 Tests"/>
 </p>
 
@@ -35,7 +35,7 @@
   - [Prerequisites (Live Scanner)](#prerequisites-live-scanner)
   - [Quick Start (Live Scanner)](#quick-start-live-scanner)
   - [CLI Reference (Live Scanner)](#cli-reference-live-scanner)
-  - [Security Checks Coverage (591 severity-mapped checks across 103 sections)](#security-checks-coverage-591-severity-mapped-checks-across-103-sections)
+  - [Security Checks Coverage (603 severity-mapped checks across 103 sections)](#security-checks-coverage-603-severity-mapped-checks-across-103-sections)
   - [Compliance Framework Mapping](#compliance-framework-mapping)
   - [Risk Scoring](#risk-scoring)
   - [CI/CD & AWS Security Hub Integration](#cicd--aws-security-hub-integration)
@@ -79,7 +79,7 @@ This repository contains **two complementary AWS security scanners**:
 
 | Scanner | File | Type | Input | Checks |
 |---------|------|------|-------|--------|
-| **OverWatch** (Live CNAPP) | `aws_live_scanner.py` | Live AWS API audit + security graph + attack-path CNAPP | Running AWS account (multi-account via AssumeRole) | 591 severity-mapped across 103 sections |
+| **OverWatch** (Live CNAPP) | `aws_live_scanner.py` | Live AWS API audit + security graph + attack-path CNAPP | Running AWS account (multi-account via AssumeRole) | 603 severity-mapped across 103 sections |
 | **IaC Security Scanner** | `aws_offline_scanner.py` | Static analysis | CloudFormation + Terraform files | 100+ (60+ TF regex + 42 CF structural) |
 
 Use **OverWatch** to audit a running AWS estate — CIS/compliance posture, effective-permissions CIEM, agentless
@@ -263,7 +263,7 @@ options:
 The live scanner connects to a running AWS account via **boto3**, performing **read-only** security checks aligned to multiple compliance frameworks. It produces colour-coded terminal output with PASS/FAIL/WARN verdicts, posture scoring, JSON/HTML reports, and saves evidence artefacts to a timestamped output directory.
 
 - **Read-only by design** -- never modifies AWS resources
-- **591 severity-mapped checks** across 103 audit sections (all 591 actionable, each with a detailed remediation write-up)
+- **603 severity-mapped checks** across 103 audit sections (all 603 actionable, each with a detailed remediation write-up)
 - **Effective internet-exposure engine** (CNAPP Phase 2) -- computes *true* reachability (`aws_exposure.py`): a workload is flagged internet-exposed only when a public IP/EIP/IPv6 **and** an active IGW route **and** open security-group ingress **and** a permissive stateless NACL (inbound + ephemeral return) all line up — killing the "SG allows 0.0.0.0/0" false positive. sg-references, NAT routes, private subnets and blocked-return NACLs are correctly *not* exposed
 - **First attack path** -- `ATTACK-01` chains it end-to-end: `Internet → exposed EC2 → instance-profile role → privilege escalation to admin` (CRITICAL)
 - **Network micro-segmentation** (Phase-3) -- **Layer A** (`SEG-01..06`, always-on, config-only, zero new grant) flags over-permissive security groups (world-open sensitive ports, wide ranges, unused SGs, SG-chains to a world-open group, unrestricted egress) as a distinct lens from the 4-gate reachability oracle — a config-level SG hole is caught even when the host is not currently reachable. **Layer B** (`FLOW-01..03`, opt-in `--flow-logs`) reads VPC Flow-Log *observed traffic* via CloudWatch Logs Insights to recommend evidence-based scope-downs ("only these /24s ever connected"), flag allowed-but-never-used ports, and surface top reject/recon talkers — annotating the graph's `EXPOSED_TO` edges with observed evidence (kept **out** of the traversable attack-path set so the low-FP reachability guarantee is preserved), and failing open to a `FLOW-00` note when the optional resource-scoped `logs:StartQuery` grant is absent
@@ -278,7 +278,7 @@ The live scanner connects to a running AWS account via **boto3**, performing **r
 - **DSPM surfaces + AWS-resident secrets** -- crown-jewel data classification spans S3/RDS/Aurora/**DocumentDB/Neptune/MemoryDB/FSx/Kinesis/Timestream/OpenSearch** (tag-driven, + `DSPM-03` public resource-policy), and a crown **`Secret`** node (Secrets Manager + SSM SecureStrings) with a `CAN_READ_DATA` reader edge makes `internet → workload → role → secret` an attack path (`SECRET-05`); SSM plaintext-parameter posture is `SECRET-01/02`. All metadata-only — never a secret-value or data read (`aws_deepplane.py`, `aws_secrets.py`)
 - **MITRE ATT&CK & D3FEND alignment** (`engine/aws_mitre.py`) -- every finding already carries a NIST SP 800-53 control (the compliance *spine*), and ATT&CK and D3FEND both publish NIST crosswalks, so a finding's existing control yields the **ATT&CK technique(s) it leaves exposed** (offence lens) and the **D3FEND countermeasure(s) it leaves as a gap** (defence lens) -- no per-check hand-mapping. Two bundled, overlay-extensible maps (`mitre/attack_map.json`, `mitre/d3fend_map.json`) curated to the controls the findings use; **bundled, never fetched** (air-gap safe). Each lens returns a Navigator-style **matrix** (tactics x techniques, heat-mapped by finding severity) AND a node-link **graph** (tactic → technique → finding). Two console SPAs (**MITRE ATT&CK** / **MITRE D3FEND**) with a matrix/graph toggle and a per-technique findings drill. Exposed at `GET /accounts/{id}/attack` · `/d3fend` and `/org/attack` · `/org/d3fend` (auditor RBAC)
 - **Grounded security copilot** (`aws_copilot.py`) -- a scoped RAG assistant that answers natural-language questions using **only** the scan's own `finding_catalog` + attack paths + choke points. Self-contained BM25 retrieval (no embeddings/network); **offline extractive** answers by default (composed purely from corpus fields, so it can't hallucinate), **abstains** on off-topic questions, and **cites** the check/path/choke ids it used. An optional injected LLM seam gets only the retrieved corpus as grounded context. Exposed at `POST /accounts/{id}/copilot` + `/org/copilot` (viewer RBAC)
-- **Agentless workload side-scan** (CNAPP Phase 6, opt-in `--side-scan`) -- the Wiz/Orca CWPP capability with *no agent*: inventory a workload's OS packages, match them against a vulnerability feed with ecosystem-correct (dpkg/rpm/apk) version comparison, and find on-disk secrets — adding `HAS_VULN` edges to the SAME graph so agentless CVEs **light up ATTACK-02 even when Amazon Inspector is disabled** (`CWPP-01/02/03`). Pure inventory/matching core + EBS Direct-API block plane; live disk extraction deferred (`aws_sidescan.py`, `aws_sidescan_ebs.py`)
+- **Agentless workload side-scan** (CNAPP Phase 6, opt-in `--side-scan`) -- the Wiz/Orca CWPP capability with *no agent*: inventory a workload's OS packages, match them against a vulnerability feed with ecosystem-correct (dpkg/rpm/apk) version comparison, and find on-disk secrets — adding `HAS_VULN` edges to the SAME graph so agentless CVEs **light up ATTACK-02 even when Amazon Inspector is disabled** (`CWPP-01/02/03`). Pure inventory/matching core + EBS Direct-API block plane, read lazily from an existing snapshot (default, no write) or one the scan creates and deletes (`--side-scan-snapshot-mode create`, opt-in grant); userspace ext4/XFS/LVM readers; the legacy Berkeley DB rpmdb of Amazon Linux 2 / RHEL 7-8 is read too (`aws_sidescan.py`, `aws_sidescan_ebs.py`, `aws_sidescan_fs.py`, `aws_sidescan_bdb.py`)
 - **Persistence backends** (CNAPP Phase 6) -- `--backend postgresql://...` (Postgres state store, deferred to Phase 7 → runs stateless) and `--graph-neptune-csv`/`--graph-neptune-cypher` export the security graph as Amazon Neptune bulk-load CSV or idempotent openCypher upserts (`aws_state_dialect.py`, `aws_graph_neptune.py`)
 - **Remediation engine** (CNAPP Phase 7, opt-in `--remediate`) -- turns the ranked attack paths into a **prioritized fix plan** ("fix these K choke points to cut N% of critical paths"), reusing the correlation ranking, with **remediation-as-code** (Terraform/CloudFormation/CLI per finding) and exports (markdown runbook, JSON, GitHub issue, PR body). **Read-only — it generates artifacts, never applies changes** (`aws_remediate.py`)
 - **Code-to-cloud** (CNAPP Phase 7, opt-in `--iac-dir`) -- maps a live cloud finding back to the **IaC resource that created it** (Terraform/CloudFormation) via a tiered confidence matcher that never guesses, so remediation targets the *source* and proposes the IaC diff at `file:line` (`aws_codetocloud.py`)
@@ -308,7 +308,7 @@ The live scanner connects to a running AWS account via **boto3**, performing **r
 ### Quick Start (Live Scanner)
 
 ```bash
-# Run full audit (all 103 sections, 591 severity-mapped checks)
+# Run full audit (all 103 sections, 603 severity-mapped checks)
 python -m engine.aws_live_scanner
 
 # Target a specific region
@@ -392,7 +392,7 @@ options:
   --version             Show scanner version
 ```
 
-### Security Checks Coverage (591 severity-mapped checks across 103 sections)
+### Security Checks Coverage (603 severity-mapped checks across 103 sections)
 
 | Section | Check IDs | Description |
 |---------|-----------|-------------|
@@ -424,7 +424,7 @@ options:
 | **OpenSearch** | OSR-01 to 05 | HTTPS enforcement, encryption at rest, node-to-node, VPC deployment, fine-grained access |
 | **DynamoDB** | DDB-01 to 04 | CMK encryption, point-in-time recovery, billing mode, deletion protection |
 | **Step Functions** | SFN-01 to 03 | Execution logging, X-Ray tracing, KMS encryption |
-| **API Gateway** | APIGW-01 to 04 | Stage access/execution logging, WAF association, cache data encryption, X-Ray tracing |
+| **API Gateway** | APIGW-01 to 08 | Stage access/execution logging, WAF association, cache data encryption, X-Ray tracing, unauthenticated public methods, stage throttling, TLS 1.0 security policies on APIs and custom domains, API-key-only methods whose backend reaches crown data or admin |
 | **Load Balancing** | ELB-01 to 05 | Access logging, HTTP→HTTPS redirect, TLS policy strength, deletion protection, drop invalid headers |
 | **EBS** | EBS-01 to 04 | Encryption by default, unencrypted volumes, unencrypted snapshots, public snapshots |
 | **Redshift** | RS-01 to 05 | Encryption at rest, public access, audit logging, enhanced VPC routing, default admin username |
@@ -720,12 +720,38 @@ ranks noise. CWE is recovered from the rule's tags/properties. Read-only on scan
 Routes: `POST /accounts/{id}/ingest` (the same upload; SAST is auto-detected), `GET
 /accounts/{id}/sast` (ranked, faceted by CWE / on-path / tool / band). Surfaced in the console
 **Findings** screen under a **Code** tab (folded into the `finding_catalog` grouped by CWE,
-display-only) and in the Graph Explorer as `CodeWeakness` nodes on their owning resources. A
-**shell-only GitHub Action**
-([`.github/actions/overwatch-sast-scan/`](.github/actions/overwatch-sast-scan/)) runs Semgrep
-(or posts a pre-produced CodeQL SARIF) in one CI step and pushes it to the ingest endpoint with
-the same below-admin `ingest` token the image-scan action uses — read-only, zero-telemetry,
-one HTTPS POST with no redirects.
+display-only) and in the Graph Explorer as `CodeWeakness` nodes on their owning resources.
+
+The scanners themselves run in the **overwatch-scan runner** ([`deploy/scan-runner`](deploy/scan-runner/README.md)):
+
+* Opengrep, with OverWatch-authored rules;
+* Gitleaks;
+* Trivy;
+* Syft;
+* Checkov.
+
+It is started from CI by one thin wrapper per platform ([`deploy/ci`](deploy/ci/README.md)):
+
+* GitHub Actions ([`.github/actions/overwatch-scan/`](.github/actions/overwatch-scan/));
+* GitLab;
+* Jenkins;
+* Azure DevOps;
+* Bitbucket;
+* CircleCI;
+* CodeBuild/CodePipeline;
+* Cloud Build;
+* Harness.
+
+Every wrapper follows the same rules:
+
+* the image is pinned by digest;
+* the token is taken from the platform's secret store and never put on a command line;
+* the runner's exit code passes through unchanged: 0 complete, 1 findings, 2 incomplete,
+  which is never a pass.
+
+[`.github/actions/overwatch-sast-scan/`](.github/actions/overwatch-sast-scan/) now only
+posts a SARIF file you already have, such as a CodeQL upload. It no longer runs Semgrep,
+because its default was Semgrep's registry rules, which OverWatch may not ship.
 
 ### Supply-chain ingest: SBOM diff, license, VEX
 
@@ -780,12 +806,12 @@ screen (deployed vs registry-only, scan-source chips, a "not reachable" label).
 **Non-AWS registry connectors (GHCR / Docker Hub / Harbor / ACR).** The same agentless pull +
 own-SBOM→OSV pipeline extends to a customer's non-AWS OCI registries. An operator declares a
 connector in `CNAPP_REGISTRIES` (`[{connector_id,type,host?,auth?,username?,secret_ref?,images?,
-repositories?}]`, JSON or file path; disabled-by-default; a credential is a `secretsmanager://` /
-`ssm://` **reference**, never plaintext) and `aws_registry_oci.py` speaks the standard Docker
+repositories?,workspace_id?}]`, JSON or file path; disabled-by-default; a credential is a
+`secretsmanager://` / `ssm://` **reference**, never plaintext; a connector belongs to one
+workspace, `ws-default` when unset, and only that workspace lists or scans it) and `aws_registry_oci.py` speaks the standard Docker
 Registry v2 **Bearer-realm token dance** — one adapter covers GHCR, Docker Hub, Harbor, and ACR
 (including ACR's service-principal, which authenticates as plain Basic), so there is no
-per-registry auth code; GCR / Artifact Registry is deferred (its OAuth needs RS256 signing, absent
-from the pure-Python air-gap wheelhouse). The pull reuses the SAME hardened egress file
+per-registry auth code. The pull reuses the SAME hardened egress file
 (`aws_layer_fetch.registry_request` / `registry_blob_get`) — so the zero-telemetry allowlist does
 **not** grow — under a **per-call host allowlist** (the config host + the auth realm learned at
 runtime; never "any https"); a blob 3xx is followed only to a non-SSRF-target HTTPS host
@@ -798,6 +824,36 @@ credential can never travel to a third-party registry. Results are **display-onl
 or the frozen attack-path graph). Routes `GET /registries`, `GET /registries/images`,
 `POST /registries/{id}/scan` (admin); a **Registries** console screen (`aws_registry_connectors.py`
 config layer; `frontend/src/routes/Registries.tsx`).
+
+**Named registry kinds and include/exclude patterns (P0.7).** Five more `type`s ride the same
+dance, each with its vendor's rules held as data in `hub/aws_registry_kinds.py`:
+
+| `type` | Host | Credentials | Discovery (`"discover": true`) |
+|---|---|---|---|
+| `gar` | `LOCATION-docker.pkg.dev` (required) | `username` `_json_key` (key file), `_json_key_base64` or `oauth2accesstoken` (60-minute token), or `auth: token` with an access token; a key is shape-checked before it is sent | refused: Google documents no `/v2/_catalog`; list `PROJECT/REPOSITORY/IMAGE` paths in `repositories` |
+| `quay` | `quay.io` by default, or Red Hat Quay | anonymous, or a robot account `namespace+robot` | `/v2/_catalog`, the repositories the credential can read |
+| `artifactory` (`jfrog`) | required | anonymous or Basic (user + password / access token) | the REST "List Docker Repositories" under `/artifactory/api/docker/<repo_key>` |
+| `nexus` | required (with the connector port, for the port layout) | anonymous or Basic (Docker Bearer Token Realm enabled) | `/v2/_catalog` (port and repository layouts) |
+| `dtr` (`msr`) | required | anonymous or Basic | `/v2/_catalog`, which MSR/DTR serves to an administrator |
+
+`config.layout` picks Artifactory's access method (`repository_path` with `config.repo_key`, the
+default; `api` for `/artifactory/api/docker/<repo_key>/v2/`; `host` for subdomain/port routing)
+and Nexus's (`port`, the default; `repository` for `/repository/<repo_name>/v2/`; `path` for
+3.83+ path-based routing). For the named kinds the token realm is **pinned to the registry's
+own hostname**: a challenge naming another realm host is refused before the credential is built
+(Artifactory behind a proxy can name its base-URL host in `config.realm_hosts`).
+
+`include` / `exclude` are `{"repositories": [...], "tags": [...]}` regex lists, compiled when the
+connector loads. A pattern must match the **whole** name (`re.fullmatch`): repository patterns see
+`team/app` and filter *discovered* repositories; tag patterns see `team/app:v1.2` and filter
+enumerated tags *before* the `newest_n` cut; explicit `images` are never filtered; exclude wins.
+A bad pattern, or one that can backtrack catastrophically (nested or ambiguous repetition, a
+backreference, too many wide repetitions), rejects the connector with a message naming it
+(`include.tags[0] …`), and the rejected connector is listed disabled with its `config_error`.
+An include pattern that matched nothing is reported in the scan's notes. Every way enumeration
+falls short — a refused, missing, truncated or empty catalog, a tag listing that failed, an
+unreadable credential — is a `gaps` entry on the scan, which then reports `complete: false`: an
+empty result with a gap means "could not look", never "nothing there".
 
 ### Shared Postgres state
 

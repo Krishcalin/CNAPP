@@ -422,3 +422,95 @@ def test_rbp_sns_and_lambda_are_governed():
     assert "lambda" in ep.RBP_SUPPORTED_SERVICES
     pol = [rp_stmt("Allow", ["sns:Subscribe"], aws=["arn:aws:iam::999999999999:root"])]
     assert _rp("sns:subscribe", pol) == ep.DROP
+
+
+# ── review R-10: negated condition operators are not equality ────────────────
+
+def test_r10_condition_scope_value_ignores_negated_operators():
+    assert ep._condition_scope_value(
+        {"StringEquals": {"aws:PrincipalOrgID": "o-abc"}}) == ("org", "o-abc")
+    assert ep._condition_scope_value(
+        {"StringNotEquals": {"aws:PrincipalOrgID": "o-abc"}}) is None
+    assert ep._condition_scope_value(
+        {"ArnNotEquals": {"aws:PrincipalAccount": ACCT_A}}) is None
+
+
+def test_r10_ifexists_is_not_a_scope():
+    # With the key absent, ...IfExists evaluates TRUE: it restricts nobody it cannot see.
+    assert ep._condition_scope(
+        {"StringEqualsIfExists": {"aws:PrincipalOrgID": "o-abc"}}) is None
+
+
+def test_r10_negated_allow_grants_the_callers_outside_the_named_org():
+    # Allow * unless the caller is in o-other. A caller in o-mine IS granted; reading
+    # the operator as equality excluded it and dropped a real cross-account read.
+    cond = {"StringNotEquals": {"aws:PrincipalOrgID": "o-other"}}
+    pol = [rp_stmt("Allow", ["s3:GetObject"], aws=["*"], wildcard=True, condition=cond)]
+    assert _rp("s3:getobject", pol, org="o-mine") != ep.DROP
+    assert _rp("s3:getobject", pol, org="o-other") == ep.DROP
+
+
+def test_r10_data_perimeter_deny_reaches_the_caller_outside_the_org():
+    # The canonical data perimeter: Allow the caller, Deny anyone not in o-mine.
+    cond = {"StringNotEquals": {"aws:PrincipalOrgID": "o-mine"}}
+    pol = [rp_stmt("Allow", ["s3:GetObject"], aws=[ROLE_A]),
+           rp_stmt("Deny", ["s3:GetObject"], aws=["*"], wildcard=True, condition=cond)]
+    # Outside the org the Deny covers the caller: never a clean KEEP.
+    assert _rp("s3:getobject", pol, org="o-outside") != ep.KEEP
+    # Inside the org the Deny does not apply, so the explicit Allow stands.
+    assert _rp("s3:getobject", pol, org="o-mine") == ep.KEEP
+
+
+def test_r10_a_value_list_means_any_of_them():
+    cond = {"StringEquals": {"aws:PrincipalOrgID": ["o-a", "o-b"]}}
+    pol = [rp_stmt("Allow", ["s3:GetObject"], aws=["*"], wildcard=True, condition=cond)]
+    assert _rp("s3:getobject", pol, org="o-b") != ep.DROP   # was read as o-a only
+    assert _rp("s3:getobject", pol, org="o-c") == ep.DROP
+
+
+# ── R-87 (2026-11-09 review): a conditioned Deny beside an Allow downgrades ──────
+# A Deny under a Condition we cannot evaluate offline may or may not apply to the
+# caller. Beside an unconditional Allow it contributed nothing (KEEP), so a pivot the
+# Condition may block was reported as proven. cnapp_access invariant 3: a condition
+# downgrades and never drops; it does not vanish either.
+_UNLESS_ADMIN = {"StringNotEquals": {"aws:PrincipalArn": "arn:aws:iam::1:role/Admin"}}
+
+
+def test_r87_full_access_beside_a_conditioned_deny_scp_in_one_level_is_conditioned():
+    level = [_full_access_scp(), [stmt("Deny", ["iam:PassRole"], condition=_UNLESS_ADMIN)]]
+    assert ep.pivot_effective("iam:passrole", ALLOW_PASSROLE, None, [level]) == ep.CONDITIONED
+    assert ep.drop_reason("iam:passrole", ALLOW_PASSROLE, None, [level]) is None
+
+
+def test_r87_an_allow_and_a_conditioned_deny_in_one_scp_is_conditioned():
+    scp = [[[stmt("Allow", ["*"]), stmt("Deny", ["iam:PassRole"], condition=_UNLESS_ADMIN)]]]
+    assert ep.pivot_effective("iam:passrole", ALLOW_PASSROLE, None, scp) == ep.CONDITIONED
+
+
+def test_r87_a_boundary_allow_beside_a_conditioned_deny_is_conditioned():
+    boundary = [stmt("Allow", ["*"]), stmt("Deny", ["iam:PassRole"], condition=_UNLESS_ADMIN)]
+    assert ep.pivot_effective("iam:passrole", ALLOW_PASSROLE, boundary, None) == ep.CONDITIONED
+
+
+def test_r87_an_identity_conditioned_deny_downgrades_and_never_drops():
+    ident = ALLOW_PASSROLE + [stmt("Deny", ["iam:PassRole"], condition=_UNLESS_ADMIN)]
+    assert ep.pivot_effective("iam:passrole", ident, None, None) == ep.CONDITIONED
+    assert ep.drop_reason("iam:passrole", ident, None, None) is None
+
+
+def test_r87_a_conditioned_deny_of_another_action_changes_nothing():
+    other = stmt("Deny", ["s3:*"], condition=_UNLESS_ADMIN)
+    assert ep.pivot_effective("iam:passrole", ALLOW_PASSROLE + [other]) == ep.KEEP
+    assert ep.pivot_effective("iam:passrole", ALLOW_PASSROLE,
+                              [stmt("Allow", ["*"]), other], None) == ep.KEEP
+    assert ep.pivot_effective("iam:passrole", ALLOW_PASSROLE, None,
+                              [[_full_access_scp(), [other]]]) == ep.KEEP
+
+
+def test_r87_an_unconditional_deny_still_wins_over_a_conditioned_one():
+    level = [_full_access_scp(), [stmt("Deny", ["iam:PassRole"], condition=_UNLESS_ADMIN)],
+             [stmt("Deny", ["iam:PassRole"])]]
+    assert ep.pivot_effective("iam:passrole", ALLOW_PASSROLE, None, [level]) == ep.DROP
+    # and a ceiling holding only a conditioned Deny still grants nothing (adversarial rank 6)
+    boundary = [stmt("Deny", ["iam:PassRole"], condition=_UNLESS_ADMIN)]
+    assert ep.pivot_effective("iam:passrole", ALLOW_PASSROLE, boundary, None) == ep.DROP

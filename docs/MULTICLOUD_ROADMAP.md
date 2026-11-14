@@ -706,6 +706,7 @@ Carried forward to K8s P0, because pagination would break every recorded fixture
   - ~~Load balancers, application gateways and Azure Virtual Network Manager admin rules are not read.~~ **Done:** a public load balancer or application gateway is a front of its own on the graph (a choke point when shared), its forwarded ports judged through the backend's NSGs; where security admin rules apply, the verdict is undetermined, not decided. Static-website hosting and anonymous pull through an ACR firewall are still not read.
   - Taking over a user-assigned identity by assigning it to a VM one controls (`assign/action` plus `virtualMachines/write`), and PIM for Groups, are not modelled.
 - **Demo data:** `docker compose -f deploy/local/docker-compose.yml run --rm seed-azure` scans the gate's estate (seed 7) and a cluster through the hub's real scope-scan path (`deploy/local/seed_azure_demo.py`).
+- **More demo data:** `docker compose -f deploy/local/docker-compose.yml run --rm seed-more` adds three AWS accounts scanned through the hub's real job path over the golden harness's fake sessions (one scanned twice, for drift), rebuilds that tenant denser beside a second re-keyed tenant, and connects a second cluster federated to it, so the cross-cloud path exists from both clusters (`deploy/local/seed_more_demo.py`).
 
 **Progress: Azure CIS Foundations.** Every recommendation of the CIS Microsoft Azure Foundations Benchmark decided, and a check for each one an API read can settle.
 
@@ -751,6 +752,79 @@ Carried forward to K8s P0, because pagination would break every recorded fixture
 ### Phase 2 · GCP + cross-cloud (≈64 ew, months 8–12)
 
 **GCP P0–P2 (40 ew → ~370 checks).** This was re-costed from 31 ew: its evaluator is as XL as Azure's.
+
+**Progress: GCP slice 1 (CSPM through Cloud Asset Inventory).** Built on `main` after the
+Azure CIS work; the research behind it (open-source and commercial catalogues, Google's
+detectors and constraints, 35 GCP attack paths) was consolidated first and the checks built
+from it.
+- **Client factory and inventory:** `providers/gcp_client.py` (explicit credentials, hosts
+  from the registry, read-only scope, identity asserted) and `engine/gcp_inventory.py`
+  (71 CAI families, projects first, every page followed, denied is a gap).
+- **356 `GCP-` checks** in ten family modules, each proven to PASS and FAIL on the fake
+  estate (`tests/_fake_gcp.py` + `tests/_fake_gcp_ext_*.py`), through the plugin
+  conformance suite (`tests/test_gcp_plugin.py`).
+- **CIS GCP Foundations 5.0.0** mapped in full (`engine/gcp_cis_map.py`, 80 of 93 decided
+  by a check, 12 blocked, 1 process); `CIS-GCP` registered; `docs/CIS_GCP_BENCHMARK.md`
+  generated.
+- **Not yet (the rest of P0–P2):** `gcp_effperm` and the escalation catalogue on
+  `cnapp_access`, the exposure oracle (hierarchical firewall policies, load balancers,
+  Cloud Armor, IAP, PSC), toxic paths #1–8, `getEffectivePolicy`, the ACCESS_POLICY and
+  OS_INVENTORY content types, the bought signals (SCC, Artifact Analysis, OS Config, SDP),
+  the REST WIF broker and onboarding console, the field-freshness re-read of CRITICAL
+  inputs, and GCP adversarial verification against a live sandbox.
+
+**Progress: GCP slice 2 (field shapes and the live validator).** The catalogue's accuracy
+on a real estate was unmeasured, and the fixtures could not measure it. Now every field
+path the checks read is resolved against Google's discovery documents
+(`tests/test_gcp_field_shapes.py`; 622 paths over 61 asset types), which found the Cloud
+Functions and Cloud Run checks reading shapes Cloud Asset Inventory does not serve.
+`scripts/validate_live.py --provider gcp` runs against a sandbox with an explicit key, or
+offline over a saved snapshot, and reports record versions against the mapping, unconfirmed
+field reads and WARN-only checks. **Open: the live run needs a sandbox project the owner
+provisions.**
+
+**Progress: GCP slice 3 (OS vulnerabilities from VM Manager).** The first bought signal of
+§6.2 and the own match beside it, under the unchanged `roles/cloudasset.viewer` grant:
+Google's per-instance vulnerability reports (`osconfig.googleapis.com/VulnerabilityReport`)
+and the `OS_INVENTORY` content type matched through the AWS side-scan's OSV pipeline
+(`engine/gcp_osvuln.py`, `GCP-VULN-01..04`; CIS 4.12 unblocked). The scan now carries a
+graph: a `GceInstance` node per instance and `HAS_VULN` edges in the AWS shape, ready for
+the access graph to join. The own match's binary-versus-source package-name gap is stated
+on every result rather than papered over.
+
+**Progress: GCP slice 4 (the access graph and the toxic paths).** `engine/gcp_graph.py` on
+`cnapp_exposure` (external address AND the firewall, hierarchical policies before VPC rules,
+lowest priority first, deny wins a tie, implied deny; undetermined when a policy's rules are
+not stated), `cnapp_access` (custom roles by permission, predefined roles by table, an unknown
+role UNDETERMINED, deny policies UNREADABLE and named, the key-creation constraint a ceiling)
+and `cnapp_correlate` with the GCP vocabulary. `GCP-PATH-01..08` decided by reachability; the
+gate (`tests/test_gcp_gate.py`, `tests/_synthetic_gcp.py`: eight paths and 29 decoys, each in
+a project of its own, 12 seeds) is green. Of §6.2's eight: #1 (exposed VM → privileged
+account → project), #3 (public serverless → account → data or admin), #5 (a provider with no
+attribute condition → owner) and #7 (a public classified bucket) are drawn; #2 (a leaked
+key's impersonation chain has no internet entry), #4 (GKE RBAC → workload identity needs the
+Kubernetes plane), #6 (Agent Runtime / Workbench) and #8 (domain-wide delegation) are not.
+**Not drawn yet:** L7 fronts (backend members are not in CAI), Cloud Armor, IAP, PSC, deny
+policies, group expansion.
+
+**Progress: GCP slice 5 (Security Command Center detections).** The first bought signal,
+push-only: findings exported to Pub/Sub are posted to `/scopes/{uid}/detections`,
+normalised (`engine/gcp_cdr.py`, no SDK), joined to the graph by their own Cloud Asset
+Inventory name, folded as `THREAT_ON` and re-ranked with the GCP vocabulary over every
+project admin; a finding on a path or on a classified store is an incident. A source of
+another cloud is refused. Pulling findings (google-cloud-securitycenter) is a D15 amendment
+for the owner; Artifact Analysis waits on it too.
+
+**Progress: GCP slice 6 (the reads beyond Cloud Asset Inventory).** `engine/gcp_reads.py`
+declares three GETs and `providers/gcp_client.ApiReadSource` sends nothing else: the
+effective organization policy (`getEffectivePolicy`, which settles every "not established"
+WARN the set-policy walk leaves), a project's Access Approval settings, and the Workspace
+directory's users (opt-in per connection, through domain-wide delegation on a key
+credential). `GCP-GOV-01..03` own CIS 2.16, 1.3 and 1.1.2; VPC Service Controls perimeters
+are collected (`GCP-VPCSC-01/02`) and credited on the graph as a CONDITION on reads from
+outside and on public settings inside, never on a database's public address. 373 checks;
+CIS 5.0.0 is 84 by a check, 8 blocked (1.1.1, 1.4, 2.2 wait on directory facts the API does
+not state; 2.15 Access Transparency has no API; 7.4 on Sensitive Data Protection).
 - **Onboarding and collection:**
   - The REST WIF broker with a session-name nonce pin.
   - The Cloud Asset Inventory collector, with a field-freshness contract: inputs to a CRITICAL path are re-read from the service API first.

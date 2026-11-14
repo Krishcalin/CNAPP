@@ -41,10 +41,12 @@ const anchorExists = (name: string) =>
   ANCHORS.has(name) || [...PREFIXES].some((p) => name.startsWith(p))
 
 // ── fixtures ──────────────────────────────────────────────────────────────────
+// The Attack Paths screen resolves an account's ?path= against the FULL ranked list
+// (/accounts/{id}/paths), not the summary's capped ten (R-38), so that is the fixture a
+// scenario's path id must resolve in.
 const allPaths: AttackPath[] = ACCTS.flatMap((a) => {
   try {
-    const s = readJson(`account_${a}_summary.json`)
-    return (s.attack_paths as AttackPath[]).map((p) => ({ ...p, account: a }))
+    return (readJson(`account_${a}_paths.json`) as AttackPath[]).map((p) => ({ ...p, account: a }))
   } catch { return [] }
 })
 const pathIds = new Set(allPaths.map(pathId))

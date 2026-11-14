@@ -6,6 +6,7 @@ import { useFetch } from '../lib/useFetch'
 import { api } from '../api/client'
 import { NAV_MAIN, NAV_DASHBOARDS, NAV_ADMIN } from '../lib/nav'
 import { acctLabel } from '../lib/format'
+import { cap, ofTotal } from '../lib/cap'
 import type { Account } from '../api/types'
 
 type Kind = 'account' | 'page' | 'action'
@@ -22,7 +23,8 @@ const MAX = 24
 export function GlobalSearch() {
   const nav = useNavigate()
   const { setScope } = useScope()
-  const { data: accounts } = useFetch(() => api.listAccounts().catch(() => [] as Account[]), [])
+  // a failed account list is said in the palette: listing none would read as "no match"
+  const { data: accounts, error: accountsError } = useFetch<Account[]>(() => api.listAccounts(), [])
   const [q, setQ] = useState('')
   const [open, setOpen] = useState(false)
   const [sel, setSel] = useState(0)
@@ -52,20 +54,25 @@ export function GlobalSearch() {
     return [...NAV_MAIN, ...NAV_DASHBOARDS, ...NAV_ADMIN].filter((p) => !seen.has(p.to) && seen.add(p.to))
   }, [])
 
-  const results = useMemo<Result[]>(() => {
+  // R-85: the palette cut its matches to MAX and said nothing, so a 25th account was
+  // simply absent. The cut is now counted and the footer says "N of M"; the findings
+  // search is appended after the cut so a long match list can no longer push it out.
+  const { results, shown, total } = useMemo(() => {
     const ql = q.trim().toLowerCase()
-    const out: Result[] = []
+    const matches: Result[] = []
     const match = (s: string) => !ql || s.toLowerCase().includes(ql)
     if (match('organization'))
-      out.push({ kind: 'account', key: 'org', label: 'Organization', sub: 'all accounts', icon: Building2, run: () => setScope('org') })
+      matches.push({ kind: 'account', key: 'org', label: 'Organization', sub: 'all accounts', icon: Building2, run: () => setScope('org') })
     for (const a of accounts ?? []) {
       const label = acctLabel(a.alias, a.account_id)
       if (match(label) || a.account_id.includes(ql))
-        out.push({ kind: 'account', key: a.account_id, label, sub: a.account_id, icon: Building2, run: () => setScope(a.account_id) })
+        matches.push({ kind: 'account', key: a.account_id, label, sub: a.account_id, icon: Building2, run: () => setScope(a.account_id) })
     }
-    for (const p of pages) if (match(p.label)) out.push({ kind: 'page', key: p.to, label: p.label, icon: p.icon, run: () => nav(p.to) })
+    for (const p of pages) if (match(p.label)) matches.push({ kind: 'page', key: p.to, label: p.label, icon: p.icon, run: () => nav(p.to) })
+    const c = cap(matches, MAX)
+    const out: Result[] = [...c.shown]
     if (ql) out.push({ kind: 'action', key: 'find', label: `Search findings for “${q.trim()}”`, icon: Search, run: () => nav(`/findings?q=${encodeURIComponent(q.trim())}`) })
-    return out.slice(0, MAX)
+    return { results: out, shown: c.shown.length, total: c.total }
   }, [q, accounts, pages, nav, setScope])
 
   useEffect(() => { setSel(0) }, [q])
@@ -97,7 +104,7 @@ export function GlobalSearch() {
       />
       <kbd className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-mono text-ink3 border border-line rounded px-1 py-0.5 pointer-events-none hidden lg:block">⌘K</kbd>
 
-      {open && results.length > 0 && (
+      {open && (results.length > 0 || accountsError) && (
         <div className="absolute left-0 top-full mt-1.5 z-30 w-full rounded-xl border border-line bg-panel shadow-lg p-1.5 max-h-[70vh] overflow-y-auto">
           {results.map((r, i) => {
             const header = r.kind !== lastKind ? (lastKind = r.kind, KIND_LABEL[r.kind]) : null
@@ -120,6 +127,12 @@ export function GlobalSearch() {
               </div>
             )
           })}
+          {total > shown && (
+            <div className="px-2.5 pt-2 text-[11px] text-ink3">Showing {ofTotal(shown, total)} matches — keep typing to narrow.</div>
+          )}
+          {accountsError && (
+            <div className="px-2.5 pt-2 text-[11px]" style={{ color: 'var(--crit)' }}>Accounts did not load, so none are listed: {accountsError}</div>
+          )}
           <div className="flex items-center gap-3 px-2.5 pt-2 mt-1 border-t border-line2 text-[10px] text-ink3">
             <span className="inline-flex items-center gap-1"><ArrowUp size={10} /><ArrowDown size={10} /> navigate</span>
             <span className="inline-flex items-center gap-1"><CornerDownLeft size={10} /> select</span>

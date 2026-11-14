@@ -131,13 +131,48 @@ def test_an_aws_account_reads_the_same_through_both_routes():
 
 def test_the_account_summary_route_is_byte_for_byte_what_it_was():
     """The summary body moved into ``_summary_of`` so a scope can share it. Its keys,
-    in order, are the contract the console and the AWS fixtures were built against."""
+    in order, are the contract the console and the AWS fixtures were built against.
+
+    ``posture_coverage`` is the one addition, appended so no existing key moves (R-37):
+    without it the console was handed a None grade and no reason for it."""
     c, _ = _seeded()
     assert list(c.get(f"/accounts/{ACCT}/summary").json()) == [
         "account", "region", "posture_score", "posture_grade", "summary", "severity_counts",
         "compliance_scorecard", "graph", "attack_paths", "attack_paths_total",
         "attack_paths_truncated", "choke_points", "choke_points_total",
-        "choke_points_truncated", "coverage", "permission_ledger"]
+        "choke_points_truncated", "coverage", "permission_ledger", "posture_coverage"]
+
+
+def test_r37_a_withheld_grade_reaches_the_console_with_its_reason():
+    """R-37: the hub withheld the letter grade below the coverage floor but did not
+    forward the qualification, so the console drew a red, letterless dial with no
+    reason. The summary now carries ``posture_coverage`` beside the None grade."""
+    from engine import aws_live_scanner as als
+    from engine.aws_riskscore import POSTURE_COVERAGE_FLOOR
+    c, svc = _seeded()
+    # Eight checks evaluated, two refused: 80 % coverage, under the 90 % floor.
+    results = [type("R", (), {"check_id": f"S3-0{i}", "status": "PASS", "severity": ""})()
+               for i in range(1, 9)]
+    qual = als.qualified_posture(results, {"AGT-03": "AccessDenied", "AGT-04": "AccessDenied"})
+    assert qual.withheld and qual.grade is None and qual.coverage < POSTURE_COVERAGE_FLOOR
+    payload = dict(svc.results.get_latest(ACCT))
+    payload.update(posture_grade=qual.grade, posture_coverage=qual.to_dict())
+    svc.results.put(ACCT, payload)
+    for route in (f"/accounts/{ACCT}/summary", f"/scopes/{ACCT}/summary"):
+        body = c.get(route).json()
+        assert body["posture_grade"] is None, route
+        pc = body["posture_coverage"]
+        assert pc["posture_grade_withheld"] is True, route
+        assert pc["coverage_pct"] == 80.0 and pc["caveat"], route
+
+
+def test_r37_the_console_states_the_engines_coverage_floor():
+    """The console names the floor in its "grade withheld" reason. It must be the
+    engine's floor, or the reason it renders is wrong."""
+    from engine.aws_riskscore import POSTURE_COVERAGE_FLOOR
+    m = re.search(r"export const POSTURE_COVERAGE_FLOOR_PCT\s*=\s*(\d+)", _ts("lib/posture.ts"))
+    assert m, "lib/posture.ts names no POSTURE_COVERAGE_FLOOR_PCT"
+    assert int(m.group(1)) == round(100 * POSTURE_COVERAGE_FLOOR)
 
 
 # ── posture by cloud ────────────────────────────────────────────────────────
@@ -298,6 +333,16 @@ def test_the_console_scope_grammar_is_cnapp_refs():
     for _prefix, (_provider, ks) in cnapp_ref._SCOPE_PREFIX.items():
         assert set(ks) <= named, f"lib/scopes.ts names no label for {set(ks) - named}"
     assert "account" in named
+    # R-61: the console refuses a `?scope=` the hub's parse_scope_uid would refuse, so
+    # its kinds-per-prefix table and its native-id rule are cnapp_ref's
+    kinds_table = re.search(r"const SCOPE_KINDS[^=]*=\s*{(.*?)\n}", ts, re.S)
+    assert kinds_table, "lib/scopes.ts has no SCOPE_KINDS table"
+    per_prefix = {p: tuple(re.findall(r"'(\w+)'", ks))
+                  for p, ks in re.findall(r"(\w+):\s*\[([^\]]*)\]", kinds_table.group(1))}
+    assert per_prefix == {prefix: tuple(ks) for prefix, (_p, ks) in cnapp_ref._SCOPE_PREFIX.items()}
+    native = re.search(r"const NATIVE_ID = /(.+)/\n", ts)
+    # the same class: cnapp_ref escapes its trailing '-', the console (lint) does not
+    assert native and native.group(1) == cnapp_ref._NATIVE.pattern.replace("\\-]", "-]")
 
 
 def _generator():

@@ -4,6 +4,7 @@ import AuthGate from './components/AuthGate'
 import Roles from './routes/Roles'
 import Security from './routes/Security'
 import { ScopeProvider } from './state/scope'
+import { WorkspaceProvider } from './state/workspace'
 import { AppShell } from './components/AppShell'
 import { Overview } from './routes/Overview'
 import { AttackPaths } from './routes/AttackPaths'
@@ -15,15 +16,18 @@ import { ThreatIntel } from './routes/ThreatIntel'
 import { Sensors } from './routes/Sensors'
 import { AiDetections } from './routes/AiDetections'
 import { Correlation } from './routes/Correlation'
+import { WorkflowRules } from './routes/WorkflowRules'
 import { Admission } from './routes/Admission'
 import { Findings } from './routes/Findings'
 import { Vulnerabilities } from './routes/Vulnerabilities'
 import { Signatures } from './routes/Signatures'
 import { SupplyChain } from './routes/SupplyChain'
+import { Aspm } from './routes/Aspm'
 import { CloudAccounts } from './routes/CloudAccounts'
 import { CloudConnections } from './routes/CloudConnections'
 import { AzureConsentReturn } from './routes/AzureConsentReturn'
 import { Inventory } from './routes/Inventory'
+import { Apis } from './routes/Apis'
 import { Identity } from './routes/Identity'
 import { Ciem } from './routes/Ciem'
 import { CodeFixes } from './routes/CodeFixes'
@@ -32,6 +36,8 @@ import { CustomFrameworks } from './routes/CustomFrameworks'
 import { Remediation } from './routes/Remediation'
 import { Reports } from './routes/Reports'
 import { Settings } from './routes/Settings'
+import { SsoSettings } from './routes/SsoSettings'
+import { VisibilityGroups } from './routes/VisibilityGroups'
 import { Coverage } from './routes/Coverage'
 import { Placeholder } from './routes/Placeholder'
 import { CategoryDashboard } from './routes/CategoryDashboard'
@@ -63,7 +69,9 @@ export default function App() {
         <TourProvider>
           <Routes>
             <Route path="/login" element={<Login />} />
-            <Route element={<AuthGate><AppShell /></AuthGate>}>
+            {/* WorkspaceProvider sits inside AuthGate (it reads /auth/me) and around the
+                shell, so no screen reads before its workspace is known (R-60). */}
+            <Route element={<AuthGate><WorkspaceProvider><AppShell /></WorkspaceProvider></AuthGate>}>
               <Route path="/" element={<Overview />} />
               <Route path="/attack-paths" element={<AttackPaths />} />
             <Route path="/toxic-risks" element={<ToxicRisks />} />
@@ -74,13 +82,16 @@ export default function App() {
               <Route path="/sensors" element={<Sensors />} />
               <Route path="/ai-detections" element={<AiDetections />} />
               <Route path="/correlation" element={<Correlation />} />
+              <Route path="/workflow" element={<WorkflowRules />} />
               <Route path="/admission" element={<Admission />} />
               <Route path="/findings" element={<Findings />} />
               <Route path="/vulnerabilities" element={<Vulnerabilities />} />
               <Route path="/signatures" element={<Signatures />} />
             <Route path="/supply-chain" element={<SupplyChain />} />
+              <Route path="/aspm" element={<Aspm />} />
               <Route path="/registries" element={<Registries />} />
               <Route path="/inventory" element={<Inventory />} />
+              <Route path="/apis" element={<Apis />} />
               <Route path="/identity" element={<Identity />} />
               <Route path="/effective-access" element={<Ciem />} />
               <Route path="/compliance" element={<Compliance />} />
@@ -97,6 +108,8 @@ export default function App() {
               <Route path="/coverage" element={<Coverage />} />
               <Route path="/settings" element={<Settings />} />
               <Route path="/roles" element={<Roles />} />
+              <Route path="/sso" element={<SsoSettings />} />
+              <Route path="/visibility" element={<VisibilityGroups />} />
               <Route path="/security" element={<Security />} />
               <Route path="/projects" element={<Projects />} />
               <Route path="/projects/:id" element={<ProjectView />} />

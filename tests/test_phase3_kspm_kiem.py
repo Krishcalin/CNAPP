@@ -593,3 +593,45 @@ def test_pod_ip_keyed_by_cluster_vpc():
     # the vpc-B ENI must NOT bind the vpc-A pod
     assert ("vpc-B", "10.0.9.9") not in s._ip_to_kube_pod
     assert s._ip_to_kube_pod == {}
+
+
+# ── review R-21, the EKS twin: a population group is not a built-in controller ──
+_CA_ROLE = [{"metadata": {"name": "cluster-admin"},
+             "rules": [{"apiGroups": ["*"], "resources": ["*"], "verbs": ["*"]}]}]
+
+
+def _ca_binding(kind, name, namespace=None):
+    subj = {"kind": kind, "name": name}
+    if namespace:
+        subj["namespace"] = namespace
+    return [{"metadata": {"name": f"ca-{name.replace(':', '-')}"},
+             "roleRef": {"kind": "ClusterRole", "name": "cluster-admin"},
+             "subjects": [subj]}]
+
+
+def test_r21_cluster_admin_to_every_service_account_is_kspm03():
+    s = _scanner()
+    _run_kspm(s, crs=_CA_ROLE, crbs=_ca_binding("Group", "system:serviceaccounts"))
+    assert "FAIL" in _status(s, "KSPM-03")
+
+
+def test_r21_cluster_admin_to_every_node_is_kspm03():
+    s = _scanner()
+    _run_kspm(s, crs=_CA_ROLE, crbs=_ca_binding("Group", "system:nodes"))
+    assert "FAIL" in _status(s, "KSPM-03")
+
+
+def test_r21_a_system_namespace_population_and_masters_stay_quiet():
+    for kind, name in (("Group", "system:masters"),
+                       ("Group", "system:serviceaccounts:kube-system"),
+                       ("User", "system:kube-controller-manager")):
+        s = _scanner()
+        _run_kspm(s, crs=_CA_ROLE, crbs=_ca_binding(kind, name))
+        assert "FAIL" not in _status(s, "KSPM-03"), name
+
+
+def test_r21_a_kube_system_service_account_is_still_reported():
+    # Not a "system:" name, and it never was skipped: narrowing the skip must not start.
+    s = _scanner()
+    _run_kspm(s, crs=_CA_ROLE, crbs=_ca_binding("ServiceAccount", "tiller", "kube-system"))
+    assert "FAIL" in _status(s, "KSPM-03")

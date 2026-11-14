@@ -3685,7 +3685,7 @@ FINDING_DETAIL: Dict[str, Dict[str, object]] = {
         ],
     },
     "MART-04": {
-        "risk": "The static opcode scan found this artifact referencing a module and function with no legitimate reason to appear in a serialized model - the finding names them. Pickle streams reach code through GLOBAL or STACK_GLOBAL, which resolve a module attribute, and REDUCE, which calls it. A model that rebuilds tensors uses REDUCE constantly and that alone is not suspicious, which is why OverWatch separates EXECUTABLE from MALICIOUS and only reports the latter here. A reference to a process-spawning, file-opening or network function is different in kind: it is not how any serialization library rebuilds a model. Be clear about how this was determined: the artifact was NOT loaded. pickletools.genops walks the opcode stream without running it, and OverWatch never calls pickle.load - the same restraint you should apply while investigating. OverWatch reads the artifact's opcode stream and never unpickles it - a scanner that loaded an artifact to check whether loading it is safe would be the vulnerability itself, wearing a security label. What the model weights contain is not a question this scan asks.",
+        "risk": "The static scan found this artifact doing something no serialized model needs - the finding names it. Pickle streams (PyTorch, joblib, scikit-learn) reach code through GLOBAL or STACK_GLOBAL, which resolve a module attribute, and REDUCE, which calls it; a Keras archive can carry Lambda bytecode or name a module to import; a TensorFlow graph can read and write files when it runs; an ONNX model can point a tensor at any file on the host; a GGUF chat template can reach Python's object model in loaders that render it unsandboxed. A model that rebuilds tensors uses REDUCE constantly and that alone is not suspicious, which is why OverWatch separates EXECUTABLE from MALICIOUS: a FAIL here names a process-spawning, file-touching, network or code-evaluating construct, and a WARN names a reference the scan could not establish as safe (a class outside the known reconstructors, a custom operator domain). Be clear about how this was determined: the artifact was NOT loaded. OverWatch walks the opcode stream with its own bounded reader, checked opcode for opcode against pickletools.genops, reads the other formats as data, and never calls pickle.load or any model framework - the same restraint you should apply while investigating. OverWatch reads the artifact's opcode stream and never unpickles it - a scanner that loaded an artifact to check whether loading it is safe would be the vulnerability itself, wearing a security label. What the model weights contain is not a question this scan asks.",
         "impact": "Loading this artifact would execute the referenced call with the credentials of whatever loads it - in an endpoint, the execution role.",
         "steps": [
             "Do NOT load it to investigate, including in a notebook. That is the payload's delivery mechanism.",
@@ -5232,6 +5232,7 @@ FINDING_DETAIL: Dict[str, Dict[str, object]] = {
 from engine import aws_checkdef          # noqa: E402
 from engine import aws_cis_compute
 from engine import aws_cis_al2           # noqa: E402,F401  (CIS Amazon Linux 2)
+from engine import aws_cis_al2_fs        # noqa: E402,F401  (CIS AL2 from the snapshot filesystem)
 from engine import aws_cis_db2           # noqa: E402,F401  (CIS-DB tranche 2)
 from engine import aws_cis_foundations   # noqa: E402,F401  (CIS Foundations v7.0.0)
 from engine import aws_nhi
@@ -5242,6 +5243,7 @@ from engine import aws_extsvc5
 from engine import aws_extsvc6
 from engine import aws_extsvc7
 from engine import aws_mcp           # noqa: E402,F401  (imported for its registrations)
+from engine import aws_apisec        # noqa: E402,F401  (APIGW-06/07/08, parity plan P6.1)
 
 aws_checkdef.merge_detail(FINDING_DETAIL)
 

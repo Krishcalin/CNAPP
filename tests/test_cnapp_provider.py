@@ -137,16 +137,18 @@ def test_registry_refuses_two_plugins_for_one_provider():
 # ── F5: the hub dispatches through the registry ──────────────────────────────
 def test_the_hub_registry_holds_the_aws_plugin():
     from hub import cnapp_service
-    from providers import aws_plugin, azure_plugin, k8s_plugin
+    from providers import aws_plugin, azure_plugin, gcp_plugin, k8s_plugin
     reg = cnapp_service.provider_registry()
-    assert reg.names() == ("aws", "azure", "kubernetes") and reg.get("aws") is aws_plugin.PROVIDER
+    assert reg.names() == ("aws", "azure", "gcp", "kubernetes") and reg.get("aws") is aws_plugin.PROVIDER
     assert reg.get("azure") is azure_plugin.PROVIDER
+    assert reg.get("gcp") is gcp_plugin.PROVIDER
     assert reg.get("kubernetes") is k8s_plugin.PROVIDER
 
 
 def test_default_runner_refuses_a_scope_with_no_plugin():
     from hub import cnapp_service
-    spec = cnapp_service.ScanSpec(scope_uid="gcp.project.42")
+    # Oracle Cloud has no plugin yet (GCP gained one in Phase 2, slice 1).
+    spec = cnapp_service.ScanSpec(scope_uid="oracle.tenancy.ocid1.tenancy.oc1..aaaa")
     with pytest.raises(P.UnknownProvider):
         cnapp_service.default_scan_runner(object(), spec)
 

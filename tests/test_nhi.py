@@ -214,6 +214,27 @@ def test_an_external_id_clears_NHI_04():
     assert "NHI-04" not in ids(f)
 
 
+def test_a_DENY_of_an_external_account_is_not_NHI_04():
+    """L2: a Deny of an external account is a GUARD, not a confused-deputy exposure.
+    With no Effect filter it was scored as a finding (false positive)."""
+    deny = {"Effect": "Deny", "Principal": {"AWS": "arn:aws:iam::999999999999:root"},
+            "Action": "sts:AssumeRole"}
+    f = aws_nhi.nhi_findings(machine(trust_policy=trust(svc(), deny)),
+                             known_accounts=["111111111111"])
+    assert "NHI-04" not in ids(f)
+
+
+def test_a_null_external_id_condition_does_not_clear_NHI_04():
+    """L2: {"Null": {"sts:ExternalId": "true"}} requires the key be ABSENT — it does NOT
+    enforce an ExternalId. A substring scan for 'sts:ExternalId' wrongly read it as a
+    guard and suppressed the finding (false negative)."""
+    gated = {"Effect": "Allow", "Principal": {"AWS": "arn:aws:iam::999999999999:root"},
+             "Action": "sts:AssumeRole", "Condition": {"Null": {"sts:ExternalId": "true"}}}
+    f = aws_nhi.nhi_findings(machine(trust_policy=trust(svc(), gated)),
+                             known_accounts=["111111111111"])
+    assert "NHI-04" in ids(f)
+
+
 def test_a_trust_from_a_KNOWN_account_is_not_third_party():
     f = aws_nhi.nhi_findings(
         machine(trust_policy=trust(svc(), cross("111111111111"))),
@@ -386,3 +407,14 @@ def test_the_raw_shape_still_evaluates_conditions_normally():
     row = next(x for x in f if x["check_id"] == "NHI-05")
     assert row.get("status") != "NOT_EVALUATED"
     assert row["severity"] == "HIGH"
+
+
+def test_r70_an_ifexists_external_id_does_not_clear_NHI_04():
+    """Review R-70: StringEqualsIfExists on sts:ExternalId is satisfied by a caller who
+    sends no ExternalId at all -- the caller the guard exists to stop -- so it is no guard."""
+    gated = {"Effect": "Allow", "Principal": {"AWS": "arn:aws:iam::999999999999:root"},
+             "Action": "sts:AssumeRole",
+             "Condition": {"StringEqualsIfExists": {"sts:ExternalId": "abc"}}}
+    f = aws_nhi.nhi_findings(machine(trust_policy=trust(svc(), gated)),
+                             known_accounts=["111111111111"])
+    assert "NHI-04" in ids(f)

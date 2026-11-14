@@ -575,3 +575,68 @@ def test_run_rules_makes_no_aws_call():
                        http_post=post, secret_reader=_reader(), now_epoch=10)
     assert res.sent == 1
     assert all(u.startswith("https://hooks.example.com") for u in posts)   # operator tool only
+
+
+# ── SSRF guard (M4) ──────────────────────────────────────────────────────────
+def test_is_blocked_host_rejects_internal_targets():
+    """M4: the SSRF guard must block private / loopback / link-local / ULA targets, not
+    only the literal metadata IP. A public address is allowed."""
+    for h in ("10.0.0.5", "127.0.0.1", "192.168.1.1", "172.16.0.9",
+              "169.254.169.254", "::1", "fc00::1", "fd00:ec2::254",
+              "metadata.google.internal"):
+        assert cc._is_blocked_host(h) is True, h
+    assert cc._is_blocked_host("93.184.216.34") is False        # a public address
+
+
+def test_is_blocked_host_resolves_a_dns_name_to_a_private_ip(monkeypatch):
+    """A public-looking hostname that RESOLVES to a private address is blocked — the
+    guard checks the resolved IP, not just the literal hostname string."""
+    import socket
+    monkeypatch.setattr(socket, "getaddrinfo",
+                        lambda *a, **k: [(socket.AF_INET, 0, 0, "", ("10.1.2.3", 0))])
+    assert cc._is_blocked_host("internal.corp.example") is True
+
+
+# ── review R-58: the bypasses the review demonstrated ────────────────────────
+def _resolves_to(monkeypatch, addr):
+    import socket
+    fam = socket.AF_INET6 if ":" in addr else socket.AF_INET
+    monkeypatch.setattr(socket, "getaddrinfo",
+                        lambda *a, **k: [(fam, 0, 0, "", (addr, 0))])
+
+
+def test_r58_metadata_addresses_in_every_wrapping_are_refused():
+    for h in ("fd00:ec2::254", "::ffff:169.254.169.254", "[::ffff:a9fe:a9fe]",
+              "100.100.100.200", "64:ff9b::a9fe:a9fe", "2002:a9fe:a9fe::1",
+              "0251.0376.0251.0376", "0xa9.0xfe.0xa9.0xfe", "169.254.43518", "127.1",
+              "localhost", "metadata", "x.localhost"):
+        assert cc._is_blocked_host(h) is True, h
+
+
+def test_r58_a_public_name_resolving_to_metadata_is_refused(monkeypatch):
+    _resolves_to(monkeypatch, "fd00:ec2::254")
+    assert cc._is_blocked_host("jira.example.com") is True
+
+
+def test_r58_an_internal_ticketing_host_can_be_vouched_for(monkeypatch):
+    _resolves_to(monkeypatch, "10.20.30.40")
+    assert cc._is_blocked_host("jira.corp.example") is True            # default: refused
+    monkeypatch.setenv(cc.PRIVATE_HOSTS_ENV, "jira.corp.example, other.example")
+    assert cc._is_blocked_host("jira.corp.example") is False           # vouched for
+    assert cc._is_blocked_host("JIRA.corp.example.") is False          # same host, any case
+    assert cc._is_blocked_host("wiki.corp.example") is True            # only the named host
+
+
+def test_r58_vouching_never_opens_loopback_link_local_or_metadata(monkeypatch):
+    monkeypatch.setenv(cc.PRIVATE_HOSTS_ENV, "jira.corp.example,metadata.google.internal")
+    for addr in ("127.0.0.1", "169.254.169.254", "fd00:ec2::254", "::ffff:169.254.169.254",
+                 "100.100.100.200"):
+        _resolves_to(monkeypatch, addr)
+        assert cc._is_blocked_host("jira.corp.example") is True, addr
+    assert cc._is_blocked_host("metadata.google.internal") is True
+
+
+def test_r58_a_public_address_and_name_are_still_allowed(monkeypatch):
+    assert cc._is_blocked_host("93.184.216.34") is False
+    _resolves_to(monkeypatch, "93.184.216.34")
+    assert cc._is_blocked_host("hooks.example.com") is False

@@ -10,6 +10,7 @@ import path from 'node:path'
 import {
   providerOf, kindOf, isAwsScope, scopeLabel, scopeKindLabel, scopeCaption, groupScopes,
   statusTone, PROVIDER_LABEL, PROVIDER_ORDER, SCOPE_AWARE_ROUTES,
+  isValidScope, resolveScopeParam, SCOPE_KINDS, NATIVE_ID,
 } from './scopes'
 import type { ScopeRow, Clouds } from '../api/types'
 
@@ -158,7 +159,7 @@ describe('SCOPE_AWARE_ROUTES', () => {
 
 describe('the scope-aware screens', () => {
   it("each reads the hub's `scanned` and renders NotScanned in place of its data, never an empty estate", () => {
-    for (const f of ['routes/Overview.tsx', 'routes/Findings.tsx', 'routes/AttackPaths.tsx', 'routes/Inventory.tsx']) {
+    for (const f of ['routes/Overview.tsx', 'routes/Findings.tsx', 'routes/AttackPaths.tsx', 'routes/Inventory.tsx', 'routes/Apis.tsx']) {
       const src = fs.readFileSync(path.resolve(__dirname, '..', f), 'utf8')
       expect(src, f).toMatch(/import \{ NotScanned \} from '\.\.\/components\/NotScanned'/)
       // the gate itself: an `if` on `scanned` that returns or opens a block, not merely a
@@ -166,5 +167,55 @@ describe('the scope-aware screens', () => {
       expect(src, f).toMatch(/if \(.*scanned\) (\{|return)/)
       expect(src, f).toMatch(/<NotScanned /)
     }
+  })
+})
+
+describe('R-61 a scope read from the URL is validated against the grammar', () => {
+  it('accepts the organization, an AWS account and a well-formed scope uid', () => {
+    expect(isValidScope('org')).toBe(true)
+    expect(isValidScope('123456789012')).toBe(true)
+    expect(isValidScope('azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55')).toBe(true)
+    expect(isValidScope('oracle.tenancy.ocid1.tenancy.oc1..aaaa')).toBe(true)
+    expect(isValidScope('k8s.cluster.6f1d2c3b')).toBe(true)
+    expect(isValidScope('gcp.project.p-1')).toBe(true)
+    expect(isValidScope('ali.rd.rd-1')).toBe(true)
+  })
+
+  it("refuses the review's attack strings and anything else that is not a scope", () => {
+    for (const s of [
+      '111111111111/notify?', '../org/vulndb/refresh?', '../scans/schedule-tick?',
+      '123456789012/validate?org_mode=true&x=', '../org/vulns?', '..', '.', '',
+      'azure.tenant.x/../../notify', 'azure.tenant.a b', 'azure.tenant.a?b', 'azure.tenant.a#b',
+      'azure.cluster.x',       // a kind the prefix does not carry (cnapp_ref._SCOPE_PREFIX)
+      'k8s.tenant.x', 'nope.x.y', '1234567890123', '12345678901a', ' 123456789012',
+      '__proto__.x.y', 'constructor.x.y', 'azure..x', 'azure.tenant.',
+    ]) expect(isValidScope(s), JSON.stringify(s)).toBe(false)
+  })
+
+  it('resolveScopeParam: absent is the organization; an invalid value falls back with the rejected value named', () => {
+    expect(resolveScopeParam(null)).toEqual({ scope: 'org', rejected: null })
+    expect(resolveScopeParam('')).toEqual({ scope: 'org', rejected: null })
+    expect(resolveScopeParam('123456789012')).toEqual({ scope: '123456789012', rejected: null })
+    expect(resolveScopeParam('111111111111/notify?'))
+      .toEqual({ scope: 'org', rejected: '111111111111/notify?' })
+    expect(resolveScopeParam('../org/vulndb/refresh?'))
+      .toEqual({ scope: 'org', rejected: '../org/vulndb/refresh?' })
+  })
+
+  it("every kind cnapp_ref allows a prefix is in SCOPE_KINDS, and the native-id rule is the hub's", () => {
+    // tests/test_console_scopes.py pins both tables to engine/cnapp_ref.py
+    expect(SCOPE_KINDS.azure).toEqual(['tenant', 'mg', 'sub'])
+    expect(SCOPE_KINDS.k8s).toEqual(['cluster'])
+    expect(NATIVE_ID.source).toBe('^[A-Za-z0-9._:-]+$')
+  })
+
+  it('the sample scopes are all valid', () => {
+    for (const r of read<ScopeRow[]>('scopes.json')) expect(isValidScope(r.scope_uid), r.scope_uid).toBe(true)
+  })
+
+  it('ScopeProvider reads ?scope= through resolveScopeParam, never raw', () => {
+    const src = fs.readFileSync(path.resolve(__dirname, '../state/scope.tsx'), 'utf8')
+    expect(src).toMatch(/resolveScopeParam\(params\.get\('scope'\)\)/)
+    expect(src).not.toMatch(/params\.get\('scope'\)\s*\|\|/)
   })
 })

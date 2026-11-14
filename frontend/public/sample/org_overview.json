@@ -256,6 +256,8 @@
       "account": "234567890123"
     }
   ],
+  "top_attack_paths_total": 4,
+  "top_attack_paths_truncated": false,
   "top_choke_points": [
     {
       "node_id": "lb/arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/prod-api-alb/6d0e12",
@@ -331,5 +333,7 @@
       "remediation_hint": "Remediate this node to sever the attack paths that traverse it.",
       "account": "123456789012"
     }
-  ]
+  ],
+  "top_choke_points_total": 5,
+  "top_choke_points_truncated": false
 }

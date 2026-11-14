@@ -54,6 +54,13 @@ never folded into the open counts. That is the SRS requirement, and the reason i
 the same as D4's: an exception is a decision to accept a risk, not evidence that
 the risk went away. A scorecard that merged them would let an owner improve their
 grade by asking rather than by fixing.
+
+Segregated from the open counts, NOT from the SLA clock. An excepted finding stays in
+the closure rate, its clock paused for the exception's window, because the closure
+rate's counter-metrics are about exactly these findings: an open one already past its
+window is a deferred breach (KRA-G), a closed one saved by the pause is an
+exception-assisted closure (KRA-F). Dropping excepted findings before the clock ran
+set both to zero by construction (review R-16).
 """
 
 from __future__ import annotations
@@ -182,8 +189,9 @@ class Scorecard:
         if self.excepted:
             out.append(
                 "%d finding(s) sit under an approved exception and are counted "
-                "separately, not in the open totals above (OW2-SC-008)."
-                % self.excepted)
+                "separately, not in the open totals above (OW2-SC-008). Their SLA "
+                "clocks still count in the closure rate, paused only for the "
+                "exception's window." % self.excepted)
         if self.top_findings_truncated:
             out.append("Showing %d of %d findings."
                        % (len(self.top_findings), self.top_findings_total))
@@ -345,9 +353,15 @@ def _one(bucket_id, app, owned, *, now_epoch, sla_policy, exception_windows,
     live = [f for f in owned if _key(f) not in excepted]
     n_excepted = len(owned) - len(live)
 
+    # The SLA clock runs over EVERY owned finding, excepted ones included (review
+    # R-16). Segregation (OW2-SC-008) takes excepted findings out of the open totals
+    # below, not off the clock: their exception windows pause it, which is the only
+    # way a state can be PAUSED, and a paused finding already past its window is
+    # exactly what ClosureRate.deferred_breaches -- KRA-G -- exists to count. Filtering
+    # them out first made both unreachable in the one artefact that reports them.
     states = [aws_sla.evaluate(f, now_epoch, sla_policy,
                                exception_windows.get(_key(f), ()))
-              for f in live]
+              for f in owned]
     closure = aws_sla.closure_rate(states, "CRITICAL")
 
     posture = grade = None

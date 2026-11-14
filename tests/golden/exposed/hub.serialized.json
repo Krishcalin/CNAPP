@@ -1,5 +1,70 @@
 {
  "account": "123456789012",
+ "api_inventory": {
+  "entries": [],
+  "not_read": [
+   {
+    "surface": "Kubernetes Ingress and Gateway API objects",
+    "why": "the cluster reader does not list ingresses, gateways or HTTP routes (engine/k8s_source.RESOURCES); reading them is a new grant on the overwatch-reader ClusterRole"
+   }
+  ],
+  "provider": "aws",
+  "sources": [
+   {
+    "detail": "",
+    "read": true,
+    "source": "aws.apigateway.domain-names"
+   },
+   {
+    "detail": "",
+    "read": true,
+    "source": "aws.apigateway.rest"
+   },
+   {
+    "detail": "",
+    "read": true,
+    "source": "aws.apigatewayv2"
+   },
+   {
+    "detail": "",
+    "read": true,
+    "source": "aws.appsync"
+   },
+   {
+    "detail": "",
+    "read": true,
+    "source": "aws.lambda.function-urls"
+   }
+  ],
+  "summary": {
+   "by_kind": {},
+   "by_provider": {},
+   "exposure": {
+    "not_established": 0,
+    "private": 0,
+    "public": 0
+   },
+   "issues": {
+    "api_key_only": 0,
+    "no_access_logging": 0,
+    "no_throttling": 0,
+    "no_waf": 0,
+    "unauthenticated": 0,
+    "weak_tls": 0
+   },
+   "not_established": {
+    "access_logging": 0,
+    "auth": 0,
+    "backends": 0,
+    "exposure": 0,
+    "routes": 0,
+    "throttling": 0,
+    "tls": 0,
+    "waf": 0
+   },
+   "total": 0
+  }
+ },
  "attack_paths": [
   {
    "active_threat": false,
@@ -236,6 +301,7 @@
     }
    },
    "controls_failed": 8,
+   "controls_not_evaluated": 0,
    "controls_passed": 0,
    "controls_total": 8,
    "derived": true,
@@ -250,6 +316,7 @@
     "User application hardening"
    ],
    "min_confidence": "medium",
+   "not_evaluated_controls": [],
    "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
@@ -700,7 +767,8 @@
     }
    },
    "controls_failed": 30,
-   "controls_passed": 13,
+   "controls_not_evaluated": 13,
+   "controls_passed": 0,
    "controls_total": 43,
    "derived": true,
    "failed_controls": [
@@ -736,7 +804,22 @@
     "T1611"
    ],
    "min_confidence": "low",
-   "pass_rate": 30.2,
+   "not_evaluated_controls": [
+    "T1021.007",
+    "T1041",
+    "T1046",
+    "T1070",
+    "T1087.004",
+    "T1098.001",
+    "T1136.003",
+    "T1498",
+    "T1499",
+    "T1528",
+    "T1537",
+    "T1538",
+    "T1565"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "AWS-FTR": {
@@ -966,7 +1049,8 @@
     }
    },
    "controls_failed": 18,
-   "controls_passed": 10,
+   "controls_not_evaluated": 10,
+   "controls_passed": 0,
    "controls_total": 28,
    "derived": true,
    "failed_controls": [
@@ -990,7 +1074,19 @@
     "Threat detection (GuardDuty) / monitoring"
    ],
    "min_confidence": "low",
-   "pass_rate": 35.7,
+   "not_evaluated_controls": [
+    "Encryption at rest and in transit",
+    "Encryption in transit",
+    "IAM - cross-account access",
+    "IAM - remove unused credentials",
+    "Logging & monitoring - review/alerting",
+    "Logging - CloudTrail enabled",
+    "Logging - protect log integrity",
+    "Network - DDoS protection (Shield)",
+    "Network - restrict open ports/security groups",
+    "Secrets management - no hardcoded credentials"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "AWS-WAF-SEC": {
@@ -1154,6 +1250,7 @@
     }
    },
    "controls_failed": 10,
+   "controls_not_evaluated": 0,
    "controls_passed": 0,
    "controls_total": 10,
    "derived": true,
@@ -1170,6 +1267,7 @@
     "SEC 9"
    ],
    "min_confidence": "low",
+   "not_evaluated_controls": [],
    "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
@@ -1410,7 +1508,8 @@
     }
    },
    "controls_failed": 18,
-   "controls_passed": 8,
+   "controls_not_evaluated": 8,
+   "controls_passed": 0,
    "controls_total": 26,
    "derived": true,
    "failed_controls": [
@@ -1434,7 +1533,17 @@
     "RB - Secure configuration/hardening"
    ],
    "min_confidence": "low",
-   "pass_rate": 30.8,
+   "not_evaluated_controls": [
+    "COS-03",
+    "IDM-05",
+    "KOS - Communication security (DoS protection)",
+    "KRY-01",
+    "RB - Logging & monitoring (evaluation)",
+    "RB - Logging & monitoring (log access/integrity)",
+    "RB - Logging & monitoring (privileged/critical assets)",
+    "SSO-01"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "CCPA-CPRA": {
@@ -1525,7 +1634,8 @@
     }
    },
    "controls_failed": 3,
-   "controls_passed": 1,
+   "controls_not_evaluated": 1,
+   "controls_passed": 0,
    "controls_total": 4,
    "derived": true,
    "failed_controls": [
@@ -1534,7 +1644,10 @@
     "1798.185(a)(15)"
    ],
    "min_confidence": "low",
-   "pass_rate": 25.0,
+   "not_evaluated_controls": [
+    "1798.100(d)"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "CIS-AWS-FOUNDATIONS-3": {
@@ -1920,7 +2033,8 @@
     }
    },
    "controls_failed": 29,
-   "controls_passed": 4,
+   "controls_not_evaluated": 4,
+   "controls_passed": 0,
    "controls_total": 33,
    "derived": true,
    "failed_controls": [
@@ -1955,7 +2069,13 @@
     "5.6"
    ],
    "min_confidence": "medium",
-   "pass_rate": 12.1,
+   "not_evaluated_controls": [
+    "1.12",
+    "1.14",
+    "4.3",
+    "5.5"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "CIS-CONTROLS-V8": {
@@ -2478,7 +2598,8 @@
     }
    },
    "controls_failed": 41,
-   "controls_passed": 10,
+   "controls_not_evaluated": 10,
+   "controls_passed": 0,
    "controls_total": 51,
    "derived": true,
    "failed_controls": [
@@ -2525,7 +2646,19 @@
     "9.3"
    ],
    "min_confidence": "low",
-   "pass_rate": 19.6,
+   "not_evaluated_controls": [
+    "12.4",
+    "15.1",
+    "15.4",
+    "4.6",
+    "4.8",
+    "5.3",
+    "6.3",
+    "6.6",
+    "8.11",
+    "8.3"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "CMMC-2-L2": {
@@ -2820,7 +2953,8 @@
     }
    },
    "controls_failed": 21,
-   "controls_passed": 10,
+   "controls_not_evaluated": 10,
+   "controls_passed": 0,
    "controls_total": 31,
    "derived": true,
    "failed_controls": [
@@ -2847,7 +2981,19 @@
     "SI.L2-3.14.7"
    ],
    "min_confidence": "medium",
-   "pass_rate": 32.3,
+   "not_evaluated_controls": [
+    "AC.L2-3.1.1",
+    "AC.L2-3.1.20",
+    "AC.L2-3.1.21",
+    "AC.L2-3.1.7",
+    "AU.L2-3.3.4",
+    "AU.L2-3.3.8",
+    "CM.L2-3.4.5",
+    "CM.L2-3.4.6",
+    "CM.L2-3.4.7",
+    "SC.L2-3.13.11"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "COBIT-2019": {
@@ -3048,7 +3194,8 @@
     }
    },
    "controls_failed": 12,
-   "controls_passed": 3,
+   "controls_not_evaluated": 3,
+   "controls_passed": 0,
    "controls_total": 15,
    "derived": true,
    "failed_controls": [
@@ -3066,7 +3213,12 @@
     "MEA04"
    ],
    "min_confidence": "low",
-   "pass_rate": 20.0,
+   "not_evaluated_controls": [
+    "APO10",
+    "DSS01",
+    "MEA02"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "CSA-CCM-4": {
@@ -3452,7 +3604,8 @@
     }
    },
    "controls_failed": 27,
-   "controls_passed": 11,
+   "controls_not_evaluated": 11,
+   "controls_passed": 0,
    "controls_total": 38,
    "derived": true,
    "failed_controls": [
@@ -3485,7 +3638,20 @@
     "TVM-08"
    ],
    "min_confidence": "medium",
-   "pass_rate": 28.9,
+   "not_evaluated_controls": [
+    "CEK-04",
+    "CEK-19",
+    "IAM-07",
+    "IVS-04",
+    "LOG-02",
+    "LOG-04",
+    "LOG-12",
+    "LOG-13",
+    "STA-01",
+    "STA-09",
+    "TVM-04"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "EU-CRA": {
@@ -3674,6 +3840,7 @@
     }
    },
    "controls_failed": 11,
+   "controls_not_evaluated": 0,
    "controls_passed": 0,
    "controls_total": 11,
    "derived": true,
@@ -3691,6 +3858,7 @@
     "II(3)"
    ],
    "min_confidence": "high",
+   "not_evaluated_controls": [],
    "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
@@ -3830,7 +3998,8 @@
     }
    },
    "controls_failed": 8,
-   "controls_passed": 2,
+   "controls_not_evaluated": 2,
+   "controls_passed": 0,
    "controls_total": 10,
    "derived": true,
    "failed_controls": [
@@ -3844,7 +4013,11 @@
     "Art 9"
    ],
    "min_confidence": "medium",
-   "pass_rate": 20.0,
+   "not_evaluated_controls": [
+    "Art 28",
+    "Art 30"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "FEDRAMP-MOD": {
@@ -4168,7 +4341,8 @@
     }
    },
    "controls_failed": 24,
-   "controls_passed": 21,
+   "controls_not_evaluated": 21,
+   "controls_passed": 0,
    "controls_total": 45,
    "derived": true,
    "failed_controls": [
@@ -4198,7 +4372,30 @@
     "SI-7"
    ],
    "min_confidence": "high",
-   "pass_rate": 46.7,
+   "not_evaluated_controls": [
+    "AC-14",
+    "AC-2(3)",
+    "AC-20",
+    "AC-20(1)",
+    "AC-20(2)",
+    "AC-6(9)",
+    "AU-5",
+    "AU-6",
+    "AU-9",
+    "CA-3",
+    "CM-5",
+    "CM-7",
+    "IA-5",
+    "IA-8",
+    "IA-8(1)",
+    "IA-8(2)",
+    "IA-8(4)",
+    "RA-5(2)",
+    "SC-13",
+    "SC-5",
+    "SC-8(1)"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "GDPR": {
@@ -4369,7 +4566,8 @@
     }
    },
    "controls_failed": 10,
-   "controls_passed": 3,
+   "controls_not_evaluated": 3,
+   "controls_passed": 0,
    "controls_total": 13,
    "derived": true,
    "failed_controls": [
@@ -4385,7 +4583,12 @@
     "Art 5(2)"
    ],
    "min_confidence": "low",
-   "pass_rate": 23.1,
+   "not_evaluated_controls": [
+    "Art 28",
+    "Art 28(3)",
+    "Art 44"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "HIPAA-SECURITY": {
@@ -4753,7 +4956,8 @@
     }
    },
    "controls_failed": 25,
-   "controls_passed": 8,
+   "controls_not_evaluated": 8,
+   "controls_passed": 0,
    "controls_total": 33,
    "derived": true,
    "failed_controls": [
@@ -4784,7 +4988,17 @@
     "164.312(e)(2)(ii)"
    ],
    "min_confidence": "low",
-   "pass_rate": 24.2,
+   "not_evaluated_controls": [
+    "164.306(a)(1)",
+    "164.308(a)(3)(ii)(C)",
+    "164.308(a)(4)(ii)(C)",
+    "164.308(a)(6)(ii)",
+    "164.308(a)(7)(i)",
+    "164.308(b)(1)",
+    "164.312(a)(2)(ii)",
+    "164.314(a)(1)"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "HITRUST-11": {
@@ -5092,7 +5306,8 @@
     }
    },
    "controls_failed": 21,
-   "controls_passed": 10,
+   "controls_not_evaluated": 10,
+   "controls_passed": 0,
    "controls_total": 31,
    "derived": true,
    "failed_controls": [
@@ -5119,7 +5334,19 @@
     "10.m"
    ],
    "min_confidence": "low",
-   "pass_rate": 32.3,
+   "not_evaluated_controls": [
+    "01.b",
+    "01.d",
+    "01.e",
+    "01.w",
+    "05.i",
+    "05.k",
+    "09.ac",
+    "09.ad",
+    "09.ae",
+    "09.t"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "IEC-62443-3-3": {
@@ -5371,7 +5598,8 @@
     }
    },
    "controls_failed": 17,
-   "controls_passed": 7,
+   "controls_not_evaluated": 7,
+   "controls_passed": 0,
    "controls_total": 24,
    "derived": true,
    "failed_controls": [
@@ -5394,7 +5622,16 @@
     "SR 7.8"
    ],
    "min_confidence": "medium",
-   "pass_rate": 29.2,
+   "not_evaluated_controls": [
+    "SR 1.2",
+    "SR 2.10",
+    "SR 2.9",
+    "SR 6.1",
+    "SR 7.1",
+    "SR 7.2",
+    "SR 7.7"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "ISO-22301-2019": {
@@ -5430,6 +5667,7 @@
     }
    },
    "controls_failed": 2,
+   "controls_not_evaluated": 0,
    "controls_passed": 0,
    "controls_total": 2,
    "derived": true,
@@ -5438,6 +5676,7 @@
     "Cl. 8.4"
    ],
    "min_confidence": "medium",
+   "not_evaluated_controls": [],
    "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
@@ -5828,7 +6067,8 @@
     }
    },
    "controls_failed": 25,
-   "controls_passed": 5,
+   "controls_not_evaluated": 5,
+   "controls_passed": 0,
    "controls_total": 30,
    "derived": true,
    "failed_controls": [
@@ -5859,7 +6099,14 @@
     "A.8.9"
    ],
    "min_confidence": "low",
-   "pass_rate": 16.7,
+   "not_evaluated_controls": [
+    "A.5.18",
+    "A.5.25",
+    "A.7.9",
+    "A.8.31",
+    "A.8.6"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "ISO-27002-2022": {
@@ -6249,7 +6496,8 @@
     }
    },
    "controls_failed": 25,
-   "controls_passed": 5,
+   "controls_not_evaluated": 5,
+   "controls_passed": 0,
    "controls_total": 30,
    "derived": true,
    "failed_controls": [
@@ -6280,7 +6528,14 @@
     "8.9"
    ],
    "min_confidence": "low",
-   "pass_rate": 16.7,
+   "not_evaluated_controls": [
+    "5.18",
+    "5.25",
+    "7.9",
+    "8.31",
+    "8.6"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "ISO-27017-2015": {
@@ -6773,7 +7028,8 @@
     }
    },
    "controls_failed": 34,
-   "controls_passed": 12,
+   "controls_not_evaluated": 12,
+   "controls_passed": 0,
    "controls_total": 46,
    "derived": true,
    "failed_controls": [
@@ -6813,7 +7069,21 @@
     "CLD.9.5.2"
    ],
    "min_confidence": "low",
-   "pass_rate": 26.1,
+   "not_evaluated_controls": [
+    "11.2.6",
+    "12.1.2",
+    "12.1.3",
+    "12.4.2",
+    "13.2.2",
+    "16.1.2",
+    "16.1.4",
+    "18.1.3",
+    "9.1.1",
+    "9.2.4",
+    "9.2.6",
+    "9.3.1"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "ISO-27018-2019": {
@@ -6983,7 +7253,8 @@
     }
    },
    "controls_failed": 11,
-   "controls_passed": 6,
+   "controls_not_evaluated": 6,
+   "controls_passed": 0,
    "controls_total": 17,
    "derived": true,
    "failed_controls": [
@@ -7000,7 +7271,15 @@
     "9.4.4"
    ],
    "min_confidence": "low",
-   "pass_rate": 35.3,
+   "not_evaluated_controls": [
+    "12.4.2",
+    "12.4.3",
+    "13.2.2",
+    "16.1.2",
+    "9.2.4",
+    "9.2.6"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "ISO-27701-2019": {
@@ -7446,7 +7725,8 @@
     }
    },
    "controls_failed": 31,
-   "controls_passed": 13,
+   "controls_not_evaluated": 13,
+   "controls_passed": 0,
    "controls_total": 44,
    "derived": true,
    "failed_controls": [
@@ -7483,7 +7763,22 @@
     "6.9.6.1"
    ],
    "min_confidence": "low",
-   "pass_rate": 29.5,
+   "not_evaluated_controls": [
+    "6.10.2.2",
+    "6.13.1.2",
+    "6.13.1.4",
+    "6.15.1.3",
+    "6.6.1.1",
+    "6.6.2.4",
+    "6.6.2.6",
+    "6.6.3.1",
+    "6.8.2.6",
+    "6.9.1.3",
+    "6.9.1.4",
+    "6.9.4.2",
+    "6.9.5.1"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "ISO-42001-2023": {
@@ -7550,7 +7845,8 @@
     }
    },
    "controls_failed": 4,
-   "controls_passed": 1,
+   "controls_not_evaluated": 1,
+   "controls_passed": 0,
    "controls_total": 5,
    "derived": true,
    "failed_controls": [
@@ -7560,7 +7856,10 @@
     "A.9"
    ],
    "min_confidence": "low",
-   "pass_rate": 20.0,
+   "not_evaluated_controls": [
+    "A.10"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "MAS-TRM-2021": {
@@ -7689,7 +7988,8 @@
     }
    },
    "controls_failed": 7,
-   "controls_passed": 1,
+   "controls_not_evaluated": 1,
+   "controls_passed": 0,
    "controls_total": 8,
    "derived": true,
    "failed_controls": [
@@ -7702,7 +8002,10 @@
     "9"
    ],
    "min_confidence": "medium",
-   "pass_rate": 12.5,
+   "not_evaluated_controls": [
+    "7"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "MITRE-ATLAS": {
@@ -7739,7 +8042,8 @@
     }
    },
    "controls_failed": 2,
-   "controls_passed": 1,
+   "controls_not_evaluated": 1,
+   "controls_passed": 0,
    "controls_total": 3,
    "derived": true,
    "failed_controls": [
@@ -7747,7 +8051,10 @@
     "AML.T0051"
    ],
    "min_confidence": "low",
-   "pass_rate": 33.3,
+   "not_evaluated_controls": [
+    "AML.T0034"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "NCSC-CAF-4": {
@@ -7955,7 +8262,8 @@
     }
    },
    "controls_failed": 13,
-   "controls_passed": 5,
+   "controls_not_evaluated": 5,
+   "controls_passed": 0,
    "controls_total": 18,
    "derived": true,
    "failed_controls": [
@@ -7974,7 +8282,14 @@
     "C1.c"
    ],
    "min_confidence": "low",
-   "pass_rate": 27.8,
+   "not_evaluated_controls": [
+    "A4.a",
+    "B4.c",
+    "C1.b",
+    "C1.d",
+    "C1.e"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "NIS2-DIR": {
@@ -8133,7 +8448,8 @@
     }
    },
    "controls_failed": 8,
-   "controls_passed": 2,
+   "controls_not_evaluated": 2,
+   "controls_passed": 0,
    "controls_total": 10,
    "derived": true,
    "failed_controls": [
@@ -8147,7 +8463,11 @@
     "Art 21(2)(j)"
    ],
    "min_confidence": "low",
-   "pass_rate": 20.0,
+   "not_evaluated_controls": [
+    "Art 21(2)(a)",
+    "Art 21(2)(d)"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "NIST-800-171-R3": {
@@ -8370,7 +8690,8 @@
     }
    },
    "controls_failed": 17,
-   "controls_passed": 10,
+   "controls_not_evaluated": 10,
+   "controls_passed": 0,
    "controls_total": 27,
    "derived": true,
    "failed_controls": [
@@ -8393,7 +8714,19 @@
     "03.14.06"
    ],
    "min_confidence": "high",
-   "pass_rate": 37.0,
+   "not_evaluated_controls": [
+    "03.01.01",
+    "03.01.07",
+    "03.01.20",
+    "03.03.04",
+    "03.03.08",
+    "03.04.05",
+    "03.04.06",
+    "03.05.12",
+    "03.12.05",
+    "03.13.11"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "NIST-AI-RMF-1.0": {
@@ -8521,7 +8854,8 @@
     }
    },
    "controls_failed": 9,
-   "controls_passed": 3,
+   "controls_not_evaluated": 3,
+   "controls_passed": 0,
    "controls_total": 12,
    "derived": true,
    "failed_controls": [
@@ -8536,7 +8870,12 @@
     "MEASURE 2.7"
    ],
    "min_confidence": "low",
-   "pass_rate": 25.0,
+   "not_evaluated_controls": [
+    "GOVERN 6.1",
+    "MANAGE 2.4",
+    "MANAGE 4.3"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "NIST-CSF-2": {
@@ -8793,7 +9132,8 @@
     }
    },
    "controls_failed": 17,
-   "controls_passed": 5,
+   "controls_not_evaluated": 5,
+   "controls_passed": 0,
    "controls_total": 22,
    "derived": true,
    "failed_controls": [
@@ -8816,7 +9156,14 @@
     "PR.PS-04"
    ],
    "min_confidence": "medium",
-   "pass_rate": 22.7,
+   "not_evaluated_controls": [
+    "DE.AE-02",
+    "GV.SC-05",
+    "ID.AM-03",
+    "ID.AM-04",
+    "PR.IR-04"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "NYDFS-500": {
@@ -8962,7 +9309,8 @@
     }
    },
    "controls_failed": 9,
-   "controls_passed": 1,
+   "controls_not_evaluated": 1,
+   "controls_passed": 0,
    "controls_total": 10,
    "derived": true,
    "failed_controls": [
@@ -8977,7 +9325,10 @@
     "500.16"
    ],
    "min_confidence": "medium",
-   "pass_rate": 10.0,
+   "not_evaluated_controls": [
+    "500.11"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "PCI-DSS-4": {
@@ -9419,7 +9770,8 @@
     }
    },
    "controls_failed": 35,
-   "controls_passed": 24,
+   "controls_not_evaluated": 24,
+   "controls_passed": 0,
    "controls_total": 59,
    "derived": true,
    "failed_controls": [
@@ -9460,7 +9812,33 @@
     "8.6.1"
    ],
    "min_confidence": "low",
-   "pass_rate": 40.7,
+   "not_evaluated_controls": [
+    "1.2.4",
+    "1.2.5",
+    "10.2.1.2",
+    "10.3.1",
+    "10.3.2",
+    "10.3.3",
+    "10.4.3",
+    "10.7.1",
+    "10.7.2",
+    "10.7.3",
+    "11.3.1.1",
+    "12.8.1",
+    "12.8.2",
+    "2.2.4",
+    "3.7.5",
+    "3.7.8",
+    "4.2.1.1",
+    "6.3.1",
+    "6.5.1",
+    "6.5.3",
+    "8.2.3",
+    "8.2.6",
+    "8.3.5",
+    "8.3.9"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "PIPEDA": {
@@ -9554,7 +9932,8 @@
     }
    },
    "controls_failed": 4,
-   "controls_passed": 2,
+   "controls_not_evaluated": 2,
+   "controls_passed": 0,
    "controls_total": 6,
    "derived": true,
    "failed_controls": [
@@ -9564,7 +9943,553 @@
     "4.7.3"
    ],
    "min_confidence": "low",
-   "pass_rate": 33.3,
+   "not_evaluated_controls": [
+    "4.1.3",
+    "4.1.4"
+   ],
+   "pass_rate": 0.0,
+   "via": "NIST-800-53"
+  },
+  "RBI-CTRRA-CB-2026": {
+   "confidence_mix": {
+    "high": 26,
+    "low": 2,
+    "medium": 5
+   },
+   "control_provenance": {
+    "104": {
+     "confidence": "high",
+     "control": "104",
+     "note": "104: access only where a valid business need exists; 109: centralised authorisation for applications, operating systems, databases and network devices. Authorisation rules more than their enforcement.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+     ],
+     "via_nist": [
+      "AC-3",
+      "AC-6"
+     ]
+    },
+    "106": {
+     "confidence": "high",
+     "control": "106",
+     "note": "106: protect data at rest (e.g. using encryption, if supported by the device).",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+     ],
+     "via_nist": [
+      "SC-28",
+      "SC-8",
+      "SC-8(1)"
+     ]
+    },
+    "108": {
+     "confidence": "high",
+     "control": "108",
+     "note": "108: no administrative rights on end-user workstations, access need-to-know and time-bound; 111: privileged access to critical systems managed through controlled systems.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+     ],
+     "via_nist": [
+      "AC-6(5)"
+     ]
+    },
+    "109": {
+     "confidence": "high",
+     "control": "109",
+     "note": "104: access only where a valid business need exists; 109: centralised authorisation for applications, operating systems, databases and network devices. Authorisation rules more than their enforcement.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+     ],
+     "via_nist": [
+      "AC-3",
+      "AC-6",
+      "IA-2",
+      "IA-5(1)"
+     ]
+    },
+    "110": {
+     "confidence": "high",
+     "control": "110",
+     "note": "109: centralised authentication for accessing and administering applications, operating systems, databases and devices; 110: two-factor or multi-factor authentication by risk. Neither states IA-2's unique identification of each user.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+     ],
+     "via_nist": [
+      "IA-2",
+      "IA-2(1)"
+     ]
+    },
+    "111": {
+     "confidence": "high",
+     "control": "111",
+     "note": "111: privileged, superuser and administrative access to critical systems allowed, managed, logged and monitored; AC-6(1) restricts access to security functions.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+     ],
+     "via_nist": [
+      "AC-6(1)",
+      "AC-6(5)",
+      "AC-6(9)"
+     ]
+    },
+    "140": {
+     "confidence": "high",
+     "control": "140",
+     "note": "140 sets key length and algorithm strength; it says nothing about key establishment or management.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+     ],
+     "via_nist": [
+      "SC-12",
+      "SC-13",
+      "SC-8(1)"
+     ]
+    },
+    "141": {
+     "confidence": "low",
+     "control": "141",
+     "note": "141: no manual intervention in or modification of data in transfer between critical applications, to prevent unauthorised modification; SI-7 detects such changes rather than preventing them.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+     ],
+     "via_nist": [
+      "SI-7"
+     ]
+    },
+    "143": {
+     "confidence": "high",
+     "control": "143",
+     "note": "75: detect and remedy unusual activity in systems, servers, network devices and endpoints; 143: a CSOC for continuous surveillance; 215: continuous SIEM monitoring that raises alerts.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+     ],
+     "via_nist": [
+      "SI-4"
+     ]
+    },
+    "149": {
+     "confidence": "high",
+     "control": "149",
+     "note": "149: VA and PT of all critical and internet-facing systems; 151: PT at least once in 12 months for critical systems and DMZ systems with a customer interface.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+     ],
+     "via_nist": [
+      "CA-8",
+      "RA-5"
+     ]
+    },
+    "151": {
+     "confidence": "high",
+     "control": "151",
+     "note": "149: VA and PT of all critical and internet-facing systems; 151: PT at least once in 12 months for critical systems and DMZ systems with a customer interface.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+     ],
+     "via_nist": [
+      "CA-8",
+      "RA-5"
+     ]
+    },
+    "153": {
+     "confidence": "high",
+     "control": "153",
+     "note": "149 and 151: vulnerability assessment of critical and internet-facing systems, at least every six months for critical and DMZ systems; 153: identified vulnerabilities fixed in a time-bound manner.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+     ],
+     "via_nist": [
+      "RA-5",
+      "SI-2"
+     ]
+    },
+    "169": {
+     "confidence": "high",
+     "control": "169",
+     "note": "169: back up data, restore it periodically to check usability, preserve its integrity and secure it from unauthorised access.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+     ],
+     "via_nist": [
+      "CP-9"
+     ]
+    },
+    "215": {
+     "confidence": "high",
+     "control": "215",
+     "note": "215: collection, storage and correlation of logs through SIEM tools, with continuous monitoring of SIEM dashboards and alert generation.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+     ],
+     "via_nist": [
+      "AU-6(1)",
+      "SI-4"
+     ]
+    },
+    "47": {
+     "confidence": "high",
+     "control": "47",
+     "note": "47: an up-to-date inventory of information assets (hardware, software, network devices, services) with business criticality; 70: an inventory of authorised devices connected to the network.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+     ],
+     "via_nist": [
+      "CM-8"
+     ]
+    },
+    "58": {
+     "confidence": "high",
+     "control": "58",
+     "note": "58: continuously monitor vendor patch releases and CERT-In advisories, which keeps vulnerability knowledge current for patching rather than, in terms, for the scanned set.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+     ],
+     "via_nist": [
+      "RA-5(2)",
+      "SI-2"
+     ]
+    },
+    "66": {
+     "confidence": "high",
+     "control": "66",
+     "note": "66: documented baseline security configurations applied to every device category throughout its lifecycle and reviewed periodically; 71: network devices configured appropriately and reassessed.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+     ],
+     "via_nist": [
+      "CM-6"
+     ]
+    },
+    "70": {
+     "confidence": "high",
+     "control": "70",
+     "note": "47: an up-to-date inventory of information assets (hardware, software, network devices, services) with business criticality; 70: an inventory of authorised devices connected to the network.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+     ],
+     "via_nist": [
+      "CM-8"
+     ]
+    },
+    "71": {
+     "confidence": "high",
+     "control": "71",
+     "note": "66: documented baseline security configurations applied to every device category throughout its lifecycle and reviewed periodically; 71: network devices configured appropriately and reassessed.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+     ],
+     "via_nist": [
+      "CM-6"
+     ]
+    },
+    "75": {
+     "confidence": "high",
+     "control": "75",
+     "note": "75: detect and remedy unusual activity in systems, servers, network devices and endpoints; 143: a CSOC for continuous surveillance; 215: continuous SIEM monitoring that raises alerts.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+     ],
+     "via_nist": [
+      "SI-4"
+     ]
+    },
+    "77": {
+     "confidence": "high",
+     "control": "77",
+     "note": "77: real-time filtering of inbound and outbound network traffic at the boundary; AC-4 governs information flow within and between systems more broadly.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+     ],
+     "via_nist": [
+      "AC-4",
+      "SC-7",
+      "SC-7(8)"
+     ]
+    },
+    "93": {
+     "confidence": "high",
+     "control": "93",
+     "note": "93: audit logging on every application or system that can access or affect critical or sensitive information; 94: log-capture settings on each device, system and application.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+     ],
+     "via_nist": [
+      "AU-2"
+     ]
+    },
+    "94": {
+     "confidence": "high",
+     "control": "94",
+     "note": "94: implement and periodically validate log-capture settings for each device, system software and application, with the fields needed to identify each event.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+     ],
+     "via_nist": [
+      "AU-12",
+      "AU-2"
+     ]
+    },
+    "99": {
+     "confidence": "high",
+     "control": "99",
+     "note": "58: apply security patches expeditiously, with an emergency process for actively exploited critical vulnerabilities; 99: a risk-based strategy to apply applicable patches in a timely manner; 153: fix identified vulnerabilities in a time-bound manner.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+     ],
+     "via_nist": [
+      "SI-2"
+     ]
+    }
+   },
+   "controls_failed": 24,
+   "controls_not_evaluated": 9,
+   "controls_passed": 0,
+   "controls_total": 33,
+   "derived": true,
+   "failed_controls": [
+    "104",
+    "106",
+    "108",
+    "109",
+    "110",
+    "111",
+    "140",
+    "141",
+    "143",
+    "149",
+    "151",
+    "153",
+    "169",
+    "215",
+    "47",
+    "58",
+    "66",
+    "70",
+    "71",
+    "75",
+    "77",
+    "93",
+    "94",
+    "99"
+   ],
+   "min_confidence": "low",
+   "not_evaluated_controls": [
+    "105",
+    "107",
+    "112",
+    "179",
+    "211",
+    "57",
+    "95",
+    "96",
+    "98(3)"
+   ],
+   "pass_rate": 0.0,
+   "via": "NIST-800-53"
+  },
+  "RBI-MD-ITF-2023": {
+   "confidence_mix": {
+    "high": 9,
+    "low": 2,
+    "medium": 5
+   },
+   "control_provenance": {
+    "13(b)": {
+     "confidence": "high",
+     "control": "13(b)",
+     "note": "13(b): patches applied and reviewed in a secure and timely manner; 26(e): identified vulnerabilities fixed in a time-bound manner. Flaw remediation.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=12562"
+     ],
+     "via_nist": [
+      "SI-2"
+     ]
+    },
+    "15(a)": {
+     "confidence": "high",
+     "control": "15(a)",
+     "note": "15(a): such applications provide audit trails, i.e. generate audit records.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=12562"
+     ],
+     "via_nist": [
+      "AU-12",
+      "AU-2"
+     ]
+    },
+    "15(c)": {
+     "confidence": "high",
+     "control": "15(c)",
+     "note": "15(c): a system for regularly monitoring audit trails and system logs to detect unauthorised activity.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=12562"
+     ],
+     "via_nist": [
+      "AU-6",
+      "AU-6(1)",
+      "SI-4"
+     ]
+    },
+    "16": {
+     "confidence": "high",
+     "control": "16",
+     "note": "16 sets key length and algorithm strength; it says nothing about key establishment or management.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=12562"
+     ],
+     "via_nist": [
+      "SC-12",
+      "SC-13",
+      "SC-8",
+      "SC-8(1)"
+     ]
+    },
+    "17(a)": {
+     "confidence": "low",
+     "control": "17(a)",
+     "note": "17(a): no manual intervention in or modification of data in transfer between critical applications, to prevent unauthorised modification; SI-7 detects such changes rather than preventing them.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=12562"
+     ],
+     "via_nist": [
+      "SI-7"
+     ]
+    },
+    "19(a)": {
+     "confidence": "high",
+     "control": "19(a)",
+     "note": "19(a): access to information assets only where a valid business need exists, under ITSC-approved standards for need-based access. That is chiefly the authorisation rule AC-3 enforces, not the enforcement mechanism itself.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=12562"
+     ],
+     "via_nist": [
+      "AC-3",
+      "AC-6",
+      "AC-6(1)"
+     ]
+    },
+    "19(b)": {
+     "confidence": "high",
+     "control": "19(b)",
+     "note": "19(b): personnel with elevated system access entitlements are closely supervised; AC-6(5) restricts privileged accounts to defined personnel.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=12562"
+     ],
+     "via_nist": [
+      "AC-6(5)",
+      "AC-6(9)"
+     ]
+    },
+    "19(c)": {
+     "confidence": "medium",
+     "control": "19(c)",
+     "note": "19(c): MFA for privileged users of critical systems and activities; 20(b): MFA for teleworking access to critical systems. Both strengthen identification and authentication without restating IA-2.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=12562"
+     ],
+     "via_nist": [
+      "IA-2",
+      "IA-2(1)"
+     ]
+    },
+    "20(b)": {
+     "confidence": "medium",
+     "control": "20(b)",
+     "note": "19(c): MFA for privileged users of critical systems and activities; 20(b): MFA for teleworking access to critical systems. Both strengthen identification and authentication without restating IA-2.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=12562"
+     ],
+     "via_nist": [
+      "IA-2"
+     ]
+    },
+    "23(d)": {
+     "confidence": "medium",
+     "control": "23(d)",
+     "note": "23(d): systems, procedures and controls to ensure secure storage of data; encryption at rest is one means, not named.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=12562"
+     ],
+     "via_nist": [
+      "SC-28",
+      "SC-8"
+     ]
+    },
+    "26(a)": {
+     "confidence": "high",
+     "control": "26(a)",
+     "note": "26(a): penetration testing at least once in 12 months for critical systems and DMZ systems with a customer interface.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=12562"
+     ],
+     "via_nist": [
+      "CA-8",
+      "RA-5"
+     ]
+    },
+    "26(e)": {
+     "confidence": "high",
+     "control": "26(e)",
+     "note": "26(a): vulnerability assessment at least every six months for critical and DMZ systems; 26(e): identified vulnerabilities fixed in a time-bound manner.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=12562"
+     ],
+     "via_nist": [
+      "RA-5",
+      "RA-5(2)",
+      "SI-2"
+     ]
+    },
+    "29(e)": {
+     "confidence": "high",
+     "control": "29(e)",
+     "note": "29(e): back up data, restore it periodically to check usability, preserve its integrity and secure it from unauthorised access.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=12562"
+     ],
+     "via_nist": [
+      "CP-9"
+     ]
+    },
+    "9(c)": {
+     "confidence": "medium",
+     "control": "9(c)",
+     "note": "9(c): identification and security classification of information assets by criticality; CM-8 inventories the system components those assets live on.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=12562"
+     ],
+     "via_nist": [
+      "CM-8"
+     ]
+    }
+   },
+   "controls_failed": 14,
+   "controls_not_evaluated": 2,
+   "controls_passed": 0,
+   "controls_total": 16,
+   "derived": true,
+   "failed_controls": [
+    "13(b)",
+    "15(a)",
+    "15(c)",
+    "16",
+    "17(a)",
+    "19(a)",
+    "19(b)",
+    "19(c)",
+    "20(b)",
+    "23(d)",
+    "26(a)",
+    "26(e)",
+    "29(e)",
+    "9(c)"
+   ],
+   "min_confidence": "low",
+   "not_evaluated_controls": [
+    "13(c)",
+    "15(b)"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "SWIFT-CSCF-2026": {
@@ -9850,7 +10775,8 @@
     }
    },
    "controls_failed": 19,
-   "controls_passed": 2,
+   "controls_not_evaluated": 2,
+   "controls_passed": 0,
    "controls_total": 21,
    "derived": true,
    "failed_controls": [
@@ -9875,7 +10801,11 @@
     "6.5A"
    ],
    "min_confidence": "low",
-   "pass_rate": 9.5,
+   "not_evaluated_controls": [
+    "2.4",
+    "2.8"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "TISAX-VDA-ISA-6": {
@@ -10064,7 +10994,8 @@
     }
    },
    "controls_failed": 11,
-   "controls_passed": 1,
+   "controls_not_evaluated": 1,
+   "controls_passed": 0,
    "controls_total": 12,
    "derived": true,
    "failed_controls": [
@@ -10081,7 +11012,10 @@
     "5.2.9"
    ],
    "min_confidence": "low",
-   "pass_rate": 8.3,
+   "not_evaluated_controls": [
+    "6.1.1"
+   ],
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "UK-CYBER-ESSENTIALS": {
@@ -10168,6 +11102,7 @@
     }
    },
    "controls_failed": 5,
+   "controls_not_evaluated": 0,
    "controls_passed": 0,
    "controls_total": 5,
    "derived": true,
@@ -10179,19 +11114,21 @@
     "User Access Control"
    ],
    "min_confidence": "high",
+   "not_evaluated_controls": [],
    "pass_rate": 0.0,
    "via": "NIST-800-53"
   }
  },
  "compliance_crosswalk_meta": {
-  "crosswalk_version": "cw-312b721f8f9ea2a8",
-  "frameworks": 38,
+  "crosswalk_version": "cw-fc5781fb09f68c4c",
+  "frameworks": 40,
   "generated_from": "NIST-800-53-Rev5"
  },
  "compliance_scorecard": {
   "CIS": {
    "controls_failed": 25,
-   "controls_passed": 40,
+   "controls_not_evaluated": 40,
+   "controls_passed": 0,
    "controls_total": 65,
    "failed_controls": [
     "2.10",
@@ -10220,11 +11157,54 @@
     "6.7",
     "6.8"
    ],
-   "pass_rate": 61.5
+   "not_evaluated_controls": [
+    "2.1.1",
+    "2.1.2",
+    "2.1.3",
+    "2.1.4",
+    "2.1.5",
+    "2.1.6",
+    "2.11",
+    "2.12",
+    "2.13",
+    "2.16",
+    "2.17",
+    "2.20",
+    "2.21",
+    "2.4",
+    "2.6",
+    "3.1.3",
+    "3.2.2",
+    "3.2.3",
+    "3.3.1",
+    "4.10",
+    "4.2",
+    "4.4",
+    "4.5",
+    "4.8",
+    "5.10",
+    "5.11",
+    "5.12",
+    "5.13",
+    "5.14",
+    "5.15",
+    "5.2",
+    "5.3",
+    "5.4",
+    "5.5",
+    "5.6",
+    "5.7",
+    "5.8",
+    "5.9",
+    "6.5",
+    "6.6"
+   ],
+   "pass_rate": 0.0
   },
   "HIPAA": {
    "controls_failed": 13,
-   "controls_passed": 16,
+   "controls_not_evaluated": 16,
+   "controls_passed": 0,
    "controls_total": 29,
    "failed_controls": [
     "164.308(a)(1)(ii)(A)",
@@ -10241,11 +11221,30 @@
     "164.312(d)",
     "164.312(e)(1)"
    ],
-   "pass_rate": 55.2
+   "not_evaluated_controls": [
+    "164.308(a)(1)",
+    "164.308(a)(1)(ii)(D)",
+    "164.308(a)(3)(ii)(A)",
+    "164.308(a)(4)",
+    "164.308(a)(4)(ii)(B)",
+    "164.308(a)(5)(ii)(A)",
+    "164.308(a)(5)(ii)(D)",
+    "164.308(a)(7)(i)",
+    "164.308(a)(7)(ii)(A)",
+    "164.308(a)(7)(ii)(C)",
+    "164.308(a)(7)(ii)(D)",
+    "164.308(a)(8)",
+    "164.308(b)(1)",
+    "164.310(d)(2)",
+    "164.312(a)(2)(iii)",
+    "164.316(b)(2)"
+   ],
+   "pass_rate": 0.0
   },
   "NIST": {
    "controls_failed": 24,
-   "controls_passed": 18,
+   "controls_not_evaluated": 18,
+   "controls_passed": 0,
    "controls_total": 42,
    "failed_controls": [
     "AC-3",
@@ -10273,11 +11272,32 @@
     "SI-4",
     "SI-7"
    ],
-   "pass_rate": 42.9
+   "not_evaluated_controls": [
+    "AC-14",
+    "AC-2(3)",
+    "AC-20",
+    "AC-4",
+    "AC-6(9)",
+    "AU-5",
+    "AU-6",
+    "AU-9",
+    "CA-3",
+    "CM-5",
+    "CM-7",
+    "IA-5",
+    "IA-8",
+    "RA-5(2)",
+    "SC-12(1)",
+    "SC-13",
+    "SC-5",
+    "SC-8(1)"
+   ],
+   "pass_rate": 0.0
   },
   "PCI-DSS": {
    "controls_failed": 27,
-   "controls_passed": 39,
+   "controls_not_evaluated": 39,
+   "controls_passed": 0,
    "controls_total": 66,
    "failed_controls": [
     "1.3.1",
@@ -10308,11 +11328,53 @@
     "8.3.1",
     "8.3.6"
    ],
-   "pass_rate": 59.1
+   "not_evaluated_controls": [
+    "1.2.1",
+    "1.3",
+    "10.3.1",
+    "10.5",
+    "10.5.1",
+    "10.6.1",
+    "10.7",
+    "11.3.1",
+    "11.4.1",
+    "12.10.2",
+    "12.10.5",
+    "12.8.1",
+    "12.8.4",
+    "2.2.4",
+    "2.2.6",
+    "2.4",
+    "3.1",
+    "3.2.1",
+    "3.5",
+    "3.5.1",
+    "3.6.1",
+    "4.2.1",
+    "5.2",
+    "6.2",
+    "6.2.4",
+    "6.3.1",
+    "6.5.1",
+    "6.5.3",
+    "6.5.5",
+    "7.1.2",
+    "7.2.2",
+    "8.1.8",
+    "8.2.2",
+    "8.2.6",
+    "8.3",
+    "8.3.9",
+    "8.4.1",
+    "8.6.1",
+    "8.6.3"
+   ],
+   "pass_rate": 0.0
   },
   "SOC2": {
    "controls_failed": 11,
-   "controls_passed": 7,
+   "controls_not_evaluated": 7,
+   "controls_passed": 0,
    "controls_total": 18,
    "failed_controls": [
     "A1.2",
@@ -10327,7 +11389,16 @@
     "CC7.2",
     "CC7.3"
    ],
-   "pass_rate": 38.9
+   "not_evaluated_controls": [
+    "A1.3",
+    "CC3.2",
+    "CC4.1",
+    "CC6.2",
+    "CC6.5",
+    "CC8.1",
+    "CC9.2"
+   ],
+   "pass_rate": 0.0
   }
  },
  "coverage": {
@@ -10800,6 +11871,36 @@
   },
   {
    "affected": [
+    "account",
+    "golden-public-data"
+   ],
+   "check_id": "S3-01",
+   "compliance": {
+    "CIS": "3.1.4",
+    "HIPAA": "164.312(a)(1)",
+    "NIST": "AC-3",
+    "PCI-DSS": "1.3.1",
+    "SOC2": "CC6.1"
+   },
+   "count": 2,
+   "distinct": 2,
+   "impact": "A misconfigured ACL or policy can expose the entire bucket contents to anonymous callers, leading to mass data exfiltration, regulatory breach (PCI/HIPAA), and public disclosure of customer records.",
+   "remediation_cmd": "Enable account BPA: aws s3control put-public-access-block --account-id <ACCT> --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true",
+   "risk": "Amazon S3 Block Public Access (BPA) is the account- and bucket-level backstop that overrides any ACL or bucket policy attempting to grant anonymous or public access. This check FAILs when the account-level BPA is not fully enabled (one or more of BlockPublicAcls, IgnorePublicAcls, BlockPublicPolicy, RestrictPublicBuckets is off), or when an individual bucket lacks a fully-enabled BPA config. With BPA relaxed, a single careless PutBucketAcl or a public bucket policy silently exposes objects to the entire internet, and attackers routinely enumerate S3 namespaces looking for exactly these openings to bulk-download data.",
+   "section": "S3",
+   "severity": "HIGH",
+   "status": "FAIL",
+   "steps": [
+    "Confirm scope: check the account-level setting with aws s3control get-public-access-block --account-id <ACCT> and each bucket with aws s3api get-public-access-block --bucket <BUCKET> to see which of the four flags are false.",
+    "Enable BPA account-wide (covers all current and future buckets): aws s3control put-public-access-block --account-id <ACCT> --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true",
+    "For any bucket that must retain its own config, apply BPA at the bucket level: aws s3api put-public-access-block --bucket <BUCKET> --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true",
+    "If a bucket legitimately requires anonymous read (e.g. static website), front it with CloudFront + Origin Access Control instead of relaxing BPA on the bucket itself.",
+    "Verify: re-run aws s3control get-public-access-block --account-id <ACCT> and confirm all four values return true.",
+    "Prevent recurrence: deploy AWS Config managed rules s3-account-level-public-access-blocks and s3-bucket-public-read-prohibited, and add an SCP that denies s3:PutAccountPublicAccessBlock / s3:DeletePublicAccessBlock for non-admin principals."
+   ]
+  },
+  {
+   "affected": [
     "golden-public-data"
    ],
    "check_id": "S3-03",
@@ -11238,6 +12339,35 @@
     "Exempt AWS acting on your behalf with aws:ViaAWSService: forward access sessions genuinely originate from AWS networks, and CloudFormation and Athena will break without it.",
     "Handle the services that run in AWS-owned networks separately: Lambda and SageMaker AI Studio can run outside your VPC entirely, so enforce VPC configuration for them rather than assuming a network condition covers them.",
     "Note the services whose data plane lives in your VPC and is not IAM-authorized at all -- RDS on 3306, for example. Security groups, not condition keys, are the network boundary for those."
+   ]
+  },
+  {
+   "affected": [
+    "dns-firewall",
+    "resolver-logging"
+   ],
+   "check_id": "R53-05",
+   "compliance": {
+    "HIPAA": "164.312(b)",
+    "NIST": "AU-2",
+    "PCI-DSS": "10.2",
+    "SOC2": "CC7.2"
+   },
+   "count": 2,
+   "distinct": 2,
+   "impact": "Command-and-control resolution and DNS-based exfiltration are neither blocked nor recorded, and retrospective indicator matching against VPC DNS is impossible.",
+   "remediation_cmd": "Two controls under one id. For DNS Firewall, create a rule group with a domain list of known-bad and unwanted domains and associate it with the VPC: aws route53resolver create-firewall-rule-group --name <NAME>, add rules against a firewall domain list, then aws route53resolver associate-firewall-rule-group --firewall-rule-group-id <ID> --vpc-id <VPC> --priority 100 --name <NAME>. For Resolver query logging: aws route53resolver create-resolver-query-log-config --name <NAME> --destination-arn <S3_OR_LOGS_ARN> then aws route53resolver associate-resolver-query-log-config --resolver-query-log-config-id <ID> --resource-id <VPC>",
+   "risk": "This finding covers the two Route 53 Resolver controls: DNS Firewall associations and Resolver query logging, neither of which is configured. Together they are the detection and prevention layer for the DNS that VPC workloads actually use, and their absence leaves a specific, well-exercised gap. Almost every implant resolves a name before it does anything: to reach its command-and-control server, to fetch a second stage, or -- in the DNS-tunnelling case -- to exfiltrate data as a sequence of lookups against a domain the attacker controls. That last technique is deliberately chosen because it works where egress is otherwise well controlled, since DNS resolution is permitted almost everywhere and terminates at the VPC resolver rather than crossing a proxy. Without query logging, none of it is recorded, so an indicator arriving later cannot be matched against what the environment actually resolved. Without a DNS Firewall rule group, nothing blocks resolution of a known-bad domain even when the indicator is already known. The two are complementary: the firewall stops what you know about, the log is how you find what you did not.",
+   "section": "ROUTE53",
+   "severity": "MEDIUM",
+   "status": "FAIL",
+   "steps": [
+    "Start with the log, since it is non-disruptive: aws route53resolver create-resolver-query-log-config --name <NAME> --destination-arn <S3_OR_LOGS_ARN>",
+    "Associate it with each VPC: aws route53resolver associate-resolver-query-log-config --resolver-query-log-config-id <ID> --resource-id <VPC>",
+    "Create a firewall rule group and attach AWS-managed domain lists (AWSManagedDomainsMalwareDomainList, AWSManagedDomainsBotnetCommandandControl) before writing custom rules.",
+    "Associate it with the VPC: aws route53resolver associate-firewall-rule-group --firewall-rule-group-id <ID> --vpc-id <VPC> --priority 100 --name <NAME>",
+    "Run the firewall in ALERT before BLOCK for a period so legitimate resolutions caught by a list surface as findings rather than as an outage.",
+    "Forward the query log to your SIEM and alert on high-entropy subdomain patterns and unusual query volume per host -- the signature of DNS tunnelling."
    ]
   },
   {
@@ -11898,35 +13028,6 @@
   },
   {
    "affected": [
-    "dns-firewall",
-    "resolver-logging"
-   ],
-   "check_id": "R53-05",
-   "compliance": {
-    "HIPAA": "164.312(b)",
-    "NIST": "AU-2",
-    "PCI-DSS": "10.2",
-    "SOC2": "CC7.2"
-   },
-   "count": 2,
-   "distinct": 2,
-   "impact": "Command-and-control resolution and DNS-based exfiltration are neither blocked nor recorded, and retrospective indicator matching against VPC DNS is impossible.",
-   "remediation_cmd": "Two controls under one id. For DNS Firewall, create a rule group with a domain list of known-bad and unwanted domains and associate it with the VPC: aws route53resolver create-firewall-rule-group --name <NAME>, add rules against a firewall domain list, then aws route53resolver associate-firewall-rule-group --firewall-rule-group-id <ID> --vpc-id <VPC> --priority 100 --name <NAME>. For Resolver query logging: aws route53resolver create-resolver-query-log-config --name <NAME> --destination-arn <S3_OR_LOGS_ARN> then aws route53resolver associate-resolver-query-log-config --resolver-query-log-config-id <ID> --resource-id <VPC>",
-   "risk": "This finding covers the two Route 53 Resolver controls: DNS Firewall associations and Resolver query logging, neither of which is configured. Together they are the detection and prevention layer for the DNS that VPC workloads actually use, and their absence leaves a specific, well-exercised gap. Almost every implant resolves a name before it does anything: to reach its command-and-control server, to fetch a second stage, or -- in the DNS-tunnelling case -- to exfiltrate data as a sequence of lookups against a domain the attacker controls. That last technique is deliberately chosen because it works where egress is otherwise well controlled, since DNS resolution is permitted almost everywhere and terminates at the VPC resolver rather than crossing a proxy. Without query logging, none of it is recorded, so an indicator arriving later cannot be matched against what the environment actually resolved. Without a DNS Firewall rule group, nothing blocks resolution of a known-bad domain even when the indicator is already known. The two are complementary: the firewall stops what you know about, the log is how you find what you did not.",
-   "section": "ROUTE53",
-   "severity": "LOW",
-   "status": "WARN",
-   "steps": [
-    "Start with the log, since it is non-disruptive: aws route53resolver create-resolver-query-log-config --name <NAME> --destination-arn <S3_OR_LOGS_ARN>",
-    "Associate it with each VPC: aws route53resolver associate-resolver-query-log-config --resolver-query-log-config-id <ID> --resource-id <VPC>",
-    "Create a firewall rule group and attach AWS-managed domain lists (AWSManagedDomainsMalwareDomainList, AWSManagedDomainsBotnetCommandandControl) before writing custom rules.",
-    "Associate it with the VPC: aws route53resolver associate-firewall-rule-group --firewall-rule-group-id <ID> --vpc-id <VPC> --priority 100 --name <NAME>",
-    "Run the firewall in ALERT before BLOCK for a period so legitimate resolutions caught by a list surface as findings rather than as an outage.",
-    "Forward the query log to your SIEM and alert on high-entropy subdomain patterns and unusual query volume per host -- the signature of DNS tunnelling."
-   ]
-  },
-  {
-   "affected": [
     "rds"
    ],
    "check_id": "RDS-01",
@@ -11953,36 +13054,6 @@
     "Restore a new encrypted instance and cut over: aws rds restore-db-instance-from-db-snapshot --db-instance-identifier <DB_ID>-encrypted --db-snapshot-identifier <DB_ID>-enc, then repoint applications and retire the old instance",
     "Verify the replacement is encrypted: aws rds describe-db-instances --db-instance-identifier <DB_ID>-encrypted --query \"DBInstances[0].StorageEncrypted\" returns true",
     "Prevent recurrence: enable the AWS Config managed rule rds-storage-encrypted org-wide with auto-remediation so new unencrypted instances are flagged"
-   ]
-  },
-  {
-   "affected": [
-    "account",
-    "golden-public-data"
-   ],
-   "check_id": "S3-01",
-   "compliance": {
-    "CIS": "3.1.4",
-    "HIPAA": "164.312(a)(1)",
-    "NIST": "AC-3",
-    "PCI-DSS": "1.3.1",
-    "SOC2": "CC6.1"
-   },
-   "count": 2,
-   "distinct": 2,
-   "impact": "A misconfigured ACL or policy can expose the entire bucket contents to anonymous callers, leading to mass data exfiltration, regulatory breach (PCI/HIPAA), and public disclosure of customer records.",
-   "remediation_cmd": "Enable account BPA: aws s3control put-public-access-block --account-id <ACCT> --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true",
-   "risk": "Amazon S3 Block Public Access (BPA) is the account- and bucket-level backstop that overrides any ACL or bucket policy attempting to grant anonymous or public access. This check FAILs when the account-level BPA is not fully enabled (one or more of BlockPublicAcls, IgnorePublicAcls, BlockPublicPolicy, RestrictPublicBuckets is off), or when an individual bucket lacks a fully-enabled BPA config. With BPA relaxed, a single careless PutBucketAcl or a public bucket policy silently exposes objects to the entire internet, and attackers routinely enumerate S3 namespaces looking for exactly these openings to bulk-download data.",
-   "section": "S3",
-   "severity": "LOW",
-   "status": "WARN",
-   "steps": [
-    "Confirm scope: check the account-level setting with aws s3control get-public-access-block --account-id <ACCT> and each bucket with aws s3api get-public-access-block --bucket <BUCKET> to see which of the four flags are false.",
-    "Enable BPA account-wide (covers all current and future buckets): aws s3control put-public-access-block --account-id <ACCT> --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true",
-    "For any bucket that must retain its own config, apply BPA at the bucket level: aws s3api put-public-access-block --bucket <BUCKET> --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true",
-    "If a bucket legitimately requires anonymous read (e.g. static website), front it with CloudFront + Origin Access Control instead of relaxing BPA on the bucket itself.",
-    "Verify: re-run aws s3control get-public-access-block --account-id <ACCT> and confirm all four values return true.",
-    "Prevent recurrence: deploy AWS Config managed rules s3-account-level-public-access-blocks and s3-bucket-public-read-prohibited, and add an SCP that denies s3:PutAccountPublicAccessBlock / s3:DeletePublicAccessBlock for non-admin principals."
    ]
   },
   {
@@ -12355,15 +13426,15 @@
  },
  "permission_ledger": null,
  "posture_coverage": {
-  "caveat": "",
-  "checks_evaluated": 141,
-  "checks_not_evaluated": 0,
-  "coverage_pct": 100.0,
+  "caveat": "1 of 141 checks were not evaluated (99% coverage). Had they all failed the score would be 0.0, so this posture is a ceiling rather than a measurement. Grade is provisional. Largest gaps: IAM-11 (NOT EVALUATED \u2014 root has no MFA device at all; IAM-01 reports that, and it is the more serious finding).",
+  "checks_evaluated": 140,
+  "checks_not_evaluated": 1,
+  "coverage_pct": 99.3,
   "posture_grade": "F",
-  "posture_grade_provisional": false,
+  "posture_grade_provisional": true,
   "posture_grade_withheld": false,
   "posture_score": 0.0,
-  "unassessed_penalty": 0.0,
+  "unassessed_penalty": 2.0,
   "unassessed_penalty_is_lower_bound": false,
   "unassessed_unknown_severity": 0,
   "worst_case_score": 0.0

@@ -22,34 +22,34 @@ that it changed. That is the rug-pull shape from slice `3.3`, applied to artifac
 
 **Is the artifact malicious?** — the data plane, opt-in, and a genuine charter crossing:
 it needs ``s3:GetObject``, the action class FLOW-00 documents as deliberately excluded.
-It ships in the FLOW-00 shape or not at all.
+It ships in the FLOW-00 shape or not at all (decision D10).
 
 THE SCAN NEVER EXECUTES ANYTHING
 ---------------------------------
-``pickletools.genops`` walks the opcode stream without running it. That was verified
-rather than assumed: a pickle whose ``__reduce__`` calls ``print`` yields ``REDUCE`` and
-``STACK_GLOBAL`` in the opcode list and prints nothing. **`pickle.load` is never called
-here and a test asserts it never appears in executable code** — a scanner that unpickled
-an artifact to check whether unpickling it is safe would be the whole vulnerability,
-wearing a security label.
-
-Only opcodes and the module/name pairs they reference are read. Tensor payloads are
-skipped by construction: the interesting opcodes carry short strings, and nothing in this
-module reads a ``BINBYTES`` argument.
+The bytes MART-04 reads (the same bounded, ranged ``s3:GetObject`` as before, under the
+same opt-in policy) go to ``cnapp_modelscan``, the stdlib-only static reader P5.3 added:
+pickle, PyTorch (zip, legacy, tar), joblib, Keras, TensorFlow SavedModel, ONNX,
+safetensors, GGUF, NumPy object arrays, and the zip / gzip / tar a SageMaker
+``model.tar.gz`` wraps them in. Its pickle reader is its own bounded opcode interpreter,
+checked opcode for opcode against ``pickletools.genops``; nothing anywhere calls
+``pickle.load``, and a test asserts it never appears in executable code here or there — a
+scanner that unpickled an artifact to check whether unpickling it is safe would be the
+whole vulnerability, wearing a security label.
 
 Pure functions over bytes and dicts. No boto3, no network, no I/O.
 """
 from __future__ import annotations
 
-import io
-import pickletools
-import zipfile
-from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple
+import re
+from typing import Dict, List, Optional, Tuple
+
+from engine import cnapp_modelscan as _ms
 
 __all__ = [
     "DANGEROUS_OPCODES", "DANGEROUS_GLOBALS", "SAFE_FORMATS", "PICKLE_SUFFIXES",
     "MAX_SCAN_BYTES", "artifact_sources", "artifact_format", "scan_opcodes",
-    "verdict_for", "describe_source", "CONTENTS_NOT_READ",
+    "scan_artifact", "object_total_size", "verdict_for", "describe_findings",
+    "describe_source", "CONTENTS_NOT_READ",
 ]
 
 #: Opcodes that can invoke a callable. GLOBAL/STACK_GLOBAL resolve a module attribute;
@@ -58,33 +58,12 @@ DANGEROUS_OPCODES: Tuple[str, ...] = (
     "GLOBAL", "STACK_GLOBAL", "REDUCE", "INST", "OBJ", "NEWOBJ", "NEWOBJ_EX", "BUILD",
 )
 
-#: module -> names whose appearance in a pickle is not explainable as model data.
-#: Deliberately a SHORT list of things with no legitimate reason to be in a serialized
-#: model, rather than an attempt to enumerate every malicious import. The scan reports
-#: every global it finds; these are the ones it will call out by name.
-DANGEROUS_GLOBALS: Dict[str, Tuple[str, ...]] = {
-    # Read off what pickle ACTUALLY emits, not from memory. The first authoring of this
-    # table listed "builtins.open" -- a pair that never occurs, because `open` pickles
-    # as **_io.open**. The most common malicious payload there is would have been
-    # missed entirely by a table that looked right.
-    "_io": ("open", "open_code"),
-    # os.system pickles as **posix**.system on Linux and **nt**.system on Windows. Both
-    # are listed because the platform that matters is the one the ARTIFACT was built on,
-    # not the one the scanner runs on -- a Linux-built payload must be caught by a
-    # Windows scan and the reverse.
-    "posix": ("system", "popen", "execv", "execve", "spawnv", "remove", "unlink"),
-    "nt": ("system", "popen", "execv", "execve", "spawnv", "remove", "unlink"),
-    "os": ("system", "popen", "execv", "execve", "spawnv", "remove", "rename"),
-    "subprocess": ("Popen", "run", "call", "check_call", "check_output", "getoutput"),
-    "builtins": ("eval", "exec", "compile", "__import__", "getattr", "setattr"),
-    "__builtin__": ("eval", "exec", "compile", "__import__", "getattr", "setattr"),
-    "socket": ("socket", "create_connection"),
-    "shutil": ("rmtree", "move", "copyfile"),
-    "pty": ("spawn",),
-    "importlib": ("import_module",),
-    "webbrowser": ("open",),
-    "runpy": ("_run_code", "run_path"),
-}
+#: module -> names whose appearance in a pickle is not explainable as model data. Read off
+#: what pickle ACTUALLY emits, not from memory: ``open`` pickles as **_io.open**, and
+#: ``os.system`` as **posix**.system on Linux and **nt**.system on Windows — both listed,
+#: because the platform that matters is the artifact's, not the scanner's. The table now
+#: lives in ``cnapp_modelscan`` beside the whole-module and traversal rules that extend it.
+DANGEROUS_GLOBALS: Dict[str, Tuple[str, ...]] = _ms.DANGEROUS_GLOBALS
 
 #: Formats that cannot execute on load. Detecting one is a PASS worth reporting: it is
 #: the remediation for everything else in this module.
@@ -95,15 +74,29 @@ PICKLE_SUFFIXES: Tuple[str, ...] = (
     ".pkl", ".pickle", ".pt", ".pth", ".bin", ".joblib", ".ckpt", ".model",
 )
 
-#: How much of an artifact to read. The opcode stream that matters sits at the start of
-#: the pickle, and a bounded read is what keeps an opt-in data crossing from becoming an
-#: unbounded egress bill. A truncated stream is reported as truncated, never as clean.
+#: How much of an artifact to read. Headers and opcode streams sit at the start of every
+#: format scanned, and a bounded read is what keeps an opt-in data crossing from becoming
+#: an unbounded egress bill. Anything the read did not reach is reported as not examined,
+#: never as clean.
 MAX_SCAN_BYTES = 8 * 1024 * 1024
 
 CONTENTS_NOT_READ = (
     "OverWatch reads the artifact's OPCODE STREAM and never unpickles it: what the model "
     "weights contain is not a question this scan asks"
 )
+
+#: What each sniffed kind says about execution, for ``artifact_format``.
+_KIND = {
+    "zip": ("zip", True, "a ZIP container — PyTorch .pt archives hold a pickle inside"),
+    "pickle": ("pickle", True, "a raw pickle stream"),
+    "safetensors": ("safetensors", False,
+                    "a safetensors header — a format that cannot execute on load"),
+    "gguf": ("gguf", False, "a GGUF file — weights plus a chat template"),
+    "onnx": ("onnx", False, "an ONNX model"),
+    "npy": ("npy", None, "a NumPy array — executable only when it holds objects"),
+    "hdf5": ("hdf5", True, "an HDF5 file — a legacy Keras model can carry Lambda bytecode"),
+    "gzip": ("gzip", None, "a gzip stream — SageMaker model.tar.gz archives"),
+}
 
 
 def _d(v) -> dict:
@@ -151,18 +144,11 @@ def artifact_format(uri: Optional[str], head: Optional[bytes] = None) -> dict:
     name = (uri or "").lower()
     fmt, executes, why = "unknown", None, ""
     if isinstance(head, (bytes, bytearray)) and head:
-        b = bytes(head[:8])
-        if b[:2] == b"PK":
-            fmt, executes = "zip", True
-            why = "a ZIP container — PyTorch .pt archives hold a pickle inside"
-        elif b[:1] in (b"\x80", b"(", b"]", b"}", b"c") and b[:1] != b"":
-            fmt, executes = "pickle", True
-            why = "a raw pickle stream"
-        elif b[:4].isdigit() or b[:1] == b"{":
-            fmt, executes = "safetensors", False
-            why = "a safetensors header — a format that cannot execute on load"
+        kind = _ms.sniff(bytes(head[:4096]), "", None)
+        if kind in _KIND:
+            fmt, executes, why = _KIND[kind]
     if fmt == "unknown":
-        if any(s in name for s in (".safetensors",)):
+        if ".safetensors" in name:
             fmt, executes, why = "safetensors", False, "named as safetensors"
         elif ".onnx" in name:
             fmt, executes, why = "onnx", False, "named as ONNX"
@@ -172,93 +158,84 @@ def artifact_format(uri: Optional[str], head: Optional[bytes] = None) -> dict:
             "safe_format": fmt in SAFE_FORMATS}
 
 
-def _inner_pickle(data: bytes) -> bytes:
-    """The pickle inside a PyTorch ZIP archive, or the data unchanged.
+def scan_artifact(data: Optional[bytes], uri: str = "",
+                  total_size: Optional[int] = None) -> dict:
+    """Static scan of an artifact's leading bytes, in whatever format they hold. NEVER
+    loads it. ``total_size`` is the object's real size when known (the read may be a
+    prefix of it), ``cnapp_modelscan.UNKNOWN_SIZE`` when not, None when ``data`` is all
+    of it. Returns ``cnapp_modelscan.FileScan.summary()``: a verdict, ``complete`` and the
+    gaps that make it incomplete, and each finding with its rule and evidence."""
+    name = (uri or "").rsplit("/", 1)[-1]
+    if not isinstance(data, (bytes, bytearray)) or not data:
+        return {"name": name, "format": "unknown", "verdict": "UNKNOWN", "complete": False,
+                "parsed": False, "issues": [], "issues_total": 0, "gaps": ["no data"],
+                "notes": [], "globals": [], "opcodes": [], "executable": False,
+                "pickles": 0}
+    return _ms.scan_bytes(bytes(data), name=name, total_size=total_size).summary()
 
-    Reads only the member NAMED like a pickle and only its bytes — the tensor members
-    are never opened. A truncated archive raises, which the caller reports as
-    unreadable rather than as clean."""
-    if data[:2] != b"PK":
-        return data
-    with zipfile.ZipFile(io.BytesIO(data)) as z:
-        for name in z.namelist():
-            if name.endswith(("data.pkl", ".pkl", ".pickle")):
-                with z.open(name) as fh:
-                    return fh.read(MAX_SCAN_BYTES)
-    return b""
+
+_CONTENT_RANGE = re.compile(r"/\s*(\d+)\s*$")
+
+
+def object_total_size(response: Optional[dict], read: int) -> int:
+    """The object's real size from a ranged GetObject: ``ContentRange``'s total when
+    given, the read itself when it came back shorter than the range asked for, and
+    ``UNKNOWN_SIZE`` otherwise — never a guess that turns a prefix into a whole file."""
+    cr = str(_d(response).get("ContentRange") or "")
+    m = _CONTENT_RANGE.search(cr)
+    if m:
+        return max(int(m.group(1)), read)
+    if read < MAX_SCAN_BYTES:
+        return read
+    return _ms.UNKNOWN_SIZE
 
 
 def scan_opcodes(data: Optional[bytes]) -> dict:
-    """Static opcode scan. NEVER unpickles.
-
-    ``pickletools.genops`` walks the stream without running it — verified, not assumed.
-    A stream that fails to parse is reported as ``parsed=False``: a scanner that treated
+    """The pickle view of :func:`scan_artifact`, in this module's original shape. NEVER
+    unpickles. A stream that fails to parse is ``parsed=False``: a scanner that treated
     an unparseable artifact as clean would be defeated by appending one junk byte."""
     if not isinstance(data, (bytes, bytearray)) or not data:
         return {"parsed": False, "reason": "no data", "opcodes": [], "globals": [],
                 "dangerous_globals": [], "executable": False, "truncated": False}
     raw = bytes(data)
-    truncated = len(raw) >= MAX_SCAN_BYTES
-    try:
-        inner = _inner_pickle(raw)
-    except Exception as e:
-        return {"parsed": False, "reason": f"archive unreadable: {e}", "opcodes": [],
-                "globals": [], "dangerous_globals": [], "executable": False,
-                "truncated": truncated}
-    if not inner:
-        return {"parsed": False, "reason": "no pickle member found", "opcodes": [],
-                "globals": [], "dangerous_globals": [], "executable": False,
-                "truncated": truncated}
-
-    ops: Set[str] = set()
-    globals_found: Set[Tuple[str, str]] = set()
-    pending: List[str] = []
-    try:
-        for op, arg, _pos in pickletools.genops(inner):
-            ops.add(op.name)
-            if op.name == "GLOBAL" and isinstance(arg, str):
-                mod, _, nm = arg.partition(" ")
-                globals_found.add((mod, nm))
-            elif op.name in ("SHORT_BINUNICODE", "BINUNICODE", "UNICODE") and \
-                    isinstance(arg, str):
-                # STACK_GLOBAL takes its module and name off the stack as the two
-                # preceding strings, so they are tracked rather than parsed from an
-                # argument that does not exist.
-                pending.append(arg)
-                del pending[:-2]
-            elif op.name == "STACK_GLOBAL" and len(pending) >= 2:
-                globals_found.add((pending[-2], pending[-1]))
-    except Exception as e:
-        return {"parsed": False, "reason": f"opcode stream unreadable: {e}",
-                "opcodes": sorted(ops), "globals": sorted(globals_found),
-                "dangerous_globals": [], "executable": bool(ops & set(DANGEROUS_OPCODES)),
-                "truncated": truncated}
-
-    dangerous = sorted(f"{m}.{n}" for m, n in globals_found
-                       if n in DANGEROUS_GLOBALS.get(m, ()))
+    s = _ms.scan_bytes(raw, name="").summary()
+    dangerous = sorted({i["evidence"] for i in s["issues"] if i["rule"] == "OW-MDL-01"})
+    parsed = s["pickles"] > 0
+    reason = "" if parsed else ("; ".join(s["gaps"]) or "no pickle stream found")
     return {
-        "parsed": True, "reason": "",
-        "opcodes": sorted(ops),
-        "globals": sorted(f"{m}.{n}" for m, n in globals_found),
+        "parsed": parsed, "reason": reason,
+        "opcodes": s["opcodes"], "globals": s["globals"],
         "dangerous_globals": dangerous,
-        "executable": bool(ops & set(DANGEROUS_OPCODES)),
-        "truncated": truncated,
+        "executable": bool(set(s["opcodes"]) & set(DANGEROUS_OPCODES)),
+        "truncated": len(raw) >= MAX_SCAN_BYTES,
     }
 
 
 def verdict_for(scan: Optional[dict]) -> str:
-    """MALICIOUS / EXECUTABLE / INERT / UNKNOWN.
+    """MALICIOUS / SUSPICIOUS / EXECUTABLE / INERT / UNKNOWN.
 
     ``EXECUTABLE`` is deliberately not ``MALICIOUS``: almost every real PyTorch model
     contains ``REDUCE``, because that is how the format rebuilds a tensor. Reporting
-    every model as malicious is how a scanner gets switched off. Only a global with no
-    explainable reason to be in a serialized model earns the stronger word."""
+    every model as malicious is how a scanner gets switched off. Only a construct with no
+    explainable reason to be in a serialized model earns the stronger word; a reference
+    the scanner cannot establish as safe is SUSPICIOUS, never clean."""
     s = _d(scan)
+    if s.get("verdict"):
+        return s["verdict"]
+    if s.get("dangerous_globals"):
+        return "MALICIOUS"                # a callable resolved before any parse failure ran
     if not s.get("parsed"):
         return "UNKNOWN"
-    if s.get("dangerous_globals"):
-        return "MALICIOUS"
     return "EXECUTABLE" if s.get("executable") else "INERT"
+
+
+def describe_findings(scan: Optional[dict], limit: int = 5) -> str:
+    """A scan's findings as one line, worst first, the count stated when it is cut."""
+    issues = [i for i in (_d(scan).get("issues") or []) if isinstance(i, dict)]
+    worst = sorted(issues, key=lambda i: -_ms._SEV_RANK.get(i.get("severity", ""), 0))
+    shown = "; ".join(f"{i.get('rule')} {i.get('message')}" for i in worst[:limit])
+    total = max(int(_d(scan).get("issues_total") or 0), len(issues))
+    return shown + (f"; and {total - limit} more" if total > limit else "")
 
 
 def describe_source(source: Optional[dict], write_scope: str = "") -> str:

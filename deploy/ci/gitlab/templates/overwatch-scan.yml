@@ -1,0 +1,96 @@
+# OverWatch scan, as a GitLab CI/CD component (AccuKnox parity P1.2).
+#
+# The job runs IN the overwatch-scan image (pinned by digest, enforced by the input's
+# regex when the pipeline is created). Every input reaches the runner through a job
+# variable and is expanded by the shell inside double quotes, never spliced into the
+# script. The ingest token and the dedup salt are NOT inputs: inputs are visible in the
+# merged pipeline configuration. Define them as masked, protected CI/CD variables named
+# OW_TOKEN and OW_SECRET_SALT (project or group settings); the runner reads them from the
+# job's environment and removes them before any engine starts.
+#
+# The job's exit code is the runner's: 0 complete, 1 findings at or above fail-on,
+# 2 incomplete (never a pass). There is no allow_failure here; add one in your own
+# pipeline only if you mean it, and never for exit code 2.
+spec:
+  inputs:
+    runner-image:
+      description: "The overwatch-scan image you built, pinned by digest: registry.example.internal/overwatch-scan@sha256:<64 hex>"
+      regex: ^[A-Za-z0-9][^\s@]*@sha256:[0-9a-f]{64}$
+    stage:
+      default: test
+    path:
+      description: "Directory to scan, relative to the checkout"
+      default: "."
+    # Required, with no default: `out` has one, so an empty hub would make a job that
+    # forgot its hub write artifacts, post nothing, and pass.
+    hub-url:
+      description: "Base URL of your OverWatch hub (https only)"
+      regex: ^https://\S+$
+    account-id:
+      description: "The 12-digit account id the code deploys into"
+      regex: ^[0-9]{12}$
+    workspace-id:
+      default: ""
+    target-resource:
+      description: "The resource this code or image deploys to (ARN or image ref)"
+      default: ""
+    hub-ca-file:
+      description: "PEM CA bundle for a hub behind a private CA"
+      default: ""
+    fail-on:
+      default: none
+      options: [CRITICAL, HIGH, MEDIUM, LOW, none]
+    offline:
+      description: "No engine fetches anything (Trivy then needs a database in trivy-cache-dir)"
+      type: boolean
+      default: false
+    trivy-db-repository:
+      default: ""
+    trivy-cache-dir:
+      default: ""
+    image:
+      description: "An image reference to scan as well (pulled by Trivy and Syft)"
+      default: ""
+    image-archive:
+      description: "A `docker save` tarball to scan as well, with no pull"
+      default: ""
+    engines:
+      default: ""
+    skip-engines:
+      default: ""
+    opengrep-rules:
+      description: "Your own Opengrep rules file or directory"
+      default: ""
+    out:
+      description: "Directory for the normalised documents and summary.json, kept as an artifact"
+      default: overwatch-scan-results
+---
+overwatch-scan:
+  stage: $[[ inputs.stage ]]
+  image:
+    name: $[[ inputs.runner-image ]]
+    entrypoint: [""]
+  variables:
+    OW_RUNNER_IMAGE: "$[[ inputs.runner-image ]]"
+    OW_SRC: "$[[ inputs.path ]]"
+    OW_HUB_URL: "$[[ inputs.hub-url ]]"
+    OW_ACCOUNT: "$[[ inputs.account-id ]]"
+    OW_WORKSPACE: "$[[ inputs.workspace-id ]]"
+    OW_TARGET_RESOURCE: "$[[ inputs.target-resource ]]"
+    OW_HUB_CA_FILE: "$[[ inputs.hub-ca-file ]]"
+    OW_FAIL_ON: "$[[ inputs.fail-on ]]"
+    OW_OFFLINE: "$[[ inputs.offline ]]"
+    OW_TRIVY_DB_REPOSITORY: "$[[ inputs.trivy-db-repository ]]"
+    OW_TRIVY_CACHE_DIR: "$[[ inputs.trivy-cache-dir ]]"
+    OW_IMAGE: "$[[ inputs.image ]]"
+    OW_IMAGE_ARCHIVE: "$[[ inputs.image-archive ]]"
+    OW_ENGINES: "$[[ inputs.engines ]]"
+    OW_SKIP_ENGINES: "$[[ inputs.skip-engines ]]"
+    OW_OPENGREP_RULES: "$[[ inputs.opengrep-rules ]]"
+    OW_OUT: "$[[ inputs.out ]]"
+  script:
+    - overwatch-scan --target "$OW_SRC" --hub-url "$OW_HUB_URL" --account-id "$OW_ACCOUNT" --fail-on "$OW_FAIL_ON" --offline="$OW_OFFLINE"
+  artifacts:
+    when: always
+    paths:
+      - "$[[ inputs.out ]]"

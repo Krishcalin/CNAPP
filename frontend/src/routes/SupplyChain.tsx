@@ -116,7 +116,7 @@ function DiffTab({ id }: { id: string }) {
         </select>
       </div>
 
-      {diff.loading ? <Loader /> : !d ? (
+      {diff.loading ? <Loader /> : diff.error ? <ErrorNote msg={`The diff for this subject did not load: ${diff.error}`} /> : !d ? (
         <Card><Empty icon={<GitCompareArrows size={26} />}>This subject has only one snapshot — a second build makes it diffable.</Empty></Card>
       ) : (
         <>
@@ -166,6 +166,8 @@ function ComponentsTab({ id }: { id: string }) {
   const cats = ['network_copyleft', 'proprietary', 'strong_copyleft', 'unknown', 'weak_copyleft', 'permissive']
   return (
     <div className="flex flex-col gap-4">
+      {/* without this, a failed read shows no policy card — which reads as "nothing denied" */}
+      {findings.error && <ErrorNote msg={`License policy findings did not load: ${findings.error}`} />}
       {lf.length > 0 && (
         <Card className="p-4">
           <div className="text-sm font-bold text-ink mb-1 flex items-center gap-1.5"><ShieldAlert size={15} style={{ color: 'var(--crit)' }} /> License policy</div>
@@ -271,6 +273,8 @@ function RegistryTab({ id }: { id: string }) {
   const [open, setOpen] = useState<string | null>(null)
   if (repos.loading || images.loading) return <Loader />
   if (repos.error) return <ErrorNote msg={repos.error} />
+  // each repo would otherwise say "No CVE-enriched images in this repo"
+  if (images.error) return <ErrorNote msg={`Registry images did not load: ${images.error}`} />
   const rs = repos.data ?? []
   const imgs = images.data ?? []
   if (rs.length === 0) {

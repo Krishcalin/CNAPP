@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Live-account validation harness for aws_live_scanner.
+"""Live-account validation harness for aws_live_scanner and the GCP provider.
 
-The unit tests use hand-mocked boto3 responses, so they cannot catch drift between
-our parsing and the *real* AWS API response shapes (e.g. IAM policy documents
-arriving as URL-encoded strings vs dicts, paginator keys, etc.).
+The unit tests use hand-mocked responses, so they cannot catch drift between our parsing
+and the *real* API response shapes (e.g. IAM policy documents arriving as URL-encoded
+strings vs dicts, paginator keys, etc.).
 
-This harness runs a SAFE, READ-ONLY subset of the scanner against a real account
-and reports whether the response shapes parsed cleanly. It makes only
-describe/get/list calls (SecurityAudit policy) — it never mutates anything.
+This harness runs a SAFE, READ-ONLY subset of the scanner against a real account and
+reports whether the response shapes parsed cleanly. It makes only describe/get/list
+calls (SecurityAudit policy) — it never mutates anything.
 
 Usage:
     pip install -r requirements.txt
@@ -16,8 +16,12 @@ Usage:
     python scripts/validate_live.py --sections IAMPRIVESC,EBS,ACM
     python scripts/validate_live.py --provider azure       # refused until its plugin ships
 
+    python scripts/validate_live.py --provider gcp --gcp-scope gcp.project.123456789012 \
+        --gcp-key-file sa.json [--gcp-snapshot-out snap.json]
+    python scripts/validate_live.py --provider gcp --gcp-replay snap.json   # offline, no credential
+
 ``--provider`` picks the plugin to validate, from the hub's own registry
-(``cnapp_service.provider_registry``). Live validation exists for AWS only. A provider
+(``cnapp_service.provider_registry``). Live validation exists for AWS and GCP. A provider
 with no plugin, and one whose plugin has no live validation yet (Azure, until it has an
 owned sandbox), is refused with exit code 2 rather than validated with the AWS engine,
 which would report an empty, clean account.
@@ -31,14 +35,38 @@ three `[NOTE]` blocks are the ones that need somebody who knows the account:
     is not a clean result and must not be read as one.
   * FAILED READS. Throttling or permissions during the scan.
 
-Exit code 0 = validation passed, 1 = a section raised or parsing looked wrong.
+THE GCP PATH asks a different question, because every GCP check was written against
+fixtures by the same hand that wrote the check. It reads the estate through Cloud Asset
+Inventory with an EXPLICIT service-account key (never application-default credentials),
+runs the checks with every field read recorded (``tests/_gcp_fieldshape.py``), and reports:
+
+  * RECORD SHAPES. The API version and schema name each record says it follows
+    (``resource.version`` / ``resource.discoveryName``), against the mapping the offline
+    ratchet resolves field reads with (``tests/_gcp_discovery.ASSET_SCHEMAS``). A version
+    the mapping does not list FAILS the validation: the checks were written for another
+    shape.
+  * UNCONFIRMED FIELD READS. Paths the checks read that were present on NO record of
+    their type. On an estate that has the resource, that is what a misread field looks
+    like from outside; on one that never sets the field, it is nothing. A human decides.
+  * WARN-ONLY CHECKS. A check that could only say "not stated" on this estate.
+  * the coverage ledger, as for AWS.
+
+``--gcp-snapshot-out`` saves the collected snapshot (the operator's own configuration,
+no secret) so the same report can be re-run offline with ``--gcp-replay`` and the
+fixtures compared against real records.
+
+Exit code 0 = validation passed, 1 = a section raised, parsing looked wrong, or a GCP
+record follows an API version the checks were not written for; 2 = refused.
 """
 import argparse
+import json
 import os
 import sys
 import traceback
+from typing import Dict, List, Tuple
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
 
 from engine.aws_live_scanner import (  # noqa: E402
     AWSLiveScanner, HAS_BOTO3, SECTIONS, evaluate_privesc_scoped, VERSION,
@@ -47,7 +75,7 @@ from engine import cnapp_ref  # noqa: E402
 from engine.cnapp_provider import UnknownProvider  # noqa: E402
 
 #: The providers this harness can validate against a live account.
-LIVE_VALIDATION = ("aws",)
+LIVE_VALIDATION = ("aws", "gcp")
 
 #: THE DEFAULT IS NOW EVERY SECTION, and the change is the point of this harness.
 #: It used to be five, which is ~5% of the product: the other 89 sections had never
@@ -62,12 +90,15 @@ LIVE_VALIDATION = ("aws",)
 QUICK_SECTIONS = ["IAMPRIVESC", "IAM", "EBS", "ACM", "ELB"]
 DEFAULT_SECTIONS = list(SECTIONS)
 
+#: A GCP check whose every verdict on the estate was WARN: how many to print.
+_WARN_ONLY_SHOWN = 25
+_UNCONFIRMED_SHOWN = 60
+
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Live validation harness for aws_live_scanner")
     ap.add_argument("--provider", default="aws", choices=cnapp_ref.PROVIDERS,
-                    help="the provider plugin to validate (default: aws, the only one "
-                         "registered today)")
+                    help="the provider plugin to validate (default: aws)")
     ap.add_argument("--region", default=os.environ.get("AWS_DEFAULT_REGION", "eu-west-1"))
     ap.add_argument("--sections", default=None,
                     help="Comma-separated sections to validate (default: all %d)"
@@ -76,6 +107,18 @@ def main(argv=None) -> int:
                     help="Only the five highest-signal sections (%s) — a credential "
                          "smoke test, NOT a validation of the product"
                          % ", ".join(QUICK_SECTIONS))
+    gcp = ap.add_argument_group("gcp", "--provider gcp")
+    gcp.add_argument("--gcp-scope", default=None,
+                     help="the scope to read: gcp.org.<number>, gcp.folder.<number> or "
+                          "gcp.project.<number>")
+    gcp.add_argument("--gcp-key-file", default=None,
+                     help="a service-account key JSON file (explicit; this harness never "
+                          "uses application-default credentials)")
+    gcp.add_argument("--gcp-environment", default="public")
+    gcp.add_argument("--gcp-snapshot-out", default=None,
+                     help="save the collected snapshot here for --gcp-replay")
+    gcp.add_argument("--gcp-replay", default=None,
+                     help="run the shape report over a saved snapshot, offline")
     args = ap.parse_args(argv)
     from hub import cnapp_service
     try:
@@ -89,6 +132,13 @@ def main(argv=None) -> int:
               f"owned, deliberately vulnerable {args.provider} sandbox "
               f"(docs/MULTICLOUD_ROADMAP.md §14).")
         return 2
+    if args.provider == "gcp":
+        return validate_gcp(args)
+    return validate_aws(args)
+
+
+# ── AWS ──────────────────────────────────────────────────────────────────────────────
+def validate_aws(args) -> int:
     if args.sections is None:
         args.sections = ",".join(QUICK_SECTIONS if args.quick else DEFAULT_SECTIONS)
 
@@ -208,6 +258,221 @@ def main(argv=None) -> int:
           f"silent: {len(silent)}  |  not evaluated: {len(not_evaluated)}")
     print("VALIDATION", "PASSED" if ok else "FAILED")
     return 0 if ok else 1
+
+
+# ── GCP ──────────────────────────────────────────────────────────────────────────────
+def _gcp_tools():
+    """The recorder and the discovery mapping live beside the tests that use them."""
+    tests_dir = os.path.join(ROOT, "tests")
+    if tests_dir not in sys.path:
+        sys.path.insert(0, tests_dir)
+    import _gcp_discovery as disc        # noqa: E402
+    import _gcp_fieldshape as shapes     # noqa: E402
+    return disc, shapes
+
+
+def validate_gcp(args) -> int:
+    from engine import gcp_checks, gcp_inventory
+    disc, shapes = _gcp_tools()
+    env = args.gcp_environment
+    print(f"GCP provider validation harness (platform v{VERSION})")
+
+    if args.gcp_replay:
+        with open(args.gcp_replay, encoding="utf-8") as fh:
+            snap = gcp_inventory.Snapshot.from_dict(json.load(fh))
+        print(f"Provider: gcp | replaying {args.gcp_replay} (scope {snap.scope_uid}, "
+              f"{sum(len(r) for r in snap.rows.values())} records, offline)")
+    else:
+        if not (args.gcp_scope and args.gcp_key_file):
+            print("[FAIL] --provider gcp needs --gcp-scope and --gcp-key-file (an explicit "
+                  "service-account key; this harness never uses application-default "
+                  "credentials), or --gcp-replay <snapshot.json> to run offline.")
+            return 2
+        try:
+            ref = cnapp_ref.parse_scope_uid(args.gcp_scope)
+        except ValueError as e:
+            print(f"[FAIL] --gcp-scope: {e}")
+            return 2
+        if ref.provider != "gcp":
+            print(f"[FAIL] --gcp-scope names a {ref.provider} scope, not a GCP one")
+            return 2
+        try:
+            with open(args.gcp_key_file, encoding="utf-8") as fh:
+                key = fh.read()
+            email = str(json.loads(key).get("client_email") or "")
+        except (OSError, ValueError) as e:
+            print(f"[FAIL] --gcp-key-file: {e}")
+            return 2
+        try:
+            from providers import gcp_plugin
+        except ImportError as e:
+            print(f"[FAIL] the Google SDK is not installed ({e}) — run: pip install -r requirements.txt")
+            return 1
+        connection = {"environment": env, "auth_method": "service_account_key",
+                      "credential_ref": "literal://validate-live",
+                      "trust_binding": {"service_account_email": email},
+                      "root_scope_uid": args.gcp_scope}
+        try:
+            session = gcp_plugin.open_session(connection, lambda _ref: key)
+            print(f"[ OK ] Credential acts as {session.service_account_email}")
+            probe = gcp_plugin.PROVIDER.probe(session)
+            tag = "[ OK ]" if probe.get("healthy") else "[WARN]"
+            print(f"{tag} Probe: {probe.get('detail')}")
+        except Exception as e:
+            print(f"[FAIL] Could not open a session: {type(e).__name__}: {e}")
+            return 1
+        print(f"Provider: gcp | Scope: {args.gcp_scope} | Environment: {env}")
+        try:
+            snap = gcp_inventory.collect(session.assets, args.gcp_scope)
+        except Exception:
+            print("[FAIL] collection raised:")
+            traceback.print_exc()
+            return 1
+        if args.gcp_snapshot_out:
+            with open(args.gcp_snapshot_out, "w", encoding="utf-8") as fh:
+                json.dump(snap.to_dict(), fh, indent=1, sort_keys=True)
+            print(f"[ OK ] snapshot saved to {args.gcp_snapshot_out} "
+                  f"(re-run offline with --gcp-replay)")
+
+    ledger = shapes.Ledger()
+    try:
+        with shapes.recording(ledger):
+            scan = gcp_checks.evaluate(snap, environment=env)
+    except Exception:
+        print("[FAIL] the checks raised:")
+        traceback.print_exc()
+        return 1
+
+    ok, lines = gcp_shape_report(snap, scan, ledger, disc, shapes)
+    print("\n".join(lines))
+    print("VALIDATION", "PASSED" if ok else "FAILED")
+    return 0 if ok else 1
+
+
+def gcp_shape_report(snap, scan, ledger, disc, shapes) -> Tuple[bool, List[str]]:
+    """The report the GCP path prints. Pure over its inputs, so the test suite runs it
+    over a fixture snapshot and a planted one."""
+    from engine import gcp_inventory
+    ok = True
+    out: List[str] = []
+
+    # 1. collection
+    n_records = sum(len(r) for r in snap.rows.values())
+    collected = [f for f in snap.rows if f not in snap.gaps]
+    out.append(f"[ OK ] {len(collected)} of {len(gcp_inventory.FAMILIES)} families collected, "
+               f"{n_records} records, {snap.calls} API calls")
+    if snap.gaps:
+        out.append(f"\n[NOTE] {len(snap.gaps)} family(ies) NOT EVALUATED — refused or "
+                   f"incomplete, not clean:")
+        for fam, why in sorted(snap.gaps.items()):
+            perm = snap.denied.get(fam)
+            out.append(f"       - {fam}: {why}" + (f" (grant {perm})" if perm else ""))
+    silent = [f for f in collected if not snap.rows.get(f)]
+    if silent:
+        out.append(f"\n[NOTE] {len(silent)} family(ies) collected with no record at all. Each is "
+                   f"either a service this estate does not use, or a scope or asset type "
+                   f"we misread — these look the same from here:")
+        for f in silent:
+            out.append(f"       - {f} ({', '.join(gcp_inventory.FAMILIES[f].asset_types)})")
+    for c in snap.caveats:
+        out.append(f"[WARN] {c}")
+
+    # 2. record shapes: the version and schema each record says it follows
+    tally: Dict[Tuple[str, str, str], int] = {}
+    unversioned = 0
+    for rows in snap.rows.values():
+        for row in rows:
+            res = row.get("resource")
+            if not isinstance(res, dict):
+                continue
+            ver = str(res.get("version") or "")
+            name = str(res.get("discoveryName") or "")
+            if not ver and not name:
+                unversioned += 1
+                continue
+            key = (str(row.get("assetType") or ""), ver, name)
+            tally[key] = tally.get(key, 0) + 1
+    if tally:
+        out.append(f"\n[ OK ] record shapes seen ({len(tally)} asset type/version pairs):")
+    for (at, ver, name), n in sorted(tally.items()):
+        cands = disc.ASSET_SCHEMAS.get(at)
+        if not cands:
+            out.append(f"[FAIL] {at}: {n} record(s), no discovery schema declared for this type")
+            ok = False
+            continue
+        versions = [v for _, v, _ in cands]
+        names = [s for _, _, s in cands]
+        if ver and ver not in versions:
+            out.append(f"[FAIL] {at}: {n} record(s) follow API version {ver} ({name}); the checks "
+                       f"resolve against {', '.join(versions)} — a different shape")
+            ok = False
+        elif name and name not in names:
+            out.append(f"[WARN] {at}: {n} record(s) say schema {name} at {ver}; the mapping names "
+                       f"{', '.join(names)}")
+        elif ver and ver != versions[0]:
+            out.append(f"[NOTE] {at}: {n} record(s) at {ver} — the mapping lists it as an "
+                       f"alternative; make it the first candidate")
+        else:
+            out.append(f"       {at}: {n} record(s) at {ver or '?'} {name}")
+    if unversioned:
+        out.append(f"[NOTE] {unversioned} record(s) carried no resource.version — a fixture or a "
+                   f"hand-built snapshot, not Cloud Asset Inventory output")
+
+    # 3. unconfirmed field reads
+    never = []
+    for (at, root, path), n in sorted(ledger.never_present().items()):
+        if root == "data" and not ledger.records.get(at):
+            continue
+        if path and path[-1] == "[]":
+            continue  # the element read is recorded on its parent path
+        never.append((at, shapes.fmt(root, path), n, ledger.records.get(at, 0)))
+    if never:
+        out.append(f"\n[NOTE] {len(never)} field path(s) the checks read were present on NO "
+                   f"record of their type. On an estate that sets the field this is a misread "
+                   f"shape; on one that never sets it, nothing. Someone who knows the estate "
+                   f"decides:")
+        for at, path, n, recs in never[:_UNCONFIRMED_SHOWN]:
+            out.append(f"       - {at.split('/')[-1]}: {path}  (read {n}x over {recs} record(s))")
+        if len(never) > _UNCONFIRMED_SHOWN:
+            out.append(f"       … and {len(never) - _UNCONFIRMED_SHOWN} more")
+    else:
+        out.append("\n[ OK ] every field path the checks read was present on at least one record")
+
+    # 4. verdicts
+    by_status: Dict[str, int] = {}
+    per_check: Dict[str, Dict[str, int]] = {}
+    sample: Dict[str, str] = {}
+    for r in scan.results:
+        by_status[r.status] = by_status.get(r.status, 0) + 1
+        per_check.setdefault(r.check_id, {}).setdefault(r.status, 0)
+        per_check[r.check_id][r.status] += 1
+        sample.setdefault(r.check_id, r.message)
+    out.append("\n[ OK ] verdicts: " + ", ".join(f"{k} {v}" for k, v in sorted(by_status.items())))
+    warn_only = sorted((cid, c["WARN"]) for cid, c in per_check.items()
+                       if set(c) == {"WARN"})
+    if warn_only:
+        out.append(f"\n[NOTE] {len(warn_only)} check(s) could only say WARN on this estate (the "
+                   f"record does not state the fact). Either the estate never sets the field "
+                   f"or the check reads it from the wrong place:")
+        for cid, n in warn_only[:_WARN_ONLY_SHOWN]:
+            out.append(f"       - {cid} ({n}x): {sample[cid][:100]}")
+        if len(warn_only) > _WARN_ONLY_SHOWN:
+            out.append(f"       … and {len(warn_only) - _WARN_ONLY_SHOWN} more")
+
+    # 5. the coverage ledger
+    cov = scan._coverage
+    not_evaluated = dict(getattr(cov, "not_evaluated", {}) or {})
+    missing = sorted(set(getattr(cov, "missing_actions", []) or []))
+    if not_evaluated or missing:
+        out.append(f"\n[NOTE] {len(not_evaluated)} check(s) NOT EVALUATED — refused, not clean. "
+                   f"Grant these to close the gap:")
+        for action in missing:
+            out.append(f"       - {action}")
+
+    out.append(f"\nFamilies: {len(collected)} collected, {len(snap.gaps)} gaps, {len(silent)} "
+               f"silent  |  records: {n_records}  |  results: {len(scan.results)}  |  "
+               f"unconfirmed reads: {len(never)}  |  WARN-only checks: {len(warn_only)}")
+    return ok, out
 
 
 if __name__ == "__main__":

@@ -33,7 +33,7 @@ _BAND_SEV = {"Critical": 9.0, "High": 7.5, "Medium": 5.0}
 
 # IMDS is reached legitimately by these agents; a connection to it from anything else is the
 # classic workload-credential-theft signal (SSRF/compromised app harvesting role creds).
-_IMDS = "169.254.169.254"
+_IMDS = ("169.254.169.254", "fd00:ec2::254")   # IMDS over IPv4 and IPv6
 _IMDS_OK = ("cloud-init", "amazon-ssm-agent", "ssm-agent", "cloud-agent", "ec2-net",
             "amazon-cloudwatch-agent", "hibinit-agent")
 
@@ -98,7 +98,7 @@ RULES: List[RuntimeRule] = [
                 lambda e: _etype(e) == "process_exec" and bool(_RX_DL_EXEC.search(_cmd(e)))),
     RuntimeRule("imds-credential-theft", "imds-credential-theft",
                 "Instance metadata (IMDS) accessed by a non-agent process", "High",
-                lambda e: _etype(e) == "net_connect" and _conn(e).get("raddr") == _IMDS
+                lambda e: _etype(e) == "net_connect" and _conn(e).get("raddr") in _IMDS
                 and _pname(e) not in _IMDS_OK and not any(a in _pname(e) for a in _IMDS_OK)),
     RuntimeRule("sensitive-file-read", "sensitive-file-read", "Sensitive credential file read", "High",
                 lambda e: _etype(e) in ("file_read", "file_open")

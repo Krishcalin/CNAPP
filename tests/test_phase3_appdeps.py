@@ -106,6 +106,21 @@ def test_parse_pipfile_lock():
     assert ("pytest", "7.0.0") in pkgs            # develop included
 
 
+def test_pypi_osv_record_name_is_pep503_normalised():
+    """H6 regression: lockfile parsers PEP503-normalise installed names
+    ('zope.interface' -> 'zope-interface'), but OSV advisories keep the dotted
+    name. Without normalising the OSV side too, dotted/namespace PyPI packages
+    (zope.*, oslo.*, backports.*) silently never matched by name."""
+    inv = ss.parse_pipfile_lock(
+        b'{"default": {"zope.interface": {"version": "==5.4.0"}}, "_meta": {}}')
+    rec = {"id": "CVE-2024-7777", "aliases": ["CVE-2024-7777"],
+           "affected": [{"package": {"ecosystem": "PyPI", "name": "zope.interface"},
+                         "ranges": [{"type": "ECOSYSTEM",
+                                     "events": [{"introduced": "0"}, {"fixed": "6.0"}]}]}]}
+    feed = ss.OSVFeed.from_records([rec])          # record carries no purl -> name path only
+    assert [m.cve for m in ss.match_vulns(inv, feed, {}, set())] == ["CVE-2024-7777"]
+
+
 def test_parse_poetry_lock():
     data = b'''[[package]]
 name = "Jinja2"

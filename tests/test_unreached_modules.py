@@ -52,6 +52,26 @@ ENTRY_POINTS = {
     "cnapp_worker": "the hosted scan-queue drainer \u2014 `python -m hub.cnapp_worker`, "
                     "run by a cron/CronJob; also imported by cnapp_server.build_service "
                     "for its session factory",
+    "cnapp_pipeline_audit": "the CI/CD pipeline auditor (P1.7) \u2014 its own CLI, run by "
+                            "FILE PATH from .github/actions/overwatch-pipeline-audit on a "
+                            "customer's runner; its SARIF reaches the hub through the SAST "
+                            "ingest lane, so the hub never imports it",
+    "cnapp_scan_runner": "the overwatch-scan orchestrator (P1.1/P1.4) — its own CLI, "
+                         "run by FILE PATH as the overwatch-scan image's entrypoint "
+                         "(deploy/scan-runner/entrypoint.sh) in the customer's CI; it posts "
+                         "to the hub's ingest route, and Section H of test_zero_telemetry "
+                         "fails if anything the hub runs imports it",
+    "cnapp_ctl": "overwatchctl, the platform CLI (P10.2) — its own CLI, run by the "
+                 "operator as `python -m engine.cnapp_ctl` (or by file path) against their "
+                 "own hub's API; Section H of test_zero_telemetry fails if anything the hub "
+                 "runs imports it",
+    "cnapp_cluster_runner": "the in-cluster runner (P2.4/P5.7) — `python -m "
+                            "engine.cnapp_cluster_runner cluster|node`, the entrypoint of the "
+                            "overwatch-cluster-runner image (deploy/cluster-runner) run by the "
+                            "CronJob and DaemonSet of deploy/helm/overwatch-cluster-runner in "
+                            "the customer's cluster; it posts to /scopes/{uid}/k8s-runner, and "
+                            "Section H of test_zero_telemetry fails if anything the hub runs "
+                            "imports it",
 }
 
 #: The debt, and it is EMPTY. It held four modules — real, tested, documented code

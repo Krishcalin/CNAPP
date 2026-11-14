@@ -13,9 +13,10 @@ import { sevColor } from '../lib/format'
 import { shortLabel } from '../lib/nodes'
 import { useDeepLinkPanel, pathId, matchPath } from '../lib/deeplink'
 import { capNote } from '../lib/cap'
-import type { OrgOverview, AccountSummary, AttackPath, ChokePoint, GraphFull, FindingCatalogEntry, OrgAttackPaths, ScopeSummary } from '../api/types'
+import type { AttackPath, ChokePoint, GraphFull, FindingCatalogEntry, OrgAttackPaths } from '../api/types'
 import { isAwsScope, scopeCaption } from '../lib/scopes'
 import { NotScanned } from '../components/NotScanned'
+import { loadPathView, rankedOf, type PathView } from '../lib/pathset'
 
 // ── filter pill ───────────────────────────────────────────────────────────────
 function Toggle({ active, onClick, children, tone }: { active: boolean; onClick: () => void; children: ReactNode; tone?: string }) {
@@ -191,7 +192,7 @@ function PathDetail({ p, chokes, onClose, onFocusNode, onExpand }: { p: AttackPa
 function CanvasHost({ path, account, onClose, onFocusNode }: {
   path: AttackPath; account: string | null; onClose: () => void; onFocusNode?: (nodeId: string) => void
 }) {
-  const { data } = useFetch<{ graph: GraphFull | null; catalog: FindingCatalogEntry[] | null }>(
+  const { data, loading } = useFetch<{ graph: GraphFull | null; catalog: FindingCatalogEntry[] | null }>(
     async () => {
       if (!account) return { graph: null, catalog: null }
       // an account's graph and catalog, or any other scope's (console v1)
@@ -201,12 +202,25 @@ function CanvasHost({ path, account, onClose, onFocusNode }: {
       ])
       return { graph, catalog }
     }, [account])
+  // R-86: while the fetch runs, the canvas would read "graph could not be loaded" and
+  // an empty catalog as a loaded one, so it is not drawn until there is an answer.
+  if (loading) {
+    return (
+      <div className="fixed inset-0 z-50 bg-canvas grid place-items-center" role="dialog" aria-modal="true" aria-busy="true">
+        <div className="flex flex-col items-center gap-3">
+          <Loader label="Loading the graph and evidence for this path…" />
+          <button onClick={onClose} className="text-xs font-semibold text-ink3 hover:text-ink">Close</button>
+        </div>
+      </div>
+    )
+  }
   return (
     <AttackPathCanvas
       path={path}
       graph={data?.graph ?? null}
       catalog={data?.catalog ?? []}
-      catalogLoaded={data ? data.catalog !== null : true}
+      // a fetch that failed outright (data null) loaded no catalog either
+      catalogLoaded={data != null && data.catalog !== null}
       onClose={onClose}
       onFocusNode={onFocusNode}
     />
@@ -217,12 +231,18 @@ function CanvasHost({ path, account, onClose, onFocusNode }: {
 export function AttackPaths() {
   const { scope } = useScope()
   const isOrg = scope === 'org'
-  const { data, loading, error } = useFetch<OrgOverview | AccountSummary | ScopeSummary>(
-    () => (isOrg ? api.orgOverview() : isAwsScope(scope) ? api.accountSummary(scope) : api.scopeSummary(scope)), [scope])
+  // Every ranked path the hub serves for this scope, not the summary's top ten (R-38).
+  // The org roll-up is the one capped source left, and the caption says so.
+  const { data, loading, error } = useFetch<PathView>(
+    () => loadPathView(scope, {
+      orgOverview: api.orgOverview, accountSummary: api.accountSummary,
+      accountPaths: api.paths, scopePaths: api.scopePaths,
+    }), [scope])
   // Cross-account paths are an org-only picture (a path that spans accounts). Fetched
-  // separately so the account-scoped view is unaffected; failure degrades to nothing.
+  // separately so the account-scoped view is unaffected. A failure is stated beside the
+  // worklist: rendering nothing would read as "no path spans two accounts".
   const xacct = useFetch<OrgAttackPaths | null>(
-    () => (isOrg ? api.orgAttackPaths().catch(() => null) : Promise.resolve(null)), [scope])
+    () => (isOrg ? api.orgAttackPaths() : Promise.resolve(null)), [scope])
 
   const [canvas, setCanvas] = useState<AttackPath | null>(null)
   const [sev, setSev] = useState<Set<string>>(new Set())
@@ -241,12 +261,21 @@ export function AttackPaths() {
   if (loading) return <Loader />
   if (error) return <ErrorNote msg={error} />
   if (!data) return null
-  if (!isOrg && !isAwsScope(scope) && !(data as ScopeSummary).scanned) {
-    return <div className="p-6 md:p-8 max-w-[1440px] mx-auto"><NotScanned uid={scope} what="attack paths" /></div>
+  if (!data.scanned) {
+    return (
+      <div className="p-6 md:p-8 max-w-[1440px] mx-auto">
+        {isOrg
+          // nothing ranked because nothing was looked at: never "clean across the org"
+          ? <Card><Empty icon={<Waypoints size={28} />}>No account has a completed scan yet, so there are no attack paths to rank. Nothing here is clean; there is no data until a scan completes.</Empty></Card>
+          : <NotScanned uid={scope} what="attack paths" />}
+      </div>
+    )
   }
 
-  const paths: AttackPath[] = isOrg ? (data as OrgOverview).top_attack_paths : (data as AccountSummary).attack_paths
-  const chokes: ChokePoint[] = isOrg ? (data as OrgOverview).top_choke_points : (data as AccountSummary).choke_points
+  const paths: AttackPath[] = data.paths.items
+  const chokes: ChokePoint[] = data.chokes.items
+  // what the hub ranked in all; the choke list may be capped (an account's, the org's)
+  const chokeTotal = data.chokes.total ?? chokes.length
   // resolve the open path from the FULL list (not the filtered view) so a deep link
   // still opens a path that the current filters would hide.
   const open = matchPath(paths, openId)
@@ -260,7 +289,8 @@ export function AttackPaths() {
     if (uncondOnly && p.conditioned) return false
     return true
   })
-  const nCrit = paths.filter((p) => p.severity === 'CRITICAL').length
+  // CRITICAL among everything the hub ranked, not only among the paths held here
+  const nCrit = data.critical
   const topChoke = chokes[0]
 
   return (
@@ -270,8 +300,16 @@ export function AttackPaths() {
           <Waypoints size={22} className="text-accent" /> Attack Paths
         </h1>
         <p className="text-ink2 text-sm mt-1">
-          {scopeCaption(scope)} · {filtered.length} of {paths.length} ranked toxic-combination path{paths.length === 1 ? '' : 's'} · {nCrit} critical
+          {scopeCaption(scope)} · {rankedOf(filtered.length, data.paths)} ranked toxic-combination path{(data.paths.total ?? paths.length) === 1 ? '' : 's'} · {nCrit} critical
         </p>
+        {!data.paths.complete && data.caveats.length === 0 && (
+          <p className="text-xs text-ink3 mt-1">
+            The hub serves only the highest-ranked paths here{isOrg ? '; open an account to see every path ranked in it' : ''}.
+          </p>
+        )}
+        {data.caveats.map((c, i) => (
+          <p key={i} className="text-xs mt-1" style={{ color: 'var(--med)' }}>Not the whole picture: {c}</p>
+        ))}
       </div>
 
       {/* filters */}
@@ -289,6 +327,9 @@ export function AttackPaths() {
       <div className="grid grid-cols-1 lg:grid-cols-[1.7fr_1fr] gap-4">
         {/* worklist */}
         <div className="flex flex-col gap-3">
+          {isOrg && xacct.error && (
+            <ErrorNote msg={`Cross-account paths did not load, so no path spanning two accounts is shown here: ${xacct.error}`} />
+          )}
           {isOrg && xacct.data && xacct.data.paths.length > 0 && (
             <Card className="p-0 border-accent/40">
               <div className="px-5 pt-4 pb-3 border-b border-line flex items-center gap-2">
@@ -333,7 +374,8 @@ export function AttackPaths() {
               )}
               {chokes.length === 0 ? <Empty icon={<Scissors size={24} />}>No choke points.</Empty>
                 : chokes.slice(0, 6).map((c, i) => <ChokeRow key={i} c={c} />)}
-              {capNote(6, chokes.length) && <div className="text-[11px] text-ink3 pt-1">{capNote(6, chokes.length)}</div>}
+              {/* against what the hub ranked, not what it sent: a choke list may be capped */}
+              {capNote(Math.min(6, chokes.length), chokeTotal) && <div className="text-[11px] text-ink3 pt-1">{capNote(Math.min(6, chokes.length), chokeTotal)}</div>}
             </div>
           </Card>
 

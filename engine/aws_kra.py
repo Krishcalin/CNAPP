@@ -428,12 +428,91 @@ EXCEPTION_KRAS: Tuple[MetricDef, ...] = (EXCEPTION_ASSISTED_CLOSURES,
 
 ALL_KRAS: Tuple[MetricDef, ...] = KRAS + EXCEPTION_KRAS
 
+
+# ══════════════════════════════════════════════════════════════════════════════
+# Code findings (AccuKnox parity P1.10): SAST, IaC and secrets results posted from
+# pipelines. The same three-way verdict and the same D4 pairing as the cloud KRAs,
+# with one difference that has to be stated rather than assumed: remediation is
+# verified by a later COMPLETE scan of the same repository by the same engine, and a
+# repository that stopped being scanned has not remediated anything. Its open
+# findings are not evaluated, never closed.
+# ══════════════════════════════════════════════════════════════════════════════
+
+CODE_CRITICAL_CLOSURE = MetricDef(
+    id="CODE-A", label="Critical code findings closed within SLA",
+    definition=("Share of CRITICAL code findings (SAST, IaC, secrets) whose verified "
+                "remediation occurred within 15 days of first detection. Verified means a "
+                "later complete scan of the same repository by every engine that reported "
+                "the finding no longer reported it. A finding in a repository no complete "
+                "scan has reached within the freshness bound, or posted with no repository, "
+                "is not evaluated: it may have been fixed or not, and nothing has looked."),
+    source="sast_findings + code_scans + code_sightings via engine/cnapp_aspm and aws_sla",
+    cadence="recomputed on every read; reported monthly",
+    target=100.0, direction=HIGHER_IS_BETTER, unit=UNIT_PCT,
+    srs_ref="OW2-KM-001(a) applied to code findings (AccuKnox parity P1.10)")
+
+CODE_EXCEPTION_ASSISTED = MetricDef(
+    id="CODE-F", label="Exception-assisted code closures",
+    definition=("Count of CRITICAL code findings counted as closed within SLA only because "
+                "an approved exception paused the clock. No exception workflow applies to "
+                "code findings today, so every closure is unassisted; the count is reported "
+                "so CODE-A can never be quoted without it."),
+    source="aws_sla.ClosureRate.exception_assisted over code findings",
+    cadence="recomputed on every read; reported beside CODE-A",
+    target=0.0, direction=LOWER_IS_BETTER, unit=UNIT_COUNT,
+    srs_ref="OW2-KM-001(f) applied to code findings")
+
+CODE_DEFERRED_BREACHES = MetricDef(
+    id="CODE-G", label="Deferred code-finding SLA breaches",
+    definition=("Count of open code findings past their SLA window whose breach a live "
+                "exception is holding off the books. Zero by construction while no exception "
+                "workflow applies to code findings; reported so CODE-A is never alone."),
+    source="aws_sla.SlaState.breach_deferred over code findings",
+    cadence="recomputed on every read; reported beside CODE-A",
+    target=0.0, direction=LOWER_IS_BETTER, unit=UNIT_COUNT,
+    srs_ref="OW2-KM-001(g) applied to code findings")
+
+CODE_RUNNING_ON_PATH = MetricDef(
+    id="CODE-B", label="Code findings running on an attack path",
+    definition=("Count of CRITICAL and HIGH code findings whose commit was built, per a "
+                "VERIFIED attestation joined by image digest, into an image a running "
+                "workload uses, where that workload sits on an internet-to-crown or "
+                "internet-to-admin path in a scan inside the freshness bound. A finding fixed "
+                "in source still counts while its vulnerable build runs: the exposure is the "
+                "running image. Open findings whose provenance is unknown, and any resting "
+                "only on an unverified attestation, are not evaluated: each could be one."),
+    source=("attestations (engine/cnapp_attest) + the scan graph's RUNS_IMAGE edges and "
+            "attack-path reachability, via engine/cnapp_aspm"),
+    cadence="recomputed on every read; reported monthly",
+    target=0.0, direction=LOWER_IS_BETTER, unit=UNIT_COUNT,
+    srs_ref="AccuKnox parity P1.8 / P1.10")
+
+CODE_KRAS: Tuple[MetricDef, ...] = (CODE_CRITICAL_CLOSURE, CODE_EXCEPTION_ASSISTED,
+                                    CODE_DEFERRED_BREACHES, CODE_RUNNING_ON_PATH)
+"""The code-finding KRAs. Kept out of ALL_KRAS: they describe pipelines, not the cloud
+estate OW2-KM-001 enumerates, and ALL_KRAS is the published seven."""
+
 #: KRA-A may never be rendered without these beside it. A closure rate quoted
 #: alone is the defect; the pairing is what makes the exception contribution
 #: impossible to drop on the way to a slide.
 PAIRED_WITH: Mapping[str, Tuple[str, ...]] = {
     CRITICAL_CLOSURE.id: (EXCEPTION_ASSISTED_CLOSURES.id, DEFERRED_BREACHES.id),
+    CODE_CRITICAL_CLOSURE.id: (CODE_EXCEPTION_ASSISTED.id, CODE_DEFERRED_BREACHES.id),
 }
+
+
+def code_closure_kras(rate, *, not_evaluated: int = 0,
+                      reasons: Sequence[Tuple[str, str]] = ()) -> Tuple[Metric, ...]:
+    """CODE-A, CODE-F and CODE-G together, from an ``aws_sla.ClosureRate`` computed over
+    the code findings whose state could be established. ``not_evaluated`` counts the
+    CRITICAL findings whose remediation nobody could verify (a repository not rescanned,
+    no repository recorded); they widen CODE-A's interval, so MET needs the worst end."""
+    return (
+        ratio(CODE_CRITICAL_CLOSURE, compliant=rate.in_sla, counted=rate.considered,
+              not_evaluated=not_evaluated, reasons=reasons),
+        count(CODE_EXCEPTION_ASSISTED, observed=rate.exception_assisted),
+        count(CODE_DEFERRED_BREACHES, observed=rate.deferred_breaches),
+    )
 
 
 def closure_kras(rate) -> Tuple[Metric, ...]:

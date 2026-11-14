@@ -114,10 +114,16 @@ ENVIRONMENTS: Dict[str, Tuple[Environment, ...]] = {
     "gcp": (
         Environment("gcp", "public", "commercial",
                     token=("sts.googleapis.com", "iamcredentials.googleapis.com"),
-                    inventory=("cloudasset.googleapis.com",),
+                    inventory=("cloudasset.googleapis.com", "orgpolicy.googleapis.com",
+                               "accessapproval.googleapis.com"),
+                    directory=("admin.googleapis.com",),
                     note="IAM policy is read through Cloud Asset Inventory. "
                          "iamcredentials is reached only when the connection "
-                         "impersonates a service account."),
+                         "impersonates a service account. orgpolicy and accessapproval "
+                         "answer the declared reads of engine/gcp_reads (the effective "
+                         "organization policy, Access Approval settings). admin is the "
+                         "Workspace directory, reached only when a connection opts in "
+                         "with a Workspace customer id and an admin subject."),
     ),
     "oracle": (
         _oci("oc1", "oraclecloud.com", "commercial"),

@@ -435,6 +435,40 @@ def test_the_issuer_is_read_from_the_discovery_document():
     KS.Response(200, {"issuer": "   "}),
 ])
 def test_an_unreadable_issuer_is_none_rather_than_a_guess(response):
-    """The issuer only lets the workload-identity join MATCH; without it the join draws
-    nothing, which is why a refusal here must not fail the scan."""
+    """The issuer only lets the workload-identity join MATCH; without it the join can only
+    condition what it draws, which is why a refusal here must not fail the scan
+    (``read_issuer`` says which of unread and absent it was)."""
     assert KS.oidc_issuer(lambda path, params: response) is None
+
+
+# ── R-78 (2026-11-09 review): the API-server host in ANY spelling a resolver accepts ──
+_FW = str.maketrans("0123456789.", "０１２３４５６７８９"
+                    "．")
+
+
+@pytest.mark.parametrize("host", [
+    "localhost.", "LOCALHOST.", "api.localhost", "metadata.google.internal.",
+    "127.0.0.1".translate(_FW),                    # full-width digits and dots: NFKC folds them
+    "127。0。0。1",                    # ideographic full stops: IDNA splits on them
+    "169.254.169.254".translate(_FW),
+    "0177.0.0.1", "127.1", "0x7f.0.0.1", "0x7f000001", "2130706433",
+    "0251.0376.0251.0376", "169.254.43518", "0xa9.0xfe.0xa9.0xfe",
+    "012.0.0.1",                                   # octal, even where it lands on a private range
+    "167772161",                                   # 10.0.0.1 as one integer
+    "[64:ff9b::7f00:1]", "[2002:7f00:1::]", "[::127.0.0.1]", "[::ffff:169.254.169.254]",
+    "168.63.129.16", "100.100.100.200", "[fd00:ec2::254]",
+])
+def test_r78_a_loopback_metadata_or_non_canonical_host_is_refused(host):
+    assert KS.api_server_problem(f"https://{host}:6443") is not None, host
+
+
+@pytest.mark.parametrize("host", [
+    "10.20.30.40", "192.168.1.10", "172.16.0.1", "100.64.0.1", "[fd00::1]",
+    "[::ffff:10.0.0.1]", "k8s.corp.internal", "api.cluster-1.example.com",
+    "1.2.3.4", "abc.1.2.3", "10.20.30.40.",
+])
+def test_r78_a_private_address_or_a_hostname_is_still_accepted(host):
+    """A self-managed cluster's API server is legitimately on a private address, unlike a
+    registry redirect, so only the registry seam's NAME judgement is shared, not its ban on
+    private ranges."""
+    assert KS.api_server_problem(f"https://{host}:6443") is None, host

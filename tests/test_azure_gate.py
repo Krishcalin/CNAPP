@@ -94,6 +94,20 @@ def test_the_engine_ranks_only_planted_paths(run):
             assert vm in e.admin_entries, p.nodes
 
 
+def test_paths_1_and_5_are_planted_in_every_form_across_the_seeds():
+    """Review 2026-11-09: the estate planted #1 only behind a VM's own public IP and #5
+    only in an application namespace, so the gate stayed green while a NAT rule bound to a
+    backend pool (R-32), a frontend from a public IP prefix (R-33) and a kube-system
+    service account (R-22) were all invisible. Each form is now planted somewhere."""
+    fronts, namespaces = set(), set()
+    for seed in SEEDS:
+        e = SA.build(seed)
+        fronts |= set(e.fronts)
+        namespaces |= set(e.namespaces)
+    assert fronts == {"public_ip", "nat_pool", "prefix"}
+    assert namespaces == {"app", "kube-system"}
+
+
 def test_the_decoys_are_one_link_from_a_finding():
     """Non-vacuity: flip each decoy's Reader to Owner and the same estate now carries
     paths the gate did not plant (#1, #5, #6 and #7), so the gate can fail."""

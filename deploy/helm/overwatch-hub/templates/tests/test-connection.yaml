@@ -1,0 +1,38 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ include "overwatch.fullname" . }}-test-connection
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "overwatch.labels" . | nindent 4 }}
+  annotations:
+    "helm.sh/hook": test
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    seccompProfile:
+      type: RuntimeDefault
+    {{- if not (include "overwatch.isOpenShift" .) }}
+    runAsUser: {{ .Values.podSecurityContext.runAsUser }}
+    {{- end }}
+  containers:
+    - name: connect
+      # The hub image itself: chart-verifier requires every image to be certified, and
+      # this one already is. Asks the hub's service for /readyz, which answers 200 only
+      # when the database does; any other answer, or none, fails the test.
+      image: {{ include "overwatch.image" . | quote }}
+      command: ["python", "-c",
+                "import sys, urllib.request; r = urllib.request.urlopen('http://%s:%s/readyz' % (sys.argv[1], sys.argv[2]), timeout=10); sys.exit(0 if r.status == 200 else 1)",
+                {{ include "overwatch.fullname" . | quote }}, {{ .Values.service.port | toString | quote }}]
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: ["ALL"]
+      resources:
+        limits:
+          cpu: 100m
+          memory: 64Mi

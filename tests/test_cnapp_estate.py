@@ -86,7 +86,12 @@ def test_keep_selects_paths_by_their_node_sequence():
 def test_paths_a_view_does_not_keep_cannot_use_up_the_per_pair_cap():
     """30 single-account paths and 1 cross-account path all end at one admin. With the
     filter applied after the search, the 30 used up PER_PAIR_CAP (25) for that
-    (internet, admin) pair first, and the one path the view wanted was never recorded."""
+    (internet, admin) pair, and the one path the view wanted was never kept.
+
+    The cross-account path is one hop LONGER than the local ones, so it ranks below
+    them: since R-09 a full pair keeps its highest-ranked routes rather than the first
+    ones met, and a path that outranked the locals would now survive the cap without
+    ``keep``, which would no longer show what ``keep`` is for."""
     g = SecurityGraph()
     g.add_node("internet", "InternetSource")
     admin = "capability:admin:222222222222"
@@ -101,11 +106,16 @@ def test_paths_a_view_does_not_keep_cannot_use_up_the_per_pair_cap():
         g.add_edge(eni, ec2, "ATTACHED_TO", conditioned=False)
         g.add_edge(ec2, role, "HAS_ROLE", conditioned=False)
         g.add_edge(role, admin, "CAN_PRIVESC_TO", conditioned=False)
-    far = "arn:aws:iam::111111111111:role/zz-foreign"           # sorts after every local hop
+    far = "arn:aws:iam::111111111111:role/zz-foreign"
+    hop = "arn:aws:iam::222222222222:role/zz-hop"
     g.add_node("zz-eni", "NetworkInterface")
+    g.add_node("zz-i", "EC2Instance")
+    g.add_node(hop, "IAMRole")
     g.add_node(far, "IAMRole")
     g.add_edge("internet", "zz-eni", "EXPOSED_TO", conditioned=False)
-    g.add_edge("zz-eni", far, "ATTACHED_TO", conditioned=False)
+    g.add_edge("zz-eni", "zz-i", "ATTACHED_TO", conditioned=False)
+    g.add_edge("zz-i", hop, "HAS_ROLE", conditioned=False)
+    g.add_edge(hop, far, "CAN_ASSUME", conditioned=False)
     g.add_edge(far, admin, "CAN_PRIVESC_TO", conditioned=False)
 
     def foreign(nodes):
@@ -116,6 +126,70 @@ def test_paths_a_view_does_not_keep_cannot_use_up_the_per_pair_cap():
     assert after == [], "filtering after the search loses it to the cap"
     res = E.enumerate_estate(g, *args, keep=foreign)
     assert [p.nodes[-2] for p in res.paths] == [far]
+    assert res.complete, "with the filter inside, the pair never overflowed"
+
+
+# ── R-09: a pair that hit its route cap is not a complete view ──────────────
+def _r09_estate(detours):
+    """One exposed workload whose role escalates straight to admin (unconditioned), and
+    ``detours`` MFA-gated assume-role detours to the same admin. The walk meets every
+    detour first, since CAN_ASSUME sorts before CAN_PRIVESC_TO."""
+    g = SecurityGraph()
+    acct = "111111111111"
+    role, admin = f"arn:aws:iam::{acct}:role/app", f"capability:admin:{acct}"
+    g.add_node("internet", "InternetSource")
+    g.add_node("eni-1", "NetworkInterface")
+    g.add_node("i-1", "EC2Instance")
+    g.add_node("ip-1", "InstanceProfile")
+    g.add_node(role, "IAMRole", account=acct)
+    g.add_node(admin, "AdminCapability", account=acct)
+    g.add_edge("internet", "eni-1", "EXPOSED_TO")
+    g.add_edge("eni-1", "i-1", "ATTACHED_TO")
+    g.add_edge("i-1", "ip-1", "HAS_INSTANCE_PROFILE")
+    g.add_edge("ip-1", role, "HAS_ROLE")
+    g.add_edge(role, admin, "CAN_PRIVESC_TO", conditioned=False)
+    for i in range(detours):
+        r = f"arn:aws:iam::{acct}:role/detour-{i:02d}"
+        g.add_node(r, "IAMRole", account=acct)
+        g.add_edge(role, r, "CAN_ASSUME", has_condition=True)
+        g.add_edge(r, admin, "CAN_PRIVESC_TO", conditioned=False)
+    return g, admin, role
+
+
+def test_r09_a_capped_pair_keeps_its_top_path_and_the_view_says_it_is_incomplete():
+    g, admin, role = _r09_estate(30)
+    res = E.enumerate_estate(g, {"internet"}, {admin}, set(), SE.unconditioned,
+                             aws_deepplane.is_exploitable, lambda n: False, vocab=C.AWS)
+    top = res.paths[0]
+    assert (top.score, top.severity, top.conditioned) == (80, "CRITICAL", False)
+    assert top.nodes[-2:] == (role, admin)
+    assert not res.complete, "routes were dropped at the cap; the view must say so"
+    (t,) = res.truncated
+    assert "1 entry/terminal pair(s) had more than 25 routes" in t.reason
+    cov = res.coverage()
+    assert cov["complete"] is False and cov["capped_pairs"] == 1
+    assert cov["truncated_components"] == 1
+
+
+def test_r09_a_pair_at_exactly_the_cap_leaves_the_view_complete():
+    g, admin, _role = _r09_estate(C.PER_PAIR_CAP - 1)
+    res = E.enumerate_estate(g, {"internet"}, {admin}, set(), SE.unconditioned,
+                             aws_deepplane.is_exploitable, lambda n: False, vocab=C.AWS)
+    assert len(res.paths) == C.PER_PAIR_CAP
+    assert res.complete and res.coverage()["capped_pairs"] == 0
+
+
+def test_r09_a_budget_and_a_capped_pair_in_one_component_are_both_named(monkeypatch):
+    """With the path budget equal to the cap, the pair fills as the budget runs out, and
+    the direct escalation, met later in the same loop, finds the pair full."""
+    g, admin, _role = _r09_estate(30)
+    monkeypatch.setattr(C, "ENUM_BUDGET", C.PER_PAIR_CAP)
+    res = E.enumerate_estate(g, {"internet"}, {admin}, set(), SE.unconditioned,
+                             aws_deepplane.is_exploitable, lambda n: False, vocab=C.AWS)
+    (t,) = res.truncated
+    assert "the path budget ran out" in t.reason
+    assert "pair(s) had more than" in t.reason
+    assert res.coverage()["truncated_components"] == 1, "one component, one entry"
 
 
 # ── never false-clean ────────────────────────────────────────────────────────

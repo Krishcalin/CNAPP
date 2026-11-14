@@ -303,6 +303,10 @@ export interface ComplianceFramework {
   controls_failed: number
   pass_rate: number
   failed_controls: string[]
+  // coverage-aware: controls seen only via INFO / AccessDenied / not-run. Excluded
+  // from pass_rate (passed / assessed) rather than silently counted as passed.
+  controls_not_evaluated?: number
+  not_evaluated_controls?: string[]
   // additive, crosswalk-derived only (native frameworks never carry these):
   derived?: boolean
   via?: string
@@ -337,7 +341,7 @@ export interface CrosswalkData {
   schema: string
   spine: string
   frameworks: ComplianceFrameworkMeta[]
-  crosswalk: Record<string, Record<string, { targets: string[]; confidence: string; note: string }>>
+  crosswalk: Record<string, Record<string, { targets: string[]; confidence: string; note: string; sources?: string[] }>>
 }
 export interface AccountCompliance {
   account?: string
@@ -493,10 +497,19 @@ export interface BlastRadius {
 export interface OrgOverview {
   accounts_scanned: number
   summary: StatusCount
-  org_posture_score: number
+  /** null when no scanned account carries a score: no posture, not a perfect one (R-36) */
+  org_posture_score: number | null
+  /** The organisation's letter, or null with org_posture_grade_reason when withheld: the
+   *  same rule as the org posture report (cnapp_service.org_grade_qualification). Absent
+   *  from an older hub, which leaves the console's own letter in place. */
+  org_posture_grade?: string | null
+  org_posture_grade_reason?: string | null
+  /** Active accounts with no completed scan (capped; the hub declares the total). */
+  accounts_without_scan?: string[]
+  accounts_without_scan_total?: number
   critical_attack_paths: number
   crown_jewels_at_risk: number
-  accounts: { account: string; region: string; posture_score: number | null; critical_paths: number }[]
+  accounts: { account: string; region: string; posture_score: number | null; posture_grade?: string | null; critical_paths: number }[]
   top_attack_paths: AttackPath[]
   // Declared truncation (cnapp_service.capped): the server cut these lists and says
   // by how much. Absent on an older hub -- treat undefined as "not declared",
@@ -506,6 +519,8 @@ export interface OrgOverview {
   top_choke_points: ChokePoint[]
   top_choke_points_total?: number
   top_choke_points_truncated?: boolean
+  /** why org_posture_score is null; null when there is a score. Absent on an older hub. */
+  org_posture_reason?: string | null
 }
 
 /** What a scan did NOT establish. `complete` is false if anything was refused,
@@ -542,7 +557,8 @@ export interface AccountSummary {
   account: string
   region: string
   posture_score: number
-  posture_grade: string
+  /** null when the hub WITHHELD the letter (coverage under the floor): see posture_coverage */
+  posture_grade: string | null
   summary: StatusCount
   severity_counts: Record<Severity, number>
   compliance_scorecard: ComplianceScorecard
@@ -555,6 +571,25 @@ export interface AccountSummary {
   choke_points_truncated?: boolean
   coverage?: Coverage | null
   permission_ledger?: PermissionLedger | null
+  /** The engine's qualification of the posture (aws_riskscore.QualifiedPosture.to_dict).
+   *  Absent on an older hub and on the hand-written AWS sample fixtures. */
+  posture_coverage?: PostureCoverage | null
+}
+
+/** Why a posture grade is provisional or withheld (R-37). */
+export interface PostureCoverage {
+  posture_score: number
+  posture_grade: string | null
+  posture_grade_provisional: boolean
+  posture_grade_withheld: boolean
+  checks_evaluated: number
+  checks_not_evaluated: number
+  coverage_pct: number
+  unassessed_penalty: number
+  unassessed_penalty_is_lower_bound: boolean
+  unassessed_unknown_severity: number
+  worst_case_score: number
+  caveat: string
 }
 
 export interface Account {
@@ -597,6 +632,7 @@ export interface OnboardResult {
   cfn_launch_url: string
   cli: string
   external_id?: string // plaintext, shown once (sample synthesizes; live embeds it in the URL)
+  partition?: string   // the AWS partition the account was onboarded into (aws | aws-us-gov | aws-cn)
 }
 export interface ValidationCheck { name: string; ok: boolean; detail?: string }
 export interface ValidationResult {
@@ -614,7 +650,80 @@ export interface ValidationResult {
 }
 
 // ── connector framework (Settings) — masked shapes; a secret is NEVER returned ──
-export type ConnectorType = 'jira' | 'slack' | 'pagerduty' | 'splunk' | 'webhook' | 'sdp'
+// Mirrors store/aws_state.CONNECTOR_TYPES (tests/test_console_connector_types.py holds them equal).
+export type ConnectorType =
+  | 'jira' | 'slack' | 'pagerduty' | 'splunk' | 'webhook' | 'sdp'
+  | 'servicenow' | 'freshservice' | 'connectwise' | 'github' | 'teams' | 'email'
+  | 'syslog' | 'qradar' | 'sentinel' | 'sumologic' | 'elastic'
+  | 'sonarqube' | 'snyk'
+
+// ── inbound code-scanner pull (POST /connectors/{id}/pull, P1.9) ──
+export interface PullBindingResult {
+  connector_id: string
+  account: string
+  project: string
+  mode: 'full' | 'delta'
+  status: 'complete' | 'partial' | 'failed'
+  gap: string | null
+  pages: number
+  items: number
+  imported: number
+  resolved: number
+  counts: Record<string, number>
+}
+export interface PullSummary {
+  connectors: number
+  bindings: number
+  complete: number
+  partial: number
+  failed: number
+  not_due: number
+  imported: number
+  resolved: number
+  results: PullBindingResult[]
+}
+
+// ── ticket status read-back (GET /accounts/{id}/tickets) — annotates, never resolves ──
+export type TicketState = 'open' | 'in_progress' | 'resolved' | 'closed' | 'unknown'
+export interface TicketRow {
+  connector_id: string
+  connector_name: string
+  connector_type: ConnectorType
+  check_id: string | null
+  external_ref: string
+  state: TicketState
+  raw_status: string | null
+  synced_at: number
+  error: string | null
+  finding_present: boolean
+  discrepancy: 'ticket_closed_finding_open' | 'finding_resolved_ticket_open' | null
+}
+// Scheduled report delivery (hub/cnapp_report_schedule.ReportSchedule.view()).
+export interface ReportSchedule {
+  schedule_id: string
+  workspace_id: string
+  name: string
+  template: string
+  fmt: 'pdf' | 'docx'
+  account_id: string | null      // null: the organisation report
+  connector_id: string
+  cadence: 'daily' | 'weekly' | 'monthly'
+  enabled: boolean
+  last_window: string | null
+  last_status: 'sending' | 'sent' | 'failed' | 'skipped' | null
+  last_detail: string | null
+  last_sent_at: number | null
+  created_by: string | null
+  created_at: number
+  updated_at: number
+}
+
+export interface AccountTickets {
+  account: string
+  scanned: boolean
+  tickets: TicketRow[]
+  discrepancies: number
+}
 
 // The masked connector (cnapp_connectors.ConnectorStore._mask_connector): the API
 // exposes `secret_configured` (bool), never the secret ref or value.
@@ -965,6 +1074,13 @@ export interface CodeRemediationView {
   ref: string
   iac_connected: boolean
   vcs_opener_wired: boolean
+  /** The scope view's head (GET /scopes/{uid}/code-remediations): absent on the AWS
+   *  account route. `scanned: false` is a scope no scan has reached, never a clean one. */
+  scope_uid?: string
+  provider?: string
+  scanned?: boolean
+  /** IaC files the connected source holds that could not be parsed, so were not searched. */
+  unparsed_files?: string[]
 }
 
 // Controls — saved-WQL-query-as-Control (GET /controls). A config-driven saved query that
@@ -1096,7 +1212,10 @@ export interface ScopeRow {
 export interface ScopeHead { scope_uid: string; provider: string; scanned: boolean }
 export type ScopeSummary = (ScopeHead & { scanned: true } & AccountSummary) | (ScopeHead & { scanned: false })
 export type ScopeCatalog = ScopeHead & { findings: FindingCatalogEntry[] }
-export type ScopePaths = ScopeHead & { attack_paths: AttackPath[]; choke_points: ChokePoint[] }
+// caveats: what the scan's ranked lists could not cover (a search cut short by its budget,
+// pairs kept to their highest-ranked routes, a list capped). Present only when there is
+// one; a list WITH a caveat is not the whole picture (engine/cnapp_estate.ranked_caveat).
+export type ScopePaths = ScopeHead & { attack_paths: AttackPath[]; choke_points: ChokePoint[]; caveats?: string[] }
 export type ScopeGraph = ScopeHead & { graph: GraphFull | null }
 /** GET /org/clouds: posture by cloud. A cloud nobody scanned has `posture_score: null`. */
 export interface CloudScopeRow {
@@ -1475,6 +1594,12 @@ export interface RegistryConnectorRow {
   repositories: string[]
   newest_n: number
   max_image_bytes?: number | null
+  // P0.7: discovery, routing layout and the realm pin are configuration, shown as such.
+  discover?: boolean
+  layout?: string | null
+  // A connector the configuration REJECTED is listed disabled with its reason, rather
+  // than vanishing from the screen.
+  config_error?: string
   last_scan: {
     scanned_epoch: number
     images: number
@@ -1482,7 +1607,25 @@ export interface RegistryConnectorRow {
     critical: number
     high: number
     notes: string[]
+    gaps?: number          // enumeration shortfalls: an empty result with a gap is "could not look"
   } | null
+}
+
+// One enumeration shortfall of a registry scan (a refused or truncated catalog, a failed
+// tag listing, an unreadable credential).
+export interface RegistryScanGap {
+  connector_id: string
+  stage: string
+  target: string
+  reason: string
+}
+
+export interface RegistryScanResult {
+  connector_id?: string
+  images: OciImageRow[]
+  notes: string[]
+  gaps?: RegistryScanGap[]
+  complete?: boolean
 }
 
 // One pulled non-AWS registry image (source-agnostic; mirrors RegistryImage + provenance).
@@ -1598,4 +1741,173 @@ export interface ScorecardPack {
     headline: string
   }
   scorecards: Scorecard[]
+}
+
+// ── ASPM: code -> image -> workload provenance (P1.8 / P1.10) ──────────────────
+// The shape of GET /accounts/{id}/aspm and GET /org/aspm (engine/cnapp_aspm.assemble,
+// capped and declared by hub/cnapp_aspm_service). Tiers rank in this order; `unknown`
+// ranks ABOVE `built_not_seen_running` because a finding nobody could place may be running.
+export type AspmTier = 'running_on_path' | 'running' | 'unknown' | 'built_not_seen_running'
+
+export interface AspmTierCount {
+  tier: AspmTier
+  label: string
+  open: number
+  verified: number
+  unverified: number
+  no_attestation: number
+}
+
+export interface AspmWorkload {
+  account: string
+  node_id: string
+  kind: string
+  label: string
+  running: boolean
+  on_path: boolean
+  digest: string
+  verified: boolean
+  fresh: boolean
+}
+
+export interface AspmBuild { digest: string; verified: boolean; attestations: string[] }
+
+export interface AspmSlaState {
+  state: string
+  reason: string
+  due_epoch: number | null
+  remaining_seconds: number | null
+  pct_elapsed: number | null
+  window_days: number | null
+}
+
+export interface AspmFinding {
+  key: string
+  rank: number
+  account: string
+  node_ids: string[]
+  weakness_id: string
+  rule_id: string | null
+  rule_name: string | null
+  severity: string | null
+  cwe: string | null
+  location: string | null
+  start_line: number | null
+  source_tool: string | null
+  tools: string[]
+  priority_score: number
+  priority_band: string | null
+  suppressed: boolean
+  target_on_path: boolean
+  repos: string[]
+  refs: string[]
+  commits: { repo: string; commit: string }[]
+  status: 'open' | 'resolved'
+  first_seen_epoch: number
+  resolved_epoch: number | null
+  age_days: number
+  sla: AspmSlaState
+  remediation_verified: boolean
+  /** the complete scans that verified the fix: engine, branch, document, epoch */
+  resolved_by: { tool: string; epoch: number; ref: string; doc_id: string }[]
+  /** branches whose scans stopped, disregarded once another branch verified the fix */
+  disregarded_branches: string[]
+  coverage: string
+  tier: AspmTier
+  tier_label: string
+  /** true: the tier rests on a verified attestation; false: on an unverified one; null: none joined */
+  verified: boolean | null
+  verified_tier: AspmTier | null
+  tier_reason: string
+  builds: AspmBuild[]
+  workloads: AspmWorkload[]
+  workloads_total: number
+  workloads_truncated: boolean
+}
+
+export interface AspmRepo {
+  repo: string
+  accounts: string[]
+  tools: string[]
+  open: number
+  by_severity: Record<string, number>
+  by_tier: Record<string, number>
+  oldest_open_days: number | null
+  last_scan_epoch: number | null
+  last_complete_scan_epoch: number | null
+  fresh: boolean
+  stale_reason: string
+}
+
+export interface KraMetricView {
+  id: string
+  label: string
+  definition: string
+  source: string
+  cadence: string
+  target: number
+  direction: string
+  unit: string
+  value: number | null
+  range_best: number | null
+  range_worst: number | null
+  verdict: 'MET' | 'NOT_MET' | 'NOT_ESTABLISHED'
+  reason: string
+  population: {
+    counted: number
+    not_evaluated: number
+    coverage_pct: number
+    complete: boolean
+    denominator_known: boolean
+    described: string
+    reasons: { subject: string; reason: string }[]
+  }
+  headline: string
+}
+
+export interface AspmView {
+  generated_at_epoch: number
+  scope: 'account' | 'org'
+  accounts: string[]
+  accounts_without_scan: string[]
+  bounds: { runtime_max_age_days: number; stream_max_age_days: number }
+  counts: { findings: number; open: number; resolved: number; suppressed_included: number }
+  tiers: AspmTierCount[]
+  severity: Record<string, number>
+  age: { bucket: string; open: number }[]
+  repos: AspmRepo[]
+  findings: AspmFinding[]
+  findings_total: number
+  findings_truncated: boolean
+  fixed_but_running: string[]
+  fixed_but_running_total: number
+  fixed_but_running_truncated: boolean
+  joins: { open_with_build: number; verified: number; unverified: number; unplaced: number; statement: string }
+  attestations: {
+    total: number; verified: number; unverified: number
+    unverified_reasons: { reason: string; count: number }[]
+    /** every attestation on record; `total` is how many of them the join read */
+    stored: number; truncated: boolean; cap_per_account: number; statement?: string
+  }
+  runtime: { account: string; observed_epoch: number | null; fresh: boolean; reason: string; has_graph: boolean; images: number; running_workloads: number }[]
+  sla: {
+    policy_days: Record<string, number>
+    by_state: Record<string, number>
+    at_risk: number
+    breached: number
+    not_verified: number
+    rule: string
+    mttr: {
+      definition: string
+      caveat: string
+      total_closed: number
+      total_open: number
+      excluded_no_policy: number
+      bands: { severity: string; mean_days: number | null; median_days: number | null; closed: number; open: number; breached: number; oldest_open_days: number | null }[]
+    }
+    closure: { severity: string; pct: number; unadjusted_pct: number; in_sla: number; considered: number; exception_assisted: number; deferred_breaches: number; headline: string }
+  }
+  kra: { summary: string; established: number; not_established: number; metrics: KraMetricView[] }
+  trust: { configured: boolean; keys: { name: string; fingerprint: string; algorithm: string; repos: string[]; builders: string[] }[]; keyless: string; source: string }
+  ordering: string
 }

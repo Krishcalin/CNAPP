@@ -1,0 +1,64 @@
+{{- /*
+  The cluster runner's grant: list on exactly the four collections it reads, and get on the
+  kube-system namespace alone (its UID is the cluster's identity). Never Secrets, never
+  nodes/proxy, never a write. tests/test_cluster_runner.py holds these rules equal to
+  engine/cnapp_cluster_runner.READS and GETS; keep the rules block free of templating.
+
+  The node scan's service account has NO binding and mounts no token: it never calls the
+  Kubernetes API.
+*/ -}}
+{{- if include "owcr.enabled" . }}
+{{- include "owcr.validate" . }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "owcr.fullname" . }}-cluster
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "owcr.labels" . | nindent 4 }}
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "owcr.fullname" . }}-cluster
+  labels:
+    {{- include "owcr.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["nodes", "pods", "services"]
+    verbs: ["list"]
+  - apiGroups: ["discovery.k8s.io"]
+    resources: ["endpointslices"]
+    verbs: ["list"]
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    resourceNames: ["kube-system"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "owcr.fullname" . }}-cluster
+  labels:
+    {{- include "owcr.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "owcr.fullname" . }}-cluster
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "owcr.fullname" . }}-cluster
+    namespace: {{ .Release.Namespace | quote }}
+{{- if .Values.nodeScan.enabled }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "owcr.fullname" . }}-node
+  namespace: {{ include "owcr.nodeNamespace" . | quote }}
+  labels:
+    {{- include "owcr.labels" . | nindent 4 }}
+automountServiceAccountToken: false
+{{- end }}
+{{- end }}

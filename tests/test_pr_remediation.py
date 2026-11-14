@@ -44,6 +44,34 @@ resource "aws_iam_role" "app" {
 IAC = {"main.tf": TF_MAIN}
 
 
+def test_index_from_files_rejects_absolute_and_traversal_keys(tmp_path):
+    """C1 regression: caller-supplied IaC keys must never write outside the temp dir.
+
+    An absolute key (``C:/x`` / ``/etc/x``) or a ``../`` key once escaped the
+    tempfile.TemporaryDirectory via os.path.join, giving an authenticated
+    arbitrary file write on the hub. The write site must drop any key that
+    resolves outside its temp dir while still indexing legitimate files.
+    """
+    sentinel = tmp_path / "escaped.tf"
+    files = {
+        str(sentinel): 'resource "aws_s3_bucket" "evil" {}',       # absolute -> dropped
+        "../escaped2.tf": 'resource "aws_s3_bucket" "evil2" {}',   # traversal -> dropped
+        "infra/main.tf": TF_MAIN,                                  # legit -> still indexed
+    }
+    idx = prr._index_from_files(files)
+    assert not sentinel.exists(), "absolute key escaped the temp dir (arbitrary file write)"
+    assert not (tmp_path / "escaped2.tf").exists()
+    assert any("main.tf" in r.file for r in idx.resources), "legit file should still index"
+
+
+def test_index_from_files_drops_keys_that_resolve_to_the_temp_dir_itself():
+    """Review R-02 follow-up: a key of "" or "." resolves to the temp dir itself, which
+    is a directory. Writing it raised and took the whole remediation plan down with
+    it; it must be dropped like any other key that is not a file under the dir."""
+    idx = prr._index_from_files({"": "x", ".": "y", "./": "z", "infra/main.tf": TF_MAIN})
+    assert any("main.tf" in r.file for r in idx.resources)
+
+
 def finding(check_id, affected, severity="HIGH", **extra):
     return {"check_id": check_id, "section": extra.get("section", "Exposure"),
             "severity": severity, "status": "FAIL", "affected": affected,
@@ -111,6 +139,27 @@ def test_patch_unknown_control_is_advisory():
                              "aws_db_instance", "primary", "patch_cve")
     assert p["applied"] is False
     assert "no safe automatic source edit" in p["reason"]
+
+
+def test_redshift_public_access_finding_is_not_patched_onto_an_rds_block():
+    """H3 regression: RS-02 (Redshift) and OSR-04 (OpenSearch) share the
+    disable_public_access fix key with RDS-02, but only RDS has a CANON mapping.
+    They must resolve to an advisory (no match), never a deliverable diff against
+    the unrelated aws_db_instance block — which would edit the wrong resource and
+    mark the real exposure resolved."""
+    prov = {"repo": "r", "ref": "main"}
+    # RDS-02 still produces a real fix against the RDS block (legit path intact)
+    rds = prr.plan([finding("RDS-02", ["acme-db"])], IAC, prov, account="123456789012")
+    rds_props = [p for p in rds["proposals"] if p["check_id"] == "RDS-02"]
+    assert rds_props and rds_props[0]["deliverable"] is True
+
+    # RS-02 (Redshift) must NOT be force-matched onto the RDS block
+    rs = prr.plan([finding("RS-02", ["my-redshift-cluster-xyz"])], IAC, prov,
+                  account="123456789012")
+    rs_props = [p for p in rs["proposals"] if p["check_id"] == "RS-02"]
+    assert rs_props, "RS-02 should still be listed as a finding"
+    assert all(not p["deliverable"] for p in rs_props), "no deliverable diff for Redshift"
+    assert all(p["provenance"] is None for p in rs_props), "must match no RDS resource"
 
 
 def test_patch_block_not_found():

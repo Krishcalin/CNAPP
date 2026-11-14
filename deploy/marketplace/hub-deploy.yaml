@@ -47,7 +47,7 @@ Resources:
         Version: '2012-10-17'
         Statement:
           - Effect: Allow
-            Principal: { AWS: !Sub 'arn:aws:iam::${AWS::AccountId}:root' }
+            Principal: { AWS: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:root' }
             Action: 'kms:*'
             Resource: '*'
 
@@ -71,7 +71,8 @@ Resources:
           docker run -d --name overwatch-hub --restart unless-stopped \
             -p 8080:8080 -v /data:/data \
             -e CNAPP_DB_URL='${DbUrl}' \
-            -e CNAPP_HUB_ROLE_ARN='arn:aws:iam::${AWS::AccountId}:role/CnappHubRole' \
+            -e CNAPP_HUB_ROLE_ARN='arn:${AWS::Partition}:iam::${AWS::AccountId}:role/CnappHubRole' \
+            -e CNAPP_HUB_PARTITION='${AWS::Partition}' \
             -e OVERWATCH_AIRGAP=1 \
             '${ImageUri}'
       Tags:

@@ -1,0 +1,25 @@
+OverWatch hub {{ .Chart.AppVersion }} is installed as {{ include "overwatch.fullname" . }} in {{ .Release.Namespace }}.
+
+Reach the console:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "overwatch.fullname" . }} 8080:{{ .Values.service.port }}
+  then open http://127.0.0.1:8080
+
+{{- if include "overwatch.ha" . }}
+Layout: high availability — {{ .Values.ha.replicas }} hub replica(s) over PostgreSQL, and
+{{ if .Values.worker.enabled }}{{ .Values.ha.workerReplicas }} worker replica(s){{ else }}NO worker: scan requests will stay queued until one runs{{ end }}.
+{{- else }}
+Layout: one pod (hub{{ if .Values.worker.enabled }} and worker{{ else }} only, NO worker: scan requests will stay queued{{ end }}).
+{{- end }}
+Probes: /healthz (the process answers) and /readyz (the database answers).
+
+Sign-in mode: {{ .Values.auth.mode }}. The hub ships fail-closed: wire your identity provider
+(auth.mode=idp) or the local accounts before exposing it.
+{{- $mp := include "overwatch.marketplace" . }}
+{{- if $mp }}
+
+Marketplace billing: this release reports its hourly usage (accounts and scopes under
+management) to the {{ $mp }} marketplace, from the worker container only.
+{{- else }}
+
+Marketplace billing: none. This release sends no usage anywhere.
+{{- end }}

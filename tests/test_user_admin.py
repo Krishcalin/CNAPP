@@ -269,3 +269,124 @@ def test_generated_passwords_avoid_ambiguous_characters():
 
 def test_two_generated_passwords_differ():
     assert cnapp_authn.issue_initial_password() != cnapp_authn.issue_initial_password()
+
+
+# ── C2: the instance-wide username hazard, on reset/status this time ─────────
+def test_ws_admin_cannot_manage_other_tenants_or_the_superadmin(hub):
+    """A workspace admin authorises on a body-supplied workspace_id but the target
+    is an instance-wide path username. Without a membership check that is
+    cross-tenant account takeover (reset another tenant's user, receive their new
+    password) and privilege escalation (reset/disable the platform superadmin).
+    A ws admin may act only on a member of their OWN workspace, never a platform
+    admin; a superadmin may still act on anyone.
+    """
+    import time
+    app, store, workspaces = hub
+    now = int(time.time())
+    pw = "AVeryLongPassword12"
+
+    workspaces.create_workspace("ws-a", now_epoch=now)
+    workspaces.create_workspace("ws-b", now_epoch=now)
+    store.create_new_user("alice@a.example", pw)
+    workspaces.add_member("ws-a", "alice@a.example", role="admin",
+                          added_by=ROOT_USER, now_epoch=now)
+    store.create_new_user("carol@b.example", pw)          # another tenant only
+    workspaces.add_member("ws-b", "carol@b.example", role="auditor",
+                          added_by=ROOT_USER, now_epoch=now)
+    store.create_new_user("bob@a.example", pw)            # alice's own member
+    workspaces.add_member("ws-a", "bob@a.example", role="auditor",
+                          added_by=ROOT_USER, now_epoch=now)
+
+    alice = TestClient(app)
+    assert alice.post("/api/auth/login", json={
+        "username": "alice@a.example", "password": pw}).status_code == 200
+
+    # cross-tenant takeover attempts, scoped to the workspace alice DOES admin
+    assert alice.post("/api/auth/users/carol@b.example/password",
+                      json={"workspace_id": "ws-a"}).status_code == 403
+    assert alice.post("/api/auth/users/carol@b.example/status",
+                      json={"workspace_id": "ws-a",
+                            "status": "disabled"}).status_code == 403
+    # privilege escalation against the platform superadmin
+    assert alice.post(f"/api/auth/users/{ROOT_USER}/password",
+                      json={"workspace_id": "ws-a"}).status_code == 403
+    assert alice.post(f"/api/auth/users/{ROOT_USER}/status",
+                      json={"workspace_id": "ws-a",
+                            "status": "disabled"}).status_code == 403
+    # neither victim was touched
+    assert TestClient(app).post("/api/auth/login", json={
+        "username": "carol@b.example", "password": pw}).status_code == 200
+
+    # control: a ws admin may still manage a member of their OWN workspace
+    assert alice.post("/api/auth/users/bob@a.example/password",
+                      json={"workspace_id": "ws-a"}).status_code == 200
+
+
+def test_ws_admin_cannot_reset_a_member_who_also_belongs_to_another_workspace(hub):
+    """Review R-01 follow-up: usernames are instance-wide, so whoever resets a password
+    controls every workspace that account belongs to. Dave is a member of ws-a (which
+    alice administers) AND an admin of ws-b (which she does not): resetting him would
+    hand alice ws-b. A superadmin, or an admin of both, may still do it."""
+    import time
+    app, store, workspaces = hub
+    now = int(time.time())
+    pw = "AVeryLongPassword12"
+    workspaces.create_workspace("ws-a", now_epoch=now)
+    workspaces.create_workspace("ws-b", now_epoch=now)
+    store.create_new_user("alice@a.example", pw)
+    workspaces.add_member("ws-a", "alice@a.example", role="admin",
+                          added_by=ROOT_USER, now_epoch=now)
+    store.create_new_user("dave@shared.example", pw)
+    workspaces.add_member("ws-a", "dave@shared.example", role="auditor",
+                          added_by=ROOT_USER, now_epoch=now)
+    workspaces.add_member("ws-b", "dave@shared.example", role="admin",
+                          added_by=ROOT_USER, now_epoch=now)
+
+    alice = TestClient(app)
+    assert alice.post("/api/auth/login", json={
+        "username": "alice@a.example", "password": pw}).status_code == 200
+    r = alice.post("/api/auth/users/dave@shared.example/password",
+                   json={"workspace_id": "ws-a"})
+    assert r.status_code == 403 and "ws-b" not in r.text
+    assert alice.post("/api/auth/users/dave@shared.example/status",
+                      json={"workspace_id": "ws-a", "status": "disabled"}).status_code == 403
+    assert TestClient(app).post("/api/auth/login", json={
+        "username": "dave@shared.example", "password": pw}).status_code == 200
+
+    # an admin of BOTH workspaces may manage him
+    workspaces.add_member("ws-b", "alice@a.example", role="admin",
+                          added_by=ROOT_USER, now_epoch=now)
+    assert alice.post("/api/auth/users/dave@shared.example/password",
+                      json={"workspace_id": "ws-a"}).status_code == 200
+
+
+def test_r65_list_users_shows_only_members_to_a_workspace_admin(hub):
+    """Review R-65 (audit M3): GET /auth/users returned EVERY account on the instance to
+    any workspace admin (cross-tenant directory enumeration: username, email, activity).
+    A workspace admin now sees only members of their own workspace; a superadmin still
+    sees everyone."""
+    import time
+    app, store, workspaces = hub
+    now = int(time.time())
+    pw = "AVeryLongPassword12"
+    workspaces.create_workspace("ws-a", now_epoch=now)
+    workspaces.create_workspace("ws-b", now_epoch=now)
+    store.create_new_user("alice@a.example", pw)
+    workspaces.add_member("ws-a", "alice@a.example", role="admin",
+                          added_by=ROOT_USER, now_epoch=now)
+    store.create_new_user("carol@b.example", pw)          # another tenant's user
+    workspaces.add_member("ws-b", "carol@b.example", role="auditor",
+                          added_by=ROOT_USER, now_epoch=now)
+
+    alice = TestClient(app)
+    assert alice.post("/api/auth/login", json={
+        "username": "alice@a.example", "password": pw}).status_code == 200
+    names = {r["username"] for r in
+             alice.get("/api/auth/users", params={"workspace_id": "ws-a"}).json()}
+    assert "alice@a.example" in names
+    assert "carol@b.example" not in names                 # another tenant is not disclosed
+
+    # the platform superadmin still sees the whole directory
+    root_names = {r["username"] for r in
+                  _admin(app).get("/api/auth/users", params={"workspace_id": "ws-a"}).json()}
+    assert "carol@b.example" in root_names

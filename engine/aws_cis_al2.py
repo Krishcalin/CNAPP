@@ -13,17 +13,15 @@ their own audit commands read gives:
     accounts        21 ( 7%)      services          7 ( 2%)
     unclassified    10 ( 3%)
 
-Everything except the packages and services needs to read a filesystem, and the seam that
-would do that — ``aws_sidescan_fs.DissectExtractor`` — deliberately raises
-``SideScanUnavailable`` until a golden ext4/xfs image is validated on a Linux CI runner.
-That module's own words: it "NEVER returns a guessed inventory (which could false-clean a
-vulnerable host)". Registering checks for those 250 recommendations would put the largest
-block of registered-but-unreachable checks in this product's history into the catalogue —
-the exact failure ``docs/CHECK_FIRING.md`` and the firing ratchets exist to prevent.
+Everything except the packages and services needs to read a filesystem. That capability
+exists — ``aws_sidescan_fs.DissectExtractor`` reads ext4, XFS and LVM roots from an EBS
+snapshot (P2.1) — and ``aws_cis_al2_fs`` (P2.2) reads 221 of those recommendations
+through it, inside the agentless side-scan, as the ``AL2-FS-01..09`` checks.
 
-SO THIS MODULE COVERS THE PACKAGE AND SERVICE CONTROLS, THROUGH SSM INVENTORY, and
-``aws_cis_al2_map.py`` records what every other recommendation would need. When the
-filesystem extractor lands, the map is the work list.
+SO THIS MODULE COVERS THE PACKAGE AND SERVICE CONTROLS, THROUGH SSM INVENTORY, which
+works on every SSM-managed host whether or not anybody snapshots it.
+``aws_cis_al2_map.py`` records which check decides each recommendation, and why the rest
+are still blocked.
 
 ON ``AWS:Service`` — AN ASSUMPTION DELIBERATELY NOT MADE. SSM Inventory's ``AWS:Service``
 type collects Windows services; whether a given Linux host reports anything under it is

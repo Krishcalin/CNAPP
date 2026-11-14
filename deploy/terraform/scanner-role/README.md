@@ -28,6 +28,15 @@ module "cnapp_scanner_role" {
 output "cnapp_role_arn" { value = module.cnapp_scanner_role.role_arn }
 ```
 
+### AWS GovCloud (US) and China
+
+The module reads the partition it is applied in (`data "aws_partition" "current"`) and
+builds every ARN from it, so the same code applies in `aws-us-gov` and `aws-cn`. Pass the
+hub's role **in that partition** — e.g. `arn:aws-us-gov:iam::<HUB_ACCT>:role/CnappHubRole`
+— because IAM cannot trust a principal across partitions; a hub role from another
+partition is refused at `terraform plan` by a precondition. The hub must have an identity
+there too (`CNAPP_AWS_PARTITIONS`, see `hub/cnapp_server.py`).
+
 ## Notes
 
 - **IAM is global** — apply in exactly **one region per account** (a second region errors

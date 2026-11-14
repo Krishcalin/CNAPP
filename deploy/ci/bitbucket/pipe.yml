@@ -1,0 +1,68 @@
+# OverWatch scan, as a Bitbucket Pipe (AccuKnox parity P1.2).
+#
+# The pipe IS the overwatch-scan image: Bitbucket runs its entrypoint (the runner) with no
+# arguments and the pipe's variables as its environment, and the runner reads every setting
+# from OW_* variables (deploy/scan-runner/README.md). There is no wrapper script to keep in
+# step with the runner. The image has no default command, so a pipe with nothing configured
+# exits 2 ("nothing to scan") instead of printing usage and passing.
+#
+# `image` is the reference you built and pushed, pinned by digest. The all-zero digest below
+# is a placeholder that matches no image: it fails the pull until you replace it.
+name: OverWatch Scan
+image: registry.example.internal/overwatch-scan@sha256:0000000000000000000000000000000000000000000000000000000000000000
+category: Security
+description: >-
+  Run pinned open-source scanners (Opengrep with OverWatch-authored rules, Gitleaks, Trivy,
+  Syft, Checkov, the pipeline auditor) over the clone and post normalised SARIF and
+  CycloneDX to your own OverWatch hub. Exit 0 complete, 1 findings at or above OW_FAIL_ON,
+  2 incomplete (never a pass).
+maintainer:
+  name: OverWatch
+tags:
+  - security
+  - sast
+  - sca
+  - secrets
+  - sbom
+  - iac
+variables:
+  - name: OW_TARGET
+    description: Directory to scan. Use $BITBUCKET_CLONE_DIR.
+  - name: OW_HUB_URL
+    description: Base URL of your OverWatch hub (https only). Empty writes to OW_OUT only.
+  - name: OW_ACCOUNT
+    description: The 12-digit account id the code deploys into.
+  - name: OW_TOKEN
+    description: The ingest token. Pass a SECURED repository, workspace or deployment variable ($OVERWATCH_INGEST_TOKEN), never a literal.
+  - name: OW_SECRET_SALT
+    description: Dedup salt for secret fingerprints, a secured variable. Optional.
+  - name: OW_FAIL_ON
+    description: CRITICAL, HIGH, MEDIUM, LOW or none (default none). Any other value is exit 2.
+  - name: OW_OFFLINE
+    description: true or false (default false). Any other value is exit 2.
+  - name: OW_WORKSPACE
+    description: Workspace id sent as X-Workspace-Id. Optional.
+  - name: OW_TARGET_RESOURCE
+    description: The resource this code or image deploys to. Optional.
+  - name: OW_HUB_CA_FILE
+    description: PEM CA bundle for a hub behind a private CA. Optional.
+  - name: OW_TRIVY_DB_REPOSITORY
+    description: Mirror for Trivy's vulnerability database. Optional.
+  - name: OW_TRIVY_CACHE_DIR
+    description: Trivy cache directory holding a database copied in (for offline). Optional.
+  - name: OW_IMAGE
+    description: Image reference to scan as well. Optional.
+  - name: OW_IMAGE_ARCHIVE
+    description: docker save tarball to scan as well, with no pull. Optional.
+  - name: OW_ENGINES
+    description: Comma-separated subset of engines. Optional.
+  - name: OW_SKIP_ENGINES
+    description: Comma-separated engines to skip. Optional.
+  - name: OW_OPENGREP_RULES
+    description: Your own Opengrep rules file or directory. Optional.
+  - name: OW_OUT
+    description: Directory for the normalised documents and summary.json. Optional.
+  - name: OW_SCM_RUN
+    description: The run id an OverWatch hub passed to a custom pipeline it started ($OW_SCM_RUN). Optional (deploy/scm/).
+  - name: OW_SCM_SHA
+    description: The commit this pipeline checked out ($BITBUCKET_COMMIT), when OW_SCM_RUN is set. Optional.

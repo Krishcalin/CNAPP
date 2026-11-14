@@ -15,9 +15,11 @@ is this project's own.
 
 WHERE EACH CAN BE DECIDED (§6.5: "each control declares where it can be determined").
 Sections 1 to 4 are control-plane, etcd and node configuration: files on the nodes and
-process flags, which the Kubernetes API does not show, so they wait for the in-cluster
-collector. Section 5 is policy, most of it readable through the API; the few that are not
-say why in ``NOT_FROM_API``. ``engine/k8s_checks`` decides the rest, and
+process flags, which the Kubernetes API does not show. The worker-node ones (4.1 and 4.2)
+are decided from what the in-cluster runner reads on each node (``engine/k8s_node_cis``
+and ``engine/k8s_runner_checks``, AccuKnox parity P2.4); 4.3.1 and sections 1 to 3 (the
+control plane, which the runner does not scan) still wait. Section 5 is policy, most of it
+readable through the API; the few that are not say why in ``NOT_FROM_API``. ``engine/k8s_checks`` decides the rest, and
 ``tests/test_k8s_cis.py`` holds the two together: every API-decidable recommendation has a
 check, and every check cites one.
 

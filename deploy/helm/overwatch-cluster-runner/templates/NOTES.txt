@@ -1,0 +1,23 @@
+{{- if not (include "owcr.enabled" .) }}
+OverWatch in-cluster runner: NOTHING WAS DEPLOYED.
+
+Set hub.url, hub.scopeUid, hub.tokenSecret.name and image.digest (and the
+networkPolicy ranges), then upgrade. See the chart's README.md.
+{{- else }}
+OverWatch in-cluster runner, pushing to {{ .Values.hub.url }}
+as {{ .Values.hub.scopeUid }}.
+
+  * Cluster runner: CronJob {{ include "owcr.fullname" . }}-cluster ({{ .Values.schedule }}).
+    TLS probing of in-cluster Services: {{ .Values.tls.enabled }}.
+    This opens TLS connections to your own Services, from inside the cluster.
+    AI inference server discovery: {{ .Values.ai.enabled }}.
+  * Node scan: {{ if .Values.nodeScan.enabled }}DaemonSet {{ include "owcr.fullname" . }}-node in
+    namespace {{ include "owcr.nodeNamespace" . }}. That namespace must admit Pod Security
+    "privileged" (hostPath volumes), and the Secret {{ .Values.hub.tokenSecret.name }} must exist there.{{ else }}off (nodeScan.enabled).{{ end }}
+
+Run the cluster runner now instead of waiting for the schedule:
+  kubectl create job -n {{ .Release.Namespace }} --from=cronjob/{{ include "owcr.fullname" . }}-cluster {{ include "owcr.fullname" . }}-now
+
+What the hub holds from this cluster:
+  GET {{ .Values.hub.url }}/api/scopes/{{ .Values.hub.scopeUid }}/k8s-runner
+{{- end }}

@@ -7,6 +7,7 @@
  * silently "worked" against a fixture would be the worst possible thing to
  * demo — an operator would believe they had granted something.
  */
+import { safePath } from '../lib/urlpath'
 
 const API_BASE = (import.meta.env.VITE_API_BASE as string) ?? '/api'
 
@@ -49,17 +50,17 @@ async function json<T>(path: string, init?: RequestInit): Promise<T> {
 export const listRoles = () => json<RoleCatalogue>('/roles')
 
 export const listMembers = (workspaceId: string) =>
-  json<Member[]>(`/workspaces/${encodeURIComponent(workspaceId)}/members`)
+  json<Member[]>(safePath`/workspaces/${workspaceId}/members`)
 
 export const addMember = (workspaceId: string, principal: string, role: string) =>
-  json<Member>(`/workspaces/${encodeURIComponent(workspaceId)}/members`, {
+  json<Member>(safePath`/workspaces/${workspaceId}/members`, {
     method: 'POST',
     body: JSON.stringify({ principal, role }),
   })
 
 export const removeMember = (workspaceId: string, principal: string) =>
   json<void>(
-    `/workspaces/${encodeURIComponent(workspaceId)}/members/${encodeURIComponent(principal)}`,
+    safePath`/workspaces/${workspaceId}/members/${principal}`,
     { method: 'DELETE' },
   )
 
@@ -103,10 +104,10 @@ export const createUser = (
 
 export const setUserStatus = (workspaceId: string, username: string, status: string) =>
   json<{ username: string; status: string }>(
-    `/auth/users/${encodeURIComponent(username)}/status`,
+    safePath`/auth/users/${username}/status`,
     { method: 'POST', body: JSON.stringify({ workspace_id: workspaceId, status }) })
 
 export const resetUserPassword = (workspaceId: string, username: string) =>
   json<{ username: string; password: string }>(
-    `/auth/users/${encodeURIComponent(username)}/password`,
+    safePath`/auth/users/${username}/password`,
     { method: 'POST', body: JSON.stringify({ workspace_id: workspaceId }) })

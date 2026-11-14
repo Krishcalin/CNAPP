@@ -145,3 +145,58 @@ def test_network_error_fails_closed(monkeypatch):
     _mock(monkeypatch, err=OSError("connection reset"))
     with pytest.raises(LF.LayerFetchError):
         LF.http_get("https://b.s3.us-east-1.amazonaws.com/x")
+
+
+# ── R-34 (2026-11-09 review): inet_aton spellings and IPv6 embeddings of internal hosts ──
+# glibc's getaddrinfo reads 0251.0376.0251.0376, 0xa9.0xfe.0xa9.0xfe and 169.254.43518 as
+# 169.254.169.254, and 127.1 as 127.0.0.1; ipaddress refuses all four, so the guard used to
+# treat them as DNS names and the blob redirect was followed to IMDS.
+_R34_IMDS = ("0251.0376.0251.0376", "0xa9.0xfe.0xa9.0xfe", "169.254.43518", "0xA9.0xFE.0xA9.0xFE",
+             "0251.254.169.254", "169.0xfe.0251.254", "0xa9fea9fe", "2852039166")
+_R34_INTERNAL = ("127.1", "0177.0.0.1", "0x7f.1", "127.0.1", "010.0.0.1", "0", "0x0",
+                 "169.254.169.254.", "localhost.", "registry.localhost", "1.2.3.4.5", "169.254..254")
+
+
+def test_r34_non_canonical_numeric_hosts_are_refused():
+    for h in _R34_IMDS + _R34_INTERNAL:
+        assert LF._is_ssrf_target(h), h
+    # A PUBLIC address in a non-canonical spelling is refused too: decoding it would mean
+    # betting that our parser and the resolver's agree, which is the bug.
+    for h in ("0x08.0x08.0x08.0x08", "010.010.010.010", "134744072", "8.8.2056"):
+        assert LF._is_ssrf_target(h), h
+    # Whitespace or control characters never reach the resolver (inet_aton stops at a space).
+    for h in ("169.254.169.254 x", "blobs.example.net\t", "8.8.8.8\x00"):
+        assert LF._is_ssrf_target(h), repr(h)
+    # The canonical public quad and real DNS names, numeric labels included, are still allowed.
+    for ok in ("8.8.8.8", "1e100.net", "123.blobs.example.net", "s3.us-east-1.amazonaws.com",
+               "harbor.corp.internal", "2600:1f18::1", "[2600:1f18::1]"):
+        assert not LF._is_ssrf_target(ok), ok
+
+
+def test_r34_ipv6_forms_of_internal_addresses_are_refused():
+    for h in ("[fd00:ec2::254]", "fd00:ec2::254",                 # AWS IPv6 IMDS (ULA)
+              "::ffff:169.254.169.254", "[::ffff:a9fe:a9fe]",     # IPv4-mapped
+              "64:ff9b::a9fe:a9fe", "64:ff9b::169.254.169.254",   # NAT64 well-known prefix
+              "2002:a9fe:a9fe::1",                                # 6to4 of 169.254.169.254
+              "::169.254.169.254", "::7f00:1",                    # IPv4-compatible
+              "fe80::1%25eth0", "[::1]", "[::]", "ff02::1",
+              "::ffff:0251.0376.0251.0376",                       # unparseable literal
+              "[not-an-address]"):                                # brackets hold IPv6 or nothing
+        assert LF._is_ssrf_target(h), h
+
+
+def test_r34_blob_redirect_is_not_followed_to_inet_aton_or_ipv6_internal_hosts():
+    h = LF._BlobRedirect()
+    req = LF.urllib.request.Request("https://reg.example.com/v2/app/blobs/sha256:x",
+                                    headers={"Authorization": "Bearer SECRET"})
+    for bad in ("https://0251.0376.0251.0376/latest/meta-data/",
+                "https://0xa9.0xfe.0xa9.0xfe/latest/meta-data/",
+                "https://169.254.43518/latest/meta-data/",
+                "https://127.1:8080/admin",
+                "https://169.254.169.254./latest/",
+                "https://[fd00:ec2::254]/latest/meta-data/",
+                "https://[::ffff:169.254.169.254]/latest/",
+                "https://[64:ff9b::a9fe:a9fe]/latest/"):
+        assert h.redirect_request(req, None, 302, "", {}, bad) is None, bad
+    ok = h.redirect_request(req, None, 302, "", {}, "https://blobs.example.net/obj?sig=abc")
+    assert ok is not None and ok.get_header("Authorization") is None

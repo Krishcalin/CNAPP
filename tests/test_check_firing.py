@@ -286,8 +286,15 @@ DOC = os.path.join(ROOT, "docs", "CHECK_FIRING.md")
 #: fifteen answer no recommendation in the source document: WKS-08 (desktop users
 #: are local administrators of their own machine) and APS-05 (the fleet still
 #: answers IMDSv1).
+#:
+#: 536 -> 545, registered 594 -> 603 (P2.2, CIS Amazon Linux 2 from the snapshot's
+#: filesystem). Nine new checks, AL2-FS-01..09, each driven to FAIL by
+#: tests/test_cis_al2_fs.py through the side-scan: +9 exactly, never-observed still 0.
+#: The same regeneration found the scanner's section crash net in the recording; the
+#: generator now lists crashed sections under their own heading instead of counting
+#: a section name as an unregistered check id, and the test below holds both halves.
 MAX_NEVER_OBSERVED = 0
-MIN_PROVEN_FAILING = 529
+MIN_PROVEN_FAILING = 545
 
 
 def doc_text() -> str:
@@ -415,3 +422,18 @@ def test_no_unregistered_check_reaches_a_failure():
     assert m.group(1).startswith("none"), (
         "unregistered check id(s) reach FAIL and render at the default severity with "
         "no remediation: %s. Register them, or stop them failing." % m.group(1))
+
+
+def test_a_section_that_raised_is_reported_and_not_counted_as_a_check():
+    """The crash net (`AWSLiveScanner.run`) emits a FAIL whose id is the section name.
+    The generator must LIST it under its own heading — dropping it would hide the
+    scanner's own failures — and must not count it as an unregistered check id."""
+    import sys
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import check_firing
+    out = check_firing.build([("IAM", "FAIL"), ("ZZZ-01", "FAIL"), ("IAM-01", "FAIL")])
+    crash = out.split("## Sections that raised in the suite")[1]
+    unreg = out.split("## Emitted but not registered")[1].split("##")[0]
+    assert "`IAM` (FAIL)" in crash
+    assert "**Reaching FAIL: `ZZZ-01`**" in unreg and "`IAM` (FAIL)" not in unreg
+    assert "## Sections that raised in the suite" in doc_text()

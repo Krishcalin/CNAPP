@@ -26,7 +26,7 @@ import json
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping, Optional
 
-from engine import cnapp_ref, k8s_checks, k8s_source
+from engine import cnapp_ref, k8s_checks, k8s_runner, k8s_source
 from engine.cnapp_collect import ReadDenied, ReadThrottled, ReadUnavailable
 from engine.cnapp_provider import IdentityMismatch, ScanRequest
 
@@ -125,8 +125,23 @@ class KubernetesProvider:
 
     def scan(self, session: KubernetesSession, request: ScanRequest) -> k8s_checks.K8sScan:
         col = k8s_source.collect(session.transport)
-        issuer = k8s_source.oidc_issuer(session.transport)
-        return k8s_checks.evaluate(col, session.cluster, issuer=issuer)
+        issuer = k8s_source.read_issuer(session.transport)
+        # The API does not serve its audit log and this connection holds only a cluster
+        # token, so the audit activity comes from a forwarder the customer runs, pushed to
+        # the hub and attached to the request by the worker (hub/cnapp_k8s_audit). Without
+        # one, K8S-KIEM-03/05 prove use from pods and report the rest "not established"
+        # (engine/k8s_unused); they never call an identity unused on no evidence.
+        activity = request.k8s_activity
+        if activity is not None and getattr(activity, "state", "unread") == "unread":
+            activity = None                     # no feed: exactly the old behaviour
+        # What the in-cluster runner (deploy/helm/overwatch-cluster-runner) pushed: node CIS,
+        # node and running-image packages, in-cluster TLS posture, AI inference servers. The
+        # hub assembles it and the worker attaches it; with none, its checks do not run and
+        # a scan caveat says so. Node and image packages are matched against the hub's
+        # bundle here.
+        runner = request.k8s_runner if request.k8s_runner is not None else k8s_runner.UNREAD
+        return k8s_checks.evaluate(col, session.cluster, issuer=issuer, activity=activity,
+                                   runner=runner, vuln_bundle=request.vuln_bundle)
 
 
 PROVIDER = KubernetesProvider()

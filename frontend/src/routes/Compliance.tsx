@@ -7,32 +7,23 @@ import { api } from '../api/client'
 import { activeAccountIds } from '../lib/orgdata'
 import { Card, Loader, ErrorNote, Empty, StackBar, SevDot } from '../components/ui'
 import { scoreColor } from '../lib/format'
-import { round1 } from '../lib/crosswalk'
+import { assessedControls, mergeScorecard } from '../lib/crosswalk'
 import type { AccountCompliance, ComplianceScorecard, ComplianceFramework, ComplianceFrameworkMeta, FindingCatalogEntry } from '../api/types'
 
 type Conf = 'any' | 'high' | 'medium' | 'low'
 const CONF_COLOR: Record<string, string> = { high: 'var(--low)', medium: 'var(--med)', low: 'var(--crit)' }
 
-function mergeSC(acc: ComplianceScorecard, card: ComplianceScorecard) {
-  for (const [fw, c] of Object.entries(card)) {
-    const cur = (acc[fw] ??= { controls_total: 0, controls_passed: 0, controls_failed: 0, pass_rate: 0, failed_controls: [], derived: c.derived, via: c.via })
-    cur.controls_total += c.controls_total
-    cur.controls_passed += c.controls_passed
-    cur.controls_failed += c.controls_failed
-    cur.failed_controls = [...new Set([...cur.failed_controls, ...c.failed_controls])].sort()
-    if (c.confidence_mix) {
-      cur.confidence_mix ??= { high: 0, medium: 0, low: 0 }
-      cur.confidence_mix.high += c.confidence_mix.high
-      cur.confidence_mix.medium += c.confidence_mix.medium
-      cur.confidence_mix.low += c.confidence_mix.low
-    }
-    cur.control_provenance = { ...(cur.control_provenance ?? {}), ...(c.control_provenance ?? {}) }
-    cur.pass_rate = cur.controls_total ? round1((100 * cur.controls_passed) / cur.controls_total) : 100
-  }
+// "12/30 assessed · 4 failing · 18 not evaluated": the denominator is what was assessed,
+// and the controls nobody could evaluate are named rather than folded into either side.
+function controlsLine(card: ComplianceFramework): string {
+  const ne = card.controls_not_evaluated ?? 0
+  return `${card.controls_passed}/${assessedControls(card)} assessed controls · ${card.controls_failed} failing`
+    + (ne ? ` · ${ne} not evaluated` : '')
 }
+
 function mergeAll(list: AccountCompliance[]): AccountCompliance {
   const native: ComplianceScorecard = {}, derived: ComplianceScorecard = {}
-  for (const c of list) { mergeSC(native, c.native); mergeSC(derived, c.derived) }
+  for (const c of list) { mergeScorecard(native, c.native); mergeScorecard(derived, c.derived) }
   return { native, derived, crosswalk_version: list[0]?.crosswalk_version ?? '', min_confidence: list[0]?.min_confidence ?? null }
 }
 
@@ -54,7 +45,8 @@ function ConfPill({ mix }: { mix?: { high: number; medium: number; low: number }
 function FrameworkCard({ id, card, meta, minConf }:
   { id: string; card: ComplianceFramework; meta?: ComplianceFrameworkMeta; minConf: number }) {
   const [srcOpen, setSrcOpen] = useState(false)
-  const pass = card.pass_rate >= minConf
+  const unassessed = assessedControls(card) === 0
+  const pass = !unassessed && card.pass_rate >= minConf
   const failed = [...new Set(card.failed_controls)].length
   return (
     <Card dataTour={`framework-${id}`} className="overflow-hidden">
@@ -68,11 +60,15 @@ function FrameworkCard({ id, card, meta, minConf }:
               {card.derived && <span className="inline-flex items-center gap-1" style={{ color: 'var(--accent)' }}><Waypoints size={10} /> via NIST 800-53</span>}
             </div>
           </div>
-          <span className="shrink-0 text-xs font-bold px-2 py-0.5 rounded-full" style={{ color: pass ? 'var(--low)' : 'var(--crit)', background: pass ? 'var(--lowbg)' : 'var(--critbg)' }}>{pass ? 'Pass' : 'Fail'}</span>
+          {unassessed
+            ? <span className="shrink-0 text-xs font-bold px-2 py-0.5 rounded-full text-ink3 bg-line/40">Not evaluated</span>
+            : <span className="shrink-0 text-xs font-bold px-2 py-0.5 rounded-full" style={{ color: pass ? 'var(--low)' : 'var(--crit)', background: pass ? 'var(--lowbg)' : 'var(--critbg)' }}>{pass ? 'Pass' : 'Fail'}</span>}
         </div>
         <div className="flex items-end gap-2 mb-2 mt-2">
-          <span className="text-3xl font-extrabold tabular-nums leading-none" style={{ color: scoreColor(card.pass_rate) }}>{card.pass_rate.toFixed(0)}%</span>
-          <span className="text-xs text-ink3 mb-0.5">{card.controls_passed}/{card.controls_total} controls</span>
+          {unassessed
+            ? <span className="text-sm font-semibold text-ink3 leading-none">No control in this framework could be evaluated in this scope</span>
+            : <span className="text-3xl font-extrabold tabular-nums leading-none" style={{ color: scoreColor(card.pass_rate) }}>{card.pass_rate.toFixed(0)}%</span>}
+          <span className="text-xs text-ink3 mb-0.5">{controlsLine(card)}</span>
           {card.derived && <span className="ml-auto"><ConfPill mix={card.confidence_mix} /></span>}
         </div>
         <StackBar parts={[{ value: card.controls_passed, color: scoreColor(card.pass_rate) }, { value: card.controls_failed, color: 'var(--line)' }]} />
@@ -172,8 +168,10 @@ export function FrameworkDetail() {
           </p>
         </div>
         <div className="text-right">
-          <div className="text-3xl font-extrabold tabular-nums leading-none" style={{ color: scoreColor(card.pass_rate) }}>{card.pass_rate.toFixed(0)}%</div>
-          <div className="text-xs text-ink3 mt-1">{card.controls_passed}/{card.controls_total} controls · {card.controls_failed} failing</div>
+          {assessedControls(card) === 0
+            ? <div className="text-sm font-semibold text-ink3 leading-none">Not evaluated in this scope</div>
+            : <div className="text-3xl font-extrabold tabular-nums leading-none" style={{ color: scoreColor(card.pass_rate) }}>{card.pass_rate.toFixed(0)}%</div>}
+          <div className="text-xs text-ink3 mt-1">{controlsLine(card)}</div>
         </div>
       </div>
       <div className="mb-6"><StackBar height={10} parts={[{ value: card.controls_passed, color: scoreColor(card.pass_rate) }, { value: card.controls_failed, color: 'var(--line)' }]} /></div>
@@ -242,7 +240,7 @@ export function Compliance() {
   const derived = Object.entries(comp.derived)
     .filter(([id]) => fam === 'all' || meta.get(id)?.family === fam)
     .sort((a, b) => a[1].pass_rate - b[1].pass_rate)
-  const passingD = derived.filter(([, c]) => c.pass_rate >= minConf).length
+  const passingD = derived.filter(([, c]) => assessedControls(c) > 0 && c.pass_rate >= minConf).length
 
   return (
     <div className="p-6 md:p-8 max-w-[1440px] mx-auto">

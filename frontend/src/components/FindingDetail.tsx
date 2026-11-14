@@ -1,9 +1,11 @@
 import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
-import { X, Copy, Check, Ticket, ShieldOff, FileCode2, Waypoints } from 'lucide-react'
+import { X, Copy, Check, Ticket, ShieldOff, FileCode2, Waypoints, CircleAlert } from 'lucide-react'
 import { Chip } from './ui'
 import { SeverityChip } from './paths'
 import { sevColor } from '../lib/format'
+import { DATA_MODE } from '../api/client'
+import { ticketAction, waiverAction, demoTicketKey, type DemoWaiver } from '../lib/findingActions'
 import type { FindingCatalogEntry } from '../api/types'
 
 const SLA: Record<string, string> = { CRITICAL: '7 days', HIGH: '30 days', MEDIUM: '90 days', LOW: '180 days' }
@@ -36,12 +38,43 @@ function CopyLine({ text }: { text: string }) {
   )
 }
 
-export function FindingDetail({ e, onPath, onClose, onWaive }: { e: FindingCatalogEntry; onPath: boolean; onClose: () => void; onWaive?: (checkId: string) => void }) {
+/** Why an action is not offered here, in place of the action. */
+function Unavailable({ reason, children }: { reason: string; children?: ReactNode }) {
+  return (
+    <div className="flex items-start gap-2 text-sm text-ink2">
+      <CircleAlert size={15} className="mt-0.5 shrink-0 text-ink3" />
+      <div><span>{reason}</span>{children}</div>
+    </div>
+  )
+}
+
+/** The demo label a sample-mode mock carries, so it is never read as a real result. */
+function DemoNote({ children }: { children: ReactNode }) {
+  return <div className="text-[11px] font-semibold rounded-md px-2 py-1 mb-2.5 inline-block" style={{ background: 'var(--medbg)', color: 'var(--med)' }}>{children}</div>
+}
+
+export function FindingDetail({ e, onPath, onClose, waiver = null, onWaive, triage }: {
+  e: FindingCatalogEntry; onPath: boolean; onClose: () => void
+  /** a sample-mode demo waiver already on this finding (Findings holds them) */
+  waiver?: DemoWaiver | null
+  onWaive?: (checkId: string, w: DemoWaiver) => void
+  /** the workflow triage panel (assignee, labels, custom status, snooze), shown below the
+   *  finding's own facts and never in place of them (parity plan P0.5) */
+  triage?: ReactNode
+}) {
   const [panel, setPanel] = useState<'ticket' | 'waive' | 'iac' | null>(null)
-  const [ticket, setTicket] = useState<string | null>(null)
-  const [waived, setWaived] = useState<string | null>(null)
+  // Keyed by check id: the panel is reused when the open finding changes, and a demo
+  // state must never carry over to a finding it was not made for.
+  const [tickets, setTickets] = useState<Record<string, string>>({})
+  const ticket = tickets[e.check_id] ?? null
+  // a screen that does not hold waivers (no onWaive) still shows the demo state locally
+  const [localWaivers, setLocalWaivers] = useState<Record<string, DemoWaiver>>({})
+  const waived = waiver ?? localWaivers[e.check_id] ?? null
   const [reason, setReason] = useState('')
   const [expiry, setExpiry] = useState('30d')
+  // Live mode never fabricates a ticket or a waiver: the hub has no route for either (R-39).
+  const ticketAvail = ticketAction(DATA_MODE)
+  const waiverAvail = waiverAction(DATA_MODE)
   return (
     <div className="fixed inset-0 z-40">
       <div className="absolute inset-0 bg-black/30 backdrop-blur-sm" onClick={onClose} />
@@ -51,6 +84,7 @@ export function FindingDetail({ e, onPath, onClose, onWaive }: { e: FindingCatal
           <span className="font-mono text-lg font-extrabold text-ink">{e.check_id}</span>
           <SeverityChip sev={e.severity} />
           <Chip>{e.section}</Chip>
+          {waived && <Chip fg="var(--med)" bg="var(--medbg)">waived · demo</Chip>}
           <span className="ml-auto flex items-center gap-3">
             <span className="text-xs text-ink3 whitespace-nowrap">SLA {SLA[e.severity] ?? '—'}</span>
             <button onClick={onClose} className="h-8 w-8 grid place-items-center rounded-lg border border-line text-ink3 hover:text-ink"><X size={16} /></button>
@@ -66,6 +100,8 @@ export function FindingDetail({ e, onPath, onClose, onWaive }: { e: FindingCatal
 
           {e.risk && <Prose label="Risk">{e.risk}</Prose>}
           {e.impact && <Prose label="Business impact">{e.impact}</Prose>}
+
+          {triage}
 
           {e.steps.length > 0 && (
             <div>
@@ -117,13 +153,22 @@ export function FindingDetail({ e, onPath, onClose, onWaive }: { e: FindingCatal
 
             {panel === 'ticket' && (
               <div className="mt-3 rounded-xl border border-line p-4">
-                {ticket ? (
-                  <div className="text-sm text-ink2 flex items-center gap-2"><Check size={15} style={{ color: 'var(--low)' }} /> Created <b className="text-ink font-mono">{ticket}</b> in Jira · SecOps.</div>
+                {!ticketAvail.available ? (
+                  <Unavailable reason={ticketAvail.reason}>
+                    {' '}<Link to="/settings" className="font-semibold text-accent hover:underline">Open Settings → Integrations</Link>
+                  </Unavailable>
                 ) : (
                   <>
-                    <div className="text-xs font-semibold text-ink mb-1">Create a tracking ticket</div>
-                    <div className="text-xs text-ink2 mb-3">Destination <b>Jira · SecOps</b> (project SEC) · priority mapped from <b>{e.severity}</b>.</div>
-                    <button onClick={() => setTicket('SEC-' + Math.floor(1000 + Math.random() * 9000))} className="rounded-lg px-3 py-1.5 text-xs font-semibold text-white ow-grad">Create ticket</button>
+                    <DemoNote>{ticketAvail.note}</DemoNote>
+                    {ticket ? (
+                      <div className="text-sm text-ink2 flex items-center gap-2"><Check size={15} style={{ color: 'var(--ink3)' }} /> Demo ticket <b className="text-ink font-mono">{ticket}</b> shown. Nothing was filed.</div>
+                    ) : (
+                      <>
+                        <div className="text-xs font-semibold text-ink mb-1">Create a tracking ticket</div>
+                        <div className="text-xs text-ink2 mb-3">On a live hub, a connector rule files it: priority mapped from <b>{e.severity}</b>.</div>
+                        <button onClick={() => setTickets((t) => ({ ...t, [e.check_id]: demoTicketKey(e.check_id) }))} className="rounded-lg px-3 py-1.5 text-xs font-semibold text-white ow-grad">Create demo ticket</button>
+                      </>
+                    )}
                   </>
                 )}
               </div>
@@ -131,19 +176,26 @@ export function FindingDetail({ e, onPath, onClose, onWaive }: { e: FindingCatal
 
             {panel === 'waive' && (
               <div className="mt-3 rounded-xl border border-line p-4">
-                {waived ? (
-                  <div className="text-sm text-ink2 flex items-center gap-2"><Check size={15} style={{ color: 'var(--low)' }} /> Waived {waived === 'never' ? 'with no expiry' : `for ${waived}`}. It stays scored and tracked.</div>
+                {!waiverAvail.available ? (
+                  <Unavailable reason={waiverAvail.reason} />
                 ) : (
-                  <div className="flex flex-col gap-2.5">
-                    <div className="text-xs font-semibold text-ink">Waive this finding (approver: you)</div>
-                    <input value={reason} onChange={(ev) => setReason(ev.target.value)} placeholder="Reason (required)" className="rounded-lg border border-line bg-panel px-3 py-1.5 text-sm text-ink placeholder:text-ink3 outline-none focus:border-accent/50" />
-                    <div className="flex items-center gap-2">
-                      <select value={expiry} onChange={(ev) => setExpiry(ev.target.value)} className="rounded-lg border border-line bg-panel px-2 py-1.5 text-sm text-ink">
-                        <option value="30d">30 days</option><option value="90d">90 days</option><option value="never">No expiry</option>
-                      </select>
-                      <button disabled={!reason.trim()} onClick={() => { setWaived(expiry); onWaive?.(e.check_id) }} className="rounded-lg px-3 py-1.5 text-xs font-semibold text-white ow-grad disabled:opacity-50">Waive</button>
-                    </div>
-                  </div>
+                  <>
+                    <DemoNote>{waiverAvail.note}</DemoNote>
+                    {waived ? (
+                      <div className="text-sm text-ink2 flex items-center gap-2"><Check size={15} style={{ color: 'var(--ink3)' }} /> Demo waiver {waived.expiry === 'never' ? 'with no expiry' : `for ${waived.expiry}`}. The finding stays in the queue, marked as waived, and stays scored.</div>
+                    ) : (
+                      <div className="flex flex-col gap-2.5">
+                        <div className="text-xs font-semibold text-ink">Waive this finding</div>
+                        <input value={reason} onChange={(ev) => setReason(ev.target.value)} placeholder="Reason (required)" className="rounded-lg border border-line bg-panel px-3 py-1.5 text-sm text-ink placeholder:text-ink3 outline-none focus:border-accent/50" />
+                        <div className="flex items-center gap-2">
+                          <select value={expiry} onChange={(ev) => setExpiry(ev.target.value)} className="rounded-lg border border-line bg-panel px-2 py-1.5 text-sm text-ink">
+                            <option value="30d">30 days</option><option value="90d">90 days</option><option value="never">No expiry</option>
+                          </select>
+                          <button disabled={!reason.trim()} onClick={() => { const w = { reason: reason.trim(), expiry }; setLocalWaivers((m) => ({ ...m, [e.check_id]: w })); onWaive?.(e.check_id, w) }} className="rounded-lg px-3 py-1.5 text-xs font-semibold text-white ow-grad disabled:opacity-50">Waive (demo)</button>
+                        </div>
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
             )}

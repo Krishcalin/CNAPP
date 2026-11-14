@@ -344,3 +344,83 @@ def test_d16_one_hub_serves_every_partition_without_crossing_them(monkeypatch):
                 creds[env].get_token(f"https://{hosts.inventory[0]}/.default")
         assert {h for _how, h in seen} == {hosts.token[0]}, env
 
+
+
+# ── D25: the AGPL dissect readers are not shipped while the decision is open ────
+def test_d25_no_agpl_dissect_in_the_shipped_tree():
+    """D25 is the owner's: shipping Fox-IT's AGPL-3.0 dissect readers would change the
+    hub's distribution terms. Until it is answered, nothing OverWatch ships imports them
+    or pins them, and the side-scan's filesystem readers stay stdlib-only."""
+    offenders = []
+    for f in _app_modules():
+        for node in ast.walk(ast.parse(_src(f), f)):
+            names = []
+            if isinstance(node, ast.Import):
+                names = [a.name for a in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                names = [node.module]
+            if any(n == "dissect" or n.startswith("dissect.") for n in names):
+                offenders.append(os.path.relpath(f, ROOT))
+    for req in glob.glob(str(ROOT / "requirements*.txt")):
+        for line in open(req, encoding="utf-8"):
+            if line.split("#", 1)[0].strip().lower().startswith("dissect"):
+                offenders.append(os.path.relpath(req, ROOT))
+    assert not offenders, f"dissect (AGPL-3.0) imported or pinned, D25 is open: {offenders}"
+    doc = _src(DECISIONS)
+    head = re.search(r"^## D25 .*$", doc, re.M).group(0)
+    assert "—" in head and "OPEN" in head
+    assert "AGPL-3.0-or-later" in doc.split("## D25")[1]
+
+
+# ── D27: no CI wrapper defaults to an image OverWatch publishes ─────────────────
+def test_d27_no_wrapper_defaults_to_a_runner_image():
+    """D27 is the owner's: publishing the runner image makes OverWatch the distributor of
+    the engines in it, and a public digest a supply-chain promise. Until it is answered,
+    every CI wrapper takes the image as an input the customer fills, with no default."""
+    yaml = pytest.importorskip("yaml")
+
+    def load(rel, split=False):
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        return yaml.safe_load(text.split("\n---\n", 1)[0] if split else text)
+    gh = load(".github/actions/overwatch-scan/action.yml")["inputs"]["runner-image"]
+    gl = load("deploy/ci/gitlab/templates/overwatch-scan.yml", split=True)["spec"]["inputs"]
+    ado = {p["name"]: p for p in load("deploy/ci/azure-devops/overwatch-scan.yml")["parameters"]}
+    orb = load("deploy/ci/circleci/orb.yml")
+    cb = load("deploy/ci/aws-codebuild/buildspec.yml")["env"]["variables"]
+    gcb = load("deploy/ci/google-cloud-build/cloudbuild.yaml")["substitutions"]
+    harness = load("deploy/ci/harness/overwatch-scan-step.yaml")["template"]["spec"]["spec"]
+    groovy = (ROOT / "deploy/ci/jenkins/vars/overwatchScan.groovy").read_text(encoding="utf-8")
+    assert "default" not in gh and "default" not in gl["runner-image"]
+    assert "default" not in ado["runnerImage"]
+    assert "default" not in orb["commands"]["scan"]["parameters"]["runner-image"]
+    assert "default" not in orb["jobs"]["scan"]["parameters"]["runner-image"]
+    assert cb["OW_RUNNER_IMAGE"] == "" and gcb["_OW_RUNNER_IMAGE"] == ""
+    assert harness["image"].startswith("<+input>")
+    assert "(config.runnerImage ?: '')" in groovy
+    doc = _src(DECISIONS)
+    head = re.search(r"^## D27 .*$", doc, re.M).group(0)
+    assert "—" in head and "OPEN" in head
+
+
+# ── D29: no shared SCM app; each workspace registers its own ────────────────────
+def test_d29_no_shared_scm_app_is_published_or_assumed():
+    """D29 is the owner's: one public GitHub App is one private key for every customer and
+    a relay OverWatch would have to run. Until it is answered the shipped manifest is a
+    PRIVATE app the customer registers, it asks for no contents permission, and the hub
+    holds no app identity of its own: every credential arrives with a connection."""
+    import json as _json
+    from hub import cnapp_scm as H
+    manifest = _json.loads(_src(ROOT / "deploy" / "scm" / "github" / "app-manifest.json"))
+    assert manifest["public"] is False
+    assert manifest["default_permissions"] == H.GITHUB_REQUIRED
+    assert "contents" not in manifest["default_permissions"]
+    assert manifest["default_events"] == ["pull_request"]
+    assert "<" in manifest["name"] and "example" in manifest["hook_attributes"]["url"]
+    # No app id, installation id or key is baked into the product.
+    for rel in ("hub/cnapp_scm.py", "engine/cnapp_scm.py", "hub/cnapp_api.py"):
+        src = _src(ROOT / rel)
+        assert "BEGIN RSA PRIVATE KEY" not in src and "BEGIN PRIVATE KEY" not in src, rel
+        assert not re.search(r"app_id\s*=\s*[\"']?\d{3,}", src), rel
+    doc = _src(DECISIONS)
+    head = re.search(r"^## D29 .*$", doc, re.M).group(0)
+    assert "—" in head and "OPEN" in head

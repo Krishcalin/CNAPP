@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Sparkles, Sun, Moon, ChevronDown, Building2, Check, Compass,
-         LogOut, ShieldUser, Menu, Cloud } from 'lucide-react'
+         LogOut, ShieldUser, Menu, Cloud, Layers } from 'lucide-react'
 import { Link } from 'react-router'
 import { GlobalSearch } from './GlobalSearch'
 import { useScope } from '../state/scope'
+import { useWorkspace } from '../state/workspaceContext'
 import { useFetch } from '../lib/useFetch'
 import { api } from '../api/client'
 import { applyTheme, isDark } from '../lib/theme'
@@ -25,7 +26,7 @@ function GroupHead({ label, count }: { label: string; count: number }) {
 
 function ScopeSwitcher() {
   const { scope, setScope } = useScope()
-  const { data: accounts } = useFetch(() => api.listAccounts(), [])
+  const { data: accounts, error: accountsError } = useFetch(() => api.listAccounts(), [])
   // Every cloud's scopes (console v1). AWS accounts keep the list they always had; the
   // other clouds' scopes come from /scopes, grouped by cloud, each root followed by its
   // descendants. A hub that cannot answer leaves the switcher exactly as it was.
@@ -65,10 +66,14 @@ function ScopeSwitcher() {
             >
               <Building2 size={15} className="text-ink3" />
               <span className="font-semibold text-ink flex-1">Organization</span>
-              <span className="text-xs text-ink3">{list.length} accounts{nOther ? ` · ${nOther} scope${nOther === 1 ? '' : 's'}` : ''}</span>
+              <span className="text-xs text-ink3">{accountsError ? 'accounts unavailable' : `${list.length} accounts`}{nOther ? ` · ${nOther} scope${nOther === 1 ? '' : 's'}` : ''}</span>
               {scope === 'org' && <Check size={15} className="text-accent" />}
             </button>
             <div className="my-1 border-t border-line2" />
+            {/* an empty list here would read as "no account is onboarded" */}
+            {accountsError && (
+              <div className="px-2.5 py-2 text-xs" style={{ color: 'var(--crit)' }}>The account list did not load: {accountsError}</div>
+            )}
             {nOther > 0 && <GroupHead label="AWS" count={list.length} />}
             {list.map((a) => {
               const tone = healthTone(a.health)
@@ -111,6 +116,55 @@ function ScopeSwitcher() {
                   )
                 })}
               </div>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
+/**
+ * The workspace every screen reads (R-60). Shown only when there is a choice: a user
+ * in one workspace sees what they always saw, with no control that does nothing. The
+ * active workspace is always named, so a multi-workspace view is never read as "the
+ * organization" without saying whose.
+ */
+function WorkspaceSwitcher() {
+  const { options, active, setWorkspace } = useWorkspace()
+  const [open, setOpen] = useState(false)
+  if (options.length < 2) return null
+  const current = options.find((o) => o.id === active)
+  const label = current?.label ?? active ?? 'Workspace'
+  return (
+    <div className="relative">
+      <button
+        onClick={() => setOpen((o) => !o)}
+        aria-label={`Workspace: ${label}`}
+        title="The workspace every screen reads"
+        className="flex items-center gap-2 rounded-lg border border-line bg-panel2 px-3 py-1.5 text-sm font-semibold text-ink hover:border-accent/40 transition-colors"
+      >
+        <Layers size={15} className="text-ink3" />
+        <span className="max-w-[12rem] truncate">{label}</span>
+        <ChevronDown size={14} className="text-ink3" />
+      </button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-20" onClick={() => setOpen(false)} />
+          <div className="absolute left-0 top-full mt-1.5 z-30 w-72 max-h-[70vh] overflow-y-auto rounded-xl border border-line bg-panel shadow-lg p-1.5">
+            <GroupHead label="Workspace" count={options.length} />
+            {options.map((o) => (
+              <button
+                key={o.id}
+                onClick={() => { setOpen(false); if (o.id !== active) setWorkspace(o.id) }}
+                className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm hover:bg-panel2 text-left"
+              >
+                <span className="flex-1 min-w-0">
+                  <span className="font-semibold text-ink block truncate">{o.label}</span>
+                  {o.role && <span className="text-[11px] text-ink3">{o.role}</span>}
+                </span>
+                {o.id === active && <Check size={15} className="text-accent" />}
+              </button>
             ))}
           </div>
         </>
@@ -269,6 +323,7 @@ export function TopBar({ onMenu }: { onMenu?: () => void }) {
       <button onClick={onMenu} aria-label="Open navigation" className="lg:hidden h-9 w-9 -ml-1 grid place-items-center rounded-lg border border-line bg-panel2 text-ink2 hover:text-ink shrink-0">
         <Menu size={16} />
       </button>
+      <WorkspaceSwitcher />
       <ScopeSwitcher />
 
       <GlobalSearch />

@@ -78,6 +78,18 @@ KNOWN_KINDS = frozenset({
     "AzureLoadBalancer", "AzureApplicationGateway",
     # Azure paths #3 and #6: Entra ID objects on the identity plane.
     "EntraServicePrincipal", "EntraUser",
+    # GCP (Phase 2, GCP slice 3): a Compute Engine instance carrying its VM Manager CVEs.
+    "GceInstance",
+    # GCP (Phase 2, GCP slice 4): the access graph engine/gcp_graph.py draws.
+    "GcpServiceAccount", "GcpWorkloadIdentityProvider", "GcpAnyUser",
+    "CloudRunService", "CloudFunction", "GkeCluster",
+    # GCP review fix R-06: a workload identity pool's principals bound directly.
+    "GcpFederatedPrincipal",
+    "GcsBucket", "BigQueryDataset", "CloudSqlInstance", "GcpSecret",
+    # AI-SPM on Azure and GCP (AccuKnox parity P5.1): the AI resources whose identity
+    # the graphs follow (AZ-AI-13/14, GCP-AI-21/22).
+    "AzureAIServicesAccount", "AzureMLWorkspace", "AzureSearchService",
+    "VertexAiEndpoint", "VertexWorkbenchInstance",
 })
 
 

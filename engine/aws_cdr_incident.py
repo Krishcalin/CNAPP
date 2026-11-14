@@ -55,10 +55,21 @@ def load_map(path: Optional[str] = None) -> dict:
         for tid in spec.get("techniques", []):
             if tid not in techs:
                 raise CdrMapError(f"category {cat} references unknown technique {tid}")
-    for classifier in ("guardduty_threatpurpose", "cloudtrail_signal", "ueba_type", "source_default", "title_keyword"):
+    for classifier in ("guardduty_threatpurpose", "cloudtrail_signal", "ueba_type", "source_default", "title_keyword", "runtime_signal", "netlog_class"):
         for key, cat in (m.get(classifier) or {}).items():
             if cat not in cats:
                 raise CdrMapError(f"{classifier}[{key}] references unknown category {cat}")
+    for key, rule in (m.get("audit_rule") or {}).items():
+        if key.startswith("_"):
+            continue
+        if rule.get("category") not in cats:
+            raise CdrMapError(f"audit_rule[{key}] references unknown category "
+                              f"{rule.get('category')}")
+        if not rule.get("techniques"):
+            raise CdrMapError(f"audit_rule[{key}] names no technique")
+        for tid in rule["techniques"]:
+            if tid not in techs:
+                raise CdrMapError(f"audit_rule[{key}] references unknown technique {tid}")
     if path is None:
         _CACHE = m
     return m
@@ -92,6 +103,13 @@ def classify_detection(*, type_: str = "", source: str = "", title: str = "",
         if cat:
             return cat
 
+    # Firewall / proxy logs (engine/cnapp_netlog, P7.4) emit type "<source>:<class>:<kind>",
+    # and the class decides: a vendor's signature name is no keyword to guess from.
+    if src in ("fortigate", "panos", "squid") and t.startswith(src + ":"):
+        cat = (m.get("netlog_class") or {}).get(t.split(":")[1] if t.count(":") >= 2 else "")
+        if cat:
+            return cat
+
     sigs = list(signals) if signals else []
     if not sigs and src == "cloudtrail" and t.startswith("cloudtrail:"):
         sigs = [s.strip() for s in t[len("cloudtrail:"):].split(",") if s.strip()]
@@ -102,6 +120,12 @@ def classify_detection(*, type_: str = "", source: str = "", title: str = "",
         for s in sigs:
             if s in m["cloudtrail_signal"]:
                 return m["cloudtrail_signal"][s]
+
+    # The cloud audit-log rule packs (azure_cdr_rules, gcp_cdr_rules) name each rule in the
+    # detection type ("<source>:<rule id>"), and the map names its category.
+    rule = (m.get("audit_rule") or {}).get(t)
+    if isinstance(rule, dict):
+        return rule["category"]
 
     low = (title or "").lower()
     for kw, cat in m["title_keyword"].items():
@@ -123,6 +147,23 @@ def attack_for(category: str, m: Optional[dict] = None) -> List[dict]:
         t = techs.get(tid)
         if not t:
             continue
+        primary = t["tactics"][0] if t.get("tactics") else None
+        out.append({"technique_id": tid, "technique_name": t["name"],
+                    "tactic_id": primary, "tactic_name": tacs.get(primary) if primary else None})
+    return out
+
+
+def attack_for_detection(type_: str, category: str, m: Optional[dict] = None) -> List[dict]:
+    """The ATT&CK rows for one detection: the rule's own techniques where the map names
+    them (the audit-log rule packs), else its category's."""
+    m = m or load_map()
+    rule = (m.get("audit_rule") or {}).get(type_ or "")
+    if not isinstance(rule, dict):
+        return attack_for(category, m)
+    techs, tacs = m["techniques"], {t["id"]: t["name"] for t in m["tactics"]}
+    out: List[dict] = []
+    for tid in rule["techniques"]:
+        t = techs[tid]
         primary = t["tactics"][0] if t.get("tactics") else None
         out.append({"technique_id": tid, "technique_name": t["name"],
                     "tactic_id": primary, "tactic_name": tacs.get(primary) if primary else None})
@@ -354,7 +395,7 @@ def enrich_incident(incident: dict, *, graph_dict: Optional[dict] = None,
         **incident,
         "category": cat,
         "category_label": m["categories"].get(cat, {}).get("label", cat),
-        "attack": attack_for(cat, m),
+        "attack": attack_for_detection(incident.get("type", ""), cat, m),
         "timeline": build_incident_timeline(incident, graph_dict=graph_dict, catalog=catalog, trail_events=trail_events),
         "containment": containment_runbook(incident, m=m),
     }
@@ -370,5 +411,5 @@ def attach_attack(incidents: List[dict], m: Optional[dict] = None) -> List[dict]
                                  title=inc.get("title", ""), m=m)
         out.append({**inc, "category": cat,
                     "category_label": m["categories"].get(cat, {}).get("label", cat),
-                    "attack": attack_for(cat, m)})
+                    "attack": attack_for_detection(inc.get("type", ""), cat, m)})
     return out

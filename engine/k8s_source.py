@@ -214,20 +214,75 @@ _METADATA_NAMES = ("localhost", "metadata", "metadata.google.internal", "metadat
 _METADATA_IPS = frozenset({"100.100.100.200", "fd00:ec2::254", "168.63.129.16"})
 
 
-def _ip(host: str):
-    import ipaddress
-    import re
-    h = host.strip().strip("[]")
+def _resolver_host(host: str) -> Optional[str]:
+    """``host`` as the resolver will see it, or None when no resolver would take it.
+    Unicode is folded (NFKC: full-width digits and dots become ASCII), and then the IDNA
+    encoding Python's socket layer applies to a str host is applied here (it also splits on
+    the ideographic full stops), so ``127.0.0.1`` spelled in full-width digits and dots is
+    judged as ``127.0.0.1``, the address a connection would reach (review 2026-11-09,
+    R-78)."""
+    import unicodedata
     try:
-        return ipaddress.ip_address(h)
+        return unicodedata.normalize("NFKC", host).encode("idna").decode("ascii").lower()
+    except (UnicodeError, ValueError):
+        return None
+
+
+def _embedded_v4(ip) -> list:
+    """The IPv4 addresses an IPv6 address delivers to (mapped, 6to4, Teredo, NAT64 and
+    IPv4-compatible), as aws_layer_fetch.ip_refused unwraps them."""
+    import ipaddress
+    if ip.version != 6:
+        return []
+    out = [v for v in (ip.ipv4_mapped, ip.sixtofour, *(ip.teredo or ())) if v is not None]
+    if ip in ipaddress.IPv6Network("64:ff9b::/96") or int(ip) >> 32 == 0:
+        out.append(ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF))
+    return out
+
+
+def _never_a_cluster(ip) -> bool:
+    """Loopback, link-local, unspecified, multicast or a metadata address, directly or by an
+    IPv4 address the IPv6 one carries. A PRIVATE address is not refused here."""
+    if (ip.is_loopback or ip.is_link_local or ip.is_unspecified or ip.is_multicast
+            or str(ip) in _METADATA_IPS):
+        return True
+    return any(_never_a_cluster(v4) for v4 in _embedded_v4(ip))
+
+
+def never_a_cluster(ip) -> bool:
+    """Public name of ``_never_a_cluster``: the in-cluster runner (``engine/k8s_probe``)
+    refuses the same addresses as a probe target that the hub refuses as an API server."""
+    return _never_a_cluster(ip)
+
+
+def _host_problem(raw: str) -> Optional[str]:
+    """Why the hub must not connect to API-server host ``raw``, or None.
+
+    The NAME judgement is the registry egress seam's (``aws_layer_fetch.is_ssrf_target``):
+    a trailing dot, ``*.localhost``, a metadata name, control characters, and every
+    non-canonical numeric form (octal, hex, short, one integer — glibc's ``inet_aton``
+    reads ``0177.0.0.1`` and ``127.1`` as loopback, ``ipaddress`` does not, so they are
+    refused rather than decoded). Only its ban on private ranges is not shared: a
+    self-managed cluster's API server is legitimately on a private address, unlike a
+    registry redirect. A canonical address literal is judged here instead."""
+    import ipaddress
+    from engine import aws_layer_fetch
+    host = _resolver_host(raw)
+    if not host:
+        return f"{raw} is not a host name a resolver would accept"
+    if host.rstrip(".") in _METADATA_NAMES:
+        return f"{host} is not a cluster's API server"
+    try:
+        ip = ipaddress.ip_address(host.rstrip("."))
     except ValueError:
-        pass
-    for pattern, base in ((r"[0-9]+", 10), (r"0[xX][0-9a-fA-F]+", 16)):
-        if re.fullmatch(pattern, h):
-            try:
-                return ipaddress.ip_address(int(h, base))
-            except ValueError:
-                return None
+        ip = None
+    if ip is not None:
+        if _never_a_cluster(ip):
+            return f"{ip} is a loopback, link-local or metadata address, not a cluster's"
+        return None
+    if aws_layer_fetch.is_ssrf_target(host):
+        return (f"{raw} is a loopback or metadata name, or an address in a non-canonical "
+                f"form, not a cluster's API server")
     return None
 
 
@@ -235,10 +290,11 @@ def api_server_problem(url: str) -> Optional[str]:
     """Why the hub must not connect to ``url`` as an API server, or None. It must be https
     with a host and no credentials, query or fragment; a path prefix is allowed (a proxy
     such as Rancher serves clusters under one). The host must not be loopback, link-local,
-    unspecified, multicast or a cloud metadata address, in any encoding: the connection
-    carries a bearer token, and the hub's own neighbourhood is not the customer's cluster.
-    A hostname is not resolved here; the TLS pin to the cluster's CA is what a hostname
-    has to get past."""
+    unspecified, multicast or a cloud metadata address, in any encoding a resolver accepts
+    (Unicode-folded, a trailing dot, non-canonical numeric forms: ``_host_problem``): the
+    connection carries a bearer token, and the hub's own neighbourhood is not the
+    customer's cluster. A private address is allowed. A hostname is not resolved here; the
+    TLS pin to the cluster's CA is what a hostname has to get past."""
     from urllib.parse import urlsplit
     try:
         u = urlsplit(str(url or "").strip())
@@ -252,16 +308,7 @@ def api_server_problem(url: str) -> Optional[str]:
         return "the API server address has no host"
     if u.username or u.password or u.query or u.fragment:
         return "the API server address may not carry credentials, a query or a fragment"
-    if host in _METADATA_NAMES:
-        return f"{host} is not a cluster's API server"
-    ip = _ip(host)
-    if ip is not None:
-        if getattr(ip, "ipv4_mapped", None) is not None:
-            ip = ip.ipv4_mapped
-        if (ip.is_loopback or ip.is_link_local or ip.is_unspecified or ip.is_multicast
-                or str(ip) in _METADATA_IPS):
-            return f"{ip} is a loopback, link-local or metadata address, not a cluster's"
-    return None
+    return _host_problem(host)
 
 
 #: A CA bundle larger than this is not a cluster CA.
@@ -321,21 +368,79 @@ def detect_distro(git_version: str, api_groups) -> str:
     return "generic"
 
 
-def oidc_issuer(transport: Transport) -> Optional[str]:
+ISSUER_PATH = "/.well-known/openid-configuration"
+#: The grant the discovery document needs: a non-resource URL, which the default
+#: ``system:service-account-issuer-discovery`` binding gives every service account.
+ISSUER_GRANT = f"get {ISSUER_PATH}"
+
+#: The three outcomes of reading the cluster's OpenID issuer.
+ISSUER_READ, ISSUER_UNREAD, ISSUER_ABSENT = "read", "unread", "absent"
+
+
+@dataclass(frozen=True)
+class Issuer:
+    """The cluster's OpenID issuer, as far as the scan established it.
+
+      * ``read``: the discovery document named it (``issuer``);
+      * ``unread``: the document was refused (``denied`` names the grant), throttled or
+        failed. The issuer exists — every cluster signs its service-account tokens with
+        one — but this scan did not learn it: a coverage gap;
+      * ``absent``: the API server answered, and serves no document (404) or one that
+        names no issuer. Not a gap in the scan, and still not an issuer.
+
+    Hardening guides remove the discovery binding, so ``unread`` is a normal outcome, and
+    neither it nor ``absent`` is "this cluster federates with nothing" (review 2026-11-09,
+    R-26)."""
+    state: str
+    issuer: Optional[str] = None
+    reason: str = ""
+    denied: Optional[str] = None
+
+    @property
+    def unread(self) -> bool:
+        return self.state == ISSUER_UNREAD
+
+
+def as_issuer(value) -> Optional[Issuer]:
+    """An ``Issuer`` from what a caller passes: an ``Issuer``, an issuer string (read), or
+    None (the caller did not read it: the state is not established either way)."""
+    if value is None or isinstance(value, Issuer):
+        return value
+    text = str(value).strip()
+    return Issuer(ISSUER_READ, text) if text else Issuer(ISSUER_ABSENT, None,
+                                                         "it names no issuer")
+
+
+def read_issuer(transport: Transport) -> Issuer:
     """The cluster's OpenID issuer, from ``/.well-known/openid-configuration`` (the
-    ``issuer`` claim). It is what a cloud's federated-credential trust names, so the
-    workload-identity join (``engine/cnapp_join``) matches a ServiceAccount to a cloud
-    identity by it. Optional enrichment: a cluster that does not serve the document, or a
-    token that may not read it (the default ``system:service-account-issuer-discovery``
-    binding grants it, but a cluster may have removed it), yields None, and the join simply
-    cannot match that cluster — never a false match, never a failed scan."""
+    ``issuer`` claim), with how the read went. The issuer is what a cloud's
+    federated-credential trust names, so the workload-identity join (``engine/cnapp_join``)
+    matches a ServiceAccount to a cloud identity by it. A read that does not name it never
+    fails the scan; the join then draws a CONDITIONED edge where the cloud names the exact
+    subject, and an ``unread`` one is a gap on the coverage ledger."""
     try:
-        body = _answer(transport("/.well-known/openid-configuration", {}),
-                       "/.well-known/openid-configuration")
-    except (ReadDenied, ReadThrottled, ReadUnavailable):
-        return None
+        body = _answer(transport(ISSUER_PATH, {}), ISSUER_PATH)
+    except ReadDenied as e:
+        status = getattr(e, "status", 403)
+        return Issuer(ISSUER_UNREAD, None, "was not authenticated (401)" if status == 401
+                      else f"was denied ({status})", denied=ISSUER_GRANT)
+    except ReadThrottled:
+        return Issuer(ISSUER_UNREAD, None, "was throttled (429)")
+    except ReadUnavailable as e:
+        if f"does not serve {ISSUER_PATH} (404)" in str(e.reason):
+            return Issuer(ISSUER_ABSENT, None, "the API server serves no OpenID discovery "
+                                               "document (404)")
+        return Issuer(ISSUER_UNREAD, None, f"failed ({e.reason})")
     issuer = str(body.get("issuer") or "").strip()
-    return issuer or None
+    if not issuer:
+        return Issuer(ISSUER_ABSENT, None, "the OpenID discovery document names no issuer")
+    return Issuer(ISSUER_READ, issuer)
+
+
+def oidc_issuer(transport: Transport) -> Optional[str]:
+    """The cluster's OpenID issuer, or None when the discovery document did not name it
+    (``read_issuer`` says why)."""
+    return read_issuer(transport).issuer
 
 
 def discover(transport: Transport) -> ClusterInfo:

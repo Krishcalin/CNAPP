@@ -30,13 +30,80 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import sqlite3
 from collections import namedtuple
 from datetime import datetime, timezone
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
-SCHEMA_VERSION = 30  # v30: graph rows + the materialised estate (Platform slice)
+# v32: the admission ledger is keyed by (workspace_id, cluster) (review R-29), and an
+# account / scope can hold only one queued-or-running scan job (review R-31).
+# v33: hub_health, where a refusal the HUB caused is recorded instead of denying every
+# customer account it touched (review R-54). Created on every open when absent.
+# v34 (AccuKnox parity P0.1/P0.2): eleven more connector types (the connectors CHECK is
+# now generated from CONNECTOR_TYPES) and ticket_status, the read-back of a ticket's
+# state from the operator's own tracker. Both are applied on any open that finds them
+# missing, whatever the version stamp says.
+# v35: single sign-on (hub/cnapp_sso.py, P0.3): sso_idp, sso_group_mapping, sso_identity,
+# sso_login_state, sso_policy. Created on every open when absent, like hub_health.
+# v36 (AccuKnox parity P0.6): report_schedules, scheduled report delivery through an email
+# connector. Created on every open when absent.
+# v37 (AccuKnox parity, P0.11 follow-up): k8s_audit_activity + k8s_audit_coverage, the
+# reduced facts of Kubernetes audit events a forwarder pushes (never the raw events).
+# v38: the finding workflow (hub/cnapp_workflow_store.py, parity plan P0.5): custom
+# statuses, workflow rules, the per-finding annotation, its audit trail and the rule
+# ledger. Created on every open when absent (WORKFLOW_DDL), like hub_health.
+# v39: visibility groups inside a workspace (hub/cnapp_visibility.py, P0.4):
+# visibility_groups, visibility_restrictions, visibility_restriction_groups,
+# sso_mapping_visibility. Created on every open when absent, like the SSO tables.
+# v40 (parity plan P6.2): api_specs, ingested OpenAPI / Swagger specs reduced to what spec
+# posture needs. Created on every open when absent (API_SPECS_DDL), like hub_health.
+# v41 (AccuKnox parity P7.4, hub/cnapp_netlog_feed.py): netlog_coverage, the windows a
+# scope's firewall / proxy log feed covered (never the lines). Created on every open when
+# absent (NETLOG_DDL), like the k8s audit tables.
+# v42 (parity plan P1.5 / P1.6): the SCM integration (hub/cnapp_scm.py): scm_connections,
+# scm_bindings, scm_deliveries, scm_runs, scm_run_docs. Created on every open when absent
+# (SCM_DDL), like hub_health.
+# v43 (AccuKnox parity P1.8 / P1.10): code provenance. code_scans (each engine's scan of
+# a repository at a commit, complete or not), code_sightings (which commits a code
+# finding was reported at) and attestations (the reduced facts of in-toto / SLSA
+# provenance). Created on every open when absent (ASPM_DDL), like hub_health.
+# v44 (AccuKnox parity P1.9, commercial scanner connectors): sast_findings gains `status`
+# (open, resolved, closed, wont_fix, false_positive, suppressed, unknown) and `vendor_json`
+# (vendor, issue key, raw status and severity, how the band was reached); scanner_pulls is
+# the per-(connector, account, project) pull ledger (SCANNER_PULLS_DDL). Both are applied
+# on any open that finds them missing, whatever the version stamp says.
+# v45 (AccuKnox parity P2.4): k8s_runner_reports, the latest REDUCED report the in-cluster
+# runner pushed per cluster scope and subject (the cluster, a node, an image digest).
+# Created on every open when absent (K8S_RUNNER_DDL), like the audit tables.
+SCHEMA_VERSION = 45
 KEY_VERSION = 1
+
+#: Every connector type the hub can route findings to, and the ONE place the list lives.
+#: The sqlite and Postgres CHECK constraints, the migration probe that widens an existing
+#: table, the API's request model and ``cnapp_connectors`` all derive from it. A literal
+#: copy anywhere else is how ServiceDesk Plus came to be refused by databases created
+#: before it existed (the connector-type rebuild in ``aws_state_dialect``).
+CONNECTOR_TYPES: Tuple[str, ...] = (
+    "jira", "slack", "pagerduty", "splunk", "webhook", "sdp",
+    # P0.1 ticketing + notification
+    "servicenow", "freshservice", "connectwise", "github", "teams", "email",
+    # P0.2 SIEM
+    "syslog", "qradar", "sentinel", "sumologic", "elastic",
+    # P1.9: INBOUND code-scanner connectors. They read findings from the operator's
+    # scanner and deliver nothing (cnapp_connectors.INBOUND_TYPES keeps them out of every
+    # outbound path: rules, digests, reports, ticket sync).
+    "sonarqube", "snyk",
+)
+
+
+def connector_type_check() -> str:
+    """The ``CHECK(type IN (...))`` clause both dialects put on ``connectors.type``."""
+    return "CHECK(type IN (%s))" % ",".join("'%s'" % t for t in CONNECTOR_TYPES)
+
+#: The workspace every pre-tenancy row belongs to (hub/cnapp_service.DEFAULT_WORKSPACE; the
+#: store imports nothing from the hub, so the literal is repeated here and in cnapp_backend).
+DEFAULT_WORKSPACE_ID = "ws-default"
 
 # Caller-injected scan timestamp (one per run). epoch = arithmetic column,
 # iso = display column.
@@ -64,12 +131,219 @@ def finding_key(check_id: str, resource: str) -> str:
     return f"{check_id}|{canonicalize_resource(resource)}"
 
 
-def _fingerprint(severity: str, message: str) -> str:
-    """Hash of the mutable finding attributes — a change means config drift on an
-    existing exposure (severity bump / policy widened), emitted as MUTATED rather
-    than resolve+recreate."""
-    h = hashlib.sha1(f"{severity or ''}||{message or ''}".encode("utf-8", "replace"))
-    return h.hexdigest()
+#: The fingerprint scheme. A stored fingerprint without this prefix was computed by the
+#: v1 scheme (``sha1(severity||message)``), and is RE-BASELINED on the next scan rather
+#: than compared, because the two schemes hash different text (review R-55).
+FINGERPRINT_VERSION = "v2"
+
+#: Volatile quantities in a finding's prose, replaced before the message is hashed:
+#:  * a timestamp (an ISO-8601 date, with or without a time);
+#:  * a duration: a number tied to a time unit ("is 212 days old", "stopped for 34
+#:    days", "unused 50d", "age=120d", "expires in 23d", "90-day"). The engine states
+#:    ages this way, measured against the scan's own clock, so the text moves on every
+#:    scan of an unchanged estate. A configured duration is normalised with them
+#:    ("retention=3d"): a retention that changes and still fails is not MUTATED, but its
+#:    severity or status changing still is, and that is the drift a digest is for;
+#:  * a tally in the engine's "N thing(s)" idiom ("3 package update(s) available").
+#: A bare number stays (a port, a CIDR, a version, an account id, a CVE id, an AZ such
+#: as "us-east-1d"): that is what the finding is about, and changing it is drift.
+_VOLATILE = [
+    (re.compile(r"\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?"
+                r"(?:Z|[+-]\d{2}:?\d{2})?)?\b"), "<time>"),
+    (re.compile(r"(?<![-\w.])\d+(?:\.\d+)?(?:\s*|-)(?:years?|yrs?|y|months?|weeks?|w|"
+                r"days?|d|hours?|hrs?|h|minutes?|mins?|min|m|seconds?|secs?|s)\b",
+                re.IGNORECASE), "<age>"),
+    (re.compile(r"\b\d+(?=\s+(?:[\w-]+\s+){0,2}[\w-]+\(s\))"), "<n>"),
+]
+
+
+def normalize_message(message: str) -> str:
+    """A finding's message with its volatile quantities replaced (see ``_VOLATILE``)."""
+    text = message or ""
+    for pattern, token in _VOLATILE:
+        text = pattern.sub(token, text)
+    return text
+
+
+def _fingerprint(severity: str, message: str, result_status: str = "") -> str:
+    """Hash of what a finding IS: its severity, its status (FAIL/WARN) and its message
+    with the volatile quantities normalised away. A change means config drift on an
+    existing exposure (severity bump, policy widened), emitted as MUTATED rather than
+    resolve+recreate.
+
+    WHY NORMALISED (review R-55). The message is the only place a check states the
+    substance of its finding (which ports, which principals, which volumes), so a
+    severity-and-status-only fingerprint would miss real drift. But many messages also
+    say how OLD the thing is ("is 212 days old", "stopped for 34 days"), and that text
+    changes on every scan of an unchanged estate: every such finding was MUTATED on
+    every scan, and a digest set to ``only_on_material_change`` fired every time."""
+    raw = f"{severity or ''}||{result_status or ''}||{normalize_message(message)}"
+    return f"{FINGERPRINT_VERSION}:" + hashlib.sha1(
+        raw.encode("utf-8", "replace")).hexdigest()
+
+
+def _is_current_fingerprint(fp: Optional[str]) -> bool:
+    return bool(fp) and str(fp).startswith(FINGERPRINT_VERSION + ":")
+
+
+#: The phrase every engine NOT-EVALUATED marker carries ("NOT EVALUATED - <reason>",
+#: "<CHECK> NOT EVALUATED - ...", "Tag policies NOT EVALUATED - ..."). Such a row is the
+#: engine stating it could NOT judge the check (a denied or failed read, a setting it
+#: could not resolve): a coverage statement, never a finding and never evidence that
+#: the check ran.
+NOT_EVALUATED_MARK = "NOT EVALUATED"
+#: ``AWSLiveScanner.run`` catches a section that raises and records it as
+#: ``FAIL <SECTION>`` (check_id == section) with this message. The rows the section
+#: emitted before it raised are a PARTIAL evaluation of its checks.
+SECTION_ABORT_PREFIX = "Unhandled error in section"
+#: The lifecycle partition of a scan that swept EVERY enabled region: the hosted fold
+#: (``cnapp_service.HOSTED_REGION``) and the CLI's ``--all-regions``
+#: (``aws_live_scanner.lifecycle_region``). Result rows carry no region, so a sweep's
+#: regional findings are filed under this label rather than under the region the
+#: scanner started in; filed there, a later scan of that one region resolved findings in
+#: regions it never looked at. A sweep's coverage reaches EVERY regional partition,
+#: because it looked at every region (``_covers``); a one-region scan's reaches only its
+#: own, and never this one, because it cannot tell which of a sweep's findings are its.
+#: A sweep that could not list the regions ran in one, and is filed as a one-region scan.
+ALL_REGIONS = "all"
+
+
+def _covers(coverage_region: str, finding_region: str) -> bool:
+    """Whether a scan's coverage under ``coverage_region`` speaks for a finding filed
+    under ``finding_region``: its own partition, and for a full sweep every regional
+    partition (never ``global``, which global sections own)."""
+    return (coverage_region == finding_region
+            or (coverage_region == ALL_REGIONS and finding_region != "global"))
+
+
+def _field(r, name: str) -> str:
+    v = r.get(name, "") if isinstance(r, dict) else getattr(r, name, "")
+    return "" if v is None else str(v)
+
+
+def is_section_abort(r) -> bool:
+    cid = _field(r, "check_id")
+    return (bool(cid) and cid == _field(r, "section")
+            and _field(r, "message").startswith(SECTION_ABORT_PREFIX))
+
+
+def is_not_evaluated(r) -> bool:
+    """A row that says a check was NOT evaluated, rather than what it found.
+
+    Matched in any letter case: several engine markers read "NOT evaluated" or "not
+    evaluated", and an exact-case match let those rows count as coverage, so a failed
+    read resolved the check's open findings after all (the R-04 defect, at the sites
+    the first fix could not see)."""
+    return (NOT_EVALUATED_MARK.lower() in _field(r, "message").lower()
+            or is_section_abort(r))
+
+
+def coverage_exclusions(results: Sequence, not_evaluated: Optional[Iterable] = None) -> set:
+    """The check ids this scan must NOT count as covered, even though rows carry them.
+
+    Coverage gates auto-resolution: an open finding of a covered check that the scan did
+    not re-observe is resolved. Counting every row's check_id as coverage resolved
+    findings the scan never looked at, three ways:
+
+      * a check the coverage ledger records as not evaluated (``not_evaluated``, the
+        payload's ``coverage.not_evaluated``: check_id -> reason);
+      * a check with any NOT-EVALUATED marker row (the denial helpers emit the denied
+        check's OWN id, as INFO or WARN). A marker excludes the whole check: most name a
+        generic resource ("ec2", "all-buckets", "coverage"), and a hosted fold merges
+        regions, so a per-resource exclusion would still resolve the region it missed.
+        The cost is conservative (a marker that recurs holds that check's other
+        findings open until it clears), never a false resolve. It is per SCAN, not per
+        region: a result row carries no region, so in a multi-region sweep a read
+        denied in us-east-1 also holds open the findings of a clean eu-west-1
+        evaluation of the same check. Resolving those would need the region the
+        rows do not carry, and would resolve us-east-1's with them
+        (tests/test_review_followups.py pins it);
+      * every check of a section that aborted part-way (``FAIL <SECTION>``): the rows it
+        emitted before raising cover a prefix of its resources, not all of them.
+    """
+    excl = {str(c) for c in (not_evaluated or ()) if c}
+    aborted = set()
+    for r in results:
+        cid = _field(r, "check_id")
+        if not cid:
+            continue
+        if is_section_abort(r):
+            aborted.add(_field(r, "section"))
+            excl.add(cid)
+        elif is_not_evaluated(r):
+            excl.add(cid)
+    if aborted:
+        excl |= {_field(r, "check_id") for r in results
+                 if _field(r, "section") in aborted and _field(r, "check_id")}
+    return excl
+
+
+#: The engine's grammar for a listing that SUCCEEDED and came back empty: "No Lambda
+#: functions in this region", "No EFS file systems found". Only an INFO/WARN row in this
+#: form is read as one; a FAIL ("No AWS Config recorders found") is a finding about the
+#: thing that is missing, never a statement that an inventory is empty.
+EMPTY_INVENTORY_RE = re.compile(r"^No\s.*?(?:\sfound\b|\sin this region\b)")
+
+
+def is_empty_inventory(r) -> bool:
+    """A row stating the scan LISTED an inventory and found it empty (review R-80)."""
+    return (_field(r, "status") in ("INFO", "WARN") and not is_not_evaluated(r)
+            and bool(EMPTY_INVENTORY_RE.match(_field(r, "message"))))
+
+
+def vacuous_coverage(results: Sequence, covers, unevaluated: Iterable = ()) -> set:
+    """The check ids an empty inventory decided without emitting a row of their own.
+
+    Review R-80. Most sections answer an empty listing with ONE row ("No Lambda
+    functions in this region", under LMB-01) and return, so every other check that
+    iterates that listing emits nothing. Coverage is per check id present, so those
+    checks were never covered, and a finding on the last function of a region stayed
+    open forever after the function was deleted.
+
+    ``covers`` is the engine's declaration (``aws_live_scanner.EMPTY_INVENTORY_COVERS``,
+    passed in like ``global_sections``; the store never imports the engine): the check
+    id of an empty-listing row -> the checks that only ever run over that listing. It
+    is a declaration rather than a family-prefix rule because a prefix is not an
+    inventory: "No RDS instances" says nothing about RDS snapshots, and several
+    sections read a second inventory whose failures are silent.
+
+    An empty listing counts only when nothing in the scan says the listing, or any
+    check it would decide, went unread. The group (the row's own check id plus what it
+    covers) contributes nothing when, anywhere in the scan:
+      * a member is in ``unevaluated`` (``coverage_exclusions``: the ledger, a NOT
+        EVALUATED marker, an aborted section);
+      * a member carries a "not evaluated" row in any letter case (several engine
+        markers are written "NOT evaluated" or "not evaluated");
+      * the row's section aborted;
+      * a row of the same check id names the same generic resource ("eks", "elb") and
+        is NOT itself an empty listing. That is how a listing that failed in another
+        region reads in a hosted fold, which merges regions: an unmarked
+        ``WARN EKS-01 eks <error>`` beside ``INFO EKS-01 eks No EKS clusters`` means
+        one region could not list, so the empty one cannot speak for the account.
+    Returns ``{(section, check_id)}``."""
+    if not covers:
+        return set()
+    excl = set(unevaluated or ())
+    aborted = {_field(r, "section") for r in results if is_section_abort(r)}
+    groups = {}
+    for r in results:
+        cid = _field(r, "check_id")
+        if cid in covers and is_empty_inventory(r):
+            groups.setdefault((_field(r, "section"), cid), set()).add(_field(r, "resource"))
+    if not groups:
+        return set()
+    marked = {_field(r, "check_id") for r in results
+              if "not evaluated" in _field(r, "message").lower()}
+    out = set()
+    for (section, cid), resources in groups.items():
+        members = {cid} | set(covers[cid])
+        if section in aborted or members & excl or members & marked:
+            continue
+        if any(_field(r, "check_id") == cid and _field(r, "resource") in resources
+               and not is_empty_inventory(r) for r in results):
+            continue
+        out |= {(section, c) for c in covers[cid]}
+    return out
 
 
 def severity_counts(results: Sequence) -> Dict[str, int]:
@@ -278,6 +552,8 @@ CREATE TABLE IF NOT EXISTS scope_jobs(
   findings_count INTEGER NOT NULL DEFAULT 0, error TEXT);
 CREATE INDEX IF NOT EXISTS ix_scope_job_scope ON scope_jobs(scope_uid, queued_at);
 CREATE INDEX IF NOT EXISTS ix_scope_job_status ON scope_jobs(status);
+-- v32: ux_scope_job_outstanding, UNIQUE(scope_uid) WHERE status IN ('queued','running'),
+-- created by cnapp_backend.migrate after de-duplication, like ux_scan_job_outstanding.
 
 -- v29: an admin-consent request (hub/cnapp_consent.py). `state` is the nonce the consent
 -- redirect carries back; it is the ONLY thing that binds a tenant to a workspace, so it is
@@ -325,6 +601,19 @@ CREATE TABLE IF NOT EXISTS estate_jobs(
   finished_at INTEGER, error TEXT);
 CREATE INDEX IF NOT EXISTS ix_estate_job_status ON estate_jobs(status);
 
+-- v31: failed sign-ins (hub/cnapp_authn.py, review R-03). One row per throttle key:
+-- "user:<username>" for an account (known or not, so the reply never depends on
+-- whether it exists) and "src:<address>" for a client. Checked BEFORE any credential
+-- is verified, so a locked key gets the same reply whether the password is right or
+-- wrong. strikes escalates an account's lock; a source's lock does not escalate.
+CREATE TABLE IF NOT EXISTS app_auth_throttle(
+  key TEXT PRIMARY KEY,
+  failures INTEGER NOT NULL DEFAULT 0,
+  window_start INTEGER NOT NULL,
+  locked_until INTEGER NOT NULL DEFAULT 0,
+  strikes INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL);
+
 CREATE TABLE IF NOT EXISTS mcp_surface(
   account TEXT NOT NULL, gateway_arn TEXT NOT NULL, gateway_name TEXT,
   fingerprint TEXT NOT NULL, federated_endpoints TEXT NOT NULL DEFAULT '[]',
@@ -367,6 +656,11 @@ CREATE TABLE IF NOT EXISTS scan_jobs(
   heartbeat_at INTEGER);
 CREATE INDEX IF NOT EXISTS ix_job_acct ON scan_jobs(account_id, started_at);
 CREATE INDEX IF NOT EXISTS ix_job_status ON scan_jobs(status);
+-- v32 (review R-31): ux_scan_job_outstanding, UNIQUE(account_id) WHERE status IN
+-- ('queued','running'), so two schedulers can never queue two scans of one account. It
+-- is NOT created here: on a database that already holds such duplicates this script would
+-- fail. cnapp_backend.migrate fails all but one of them, then creates it (both tables,
+-- see aws_state_dialect.OUTSTANDING_JOB_INDEXES).
 
 CREATE TABLE IF NOT EXISTS connection_health(
   account TEXT NOT NULL, role_arn TEXT NOT NULL, region TEXT NOT NULL DEFAULT 'us-east-1',
@@ -385,7 +679,7 @@ CREATE INDEX IF NOT EXISTS ix_conn_due ON connection_health(next_due_epoch);
 -- Managed by cnapp_connectors.ConnectorStore. BIGINT twins in POSTGRES_DDL.
 CREATE TABLE IF NOT EXISTS connectors(
   connector_id TEXT PRIMARY KEY,
-  type TEXT NOT NULL CHECK(type IN ('jira','slack','pagerduty','splunk','webhook','sdp')),
+  type TEXT NOT NULL __CONNECTOR_TYPE_CHECK__,
   name TEXT NOT NULL,
   enabled INTEGER NOT NULL DEFAULT 0,
   config_json TEXT NOT NULL DEFAULT '{}',
@@ -491,6 +785,7 @@ CREATE TABLE IF NOT EXISTS sast_findings(
   mapping_status TEXT NOT NULL DEFAULT 'resolved',
   first_ingested_epoch INTEGER NOT NULL, last_seen_epoch INTEGER NOT NULL, doc_id TEXT,
   code_reachable INTEGER,
+  status TEXT, vendor_json TEXT,
   PRIMARY KEY(account, node_id, weakness_id));
 CREATE INDEX IF NOT EXISTS ix_sast_rank ON sast_findings(account, priority_score);
 CREATE INDEX IF NOT EXISTS ix_sast_cwe  ON sast_findings(account, cwe);
@@ -740,6 +1035,12 @@ CREATE TABLE IF NOT EXISTS admission_decisions(
   namespace TEXT, kind TEXT, name TEXT, decision TEXT NOT NULL, policy_mode TEXT,
   reasons_json TEXT NOT NULL DEFAULT '[]', decided_epoch INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS ix_admission_recent ON admission_decisions(cluster, decided_epoch);
+-- v32 (review R-29): a cluster id is a label the webhook was deployed with, unique only
+-- within a workspace, so the ledger is keyed by (workspace_id, cluster). Every read a tenant
+-- makes filters on both. Legacy NULL-workspace rows are backfilled to ws-default in
+-- cnapp_backend._seed_default_workspace, and record_admission_decision never writes one.
+CREATE INDEX IF NOT EXISTS ix_admission_ws_cluster
+  ON admission_decisions(workspace_id, cluster, decided_epoch);
 
 -- v23: deep-content DSPM classifications (opt-in). One row per sampled datastore. The
 -- scoped sampler reads object bytes, classifies them LOCALLY (engine.aws_dspm_content),
@@ -789,6 +1090,535 @@ CREATE TABLE IF NOT EXISTS scan_results(
 );
 
 """
+
+#: v33 (review R-54): the health of the HUB's own side of a connection, one row per
+#: component (``aws.assume_role``). An ``AccessDenied`` from ``sts:AssumeRole`` reads the
+#: same whether the customer's trust policy or the hub's own identity policy refused it.
+#: When every account the worker tries is refused, the worker records the problem here,
+#: against the hub, and leaves every customer's onboarding status alone. Kept as its own
+#: script so ``cnapp_backend.migrate`` can create it on any open that finds it missing,
+#: whatever the stored version stamp says.
+HUB_HEALTH_DDL = """
+CREATE TABLE IF NOT EXISTS hub_health(
+  component TEXT PRIMARY KEY,
+  status TEXT NOT NULL CHECK(status IN ('ok','failing')),
+  detail TEXT,
+  failing_since INTEGER,
+  consecutive_failures INTEGER NOT NULL DEFAULT 0,
+  updated_epoch INTEGER NOT NULL);
+"""
+_DDL += HUB_HEALTH_DDL
+
+#: v35 (P0.3, hub/cnapp_sso.py): single sign-on. Kept as its own script, like
+#: HUB_HEALTH_DDL, so ``cnapp_backend.migrate`` creates it on any open that finds it
+#: missing whatever the stored version stamp says (another branch may stamp v35 too).
+#:
+#:   sso_idp            an OpenID Connect provider. The client secret is a REFERENCE
+#:                      (``secretsmanager://`` / ``ssm://``), never the value.
+#:   sso_group_mapping  an IdP claim value -> one role in one workspace. The role CHECK
+#:                      admits the four workspace roles and nothing else: no mapping can
+#:                      grant platform superadmin, by schema as well as by code.
+#:   sso_identity       (issuer, subject) -> the local username. ``sub`` is unique only
+#:                      per issuer, so the issuer is part of the key: re-pointing a
+#:                      provider at another tenant can never hand one tenant's subject
+#:                      another tenant's account.
+#:   sso_login_state    one row per sign-in in flight, keyed by the state's FINGERPRINT
+#:                      and bound to the browser by the binding token's fingerprint. The
+#:                      PKCE verifier and nonce are derived from the binding, never
+#:                      stored, so a copy of this table finishes nobody's sign-in.
+#:   sso_policy         one row: whether password sign-in is limited to break-glass
+#:                      accounts.
+SSO_DDL = """
+CREATE TABLE IF NOT EXISTS sso_idp(
+  idp_id TEXT PRIMARY KEY,
+  protocol TEXT NOT NULL DEFAULT 'oidc' CHECK(protocol IN ('oidc')),
+  display_name TEXT NOT NULL DEFAULT '',
+  issuer TEXT NOT NULL,
+  client_id TEXT NOT NULL,
+  client_secret_ref TEXT NOT NULL,
+  token_auth_method TEXT NOT NULL DEFAULT 'client_secret_basic'
+       CHECK(token_auth_method IN ('client_secret_basic','client_secret_post')),
+  redirect_uri TEXT NOT NULL,
+  scopes TEXT NOT NULL DEFAULT '',
+  groups_claim TEXT NOT NULL DEFAULT 'groups',
+  allowed_algs TEXT NOT NULL DEFAULT 'RS256',
+  clock_skew_seconds INTEGER NOT NULL DEFAULT 120,
+  enabled INTEGER NOT NULL DEFAULT 0,
+  created_by TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS sso_group_mapping(
+  mapping_id INTEGER PRIMARY KEY AUTOINCREMENT,
+  idp_id TEXT NOT NULL REFERENCES sso_idp(idp_id),
+  claim TEXT NOT NULL,
+  value TEXT NOT NULL,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(workspace_id),
+  role TEXT NOT NULL CHECK(role IN ('auditor','ingest','analyst','admin')),
+  created_by TEXT, created_at INTEGER NOT NULL,
+  UNIQUE(idp_id, claim, value, workspace_id));
+CREATE INDEX IF NOT EXISTS ix_sso_map_idp ON sso_group_mapping(idp_id);
+CREATE TABLE IF NOT EXISTS sso_identity(
+  issuer TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  idp_id TEXT NOT NULL,
+  username TEXT NOT NULL UNIQUE,
+  created_at INTEGER NOT NULL, last_login_at INTEGER,
+  PRIMARY KEY(issuer, subject));
+CREATE INDEX IF NOT EXISTS ix_sso_ident_idp ON sso_identity(idp_id);
+CREATE TABLE IF NOT EXISTS sso_login_state(
+  state_fp TEXT PRIMARY KEY,
+  idp_id TEXT NOT NULL,
+  binding_fp TEXT NOT NULL,
+  return_to TEXT NOT NULL DEFAULT '/',
+  source TEXT,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS ix_sso_state_exp ON sso_login_state(expires_at);
+CREATE INDEX IF NOT EXISTS ix_sso_state_src ON sso_login_state(source);
+CREATE TABLE IF NOT EXISTS sso_policy(
+  policy_id INTEGER PRIMARY KEY CHECK(policy_id = 1),
+  sso_required INTEGER NOT NULL DEFAULT 0,
+  break_glass_json TEXT NOT NULL DEFAULT '[]',
+  updated_by TEXT, updated_at INTEGER NOT NULL);
+"""
+_DDL += SSO_DDL
+#: v34 (AccuKnox parity P0.1): what the operator's ticket tracker says about a ticket a
+#: connector filed. One row per delivered ticket, keyed like the ledger row it reads back.
+#:
+#: It is an ANNOTATION and nothing else. A ticket closed in ServiceNow does not resolve a
+#: finding, does not free the notification ledger row and does not enter the lifecycle
+#: store: resolution stays coverage-gated, verified by a rescan that no longer sees the
+#: finding (review R-04's doctrine). What this table makes visible is the disagreement --
+#: "ticket closed, finding still present" -- which is the useful thing to know.
+TICKET_STATUS_DDL = """
+CREATE TABLE IF NOT EXISTS ticket_status(
+  connector_id TEXT NOT NULL REFERENCES connectors(connector_id),
+  dedup_key TEXT NOT NULL,
+  external_ref TEXT NOT NULL,
+  account TEXT NOT NULL,
+  check_id TEXT,
+  state TEXT NOT NULL DEFAULT 'unknown'
+    CHECK(state IN ('open','in_progress','resolved','closed','unknown')),
+  raw_status TEXT,
+  synced_at INTEGER NOT NULL,
+  error TEXT,
+  PRIMARY KEY(connector_id, dedup_key));
+CREATE INDEX IF NOT EXISTS ix_ticket_acct ON ticket_status(account);
+"""
+_DDL += TICKET_STATUS_DDL
+
+#: v36 (AccuKnox parity P0.6): one row per scheduled report (hub/cnapp_report_schedule.py).
+#: account_id NULL is the organisation report over the workspace. last_window is the
+#: calendar window last claimed: one compare-and-set UPDATE claims it, so two workers never
+#: send the same report twice; a failed send gives the window back for a retry.
+REPORT_SCHEDULES_DDL = """
+CREATE TABLE IF NOT EXISTS report_schedules(
+  schedule_id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  template TEXT NOT NULL,
+  fmt TEXT NOT NULL CHECK(fmt IN ('pdf','docx')),
+  account_id TEXT,
+  connector_id TEXT NOT NULL REFERENCES connectors(connector_id),
+  cadence TEXT NOT NULL CHECK(cadence IN ('daily','weekly','monthly')),
+  enabled INTEGER NOT NULL DEFAULT 1,
+  last_window TEXT,
+  last_status TEXT CHECK(last_status IS NULL OR last_status IN ('sending','sent','failed','skipped')),
+  last_detail TEXT,
+  last_sent_at INTEGER,
+  created_by TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS ix_rsched_ws ON report_schedules(workspace_id);
+"""
+_DDL += REPORT_SCHEDULES_DDL
+
+#: v37 (P0.11 follow-up, hub/cnapp_k8s_audit.py): what a cluster's pushed audit log says,
+#: REDUCED on arrival. k8s_audit_activity keeps one last-seen time per subject (a
+#: service account <ns>/<name>, or a binding <kind>/<ns>/<name>);
+#: k8s_audit_coverage keeps the window each batch declared and whether the forwarder
+#: said it was complete. Raw events are never stored: they can carry Secret data.
+K8S_AUDIT_DDL = """
+CREATE TABLE IF NOT EXISTS k8s_audit_activity(
+  scope_uid TEXT NOT NULL,
+  subject_kind TEXT NOT NULL CHECK(subject_kind IN ('sa','binding')),
+  subject_key TEXT NOT NULL,
+  last_seen INTEGER NOT NULL,
+  PRIMARY KEY(scope_uid, subject_kind, subject_key));
+CREATE TABLE IF NOT EXISTS k8s_audit_coverage(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  scope_uid TEXT NOT NULL,
+  window_start INTEGER NOT NULL,
+  window_end INTEGER NOT NULL,
+  complete INTEGER NOT NULL DEFAULT 0,
+  received_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS ix_k8s_audit_cov ON k8s_audit_coverage(scope_uid, window_start);
+"""
+_DDL += K8S_AUDIT_DDL
+#: v45 (P2.4, hub/cnapp_k8s_runner.py): the in-cluster runner's latest report per cluster
+#: scope and subject ('cluster', a node name, an image manifest digest). ``facts_json`` is
+#: what ``engine.k8s_runner.reduce_batch`` rebuilt field by field from an allowlist: never
+#: a file, a certificate or a response body. A new report for a subject replaces the old.
+K8S_RUNNER_DDL = """
+CREATE TABLE IF NOT EXISTS k8s_runner_reports(
+  scope_uid TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK(kind IN ('cluster','node','image')),
+  subject TEXT NOT NULL,
+  node_ip TEXT,
+  window_start INTEGER NOT NULL,
+  window_end INTEGER NOT NULL,
+  interval_s INTEGER NOT NULL,
+  complete INTEGER NOT NULL DEFAULT 0,
+  facts_json TEXT NOT NULL,
+  received_at INTEGER NOT NULL,
+  PRIMARY KEY(scope_uid, kind, subject));
+"""
+_DDL += K8S_RUNNER_DDL
+#: v39 (AccuKnox parity P0.4, hub/cnapp_visibility.py): visibility groups inside a
+#: workspace. Groups control what a member SEES; their role still controls what they DO.
+#: Kept as its own script, like SSO_DDL, so ``cnapp_backend.migrate`` creates it on any
+#: open that finds it missing whatever the version stamp says.
+#:
+#:   visibility_groups              a named set of the workspace's accounts and scopes:
+#:                                  explicit members, account-id globs, providers. The
+#:                                  selectors are JSON; ``cnapp_visibility.validate_group``
+#:                                  is the only writer and refuses a tag selector (the hub
+#:                                  stores no tags) and a glob that matches every account.
+#:   visibility_restrictions        a member restricted to groups. No row is unrestricted,
+#:                                  today's behaviour. ``set_by`` is the actor; single
+#:                                  sign-on writes ``sso:<idp>`` and never changes a row an
+#:                                  administrator set by hand. Not keyed on membership: a
+#:                                  restriction survives the member being removed and
+#:                                  re-added, because the safe default of a re-add is the
+#:                                  narrower view.
+#:   visibility_restriction_groups  the groups of one restriction. Deleting a group deletes
+#:                                  these rows and leaves the restriction: the member sees
+#:                                  less, never more.
+#:   sso_mapping_visibility         the groups a single sign-on mapping assigns, in the
+#:                                  mapping's own workspace only.
+VISIBILITY_DDL = """
+CREATE TABLE IF NOT EXISTS visibility_groups(
+  group_id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(workspace_id),
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  members_json TEXT NOT NULL DEFAULT '[]',
+  account_globs_json TEXT NOT NULL DEFAULT '[]',
+  providers_json TEXT NOT NULL DEFAULT '[]',
+  created_by TEXT,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS ix_visgroup_ws_name ON visibility_groups(workspace_id, name);
+CREATE TABLE IF NOT EXISTS visibility_restrictions(
+  workspace_id TEXT NOT NULL REFERENCES workspaces(workspace_id),
+  principal TEXT NOT NULL,
+  set_by TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+  PRIMARY KEY(workspace_id, principal));
+CREATE TABLE IF NOT EXISTS visibility_restriction_groups(
+  workspace_id TEXT NOT NULL REFERENCES workspaces(workspace_id),
+  principal TEXT NOT NULL,
+  group_id TEXT NOT NULL REFERENCES visibility_groups(group_id),
+  PRIMARY KEY(workspace_id, principal, group_id),
+  FOREIGN KEY(workspace_id, principal)
+    REFERENCES visibility_restrictions(workspace_id, principal));
+CREATE INDEX IF NOT EXISTS ix_visrg_group ON visibility_restriction_groups(group_id);
+CREATE TABLE IF NOT EXISTS sso_mapping_visibility(
+  mapping_id INTEGER NOT NULL REFERENCES sso_group_mapping(mapping_id),
+  workspace_id TEXT NOT NULL REFERENCES workspaces(workspace_id),
+  group_id TEXT NOT NULL REFERENCES visibility_groups(group_id),
+  PRIMARY KEY(mapping_id, group_id));
+CREATE INDEX IF NOT EXISTS ix_ssomapvis_group ON sso_mapping_visibility(group_id);
+"""
+_DDL += VISIBILITY_DDL
+_DDL = _DDL.replace("__CONNECTOR_TYPE_CHECK__", connector_type_check())
+#: v38 (parity plan P0.5): the finding workflow. Everything here is an ANNOTATION beside a
+#: finding: none of these tables is read by the lifecycle fold, the posture score, the
+#: compliance scorecard, --fail-on gating or the connector ledger, and nothing in them can
+#: resolve, close or suppress a finding (that stays coverage-gated, review R-04). Every
+#: table is keyed by workspace. Kept as its own script so ``cnapp_backend.migrate`` can
+#: create it on any open that finds it missing, whatever the stored version stamp says.
+#: Postgres twins in aws_state_dialect.POSTGRES_DDL.
+WORKFLOW_DDL = """
+CREATE TABLE IF NOT EXISTS workflow_statuses(
+  status_id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  name_key TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  created_by TEXT,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_wfs_ws_name ON workflow_statuses(workspace_id, name_key);
+CREATE TABLE IF NOT EXISTS workflow_rules(
+  rule_id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  name_key TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  priority INTEGER NOT NULL DEFAULT 100,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  stop_on_match INTEGER NOT NULL DEFAULT 0,
+  match_json TEXT NOT NULL DEFAULT '{}',
+  actions_json TEXT NOT NULL DEFAULT '[]',
+  created_by TEXT,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_wfr_ws_name ON workflow_rules(workspace_id, name_key);
+CREATE TABLE IF NOT EXISTS finding_workflow(
+  workspace_id TEXT NOT NULL,
+  account TEXT NOT NULL,
+  check_id TEXT NOT NULL,
+  assignee TEXT,
+  labels_json TEXT NOT NULL DEFAULT '[]',
+  status_id TEXT,
+  snoozed_until INTEGER,
+  updated_by TEXT,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY(workspace_id, account, check_id));
+CREATE TABLE IF NOT EXISTS finding_workflow_events(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  workspace_id TEXT NOT NULL,
+  account TEXT NOT NULL,
+  check_id TEXT NOT NULL,
+  field TEXT NOT NULL CHECK(field IN ('assignee','labels','status','snooze')),
+  old_value TEXT,
+  new_value TEXT,
+  actor TEXT NOT NULL,
+  source TEXT NOT NULL CHECK(source IN ('user','rule')),
+  rule_id TEXT,
+  scan_id TEXT,
+  reason TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS ix_fwe_finding ON finding_workflow_events(workspace_id, account, check_id, id);
+CREATE TABLE IF NOT EXISTS workflow_actions(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  workspace_id TEXT NOT NULL,
+  rule_id TEXT NOT NULL,
+  action_key TEXT NOT NULL,
+  action_type TEXT NOT NULL,
+  account TEXT NOT NULL,
+  check_id TEXT NOT NULL,
+  outcome TEXT NOT NULL CHECK(outcome IN ('applied','noop','superseded','pending','sent','failed')),
+  detail TEXT NOT NULL DEFAULT '',
+  connector_id TEXT,
+  external_ref TEXT,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  scan_id TEXT,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_wfa_once ON workflow_actions(workspace_id, rule_id, action_key, account, check_id);
+CREATE INDEX IF NOT EXISTS ix_wfa_ws_acct ON workflow_actions(workspace_id, account);
+"""
+_DDL += WORKFLOW_DDL
+#: v40 (parity plan P6.2): ingested OpenAPI / Swagger specs, REDUCED on arrival to what
+#: spec posture needs (operations, their effective security, deprecated flags, query
+#: parameter names, servers, schemes). The binding to an API and the posture are computed
+#: on READ against the account's latest scan, so a spec posted before its API was scanned
+#: is bound by the scan that finds it. Keyed by (account, doc_id): the same document
+#: posted to two accounts is two rows. Created on every open when absent.
+API_SPECS_DDL = """
+CREATE TABLE IF NOT EXISTS api_specs(
+  account TEXT NOT NULL,
+  doc_id TEXT NOT NULL,
+  source_format TEXT NOT NULL,
+  title TEXT NOT NULL DEFAULT '',
+  version TEXT NOT NULL DEFAULT '',
+  source_tool TEXT,
+  target_resource TEXT,
+  operation_count INTEGER NOT NULL DEFAULT 0,
+  reduced_json TEXT NOT NULL,
+  ingested_epoch INTEGER NOT NULL,
+  PRIMARY KEY(account, doc_id));
+CREATE INDEX IF NOT EXISTS ix_api_specs_acct ON api_specs(account, ingested_epoch);
+"""
+_DDL += API_SPECS_DDL
+#: v44 (AccuKnox parity P1.9): one row per (connector, account, project) an inbound
+#: code-scanner connector pulls. It is the delta pull's memory and the coverage gate on
+#: resolution: ``watermark_epoch`` advances only on a COMPLETE pull, ``last_full_epoch``
+#: only on a complete FULL re-sync, and only such a re-sync may resolve an issue the
+#: vendor no longer reports. ``gap`` says what a partial or failed pull did not read.
+SCANNER_PULLS_DDL = """
+CREATE TABLE IF NOT EXISTS scanner_pulls(
+  connector_id TEXT NOT NULL REFERENCES connectors(connector_id),
+  account TEXT NOT NULL,
+  project TEXT NOT NULL,
+  last_attempt_epoch INTEGER,
+  last_mode TEXT CHECK(last_mode IN ('full','delta')),
+  last_status TEXT CHECK(last_status IN ('complete','partial','failed')),
+  gap TEXT,
+  watermark_epoch INTEGER,
+  last_full_epoch INTEGER,
+  pages INTEGER NOT NULL DEFAULT 0,
+  items INTEGER NOT NULL DEFAULT 0,
+  counts_json TEXT NOT NULL DEFAULT '{}',
+  PRIMARY KEY(connector_id, account, project));
+CREATE INDEX IF NOT EXISTS ix_scanner_pulls_acct ON scanner_pulls(account);
+"""
+_DDL += SCANNER_PULLS_DDL
+
+#: v41 (AccuKnox parity P7.4, hub/cnapp_netlog_feed.py): the windows a scope's firewall
+#: and proxy log feed has covered. One row per declared window (contiguous complete
+#: windows folded together), with how many lines were read, unread and turned into
+#: detections. The lines themselves are never stored; the detections they become live in
+#: cdr_detections like any other. Without this a forwarder that stopped sending and a
+#: firewall that saw no attack would be the same empty incident list.
+NETLOG_DDL = """
+CREATE TABLE IF NOT EXISTS netlog_coverage(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  scope_uid TEXT NOT NULL,
+  format TEXT NOT NULL,
+  feed TEXT NOT NULL,
+  window_start INTEGER NOT NULL,
+  window_end INTEGER NOT NULL,
+  complete INTEGER NOT NULL DEFAULT 0,
+  lines INTEGER NOT NULL DEFAULT 0,
+  unread INTEGER NOT NULL DEFAULT 0,
+  detections INTEGER NOT NULL DEFAULT 0,
+  received_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS ix_netlog_cov ON netlog_coverage(scope_uid, format, feed, window_end);
+"""
+_DDL += NETLOG_DDL
+#: v42 (AccuKnox parity P1.5 / P1.6, hub/cnapp_scm.py): the SCM integration. A connection
+#: is one workspace's own GitHub App, GitLab or Bitbucket credentials (secret refs only); a
+#: binding maps ONE repository to one workspace and account, with its per-branch rules;
+#: the delivery ledger remembers each webhook by its delivery id AND its signed body, so a
+#: replayed body under a fresh delivery id is still a duplicate; a run is one dispatch of
+#: the customer's own pipeline and the verdict decided from what it delivered; a run doc
+#: is one engine's reduced findings for that run (never a secret's value). Created on every
+#: open when absent, like hub_health.
+SCM_DDL = """
+CREATE TABLE IF NOT EXISTS scm_connections(
+  connection_id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  provider TEXT NOT NULL CHECK(provider IN ('github','gitlab','bitbucket')),
+  name TEXT NOT NULL,
+  api_url TEXT NOT NULL,
+  host TEXT NOT NULL,
+  app_id TEXT NOT NULL DEFAULT '',
+  webhook_mode TEXT NOT NULL CHECK(webhook_mode IN ('hmac','signing','token')),
+  credential_ref TEXT NOT NULL,
+  webhook_secret_ref TEXT NOT NULL,
+  created_by TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS ix_scmconn_ws ON scm_connections(workspace_id);
+CREATE TABLE IF NOT EXISTS scm_bindings(
+  binding_id TEXT PRIMARY KEY,
+  connection_id TEXT NOT NULL REFERENCES scm_connections(connection_id),
+  workspace_id TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  host TEXT NOT NULL,
+  repo TEXT NOT NULL,
+  repo_key TEXT NOT NULL,
+  installation_id TEXT NOT NULL,
+  account_id TEXT NOT NULL,
+  config_json TEXT NOT NULL,
+  trigger_ref TEXT,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  created_by TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_scmbind_repo ON scm_bindings(provider, host, repo_key);
+CREATE INDEX IF NOT EXISTS ix_scmbind_conn ON scm_bindings(connection_id);
+CREATE INDEX IF NOT EXISTS ix_scmbind_ws ON scm_bindings(workspace_id);
+CREATE TABLE IF NOT EXISTS scm_deliveries(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  connection_id TEXT NOT NULL,
+  workspace_id TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  delivery_id TEXT NOT NULL,
+  body_sha256 TEXT NOT NULL,
+  event TEXT,
+  repo TEXT,
+  binding_id TEXT,
+  account_id TEXT,
+  run_id TEXT,
+  outcome TEXT NOT NULL,
+  detail TEXT,
+  received_at INTEGER NOT NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_scmdel_id ON scm_deliveries(connection_id, delivery_id);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_scmdel_body ON scm_deliveries(connection_id, body_sha256);
+CREATE INDEX IF NOT EXISTS ix_scmdel_ws ON scm_deliveries(workspace_id, received_at);
+CREATE TABLE IF NOT EXISTS scm_runs(
+  run_id TEXT PRIMARY KEY,
+  binding_id TEXT NOT NULL,
+  workspace_id TEXT NOT NULL,
+  account_id TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  repo TEXT NOT NULL,
+  event TEXT NOT NULL,
+  ref TEXT NOT NULL,
+  base_branch TEXT NOT NULL,
+  head_sha TEXT NOT NULL,
+  pr_number INTEGER,
+  mode TEXT NOT NULL,
+  fail_on TEXT NOT NULL,
+  status TEXT NOT NULL CHECK(status IN ('dispatched','dispatch_failed','completed','timed_out')),
+  dispatch_detail TEXT,
+  summary_json TEXT,
+  verdict_json TEXT,
+  check_ref TEXT,
+  comment_ref TEXT,
+  decoration_status TEXT,
+  decoration_detail TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  completed_at INTEGER);
+CREATE INDEX IF NOT EXISTS ix_scmrun_bind ON scm_runs(binding_id, created_at);
+CREATE INDEX IF NOT EXISTS ix_scmrun_status ON scm_runs(status, created_at);
+CREATE INDEX IF NOT EXISTS ix_scmrun_ws ON scm_runs(workspace_id, created_at);
+CREATE TABLE IF NOT EXISTS scm_run_docs(
+  run_id TEXT NOT NULL REFERENCES scm_runs(run_id),
+  engine TEXT NOT NULL,
+  doc_id TEXT NOT NULL,
+  source_tool TEXT,
+  lane TEXT,
+  complete INTEGER NOT NULL,
+  findings_json TEXT NOT NULL,
+  dropped INTEGER NOT NULL DEFAULT 0,
+  received_at INTEGER NOT NULL,
+  PRIMARY KEY(run_id, engine));
+"""
+_DDL += SCM_DDL
+
+#: v43 (AccuKnox parity P1.8 / P1.10, engine/cnapp_aspm.py): code provenance. Push-ingest
+#: tables keyed on the account (StateStore.INGEST_TABLES), REDUCED on arrival:
+#:
+#:   code_scans      one row per (ingested document, engine): the repository and commit
+#:                   an engine scanned and whether its run COMPLETED. A complete run that
+#:                   no longer reports a finding is what verifies its remediation; an
+#:                   incomplete one never clears anything.
+#:   code_sightings  the commits a code finding was reported at (the join key into
+#:                   attestations). Never the source text: repository, commit, branch.
+#:   attestations    in-toto / SLSA provenance reduced to subject digests, git sources,
+#:                   builder and build type, and the fingerprint of the configured key
+#:                   that verified it (NULL when none did). Never the envelope itself;
+#:                   the verdict is re-judged against the trust root on every read.
+#:
+#: Kept as its own script so ``cnapp_backend.migrate`` creates it on any open that finds
+#: it missing, whatever the stored version stamp says. Postgres twins in
+#: aws_state_dialect.POSTGRES_DDL.
+ASPM_DDL = """
+CREATE TABLE IF NOT EXISTS code_scans(
+  account TEXT NOT NULL, doc_id TEXT NOT NULL, tool TEXT NOT NULL,
+  repo TEXT NOT NULL, commit_sha TEXT NOT NULL DEFAULT '', ref TEXT NOT NULL DEFAULT '',
+  complete INTEGER NOT NULL DEFAULT 0, finding_count INTEGER NOT NULL DEFAULT 0,
+  first_epoch INTEGER NOT NULL, last_epoch INTEGER NOT NULL,
+  PRIMARY KEY(account, doc_id, tool, repo, commit_sha));
+CREATE INDEX IF NOT EXISTS ix_code_scans_repo ON code_scans(account, repo, tool);
+CREATE TABLE IF NOT EXISTS code_sightings(
+  account TEXT NOT NULL, node_id TEXT NOT NULL, weakness_id TEXT NOT NULL,
+  repo TEXT NOT NULL, commit_sha TEXT NOT NULL DEFAULT '', ref TEXT NOT NULL DEFAULT '',
+  first_epoch INTEGER NOT NULL, last_epoch INTEGER NOT NULL,
+  PRIMARY KEY(account, node_id, weakness_id, repo, commit_sha, ref));
+CREATE INDEX IF NOT EXISTS ix_code_sight_commit ON code_sightings(account, repo, commit_sha);
+CREATE TABLE IF NOT EXISTS attestations(
+  account TEXT NOT NULL, attestation_id TEXT NOT NULL,
+  envelope TEXT NOT NULL, statement_type TEXT NOT NULL, predicate_type TEXT NOT NULL,
+  slsa_version TEXT NOT NULL, builder_id TEXT NOT NULL DEFAULT '',
+  build_type TEXT NOT NULL DEFAULT '',
+  subjects_json TEXT NOT NULL DEFAULT '[]', sources_json TEXT NOT NULL DEFAULT '[]',
+  signatures INTEGER NOT NULL DEFAULT 0, verified_key TEXT,
+  unverified_reason TEXT NOT NULL DEFAULT '', notes_json TEXT NOT NULL DEFAULT '[]',
+  first_epoch INTEGER NOT NULL, last_epoch INTEGER NOT NULL,
+  PRIMARY KEY(account, attestation_id));
+"""
+_DDL += ASPM_DDL
 
 
 # ── upsert column sets (Phase 9: routed through the Backend abstraction) ──────
@@ -884,7 +1714,9 @@ class StateStore:
     # ── classification / drift ────────────────────────────────────────────────
     def classify_and_diff(self, account: str, scan_id: str, ts: ScanTs,
                           results: Sequence, region: str = "global",
-                          global_sections: Optional[set] = None) -> Dict:
+                          global_sections: Optional[set] = None,
+                          not_evaluated: Optional[Iterable] = None,
+                          empty_inventory_covers=None) -> Dict:
         """Fold this scan's FAIL/WARN results into the lifecycle table and return
         a drift dict: ``{new, resolved, reopened, mutated, still_open,
         suppressed, suppressed_count, posture_delta}``.
@@ -893,11 +1725,28 @@ class StateStore:
         (IAM, S3, …); their findings are stored under a stable ``'global'`` region
         so they resolve regardless of which region label the scan carried. All
         other findings keep the scan's ``region`` (region-gated resolve, so a
-        single-region scan never mass-resolves another region's findings).
+        single-region scan never mass-resolves another region's findings). A scan
+        that swept every region passes ``ALL_REGIONS``; its coverage reaches every
+        regional partition, a one-region scan's only its own (``_covers``).
+
+        ``not_evaluated`` - the scan's coverage ledger (``coverage.not_evaluated``, or
+        any iterable of check ids). Those checks, any check with a NOT-EVALUATED marker
+        row, and every check of a section that aborted are left OUT of this scan's
+        coverage, so a scan that could not look never resolves what it did not see
+        (``coverage_exclusions``). Marker rows are not findings either: a "could not
+        evaluate" WARN neither opens a finding nor overwrites a real one under the same
+        key.
+
+        ``empty_inventory_covers`` - the engine's map of empty-listing rows to the checks
+        they decide (``vacuous_coverage``). A listing positively observed empty resolves
+        the open findings of those checks; it is NOT written to ``scan_coverage``, whose
+        per-scan count is the trend's coverage denominator and must not swing with how
+        many findings happened to be open.
 
         Deterministic & idempotent: re-running an unchanged scan yields empty
         new/resolved/reopened/mutated (only STILL_OPEN events)."""
         gsecs = global_sections or set()
+        unevaluated = coverage_exclusions(results, not_evaluated)
 
         def _region_of(r) -> str:
             return "global" if getattr(r, "section", "") in gsecs else region
@@ -906,23 +1755,30 @@ class StateStore:
         for r in results:
             if getattr(r, "status", "") not in ("FAIL", "WARN"):
                 continue
+            if is_not_evaluated(r):
+                continue  # "could not evaluate" is not a finding (see the docstring)
             k = finding_key(r.check_id, r.resource)
             cur[k] = r  # last-write-wins on duplicate key within a scan
 
         # Coverage: every (account, region, check_id) this scan inspected. A
         # check that ran emits at least one result (PASS/INFO included), so the
-        # set of check_ids present == the checks that executed. Region is per
-        # section so a global finding is covered under 'global'.
+        # set of check_ids present == the checks that executed, EXCEPT the checks
+        # the scan says it could not evaluate. Region is per section so a global
+        # finding is covered under 'global'.
         cov = {(account, _region_of(r), r.check_id)
-               for r in results if getattr(r, "check_id", "")}
+               for r in results
+               if getattr(r, "check_id", "") and r.check_id not in unevaluated}
         self.record_coverage(scan_id, account, cov)
+        vacuous = {("global" if sec in gsecs else region, cid)
+                   for sec, cid in vacuous_coverage(results, empty_inventory_covers,
+                                                    unevaluated)}
 
         # One atomic transaction (BEGIN IMMEDIATE on sqlite / a psycopg txn on PG);
         # transaction() commits on clean exit, rolls back + re-raises on error.
         with self._be.transaction():
             new_keys, reopened, mutated = [], [], []
             for k, r in cur.items():
-                fp = _fingerprint(r.severity, r.message)
+                fp = _fingerprint(r.severity, r.message, r.status)
                 row = self._be.query_one(
                     "SELECT status, fingerprint, first_seen_epoch, first_seen_iso, "
                     "first_seen_scan FROM findings WHERE account=? AND finding_key=?",
@@ -960,7 +1816,11 @@ class StateStore:
                         (scan_id, ts.epoch, ts.iso, r.severity, r.message, r.status,
                          scan_id, fp, _region_of(r), account, k))
                     self._event(account, k, scan_id, ts.epoch, "open", "STILL_OPEN", r.severity)
-                    if row["fingerprint"] and row["fingerprint"] != fp:
+                    # A fingerprint from an older scheme hashes different text, so it is
+                    # re-baselined (overwritten above), never compared: the first scan
+                    # after an upgrade must not report every open finding as drift.
+                    if (_is_current_fingerprint(row["fingerprint"])
+                            and row["fingerprint"] != fp):
                         mutated.append(k)
                         self._event(account, k, scan_id, ts.epoch, "open", "MUTATED",
                                     r.severity, note="config drift")
@@ -969,12 +1829,23 @@ class StateStore:
             # re-observe. The coverage join is what prevents a partial scan from
             # mass-resolving checks it never ran.
             resolved = []
-            open_rows = self._be.query_all(
+            open_rows = list(self._be.query_all(
                 "SELECT f.finding_key, f.severity FROM findings f "
                 "JOIN scan_coverage sc ON sc.scan_id=? AND sc.account=f.account "
                 "AND sc.region=f.region AND sc.check_id=f.check_id "
                 "WHERE f.account=? AND f.status='open'",
-                (scan_id, account))
+                (scan_id, account)))
+            if region == ALL_REGIONS:
+                # A sweep also speaks for the findings a one-region scan filed under its
+                # own region (``_covers``). A separate query, so every other scan's join,
+                # and its order, is exactly what it was.
+                open_rows += self._be.query_all(
+                    "SELECT f.finding_key, f.severity FROM findings f "
+                    "JOIN scan_coverage sc ON sc.scan_id=? AND sc.account=f.account "
+                    "AND sc.region=? AND sc.check_id=f.check_id "
+                    "WHERE f.account=? AND f.status='open' AND f.region<>? "
+                    "AND f.region<>'global'",
+                    (scan_id, ALL_REGIONS, account, ALL_REGIONS))
             for orow in open_rows:
                 k = orow["finding_key"]
                 if k in cur:
@@ -985,6 +1856,28 @@ class StateStore:
                     (ts.epoch, scan_id, account, k))
                 resolved.append(k)
                 self._event(account, k, scan_id, ts.epoch, "open", "RESOLVED", orow["severity"])
+            # An inventory listed and found empty decides the checks that iterate it
+            # (review R-80), so their open findings resolve too. Recorded with a note so
+            # the event says the resource is gone rather than that it was fixed.
+            if vacuous:
+                done = set(resolved)
+                for orow in self._be.query_all(
+                        "SELECT finding_key, severity, region, check_id FROM findings "
+                        "WHERE account=? AND status='open'", (account,)):
+                    k = orow["finding_key"]
+                    decided = ((orow["region"], orow["check_id"]) in vacuous
+                               or (_covers(ALL_REGIONS, orow["region"])
+                                   and (ALL_REGIONS, orow["check_id"]) in vacuous))
+                    if k in cur or k in done or not decided:
+                        continue
+                    self._be.execute(
+                        "UPDATE findings SET status='resolved', resolved_epoch=?, "
+                        "last_scan_id=? WHERE account=? AND finding_key=?",
+                        (ts.epoch, scan_id, account, k))
+                    resolved.append(k)
+                    done.add(k)
+                    self._event(account, k, scan_id, ts.epoch, "open", "RESOLVED",
+                                orow["severity"], note="empty inventory")
 
             # Suppression overlay (live waivers) — logged once per scan, finding
             # stays 'open'.
@@ -1281,6 +2174,37 @@ class StateStore:
             "AND collected_epoch >= ?", (account, arn, fresh_after_epoch))
         return dict(row) if row else None
 
+    #: Every table a push-ingest route writes, keyed on the account (review R-57). The
+    #: SBOM snapshot children are cleared through their snapshot, not listed here.
+    INGEST_TABLES = ("ingested_vulns", "ingest_docs", "sast_findings", "vex_statements",
+                     "sbom_snapshots", "cdr_detections", "edr_sensors", "owned_sensors",
+                     "dspm_content", "aidr_decisions",
+                     # v43 (P1.8): code provenance, pushed by pipelines like the rest
+                     "code_scans", "code_sightings", "attestations")
+
+    def purge_ingest(self, account: str) -> Dict[str, int]:
+        """Delete every push-ingested row keyed on ``account``; returns the rows removed
+        per table. The hub calls it when an account is bound to a workspace for the
+        FIRST time (``PlatformService.init_onboarding``): whatever is stored against it
+        then was written while it belonged to no tenant, by whoever held an ingest token
+        and guessed the id, and must not surface as the new owner's findings (review
+        R-57). One choke point rather than a filter on every read path, because a read
+        path that forgot the filter would reopen the hole."""
+        removed: Dict[str, int] = {}
+        snaps = "SELECT snapshot_id FROM sbom_snapshots WHERE account=?"
+        with self._be.transaction():
+            for child in ("sbom_snapshot_cves", "sbom_components"):
+                removed[child] = int(self._be.scalar(
+                    f"SELECT COUNT(*) FROM {child} WHERE snapshot_id IN ({snaps})",
+                    (account,)) or 0)
+                self._be.execute(f"DELETE FROM {child} WHERE snapshot_id IN ({snaps})",
+                                 (account,))
+            for table in self.INGEST_TABLES:
+                removed[table] = int(self._be.scalar(
+                    f"SELECT COUNT(*) FROM {table} WHERE account=?", (account,)) or 0)
+                self._be.execute(f"DELETE FROM {table} WHERE account=?", (account,))
+        return {t: n for t, n in removed.items() if n}
+
     # ── external-vuln ingest plane (v5) ───────────────────────────────────────
     _INGV_OWNED_COLS = ["account", "node_id", "cve", "node_kind", "package",
                         "installed_version", "fixed_version", "severity", "cvss_base",
@@ -1312,6 +2236,44 @@ class StateStore:
             "SELECT * FROM ingest_docs WHERE account=? ORDER BY ingested_epoch DESC "
             "LIMIT ?", (account, int(limit)))
         return [dict(r) for r in rows]
+
+    # ── v40 (parity plan P6.2): ingested OpenAPI / Swagger specs ──────────────────
+    def upsert_api_spec(self, account: str, doc_id: str, *, source_format: str,
+                        title: str, version: str, source_tool: Optional[str],
+                        target_resource: Optional[str], reduced: Dict,
+                        epoch: int) -> None:
+        """Store one spec's REDUCED form. ``doc_id`` is the content hash, so re-posting
+        the same document refreshes its row instead of adding a second one."""
+        self._be.upsert(
+            "api_specs",
+            ["account", "doc_id", "source_format", "title", "version", "source_tool",
+             "target_resource", "operation_count", "reduced_json", "ingested_epoch"],
+            ["account", "doc_id"],
+            ["source_format", "title", "version", "source_tool", "target_resource",
+             "operation_count", "reduced_json", "ingested_epoch"],
+            (account, doc_id, source_format, title or "", version or "", source_tool,
+             target_resource, int(reduced.get("operations_total") or 0),
+             json.dumps(reduced, sort_keys=True, separators=(",", ":")), int(epoch)))
+
+    def list_api_specs(self, account: str) -> List[Dict]:
+        """Every spec ingested for ``account``, newest first, with ``reduced`` decoded."""
+        rows = self._be.query_all(
+            "SELECT * FROM api_specs WHERE account=? ORDER BY ingested_epoch DESC, doc_id",
+            (account,))
+        out = []
+        for r in rows:
+            d = dict(r)
+            try:
+                d["reduced"] = json.loads(d.pop("reduced_json") or "{}")
+            except ValueError:
+                d["reduced"] = {}
+            out.append(d)
+        return out
+
+    def delete_api_spec(self, account: str, doc_id: str) -> bool:
+        cur = self._be.execute("DELETE FROM api_specs WHERE account=? AND doc_id=?",
+                               (account, doc_id))
+        return bool(getattr(cur, "rowcount", 0))
 
     def upsert_ingested_vuln(self, row: Dict) -> None:
         """Upsert the OWNED facts for one (account, node_id, cve). N reporters =
@@ -1416,7 +2378,8 @@ class StateStore:
                         "rule_name", "message", "severity", "cvss_base", "cwe",
                         "location", "start_line", "source_tool", "sources_json",
                         "suppressed", "mapping_status", "first_ingested_epoch",
-                        "last_seen_epoch", "doc_id", "code_reachable"]
+                        "last_seen_epoch", "doc_id", "code_reachable", "status",
+                        "vendor_json"]
 
     def upsert_sast_finding(self, row: Dict) -> None:
         """Upsert the OWNED facts for one (account, node_id, weakness_id). N reporting
@@ -1443,7 +2406,32 @@ class StateStore:
              row.get("start_line"), row.get("source_tool"), json.dumps(sorted(sources)),
              int(bool(row.get("suppressed"))), row.get("mapping_status", "resolved"),
              first, int(row["last_seen_epoch"]), row.get("doc_id"),
-             (None if row.get("code_reachable") is None else int(bool(row.get("code_reachable"))))))
+             (None if row.get("code_reachable") is None else int(bool(row.get("code_reachable")))),
+             row.get("status") or ("suppressed" if row.get("suppressed") else "open"),
+             json.dumps({k: v for k, v in (row.get("vendor") or {}).items()
+                         if v not in (None, "")}, sort_keys=True)))
+
+    def resolve_pulled_sast(self, account: str, keys: Iterable[Tuple[str, str]], *,
+                            vendor_status: str, epoch: int) -> int:
+        """Mark pulled SAST rows ``resolved`` (and so suppressed): the vendor no longer
+        reports them. The CALLER is the coverage gate: only a complete full re-sync may
+        pass keys here (hub/cnapp_scanner_pull). The row is kept, with its history and the
+        reason in ``vendor_json``, so a reappearance reopens the same row."""
+        n = 0
+        for node, wid in keys:
+            row = self._be.query_one(
+                "SELECT vendor_json FROM sast_findings WHERE account=? AND node_id=? "
+                "AND weakness_id=?", (account, node, wid))
+            if not row:
+                continue
+            vendor = _load_json_obj(dict(row).get("vendor_json"))
+            vendor["vendor_status"] = vendor_status
+            self._be.execute(
+                "UPDATE sast_findings SET status='resolved', suppressed=1, last_seen_epoch=?, "
+                "vendor_json=? WHERE account=? AND node_id=? AND weakness_id=?",
+                (int(epoch), json.dumps(vendor, sort_keys=True), account, node, wid))
+            n += 1
+        return n
 
     def write_sast_verdict(self, account: str, node_id: str, weakness_id: str, v: Dict) -> None:
         self._be.execute(
@@ -1491,6 +2479,123 @@ class StateStore:
             r[f] = bool(r.get(f))
         cr = r.get("code_reachable")
         r["code_reachable"] = None if cr is None else bool(cr)   # tri-state: unknown/False/True
+        # v44 (P1.9): a row written before v44 has no status; the boolean decides it.
+        r["status"] = r.get("status") or ("suppressed" if r["suppressed"] else "open")
+        r["vendor"] = _load_json_obj(r.pop("vendor_json", None))
+        return r
+
+    # ── code provenance (v43, AccuKnox parity P1.8 / P1.10) ──────────────────────
+    _CODE_SCAN_COLS = ["account", "doc_id", "tool", "repo", "commit_sha", "ref", "complete",
+                       "finding_count", "first_epoch", "last_epoch"]
+    _SIGHT_COLS = ["account", "node_id", "weakness_id", "repo", "commit_sha", "ref",
+                   "first_epoch", "last_epoch"]
+    _ATT_COLS = ["account", "attestation_id", "envelope", "statement_type", "predicate_type",
+                 "slsa_version", "builder_id", "build_type", "subjects_json", "sources_json",
+                 "signatures", "verified_key", "unverified_reason", "notes_json",
+                 "first_epoch", "last_epoch"]
+
+    def record_code_scan(self, row: Dict) -> None:
+        """One engine's run over a repository, from one ingested document. Idempotent by
+        (account, doc_id, tool, repo, commit): a re-post refreshes ``last_epoch`` and keeps
+        the first. The repository and commit are in the key because the document's content
+        hash need not change between commits (a scan with identical results), and the
+        same document posted for two commits is two scans."""
+        self._be.upsert(
+            "code_scans", self._CODE_SCAN_COLS,
+            ["account", "doc_id", "tool", "repo", "commit_sha"],
+            ["ref", "complete", "finding_count", "last_epoch"],
+            (row["account"], row["doc_id"], row["tool"], row["repo"],
+             row.get("commit") or "", row.get("ref") or "", int(bool(row.get("complete"))),
+             int(row.get("finding_count") or 0), int(row["epoch"]), int(row["epoch"])))
+
+    def upsert_code_sighting(self, row: Dict) -> None:
+        """A code finding reported at a commit. ``first_epoch`` survives every later report."""
+        self._be.upsert(
+            "code_sightings", self._SIGHT_COLS,
+            ["account", "node_id", "weakness_id", "repo", "commit_sha", "ref"], ["last_epoch"],
+            (row["account"], row["node_id"], row["weakness_id"], row["repo"],
+             row.get("commit") or "", row.get("ref") or "", int(row["epoch"]),
+             int(row["epoch"])))
+
+    def list_code_scans(self, account: str) -> List[Dict]:
+        rows = self._be.query_all(
+            "SELECT * FROM code_scans WHERE account=? ORDER BY repo, tool, last_epoch, doc_id",
+            (account,))
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["commit"] = d.pop("commit_sha", "") or ""
+            d["complete"] = bool(d.get("complete"))
+            out.append(d)
+        return out
+
+    def list_code_sightings(self, account: str) -> List[Dict]:
+        rows = self._be.query_all(
+            "SELECT * FROM code_sightings WHERE account=? "
+            "ORDER BY node_id, weakness_id, repo, commit_sha, ref", (account,))
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["commit"] = d.pop("commit_sha", "") or ""
+            out.append(d)
+        return out
+
+    def upsert_attestation(self, account: str, att: Dict, epoch: int) -> Dict:
+        """Record an attestation's reduced facts (``cnapp_attest.Attestation.to_row``).
+
+        Verification is MONOTONIC across uploads of the same statement: once a configured
+        key has verified it, a later upload whose signatures do not verify (a stripped or
+        re-signed copy, posted by anyone holding an ingest token) does not erase that.
+        Revocation is not this method's job: ``cnapp_attest.evaluate`` re-judges the
+        stored fingerprint against the trust root on every read, so removing the key
+        takes effect without touching this row. Returns the stored row."""
+        prev = self._be.query_one(
+            "SELECT verified_key, unverified_reason, first_epoch FROM attestations "
+            "WHERE account=? AND attestation_id=?", (account, att["attestation_id"]))
+        key = att.get("verified_key")
+        reason = att.get("unverified_reason") or ""
+        first = int(epoch)
+        if prev:
+            p = dict(prev)
+            first = min(first, int(p.get("first_epoch") or first))
+            if not key and p.get("verified_key"):
+                key, reason = p["verified_key"], ""
+        self._be.upsert(
+            "attestations", self._ATT_COLS, ["account", "attestation_id"],
+            self._ATT_COLS[2:],
+            (account, att["attestation_id"], att["envelope"], att["statement_type"],
+             att["predicate_type"], att["slsa_version"], att.get("builder_id") or "",
+             att.get("build_type") or "", json.dumps(att.get("subjects") or []),
+             json.dumps(att.get("sources") or []), int(att.get("signatures") or 0), key,
+             reason, json.dumps(att.get("notes") or []), first, int(epoch)))
+        return self.get_attestation(account, att["attestation_id"])
+
+    def get_attestation(self, account: str, attestation_id: str) -> Optional[Dict]:
+        row = self._be.query_one("SELECT * FROM attestations WHERE account=? AND "
+                                 "attestation_id=?", (account, attestation_id))
+        return self._att_row(dict(row)) if row else None
+
+    def list_attestations(self, account: str, limit: Optional[int] = None) -> List[Dict]:
+        """Newest first. ``limit`` bounds the read; a caller that passes one must state
+        ``count_attestations`` beside what it read, or the prefix reads as the whole."""
+        sql = ("SELECT * FROM attestations WHERE account=? ORDER BY last_epoch DESC, "
+               "attestation_id")
+        params: List = [account]
+        if limit is not None:
+            sql += " LIMIT ?"
+            params.append(max(0, int(limit)))
+        return [self._att_row(dict(r)) for r in self._be.query_all(sql, tuple(params))]
+
+    def count_attestations(self, account: str) -> int:
+        row = self._be.query_one("SELECT COUNT(*) AS n FROM attestations WHERE account=?",
+                                 (account,))
+        return int(dict(row)["n"]) if row else 0
+
+    @staticmethod
+    def _att_row(r: Dict) -> Dict:
+        r["subjects"] = _load_json_list(r.pop("subjects_json", None))
+        r["sources"] = _load_json_list(r.pop("sources_json", None))
+        r["notes"] = _load_json_list(r.pop("notes_json", None))
         return r
 
     # ── supply-chain: SBOM snapshots + components + immutable CVE set + VEX (v8) ──
@@ -1804,11 +2909,17 @@ class StateStore:
 
     # ── K8s admission decision ledger (opt-in webhook, v22) ──────────────────────
     def record_admission_decision(self, row: Dict, epoch: int) -> None:
-        """Append one DENY/WARN admission decision. Append-only (id auto-assigned)."""
+        """Append one DENY/WARN admission decision. Append-only (id auto-assigned).
+
+        The ledger is namespaced by workspace: a decision is keyed by (workspace_id,
+        cluster), because a cluster id is a label its webhook was deployed with and two
+        tenants may use the same one (review R-29). A row is never stored without a
+        namespace; one written without a workspace is the pre-tenancy default
+        workspace's, which is also where v32 puts every legacy NULL row."""
         self._be.execute(
             "INSERT INTO admission_decisions(workspace_id, cluster, namespace, kind, name, "
             "decision, policy_mode, reasons_json, decided_epoch) VALUES(?,?,?,?,?,?,?,?,?)",
-            (row.get("workspace_id"), row.get("cluster"), row.get("namespace"),
+            (row.get("workspace_id") or DEFAULT_WORKSPACE_ID, row.get("cluster"), row.get("namespace"),
              row.get("kind"), row.get("name"), row.get("decision"), row.get("policy_mode"),
              json.dumps(row.get("reasons") or []), int(epoch)))
 
@@ -1929,6 +3040,18 @@ def _load_json_list(raw) -> List:
         return v if isinstance(v, list) else []
     except Exception:
         return []
+
+
+def _load_json_obj(raw) -> Dict:
+    if not raw:
+        return {}
+    try:
+        v = json.loads(raw)
+        return v if isinstance(v, dict) else {}
+    except Exception:
+        return {}
+
+
 def _grade(score: float) -> str:
     if score >= 90: return "A"
     if score >= 80: return "B"

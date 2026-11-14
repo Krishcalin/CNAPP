@@ -125,11 +125,15 @@ class CallFinder(ast.NodeVisitor):
        actions live only here.
     5. `getattr(ac, "get_gateway", None)` -- the optional-API idiom used for services
        whose botocore version may predate an operation.
+    6. a client and an operation NAME handed to a pagination helper --
+       `self._paginate_strict(ecs, "list_clusters", "clusterArns")`. Review R-18 routed
+       first-page-only reads through these helpers, and five actions (ecs:ListClusters,
+       eks:ListClusters, ...) then had no visible caller at all.
 
     Shapes 4 and 5 were found by asserting the converse of the main test: that every
     action the role grants is one the engine can call. Twenty-two grants had no
     visible caller, and all twenty-two turned out to be this blind spot rather than
-    unused privilege.
+    unused privilege. Shape 6 was found the same way.
     """
 
     #: Helper parameters are resolved to a fixpoint; a client can be handed on twice
@@ -201,6 +205,19 @@ class CallFinder(ast.NodeVisitor):
 
     def _collect(self):
         for node in ast.walk(self.tree):
+            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                    and isinstance(node.func.value, ast.Name)
+                    and node.func.value.id == "self"):
+                # Shape 6: a bound client immediately followed by a constant operation name.
+                # _record keeps only names that ARE operations of that service, so a
+                # string that merely sits next to a client cannot invent a grant.
+                fn = self._func_of(node)
+                for a, b in zip(node.args, node.args[1:]):
+                    if (isinstance(a, ast.Name) and isinstance(b, ast.Constant)
+                            and isinstance(b.value, str)):
+                        svc = self.clients.get((fn, a.id))
+                        if svc:
+                            self._record(svc, b.value)
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
                 svc, meth = self._resolve(node, node.func)
                 if svc and meth == "get_paginator" and node.args and \

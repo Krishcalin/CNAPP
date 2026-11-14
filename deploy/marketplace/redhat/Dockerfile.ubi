@@ -1,0 +1,63 @@
+# OverWatch hub — the Red Hat UBI variant, for OpenShift certification (P0.8).
+#
+# Same application, same pinned wheels, same offline property as the repository's Dockerfile:
+# the install is --no-index from ./wheelhouse, so the build makes ZERO network calls beyond
+# pulling the base image. Build from the repository root, after scripts/build_offline_bundle.sh:
+#
+#   docker build -f deploy/marketplace/redhat/Dockerfile.ubi -t <registry>/overwatch-hub:4.1.0-ubi9 .
+#
+# What Red Hat's preflight `check container` looks for, and where this file answers it:
+#   BasedOnUbi / HasSupportedRedHatBaseImage  FROM registry.access.redhat.com/ubi9/python-312
+#   HasRequiredLabel     all seven labels below (name vendor version release summary
+#                        description maintainer), set here so the base image's own
+#                        Red Hat-branded ones do not leak through (HasNoProhibitedLabels)
+#   HasLicense           /licenses holds the GPL-3.0 LICENSE
+#   RunAsNonRoot         USER 1001 (numeric)
+#   HasUniqueTag         tag the image with its version, never only :latest
+#   LayerCountAcceptable well under 40 layers
+#   HasModifiedFiles     nothing installed by RPM is touched; Python packages go into the
+#                        image's own virtualenv (/opt/app-root), which no RPM owns
+# OpenShift runs the container as an arbitrary UID in group 0, so everything the hub writes
+# (/data, and the app tree) is group-0 owned and group-writable (chgrp 0 + chmod g=u).
+
+# ---- stage 1: install the pinned wheels from the offline wheelhouse (no network) ----
+FROM registry.access.redhat.com/ubi9/python-312 AS deps
+WORKDIR /opt/app-root/src
+COPY --chown=1001:0 requirements.txt ./
+COPY --chown=1001:0 wheelhouse/ ./wheelhouse/
+RUN pip install --no-cache-dir --no-index --find-links=./wheelhouse -r requirements.txt
+
+# ---- stage 2: runtime ----
+FROM registry.access.redhat.com/ubi9/python-312 AS runtime
+LABEL name="overwatch/overwatch-hub" \
+      vendor="OverWatch" \
+      version="4.1.0" \
+      release="1" \
+      summary="OverWatch hub: self-hosted control plane of an agentless, read-only CNAPP" \
+      description="The OverWatch hub API, console and scan worker. Scans the cloud accounts and clusters you connect, read-only, and sends no telemetry." \
+      maintainer="OverWatch maintainers" \
+      io.k8s.display-name="OverWatch Hub" \
+      io.openshift.expose-services="8080:http"
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    CNAPP_DB_URL=sqlite:////data/overwatch.db \
+    CNAPP_STATIC_DIR=/opt/app-root/src/frontend/dist
+WORKDIR /opt/app-root/src
+COPY --from=deps --chown=1001:0 /opt/app-root/lib/python3.12/site-packages /opt/app-root/lib/python3.12/site-packages
+COPY --from=deps --chown=1001:0 /opt/app-root/bin /opt/app-root/bin
+COPY --chown=1001:0 engine/ ./engine/
+COPY --chown=1001:0 providers/ ./providers/
+COPY --chown=1001:0 hub/ ./hub/
+COPY --chown=1001:0 store/ ./store/
+COPY --chown=1001:0 compliance/ ./compliance/
+COPY --chown=1001:0 mitre/ ./mitre/
+# The prebuilt SPA, built with VITE_DATA_SOURCE=live (scripts/build_offline_bundle.sh).
+COPY --chown=1001:0 frontend/dist/ ./frontend/dist/
+COPY LICENSE /licenses/LICENSE
+USER 0
+RUN mkdir -p /data && chgrp -R 0 /data /opt/app-root/src && chmod -R g=u /data /opt/app-root/src
+USER 1001
+EXPOSE 8080
+# The selecting factory: refuses to start until CNAPP_AUTH_MODE is local or idp.
+CMD ["uvicorn", "hub.cnapp_server:create_app", "--factory", \
+     "--host", "0.0.0.0", "--port", "8080"]

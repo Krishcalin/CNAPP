@@ -138,7 +138,9 @@ def _edit_block(block: str, resource_type: str, fix_key: str) -> Tuple[Optional[
             edited = block.replace('["0.0.0.0/0"]', '["10.0.0.0/8"] # TODO scope to the intended source range')
             edited = edited.replace('"0.0.0.0/0"', '"10.0.0.0/8" # TODO scope to the intended source range') \
                 if edited == block else edited
-            return edited, "replace the 0.0.0.0/0 ingress CIDR with a scoped range"
+            return edited, ("narrows EVERY 0.0.0.0/0 ingress in this block to 10.0.0.0/8; "
+                            "re-open in review any rule that is intentionally public "
+                            "(e.g. 443 on an ALB) — the edit cannot tell which is which")
         return None, "the open 0.0.0.0/0 rule is not inline on this resource (likely a separate aws_security_group_rule)"
 
     if fix_key == "encrypt_at_rest":
@@ -397,9 +399,19 @@ def _index_from_files(iac_files: Dict[str, str]):
     import os
     import tempfile
     with tempfile.TemporaryDirectory(prefix="ow-iac-") as tmp:
+        tmp_real = os.path.realpath(tmp)
+        root = os.path.normcase(tmp_real) + os.sep
         for path, text in iac_files.items():
-            dest = os.path.join(tmp, path.replace("\\", "/"))
-            os.makedirs(os.path.dirname(dest) or tmp, exist_ok=True)
+            # SECURITY: a caller-supplied key such as "C:/x", "/etc/x" or "../x"
+            # must never escape the temp dir (os.path.join honours an absolute
+            # second arg, and ".." walks out). Resolve the destination and require
+            # it to sit STRICTLY under tmp (a key of "" or "." resolves to tmp
+            # itself, which is a directory, not a file); drop — never write —
+            # anything else. normcase: Windows paths compare case-insensitively.
+            dest = os.path.realpath(os.path.join(tmp, str(path).replace("\\", "/")))
+            if not os.path.normcase(dest).startswith(root):
+                continue
+            os.makedirs(os.path.dirname(dest) or tmp_real, exist_ok=True)
             with open(dest, "w", encoding="utf-8") as fh:
                 fh.write(text or "")
         idx = aws_codetocloud.build_iac_index(tmp)
@@ -420,7 +432,8 @@ def _match_resource(resource: str, candidate: Dict, index):
     """Map a finding's resource string to an IaC resource via aws_codetocloud. The
     live type is inferred from the fix category (S3 fixes -> aws_s3_bucket, etc.);
     tags are unavailable from a finding string so matching rides T1/T4/T5 tiers."""
-    live_type = _live_type_for(candidate.get("fix_key", ""), resource)
+    live_type = _live_type_for(candidate.get("fix_key", ""), resource,
+                               candidate.get("check_id", ""))
     return aws_codetocloud.match_to_iac(resource, live_type, {}, index)
 
 
@@ -429,19 +442,32 @@ def _match_resource(resource: str, candidate: Dict, index):
 _FIX_LIVE_TYPE = {
     "s3_block_public": "S3", "sg_scope_ingress": "SecurityGroup",
     "iam_boundary": "IAMRole", "iam_scope_data": "IAMRole",
-    "disable_public_access": "RDS",
 }
 
+# ``disable_public_access`` is shared by RDS-02 (RDS), RS-02 (Redshift) and OSR-04
+# (OpenSearch). Only RDS has a CANON mapping, and OpenSearch public access is not a
+# simple ``publicly_accessible`` toggle, so forcing all three to "RDS" patched a
+# Redshift/OpenSearch finding onto an unrelated aws_db_instance block. Key the type
+# on the originating check: the non-RDS services resolve to a type with no CANON
+# entry, so the matcher returns no match (advisory) rather than the wrong resource.
+_DISABLE_PUBLIC_TYPE = {"RDS-02": "RDS", "RS-02": "Redshift", "OSR-04": "OpenSearch"}
 
-def _live_type_for(fix_key: str, resource: str) -> str:
+
+#: An ARN of the S3 family (s3, s3-object-lambda, s3express, ...) in ANY partition.
+_S3_FAMILY_ARN = re.compile(r"^arn:[a-z0-9-]+:s3")
+
+
+def _live_type_for(fix_key: str, resource: str, check_id: str = "") -> str:
     """A live-resource type hint keyed to aws_codetocloud.CANON. encrypt_at_rest
     spans S3/RDS/EBS, so infer from the resource string (EBS has no CANON entry, so
     it stays unmatched -> advisory, which is the honest outcome)."""
+    if fix_key == "disable_public_access":
+        return _DISABLE_PUBLIC_TYPE.get(check_id, "")
     t = _FIX_LIVE_TYPE.get(fix_key)
     if t:
         return t
     r = (resource or "").lower()
-    if ":s3:" in r or r.startswith("arn:aws:s3") or "bucket" in r:
+    if ":s3:" in r or _S3_FAMILY_ARN.match(r) or "bucket" in r:
         return "S3"
     if ":rds:" in r or "db-" in r:
         return "RDS"

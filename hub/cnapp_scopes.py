@@ -364,19 +364,30 @@ class ScopeStore:
     def enqueue_scan(self, scope_uid: str, job_id: str, *, requested_by: str = "",
                      now: Optional[int] = None) -> dict:
         """Queue a scan of ``scope_uid``. One queued or running scan per scope: asking
-        again while one is outstanding returns that one rather than queueing a second."""
+        again while one is outstanding returns that one rather than queueing a second.
+
+        The read below is only the fast path. On a pooled Postgres two requests both
+        read "nothing outstanding" and both inserted, so the guarantee is the v32 partial
+        unique index on ``scope_jobs(scope_uid)``: the losing insert does nothing and the
+        outstanding scan is returned (review R-31)."""
         ts = self._now() if now is None else int(now)
+        outstanding_sql = ("SELECT job_id FROM scope_jobs WHERE scope_uid = ? AND status IN "
+                           "('queued','running') ORDER BY queued_at DESC, job_id LIMIT 1")
         with self._be.transaction():
-            outstanding = self._be.query_one(
-                "SELECT job_id FROM scope_jobs WHERE scope_uid = ? AND status IN "
-                "('queued','running') ORDER BY queued_at DESC, job_id LIMIT 1", (scope_uid,))
+            outstanding = self._be.query_one(outstanding_sql, (scope_uid,))
             if outstanding:
                 return self.get_scan(dict(outstanding)["job_id"])
             if self.get_scope(scope_uid) is None:
                 raise ScopeError(f"scope {scope_uid} does not exist")
-            self._be.execute(
+            res = self._be.execute(
                 "INSERT INTO scope_jobs(job_id, scope_uid, status, requested_by, queued_at) "
-                "VALUES(?,?,'queued',?,?)", (job_id, scope_uid, requested_by or None, ts))
+                "VALUES(?,?,'queued',?,?) ON CONFLICT DO NOTHING",
+                (job_id, scope_uid, requested_by or None, ts))
+            if res.rowcount != 1:
+                outstanding = self._be.query_one(outstanding_sql, (scope_uid,))
+                if outstanding:
+                    return self.get_scan(dict(outstanding)["job_id"])
+                raise ScopeError(f"scan job id {job_id} is already used")
         return self.get_scan(job_id)
 
     def get_scan(self, job_id: str) -> Optional[dict]:

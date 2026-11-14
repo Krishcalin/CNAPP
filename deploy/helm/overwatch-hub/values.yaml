@@ -1,0 +1,148 @@
+# OverWatch hub — default values. Every marketplace value is EMPTY here, so a plain install
+# (and every OpenShift install) bills nothing: the worker emits usage only when exactly one
+# marketplace's billing identity is present (hub/cnapp_marketplace_metering.settings_from_env).
+
+# The hub image (the API/console and the scan worker run from the same image).
+image:
+  # REPLACE with your registry's OverWatch hub repository (Red Hat: the certified UBI image
+  # built from deploy/marketplace/redhat/Dockerfile.ubi).
+  repository: overwatch/hub
+  tag: "4.1.0"
+  # sha256:... — preferred over the tag when set.
+  digest: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+# An EXISTING ServiceAccount for the pod (a cloud workload identity such as IRSA on EKS).
+# Empty = the namespace default. The chart creates no ServiceAccount (Google Cloud
+# Marketplace forbids it in a chart) and mounts no Kubernetes API token.
+serviceAccountName: ""
+
+global:
+  azure:
+    # Azure Marketplace: the CNAB packaging tool requires every image to be referenced from
+    # global.azure.images. In the staged Azure copy, set hub.registry to your ACR; when
+    # registry is empty this block is ignored and `image` above is used.
+    images:
+      hub:
+        registry: ""
+        image: overwatch-hub
+        tag: "4.1.0"
+    # Azure Marketplace custom meters: the cluster extension REPLACES these three at
+    # deployment time (Microsoft's sample ships them as DONOTMODIFY). Left as they are, they
+    # mean "not an Azure Marketplace deployment" and nothing is billed.
+    identity:
+      clientId: "DONOTMODIFY"
+    marketplace:
+      planId: "DONOTMODIFY"
+    extension:
+      resourceId: "DONOTMODIFY"
+
+# Marketplace billing. At most ONE may be configured; the chart fails to render if two are,
+# and the hub refuses to bill if two reach it.
+marketplace:
+  aws:
+    # AWS Marketplace product code (a metered AWS listing run on EKS). Empty = not metered.
+    productCode: ""
+  gcp:
+    # Google Cloud Marketplace: the name of the reporting Secret Marketplace creates (the
+    # REPORTING_SECRET property of deploy/marketplace/gcp/schema.yaml). Empty = not metered.
+    reportingSecret: ""
+    # The Service Control service name of the listing (Producer Portal, Technical integration).
+    serviceName: ""
+    # The listing's identifiers, for the Application resource's deploy-info annotation.
+    partnerId: ""
+    productId: ""
+    partnerName: ""
+
+# How people sign in. The hub refuses to start without one (CNAPP_AUTH_MODE).
+auth:
+  mode: local
+
+# State. Empty = SQLite on the persistent volume. Use a postgresql:// URL (from a Secret)
+# for high availability.
+db:
+  url: ""
+  existingSecret: ""
+  existingSecretKey: url
+
+# Where onboarding and connector secrets are kept. Empty = the hub REFUSES to store a
+# secret (it never falls back to plaintext). See docs/PRODUCTION.md.
+secretsBackend: ""
+
+persistence:
+  enabled: true
+  size: 10Gi
+  storageClass: ""
+  accessMode: ReadWriteOnce
+
+# The scan worker drains the scan queue and, on a metered listing, sends the hourly usage.
+worker:
+  enabled: true
+  interval: 300
+
+# High availability. Off (the default): ONE pod holds the hub and its worker over the state
+# volume. On: `replicas` hub pods behind the Service and the worker as its own Deployment.
+# Needs PostgreSQL (db.existingSecret or db.url) — the chart refuses to render without it,
+# because SQLite on one volume cannot be shared — and ignores `persistence`. Sessions, the
+# sign-in throttle and the scan queue are all in the database, and workers claim each job
+# atomically. A metered release keeps workerReplicas at 1 (one sender of hourly usage).
+ha:
+  enabled: false
+  replicas: 2
+  workerReplicas: 1
+  # PodDisruptionBudget for the hub replicas (rendered in this mode only).
+  minAvailable: 1
+
+# An opt-in NetworkPolicy. Inbound: port 8080 on the hub pods only, from `ingressFrom`
+# (empty = any source); the worker accepts nothing. Outbound: DNS plus `egressPorts`.
+# The defaults cover cloud and identity-provider APIs (443), PostgreSQL (5432), SMTP
+# submission (465, 587) and syslog over TLS (6514). Add the port of any connector that
+# listens elsewhere (e.g. Splunk HEC 8088, Elasticsearch 9200, an on-premises tracker):
+# a delivery blocked here fails visibly in that connector's delivery ledger.
+networkPolicy:
+  enabled: false
+  ingressFrom: []
+  #  - namespaceSelector:
+  #      matchLabels:
+  #        kubernetes.io/metadata.name: ingress-nginx
+  egressPorts: [443, 5432, 465, 587, 6514]
+
+service:
+  type: ClusterIP
+  port: 8080
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 512Mi
+  limits:
+    cpu: "2"
+    memory: 2Gi
+
+workerResources:
+  requests:
+    cpu: 250m
+    memory: 512Mi
+  limits:
+    cpu: "2"
+    memory: 4Gi
+
+# Non-root, no privilege escalation, every capability dropped, a read-only root filesystem
+# and the runtime's default seccomp profile: the restricted-v2 SCC on OpenShift and the
+# "restricted" Pod Security Standard elsewhere. runAsUser/fsGroup are applied only where the
+# cluster is not OpenShift (OpenShift assigns them from the namespace's range).
+podSecurityContext:
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+
+openshift:
+  # auto: detect OpenShift (security.openshift.io API) and omit runAsUser/fsGroup there.
+  # true/false force it.
+  adaptSecurityContext: auto
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

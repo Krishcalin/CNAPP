@@ -1,0 +1,57 @@
+{{- $ha := include "overwatch.ha" . -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "overwatch.fullname" . }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "overwatch.labels" . | nindent 4 }}
+    app.kubernetes.io/component: hub
+spec:
+  {{- if $ha }}
+  # High availability: stateless hub replicas over PostgreSQL (sessions, the sign-in
+  # throttle and the scan queue are all in the database). The worker is its own
+  # Deployment (worker-deployment.yaml).
+  replicas: {{ .Values.ha.replicas }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  {{- else }}
+  # One pod: the hub and its worker share the state volume (SQLite by default). The worker
+  # is the only process that sends marketplace usage, so there is never more than one.
+  replicas: 1
+  strategy:
+    type: Recreate
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "overwatch.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: hub
+  template:
+    metadata:
+      labels:
+        {{- include "overwatch.labels" . | nindent 8 }}
+        app.kubernetes.io/component: hub
+    spec:
+      {{- include "overwatch.podCommon" . | nindent 6 }}
+      containers:
+        {{- include "overwatch.hubContainer" . | nindent 8 }}
+        {{- if and .Values.worker.enabled (not $ha) }}
+        {{- include "overwatch.workerContainer" . | nindent 8 }}
+        {{- end }}
+      volumes:
+        - name: data
+          {{- if and .Values.persistence.enabled (not $ha) }}
+          persistentVolumeClaim:
+            claimName: {{ include "overwatch.fullname" . }}-data
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        - name: tmp
+          emptyDir: {}
+        {{- if not $ha }}
+        {{- include "overwatch.reportingVolume" . | nindent 8 }}
+        {{- end }}
+      {{- include "overwatch.scheduling" . | nindent 6 }}

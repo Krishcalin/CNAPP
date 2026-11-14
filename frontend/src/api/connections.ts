@@ -14,6 +14,7 @@
  * reasons, and the page explains each (lib/azureOnboarding.explainCompletion).
  */
 import { DATA_MODE } from './client'
+import { safePath } from '../lib/urlpath'
 import type { AzureCloud } from '../lib/azureOnboarding'
 
 const API_BASE = (import.meta.env.VITE_API_BASE as string) ?? '/api'
@@ -105,6 +106,6 @@ export const completeAzureConsent = (workspace: string, body: {
 })
 
 export const validateConnection = (workspace: string, connectionId: string) =>
-  call<Validation>(workspace, `/connections/${encodeURIComponent(connectionId)}/validate`, {
+  call<Validation>(workspace, safePath`/connections/${connectionId}/validate`, {
     method: 'POST',
   })

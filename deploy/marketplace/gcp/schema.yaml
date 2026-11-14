@@ -1,0 +1,68 @@
+# Google Cloud Marketplace — Kubernetes app deployer schema (schema v2), copied into the Helm
+# deployer image by gcr.io/cloud-marketplace-tools/k8s/deployer_helm/onbuild, which envsubsts
+# $REGISTRY and $TAG into it. Format: marketplace-k8s-app-tools docs/schema.md; checked by
+# `mpdev verify`. Each property maps onto a value of deploy/helm/overwatch-hub (dot notation).
+x-google-marketplace:
+  schemaVersion: v2
+  # MUST match the version of the Application custom resource object.
+  applicationApiVersion: v1beta1
+  # MUST match the release tag of the deployer image (semver with a patch version).
+  publishedVersion: "$TAG"
+  publishedVersionMetadata:
+    releaseNote: >-
+      OverWatch hub on Google Cloud Marketplace: the self-hosted control plane of an
+      agentless, read-only CNAPP, billed per account or scope under management per hour.
+    releaseTypes:
+      - Feature
+    recommended: true
+  images:
+    # The primary image (key ''): the hub. The API/console and the scan worker both run it.
+    '':
+      properties:
+        image.repository:
+          type: REPO_WITH_REGISTRY
+        image.tag:
+          type: TAG
+
+properties:
+  name:
+    type: string
+    x-google-marketplace:
+      type: NAME
+  namespace:
+    type: string
+    x-google-marketplace:
+      type: NAMESPACE
+  deployerImage:
+    type: string
+    x-google-marketplace:
+      type: DEPLOYER_IMAGE
+  # The Secret Marketplace creates for usage reporting (consumer-id, entitlement-id,
+  # reporting-key). The chart mounts it into the worker; its presence is what turns billing
+  # on (and it must be the ONLY marketplace configured).
+  marketplace.gcp.reportingSecret:
+    type: string
+    x-google-marketplace:
+      type: REPORTING_SECRET
+  auth.mode:
+    type: string
+    title: Console sign-in
+    description: >-
+      How people sign in to the OverWatch console: local accounts, or your OIDC identity
+      provider. The hub ships fail-closed and will not start without one.
+    default: local
+    enum:
+      - local
+      - idp
+  persistence.size:
+    type: string
+    title: State volume size
+    description: Size of the persistent volume holding the hub's state (SQLite).
+    default: 10Gi
+
+required:
+  - name
+  - namespace
+  - deployerImage
+  - marketplace.gcp.reportingSecret
+  - auth.mode

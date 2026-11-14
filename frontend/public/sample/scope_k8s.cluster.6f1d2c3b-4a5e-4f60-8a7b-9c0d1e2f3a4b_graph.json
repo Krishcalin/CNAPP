@@ -16,24 +16,6 @@
         "kind": "KubeAdminCapability"
       },
       {
-        "name": "wi-7x13",
-        "namespace": "app",
-        "azure_client_id": "client-7x13",
-        "wi_subject": "system:serviceaccount:app:wi-7x13",
-        "cluster_issuer": "https://oidc.example.invalid/synthetic-cluster",
-        "id": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:ServiceAccount:wi-7x13",
-        "kind": "KubeServiceAccount"
-      },
-      {
-        "name": "wi-7x25",
-        "namespace": "app",
-        "azure_client_id": "client-7x25",
-        "wi_subject": "system:serviceaccount:app:wi-7x25",
-        "cluster_issuer": "https://oidc.example.invalid/synthetic-cluster",
-        "id": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:ServiceAccount:wi-7x25",
-        "kind": "KubeServiceAccount"
-      },
-      {
         "name": "wi-7x44",
         "namespace": "app",
         "azure_client_id": "client-7x44",
@@ -43,44 +25,46 @@
         "kind": "KubeServiceAccount"
       },
       {
-        "name": "wi-7x51",
+        "name": "wi-7x60",
         "namespace": "app",
-        "azure_client_id": "client-7x51",
-        "wi_subject": "system:serviceaccount:app:wi-7x51",
+        "azure_client_id": "client-7x60",
+        "wi_subject": "system:serviceaccount:app:wi-7x60",
         "cluster_issuer": "https://oidc.example.invalid/synthetic-cluster",
-        "id": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:ServiceAccount:wi-7x51",
+        "id": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:ServiceAccount:wi-7x60",
         "kind": "KubeServiceAccount"
       },
       {
-        "name": "wi-7x68",
+        "name": "wi-7x64",
         "namespace": "app",
-        "azure_client_id": "client-7x68",
-        "wi_subject": "system:serviceaccount:app:wi-7x68",
+        "azure_client_id": "client-7x64",
+        "wi_subject": "system:serviceaccount:app:wi-7x64",
         "cluster_issuer": "https://oidc.example.invalid/synthetic-cluster",
-        "id": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:ServiceAccount:wi-7x68",
+        "id": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:ServiceAccount:wi-7x64",
         "kind": "KubeServiceAccount"
       },
       {
-        "name": "wi-7x74",
+        "name": "wi-7x78",
         "namespace": "app",
-        "azure_client_id": "client-7x74",
-        "wi_subject": "system:serviceaccount:app:wi-7x74",
+        "azure_client_id": "client-7x78",
+        "wi_subject": "system:serviceaccount:app:wi-7x78",
         "cluster_issuer": "https://oidc.example.invalid/synthetic-cluster",
-        "id": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:ServiceAccount:wi-7x74",
+        "id": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:ServiceAccount:wi-7x78",
         "kind": "KubeServiceAccount"
       },
       {
-        "namespace": "app",
-        "name": "pod-7x13",
-        "service_account": "wi-7x13",
-        "id": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x13",
-        "kind": "KubePod"
+        "name": "wi-7x16",
+        "namespace": "kube-system",
+        "azure_client_id": "client-7x16",
+        "wi_subject": "system:serviceaccount:kube-system:wi-7x16",
+        "cluster_issuer": "https://oidc.example.invalid/synthetic-cluster",
+        "id": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:kube-system:ServiceAccount:wi-7x16",
+        "kind": "KubeServiceAccount"
       },
       {
-        "namespace": "app",
-        "name": "pod-7x25",
-        "service_account": "wi-7x25",
-        "id": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x25",
+        "namespace": "kube-system",
+        "name": "pod-7x16",
+        "service_account": "wi-7x16",
+        "id": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:kube-system:Pod:pod-7x16",
         "kind": "KubePod"
       },
       {
@@ -92,23 +76,23 @@
       },
       {
         "namespace": "app",
-        "name": "pod-7x51",
-        "service_account": "wi-7x51",
-        "id": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x51",
+        "name": "pod-7x60",
+        "service_account": "wi-7x60",
+        "id": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x60",
         "kind": "KubePod"
       },
       {
         "namespace": "app",
-        "name": "pod-7x68",
-        "service_account": "wi-7x68",
-        "id": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x68",
+        "name": "pod-7x64",
+        "service_account": "wi-7x64",
+        "id": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x64",
         "kind": "KubePod"
       },
       {
         "namespace": "app",
-        "name": "pod-7x74",
-        "service_account": "wi-7x74",
-        "id": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x74",
+        "name": "pod-7x78",
+        "service_account": "wi-7x78",
+        "id": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x78",
         "kind": "KubePod"
       }
     ],
@@ -119,18 +103,8 @@
         "exchange_audiences": [
           "api://AzureADTokenExchange"
         ],
-        "source": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x13",
-        "target": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:ServiceAccount:wi-7x13",
-        "kind": "HAS_ROLE"
-      },
-      {
-        "conditioned": false,
-        "api_token": true,
-        "exchange_audiences": [
-          "api://AzureADTokenExchange"
-        ],
-        "source": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x25",
-        "target": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:ServiceAccount:wi-7x25",
+        "source": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:kube-system:Pod:pod-7x16",
+        "target": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:kube-system:ServiceAccount:wi-7x16",
         "kind": "HAS_ROLE"
       },
       {
@@ -149,8 +123,8 @@
         "exchange_audiences": [
           "api://AzureADTokenExchange"
         ],
-        "source": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x51",
-        "target": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:ServiceAccount:wi-7x51",
+        "source": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x60",
+        "target": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:ServiceAccount:wi-7x60",
         "kind": "HAS_ROLE"
       },
       {
@@ -159,8 +133,8 @@
         "exchange_audiences": [
           "api://AzureADTokenExchange"
         ],
-        "source": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x68",
-        "target": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:ServiceAccount:wi-7x68",
+        "source": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x64",
+        "target": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:ServiceAccount:wi-7x64",
         "kind": "HAS_ROLE"
       },
       {
@@ -169,8 +143,8 @@
         "exchange_audiences": [
           "api://AzureADTokenExchange"
         ],
-        "source": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x74",
-        "target": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:ServiceAccount:wi-7x74",
+        "source": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x78",
+        "target": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:ServiceAccount:wi-7x78",
         "kind": "HAS_ROLE"
       }
     ]

@@ -23,11 +23,22 @@ path scores exactly as it would in the whole graph.
 
 NEVER FALSE-CLEAN. A component whose own search still ran out of budget is reported in
 ``truncated`` (by its size and which budget), and ``complete`` is False; the caller says so.
-A cap on how many paths are RETURNED is separate and declared (``total``).
+So is a component where some (entry, terminal) pair had more routes than the engine's
+``PER_PAIR_CAP`` keeps (review R-09): the engine keeps that pair's highest-ranked routes,
+so the top path survives, but the alternatives it dropped are routes a choke-point count
+never saw, and a view missing them is not complete. A cap on how many paths are RETURNED
+is separate and declared (``total``).
 
 DETERMINISTIC. Components are visited in a fixed order and the result is sorted by a total
 order (the engine's rank key, then the node sequence), so the same estate gives the same
 answer however its components fall.
+
+THE OTHER CALLERS. Every graph engine searches through here, never with one
+``enumerate_paths`` call over its whole graph: the Azure, GCP and Kubernetes scans rank
+their paths with ``enumerate_estate`` and state what the list could not cover with
+``ranked_caveat``; a detection engine asks ``paths_through`` for the paths through the
+nodes its detections fired on, and is told which of those nodes the bounded search
+could not settle.
 
 Pure: the graph engines only, no I/O.
 """
@@ -54,7 +65,7 @@ _ALL = 10 ** 9
 class Truncation:
     component: str             # the component's first node id, as a stable label
     size: int                  # its node count
-    reason: str                # which budget ran out
+    reason: str                # which budget ran out, or that a pair hit its route cap
 
 
 @dataclass
@@ -64,6 +75,7 @@ class EstatePaths:
     searched: int              # of them, those a source reaches that hold a terminal
     truncated: List[Truncation] = field(default_factory=list)
     chokes: List[C.ChokePoint] = field(default_factory=list)
+    capped_pairs: int = 0      # (entry, terminal) pairs that had more routes than kept
 
     @property
     def complete(self) -> bool:
@@ -75,6 +87,7 @@ class EstatePaths:
         return {"complete": self.complete, "components": self.components,
                 "searched": self.searched, "truncated_components": len(self.truncated),
                 "largest_truncated": max((t.size for t in self.truncated), default=0),
+                "capped_pairs": self.capped_pairs,
                 "truncated": [dataclasses.asdict(t) for t in self.truncated[:20]]}
 
 
@@ -182,16 +195,69 @@ def enumerate_estate(g: SecurityGraph, sources: Iterable[str], admin_ids: Iterab
     INSIDE the search, before a path is recorded, so the paths a view does not want
     cannot use up the per-pair cap the ones it does want need. ``with_chokes`` adds the
     choke points of the kept paths, each component's dominance checked inside it."""
+    plan = _plan(g, sources, admin_ids, crown_ids, vocab, hubs)
+    kept: List[C.AttackPath] = []
+    chokes: List[C.ChokePoint] = []
+    truncated: List[Truncation] = []
+    searched = capped_pairs = 0
+    for i, ids in enumerate(plan.comps):
+        entries = plan.entries.get(i)
+        if not entries or i not in plan.with_terminal:
+            continue
+        searched += 1
+        idset = set(ids)
+        sg = subgraph(g, idset, hubs, plan.hub_in.get(i, []))
+        stats: dict = {}
+        mine = C.enumerate_paths(sg, entries, plan.admins & idset, plan.crowns & idset,
+                                 is_unconditioned, is_exploitable, node_has_threat,
+                                 vocab=vocab, top_n=_ALL, stats=stats, keep=keep)
+        reasons = _budget_reasons(stats)
+        if stats.get("pair_cap_hit"):
+            capped_pairs += stats["capped_pairs"]
+            reasons.append(f"{stats['capped_pairs']} entry/terminal pair(s) had more than "
+                           f"{C.PER_PAIR_CAP} routes; the highest-scoring were kept")
+        if reasons:
+            truncated.append(Truncation(component=ids[0], size=len(ids),
+                                        reason="; ".join(reasons)))
+        kept += mine
+        if with_chokes and mine:
+            kind_of = lambda n, sg=sg: (sg.node(n) or {}).get("kind")   # noqa: E731
+            chokes += C.choke_points(
+                C.rank(mine), kind_of, vocab=vocab,
+                dominates=_dominator_check(sg, entries, vocab.path_edges))
+    kept = total_order(kept)
+    if with_chokes:
+        chokes = [dataclasses.replace(c, total_paths=len(kept)) for c in chokes]
+        chokes.sort(key=lambda c: (c.weighted_score, len(c.targets_fully_blocked),
+                                   c.paths_severed, c.node_id), reverse=True)
+    return EstatePaths(paths=kept, components=len(plan.comps), searched=searched,
+                       truncated=truncated, chokes=chokes, capped_pairs=capped_pairs)
+
+
+@dataclass
+class _Plan:
+    """What every component's search needs, bucketed once (``_plan``)."""
+    comps: List[List[str]]
+    member: Dict[str, int]                  # node -> its component's index
+    hub_in: Dict[int, List[dict]]           # the hubs' edges into each component
+    entries: Dict[int, Set[str]]            # each component's sources, hubs included
+    with_terminal: Set[int]                 # the components holding a terminal
+    admins: Set[str]
+    crowns: Set[str]
+
+
+def _plan(g: SecurityGraph, sources: Iterable[str], admin_ids: Iterable[str],
+          crown_ids: Iterable[str], vocab: C.Vocabulary, hubs: FrozenSet[str]) -> _Plan:
     # The sets are passed through as given: where a node is both, enumerate_paths' own
     # rule decides (the crown label wins), exactly as a whole-graph call would.
     sources, admins, crowns = set(sources), set(admin_ids), set(crown_ids)
     hub_sources = {h for h in hubs if h in sources and g.node(h) is not None}
     comps = components(g, vocab.path_edges, hubs)
-    # Everything a component needs is bucketed ONCE, by component, so the loop below
+    # Everything a component needs is bucketed ONCE, by component, so the loop over them
     # costs what the components cost and not (components x estate).
     member: Dict[str, int] = {n: i for i, ids in enumerate(comps) for n in ids}
     hub_in: Dict[int, List[dict]] = {}
-    entered: Dict[int, Set[str]] = {}
+    entries: Dict[int, Set[str]] = {}
     for h in sorted(hubs):
         if g.node(h) is None:
             continue
@@ -201,42 +267,154 @@ def enumerate_estate(g: SecurityGraph, sources: Iterable[str], admin_ids: Iterab
                 continue
             hub_in.setdefault(i, []).append(e)
             if h in hub_sources and e["kind"] in vocab.path_edges:
-                entered.setdefault(i, set()).add(h)
-    own_by: Dict[int, Set[str]] = {}
+                entries.setdefault(i, set()).add(h)
     for s in sources:
         if s in member:
-            own_by.setdefault(member[s], set()).add(s)
+            entries.setdefault(member[s], set()).add(s)
     with_terminal = {member[t] for t in admins | crowns if t in member}
-    kept: List[C.AttackPath] = []
-    chokes: List[C.ChokePoint] = []
-    truncated: List[Truncation] = []
-    searched = 0
-    for i, ids in enumerate(comps):
-        own, via_hub = own_by.get(i, set()), entered.get(i, set())
-        if not (own or via_hub) or i not in with_terminal:
-            continue
-        searched += 1
+    return _Plan(comps, member, hub_in, entries, with_terminal, admins, crowns)
+
+
+def _budget_reasons(stats: dict) -> List[str]:
+    return [f"the {budget} budget ran out" for budget in ("step", "path")
+            if stats.get(f"{budget}_budget_exhausted")]
+
+
+# ── the paths through given nodes (a detection's reachability) ────────────────
+#: How many nodes ``paths_through`` re-searches one at a time after a shared search
+#: hit the per-pair cap. A re-search walks what the shared search walked, which did not
+#: run out of budget, so each costs at most what that one did.
+REFINE_LIMIT = 64
+
+
+@dataclass
+class Through:
+    """``paths_through``'s answer: the paths through each node asked about, and the nodes
+    the bounded search could not settle (node -> why). A node in neither has no path."""
+    paths: Dict[str, List[C.AttackPath]] = field(default_factory=dict)
+    unsettled: Dict[str, str] = field(default_factory=dict)
+    searched: int = 0          # components searched (only those holding an asked-for node)
+
+    @property
+    def complete(self) -> bool:
+        return not self.unsettled
+
+
+def paths_through(g: SecurityGraph, sources: Iterable[str], admin_ids: Iterable[str],
+                  crown_ids: Iterable[str], through: Iterable[str],
+                  is_unconditioned: Callable[[dict], bool],
+                  is_exploitable: Callable[[dict], bool],
+                  node_has_threat: Callable[[str], bool],
+                  vocab: C.Vocabulary = C.AWS, *, hubs: FrozenSet[str] = HUBS,
+                  refine_limit: Optional[int] = None) -> Through:
+    """The attack paths that pass through each node of ``through``: what a detection's
+    escalation asks (is the node it fired on on an internet-to-admin or -data path, and
+    what is the best such path).
+
+    BOUNDED, the way ``enumerate_estate`` is: only the components holding an asked-for
+    node are searched, each on its own budget, and ``keep`` records only routes through
+    an asked-for node, so the routes nobody asked about cannot fill the caps first.
+    Before, the detection engines made one whole-graph call that returned the top 200
+    paths; a detection on any other path's node read as "not on a path".
+
+    HONEST where it is still cut short:
+      * a component whose search ran out of budget leaves its asked-for nodes
+        ``unsettled`` (those it found keep their paths, which may not be their best);
+      * a pair whose routes outnumbered ``PER_PAIR_CAP`` keeps its highest-ranked, so
+        one node's routes can crowd out another's: each node of that component is
+        searched again on its own, the ones found on no path first, up to
+        ``refine_limit``; past it they are ``unsettled`` too."""
+    limit = REFINE_LIMIT if refine_limit is None else refine_limit
+    plan = _plan(g, sources, admin_ids, crown_ids, vocab, hubs)
+    wanted: Dict[int, Set[str]] = {}
+    for n in sorted(set(through)):
+        i = plan.member.get(n)
+        if i is not None:
+            wanted.setdefault(i, set()).add(n)
+    out = Through()
+    refined = 0
+    for i in sorted(wanted):
+        entries = plan.entries.get(i)
+        if not entries or i not in plan.with_terminal:
+            continue                # no source or no terminal: no route crosses it
+        out.searched += 1
+        ids = plan.comps[i]
         idset = set(ids)
-        sg = subgraph(g, idset, hubs, hub_in.get(i, []))
-        stats: dict = {}
-        mine = C.enumerate_paths(sg, own | via_hub, admins & idset, crowns & idset,
-                                 is_unconditioned, is_exploitable, node_has_threat,
-                                 vocab=vocab, top_n=_ALL, stats=stats, keep=keep)
-        for budget in ("step", "path"):
-            if stats.get(f"{budget}_budget_exhausted"):
-                truncated.append(Truncation(component=ids[0], size=len(ids),
-                                            reason=f"the {budget} budget ran out"))
-                break
-        kept += mine
-        if with_chokes and mine:
-            kind_of = lambda n, sg=sg: (sg.node(n) or {}).get("kind")   # noqa: E731
-            chokes += C.choke_points(
-                C.rank(mine), kind_of, vocab=vocab,
-                dominates=_dominator_check(sg, own | via_hub, vocab.path_edges))
-    kept = total_order(kept)
-    if with_chokes:
-        chokes = [dataclasses.replace(c, total_paths=len(kept)) for c in chokes]
-        chokes.sort(key=lambda c: (c.weighted_score, len(c.targets_fully_blocked),
-                                   c.paths_severed, c.node_id), reverse=True)
-    return EstatePaths(paths=kept, components=len(comps), searched=searched,
-                       truncated=truncated, chokes=chokes)
+        sg = subgraph(g, idset, hubs, plan.hub_in.get(i, []))
+
+        def search(nodes: Set[str], sg=sg, entries=entries, idset=idset):
+            stats: dict = {}
+            found = C.enumerate_paths(
+                sg, entries, plan.admins & idset, plan.crowns & idset, is_unconditioned,
+                is_exploitable, node_has_threat, vocab=vocab, top_n=_ALL, stats=stats,
+                keep=lambda seq: not nodes.isdisjoint(seq))
+            return total_order(found), stats
+
+        want = wanted[i]
+        found, stats = search(want)
+        mine: Dict[str, List[C.AttackPath]] = {}
+        for p in found:
+            for n in want.intersection(p.nodes):
+                mine.setdefault(n, []).append(p)
+        out.paths.update(mine)
+        budget = _budget_reasons(stats)
+        if budget:
+            why = (f"the path search over its connected component ({len(ids)} nodes) was "
+                   f"cut short: {'; '.join(budget)}")
+            for n in want:
+                out.unsettled[n] = why
+            continue
+        if not stats.get("pair_cap_hit"):
+            continue                # every route through every asked-for node was kept
+        for n in sorted(want, key=lambda x: (x in mine, x)):   # the unfound first
+            if refined >= limit:
+                out.unsettled[n] = (
+                    f"{stats['capped_pairs']} entry/terminal pair(s) in its connected "
+                    f"component had more than {C.PER_PAIR_CAP} routes, and it was not "
+                    f"searched on its own (the limit is {limit} such searches)")
+                continue
+            refined += 1
+            alone, st = search({n})
+            out.paths.pop(n, None)
+            if alone:
+                out.paths[n] = alone
+            budget = _budget_reasons(st)
+            if budget:
+                out.unsettled[n] = (f"its own path search ({len(ids)} nodes) was cut "
+                                    f"short: {'; '.join(budget)}")
+    return out
+
+
+# ── the caveat a scan's ranked list owes ──────────────────────────────────────
+def ranked_caveat(results: Iterable[EstatePaths], listed: int,
+                  decided_by: str = "") -> Optional[str]:
+    """What a scan's ranked attack paths and choke points could not cover, as one scan
+    caveat, or None when they are whole: the components whose search was cut short, the
+    pairs that kept only their highest-ranked routes, and a list capped at ``listed``.
+    ``decided_by`` says what the cut does NOT touch (the path checks, decided by
+    reachability). A list that reads as complete when it is not is the defect this
+    module exists to prevent; the scan engines' own lists are no exception."""
+    results = list(results)
+    found = sum(len(r.paths) for r in results)
+    cut = [t for r in results for t in r.truncated]
+    searched = sum(r.searched for r in results)
+    reasons = []
+    for budget in ("step", "path"):
+        hit = [t for t in cut if f"the {budget} budget ran out" in t.reason]
+        if hit:
+            reasons.append(f"the {budget} budget ran out in {len(hit)} of {searched} "
+                           f"connected component(s) searched (the largest of "
+                           f"{max(t.size for t in hit)} nodes)")
+    capped = sum(r.capped_pairs for r in results)
+    if capped:
+        reasons.append(f"{capped} entry/terminal pair(s) had more than {C.PER_PAIR_CAP} "
+                       f"routes and only the highest-ranked were kept")
+    if found > listed:
+        reasons.append(f"{found} paths were found and the {listed} highest-ranked are "
+                       f"listed")
+    if not reasons:
+        return None
+    return ("The ranked attack paths and the choke points are partial: "
+            + "; ".join(reasons) + ". More paths exist than are listed, and a choke "
+            "point's count covers only the paths listed"
+            + (f"; {decided_by}" if decided_by else "") + ".")

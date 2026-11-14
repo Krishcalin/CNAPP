@@ -250,6 +250,65 @@ def test_an_exception_cannot_improve_the_open_counts_invisibly():
     assert with_exc.excepted == 1, "the drop must be accounted for, not silent"
 
 
+# ── R-16: segregated from the open totals, never from the SLA clock ─────────
+
+def test_r16_an_excepted_breach_is_a_deferred_breach_on_the_scorecard():
+    """One CRITICAL first seen 200 days ago (15-day SLA), under a waiver approved on
+    day 1 that has not expired -- the hub passes the waiver as BOTH the excepted key
+    and the exception window. The scorecard dropped excepted findings before the SLA
+    clock ran, so the closure rate had nothing to consider and KRA-G read zero."""
+    now = T0 + 200 * DAY
+    findings = [f("k1", "CRITICAL", first=T0)]
+    pack = SC.build(findings, [PAY], now_epoch=now,
+                    exception_windows={"k1": [(T0 + 1 * DAY, now + 30 * DAY)]},
+                    excepted_keys={"k1"})
+    card = pack.by_id("pay")
+    assert card.open_critical == 0 and card.excepted == 1, "still segregated"
+    assert card.closure.considered == 1, "but still on the clock"
+    assert card.closure.deferred_breaches == 1
+    assert "held off the books by a live exception" in card.sla_line()
+    assert "No CRITICAL findings" not in card.sla_line()
+    kra_g = aws_kra.closure_kras(card.closure)[2]
+    assert kra_g.definition.id == "KRA-G" and kra_g.value == 1.0
+    assert kra_g.verdict == aws_kra.NOT_MET
+    assert card.to_dict()["sla"]["deferred_breaches"] == 1
+
+
+def test_r16_an_excepted_closure_saved_by_the_pause_is_exception_assisted():
+    """KRA-F's half of the same defect: a CRITICAL closed on day 200 inside an approved
+    exception, with the waiver passed as an excepted key too."""
+    findings = [f("c1", "CRITICAL", resolved=T0 + 200 * DAY)]
+    card = SC.build(findings, [PAY], now_epoch=T0 + 300 * DAY,
+                    exception_windows={"c1": [(T0 + 5 * DAY, T0 + 195 * DAY)]},
+                    excepted_keys={"c1"}).by_id("pay")
+    assert card.excepted == 1
+    assert card.closure.considered == 1 and card.closure.exception_assisted == 1
+    assert "Unadjusted, the rate is 0.0%" in card.sla_line()
+
+
+def test_r16_the_clock_matches_aws_sla_whether_or_not_a_finding_is_excepted():
+    """Segregation is a presentation of the open totals; it must not move a number
+    aws_sla computes from the same findings and windows."""
+    now = T0 + 200 * DAY
+    findings = [f("k1", "CRITICAL", first=T0), f("k2", "CRITICAL", first=T0 + 190 * DAY),
+                f("k3", "CRITICAL", resolved=T0 + 10 * DAY)]
+    windows = {"k1": [(T0 + 1 * DAY, now + 30 * DAY)]}
+    direct = S.closure_rate(
+        [S.evaluate(x, now, S.SlaPolicy(), windows.get(x["finding_key"], ()))
+         for x in findings], "CRITICAL")
+    assert direct.considered == 3 and direct.deferred_breaches == 1, "a non-vacuous rate"
+    for excepted in (set(), {"k1"}, {"k1", "k2", "k3"}):
+        card = SC.build(findings, [PAY], now_epoch=now, exception_windows=windows,
+                        excepted_keys=excepted).by_id("pay")
+        assert card.closure == direct, excepted
+
+
+def test_r16_the_caveat_says_excepted_findings_stay_on_the_clock():
+    card = SC.build([f("a"), f("b")], [PAY], now_epoch=NOW,
+                    excepted_keys={"b"}).by_id("pay")
+    assert any("still count in the closure rate" in c for c in card.caveats())
+
+
 # ── declared truncation on the finding list ────────────────────────────────
 
 def test_the_finding_list_declares_its_own_cap():

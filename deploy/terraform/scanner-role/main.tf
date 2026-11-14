@@ -4,6 +4,11 @@
 # role, ONLY under the per-tenant sts:ExternalId (confused-deputy guard). Grants read-only
 # describe/list of config + IAM — NO customer workload DATA reads, NO write actions.
 
+# The partition this module is applied in: aws, aws-us-gov (GovCloud) or aws-cn (China).
+# Every ARN below is built from it, never written with a literal partition — the CFN twin
+# uses ${AWS::Partition} for the same reason (tests/test_terraform_parity.py).
+data "aws_partition" "current" {}
+
 data "aws_iam_policy_document" "trust" {
   statement {
     sid     = "AllowCnappHubAssumeWithExternalId"
@@ -26,6 +31,14 @@ resource "aws_iam_role" "scanner" {
   max_session_duration = 3600
   assume_role_policy   = data.aws_iam_policy_document.trust.json
   tags                 = { "cnapp:managed" = "true" }
+
+  lifecycle {
+    precondition {
+      # IAM cannot trust a principal in another partition; fail at plan, not at apply.
+      condition     = startswith(var.hub_role_arn, "arn:${data.aws_partition.current.partition}:")
+      error_message = "hub_role_arn must be the hub role in this account's own partition."
+    }
+  }
 }
 
 # SecurityAudit + ViewOnlyAccess ONLY. Deliberately NOT ReadOnlyAccess — that grants
@@ -33,12 +46,12 @@ resource "aws_iam_role" "scanner" {
 # read-only-of-CONFIG contract.
 resource "aws_iam_role_policy_attachment" "security_audit" {
   role       = aws_iam_role.scanner.name
-  policy_arn = "arn:aws:iam::aws:policy/SecurityAudit"
+  policy_arn = "arn:${data.aws_partition.current.partition}:iam::aws:policy/SecurityAudit"
 }
 
 resource "aws_iam_role_policy_attachment" "view_only" {
   role       = aws_iam_role.scanner.name
-  policy_arn = "arn:aws:iam::aws:policy/job-function/ViewOnlyAccess"
+  policy_arn = "arn:${data.aws_partition.current.partition}:iam::aws:policy/job-function/ViewOnlyAccess"
 }
 
 # the read-only extras SecurityAudit/ViewOnly miss: CIEM last-accessed, a few config
@@ -300,6 +313,10 @@ data "aws_iam_policy_document" "service_reads" {
       "lightsail:GetBuckets",
       "states:DescribeStateMachine",
       "states:ListStateMachines",
+      "ec2:DescribeNetworkInterfaces",
+      "ec2:DescribeRouteTables",
+      "ecs:ListServices",
+      "lambda:ListLayers",
     ]
     resources = ["*"]
   }
@@ -340,8 +357,16 @@ data "aws_iam_policy_document" "service_reads" {
       "organizations:DescribeOrganization",
       "organizations:DescribePolicy",
       "organizations:DescribeResourcePolicy",
+      "organizations:ListAWSServiceAccessForOrganization",
+      "organizations:ListAccounts",
+      "organizations:ListAccountsForParent",
+      "organizations:ListDelegatedAdministrators",
+      "organizations:ListDelegatedServicesForAccount",
+      "organizations:ListOrganizationalUnitsForParent",
       "organizations:ListParents",
+      "organizations:ListPolicies",
       "organizations:ListPoliciesForTarget",
+      "organizations:ListRoots",
       "sso:DescribePermissionSet",
       "sts:GetCallerIdentity",
     ]
@@ -355,6 +380,7 @@ data "aws_iam_policy_document" "service_reads" {
       "backup:GetBackupPlan",
       "backup:GetBackupVaultAccessPolicy",
       "backup:ListBackupPlans",
+      "backup:ListBackupSelections",
       "backup:ListBackupVaults",
       "drs:DescribeReplicationConfigurationTemplates",
       "drs:DescribeSourceServers",
@@ -379,6 +405,8 @@ data "aws_iam_policy_document" "service_reads" {
       "rds:DescribeDBInstances",
       "rds:DescribeDBSnapshotAttributes",
       "rds:DescribeDBSnapshots",
+      "rds:DescribeEventSubscriptions",
+      "rds:DescribePendingMaintenanceActions",
       "redshift-serverless:ListNamespaces",
       "redshift-serverless:ListWorkgroups",
       "redshift:DescribeClusterParameters",
@@ -400,13 +428,17 @@ data "aws_iam_policy_document" "service_reads" {
     actions   = [
       "acm:DescribeCertificate",
       "acm:ListCertificates",
+      "apigateway:GetApiMappings",
       "apigateway:GetApis",
       "apigateway:GetAuthorizers",
+      "apigateway:GetBasePathMappings",
+      "apigateway:GetDomainNames",
       "apigateway:GetIntegrations",
       "apigateway:GetResources",
       "apigateway:GetRestApis",
       "apigateway:GetRoutes",
       "apigateway:GetStages",
+      "apigateway:GetUsagePlans",
       "cloudfront:GetDistributionConfig",
       "cloudfront:ListDistributions",
       "elasticloadbalancing:DescribeListeners",
@@ -469,6 +501,9 @@ data "aws_iam_policy_document" "service_reads" {
       "sagemaker:DescribeNotebookInstance",
       "sagemaker:ListDomains",
       "sagemaker:ListEndpointConfigs",
+      "sagemaker:ListFeatureGroups",
+      "sagemaker:ListInferenceExperiments",
+      "sagemaker:ListModels",
       "sagemaker:ListNotebookInstances",
       "sagemaker:ListTags",
       "secretsmanager:GetResourcePolicy",
@@ -533,7 +568,11 @@ resource "aws_iam_role_policy" "sidescan_read" {
 
 # Agentless EBS side-scan snapshot lifecycle (WRITES, tag-scoped to cnapp:sidescan) for
 # point-in-time create mode (--side-scan-snapshot-mode create). Superset: also carries the
-# block reads, so create mode needs only this key.
+# block reads, so create mode needs only this key. The statements mirror the CFN block
+# (see its comment): CreateSnapshot authorises against the volume AND the new snapshot,
+# which must be tagged cnapp:sidescan at birth; CreateTags only as part of that create;
+# copy/share/delete only on a snapshot carrying the tag (any value: the scanner writes a
+# per-run value and deletes only its own run's).
 resource "aws_iam_role_policy" "sidescan" {
   count = var.enable_sidescan ? 1 : 0
   name  = "CnappSideScanSnapshotOps"
@@ -544,10 +583,14 @@ resource "aws_iam_role_policy" "sidescan" {
       { Effect = "Allow", Resource = "*", Action = [
         "ebs:ListSnapshotBlocks", "ebs:ListChangedBlocks", "ebs:GetSnapshotBlock",
       "ec2:DescribeSnapshots"] },
-      { Effect = "Allow", Resource = "arn:aws:ec2:*:*:volume/*", Action = ["ec2:CreateSnapshot"] },
-      { Effect = "Allow", Resource = "arn:aws:ec2:*:*:snapshot/*",
-        Action = ["ec2:CreateTags", "ec2:CopySnapshot", "ec2:ModifySnapshotAttribute", "ec2:DeleteSnapshot"],
-      Condition = { StringEquals = { "aws:ResourceTag/cnapp:sidescan" = "true" } } },
+      { Effect = "Allow", Resource = "arn:${data.aws_partition.current.partition}:ec2:*:*:volume/*", Action = ["ec2:CreateSnapshot"] },
+      { Effect = "Allow", Resource = "arn:${data.aws_partition.current.partition}:ec2:*::snapshot/*", Action = ["ec2:CreateSnapshot"],
+      Condition = { StringLike = { "aws:RequestTag/cnapp:sidescan" = "?*" } } },
+      { Effect = "Allow", Resource = "arn:${data.aws_partition.current.partition}:ec2:*::snapshot/*", Action = ["ec2:CreateTags"],
+      Condition = { StringEquals = { "ec2:CreateAction" = ["CreateSnapshot", "CopySnapshot"] } } },
+      { Effect = "Allow", Resource = "arn:${data.aws_partition.current.partition}:ec2:*:*:snapshot/*",
+        Action = ["ec2:CopySnapshot", "ec2:ModifySnapshotAttribute", "ec2:DeleteSnapshot"],
+      Condition = { StringLike = { "aws:ResourceTag/cnapp:sidescan" = "?*" } } },
     ]
   })
 }
@@ -609,7 +652,7 @@ resource "aws_iam_role_policy" "image_layer_pull" {
     Version = "2012-10-17"
     Statement = [
       { Effect = "Allow", Action = ["ecr:GetAuthorizationToken"], Resource = "*" },
-      { Effect = "Allow", Resource = "arn:aws:ecr:*:*:repository/*",
+      { Effect = "Allow", Resource = "arn:${data.aws_partition.current.partition}:ecr:*:*:repository/*",
         Action = ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer", "ecr:BatchCheckLayerAvailability"],
       Condition = { StringEquals = { "aws:ResourceTag/cnapp:imagescan" = "true" } } },
     ]
@@ -630,7 +673,7 @@ resource "aws_eks_access_policy_association" "scanner_view" {
   for_each      = var.enable_eks_kspm ? toset(var.eks_cluster_names) : toset([])
   cluster_name  = each.value
   principal_arn = aws_iam_role.scanner.arn
-  policy_arn    = "arn:aws:eks::aws:cluster-access-policy/AmazonEKSViewPolicy"
+  policy_arn    = "arn:${data.aws_partition.current.partition}:eks::aws:cluster-access-policy/AmazonEKSViewPolicy"
   access_scope { type = "cluster" }
   depends_on = [aws_eks_access_entry.scanner]
 }

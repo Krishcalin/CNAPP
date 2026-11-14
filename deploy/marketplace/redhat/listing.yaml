@@ -1,0 +1,29 @@
+# Red Hat OpenShift certification for OverWatch. Source for the Red Hat Partner Connect
+# component fields; NOT consumed at runtime.
+#
+# THERE IS NO BILLING DIMENSION HERE, ON PURPOSE. Red Hat Marketplace "is no longer available
+# as of 1 April 2025" (marketplace.redhat.com/sunset), and Red Hat offers no usage-metering
+# API for third-party software: a certified product is listed in the Red Hat Ecosystem
+# Catalog and sold on the vendor's own terms. tests/test_marketplace_packaging.py asserts
+# that no metering identity is configured for this channel.
+
+certification:
+  components:
+    - type: container
+      dockerfile: deploy/marketplace/redhat/Dockerfile.ubi
+      base_image: registry.access.redhat.com/ubi9/python-312
+      tool: "preflight check container"
+    - type: helm-chart
+      chart: deploy/helm/overwatch-hub
+      tool: "chart-verifier verify (partner profile)"
+      distribution: "Helm chart repository charts.openshift.io"
+  # A certified Helm chart is the lighter route for a product with no CRDs: Red Hat lists
+  # products managed by Operators OR Helm charts, and the chart ships none.
+  operator: none
+
+billing:
+  channel: vendor_contract
+  # The same SKU the AWS listing calls annual_committed_accounts: a flat commitment sized by
+  # declared accounts, with no metering egress.
+  sku: annual_committed_accounts
+  metered: false

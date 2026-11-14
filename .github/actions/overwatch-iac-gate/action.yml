@@ -1,18 +1,25 @@
 name: "OverWatch IaC Gate"
 description: >-
-  Shift-left PR gate: run OverWatch's offline IaC (Terraform / CloudFormation) SAST on the
-  changed infrastructure code, fail the build when findings exceed a severity threshold (or a
-  policy-as-code rule fires), and post inline SARIF annotations on the offending lines. Pure
-  local static analysis — no cloud API, no OverWatch hub, no token, zero telemetry: findings go
-  to the PR via GitHub's own code-scanning channel, nothing egresses.
+  Shift-left PR gate: run OverWatch's offline IaC SAST (Terraform for AWS, Azure, GCP and
+  Kubernetes; CloudFormation; ARM templates; Kubernetes manifests, including rendered Helm and
+  Kustomize output; Dockerfiles) on the changed infrastructure code, fail the build when
+  findings exceed a severity threshold (or a policy-as-code rule fires), and post inline SARIF
+  annotations on the offending lines. IaC it recognises and cannot evaluate (Bicep source, an
+  unrendered chart) leaves the gate unverified, never passed. Pure local static analysis — no
+  cloud API, no OverWatch hub, no token, zero telemetry: findings go to the PR via GitHub's own
+  code-scanning channel, nothing egresses.
 branding:
   icon: git-pull-request
   color: blue
 inputs:
   path:
-    description: "File or directory of Terraform / CloudFormation to scan."
+    description: "File or directory of IaC to scan (Terraform, CloudFormation, ARM, Kubernetes manifests, Dockerfiles)."
     required: false
     default: "."
+  exclude:
+    description: "Optional comma-separated globs (relative to path) to leave out deliberately, e.g. a chart whose rendered output is scanned instead. Excluded files are listed in the gate record."
+    required: false
+    default: ""
   fail-on:
     description: "Fail the build when any finding is at this severity or above (CRITICAL|HIGH|MEDIUM|LOW). Default HIGH."
     required: false
@@ -38,11 +45,12 @@ runs:
         OW_PATH: ${{ inputs.path }}
         OW_FAIL_ON: ${{ inputs.fail-on }}
         OW_POLICY: ${{ inputs.policy }}
+        OW_EXCLUDE: ${{ inputs.exclude }}
         OW_SARIF: ${{ inputs.sarif-file }}
       run: ${{ github.action_path }}/entrypoint.sh
     # Upload even on gate failure so the annotations always land on the PR (if() { always && … }).
     - name: Upload SARIF to code-scanning
       if: ${{ always() && inputs.upload-sarif == 'true' && hashFiles(inputs.sarif-file) != '' }}
-      uses: github/codeql-action/upload-sarif@v3
+      uses: github/codeql-action/upload-sarif@9418214df1f2c4b8128c770156c409013b07d6b9  # v3
       with:
         sarif_file: ${{ inputs.sarif-file }}

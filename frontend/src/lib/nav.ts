@@ -6,6 +6,8 @@ import {
   Server, ShieldUser, LayoutGrid, ClipboardCheck, AppWindow, Share2,
   Swords, ShieldHalf, ShieldPlus, Target, BadgeCheck, Crosshair, Cpu, Webhook, ListChecks,
   GitMerge, DatabaseZap, Biohazard, GitPullRequest, UserRoundCog, GitPullRequestArrow, Network,
+  Workflow, GitBranch, Plug,
+  Layers,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -48,6 +50,9 @@ export const NAV_GROUPS: NavGroup[] = [
       // against it — alongside Compliance, which shows the shipped native/derived frameworks.
       { to: '/frameworks', label: 'Frameworks', icon: ListChecks },
       { to: '/supply-chain', label: 'Supply Chain', icon: PackageCheck },
+      // ASPM (P1.8 / P1.10): code findings traced commit -> image -> running workload, beside
+      // the supply chain they are part of.
+      { to: '/aspm', label: 'ASPM', icon: GitBranch },
       { to: '/iac-scan', label: 'IaC Scan', icon: GitPullRequest },
       // The vuln-matching feeds (CISA KEV / EPSS / OSV) that drive CVE enrichment for the
       // whole estate, plus the opt-in live refresh. Platform-global, so it sits in GOVERN
@@ -71,6 +76,9 @@ export const NAV_GROUPS: NavGroup[] = [
       // handful of paths, the other as the whole browsable graph behind them.
       { to: '/explorer', label: 'Graph Explorer', icon: Share2 },
       { to: '/inventory', label: 'Inventory', icon: Boxes },
+      // Every cloud's API front doors from configuration (P6.1) and the OpenAPI specs
+      // bound to them (P6.2), beside the inventory they are a slice of.
+      { to: '/apis', label: 'APIs', icon: Plug },
       { to: '/findings', label: 'Findings', icon: CircleAlert },
       { to: '/vulnerabilities', label: 'Vulnerabilities', icon: ShieldAlert },
       { to: '/registries', label: 'Registries', icon: Server },
@@ -129,6 +137,9 @@ export const NAV_GROUPS: NavGroup[] = [
       // Closed-loop code-to-cloud: a finding becomes a PR against the provisioning
       // repo, beside Remediation (which fixes the live resource at runtime).
       { to: '/code-fixes', label: 'Code Fixes', icon: GitPullRequestArrow },
+      // Finding workflow rules + custom statuses (P0.5): assign, label, ticket, notify,
+      // snooze. Annotations beside a finding; never a resolve, a close or a waiver.
+      { to: '/workflow', label: 'Workflow Rules', icon: Workflow },
       { to: '/reports', label: 'Reports', icon: FileText },
     ],
   },
@@ -150,6 +161,12 @@ export const NAV_ADMIN: NavItem[] = [
   // Beside My Security because both answer "who may do what here" — one about
   // everybody's access, one about your own.
   { to: '/roles', label: 'Roles & Access', icon: ShieldCheck },
+  // Who sees which accounts and scopes inside a workspace (P0.4): groups control
+  // visibility, the role above still controls actions.
+  { to: '/visibility', label: 'Visibility Groups', icon: Layers },
+  // Hub-wide sign-in configuration (platform superadmin): identity providers, the
+  // group -> workspace-role mappings, and the break-glass password policy.
+  { to: '/sso', label: 'Single Sign-On', icon: KeyRound },
   // Your own account's second factor. A route with no nav entry is a route nobody
   // finds: /security shipped reachable only by typing the URL, so two-factor could
   // never be enrolled — which made it look like the whole feature was unwired.

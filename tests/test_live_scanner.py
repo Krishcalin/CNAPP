@@ -12,7 +12,7 @@ import sys
 import os
 import json
 import unittest
-from unittest.mock import patch, MagicMock, PropertyMock
+from unittest.mock import patch, MagicMock, PropertyMock, DEFAULT
 from datetime import datetime, timezone, timedelta
 from dataclasses import asdict
 
@@ -49,12 +49,11 @@ def make_scanner(sections=None) -> AWSLiveScanner:
     original_client = scanner._client
     def mock_client(service, region=None):
         key = f"{service}:{region or scanner.region}"
-        if key in scanner._clients:
-            return scanner._clients[key]
-        # Return a generic mock for unconfigured services
-        m = MagicMock()
-        scanner._clients[key] = m
-        return m
+        if key not in scanner._clients:
+            scanner._clients[key] = MagicMock()      # generic mock for unconfigured svc
+        c = scanner._clients[key]
+        _install_delegating_paginator(c)
+        return c
     scanner._client = mock_client
 
     return scanner
@@ -68,6 +67,42 @@ class MockPaginator:
 
     def paginate(self, **kwargs):
         return [{self._key: self._items}]
+
+
+class _DelegatingPaginator:
+    """A paginator that yields the mocked DIRECT call's response as a single page."""
+    def __init__(self, client, method):
+        self._client, self._method = client, method
+
+    def paginate(self, **kwargs):
+        return [getattr(self._client, self._method)(**kwargs)]
+
+
+def make_paginated(client):
+    """Make a MagicMock client's ``get_paginator`` delegate to the direct method, so
+    code that reads via ``get_paginator(m).paginate()`` (the _paginate_strict helper)
+    sees the same dict the test set on ``client.<method>.return_value`` — boto3's
+    paginator model is otherwise unmocked and a bare MagicMock paginator yields
+    nothing. A ``side_effect`` that raises on the direct method still raises here, so
+    AccessDenied tests keep working. Returns the client for inline use."""
+    client.get_paginator.side_effect = lambda method: _DelegatingPaginator(client, method)
+    return client
+
+
+def _install_delegating_paginator(client) -> None:
+    """Give a mock client a delegating paginator UNLESS the test configured
+    get_paginator itself (a custom side_effect, or a return_value such as a
+    MockPaginator). This lets every section that now reads via get_paginator(...)
+    .paginate() see the same data the test set on the direct method, without editing
+    each test — while leaving the handful that set their own paginator untouched."""
+    if not isinstance(client, MagicMock):
+        return          # custom doubles (e.g. a __getattr__ denier) manage their own paginator
+    gp = client.get_paginator
+    if gp.side_effect is not None:
+        return
+    if getattr(gp, "_mock_return_value", DEFAULT) is not DEFAULT:
+        return
+    gp.side_effect = lambda method: _DelegatingPaginator(client, method)
 
 
 class _GAADPaginator:
@@ -733,6 +768,39 @@ class TestEBSChecks(unittest.TestCase):
         self.assertIn("EBS-02", fails)   # unencrypted volume
         self.assertIn("EBS-03", fails)   # unencrypted snapshot
         self.assertIn("EBS-04", fails)   # public snapshot
+
+
+# ─── Test: pagination (H2) ───────────────────────────────────────────────────
+class TestPaginateStrict(unittest.TestCase):
+    """EC2-06, SQS-01, EFS-01, WAF-06, EKS-01, ECS, EMR, Redshift and CloudFront now
+    read via _paginate_strict instead of a single first-page call. A resource on page 2
+    was silently skipped — and several sections emitted an affirmative PASS — a
+    false-green on any account larger than one API page."""
+
+    def test_collects_every_page_not_just_the_first(self):
+        scanner = make_scanner()
+        client = MagicMock()
+
+        class _TwoPages:
+            def paginate(self, **kw):
+                return [{"Volumes": [{"VolumeId": "page1"}]},
+                        {"Volumes": [{"VolumeId": "page2"}]}]
+        client.get_paginator.side_effect = lambda method: _TwoPages()
+        out = scanner._paginate_strict(client, "describe_volumes", "Volumes")
+        self.assertEqual([v["VolumeId"] for v in out], ["page1", "page2"])
+
+    def test_denied_read_raises_rather_than_returning_empty(self):
+        """Strictness: a denied paginate RAISES so the caller records the denial
+        (WARN / coverage ledger) instead of silently reporting 'nothing there'."""
+        scanner = make_scanner()
+        client = MagicMock()
+
+        class _Boom:
+            def paginate(self, **kw):
+                raise RuntimeError("AccessDenied")
+        client.get_paginator.side_effect = lambda method: _Boom()
+        with self.assertRaises(RuntimeError):
+            scanner._paginate_strict(client, "describe_volumes", "Volumes")
 
 
 # ─── Test: Redshift checks ───────────────────────────────────────────────────

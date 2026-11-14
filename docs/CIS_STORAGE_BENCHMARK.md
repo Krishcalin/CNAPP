@@ -29,7 +29,7 @@ Two further facts shape every row below. **7 recommendations have no audit proce
 
 ## What is blocked, and on what
 
-**FILESYSTEM** (5 recommendations: 4.5, 4.6, 4.7, 4.8, 6.6) — reading state inside the instance -- an installed package, the running kernel, a mount table. The seam exists (aws_sidescan.FilesystemExtractor over the EBS block plane) and its production implementation refuses to guess. Pinning dissect.target, committing golden ext4/xfs images and validating on a Linux CI runner lifts every row below.
+**FILESYSTEM** (5 recommendations: 4.5, 4.6, 4.7, 4.8, 6.6) — reading state inside the instance -- an installed package, the running kernel, a mount table. The filesystem reader exists since P2.1 (aws_sidescan_fs.DissectExtractor over the EBS block plane: ext4, XFS, LVM, golden-image tested); a check that reads each row through it lifts the row. The running kernel stays out of reach of a snapshot.
 
 ## 1 AWS Backup
 

@@ -235,9 +235,28 @@ class WorkspaceStore:
         if nc:
             raise ValueError(f"workspace {workspace_id} still has {nc} connector(s); "
                              "delete them first")
+        # Single sign-on mappings name the workspace too (REFERENCES, v34): the same
+        # opaque IntegrityError, and the same answer.
+        ns = dict(self._be.query_one(
+            "SELECT COUNT(*) c FROM sso_group_mapping WHERE workspace_id=?", (workspace_id,)))["c"]
+        if ns:
+            raise ValueError(f"workspace {workspace_id} is the target of {ns} single sign-on "
+                             "mapping(s); delete them first")
         with self._be.transaction():
+            # v36: the workspace's visibility groups and restrictions go with it (their
+            # REFERENCES would otherwise make the delete an opaque IntegrityError).
+            self.visibility.purge_workspace(workspace_id)
             self._be.execute("DELETE FROM workspace_members WHERE workspace_id=?", (workspace_id,))
             self._be.execute("DELETE FROM workspaces WHERE workspace_id=?", (workspace_id,))
+
+    # ── visibility groups (v36, hub/cnapp_visibility.py) ──────────────────────
+    @property
+    def visibility(self):
+        """The visibility-group store on the same backend. A property rather than a
+        constructor argument so every holder of a WorkspaceStore (the platform service,
+        single sign-on) reaches the same tables without new wiring."""
+        from hub import cnapp_visibility
+        return cnapp_visibility.VisibilityStore(self._be)
 
     # ── members ───────────────────────────────────────────────────────────────
     def add_member(self, workspace_id: str, principal: str, *, role: str = AUDITOR,
@@ -272,6 +291,18 @@ class WorkspaceStore:
     def member_role(self, workspace_id: str, principal: str) -> Optional[str]:
         m = self.member(workspace_id, principal)
         return m["role"] if m and m.get("status") == "active" else None
+
+    def member_rows_of(self, principal: str) -> List[Dict]:
+        """Every membership row of one principal, whatever its status (single sign-on
+        reads ``added_by`` to tell the roles it granted from the ones granted by hand)."""
+        return [dict(r) for r in self._be.query_all(
+            "SELECT * FROM workspace_members WHERE principal=? ORDER BY workspace_id",
+            (principal,))]
+
+    def members_added_by(self, added_by: str) -> List[Dict]:
+        return [dict(r) for r in self._be.query_all(
+            "SELECT * FROM workspace_members WHERE added_by=? ORDER BY workspace_id, principal",
+            (added_by,))]
 
     def principal_memberships(self, principal: str) -> Dict[str, str]:
         """{workspace_id: role} for every ACTIVE membership of a principal — the DB-side

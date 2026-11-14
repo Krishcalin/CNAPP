@@ -26,7 +26,8 @@ class FakeApiServer:
     def __init__(self, objects: Optional[Dict[str, List[dict]]] = None, *, uid: str = UID,
                  version: str = "v1.30.4", groups: Iterable[str] = (), deny: Iterable[str] = (),
                  deny_all: bool = False, unavailable: Iterable[str] = (), page_size: int = 0,
-                 refuse_identity: bool = False, issuer: Optional[str] = None):
+                 refuse_identity: bool = False, issuer: Optional[str] = None,
+                 issuer_status: Optional[int] = None):
         self.objects = {k: list(v) for k, v in (objects or {}).items()}
         self.uid, self.version, self.groups = uid, version, list(groups)
         self.deny, self.deny_all = set(deny), deny_all
@@ -34,6 +35,9 @@ class FakeApiServer:
         self.page_size = page_size
         self.refuse_identity = refuse_identity
         self.issuer = issuer
+        #: answer the OpenID discovery document with this status instead (403: a cluster
+        #: hardened by removing the system:service-account-issuer-discovery binding)
+        self.issuer_status = issuer_status
         self.calls: List[str] = []
         self.split = 0
 
@@ -49,6 +53,8 @@ class FakeApiServer:
         if path == "/apis":
             return Response(200, {"groups": [{"name": g} for g in self.groups]})
         if path == "/.well-known/openid-configuration":
+            if self.issuer_status is not None:
+                return Response(self.issuer_status)
             return Response(200, {"issuer": self.issuer}) if self.issuer else Response(404)
         name = _BY_PATH.get(path)
         if name is None:
@@ -118,8 +124,10 @@ def hardened(name: str, namespace: str = "app") -> dict:
 
 
 def sa(name: str, namespace: str, automount: Optional[bool] = None,
-       wi_client_id: Optional[str] = None) -> dict:
+       wi_client_id: Optional[str] = None, created: Optional[str] = None) -> dict:
     meta = {"name": name, "namespace": namespace}
+    if created:
+        meta["creationTimestamp"] = created
     if wi_client_id:
         meta["annotations"] = {"azure.workload.identity/client-id": wi_client_id}
     out = {"metadata": meta}
@@ -141,15 +149,22 @@ def rule(groups, resources, verbs) -> dict:
     return {"apiGroups": list(groups), "resources": list(resources), "verbs": list(verbs)}
 
 
-def crb(name: str, role_name: str, *subjects, builtin=False) -> dict:
+def crb(name: str, role_name: str, *subjects, builtin=False,
+        created: Optional[str] = None) -> dict:
     meta = {"name": name, **({"labels": dict(_DEFAULTS)} if builtin else {})}
+    if created:
+        meta["creationTimestamp"] = created
     return {"metadata": meta, "roleRef": {"kind": "ClusterRole", "name": role_name},
             "subjects": list(subjects)}
 
 
-def rb(name: str, namespace: str, role_name: str, *subjects, kind="Role") -> dict:
-    return {"metadata": {"name": name, "namespace": namespace},
-            "roleRef": {"kind": kind, "name": role_name}, "subjects": list(subjects)}
+def rb(name: str, namespace: str, role_name: str, *subjects, kind="Role",
+       created: Optional[str] = None) -> dict:
+    meta = {"name": name, "namespace": namespace}
+    if created:
+        meta["creationTimestamp"] = created
+    return {"metadata": meta, "roleRef": {"kind": kind, "name": role_name},
+            "subjects": list(subjects)}
 
 
 def user(name):
@@ -207,12 +222,94 @@ def builtins() -> Dict[str, List[dict]]:
     }
 
 
+def audit_event(at: str, *, user: Optional[str] = None, verb: str = "get",
+                resource: str = "pods", namespace: Optional[str] = None,
+                name: Optional[str] = None, subresource: Optional[str] = None,
+                allowed_by: Optional[str] = None, code: Optional[int] = 200,
+                impersonated: Optional[str] = None) -> dict:
+    """One ``audit.k8s.io/v1`` Event, as an API server's audit backend writes it.
+    ``allowed_by`` is the RBAC authorizer's credit: ``ClusterRoleBinding "x"`` or
+    ``RoleBinding "x/ns"``, written into ``authorization.k8s.io/reason`` the way the
+    authorizer phrases it."""
+    obj = {"resource": resource, "apiVersion": "v1"}
+    if namespace:
+        obj["namespace"] = namespace
+    if name:
+        obj["name"] = name
+    if subresource:
+        obj["subresource"] = subresource
+    ev = {"kind": "Event", "apiVersion": "audit.k8s.io/v1", "level": "Metadata",
+          "stage": "ResponseComplete", "verb": verb, "objectRef": obj,
+          "user": {"username": user or "alice", "groups": ["system:authenticated"]},
+          "requestReceivedTimestamp": at, "stageTimestamp": at,
+          "annotations": {"authorization.k8s.io/decision": "allow"}}
+    if code is not None:
+        ev["responseStatus"] = {"metadata": {}, "code": code}
+    if allowed_by:
+        ev["annotations"]["authorization.k8s.io/reason"] = (
+            f"RBAC: allowed by {allowed_by} of ClusterRole \"view\" to User \"alice\"")
+    if impersonated:
+        ev["impersonatedUser"] = {"username": impersonated}
+    return ev
+
+
 def merge(*estates: Dict[str, List[dict]]) -> Dict[str, List[dict]]:
     out: Dict[str, List[dict]] = {}
     for e in estates:
         for k, v in e.items():
             out.setdefault(k, []).extend(v)
     return out
+
+
+#: Review 2026-11-09, R-20: the routes to a pod (or to a token) that never say "create
+#: pods", one subject each: (subject, ClusterRole rule, the KIEM primitive it is).
+WORKLOAD_ROUTES = (
+    ("deployer-eve", rule(["apps"], ["deployments", "daemonsets"], ["create"]),
+     "create or change workloads that run pods as any service account"),
+    ("sts-ivy", rule(["apps"], ["statefulsets", "replicasets"], ["patch"]),
+     "create or change workloads that run pods as any service account"),
+    ("jobs-hal", rule(["batch"], ["jobs", "cronjobs"], ["create"]),
+     "create or change workloads that run pods as any service account"),
+    ("rc-jan", rule([""], ["replicationcontrollers"], ["update"]),
+     "create or change workloads that run pods as any service account"),
+    ("pod-editor-frank", rule([""], ["pods"], ["update", "patch"]),
+     "replace the image of running pods"),
+    ("secret-patcher-kim", rule([""], ["secrets"], ["patch"]),
+     "rewrite Secrets, which returns their values"),
+    ("secret-maker-gina", rule([""], ["secrets"], ["create"]),
+     "create service-account token Secrets"),
+)
+
+
+def workload_routes(namespace: Optional[str] = None) -> Dict[str, List[dict]]:
+    """One user per WORKLOAD_ROUTES entry, holding its rule cluster-wide (or, with
+    ``namespace``, through a RoleBinding there)."""
+    out: Dict[str, List[dict]] = {"clusterroles": [], "clusterrolebindings": [],
+                                  "rolebindings": []}
+    for subject, r, _label in WORKLOAD_ROUTES:
+        out["clusterroles"].append(cluster_role(f"route-{subject}", r))
+        if namespace:
+            out["rolebindings"].append(rb(f"route-{subject}", namespace, f"route-{subject}",
+                                          user(subject), kind="ClusterRole"))
+        else:
+            out["clusterrolebindings"].append(crb(f"route-{subject}", f"route-{subject}",
+                                                  user(subject)))
+    return out
+
+
+def population_grants() -> Dict[str, List[dict]]:
+    """Review 2026-11-09, R-21: grants to the ``system:`` groups that are populations, not
+    components: cluster-admin to every service account and to every node, and admin to
+    every service account in ``app``; with a pod in ``app`` running as its own account."""
+    return {
+        "namespaces": [ns("app")],
+        "serviceaccounts": [sa("web", "app")],
+        "pods": [pod("web-0", "app", sa="web")],
+        "clusterrolebindings": [
+            crb("everyone-admin", "cluster-admin", group("system:serviceaccounts")),
+            crb("app-ns-admin", "admin", group("system:serviceaccounts:app")),
+            crb("nodes-admin", "cluster-admin", group("system:nodes")),
+        ]}
 
 
 def exposed_cluster() -> Dict[str, List[dict]]:
@@ -230,8 +327,10 @@ def exposed_cluster() -> Dict[str, List[dict]]:
             pod("in-default", "default"),
             hardened("good", "locked"),
         ],
+        # legacy-ci: no pod runs as it (P0.11, K8S-KIEM-03). ci, which ci-full binds, does
+        # not exist at all (K8S-KIEM-04).
         "serviceaccounts": [sa("default", "app"), sa("default", "locked", automount=False),
-                            sa("app", "app")],
+                            sa("app", "app"), sa("legacy-ci", "app")],
         "clusterroles": [
             cluster_role("reader", rule([""], ["pods"], ["get"])),
             cluster_role("wild", rule(["apps"], ["*"], ["get"])),

@@ -46,6 +46,10 @@ export function CategoryDashboard({ spec }: { spec: DashboardSpec }) {
         </h1>
         <p className="text-ink2 text-sm mt-1 max-w-3xl">{spec.blurb}</p>
         <p className="text-ink3 text-xs mt-1">{isOrg ? 'Organization' : `Account ${scope}`} · {rows.length} finding{rows.length === 1 ? '' : 's'}</p>
+        {/* without the paths no row carries an on-path marker, which reads as "none is on a path" */}
+        {paths.error && (
+          <p className="text-ink3 text-xs mt-1">On-path markers are unavailable: the attack paths did not load ({paths.error}).</p>
+        )}
       </div>
 
       {/* severity roll-up tiles */}

@@ -19,7 +19,7 @@ Pure / stdlib. No network, no boto3, no I/O.
 """
 from __future__ import annotations
 
-from typing import Dict, Iterable, List, Set
+from typing import Dict, Iterable, List, Optional, Set
 
 from engine import aws_controls
 
@@ -44,29 +44,43 @@ def effective_check_ids(control: dict) -> List[str]:
     return out
 
 
-def evaluate(framework: dict, failing_check_ids: Iterable[str]) -> dict:
-    """Score one framework against the account's FAILING check ids (the check_ids of
-    findings with status FAIL or WARN). A control FAILS if ANY of its referenced check
-    ids is currently failing; it PASSES otherwise (satisfied, or its checks did not fire).
-    A control that references nothing is counted as passed but flagged ``unmapped`` so the
-    builder can show it is inert. Returns the native ``ComplianceFramework`` shape plus a
+def evaluate(framework: dict, failing_check_ids: Iterable[str], *,
+             evaluated_check_ids: Optional[Iterable[str]] = None) -> dict:
+    """Score one framework against the account's FAILING check ids (findings with
+    status FAIL or WARN). A control FAILS if ANY referenced check id is failing.
+
+    ``evaluated_check_ids`` (the check ids actually ASSESSED — status PASS/FAIL/WARN)
+    makes scoring coverage-aware: a mapped control whose check ids were NONE of them
+    assessed is NOT_EVALUATED (its checks did not fire) rather than silently passed,
+    and NOT_EVALUATED is excluded from ``pass_rate``. When it is omitted the old
+    behaviour is preserved (every mapped-non-failing control counts as passed), so
+    existing callers are unchanged. A control that references nothing stays an inert
+    ``unmapped`` pass. Returns the native ``ComplianceFramework`` shape plus a
     ``custom`` marker and a richer ``failed_detail`` for the builder screen."""
     failing = set(failing_check_ids or ())
+    evaluated = set(evaluated_check_ids) if evaluated_check_ids is not None else None
     controls = framework.get("controls") or []
     failed_detail: List[dict] = []
+    not_evaluated: List[str] = []
     unmapped = 0
+    npass = 0
     for c in controls:
         eff = effective_check_ids(c)
         if not eff:
             unmapped += 1
+            npass += 1                               # inert/unmapped: passed-but-flagged
             continue
         hits = [cid for cid in eff if cid in failing]
         if hits:
             failed_detail.append({"id": c.get("id"), "title": c.get("title") or c.get("id"),
                                   "failing": hits})
+        elif evaluated is not None and not any(cid in evaluated for cid in eff):
+            not_evaluated.append(c.get("id"))        # its checks did not fire -> not a pass
+        else:
+            npass += 1
     total = len(controls)
     nfail = len(failed_detail)
-    npass = total - nfail
+    assessed = npass + nfail
     return {
         "framework_id": framework.get("id"),
         "name": framework.get("name"),
@@ -74,9 +88,11 @@ def evaluate(framework: dict, failing_check_ids: Iterable[str]) -> dict:
         "controls_total": total,
         "controls_passed": npass,
         "controls_failed": nfail,
-        "pass_rate": round(100.0 * npass / total, 1) if total else None,
+        "controls_not_evaluated": len(not_evaluated),
+        "pass_rate": round(100.0 * npass / assessed, 1) if assessed else None,
         "failed_controls": [f["id"] for f in failed_detail],   # native-shape (string ids)
         "failed_detail": failed_detail,                        # {id,title,failing[]} for the UI
+        "not_evaluated_controls": not_evaluated,
         "unmapped_controls": unmapped,
         "custom": True,
     }

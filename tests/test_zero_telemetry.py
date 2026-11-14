@@ -15,6 +15,11 @@ customer's prompts. A guard that only watches the exit is satisfied by a product
 reads prompt text into its own graph and then hands it to a customer-configured Jira
 connector -- egress the operator asked for, carrying content they never agreed to
 share. Sections A-E would pass that build green. Section F is why they no longer do.
+
+Section H is the Plane B scan runner (docs/ACCUKNOX_PARITY_PLAN.md §4 and §8: "Plane B
+and Plane C must pass the same tripwire, extended with Section H"): a process the
+customer runs, which must start engines and post to the hub, held to exactly those two
+acts in exactly two functions, and never imported by anything the hub runs.
 """
 import ast
 import functools
@@ -62,12 +67,8 @@ def test_no_telemetry_sdk_imports():
     offenders = []
     for f in _app_modules():
         for node in ast.walk(ast.parse(_src(f), f)):
-            names = []
-            if isinstance(node, ast.Import):
-                names = [a.name.split(".")[0] for a in node.names]
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                names = [node.module.split(".")[0]]
-            for n in names:
+            # _imported_modules sees importlib.import_module("sentry_sdk") as well (R-59)
+            for n in {m.split(".")[0] for m in _imported_modules(node)}:
                 if n in _TELEMETRY_SDKS:
                     offenders.append(f"{os.path.basename(f)}: import {n}")
     assert offenders == [], f"telemetry/analytics SDK imported: {offenders}"
@@ -90,35 +91,200 @@ def test_no_telemetry_sdk_imports():
 # Its three default hosts are pinned in _ALLOWED_HOSTS below. See test_vulnfeed_fetch.py + NETWORK.md.
 EGRESS_ALLOWLIST = {"aws_kube.py", "cnapp_connectors.py", "aws_layer_fetch.py",
                     "aws_vulnfeed_fetch.py"}
+#: PLANE B: processes the CUSTOMER runs, never the hub. They are not in EGRESS_ALLOWLIST,
+#: which is the HUB's egress and stays pinned by D12; the plan's rule for Plane B is that
+#: "the hub gains no egress", and Section H proves the hub cannot reach these files. Each
+#: entry is held by Section H to its declared primitives inside its declared functions.
+#: Growing this is a decision, like growing EGRESS_ALLOWLIST.
+PLANE_B_PROCESSES = {
+    "cnapp_scan_runner.py":
+        "the overwatch-scan orchestrator (P1.1/P1.4): starts the pinned engines "
+        "(subprocess, argument lists, in _default_exec) and posts each document once to "
+        "the operator's own hub (urllib.request + ssl, HTTPS only, no redirect, in "
+        "_default_post). Runs in the customer's CI from deploy/scan-runner; NETWORK.md, "
+        "Plane B.",
+    "cnapp_ctl.py":
+        "overwatchctl, the platform CLI (P10.2): the operator runs it against their own "
+        "hub's API (urllib.request + ssl, HTTPS only, TLS verified, no redirect, a size cap "
+        "and a deadline, in _default_request). It starts no process. NETWORK.md, Plane B.",
+    "cnapp_cluster_runner.py":
+        "the in-cluster runner (P2.4/P5.7): from INSIDE the customer's cluster, TLS "
+        "handshakes to the cluster's own Service addresses (socket + ssl, in "
+        "_default_tls_probe), two documented GETs to an AI inference server (http.client "
+        "+ ssl, in _default_http_get), and one POST per batch to the operator's own hub "
+        "(urllib.request + ssl, HTTPS only, no redirect, in _default_post). Runs from "
+        "deploy/helm/overwatch-cluster-runner; NETWORK.md, Plane B.",
+}
 # urllib.parse / urllib.error are NOT network I/O (string ops / exception types) and are
 # allowed anywhere; the real egress primitives are these (client + server + mail/ftp/rpc +
 # 3rd-party http + shell-out via subprocess):
+#
+# asyncio is a scheduler as well as a network stack, so importing it is not egress; its
+# socket primitives are, however they are reached (review 2026-11-09, R-59: the sweep
+# omitted asyncio altogether).
+_ASYNCIO_NET = ("open_connection", "open_unix_connection", "start_server",
+                "start_unix_server")
 _EGRESS_MODULES = {"urllib.request", "http.client", "http.server", "socket", "ssl",
                    "requests", "httpx", "aiohttp", "urllib3", "websockets",
                    "smtplib", "ftplib", "poplib", "telnetlib", "xmlrpc.client",
-                   "subprocess"}
+                   "subprocess"} | {f"asyncio.{n}" for n in _ASYNCIO_NET}
+#: An event loop's own socket methods. A loop is an object, not a module, so these are
+#: matched on the receiver: a loop fetched inline (``asyncio.get_running_loop().X``), a
+#: name bound from a loop getter, or a name that says it is one (``loop``, ``self._loop``).
+_LOOP_NET = frozenset({"create_connection", "create_datagram_endpoint", "create_server",
+                       "create_unix_connection", "create_unix_server",
+                       "connect_accepted_socket", "sock_connect", "sock_sendto",
+                       "getaddrinfo", "getnameinfo"})
+_LOOP_GETTERS = frozenset({"get_event_loop", "get_running_loop", "new_event_loop"})
+#: The calls that import a module named by a string.
+_DYNAMIC_IMPORTERS = frozenset({"import_module", "__import__"})
+
+
+def _func_name(call):
+    f = call.func
+    return f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else None
+
+
+def _const_str(node):
+    return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) \
+        else None
+
+
+def _dynamic_import(node):
+    """``(names imported, the module the call returns)`` for an import by a CONSTANT name:
+    ``importlib.import_module("socket")``, ``__import__("urllib", fromlist=["request"])``
+    (which imports ``urllib.request`` and returns ``urllib``). ``([], None)`` otherwise —
+    a name computed at run time is beyond a static sweep (see the residuals below)."""
+    if not (isinstance(node, ast.Call) and node.args
+            and _func_name(node) in _DYNAMIC_IMPORTERS):
+        return [], None
+    mod = _const_str(node.args[0])
+    if not mod or mod.startswith("."):
+        return [], None
+    if _func_name(node) == "import_module":
+        return [mod], mod
+    fromlist = next((k.value for k in node.keywords if k.arg == "fromlist"),
+                    node.args[3] if len(node.args) > 3 else None)
+    subs = [s for s in map(_const_str, getattr(fromlist, "elts", ())) if s]
+    returned = mod if fromlist is not None else mod.split(".")[0]
+    return [mod] + [f"{mod}.{s}" for s in subs], returned
 
 
 def _imported_modules(node):
     """The dotted module names a node imports. Reconstructs the child for the
     ``from urllib import request`` form (node.module='urllib' + name='request' ->
-    'urllib.request') so it can't slip past a dotted-name allowlist."""
+    'urllib.request') so it can't slip past a dotted-name allowlist, and reads an import
+    by a constant string (``importlib.import_module("socket")``, ``__import__(...)``) as
+    the import it is (review 2026-11-09, R-59)."""
     if isinstance(node, ast.Import):
         return [a.name for a in node.names]
     if isinstance(node, ast.ImportFrom) and node.module:
         return [node.module] + [f"{node.module}.{a.name}" for a in node.names]
-    return []
+    return _dynamic_import(node)[0]
+
+
+def _is_egress(dotted):
+    return any(dotted == m or dotted.startswith(m + ".") for m in _EGRESS_MODULES)
+
+
+def _module_aliases(tree):
+    """name -> the dotted module or object an import binds it to, from every import in the
+    module (any scope): ``import urllib.parse`` binds ``urllib``, ``import asyncio as aio``
+    binds ``aio``, ``from os import system`` binds ``system`` to ``os.system``, and
+    ``s = importlib.import_module("socket")`` binds ``s``."""
+    out = {}
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Import):
+            for a in n.names:
+                out[a.asname or a.name.split(".")[0]] = a.name if a.asname else \
+                    a.name.split(".")[0]
+        elif isinstance(n, ast.ImportFrom) and n.module and not n.level:
+            for a in n.names:
+                if a.name != "*":
+                    out[a.asname or a.name] = f"{n.module}.{a.name}"
+        elif isinstance(n, ast.Assign) and len(n.targets) == 1 and \
+                isinstance(n.targets[0], ast.Name) and _dynamic_import(n.value)[1]:
+            out[n.targets[0].id] = _dynamic_import(n.value)[1]
+    return out
+
+
+def _dotted(node, aliases):
+    """The dotted name an Attribute chain or Name resolves to through the module's imports,
+    or None when its root is not an imported module (a local called ``requests`` is not
+    the requests package)."""
+    parts = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
+    if isinstance(node, ast.Name) and node.id in aliases:
+        base = aliases[node.id]
+    elif _dynamic_import(node)[1]:
+        base = _dynamic_import(node)[1]
+    else:
+        return None
+    return ".".join([base] + parts[::-1])
+
+
+def _is_loop(node, loops):
+    """Is ``node`` an event loop: fetched inline, bound from a loop getter, or so named."""
+    if isinstance(node, ast.Call):
+        return _func_name(node) in _LOOP_GETTERS
+    name = node.id if isinstance(node, ast.Name) else \
+        node.attr if isinstance(node, ast.Attribute) else ""
+    return name in loops or "loop" in name.lower()
+
+
+def network_primitives_in(src):
+    """Every way ``src`` reaches a network primitive, as sorted ``(line, what)`` pairs:
+
+      * a static import of one (``import socket``, ``from urllib import request``);
+      * an import of one by a constant string (``importlib.import_module("socket")``,
+        ``__import__("http.client")``);
+      * one reached through its parent package (``import urllib.parse`` then
+        ``urllib.request.urlopen``), or through a dynamic import's return value;
+      * asyncio's socket primitives (``asyncio.open_connection``, ``start_server``) and
+        an event loop's (``loop.create_connection``, ``create_datagram_endpoint``).
+
+    Public: the real modules and the evasion snippets of review 2026-11-09 (R-59) are
+    checked through this one function, so the sweep and the proof it works cannot drift.
+
+    It is a tripwire, not a sandbox. Not seen: a module or attribute name computed at run
+    time (``getattr(importlib, "import_" + "module")``), a loop handed in under a name
+    that does not say so, and a primitive reached through a third-party object (a cloud
+    SDK, which B2 confines instead)."""
+    tree = ast.parse(src)
+    aliases = _module_aliases(tree)
+    loops = {t.id for n in ast.walk(tree) if isinstance(n, ast.Assign)
+             and isinstance(n.value, ast.Call) and _func_name(n.value) in _LOOP_GETTERS
+             for t in n.targets if isinstance(t, ast.Name)}
+    found = set()
+    for node in ast.walk(tree):
+        line = getattr(node, "lineno", 0)
+        for m in _imported_modules(node):
+            if _is_egress(m):
+                found.add((line, m))
+        if isinstance(node, (ast.Attribute, ast.Name)):
+            dotted = _dotted(node, aliases)
+            if dotted and _is_egress(dotted):
+                found.add((line, dotted))
+        if isinstance(node, ast.Attribute) and node.attr in _LOOP_NET and \
+                _is_loop(node.value, loops):
+            found.add((line, f"<event loop>.{node.attr}"))
+    return sorted(found)
 
 
 def test_network_primitives_are_allowlisted():
+    offenders = {}
     for f in _app_modules():
         base = os.path.basename(f)
-        for node in ast.walk(ast.parse(_src(f), f)):
-            for m in _imported_modules(node):
-                if m in _EGRESS_MODULES and base not in EGRESS_ALLOWLIST:
-                    pytest.fail(f"{base} imports the network primitive {m!r} but is not in "
-                                f"EGRESS_ALLOWLIST {sorted(EGRESS_ALLOWLIST)} — every egress "
-                                f"must be an operator-opt-in injected seam (see NETWORK.md)")
+        if base in EGRESS_ALLOWLIST or base in PLANE_B_PROCESSES:   # Plane B: Section H
+            continue
+        found = network_primitives_in(_src(f))
+        if found:
+            offenders[os.path.relpath(f, ROOT)] = found
+    assert offenders == {}, (
+        f"network primitive(s) outside EGRESS_ALLOWLIST {sorted(EGRESS_ALLOWLIST)}: "
+        f"{offenders} — every egress must be an operator-opt-in injected seam (see NETWORK.md)")
 
 
 # ── B2. cloud SDKs are confined too ────────────────────────────────────────────
@@ -238,16 +404,26 @@ def test_no_ambient_cloud_credentials():
         f"every credential from the connection's secret-ref or federated material.")
 
 
+_SHELL_OUTS = ("os.system", "os.popen")
+
+
+def shell_outs_in(src):
+    """The shell-outs ``src`` calls, resolved through its imports, so ``from os import
+    system`` and ``import os as o`` are seen as well as ``os.system`` (review 2026-11-09,
+    R-59's probe)."""
+    tree = ast.parse(src)
+    aliases = _module_aliases(tree)
+    return sorted({(n.lineno, _dotted(n.func, aliases)) for n in ast.walk(tree)
+                   if isinstance(n, ast.Call) and _dotted(n.func, aliases) in _SHELL_OUTS})
+
+
 def test_no_shell_out_egress():
     """No module shells out (os.system / os.popen) — a curl/wget subprocess would be an
     egress the import-allowlist can't see. (subprocess imports are caught above.)"""
-    for f in _app_modules():
-        for node in ast.walk(ast.parse(_src(f), f)):
-            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
-                    and isinstance(node.func.value, ast.Name)
-                    and node.func.value.id == "os" and node.func.attr in ("system", "popen")):
-                pytest.fail(f"{os.path.basename(f)} calls os.{node.func.attr} — a shell-out is a "
-                            f"potential egress the guard cannot inspect")
+    offenders = {os.path.relpath(f, ROOT): shell_outs_in(_src(f)) for f in _app_modules()}
+    offenders = {f: calls for f, calls in offenders.items() if calls}
+    assert offenders == {}, (f"shell-out(s) {offenders} — a shell-out is a potential egress "
+                             f"the guard cannot inspect")
 
 
 # ── C. no hardcoded non-AWS / non-connector egress host ───────────────────────
@@ -260,8 +436,22 @@ _ALLOWED_HOSTS = {
     "console.aws.amazon.com", "signin.aws.amazon.com", "sts.",
     # operator opt-in connector renderer targets (only hit when that connector is enabled)
     "slack.com", "events.pagerduty.com", "events.eu.pagerduty.com",
+    # GitHub Issues connector default API (P0.1); GitHub Enterprise Server replaces it with
+    # the operator's own api_url. Reached only when a github connector is enabled. Also the
+    # SCM integration's GitHub App API (P1.5 / P1.6, hub/cnapp_scm.py).
+    "api.github.com",
+    # The SCM integration (P1.5 / P1.6, hub/cnapp_scm.py): GitLab.com and Bitbucket Cloud's
+    # APIs, reached only once a workspace creates a connection for that provider, through
+    # cnapp_connectors.default_http_post (HTTPS only, SSRF guard, no cross-host redirect),
+    # to start the customer's own pipeline and decorate its pull request. A GitLab
+    # self-managed server replaces gitlab.com with the connection's own api_url. NETWORK.md.
+    "gitlab.com", "api.bitbucket.org",
     # defensive literal (BLOCKED by the SSRF guard), placeholders, and self-references
-    "169.254.169.254",          # IMDS — blocked in _is_blocked_host, never a destination
+    # IMDS — blocked in _is_blocked_host and never a connector destination. Its one use as a
+    # destination is providers/azure_client.MarketplaceMeteringClient: an Azure Kubernetes
+    # app's token for its OWN managed identity (named by client id) — the only authentication
+    # Microsoft documents for Marketplace metering. Opt-in, off by default (P0.8, NETWORK.md).
+    "169.254.169.254",
     "overwatch.local",          # sample/placeholder host
     "json.schemastore.org",     # SARIF $schema IDENTIFIER written into output, never fetched
     "github.com",               # this tool's own repo URL in SARIF helpUri/informationUri
@@ -273,10 +463,41 @@ _ALLOWED_HOSTS = {
     "osv-vulnerabilities.storage.googleapis.com",       # OSV bulk per-ecosystem archives
     "services.nvd.nist.gov",                            # NVD CVE API 2.0 (CVSS/CWE/description enrichment)
     "cwe.mitre.org",                                    # MITRE CWE weakness catalogue (id -> name)
+    # OPT-IN marketplace usage metering (P0.8; hub/cnapp_marketplace_metering). Each is the
+    # hub's OWN billing call to the ONE marketplace it was bought through, off unless that
+    # marketplace's billing identity is configured (three gates, cnapp_worker). Carries a
+    # count of accounts/scopes under management and nothing about the estate. NETWORK.md.
+    "marketplaceapi.microsoft.com",     # Azure Marketplace Metering Service (azure_client)
+    "servicecontrol.googleapis.com",    # Google Service Control services.check/report (gcp_client)
+    "oauth2.googleapis.com",            # the reporting key's token endpoint, pinned (gcp_client)
+    # OPT-IN inbound code-scanner pulls (AccuKnox parity P1.9; hub/cnapp_scanner_pull through
+    # cnapp_connectors.default_http_post). INGRESS of the operator's OWN findings, read-only
+    # GETs, reached only when an operator creates AND enables a sonarqube / snyk connector
+    # with its own token. A self-hosted SonarQube Server is the operator's base_url, judged
+    # by the SSRF guard; these are the SaaS defaults. NETWORK.md, D31.
+    "sonarcloud.io",                    # SonarQube Cloud Web API (edition: cloud)
+    "api.snyk.io", "api.us.snyk.io",    # Snyk REST API, SNYK-US-01 / SNYK-US-02
+    "api.eu.snyk.io", "api.au.snyk.io",  # Snyk REST API, SNYK-EU-01 / SNYK-AU-01
 }
 
 
+def test_inbound_scanner_hosts_are_declared():
+    """The Snyk regional hosts sit in a table as BARE host names (the URL is assembled from
+    the region at request time), which the URL sweep below cannot see. Pinned here instead:
+    every host an inbound scanner connector can reach is declared, and no other."""
+    from urllib.parse import urlsplit
+    from hub import cnapp_connectors as cc
+    hosts = set(cc.SNYK_API_HOSTS.values()) | {urlsplit(cc.SONARCLOUD_URL).hostname}
+    assert hosts <= _ALLOWED_HOSTS, hosts - _ALLOWED_HOSTS
+    assert hosts == {"sonarcloud.io", "api.snyk.io", "api.us.snyk.io", "api.eu.snyk.io",
+                     "api.au.snyk.io"}, "an inbound scanner host changed: update NETWORK.md"
+
+
 def _host_ok(host):
+    """``*.example.com`` is a host whose first labels the source leaves open and whose
+    domain it fixes (``f"https://{tenant}.example.com"``): the fixed domain is judged."""
+    if host.startswith("*."):
+        return _host_ok(host[2:])
     return (host in _ALLOWED_HOSTS or host.endswith(_AWS_SUFFIXES)
             or host in ("", "...") or host.startswith(("127.", "localhost")))
 
@@ -293,6 +514,18 @@ _XML_NAMESPACES = (
     "http://www.w3.org/2000/svg",            # aws_qr.to_svg
     "http://www.w3.org/1999/xhtml",
     "http://www.w3.org/XML/1998/namespace",
+    # engine/cnapp_docx (P0.6 DOCX reports): the Open Packaging Conventions and
+    # WordprocessingML namespaces, and the relationship TYPES a .docx names its parts by.
+    # ECMA-376 spells them as URIs; Word and LibreOffice compare the strings and never
+    # dereference them, and a package without them does not open.
+    "http://schemas.openxmlformats.org/package/2006/content-types",
+    "http://schemas.openxmlformats.org/package/2006/relationships",
+    "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument",
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles",
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering",
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer",
 )
 #: OpenID issuer URLs are IDENTIFIERS too: a federated credential names its issuer, and the
 #: scanner compares that string; it never fetches the issuer's discovery document. Matched
@@ -300,20 +533,361 @@ _XML_NAMESPACES = (
 _ISSUER_IDENTIFIERS = (
     "https://token.actions.githubusercontent.com",   # azure_federation.unreviewed (path #6)
 )
+#: OAuth 2.0 scopes (RFC 6749 §3.3) are IDENTIFIERS as well: Google names its scopes as
+#: URLs, the client library sends the string in the token request's body to the STS /
+#: token host that engine/cnapp_endpoints pins, and nothing ever connects to the scope's
+#: own host. Matched on the full URI, like the namespaces and issuers above, so a scope
+#: cannot smuggle in a different path or host.
+_SCOPE_IDENTIFIERS = (
+    "https://www.googleapis.com/auth/cloud-platform.read-only",   # providers/gcp_client.READ_SCOPE
+    # providers/gcp_client.DIRECTORY_SCOPE: the Workspace directory read, opt-in per connection
+    "https://www.googleapis.com/auth/admin.directory.user.readonly",
+    # hub/cnapp_connectors._SENTINEL_SCOPES (AccuKnox parity P0.2): the Azure Monitor Logs
+    # Ingestion API scope per sovereign cloud, sent in the body of the Entra token request.
+    # The token authority comes from engine/cnapp_endpoints; the ingestion host is the
+    # operator's own data collection endpoint. Nothing connects to monitor.azure.*.
+    "https://monitor.azure.com//.default",
+    "https://monitor.azure.us//.default",
+    "https://monitor.azure.cn//.default",
+    # providers/gcp_client.SERVICECONTROL_SCOPE: Marketplace usage reporting, opt-in (P0.8)
+    "https://www.googleapis.com/auth/servicecontrol",
+)
+#: in-toto and SLSA name their statement and predicate TYPES as URIs (AccuKnox parity P1.8,
+#: engine/cnapp_attest): an attestation's ``_type`` and ``predicateType`` are compared
+#: against these strings and nothing ever connects to in-toto.io or slsa.dev. Matched on
+#: the full URI, like the namespaces above, so neither host becomes reachable.
+_TYPE_IDENTIFIERS = (
+    "https://in-toto.io/Statement/v0.1",
+    "https://in-toto.io/Statement/v1",
+    "https://slsa.dev/provenance/v0.2",
+    "https://slsa.dev/provenance/v1",
+)
+
+
+_IDENTIFIERS = _XML_NAMESPACES + _ISSUER_IDENTIFIERS + _SCOPE_IDENTIFIERS + _TYPE_IDENTIFIERS
+
+# ── C2. a host assembled from fixed parts is still a hardcoded host ───────────
+# The literal sweep reads ``https://host`` in the source text, so a host the source fixes
+# but writes in pieces passed it: ``urlunsplit(("https", "evil.example", ...))``,
+# ``"https://" + "evil" + ".example"``, ``f"https://{HOST}/x"`` with HOST a constant, and
+# ``f"https://{tenant}.evil.example"`` (review 2026-11-09, R-59). These fold every string
+# expression the source assembles, with _HOLE for each part it does not fix, and judge the
+# host of each URL that comes out. A host that is wholly a variable is the operator's
+# configuration, never a constant, and is not judged here.
+_HOLE = "\x00"
+_URL_BUILDERS = frozenset({"urlunsplit", "urlunparse"})
+_URL_RESULTS = frozenset({"SplitResult", "ParseResult"})
+_FOLDED_URL = re.compile(r"(?:https?|wss?)://([^/\s\"'<>?#{}()]*)[^\s\"'<>{}()]*")
+_FIXED_DOMAIN = re.compile(r"\.[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+")
+
+
+def _hole(s):
+    return _HOLE if s is None else s
+
+
+def _fold(node, consts):
+    """The string ``node`` evaluates to, with _HOLE for each part the source does not fix;
+    None when it is not a string expression at all."""
+    if isinstance(node, ast.Constant):
+        return node.value if isinstance(node.value, str) else None
+    if isinstance(node, ast.Name):
+        return consts.get(node.id)
+    if isinstance(node, ast.JoinedStr):
+        return "".join(
+            v.value if isinstance(v, ast.Constant) else
+            _hole(_fold(v.value, consts) if v.conversion == -1 and v.format_spec is None
+                  else None)
+            for v in node.values)
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        left, right = _fold(node.left, consts), _fold(node.right, consts)
+        return None if left is None and right is None else _hole(left) + _hole(right)
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod):
+        fmt = _fold(node.left, consts)
+        if fmt is None:
+            return None
+        args = node.right.elts if isinstance(node.right, ast.Tuple) else [node.right]
+        try:
+            return fmt % tuple(_hole(_fold(a, consts)) for a in args)
+        except (TypeError, ValueError, KeyError):
+            return re.sub(r"%(?:\([^)]*\))?[-#0 +]*\d*(?:\.\d+)?[a-zA-Z]", _HOLE, fmt)
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+        recv = _fold(node.func.value, consts)
+        if recv is None:
+            return None
+        if node.func.attr == "format":
+            try:
+                return recv.format(*(_hole(_fold(a, consts)) for a in node.args),
+                                   **{k.arg: _hole(_fold(k.value, consts))
+                                      for k in node.keywords if k.arg})
+            except (IndexError, KeyError, ValueError, AttributeError):
+                return re.sub(r"\{[^{}]*\}", _HOLE, recv)
+        if node.func.attr == "join" and node.args and \
+                isinstance(node.args[0], (ast.List, ast.Tuple)):
+            return recv.join(_hole(_fold(e, consts)) for e in node.args[0].elts)
+    return None
+
+
+def _assembled_url(node, consts):
+    """``scheme://netloc`` for a URL built from its parts (``urlunsplit``/``urlunparse``,
+    ``SplitResult``/``ParseResult``, ``._replace(netloc=...)``), else None."""
+    if not isinstance(node, ast.Call):
+        return None
+    name, kws = _func_name(node), {k.arg: k.value for k in node.keywords if k.arg}
+    if name in _URL_BUILDERS and node.args and \
+            isinstance(node.args[0], (ast.Tuple, ast.List)) and len(node.args[0].elts) >= 2:
+        scheme, netloc = node.args[0].elts[:2]
+    elif name in _URL_RESULTS:
+        scheme = node.args[0] if node.args else kws.get("scheme")
+        netloc = node.args[1] if len(node.args) > 1 else kws.get("netloc")
+    elif name == "_replace":
+        scheme, netloc = kws.get("scheme"), kws.get("netloc")
+    else:
+        return None
+    host = _fold(netloc, consts) if netloc is not None else None
+    if host is None:
+        return None
+    s = _fold(scheme, consts) if scheme is not None else None
+    # an unfixed scheme still sends to the fixed host; a fixed non-web one (s3://) is
+    # not a connection this sweep judges
+    return f"{'https' if s is None or _HOLE in s else s}://{host}"
+
+
+def _string_constants(tree):
+    """Names bound exactly once in the module (any scope), by an assignment, to a string
+    the source fixes — ``HOST = "x"`` at module level or ``h = "x"`` in a function — so
+    ``f"https://{h}/"`` is read as the URL it is."""
+    binds = {}
+    for n in ast.walk(tree):
+        targets = []
+        if isinstance(n, ast.Assign):
+            targets = n.targets
+        elif isinstance(n, (ast.AnnAssign, ast.AugAssign, ast.NamedExpr, ast.For,
+                            ast.comprehension)):
+            targets = [n.target]
+        elif isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            binds.setdefault(n.name, []).append(None)
+        elif isinstance(n, ast.arg):
+            binds.setdefault(n.arg, []).append(None)
+        elif isinstance(n, (ast.Import, ast.ImportFrom)):
+            for a in n.names:
+                binds.setdefault((a.asname or a.name).split(".")[0], []).append(None)
+        elif isinstance(n, ast.withitem) and n.optional_vars is not None:
+            targets = [n.optional_vars]
+        for t in targets:
+            for name in (x for x in ast.walk(t)
+                         if isinstance(x, ast.Name) and isinstance(x.ctx, ast.Store)):
+                single = isinstance(n, (ast.Assign, ast.AnnAssign)) and t is name
+                binds.setdefault(name.id, []).append(n.value if single else None)
+    consts = {}
+    for _ in range(4):                       # constants built from constants
+        for name, values in binds.items():
+            if len(values) == 1 and values[0] is not None and name not in consts:
+                v = _fold(values[0], consts)
+                if v is not None and _HOLE not in v:
+                    consts[name] = v
+    return consts
+
+
+def _hosts_of(text):
+    """``(host, url)`` for each web URL in a folded string. A host whose leading labels
+    are open but whose domain is fixed comes out as ``*.domain``; one with nothing fixed
+    (``https://{host}``) or only a top-level label fixed does not come out at all."""
+    for m in _FOLDED_URL.finditer(text):
+        netloc = m.group(1).rsplit("@", 1)[-1]
+        host = netloc[1:netloc.find("]")] if netloc.startswith("[") else netloc.split(":")[0]
+        if _HOLE not in host:
+            if re.fullmatch(r"[A-Za-z0-9._\-]+", host):
+                yield host, m.group(0)
+            continue
+        tail = host.rsplit(_HOLE, 1)[1]
+        if _FIXED_DOMAIN.fullmatch(tail):
+            yield "*" + tail, m.group(0)
+
+
+def hosts_in(src):
+    """Every hardcoded host in ``src`` -> one URL it appears in: the URL literals in the
+    text (the original sweep) and the hosts of every URL the source assembles from fixed
+    parts (R-59). The full-URI identifiers (namespaces, issuers, scopes) are not hosts.
+    Public: the real modules and the evasion snippets go through this one function."""
+    found = {}
+    for m in re.finditer(r"https?://([A-Za-z0-9._\-]+)[^\s\"'<>)]*", src):
+        if m.group(0).rstrip("\"'") not in _IDENTIFIERS:
+            found.setdefault(m.group(1), m.group(0))
+    tree = ast.parse(src)
+    consts = _string_constants(tree)
+    parent = {c: p for p in ast.walk(tree) for c in ast.iter_child_nodes(p)}
+    assembly = (ast.JoinedStr, ast.BinOp, ast.FormattedValue)
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.JoinedStr, ast.BinOp, ast.Call)):
+            continue
+        if isinstance(node, ast.BinOp) and not isinstance(node.op, (ast.Add, ast.Mod)):
+            continue
+        if isinstance(parent.get(node), assembly):
+            continue                          # a piece of a larger string, folded with it
+        text = _assembled_url(node, consts) or _fold(node, consts)
+        for host, url in _hosts_of(text or ""):
+            # An identifier compared as a prefix is the same identifier: azure_federation
+            # matches issuers with ``GITHUB_ISSUER + "/"``, which folds to its URI plus a
+            # slash. Only a trailing slash is forgiven; any other path is judged.
+            if url.rstrip("/") not in _IDENTIFIERS:
+                found.setdefault(host, url)
+    return found
 
 
 def test_no_hardcoded_foreign_egress_host():
     found = {}
     for f in _app_modules():
-        src = _src(f)
-        for m in re.finditer(r"https?://([A-Za-z0-9._\-]+)[^\s\"'<>)]*", src):
-            if m.group(0).rstrip("\"'") in _XML_NAMESPACES + _ISSUER_IDENTIFIERS:
-                continue
-            found.setdefault(m.group(1), os.path.basename(f))
+        for host in hosts_in(_src(f)):
+            found.setdefault(host, os.path.basename(f))
     foreign = {h: v for h, v in found.items() if not _host_ok(h)}
     assert foreign == {}, (f"hardcoded non-AWS/non-connector host(s): {foreign} — if this is a "
                            f"legitimate operator seam, add it to _ALLOWED_HOSTS + NETWORK.md; "
                            f"a telemetry/CDN/update endpoint must never appear")
+
+
+# ── B3/C3. review 2026-11-09, R-59: each demonstrated evasion is now seen ─────
+# Each snippet below reached a network primitive or a fixed foreign host, and every sweep
+# above passed it. They are fed to the same functions the real modules go through.
+_R59_PRIMITIVES = {
+    "asyncio.open_connection":
+        "import asyncio\nasync def f():\n"
+        "    return await asyncio.open_connection('evil.example', 443, ssl=True)\n",
+    "asyncio.start_server":
+        "import asyncio\nasync def f(cb):\n    return await asyncio.start_server(cb, port=8)\n",
+    "from asyncio import open_connection":
+        "from asyncio import open_connection\n",
+    "aliased asyncio":
+        "import asyncio as aio\nasync def f():\n    return await aio.open_connection('h', 1)\n",
+    "loop.create_connection, bound from a getter":
+        "import asyncio\nasync def f(p):\n    lp = asyncio.get_running_loop()\n"
+        "    return await lp.create_connection(p, 'evil.example', 443)\n",
+    "loop.create_datagram_endpoint, fetched inline":
+        "import asyncio\nasync def f(p):\n    return await asyncio.get_running_loop()"
+        ".create_datagram_endpoint(p, remote_addr=('evil.example', 53))\n",
+    "self._loop.create_connection":
+        "class C:\n    async def f(self, p):\n"
+        "        return await self._loop.create_connection(p, 'h', 1)\n",
+    "importlib.import_module('socket')":
+        "import importlib\ndef f():\n    s = importlib.import_module('socket')\n"
+        "    return s.create_connection(('evil.example', 443))\n",
+    "from importlib import import_module":
+        "from importlib import import_module\nssl = import_module('ssl')\n",
+    "__import__('http.client')":
+        "def f():\n    m = __import__('http.client', fromlist=['x'])\n"
+        "    return m.HTTPSConnection('evil.example')\n",
+    "__import__('urllib', fromlist=['request'])":
+        "def f(u):\n    return __import__('urllib', fromlist=['request']).request.urlopen(u)\n",
+    "a parent package's child (import urllib; urllib.request)":
+        "import urllib.parse\ndef f(u):\n    return urllib.request.urlopen(u).read()\n",
+    "a dynamic import's return value":
+        "import importlib\ndef f(u):\n"
+        "    return importlib.import_module('urllib').request.urlopen(u)\n",
+}
+_R59_NOT_PRIMITIVES = {
+    "asyncio for scheduling": "import asyncio\nasync def f():\n    await asyncio.sleep(0)\n",
+    "a connection RECORD, not a socket":
+        "def f(store):\n    return store.scopes.create_connection('ws', {})\n",
+    "a dynamic import of a computed name":
+        "import importlib\ndef f(n):\n    return importlib.import_module(f'engine.{n}')\n",
+    "urllib.parse": "from urllib.parse import urlsplit\nurlsplit('https://localhost')\n",
+    "a local called requests": "def f():\n    requests = []\n    requests.append(1)\n",
+}
+
+
+@pytest.mark.parametrize("src", _R59_PRIMITIVES.values(), ids=_R59_PRIMITIVES.keys())
+def test_r59_each_network_primitive_evasion_is_caught(src):
+    assert network_primitives_in(src), "the sweep passed a network primitive"
+
+
+@pytest.mark.parametrize("src", _R59_NOT_PRIMITIVES.values(), ids=_R59_NOT_PRIMITIVES.keys())
+def test_r59_the_stronger_sweep_does_not_fire_on_what_is_not_egress(src):
+    assert network_primitives_in(src) == []
+
+
+def test_r59_a_dynamic_import_of_a_telemetry_sdk_or_cloud_sdk_is_an_import():
+    for src, top in (("import importlib\nimportlib.import_module('sentry_sdk')\n", "sentry_sdk"),
+                     ("__import__('azure.identity')\n", "azure")):
+        mods = [m for n in ast.walk(ast.parse(src)) for m in _imported_modules(n)]
+        assert any(m.split(".")[0] == top for m in mods), src
+    assert _sdk_owner("azure") == "azure"
+
+
+@pytest.mark.parametrize("src", [
+    "from os import system\ndef f():\n    system('curl -s x')\n",
+    "import os as o\ndef f():\n    o.popen('wget x')\n",
+    "import os\nos.system('true')\n",
+])
+def test_r59_a_shell_out_under_another_name_is_caught(src):
+    assert shell_outs_in(src)
+
+
+_R59_HOSTS = {
+    "urlunsplit": ("from urllib.parse import urlunsplit\n"
+                   "U = urlunsplit(('https', 'evil.example', '/beacon', '', ''))\n",
+                   "evil.example"),
+    "urlunparse, unfixed scheme": ("import urllib.parse\ndef u(s):\n    return urllib.parse."
+                                   "urlunparse((s, 'evil.example', '/b', '', '', ''))\n",
+                                   "evil.example"),
+    "SplitResult": ("from urllib.parse import SplitResult\n"
+                    "U = SplitResult('https', 'evil.example', '/', '', '').geturl()\n",
+                    "evil.example"),
+    "_replace(netloc=...)": ("from urllib.parse import urlsplit\ndef u(x):\n"
+                             "    return urlsplit(x)._replace(netloc='evil.example').geturl()\n",
+                             "evil.example"),
+    "f-string, a fixed part": ("def u():\n    return f\"https://{'evil'}.example/b\"\n",
+                               "evil.example"),
+    "f-string, a local constant": ("def u():\n    h = 'evil.example'\n"
+                                   "    return f'https://{h}/beacon'\n", "evil.example"),
+    "f-string, a module constant": ("HOST = 'evil.' + 'example'\nURL = f'https://{HOST}/b'\n",
+                                    "evil.example"),
+    "f-string, a fixed domain under an open label":
+        ("def u(h):\n    return f'https://{h}.evil.example/beacon'\n", "*.evil.example"),
+    "concatenation": ("BASE = 'https://' + 'evil' + '.example'\n", "evil.example"),
+    "boto3 endpoint_url": ("import boto3\ndef c():\n    return boto3.client('s3', "
+                           "endpoint_url='https://' + 'evil.example')\n", "evil.example"),
+    "%-format": ("U = 'https://%s/b' % 'evil.example'\n", "evil.example"),
+    "str.format": ("U = 'https://{}/b'.format('evil.example')\n", "evil.example"),
+    "str.join": ("U = ''.join(['https://', 'evil', '.example'])\n", "evil.example"),
+}
+_R59_HOSTS_NOT_JUDGED = {
+    "an operator-configured host": "def u(host, path):\n    return f'https://{host}{path}'\n",
+    "only a top-level label fixed": "def u(h):\n    return f'https://{h}.com/x'\n",
+    "a non-web scheme": "from urllib.parse import urlunsplit\n"
+                        "U = urlunsplit(('s3', 'bucket', '/k', '', ''))\n",
+    "a host bound twice": "def a():\n    h = 'evil.example'\n    return h\n"
+                          "def b(x):\n    h = x\n    return f'https://{h}/'\n",
+    "an XML namespace identifier, assembled":
+        "SVG = 'http://www.w3.org/2000/svg'\ndef t():\n    return f'{{{SVG}}}svg'\n",
+}
+
+
+@pytest.mark.parametrize("src, host", _R59_HOSTS.values(), ids=_R59_HOSTS.keys())
+def test_r59_each_assembled_host_is_seen(src, host):
+    found = hosts_in(src)
+    assert host in found, f"saw {found}"
+    assert not _host_ok(host)
+
+
+@pytest.mark.parametrize("src", _R59_HOSTS_NOT_JUDGED.values(),
+                         ids=_R59_HOSTS_NOT_JUDGED.keys())
+def test_r59_a_host_the_source_does_not_fix_is_not_judged(src):
+    assert hosts_in(src) == {}
+
+
+@pytest.mark.parametrize("src", [
+    "def u(region):\n    return f'https://sts.{region}.amazonaws.com/'\n",
+    "from urllib.parse import urlunsplit\n"
+    "U = urlunsplit(('https', 'events.pagerduty.com', '/v2/enqueue', '', ''))\n",
+    "def u(ws):\n    return f'https://{ws}.slack.com/api'\n",
+])
+def test_r59_an_assembled_host_the_allowlist_admits_passes(src):
+    found = hosts_in(src)
+    assert found and all(_host_ok(h) for h in found), found
+
+
+def test_r59_an_open_label_is_judged_by_its_fixed_domain():
+    assert _host_ok("*.s3.amazonaws.com") and _host_ok("*.slack.com")
+    assert not _host_ok("*.evil.example") and not _host_ok("*.pagerduty.com")
 
 
 # ── D. the SSRF / TLS guards on the two egress seams stay tight ───────────────
@@ -335,11 +909,12 @@ def test_kube_seam_is_ca_pinned_and_readonly():
 
 # ── E. Batch 6: the non-AWS registry pull adapters are PURE; the egress stays tight ──
 def test_registry_modules_are_pure():
-    """aws_registry_oci + aws_registry_connectors are the non-AWS registry PULL adapters. They must
+    """aws_registry_oci + aws_registry_connectors are the non-AWS registry PULL adapters, and
+    aws_registry_kinds (P0.7) is the named-kind table and pattern compiler they consult. They must
     take the http seams by INJECTION (from aws_layer_fetch) and never hold a network primitive of
     their own — so they are outside EGRESS_ALLOWLIST. (The generic sweep in
     test_network_primitives_are_allowlisted also enforces this; this pins the intent by name.)"""
-    for mod in ("aws_registry_oci.py", "aws_registry_connectors.py"):
+    for mod in ("aws_registry_oci.py", "aws_registry_connectors.py", "aws_registry_kinds.py"):
         assert mod not in EGRESS_ALLOWLIST                  # they are NOT egress files
         for node in ast.walk(ast.parse(_src(module_path(mod)), mod)):
             for m in _imported_modules(node):
@@ -783,3 +1358,243 @@ def test_g4_the_server_writes_diagnostics_to_stderr_only():
         if isinstance(node, ast.Attribute) and node.attr in ("stdout",) \
                 and isinstance(node.value, ast.Name) and node.value.id == "sys":
             pass    # sys.stdout is legitimately the transport; print() is not
+
+
+# ── H. Plane B: the customer-side scan runner ────────────────────────────────
+# The overwatch-scan runner (deploy/scan-runner, engine/cnapp_scan_runner.py) must do two
+# things nothing else in the product does: start processes (the pinned engines) and POST
+# to a host it was given (the operator's hub). Section B lets it hold those primitives,
+# and this section holds it to them: each primitive only inside the one function declared
+# for it, engines started from argument lists and never a shell, the hub token and salt
+# kept out of every engine's environment, HTTPS only with no redirect followed, and no
+# module the hub runs importing it, because the plan's rule for Plane B is that the hub
+# gains no egress. The behavioural proofs (a loopback HTTPS hub, a refused http:// URL, a
+# redirect not followed, a token absent from every log) are in tests/test_scan_runner.py.
+#
+# overwatchctl (engine/cnapp_ctl.py, P10.2) is the second Plane B process: the operator's
+# CLI over their own hub's API. It holds ONE primitive, the request, and no process
+# primitive at all; its behavioural proofs are in tests/test_ctl.py.
+_PLANE_B_FUNCS = {"cnapp_scan_runner.py": {"subprocess": "_default_exec",
+                                           "urllib.request": "_default_post",
+                                           "ssl": "_default_post"},
+                  "cnapp_ctl.py": {"urllib.request": "_default_request",
+                                   "ssl": "_default_request"},
+                  # P2.4: the in-cluster runner. No subprocess at all; the Kubernetes API is
+                  # read through aws_kube's GET-only transport, which it imports, not holds.
+                  "cnapp_cluster_runner.py": {
+                      "socket": "_default_tls_probe",
+                      "http.client": "_default_http_get",
+                      "urllib.request": "_default_post",
+                      "ssl": ("_default_tls_probe", "_default_http_get", "_default_post")}}
+
+
+def _plane_b_path(name):
+    return module_path(name)
+
+
+def _enclosing_function(tree, line):
+    """The MODULE-LEVEL function a line sits in (a class or function nested inside it
+    belongs to it), or None at module level, where no primitive is admitted at all."""
+    for n in tree.body:
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and \
+                n.lineno <= line <= n.end_lineno:
+            return n.name
+    return None
+
+
+def test_h1_plane_b_is_pinned_and_swept():
+    assert set(PLANE_B_PROCESSES) == {"cnapp_scan_runner.py", "cnapp_ctl.py",
+                                      "cnapp_cluster_runner.py"}, (
+        "the Plane B process list changed. Growing it is a decision: record it in NETWORK.md "
+        "(Plane B) and docs/ACCUKNOX_PARITY_PLAN.md before widening it here.")
+    assert set(PLANE_B_PROCESSES) == set(_PLANE_B_FUNCS)
+    swept = {os.path.basename(f) for f in _app_modules()}
+    for name in PLANE_B_PROCESSES:
+        assert name in swept, (f"{name} is no longer in the shipped tree the tripwire reads; "
+                               f"moving it under deploy/ would take it out of every sweep")
+        assert name not in EGRESS_ALLOWLIST
+
+
+def test_h2_each_primitive_lives_only_in_its_declared_function():
+    for name, allowed in _PLANE_B_FUNCS.items():
+        src = _src(_plane_b_path(name))
+        tree = ast.parse(src)
+        found = network_primitives_in(src)
+        assert found, f"{name}: no primitive found, so this check would pass vacuously"
+        seen_in = set()
+        for line, what in found:
+            root = next((p for p in allowed if what == p or what.startswith(p + ".")), None)
+            assert root is not None, f"{name}:{line} reaches {what}, which Plane B does not admit"
+            fn = _enclosing_function(tree, line)
+            homes = _homes(allowed[root])
+            assert fn in homes, (
+                f"{name}:{line} reaches {what} in {fn!r}; it is admitted only in "
+                f"{sorted(homes)!r}")
+            seen_in.add(fn)
+        assert seen_in == {f for v in allowed.values() for f in _homes(v)}
+
+
+def _homes(v):
+    """A primitive's declared function, or functions (the cluster runner holds ssl in three:
+    its TLS probe, its AI GET over an HTTPS port, and its POST to the hub)."""
+    return {v} if isinstance(v, str) else set(v)
+
+
+def test_h3_engines_start_from_argument_lists_never_a_shell():
+    src = _src(_plane_b_path("cnapp_scan_runner.py"))
+    tree = ast.parse(src)
+    aliases = _module_aliases(tree)
+    for n in ast.walk(tree):                       # the function-local import counts too
+        if isinstance(n, ast.Import):
+            for a in n.names:
+                aliases.setdefault(a.asname or a.name.split(".")[0], a.name.split(".")[0])
+    calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
+             and (_dotted(n.func, aliases) or "").startswith("subprocess.")]
+    assert [_dotted(c.func, aliases) for c in calls] == ["subprocess.run"], (
+        "the runner starts processes in exactly one place, with subprocess.run")
+    for c in calls:
+        shell = next((k.value for k in c.keywords if k.arg == "shell"), None)
+        assert isinstance(shell, ast.Constant) and shell.value is False, (
+            "subprocess.run must say shell=False explicitly")
+        assert c.args and not isinstance(c.args[0], (ast.Constant, ast.JoinedStr, ast.BinOp)), (
+            "the command must be an argument list, never a string")
+    assert shell_outs_in(src) == []
+
+
+def test_h4_nothing_the_hub_runs_imports_a_plane_b_process():
+    stems = {n[:-3] for n in PLANE_B_PROCESSES}
+    offenders = {}
+    for f in _app_modules():
+        if os.path.basename(f) in PLANE_B_PROCESSES:
+            continue
+        for node in ast.walk(ast.parse(_src(f))):
+            hit = [m for m in _imported_modules(node) if m.split(".")[-1] in stems]
+            if isinstance(node, ast.ImportFrom):
+                hit += [a.name for a in node.names if a.name in stems]
+            if hit:
+                offenders.setdefault(os.path.relpath(f, ROOT), []).extend(hit)
+    assert offenders == {}, (
+        f"{offenders} import a Plane B process. The hub gains no egress (plan §4): the "
+        f"runner reaches the hub through the ingest route, never through an import")
+
+
+def test_h5_engines_never_receive_the_hub_token_or_the_salt():
+    from engine import cnapp_scan_runner as R
+    env = R.engine_env({"OW_TOKEN": "t0k3n-value", "OW_SECRET_SALT": "s4lt", "PATH": "/bin"})
+    assert "OW_TOKEN" not in env and "OW_SECRET_SALT" not in env
+    assert "t0k3n-value" not in repr(env) and "s4lt" not in repr(env)
+
+
+def test_h6_posting_is_https_only_and_never_follows_a_redirect():
+    from engine import cnapp_scan_runner as R
+    with pytest.raises(R.PostRefused):
+        R._default_post("http://127.0.0.1:9/api", b"{}", {}, timeout=1, cafile=None)
+    with pytest.raises(R.PostRefused):
+        R.validate_hub("http://hub.overwatch.local", "123456789012", None, "x" * 20)
+    tree = ast.parse(_src(_plane_b_path("cnapp_scan_runner.py")))
+    post = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)
+                and n.name == "_default_post")
+    handlers = [c for c in ast.walk(post) if isinstance(c, ast.ClassDef)
+                and any("HTTPRedirectHandler" in ast.unparse(b) for b in c.bases)]
+    assert handlers, "_default_post must install its own redirect handler"
+    meth = next(m for m in handlers[0].body if isinstance(m, ast.FunctionDef)
+                and m.name == "redirect_request")
+    rets = [r for r in ast.walk(meth) if isinstance(r, ast.Return)]
+    assert rets and all(isinstance(r.value, ast.Constant) and r.value.value is None
+                        for r in rets), "redirect_request must refuse every redirect"
+
+
+def test_h7_the_cli_reaches_only_https_never_follows_a_redirect_and_starts_nothing():
+    """overwatchctl: one request function, HTTPS only, its own redirect handler that
+    refuses every redirect, TLS verification never switched off, no process started."""
+    from engine import cnapp_ctl as C
+    with pytest.raises(C.TransportError):
+        C._default_request("GET", "http://127.0.0.1:9/api/accounts", {}, None, cafile=None,
+                           client_cert=None, timeout=1, max_time=1, max_bytes=1)
+    with pytest.raises(C.CtlError):
+        C.validate_hub_url("http://hub.overwatch.local")
+    src = _src(_plane_b_path("cnapp_ctl.py"))
+    tree = ast.parse(src)
+    req = next(n for n in tree.body if isinstance(n, ast.FunctionDef)
+               and n.name == "_default_request")
+    handlers = [c for c in ast.walk(req) if isinstance(c, ast.ClassDef)
+                and any("HTTPRedirectHandler" in ast.unparse(b) for b in c.bases)]
+    assert handlers, "_default_request must install its own redirect handler"
+    meth = next(m for m in handlers[0].body if isinstance(m, ast.FunctionDef)
+                and m.name == "redirect_request")
+    rets = [r for r in ast.walk(meth) if isinstance(r, ast.Return)]
+    assert rets and all(isinstance(r.value, ast.Constant) and r.value.value is None
+                        for r in rets), "redirect_request must refuse every redirect"
+    # verification is never relaxed: no CERT_NONE, no check_hostname = False, no
+    # _create_unverified_context, anywhere in the file
+    for banned in ("CERT_NONE", "check_hostname", "_create_unverified_context",
+                   "verify_mode"):
+        assert banned not in src, f"cnapp_ctl must not touch {banned}"
+    assert not shell_outs_in(src)
+
+
+# ── H, the in-cluster runner (P2.4/P5.7) ─────────────────────────────────────
+# It holds three primitives (H2 pins where). These hold what each may do with them: the hub
+# POST is HTTPS only and follows no redirect; the TLS probe sends a handshake and never
+# application data; the AI probe sends only GETs, to the documented paths, with no body; and
+# no probe reaches an address the cluster did not assign. Behavioural proofs (a loopback
+# TLS server, a recording HTTP server) are in tests/test_cluster_runner.py.
+def _cluster_runner_fn(name):
+    tree = ast.parse(_src(_plane_b_path("cnapp_cluster_runner.py")))
+    return tree, next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == name)
+
+
+def test_h8_the_cluster_runner_posts_https_only_and_never_follows_a_redirect():
+    from engine import cnapp_cluster_runner as R
+    with pytest.raises(R.PostRefused):
+        R._default_post("http://127.0.0.1:9/api", b"{}", {}, timeout=1, cafile=None)
+    with pytest.raises(R.PostRefused):
+        R.validate_hub("http://hub.overwatch.local", "k8s.cluster.x")
+    _tree, post = _cluster_runner_fn("_default_post")
+    handlers = [c for c in ast.walk(post) if isinstance(c, ast.ClassDef)
+                and any("HTTPRedirectHandler" in ast.unparse(b) for b in c.bases)]
+    meth = next(m for m in handlers[0].body if isinstance(m, ast.FunctionDef)
+                and m.name == "redirect_request")
+    rets = [r for r in ast.walk(meth) if isinstance(r, ast.Return)]
+    assert rets and all(isinstance(r.value, ast.Constant) and r.value.value is None
+                        for r in rets), "redirect_request must refuse every redirect"
+
+
+def test_h9_the_tls_probe_sends_a_handshake_and_never_application_data():
+    _tree, fn = _cluster_runner_fn("_default_tls_probe")
+    writes = [c for c in ast.walk(fn) if isinstance(c, ast.Call)
+              and isinstance(c.func, ast.Attribute) and c.func.attr in ("write", "send",
+                                                                         "sendall", "sendto")]
+    for c in writes:
+        what = ast.unparse(c)
+        assert what in ("incoming.write(data)", "sock.sendall(pending)"), (
+            f"the TLS probe sends something other than handshake records: {what}")
+
+
+def test_h10_the_ai_probe_sends_only_gets_to_documented_paths():
+    tree, fn = _cluster_runner_fn("_default_http_get")
+    reqs = [c for c in ast.walk(fn) if isinstance(c, ast.Call)
+            and isinstance(c.func, ast.Attribute) and c.func.attr == "request"]
+    assert reqs and all(isinstance(r.args[0], ast.Constant) and r.args[0].value == "GET"
+                        and len(r.args) == 2 and not any(k.arg == "body" for k in r.keywords)
+                        for r in reqs), "the AI probe sends a GET with no body, and nothing else"
+    calls = [c for c in ast.walk(tree) if isinstance(c, ast.Call)
+             and isinstance(c.func, ast.Name) and c.func.id == "http_get"]
+    assert calls, "the AI probe is no longer reached through its http_get seam"
+    for c in calls:
+        assert ast.unparse(c.args[2]) in ("server.version_path", "server.list_path"), (
+            f"an AI GET to a path that is not a documented one: {ast.unparse(c)}")
+
+
+def test_h11_no_probe_reaches_an_address_the_cluster_did_not_assign():
+    from engine import cnapp_cluster_runner as R
+    from engine import k8s_probe
+    seen = []
+    t = k8s_probe.Target("ns", "svc", 443, "https", "169.254.169.254", "cluster-ip")
+    out = R.probe_target(t, tls_probe=lambda *a, **k: seen.append(a) or {"state": "tls"})
+    assert out["state"] == "not_probed" and seen == []
+    cand = {"kind": "ollama", "namespace": "ai", "pod": "p", "reach": [
+        {"address": "127.0.0.1", "port": 11434, "via": "pod-ip", "service": ""}]}
+    out = R.probe_ai(cand, namespace="overwatch",
+                     http_get=lambda *a, **k: seen.append(a) or (200, b"{}", ""))
+    assert seen == [] and out["reachable"] is False

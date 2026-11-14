@@ -97,12 +97,13 @@ than the flat root it replaced.
 
 ## Placement follows dependencies, not filenames
 
-Two modules sit in the package their imports demand rather than the one their
+Three modules sit in the package their imports demand rather than the one their
 prefix suggests:
 
 | module | package | why |
 |---|---|---|
 | `aws_registry_connectors` | `hub/` | imports `cnapp_onboarding`; consumed only by `cnapp_service`. In `engine/` it would be the one remaining engine→hub back-edge. |
+| `aws_registry_kinds` | `hub/` | the named registry kinds and the include/exclude pattern compiler (P0.7); consumed only by `aws_registry_connectors`, so it sits beside it. |
 | `compliance_crosswalk` | `engine/` | no prefix at all; a leaf crosswalk loader with no layer of its own. |
 
 The `aws_`/`cnapp_` prefixes are historical. Where a name and its package

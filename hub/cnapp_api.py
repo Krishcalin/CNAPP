@@ -16,7 +16,11 @@ raises a clear error rather than breaking test collection of the pure backend.
 from dataclasses import dataclass, field
 
 from hub import cnapp_onboarding
+from hub import cnapp_scm
+from hub import cnapp_visibility
 from hub import cnapp_workspace
+from store.aws_state import CONNECTOR_TYPES as _CONNECTOR_TYPES
+from hub.cnapp_connectors import INBOUND_TYPES as _INBOUND_TYPES
 from typing import Dict, List, Optional, Union
 # NOTE: deliberately NO `from __future__ import annotations` here — with PEP 563
 # the route annotations become strings and FastAPI's get_type_hints cannot resolve
@@ -24,7 +28,7 @@ from typing import Dict, List, Optional, Union
 # to a query param (422). Real annotations keep the Pydantic body binding intact.
 
 try:
-    from fastapi import Depends, FastAPI, Header, HTTPException, Query
+    from fastapi import Body, Depends, FastAPI, Header, HTTPException, Query, Request, Response
     from pydantic import BaseModel, Field
     _HAVE_FASTAPI = True
 except Exception as _e:                              # pragma: no cover - deploy-only
@@ -47,6 +51,20 @@ except Exception as _e:                              # pragma: no cover - deploy
 # analyst credential must not be able to exfiltrate findings to a webhook.
 _ROLE_RANK = dict(cnapp_workspace.ROLE_RANK)
 DEFAULT_WORKSPACE = "ws-default"
+
+#: The most rows one response of a list route carries (review R-56). Every ``limit``
+#: query parameter is declared ``ge=1`` (zero, a negative or a non-integer is a 422:
+#: SQLite reads ``LIMIT -5`` as "no limit", so ``?limit=-5`` used to return every row)
+#: and is then clamped to this, so a larger request gets the maximum rather than the
+#: whole store serialised in one call.
+LIST_LIMIT_MAX = 5000
+#: The forensics timeline pages live CloudTrail ``LookupEvents``, so its ceiling is lower.
+TIMELINE_LIMIT_MAX = 1000
+
+
+def _clamp(limit: int, ceiling: int = LIST_LIMIT_MAX) -> int:
+    """``limit`` (already validated >= 1) held to ``ceiling``."""
+    return min(int(limit), ceiling)
 
 
 def _authorize(principal_role: str, min_role: str) -> bool:
@@ -76,10 +94,26 @@ class Principal:
 @dataclass(frozen=True)
 class Scope:
     """The resolved request context returned by ``require(...)``: who, which workspace,
-    and their effective role there."""
+    their effective role there, and what they may see there.
+
+    ``visibility`` is None for an unrestricted member (the whole workspace, as before
+    visibility groups existed) and a ``cnapp_visibility.Visibility`` for a member
+    restricted to groups. Groups control visibility; ``role`` still controls actions."""
     principal: Principal
     workspace_id: str
     role: Optional[str]
+    visibility: Optional[object] = None
+
+
+#: Why a restricted admin is refused a workspace-wide write. Onboarding, cloud
+#: connections, delivery connectors, entitlements, authored controls and frameworks,
+#: member and group management all act on the WHOLE workspace: a connector created by a
+#: restricted admin would deliver findings from accounts they cannot see, and a group they
+#: could edit is a restriction they could lift. Their admin role still acts on every
+#: account and scope their groups grant.
+UNRESTRICTED_ADMIN_REQUIRED = (
+    "requires an unrestricted workspace admin: this changes the whole workspace, and your "
+    "visibility groups cover part of it")
 
 
 def _principal_from_role(role: str) -> Principal:
@@ -90,8 +124,29 @@ def _principal_from_role(role: str) -> Principal:
                      is_superadmin=False)
 
 
-def create_app(service, *, current_role=lambda: "", current_principal=None):
+#: The operator opt-in for the interactive API docs (review R-82).
+API_DOCS_ENV = "CNAPP_API_DOCS"
+
+
+def _api_docs_enabled(api_docs: Optional[bool]) -> bool:
+    if api_docs is not None:
+        return bool(api_docs)
+    import os
+    return (os.environ.get(API_DOCS_ENV) or "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def create_app(service, *, current_role=lambda: "", current_principal=None,
+               api_docs: Optional[bool] = None):
     """Build the FastAPI app bound to a PlatformService.
+
+    API DOCS ARE OFF BY DEFAULT (review R-82). FastAPI serves ``/openapi.json``,
+    ``/docs`` and ``/redoc`` to anyone, outside every dependency: a full map of the
+    control plane (every admin route, every body schema) handed to an unauthenticated
+    caller. The console never reads them. ``api_docs=True`` (or ``CNAPP_API_DOCS=1``)
+    serves them again, and even then only to an authenticated principal, because the
+    opt-in is "an operator wants the docs", not "the docs should be public". The UI
+    pages load Swagger/ReDoc from FastAPI's default CDN, which is a further reason they
+    are an operator's opt-in in a zero-telemetry product.
 
     Auth hooks (both optional, both fail-closed):
     - ``current_principal`` (preferred, multi-tenant): a dependency returning a
@@ -112,7 +167,8 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
             " Install with: pip install 'fastapi[standard]'")
 
     app = FastAPI(title="KIZEN CNAPP", version="1.0.0",
-                  description="Hosted multi-account CNAPP control plane")
+                  description="Hosted multi-account CNAPP control plane",
+                  openapi_url=None, docs_url=None, redoc_url=None)
 
     # The effective principal dependency: the injected hook (may carry its own sub-deps)
     # or the legacy-role shim. Registered AS a dependency so FastAPI resolves it per-request.
@@ -137,15 +193,67 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
             return next(iter(ms))
         return DEFAULT_WORKSPACE
 
-    def require(min_role: str):
-        def dep(principal: Principal = Depends(_effective_principal),
+    def _visibility_of(principal: Principal, ws: Optional[str]):
+        """The caller's visibility groups in ``ws`` (None: unrestricted). Read per request
+        from the store, never from the session, so a restriction set or lifted applies to a
+        session that is already open. A service without the method (a stub) is
+        unrestricted, which is what every caller was before groups existed."""
+        resolve = getattr(service, "visibility_for", None)
+        if resolve is None:
+            return None
+        return resolve(principal.subject, ws, is_superadmin=principal.is_superadmin)
+
+    def require(min_role: str, *, object_scoped: bool = False):
+        """Role gate. Also resolves the caller's visibility groups and, for a restricted
+        caller, stamps every answer with ``X-OverWatch-Visibility: restricted``: a list
+        route has no field of its own in which to say it is a subset.
+
+        GROUPS CONTROL VISIBILITY, ROLES CONTROL ACTIONS, with one consequence for admin:
+        a route that acts on the WHOLE workspace (no account or scope in its path) is
+        refused to a restricted admin (``UNRESTRICTED_ADMIN_REQUIRED``). ``object_scoped``
+        is set by ``account_gate`` / ``scope_gate``, which check the object against the
+        caller's groups instead."""
+        def dep(response: Response, principal: Principal = Depends(_effective_principal),
                 ws: str = Depends(workspace_ctx)):
             role = principal.role_in(ws)            # None for a non-member -> rank 0 -> 403
             if not _authorize(role, min_role):
                 raise HTTPException(status_code=403,
                                     detail=f"requires {min_role} role")
-            return Scope(principal=principal, workspace_id=ws, role=role)
+            vis = _visibility_of(principal, ws)
+            if vis is not None:
+                response.headers[cnapp_visibility.HEADER] = cnapp_visibility.RESTRICTED
+                if min_role == "admin" and not object_scoped:
+                    raise HTTPException(status_code=403, detail=UNRESTRICTED_ADMIN_REQUIRED)
+            return Scope(principal=principal, workspace_id=ws, role=role, visibility=vis)
         return dep
+
+    def visible(scope: Scope, uid) -> bool:
+        """``uid`` (an account id or a scope uid) is inside the caller's groups."""
+        return scope.visibility is None or scope.visibility.sees(uid)
+
+    def declared(scope: Scope, payload):
+        """A view computed over a restricted member's groups SAYS so: the ``visibility``
+        block travels with the numbers (the Phase II rule: a number never quietly narrows
+        what it was computed over). A list keeps its shape; the header carries it."""
+        if scope.visibility is None or not isinstance(payload, dict):
+            return payload
+        return {**payload, "visibility": scope.visibility.describe()}
+
+    def visible_rows(scope: Scope, rows, key: str = "account"):
+        """Account-keyed rows (deliveries, digests, tickets) narrowed to the caller's
+        groups. A row with no key at all is not visible to a restricted caller."""
+        if scope.visibility is None:
+            return rows
+        return [r for r in rows if scope.visibility.sees(r.get(key))]
+
+    def _config_as_seen(scope: Scope, payload):
+        """Workspace CONFIGURATION a restricted member may read (delivery connectors and
+        their rules, saved controls, policies) with every account id outside their groups
+        scrubbed from it: an account glob, a digest filter, a literal in a saved query.
+        Configuration is not estate data, but it can name an account."""
+        if scope.visibility is None or not isinstance(payload, (dict, list)):
+            return payload
+        return scope.visibility.scrub(payload)
 
     def require_superadmin():
         def dep(principal: Principal = Depends(_effective_principal)):
@@ -154,14 +262,27 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
             return principal
         return dep
 
-    def account_gate(min_role: str):
+    def account_gate(min_role: str, *, ingest: bool = False):
         """Role gate + tenant isolation for an account-scoped route: the caller must have
         ``min_role`` in the resolved workspace AND the ``{account_id}`` must belong to that
         workspace (or the caller is a superadmin). A cross-tenant / unknown account ⇒ 404
-        (existence-hiding), never 403 — a tenant must not even learn another's account exists."""
-        def dep(account_id: str, scope: Scope = Depends(require(min_role))):
-            if not service.account_in_scope(account_id, workspace_id=scope.workspace_id,
-                                            is_superadmin=scope.principal.is_superadmin):
+        (existence-hiding), never 403 — a tenant must not even learn another's account exists.
+
+        ``ingest=True`` is the gate for a route that WRITES externally supplied data keyed
+        on the account (review R-57): the account must also be onboarded, active and bound
+        to the caller's workspace (``account_accepts_ingest``). The read gate counts an
+        unbound account as ws-default, which let a ws-default ingest token seed CVEs and
+        detections against an account id another workspace onboarded later.
+
+        VISIBILITY GROUPS: an account outside a restricted caller's groups is the SAME 404,
+        with the same detail, whichever role they hold: a probe must not tell a hidden
+        account from one that does not exist."""
+        def dep(account_id: str,
+                scope: Scope = Depends(require(min_role, object_scoped=True))):
+            check = service.account_accepts_ingest if ingest else service.account_in_scope
+            if not check(account_id, workspace_id=scope.workspace_id,
+                         is_superadmin=scope.principal.is_superadmin) \
+                    or not visible(scope, account_id):
                 raise HTTPException(status_code=404, detail="account not found")
             return scope
         return dep
@@ -196,7 +317,8 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
         schedule: str = "off"       # off | hourly | daily | weekly | interval:<seconds>
 
     class ConnectorReq(BaseModel):
-        type: str = Field(pattern=r"^(jira|slack|pagerduty|splunk|webhook|sdp)$")
+        # Derived from the one list (store.aws_state.CONNECTOR_TYPES), like the CHECKs.
+        type: str = Field(pattern=r"^(%s)$" % "|".join(_CONNECTOR_TYPES))
         name: str
         config: dict = Field(default_factory=dict)
         secret: Optional[str] = None       # one-time plaintext; stored ONLY as a ref
@@ -208,6 +330,46 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
     class EnableReq(BaseModel):
         enabled: bool
 
+    class PullReq(BaseModel):
+        full: bool = False                  # force a full re-sync instead of a delta
+
+    class K8sAuditWindow(BaseModel):
+        start: int = Field(gt=0)                  # epoch seconds
+        end: int = Field(gt=0)
+        complete: bool = False                    # the forwarder's word: every request is here
+
+    class K8sAuditReq(BaseModel):
+        window: K8sAuditWindow
+        events: List[dict] = Field(default_factory=list)
+
+    class CloudAuditReq(BaseModel):
+        """One pushed batch of Azure / Google Cloud audit records (P7.1). The window is
+        event time; ``complete`` is the forwarder's word that every record of it is here."""
+        source: str = Field(min_length=1)         # azure-activity | entra | gcp-audit
+        window: K8sAuditWindow
+        events: List[dict] = Field(default_factory=list)
+
+    class NetlogWindow(BaseModel):
+        start: int = Field(gt=0)                  # epoch seconds
+        end: int = Field(gt=0)
+        complete: bool = False                    # the forwarder's word: every line is here
+
+    class NetlogReq(BaseModel):
+        """A batch of firewall / proxy syslog lines (P7.4). Reduced on arrival to
+        detections; the lines are never stored."""
+        format: str = Field(pattern=r"^(fortigate|panos|squid)$")
+        feed: str = Field(default="default", pattern=r"^[A-Za-z0-9._-]{1,64}$")
+        window: NetlogWindow
+        lines: List[str] = Field(default_factory=list)
+
+    class ReportScheduleReq(BaseModel):
+        name: str = Field(min_length=1, max_length=120)
+        template: str
+        fmt: str = Field(pattern=r"^(pdf|docx)$")
+        cadence: str = Field(pattern=r"^(daily|weekly|monthly)$")
+        connector_id: str
+        account_id: Optional[str] = None        # None: the organisation report
+
     class SecretReq(BaseModel):
         secret: str
 
@@ -218,9 +380,45 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
         account_id: str
 
     class IngestReq(BaseModel):
-        doc: dict                                    # SARIF / CycloneDX / SPDX object
+        doc: dict                                    # SARIF / CycloneDX / SPDX / OpenAPI / Swagger object
         source_tool: Optional[str] = None            # override the sniffed producer
         target_resource: Optional[str] = None        # explicit owner (EC2/Lambda ARN / image ref)
+        # P1.8: the code a SAST run scanned, when its SARIF has no versionControlProvenance.
+        # Disagreeing with the SARIF's own is a 400, never a silent preference.
+        source_repo: Optional[str] = Field(default=None, max_length=2048)
+        source_commit: Optional[str] = Field(default=None, max_length=64)
+        source_ref: Optional[str] = Field(default=None, max_length=200)
+        # P1.6: the SCM run this document belongs to (the hub minted it when it dispatched
+        # the pipeline) and the runner engine that produced it. Both or neither.
+        scm_run: Optional[str] = Field(default=None, pattern=r"^scmr-[0-9a-f]{32}$")
+        scm_engine: Optional[str] = Field(default=None, pattern=r"^[a-z0-9][a-z0-9-]{0,39}$")
+
+    class AttestationReq(BaseModel):
+        """One in-toto / SLSA provenance attestation: a DSSE envelope, a Sigstore bundle
+        or a bare statement (P1.8). Verified against the configured trust root only."""
+        attestation: dict
+
+    class ScmConnectionReq(BaseModel):
+        """One workspace's own GitHub App, or GitLab / Bitbucket Cloud credentials. The
+        credential and the webhook secret are one-time plaintext, stored ONLY as refs."""
+        provider: str = Field(pattern=r"^(github|gitlab|bitbucket)$")
+        name: str = Field(min_length=1, max_length=80)
+        api_url: Optional[str] = Field(default=None, max_length=300)
+        app_id: Optional[str] = Field(default=None, max_length=20)
+        webhook_mode: Optional[str] = Field(default=None, pattern=r"^(hmac|signing|token)$")
+        credential: str = Field(min_length=8, max_length=16384)
+        webhook_secret: str = Field(min_length=16, max_length=1024)
+
+    class ScmBindingReq(BaseModel):
+        connection_id: str = Field(max_length=40)
+        repo: str = Field(min_length=3, max_length=600)
+        installation_id: str = Field(min_length=1, max_length=40)
+        account_id: str = Field(pattern=r"^[0-9]{12}$")
+        config: dict = Field(default_factory=dict)
+        trigger_token: Optional[str] = Field(default=None, max_length=1024)
+
+    class ScmCompleteReq(BaseModel):
+        summary: dict
 
     class ImageGateReq(BaseModel):
         """An image-assurance CI gate request: an SBOM to ingest + the gate policy to
@@ -453,6 +651,12 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
     class PlatformAdminReq(BaseModel):
         principal: str = Field(min_length=1)
 
+    class RestrictionReq(BaseModel):
+        """Restrict a member to visibility groups (P0.4). At least one group: a member
+        restricted to nothing is a state a deleted group can leave behind, never one an
+        administrator should create by accident."""
+        group_ids: List[str] = Field(min_length=1)
+
     # ── multi-tenancy control-plane gates ──────────────────────────────────────
     def ws_admin_gate(ws_id: str, principal: Principal = Depends(_effective_principal)):
         """A platform superadmin, or an admin member of ``{ws_id}`` — for managing a
@@ -463,6 +667,11 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
             raise HTTPException(status_code=403, detail="requires workspace admin")
         if service.get_workspace(ws_id) is None:
             raise HTTPException(status_code=404, detail="workspace not found")
+        # Members, usage and visibility groups are the whole workspace: a restricted admin
+        # who could edit them could lift their own restriction, or grant somebody else the
+        # view they do not have.
+        if _visibility_of(principal, ws_id) is not None:
+            raise HTTPException(status_code=403, detail=UNRESTRICTED_ADMIN_REQUIRED)
         return principal
 
     def ws_member_gate(ws_id: str, principal: Principal = Depends(_effective_principal)):
@@ -480,10 +689,13 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
                                            method=body.method, alias=body.alias,
                                            workspace_id=scope.workspace_id)
         except ValueError as e:
-            # a cross-tenant re-onboard (account already bound to another workspace) is a
-            # conflict, not a bad request
-            code = 409 if "already bound to another workspace" in str(e) else 400
-            raise HTTPException(status_code=code, detail=str(e))
+            # a cross-tenant re-onboard (account already bound to another workspace), or
+            # one into a different AWS partition than it lives in, is a conflict, not a
+            # bad request
+            msg = str(e)
+            code = 409 if ("already bound to another workspace" in msg
+                           or "is onboarded in AWS partition" in msg) else 400
+            raise HTTPException(status_code=code, detail=msg)
 
     @app.post("/accounts/{account_id}/validate", dependencies=[Depends(account_gate("admin"))])
     def validate(account_id: str, org_mode: bool = Query(False)):
@@ -499,7 +711,8 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
     def list_accounts(onboarding_status: Optional[str] = None, health: Optional[str] = None,
                       scope: Scope = Depends(require("auditor"))):
         return service.list_accounts(onboarding_status=onboarding_status, health=health,
-                                     workspace_id=scope.workspace_id)
+                                     workspace_id=scope.workspace_id,
+                                     visible=scope.visibility)
 
     @app.get("/accounts/{account_id}", dependencies=[Depends(account_gate("auditor"))])
     def get_account(account_id: str):
@@ -515,18 +728,22 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
     # an account, change a schedule, or send a finding anywhere. Those stay
     # admin, which is where the analyst/admin line actually falls.
     def trigger_scan(body: ScanReq, scope: Scope = Depends(require("analyst"))):
+        # A restricted analyst's `all` covers their groups, and an explicit id outside them
+        # is skipped exactly as another tenant's is.
         return {"job_ids": service.trigger_scan(
             body.account_ids, all=body.all, workspace_id=scope.workspace_id,
-            is_superadmin=scope.principal.is_superadmin)}
+            is_superadmin=scope.principal.is_superadmin, visible=scope.visibility)}
 
     @app.get("/scans/{job_id}")
     def get_scan(job_id: str, scope: Scope = Depends(require("auditor"))):
         # a scan job is account-scoped (carries account_id); isolate on its owner and
-        # 404 (existence-hiding) when the job is unknown OR belongs to another tenant
+        # 404 (existence-hiding) when the job is unknown OR belongs to another tenant OR
+        # to an account outside the caller's visibility groups
         j = service.get_scan_job(job_id)
         if not j or not service.account_in_scope(
                 j["account_id"], workspace_id=scope.workspace_id,
-                is_superadmin=scope.principal.is_superadmin):
+                is_superadmin=scope.principal.is_superadmin) \
+                or not visible(scope, j["account_id"]):
             raise HTTPException(status_code=404, detail="job not found")
         return j
 
@@ -596,6 +813,15 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
             raise HTTPException(status_code=404, detail="no scan results for account")
         return r
 
+    @app.get("/accounts/{account_id}/apis", dependencies=[Depends(account_gate("auditor"))])
+    def account_apis(account_id: str):
+        # P6.1/P6.2: the APIs the latest scan read, and every OpenAPI spec ingested for the
+        # account with its binding and posture. Nothing scanned and nothing ingested -> 404.
+        r = service.api_inventory(account_id)
+        if not r["scanned"] and not r["specs"]:
+            raise HTTPException(status_code=404, detail="no scan results for account")
+        return r
+
     @app.post("/accounts/{account_id}/graph/query",
               dependencies=[Depends(account_gate("auditor"))])
     def graph_query(account_id: str, body: WqlReq):
@@ -632,68 +858,92 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
 
     @app.get("/org/overview")
     def org_overview(scope: Scope = Depends(require("auditor"))):
-        return service.org_overview(workspace_id=scope.workspace_id)
+        return declared(scope, service.org_overview(
+            workspace_id=scope.workspace_id, visible=scope.visibility))
 
     @app.get("/org/clouds")
     def org_clouds(scope: Scope = Depends(require("auditor"))):
         """Posture by cloud for the caller's workspace: every provider with scopes, how
         many a scan covers, and the posture of the covered ones."""
-        return service.clouds(workspace_id=scope.workspace_id)
+        return declared(scope, service.clouds(
+            workspace_id=scope.workspace_id, visible=scope.visibility))
 
     @app.get("/org/findings")
     def org_findings(scope: Scope = Depends(require("auditor"))):
-        return service.org_findings(workspace_id=scope.workspace_id)
+        return declared(scope, service.org_findings(
+            workspace_id=scope.workspace_id, visible=scope.visibility))
 
     @app.get("/org/attack-paths")
     def org_attack_paths(scope: Scope = Depends(require("auditor"))):
         # cross-account attack paths over the unioned estate graph (read-only).
-        return service.org_attack_paths(workspace_id=scope.workspace_id)
+        return declared(scope, service.org_attack_paths(
+            workspace_id=scope.workspace_id, visible=scope.visibility))
 
     @app.get("/org/cross-cloud/attack-paths")
     def org_cross_cloud_attack_paths(scope: Scope = Depends(require("auditor"))):
         # cross-cloud paths across the workspace's non-AWS scopes: a Kubernetes cluster
         # into the Azure subscription its workloads federate into (read-only).
-        return service.cross_cloud_attack_paths(workspace_id=scope.workspace_id)
+        return declared(scope, service.cross_cloud_attack_paths(
+            workspace_id=scope.workspace_id, visible=scope.visibility))
 
     @app.get("/org/external-surface")
     def org_external_surface(scope: Scope = Depends(require("auditor"))):
         # fleet EASM: internet-facing assets + validated exploit paths, every account.
-        return service.org_external_surface(workspace_id=scope.workspace_id)
+        return declared(scope, service.org_external_surface(
+            workspace_id=scope.workspace_id, visible=scope.visibility))
+
+    @app.get("/org/apis")
+    def org_apis(scope: Scope = Depends(require("auditor"))):
+        # P6.1: every scope's API entries in the caller's workspace (capped, declared).
+        return declared(scope, service.org_api_inventory(
+            workspace_id=scope.workspace_id, visible=scope.visibility))
 
     @app.get("/org/image-assurance")
     def org_image_assurance(scope: Scope = Depends(require("auditor"))):
         # fleet image-assurance posture: every account's registry images + gate verdict.
-        return service.org_image_assurance(workspace_id=scope.workspace_id)
+        return declared(scope, service.org_image_assurance(
+            workspace_id=scope.workspace_id, visible=scope.visibility))
 
     @app.get("/org/threat-intel")
     def org_threat_intel(scope: Scope = Depends(require("auditor"))):
         # fleet adversary-context roll-up: enriched CVEs + IOC matches, every account.
-        return service.org_threat_intel(workspace_id=scope.workspace_id)
+        return declared(scope, service.org_threat_intel(
+            workspace_id=scope.workspace_id, visible=scope.visibility))
 
     @app.get("/org/attack")
     def org_attack(scope: Scope = Depends(require("auditor"))):
-        return service.org_attack_coverage(workspace_id=scope.workspace_id)
+        return declared(scope, service.org_attack_coverage(
+            workspace_id=scope.workspace_id, visible=scope.visibility))
 
     @app.get("/org/d3fend")
     def org_d3fend(scope: Scope = Depends(require("auditor"))):
-        return service.org_d3fend_coverage(workspace_id=scope.workspace_id)
+        return declared(scope, service.org_d3fend_coverage(
+            workspace_id=scope.workspace_id, visible=scope.visibility))
 
     # ── Projects (LBI/MBI/HBI business-impact grouping; read-only roll-up) ──────
+    # A project belongs to ONE workspace (its config entry's workspace_id; unbound = the
+    # default workspace): a tenant lists only its own, and another tenant's id is the same
+    # 404 as an unknown one (review R-27).
     @app.get("/projects")
     def projects(scope: Scope = Depends(require("auditor"))):
-        return service.list_projects(workspace_id=scope.workspace_id)
+        return declared(scope, service.list_projects(
+            workspace_id=scope.workspace_id, visible=scope.visibility))
 
     @app.get("/projects/{project_id}")
     def project_detail(project_id: str, scope: Scope = Depends(require("auditor"))):
-        p = service.project_summary(project_id, workspace_id=scope.workspace_id)
+        p = service.project_summary(project_id, workspace_id=scope.workspace_id,
+                                    visible=scope.visibility)
         if p is None:
             raise HTTPException(status_code=404, detail="project not found")
-        return p
+        return declared(scope, p)
 
     # ── Controls (saved-WQL-query-as-Control; read-only org roll-up) ────────────
     @app.get("/controls")
     def controls(scope: Scope = Depends(require("auditor"))):
-        return service.list_controls(workspace_id=scope.workspace_id)
+        # a saved query is configuration and can name an account literally: scrubbed for
+        # a restricted reader, like a connector's rules
+        return _config_as_seen(scope, service.list_controls(
+            workspace_id=scope.workspace_id, visible=scope.visibility))
 
     # ── Authored Controls (v16): CRUD over the same object GET /controls rolls up ──
     # Writes are ws-admin gated: a Control becomes a finding in every account in the
@@ -772,16 +1022,32 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
         from hub import cnapp_application
         return {**record, "warnings": list(cnapp_application.warnings_for(record))}
 
+    def _app_as_seen(scope: Scope, record: dict) -> dict:
+        """An application as a restricted reader may see it. The registry is workspace
+        configuration and stays readable, but it NAMES accounts: an account id, or a
+        resource ARN, outside the reader's groups is dropped rather than disclosed, and a
+        warning that names one goes with it."""
+        out = _with_warnings(record)
+        vis = scope.visibility
+        if vis is None:
+            return out
+        return {**out,
+                "accounts": [a for a in out.get("accounts") or [] if vis.sees(str(a))],
+                "resource_arns": [r for r in out.get("resource_arns") or []
+                                  if not vis.names_hidden_account(str(r))],
+                "warnings": [w for w in out.get("warnings") or []
+                             if not vis.names_hidden_account(str(w))]}
+
     @app.get("/applications")
     def list_applications(scope: Scope = Depends(require("auditor"))):
-        return [_with_warnings(a) for a in _app_store().list(scope.workspace_id)]
+        return [_app_as_seen(scope, a) for a in _app_store().list(scope.workspace_id)]
 
     @app.get("/applications/{app_id}")
     def get_application(app_id: str, scope: Scope = Depends(require("auditor"))):
         out = _app_store().get(scope.workspace_id, app_id)
         if out is None:
             raise HTTPException(status_code=404, detail="application not found")
-        return _with_warnings(out)
+        return _app_as_seen(scope, out)
 
     @app.post("/applications", status_code=201)
     def create_application(body: ApplicationReq,
@@ -832,11 +1098,24 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
                 detail="select a workspace before adding a cloud connection")
         return scope.workspace_id
 
-    def scope_gate(min_role: str):
-        def dep(scope_uid: str, scope: Scope = Depends(require(min_role))):
+    def scope_gate(min_role: str, *, ingest: bool = False):
+        """Role gate + tenant isolation for a scope route; a scope outside a restricted
+        caller's visibility groups is the same 404 as one in another workspace.
+
+        ``ingest=True`` is ``account_gate``'s ingest rule for a scope route that WRITES
+        pushed data (review R-57): an AWS account must also be onboarded, active and bound
+        to the caller's workspace, never the legacy ws-default fallback the read gate
+        allows, so an ingest token cannot seed an account another workspace onboards
+        later. Another cloud's scope is already bound to the workspace that connected it."""
+        def dep(scope_uid: str,
+                scope: Scope = Depends(require(min_role, object_scoped=True))):
             if not service.scope_in_scope(scope_uid, workspace_id=scope.workspace_id,
                                           is_superadmin=scope.principal.is_superadmin) \
-                    or service.get_scope(scope_uid) is None:
+                    or not visible(scope, scope_uid) \
+                    or service.get_scope(scope_uid) is None \
+                    or (ingest and not service.account_accepts_ingest(
+                        scope_uid, workspace_id=scope.workspace_id,
+                        is_superadmin=scope.principal.is_superadmin)):
                 raise HTTPException(status_code=404, detail="scope not found")
             return scope
         return dep
@@ -941,25 +1220,30 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
     def list_connections(provider: Optional[str] = None, environment: Optional[str] = None,
                          scope: Scope = Depends(require("auditor"))):
         _checked_filter(provider, environment)
-        return _scope_store().list_connections(service._scoped_ws(scope.workspace_id),
-                                               provider=provider, environment=environment)
+        # A connection is the root of the scopes it reaches: a restricted member sees it
+        # when their groups grant its root scope.
+        return visible_rows(scope, _scope_store().list_connections(
+            service._scoped_ws(scope.workspace_id), provider=provider,
+            environment=environment), key="root_scope_uid")
 
     @app.get("/connections/{connection_id}")
     def get_connection(connection_id: str, scope: Scope = Depends(require("auditor"))):
         out = _scope_store().get_connection(service._scoped_ws(scope.workspace_id),
                                             connection_id)
-        if out is None:
+        if out is None or not visible(scope, out.get("root_scope_uid")):
             raise HTTPException(status_code=404, detail="connection not found")
         return out
 
     @app.get("/scopes")
     def list_scopes(provider: Optional[str] = None, scope: Scope = Depends(require("auditor"))):
         _checked_filter(provider)
-        return service.list_scopes(workspace_id=scope.workspace_id, provider=provider)
+        return service.list_scopes(workspace_id=scope.workspace_id, provider=provider,
+                                   visible=scope.visibility)
 
-    @app.get("/scopes/{scope_uid}", dependencies=[Depends(scope_gate("auditor"))])
-    def get_scope(scope_uid: str):
-        return service.get_scope(scope_uid)
+    @app.get("/scopes/{scope_uid}")
+    def get_scope(scope_uid: str, scope: Scope = Depends(scope_gate("auditor"))):
+        # a visible scope under a hidden parent does not name the parent
+        return service._visible_scope_row(service.get_scope(scope_uid), scope.visibility)
 
     @app.get("/scopes/{scope_uid}/findings", dependencies=[Depends(scope_gate("auditor"))])
     def scope_findings(scope_uid: str):
@@ -984,6 +1268,20 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
     def scope_graph(scope_uid: str):
         return service.scope_graph(scope_uid)
 
+    @app.get("/scopes/{scope_uid}/code-remediations",
+             dependencies=[Depends(scope_gate("auditor"))])
+    def scope_code_remediations(scope_uid: str):
+        """Code-to-cloud for any scope: an Azure or GCP finding traced to the azurerm_* /
+        google_* block or ARM resource that declared it (P1.3). The IaC is connected with
+        POST /accounts/{scope_uid}/iac-source, the account route's twin."""
+        return service.scope_code_remediations(scope_uid)
+
+    @app.get("/scopes/{scope_uid}/apis", dependencies=[Depends(scope_gate("auditor"))])
+    def scope_apis(scope_uid: str):
+        # P6.1/P6.2, the console's view of any cloud's scope: ``scanned`` false is a scope
+        # no scan has reached, never one with no APIs.
+        return service.api_inventory(scope_uid)
+
     @app.post("/scopes/{scope_uid}/scans", status_code=202)
     def scan_scope(scope_uid: str, scope: Scope = Depends(scope_gate("admin"))):
         """Queue a scan of a non-AWS scope; the worker runs it. Asking again while one is
@@ -1001,6 +1299,132 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
     def scope_scans(scope_uid: str):
         return service.list_scope_scans(scope_uid)
 
+    # ── detections on a non-AWS scope (Security Command Center for GCP; engine/gcp_cdr) ──
+    # The scope twins of the /accounts/{id}/detections routes: the same service methods,
+    # keyed by the scope uid, behind the scope gate. The body is optional on the wire so a
+    # bodiless probe is a 400 and never a 422 that leaks whether the scope exists.
+    @app.post("/scopes/{scope_uid}/detections", dependencies=[Depends(scope_gate("analyst"))])
+    def scope_detections_ingest(scope_uid: str, body: Optional[DetectionReq] = None):
+        if body is None:
+            raise HTTPException(status_code=400, detail="a detection batch needs events and a source")
+        try:
+            return service.ingest_detection(scope_uid, events=body.events, source=body.source)
+        except ValueError as e:                     # unknown source, or a source of another cloud
+            raise HTTPException(status_code=400, detail=str(e))
+        except RuntimeError as e:                   # detection ingest requires a state store
+            raise HTTPException(status_code=503, detail=str(e))
+
+    # ── Kubernetes audit activity (P0.11 follow-up): a forwarder pushes, the hub reduces ─
+    @app.post("/scopes/{scope_uid}/k8s-audit", dependencies=[Depends(scope_gate("ingest"))])
+    def scope_k8s_audit_ingest(scope_uid: str, body: Optional[K8sAuditReq] = None):
+        if body is None:
+            raise HTTPException(status_code=400, detail="an audit batch needs a window and events")
+        try:
+            return service.ingest_k8s_audit(scope_uid, events=body.events,
+                                            start=body.window.start, end=body.window.end,
+                                            complete=body.window.complete)
+        except ValueError as e:                     # not a cluster, a bad window, too many events
+            raise HTTPException(status_code=400, detail=str(e))
+
+    @app.get("/scopes/{scope_uid}/k8s-audit", dependencies=[Depends(scope_gate("auditor"))])
+    def scope_k8s_audit_coverage(scope_uid: str):
+        try:
+            return service.k8s_audit_coverage(scope_uid)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+    # ── Azure / Google Cloud audit logs (P7.1): a forwarder pushes, the rule packs read ─
+    @app.post("/scopes/{scope_uid}/cloud-audit",
+              dependencies=[Depends(scope_gate("ingest", ingest=True))])
+    def scope_cloud_audit_ingest(scope_uid: str, body: Optional[CloudAuditReq] = None):
+        if body is None:
+            raise HTTPException(status_code=400,
+                                detail="an audit batch needs a source, a window and events")
+        try:
+            return service.ingest_cloud_audit(scope_uid, source=body.source, events=body.events,
+                                              start=body.window.start, end=body.window.end,
+                                              complete=body.window.complete)
+        except ValueError as e:     # another cloud's source, a bad window, too large, undecodable
+            raise HTTPException(status_code=400, detail=str(e))
+        except RuntimeError as e:   # detection ingest requires a state store
+            raise HTTPException(status_code=503, detail=str(e))
+
+    @app.get("/scopes/{scope_uid}/cloud-audit", dependencies=[Depends(scope_gate("auditor"))])
+    def scope_cloud_audit_coverage(scope_uid: str):
+        try:
+            return service.cloud_audit_coverage(scope_uid)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+    # ── firewall and proxy logs (P7.4): a forwarder pushes, the hub keeps detections ─
+    # Ingest tier, and the ingest rule of the gate: an AWS account must be active and bound
+    # to the caller's workspace. The body is optional on the wire so a bodiless probe is a
+    # 400 for the owner and the gate's 404 for anyone else, never a 422 that answers first.
+    @app.post("/scopes/{scope_uid}/netlog",
+              dependencies=[Depends(scope_gate("ingest", ingest=True))])
+    def scope_netlog_ingest(scope_uid: str, body: Optional[NetlogReq] = None):
+        if body is None:
+            raise HTTPException(status_code=400,
+                                detail="a log batch needs a format, a window and lines")
+        try:
+            return service.ingest_netlog(scope_uid, fmt=body.format, feed=body.feed,
+                                         lines=body.lines, start=body.window.start,
+                                         end=body.window.end, complete=body.window.complete)
+        except ValueError as e:                     # a scope no log attaches to, a bad batch
+            raise HTTPException(status_code=400, detail=str(e))
+        except RuntimeError as e:                   # detection ingest requires a state store
+            raise HTTPException(status_code=503, detail=str(e))
+
+    @app.get("/scopes/{scope_uid}/netlog", dependencies=[Depends(scope_gate("auditor"))])
+    def scope_netlog_coverage(scope_uid: str):
+        return service.netlog_coverage(scope_uid)
+    # ── the in-cluster runner (P2.4, with P5.7): it pushes, the hub reduces ──────
+    # The runner (deploy/helm/overwatch-cluster-runner) runs in the customer's cluster and
+    # posts here with an ingest-tier token; the hub never calls it. Each batch is rebuilt
+    # from an allowlist (engine/k8s_runner.reduce_batch) before it is kept.
+    @app.post("/scopes/{scope_uid}/k8s-runner", dependencies=[Depends(scope_gate("ingest"))])
+    def scope_k8s_runner_ingest(scope_uid: str, body: Optional[dict] = None):
+        if body is None:
+            raise HTTPException(status_code=400, detail="a runner batch needs a kind, a "
+                                                        "window, an interval and facts")
+        try:
+            return service.ingest_k8s_runner(scope_uid, body)
+        except ValueError as e:                     # not a cluster, a refused batch
+            raise HTTPException(status_code=400, detail=str(e))
+
+    @app.get("/scopes/{scope_uid}/k8s-runner", dependencies=[Depends(scope_gate("auditor"))])
+    def scope_k8s_runner_coverage(scope_uid: str):
+        try:
+            return service.k8s_runner_coverage(scope_uid)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+    @app.get("/scopes/{scope_uid}/k8s-runner/images",
+             dependencies=[Depends(scope_gate("auditor"))])
+    def scope_k8s_runner_images(scope_uid: str, digest: Optional[str] = None):
+        """The running images a node read; with ``digest``, that image's SBOM (CycloneDX)."""
+        try:
+            return service.k8s_runner_images(scope_uid, digest)
+        except KeyError:
+            raise HTTPException(status_code=404, detail="no image with that digest")
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+    @app.get("/scopes/{scope_uid}/detections", dependencies=[Depends(scope_gate("auditor"))])
+    def scope_detections_list(scope_uid: str, source: Optional[str] = None,
+                              incidents_only: bool = False, limit: int = Query(2000, ge=1)):
+        return service.list_detections(scope_uid, source=source,
+                                       incidents_only=incidents_only, limit=_clamp(limit))
+
+    @app.get("/scopes/{scope_uid}/incidents", dependencies=[Depends(scope_gate("auditor"))])
+    def scope_incidents_list(scope_uid: str, limit: int = Query(200, ge=1)):
+        return service.list_incidents(scope_uid, limit=_clamp(limit))
+
+    @app.post("/scopes/{scope_uid}/detections/refresh",
+              dependencies=[Depends(scope_gate("analyst"))])
+    def scope_detections_refresh(scope_uid: str):
+        return service.refresh_detection_escalation(scope_uid)
+
     @app.get("/scorecards")
     def scorecards(period: str = "", since_epoch: Optional[int] = None,
                    scope: Scope = Depends(require("auditor"))):
@@ -1008,8 +1432,9 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
         and an auditor both read, and neither of them should need write access to
         see how their own applications are doing."""
         try:
-            return service.scorecards(workspace_id=scope.workspace_id,
-                                      since_epoch=since_epoch, period=period)
+            return declared(scope, service.scorecards(
+                workspace_id=scope.workspace_id, visible=scope.visibility,
+                since_epoch=since_epoch, period=period))
         except ValueError as e:
             raise HTTPException(status_code=501, detail=str(e))
 
@@ -1019,28 +1444,55 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
         would match before committing. Read-only and account-scoped to the caller's
         workspace, so preview can never surface another tenant's resources."""
         try:
-            return service.preview_control_query(body.query,
-                                                 workspace_id=scope.workspace_id)
+            return declared(scope, service.preview_control_query(
+                body.query, workspace_id=scope.workspace_id, visible=scope.visibility))
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
 
     # ── Policies (policy-as-code custom rules; read-only org roll-up) ───────────
     @app.get("/policies")
     def policies(scope: Scope = Depends(require("auditor"))):
-        return service.list_policies(workspace_id=scope.workspace_id)
+        return _config_as_seen(scope, service.list_policies(
+            workspace_id=scope.workspace_id, visible=scope.visibility))
 
     # ── Batch 6: non-AWS registry connectors (GHCR/Docker Hub/Harbor/ACR) ───────
+    # Each registry belongs to ONE workspace (its config entry's workspace_id; unbound = the
+    # default workspace), so a tenant lists only its own and another tenant's connector id is
+    # a 404, never a pull of someone else's registry (review R-28).
+    def registry_gate(min_role: str):
+        """Role gate + tenant isolation for a registry-connector route (the registry twin of
+        ``connector_gate``). Unknown and cross-tenant ids are the same 404."""
+        def dep(connector_id: str, scope: Scope = Depends(require(min_role))):
+            # no visibility group selects a registry, so none is visible to a restricted
+            # member: the same 404 as an unknown id
+            if scope.visibility is not None or not service.registry_connector_in_scope(
+                    connector_id, workspace_id=scope.workspace_id,
+                    is_superadmin=scope.principal.is_superadmin):
+                raise HTTPException(status_code=404, detail="registry connector not found")
+            return scope
+        return dep
+
     @app.get("/registries")
     def registries(scope: Scope = Depends(require("auditor"))):
-        return service.list_registry_connectors()          # secret-masked; config-driven
+        # secret-masked; config-driven; the caller's workspace's registries only
+        # A registry is not an account or a scope, so no visibility group can select it:
+        # a restricted member is shown none (the response header says the list is narrowed).
+        if scope.visibility is not None:
+            return []
+        return service.list_registry_connectors(workspace_id=scope.workspace_id)
 
     @app.get("/registries/images")
     def registry_connector_images(connector_id: Optional[str] = None,
                                   scope: Scope = Depends(require("auditor"))):
-        return service.list_registry_connector_images(connector_id)   # cached last-scan rows
+        # cached last-scan rows of the caller's workspace's registries; none for a
+        # restricted member, for the reason /registries gives
+        if scope.visibility is not None:
+            return []
+        return service.list_registry_connector_images(connector_id,
+                                                      workspace_id=scope.workspace_id)
 
     @app.post("/registries/{connector_id}/scan")
-    def scan_registry_connector(connector_id: str, scope: Scope = Depends(require("admin"))):
+    def scan_registry_connector(connector_id: str, scope: Scope = Depends(registry_gate("admin"))):
         # admin-only: this triggers a LIVE agentless pull + side-scan of the operator's registry.
         return service.scan_registry_connector(connector_id)
 
@@ -1054,22 +1506,185 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
 
     @app.post("/org/copilot")
     def org_copilot(body: CopilotReq, scope: Scope = Depends(require("auditor"))):
-        return service.org_copilot_answer(body.question, workspace_id=scope.workspace_id)
+        return declared(scope, service.org_copilot_answer(
+            body.question, workspace_id=scope.workspace_id, visible=scope.visibility))
 
     # ── external-vuln ingest + reachability-ranked inventory ──────────────────
-    @app.post("/accounts/{account_id}/ingest", dependencies=[Depends(account_gate("ingest"))])
-    def ingest(account_id: str, body: IngestReq):
+    @app.post("/accounts/{account_id}/ingest")
+    def ingest(account_id: str, body: IngestReq,
+               scope: Scope = Depends(account_gate("ingest", ingest=True))):
+        if bool(body.scm_run) != bool(body.scm_engine):
+            raise HTTPException(status_code=400,
+                                detail="scm_run and scm_engine travel together")
         try:
+            if body.scm_run:
+                # P1.6: the document also counts toward ONE SCM run, of THIS account, in the
+                # caller's workspace; another account's or workspace's run is a 404.
+                return _scm(lambda: service.scm.ingest(
+                    account_id, body.scm_run, engine=body.scm_engine, doc=body.doc,
+                    source_tool=body.source_tool, target_resource=body.target_resource,
+                    workspace_id=scope.workspace_id,
+                    source_repo=body.source_repo, source_commit=body.source_commit,
+                    source_ref=body.source_ref))
             return service.ingest_document(
                 account_id, doc=body.doc, source_tool=body.source_tool,
-                target_resource=body.target_resource)
+                target_resource=body.target_resource, source_repo=body.source_repo,
+                source_commit=body.source_commit, source_ref=body.source_ref)
         except ValueError as e:                     # unparseable doc / cross-account ARN
             raise HTTPException(status_code=400, detail=str(e))
         except RuntimeError as e:                   # ingest requires a state store
             raise HTTPException(status_code=503, detail=str(e))
 
+    # ── ASPM: build provenance + the code -> runtime view (P1.8 / P1.10) ─────────
+    @app.post("/accounts/{account_id}/attestations",
+              dependencies=[Depends(account_gate("ingest", ingest=True))])
+    def attestation_ingest(account_id: str, body: AttestationReq):
+        # Verified against the operator's configured keys only; recorded UNVERIFIED (and
+        # said so) when no key verifies it. Never a fetch of a key or a log entry.
+        try:
+            return service.ingest_attestation(account_id, doc=body.attestation)
+        except ValueError as e:                     # not SLSA provenance / malformed / limits
+            raise HTTPException(status_code=400, detail=str(e))
+        except RuntimeError as e:
+            raise HTTPException(status_code=503, detail=str(e))
+
+    @app.get("/accounts/{account_id}/attestations",
+             dependencies=[Depends(account_gate("auditor"))])
+    def attestation_list(account_id: str):
+        try:
+            return service.list_attestations(account_id)
+        except RuntimeError as e:
+            raise HTTPException(status_code=503, detail=str(e))
+
+    @app.get("/accounts/{account_id}/aspm", dependencies=[Depends(account_gate("auditor"))])
+    def aspm_view(account_id: str):
+        try:
+            return service.aspm(account_id)
+        except RuntimeError as e:
+            raise HTTPException(status_code=503, detail=str(e))
+
+    @app.get("/org/aspm")
+    def org_aspm_view(scope: Scope = Depends(require("auditor"))):
+        try:
+            return declared(scope, service.org_aspm(workspace_id=scope.workspace_id,
+                                                    visible=scope.visibility))
+        except RuntimeError as e:
+            raise HTTPException(status_code=503, detail=str(e))
+
+    # ── SCM integration: GitHub App, GitLab, Bitbucket (AccuKnox parity P1.5 / P1.6) ──
+    def _scm(fn):
+        """Map the SCM layer's refusals onto HTTP. A 404 never says whose it was, and a
+        409 never names another workspace."""
+        try:
+            return fn()
+        except cnapp_scm.ScmNotFound as e:
+            raise HTTPException(status_code=404, detail=str(e.args[0] if e.args else "not found"))
+        except cnapp_scm.ScmConflict as e:
+            raise HTTPException(status_code=409, detail=str(e))
+        except cnapp_scm.ScmRateLimited as e:
+            raise HTTPException(status_code=429, detail=str(e))
+        except cnapp_scm.ScmUnavailable as e:
+            raise HTTPException(status_code=503, detail=str(e))
+        except cnapp_scm.ScmError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+    def _scm_service():
+        try:
+            return service.scm
+        except RuntimeError as e:
+            raise HTTPException(status_code=501, detail=str(e))
+
+    @app.post("/scm/connections", status_code=201)
+    def create_scm_connection(body: ScmConnectionReq, scope: Scope = Depends(require("admin"))):
+        # admin, unrestricted: a connection is where this workspace's code events come from
+        return _scm(lambda: _scm_service().create_connection(
+            scope.workspace_id or DEFAULT_WORKSPACE, body.model_dump(),
+            created_by=scope.principal.subject))
+
+    @app.get("/scm/connections")
+    def scm_connections(scope: Scope = Depends(require("auditor"))):
+        # configuration naming no account; scrubbed for a restricted member all the same
+        return _config_as_seen(scope, _scm_service().list_connections(scope.workspace_id))
+
+    @app.delete("/scm/connections/{connection_id}", status_code=204)
+    def delete_scm_connection(connection_id: str, scope: Scope = Depends(require("admin"))):
+        _scm(lambda: _scm_service().delete_connection(connection_id, scope.workspace_id))
+        return Response(status_code=204)
+
+    @app.post("/scm/bindings", status_code=201)
+    def create_scm_binding(body: ScmBindingReq, scope: Scope = Depends(require("admin"))):
+        # admin, unrestricted: binding a repository decides where a whole repository's
+        # results land and which pipeline the hub may start
+        return _scm(lambda: _scm_service().create_binding(
+            scope.workspace_id or DEFAULT_WORKSPACE, body.model_dump(),
+            created_by=scope.principal.subject))
+
+    @app.get("/scm/bindings")
+    def scm_bindings(scope: Scope = Depends(require("auditor"))):
+        # each binding names one account: a restricted member sees only their groups'
+        return visible_rows(scope, _scm_service().list_bindings(scope.workspace_id),
+                            key="account_id")
+
+    @app.delete("/scm/bindings/{binding_id}", status_code=204)
+    def delete_scm_binding(binding_id: str, scope: Scope = Depends(require("admin"))):
+        _scm(lambda: _scm_service().delete_binding(binding_id, scope.workspace_id))
+        return Response(status_code=204)
+
+    @app.post("/scm/bindings/{binding_id}/test")
+    def test_scm_binding(binding_id: str, scope: Scope = Depends(require("admin"))):
+        # read-only calls to the provider; nothing is triggered
+        return _scm(lambda: _scm_service().test_binding(binding_id, scope.workspace_id))
+
+    @app.get("/scm/deliveries")
+    def scm_deliveries(binding_id: Optional[str] = None, limit: int = Query(200, ge=1),
+                       scope: Scope = Depends(require("auditor"))):
+        # a delivery for an unbound repository names no account and is shown to an
+        # unrestricted member only
+        return visible_rows(scope, _scm_service().list_deliveries(
+            scope.workspace_id, binding_id=binding_id, limit=_clamp(limit, 1000)),
+            key="account_id")
+
+    @app.get("/scm/runs")
+    def scm_runs(binding_id: Optional[str] = None, limit: int = Query(100, ge=1),
+                 scope: Scope = Depends(require("auditor"))):
+        return visible_rows(scope, _scm_service().list_runs(
+            scope.workspace_id, binding_id=binding_id, limit=_clamp(limit, 1000)),
+            key="account_id")
+
+    @app.post("/accounts/{account_id}/scm/runs/{run_id}/complete")
+    def complete_scm_run(account_id: str, run_id: str, body: ScmCompleteReq,
+                         scope: Scope = Depends(account_gate("ingest", ingest=True))):
+        # the runner's completion record: the hub decides the gate (aws_guardrail) and
+        # decorates the pull request. Ingest tier, the run's own account only.
+        return _scm(lambda: _scm_service().complete(account_id, run_id, body.summary,
+                                                    scope.workspace_id))
+
+    @app.post("/scm/{provider}/webhook")
+    async def scm_webhook(provider: str, request: Request, connection: str = ""):
+        """UNAUTHENTICATED by design: GitHub, GitLab and Bitbucket hold no OverWatch
+        session. The request authenticates itself, with the named connection's own
+        secret, BEFORE the body is parsed; every failure to do so is the same 401."""
+        from starlette.concurrency import run_in_threadpool
+        if provider not in ("github", "gitlab", "bitbucket"):
+            raise HTTPException(status_code=404, detail="not found")
+        declared = request.headers.get("content-length") or ""
+        if declared.isdigit() and int(declared) > cnapp_scm.S.MAX_BODY_BYTES:
+            raise HTTPException(status_code=413, detail="payload too large")
+        raw = b""
+        async for chunk in request.stream():
+            raw += chunk
+            if len(raw) > cnapp_scm.S.MAX_BODY_BYTES:
+                raise HTTPException(status_code=413, detail="payload too large")
+        headers = dict(request.headers)
+        try:
+            return await run_in_threadpool(
+                lambda: _scm(lambda: _scm_service().receive_webhook(
+                    provider, connection, headers, raw)))
+        except cnapp_scm.S.WebhookRejected:
+            raise HTTPException(status_code=401, detail="webhook verification failed")
+
     @app.post("/accounts/{account_id}/ingest/gate",
-              dependencies=[Depends(account_gate("ingest"))])
+              dependencies=[Depends(account_gate("ingest", ingest=True))])
     def ingest_gate(account_id: str, body: ImageGateReq):
         # Image-assurance CI gate: ingest the SBOM then return a pass/fail verdict the
         # pipeline exits on. The HTTP call always succeeds (200); the gate decision is
@@ -1105,10 +1720,11 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
     def vulns(account_id: str, min_band: Optional[str] = None, kev: Optional[bool] = None,
               on_path: Optional[bool] = None, source: Optional[str] = None,
               node: Optional[str] = None, include_suppressed: bool = True,
-              sort: str = "priority", limit: int = 2000):
+              sort: str = "priority", limit: int = Query(2000, ge=1)):
         return service.list_vulns(
             account_id, min_band=min_band, kev=kev, on_path=on_path, source=source,
-            node=node, include_suppressed=include_suppressed, sort=sort, limit=limit)
+            node=node, include_suppressed=include_suppressed, sort=sort,
+            limit=_clamp(limit))
 
     @app.get("/accounts/{account_id}/vulns/{cve}", dependencies=[Depends(account_gate("auditor"))])
     def vuln_detail(account_id: str, cve: str):
@@ -1118,8 +1734,8 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
         return rows
 
     @app.get("/accounts/{account_id}/ingest/docs", dependencies=[Depends(account_gate("auditor"))])
-    def ingest_docs(account_id: str, limit: int = 200):
-        return service.list_ingest_docs(account_id, limit)
+    def ingest_docs(account_id: str, limit: int = Query(200, ge=1)):
+        return service.list_ingest_docs(account_id, _clamp(limit))
 
     @app.get("/accounts/{account_id}/sast", dependencies=[Depends(account_gate("auditor"))])
     def sast_findings(account_id: str, min_band: Optional[str] = None,
@@ -1145,7 +1761,8 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
 
     @app.get("/org/sbom/estate")
     def org_sbom_estate(scope: Scope = Depends(require("auditor"))):
-        return service.org_sbom_estate(workspace_id=scope.workspace_id)
+        return declared(scope, service.org_sbom_estate(
+            workspace_id=scope.workspace_id, visible=scope.visibility))
 
     @app.get("/accounts/{account_id}/sbom/subjects", dependencies=[Depends(account_gate("auditor"))])
     def sbom_subjects(account_id: str):
@@ -1194,10 +1811,11 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
 
     @app.get("/org/vulns")
     def org_vulns(min_band: Optional[str] = None, kev: Optional[bool] = None,
-                  on_path: Optional[bool] = None, limit: int = 2000,
+                  on_path: Optional[bool] = None, limit: int = Query(2000, ge=1),
                   scope: Scope = Depends(require("auditor"))):
-        return service.org_vulns(min_band=min_band, kev=kev, on_path=on_path, limit=limit,
-                                 workspace_id=scope.workspace_id)
+        return service.org_vulns(min_band=min_band, kev=kev, on_path=on_path,
+                                 limit=_clamp(limit), workspace_id=scope.workspace_id,
+                                 visible=scope.visibility)
 
     # ── vuln signature DB: status (read) + opt-in live refresh (platform action) ────
     # The signature DB (OSV/EPSS/KEV) is platform-global — a refresh reaches the public
@@ -1222,7 +1840,8 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
             raise HTTPException(status_code=502, detail=f"signature refresh failed: {e}")
 
     # ── CDR-lite: streaming detection ingest + reachability-ranked incidents ────
-    @app.post("/accounts/{account_id}/detections", dependencies=[Depends(account_gate("analyst"))])
+    @app.post("/accounts/{account_id}/detections",
+              dependencies=[Depends(account_gate("analyst", ingest=True))])
     def detections_ingest(account_id: str, body: DetectionReq):
         try:
             return service.ingest_detection(account_id, events=body.events, source=body.source)
@@ -1233,13 +1852,13 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
 
     @app.get("/accounts/{account_id}/detections", dependencies=[Depends(account_gate("auditor"))])
     def detections_list(account_id: str, source: Optional[str] = None,
-                        incidents_only: bool = False, limit: int = 2000):
+                        incidents_only: bool = False, limit: int = Query(2000, ge=1)):
         return service.list_detections(account_id, source=source,
-                                       incidents_only=incidents_only, limit=limit)
+                                       incidents_only=incidents_only, limit=_clamp(limit))
 
     @app.get("/accounts/{account_id}/incidents", dependencies=[Depends(account_gate("auditor"))])
-    def incidents_list(account_id: str, limit: int = 200):
-        return service.list_incidents(account_id, limit=limit)
+    def incidents_list(account_id: str, limit: int = Query(200, ge=1)):
+        return service.list_incidents(account_id, limit=_clamp(limit))
 
     @app.get("/accounts/{account_id}/incidents/{incident_id:path}",
              dependencies=[Depends(account_gate("auditor"))])
@@ -1255,11 +1874,14 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
         return service.refresh_detection_escalation(account_id)
 
     @app.get("/org/incidents")
-    def org_incidents(limit: int = 200, scope: Scope = Depends(require("auditor"))):
-        return service.org_incidents(limit=limit, workspace_id=scope.workspace_id)
+    def org_incidents(limit: int = Query(200, ge=1),
+                      scope: Scope = Depends(require("auditor"))):
+        return service.org_incidents(limit=_clamp(limit), workspace_id=scope.workspace_id,
+                                     visible=scope.visibility)
 
     # ── EDR / runtime-sensor ingest + coverage (push-ingest at the machine 'ingest' tier) ──
-    @app.post("/accounts/{account_id}/edr/ingest", dependencies=[Depends(account_gate("ingest"))])
+    @app.post("/accounts/{account_id}/edr/ingest",
+              dependencies=[Depends(account_gate("ingest", ingest=True))])
     def edr_ingest(account_id: str, body: EdrIngestReq):
         try:
             return service.ingest_edr(account_id, vendor=body.vendor,
@@ -1278,12 +1900,13 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
 
     @app.get("/org/edr/coverage")
     def org_edr_coverage(scope: Scope = Depends(require("auditor"))):
-        return service.org_edr_coverage(workspace_id=scope.workspace_id)
+        return declared(scope, service.org_edr_coverage(
+            workspace_id=scope.workspace_id, visible=scope.visibility))
 
     # ── owned eBPF runtime sensor (opt-in SKU; enroll/telemetry at the 'ingest' tier) ──
     @app.post("/accounts/{account_id}/sensor/enroll")
     def sensor_enroll(account_id: str, body: SensorEnrollReq,
-                      scope: Scope = Depends(account_gate("ingest"))):
+                      scope: Scope = Depends(account_gate("ingest", ingest=True))):
         # SKU-gated: the service raises PermissionError (→403) unless the workspace has
         # the owned-sensor entitlement enabled (off by default).
         try:
@@ -1296,7 +1919,7 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
 
     @app.post("/accounts/{account_id}/sensor/telemetry")
     def sensor_telemetry(account_id: str, body: SensorTelemetryReq,
-                         scope: Scope = Depends(account_gate("ingest"))):
+                         scope: Scope = Depends(account_gate("ingest", ingest=True))):
         try:
             return service.ingest_owned_sensor(account_id, workspace_id=scope.workspace_id,
                                                sensors=body.sensors, detections=body.detections)
@@ -1313,7 +1936,8 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
 
     @app.get("/org/sensors")
     def org_sensors(scope: Scope = Depends(require("auditor"))):
-        return service.org_sensors(workspace_id=scope.workspace_id)
+        return declared(scope, service.org_sensors(
+            workspace_id=scope.workspace_id, visible=scope.visibility))
 
     @app.put("/workspaces/{workspace_id}/entitlements/owned-sensor")
     def set_owned_sensor_entitlement(workspace_id: str, body: OwnedSensorEntitlementReq,
@@ -1422,7 +2046,17 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
     @app.get("/admission/decisions")
     def admission_decisions(cluster: Optional[str] = None,
                             scope: Scope = Depends(require("auditor"))):
-        return service.admission_decisions(cluster=cluster, workspace_id=scope.workspace_id)
+        out = service.admission_decisions(cluster=cluster, workspace_id=scope.workspace_id)
+        if scope.visibility is None:
+            return out
+        # A decision is keyed by the cluster LABEL the webhook was deployed with, which is
+        # not a scope and which no visibility group can select. A restricted member is
+        # shown none, and told why, rather than a ledger quietly missing rows.
+        return declared(scope, {
+            "decisions": [], "summary": {"total": 0, "deny": 0, "warn": 0},
+            "policy": out.get("policy"), "clusters": [],
+            "withheld": "admission decisions are keyed by a cluster label, which no "
+                        "visibility group can select; a restricted member is shown none"})
 
     @app.put("/workspaces/{workspace_id}/entitlements/admission-webhook")
     def set_admission_webhook_entitlement(workspace_id: str, body: AdmissionWebhookEntitlementReq,
@@ -1435,7 +2069,8 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
             raise HTTPException(status_code=503, detail=str(e))
 
     # ── malware-finding ingest (GuardDuty Malware Protection / ClamAV / YARA; ingest tier) ──
-    @app.post("/accounts/{account_id}/malware/ingest", dependencies=[Depends(account_gate("ingest"))])
+    @app.post("/accounts/{account_id}/malware/ingest",
+              dependencies=[Depends(account_gate("ingest", ingest=True))])
     def malware_ingest(account_id: str, body: MalwareIngestReq):
         try:
             return service.ingest_malware(account_id, source=body.source, events=body.events)
@@ -1445,7 +2080,8 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
             raise HTTPException(status_code=503, detail=str(e))
 
     # ── UEBA-lite: behavioural anomaly over a CloudTrail + flow-log window (ingest tier) ──
-    @app.post("/accounts/{account_id}/behavior/ingest", dependencies=[Depends(account_gate("ingest"))])
+    @app.post("/accounts/{account_id}/behavior/ingest",
+              dependencies=[Depends(account_gate("ingest", ingest=True))])
     def behavior_ingest(account_id: str, body: BehaviorIngestReq):
         try:
             return service.ingest_behavior(account_id, cloudtrail=body.cloudtrail,
@@ -1465,7 +2101,8 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
 
     @app.get("/org/data/inventory")
     def org_data_inventory(scope: Scope = Depends(require("auditor"))):
-        return service.org_data_inventory(workspace_id=scope.workspace_id)
+        return declared(scope, service.org_data_inventory(
+            workspace_id=scope.workspace_id, visible=scope.visibility))
 
     # ── CIEM: effective permissions + right-sizing ───────────────────────────────
     @app.get("/accounts/{account_id}/ciem", dependencies=[Depends(account_gate("auditor"))])
@@ -1477,7 +2114,8 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
 
     @app.get("/org/ciem")
     def org_ciem(scope: Scope = Depends(require("auditor"))):
-        return service.org_ciem(workspace_id=scope.workspace_id)
+        return declared(scope, service.org_ciem(
+            workspace_id=scope.workspace_id, visible=scope.visibility))
 
     # ── DSPM: cross-account + public sensitive-data SHARING exposure ─────────────
     @app.get("/accounts/{account_id}/data/sharing", dependencies=[Depends(account_gate("auditor"))])
@@ -1489,7 +2127,8 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
 
     @app.get("/org/data/sharing")
     def org_data_sharing(scope: Scope = Depends(require("auditor"))):
-        return service.org_data_sharing(workspace_id=scope.workspace_id)
+        return declared(scope, service.org_data_sharing(
+            workspace_id=scope.workspace_id, visible=scope.visibility))
 
     # ── DSPM: data-MOVEMENT lineage (S3 replication / Firehose / RDS export / DDB streams) ──
     @app.get("/accounts/{account_id}/data/movement", dependencies=[Depends(account_gate("auditor"))])
@@ -1501,12 +2140,13 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
 
     @app.get("/org/data/movement")
     def org_data_movement(scope: Scope = Depends(require("auditor"))):
-        return service.org_data_movement(workspace_id=scope.workspace_id)
+        return declared(scope, service.org_data_movement(
+            workspace_id=scope.workspace_id, visible=scope.visibility))
 
     # ── deep-content DSPM (opt-in scoped sampler; P2 #4a) ────────────────────────
     @app.post("/accounts/{account_id}/dspm/content")
     def dspm_content_ingest(account_id: str, body: DspmContentReq,
-                            scope: Scope = Depends(account_gate("ingest"))):
+                            scope: Scope = Depends(account_gate("ingest", ingest=True))):
         # The scoped sampler (machine 'ingest' tier) read object bytes, classified them
         # LOCALLY, and pushes the sanitized per-datastore classifications. SKU-gated (403 if
         # off). The hub stores the result only — never raw content.
@@ -1535,7 +2175,7 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
     # ── AI-runtime-detection VERDICT lane (opt-in, content-blind; P2 #4b) ────────
     @app.post("/accounts/{account_id}/ai-detections/ingest")
     def ai_detections_ingest(account_id: str, body: AidrIngestReq,
-                             scope: Scope = Depends(account_gate("ingest"))):
+                             scope: Scope = Depends(account_gate("ingest", ingest=True))):
         # A sibling AI-runtime detector (machine 'ingest' tier) pushes verdicts; the hub reads
         # only the verdict fields (content is counted, never read) and records them. SKU-gated.
         doc = {"schema": body.schema_ or "overwatch.ai-detection/v1", "detections": body.detections}
@@ -1555,7 +2195,8 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
 
     @app.get("/org/ai-detections")
     def org_ai_detections(scope: Scope = Depends(require("auditor"))):
-        return service.org_ai_detections(workspace_id=scope.workspace_id)
+        return declared(scope, service.org_ai_detections(
+            workspace_id=scope.workspace_id, visible=scope.visibility))
 
     @app.put("/workspaces/{workspace_id}/entitlements/ai-detections")
     def set_aidr_entitlement(workspace_id: str, body: AidrEntitlementReq,
@@ -1577,13 +2218,15 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
 
     @app.get("/org/patch")
     def org_patch(scope: Scope = Depends(require("auditor"))):
-        return service.org_patch(workspace_id=scope.workspace_id)
+        return declared(scope, service.org_patch(
+            workspace_id=scope.workspace_id, visible=scope.visibility))
 
     # ── cloud-forensics timeline (viewer; read-only CloudTrail, correlated) ─────
     @app.get("/accounts/{account_id}/forensics/timeline",
              dependencies=[Depends(account_gate("auditor"))])
-    def forensics_timeline(account_id: str, resource: str, limit: int = 200):
-        return service.forensics_timeline(account_id, resource, limit=limit)
+    def forensics_timeline(account_id: str, resource: str, limit: int = Query(200, ge=1)):
+        return service.forensics_timeline(account_id, resource,
+                                          limit=_clamp(limit, TIMELINE_LIMIT_MAX))
 
     # ── compliance breadth (viewer; reference data + derived scorecards) ───────
     @app.get("/compliance/frameworks", dependencies=[Depends(require("auditor"))])
@@ -1626,6 +2269,86 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
             raise HTTPException(status_code=404, detail="no scan results for account")
         return bundle
 
+    # ── formatted reports (P0.6): DOCX / PDF, same gates as their JSON siblings ────
+    # The bytes are rendered by engine/cnapp_report from the data the JSON routes serve.
+    # An unknown template or format is a 404 (there is no such report), and the account
+    # gate runs first, so another tenant's account is the same 404 as an unknown one.
+    def _report_response(out: dict, scope: Scope):
+        headers = {
+            # cnapp_report.filename is ASCII [A-Za-z0-9._-] only: nothing to escape.
+            "Content-Disposition": 'attachment; filename="%s"' % out["filename"],
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff"}
+        # A returned Response does not inherit the headers ``require`` set on the
+        # dependency's response, so a restricted member's download states it here (P0.4).
+        if scope.visibility is not None:
+            headers[cnapp_visibility.HEADER] = cnapp_visibility.RESTRICTED
+        return Response(content=out["content"], media_type=out["media_type"], headers=headers)
+
+    @app.get("/accounts/{account_id}/reports/{template}.{fmt}")
+    def account_report(account_id: str, template: str, fmt: str,
+                       scope: Scope = Depends(account_gate("auditor"))):
+        from engine import cnapp_report
+        try:
+            out = service.build_report(template, fmt, account_id=account_id)
+        except cnapp_report.ReportError as e:
+            raise HTTPException(status_code=404, detail=str(e))
+        if out is None:
+            raise HTTPException(status_code=404, detail="no scan results for account")
+        return _report_response(out, scope)
+
+    @app.get("/org/reports/{template}.{fmt}")
+    def org_report(template: str, fmt: str, scope: Scope = Depends(require("auditor"))):
+        from engine import cnapp_report
+        try:
+            out = service.build_report(template, fmt, workspace_id=scope.workspace_id,
+                                       visible=scope.visibility)
+        except cnapp_report.ReportError as e:
+            raise HTTPException(status_code=404, detail=str(e))
+        return _report_response(out, scope)
+
+    # ── scheduled report delivery (P0.6): admin mutate, auditor read ──────────
+    # No {account_id} in the path, so isolation is the schedule's own workspace: a
+    # schedule of another tenant is a 404, exactly like a missing one.
+    @app.get("/report-schedules")
+    def list_report_schedules(scope: Scope = Depends(require("auditor"))):
+        # A restricted member (P0.4) sees the schedules of accounts in their groups only;
+        # an organisation schedule reports the whole workspace, so it is not theirs to see.
+        return visible_rows(scope, service.list_report_schedules(
+            workspace_id=scope.workspace_id), key="account_id")
+
+    @app.post("/report-schedules", status_code=201)
+    def create_report_schedule(body: ReportScheduleReq, scope: Scope = Depends(require("admin"))):
+        try:
+            return service.create_report_schedule(
+                name=body.name, template=body.template, fmt=body.fmt, cadence=body.cadence,
+                connector_id=body.connector_id, account_id=body.account_id,
+                created_by=scope.principal.subject, workspace_id=scope.workspace_id,
+                is_superadmin=scope.principal.is_superadmin)
+        except (ValueError, RuntimeError) as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+    @app.delete("/report-schedules/{schedule_id}", status_code=204)
+    def delete_report_schedule(schedule_id: str, scope: Scope = Depends(require("admin"))):
+        if not service.delete_report_schedule(schedule_id, workspace_id=scope.workspace_id):
+            raise HTTPException(status_code=404, detail="report schedule not found")
+
+    @app.post("/report-schedules/{schedule_id}/enable")
+    def enable_report_schedule(schedule_id: str, body: EnableReq,
+                               scope: Scope = Depends(require("admin"))):
+        out = service.set_report_schedule_enabled(schedule_id, body.enabled,
+                                                  workspace_id=scope.workspace_id)
+        if out is None:
+            raise HTTPException(status_code=404, detail="report schedule not found")
+        return out
+
+    @app.post("/report-schedules/{schedule_id}/send-now")
+    def send_report_now(schedule_id: str, scope: Scope = Depends(require("admin"))):
+        out = service.send_report_now(schedule_id, workspace_id=scope.workspace_id)
+        if out is None:
+            raise HTTPException(status_code=404, detail="report schedule not found")
+        return out
+
     @app.get("/accounts/{account_id}/compliance", dependencies=[Depends(account_gate("auditor"))])
     def account_compliance(account_id: str, min_confidence: Optional[str] = None,
                            frameworks: Optional[str] = None):
@@ -1638,8 +2361,9 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
     @app.get("/org/compliance")
     def org_compliance(min_confidence: Optional[str] = None,
                        scope: Scope = Depends(require("auditor"))):
-        return service.org_compliance(min_confidence=min_confidence,
-                                      workspace_id=scope.workspace_id)
+        return declared(scope, service.org_compliance(
+            min_confidence=min_confidence, workspace_id=scope.workspace_id,
+            visible=scope.visibility))
 
     # ── custom compliance frameworks (per-workspace builder; P2 #4c) ────────────
     # A user-authored framework = a named set of controls pointing at existing checks /
@@ -1708,7 +2432,8 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
 
     @app.get("/org/compliance/custom")
     def org_custom_compliance(scope: Scope = Depends(require("auditor"))):
-        return service.org_custom_framework_compliance(workspace_id=scope.workspace_id)
+        return declared(scope, service.org_custom_framework_compliance(
+            workspace_id=scope.workspace_id, visible=scope.visibility))
 
     # ── SIEM correlation lane (per-workspace rules -> correlated cases; P2 #4d) ──
     # Reads are auditor; authoring is admin (a rule raises cases across the workspace). Cases
@@ -1775,7 +2500,191 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
 
     @app.get("/org/correlated")
     def org_correlated(scope: Scope = Depends(require("auditor"))):
-        return service.org_correlated_cases(workspace_id=scope.workspace_id)
+        return declared(scope, service.org_correlated_cases(
+            workspace_id=scope.workspace_id, visible=scope.visibility))
+
+    # ── finding workflow (parity plan P0.5): rules, custom statuses, annotations ──
+    # Reads are auditor. Annotating a finding (assignee, labels, custom status, snooze) and
+    # the dry-run preview are analyst: triage changes nothing outside the workspace. Rules
+    # and the status vocabulary are admin, because a rule can SEND a finding to a connector,
+    # and so is an on-demand run. Nothing here can close, resolve, suppress or waive a
+    # finding (hub/cnapp_workflow.py). Every {id} is workspace-bound: another tenant's id
+    # is a 404, and an account route is behind account_gate.
+    class WorkflowStatusReq(BaseModel):
+        name: str
+        description: str = ""
+
+    class WorkflowStatusUpdateReq(BaseModel):
+        name: Optional[str] = None
+        description: Optional[str] = None
+
+    class WorkflowRuleReq(BaseModel):
+        name: str
+        description: str = ""
+        priority: int = 100
+        enabled: bool = True
+        stop_on_match: bool = False
+        match: dict = Field(default_factory=dict)
+        actions: list = Field(default_factory=list)
+
+    class WorkflowRuleUpdateReq(BaseModel):
+        name: Optional[str] = None
+        description: Optional[str] = None
+        priority: Optional[int] = None
+        enabled: Optional[bool] = None
+        stop_on_match: Optional[bool] = None
+        match: Optional[dict] = None
+        actions: Optional[list] = None
+
+    class WorkflowPreviewReq(BaseModel):
+        rule: Optional[dict] = None          # an unsaved draft; omitted = the enabled rules
+
+    class FindingAnnotationReq(BaseModel):
+        assignee: Optional[str] = None       # "" clears
+        labels_add: Optional[List[str]] = None
+        labels_remove: Optional[List[str]] = None
+        status_id: Optional[str] = None      # "" clears
+        snooze_until: Optional[Union[int, str]] = None   # epoch or YYYY-MM-DD; "" clears
+        snooze_days: Optional[int] = None    # 0 clears
+        reason: Optional[str] = None
+
+    def _wf_store():
+        if getattr(service, "workflow", None) is None:
+            raise HTTPException(status_code=501,
+                                detail="the finding workflow is not enabled on this deployment")
+
+    def _wf_ws(scope) -> str:
+        if not scope.workspace_id:
+            raise HTTPException(status_code=400,
+                                detail="select a workspace before defining a workflow rule or status")
+        return scope.workspace_id
+
+    def _wf_call(fn, *args, **kwargs):
+        from hub import cnapp_workflow
+        try:
+            return fn(*args, **kwargs)
+        except cnapp_workflow.WorkflowInUse as e:
+            raise HTTPException(status_code=409, detail=str(e))
+        except cnapp_workflow.WorkflowError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+    @app.get("/workflow/statuses")
+    def list_workflow_statuses(scope: Scope = Depends(require("auditor"))):
+        _wf_store()
+        return service.list_workflow_statuses(workspace_id=scope.workspace_id)
+
+    @app.get("/workflow/statuses/{status_id}")
+    def get_workflow_status(status_id: str, scope: Scope = Depends(require("auditor"))):
+        _wf_store()
+        out = service.get_workflow_status(scope.workspace_id, status_id)
+        if out is None:
+            raise HTTPException(status_code=404, detail="status not found")
+        return out
+
+    @app.post("/workflow/statuses", status_code=201)
+    def create_workflow_status(body: WorkflowStatusReq, scope: Scope = Depends(require("admin"))):
+        _wf_store()
+        return _wf_call(service.create_workflow_status, _wf_ws(scope), body.model_dump(),
+                        created_by=scope.principal.subject)
+
+    @app.put("/workflow/statuses/{status_id}")
+    def update_workflow_status(status_id: str, body: WorkflowStatusUpdateReq,
+                               scope: Scope = Depends(require("admin"))):
+        _wf_store()
+        out = _wf_call(service.update_workflow_status, _wf_ws(scope), status_id,
+                       body.model_dump(exclude_none=True))
+        if out is None:
+            raise HTTPException(status_code=404, detail="status not found")
+        return out
+
+    @app.delete("/workflow/statuses/{status_id}", status_code=204)
+    def delete_workflow_status(status_id: str, scope: Scope = Depends(require("admin"))):
+        _wf_store()
+        if not _wf_call(service.delete_workflow_status, _wf_ws(scope), status_id):
+            raise HTTPException(status_code=404, detail="status not found")
+
+    @app.get("/workflow/rules")
+    def list_workflow_rules(scope: Scope = Depends(require("auditor"))):
+        _wf_store()
+        # Configuration, not estate data, but a rule's match can name an account (P0.4).
+        return _config_as_seen(scope, service.list_workflow_rules(
+            workspace_id=scope.workspace_id))
+
+    @app.get("/workflow/rules/{rule_id}")
+    def get_workflow_rule(rule_id: str, scope: Scope = Depends(require("auditor"))):
+        _wf_store()
+        out = service.get_workflow_rule(scope.workspace_id, rule_id)
+        if out is None:
+            raise HTTPException(status_code=404, detail="workflow rule not found")
+        return _config_as_seen(scope, out)
+
+    @app.post("/workflow/rules", status_code=201)
+    def create_workflow_rule(body: WorkflowRuleReq, scope: Scope = Depends(require("admin"))):
+        _wf_store()
+        return _wf_call(service.create_workflow_rule, _wf_ws(scope), body.model_dump(),
+                        created_by=scope.principal.subject)
+
+    @app.put("/workflow/rules/{rule_id}")
+    def update_workflow_rule(rule_id: str, body: WorkflowRuleUpdateReq,
+                             scope: Scope = Depends(require("admin"))):
+        _wf_store()
+        out = _wf_call(service.update_workflow_rule, _wf_ws(scope), rule_id,
+                       body.model_dump(exclude_none=True))
+        if out is None:
+            raise HTTPException(status_code=404, detail="workflow rule not found")
+        return out
+
+    @app.delete("/workflow/rules/{rule_id}", status_code=204)
+    def delete_workflow_rule(rule_id: str, scope: Scope = Depends(require("admin"))):
+        _wf_store()
+        if not service.delete_workflow_rule(_wf_ws(scope), rule_id):
+            raise HTTPException(status_code=404, detail="workflow rule not found")
+
+    @app.post("/accounts/{account_id}/workflow/preview")
+    def preview_workflow(account_id: str, body: Optional[WorkflowPreviewReq] = None,
+                         scope: Scope = Depends(account_gate("analyst"))):
+        _wf_store()
+        return _wf_call(service.preview_workflow, account_id,
+                        draft=(body.rule if body is not None else None))
+
+    @app.post("/accounts/{account_id}/workflow/run")
+    def run_workflow(account_id: str, scope: Scope = Depends(account_gate("admin"))):
+        _wf_store()
+        return _wf_call(service.run_workflow, account_id)
+
+    @app.get("/accounts/{account_id}/workflow/annotations")
+    def account_workflow_annotations(account_id: str,
+                                     scope: Scope = Depends(account_gate("auditor"))):
+        _wf_store()
+        return service.workflow_annotations(account_id)
+
+    @app.get("/accounts/{account_id}/workflow/actions")
+    def account_workflow_actions(account_id: str,
+                                 scope: Scope = Depends(account_gate("auditor"))):
+        _wf_store()
+        return service.workflow_actions(account_id)
+
+    @app.get("/accounts/{account_id}/findings/{check_id}/workflow")
+    def finding_workflow(account_id: str, check_id: str,
+                         scope: Scope = Depends(account_gate("auditor"))):
+        _wf_store()
+        return service.finding_workflow(account_id, check_id)
+
+    @app.put("/accounts/{account_id}/findings/{check_id}/workflow")
+    def annotate_finding(account_id: str, check_id: str, body: FindingAnnotationReq,
+                         scope: Scope = Depends(account_gate("analyst"))):
+        _wf_store()
+        out = _wf_call(service.annotate_finding, account_id, check_id,
+                       body.model_dump(exclude_none=True), actor=scope.principal.subject)
+        if out is None:
+            raise HTTPException(status_code=404, detail="finding not found in the latest scan")
+        return out
+
+    @app.get("/org/workflow/annotations")
+    def org_workflow_annotations(scope: Scope = Depends(require("auditor"))):
+        _wf_store()
+        return declared(scope, service.org_workflow_annotations(
+            workspace_id=scope.workspace_id, visible=scope.visibility))
 
     # ── connectors (admin mutate, viewer read) ────────────────────────────────
     # The connector control plane wields outbound HTTP + operator secrets, so every
@@ -1804,16 +2713,17 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
         except (ValueError, RuntimeError) as e:
             raise HTTPException(status_code=400, detail=str(e))
 
+
     @app.get("/connectors")
     def list_connectors(scope: Scope = Depends(require("auditor"))):
-        return service.list_connectors(workspace_id=scope.workspace_id)
+        return _config_as_seen(scope, service.list_connectors(workspace_id=scope.workspace_id))
 
-    @app.get("/connectors/{connector_id}", dependencies=[Depends(connector_gate("viewer"))])
-    def get_connector(connector_id: str):
+    @app.get("/connectors/{connector_id}")
+    def get_connector(connector_id: str, scope: Scope = Depends(connector_gate("viewer"))):
         c = service.get_connector(connector_id)
         if not c:
             raise HTTPException(status_code=404, detail="connector not found")
-        return c
+        return _config_as_seen(scope, c)
 
     @app.put("/connectors/{connector_id}", dependencies=[Depends(connector_gate("admin"))])
     def update_connector(connector_id: str, body: ConnectorUpdateReq):
@@ -1821,6 +2731,31 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
             return service.update_connector(connector_id, name=body.name, config=body.config)
         except KeyError as e:
             raise HTTPException(status_code=404, detail=str(e))
+        except ValueError as e:                 # an invalid config is the caller's, not a 500
+            raise HTTPException(status_code=400, detail=str(e))
+
+    # ── P1.9: inbound code-scanner connectors (SonarQube, Snyk) ─────────────────
+    @app.post("/connectors/{connector_id}/pull", dependencies=[Depends(connector_gate("admin"))])
+    def pull_connector(connector_id: str, body: Optional[PullReq] = None):
+        """Pull this connector's bindings now (whether due or not). Read-only toward the
+        scanner; findings land on the bound accounts' SAST stores."""
+        c = service.get_connector(connector_id)
+        if not c:
+            raise HTTPException(status_code=404, detail="connector not found")
+        if c.get("type") not in _INBOUND_TYPES:
+            raise HTTPException(status_code=400,
+                                detail="only an inbound scanner connector can be pulled")
+        try:
+            return service.pull_scanner_connectors(connector_id=connector_id, force=True,
+                                                   full=bool(body and body.full))
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        except RuntimeError as e:
+            raise HTTPException(status_code=503, detail=str(e))
+
+    @app.get("/connectors/{connector_id}/pulls")
+    def connector_pulls(connector_id: str, scope: Scope = Depends(connector_gate("viewer"))):
+        return visible_rows(scope, service.connector_pulls(connector_id))
 
     @app.post("/connectors/{connector_id}/enable", dependencies=[Depends(connector_gate("admin"))])
     def enable_connector(connector_id: str, body: EnableReq):
@@ -1848,7 +2783,10 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
     @app.delete("/connectors/{connector_id}", status_code=204,
                 dependencies=[Depends(connector_gate("admin"))])
     def delete_connector(connector_id: str):
-        service.delete_connector(connector_id)
+        try:
+            service.delete_connector(connector_id)
+        except ValueError as e:                 # still used by a report schedule
+            raise HTTPException(status_code=409, detail=str(e))
 
     # ── rules (admin mutate, viewer read) ─────────────────────────────────────
     @app.post("/connectors/rules/preview")
@@ -1860,9 +2798,9 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
             raise HTTPException(status_code=404, detail="account not found")
         return service.preview_rules(body.account_id)
 
-    @app.get("/connectors/{connector_id}/rules", dependencies=[Depends(connector_gate("viewer"))])
-    def list_rules(connector_id: str):
-        return service.list_rules(connector_id)
+    @app.get("/connectors/{connector_id}/rules")
+    def list_rules(connector_id: str, scope: Scope = Depends(connector_gate("viewer"))):
+        return _config_as_seen(scope, service.list_rules(connector_id))
 
     @app.post("/connectors/{connector_id}/rules", status_code=201,
               dependencies=[Depends(connector_gate("admin"))])
@@ -1872,6 +2810,8 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
             return service.create_rule(connector_id, body.spec, created_by=principal.subject)
         except KeyError as e:
             raise HTTPException(status_code=404, detail=str(e))
+        except ValueError as e:                 # e.g. a rule on an inbound connector
+            raise HTTPException(status_code=400, detail=str(e))
 
     @app.put("/connectors/{connector_id}/rules/{rule_id}",
              dependencies=[Depends(connector_gate("admin"))])
@@ -1891,28 +2831,47 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
     def notify_account(account_id: str):
         return service.notify_account(account_id)
 
-    @app.get("/connectors/{connector_id}/deliveries", dependencies=[Depends(connector_gate("viewer"))])
+    @app.get("/connectors/{connector_id}/deliveries")
     def deliveries(connector_id: str, account: Optional[str] = None,
-                   status: Optional[str] = None):
-        return service.list_deliveries(connector_id, account=account, status=status)
+                   status: Optional[str] = None,
+                   scope: Scope = Depends(connector_gate("viewer"))):
+        return visible_rows(scope, service.list_deliveries(connector_id, account=account,
+                                                           status=status))
+
+    # ── ticket status read-back (P0.1): annotates a finding, never resolves one ─
+    @app.post("/tickets/sync")
+    def sync_tickets(limit: int = Query(200, ge=1, le=2000),
+                     scope: Scope = Depends(require("admin"))):
+        return service.sync_ticket_status(workspace_id=scope.workspace_id, limit=limit)
+
+    @app.get("/accounts/{account_id}/tickets", dependencies=[Depends(account_gate("auditor"))])
+    def account_tickets(account_id: str):
+        return service.account_tickets(account_id)
+
+    @app.get("/connectors/{connector_id}/tickets")
+    def connector_tickets(connector_id: str, scope: Scope = Depends(connector_gate("viewer"))):
+        return visible_rows(scope, service._require_connectors().list_ticket_status(
+            connector_id=connector_id))
 
     @app.get("/notifications")
     def notifications(account: Optional[str] = None, status: Optional[str] = None,
                       scope: Scope = Depends(require("auditor"))):
-        return service.list_deliveries(None, account=account, status=status,
-                                       workspace_id=scope.workspace_id)
+        return visible_rows(scope, service.list_deliveries(None, account=account, status=status,
+                                                           workspace_id=scope.workspace_id))
 
     # ── drift-digest delivery audit + preview ─────────────────────────────────
-    @app.get("/connectors/{connector_id}/digests", dependencies=[Depends(connector_gate("viewer"))])
+    @app.get("/connectors/{connector_id}/digests")
     def connector_digests(connector_id: str, account: Optional[str] = None,
-                          status: Optional[str] = None):
-        return service.list_digests(connector_id, account=account, status=status)
+                          status: Optional[str] = None,
+                          scope: Scope = Depends(connector_gate("viewer"))):
+        return visible_rows(scope, service.list_digests(connector_id, account=account,
+                                                        status=status))
 
     @app.get("/digests")
     def digests(account: Optional[str] = None, status: Optional[str] = None,
                 scope: Scope = Depends(require("auditor"))):
-        return service.list_digests(None, account=account, status=status,
-                                    workspace_id=scope.workspace_id)
+        return visible_rows(scope, service.list_digests(None, account=account, status=status,
+                                                        workspace_id=scope.workspace_id))
 
     @app.post("/accounts/{account_id}/digest/preview", dependencies=[Depends(account_gate("analyst"))])
     def digest_preview(account_id: str):
@@ -2001,6 +2960,89 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
     def remove_member(ws_id: str, member: str, _=Depends(ws_admin_gate)):
         service.remove_member(ws_id, member)
 
+    # ── visibility groups inside a workspace (P0.4) ────────────────────────────
+    # "Groups control visibility, roles control actions." Managed by an UNRESTRICTED
+    # workspace admin (ws_admin_gate refuses a restricted one: they could lift their own
+    # restriction). Every read of an account or scope goes through the gates above.
+    def _vis_store():
+        ws = getattr(service, "workspaces", None)
+        if ws is None:
+            raise HTTPException(status_code=501,
+                                detail="visibility groups need a multi-tenant hub")
+        return ws.visibility
+
+    def _vis_call(fn):
+        try:
+            return fn()
+        except cnapp_visibility.VisibilityConflict as e:
+            raise HTTPException(status_code=409, detail=str(e))
+        except cnapp_visibility.VisibilityError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+    @app.get("/me/visibility")
+    def my_visibility(scope: Scope = Depends(require("auditor"))):
+        """What the caller may see in the workspace they are acting in: unrestricted, or
+        the groups they are restricted to. The console's banner reads this, so a screen
+        of numbers is never mistaken for the whole workspace."""
+        if scope.visibility is None:
+            return {"workspace_id": scope.workspace_id, "restricted": False, "groups": []}
+        return {"workspace_id": scope.workspace_id, **scope.visibility.describe()}
+
+    @app.get("/visibility/selectors")
+    def visibility_selectors(_: Scope = Depends(require("auditor"))):
+        """The selectors a group can use, and the ones this hub declines for want of data,
+        so the console offers exactly what the store accepts."""
+        return {"selectors": list(cnapp_visibility.SELECTORS),
+                "providers": list(cnapp_visibility.cnapp_ref.PROVIDERS),
+                "declined": dict(cnapp_visibility.DECLINED_SELECTORS)}
+
+    @app.get("/workspaces/{ws_id}/visibility-groups")
+    def list_visibility_groups(ws_id: str, _=Depends(ws_admin_gate)):
+        return [service.visibility_group_view(ws_id, g)
+                for g in _vis_store().list_groups(ws_id)]
+
+    @app.post("/workspaces/{ws_id}/visibility-groups", status_code=201)
+    def create_visibility_group(ws_id: str, body: dict = Body(...),
+                                principal: Principal = Depends(ws_admin_gate)):
+        g = _vis_call(lambda: _vis_store().create_group(ws_id, body or {},
+                                                        created_by=principal.subject))
+        return service.visibility_group_view(ws_id, g)
+
+    @app.get("/workspaces/{ws_id}/visibility-groups/{group_id}")
+    def get_visibility_group(ws_id: str, group_id: str, _=Depends(ws_admin_gate)):
+        g = _vis_store().get_group(ws_id, group_id)
+        if g is None:
+            raise HTTPException(status_code=404, detail="group not found")
+        return service.visibility_group_view(ws_id, g)
+
+    @app.put("/workspaces/{ws_id}/visibility-groups/{group_id}")
+    def update_visibility_group(ws_id: str, group_id: str, body: dict = Body(...),
+                                _=Depends(ws_admin_gate)):
+        g = _vis_call(lambda: _vis_store().update_group(ws_id, group_id, body or {}))
+        if g is None:
+            raise HTTPException(status_code=404, detail="group not found")
+        return service.visibility_group_view(ws_id, g)
+
+    @app.delete("/workspaces/{ws_id}/visibility-groups/{group_id}", status_code=204)
+    def delete_visibility_group(ws_id: str, group_id: str, _=Depends(ws_admin_gate)):
+        if not _vis_call(lambda: _vis_store().delete_group(ws_id, group_id)):
+            raise HTTPException(status_code=404, detail="group not found")
+
+    @app.get("/workspaces/{ws_id}/visibility-restrictions")
+    def list_visibility_restrictions(ws_id: str, _=Depends(ws_admin_gate)):
+        return _vis_store().list_restrictions(ws_id)
+
+    @app.put("/workspaces/{ws_id}/visibility-restrictions/{member}")
+    def set_visibility_restriction(ws_id: str, member: str, body: RestrictionReq,
+                                   principal: Principal = Depends(ws_admin_gate)):
+        return _vis_call(lambda: service.set_visibility_restriction(
+            ws_id, member, body.group_ids, set_by=principal.subject))
+
+    @app.delete("/workspaces/{ws_id}/visibility-restrictions/{member}", status_code=204)
+    def clear_visibility_restriction(ws_id: str, member: str, _=Depends(ws_admin_gate)):
+        if not _vis_store().clear_restriction(ws_id, member):
+            raise HTTPException(status_code=404, detail="no restriction for that member")
+
     @app.get("/admin/platform-admins", dependencies=[Depends(require_superadmin())])
     def list_platform_admins():
         return service.list_platform_admins()
@@ -2033,11 +3075,43 @@ def create_app(service, *, current_role=lambda: "", current_principal=None):
     def admin_usage_reconcile():
         return service.reconcile_usage()
 
+    if _api_docs_enabled(api_docs):
+        _serve_api_docs(app, _effective_principal)
     return app
 
 
+def _serve_api_docs(app, effective_principal):
+    """The opt-in docs, each behind an authenticated principal (see ``create_app``)."""
+    from fastapi import Request
+    from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
+
+    def authenticated(principal: Principal = Depends(effective_principal)):
+        if not (principal.is_superadmin or principal.workspaces()):
+            raise HTTPException(status_code=401, detail="authentication required")
+        return principal
+
+    gate = [Depends(authenticated)]
+
+    @app.get("/openapi.json", include_in_schema=False, dependencies=gate)
+    def openapi_schema():
+        return app.openapi()
+
+    @app.get("/docs", include_in_schema=False, dependencies=gate)
+    def swagger_docs(request: Request):
+        base = request.scope.get("root_path", "")
+        return get_swagger_ui_html(openapi_url=base + "/openapi.json",
+                                   title=app.title + " - API docs")
+
+    @app.get("/redoc", include_in_schema=False, dependencies=gate)
+    def redoc_docs(request: Request):
+        base = request.scope.get("root_path", "")
+        return get_redoc_html(openapi_url=base + "/openapi.json",
+                              title=app.title + " - API docs")
+
+
 def create_hosted_app(service, *, static_dir: Optional[str] = None, current_role=lambda: "",
-                      current_principal=None, configure_api=None):
+                      current_principal=None, configure_api=None,
+                      api_docs: Optional[bool] = None):
     """Production single-deployable: the JSON API under ``/api`` and (if the React
     build exists) the SPA at ``/`` with a history-API fallback so client-side deep
     links resolve to index.html. The pure API stays reachable/testable via
@@ -2048,15 +3122,39 @@ def create_hosted_app(service, *, static_dir: Optional[str] = None, current_role
     from fastapi.staticfiles import StaticFiles
     from starlette.responses import FileResponse
 
-    api = create_app(service, current_role=current_role, current_principal=current_principal)
+    api = create_app(service, current_role=current_role, current_principal=current_principal,
+                     api_docs=api_docs)
     # Optional hook to add routes to the API sub-app BEFORE it is mounted — used by
     # the local-authn provider to put /api/auth/* alongside the rest of the API.
     # A callback rather than a router argument so this file stays ignorant of what
     # authentication scheme (if any) a deployment chose.
     if configure_api is not None:
         configure_api(api)
-    root = FastAPI(title="OverWatch CNAPP", version="1.0.0")
+    # The root holds only the mount and the SPA: no docs of its own, ever (R-82). The
+    # opt-in docs live on the API sub-app, at /api/docs, behind authentication.
+    root = FastAPI(title="OverWatch CNAPP", version="1.0.0",
+                   openapi_url=None, docs_url=None, redoc_url=None)
     root.mount("/api", api)
+
+    # Orchestrator probes (P10.4, the Helm chart). Unauthenticated by necessity — a
+    # kubelet carries no session — so they say "ok" / "ready" and nothing else: no
+    # version, no error text, no account count. Registered BEFORE the SPA's catch-all
+    # mount at "/", which would otherwise answer them with index.html.
+    from starlette.responses import JSONResponse as _JSON
+
+    @root.get("/healthz", include_in_schema=False)
+    def _healthz():
+        return _JSON({"status": "ok"})
+
+    @root.get("/readyz", include_in_schema=False)
+    def _readyz():
+        # Ready means the database answers: the app migrates on connect and every
+        # route reads it, so serving traffic before it answers serves errors.
+        try:
+            service.registry._be.query_one("SELECT 1")
+        except Exception:                            # noqa: BLE001 - never leak the reason
+            return _JSON({"status": "not ready"}, status_code=503)
+        return _JSON({"status": "ready"})
 
     if static_dir and os.path.isdir(static_dir):
         index = os.path.join(static_dir, "index.html")
