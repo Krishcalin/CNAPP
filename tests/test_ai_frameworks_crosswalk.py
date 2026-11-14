@@ -131,7 +131,7 @@ def test_edges_only_target_controls_in_the_frozen_universe():
     universe = set(DOC["nist_universe"])
     for fw in (AI_RMF, ISO42001, ATLAS):
         for control in _edges(fw):
-            assert control in universe, f"{control} is outside the frozen 38"
+            assert control in universe, f"{control} is outside the frozen universe"
 
 
 # ── the mappings that carry the AI story ────────────────────────────────────

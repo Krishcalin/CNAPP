@@ -31,6 +31,8 @@ _MFA = {"PCI-DSS": "8.3.1", "HIPAA": "164.312(d)", "SOC2": "CC6.1", "NIST": "IA-
 _PRIVILEGED = {"PCI-DSS": "7.2.2", "HIPAA": "164.308(a)(4)", "SOC2": "CC6.3",
                "NIST": "AC-6(5)"}
 _ACCOUNTS = {"PCI-DSS": "8.2.4", "HIPAA": "164.308(a)(4)", "SOC2": "CC6.2", "NIST": "AC-2"}
+#: A guest is a non-organizational user: who may bring one in is IA-8, not account management.
+_GUESTS = dict(_ACCOUNTS, NIST="IA-8")
 _ROTATION = {"PCI-DSS": "8.6.3", "HIPAA": "164.312(a)(1)", "SOC2": "CC6.2", "NIST": "IA-5(1)"}
 
 #: authorizationPolicy.guestUserRoleId values, documented by Microsoft.
@@ -109,7 +111,7 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
           "Give the Application Developer role to the people who build applications.",
           "Re-scan and confirm AZ-ENT-04 passes."],
          [_POLICY]),
-    _def("AZ-ENT-05", "MEDIUM", _ACCOUNTS,
+    _def("AZ-ENT-05", "MEDIUM", _GUESTS,
          _REST.format(verb="PATCH", path="/policies/authorizationPolicy")
          + " --body '{\"allowInvitesFrom\": \"adminsAndGuestInviters\"}'",
          "Anyone, including existing guests, can invite new guest users into the tenant. "

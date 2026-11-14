@@ -241,10 +241,10 @@
       ]
     },
     "NIST": {
-      "controls_total": 39,
+      "controls_total": 42,
       "controls_passed": 0,
       "controls_failed": 2,
-      "controls_not_evaluated": 37,
+      "controls_not_evaluated": 40,
       "pass_rate": 0.0,
       "failed_controls": [
         "CM-7",
@@ -253,6 +253,7 @@
       "not_evaluated_controls": [
         "AC-14",
         "AC-2(3)",
+        "AC-20",
         "AC-3",
         "AC-4",
         "AC-6",
@@ -265,6 +266,7 @@
         "AU-6",
         "AU-6(1)",
         "AU-9",
+        "CA-3",
         "CA-8",
         "CM-5",
         "CM-6",
@@ -274,6 +276,7 @@
         "IA-2(1)",
         "IA-5",
         "IA-5(1)",
+        "IA-8",
         "RA-5",
         "RA-5(2)",
         "SC-12",

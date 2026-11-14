@@ -2014,7 +2014,10 @@ _LAMBDA_CHECKS = _cd.register(
            "Remove the wildcard policy: aws iam detach-role-policy --role-name <ROLE> "
            "--policy-arn <ADMIN_POLICY> (or delete-role-policy for an inline one)")),
 
-    _C(id="LMB-14", section="LAMBDA", severity="HIGH", compliance=_cis(_ACC, "12.10"),
+    # AC-20, not AC-3: the grant is to an account outside the estate (see S3-10 in
+    # aws_live_scanner.COMPLIANCE_MAP).
+    _C(id="LMB-14", section="LAMBDA", severity="HIGH",
+       compliance=_cis(dict(_ACC, NIST="AC-20"), "12.10"),
        permissions=_LMB_READ + (
            _P("lambda:GetPolicy",
               "read the function's resource policy, which is the only place a grant to "

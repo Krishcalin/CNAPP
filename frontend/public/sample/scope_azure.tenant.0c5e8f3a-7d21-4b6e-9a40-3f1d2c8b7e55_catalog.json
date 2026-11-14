@@ -148,7 +148,7 @@
         "PCI-DSS": "1.3.1",
         "HIPAA": "164.312(a)(1)",
         "SOC2": "CC6.6",
-        "NIST": "SC-7"
+        "NIST": "AC-20"
       },
       "remediation_cmd": "az identity federated-credential delete --name <CREDENTIAL> --identity-name <IDENTITY> --resource-group <RG>",
       "risk": "A managed identity or app registration has a federated identity credential that accepts tokens for code nobody has reviewed yet: GitHub Actions' pull_request subject, which a workflow run for a pull request carries, or a claims-matching expression that admits many repositories, branches or workflows at once. The identity can make itself Owner of a subscription, so a change proposed in a pull request, or a pipeline the pattern was never meant to cover, can obtain an Owner-capable token.",
@@ -563,7 +563,7 @@
         "PCI-DSS": "8.2.4",
         "HIPAA": "164.308(a)(4)",
         "SOC2": "CC6.2",
-        "NIST": "AC-2"
+        "NIST": "IA-8"
       },
       "remediation_cmd": "az rest --method PATCH --url https://<GRAPH_HOST>/v1.0/policies/authorizationPolicy --body '{\"allowInvitesFrom\": \"adminsAndGuestInviters\"}'",
       "risk": "Anyone, including existing guests, can invite new guest users into the tenant. Each guest is an external identity whose password, MFA and offboarding are controlled elsewhere, and an open invitation setting lets an attacker who has compromised one guest bring in more.",

@@ -225,7 +225,8 @@
      "via_nist": [
       "IA-2",
       "IA-2(1)",
-      "IA-5"
+      "IA-5",
+      "IA-8"
      ]
     },
     "Patch applications": {
@@ -321,9 +322,9 @@
   },
   "ATTACK-CLOUD": {
    "confidence_mix": {
-    "high": 23,
+    "high": 32,
     "low": 3,
-    "medium": 9
+    "medium": 8
    },
    "control_provenance": {
     "T1040": {
@@ -344,13 +345,13 @@
     "T1048": {
      "confidence": "high",
      "control": "T1048",
-     "note": "Boundary protection mitigates exploit public-facing app, external remote services, exfil over alt protocol.",
+     "note": "CTID's NIST 800-53 Rev 5 to ATT&CK 14.1 enterprise mapping: CA-3 mitigates exfiltration over a C2 channel (T1041), over an alternative protocol (T1048) and over a web service (T1567), and valid accounts (T1078). Four of its seven.",
      "sources": [
-      "https://attack.mitre.org/matrices/enterprise/cloud/",
-      "https://center-for-threat-informed-defense.github.io/mappings-explorer/",
-      "https://github.com/center-for-threat-informed-defense/mappings-explorer"
+      "https://raw.githubusercontent.com/center-for-threat-informed-defense/mappings-explorer/main/mappings/nist_800_53/attack-14.1/nist_800_53-rev5/enterprise/nist_800_53-rev5_attack-14.1-enterprise.json",
+      "https://center-for-threat-informed-defense.github.io/mappings-explorer/external/nist/"
      ],
      "via_nist": [
+      "CA-3",
       "SC-7",
       "SC-7(8)"
      ]
@@ -392,6 +393,7 @@
      ],
      "via_nist": [
       "AC-2(3)",
+      "CA-3",
       "IA-2",
       "IA-5",
       "IA-5(1)"
@@ -408,6 +410,7 @@
      ],
      "via_nist": [
       "AC-2(3)",
+      "AC-20",
       "AC-3",
       "AC-6",
       "AC-6(5)",
@@ -439,13 +442,13 @@
     "T1098.003": {
      "confidence": "high",
      "control": "T1098.003",
-     "note": "Privileged account control mitigates cloud accounts and additional cloud roles.",
+     "note": "CTID's NIST 800-53 Rev 5 to ATT&CK 14.1 enterprise mapping: AC-20 mitigates cloud accounts (T1078.004), cloud services (T1021.007), external remote services (T1133), additional cloud credentials and roles (T1098.001, T1098.003) and cloud account creation (T1136.003). Cloud-matrix techniques of its 66.",
      "sources": [
-      "https://attack.mitre.org/matrices/enterprise/cloud/",
-      "https://center-for-threat-informed-defense.github.io/mappings-explorer/",
-      "https://github.com/center-for-threat-informed-defense/mappings-explorer"
+      "https://raw.githubusercontent.com/center-for-threat-informed-defense/mappings-explorer/main/mappings/nist_800_53/attack-14.1/nist_800_53-rev5/enterprise/nist_800_53-rev5_attack-14.1-enterprise.json",
+      "https://center-for-threat-informed-defense.github.io/mappings-explorer/external/nist/"
      ],
      "via_nist": [
+      "AC-20",
       "AC-6(5)"
      ]
     },
@@ -467,13 +470,13 @@
     "T1133": {
      "confidence": "high",
      "control": "T1133",
-     "note": "Least functionality reduces external remote services / discovery surface.",
+     "note": "CTID's NIST 800-53 Rev 5 to ATT&CK 14.1 enterprise mapping: AC-20 mitigates cloud accounts (T1078.004), cloud services (T1021.007), external remote services (T1133), additional cloud credentials and roles (T1098.001, T1098.003) and cloud account creation (T1136.003). Cloud-matrix techniques of its 66.",
      "sources": [
-      "https://attack.mitre.org/matrices/enterprise/cloud/",
-      "https://center-for-threat-informed-defense.github.io/mappings-explorer/",
-      "https://github.com/center-for-threat-informed-defense/mappings-explorer"
+      "https://raw.githubusercontent.com/center-for-threat-informed-defense/mappings-explorer/main/mappings/nist_800_53/attack-14.1/nist_800_53-rev5/enterprise/nist_800_53-rev5_attack-14.1-enterprise.json",
+      "https://center-for-threat-informed-defense.github.io/mappings-explorer/external/nist/"
      ],
      "via_nist": [
+      "AC-20",
       "CM-7",
       "SC-7"
      ]
@@ -591,6 +594,7 @@
       "AU-12",
       "AU-2",
       "AU-6",
+      "IA-8",
       "SC-13",
       "SC-28",
       "SI-4"
@@ -709,15 +713,15 @@
      ]
     },
     "T1567": {
-     "confidence": "medium",
+     "confidence": "high",
      "control": "T1567",
-     "note": "Egress proxying mitigates exfiltration over alternative protocol / web service.",
+     "note": "CTID's NIST 800-53 Rev 5 to ATT&CK 14.1 enterprise mapping: CA-3 mitigates exfiltration over a C2 channel (T1041), over an alternative protocol (T1048) and over a web service (T1567), and valid accounts (T1078). Four of its seven.",
      "sources": [
-      "https://attack.mitre.org/matrices/enterprise/cloud/",
-      "https://center-for-threat-informed-defense.github.io/mappings-explorer/",
-      "https://github.com/center-for-threat-informed-defense/mappings-explorer"
+      "https://raw.githubusercontent.com/center-for-threat-informed-defense/mappings-explorer/main/mappings/nist_800_53/attack-14.1/nist_800_53-rev5/enterprise/nist_800_53-rev5_attack-14.1-enterprise.json",
+      "https://center-for-threat-informed-defense.github.io/mappings-explorer/external/nist/"
      ],
      "via_nist": [
+      "CA-3",
       "SC-7(8)"
      ]
     },
@@ -763,9 +767,9 @@
     }
    },
    "controls_failed": 30,
-   "controls_not_evaluated": 5,
+   "controls_not_evaluated": 13,
    "controls_passed": 0,
-   "controls_total": 35,
+   "controls_total": 43,
    "derived": true,
    "failed_controls": [
     "T1040",
@@ -801,10 +805,18 @@
    ],
    "min_confidence": "low",
    "not_evaluated_controls": [
+    "T1021.007",
+    "T1041",
     "T1046",
     "T1070",
+    "T1087.004",
+    "T1098.001",
+    "T1136.003",
     "T1498",
     "T1499",
+    "T1528",
+    "T1537",
+    "T1538",
     "T1565"
    ],
    "pass_rate": 0.0,
@@ -813,7 +825,7 @@
   "AWS-FTR": {
    "confidence_mix": {
     "high": 0,
-    "low": 27,
+    "low": 28,
     "medium": 0
    },
    "control_provenance": {
@@ -874,7 +886,8 @@
       "https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html"
      ],
      "via_nist": [
-      "IA-2"
+      "IA-2",
+      "IA-8"
      ]
     },
     "IAM - least privilege": {
@@ -1036,9 +1049,9 @@
     }
    },
    "controls_failed": 18,
-   "controls_not_evaluated": 9,
+   "controls_not_evaluated": 10,
    "controls_passed": 0,
-   "controls_total": 27,
+   "controls_total": 28,
    "derived": true,
    "failed_controls": [
     "Encryption - key management (KMS)",
@@ -1064,6 +1077,7 @@
    "not_evaluated_controls": [
     "Encryption at rest and in transit",
     "Encryption in transit",
+    "IAM - cross-account access",
     "IAM - remove unused credentials",
     "Logging & monitoring - review/alerting",
     "Logging - CloudTrail enabled",
@@ -1132,18 +1146,20 @@
       "IA-2",
       "IA-2(1)",
       "IA-5",
-      "IA-5(1)"
+      "IA-5(1)",
+      "IA-8"
      ]
     },
     "SEC 3": {
      "confidence": "high",
      "control": "SEC 3",
-     "note": "Permissions management enforces access.",
+     "note": "SEC03-BP07 analyze public and cross-account access: every grant to another account is known and limited. Judged from the control text; the framework's own mapping to 800-53 was not read.",
      "sources": [
       "https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html",
       "https://docs.aws.amazon.com/wellarchitected/latest/framework/security.html"
      ],
      "via_nist": [
+      "AC-20",
       "AC-3",
       "AC-6",
       "AC-6(1)",
@@ -1172,12 +1188,13 @@
     "SEC 5": {
      "confidence": "high",
      "control": "SEC 5",
-     "note": "Route 53 DNSSEC under network protection.",
+     "note": "Network protection: connections between networks and accounts are deliberate and documented. Judged from the control text; the framework's own mapping to 800-53 was not read.",
      "sources": [
       "https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html",
       "https://docs.aws.amazon.com/wellarchitected/latest/framework/security.html"
      ],
      "via_nist": [
+      "CA-3",
       "SC-20",
       "SC-5",
       "SC-7",
@@ -1257,7 +1274,7 @@
   "BSI-C5-2020": {
    "confidence_mix": {
     "high": 0,
-    "low": 24,
+    "low": 26,
     "medium": 0
    },
    "control_provenance": {
@@ -1323,7 +1340,8 @@
      "via_nist": [
       "AC-3",
       "IA-2",
-      "IA-2(1)"
+      "IA-2(1)",
+      "IA-8"
      ]
     },
     "KOS - Communication security": {
@@ -1490,9 +1508,9 @@
     }
    },
    "controls_failed": 18,
-   "controls_not_evaluated": 6,
+   "controls_not_evaluated": 8,
    "controls_passed": 0,
-   "controls_total": 24,
+   "controls_total": 26,
    "derived": true,
    "failed_controls": [
     "AM - Inventory of assets",
@@ -1516,12 +1534,14 @@
    ],
    "min_confidence": "low",
    "not_evaluated_controls": [
+    "COS-03",
     "IDM-05",
     "KOS - Communication security (DoS protection)",
     "KRY-01",
     "RB - Logging & monitoring (evaluation)",
     "RB - Logging & monitoring (log access/integrity)",
-    "RB - Logging & monitoring (privileged/critical assets)"
+    "RB - Logging & monitoring (privileged/critical assets)",
+    "SSO-01"
    ],
    "pass_rate": 0.0,
    "via": "NIST-800-53"
@@ -1529,7 +1549,7 @@
   "CCPA-CPRA": {
    "confidence_mix": {
     "high": 0,
-    "low": 0,
+    "low": 1,
     "medium": 3
    },
    "control_provenance": {
@@ -1565,6 +1585,7 @@
       "IA-2(1)",
       "IA-5",
       "IA-5(1)",
+      "IA-8",
       "RA-5",
       "RA-5(2)",
       "SC-12",
@@ -1613,17 +1634,19 @@
     }
    },
    "controls_failed": 3,
-   "controls_not_evaluated": 0,
+   "controls_not_evaluated": 1,
    "controls_passed": 0,
-   "controls_total": 3,
+   "controls_total": 4,
    "derived": true,
    "failed_controls": [
     "1798.100(e)",
     "1798.150(a)",
     "1798.185(a)(15)"
    ],
-   "min_confidence": "medium",
-   "not_evaluated_controls": [],
+   "min_confidence": "low",
+   "not_evaluated_controls": [
+    "1798.100(d)"
+   ],
    "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
@@ -1631,7 +1654,7 @@
    "confidence_mix": {
     "high": 24,
     "low": 0,
-    "medium": 8
+    "medium": 9
    },
    "control_provenance": {
     "1.10": {
@@ -2010,9 +2033,9 @@
     }
    },
    "controls_failed": 29,
-   "controls_not_evaluated": 3,
+   "controls_not_evaluated": 4,
    "controls_passed": 0,
-   "controls_total": 32,
+   "controls_total": 33,
    "derived": true,
    "failed_controls": [
     "1.10",
@@ -2049,7 +2072,8 @@
    "not_evaluated_controls": [
     "1.12",
     "1.14",
-    "4.3"
+    "4.3",
+    "5.5"
    ],
    "pass_rate": 0.0,
    "via": "NIST-800-53"
@@ -2057,8 +2081,8 @@
   "CIS-CONTROLS-V8": {
    "confidence_mix": {
     "high": 37,
-    "low": 2,
-    "medium": 8
+    "low": 3,
+    "medium": 11
    },
    "control_provenance": {
     "1.1": {
@@ -2405,7 +2429,8 @@
       "https://www.cisecurity.org/controls/cis-controls-list"
      ],
      "via_nist": [
-      "IA-2(1)"
+      "IA-2(1)",
+      "IA-8"
      ]
     },
     "6.5": {
@@ -2573,9 +2598,9 @@
     }
    },
    "controls_failed": 41,
-   "controls_not_evaluated": 6,
+   "controls_not_evaluated": 10,
    "controls_passed": 0,
-   "controls_total": 47,
+   "controls_total": 51,
    "derived": true,
    "failed_controls": [
     "1.1",
@@ -2622,9 +2647,13 @@
    ],
    "min_confidence": "low",
    "not_evaluated_controls": [
+    "12.4",
+    "15.1",
+    "15.4",
     "4.6",
     "4.8",
     "5.3",
+    "6.3",
     "6.6",
     "8.11",
     "8.3"
@@ -2634,7 +2663,7 @@
   },
   "CMMC-2-L2": {
    "confidence_mix": {
-    "high": 28,
+    "high": 30,
     "low": 0,
     "medium": 1
    },
@@ -2924,9 +2953,9 @@
     }
    },
    "controls_failed": 21,
-   "controls_not_evaluated": 8,
+   "controls_not_evaluated": 10,
    "controls_passed": 0,
-   "controls_total": 29,
+   "controls_total": 31,
    "derived": true,
    "failed_controls": [
     "AC.L2-3.1.2",
@@ -2954,6 +2983,8 @@
    "min_confidence": "medium",
    "not_evaluated_controls": [
     "AC.L2-3.1.1",
+    "AC.L2-3.1.20",
+    "AC.L2-3.1.21",
     "AC.L2-3.1.7",
     "AU.L2-3.3.4",
     "AU.L2-3.3.8",
@@ -2969,7 +3000,7 @@
    "confidence_mix": {
     "high": 0,
     "low": 2,
-    "medium": 12
+    "medium": 13
    },
    "control_provenance": {
     "APO12": {
@@ -3096,11 +3127,13 @@
       "AU-2",
       "AU-6(1)",
       "AU-9",
+      "CA-3",
       "CM-7",
       "IA-2",
       "IA-2(1)",
       "IA-5",
       "IA-5(1)",
+      "IA-8",
       "RA-5",
       "RA-5(2)",
       "SC-12",
@@ -3161,9 +3194,9 @@
     }
    },
    "controls_failed": 12,
-   "controls_not_evaluated": 2,
+   "controls_not_evaluated": 3,
    "controls_passed": 0,
-   "controls_total": 14,
+   "controls_total": 15,
    "derived": true,
    "failed_controls": [
     "APO12",
@@ -3181,6 +3214,7 @@
    ],
    "min_confidence": "low",
    "not_evaluated_controls": [
+    "APO10",
     "DSS01",
     "MEA02"
    ],
@@ -3191,7 +3225,7 @@
    "confidence_mix": {
     "high": 28,
     "low": 0,
-    "medium": 8
+    "medium": 10
    },
    "control_provenance": {
     "BCR-08": {
@@ -3354,7 +3388,8 @@
       "https://cloudsecurityalliance.org/star/"
      ],
      "via_nist": [
-      "IA-2"
+      "IA-2",
+      "IA-8"
      ]
     },
     "IAM-14": {
@@ -3368,7 +3403,8 @@
      ],
      "via_nist": [
       "IA-2",
-      "IA-2(1)"
+      "IA-2(1)",
+      "IA-8"
      ]
     },
     "IAM-15": {
@@ -3401,13 +3437,14 @@
     "IVS-03": {
      "confidence": "high",
      "control": "IVS-03",
-     "note": "Network security, segmentation, and defense = boundary protection.",
+     "note": "Network security restricts communications between environments to authenticated and authorized connections (IVS-03); the service agreement (STA-09) is the document behind them. Judged from the control text; the publisher's mapping workbook is behind a login.",
      "sources": [
       "https://cloudsecurityalliance.org/artifacts/cloud-controls-matrix-v4",
       "https://cloudsecurityalliance.org/artifacts/ccm-v4-0-addendum-nist-800-53-rev-5",
       "https://cloudsecurityalliance.org/star/"
      ],
      "via_nist": [
+      "CA-3",
       "SC-7",
       "SC-7(8)",
       "SC-8"
@@ -3567,9 +3604,9 @@
     }
    },
    "controls_failed": 27,
-   "controls_not_evaluated": 9,
+   "controls_not_evaluated": 11,
    "controls_passed": 0,
-   "controls_total": 36,
+   "controls_total": 38,
    "derived": true,
    "failed_controls": [
     "BCR-08",
@@ -3610,6 +3647,8 @@
     "LOG-04",
     "LOG-12",
     "LOG-13",
+    "STA-01",
+    "STA-09",
     "TVM-04"
    ],
    "pass_rate": 0.0,
@@ -3669,7 +3708,8 @@
       "IA-2",
       "IA-2(1)",
       "IA-5",
-      "IA-5(1)"
+      "IA-5(1)",
+      "IA-8"
      ]
     },
     "I(e)": {
@@ -3826,7 +3866,7 @@
    "confidence_mix": {
     "high": 8,
     "low": 0,
-    "medium": 0
+    "medium": 2
    },
    "control_provenance": {
     "Art 10": {
@@ -3943,6 +3983,7 @@
       "IA-2(1)",
       "IA-5",
       "IA-5(1)",
+      "IA-8",
       "SC-12",
       "SC-12(1)",
       "SC-13",
@@ -3957,9 +3998,9 @@
     }
    },
    "controls_failed": 8,
-   "controls_not_evaluated": 0,
+   "controls_not_evaluated": 2,
    "controls_passed": 0,
-   "controls_total": 8,
+   "controls_total": 10,
    "derived": true,
    "failed_controls": [
     "Art 10",
@@ -3971,14 +4012,17 @@
     "Art 8",
     "Art 9"
    ],
-   "min_confidence": "high",
-   "not_evaluated_controls": [],
+   "min_confidence": "medium",
+   "not_evaluated_controls": [
+    "Art 28",
+    "Art 30"
+   ],
    "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "FEDRAMP-MOD": {
    "confidence_mix": {
-    "high": 37,
+    "high": 45,
     "low": 0,
     "medium": 0
    },
@@ -4297,9 +4341,9 @@
     }
    },
    "controls_failed": 24,
-   "controls_not_evaluated": 13,
+   "controls_not_evaluated": 21,
    "controls_passed": 0,
-   "controls_total": 37,
+   "controls_total": 45,
    "derived": true,
    "failed_controls": [
     "AC-3",
@@ -4331,13 +4375,21 @@
    "not_evaluated_controls": [
     "AC-14",
     "AC-2(3)",
+    "AC-20",
+    "AC-20(1)",
+    "AC-20(2)",
     "AC-6(9)",
     "AU-5",
     "AU-6",
     "AU-9",
+    "CA-3",
     "CM-5",
     "CM-7",
     "IA-5",
+    "IA-8",
+    "IA-8(1)",
+    "IA-8(2)",
+    "IA-8(4)",
     "RA-5(2)",
     "SC-13",
     "SC-5",
@@ -4349,8 +4401,8 @@
   "GDPR": {
    "confidence_mix": {
     "high": 2,
-    "low": 2,
-    "medium": 6
+    "low": 3,
+    "medium": 8
    },
    "control_provenance": {
     "Art 25(1)": {
@@ -4434,6 +4486,7 @@
       "IA-2(1)",
       "IA-5",
       "IA-5(1)",
+      "IA-8",
       "SC-5",
       "SC-7",
       "SC-7(8)",
@@ -4513,9 +4566,9 @@
     }
    },
    "controls_failed": 10,
-   "controls_not_evaluated": 0,
+   "controls_not_evaluated": 3,
    "controls_passed": 0,
-   "controls_total": 10,
+   "controls_total": 13,
    "derived": true,
    "failed_controls": [
     "Art 25(1)",
@@ -4530,7 +4583,11 @@
     "Art 5(2)"
    ],
    "min_confidence": "low",
-   "not_evaluated_controls": [],
+   "not_evaluated_controls": [
+    "Art 28",
+    "Art 28(3)",
+    "Art 44"
+   ],
    "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
@@ -4538,7 +4595,7 @@
    "confidence_mix": {
     "high": 17,
     "low": 3,
-    "medium": 11
+    "medium": 13
    },
    "control_provenance": {
     "164.308(a)(1)(i)": {
@@ -4849,7 +4906,8 @@
      "via_nist": [
       "IA-2",
       "IA-2(1)",
-      "IA-5"
+      "IA-5",
+      "IA-8"
      ]
     },
     "164.312(e)(1)": {
@@ -4898,9 +4956,9 @@
     }
    },
    "controls_failed": 25,
-   "controls_not_evaluated": 6,
+   "controls_not_evaluated": 8,
    "controls_passed": 0,
-   "controls_total": 31,
+   "controls_total": 33,
    "derived": true,
    "failed_controls": [
     "164.308(a)(1)(i)",
@@ -4936,7 +4994,9 @@
     "164.308(a)(4)(ii)(C)",
     "164.308(a)(6)(ii)",
     "164.308(a)(7)(i)",
-    "164.312(a)(2)(ii)"
+    "164.308(b)(1)",
+    "164.312(a)(2)(ii)",
+    "164.314(a)(1)"
    ],
    "pass_rate": 0.0,
    "via": "NIST-800-53"
@@ -4945,7 +5005,7 @@
    "confidence_mix": {
     "high": 16,
     "low": 2,
-    "medium": 10
+    "medium": 13
    },
    "control_provenance": {
     "01.c": {
@@ -4987,7 +5047,8 @@
       "https://docs.alertlogic.com/analyze/reports/compliance/HITRUST-CSF-09.0.htm"
      ],
      "via_nist": [
-      "IA-2(1)"
+      "IA-2(1)",
+      "IA-8"
      ]
     },
     "01.n": {
@@ -5027,7 +5088,8 @@
      ],
      "via_nist": [
       "IA-2",
-      "IA-2(1)"
+      "IA-2(1)",
+      "IA-8"
      ]
     },
     "01.r": {
@@ -5171,13 +5233,14 @@
     "09.s": {
      "confidence": "medium",
      "control": "09.s",
-     "note": "Information Exchange + crypto policy protect data in transit.",
+     "note": "09.s Information Exchange Policies and Procedures + 09.t Exchange Agreements. Judged from the control text; the framework's own mapping to 800-53 was not read.",
      "sources": [
       "https://hitrustalliance.net/product-tool/hitrust-csf/",
       "https://docs.alertlogic.com/analyze/reports/compliance/HITRUST-CSF-01.htm",
       "https://docs.alertlogic.com/analyze/reports/compliance/HITRUST-CSF-09.0.htm"
      ],
      "via_nist": [
+      "CA-3",
       "SC-8"
      ]
     },
@@ -5243,9 +5306,9 @@
     }
    },
    "controls_failed": 21,
-   "controls_not_evaluated": 7,
+   "controls_not_evaluated": 10,
    "controls_passed": 0,
-   "controls_total": 28,
+   "controls_total": 31,
    "derived": true,
    "failed_controls": [
     "01.c",
@@ -5276,9 +5339,12 @@
     "01.d",
     "01.e",
     "01.w",
+    "05.i",
+    "05.k",
     "09.ac",
     "09.ad",
-    "09.ae"
+    "09.ae",
+    "09.t"
    ],
    "pass_rate": 0.0,
    "via": "NIST-800-53"
@@ -5287,7 +5353,7 @@
    "confidence_mix": {
     "high": 21,
     "low": 0,
-    "medium": 2
+    "medium": 3
    },
    "control_provenance": {
     "SR 1.1": {
@@ -5300,7 +5366,8 @@
       "https://opensecurityarchitecture.org/frameworks/iec-62443/"
      ],
      "via_nist": [
-      "IA-2"
+      "IA-2",
+      "IA-8"
      ]
     },
     "SR 1.1 RE(1)": {
@@ -5531,9 +5598,9 @@
     }
    },
    "controls_failed": 17,
-   "controls_not_evaluated": 6,
+   "controls_not_evaluated": 7,
    "controls_passed": 0,
-   "controls_total": 23,
+   "controls_total": 24,
    "derived": true,
    "failed_controls": [
     "SR 1.1",
@@ -5556,6 +5623,7 @@
    ],
    "min_confidence": "medium",
    "not_evaluated_controls": [
+    "SR 1.2",
     "SR 2.10",
     "SR 2.9",
     "SR 6.1",
@@ -5614,7 +5682,7 @@
   },
   "ISO-27001-2022": {
    "confidence_mix": {
-    "high": 27,
+    "high": 28,
     "low": 1,
     "medium": 1
    },
@@ -5622,13 +5690,14 @@
     "A.5.14": {
      "confidence": "high",
      "control": "A.5.14",
-     "note": "NIST->A.13.1.1/13.2.1/13.2.3/14.1.2/14.1.3 -> A.5.14 Information transfer, A.8.24 Use of cryptography, A.8.20 Networks security.",
+     "note": "NIST's own 800-53 to ISO/IEC 27001:2013 mapping (SP 800-53 Rev 4 Appendix H, Table H-1) gives AC-20 -> A.11.2.6 (equipment off-premises), A.13.1.1 (network controls), A.13.2.1 (information transfer policies); ISO's 2013-to-2022 correspondence (ISO/IEC 27002:2022 Annex B) carries them to A.7.9, A.8.20 and A.5.14.",
      "sources": [
-      "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final",
-      "https://csrc.nist.gov/files/pubs/sp/800/53/r5/upd1/final/docs/sp800-53r5-to-iso-27001-mapping.docx",
-      "https://www.iso.org/standard/27001"
+      "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-53r4.pdf",
+      "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final"
      ],
      "via_nist": [
+      "AC-20",
+      "CA-3",
       "SC-8"
      ]
     },
@@ -5658,7 +5727,8 @@
      ],
      "via_nist": [
       "AC-2(3)",
-      "IA-2"
+      "IA-2",
+      "IA-8"
      ]
     },
     "A.5.17": {
@@ -5816,13 +5886,13 @@
     "A.8.20": {
      "confidence": "high",
      "control": "A.8.20",
-     "note": "Secure name/address resolution (DNSSEC) approximated by A.8.21 Security of network services / A.8.20 Networks security; no dedicated ISO control (NIST: None).",
+     "note": "NIST's own 800-53 to ISO/IEC 27001:2013 mapping (SP 800-53 Rev 4 Appendix H, Table H-1) gives AC-20 -> A.11.2.6 (equipment off-premises), A.13.1.1 (network controls), A.13.2.1 (information transfer policies); ISO's 2013-to-2022 correspondence (ISO/IEC 27002:2022 Annex B) carries them to A.7.9, A.8.20 and A.5.14.",
      "sources": [
-      "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final",
-      "https://csrc.nist.gov/files/pubs/sp/800/53/r5/upd1/final/docs/sp800-53r5-to-iso-27001-mapping.docx",
-      "https://www.iso.org/standard/27001"
+      "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-53r4.pdf",
+      "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final"
      ],
      "via_nist": [
+      "AC-20",
       "SC-20",
       "SC-5",
       "SC-7",
@@ -5833,13 +5903,13 @@
     "A.8.21": {
      "confidence": "high",
      "control": "A.8.21",
-     "note": "Secure name/address resolution (DNSSEC) approximated by A.8.21 Security of network services / A.8.20 Networks security; no dedicated ISO control (NIST: None).",
+     "note": "NIST's own 800-53 to ISO/IEC 27001:2013 mapping (SP 800-53 Rev 4 Appendix H, Table H-1) gives CA-3 -> A.13.1.2 (security of network services), A.13.2.1 and A.13.2.2 (information transfer policies and agreements); ISO's 2013-to-2022 correspondence (ISO/IEC 27002:2022 Annex B) carries them to A.8.21 and A.5.14.",
      "sources": [
-      "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final",
-      "https://csrc.nist.gov/files/pubs/sp/800/53/r5/upd1/final/docs/sp800-53r5-to-iso-27001-mapping.docx",
-      "https://www.iso.org/standard/27001"
+      "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-53r4.pdf",
+      "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final"
      ],
      "via_nist": [
+      "CA-3",
       "SC-20",
       "SC-7"
      ]
@@ -5960,7 +6030,8 @@
       "IA-2",
       "IA-2(1)",
       "IA-5",
-      "IA-5(1)"
+      "IA-5(1)",
+      "IA-8"
      ]
     },
     "A.8.8": {
@@ -5996,9 +6067,9 @@
     }
    },
    "controls_failed": 25,
-   "controls_not_evaluated": 4,
+   "controls_not_evaluated": 5,
    "controls_passed": 0,
-   "controls_total": 29,
+   "controls_total": 30,
    "derived": true,
    "failed_controls": [
     "A.5.14",
@@ -6031,6 +6102,7 @@
    "not_evaluated_controls": [
     "A.5.18",
     "A.5.25",
+    "A.7.9",
     "A.8.31",
     "A.8.6"
    ],
@@ -6039,7 +6111,7 @@
   },
   "ISO-27002-2022": {
    "confidence_mix": {
-    "high": 27,
+    "high": 28,
     "low": 1,
     "medium": 1
    },
@@ -6047,13 +6119,14 @@
     "5.14": {
      "confidence": "high",
      "control": "5.14",
-     "note": "Transmission confidentiality/integrity: information transfer (5.14), use of cryptography (8.24), networks security (8.20).",
+     "note": "Information transfer (5.14), assets off-premises (7.9) and networks security (8.20); via NIST Rev 4 Appendix H (AC-20 -> A.13.2.1, A.11.2.6, A.13.1.1).",
      "sources": [
-      "https://csrc.nist.gov/files/pubs/sp/800/53/r5/upd1/final/docs/sp800-53r5-to-iso-27001-mapping.docx",
-      "https://www.iso.org/standard/75652.html",
-      "https://www.hicomply.com/hub/nist-800-53-vs-iso-27002"
+      "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-53r4.pdf",
+      "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final"
      ],
      "via_nist": [
+      "AC-20",
+      "CA-3",
       "SC-8"
      ]
     },
@@ -6083,7 +6156,8 @@
      ],
      "via_nist": [
       "AC-2(3)",
-      "IA-2"
+      "IA-2",
+      "IA-8"
      ]
     },
     "5.17": {
@@ -6241,13 +6315,13 @@
     "8.20": {
      "confidence": "high",
      "control": "8.20",
-     "note": "DNSSEC approximated by 8.21 Security of network services / 8.20 Networks security; NIST: None.",
+     "note": "Information transfer (5.14), assets off-premises (7.9) and networks security (8.20); via NIST Rev 4 Appendix H (AC-20 -> A.13.2.1, A.11.2.6, A.13.1.1).",
      "sources": [
-      "https://csrc.nist.gov/files/pubs/sp/800/53/r5/upd1/final/docs/sp800-53r5-to-iso-27001-mapping.docx",
-      "https://www.iso.org/standard/75652.html",
-      "https://www.hicomply.com/hub/nist-800-53-vs-iso-27002"
+      "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-53r4.pdf",
+      "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final"
      ],
      "via_nist": [
+      "AC-20",
       "SC-20",
       "SC-5",
       "SC-7",
@@ -6258,13 +6332,13 @@
     "8.21": {
      "confidence": "high",
      "control": "8.21",
-     "note": "DNSSEC approximated by 8.21 Security of network services / 8.20 Networks security; NIST: None.",
+     "note": "Information transfer, agreements included (5.14), and security of network services (8.21); via NIST Rev 4 Appendix H (CA-3 -> A.13.1.2, A.13.2.1, A.13.2.2).",
      "sources": [
-      "https://csrc.nist.gov/files/pubs/sp/800/53/r5/upd1/final/docs/sp800-53r5-to-iso-27001-mapping.docx",
-      "https://www.iso.org/standard/75652.html",
-      "https://www.hicomply.com/hub/nist-800-53-vs-iso-27002"
+      "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-53r4.pdf",
+      "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final"
      ],
      "via_nist": [
+      "CA-3",
       "SC-20",
       "SC-7"
      ]
@@ -6385,7 +6459,8 @@
       "IA-2",
       "IA-2(1)",
       "IA-5",
-      "IA-5(1)"
+      "IA-5(1)",
+      "IA-8"
      ]
     },
     "8.8": {
@@ -6421,9 +6496,9 @@
     }
    },
    "controls_failed": 25,
-   "controls_not_evaluated": 4,
+   "controls_not_evaluated": 5,
    "controls_passed": 0,
-   "controls_total": 29,
+   "controls_total": 30,
    "derived": true,
    "failed_controls": [
     "5.14",
@@ -6456,6 +6531,7 @@
    "not_evaluated_controls": [
     "5.18",
     "5.25",
+    "7.9",
     "8.31",
     "8.6"
    ],
@@ -6464,8 +6540,8 @@
   },
   "ISO-27017-2015": {
    "confidence_mix": {
-    "high": 35,
-    "low": 5,
+    "high": 38,
+    "low": 4,
     "medium": 4
    },
    "control_provenance": {
@@ -6592,13 +6668,13 @@
     "13.1.1": {
      "confidence": "high",
      "control": "13.1.1",
-     "note": "DNSSEC approximated by network controls (13.1.1) / security of network services (13.1.2).",
+     "note": "AC-20 -> A.11.2.6, A.13.1.1, A.13.2.1 (NIST Rev 4 Appendix H).",
      "sources": [
-      "https://www.iso.org/standard/43757.html",
-      "https://en.wikipedia.org/wiki/ISO/IEC_27017",
-      "https://csrc.nist.gov/files/pubs/sp/800/53/r5/upd1/final/docs/sp800-53r5-to-iso-27001-mapping.docx"
+      "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-53r4.pdf",
+      "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final"
      ],
      "via_nist": [
+      "AC-20",
       "SC-20",
       "SC-5",
       "SC-7",
@@ -6606,15 +6682,15 @@
      ]
     },
     "13.1.2": {
-     "confidence": "low",
+     "confidence": "high",
      "control": "13.1.2",
-     "note": "DNSSEC approximated by network controls (13.1.1) / security of network services (13.1.2).",
+     "note": "CA-3 -> A.13.1.2, A.13.2.1, A.13.2.2 (NIST Rev 4 Appendix H).",
      "sources": [
-      "https://www.iso.org/standard/43757.html",
-      "https://en.wikipedia.org/wiki/ISO/IEC_27017",
-      "https://csrc.nist.gov/files/pubs/sp/800/53/r5/upd1/final/docs/sp800-53r5-to-iso-27001-mapping.docx"
+      "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-53r4.pdf",
+      "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final"
      ],
      "via_nist": [
+      "CA-3",
       "SC-20"
      ]
     },
@@ -6635,13 +6711,14 @@
     "13.2.1": {
      "confidence": "high",
      "control": "13.2.1",
-     "note": "Transmission protection via network controls, information transfer, encryption in transit.",
+     "note": "AC-20 -> A.11.2.6, A.13.1.1, A.13.2.1 (NIST Rev 4 Appendix H).",
      "sources": [
-      "https://www.iso.org/standard/43757.html",
-      "https://en.wikipedia.org/wiki/ISO/IEC_27017",
-      "https://csrc.nist.gov/files/pubs/sp/800/53/r5/upd1/final/docs/sp800-53r5-to-iso-27001-mapping.docx"
+      "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-53r4.pdf",
+      "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final"
      ],
      "via_nist": [
+      "AC-20",
+      "CA-3",
       "SC-8",
       "SC-8(1)"
      ]
@@ -6787,7 +6864,8 @@
      ],
      "via_nist": [
       "AC-2(3)",
-      "IA-2"
+      "IA-2",
+      "IA-8"
      ]
     },
     "9.2.3": {
@@ -6830,7 +6908,8 @@
      ],
      "via_nist": [
       "IA-2",
-      "IA-2(1)"
+      "IA-2(1)",
+      "IA-8"
      ]
     },
     "9.4.3": {
@@ -6949,9 +7028,9 @@
     }
    },
    "controls_failed": 34,
-   "controls_not_evaluated": 10,
+   "controls_not_evaluated": 12,
    "controls_passed": 0,
-   "controls_total": 44,
+   "controls_total": 46,
    "derived": true,
    "failed_controls": [
     "10.1.1",
@@ -6991,9 +7070,11 @@
    ],
    "min_confidence": "low",
    "not_evaluated_controls": [
+    "11.2.6",
     "12.1.2",
     "12.1.3",
     "12.4.2",
+    "13.2.2",
     "16.1.2",
     "16.1.4",
     "18.1.3",
@@ -7009,7 +7090,7 @@
    "confidence_mix": {
     "high": 0,
     "low": 1,
-    "medium": 15
+    "medium": 16
    },
    "control_provenance": {
     "10.1.1": {
@@ -7062,13 +7143,15 @@
     "13.2.1": {
      "confidence": "medium",
      "control": "13.2.1",
-     "note": "27018 requires encryption of PII transmitted over public networks (information transfer 13.2.1 + cryptography 10.1.1).",
+     "note": "Information transfer policies govern PII handed to an external system. Judged from the control text; the framework's own mapping to 800-53 was not read.",
      "sources": [
       "https://www.iso.org/standard/76559.html",
       "https://en.wikipedia.org/wiki/ISO/IEC_27018",
       "https://www.kiteworks.com/risk-compliance-glossary/iso-27000-standards/"
      ],
      "via_nist": [
+      "AC-20",
+      "CA-3",
       "SC-8"
      ]
     },
@@ -7096,7 +7179,8 @@
      ],
      "via_nist": [
       "AC-2(3)",
-      "IA-2"
+      "IA-2",
+      "IA-8"
      ]
     },
     "9.2.3": {
@@ -7169,9 +7253,9 @@
     }
    },
    "controls_failed": 11,
-   "controls_not_evaluated": 5,
+   "controls_not_evaluated": 6,
    "controls_passed": 0,
-   "controls_total": 16,
+   "controls_total": 17,
    "derived": true,
    "failed_controls": [
     "10.1.1",
@@ -7190,6 +7274,7 @@
    "not_evaluated_controls": [
     "12.4.2",
     "12.4.3",
+    "13.2.2",
     "16.1.2",
     "9.2.4",
     "9.2.6"
@@ -7199,21 +7284,21 @@
   },
   "ISO-27701-2019": {
    "confidence_mix": {
-    "high": 33,
-    "low": 5,
+    "high": 36,
+    "low": 4,
     "medium": 4
    },
    "control_provenance": {
     "6.10.1.1": {
      "confidence": "high",
      "control": "6.10.1.1",
-     "note": "DNSSEC approximated by network controls (6.10.1.1) / security of network services (6.10.1.2).",
+     "note": "ISO/IEC 27701's 6.8 and 6.10 carry 27002:2013 clauses 11 and 13: equipment off-premises (6.8.2.6), network controls (6.10.1.1), information transfer policies (6.10.2.1), where NIST maps AC-20.",
      "sources": [
-      "https://www.iso.org/standard/71670.html",
-      "https://www.isms.online/iso-27701/clause-6-6-access-control/",
-      "https://en.wikipedia.org/wiki/ISO/IEC_27701"
+      "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-53r4.pdf",
+      "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final"
      ],
      "via_nist": [
+      "AC-20",
       "SC-20",
       "SC-5",
       "SC-7",
@@ -7221,15 +7306,15 @@
      ]
     },
     "6.10.1.2": {
-     "confidence": "low",
+     "confidence": "high",
      "control": "6.10.1.2",
-     "note": "DNSSEC approximated by network controls (6.10.1.1) / security of network services (6.10.1.2).",
+     "note": "ISO/IEC 27701's 6.10 carries 27002:2013 clause 13: security of network services (6.10.1.2), information transfer policies (6.10.2.1) and agreements (6.10.2.2), where NIST maps CA-3.",
      "sources": [
-      "https://www.iso.org/standard/71670.html",
-      "https://www.isms.online/iso-27701/clause-6-6-access-control/",
-      "https://en.wikipedia.org/wiki/ISO/IEC_27701"
+      "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-53r4.pdf",
+      "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final"
      ],
      "via_nist": [
+      "CA-3",
       "SC-20"
      ]
     },
@@ -7250,13 +7335,14 @@
     "6.10.2.1": {
      "confidence": "high",
      "control": "6.10.2.1",
-     "note": "Transmission protection: network controls, information transfer, electronic messaging, application services on public networks.",
+     "note": "ISO/IEC 27701's 6.8 and 6.10 carry 27002:2013 clauses 11 and 13: equipment off-premises (6.8.2.6), network controls (6.10.1.1), information transfer policies (6.10.2.1), where NIST maps AC-20.",
      "sources": [
-      "https://www.iso.org/standard/71670.html",
-      "https://www.isms.online/iso-27701/clause-6-6-access-control/",
-      "https://en.wikipedia.org/wiki/ISO/IEC_27701"
+      "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-53r4.pdf",
+      "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final"
      ],
      "via_nist": [
+      "AC-20",
+      "CA-3",
       "SC-8",
       "SC-8(1)"
      ]
@@ -7428,7 +7514,8 @@
      ],
      "via_nist": [
       "AC-2(3)",
-      "IA-2"
+      "IA-2",
+      "IA-8"
      ]
     },
     "6.6.2.3": {
@@ -7471,7 +7558,8 @@
      ],
      "via_nist": [
       "IA-2",
-      "IA-2(1)"
+      "IA-2(1)",
+      "IA-8"
      ]
     },
     "6.6.4.3": {
@@ -7637,9 +7725,9 @@
     }
    },
    "controls_failed": 31,
-   "controls_not_evaluated": 11,
+   "controls_not_evaluated": 13,
    "controls_passed": 0,
-   "controls_total": 42,
+   "controls_total": 44,
    "derived": true,
    "failed_controls": [
     "6.10.1.1",
@@ -7676,6 +7764,7 @@
    ],
    "min_confidence": "low",
    "not_evaluated_controls": [
+    "6.10.2.2",
     "6.13.1.2",
     "6.13.1.4",
     "6.15.1.3",
@@ -7683,6 +7772,7 @@
     "6.6.2.4",
     "6.6.2.6",
     "6.6.3.1",
+    "6.8.2.6",
     "6.9.1.3",
     "6.9.1.4",
     "6.9.4.2",
@@ -7892,7 +7982,8 @@
       "IA-2",
       "IA-2(1)",
       "IA-5",
-      "IA-5(1)"
+      "IA-5(1)",
+      "IA-8"
      ]
     }
    },
@@ -7970,7 +8061,7 @@
    "confidence_mix": {
     "high": 10,
     "low": 1,
-    "medium": 6
+    "medium": 7
    },
    "control_provenance": {
     "A3.a": {
@@ -8003,7 +8094,8 @@
       "IA-2",
       "IA-2(1)",
       "IA-5",
-      "IA-5(1)"
+      "IA-5(1)",
+      "IA-8"
      ]
     },
     "B2.c": {
@@ -8170,9 +8262,9 @@
     }
    },
    "controls_failed": 13,
-   "controls_not_evaluated": 4,
+   "controls_not_evaluated": 5,
    "controls_passed": 0,
-   "controls_total": 17,
+   "controls_total": 18,
    "derived": true,
    "failed_controls": [
     "A3.a",
@@ -8191,6 +8283,7 @@
    ],
    "min_confidence": "low",
    "not_evaluated_controls": [
+    "A4.a",
     "B4.c",
     "C1.b",
     "C1.d",
@@ -8203,7 +8296,7 @@
    "confidence_mix": {
     "high": 4,
     "low": 1,
-    "medium": 4
+    "medium": 5
    },
    "control_provenance": {
     "Art 21(2)(b)": {
@@ -8243,13 +8336,14 @@
     "Art 21(2)(e)": {
      "confidence": "high",
      "control": "Art 21(2)(e)",
-     "note": "Penetration testing supports secure maintenance (e) and effectiveness assessment (f).",
+     "note": "Supply chain security (d) and security in network and information systems (e) cover connections to other parties' systems. Judged from the control text; the framework's own mapping to 800-53 was not read.",
      "sources": [
       "https://eur-lex.europa.eu/eli/dir/2022/2555/oj",
       "https://www.enisa.europa.eu/publications/implementation-guidance-on-nis-2-security-measures",
       "https://digital-strategy.ec.europa.eu/en/policies/nis2-directive"
      ],
      "via_nist": [
+      "CA-3",
       "CA-8",
       "CM-5",
       "CM-6",
@@ -8330,7 +8424,8 @@
       "CM-8",
       "IA-2",
       "IA-5",
-      "IA-5(1)"
+      "IA-5(1)",
+      "IA-8"
      ]
     },
     "Art 21(2)(j)": {
@@ -8347,14 +8442,15 @@
       "IA-2",
       "IA-2(1)",
       "IA-5",
-      "IA-5(1)"
+      "IA-5(1)",
+      "IA-8"
      ]
     }
    },
    "controls_failed": 8,
-   "controls_not_evaluated": 1,
+   "controls_not_evaluated": 2,
    "controls_passed": 0,
-   "controls_total": 9,
+   "controls_total": 10,
    "derived": true,
    "failed_controls": [
     "Art 21(2)(b)",
@@ -8368,14 +8464,15 @@
    ],
    "min_confidence": "low",
    "not_evaluated_controls": [
-    "Art 21(2)(a)"
+    "Art 21(2)(a)",
+    "Art 21(2)(d)"
    ],
    "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "NIST-800-171-R3": {
    "confidence_mix": {
-    "high": 25,
+    "high": 27,
     "low": 0,
     "medium": 0
    },
@@ -8593,9 +8690,9 @@
     }
    },
    "controls_failed": 17,
-   "controls_not_evaluated": 8,
+   "controls_not_evaluated": 10,
    "controls_passed": 0,
-   "controls_total": 25,
+   "controls_total": 27,
    "derived": true,
    "failed_controls": [
     "03.01.02",
@@ -8620,11 +8717,13 @@
    "not_evaluated_controls": [
     "03.01.01",
     "03.01.07",
+    "03.01.20",
     "03.03.04",
     "03.03.08",
     "03.04.05",
     "03.04.06",
     "03.05.12",
+    "03.12.05",
     "03.13.11"
    ],
    "pass_rate": 0.0,
@@ -8783,7 +8882,7 @@
    "confidence_mix": {
     "high": 16,
     "low": 0,
-    "medium": 3
+    "medium": 6
    },
    "control_provenance": {
     "DE.AE-03": {
@@ -8890,7 +8989,8 @@
      "via_nist": [
       "AC-2(3)",
       "IA-5",
-      "IA-5(1)"
+      "IA-5(1)",
+      "IA-8"
      ]
     },
     "PR.AA-03": {
@@ -8904,7 +9004,8 @@
      ],
      "via_nist": [
       "IA-2",
-      "IA-2(1)"
+      "IA-2(1)",
+      "IA-8"
      ]
     },
     "PR.AA-05": {
@@ -9031,9 +9132,9 @@
     }
    },
    "controls_failed": 17,
-   "controls_not_evaluated": 2,
+   "controls_not_evaluated": 5,
    "controls_passed": 0,
-   "controls_total": 19,
+   "controls_total": 22,
    "derived": true,
    "failed_controls": [
     "DE.AE-03",
@@ -9057,6 +9158,9 @@
    "min_confidence": "medium",
    "not_evaluated_controls": [
     "DE.AE-02",
+    "GV.SC-05",
+    "ID.AM-03",
+    "ID.AM-04",
     "PR.IR-04"
    ],
    "pass_rate": 0.0,
@@ -9066,7 +9170,7 @@
    "confidence_mix": {
     "high": 8,
     "low": 0,
-    "medium": 1
+    "medium": 2
    },
    "control_provenance": {
     "500.03": {
@@ -9130,7 +9234,8 @@
       "AC-6(9)",
       "IA-2",
       "IA-5",
-      "IA-5(1)"
+      "IA-5(1)",
+      "IA-8"
      ]
     },
     "500.12": {
@@ -9143,7 +9248,8 @@
      ],
      "via_nist": [
       "IA-2",
-      "IA-2(1)"
+      "IA-2(1)",
+      "IA-8"
      ]
     },
     "500.13": {
@@ -9203,9 +9309,9 @@
     }
    },
    "controls_failed": 9,
-   "controls_not_evaluated": 0,
+   "controls_not_evaluated": 1,
    "controls_passed": 0,
-   "controls_total": 9,
+   "controls_total": 10,
    "derived": true,
    "failed_controls": [
     "500.03",
@@ -9219,7 +9325,9 @@
     "500.16"
    ],
    "min_confidence": "medium",
-   "not_evaluated_controls": [],
+   "not_evaluated_controls": [
+    "500.11"
+   ],
    "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
@@ -9227,7 +9335,7 @@
    "confidence_mix": {
     "high": 45,
     "low": 1,
-    "medium": 9
+    "medium": 13
    },
    "control_provenance": {
     "1.3.1": {
@@ -9257,12 +9365,13 @@
     "1.4.1": {
      "confidence": "high",
      "control": "1.4.1",
-     "note": "Inbound/outbound CDE traffic restricted; trusted/untrusted network controls = boundary protection.",
+     "note": "An accurate data-flow diagram of account data across systems and networks (1.2.4) and controlled connections between trusted and untrusted networks (1.4.1). Judged from the control text; the framework's own mapping to 800-53 was not read.",
      "sources": [
       "https://www.pcisecuritystandards.org/document_library/",
       "https://listings.pcisecuritystandards.org/documents/PCI-DSS-v3-2-1-to-v4-0-Summary-of-Changes-r1.pdf"
      ],
      "via_nist": [
+      "CA-3",
       "SC-7"
      ]
     },
@@ -9582,7 +9691,8 @@
       "https://listings.pcisecuritystandards.org/documents/PCI-DSS-v3-2-1-to-v4-0-Summary-of-Changes-r1.pdf"
      ],
      "via_nist": [
-      "IA-2"
+      "IA-2",
+      "IA-8"
      ]
     },
     "8.3.1": {
@@ -9594,7 +9704,8 @@
       "https://listings.pcisecuritystandards.org/documents/PCI-DSS-v3-2-1-to-v4-0-Summary-of-Changes-r1.pdf"
      ],
      "via_nist": [
-      "IA-2"
+      "IA-2",
+      "IA-8"
      ]
     },
     "8.3.6": {
@@ -9659,9 +9770,9 @@
     }
    },
    "controls_failed": 35,
-   "controls_not_evaluated": 20,
+   "controls_not_evaluated": 24,
    "controls_passed": 0,
-   "controls_total": 55,
+   "controls_total": 59,
    "derived": true,
    "failed_controls": [
     "1.3.1",
@@ -9702,6 +9813,7 @@
    ],
    "min_confidence": "low",
    "not_evaluated_controls": [
+    "1.2.4",
     "1.2.5",
     "10.2.1.2",
     "10.3.1",
@@ -9712,6 +9824,8 @@
     "10.7.2",
     "10.7.3",
     "11.3.1.1",
+    "12.8.1",
+    "12.8.2",
     "2.2.4",
     "3.7.5",
     "3.7.8",
@@ -9719,6 +9833,7 @@
     "6.3.1",
     "6.5.1",
     "6.5.3",
+    "8.2.3",
     "8.2.6",
     "8.3.5",
     "8.3.9"
@@ -9730,7 +9845,7 @@
    "confidence_mix": {
     "high": 0,
     "low": 4,
-    "medium": 1
+    "medium": 2
    },
    "control_provenance": {
     "4.1": {
@@ -9805,6 +9920,7 @@
       "IA-2(1)",
       "IA-5",
       "IA-5(1)",
+      "IA-8",
       "SC-12",
       "SC-12(1)",
       "SC-13",
@@ -9816,9 +9932,9 @@
     }
    },
    "controls_failed": 4,
-   "controls_not_evaluated": 1,
+   "controls_not_evaluated": 2,
    "controls_passed": 0,
-   "controls_total": 5,
+   "controls_total": 6,
    "derived": true,
    "failed_controls": [
     "4.1",
@@ -9828,6 +9944,7 @@
    ],
    "min_confidence": "low",
    "not_evaluated_controls": [
+    "4.1.3",
     "4.1.4"
    ],
    "pass_rate": 0.0,
@@ -10378,8 +10495,8 @@
   "SWIFT-CSCF-2026": {
    "confidence_mix": {
     "high": 19,
-    "low": 0,
-    "medium": 0
+    "low": 1,
+    "medium": 1
    },
    "control_provenance": {
     "1.1": {
@@ -10428,13 +10545,14 @@
     "2.1": {
      "confidence": "high",
      "control": "2.1",
-     "note": "Internal Data Flow Security + External Transmission Data Protection apply cryptography (OSA SC-13).",
+     "note": "2.1 Internal Data Flow Security and 2.4 Back Office Data Flow Security govern the exchanges between the SWIFT environment and other systems. Judged from the control text; the framework's own mapping to 800-53 was not read.",
      "sources": [
       "https://www.swift.com/myswift/customer-security-programme/security-controls",
       "https://opensecurityarchitecture.org/frameworks/swift-cscf/",
       "https://www2.swift.com/knowledgecentre/rest/v1/publications/cscf_dd/70.0/CSCF_v2026_202507015.pdf"
      ],
      "via_nist": [
+      "CA-3",
       "SC-13",
       "SC-8"
      ]
@@ -10550,7 +10668,8 @@
       "AC-2(3)",
       "AC-3",
       "AC-6",
-      "AC-6(1)"
+      "AC-6(1)",
+      "IA-8"
      ]
     },
     "5.2": {
@@ -10656,9 +10775,9 @@
     }
    },
    "controls_failed": 19,
-   "controls_not_evaluated": 0,
+   "controls_not_evaluated": 2,
    "controls_passed": 0,
-   "controls_total": 19,
+   "controls_total": 21,
    "derived": true,
    "failed_controls": [
     "1.1",
@@ -10681,8 +10800,11 @@
     "6.4",
     "6.5A"
    ],
-   "min_confidence": "high",
-   "not_evaluated_controls": [],
+   "min_confidence": "low",
+   "not_evaluated_controls": [
+    "2.4",
+    "2.8"
+   ],
    "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
@@ -10690,7 +10812,7 @@
    "confidence_mix": {
     "high": 5,
     "low": 1,
-    "medium": 5
+    "medium": 6
    },
    "control_provenance": {
     "1": {
@@ -10733,7 +10855,8 @@
       "IA-2",
       "IA-2(1)",
       "IA-5",
-      "IA-5(1)"
+      "IA-5(1)",
+      "IA-8"
      ]
     },
     "4.1.3": {
@@ -10871,9 +10994,9 @@
     }
    },
    "controls_failed": 11,
-   "controls_not_evaluated": 0,
+   "controls_not_evaluated": 1,
    "controls_passed": 0,
-   "controls_total": 11,
+   "controls_total": 12,
    "derived": true,
    "failed_controls": [
     "1",
@@ -10889,7 +11012,9 @@
     "5.2.9"
    ],
    "min_confidence": "low",
-   "not_evaluated_controls": [],
+   "not_evaluated_controls": [
+    "6.1.1"
+   ],
    "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
@@ -10971,7 +11096,8 @@
       "IA-2",
       "IA-2(1)",
       "IA-5",
-      "IA-5(1)"
+      "IA-5(1)",
+      "IA-8"
      ]
     }
    },
@@ -10994,7 +11120,7 @@
   }
  },
  "compliance_crosswalk_meta": {
-  "crosswalk_version": "cw-23a81c27b35034be",
+  "crosswalk_version": "cw-fc5781fb09f68c4c",
   "frameworks": 40,
   "generated_from": "NIST-800-53-Rev5"
  },
@@ -11117,9 +11243,9 @@
   },
   "NIST": {
    "controls_failed": 24,
-   "controls_not_evaluated": 15,
+   "controls_not_evaluated": 18,
    "controls_passed": 0,
-   "controls_total": 39,
+   "controls_total": 42,
    "failed_controls": [
     "AC-3",
     "AC-6",
@@ -11149,14 +11275,17 @@
    "not_evaluated_controls": [
     "AC-14",
     "AC-2(3)",
+    "AC-20",
     "AC-4",
     "AC-6(9)",
     "AU-5",
     "AU-6",
     "AU-9",
+    "CA-3",
     "CM-5",
     "CM-7",
     "IA-5",
+    "IA-8",
     "RA-5(2)",
     "SC-12(1)",
     "SC-13",

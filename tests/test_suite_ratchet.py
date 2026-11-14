@@ -380,6 +380,7 @@ FLOORS = {
     "test_netlog_hub.py": 34,
     "test_nhi.py": 44,
     "test_nhi_wiring.py": 20,
+    "test_nist_universe_widening.py": 14,
     "test_nitro.py": 23,
     "test_nitro_wiring.py": 16,
     "test_offline_gate.py": 31,
