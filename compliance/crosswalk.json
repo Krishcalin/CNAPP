@@ -1091,6 +1091,259 @@
                 ]
             }
         },
+        "AC-20": {
+            "ISO-27001-2022": {
+                "targets": [
+                    "A.5.14",
+                    "A.7.9",
+                    "A.8.20"
+                ],
+                "confidence": "high",
+                "note": "NIST's own 800-53 to ISO/IEC 27001:2013 mapping (SP 800-53 Rev 4 Appendix H, Table H-1) gives AC-20 -> A.11.2.6 (equipment off-premises), A.13.1.1 (network controls), A.13.2.1 (information transfer policies); ISO's 2013-to-2022 correspondence (ISO/IEC 27002:2022 Annex B) carries them to A.7.9, A.8.20 and A.5.14.",
+                "sources": [
+                    "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-53r4.pdf",
+                    "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final"
+                ]
+            },
+            "ISO-27002-2022": {
+                "targets": [
+                    "5.14",
+                    "7.9",
+                    "8.20"
+                ],
+                "confidence": "high",
+                "note": "Information transfer (5.14), assets off-premises (7.9) and networks security (8.20); via NIST Rev 4 Appendix H (AC-20 -> A.13.2.1, A.11.2.6, A.13.1.1).",
+                "sources": [
+                    "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-53r4.pdf",
+                    "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final"
+                ]
+            },
+            "ISO-27017-2015": {
+                "targets": [
+                    "11.2.6",
+                    "13.1.1",
+                    "13.2.1"
+                ],
+                "confidence": "high",
+                "note": "AC-20 -> A.11.2.6, A.13.1.1, A.13.2.1 (NIST Rev 4 Appendix H).",
+                "sources": [
+                    "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-53r4.pdf",
+                    "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final"
+                ]
+            },
+            "ISO-27018-2019": {
+                "targets": [
+                    "13.2.1"
+                ],
+                "confidence": "medium",
+                "note": "Information transfer policies govern PII handed to an external system. Judged from the control text; the framework's own mapping to 800-53 was not read."
+            },
+            "ISO-27701-2019": {
+                "targets": [
+                    "6.8.2.6",
+                    "6.10.1.1",
+                    "6.10.2.1"
+                ],
+                "confidence": "high",
+                "note": "ISO/IEC 27701's 6.8 and 6.10 carry 27002:2013 clauses 11 and 13: equipment off-premises (6.8.2.6), network controls (6.10.1.1), information transfer policies (6.10.2.1), where NIST maps AC-20.",
+                "sources": [
+                    "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-53r4.pdf",
+                    "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final"
+                ]
+            },
+            "FEDRAMP-MOD": {
+                "targets": [
+                    "AC-20",
+                    "AC-20(1)",
+                    "AC-20(2)"
+                ],
+                "confidence": "high",
+                "note": "Identical control. AC-20 and enhancements (1) and (2) are in NIST's Moderate baseline (CPRT SB-Moderate), which the FedRAMP Moderate baseline contains.",
+                "sources": [
+                    "https://csrc.nist.gov/extensions/nudp/services/json/nudp/framework/version/sp_800_53_5_1_1/export/json?element=all",
+                    "https://www.fedramp.gov/rev5/baselines/"
+                ]
+            },
+            "NIST-800-171-R3": {
+                "targets": [
+                    "03.01.20"
+                ],
+                "confidence": "high",
+                "note": "Use of External Systems. NIST's CPRT data for SP 800-171 Rev 3 cites AC-20, AC-20(01) and AC-20(02) as 03.01.20's source controls.",
+                "sources": [
+                    "https://csrc.nist.gov/extensions/nudp/services/json/nudp/framework/version/sp_800_171_3_0_0/export/json?element=all",
+                    "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-171r3.pdf"
+                ]
+            },
+            "CMMC-2-L2": {
+                "targets": [
+                    "AC.L2-3.1.20",
+                    "AC.L2-3.1.21"
+                ],
+                "confidence": "high",
+                "note": "SP 800-171 Rev 2 Appendix D maps 3.1.20 (verify and control connections to external systems) to AC-20 and AC-20(1), and 3.1.21 (portable storage on external systems) to AC-20(2); CMMC Level 2 carries both practices.",
+                "sources": [
+                    "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-171r2.pdf"
+                ]
+            },
+            "NIST-CSF-2": {
+                "targets": [
+                    "GV.SC-05",
+                    "ID.AM-04"
+                ],
+                "confidence": "medium",
+                "note": "Cybersecurity requirements are integrated into contracts and agreements with suppliers and other third parties (GV.SC-05), and inventories of services provided by suppliers are maintained (ID.AM-04): the terms and conditions AC-20 requires for external systems. Judged from the control text; the framework's own mapping to 800-53 was not read."
+            },
+            "PCI-DSS-4": {
+                "targets": [
+                    "12.8.1",
+                    "12.8.2"
+                ],
+                "confidence": "medium",
+                "note": "Third-party service providers with which account data is shared are listed (12.8.1) and bound by written agreements (12.8.2). Judged from the control text; the framework's own mapping to 800-53 was not read."
+            },
+            "SWIFT-CSCF-2026": {
+                "targets": [
+                    "2.8"
+                ],
+                "confidence": "low",
+                "note": "2.8 Outsourced Critical Activity Protection governs third parties' systems that touch the SWIFT environment. Judged from the control text; the framework's own mapping to 800-53 was not read."
+            },
+            "NYDFS-500": {
+                "targets": [
+                    "500.11"
+                ],
+                "confidence": "medium",
+                "note": "500.11 Third Party Service Provider Security Policy: security of systems and nonpublic information accessible to, or held by, third parties. Judged from the control text; the framework's own mapping to 800-53 was not read."
+            },
+            "EU-DORA": {
+                "targets": [
+                    "Art 28",
+                    "Art 30"
+                ],
+                "confidence": "medium",
+                "note": "ICT third-party risk: general principles (Art 28) and the key contractual provisions (Art 30) are the terms under which an external system may hold the entity's data. Judged from the control text; the framework's own mapping to 800-53 was not read."
+            },
+            "HIPAA-SECURITY": {
+                "targets": [
+                    "164.308(b)(1)",
+                    "164.314(a)(1)"
+                ],
+                "confidence": "medium",
+                "note": "Business associate contracts (164.308(b)(1)) and their required content (164.314(a)(1)) are HIPAA's terms for an external party's systems handling ePHI. Judged from the control text; the framework's own mapping to 800-53 was not read."
+            },
+            "HITRUST-11": {
+                "targets": [
+                    "05.i",
+                    "05.k"
+                ],
+                "confidence": "medium",
+                "note": "05.i Identification of Risks Related to External Parties + 05.k Addressing Security in Third Party Agreements. Judged from the control text; the framework's own mapping to 800-53 was not read."
+            },
+            "GDPR": {
+                "targets": [
+                    "Art 28",
+                    "Art 44"
+                ],
+                "confidence": "medium",
+                "note": "A processor acts under a contract (Art 28) and a transfer to a third country needs a lawful basis (Art 44): an external system holding personal data is governed by both. Judged from the control text; the framework's own mapping to 800-53 was not read."
+            },
+            "CCPA-CPRA": {
+                "targets": [
+                    "1798.100(d)"
+                ],
+                "confidence": "low",
+                "note": "Contracts with service providers, contractors and third parties that receive personal information."
+            },
+            "PIPEDA": {
+                "targets": [
+                    "4.1.3"
+                ],
+                "confidence": "medium",
+                "note": "4.1.3: an organization remains responsible for information transferred to a third party for processing and uses contractual or other means to ensure comparable protection."
+            },
+            "CSA-CCM-4": {
+                "targets": [
+                    "STA-01",
+                    "STA-09"
+                ],
+                "confidence": "medium",
+                "note": "SSRM policy and procedures (STA-01) and the primary service and contractual agreement (STA-09) define the terms under which another party's system is used. Judged from the control text; the publisher's mapping workbook is behind a login."
+            },
+            "AWS-WAF-SEC": {
+                "targets": [
+                    "SEC 3"
+                ],
+                "confidence": "medium",
+                "note": "SEC03-BP07 analyze public and cross-account access: every grant to another account is known and limited. Judged from the control text; the framework's own mapping to 800-53 was not read."
+            },
+            "AWS-FTR": {
+                "targets": [
+                    "IAM - cross-account access"
+                ],
+                "confidence": "low",
+                "note": "Cross-account access is scoped and reviewed."
+            },
+            "BSI-C5-2020": {
+                "targets": [
+                    "SSO-01"
+                ],
+                "confidence": "low",
+                "note": "Dealing with service providers: policies for controlling and monitoring third parties. Judged from the control text; the framework's own mapping to 800-53 was not read."
+            },
+            "ATTACK-CLOUD": {
+                "targets": [
+                    "T1078.004",
+                    "T1021.007",
+                    "T1133",
+                    "T1098.001",
+                    "T1098.003",
+                    "T1136.003"
+                ],
+                "confidence": "high",
+                "note": "CTID's NIST 800-53 Rev 5 to ATT&CK 14.1 enterprise mapping: AC-20 mitigates cloud accounts (T1078.004), cloud services (T1021.007), external remote services (T1133), additional cloud credentials and roles (T1098.001, T1098.003) and cloud account creation (T1136.003). Cloud-matrix techniques of its 66.",
+                "sources": [
+                    "https://raw.githubusercontent.com/center-for-threat-informed-defense/mappings-explorer/main/mappings/nist_800_53/attack-14.1/nist_800_53-rev5/enterprise/nist_800_53-rev5_attack-14.1-enterprise.json",
+                    "https://center-for-threat-informed-defense.github.io/mappings-explorer/external/nist/"
+                ]
+            },
+            "CIS-CONTROLS-V8": {
+                "targets": [
+                    "15.1",
+                    "15.4"
+                ],
+                "confidence": "medium",
+                "note": "15.1 inventory of service providers and 15.4 security requirements in service provider contracts. Judged from the control text; the publisher's mapping workbook is behind a login."
+            },
+            "COBIT-2019": {
+                "targets": [
+                    "APO10"
+                ],
+                "confidence": "medium",
+                "note": "APO10 Managed Vendors. Judged from the control text; the framework's own mapping to 800-53 was not read."
+            },
+            "NIS2-DIR": {
+                "targets": [
+                    "Art 21(2)(d)"
+                ],
+                "confidence": "medium",
+                "note": "Supply chain security, including the security-related aspects of relationships with direct suppliers and service providers. Judged from the control text; the framework's own mapping to 800-53 was not read."
+            },
+            "NCSC-CAF-4": {
+                "targets": [
+                    "A4.a"
+                ],
+                "confidence": "medium",
+                "note": "A4.a Supply chain: the risks from suppliers' and partners' access to systems and data are understood and managed. Judged from the control text; the framework's own mapping to 800-53 was not read."
+            },
+            "TISAX-VDA-ISA-6": {
+                "targets": [
+                    "6.1.1"
+                ],
+                "confidence": "medium",
+                "note": "6.1.1 information security among contractors and cooperation partners. Judged from the control text; the framework's own mapping to 800-53 was not read."
+            }
+        },
         "AC-3": {
             "ISO-27001-2022": {
                 "targets": [
@@ -3834,6 +4087,226 @@
                 "note": "MANAGE 4.3 requires documented incident tracking; protecting the audit record is what keeps that record trustworthy. No official NIST 800-53 -> AI RMF crosswalk exists; this is OverWatch's reading of the two texts."
             }
         },
+        "CA-3": {
+            "ISO-27001-2022": {
+                "targets": [
+                    "A.5.14",
+                    "A.8.21"
+                ],
+                "confidence": "high",
+                "note": "NIST's own 800-53 to ISO/IEC 27001:2013 mapping (SP 800-53 Rev 4 Appendix H, Table H-1) gives CA-3 -> A.13.1.2 (security of network services), A.13.2.1 and A.13.2.2 (information transfer policies and agreements); ISO's 2013-to-2022 correspondence (ISO/IEC 27002:2022 Annex B) carries them to A.8.21 and A.5.14.",
+                "sources": [
+                    "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-53r4.pdf",
+                    "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final"
+                ]
+            },
+            "ISO-27002-2022": {
+                "targets": [
+                    "5.14",
+                    "8.21"
+                ],
+                "confidence": "high",
+                "note": "Information transfer, agreements included (5.14), and security of network services (8.21); via NIST Rev 4 Appendix H (CA-3 -> A.13.1.2, A.13.2.1, A.13.2.2).",
+                "sources": [
+                    "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-53r4.pdf",
+                    "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final"
+                ]
+            },
+            "ISO-27017-2015": {
+                "targets": [
+                    "13.1.2",
+                    "13.2.1",
+                    "13.2.2"
+                ],
+                "confidence": "high",
+                "note": "CA-3 -> A.13.1.2, A.13.2.1, A.13.2.2 (NIST Rev 4 Appendix H).",
+                "sources": [
+                    "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-53r4.pdf",
+                    "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final"
+                ]
+            },
+            "ISO-27018-2019": {
+                "targets": [
+                    "13.2.1",
+                    "13.2.2"
+                ],
+                "confidence": "medium",
+                "note": "Information transfer policies and agreements govern PII exchanged with another system. Judged from the control text; the framework's own mapping to 800-53 was not read."
+            },
+            "ISO-27701-2019": {
+                "targets": [
+                    "6.10.1.2",
+                    "6.10.2.1",
+                    "6.10.2.2"
+                ],
+                "confidence": "high",
+                "note": "ISO/IEC 27701's 6.10 carries 27002:2013 clause 13: security of network services (6.10.1.2), information transfer policies (6.10.2.1) and agreements (6.10.2.2), where NIST maps CA-3.",
+                "sources": [
+                    "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-53r4.pdf",
+                    "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final"
+                ]
+            },
+            "FEDRAMP-MOD": {
+                "targets": [
+                    "CA-3"
+                ],
+                "confidence": "high",
+                "note": "Identical control; in NIST's Moderate baseline (CPRT SB-Moderate), which the FedRAMP Moderate baseline contains.",
+                "sources": [
+                    "https://csrc.nist.gov/extensions/nudp/services/json/nudp/framework/version/sp_800_53_5_1_1/export/json?element=all",
+                    "https://www.fedramp.gov/rev5/baselines/"
+                ]
+            },
+            "NIST-800-171-R3": {
+                "targets": [
+                    "03.12.05"
+                ],
+                "confidence": "high",
+                "note": "Information Exchange. NIST's CPRT data for SP 800-171 Rev 3 cites CA-03 as 03.12.05's source control.",
+                "sources": [
+                    "https://csrc.nist.gov/extensions/nudp/services/json/nudp/framework/version/sp_800_171_3_0_0/export/json?element=all",
+                    "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-171r3.pdf"
+                ]
+            },
+            "NIST-CSF-2": {
+                "targets": [
+                    "ID.AM-03"
+                ],
+                "confidence": "medium",
+                "note": "Representations of the organization's authorized network communication and internal and external network data flows are maintained: the inventory of the interconnections CA-3 approves and manages. Judged from the control text; the framework's own mapping to 800-53 was not read."
+            },
+            "PCI-DSS-4": {
+                "targets": [
+                    "1.2.4",
+                    "1.4.1"
+                ],
+                "confidence": "medium",
+                "note": "An accurate data-flow diagram of account data across systems and networks (1.2.4) and controlled connections between trusted and untrusted networks (1.4.1). Judged from the control text; the framework's own mapping to 800-53 was not read."
+            },
+            "SWIFT-CSCF-2026": {
+                "targets": [
+                    "2.1",
+                    "2.4"
+                ],
+                "confidence": "medium",
+                "note": "2.1 Internal Data Flow Security and 2.4 Back Office Data Flow Security govern the exchanges between the SWIFT environment and other systems. Judged from the control text; the framework's own mapping to 800-53 was not read."
+            },
+            "NYDFS-500": {
+                "targets": [
+                    "500.11"
+                ],
+                "confidence": "low",
+                "note": "The third-party service provider policy sets the practices required of systems the entity exchanges nonpublic information with. Judged from the control text; the framework's own mapping to 800-53 was not read."
+            },
+            "EU-DORA": {
+                "targets": [
+                    "Art 30"
+                ],
+                "confidence": "low",
+                "note": "Contractual provisions for ICT services cover the exchange of information with the provider's systems. Judged from the control text; the framework's own mapping to 800-53 was not read."
+            },
+            "HIPAA-SECURITY": {
+                "targets": [
+                    "164.308(b)(1)"
+                ],
+                "confidence": "medium",
+                "note": "ePHI exchanged with a business associate's system is governed by the business associate contract. Judged from the control text; the framework's own mapping to 800-53 was not read."
+            },
+            "HITRUST-11": {
+                "targets": [
+                    "09.s",
+                    "09.t"
+                ],
+                "confidence": "medium",
+                "note": "09.s Information Exchange Policies and Procedures + 09.t Exchange Agreements. Judged from the control text; the framework's own mapping to 800-53 was not read."
+            },
+            "GDPR": {
+                "targets": [
+                    "Art 28(3)"
+                ],
+                "confidence": "low",
+                "note": "The processor contract governs the exchange of personal data with the processor's system."
+            },
+            "PIPEDA": {
+                "targets": [
+                    "4.1.3"
+                ],
+                "confidence": "low",
+                "note": "Information transferred to a third party for processing stays the organization's responsibility."
+            },
+            "CSA-CCM-4": {
+                "targets": [
+                    "IVS-03",
+                    "STA-09"
+                ],
+                "confidence": "medium",
+                "note": "Network security restricts communications between environments to authenticated and authorized connections (IVS-03); the service agreement (STA-09) is the document behind them. Judged from the control text; the publisher's mapping workbook is behind a login."
+            },
+            "AWS-WAF-SEC": {
+                "targets": [
+                    "SEC 5"
+                ],
+                "confidence": "low",
+                "note": "Network protection: connections between networks and accounts are deliberate and documented. Judged from the control text; the framework's own mapping to 800-53 was not read."
+            },
+            "BSI-C5-2020": {
+                "targets": [
+                    "COS-03"
+                ],
+                "confidence": "low",
+                "note": "Cross-network access is controlled. Judged from the control text; the framework's own mapping to 800-53 was not read."
+            },
+            "ATTACK-CLOUD": {
+                "targets": [
+                    "T1041",
+                    "T1048",
+                    "T1078",
+                    "T1567"
+                ],
+                "confidence": "high",
+                "note": "CTID's NIST 800-53 Rev 5 to ATT&CK 14.1 enterprise mapping: CA-3 mitigates exfiltration over a C2 channel (T1041), over an alternative protocol (T1048) and over a web service (T1567), and valid accounts (T1078). Four of its seven.",
+                "sources": [
+                    "https://raw.githubusercontent.com/center-for-threat-informed-defense/mappings-explorer/main/mappings/nist_800_53/attack-14.1/nist_800_53-rev5/enterprise/nist_800_53-rev5_attack-14.1-enterprise.json",
+                    "https://center-for-threat-informed-defense.github.io/mappings-explorer/external/nist/"
+                ]
+            },
+            "CIS-CONTROLS-V8": {
+                "targets": [
+                    "12.4"
+                ],
+                "confidence": "low",
+                "note": "12.4 architecture diagrams document the connections between the enterprise's networks and others'. Judged from the control text; the publisher's mapping workbook is behind a login."
+            },
+            "CIS-AWS-FOUNDATIONS-3": {
+                "targets": [
+                    "5.5"
+                ],
+                "confidence": "medium",
+                "note": "5.5 routing tables for VPC peering are least access: the one peering recommendation in the benchmark."
+            },
+            "COBIT-2019": {
+                "targets": [
+                    "DSS05"
+                ],
+                "confidence": "low",
+                "note": "DSS05.02 Manage network and connectivity security. Judged from the control text; the framework's own mapping to 800-53 was not read."
+            },
+            "NIS2-DIR": {
+                "targets": [
+                    "Art 21(2)(d)",
+                    "Art 21(2)(e)"
+                ],
+                "confidence": "low",
+                "note": "Supply chain security (d) and security in network and information systems (e) cover connections to other parties' systems. Judged from the control text; the framework's own mapping to 800-53 was not read."
+            },
+            "NCSC-CAF-4": {
+                "targets": [
+                    "A4.a"
+                ],
+                "confidence": "low",
+                "note": "A4.a Supply chain: data exchanged with suppliers' and partners' systems is understood and managed. Judged from the control text; the framework's own mapping to 800-53 was not read."
+            }
+        },
         "CA-8": {
             "ISO-27001-2022": {
                 "targets": [
@@ -6278,6 +6751,274 @@
                 ],
                 "confidence": "high",
                 "note": "Password-based authenticator requirements under the same I(d) mechanism.",
+                "sources": [
+                    "https://eur-lex.europa.eu/eli/reg/2024/2847/oj",
+                    "https://digital-strategy.ec.europa.eu/en/policies/cra-summary",
+                    "https://digital-strategy.ec.europa.eu/en/policies/cra-reporting"
+                ]
+            }
+        },
+        "IA-8": {
+            "ISO-27001-2022": {
+                "targets": [
+                    "A.5.16",
+                    "A.8.5"
+                ],
+                "confidence": "high",
+                "note": "NIST's own 800-53 to ISO/IEC 27001:2013 mapping (SP 800-53 Rev 4 Appendix H, Table H-1) gives IA-8 -> A.9.2.1 (user registration and de-registration); ISO's 2013-to-2022 correspondence (ISO/IEC 27002:2022 Annex B) carries them to A.5.16 identity management. A.8.5 secure authentication is the authentication of those identities; neither clause distinguishes organisational from external users.",
+                "sources": [
+                    "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-53r4.pdf",
+                    "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final"
+                ]
+            },
+            "ISO-27002-2022": {
+                "targets": [
+                    "5.16",
+                    "8.5"
+                ],
+                "confidence": "high",
+                "note": "Identity management (5.16) and secure authentication (8.5) for every user, external ones included; via NIST Rev 4 Appendix H (IA-8 -> A.9.2.1).",
+                "sources": [
+                    "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-53r4.pdf",
+                    "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final"
+                ]
+            },
+            "ISO-27017-2015": {
+                "targets": [
+                    "9.2.1",
+                    "9.4.2"
+                ],
+                "confidence": "high",
+                "note": "IA-8 -> A.9.2.1 user registration (NIST Rev 4 Appendix H); 9.4.2 secure log-on authenticates external users too.",
+                "sources": [
+                    "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-53r4.pdf",
+                    "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final"
+                ]
+            },
+            "ISO-27018-2019": {
+                "targets": [
+                    "9.2.1"
+                ],
+                "confidence": "medium",
+                "note": "Registration of users who access PII, external ones included. Judged from the control text; the framework's own mapping to 800-53 was not read."
+            },
+            "ISO-27701-2019": {
+                "targets": [
+                    "6.6.2.1",
+                    "6.6.4.2"
+                ],
+                "confidence": "high",
+                "note": "User registration (6.6.2.1) and secure log-on (6.6.4.2): ISO/IEC 27701's 6.6 carries 27002:2013 clause 9, where NIST maps IA-8 (A.9.2.1).",
+                "sources": [
+                    "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-53r4.pdf",
+                    "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final"
+                ]
+            },
+            "FEDRAMP-MOD": {
+                "targets": [
+                    "IA-8",
+                    "IA-8(1)",
+                    "IA-8(2)",
+                    "IA-8(4)"
+                ],
+                "confidence": "high",
+                "note": "Identical control. IA-8 and enhancements (1), (2) and (4) are in NIST's Moderate baseline (CPRT SB-Moderate), which the FedRAMP Moderate baseline contains.",
+                "sources": [
+                    "https://csrc.nist.gov/extensions/nudp/services/json/nudp/framework/version/sp_800_53_5_1_1/export/json?element=all",
+                    "https://www.fedramp.gov/rev5/baselines/"
+                ]
+            },
+            "NIST-CSF-2": {
+                "targets": [
+                    "PR.AA-01",
+                    "PR.AA-03"
+                ],
+                "confidence": "medium",
+                "note": "Identities and credentials for authorized users, services and hardware are managed (PR.AA-01) and users, services and hardware are authenticated (PR.AA-03); a non-organizational user is a user. Judged from the control text; the framework's own mapping to 800-53 was not read."
+            },
+            "PCI-DSS-4": {
+                "targets": [
+                    "8.2.1",
+                    "8.2.3",
+                    "8.3.1"
+                ],
+                "confidence": "medium",
+                "note": "Requirement 8 applies to every user, third-party and vendor accounts included: a unique ID per user (8.2.1), unique authentication factors for each customer premises a service provider reaches (8.2.3), authentication before access (8.3.1). Judged from the control text; the framework's own mapping to 800-53 was not read."
+            },
+            "SWIFT-CSCF-2026": {
+                "targets": [
+                    "5.1"
+                ],
+                "confidence": "medium",
+                "note": "5.1 Logical Access Control covers every account that reaches the SWIFT environment, third-party operators included. Judged from the control text; the framework's own mapping to 800-53 was not read."
+            },
+            "NYDFS-500": {
+                "targets": [
+                    "500.07",
+                    "500.12"
+                ],
+                "confidence": "medium",
+                "note": "Access privileges (500.07) and MFA for any individual accessing the covered entity's systems (500.12) apply to external users as much as to staff. Judged from the control text; the framework's own mapping to 800-53 was not read."
+            },
+            "EU-DORA": {
+                "targets": [
+                    "Art 9"
+                ],
+                "confidence": "medium",
+                "note": "Art 9(4)(c)/(d): access management and strong authentication for every user of the ICT systems, external ones included. Judged from the control text; the framework's own mapping to 800-53 was not read."
+            },
+            "MAS-TRM-2021": {
+                "targets": [
+                    "9"
+                ],
+                "confidence": "medium",
+                "note": "Section 9 access control: authentication of every user before access, vendor and third-party access included. Judged from the control text; the framework's own mapping to 800-53 was not read."
+            },
+            "HIPAA-SECURITY": {
+                "targets": [
+                    "164.312(d)"
+                ],
+                "confidence": "high",
+                "note": "Person or Entity Authentication: verify that a person or entity seeking access to ePHI is the one claimed. It does not distinguish workforce from non-workforce."
+            },
+            "HITRUST-11": {
+                "targets": [
+                    "01.j",
+                    "01.q"
+                ],
+                "confidence": "medium",
+                "note": "01.j User Authentication for External Connections + 01.q User Identification and Authentication. Judged from the control text; the framework's own mapping to 800-53 was not read."
+            },
+            "GDPR": {
+                "targets": [
+                    "Art 32(1)(b)"
+                ],
+                "confidence": "low",
+                "note": "Authenticating every party that reaches personal data upholds confidentiality."
+            },
+            "CCPA-CPRA": {
+                "targets": [
+                    "1798.100(e)"
+                ],
+                "confidence": "low",
+                "note": "Authentication of external users supports reasonable security."
+            },
+            "PIPEDA": {
+                "targets": [
+                    "4.7.3"
+                ],
+                "confidence": "low",
+                "note": "Authentication of outside parties is a technological safeguard."
+            },
+            "CSA-CCM-4": {
+                "targets": [
+                    "IAM-13",
+                    "IAM-14"
+                ],
+                "confidence": "medium",
+                "note": "Uniquely identifiable users (IAM-13) and strong authentication (IAM-14) are required of every user, customer and partner accounts included. Judged from the control text; the publisher's mapping workbook is behind a login."
+            },
+            "AWS-WAF-SEC": {
+                "targets": [
+                    "SEC 2"
+                ],
+                "confidence": "medium",
+                "note": "SEC02-BP04 rely on a centralized identity provider: external identities are federated and identified by subject, never given local users. Judged from the control text; the framework's own mapping to 800-53 was not read."
+            },
+            "AWS-FTR": {
+                "targets": [
+                    "IAM - identity management"
+                ],
+                "confidence": "low",
+                "note": "Federated identities for external parties."
+            },
+            "BSI-C5-2020": {
+                "targets": [
+                    "IDM-09"
+                ],
+                "confidence": "low",
+                "note": "Authentication mechanisms for every user. Judged from the control text; the framework's own mapping to 800-53 was not read."
+            },
+            "ATTACK-CLOUD": {
+                "targets": [
+                    "T1087.004",
+                    "T1528",
+                    "T1530",
+                    "T1537",
+                    "T1538"
+                ],
+                "confidence": "high",
+                "note": "CTID's NIST 800-53 Rev 5 to ATT&CK 14.1 enterprise mapping: IA-8 mitigates cloud account discovery (T1087.004), stolen application access tokens (T1528), data from cloud storage (T1530), transfer to a cloud account (T1537) and the cloud service dashboard (T1538). Cloud-matrix techniques of its 20.",
+                "sources": [
+                    "https://raw.githubusercontent.com/center-for-threat-informed-defense/mappings-explorer/main/mappings/nist_800_53/attack-14.1/nist_800_53-rev5/enterprise/nist_800_53-rev5_attack-14.1-enterprise.json",
+                    "https://center-for-threat-informed-defense.github.io/mappings-explorer/external/nist/"
+                ]
+            },
+            "CIS-CONTROLS-V8": {
+                "targets": [
+                    "6.3",
+                    "6.4"
+                ],
+                "confidence": "medium",
+                "note": "6.3 MFA for externally-exposed applications and 6.4 MFA for remote network access authenticate users arriving from outside, third parties included. Judged from the control text; the publisher's mapping workbook is behind a login."
+            },
+            "COBIT-2019": {
+                "targets": [
+                    "DSS05"
+                ],
+                "confidence": "medium",
+                "note": "DSS05.04 Manage user identity and logical access, for external users too. Judged from the control text; the framework's own mapping to 800-53 was not read."
+            },
+            "UK-CYBER-ESSENTIALS": {
+                "targets": [
+                    "User Access Control"
+                ],
+                "confidence": "medium",
+                "note": "Every account is authenticated before access and MFA is required for cloud services, external users included. Judged from the control text; the framework's own mapping to 800-53 was not read."
+            },
+            "ACSC-ESSENTIAL-EIGHT": {
+                "targets": [
+                    "Multi-factor authentication"
+                ],
+                "confidence": "medium",
+                "note": "The MFA strategy covers users of third-party services and customers authenticating to the organisation's services. Judged from the control text; the framework's own mapping to 800-53 was not read."
+            },
+            "NIS2-DIR": {
+                "targets": [
+                    "Art 21(2)(i)",
+                    "Art 21(2)(j)"
+                ],
+                "confidence": "medium",
+                "note": "Access control (i) and authentication (j) apply to every identity reaching the systems. Judged from the control text; the framework's own mapping to 800-53 was not read."
+            },
+            "NCSC-CAF-4": {
+                "targets": [
+                    "B2.a"
+                ],
+                "confidence": "medium",
+                "note": "B2.a Identity verification, authentication and authorisation, third parties included. Judged from the control text; the framework's own mapping to 800-53 was not read."
+            },
+            "TISAX-VDA-ISA-6": {
+                "targets": [
+                    "4.1"
+                ],
+                "confidence": "medium",
+                "note": "Ch.4 identity management covers identification and authentication of every user, external ones included. Judged from the control text; the framework's own mapping to 800-53 was not read."
+            },
+            "IEC-62443-3-3": {
+                "targets": [
+                    "SR 1.1",
+                    "SR 1.2"
+                ],
+                "confidence": "medium",
+                "note": "SR 1.1 human users and SR 1.2 software processes and devices are identified and authenticated on all interfaces, untrusted networks included. Judged from the control text; the framework's own mapping to 800-53 was not read."
+            },
+            "EU-CRA": {
+                "targets": [
+                    "I(d)"
+                ],
+                "confidence": "high",
+                "note": "Identification and authentication of every user, non-organisational ones included, is the I(d) control mechanism.",
                 "sources": [
                     "https://eur-lex.europa.eu/eli/reg/2024/2847/oj",
                     "https://digital-strategy.ec.europa.eu/en/policies/cra-summary",
@@ -9748,6 +10489,7 @@
     "nist_universe": [
         "AC-14",
         "AC-2(3)",
+        "AC-20",
         "AC-3",
         "AC-4",
         "AC-6",
@@ -9760,6 +10502,7 @@
         "AU-6",
         "AU-6(1)",
         "AU-9",
+        "CA-3",
         "CA-8",
         "CM-5",
         "CM-6",
@@ -9770,6 +10513,7 @@
         "IA-2(1)",
         "IA-5",
         "IA-5(1)",
+        "IA-8",
         "RA-5",
         "RA-5(2)",
         "SC-12",

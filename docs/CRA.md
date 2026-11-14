@@ -45,8 +45,9 @@ worldwide annual turnover**.
 ## What the crosswalk covers
 
 `EU-CRA` is a derived framework in `compliance/crosswalk.json`, projected from the
-NIST SP 800-53 Rev 5 spine like the other 34 derived frameworks. 38 edges, one from
-every control in the frozen 38-control universe.
+NIST SP 800-53 Rev 5 spine like the other derived frameworks. 39 edges, one from every
+control in the 42-control universe except AC-4, AC-20 and CA-3: information flow,
+external systems and information exchange are not Annex I requirements of a product.
 
 **11 of the 21 Annex I requirements are reachable** from cloud configuration:
 

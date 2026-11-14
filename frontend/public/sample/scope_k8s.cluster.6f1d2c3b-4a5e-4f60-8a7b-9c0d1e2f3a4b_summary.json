@@ -57,10 +57,10 @@
       ]
     },
     "NIST": {
-      "controls_total": 39,
-      "controls_passed": 37,
+      "controls_total": 42,
+      "controls_passed": 40,
       "controls_failed": 2,
-      "pass_rate": 94.9,
+      "pass_rate": 95.2,
       "failed_controls": [
         "CM-7",
         "SC-7"

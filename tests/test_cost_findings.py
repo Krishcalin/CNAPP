@@ -157,10 +157,12 @@ def test_rds13_fails_open_on_denied_metric_read():
     assert _finds(s, "RDS-13") == []
 
 
-# ── invariant guard: the 4 additions stay inside the frozen 39-control universe ──
+# ── invariant guard: the 4 additions stay inside the frozen universe ──
+# 42 since the Phase 1 compliance half widened it with IA-8, AC-20 and CA-3 (decision #8;
+# tests/test_nist_universe_widening.py). A change here is a decision, never a drift.
 def test_cost_findings_stay_in_frozen_nist_universe():
     universe = {m["NIST"] for m in COMPLIANCE_MAP.values() if m.get("NIST")}
-    assert len(universe) == 39, f"NIST universe drifted to {len(universe)}"
+    assert len(universe) == 42, f"NIST universe drifted to {len(universe)}"
     assert "CM-8" in universe
     for cid in ("EBS-05", "EC2-09", "ELB-08", "RDS-13"):
         assert COMPLIANCE_MAP[cid] == {"NIST": "CM-8"}

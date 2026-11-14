@@ -70,6 +70,9 @@ _PATHS = {"PCI-DSS": "1.3.1", "HIPAA": "164.312(a)(1)", "SOC2": "CC6.6", "NIST":
 _DATA = {"PCI-DSS": "7.2.1", "HIPAA": "164.312(a)(1)", "SOC2": "CC6.1", "NIST": "AC-6"}
 _PUBLIC = {"PCI-DSS": "1.3.1", "HIPAA": "164.312(a)(1)", "SOC2": "CC6.1", "NIST": "AC-3"}
 _WI = {"PCI-DSS": "7.1.2", "HIPAA": "164.312(a)(1)", "SOC2": "CC6.3", "NIST": "AC-6"}
+#: A federated credential that admits an external CI system's tokens is the use of an
+#: external system (AC-20): the path exists because another party's platform is trusted.
+_EXTERNAL = dict(_PATHS, NIST="AC-20")
 
 #: Each attack-path check and the reads its graph rests on. A gap in any of them makes
 #: THAT check NOT EVALUATED (the others still run); #1 and #7 share the base graph.
@@ -234,7 +237,7 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
                                 "built from") + _graph_perms("AZ-PATH-03", "it rests on"),
         provider="azure"),
     D.CheckDef(
-        id="AZ-PATH-06", section="AZ-PATHS", severity="CRITICAL", compliance=_PATHS,
+        id="AZ-PATH-06", section="AZ-PATHS", severity="CRITICAL", compliance=_EXTERNAL,
         remediation="az identity federated-credential delete --name <CREDENTIAL> "
                     "--identity-name <IDENTITY> --resource-group <RG>",
         risk="A managed identity or app registration has a federated identity credential "

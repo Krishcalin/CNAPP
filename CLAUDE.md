@@ -280,6 +280,22 @@ Azure China and Alibaba China come only on customer demand.
       `SCOPE_AWARE_ROUTES`. Never add a route there first.
     - Sample fixtures for the Azure tenant and the cluster: `python scripts/gen_scope_samples.py`
       (`--check` runs as a test). They are the hub's own answers over the GA gate's estate.
+  - **Compliance, first half:** done, on branch `feat/phase1-compliance-nist`. The NIST universe is
+    42 controls: IA-8, AC-20 and CA-3 joined it (decision #8).
+    - **The universe is derived from `COMPLIANCE_MAP`**, so a control enters it only when an AWS
+      check carries it. Eight checks were retagged (S3-10, KMS-04, LMB-14, EXTACCESS-02, NHI-04 to
+      AC-20; VPC-06, SNS-04 to CA-3; NHI-05 to IA-8), each with a comment saying why; AZ-ENT-05 and
+      AZ-PATH-06 carry IA-8 and AC-20 on Azure. An AWS retag changes the goldens: regenerate them
+      and say why in the commit.
+    - **An edge's confidence says what was read.** `high` only where a primary mapping was read and
+      is cited on the edge (NIST Rev 4 Appendix H for ISO, CPRT for 800-171 Rev 3 and the
+      baselines, Rev 2 Appendix D for CMMC, CTID for ATT&CK); `medium`/`low` edges say "Judged from
+      the control text". Never cite a CIS Controls or CSA CCM mapping workbook: both are behind a
+      login and were not read.
+    - **A source that rules an edge out is recorded as an absence** (no 800-171 Rev 3 or CMMC edge
+      for IA-8; no CMMC edge for CA-3), and the test asserts the absence.
+    - `frontend/public/sample/crosswalk.json` is `compliance/crosswalk.json`, copied; a test keeps
+      them byte-identical.
 - **Next:** see the roadmap's Phase 1 table.
 - **Decision #4 (D16):** one hub serves commercial, US Gov and China tenants. Sovereignty is per
   connection, so never build a client, cache a token or read an SDK default in a way that assumes the
@@ -993,7 +1009,8 @@ After the 8-phase roadmap, coverage was extended by independent slices, each on 
 same rigor loop (scoping workflow → batches → read-only adversarial-verify → fix →
 `--no-ff` merge). All hold one invariant: **`aws_correlate.py` stays byte-unchanged**
 (new edge kinds stay out of `E_PATH`; crown pickup is prop-based) and every new NIST
-tag stays inside the frozen 38-control crosswalk universe.
+tag stays inside the frozen crosswalk universe (42 controls since the Phase 1 compliance
+half; `tests/test_nist_universe_widening.py`).
 
 - **Agentless-coverage track** — Fargate image side-scan (v2.21.0); **KSPM/KIEM**
   (`aws_kube.py`, v2.22.0) CIS-EKS + K8s RBAC over a read-only Kubernetes-API seam +
@@ -1022,8 +1039,8 @@ tag stays inside the frozen 38-control crosswalk universe.
 
 Four hosted/packaging/console slices off the AccuKnox-competitive roadmap. All hold the
 standing invariants: `aws_correlate.py` byte-frozen (sha256-pinned by
-`test_correlate_frozen.py`), every new NIST tag inside the frozen 38-control crosswalk
-universe, and **read-only / zero new scanned-account contact**. Each ran the full rigor loop
+`test_correlate_frozen.py`), every new NIST tag inside the frozen crosswalk universe,
+and **read-only / zero new scanned-account contact**. Each ran the full rigor loop
 (scoping workflow → batched build → read-only adversarial-verify → fix + regression tests →
 `--no-ff` merge). `aws_live_scanner.VERSION` tracks the platform, so these bumps move it even
 though the scanner engine is untouched.

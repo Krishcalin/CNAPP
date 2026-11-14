@@ -155,7 +155,7 @@ def test_data_file_universe_is_enforced_in_production_path():
         cx.load_crosswalk(reader=_mini_reader(bad))     # no nist_universe arg — file field guards
 
 
-def test_shipped_file_declares_the_actual_38_universe():
+def test_shipped_file_declares_the_actual_universe():
     import json
     import os
     # Read the module's OWN resolved path rather than recomputing it here.

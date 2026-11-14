@@ -310,6 +310,7 @@ FLOORS = {
     "test_neptune_loader.py": 9,
     "test_nhi.py": 41,
     "test_nhi_wiring.py": 20,
+    "test_nist_universe_widening.py": 14,
     "test_nitro.py": 23,
     "test_nitro_wiring.py": 16,
     "test_offline_gate.py": 31,

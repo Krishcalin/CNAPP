@@ -523,9 +523,11 @@ CHECKS = _cd.register(
     # 2.21, not 2.14: a role's trust policy IS a resource policy, and an external account
     # able to assume it with no ExternalId condition is exactly the unrestricted grant
     # that recommendation is about. 1.16 (now 2.14) is about attached "*:*" policies.
+    # AC-20: the trust is to an account outside the estate, a use of an external system
+    # that NIST governs through the terms agreed with that party (the external id is one).
     _C(id="NHI-04", section="NHI", severity="HIGH",
        compliance={"CIS": "2.21", "PCI-DSS": "7.1.1", "HIPAA": "164.312(a)(1)",
-                   "SOC2": "CC6.3", "NIST": "AC-3"},
+                   "SOC2": "CC6.3", "NIST": "AC-20"},
        permissions=_IAM_READ,
        remediation=(
            "Add an external id so the vendor must present a secret only you and they "
@@ -558,9 +560,12 @@ CHECKS = _cd.register(
            "Separately, scope the role permissions to what the vendor actually needs -- "
            "external access and least privilege are different controls.")),
 
+    # IA-8: a workload authenticated by an external issuer is a non-organizational
+    # principal, and the subject condition is its unique identification (IA-8(2), external
+    # authenticators). Without it the role authenticates an issuer, not a workload.
     _C(id="NHI-05", section="NHI", severity="HIGH",
        compliance={"CIS": "2.21", "PCI-DSS": "7.1.2", "HIPAA": "164.312(a)(1)",
-                   "SOC2": "CC6.3", "NIST": "AC-3"},
+                   "SOC2": "CC6.3", "NIST": "IA-8"},
        permissions=_IAM_READ,
        remediation=(
            "Pin the subject claim so only your workload can assume the role: aws iam "
