@@ -149,9 +149,12 @@ MI_T = "Microsoft.ManagedIdentity/userAssignedIdentities"
 TOKEN_EXCHANGE = "api://AzureADTokenExchange"
 
 
-def managed_identity(name, *, principal, client_id=None):
+def managed_identity(name, *, principal, client_id=None, tenant=None):
+    """A user-assigned managed identity. ARM states its tenant beside its principal and
+    client ids (``properties.tenantId``); ``tenant`` defaults to the fake directory's."""
     return _row(MI_T, name, properties={"principalId": principal,
-                                        "clientId": client_id or f"client-{name}"})
+                                        "clientId": client_id or f"client-{name}",
+                                        "tenantId": tenant or TENANT})
 
 
 def fic(name, issuer, subject, audiences=(TOKEN_EXCHANGE,)):

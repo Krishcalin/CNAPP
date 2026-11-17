@@ -123,6 +123,57 @@ the hub's task role. Not yet verified against a real tenant; see
 [`deploy/azure/README.md`](../deploy/azure/README.md) for the app registration and what
 a customer grants.
 
+## The cross-cloud view and AWS
+
+`GET /org/cross-cloud/attack-paths` joins a workspace's AWS accounts with its Azure, Google
+Cloud and Kubernetes scopes. It reads each cloud's federation trusts from the accepting
+side. For AWS, the hub records the exact subjects each role's trust policy names. This is
+on by default. To turn it off:
+
+```
+CNAPP_AWS_FEDERATION_FACTS=0
+```
+
+While it is on, every AWS scan the hub runs adds a `federated_trusts` prop to each role's
+graph node (issuer, subjects, patterns). It makes no extra AWS call: the trust policies
+are already collected. It changes no finding, score or report. The command-line scanner
+does not record it unless you pass `--federation-facts`. With it off:
+
+- The view still shows the trusts that IAMPE-23 flags (a public issuer such as GitHub with
+  an open or wildcarded subject). Such a path is marked conditioned whenever the trust
+  carries any condition, because the scan did not record which.
+- It cannot match a role to one exact Azure or Google identity.
+- The view lists the account under `coverage.aws_accounts_without_federation_facts` and
+  reports `coverage.complete` as false. That is deliberate: those roles were not assessed.
+
+An account scanned by an older hub, or while this was off, is matched after its next scan.
+
+### Following an identity-provider group into AWS
+
+To see which Entra groups hold access in AWS through IAM Identity Center, opt in:
+
+```
+CNAPP_AWS_IDENTITY_CENTER=1
+```
+
+Then rescan the account that holds Identity Center: the organization's management account,
+or the account you delegated its administration to. The scan reads the groups and their
+account assignments. It needs three read permissions that the current scanner role
+template grants and an older deployment may not:
+
+- `sso:ListAccountAssignments`
+- `sso:ListAccountsForProvisionedPermissionSet`
+- `identitystore:ListGroups`
+
+Update the role from `deploy/cnapp-scanner-role.yaml` or the Terraform module first. If a
+read is refused, the view lists it under `coverage.identity_center.gaps` and reports
+itself incomplete. If you leave this off, the view says Identity Center was not read; it
+does not claim that no group is shared.
+
+A group is matched to an Entra group only when the id AWS stores for it equals the Entra
+group's object id. That is Microsoft's default provisioning mapping. If you changed the
+mapping, the group is listed as an open boundary, not matched.
+
 ## TLS and the session cookie
 
 Set **`CNAPP_COOKIE_SECURE=always`** whenever TLS terminates before the app.

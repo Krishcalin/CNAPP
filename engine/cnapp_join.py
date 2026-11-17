@@ -76,8 +76,12 @@ def _low(value) -> str:
 def _wi_trusts(g: SecurityGraph) -> List:
     out = []
     for n in g.nodes("AzureManagedIdentity"):
-        for t in (n.get("props") or {}).get("federated_subjects") or []:
-            out.append((n["id"], t))
+        fics = (n.get("props") or {}).get("federated_subjects")
+        # A stored graph is data from a database: an entry that is not a record is
+        # skipped, never allowed to take the whole estate down (review 2026-11-17, #12).
+        for t in fics if isinstance(fics, (list, tuple)) else ():
+            if isinstance(t, Mapping):
+                out.append((n["id"], t))
     return out
 
 

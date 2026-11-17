@@ -61,6 +61,7 @@ const META: Record<string, NodeMeta> = {
   GcpServiceAccount: { icon: IdCard, label: 'Service account', tone: 'var(--accent)' },
   GcpWorkloadIdentityProvider: { icon: Fingerprint, label: 'Workload identity provider', tone: 'var(--ink2)' },
   GcpFederatedPrincipal: { icon: UserCheck, label: 'Workload identity pool member', tone: 'var(--accent)' },
+  GcpWorkforceGroup: { icon: Users, label: 'Workforce pool group', tone: 'var(--accent)' },
   GcpAnyUser: { icon: Users, label: 'Anyone (allUsers)', tone: 'var(--crit)' },
   CloudRunService: { icon: Zap, label: 'Cloud Run service', tone: 'var(--info)' },
   CloudFunction: { icon: Zap, label: 'Cloud Function', tone: 'var(--info)' },
@@ -80,6 +81,9 @@ const META: Record<string, NodeMeta> = {
   AzureManagedIdentity: { icon: Fingerprint, label: 'Managed identity', tone: 'var(--accent)' },
   EntraServicePrincipal: { icon: Bot, label: 'Entra service principal', tone: 'var(--accent)' },
   EntraUser: { icon: UserCheck, label: 'Entra user', tone: 'var(--accent)' },
+  EntraGroup: { icon: Users, label: 'Entra group', tone: 'var(--accent)' },
+  IdentityCenterGroup: { icon: Users, label: 'Identity Center group', tone: 'var(--accent)' },
+  IdentityCenterInstance: { icon: Building2, label: 'Identity Center instance', tone: 'var(--ink2)' },
   AzureStorageAccount: { icon: Archive, label: 'Storage account', tone: 'var(--warn)' },
   AzureKeyVault: { icon: FileKey, label: 'Key vault', tone: 'var(--warn)' },
   // Azure path #8: a container serving anonymous reads, a direct public data terminal.
@@ -96,6 +100,8 @@ const META: Record<string, NodeMeta> = {
   AWSAccount: { icon: Building2, label: 'AWS account', tone: 'var(--ink2)' },
   AnyPrincipal: { icon: Users, label: 'Any principal', tone: 'var(--crit)' },
   FederatedPrincipal: { icon: UserCheck, label: 'Federated principal', tone: 'var(--accent)' },
+  // Cross-cloud (the stitcher): a token holder several clouds trust, e.g. a CI workflow.
+  FederatedSubject: { icon: UserCheck, label: 'Federated subject', tone: 'var(--accent)' },
   IAMPrincipal: { icon: Fingerprint, label: 'IAM principal', tone: 'var(--accent)' },
   ServicePrincipal: { icon: Cog, label: 'Service principal', tone: 'var(--ink2)' },
 

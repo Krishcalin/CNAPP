@@ -372,6 +372,13 @@ def _aws_partitions_from_env(env=None):
     return config, sessions, ambient
 
 
+def federation_facts_enabled(raw) -> bool:
+    """Whether the hub's AWS scans record each role's federation trusts. On unless
+    CNAPP_AWS_FEDERATION_FACTS says off: unset, empty or any other value keeps it on,
+    because the failure this guards is a cross-cloud view that is quietly incomplete."""
+    return str(raw or "").strip().lower() not in ("0", "false", "no", "off")
+
+
 def build_service():
     """Construct the PlatformService from env. Multi-tenant + metered; fail-closed auth
     is applied at the API layer, not here."""
@@ -448,6 +455,22 @@ def build_service():
         # deployment sets CNAPP_VULNDB_LIVE_FETCH=1 — air-gapped/offline hubs leave it unset
         # and keep the signed-bundle-only path (CNAPP_VULN_DB). See engine/aws_vulnfeed_fetch.
         vulndb_refresher=cnapp_vulndb_refresh.from_env(),
+        # AWS scans record each role's OIDC federation trusts on the graph, so the
+        # cross-cloud view matches a role to an Azure, Google Cloud or Kubernetes identity
+        # exactly. ON by default on the hub (owner's delegation, 2026-11-17): without it
+        # the view can only call itself incomplete. It is one additive prop on role nodes
+        # and changes no finding, score or report; the scanner's own default stays off, so
+        # every CLI output is byte-identical. CNAPP_AWS_FEDERATION_FACTS=0 turns it off.
+        aws_federation_facts=federation_facts_enabled(
+            os.environ.get("CNAPP_AWS_FEDERATION_FACTS")),
+        # Opt-in: AWS scans read IAM Identity Center's groups and account assignments (in
+        # the management or delegated-administrator account), so the cross-cloud view can
+        # follow an Entra group into the roles Identity Center provisions for it. Off
+        # unless set: it adds nodes to the stored AWS graph (contract v2), and a scanner
+        # role deployed from an older template lacks the three explicit grants
+        # (SecurityAudit carries them; the template names them too).
+        aws_identity_center=os.environ.get("CNAPP_AWS_IDENTITY_CENTER", "").strip().lower()
+        in ("1", "true", "yes", "on"),
         workspaces=cnapp_workspace.WorkspaceStore(be),
         metering=cnapp_metering.MeteringStore(be),
         connectors=cnapp_connectors.ConnectorStore(be),

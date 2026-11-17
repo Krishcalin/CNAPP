@@ -499,6 +499,74 @@ Azure China and Alibaba China come only on customer demand.
   - The CAI-only invariant became: every check reads at least one CAI listing, and any
     other permission is one `gcp_reads.READS` declares (`tests/test_gcp_checks.py`).
     `tests/test_gcp_reads.py`, `tests/test_gcp_governance.py`; NETWORK.md regenerated.
+- **Phase 2, cross-cloud slice 1 (the stitcher):** done, on branch
+  `feat/phase2-crosscloud-stitcher`. `engine/cnapp_stitch.py` draws the edges between
+  clouds: from what can mint a token to what accepts it.
+  - **The trust is read from the ACCEPTING cloud** (decision #6): a role's trust policy, a
+    federated credential, a workload identity pool provider. Never from a pod annotation
+    or a workflow file.
+  - **Exact is proven; unevaluated is CONDITIONED; an unconnected issuer is an OPEN TRUST
+    BOUNDARY** (not established: never a path, never clean). Never weaken these to make a
+    path appear.
+  - **A public issuer is one shared `FederatedSubject` node per (issuer, subject).** Only a
+    trust admitting ANY subject makes it internet-exposed. A trust pinned by a test the
+    stitcher does not evaluate (an attribute condition) draws NO edge: the recommended
+    configuration must not read as an internet path.
+  - **To stitch a new kind of trust:** state its facts on the provider's graph node, add
+    the reader to `cnapp_stitch.trusts` or `token_sources`, add the real-builder check to
+    `tests/test_cnapp_stitch_facts.py`, and plant a shape and a decoy in
+    `tests/_synthetic_crosscloud.py`. `FederatedSubject`'s provider is `"federation"`, not
+    `"shared"`: the AWS vocabulary must stay the frozen constants.
+  - **AWS federation facts: off in the scanner, ON in the deployed hub.** The scanner and
+    CLI record them only with `--federation-facts`, so every CLI output and the golden
+    harness stay byte-identical (decision #7). `hub/cnapp_server.build_service` turns them
+    on unless `CNAPP_AWS_FEDERATION_FACTS=0` (the owner's delegation, 2026-11-17): one
+    additive prop on role nodes, no finding or score changed. A `PlatformService` built
+    directly keeps them off. Without them an AWS graph carries no `federated_trusts`;
+    the stitcher then knows only IAMPE-23's class, draws an "open" trust CONDITIONED when
+    it carries any condition, and names the account in the view's coverage.
+  - **An AWS trust policy is read the way AWS evaluates it** (`cnapp_stitch.aws_trust_facts`):
+    tests in one statement are ANDed, any Deny conditions every trust of the role,
+    `NotAction` is not an allow, an action is a pattern, and a pattern is `StringLike`
+    (`cnapp_stitch.like`: `*` and `?` only, never `fnmatch`). `parse_trust_policy` states
+    `not_action` / `not_principal` only when present.
+  - **A shared subject's kind is part of its node id** (`subject_node(issuer, subject,
+    kind)`): a literal `"*"` subject is never the "any tenant" node.
+  - The adversarial review's 15 findings are pinned as `test_r<N>_...` in
+    `tests/test_cnapp_stitch.py` and `tests/test_cross_cloud_stitch_hub.py`.
+  - **The hub's cross-cloud view joins AWS accounts too**, per workspace, never across.
+    `cnapp_service.ESTATE_VIEW` is part of the estate fingerprint: bump it when a view
+    reads more.
+  - The Kubernetes → Azure edge stays in `engine/cnapp_join` (it decides the audience per
+    pod); the stitcher calls it.
+  - **Not yet:** per-source subject narrowing on a Google pool member, SAML trusts, and a
+    console screen.
+- **Phase 2, cross-cloud slice 2 (the shared identity provider):** done, on the same
+  branch. `cnapp_stitch.stitch_groups` follows one Entra group into AWS (Identity Center)
+  and Google Cloud (workforce pools) and reports what it reaches per cloud
+  (`shared_groups`).
+  - **The join is an EQUALITY.** A group is joined only when the id the other cloud stores
+    equals the object id of a group a connected directory read. Nothing documents that a
+    provisioned id IS an object id (roadmap §13), so never assume it, and never read an
+    external id's `Issuer`.
+  - **Only people pass through a group.** `azure_graph._group_nodes` draws a member edge
+    from a user only. Never draw one from a managed identity or a service principal: that
+    would send every exposed workload in the group into AWS and Google Cloud.
+  - **A group is a row, not a path.** Nothing exposes a person. `providers` is what is
+    proven, `providers_conditioned` and `undetermined` are kept apart: an undecided role
+    is never "reaches nothing".
+  - **Identity Center collection is OPT-IN** (`--identity-center`,
+    `CNAPP_AWS_IDENTITY_CENTER=1`): new read calls and new nodes, off until contract v2.
+    Its node ids carry the scanning account, and `IdentityCenterInstance` says what was
+    read. A refusal is recorded under `SSO-00`, never `SSO-01`; a throttle is a failed
+    read, not a missing grant.
+  - **`cnapp_stitch.is_sso_role`** requires the reserved path AND the sixteen-hex suffix.
+    A role merely named like Identity Center's is not its role.
+  - A new AWS read needs a grant in BOTH `deploy/cnapp-scanner-role.yaml` and
+    `deploy/terraform/scanner-role/main.tf`, then
+    `python scripts/gen_call_surface.py --update`. Hold a client in a variable before
+    calling it: the deriver does not see `self._client("x").op`.
+  - The second review's findings are pinned as `test_r2_<N>_...`.
   - **Platform slice 2, console v1:** done, on branch `feat/phase1-console-v1`. The console shows every
     cloud's scopes.
     - `GET /scopes/{uid}/summary|catalog|paths|graph` and `GET /org/clouds` (`PlatformService.scope_summary`,

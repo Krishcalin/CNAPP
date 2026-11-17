@@ -518,142 +518,170 @@
       },
       {
         "principal_id": "pid-7x3",
+        "tenant_id": "0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
         "id": "ow:azure:principal:pid-7x3",
         "kind": "AzureManagedIdentity"
       },
       {
         "principal_id": "pid-7x6",
+        "tenant_id": "0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
         "id": "ow:azure:principal:pid-7x6",
         "kind": "AzureManagedIdentity"
       },
       {
         "principal_id": "pid-7x9",
+        "tenant_id": "0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
         "id": "ow:azure:principal:pid-7x9",
         "kind": "AzureManagedIdentity"
       },
       {
         "principal_id": "pid-7x11",
+        "tenant_id": "0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
         "id": "ow:azure:principal:pid-7x11",
         "kind": "AzureManagedIdentity"
       },
       {
         "principal_id": "pid-7x14",
+        "tenant_id": "0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
         "id": "ow:azure:principal:pid-7x14",
         "kind": "AzureManagedIdentity"
       },
       {
         "principal_id": "pid-7x20",
+        "tenant_id": "0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
         "id": "ow:azure:principal:pid-7x20",
         "kind": "AzureManagedIdentity"
       },
       {
         "principal_id": "pid-7x22",
+        "tenant_id": "0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
         "id": "ow:azure:principal:pid-7x22",
         "kind": "AzureManagedIdentity"
       },
       {
         "principal_id": "pid-7x23",
+        "tenant_id": "0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
         "id": "ow:azure:principal:pid-7x23",
         "kind": "AzureManagedIdentity"
       },
       {
         "principal_id": "pid-7x26",
+        "tenant_id": "0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
         "id": "ow:azure:principal:pid-7x26",
         "kind": "AzureManagedIdentity"
       },
       {
         "principal_id": "pid-7x31",
+        "tenant_id": "0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
         "id": "ow:azure:principal:pid-7x31",
         "kind": "AzureManagedIdentity"
       },
       {
         "principal_id": "pid-7x33",
+        "tenant_id": "0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
         "id": "ow:azure:principal:pid-7x33",
         "kind": "AzureManagedIdentity"
       },
       {
         "principal_id": "pid-7x35",
+        "tenant_id": "0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
         "id": "ow:azure:principal:pid-7x35",
         "kind": "AzureManagedIdentity"
       },
       {
         "principal_id": "pid-7x38",
+        "tenant_id": "0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
         "id": "ow:azure:principal:pid-7x38",
         "kind": "AzureManagedIdentity"
       },
       {
         "principal_id": "pid-7x41",
+        "tenant_id": "0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
         "id": "ow:azure:principal:pid-7x41",
         "kind": "AzureManagedIdentity"
       },
       {
         "principal_id": "pid-7x43",
         "name": "pid-7x43",
+        "tenant_id": "0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
         "id": "ow:azure:principal:pid-7x43",
         "kind": "AzureManagedIdentity"
       },
       {
         "principal_id": "pid-7x46",
+        "tenant_id": "0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
         "id": "ow:azure:principal:pid-7x46",
         "kind": "AzureManagedIdentity"
       },
       {
         "principal_id": "pid-7x51",
+        "tenant_id": "0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
         "id": "ow:azure:principal:pid-7x51",
         "kind": "AzureManagedIdentity"
       },
       {
         "principal_id": "pid-7x54",
+        "tenant_id": "0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
         "id": "ow:azure:principal:pid-7x54",
         "kind": "AzureManagedIdentity"
       },
       {
         "principal_id": "pid-7x56",
+        "tenant_id": "0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
         "id": "ow:azure:principal:pid-7x56",
         "kind": "AzureManagedIdentity"
       },
       {
         "principal_id": "pid-7x62",
+        "tenant_id": "0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
         "id": "ow:azure:principal:pid-7x62",
         "kind": "AzureManagedIdentity"
       },
       {
         "principal_id": "pid-7x70",
+        "tenant_id": "0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
         "id": "ow:azure:principal:pid-7x70",
         "kind": "AzureManagedIdentity"
       },
       {
         "principal_id": "pid-7x72",
+        "tenant_id": "0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
         "id": "ow:azure:principal:pid-7x72",
         "kind": "AzureManagedIdentity"
       },
       {
         "principal_id": "pid-7x74",
+        "tenant_id": "0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
         "id": "ow:azure:principal:pid-7x74",
         "kind": "AzureManagedIdentity"
       },
       {
         "principal_id": "pid-7x75",
+        "tenant_id": "0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
         "id": "ow:azure:principal:pid-7x75",
         "kind": "AzureManagedIdentity"
       },
       {
         "principal_id": "pid-7x80",
+        "tenant_id": "0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
         "id": "ow:azure:principal:pid-7x80",
         "kind": "AzureManagedIdentity"
       },
       {
         "principal_id": "pid-7x81",
+        "tenant_id": "0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
         "id": "ow:azure:principal:pid-7x81",
         "kind": "AzureManagedIdentity"
       },
       {
         "principal_id": "pid-7x84",
+        "tenant_id": "0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
         "id": "ow:azure:principal:pid-7x84",
         "kind": "AzureManagedIdentity"
       },
       {
         "principal_id": "pid-7x85",
+        "tenant_id": "0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
         "id": "ow:azure:principal:pid-7x85",
         "kind": "AzureManagedIdentity"
       },
@@ -674,6 +702,7 @@
             ]
           }
         ],
+        "tenant_id": "0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
         "id": "ow:azure:principal:pid-7x1",
         "kind": "AzureManagedIdentity"
       },
@@ -682,6 +711,7 @@
         "name": "mi-7x3o",
         "resource_id": "/subscriptions/00000000-0000-0007-0000-000000000002/resourceGroups/rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/mi-7x3o",
         "client_id": "client-7x3o",
+        "tenant_id": "0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
         "id": "ow:azure:principal:pid-7x3o",
         "kind": "AzureManagedIdentity"
       },
@@ -702,6 +732,7 @@
             ]
           }
         ],
+        "tenant_id": "0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
         "id": "ow:azure:principal:pid-7x16",
         "kind": "AzureManagedIdentity"
       },
@@ -722,6 +753,7 @@
             ]
           }
         ],
+        "tenant_id": "0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
         "id": "ow:azure:principal:pid-7x29",
         "kind": "AzureManagedIdentity"
       },
@@ -730,6 +762,7 @@
         "name": "mi-7x35o",
         "resource_id": "/subscriptions/00000000-0000-0007-0000-000000000012/resourceGroups/rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/mi-7x35o",
         "client_id": "client-7x35o",
+        "tenant_id": "0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
         "id": "ow:azure:principal:pid-7x35o",
         "kind": "AzureManagedIdentity"
       },
@@ -750,6 +783,7 @@
             ]
           }
         ],
+        "tenant_id": "0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
         "id": "ow:azure:principal:pid-7x44",
         "kind": "AzureManagedIdentity"
       },
@@ -770,6 +804,7 @@
             ]
           }
         ],
+        "tenant_id": "0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
         "id": "ow:azure:principal:pid-7x49",
         "kind": "AzureManagedIdentity"
       },
@@ -790,6 +825,7 @@
             ]
           }
         ],
+        "tenant_id": "0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
         "id": "ow:azure:principal:pid-7x58",
         "kind": "AzureManagedIdentity"
       },
@@ -798,6 +834,7 @@
         "name": "mi-7x60",
         "resource_id": "/subscriptions/00000000-0000-0007-0000-00000000001f/resourceGroups/rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/mi-7x60",
         "client_id": "client-7x60",
+        "tenant_id": "0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
         "id": "ow:azure:principal:pid-7x60",
         "kind": "AzureManagedIdentity"
       },
@@ -818,6 +855,7 @@
             ]
           }
         ],
+        "tenant_id": "0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
         "id": "ow:azure:principal:pid-7x64",
         "kind": "AzureManagedIdentity"
       },
@@ -838,6 +876,7 @@
             ]
           }
         ],
+        "tenant_id": "0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
         "id": "ow:azure:principal:pid-7x68",
         "kind": "AzureManagedIdentity"
       },
@@ -858,12 +897,14 @@
             ]
           }
         ],
+        "tenant_id": "0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
         "id": "ow:azure:principal:pid-7x78",
         "kind": "AzureManagedIdentity"
       },
       {
         "principal_id": "sp-7x28",
         "name": "sp-7x28",
+        "tenant_id": "0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
         "id": "ow:azure:principal:sp-7x28",
         "kind": "EntraServicePrincipal"
       },

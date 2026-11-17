@@ -2252,10 +2252,19 @@ def parse_trust_policy(doc) -> List[Dict]:
                 fed = _as_list(pr["Federated"])
         av = st.get("Action", [])
         actions = {str(a).lower() for a in _as_list(av)} if av else set()
-        out.append({"effect": eff, "aws": aws, "service": svc, "federated": fed,
-                    "wildcard": wildcard, "actions": actions,
-                    "has_condition": bool(st.get("Condition")),
-                    "condition": st.get("Condition") or None})
+        row = {"effect": eff, "aws": aws, "service": svc, "federated": fed,
+               "wildcard": wildcard, "actions": actions,
+               "has_condition": bool(st.get("Condition")),
+               "condition": st.get("Condition") or None}
+        # NotAction / NotPrincipal invert what the statement covers. They are stated only
+        # when present, so every statement without them parses exactly as before; a reader
+        # that needs to know (engine/cnapp_stitch) must not take the empty ``actions`` of a
+        # NotAction statement for "every action".
+        if "NotAction" in st:
+            row["not_action"] = True
+        if "NotPrincipal" in st:
+            row["not_principal"] = True
+        out.append(row)
     return out
 
 
@@ -3058,9 +3067,26 @@ class AWSLiveScanner:
         sections: Optional[List[str]] = None,
         session:  object = None,
         all_regions: bool = False,
+        federation_facts: bool = False,
+        identity_center: bool = False,
     ):
         self.region   = region
         self.verbose  = verbose
+        # Opt-in (--federation-facts): record on each role's graph node what its trust
+        # policy says about OIDC federation (issuer, subjects, patterns), for the
+        # cross-cloud stitcher (engine/cnapp_stitch). OFF by default, so every AWS output
+        # is byte-identical until contract v2 (docs/MULTICLOUD_ROADMAP.md, decision #7).
+        # Reads nothing new: the trust policies are already collected.
+        self.federation_facts = bool(federation_facts)
+        # Opt-in (--identity-center): read IAM Identity Center's groups and account
+        # assignments and put them on the graph, for the cross-cloud stitcher's shared
+        # identity provider join. OFF by default: it makes new read calls (sso:
+        # ListAccountAssignments, sso:ListAccountsForProvisionedPermissionSet,
+        # identitystore:ListGroups) and adds nodes, and AWS output is fixed until
+        # contract v2 (docs/MULTICLOUD_ROADMAP.md, decision #7).
+        self.identity_center = bool(identity_center)
+        #: what the opt-in collection could not read, for the stitcher and the report
+        self.identity_center_gaps: List[str] = []
         _req = [s.upper() for s in sections] if sections else list(SECTIONS)
         # Run in canonical SECTIONS order regardless of --sections ordering: graph-building
         # sections have dependencies (IAMPRIVESC must precede EXPOSURE/COGNITO_IDENTITY,
@@ -14266,6 +14292,160 @@ class AWSLiveScanner:
                 elif r["parsed"]:
                     self._add("PASS", "SSO-01", "IDENTITYCENTER", name,
                               f"Permission set {name} does not grant * on * | {name}")
+        if self.identity_center:
+            self._collect_identity_center(sso, instances)
+
+    def _collect_identity_center(self, sso, instances) -> None:
+        """Opt-in (--identity-center): Identity Center's groups, each with the external ids
+        its identity provider issued and the (account, permission set) pairs it is assigned,
+        as ``IdentityCenterGroup`` nodes, under an ``IdentityCenterInstance`` node that
+        says what was read. No finding is emitted: these are facts for the cross-cloud
+        stitcher (engine/cnapp_stitch), which follows an identity-provider group into the
+        roles Identity Center provisions for it.
+
+        Read-only. It lists the identity store's groups once, and for each permission set
+        its name, the accounts it is provisioned into and its assignments in each.
+
+        NEVER AN EMPTY ANSWER FOR A READ THAT DID NOT HAPPEN. A read that is refused, fails
+        or is cut off by the page guard is named on the instance node (``gaps``) and in
+        ``identity_center_gaps``; the groups it would have described are marked
+        ``assignments_read=False``, never left looking like "assigned nowhere". A refusal
+        is recorded in the coverage ledger under its own key (SSO-00), so it neither marks
+        SSO-01 as not evaluated nor overwrites SSO-01's own reason; a throttle or a network
+        error is a failed read, not a missing grant (review 2026-11-18, #6).
+
+        Node ids carry the scanning account: Identity Center can be read from the
+        management account and from a delegated administrator, and two scans of one group
+        must not overwrite each other in a union (review #7). Only GROUP assignments are
+        kept: a user's external id is not an object id by default (roadmap §13)."""
+        g = self._ensure_graph()
+
+        def pages(fn, key, **kw):
+            """(items, was the listing cut off). ``_tokens`` stops at its page guard
+            without saying so; here a token still pending after it is a truncation."""
+            out, token, guard = [], None, 0
+            while guard < 100:
+                guard += 1
+                call = dict(kw)
+                if token:
+                    call["NextToken"] = token
+                resp = fn(**call) or {}
+                out += list(resp.get(key) or [])
+                token = resp.get("NextToken")
+                if not isinstance(token, str) or not token:
+                    return out, False
+            return out, True
+
+        for inst in instances:
+            iarn = (inst or {}).get("InstanceArn")
+            store = (inst or {}).get("IdentityStoreId")
+            if not iarn or not store:
+                continue
+            gaps: List[str] = []
+
+            def gap(action: str, what: str, error=None) -> None:
+                if error is not None and self._is_access_denied(error):
+                    self._coverage.note_denied(
+                        "SSO-00", action, scope="Identity Center groups and assignments")
+                    gaps.append(f"{what}: access was denied ({action})")
+                elif error is not None:
+                    gaps.append(f"{what}: the read failed ({type(error).__name__})")
+                else:
+                    gaps.append(what)
+
+            groups = None
+            try:
+                idstore = self._client("identitystore")
+                groups, cut = pages(idstore.list_groups, "Groups", IdentityStoreId=store)
+                if cut:
+                    gap("identitystore:ListGroups", "the group listing was cut off after "
+                        "100 pages, so some groups are missing")
+            except Exception as e:
+                gap("identitystore:ListGroups", "Identity Center groups were not read", e)
+            assigned: Dict[str, List[Dict[str, str]]] = {}
+            complete = True
+            sets: List[str] = []
+            try:
+                sets, cut = pages(sso.list_permission_sets, "PermissionSets",
+                                  InstanceArn=iarn)
+                if cut:
+                    gap("sso:ListPermissionSets", "the permission set listing was cut off")
+                    complete = False
+            except Exception as e:
+                gap("sso:ListPermissionSets", "permission sets were not read", e)
+                complete = False
+            for ps in sets:
+                try:
+                    name = ((sso.describe_permission_set(
+                        InstanceArn=iarn, PermissionSetArn=ps) or {}
+                    ).get("PermissionSet") or {}).get("Name") or ""
+                except Exception as e:
+                    gap("sso:DescribePermissionSet", "a permission set's name was not read",
+                        e)
+                    complete = False
+                    continue
+                if not name:
+                    # the role Identity Center provisions is named after the set; without
+                    # the name the assignment cannot be followed to a role
+                    gap("sso:DescribePermissionSet", "a permission set has no name in "
+                        "what was read")
+                    complete = False
+                    continue
+                try:
+                    accounts, cut = pages(
+                        sso.list_accounts_for_provisioned_permission_set, "AccountIds",
+                        InstanceArn=iarn, PermissionSetArn=ps)
+                    if cut:
+                        gap("sso:ListAccountsForProvisionedPermissionSet",
+                            f"the accounts of permission set {name} were cut off")
+                        complete = False
+                except Exception as e:
+                    gap("sso:ListAccountsForProvisionedPermissionSet",
+                        f"the accounts permission set {name} is provisioned into were "
+                        f"not read", e)
+                    complete = False
+                    continue
+                for account in accounts:
+                    try:
+                        rows, cut = pages(sso.list_account_assignments,
+                                          "AccountAssignments", InstanceArn=iarn,
+                                          AccountId=account, PermissionSetArn=ps)
+                        if cut:
+                            gap("sso:ListAccountAssignments",
+                                f"the assignments of {name} in account {account} were "
+                                f"cut off")
+                            complete = False
+                    except Exception as e:
+                        gap("sso:ListAccountAssignments",
+                            f"the assignments of {name} in account {account} were not "
+                            f"read", e)
+                        complete = False
+                        continue
+                    for r in rows:
+                        if (r or {}).get("PrincipalType") == "GROUP" and r.get("PrincipalId"):
+                            assigned.setdefault(str(r["PrincipalId"]), []).append(
+                                {"account": str(account), "permission_set": name})
+            for grp in groups or ():
+                gid = str((grp or {}).get("GroupId") or "")
+                if not gid:
+                    continue
+                rows = sorted({(a["account"], a["permission_set"])
+                               for a in assigned.get(gid, [])})
+                g.add_node(
+                    f"identitystore:{store}:group:{gid}@{self.account}",
+                    "IdentityCenterGroup",
+                    name=str(grp.get("DisplayName") or gid), identity_store=store,
+                    group_key=f"{store}:{gid}", account=self.account,
+                    scan_source="identity-center",
+                    external_ids=sorted({str(x.get("Id")) for x in grp.get("ExternalIds") or []
+                                         if isinstance(x, dict) and x.get("Id")}),
+                    assignments=[{"account": a, "permission_set": p} for a, p in rows],
+                    assignments_read=complete)
+            g.add_node(f"identitystore:{store}@{self.account}", "IdentityCenterInstance",
+                       identity_store=store, account=self.account,
+                       scan_source="identity-center", groups_read=groups is not None,
+                       assignments_read=complete, gaps=sorted(set(gaps)))
+            self.identity_center_gaps += sorted(set(gaps))
 
     def _check_glue(self):
         """GLUE-01/02 — the catalog hands back connection passwords."""
@@ -17485,6 +17665,12 @@ class AWSLiveScanner:
             p["_node"] = arn
             kind = "IAMUser" if p["type"] == "user" else "IAMRole"
             g.add_node(arn, kind, name=p["name"], account=self.account)
+            if self.federation_facts and kind == "IAMRole":
+                # An empty list is a fact too ("read, and it trusts no OIDC issuer"); a
+                # role with no such prop was scanned without the flag.
+                from engine import cnapp_stitch
+                g.add_node(arn, kind, federated_trusts=cnapp_stitch.aws_trust_facts(
+                    p.get("trust") or []))
             pruned: List[Dict] = []
             findings = evaluate_privesc_scoped(
                 p["statements"], boundary=p.get("boundary"),
@@ -23896,6 +24082,9 @@ def _load_pentest_results(path) -> dict:
 
 def _apply_phase6_config(sc, args) -> None:
     """Copy the Phase-6 side-scan flags onto a scanner before it runs."""
+    # --federation-facts rides here too: this is the one seam both scan paths pass through.
+    sc.federation_facts = bool(getattr(args, "federation_facts", False))
+    sc.identity_center = bool(getattr(args, "identity_center", False))
     # Slice 3.2 — the operator's tool-description pattern set, loaded here because this
     # helper is the one seam BOTH the org path and the single-account path pass through.
     # A load failure costs the pattern check and nothing else: aws_toolpoison.load_patterns
@@ -24264,6 +24453,20 @@ examples:
     parser.add_argument(
         "--sla-days", metavar="N", dest="sla_days", type=int,
         help="SLA window in days — report the count of findings open past it",
+    )
+    parser.add_argument(
+        "--federation-facts", dest="federation_facts", action="store_true",
+        help="Record on each role's graph node what its trust policy says about OIDC "
+             "federation (issuer, subjects, patterns), so the hub's cross-cloud view can "
+             "match the role to an Azure, Google Cloud or Kubernetes identity. No extra "
+             "API call. Off by default: it adds a prop to the graph output.",
+    )
+    parser.add_argument(
+        "--identity-center", dest="identity_center", action="store_true",
+        help="Read IAM Identity Center's groups and account assignments (run it in the "
+             "management or delegated-administrator account) and put them on the graph, "
+             "so the hub's cross-cloud view can follow an identity-provider group into "
+             "the accounts it is assigned to. Extra read calls; off by default.",
     )
     parser.add_argument(
         "--ciem", action="store_true",

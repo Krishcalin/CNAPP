@@ -74,6 +74,19 @@ class SecurityGraph:
         self._out[src].append({"src": src, "dst": dst, "kind": kind, "props": clean})
         return True
 
+    def remove_edge(self, src: str, dst: str, kind: str) -> bool:
+        """Remove the directed edge ``src -[kind]-> dst``. Returns True when it existed.
+        Used on a UNION only (``engine/cnapp_stitch``), where an entry one scope drew on
+        its own is replaced by the shared node several scopes' trusts name; a scope's own
+        stored graph is never edited."""
+        key = (src, dst, kind)
+        if key not in self._edge_index:
+            return False
+        self._edge_index.discard(key)
+        self._out[src] = [e for e in self._out[src]
+                          if not (e["dst"] == dst and e["kind"] == kind)]
+        return True
+
     def merge(self, other: "SecurityGraph") -> None:
         """Fold another graph into this one (used to union per-account graphs)."""
         for n in other._nodes.values():

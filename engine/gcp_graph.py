@@ -94,6 +94,7 @@ K_INSTANCE = "GceInstance"
 K_SA = "GcpServiceAccount"
 K_WIF = "GcpWorkloadIdentityProvider"
 K_FEDERATED = "GcpFederatedPrincipal"
+K_WORKFORCE = "GcpWorkforceGroup"
 K_ANYONE = "GcpAnyUser"
 K_BUCKET = "GcsBucket"
 K_DATASET = "BigQueryDataset"
@@ -133,6 +134,28 @@ def federated_node(member: str) -> str:
 _POOL_MEMBER = re.compile(
     r"^(principalSet|principal)://iam\.googleapis\.com/"
     r"(projects/[^/]+/locations/[^/]+/workloadIdentityPools/[^/]+)/(.+)$")
+
+
+_WORKFORCE_GROUP = re.compile(
+    r"^principalSet://iam\.googleapis\.com/"
+    r"(locations/[^/]+/workforcePools/[^/]+)/group/(.+)$")
+
+
+def parse_workforce_group(member: str) -> Optional[Tuple[str, str]]:
+    """``(pool, group id)`` of a workforce identity pool GROUP member, or None. Google
+    documents the form as ``principalSet://iam.googleapis.com/locations/global/
+    workforcePools/POOL_ID/group/GROUP_ID``, where the group id is whatever the provider's
+    mapping puts in ``google.groups``: an object id by Entra's default, but an e-mail
+    address or a display name if the customer mapped one (roadmap §13). The id is carried
+    as written and compared, never interpreted. A whole pool (``/*``), an attribute set
+    and a single subject are people too, but name no group another cloud could share, so
+    they are not matched here."""
+    m = _WORKFORCE_GROUP.match(str(member or "").strip())
+    return (m.group(1), m.group(2)) if m else None
+
+
+def workforce_node(member: str) -> str:
+    return f"ow:gcp:workforce:{str(member or '').strip()}"
 
 
 def parse_pool_member(member: str) -> Optional[Tuple[str, str]]:
@@ -1364,6 +1387,15 @@ def wif_admits_anyone(rec: AssetRecord) -> Tuple[Optional[str], Optional[str]]:
     return None, f"a private issuer ({host})"
 
 
+def _wif_type(rec: AssetRecord) -> str:
+    """Which kind of issuer a workload identity pool provider trusts: one of the four
+    blocks the IAM API declares on it."""
+    for kind in ("aws", "oidc", "saml", "x509"):
+        if G.prop(rec, kind) is not None:
+            return kind
+    return ""
+
+
 def _wif_pool(provider_name: str) -> str:
     """``projects/N/locations/global/workloadIdentityPools/POOL`` of a provider name."""
     name = str(provider_name or "")
@@ -1415,6 +1447,9 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
         uid = str(G.prop(r, "uniqueId") or "")
         if uid:
             sa_by_uid[uid] = email
+    #: email -> the listing's uniqueId: the subject of the account's own ID tokens, which
+    #: is what another cloud's trust names (engine/cnapp_stitch)
+    uid_of_sa = {email: uid for uid, email in sa_by_uid.items()}
     unknown: Dict[str, str] = {}
     unknown_scope: Dict[str, Set[str]] = {}
 
@@ -1672,7 +1707,8 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
         """The account's node, with its edges into EVERY project its hierarchy holdings
         cover (an owner at the organization reaches every project beneath), drawn once."""
         ident = node(sa_node(email), K_SA, email=email, project=project,
-                     default=G.is_default_service_account(email))
+                     default=G.is_default_service_account(email),
+                     unique_id=uid_of_sa.get(email))
         member = f"serviceAccount:{email}"
         first = (ident, "*") not in drawn
         drawn.add((ident, "*"))
@@ -1800,8 +1836,17 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
     providers_by_pool: Dict[str, List[str]] = {}
     for prov in inv.get("wif_providers", []):
         why, not_why = wif_admits_anyone(prov)
+        # What the provider trusts, stated on its node for the cross-cloud stitcher
+        # (engine/cnapp_stitch): which kind of issuer, which AWS account, whether an
+        # attribute condition narrows it, whether it is in use at all.
+        active = (str(G.prop(prov, "state") or "ACTIVE").upper() == "ACTIVE"
+                  and not G.prop(prov, "disabled"))
         nid = node(prov.id, K_WIF, name=prov.name, project=prov.project,
-                   issuer=str(G.prop(prov, "oidc", "issuerUri") or ""))
+                   issuer=str(G.prop(prov, "oidc", "issuerUri") or ""),
+                   provider_type=_wif_type(prov), active=active,
+                   aws_account=str(G.prop(prov, "aws", "accountId") or "") or None,
+                   attribute_condition=str(G.prop(prov, "attributeCondition") or "").strip()
+                   or None)
         pool = _wif_pool(G.prop(prov, "name"))
         if pool:
             providers_by_pool.setdefault(norm_pool(pool), []).append(nid)
@@ -1810,8 +1855,7 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
             g.add_edge(INTERNET, nid, "EXPOSED_TO", conditioned=False, via=why)
         else:
             wif_scoped[nid] = not_why or ""
-            continue
-        if not pool:
+        if not pool or not (why or active):
             continue
         pool_member = f"principalSet://iam.googleapis.com/{pool}/*"
         for rec in inv.get("service_account_iam", []):
@@ -1831,7 +1875,13 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
                     email, resolved = account_of(rec.id)
                     ident = service_account(email, rec.project) if resolved \
                         else unresolved_account(email, rec.project)
-                    add_cap_edge(nid, ident, "CAN_ASSUME", cond, capability="workload identity federation")
+                    # A provider that admits nobody this scan can name is not an entry, so
+                    # its edge is drawn for the record and conditioned. Where that is the
+                    # ONLY reason (the whole pool, an unconditioned binding), the edge says
+                    # so: the stitcher lifts it once it has drawn who does come through.
+                    add_cap_edge(nid, ident, "CAN_ASSUME", cond or not why,
+                                 capability="workload identity federation",
+                                 **({} if why or cond else {"gate": "provider"}))
 
     # ── workload identity pool members bound DIRECTLY (direct resource access) ──
     # A pool member holding a role on the hierarchy, a bucket or a secret needs no service
@@ -1867,8 +1917,32 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
             # conditioned edge is drawn for the record and starts no path.
             add_cap_edge(prov_nid, ident, "CAN_ASSUME", prov_nid not in wif_entries or not whole,
                          capability="workload identity federation", binding="direct",
-                         **({} if whole else {"narrowed_by": narrowing}))
+                         **({} if whole else {"narrowed_by": narrowing}),
+                         **({"gate": "provider"} if whole and prov_nid not in wif_entries
+                            else {}))
             wif_direct.setdefault(prov_nid, []).append(ident)
+
+    # ── workforce identity pool groups (people, federated from an identity provider) ──
+    # A workforce pool is how an organisation's people sign in with their own identity
+    # provider. A binding to one of its GROUPS gives every member the role, and the group
+    # id in the member is the identity provider's own (an Entra group's object id by
+    # default), which is what the cross-cloud stitcher (engine/cnapp_stitch) compares with
+    # the groups a connected directory read. The node has no edge in: nothing here exposes
+    # a person, so it starts no path and moves no GCP-PATH row.
+    for member in sorted({m for m in hier if parse_workforce_group(m)}
+                         | {m for m in res if parse_workforce_group(m)}):
+        pool, group_id = parse_workforce_group(member)
+        ident = node(workforce_node(member), K_WORKFORCE,
+                     name=f"{pool.rsplit('/', 1)[-1]} group {group_id}", pool=pool,
+                     group_id=group_id, member=member)
+        for p in snap.projects:
+            identity_edges(ident, member, p, f"workforce pool group {member}")
+        resource_edges(ident, member)
+        # A role whose capabilities are not decided is recorded against the node. Nothing
+        # exposed reaches a workforce group, so no GCP-PATH row would ever say so: it is
+        # kept on the node, for the cross-cloud view's "what this group reaches".
+        if unknown.get(ident):
+            g.add_node(ident, K_WORKFORCE, undetermined=unknown[ident])
 
     # ── the public as a principal ──
     public_bindings: Dict[str, List[Tuple[str, str, str]]] = {}

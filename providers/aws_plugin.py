@@ -26,7 +26,9 @@ class AwsProvider:
     def scan(self, session: Any, request: ScanRequest):
         sc = als.AWSLiveScanner(region=request.region, verbose=False,
                                 sections=request.sections, session=session,
-                                all_regions=request.all_regions)
+                                all_regions=request.all_regions,
+                                federation_facts=request.federation_facts,
+                                identity_center=request.identity_center)
         sc.run()                      # cnapp_worker traps the engine's sys.exit(2)
         return sc
 

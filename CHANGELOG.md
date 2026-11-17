@@ -6,6 +6,68 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased — AccuKnox parity
 
+### Added — the shared identity provider across clouds (multi-cloud Phase 2)
+
+One Entra group, followed into every cloud that grants it access
+(`engine/cnapp_stitch.stitch_groups`).
+
+- **What it reports.** `GET /org/cross-cloud/attack-paths` returns `shared_groups`: each
+  group with the clouds where it provably reaches an admin, those it reaches only under a
+  condition, and those where a role it holds could not be decided. The widest group is
+  first.
+- **How it joins.** By equality only: an AWS Identity Center group's external id, or the
+  group id in a Google workforce pool binding, must equal the object id of a group a
+  connected Azure directory read. Nothing about the customer's SCIM mapping is assumed.
+- **Only people.** A group is how people sign in, so no workload is carried through it and
+  a group starts no internet path.
+- **AWS Identity Center collection, opt-in.** `--identity-center` on the CLI or
+  `CNAPP_AWS_IDENTITY_CENTER=1` on the hub reads groups and account assignments. It adds
+  three read permissions to the scanner role, in both the CloudFormation and Terraform
+  templates: `sso:ListAccountAssignments`, `sso:ListAccountsForProvisionedPermissionSet`
+  and `identitystore:ListGroups`. Off by default; AWS output is then unchanged.
+- **Azure and GCP.** The Azure graph gains a node per group whose members it read, with
+  what the group holds (nested groups and directory-role groups included). The GCP graph
+  gains a node per workforce pool group an allow policy names. No new read on either.
+- **Coverage is stated.** `coverage.identity_center` says whether Identity Center was
+  read at all, and lists any read that could not finish.
+- **Reviewed.** A second adversarial review found 12 defects, mostly false cleans; all are
+  fixed and pinned as `test_r2_<N>_...` tests.
+
+### Added — the cross-cloud stitcher (multi-cloud Phase 2)
+
+Attack paths that cross from one cloud into another, proven from configuration
+(`engine/cnapp_stitch.py`, `docs/MULTICLOUD_ROADMAP.md` §7).
+
+- **What it draws.** An edge from what can mint a token to what accepts it: an Azure
+  identity an AWS role names, a Google service account an Azure credential names, an AWS
+  account a Google provider trusts, a Kubernetes ServiceAccount, a CI workflow. The trust
+  is always read from the accepting cloud.
+- **What it refuses.** An exact issuer and subject is proven. A narrowing it does not
+  evaluate makes the edge conditioned. A trust naming an issuer nothing connected holds is
+  listed as an open trust boundary: not established, never a path, never clean.
+- **Shared issuers.** GitHub Actions and the like are one node per (issuer, subject), so a
+  workflow that reaches admin in two clouds is one node and one cut. Only a trust that
+  admits any subject is internet-exposed; a correctly pinned provider is not drawn as an
+  internet path.
+- **The hub.** `GET /org/cross-cloud/attack-paths` joins the workspace's AWS accounts with
+  its other scopes and returns `federation_edges`, `shared_subjects`, `open_boundaries`
+  and `choke_points`. It never joins across workspaces.
+- **AWS federation facts.** Each role's OIDC trusts are recorded on its graph node, for
+  exact matches. The deployed hub does this by default (`CNAPP_AWS_FEDERATION_FACTS=0`
+  turns it off). The command-line scanner does it only with `--federation-facts`, so CLI
+  output is unchanged and the golden parity harness still passes byte for byte.
+- **Graph facts added** to the Azure graph (each principal's tenant; an app registration's
+  federated credentials) and the GCP graph (each provider's kind, account and condition;
+  each service account's unique id). No new API read on any cloud.
+- **Coverage is stated.** An AWS account scanned without the opt-in is named in the
+  view's `coverage` (`aws_accounts_without_federation_facts`), and the view is then not
+  complete: its roles that trust a tenant, a project or a cluster were not assessed.
+- **Reviewed.** A read-only adversarial review found 13 confirmed defects and 2 suspected
+  ones, with no leak across workspaces. All are fixed and pinned by `test_r<N>_...` tests;
+  `docs/MULTICLOUD_ROADMAP.md` lists them.
+- **Tests.** 82 rule tests, 12 checks against the real graph builders, 15 hub tests and a
+  16-seed gate with twelve planted shapes and sixteen one-link-broken decoys.
+
 ### Added — AccuKnox parity P0.1 / P0.2: ticketing, chat, email and SIEM connectors
 
 Eleven more destinations on the existing render → request → interpret seams
