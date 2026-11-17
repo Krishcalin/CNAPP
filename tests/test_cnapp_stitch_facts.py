@@ -238,3 +238,24 @@ def test_real_graphs_stitch_one_github_subject_across_three_clouds():
     node = X.subject_node(GITHUB, X.ANY)
     assert all(node in p.nodes or "ow:azure:principal:pid-mi" in p.nodes for p in res.paths)
     assert res.chokes and res.chokes[0].node_id == node
+
+
+# ── the hub's default (the owner's delegation of 2026-11-17) ─────────────────
+def test_the_hub_records_the_facts_unless_it_is_told_not_to():
+    """The cross-cloud view is a hub feature, and without the facts it can only call
+    itself incomplete. So the HUB's default is on; the scanner's own default stays off
+    (above), which is what keeps every CLI output and the golden harness byte-identical."""
+    from hub import cnapp_server
+    for raw in (None, "", "1", "true", "yes", "on", "anything-else"):
+        assert cnapp_server.federation_facts_enabled(raw) is True, raw
+    for raw in ("0", "false", "no", "off", " OFF ", "False"):
+        assert cnapp_server.federation_facts_enabled(raw) is False, raw
+
+
+def test_a_service_built_directly_keeps_the_flag_off():
+    """Only the deployed hub (hub/cnapp_server.build_service) turns it on: a service a
+    test or a tool constructs asks for it explicitly."""
+    import inspect
+    from hub import cnapp_service
+    sig = inspect.signature(cnapp_service.PlatformService.__init__)
+    assert sig.parameters["aws_federation_facts"].default is False

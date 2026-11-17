@@ -517,9 +517,12 @@ Azure China and Alibaba China come only on customer demand.
     `tests/test_cnapp_stitch_facts.py`, and plant a shape and a decoy in
     `tests/_synthetic_crosscloud.py`. `FederatedSubject`'s provider is `"federation"`, not
     `"shared"`: the AWS vocabulary must stay the frozen constants.
-  - **AWS federation facts are OPT-IN** (`--federation-facts`,
-    `CNAPP_AWS_FEDERATION_FACTS`): they add a prop to the AWS graph, and AWS output is
-    fixed until contract v2. Without the flag an AWS graph carries no `federated_trusts`;
+  - **AWS federation facts: off in the scanner, ON in the deployed hub.** The scanner and
+    CLI record them only with `--federation-facts`, so every CLI output and the golden
+    harness stay byte-identical (decision #7). `hub/cnapp_server.build_service` turns them
+    on unless `CNAPP_AWS_FEDERATION_FACTS=0` (the owner's delegation, 2026-11-17): one
+    additive prop on role nodes, no finding or score changed. A `PlatformService` built
+    directly keeps them off. Without them an AWS graph carries no `federated_trusts`;
     the stitcher then knows only IAMPE-23's class, draws an "open" trust CONDITIONED when
     it carries any condition, and names the account in the view's coverage.
   - **An AWS trust policy is read the way AWS evaluates it** (`cnapp_stitch.aws_trust_facts`):

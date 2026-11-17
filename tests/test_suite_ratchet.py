@@ -206,7 +206,7 @@ FLOORS = {
     "test_cnapp_service.py": 12,
     "test_cnapp_signals.py": 8,
     "test_cnapp_stitch.py": 56,
-    "test_cnapp_stitch_facts.py": 12,
+    "test_cnapp_stitch_facts.py": 14,
     "test_cnapp_validate.py": 12,
     "test_cnapp_worker.py": 16,
     "test_cnapp_worker_wiring.py": 23,

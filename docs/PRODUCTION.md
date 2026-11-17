@@ -127,16 +127,17 @@ a customer grants.
 
 `GET /org/cross-cloud/attack-paths` joins a workspace's AWS accounts with its Azure, Google
 Cloud and Kubernetes scopes. It reads each cloud's federation trusts from the accepting
-side. For AWS, the exact subjects a role's trust policy names are recorded only when you
-opt in:
+side. For AWS, the hub records the exact subjects each role's trust policy names. This is
+on by default. To turn it off:
 
 ```
-CNAPP_AWS_FEDERATION_FACTS=1
+CNAPP_AWS_FEDERATION_FACTS=0
 ```
 
-With it, every AWS scan adds a `federated_trusts` prop to each role's graph node (issuer,
-subjects, patterns). It makes no extra AWS call: the trust policies are already collected.
-It is off by default because it changes the stored AWS graph. Without it:
+While it is on, every AWS scan the hub runs adds a `federated_trusts` prop to each role's
+graph node (issuer, subjects, patterns). It makes no extra AWS call: the trust policies
+are already collected. It changes no finding, score or report. The command-line scanner
+does not record it unless you pass `--federation-facts`. With it off:
 
 - The view still shows the trusts that IAMPE-23 flags (a public issuer such as GitHub with
   an open or wildcarded subject). Such a path is marked conditioned whenever the trust
@@ -145,7 +146,7 @@ It is off by default because it changes the stored AWS graph. Without it:
 - The view lists the account under `coverage.aws_accounts_without_federation_facts` and
   reports `coverage.complete` as false. That is deliberate: those roles were not assessed.
 
-Accounts scanned before you set it are matched after their next scan.
+An account scanned by an older hub, or while this was off, is matched after its next scan.
 
 ## TLS and the session cookie
 

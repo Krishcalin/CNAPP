@@ -875,9 +875,12 @@ identity credential, a Google workload identity pool provider.
     them.
   - **Azure:** the tenant of every principal, and an app registration's federated
     credentials on its service principal.
-  - **AWS:** each role's OIDC trusts (`federated_trusts`), OPT-IN through
-    `--federation-facts` or `CNAPP_AWS_FEDERATION_FACTS` on the hub, because AWS output is
-    fixed until contract v2 (decision #7). Without it, the stitcher still reads the trusts
+  - **AWS:** each role's OIDC trusts (`federated_trusts`). The scanner and CLI record them
+    only with `--federation-facts`, because AWS output is fixed until contract v2
+    (decision #7) and the golden harness pins it. The deployed hub records them by default
+    (`CNAPP_AWS_FEDERATION_FACTS=0` turns it off): the owner delegated this on 2026-11-17,
+    because a cross-cloud view that is incomplete by default is the wrong default, and the
+    prop is additive and changes no finding. Without it, the stitcher still reads the trusts
     IAMPE-23 already puts in the graph (a public issuer with an open or wildcarded subject),
     but only as a class: such an edge is CONDITIONED whenever the trust carries any
     condition, because which condition is not recorded. An account scanned without the
@@ -1465,7 +1468,7 @@ The SAP and Oracle EBS scanners (`sap-scanner/` and `oracle-scanner/` in RiskOve
 | 4 | Hub topology | **Decided by the owner (2026-11-01): one hub serves commercial, US Gov and China tenants**, recorded as D16. Sovereignty is per connection: its endpoints, authority and credential. UK Government and the AWS European Sovereign Cloud are decided when they are built |
 | 5 | Credentials (§4.10) | Shared secrets are DEGRADED. Asymmetric hub-held keys are acceptable. GCP SA keys are off by default |
 | 6 | Graph store | **Postgres** as the system of record, with Neptune as an export only. SQLite runs single-worker |
-| 7 | When AWS output may change ("contract v2") | **After Phase 2**, as one release. It covers the EKS → `K8S-*` aliases, the Identity Center collection and provider fields on v1 routes |
+| 7 | When AWS output may change ("contract v2") | **After Phase 2**, as one release. It covers the EKS → `K8S-*` aliases, the Identity Center collection and provider fields on v1 routes. One exception, delegated by the owner on 2026-11-17: the deployed hub records each role's federation trusts (`federated_trusts`, an additive graph prop) by default; the scanner and CLI do not, and the golden harness is unchanged |
 | 8 | Widen the frozen NIST universe | **Yes**, starting with IA-8, AC-20 and CA-3, with source-verified edges |
 | 9 | Hosted-hub licence (GPL-3.0 or AGPL-3.0) and a CLA | Your call. Decide before taking external contributors |
 | 10 | Provider order | **Ratified:** fix-first → Foundation → Azure (+ Kubernetes in parallel) → GCP + cross-cloud → OCI → Alibaba International. Azure China and Alibaba China only on customer demand |
@@ -1524,6 +1527,36 @@ Pin each one with a Phase-0 contract test or a sandbox spike.
 - **Federation:**
   - Whether OCI and Alibaba accept AWS IAM outbound-federation JWTs.
   - GCP WIF with an uploaded `jwksJson`, and IAM Roles Anywhere, for on-prem hubs.
+- **Shared identity provider (read from the vendors' pages on 2026-11-17, for cross-cloud slice 2):**
+  - **Verified: AWS `SecurityAudit` (policy v95) grants every Identity Center read the
+    slice needs**, each as a literal action: `sso:ListAccountAssignments`,
+    `sso:ListAccountsForProvisionedPermissionSet`, `identitystore:ListGroups`,
+    `identitystore:ListGroupMemberships`. `ViewOnlyAccess` (v49) grants none of those
+    four. Neither policy uses a wildcard for `sso:` or `identitystore:`.
+  - **Verified: a delegated administrator account can perform Identity Center
+    administration**, the identity store included (AWS lists the exceptions, and reads
+    are not among them). An ordinary member account is not covered by that statement.
+  - **NOT verified: that a SCIM-provisioned group's `ExternalIds[].Id` is the Entra
+    group's object id.** AWS says only that it is "the identifier issued to this resource
+    by an external identity provider". Microsoft's generic SCIM reference maps a group's
+    `objectId` to `externalId`, calls that "only a reference", and the mapping is the
+    customer's to edit. So the join is drawn only when the stored id EQUALS the object id
+    of a group a connected tenant holds: a match of two 128-bit ids, not an assumption
+    about the mapping.
+  - **NOT verified: the value of `ExternalIds[].Issuer`.** AWS documents only that it is
+    a string. Never match on it.
+  - **A user's external id is not an object id by default** (Microsoft's reference maps
+    `mailNickname`). Users are not joined.
+  - **Verified: Cloud Asset Inventory lists `iam.googleapis.com/WorkforcePool` and
+    `WorkforcePoolProvider`**, beside the workload identity types. Its note: "IAM data can
+    be stale by up to 7 days."
+  - **Verified: a workforce pool group in an allow policy** is
+    `principalSet://iam.googleapis.com/locations/global/workforcePools/POOL_ID/group/GROUP_ID`,
+    and Google's own examples show a group e-mail as well as a UUID.
+  - **Verified as a default only: Entra emits group object ids in the `groups` claim**
+    ("By default group object IDs are emitted"), and Google recommends
+    `google.groups=assertion.groups`. Both are configurable, so the same equality rule
+    applies. Past 150 (SAML) or 200 (JWT) groups, Entra omits the claim altogether.
 - **Azure:**
   - The Entra Permissions Management retirement.
   - The NSG flow-log retirement dates.

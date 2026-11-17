@@ -25,9 +25,10 @@ Attack paths that cross from one cloud into another, proven from configuration
 - **The hub.** `GET /org/cross-cloud/attack-paths` joins the workspace's AWS accounts with
   its other scopes and returns `federation_edges`, `shared_subjects`, `open_boundaries`
   and `choke_points`. It never joins across workspaces.
-- **Opt-in for AWS.** `--federation-facts` (CLI) or `CNAPP_AWS_FEDERATION_FACTS=1` (hub)
-  records each role's OIDC trusts on its graph node, for exact matches. Off by default:
-  AWS output is unchanged, and the golden parity harness still passes byte for byte.
+- **AWS federation facts.** Each role's OIDC trusts are recorded on its graph node, for
+  exact matches. The deployed hub does this by default (`CNAPP_AWS_FEDERATION_FACTS=0`
+  turns it off). The command-line scanner does it only with `--federation-facts`, so CLI
+  output is unchanged and the golden parity harness still passes byte for byte.
 - **Graph facts added** to the Azure graph (each principal's tenant; an app registration's
   federated credentials) and the GCP graph (each provider's kind, account and condition;
   each service account's unique id). No new API read on any cloud.
