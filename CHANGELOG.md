@@ -6,6 +6,33 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased — AccuKnox parity
 
+### Added — the shared identity provider across clouds (multi-cloud Phase 2)
+
+One Entra group, followed into every cloud that grants it access
+(`engine/cnapp_stitch.stitch_groups`).
+
+- **What it reports.** `GET /org/cross-cloud/attack-paths` returns `shared_groups`: each
+  group with the clouds where it provably reaches an admin, those it reaches only under a
+  condition, and those where a role it holds could not be decided. The widest group is
+  first.
+- **How it joins.** By equality only: an AWS Identity Center group's external id, or the
+  group id in a Google workforce pool binding, must equal the object id of a group a
+  connected Azure directory read. Nothing about the customer's SCIM mapping is assumed.
+- **Only people.** A group is how people sign in, so no workload is carried through it and
+  a group starts no internet path.
+- **AWS Identity Center collection, opt-in.** `--identity-center` on the CLI or
+  `CNAPP_AWS_IDENTITY_CENTER=1` on the hub reads groups and account assignments. It adds
+  three read permissions to the scanner role, in both the CloudFormation and Terraform
+  templates: `sso:ListAccountAssignments`, `sso:ListAccountsForProvisionedPermissionSet`
+  and `identitystore:ListGroups`. Off by default; AWS output is then unchanged.
+- **Azure and GCP.** The Azure graph gains a node per group whose members it read, with
+  what the group holds (nested groups and directory-role groups included). The GCP graph
+  gains a node per workforce pool group an allow policy names. No new read on either.
+- **Coverage is stated.** `coverage.identity_center` says whether Identity Center was
+  read at all, and lists any read that could not finish.
+- **Reviewed.** A second adversarial review found 12 defects, mostly false cleans; all are
+  fixed and pinned as `test_r2_<N>_...` tests.
+
 ### Added — the cross-cloud stitcher (multi-cloud Phase 2)
 
 Attack paths that cross from one cloud into another, proven from configuration

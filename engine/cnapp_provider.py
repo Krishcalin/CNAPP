@@ -51,6 +51,9 @@ class ScanRequest:
     #: keeps every AWS output byte-identical (contract v2 flips it). Other plugins state
     #: their trusts unasked and ignore it.
     federation_facts: bool = False
+    #: AWS only, opt-in: read IAM Identity Center's groups and account assignments onto the
+    #: graph (new read calls; off until contract v2). Other plugins ignore it.
+    identity_center: bool = False
 
 
 class Provider(Protocol):

@@ -463,6 +463,14 @@ def build_service():
         # every CLI output is byte-identical. CNAPP_AWS_FEDERATION_FACTS=0 turns it off.
         aws_federation_facts=federation_facts_enabled(
             os.environ.get("CNAPP_AWS_FEDERATION_FACTS")),
+        # Opt-in: AWS scans read IAM Identity Center's groups and account assignments (in
+        # the management or delegated-administrator account), so the cross-cloud view can
+        # follow an Entra group into the roles Identity Center provisions for it. Off
+        # unless set: it adds nodes to the stored AWS graph (contract v2), and a scanner
+        # role deployed from an older template lacks the three explicit grants
+        # (SecurityAudit carries them; the template names them too).
+        aws_identity_center=os.environ.get("CNAPP_AWS_IDENTITY_CENTER", "").strip().lower()
+        in ("1", "true", "yes", "on"),
         workspaces=cnapp_workspace.WorkspaceStore(be),
         metering=cnapp_metering.MeteringStore(be),
         connectors=cnapp_connectors.ConnectorStore(be),

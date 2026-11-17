@@ -99,7 +99,8 @@ def test_the_stitched_edges_name_their_evidence(run):
     _estate, res = run
     assert res.edges
     for e in res.edges:
-        assert e.basis in (X.BASIS_AWS, X.BASIS_AZURE, X.BASIS_GCP)
+        assert e.basis in (X.BASIS_AWS, X.BASIS_AZURE, X.BASIS_GCP, X.BASIS_SCIM,
+                           X.BASIS_ASSIGNMENT, X.BASIS_WORKFORCE)
         assert e.issuer and e.subject
         assert bool(e.condition) == e.conditioned
 
@@ -109,7 +110,8 @@ def test_a_decoy_with_its_link_repaired_plants_its_path():
     its provider's chain appear, so the decoy is not silent for some other reason."""
     estate = S.build(3)
     before = estate.analyze()
-    (prov,) = [b.target for b in before.boundaries if "is not connected" in b.reason]
+    (prov,) = [b.target for b in before.boundaries
+               if "is not connected" in b.reason and b.basis == X.BASIS_GCP]
     from engine.aws_graph import SecurityGraph
     g = SecurityGraph()
     role = f"arn:aws:iam::{S.A_NOBODY}:role/app"
@@ -125,3 +127,19 @@ def test_a_decoy_with_its_link_repaired_plants_its_path():
     (path,) = new
     assert path[:3] == ("internet", inst, role) and prov in path
     assert prov not in {b.target for b in after.boundaries}
+
+
+def test_entra_group_reaches_admin_in_three_clouds_and_starts_no_path(run):
+    """The Phase 2 gate's second path. A group is how people sign in, and nothing exposes
+    a person, so it is a row with its reach, cloud by cloud, never an internet path. Each
+    planted group reaches exactly the clouds it was planted in; the decoys (a wrong id,
+    another permission set's role, an unconnected account) reach no further."""
+    estate, res = run
+    found = {r["node"]: tuple(r["providers"]) for r in res.groups}
+    assert found == estate.groups
+    three = [r for r in res.groups if r["providers"] == ["aws", "azure", "gcp"]]
+    assert len(three) == 1 and res.groups[0] == three[0], "the widest group is listed first"
+    assert len(three[0]["reaches_admin"]) == 3 and three[0]["members_read"]
+    on_paths = {n for p in res.paths for n in p.nodes}
+    assert not (set(found) & on_paths)
+    assert not any(n.startswith(("identitystore:", "ow:gcp:workforce:")) for n in on_paths)

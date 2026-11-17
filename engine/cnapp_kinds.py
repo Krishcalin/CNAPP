@@ -82,6 +82,11 @@ KINDS: Dict[str, KindInfo] = dict([
         "Detach or re-scope this instance profile so the workload no longer inherits the "
         "privileged role.")),
     _k("AWSAccount", "aws", "Account"),
+    # An IAM Identity Center group and the accounts it is assigned into (cross-cloud slice
+    # 2, opt-in). No remediation hint: the AWS vocabulary must stay the frozen constants.
+    _k("IdentityCenterGroup", "aws", "Identity"),
+    # what one scan read of an Identity Center instance: an annotation, with no edge
+    _k("IdentityCenterInstance", "aws", "Account"),
     # compute + edge
     _k("EC2Instance", "aws", "Compute", exploit_capable=True, remediation=(
         "Patch the exploitable CVE to its fixed version (or isolate the host) to break "
@@ -123,6 +128,12 @@ KINDS: Dict[str, KindInfo] = dict([
         "Remove the escalating Graph permission or the privileged role assignment from "
         "this service principal (az ad app permission delete ... / az role assignment "
         "delete ...).")),
+    # An Entra group whose members were read: what another cloud grants access to (Phase
+    # 2, cross-cloud slice 2). Inside Azure its roles are already on its members.
+    _k("EntraGroup", "azure", "Identity", remediation=(
+        "Review who is in this group and what each cloud grants it: remove the role "
+        "assignment, the Identity Center assignment or the workforce pool binding it does "
+        "not need (az role assignment delete ...).")),
     _k("EntraUser", "azure", "Identity", remediation=(
         "Remove this user as an owner of the privileged application or service principal "
         "(az ad app owner remove ...).")),
@@ -169,6 +180,12 @@ KINDS: Dict[str, KindInfo] = dict([
         "one repository's principal set and add an attribute condition to the pool's "
         "providers (gcloud projects remove-iam-policy-binding ... --member=principalSet://...).")),
     _k("GcpAnyUser", "gcp", "Entry", choke_eligible=False),
+    # A workforce identity pool group bound on the hierarchy or a resource: people,
+    # federated from an identity provider (cross-cloud slice 2).
+    _k("GcpWorkforceGroup", "gcp", "Identity", remediation=(
+        "Remove the role this workforce pool group holds, or bind a narrower group "
+        "(gcloud projects remove-iam-policy-binding ... --member=principalSet://...)."
+    )),
     _k("CloudRunService", "gcp", "Function", remediation=(
         "Require authentication on the service (remove the allUsers invoker binding) or run "
         "it as a least-privilege service account (gcloud run services update ...).")),

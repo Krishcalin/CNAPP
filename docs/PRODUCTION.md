@@ -148,6 +148,32 @@ does not record it unless you pass `--federation-facts`. With it off:
 
 An account scanned by an older hub, or while this was off, is matched after its next scan.
 
+### Following an identity-provider group into AWS
+
+To see which Entra groups hold access in AWS through IAM Identity Center, opt in:
+
+```
+CNAPP_AWS_IDENTITY_CENTER=1
+```
+
+Then rescan the account that holds Identity Center: the organization's management account,
+or the account you delegated its administration to. The scan reads the groups and their
+account assignments. It needs three read permissions that the current scanner role
+template grants and an older deployment may not:
+
+- `sso:ListAccountAssignments`
+- `sso:ListAccountsForProvisionedPermissionSet`
+- `identitystore:ListGroups`
+
+Update the role from `deploy/cnapp-scanner-role.yaml` or the Terraform module first. If a
+read is refused, the view lists it under `coverage.identity_center.gaps` and reports
+itself incomplete. If you leave this off, the view says Identity Center was not read; it
+does not claim that no group is shared.
+
+A group is matched to an Entra group only when the id AWS stores for it equals the Entra
+group's object id. That is Microsoft's default provisioning mapping. If you changed the
+mapping, the group is listed as an open boundary, not matched.
+
 ## TLS and the session cookie
 
 Set **`CNAPP_COOKIE_SECURE=always`** whenever TLS terminates before the app.

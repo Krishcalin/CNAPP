@@ -715,6 +715,171 @@ def _open_provider_gates(g: SecurityGraph, targets: Set[str], exposed: Set[str])
             g.remove_edge(INTERNET, target, "EXPOSED_TO")
 
 
+# ── the shared identity provider: one group, several clouds ───────────────────────────
+BASIS_SCIM = "scim-external-id"
+BASIS_ASSIGNMENT = "identity-center-assignment"
+BASIS_WORKFORCE = "workforce-pool-group"
+
+
+#: what an evidence row names as the "issuer" of a group join: the service that holds it
+_GROUP_ISSUER = {BASIS_SCIM: "identity-center", BASIS_ASSIGNMENT: "identity-center",
+                 BASIS_WORKFORCE: "workforce-pool"}
+
+
+_SSO_ROLE_PATH = ":role/aws-reserved/sso.amazonaws.com/"
+
+
+def is_sso_role(arn: str, name: str, permission_set: str) -> bool:
+    """Is this the role IAM Identity Center provisioned for ``permission_set``? Its name is
+    ``AWSReservedSSO_<set name>_<16 hex digits>`` and it lives under the reserved path
+    ``/aws-reserved/sso.amazonaws.com/``, where a customer cannot create a role. Both are
+    required: a role a customer named ``AWSReservedSSO_Admin_dead`` on the default path
+    is not Identity Center's, and matching it would credit a group with a role it does
+    not hold (review 2026-11-18, #5). Matched whole, never by prefix: a set named
+    ``Admin`` must not match the role of one named ``Admin_ReadOnly``. The path and the
+    suffix length are not among roadmap §13's quoted facts; being stricter than reality
+    costs an open boundary, never a false reach."""
+    return (_SSO_ROLE_PATH in str(arn)
+            and re.fullmatch(rf"AWSReservedSSO_{re.escape(permission_set)}_[0-9a-f]{{16}}",
+                             str(name)) is not None)
+
+
+_NO_GROUP = ("no group a connected directory read has this id, so who is in it is not "
+             "established. A group's members are read only where the directory is read "
+             "(the root scope of an Azure connection) and only for groups that hold an "
+             "Azure role or a privileged directory role")
+
+
+def stitch_groups(g: SecurityGraph, *, aws_accounts: Iterable[str] = ()) -> Stitch:
+    """Follow an identity-provider group into AWS and Google Cloud (cross-cloud slice 2).
+
+    An Entra group is provisioned into IAM Identity Center as a group there, and that
+    group is assigned permission sets in accounts; Identity Center provisions one role per
+    (account, permission set). Two edges:
+
+    * Entra group -> Identity Center group, when one of the Identity Center group's
+      EXTERNAL IDS EQUALS THE OBJECT ID of a group a connected directory read. Nothing
+      documents that an external id is an object id (roadmap §13: it is Microsoft's
+      default mapping, and the customer's to change), so nothing is assumed: the edge is
+      the equality of two 128-bit ids, and it is unconditioned for that reason. The
+      ``Issuer`` beside the id is never read: its value is not documented.
+    * Identity Center group -> the provisioned role in each account it is assigned into.
+
+    ONLY PEOPLE SIGN IN THROUGH IDENTITY CENTER. The Azure graph draws a member's edge
+    into the group for users only, so no workload reaches AWS this way.
+
+    An external id no connected directory holds, an assignment into an account that is not
+    connected, a provisioned role the account's scan does not show and assignments that
+    were not fully read are OPEN BOUNDARIES: said, never a path. A group Identity Center
+    holds with no external id at all was created there, not provisioned from an identity
+    provider: it is no cross-cloud trust and is not reported.
+
+    ONE GROUP MAY BE SCANNED FROM TWO ACCOUNTS (the management account and a delegated
+    administrator). Its nodes are read together: the assignments are the union, and they
+    count as read when any one scan read them all."""
+    aws_accounts = set(aws_accounts)
+    entra = {_low(_props(n).get("principal_id")): n["id"] for n in g.nodes("EntraGroup")
+             if _props(n).get("principal_id")}
+    roles: Dict[str, List[Tuple[str, str]]] = {}
+    for n in g.nodes("IAMRole"):
+        acct = aws_crossaccount._account_of(n["id"]) or str(_props(n).get("account") or "")
+        roles.setdefault(acct, []).append((str(_props(n).get("name") or ""), n["id"]))
+    edges: List[FederationEdge] = []
+    boundaries: List[OpenBoundary] = []
+    joined: Set[str] = set()
+
+    def edge(src, dst, subject, basis, name=""):
+        g.add_edge(src, dst, "CAN_ASSUME", conditioned=False, basis=basis,
+                   trust_name=name or None)
+        edges.append(FederationEdge(source=src, target=dst, issuer=_GROUP_ISSUER[basis],
+                                    subject=subject, basis=basis, name=name))
+
+    def boundary(target, subject, basis, reason, name=""):
+        boundaries.append(OpenBoundary(target=target, issuer=_GROUP_ISSUER[basis],
+                                       subject=subject, basis=basis, reason=reason,
+                                       name=name))
+
+    by_key: Dict[str, List[dict]] = {}
+    for n in g.nodes("IdentityCenterGroup"):
+        by_key.setdefault(str(_props(n).get("group_key") or n["id"]), []).append(n)
+    for key in sorted(by_key):
+        # the scan that read every assignment speaks for the group; ids break the tie
+        scans = sorted(by_key[key], key=lambda n: (_props(n).get("assignments_read")
+                                                   is not True, n["id"]))
+        n = scans[0]
+        p = _props(n)
+        label = str(p.get("name") or n["id"])
+        ext: Set[str] = set()
+        assignments: Set[Tuple[str, str]] = set()
+        for scan in scans:
+            sp = _props(scan)
+            if isinstance(sp.get("external_ids"), (list, tuple)):
+                ext |= {_low(x) for x in sp["external_ids"] if x}
+            assignments |= {(str(a.get("account") or ""), str(a.get("permission_set") or ""))
+                            for a in _mappings(sp.get("assignments"))}
+        hits = [(x, entra[x]) for x in sorted(ext) if x in entra]
+        for x, group in hits:
+            edge(group, n["id"], x, BASIS_SCIM, label)
+            joined.add(group)
+        if not hits:
+            if ext:
+                boundary(n["id"], ", ".join(sorted(ext)), BASIS_SCIM, _NO_GROUP, label)
+            continue
+        if not any(_props(x).get("assignments_read") is True for x in scans):
+            boundary(n["id"], label, BASIS_ASSIGNMENT,
+                     "its account assignments were not fully read, so the accounts it "
+                     "reaches are not established", label)
+        for acct, ps in sorted(assignments):
+            if not acct or not ps:
+                continue
+            if acct not in aws_accounts:
+                boundary(n["id"], f"{ps} in {acct}", BASIS_ASSIGNMENT,
+                         f"AWS account {acct} is not connected in this workspace, so what "
+                         f"permission set {ps} reaches there is not established", label)
+                continue
+            found = sorted(rid for name, rid in roles.get(acct, ())
+                           if is_sso_role(rid, name, ps))
+            if not found:
+                boundary(n["id"], f"{ps} in {acct}", BASIS_ASSIGNMENT,
+                         f"the role Identity Center provisions for permission set {ps} "
+                         f"is not in account {acct}'s scan", label)
+            for rid in found:
+                edge(n["id"], rid, f"{ps} in {acct}", BASIS_ASSIGNMENT, label)
+    # Google Cloud: a workforce pool group bound in an allow policy. Its group id is the
+    # identity provider's (an Entra object id by default; an e-mail or a name if the
+    # customer mapped one), so the same rule applies: joined only when it EQUALS the
+    # object id of a group a connected directory read. A group id nothing connected holds
+    # is a boundary, but only when it is shaped like an object id: an e-mail address or a
+    # name is some other identity provider's group, or another mapping, and is not ours
+    # to call unmatched.
+    for n in sorted(g.nodes("GcpWorkforceGroup"), key=lambda n: n["id"]):
+        p = _props(n)
+        gid = _low(p.get("group_id"))
+        if gid in entra:
+            edge(entra[gid], n["id"], gid, BASIS_WORKFORCE, str(p.get("pool") or ""))
+            joined.add(entra[gid])
+        elif _GUID.match(gid):
+            boundary(n["id"], gid, BASIS_WORKFORCE, _NO_GROUP, str(p.get("pool") or ""))
+    return Stitch(edges=edges, boundaries=boundaries, subjects=sorted(joined))
+
+
+def identity_center_coverage(g: SecurityGraph) -> dict:
+    """What the union knows about IAM Identity Center. ``read`` is False when no connected
+    account's scan read an instance: then "no group is shared with AWS" was never looked
+    at, and the view must say so (review 2026-11-18, #4). ``gaps`` are the reads an
+    instance's scan could not finish; they make the view incomplete."""
+    instances = sorted(g.nodes("IdentityCenterInstance"), key=lambda n: n["id"])
+    gaps: List[str] = []
+    for n in instances:
+        p = _props(n)
+        where = f"account {p.get('account')}"
+        gaps += [f"{where}: {x}" for x in (p.get("gaps") if isinstance(p.get("gaps"), list)
+                                           else [])]
+    return {"read": any(_props(n).get("groups_read") is True for n in instances),
+            "instances": len({str(_props(n).get("identity_store")) for n in instances}),
+            "gaps": gaps}
+
+
 # ── the analysis the hub serves ───────────────────────────────────────────────────────
 def _providers_in(g: SecurityGraph) -> Tuple[str, ...]:
     provs = set()
@@ -747,15 +912,19 @@ class CrossCloudAnalysis:
     boundaries: List[OpenBoundary]
     #: one row per FederatedSubject node: what it is and what it reaches
     subjects: List[dict]
-    paths: List                        # the paths that span more than one provider
-    chokes: List
-    accounts: List[str]
-    scopes: List[str]
-    coverage: dict
+    #: one row per identity-provider group another cloud grants access to
+    groups: List[dict] = None
+    paths: List = None                 # the paths that span more than one provider
+    chokes: List = None
+    accounts: List[str] = None
+    scopes: List[str] = None
+    coverage: dict = None
     #: AWS accounts whose scan recorded no federation facts (--federation-facts off). Only
     #: the trusts IAMPE-23 flags are stitched for them; a role that trusts a tenant, a
     #: project or a cluster is NOT ASSESSED there, and that is not a clean result.
     aws_without_facts: List[str] = None
+    #: what the union knows about IAM Identity Center (``identity_center_coverage``)
+    identity_center: dict = None
 
 
 def _subject_rows(g: SecurityGraph, nodes: Sequence[str], admins: Sequence[str],
@@ -786,6 +955,63 @@ def _subject_rows(g: SecurityGraph, nodes: Sequence[str], admins: Sequence[str],
     return rows
 
 
+def _group_rows(g: SecurityGraph, nodes: Sequence[str], admins: Sequence[str],
+                path_edges) -> List[dict]:
+    """What each joined identity-provider group reaches, cloud by cloud. A group is how
+    PEOPLE get access, and nothing in the graph exposes a person, so a group starts no
+    internet path. It is still one object that holds this much of the estate: whoever
+    controls its membership, or any one member's sign-in, holds all of it.
+
+    ``providers`` are the clouds where it PROVABLY reaches an admin;
+    ``providers_conditioned`` those it reaches only through a conditioned hop; and
+    ``undetermined`` the clouds where a role it holds could not be decided, with the
+    reason. A cloud named there is not established, never "not reached"."""
+    admin_set = set(admins)
+    rows = []
+    for nid in nodes:
+        p = _props(g.node(nid) or {})
+        reach_any = set(g.reachable(nid, path_edges, max_hops=64)) & admin_set
+        reach_sure = set(g.reachable(nid, path_edges, max_hops=64,
+                                     edge_filter=_uncond)) & admin_set
+        granted = sorted(e["dst"] for e in g.out_edges(nid, {"CAN_ASSUME"}))
+        sure = sorted({_admin_provider(g, a) for a in reach_sure} - {""})
+        undetermined = {}
+        if p.get("undetermined"):
+            undetermined["azure"] = str(p["undetermined"])
+        for dst in granted:
+            dp = _props(g.node(dst) or {})
+            if dp.get("undetermined"):
+                prov = cnapp_kinds.kind_info((g.node(dst) or {}).get("kind")).provider
+                undetermined[prov] = str(dp["undetermined"])
+        rows.append({
+            "node": nid, "group_id": p.get("principal_id"), "tenant_id": p.get("tenant_id"),
+            "members_read": bool(p.get("members_read")),
+            "member_count": p.get("member_count"), "user_count": p.get("user_count"),
+            "granted_in": granted,
+            "providers": sure,
+            "providers_conditioned": sorted(
+                {_admin_provider(g, a) for a in reach_any - reach_sure} - {""} - set(sure)),
+            "undetermined": undetermined,
+            "reaches_admin": sorted(reach_sure),
+            "reaches_admin_conditioned": sorted(reach_any - reach_sure)})
+    rows.sort(key=lambda r: (-len(r["providers"]), -len(r["reaches_admin"]), r["node"]))
+    return rows
+
+
+def _admin_provider(g: SecurityGraph, admin: str) -> str:
+    """Which cloud an admin terminal belongs to. The kind is shared across clouds, so the
+    terminal's own id says: every provider's graph prefixes its admin nodes."""
+    if admin.startswith("ow:azure:"):
+        return "azure"
+    if admin.startswith("ow:gcp:"):
+        return "gcp"
+    if admin.startswith("capability:admin:"):
+        return "aws"
+    if (g.node(admin) or {}).get("kind") == "KubeAdminCapability":
+        return "kubernetes"
+    return ""
+
+
 def analyze(aws_graphs: Mapping[str, dict], scope_graphs: Mapping[str, dict]
             ) -> CrossCloudAnalysis:
     """Union one workspace's AWS account graphs and non-AWS scope graphs, stitch every
@@ -804,6 +1030,7 @@ def analyze(aws_graphs: Mapping[str, dict], scope_graphs: Mapping[str, dict]
     wi_edges = cnapp_join.stitch_workload_identity(g)
     st = stitch(g, aws_accounts=aws_graphs.keys(),
                 already={(e.managed_identity, e.fic_name) for e in wi_edges})
+    grp = stitch_groups(g, aws_accounts=aws_graphs.keys())
     vocab = C.vocabulary(_providers_in(g))
     admins = _admin_terminals(g)
     crowns = frozenset(C.crown_nodes(g)) - set(admins)
@@ -814,12 +1041,15 @@ def analyze(aws_graphs: Mapping[str, dict], scope_graphs: Mapping[str, dict]
         lambda nid: nid in threatened, vocab=vocab,
         keep=lambda nodes: _spans_providers(g, nodes), with_chokes=True)
     return CrossCloudAnalysis(
-        graph=g, wi_edges=wi_edges, edges=st.edges, boundaries=st.boundaries,
+        graph=g, wi_edges=wi_edges, edges=st.edges + grp.edges,
+        boundaries=st.boundaries + grp.boundaries,
         subjects=_subject_rows(g, st.subjects, admins, vocab.path_edges),
+        groups=_group_rows(g, grp.subjects, admins, vocab.path_edges),
         paths=res.paths, chokes=res.chokes, accounts=sorted(aws_graphs),
         scopes=sorted(scope_graphs), coverage=res.coverage(),
         aws_without_facts=sorted(a for a, gd in aws_graphs.items()
-                                 if not _has_facts(gd)))
+                                 if not _has_facts(gd)),
+        identity_center=identity_center_coverage(g) if aws_graphs else None)
 
 
 def _has_facts(graph: Mapping) -> bool:

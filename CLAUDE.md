@@ -539,9 +539,34 @@ Azure China and Alibaba China come only on customer demand.
     reads more.
   - The Kubernetes → Azure edge stays in `engine/cnapp_join` (it decides the audience per
     pod); the stitcher calls it.
-  - **Not yet:** the Entra-group gate path (AWS Identity Center + SCIM, Workforce pools),
-    per-source subject narrowing on a Google pool member, SAML trusts, and a console
-    screen.
+  - **Not yet:** per-source subject narrowing on a Google pool member, SAML trusts, and a
+    console screen.
+- **Phase 2, cross-cloud slice 2 (the shared identity provider):** done, on the same
+  branch. `cnapp_stitch.stitch_groups` follows one Entra group into AWS (Identity Center)
+  and Google Cloud (workforce pools) and reports what it reaches per cloud
+  (`shared_groups`).
+  - **The join is an EQUALITY.** A group is joined only when the id the other cloud stores
+    equals the object id of a group a connected directory read. Nothing documents that a
+    provisioned id IS an object id (roadmap §13), so never assume it, and never read an
+    external id's `Issuer`.
+  - **Only people pass through a group.** `azure_graph._group_nodes` draws a member edge
+    from a user only. Never draw one from a managed identity or a service principal: that
+    would send every exposed workload in the group into AWS and Google Cloud.
+  - **A group is a row, not a path.** Nothing exposes a person. `providers` is what is
+    proven, `providers_conditioned` and `undetermined` are kept apart: an undecided role
+    is never "reaches nothing".
+  - **Identity Center collection is OPT-IN** (`--identity-center`,
+    `CNAPP_AWS_IDENTITY_CENTER=1`): new read calls and new nodes, off until contract v2.
+    Its node ids carry the scanning account, and `IdentityCenterInstance` says what was
+    read. A refusal is recorded under `SSO-00`, never `SSO-01`; a throttle is a failed
+    read, not a missing grant.
+  - **`cnapp_stitch.is_sso_role`** requires the reserved path AND the sixteen-hex suffix.
+    A role merely named like Identity Center's is not its role.
+  - A new AWS read needs a grant in BOTH `deploy/cnapp-scanner-role.yaml` and
+    `deploy/terraform/scanner-role/main.tf`, then
+    `python scripts/gen_call_surface.py --update`. Hold a client in a variable before
+    calling it: the deriver does not see `self._client("x").op`.
+  - The second review's findings are pinned as `test_r2_<N>_...`.
   - **Platform slice 2, console v1:** done, on branch `feat/phase1-console-v1`. The console shows every
     cloud's scopes.
     - `GET /scopes/{uid}/summary|catalog|paths|graph` and `GET /org/clouds` (`PlatformService.scope_summary`,

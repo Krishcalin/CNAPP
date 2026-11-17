@@ -88,6 +88,9 @@ KNOWN_KINDS = frozenset({
     # Phase 2, the cross-cloud stitcher (engine/cnapp_stitch): one node per (issuer,
     # subject) a federation trust names, shared by every cloud that trusts it.
     "FederatedSubject",
+    # Cross-cloud slice 2, the shared identity provider: an Entra group another cloud
+    # grants access to, and the AWS Identity Center group it is provisioned as.
+    "EntraGroup", "IdentityCenterGroup", "IdentityCenterInstance", "GcpWorkforceGroup",
     "GcsBucket", "BigQueryDataset", "CloudSqlInstance", "GcpSecret",
     # AI-SPM on Azure and GCP (AccuKnox parity P5.1): the AI resources whose identity
     # the graphs follow (AZ-AI-13/14, GCP-AI-21/22).

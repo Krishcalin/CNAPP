@@ -264,3 +264,63 @@ def test_r15_a_changed_workspace_binding_recomputes_the_estate():
     assert len(calls) == 2
     # and the account, now another tenant's, is no longer joined to this one's scopes
     assert out["federation_edges"] == []
+
+
+# ── cross-cloud slice 2: the shared identity provider, through the hub ───────
+def test_the_view_lists_a_group_with_what_it_reaches():
+    """The hub serves the groups beside the paths: an Identity Center group whose external
+    id is a group the Azure scan read."""
+    svc, client = _estate(scan=False)
+    gid = "5a3c1d2e-0000-4000-8000-00000000aaaa"
+    az = SecurityGraph()
+    az.add_node("ow:azure:admin:azure.sub.s", "AdminCapability", scope="azure.sub.s")
+    az.add_node(f"ow:azure:group:{gid}", "EntraGroup", principal_id=gid, tenant_id=H.TENANT,
+                members_read=True, member_count=2, user_count=2)
+    az.add_edge(f"ow:azure:group:{gid}", "ow:azure:admin:azure.sub.s", "CAN_PRIVESC_TO",
+                conditioned=False)
+    aws = SecurityGraph.from_dict(_aws_graph(ACCT_A, []))
+    role = f"arn:aws:iam::{ACCT_A}:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_Admin_0a1b2c3d4e5f6a7b"
+    aws.add_node(role, "IAMRole", name="AWSReservedSSO_Admin_0a1b2c3d4e5f6a7b",
+                 account=ACCT_A, federated_trusts=[])
+    aws.add_edge(role, f"capability:admin:{ACCT_A}", "CAN_PRIVESC_TO", conditioned=False)
+    aws.add_node(f"identitystore:d-1:group:g-1@{ACCT_A}", "IdentityCenterGroup",
+                 name="cloud-admins", group_key="d-1:g-1",
+                 account=ACCT_A, external_ids=[gid], assignments_read=True,
+                 assignments=[{"account": ACCT_A, "permission_set": "Admin"}])
+    aws.add_node(f"identitystore:d-1@{ACCT_A}", "IdentityCenterInstance",
+                 identity_store="d-1", account=ACCT_A, groups_read=True,
+                 assignments_read=True, gaps=[])
+    out = svc._cross_cloud_view({"ws-a": {"azure.sub.s": az.to_dict()}},
+                                {"ws-a": {ACCT_A: aws.to_dict()}})
+    (row,) = out["shared_groups"]
+    assert row["group_id"] == gid and row["providers"] == ["aws", "azure"]
+    assert out["shared_groups_total"] == 1 and out["paths"] == []
+    assert {e["basis"] for e in out["federation_edges"]} == {
+        X.BASIS_SCIM, X.BASIS_ASSIGNMENT}
+    ic = out["coverage"]["identity_center"]
+    assert ic["read"] is True and ic["gaps"] == [] and ic["note"] == ""
+
+
+def test_r2_4_the_view_says_when_identity_center_was_never_read():
+    """ "No shared group" and "nobody looked" must not read alike. Not read is stated, and
+    does not by itself make the view incomplete (it is opt-in); a read that was started
+    and could not finish does."""
+    svc, client = _estate(aws=[(ACCT_A, "ws-a", _trusts_entra())])
+    cov = H._paths(client)["coverage"]
+    assert cov["identity_center"]["read"] is False
+    assert "CNAPP_AWS_IDENTITY_CENTER" in cov["identity_center"]["note"]
+    assert cov["complete"] is True
+    aws = SecurityGraph.from_dict(_aws_graph(ACCT_A, _trusts_entra()))
+    aws.add_node(f"identitystore:d-1@{ACCT_A}", "IdentityCenterInstance",
+                 identity_store="d-1", account=ACCT_A, groups_read=False,
+                 assignments_read=False, gaps=["Identity Center groups were not read: "
+                                               "access was denied (identitystore:ListGroups)"])
+    svc.results.put(ACCT_A, {"account": ACCT_A, "graph_full": aws.to_dict(),
+                             "attack_paths": [], "finding_catalog": [], "results": []})
+    cov = H._paths(client)["coverage"]
+    assert cov["complete"] is False and cov["identity_center"]["gaps"]
+
+
+def test_the_empty_view_carries_the_groups_key():
+    svc, client = _estate(scan=False, aws=[(ACCT_A, "ws-a", _ANY_GITHUB)])
+    assert H._paths(client)["shared_groups"] == []

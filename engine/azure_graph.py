@@ -37,7 +37,7 @@ from __future__ import annotations
 import ipaddress
 from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
-from typing import Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from engine import aws_checkdef as D
 from engine import (aws_deepplane, azure_directory as Dir, azure_entra as E,
@@ -1257,6 +1257,7 @@ def build(snap: Snapshot, directory: Optional[Dir.DirectorySnapshot] = None,
     if directory is not None:
         _entra_edges(g, directory, snap, admins, by_principal, defs, principals, sp_unknown)
         _federation_facts(g, directory)
+        _group_nodes(g, directory, by_principal, admins, snap, defs)
     cap_unknown = _capability_edges(g, inv, by_principal, principals, snap, defs)
     return g, sorted(admins.values()), unknown, cap_unknown, sp_unknown, maybe, expanded
 
@@ -1296,6 +1297,78 @@ def _federation_facts(g: SecurityGraph, directory: Dir.DirectorySnapshot) -> Non
             is_principal = n["kind"] in ("AzureManagedIdentity", "EntraServicePrincipal")
             if is_principal and not (n.get("props") or {}).get("tenant_id"):
                 g.add_node(n["id"], n["kind"], tenant_id=tenant)
+
+
+def group_node(group_id: str) -> str:
+    return f"ow:azure:group:{_low(group_id)}"
+
+
+def _group_nodes(g: SecurityGraph, directory: Dir.DirectorySnapshot, by_principal, admins,
+                 snap, defs) -> None:
+    """A node for each Entra group whose members the directory read was asked for (a group
+    holding an Azure role or a tenant-wide privileged directory role). For the cross-cloud
+    stitcher (engine/cnapp_stitch, the shared identity provider): another cloud grants
+    access to the GROUP (an AWS Identity Center assignment, a Google workforce pool
+    binding), so the group has to be a node, with what it holds in Azure drawn from it.
+
+    ONLY PEOPLE PASS THROUGH IT. Identity Center and workforce pools are how people sign
+    in; a managed identity or a service principal that is a member of the group gets
+    nothing from them. So a member edge is drawn only from a user, and a workload's
+    membership is not: drawing it would send every exposed workload in the group into AWS
+    and Google Cloud, which is false. (Inside Azure a workload member already holds the
+    group's roles itself: ``_expand_groups`` gives them to it.)
+
+    WHAT THE GROUP HOLDS HERE, from three places (review 2026-11-18, #1 to #3):
+      * its own Azure role assignments;
+      * those of every read group it is a member of, nested at any depth: Azure applies a
+        group's role to the members of its member groups too;
+      * a tenant-wide Global Administrator or Privileged Role Administrator assignment,
+        its own or a parent's. Global Administrator can elevate to User Access
+        Administrator at the root; Privileged Role Administrator can assign itself Global
+        Administrator first. Either reaches every subscription's admin, as the same route
+        does for a service principal (``_entra_edges``).
+    A role it holds whose definition could not be read is kept on the node as
+    ``undetermined``: what the group reaches is then not established, never "nothing".
+
+    So inside Azure the node changes no row: nothing exposed reaches it. A group whose
+    members could not be read still gets its node, marked ``members_read=False``."""
+    tenant = _low(directory.tenant_id)
+    members_of = Dir.group_members(directory)
+    parents: Dict[str, Set[str]] = {}
+    for parent, members in members_of.items():
+        for m in members or ():
+            if str(m.get("@odata.type") or "").lower().endswith(".group") and m.get("id"):
+                parents.setdefault(_low(m.get("id")), set()).add(parent)
+    admin_role = {_low(x) for x in Dir.admin_role_groups(directory)}
+    for gid, members in sorted(members_of.items()):
+        node = group_node(gid)
+        people = [m for m in members or ()
+                  if str(m.get("@odata.type") or "").lower().endswith(".user")]
+        g.add_node(node, "EntraGroup", principal_id=gid, tenant_id=tenant or None,
+                   members_read=members is not None,
+                   member_count=len(members) if members is not None else None,
+                   user_count=len(people) if members is not None else None)
+        lineage = sorted({gid} | parents.get(gid, set()))
+        held = [ra for x in lineage for ra in by_principal.get(x, ())
+                if _low((ra.properties or {}).get("principalId")) == x]
+        ledger: Dict[str, str] = {}
+        _privesc_edges(g, node, gid, {gid: held}, admins, snap, defs, ledger, node)
+        if ledger.get(node):
+            g.add_node(node, "EntraGroup", undetermined=ledger[node])
+        via = sorted(x for x in lineage if x in admin_role)
+        if via:
+            for admin in admins.values():
+                if not any(x["dst"] == admin for x in g.out_edges(node, {"CAN_PRIVESC_TO"})):
+                    g.add_edge(node, admin, "CAN_PRIVESC_TO", conditioned=False,
+                               capability="directory-role",
+                               via="a tenant-wide Global Administrator or Privileged Role "
+                                   "Administrator assignment, then elevated access (User "
+                                   "Access Administrator at /)")
+        for m in people:
+            ident = f"ow:azure:principal:{_low(m.get('id'))}"
+            if _low(m.get("id")) and g.node(ident) is not None:
+                g.add_edge(ident, node, "CAN_ASSUME", conditioned=False,
+                           basis="group-membership")
 
 
 def _sp_node(g: SecurityGraph, pid: str, name) -> str:

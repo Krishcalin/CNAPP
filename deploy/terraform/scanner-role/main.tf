@@ -114,6 +114,9 @@ data "aws_iam_policy_document" "extras" {
       "sso:ListInstances",
       "sso:ListPermissionSets",
       "sso:GetInlinePolicyForPermissionSet",
+      "sso:ListAccountsForProvisionedPermissionSet",
+      "sso:ListAccountAssignments",
+      "identitystore:ListGroups",
       "glue:GetDataCatalogEncryptionSettings",
       "glue:GetDevEndpoints",
       # Batch 3. IAM prefix for Managed Prometheus is `aps`, not

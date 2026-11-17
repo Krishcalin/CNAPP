@@ -51,6 +51,7 @@ const BAND_ORDER = [
   'VertexAiEndpoint', 'VertexWorkbenchInstance',
   'InstanceProfile', 'KubeServiceAccount', 'KubeUser', 'KubeGroup', 'ServicePrincipal',
   'IAMUser', 'IAMRole', 'IAMPrincipal', 'GcpFederatedPrincipal', 'GcpServiceAccount', 'EntraUser', 'EntraServicePrincipal',
+  'EntraGroup', 'IdentityCenterGroup', 'GcpWorkforceGroup', 'IdentityCenterInstance',
   'Vulnerability', 'CodeWeakness', 'ThreatFinding', 'CdrDetection', 'ToxicFlow',
   'AdminCapability', 'KubeAdminCapability',
   'KMSKey', 'SecretsManagerSecret', 'Secret',

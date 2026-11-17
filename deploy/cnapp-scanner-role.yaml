@@ -227,6 +227,9 @@ Resources:
                   - sso:ListInstances
                   - sso:ListPermissionSets
                   - sso:GetInlinePolicyForPermissionSet
+                  - sso:ListAccountsForProvisionedPermissionSet
+                  - sso:ListAccountAssignments
+                  - identitystore:ListGroups
                   - glue:GetDataCatalogEncryptionSettings
                   - glue:GetDevEndpoints
                 Resource: '*'

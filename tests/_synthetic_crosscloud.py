@@ -66,11 +66,14 @@ PLANTED_SHAPES = ("ci_any_aws", "ci_unrecorded", "ci_tenant_wild", "ci_any_gcp",
 DECOY_SHAPES = ("wrong_subject", "other_tenant", "pinned_subject", "pinned_provider",
                 "repo_scoped", "unconnected_account", "inactive_provider", "no_admin",
                 "unexposed", "unread_issuer", "unconnected_cluster", "annotation_only",
-                "org_pattern", "literal_star", "negated_subject", "contradiction")
+                "org_pattern", "literal_star", "negated_subject", "contradiction",
+                "group_three_clouds", "group_wrong_id", "group_other_set",
+                "group_unconnected_account", "group_lookalike_role")
 #: decoys whose trust the stitcher must report as an open boundary on this node kind
 BOUNDARY_DECOYS = ("wrong_subject", "other_tenant", "pinned_provider", "repo_scoped",
                    "unconnected_account", "unread_issuer", "unconnected_cluster",
-                   "negated_subject")
+                   "negated_subject", "group_wrong_id", "group_other_set",
+                   "group_unconnected_account", "group_lookalike_role")
 
 
 @dataclass
@@ -82,6 +85,8 @@ class Estate:
     #: the trust targets that must come back as open boundaries, and no others
     boundaries: Set[str] = field(default_factory=set)
     shapes: Dict[str, int] = field(default_factory=dict)
+    #: planted identity-provider group node -> the clouds it must reach admin in
+    groups: Dict[str, Tuple[str, ...]] = field(default_factory=dict)
 
     def analyze(self):
         return X.analyze(self.aws, self.scopes)
@@ -96,6 +101,7 @@ class _Builder:
         self.planted: Dict[Tuple[str, ...], bool] = {}
         self.boundaries: Set[str] = set()
         self.shapes: Dict[str, int] = {}
+        self.groups: Dict[str, Tuple[str, ...]] = {}
 
     # ── ids ──
     def uid(self, label: str) -> str:
@@ -238,6 +244,49 @@ class _Builder:
         g.add_edge(pod, sa, "HAS_ROLE", conditioned=False,
                    exchange_audiences=[TOKEN_EXCHANGE])
         return pod, sa, subject
+
+    # ── the shared identity provider ──
+    def entra_group(self, scope: str, tenant: str, *, owner: bool = True) -> Tuple[str, str]:
+        """(node, object id) of a group the directory read, an Owner here when asked."""
+        self.n += 1
+        gid = f"{self.rng.randrange(16 ** 8):08x}-aaaa-4000-8000-{self.n:012d}"
+        node = f"ow:azure:group:{gid}"
+        self.g(scope).add_node(node, "EntraGroup", principal_id=gid, tenant_id=tenant,
+                               members_read=True, member_count=4, user_count=3)
+        if owner:
+            self.g(scope).add_edge(node, f"ow:azure:admin:{scope}", "CAN_PRIVESC_TO",
+                                   conditioned=False)
+        return node, gid
+
+    def identity_center_group(self, home: str, external_id: str,
+                              assignments: List[Tuple[str, str]]) -> str:
+        key = f"d-{self.uid('store')}:{self.uid('g')}"
+        nid = f"identitystore:{key.replace(':', ':group:')}@{home}"
+        self.g(home).add_node(
+            nid, "IdentityCenterGroup", name=self.uid("grp"), account=home, group_key=key,
+            external_ids=[external_id] if external_id else [],
+            assignments=[{"account": a, "permission_set": p} for a, p in assignments],
+            assignments_read=True)
+        return nid
+
+    def sso_role(self, acct: str, permission_set: str, *, admin: bool = True) -> str:
+        name = f"AWSReservedSSO_{permission_set}_{self.rng.randrange(16 ** 16):016x}"
+        arn = f"arn:aws:iam::{acct}:role/aws-reserved/sso.amazonaws.com/{name}"
+        self.g(acct).add_node(arn, "IAMRole", name=name, account=acct, federated_trusts=[])
+        if admin:
+            self.g(acct).add_edge(arn, f"capability:admin:{acct}", "CAN_PRIVESC_TO",
+                                  conditioned=False)
+        return arn
+
+    def workforce_group(self, scope: str, group_id: str, *, owner: bool = True) -> str:
+        member = ("principalSet://iam.googleapis.com/locations/global/workforcePools/"
+                  f"{self.uid('pool')}/group/{group_id}")
+        nid = f"ow:gcp:workforce:{member}"
+        self.g(scope).add_node(nid, "GcpWorkforceGroup", group_id=group_id, member=member)
+        if owner:
+            self.g(scope).add_edge(nid, f"ow:gcp:admin:{scope}", "CAN_PRIVESC_TO",
+                                   conditioned=False)
+        return nid
 
     def plant(self, shape: str, nodes: List[str], conditioned: bool = False) -> None:
         self.planted[tuple(nodes)] = conditioned
@@ -398,6 +447,55 @@ def build(seed: int = 0) -> Estate:
             ("k8s", ISSUER_NOBODY, f"system:serviceaccount:app:{b.uid('sa')}")])
         b.decoy("unconnected_cluster", ident)
 
+    # ── the shared identity provider: groups reach, and start no path ──
+    def group_three_clouds():
+        """The gate's second path: one Entra group, admin in Azure, AWS and Google."""
+        node, gid = b.entra_group(az_scope, T1)
+        acct = b.rng.choice(shared_aws)
+        b.identity_center_group(shared_aws[0], gid, [(acct, "Admin")])
+        b.sso_role(acct, "Admin")
+        b.workforce_group(gcp_scope, gid)
+        b.groups[node] = ("aws", "azure", "gcp")
+        b.decoy("group_three_clouds")
+
+    def group_wrong_id():
+        """Identity Center names another group's id: nothing is joined, and it is said."""
+        b.entra_group(az_scope, T1)
+        acct = b.rng.choice(shared_aws)
+        nid = b.identity_center_group(
+            shared_aws[0], f"{b.rng.randrange(16 ** 8):08x}-bbbb-4000-8000-000000000000",
+            [(acct, "Admin")])
+        b.sso_role(acct, "Admin")
+        b.decoy("group_wrong_id", nid)
+
+    def group_other_set():
+        """The group is assigned ReadOnly; the account's Admin role is not its role."""
+        node, gid = b.entra_group(az_scope, T1, owner=False)
+        acct = b.rng.choice(shared_aws)
+        nid = b.identity_center_group(shared_aws[0], gid, [(acct, "ReadOnly")])
+        b.sso_role(acct, "ReadOnly_Extra")
+        b.groups[node] = ()
+        b.decoy("group_other_set", nid)
+
+    def group_lookalike_role():
+        """The account holds a role NAMED like Identity Center's, on a path of its own."""
+        node, gid = b.entra_group(az_scope, T1, owner=False)
+        acct = b.rng.choice(shared_aws)
+        nid = b.identity_center_group(shared_aws[0], gid, [(acct, "Power")])
+        name = f"AWSReservedSSO_Power_{b.rng.randrange(16 ** 16):016x}"
+        arn = f"arn:aws:iam::{acct}:role/team/{name}"
+        b.g(acct).add_node(arn, "IAMRole", name=name, account=acct, federated_trusts=[])
+        b.g(acct).add_edge(arn, f"capability:admin:{acct}", "CAN_PRIVESC_TO",
+                           conditioned=False)
+        b.groups[node] = ()
+        b.decoy("group_lookalike_role", nid)
+
+    def group_unconnected_account():
+        node, gid = b.entra_group(az_scope, T1)
+        nid = b.identity_center_group(shared_aws[0], gid, [(A_NOBODY, "Admin")])
+        b.groups[node] = ("azure",)
+        b.decoy("group_unconnected_account", nid)
+
     def org_pattern():
         """A pattern inside one organisation: a shared node, not the internet."""
         b.role(b.rng.choice(shared_aws),
@@ -424,7 +522,9 @@ def build(seed: int = 0) -> Estate:
         b.pod(k_scope, k_uid, k_issuer, annotation=pid)
         b.decoy("annotation_only")
 
-    builders = [ci_any_aws, ci_any_aws, ci_unrecorded, ci_tenant_wild, org_pattern,
+    builders = [group_three_clouds, group_wrong_id, group_other_set,
+                group_unconnected_account, group_lookalike_role,
+                ci_any_aws, ci_any_aws, ci_unrecorded, ci_tenant_wild, org_pattern,
                 literal_star, negated_subject, contradiction,
                 ci_any_gcp, azure_to_aws, gcp_to_aws, gcp_to_azure,
                 aws_to_gcp, lambda: aws_to_gcp(narrowed=True), tenant_to_aws, k8s_to_azure,
@@ -440,4 +540,4 @@ def build(seed: int = 0) -> Estate:
         aws={a: b.graphs[a].to_dict() for a in sorted(b.aws_accounts)},
         scopes={s: g.to_dict() for s, g in sorted(b.graphs.items())
                 if s not in b.aws_accounts},
-        planted=b.planted, boundaries=b.boundaries, shapes=b.shapes)
+        planted=b.planted, boundaries=b.boundaries, shapes=b.shapes, groups=b.groups)

@@ -94,6 +94,7 @@ K_INSTANCE = "GceInstance"
 K_SA = "GcpServiceAccount"
 K_WIF = "GcpWorkloadIdentityProvider"
 K_FEDERATED = "GcpFederatedPrincipal"
+K_WORKFORCE = "GcpWorkforceGroup"
 K_ANYONE = "GcpAnyUser"
 K_BUCKET = "GcsBucket"
 K_DATASET = "BigQueryDataset"
@@ -133,6 +134,28 @@ def federated_node(member: str) -> str:
 _POOL_MEMBER = re.compile(
     r"^(principalSet|principal)://iam\.googleapis\.com/"
     r"(projects/[^/]+/locations/[^/]+/workloadIdentityPools/[^/]+)/(.+)$")
+
+
+_WORKFORCE_GROUP = re.compile(
+    r"^principalSet://iam\.googleapis\.com/"
+    r"(locations/[^/]+/workforcePools/[^/]+)/group/(.+)$")
+
+
+def parse_workforce_group(member: str) -> Optional[Tuple[str, str]]:
+    """``(pool, group id)`` of a workforce identity pool GROUP member, or None. Google
+    documents the form as ``principalSet://iam.googleapis.com/locations/global/
+    workforcePools/POOL_ID/group/GROUP_ID``, where the group id is whatever the provider's
+    mapping puts in ``google.groups``: an object id by Entra's default, but an e-mail
+    address or a display name if the customer mapped one (roadmap §13). The id is carried
+    as written and compared, never interpreted. A whole pool (``/*``), an attribute set
+    and a single subject are people too, but name no group another cloud could share, so
+    they are not matched here."""
+    m = _WORKFORCE_GROUP.match(str(member or "").strip())
+    return (m.group(1), m.group(2)) if m else None
+
+
+def workforce_node(member: str) -> str:
+    return f"ow:gcp:workforce:{str(member or '').strip()}"
 
 
 def parse_pool_member(member: str) -> Optional[Tuple[str, str]]:
@@ -1898,6 +1921,28 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
                          **({"gate": "provider"} if whole and prov_nid not in wif_entries
                             else {}))
             wif_direct.setdefault(prov_nid, []).append(ident)
+
+    # ── workforce identity pool groups (people, federated from an identity provider) ──
+    # A workforce pool is how an organisation's people sign in with their own identity
+    # provider. A binding to one of its GROUPS gives every member the role, and the group
+    # id in the member is the identity provider's own (an Entra group's object id by
+    # default), which is what the cross-cloud stitcher (engine/cnapp_stitch) compares with
+    # the groups a connected directory read. The node has no edge in: nothing here exposes
+    # a person, so it starts no path and moves no GCP-PATH row.
+    for member in sorted({m for m in hier if parse_workforce_group(m)}
+                         | {m for m in res if parse_workforce_group(m)}):
+        pool, group_id = parse_workforce_group(member)
+        ident = node(workforce_node(member), K_WORKFORCE,
+                     name=f"{pool.rsplit('/', 1)[-1]} group {group_id}", pool=pool,
+                     group_id=group_id, member=member)
+        for p in snap.projects:
+            identity_edges(ident, member, p, f"workforce pool group {member}")
+        resource_edges(ident, member)
+        # A role whose capabilities are not decided is recorded against the node. Nothing
+        # exposed reaches a workforce group, so no GCP-PATH row would ever say so: it is
+        # kept on the node, for the cross-cloud view's "what this group reaches".
+        if unknown.get(ident):
+            g.add_node(ident, K_WORKFORCE, undetermined=unknown[ident])
 
     # ── the public as a principal ──
     public_bindings: Dict[str, List[Tuple[str, str, str]]] = {}

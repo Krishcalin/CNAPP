@@ -124,6 +124,10 @@ class ScanSpec:
     #: cross-cloud view. The worker sets it when the hub was started with
     #: CNAPP_AWS_FEDERATION_FACTS; off, an AWS scan's stored output is byte-identical.
     federation_facts: bool = False
+    #: AWS only: read Identity Center's groups and assignments onto the graph. The worker
+    #: sets it when the hub was started with CNAPP_AWS_IDENTITY_CENTER; off by default,
+    #: because it makes read calls the deployed scanner role may not grant yet.
+    identity_center: bool = False
 
 
 DEFAULT_SPEC = ScanSpec()
@@ -397,7 +401,8 @@ def default_scan_runner(session, spec: ScanSpec):
     return plugin.scan(session, cnapp_provider.ScanRequest(
         scope_uid=spec.scope_uid or "", region=spec.region, sections=spec.sections,
         all_regions=spec.all_regions, vuln_bundle=spec.vuln_bundle,
-        federation_facts=spec.federation_facts))
+        federation_facts=spec.federation_facts,
+        identity_center=spec.identity_center))
 
 
 # ── the service ───────────────────────────────────────────────────────────────
@@ -435,6 +440,7 @@ class PlatformService(AspmService):
                  azure_assertion: Optional[Callable[[], str]] = None,
                  k8s_transport_factory: Optional[Callable] = None,
                  aws_federation_facts: bool = False,
+                 aws_identity_center: bool = False,
                  estate_store=None,
                  policies: Optional[List[dict]] = None,
                  registry_connectors: Optional[List[dict]] = None,
@@ -595,6 +601,10 @@ class PlatformService(AspmService):
         #: federation trusts on the graph, so the cross-cloud view can match a role to an
         #: Azure, Google Cloud or Kubernetes identity. Off until contract v2.
         self.aws_federation_facts = bool(aws_federation_facts)
+        #: Opt-in (CNAPP_AWS_IDENTITY_CENTER): AWS scans read Identity Center's groups and
+        #: account assignments, so the cross-cloud view can follow an identity-provider
+        #: group into AWS. It needs three read permissions on the scanner role.
+        self.aws_identity_center = bool(aws_identity_center)
         # (plugin, connection, scope_uid) -> the session plugin.scan needs. Defaults to the
         # plugin's own open_session with this hub's secret reader; tests inject a fake.
         self.scope_session_factory = scope_session_factory or self._open_scope_session
@@ -2363,8 +2373,8 @@ class PlatformService(AspmService):
         reaches, and the OPEN TRUST BOUNDARIES: trusts naming an issuer nothing connected
         holds, which are not established, never clean."""
         empty = {"workload_identity_edges": [], "federation_edges": [],
-                 "shared_subjects": [], "open_boundaries": [], "paths": [],
-                 "choke_points": []}
+                 "shared_subjects": [], "shared_groups": [], "open_boundaries": [],
+                 "paths": [], "choke_points": []}
         if self.scopes is None:
             return {"scopes": [], "accounts": [], **empty,
                     "note": "this hub has no scope store"}
@@ -2381,11 +2391,16 @@ class PlatformService(AspmService):
                             "(cloud accounts, subscriptions, projects or clusters) in "
                             "one workspace"}
         from engine import cnapp_stitch
-        wi, fed, subjects, boundaries, paths, chokes = [], [], [], [], [], []
+        wi, fed, subjects, boundaries, paths, chokes, groups = [], [], [], [], [], [], []
         truncated, complete, blind, unassessed = [], True, [], []
+        ic = {"read": False, "instances": 0, "gaps": []}
         for aws_part, part in joinable:
             res = cnapp_stitch.analyze(aws_part, part)
             unassessed += res.aws_without_facts
+            if res.identity_center:
+                ic = {"read": ic["read"] or res.identity_center["read"],
+                      "instances": ic["instances"] + res.identity_center["instances"],
+                      "gaps": ic["gaps"] + res.identity_center["gaps"]}
             wi += [{"service_account": e.service_account,
                     "managed_identity": e.managed_identity, "issuer": e.issuer,
                     "subject": e.subject, "fic_name": e.fic_name,
@@ -2394,6 +2409,7 @@ class PlatformService(AspmService):
                    for e in res.wi_edges]
             fed += [e.to_dict() for e in res.edges]
             subjects += res.subjects
+            groups += res.groups
             boundaries += [b.to_dict() for b in res.boundaries]
             paths += res.paths
             chokes += res.chokes
@@ -2414,6 +2430,7 @@ class PlatformService(AspmService):
             "workload_identity_edges": wi,
             **capped(fed, 200, "federation_edges"),
             **capped(subjects, 100, "shared_subjects"),
+            **capped(groups, 100, "shared_groups"),
             **capped(boundaries, 200, "open_boundaries"),
             **capped([p.to_dict() for p in cnapp_estate.total_order(paths)],
                      cnapp_correlate.TOP_N, "paths"),
@@ -2422,9 +2439,19 @@ class PlatformService(AspmService):
             # assessed here: the trusts IAMPE-23 flags are stitched, but a role that
             # trusts a tenant, a project or a cluster is not read at all. That is "not
             # established", so the view is not complete and names the accounts.
-            "coverage": {"complete": complete and not blind and not unassessed,
+            # Identity Center is opt-in, and many estates do not use it, so "not read"
+            # is stated but does not by itself make the view incomplete. A read that was
+            # started and could not finish does: part of an answer is not an answer.
+            "coverage": {"complete": (complete and not blind and not unassessed
+                                      and not ic["gaps"]),
                          "incomplete_scopes": blind,
                          "aws_accounts_without_federation_facts": sorted(unassessed),
+                         "identity_center": {
+                             **ic, "note": "" if ic["read"] else (
+                                 "no connected AWS account's scan read IAM Identity "
+                                 "Center, so no identity-provider group is followed into "
+                                 "AWS (set CNAPP_AWS_IDENTITY_CENTER=1 and rescan the "
+                                 "management or delegated-administrator account)")},
                          **capped(truncated, 20, "truncated")},
             "note": "",
         }

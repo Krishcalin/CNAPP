@@ -931,6 +931,59 @@ identity credential, a Google workload identity pool provider.
     the tenant" edge assumes the audience the trust asks for is one; that is not read.
   - Issuers are compared lower-cased. The clouds compare an issuer's path exactly.
 
+**Progress: cross-cloud slice 2 (the shared identity provider).** One Entra group, followed
+into every cloud that grants it access, and reported with the admin terminals it reaches
+in each. `engine/cnapp_stitch.stitch_groups` does the join.
+- **The join is an equality, not an assumption.** Nothing documents that a provisioned
+  group's id is the Entra object id (§13). So a group is joined only when the id the other
+  cloud stores EQUALS the object id of a group a connected directory read: an Identity
+  Center group's external id, or the group id in a Google workforce pool binding. The
+  external id's `Issuer` is never read.
+- **Only people pass through a group.** Identity Center and workforce pools are how people
+  sign in. The Azure graph draws a member's edge into the group from a user only, so no
+  exposed workload in the group is carried into AWS or Google Cloud. Nothing in the graph
+  exposes a person, so a group starts no internet path: it is a row, with its reach.
+- **What each scan states.**
+  - **Azure:** an `EntraGroup` node per group whose members were read, with what it holds:
+    its own roles, those of every read group it is nested in, and a tenant-wide Global or
+    Privileged Role Administrator assignment. A role that could not be decided stays on
+    the node as `undetermined`.
+  - **AWS (opt-in, `--identity-center` or `CNAPP_AWS_IDENTITY_CENTER=1`):**
+    `IdentityCenterGroup` nodes with their external ids and (account, permission set)
+    assignments, under an `IdentityCenterInstance` node that says what was read. Three
+    new read calls, granted in both role templates: `sso:ListAccountAssignments`,
+    `sso:ListAccountsForProvisionedPermissionSet`, `identitystore:ListGroups`. Run it in
+    the management or delegated-administrator account.
+  - **GCP:** a `GcpWorkforceGroup` node per workforce pool group an allow policy names,
+    read from the IAM policies already collected. No new asset family and no new grant.
+- **The hub** returns `shared_groups` (widest first), each with `providers` (proven),
+  `providers_conditioned` and `undetermined` per cloud. `coverage.identity_center` says
+  whether any scan read Identity Center; a read that was started and could not finish
+  makes the view incomplete.
+- **The gate, second half** (`tests/test_crosscloud_gate.py`): one planted group reaches
+  admin in AWS, Azure and Google Cloud; five decoys (a wrong id, another permission
+  set's role, a look-alike role outside the reserved path, an unconnected account) reach
+  no further; no group and no Identity Center or workforce node is on any path.
+- **Adversarial review (2026-11-18).** A second read-only review found 12 defects, mostly
+  false cleans, and no leak across workspaces. All are fixed and pinned as
+  `test_r2_<N>_...`: a Global Administrator group had no admin edge; a nested group did
+  not inherit its parent's roles; an undecided role read as "reaches nothing"; the view
+  could not say Identity Center was never read; a role merely NAMED like Identity
+  Center's was credited to the group; a throttle was recorded as a missing grant, under
+  SSO-01; one group scanned from two accounts lost its assignments; a listing cut off at
+  100 pages read as complete.
+- **Not yet.**
+  - Groups that hold no Azure role and no privileged directory role are not read by the
+    Azure scan, so a group that is admin only in AWS or Google is an open boundary.
+    Reading every group needs a wider Microsoft Graph consent: the owner's call.
+  - Direct USER assignments in Identity Center are not followed (a user's external id is
+    not an object id by default).
+  - `member_count` and `user_count` are the group's TRANSITIVE members. Whether Entra's
+    provisioning to Identity Center carries nested members is not verified (§13).
+  - Workforce pool members that are a whole pool, an attribute set or one subject are not
+    matched: they name no group another cloud could share.
+  - Okta and other identity providers (decision #14).
+
 **Kubernetes P3 remainder and P4 (8 ew → ~143 checks):**
 - Adapters for GKE/Autopilot, OKE, ACK, OpenShift SCC and Rancher.
 - Running-digest inventory joined to the registry side-scan, with GAR through the cloud transport.
@@ -1532,7 +1585,14 @@ Pin each one with a Phase-0 contract test or a sandbox spike.
     slice needs**, each as a literal action: `sso:ListAccountAssignments`,
     `sso:ListAccountsForProvisionedPermissionSet`, `identitystore:ListGroups`,
     `identitystore:ListGroupMemberships`. `ViewOnlyAccess` (v49) grants none of those
-    four. Neither policy uses a wildcard for `sso:` or `identitystore:`.
+    four. Neither policy uses a wildcard for `sso:` or `identitystore:`. (The slice calls
+    the first three; it does not read group memberships.)
+  - **NOT verified: that Entra's provisioning to Identity Center carries nested group
+    members.** The Azure scan counts a group's transitive members; the counts are labelled
+    as that.
+  - **NOT verified from a quoted page: the provisioned role's path and suffix**
+    (`/aws-reserved/sso.amazonaws.com/`, sixteen hex digits). The stitcher requires both;
+    if either were wrong the cost is an open boundary, never a false reach.
   - **Verified: a delegated administrator account can perform Identity Center
     administration**, the identity store included (AWS lists the exceptions, and reads
     are not among them). An ordinary member account is not covered by that statement.

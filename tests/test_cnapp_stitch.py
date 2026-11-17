@@ -710,3 +710,298 @@ def test_r14_a_subject_test_in_a_form_not_read_pins_the_trust():
     assert res.edges == [] and res.paths == []
     (b,) = res.boundaries
     assert b.target == role_arn() and "not established" in b.reason
+
+
+# ── cross-cloud slice 2: the shared identity provider ────────────────────────
+GROUP = "5a3c1d2e-0000-4000-8000-00000000aaaa"
+STORE = "d-9067000001"
+IC_GROUP = f"identitystore:{STORE}:group:g-1@999900001111"
+SSO_ROLE = f"arn:aws:iam::{ACCT}:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_Admin_0123456789abcdef"
+
+
+def ic_graph(account="999900001111", *, external_ids=(GROUP,), assignments=((ACCT, "Admin"),),
+             assignments_read=True):
+    """The account Identity Center lives in, as --identity-center leaves it."""
+    g = SecurityGraph()
+    g.add_node(f"capability:admin:{account}", "AdminCapability", account=account)
+    g.add_node(f"identitystore:{STORE}:group:g-1@{account}", "IdentityCenterGroup",
+               name="cloud-admins", identity_store=STORE, group_key=f"{STORE}:g-1",
+               account=account, external_ids=list(external_ids),
+               assignments=[{"account": a, "permission_set": p} for a, p in assignments],
+               assignments_read=assignments_read)
+    return g.to_dict()
+
+
+def member_account(account=ACCT, *, role_name="AWSReservedSSO_Admin_0123456789abcdef",
+                   admin=True):
+    g = SecurityGraph()
+    cap = f"capability:admin:{account}"
+    arn = f"arn:aws:iam::{account}:role/aws-reserved/sso.amazonaws.com/{role_name}"
+    g.add_node(cap, "AdminCapability", account=account)
+    g.add_node(arn, "IAMRole", name=role_name, account=account, federated_trusts=[])
+    if admin:
+        g.add_edge(arn, cap, "CAN_PRIVESC_TO", conditioned=False, rules=["IAMPE-19"])
+    return g.to_dict()
+
+
+def entra_group_graph(*, gid=GROUP, owner=True, members_read=True):
+    """An Azure scope whose directory read a group: the node, and what it holds here."""
+    g = SecurityGraph()
+    node = f"ow:azure:group:{gid}"
+    g.add_node(AZ_ADMIN, "AdminCapability", scope="azure.sub.sub-1")
+    g.add_node(node, "EntraGroup", principal_id=gid, tenant_id=TENANT,
+               members_read=members_read, member_count=3 if members_read else None,
+               user_count=2 if members_read else None)
+    if owner:
+        g.add_edge(node, AZ_ADMIN, "CAN_PRIVESC_TO", conditioned=False)
+    return g.to_dict()
+
+
+ENTRA_GROUP = f"ow:azure:group:{GROUP}"
+
+
+def test_a_group_is_followed_from_entra_into_the_role_identity_center_provisions():
+    res = run({"999900001111": ic_graph(), ACCT: member_account()},
+              {"azure.sub.sub-1": entra_group_graph()})
+    join = edge_of(res, ENTRA_GROUP, IC_GROUP)
+    assert not join.conditioned and join.basis == X.BASIS_SCIM and join.subject == GROUP
+    grant = edge_of(res, IC_GROUP, SSO_ROLE)
+    assert grant.basis == X.BASIS_ASSIGNMENT and grant.subject == f"Admin in {ACCT}"
+    (row,) = res.groups
+    assert row["node"] == ENTRA_GROUP and row["providers"] == ["aws", "azure"]
+    assert row["reaches_admin"] == sorted([AWS_ADMIN, AZ_ADMIN])
+    assert row["granted_in"] == [IC_GROUP] and row["user_count"] == 2
+    assert res.boundaries == []
+
+
+def test_a_group_starts_no_internet_path():
+    """A group is how people sign in, and nothing in the graph exposes a person."""
+    res = run({"999900001111": ic_graph(), ACCT: member_account()},
+              {"azure.sub.sub-1": entra_group_graph()})
+    assert res.paths == []
+
+
+def test_the_object_id_is_matched_whatever_its_case():
+    res = run({"999900001111": ic_graph(external_ids=[GROUP.upper()]), ACCT: member_account()},
+              {"azure.sub.sub-1": entra_group_graph()})
+    assert edge_of(res, ENTRA_GROUP, IC_GROUP).subject == GROUP
+
+
+def test_an_external_id_no_directory_holds_is_a_boundary_and_joins_nothing():
+    res = run({"999900001111": ic_graph(external_ids=["someone-elses-group"]),
+               ACCT: member_account()}, {"azure.sub.sub-1": entra_group_graph()})
+    assert res.edges == [] and res.groups == []
+    (b,) = res.boundaries
+    assert b.target == IC_GROUP and "not established" in b.reason
+
+
+def test_a_group_created_in_identity_center_is_no_trust_at_all():
+    res = run({"999900001111": ic_graph(external_ids=()), ACCT: member_account()},
+              {"azure.sub.sub-1": entra_group_graph()})
+    assert res.edges == [] and res.boundaries == [] and res.groups == []
+
+
+def test_an_assignment_into_an_unconnected_account_is_a_boundary_of_a_joined_group():
+    res = run({"999900001111": ic_graph(assignments=[(ACCT, "Admin"), ("123400005678", "Admin")]),
+               ACCT: member_account()}, {"azure.sub.sub-1": entra_group_graph()})
+    assert [e.target for e in res.edges if e.basis == X.BASIS_ASSIGNMENT] == [SSO_ROLE]
+    (b,) = res.boundaries
+    assert "123400005678 is not connected" in b.reason
+
+
+def test_a_provisioned_role_the_scan_does_not_show_is_a_boundary():
+    res = run({"999900001111": ic_graph(), ACCT: member_account(role_name="SomeOtherRole")},
+              {"azure.sub.sub-1": entra_group_graph()})
+    (b,) = res.boundaries
+    assert "is not in account" in b.reason
+    (row,) = res.groups
+    assert row["providers"] == ["azure"], "the group is joined, but reaches no AWS admin"
+
+
+def test_assignments_that_were_not_fully_read_are_said_so():
+    res = run({"999900001111": ic_graph(assignments_read=False), ACCT: member_account()},
+              {"azure.sub.sub-1": entra_group_graph()})
+    assert any("not fully read" in b.reason for b in res.boundaries)
+    assert edge_of(res, IC_GROUP, SSO_ROLE), "what WAS read is still drawn"
+
+
+@pytest.mark.parametrize("role_name, matches", [
+    ("AWSReservedSSO_Admin_0123456789abcdef", True),
+    ("AWSReservedSSO_Admin_ReadOnly_0123456789abcdef", False),
+    ("AWSReservedSSO_AdminX_0123456789abcdef", False),
+    ("AWSReservedSSO_Admin_notahexsuffix", False),
+    ("Admin", False),
+])
+def test_a_permission_sets_role_is_matched_whole_never_by_prefix(role_name, matches):
+    res = run({"999900001111": ic_graph(), ACCT: member_account(role_name=role_name)},
+              {"azure.sub.sub-1": entra_group_graph()})
+    assert bool([e for e in res.edges if e.basis == X.BASIS_ASSIGNMENT]) is matches
+
+
+def test_a_group_that_holds_no_admin_in_aws_is_listed_with_what_it_does_reach():
+    res = run({"999900001111": ic_graph(), ACCT: member_account(admin=False)},
+              {"azure.sub.sub-1": entra_group_graph()})
+    (row,) = res.groups
+    assert row["providers"] == ["azure"] and row["reaches_admin"] == [AZ_ADMIN]
+
+
+def test_a_group_whose_members_were_not_read_says_so():
+    res = run({"999900001111": ic_graph(), ACCT: member_account()},
+              {"azure.sub.sub-1": entra_group_graph(members_read=False)})
+    (row,) = res.groups
+    assert row["members_read"] is False and row["user_count"] is None
+
+
+@pytest.mark.parametrize("prop, value", [("external_ids", "oops"), ("external_ids", [None, 7]),
+                                         ("assignments", "oops"), ("assignments", [7, {}])])
+def test_a_malformed_identity_center_node_does_not_crash(prop, value):
+    g = SecurityGraph.from_dict(ic_graph())
+    g.add_node(IC_GROUP, "IdentityCenterGroup", **{prop: value})
+    res = run({"999900001111": g.to_dict(), ACCT: member_account()},
+              {"azure.sub.sub-1": entra_group_graph()})
+    assert res.paths == []
+
+
+# ── the Google leg: a workforce pool group ───────────────────────────────────
+def workforce_graph(*, group_id=GROUP, owner=True):
+    g = SecurityGraph()
+    member = ("principalSet://iam.googleapis.com/locations/global/workforcePools/corp/"
+              f"group/{group_id}")
+    node = f"ow:gcp:workforce:{member}"
+    g.add_node(GCP_ADMIN, "AdminCapability", scope=f"gcp.project.{PROJECT}")
+    g.add_node(node, "GcpWorkforceGroup", pool="locations/global/workforcePools/corp",
+               group_id=group_id, member=member)
+    if owner:
+        g.add_edge(node, GCP_ADMIN, "CAN_PRIVESC_TO", conditioned=False)
+    return g.to_dict(), node
+
+
+def test_one_entra_group_reaches_admin_in_three_clouds():
+    """The Phase 2 gate's second path: the same group is an owner in Azure, an
+    administrator through Identity Center in AWS, and an owner through a workforce pool
+    in Google Cloud."""
+    gcp, wf = workforce_graph()
+    res = run({"999900001111": ic_graph(), ACCT: member_account()},
+              {"azure.sub.sub-1": entra_group_graph(), "gcp.project.prj-data": gcp})
+    assert edge_of(res, ENTRA_GROUP, wf).basis == X.BASIS_WORKFORCE
+    (row,) = res.groups
+    assert row["providers"] == ["aws", "azure", "gcp"]
+    assert row["reaches_admin"] == sorted([AWS_ADMIN, AZ_ADMIN, GCP_ADMIN])
+    assert sorted(row["granted_in"]) == sorted([IC_GROUP, wf])
+    assert res.boundaries == [] and res.paths == []
+
+
+def test_a_workforce_group_whose_id_no_directory_holds_is_a_boundary():
+    gcp, wf = workforce_graph(group_id="99999999-0000-4000-8000-000000000000")
+    res = run({}, {"azure.sub.sub-1": entra_group_graph(), "gcp.project.prj-data": gcp})
+    assert res.edges == [] and res.groups == []
+    (b,) = res.boundaries
+    assert b.target == wf and "not established" in b.reason
+
+
+@pytest.mark.parametrize("group_id", ["cloud-admins@example.com", "Cloud Admins"])
+def test_a_workforce_group_named_by_mail_or_name_is_not_called_unmatched(group_id):
+    """The customer mapped something other than the object id, or federates another
+    provider: that is not a trust this join could have matched."""
+    gcp, _wf = workforce_graph(group_id=group_id)
+    res = run({}, {"azure.sub.sub-1": entra_group_graph(), "gcp.project.prj-data": gcp})
+    assert res.edges == [] and res.boundaries == [] and res.groups == []
+
+
+def test_the_widest_group_is_listed_first():
+    gcp, _ = workforce_graph()
+    other = "7b7b7b7b-0000-4000-8000-00000000bbbb"
+    azure = SecurityGraph.from_dict(entra_group_graph())
+    azure.add_node(f"ow:azure:group:{other}", "EntraGroup", principal_id=other,
+                   tenant_id=TENANT, members_read=True, member_count=1, user_count=1)
+    gcp2 = SecurityGraph.from_dict(gcp)
+    m2 = f"principalSet://iam.googleapis.com/locations/global/workforcePools/corp/group/{other}"
+    gcp2.add_node(f"ow:gcp:workforce:{m2}", "GcpWorkforceGroup", group_id=other, member=m2)
+    res = run({"999900001111": ic_graph(), ACCT: member_account()},
+              {"azure.sub.sub-1": azure.to_dict(), "gcp.project.prj-data": gcp2.to_dict()})
+    assert [r["group_id"] for r in res.groups] == [GROUP, other]
+    assert res.groups[1]["providers"] == []
+
+
+# ── the second adversarial review (2026-11-18), slice 2 ──────────────────────
+@pytest.mark.parametrize("arn_path, name, is_role", [
+    ("aws-reserved/sso.amazonaws.com/", "AWSReservedSSO_Admin_0123456789abcdef", True),
+    ("aws-reserved/sso.amazonaws.com/eu-west-1/", "AWSReservedSSO_Admin_0123456789abcdef",
+     True),
+    ("", "AWSReservedSSO_Admin_0123456789abcdef", False),        # the default path
+    ("team/", "AWSReservedSSO_Admin_0123456789abcdef", False),
+    ("aws-reserved/sso.amazonaws.com/", "AWSReservedSSO_Admin_dead", False),
+    ("aws-reserved/sso.amazonaws.com/", "AWSReservedSSO_Admin_0123456789ABCDEF", False),
+])
+def test_r2_5_only_a_role_under_the_reserved_path_is_identity_centers(arn_path, name, is_role):
+    """A customer can name a role AWSReservedSSO_Admin_x on any path they own. Crediting
+    the group with it is a false reach."""
+    arn = f"arn:aws:iam::{ACCT}:role/{arn_path}{name}"
+    assert X.is_sso_role(arn, name, "Admin") is is_role
+    g = SecurityGraph()
+    cap = f"capability:admin:{ACCT}"
+    g.add_node(cap, "AdminCapability", account=ACCT)
+    g.add_node(arn, "IAMRole", name=name, account=ACCT, federated_trusts=[])
+    g.add_edge(arn, cap, "CAN_PRIVESC_TO", conditioned=False)
+    res = run({"999900001111": ic_graph(), ACCT: g.to_dict()},
+              {"azure.sub.sub-1": entra_group_graph()})
+    (row,) = res.groups
+    assert ("aws" in row["providers"]) is is_role
+
+
+def test_r2_5_a_permission_set_name_is_matched_literally():
+    assert X.is_sso_role(f"arn:aws:iam::1:role/aws-reserved/sso.amazonaws.com/"
+                         f"AWSReservedSSO_Admin+Ops.v1_0123456789abcdef",
+                         "AWSReservedSSO_Admin+Ops.v1_0123456789abcdef", "Admin+Ops.v1")
+    assert not X.is_sso_role("arn:aws:iam::1:role/aws-reserved/sso.amazonaws.com/"
+                             "AWSReservedSSO_AdminX_0123456789abcdef",
+                             "AWSReservedSSO_AdminX_0123456789abcdef", "Admin.")
+
+
+def test_r2_7_one_group_scanned_from_two_accounts_keeps_the_complete_read():
+    """The management account read everything; a delegated administrator read nothing.
+    In a union the second used to overwrite the first, and the assignment vanished."""
+    partial = SecurityGraph.from_dict(member_account())
+    partial.add_node(f"identitystore:{STORE}:group:g-1@{ACCT}", "IdentityCenterGroup",
+                     name="cloud-admins", group_key=f"{STORE}:g-1", account=ACCT,
+                     external_ids=[GROUP], assignments=[], assignments_read=False)
+    res = run({"999900001111": ic_graph(), ACCT: partial.to_dict()},
+              {"azure.sub.sub-1": entra_group_graph()})
+    assert [e.target for e in res.edges if e.basis == X.BASIS_ASSIGNMENT] == [SSO_ROLE]
+    assert res.boundaries == [], "one scan read every assignment"
+    (row,) = res.groups
+    assert row["providers"] == ["aws", "azure"]
+
+
+def test_r2_7_two_partial_reads_are_still_not_a_complete_one():
+    a = SecurityGraph.from_dict(ic_graph(assignments_read=False))
+    b = SecurityGraph.from_dict(member_account())
+    b.add_node(f"identitystore:{STORE}:group:g-1@{ACCT}", "IdentityCenterGroup",
+               group_key=f"{STORE}:g-1", account=ACCT, external_ids=[GROUP],
+               assignments=[], assignments_read=False)
+    res = run({"999900001111": a.to_dict(), ACCT: b.to_dict()},
+              {"azure.sub.sub-1": entra_group_graph()})
+    assert any("not fully read" in x.reason for x in res.boundaries)
+
+
+def test_r2_3_and_11_a_row_separates_proven_conditioned_and_undetermined():
+    azure = SecurityGraph.from_dict(entra_group_graph(owner=False))
+    azure.add_edge(ENTRA_GROUP, AZ_ADMIN, "CAN_PRIVESC_TO", conditioned=True)
+    azure.add_node(ENTRA_GROUP, "EntraGroup", undetermined="a role definition was not read")
+    gcp, wf = workforce_graph(owner=False)
+    gcp = SecurityGraph.from_dict(gcp)
+    gcp.add_node(wf, "GcpWorkforceGroup", undetermined="roles/x is not decided")
+    res = run({"999900001111": ic_graph(), ACCT: member_account()},
+              {"azure.sub.sub-1": azure.to_dict(), "gcp.project.prj-data": gcp.to_dict()})
+    (row,) = res.groups
+    assert row["providers"] == ["aws"], "only what is proven"
+    assert row["providers_conditioned"] == ["azure"]
+    assert set(row["undetermined"]) == {"azure", "gcp"}
+    assert row["reaches_admin"] == [AWS_ADMIN]
+
+
+def test_r2_10_the_boundary_does_not_blame_a_scan_that_may_not_exist():
+    res = run({"999900001111": ic_graph(external_ids=["someone-elses-group"]),
+               ACCT: member_account()}, {})
+    (b,) = res.boundaries
+    assert "only where the directory is read" in b.reason
