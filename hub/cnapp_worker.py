@@ -402,6 +402,10 @@ def run_scan_job(svc, job: dict, *, spec: ScanSpec = None,
         from engine import cnapp_ref
         if cnapp_ref.provider_of_scope(spec.scope_uid) != "aws":
             spec = dataclasses.replace(spec, vuln_bundle=svc._vuln_bundle())
+    # The hub's opt-in for AWS federation facts (the cross-cloud view's exact matches).
+    # Only ever switched ON here: a caller's own spec is never overridden to off.
+    if getattr(svc, "aws_federation_facts", False) and not spec.federation_facts:
+        spec = dataclasses.replace(spec, federation_facts=True)
     now = svc.clock()
     if job.get("status") != "running":           # claimed jobs are already running
         if svc.registry.record_scan_job(account_id, job_id, "running", now_epoch=now,

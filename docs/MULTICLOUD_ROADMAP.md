@@ -845,6 +845,89 @@ not state; 2.15 Access Transparency has no API; 7.4 on Sensitive Data Protection
   - `_check_identitycenter` today reads only permission-set inline policies (`aws_live_scanner.py:13562-13600`).
   - The new collection runs behind an opt-in flag until contract v2, so AWS golden output stays fixed.
 
+**Progress: cross-cloud slice 1 (the stitcher, workload federation).** `engine/cnapp_stitch.py`
+unions a workspace's AWS account graphs and non-AWS scope graphs and draws the edges no
+single scan can: from what can mint a token to what accepts it. The trust is always read
+from the accepting cloud (decision #6): an AWS role's trust policy, an Azure federated
+identity credential, a Google workload identity pool provider.
+- **The rules.**
+  - An exact issuer and subject matched to a scanned identity is a proven edge.
+  - What is not evaluated (an attribute condition, another claim, a Deny statement) makes
+    the edge CONDITIONED.
+  - A trust naming an issuer nothing connected holds is an OPEN TRUST BOUNDARY: listed as
+    not established, never a path, never clean.
+- **Public issuers.** GitHub Actions, GitLab CI and the like are one shared node per
+  (issuer, subject). A trust that admits ANY subject of one is internet-exposed. A pinned
+  subject starts no path and is reported with what it reaches. A trust pinned by a test
+  that is not evaluated (a provider's attribute condition) draws no edge at all.
+- **Pairs drawn.**
+  - Azure identity → AWS role, and → Google provider.
+  - Google service account → AWS role, and → Azure federated credential.
+  - AWS account → Google AWS provider.
+  - Kubernetes ServiceAccount → AWS role and → Google provider (conditioned: the pod's
+    audience is not evaluated). → Azure stays in `engine/cnapp_join`, which decides the
+    audience per pod.
+  - A CI subject → any of the three.
+- **What each scan now states.**
+  - **GCP:** each provider's kind, AWS account, attribute condition and whether it is
+    active; each listed service account's unique id; and the edges of a provider that
+    admits nobody the scan can name, marked `gate="provider"` so the stitcher can lift
+    them.
+  - **Azure:** the tenant of every principal, and an app registration's federated
+    credentials on its service principal.
+  - **AWS:** each role's OIDC trusts (`federated_trusts`), OPT-IN through
+    `--federation-facts` or `CNAPP_AWS_FEDERATION_FACTS` on the hub, because AWS output is
+    fixed until contract v2 (decision #7). Without it, the stitcher still reads the trusts
+    IAMPE-23 already puts in the graph (a public issuer with an open or wildcarded subject),
+    but only as a class: such an edge is CONDITIONED whenever the trust carries any
+    condition, because which condition is not recorded. An account scanned without the
+    facts is named in the view's coverage, and the view is then not complete.
+- **The hub.** `GET /org/cross-cloud/attack-paths` now joins AWS accounts too, per
+  workspace and never across one (decision #15). It returns `federation_edges`,
+  `shared_subjects`, `open_boundaries` and `choke_points` beside the paths. The
+  materialised estate carries a view version, so an estate the older view stored is
+  recomputed.
+- **The gate, first half** (`tests/test_crosscloud_gate.py` over
+  `tests/_synthetic_crosscloud.py`): twelve planted shapes and sixteen one-link-broken
+  decoys over 16 seeds. The returned paths equal the planted set exactly, and the unmatched
+  trusts equal the decoys' boundaries exactly. "GitHub OIDC → AWS + GCP admin" is one
+  shared node, internet-exposed, and the top choke point.
+- **Adversarial review (2026-11-17).** A read-only review found 13 confirmed defects and
+  2 suspected ones, with no leak across workspaces. All are fixed, each pinned by a test
+  named `test_r<N>_...` in `tests/test_cnapp_stitch.py` or
+  `tests/test_cross_cloud_stitch_hub.py`:
+  - **Over-claims in reading an AWS trust policy:** a Deny on `Principal: "*"` or through
+    `NotPrincipal` was not seen; `NotAction` read as an allow; a `StringEquals` beside a
+    `StringLike` read as two ways in, where AWS ANDs them; a literal `"*"` subject landed
+    on the "any tenant" node; patterns were matched with `fnmatch`, whose `[...]` AWS does
+    not have.
+  - **Without the facts,** an "open" trust carrying another condition was drawn as proven.
+  - **False cleans:** with the facts on, `repo:*` became a pinned node and its internet
+    path vanished; a wildcard action (`sts:AssumeRole*`) dropped the trust; a Kubernetes
+    ServiceAccount trusted by an app registration drew nothing; an account scanned
+    without the facts read as fully assessed.
+  - **The hub:** on a hub with no workspace store, scope partitions overwrote each other
+    and a scope vanished from the answer; a re-bound account kept its old join until a
+    rescan.
+  - **Robustness:** one malformed stored prop crashed the whole estate.
+- **Not yet.**
+  - The second gate path, "Entra group → admin in three clouds": it needs the AWS Identity
+    Center assignments and the SCIM group join (above), and the Entra → GCP Workforce
+    mapping.
+  - A pool member narrowed to one subject is not matched per source: its edge stays
+    conditioned.
+  - SAML trusts, Google `x509` and `saml` providers, and AWS outbound federation into
+    Azure (§13, unverified) are not stitched. The provider kinds are listed as open
+    boundaries.
+  - The China cloud's Entra v1 issuer host is not verified, so a trust naming it stays an
+    open boundary.
+  - The console has no cross-cloud screen yet: the API is the consumer.
+  - A flexible Azure credential (a claims-matching expression) is not a trust the
+    stitcher can match, and is not listed as an open boundary; AZ-PATH-06 reports it.
+  - Entra issues a token only for a resource registered in the tenant. An "any identity of
+    the tenant" edge assumes the audience the trust asks for is one; that is not read.
+  - Issuers are compared lower-cased. The clouds compare an issuer's path exactly.
+
 **Kubernetes P3 remainder and P4 (8 ew → ~143 checks):**
 - Adapters for GKE/Autopilot, OKE, ACK, OpenShift SCC and Rancher.
 - Running-digest inventory joined to the registry side-scan, with GAR through the cloud transport.

@@ -1,0 +1,266 @@
+"""Phase 2, the cross-cloud stitcher, through the hub (docs/MULTICLOUD_ROADMAP.md §7).
+
+``GET /org/cross-cloud/attack-paths`` used to join a workspace's non-AWS scopes only. It now
+joins its AWS accounts too, and stitches every federation trust the accepting cloud states
+(``engine/cnapp_stitch``). End to end here: a Kubernetes cluster and an Azure subscription
+are scanned through their own plugins over fakes, and AWS accounts are stored as the AWS
+scan stores them. Then one path runs through three planes:
+
+    pod -> ServiceAccount -> Azure managed identity -> AWS role -> the account's admin
+
+What is pinned:
+  * the AWS account joins the view, and the trust its role states is the evidence;
+  * NEVER ACROSS WORKSPACES: another tenant's account is never read, named or joined,
+    whether the caller names a workspace or not;
+  * a trust naming an issuer nothing connected holds is listed as an open boundary;
+  * one scope alone is not a cross-cloud picture, and two of any kind are;
+  * an estate materialised by the older view is recomputed, not served.
+"""
+import os
+import sys
+
+import pytest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+sys.path.insert(0, HERE)
+
+from hub import cnapp_api                                                # noqa: E402
+
+pytestmark = pytest.mark.skipif(not cnapp_api._HAVE_FASTAPI, reason="fastapi not installed")
+
+import _fake_azure as A                                                  # noqa: E402
+import test_cross_cloud_paths as H                                       # noqa: E402
+from engine import cnapp_stitch as X                                     # noqa: E402
+from engine.aws_graph import SecurityGraph                               # noqa: E402
+
+ACCT_A, ACCT_B = "111122223333", "444455556666"
+GITHUB = "token.actions.githubusercontent.com"
+OTHER_TENANT = "11111111-2222-4333-8444-555555555555"
+
+
+def _role(account, name="deploy"):
+    return f"arn:aws:iam::{account}:role/{name}"
+
+
+def _aws_graph(account, facts):
+    g = SecurityGraph()
+    cap = f"capability:admin:{account}"
+    g.add_node(cap, "AdminCapability", account=account)
+    g.add_node(_role(account), "IAMRole", name="deploy", account=account,
+               federated_trusts=facts)
+    g.add_edge(_role(account), cap, "CAN_PRIVESC_TO", conditioned=False, rules=["IAMPE-19"])
+    return g.to_dict()
+
+
+def _trusts_entra(subject="pid-mi", tenant=H.TENANT):
+    return [{"issuer": f"entra:{tenant}", "subjects": [subject], "patterns": [],
+             "other_conditions": []}]
+
+
+_ANY_GITHUB = [{"issuer": GITHUB, "subjects": [], "patterns": [], "other_conditions": []}]
+
+
+def _add_account(svc, account, workspace, facts):
+    svc.registry.upsert_account(account, now_epoch=1000, role_arn="r",
+                                external_id_ref="ssm://x")
+    svc.registry.set_onboarding_status(account, "active", 1000)
+    svc.registry.bind_account(account, workspace, 1000)
+    svc.results.put(account, {"account": account, "graph_full": _aws_graph(account, facts),
+                              "attack_paths": [], "finding_catalog": [], "results": []})
+
+
+def _estate(*, aws=(), scan=True):
+    svc, client = H._hub()
+    if scan:
+        H._connect_cluster(client)
+        H._connect_azure(client)
+        H._scan_both(svc, client)
+    for account, workspace, facts in aws:
+        _add_account(svc, account, workspace, facts)
+    return svc, client
+
+
+# ── three planes, one path ───────────────────────────────────────────────────
+def test_a_pod_reaches_an_aws_accounts_admin_through_an_azure_identity():
+    svc, client = _estate(aws=[(ACCT_A, "ws-a", _trusts_entra())])
+    out = H._paths(client)
+    assert out["accounts"] == [ACCT_A] and out["note"] == ""
+    assert out["scopes"] == sorted([H.CLUSTER_SCOPE, A.SCOPE])
+    (edge,) = out["federation_edges"]
+    assert (edge["source"], edge["target"]) == (H.MI_NODE, _role(ACCT_A))
+    assert edge["conditioned"] is False and edge["basis"] == X.BASIS_AWS
+    assert edge["issuer"] == f"entra:{H.TENANT}" and edge["subject"] == "pid-mi"
+    assert out["open_boundaries"] == [] and out["federation_edges_truncated"] is False
+    paths = {tuple(p["nodes"]) for p in out["paths"]}
+    assert (H.POD_NODE, H.SA_NODE, H.MI_NODE, _role(ACCT_A),
+            f"capability:admin:{ACCT_A}") in paths
+    # the path it always found is still there
+    assert (H.POD_NODE, H.SA_NODE, H.MI_NODE, H.SUB_ADMIN) in paths
+    assert out["choke_points"], "the cut is named"
+
+
+def test_the_kubernetes_to_azure_edge_is_still_reported_where_it_always_was():
+    svc, client = _estate(aws=[(ACCT_A, "ws-a", _trusts_entra())])
+    (wi,) = H._paths(client)["workload_identity_edges"]
+    assert (wi["service_account"], wi["managed_identity"]) == (H.SA_NODE, H.MI_NODE)
+
+
+def test_a_subject_nothing_scanned_holds_is_an_open_boundary_not_a_path():
+    svc, client = _estate(aws=[(ACCT_A, "ws-a", _trusts_entra("someone-else"))])
+    out = H._paths(client)
+    assert out["federation_edges"] == []
+    (b,) = out["open_boundaries"]
+    assert b["target"] == _role(ACCT_A) and "has this subject" in b["reason"]
+    assert not any(_role(ACCT_A) in p["nodes"] for p in out["paths"])
+
+
+def test_a_trust_of_a_tenant_nobody_connected_is_an_open_boundary():
+    svc, client = _estate(aws=[(ACCT_A, "ws-a", _trusts_entra(tenant=OTHER_TENANT))])
+    (b,) = H._paths(client)["open_boundaries"]
+    assert b["issuer"] == f"entra:{OTHER_TENANT}" and "not established" in b["reason"]
+
+
+# ── never across workspaces ──────────────────────────────────────────────────
+def test_another_tenants_account_is_never_joined_or_named():
+    """ws-b's role trusts the very identity ws-a scanned. It is another tenant's: the join
+    must not read it, and ws-a's answer must not name it."""
+    svc, client = _estate(aws=[(ACCT_A, "ws-a", _trusts_entra()),
+                               (ACCT_B, "ws-b", _trusts_entra())])
+    out = H._paths(client, "ws-a")
+    assert out["accounts"] == [ACCT_A]
+    assert ACCT_B not in str(out)
+
+
+def test_an_unscoped_call_still_joins_each_tenant_on_its_own():
+    svc, client = _estate(aws=[(ACCT_A, "ws-a", _trusts_entra()),
+                               (ACCT_B, "ws-b", _trusts_entra())])
+    out = svc.cross_cloud_attack_paths()
+    assert out["accounts"] == [ACCT_A, ACCT_B]
+    # ws-b holds one account and nothing else: nothing to join it to, so no edge into it
+    assert [e["target"] for e in out["federation_edges"]] == [_role(ACCT_A)]
+    assert not any(_role(ACCT_B) in p["nodes"] for p in out["paths"])
+
+
+def test_the_other_tenant_sees_only_its_own_estate():
+    svc, client = _estate(aws=[(ACCT_A, "ws-a", _trusts_entra()),
+                               (ACCT_B, "ws-b", _ANY_GITHUB)])
+    out = H._paths(client, "ws-b")
+    assert out["accounts"] == [ACCT_B] and out["scopes"] == []
+    assert out["paths"] == [] and "at least two scanned scopes" in out["note"]
+    assert H.MI_NODE not in str(out) and ACCT_A not in str(out)
+
+
+# ── what counts as a picture ─────────────────────────────────────────────────
+def test_two_aws_accounts_alone_are_a_picture_and_a_shared_issuer_is_its_entry():
+    svc, client = _estate(scan=False, aws=[(ACCT_A, "ws-a", _ANY_GITHUB),
+                                           (ACCT_B, "ws-a", _ANY_GITHUB)])
+    out = H._paths(client)
+    node = X.subject_node(GITHUB, X.ANY)
+    assert {tuple(p["nodes"]) for p in out["paths"]} == {
+        ("internet", node, _role(a), f"capability:admin:{a}") for a in (ACCT_A, ACCT_B)}
+    (subject,) = out["shared_subjects"]
+    assert subject["internet_exposed"] and len(subject["reaches_admin"]) == 2
+    top = out["choke_points"][0]
+    assert top["node_id"] == node and top["node_kind"] == "FederatedSubject"
+    assert top["paths_severed"] == 2 and "Pin every trust" in top["remediation_hint"]
+
+
+def test_one_account_and_one_scope_are_a_picture():
+    svc, client = H._hub()
+    H._connect_azure(client)
+    a = client("ws-a")
+    assert a.post(f"/scopes/{A.SCOPE}/scans").status_code == 202
+    from hub import cnapp_worker
+    while cnapp_worker.drain_once(svc):
+        pass
+    _add_account(svc, ACCT_A, "ws-a", _trusts_entra())
+    out = H._paths(client)
+    assert out["note"] == "" and [e["target"] for e in out["federation_edges"]] \
+        == [_role(ACCT_A)]
+
+
+def test_one_account_alone_is_not_a_picture():
+    svc, client = _estate(scan=False, aws=[(ACCT_A, "ws-a", _ANY_GITHUB)])
+    out = H._paths(client)
+    assert out["paths"] == [] and "at least two scanned scopes" in out["note"]
+    assert out["federation_edges"] == [] and out["open_boundaries"] == []
+
+
+# ── the materialised estate ──────────────────────────────────────────────────
+def test_an_estate_from_the_older_view_is_recomputed_not_served():
+    """The view's version is part of the fingerprint: after an upgrade, an estate the old
+    view stored (no federation edges, no accounts) must not be what a request gets."""
+    from hub import cnapp_estate as ES, cnapp_service
+    svc, client = _estate(aws=[(ACCT_A, "ws-a", _trusts_entra())])
+    aws, parts = svc._estate_inputs("ws-a")
+    keys = aws + [u for part in parts.values() for u in part]
+    old_fp = ES.fingerprint(svc.results.graph_versions(keys))
+    stale = {"aws": {"accounts": [], "paths": [], "cross_account_hops": [], "note": ""},
+             "cross_cloud": {"scopes": [], "workload_identity_edges": [], "paths": [],
+                             "note": "stale"},
+             "computed_at": 1, "fingerprint": old_fp}
+    svc.estate_store.put(svc._estate_key("ws-a", None), old_fp, 1, stale)
+    out = svc.cross_cloud_attack_paths(workspace_id="ws-a")
+    assert out["note"] == "" and out["accounts"] == [ACCT_A]
+    assert cnapp_service.ESTATE_VIEW >= 2
+
+
+# ── the adversarial review of 2026-11-17: the hub findings ───────────────────
+def test_r9_an_account_scanned_without_the_facts_makes_the_view_incomplete_and_is_named():
+    """Without --federation-facts a role that trusts the scanned identity draws nothing.
+    That is "not assessed": the view must not call itself complete, and must say which
+    accounts."""
+    svc, client = _estate(aws=[(ACCT_A, "ws-a", None)])
+    out = H._paths(client)
+    assert out["federation_edges"] == []
+    assert out["coverage"]["aws_accounts_without_federation_facts"] == [ACCT_A]
+    assert out["coverage"]["complete"] is False
+
+
+def test_r9_an_account_scanned_with_the_facts_is_not_named():
+    svc, client = _estate(aws=[(ACCT_A, "ws-a", _trusts_entra())])
+    cov = H._paths(client)["coverage"]
+    assert cov["aws_accounts_without_federation_facts"] == [] and cov["complete"] is True
+
+
+def test_r10_a_hub_with_no_workspace_store_joins_every_scope_and_drops_none():
+    """One tenant: scopes bound to different workspaces before the store went away are
+    one estate. The partitions were built by a comprehension keyed on the one tenant, so
+    the last overwrote the rest and a scope vanished from the answer."""
+    from hub import cnapp_worker
+    svc, client = H._hub()
+    H._connect_cluster(client, "ws-a")
+    H._connect_azure(client, "ws-b")
+    assert client("ws-a").post(f"/scopes/{H.CLUSTER_SCOPE}/scans").status_code == 202
+    assert client("ws-b").post(f"/scopes/{A.SCOPE}/scans").status_code == 202
+    while cnapp_worker.drain_once(svc):
+        pass
+    # each tenant alone has one scope: no picture, and neither names the other's
+    assert "at least two scanned scopes" in H._paths(client, "ws-a")["note"]
+    svc.workspaces = None
+    out = svc.cross_cloud_attack_paths()
+    assert out["scopes"] == sorted([H.CLUSTER_SCOPE, A.SCOPE]) and out["note"] == ""
+    assert (H.POD_NODE, H.SA_NODE, H.MI_NODE, H.SUB_ADMIN) in \
+        {tuple(p["nodes"]) for p in out["paths"]}
+
+
+def test_r15_a_changed_workspace_binding_recomputes_the_estate():
+    """The join depends on which tenant each input belongs to, not only on the graphs:
+    the binding is part of the fingerprint."""
+    svc, client = _estate(aws=[(ACCT_A, "ws-a", _trusts_entra())])
+    calls = []
+    real = svc._cross_cloud_view
+
+    def counted(*a, **kw):
+        calls.append(1)
+        return real(*a, **kw)
+    svc._cross_cloud_view = counted
+    svc.cross_cloud_attack_paths()
+    svc.cross_cloud_attack_paths()
+    assert len(calls) == 1, "unchanged inputs are served warm"
+    svc._account_tenant = lambda account: "elsewhere"
+    out = svc.cross_cloud_attack_paths()
+    assert len(calls) == 2
+    # and the account, now another tenant's, is no longer joined to this one's scopes
+    assert out["federation_edges"] == []

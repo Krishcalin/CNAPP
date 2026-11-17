@@ -448,6 +448,11 @@ def build_service():
         # deployment sets CNAPP_VULNDB_LIVE_FETCH=1 — air-gapped/offline hubs leave it unset
         # and keep the signed-bundle-only path (CNAPP_VULN_DB). See engine/aws_vulnfeed_fetch.
         vulndb_refresher=cnapp_vulndb_refresh.from_env(),
+        # Opt-in: AWS scans record each role's OIDC federation trusts on the graph, so the
+        # cross-cloud view matches a role to an Azure, Google Cloud or Kubernetes identity
+        # exactly. Off by default: it adds a prop to the stored AWS graph (contract v2).
+        aws_federation_facts=os.environ.get("CNAPP_AWS_FEDERATION_FACTS", "").strip().lower()
+        in ("1", "true", "yes", "on"),
         workspaces=cnapp_workspace.WorkspaceStore(be),
         metering=cnapp_metering.MeteringStore(be),
         connectors=cnapp_connectors.ConnectorStore(be),

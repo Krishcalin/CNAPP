@@ -40,7 +40,7 @@ export interface Layout {
 // enters, through compute and identity, to the data they are after. Kinds not listed
 // fall to the right in code-point order, so a new node kind never breaks the layout.
 const BAND_ORDER = [
-  'InternetSource', 'ObservedCidr', 'AnyPrincipal', 'FederatedPrincipal',
+  'InternetSource', 'ObservedCidr', 'AnyPrincipal', 'FederatedPrincipal', 'FederatedSubject',
   'GcpWorkloadIdentityProvider', 'GcpAnyUser',
   'LoadBalancer', 'ApiGateway', 'CloudFrontDistribution', 'DanglingDNSRecord',
   'AzureLoadBalancer', 'AzureApplicationGateway',

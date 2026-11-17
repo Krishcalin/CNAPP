@@ -149,6 +149,11 @@ LOCAL_OK = {
     # ssl.SSLContext.set_ciphers: which suites the in-cluster runner's TLS probe OFFERS
     # (engine/cnapp_cluster_runner, P2.4). A local context setting, never a write anywhere.
     "set_ciphers",
+    # engine/aws_graph.SecurityGraph.remove_edge: drops an edge from an in-memory UNION of
+    # stored graphs (engine/cnapp_stitch, the cross-cloud stitcher), where a provider's own
+    # internet entry is replaced by the shared issuer node. No cloud call, and a scope's
+    # stored graph is never edited (tests/test_cnapp_stitch.py pins that).
+    "remove_edge",
 }
 
 

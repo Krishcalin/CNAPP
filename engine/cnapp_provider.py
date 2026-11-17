@@ -46,6 +46,11 @@ class ScanRequest:
     #: ``engine.k8s_runner.RunnerFacts``, P2.4). None: the hub holds none, the runner's
     #: checks do not run and the scan says so in a caveat. Every other plugin ignores it.
     k8s_runner: Optional[Any] = None
+    #: AWS only, opt-in: record what each role's trust policy says about OIDC federation
+    #: on the role's graph node, for the cross-cloud stitcher (engine/cnapp_stitch). False
+    #: keeps every AWS output byte-identical (contract v2 flips it). Other plugins state
+    #: their trusts unasked and ignore it.
+    federation_facts: bool = False
 
 
 class Provider(Protocol):

@@ -120,9 +120,16 @@ class ScanSpec:
     #: The hub's vulnerability bundle for a provider that matches an OS inventory itself
     #: (GCP). The worker attaches it for non-AWS scopes; the AWS engine takes its own.
     vuln_bundle: Optional[Any] = None
+    #: AWS only: record each role's OIDC federation trusts on the graph, for the
+    #: cross-cloud view. The worker sets it when the hub was started with
+    #: CNAPP_AWS_FEDERATION_FACTS; off, an AWS scan's stored output is byte-identical.
+    federation_facts: bool = False
 
 
 DEFAULT_SPEC = ScanSpec()
+#: The version of what ``PlatformService.estate`` computes. Bumped when a view reads more
+#: than it did, so a materialised estate from the older view is recomputed, not served.
+ESTATE_VIEW = 2
 DEFAULT_WORKSPACE = "ws-default"      # the tenant every pre-multitenancy account is bound to
 
 
@@ -389,7 +396,8 @@ def default_scan_runner(session, spec: ScanSpec):
     plugin = registry.for_scope(spec.scope_uid) if spec.scope_uid else registry.get("aws")
     return plugin.scan(session, cnapp_provider.ScanRequest(
         scope_uid=spec.scope_uid or "", region=spec.region, sections=spec.sections,
-        all_regions=spec.all_regions, vuln_bundle=spec.vuln_bundle))
+        all_regions=spec.all_regions, vuln_bundle=spec.vuln_bundle,
+        federation_facts=spec.federation_facts))
 
 
 # ── the service ───────────────────────────────────────────────────────────────
@@ -426,6 +434,7 @@ class PlatformService(AspmService):
                  azure_auth: Optional[Dict[str, Optional[str]]] = None,
                  azure_assertion: Optional[Callable[[], str]] = None,
                  k8s_transport_factory: Optional[Callable] = None,
+                 aws_federation_facts: bool = False,
                  estate_store=None,
                  policies: Optional[List[dict]] = None,
                  registry_connectors: Optional[List[dict]] = None,
@@ -582,6 +591,10 @@ class PlatformService(AspmService):
         # projected as scopes by list_scopes(); None = the feature is not enabled here,
         # and the routes 501.
         self.scopes = scopes
+        #: Opt-in (CNAPP_AWS_FEDERATION_FACTS): AWS scans record each role's OIDC
+        #: federation trusts on the graph, so the cross-cloud view can match a role to an
+        #: Azure, Google Cloud or Kubernetes identity. Off until contract v2.
+        self.aws_federation_facts = bool(aws_federation_facts)
         # (plugin, connection, scope_uid) -> the session plugin.scan needs. Defaults to the
         # plugin's own open_session with this hub's secret reader; tests inject a fake.
         self.scope_session_factory = scope_session_factory or self._open_scope_session
@@ -2167,7 +2180,15 @@ class PlatformService(AspmService):
         aws, parts = self._estate_inputs(workspace_id, visible)
         keys = aws + [uid for part in parts.values() for uid in part]
         versions = self.results.graph_versions(keys)
-        fp = ES.fingerprint(versions)
+        # Which tenant each input is joined in. It is part of what the estate was computed
+        # from: an account or scope re-bound to another workspace changes the join without
+        # changing any graph, and the materialised estate must not outlive that.
+        tenants = {a: self._account_tenant(a) for a in aws}
+        tenants.update({u: self._tenant_key(ws) for ws, part in parts.items() for u in part})
+        # So is the view's own version: a hub upgraded to a view that reads more must not
+        # serve the estate the old view stored.
+        fp = ES.fingerprint({**versions, "__estate_view__": ESTATE_VIEW,
+                             "__tenants__": json.dumps(sorted(tenants.items()))})
         cached = None if force else self.estate_store.get(key)
         if cached is not None and cached["fingerprint"] == fp:
             return cached["payload"]
@@ -2176,8 +2197,8 @@ class PlatformService(AspmService):
         payload = {
             "aws": self._aws_estate_view({k: graphs[k] for k in aws if k in graphs}),
             "cross_cloud": self._cross_cloud_view(
-                {ws: {u: graphs[u] for u in part if u in graphs}
-                 for ws, part in parts.items()}),
+                self._scopes_by_tenant(parts, graphs),
+                self._aws_by_tenant({a: graphs[a] for a in aws if a in graphs})),
             "computed_at": now, "fingerprint": fp,
         }
         self.estate_store.put(key, fp, now, payload)
@@ -2294,39 +2315,88 @@ class PlatformService(AspmService):
             "note": "",
         }
 
-    def _cross_cloud_view(self, partitions: Dict[Optional[str], Dict[str, dict]]) -> dict:
-        """Attack paths that cross from one cloud into another across the workspace's
-        non-AWS scopes — today, a Kubernetes cluster into the Azure subscription its
-        workloads federate into (Kubernetes slice 3; Azure toxic path #5). Read-only: it
-        unions the stored per-scope graphs, stitches the workload-identity edges the
-        cloud side proves, and re-runs the shared path engine (``engine/cnapp_join``).
+    def _tenant_key(self, workspace_id: Optional[str]) -> str:
+        """The partition a cross-cloud join runs inside. On a hub with no workspace store
+        there is one tenant, so everything shares one partition; otherwise it is the
+        workspace, and whatever is bound to none joins only what else is bound to none."""
+        return "" if self.workspaces is None else (workspace_id or "")
+
+    def _account_tenant(self, account: str) -> str:
+        return self._tenant_key(self.workspaces.workspace_of_account(account)
+                                if self.workspaces is not None else None)
+
+    def _aws_by_tenant(self, graphs: Dict[str, dict]) -> Dict[str, Dict[str, dict]]:
+        """The AWS account graphs, partitioned by each account's OWN workspace: an
+        unscoped estate lists every tenant's accounts, and a join must never cross one."""
+        out: Dict[str, Dict[str, dict]] = {}
+        for account, graph in graphs.items():
+            out.setdefault(self._account_tenant(account), {})[account] = graph
+        return out
+
+    def _scopes_by_tenant(self, parts: Dict[Optional[str], List[str]],
+                          graphs: Dict[str, dict]) -> Dict[str, Dict[str, dict]]:
+        """The scope graphs by tenant. MERGED, not assigned: on a hub with no workspace
+        store every workspace key maps to the one tenant, and a comprehension keyed on it
+        kept only the last partition and dropped the rest from the answer (review
+        2026-11-17, #10)."""
+        out: Dict[str, Dict[str, dict]] = {}
+        for ws, part in parts.items():
+            out.setdefault(self._tenant_key(ws), {}).update(
+                {u: graphs[u] for u in part if u in graphs})
+        return out
+
+    def _cross_cloud_view(self, partitions: Dict[Optional[str], Dict[str, dict]],
+                          aws_partitions: Optional[Dict[str, Dict[str, dict]]] = None
+                          ) -> dict:
+        """Attack paths that cross from one cloud into another across a workspace's scanned
+        estate: its AWS accounts and its non-AWS scopes (Phase 2, the cross-cloud stitcher).
+        Read-only: it unions the stored graphs, stitches every federation trust the
+        accepting cloud states (``engine/cnapp_stitch``: a role's trust policy, a federated
+        credential, a workload identity pool provider), and re-runs the shared path engine.
 
         NEVER ACROSS WORKSPACES (decision #15), and not by trusting the caller: a call that
-        names no workspace lists every tenant's scopes, so the graphs arrive partitioned by
-        each scope's own workspace and each partition is joined on its own. Returns the
-        cross-cloud paths, the stitched edges as evidence, and the scope set."""
+        names no workspace lists every tenant's scopes and accounts, so the graphs arrive
+        partitioned by each one's own workspace and each partition is joined on its own.
+
+        Returns the cross-cloud paths and their choke points, the stitched edges as
+        evidence, the shared subjects (a CI workflow several clouds trust) with what each
+        reaches, and the OPEN TRUST BOUNDARIES: trusts naming an issuer nothing connected
+        holds, which are not established, never clean."""
+        empty = {"workload_identity_edges": [], "federation_edges": [],
+                 "shared_subjects": [], "open_boundaries": [], "paths": [],
+                 "choke_points": []}
         if self.scopes is None:
-            return {"scopes": [], "workload_identity_edges": [], "paths": [],
+            return {"scopes": [], "accounts": [], **empty,
                     "note": "this hub has no scope store"}
+        aws_partitions = {k: v for k, v in (aws_partitions or {}).items() if v}
         partitions = {ws: part for ws, part in partitions.items() if part}
         scanned = sorted(uid for part in partitions.values() for uid in part)
-        joinable = [part for _ws, part in sorted(partitions.items(), key=lambda kv: str(kv[0]))
-                    if len(part) >= 2]
+        accounts = sorted(a for part in aws_partitions.values() for a in part)
+        tenants = sorted(set(partitions) | set(aws_partitions), key=str)
+        joinable = [(aws_partitions.get(t, {}), partitions.get(t, {})) for t in tenants
+                    if len(aws_partitions.get(t, {})) + len(partitions.get(t, {})) >= 2]
         if not joinable:
-            return {"scopes": scanned, "workload_identity_edges": [], "paths": [],
-                    "note": "a cross-cloud picture needs at least two scanned non-AWS scopes "
-                            "in one workspace"}
-        from engine import cnapp_join
-        edges, paths, truncated, complete, blind = [], [], [], True, []
-        for part in joinable:
-            res = cnapp_join.analyze(part)
-            edges += [{"service_account": e.service_account,
-                       "managed_identity": e.managed_identity, "issuer": e.issuer,
-                       "subject": e.subject, "fic_name": e.fic_name,
-                       "conditioned": e.conditioned,
-                       **({"condition": e.condition} if e.condition else {})}
-                      for e in res.wi_edges]
+            return {"scopes": scanned, "accounts": accounts, **empty,
+                    "note": "a cross-cloud picture needs at least two scanned scopes "
+                            "(cloud accounts, subscriptions, projects or clusters) in "
+                            "one workspace"}
+        from engine import cnapp_stitch
+        wi, fed, subjects, boundaries, paths, chokes = [], [], [], [], [], []
+        truncated, complete, blind, unassessed = [], True, [], []
+        for aws_part, part in joinable:
+            res = cnapp_stitch.analyze(aws_part, part)
+            unassessed += res.aws_without_facts
+            wi += [{"service_account": e.service_account,
+                    "managed_identity": e.managed_identity, "issuer": e.issuer,
+                    "subject": e.subject, "fic_name": e.fic_name,
+                    "conditioned": e.conditioned,
+                    **({"condition": e.condition} if e.condition else {})}
+                   for e in res.wi_edges]
+            fed += [e.to_dict() for e in res.edges]
+            subjects += res.subjects
+            boundaries += [b.to_dict() for b in res.boundaries]
             paths += res.paths
+            chokes += res.chokes
             complete = complete and res.coverage["complete"]
             truncated += res.coverage["truncated"]
             # The join is only as complete as the scans it joins: an Azure scope whose
@@ -2336,13 +2406,26 @@ class PlatformService(AspmService):
                 cov = (self.results.get_latest(uid) or {}).get("coverage") or {}
                 if cov.get("complete") is False:
                     blind.append(uid)
+        chokes.sort(key=lambda c: (c.weighted_score, len(c.targets_fully_blocked),
+                                   c.paths_severed, c.node_id), reverse=True)
         return {
             "scopes": scanned,
-            "workload_identity_edges": edges,
+            "accounts": accounts,
+            "workload_identity_edges": wi,
+            **capped(fed, 200, "federation_edges"),
+            **capped(subjects, 100, "shared_subjects"),
+            **capped(boundaries, 200, "open_boundaries"),
             **capped([p.to_dict() for p in cnapp_estate.total_order(paths)],
                      cnapp_correlate.TOP_N, "paths"),
-            "coverage": {"complete": complete and not blind,
-                         "incomplete_scopes": blind, **capped(truncated, 20, "truncated")},
+            **capped([c.to_dict() for c in chokes], 20, "choke_points"),
+            # An AWS account scanned without its federation facts is only partly
+            # assessed here: the trusts IAMPE-23 flags are stitched, but a role that
+            # trusts a tenant, a project or a cluster is not read at all. That is "not
+            # established", so the view is not complete and names the accounts.
+            "coverage": {"complete": complete and not blind and not unassessed,
+                         "incomplete_scopes": blind,
+                         "aws_accounts_without_federation_facts": sorted(unassessed),
+                         **capped(truncated, 20, "truncated")},
             "note": "",
         }
 

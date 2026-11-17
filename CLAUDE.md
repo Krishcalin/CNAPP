@@ -499,6 +499,46 @@ Azure China and Alibaba China come only on customer demand.
   - The CAI-only invariant became: every check reads at least one CAI listing, and any
     other permission is one `gcp_reads.READS` declares (`tests/test_gcp_checks.py`).
     `tests/test_gcp_reads.py`, `tests/test_gcp_governance.py`; NETWORK.md regenerated.
+- **Phase 2, cross-cloud slice 1 (the stitcher):** done, on branch
+  `feat/phase2-crosscloud-stitcher`. `engine/cnapp_stitch.py` draws the edges between
+  clouds: from what can mint a token to what accepts it.
+  - **The trust is read from the ACCEPTING cloud** (decision #6): a role's trust policy, a
+    federated credential, a workload identity pool provider. Never from a pod annotation
+    or a workflow file.
+  - **Exact is proven; unevaluated is CONDITIONED; an unconnected issuer is an OPEN TRUST
+    BOUNDARY** (not established: never a path, never clean). Never weaken these to make a
+    path appear.
+  - **A public issuer is one shared `FederatedSubject` node per (issuer, subject).** Only a
+    trust admitting ANY subject makes it internet-exposed. A trust pinned by a test the
+    stitcher does not evaluate (an attribute condition) draws NO edge: the recommended
+    configuration must not read as an internet path.
+  - **To stitch a new kind of trust:** state its facts on the provider's graph node, add
+    the reader to `cnapp_stitch.trusts` or `token_sources`, add the real-builder check to
+    `tests/test_cnapp_stitch_facts.py`, and plant a shape and a decoy in
+    `tests/_synthetic_crosscloud.py`. `FederatedSubject`'s provider is `"federation"`, not
+    `"shared"`: the AWS vocabulary must stay the frozen constants.
+  - **AWS federation facts are OPT-IN** (`--federation-facts`,
+    `CNAPP_AWS_FEDERATION_FACTS`): they add a prop to the AWS graph, and AWS output is
+    fixed until contract v2. Without the flag an AWS graph carries no `federated_trusts`;
+    the stitcher then knows only IAMPE-23's class, draws an "open" trust CONDITIONED when
+    it carries any condition, and names the account in the view's coverage.
+  - **An AWS trust policy is read the way AWS evaluates it** (`cnapp_stitch.aws_trust_facts`):
+    tests in one statement are ANDed, any Deny conditions every trust of the role,
+    `NotAction` is not an allow, an action is a pattern, and a pattern is `StringLike`
+    (`cnapp_stitch.like`: `*` and `?` only, never `fnmatch`). `parse_trust_policy` states
+    `not_action` / `not_principal` only when present.
+  - **A shared subject's kind is part of its node id** (`subject_node(issuer, subject,
+    kind)`): a literal `"*"` subject is never the "any tenant" node.
+  - The adversarial review's 15 findings are pinned as `test_r<N>_...` in
+    `tests/test_cnapp_stitch.py` and `tests/test_cross_cloud_stitch_hub.py`.
+  - **The hub's cross-cloud view joins AWS accounts too**, per workspace, never across.
+    `cnapp_service.ESTATE_VIEW` is part of the estate fingerprint: bump it when a view
+    reads more.
+  - The Kubernetes → Azure edge stays in `engine/cnapp_join` (it decides the audience per
+    pod); the stitcher calls it.
+  - **Not yet:** the Entra-group gate path (AWS Identity Center + SCIM, Workforce pools),
+    per-source subject narrowing on a Google pool member, SAML trusts, and a console
+    screen.
   - **Platform slice 2, console v1:** done, on branch `feat/phase1-console-v1`. The console shows every
     cloud's scopes.
     - `GET /scopes/{uid}/summary|catalog|paths|graph` and `GET /org/clouds` (`PlatformService.scope_summary`,

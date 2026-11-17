@@ -96,6 +96,8 @@ const META: Record<string, NodeMeta> = {
   AWSAccount: { icon: Building2, label: 'AWS account', tone: 'var(--ink2)' },
   AnyPrincipal: { icon: Users, label: 'Any principal', tone: 'var(--crit)' },
   FederatedPrincipal: { icon: UserCheck, label: 'Federated principal', tone: 'var(--accent)' },
+  // Cross-cloud (the stitcher): a token holder several clouds trust, e.g. a CI workflow.
+  FederatedSubject: { icon: UserCheck, label: 'Federated subject', tone: 'var(--accent)' },
   IAMPrincipal: { icon: Fingerprint, label: 'IAM principal', tone: 'var(--accent)' },
   ServicePrincipal: { icon: Cog, label: 'Service principal', tone: 'var(--ink2)' },
 

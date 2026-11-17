@@ -1214,7 +1214,8 @@ def build(snap: Snapshot, directory: Optional[Dir.DirectorySnapshot] = None,
         g.add_node(vid, "AzureVM", name=vm.name)
         for pid in _identities(vm):
             ident = f"ow:azure:principal:{pid}"
-            g.add_node(ident, "AzureManagedIdentity", principal_id=pid)
+            g.add_node(ident, "AzureManagedIdentity", principal_id=pid,
+                       tenant_id=_low((vm.identity or {}).get("tenantId")) or None)
             g.add_edge(vid, ident, "HAS_ROLE", conditioned=False, via="instance metadata")
             principals[pid] = ident
             _privesc_edges(g, ident, pid, by_principal, admins, snap, defs, unknown, vid)
@@ -1230,6 +1231,7 @@ def build(snap: Snapshot, directory: Optional[Dir.DirectorySnapshot] = None,
         ident = f"ow:azure:principal:{pid}"
         g.add_node(ident, "AzureManagedIdentity", principal_id=pid, name=mi.name,
                    resource_id=mi.id,
+                   tenant_id=_low((mi.properties or {}).get("tenantId")) or None,
                    client_id=str((mi.properties or {}).get("clientId") or "") or None,
                    federated_subjects=[t.to_dict() for t in fed.get(pid, [])] or None)
         principals[pid] = ident
@@ -1254,6 +1256,7 @@ def build(snap: Snapshot, directory: Optional[Dir.DirectorySnapshot] = None,
     sp_unknown: Dict[str, str] = {}
     if directory is not None:
         _entra_edges(g, directory, snap, admins, by_principal, defs, principals, sp_unknown)
+        _federation_facts(g, directory)
     cap_unknown = _capability_edges(g, inv, by_principal, principals, snap, defs)
     return g, sorted(admins.values()), unknown, cap_unknown, sp_unknown, maybe, expanded
 
@@ -1261,6 +1264,38 @@ def build(snap: Snapshot, directory: Optional[Dir.DirectorySnapshot] = None,
 #: The capability label of an escalating Graph permission's edge (path #3), and of an
 #: owner's edge to what it owns.
 _GRAPH_CAP, _OWNER_CAP = "graph", "owner"
+
+
+def _federation_facts(g: SecurityGraph, directory: Dir.DirectorySnapshot) -> None:
+    """What the cross-cloud stitcher (engine/cnapp_stitch) reads off this graph's identity
+    nodes, where the directory was read. Two facts. The TENANT of every principal: an
+    identity's own tokens carry the tenant as their issuer and its object id as their
+    subject, which is what another cloud's trust names; the directory read is this
+    tenant's, and a subscription trusts exactly one tenant. And the FEDERATED CREDENTIALS
+    of an app registration, on its service principal's node, in the shape a managed
+    identity's already have: a credential with an issuer, an exact subject and an
+    audience. A flexible credential (an expression, no subject) is not a trust this can
+    match; AZ-PATH-06 reports those."""
+    tenant = _low(directory.tenant_id)
+    apps = {str(a.get("id")): a for a in directory.rows.get("applications", [])}
+    sps = {str(s.get("appId")): s for s in directory.rows.get("service_principals", [])}
+    for row in directory.rows.get(Dir.APP_FICS, []):
+        app = apps.get(str(row.get("object_id"))) or {}
+        sp = sps.get(str(app.get("appId")))
+        subjects = [{"issuer": str(f.get("issuer")), "subject": str(f.get("subject")),
+                     "fic_name": str(f.get("name") or ""),
+                     "audiences": sorted(str(a) for a in f.get("audiences") or [] if str(a))}
+                    for f in (row.get("items") or [])
+                    if f.get("issuer") and f.get("subject")
+                    and [a for a in f.get("audiences") or [] if str(a)]]
+        if sp and sp.get("id") and subjects:
+            ident = _sp_node(g, _low(sp.get("id")), app.get("displayName") or sp.get("displayName"))
+            g.add_node(ident, (g.node(ident) or {}).get("kind"), federated_subjects=subjects)
+    if tenant:
+        for n in g.nodes():
+            is_principal = n["kind"] in ("AzureManagedIdentity", "EntraServicePrincipal")
+            if is_principal and not (n.get("props") or {}).get("tenant_id"):
+                g.add_node(n["id"], n["kind"], tenant_id=tenant)
 
 
 def _sp_node(g: SecurityGraph, pid: str, name) -> str:

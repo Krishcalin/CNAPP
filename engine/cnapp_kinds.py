@@ -196,6 +196,17 @@ KINDS: Dict[str, KindInfo] = dict([
     # kubernetes (Phase 1, Kubernetes slice 3: the KIEM identity graph, engine/k8s_kiem.py)
     _k("KubePod", "kubernetes", "Pod"), _k("KubeServiceAccount", "kubernetes", "Identity"),
     _k("KubeUser", "kubernetes", "Identity"), _k("KubeGroup", "kubernetes", "Identity"),
+    # cross-cloud (Phase 2, the stitcher: engine/cnapp_stitch.py). One node per (issuer,
+    # subject pattern) a federation trust names: a CI workflow, or "any identity of this
+    # issuer". Its provider is "federation", not "shared", for two reasons: the AWS
+    # vocabulary (aws + shared) must stay exactly the frozen constants, and a path from a
+    # shared issuer into one cloud does cross a trust boundary, which is what the
+    # cross-cloud view lists.
+    _k("FederatedSubject", "federation", "Identity", remediation=(
+        "Pin every trust that accepts this issuer to the exact subject it should admit "
+        "(a repository and branch, a service account, an object id), or remove the trust: "
+        "the role's trust policy in AWS, the federated credential in Azure, the provider's "
+        "attribute condition in Google Cloud.")),
     # data
     _k("S3Bucket", "aws", "DataStore", object_store=True, label="S3", **_AWS_DATASTORE),
     _k("RDSInstance", "aws", "DataStore", **_AWS_DATASTORE),

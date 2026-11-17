@@ -2252,10 +2252,19 @@ def parse_trust_policy(doc) -> List[Dict]:
                 fed = _as_list(pr["Federated"])
         av = st.get("Action", [])
         actions = {str(a).lower() for a in _as_list(av)} if av else set()
-        out.append({"effect": eff, "aws": aws, "service": svc, "federated": fed,
-                    "wildcard": wildcard, "actions": actions,
-                    "has_condition": bool(st.get("Condition")),
-                    "condition": st.get("Condition") or None})
+        row = {"effect": eff, "aws": aws, "service": svc, "federated": fed,
+               "wildcard": wildcard, "actions": actions,
+               "has_condition": bool(st.get("Condition")),
+               "condition": st.get("Condition") or None}
+        # NotAction / NotPrincipal invert what the statement covers. They are stated only
+        # when present, so every statement without them parses exactly as before; a reader
+        # that needs to know (engine/cnapp_stitch) must not take the empty ``actions`` of a
+        # NotAction statement for "every action".
+        if "NotAction" in st:
+            row["not_action"] = True
+        if "NotPrincipal" in st:
+            row["not_principal"] = True
+        out.append(row)
     return out
 
 
@@ -3058,9 +3067,16 @@ class AWSLiveScanner:
         sections: Optional[List[str]] = None,
         session:  object = None,
         all_regions: bool = False,
+        federation_facts: bool = False,
     ):
         self.region   = region
         self.verbose  = verbose
+        # Opt-in (--federation-facts): record on each role's graph node what its trust
+        # policy says about OIDC federation (issuer, subjects, patterns), for the
+        # cross-cloud stitcher (engine/cnapp_stitch). OFF by default, so every AWS output
+        # is byte-identical until contract v2 (docs/MULTICLOUD_ROADMAP.md, decision #7).
+        # Reads nothing new: the trust policies are already collected.
+        self.federation_facts = bool(federation_facts)
         _req = [s.upper() for s in sections] if sections else list(SECTIONS)
         # Run in canonical SECTIONS order regardless of --sections ordering: graph-building
         # sections have dependencies (IAMPRIVESC must precede EXPOSURE/COGNITO_IDENTITY,
@@ -17485,6 +17501,12 @@ class AWSLiveScanner:
             p["_node"] = arn
             kind = "IAMUser" if p["type"] == "user" else "IAMRole"
             g.add_node(arn, kind, name=p["name"], account=self.account)
+            if self.federation_facts and kind == "IAMRole":
+                # An empty list is a fact too ("read, and it trusts no OIDC issuer"); a
+                # role with no such prop was scanned without the flag.
+                from engine import cnapp_stitch
+                g.add_node(arn, kind, federated_trusts=cnapp_stitch.aws_trust_facts(
+                    p.get("trust") or []))
             pruned: List[Dict] = []
             findings = evaluate_privesc_scoped(
                 p["statements"], boundary=p.get("boundary"),
@@ -23896,6 +23918,8 @@ def _load_pentest_results(path) -> dict:
 
 def _apply_phase6_config(sc, args) -> None:
     """Copy the Phase-6 side-scan flags onto a scanner before it runs."""
+    # --federation-facts rides here too: this is the one seam both scan paths pass through.
+    sc.federation_facts = bool(getattr(args, "federation_facts", False))
     # Slice 3.2 — the operator's tool-description pattern set, loaded here because this
     # helper is the one seam BOTH the org path and the single-account path pass through.
     # A load failure costs the pattern check and nothing else: aws_toolpoison.load_patterns
@@ -24264,6 +24288,13 @@ examples:
     parser.add_argument(
         "--sla-days", metavar="N", dest="sla_days", type=int,
         help="SLA window in days — report the count of findings open past it",
+    )
+    parser.add_argument(
+        "--federation-facts", dest="federation_facts", action="store_true",
+        help="Record on each role's graph node what its trust policy says about OIDC "
+             "federation (issuer, subjects, patterns), so the hub's cross-cloud view can "
+             "match the role to an Azure, Google Cloud or Kubernetes identity. No extra "
+             "API call. Off by default: it adds a prop to the graph output.",
     )
     parser.add_argument(
         "--ciem", action="store_true",

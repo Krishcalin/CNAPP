@@ -123,6 +123,30 @@ the hub's task role. Not yet verified against a real tenant; see
 [`deploy/azure/README.md`](../deploy/azure/README.md) for the app registration and what
 a customer grants.
 
+## The cross-cloud view and AWS
+
+`GET /org/cross-cloud/attack-paths` joins a workspace's AWS accounts with its Azure, Google
+Cloud and Kubernetes scopes. It reads each cloud's federation trusts from the accepting
+side. For AWS, the exact subjects a role's trust policy names are recorded only when you
+opt in:
+
+```
+CNAPP_AWS_FEDERATION_FACTS=1
+```
+
+With it, every AWS scan adds a `federated_trusts` prop to each role's graph node (issuer,
+subjects, patterns). It makes no extra AWS call: the trust policies are already collected.
+It is off by default because it changes the stored AWS graph. Without it:
+
+- The view still shows the trusts that IAMPE-23 flags (a public issuer such as GitHub with
+  an open or wildcarded subject). Such a path is marked conditioned whenever the trust
+  carries any condition, because the scan did not record which.
+- It cannot match a role to one exact Azure or Google identity.
+- The view lists the account under `coverage.aws_accounts_without_federation_facts` and
+  reports `coverage.complete` as false. That is deliberate: those roles were not assessed.
+
+Accounts scanned before you set it are matched after their next scan.
+
 ## TLS and the session cookie
 
 Set **`CNAPP_COOKIE_SECURE=always`** whenever TLS terminates before the app.

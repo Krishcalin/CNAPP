@@ -1,0 +1,831 @@
+#!/usr/bin/env python3
+"""cnapp_stitch.py — the cross-cloud stitcher (Phase 2 of docs/MULTICLOUD_ROADMAP.md, §7:
+"Cross-cloud attack paths: the differentiator").
+
+Every cloud scan stores its own graph, and each one stops at its own edge: an AWS role that
+trusts an Entra tenant, a Google workload identity pool that trusts an AWS account, a
+managed identity that trusts a GitHub repository. This module is the pure function that
+unions a workspace's graphs and draws the edges no single scan can draw: from whatever can
+MINT a token (a token source) to whatever ACCEPTS it (a federation trust).
+
+THE RULES, which are the same for every pair of clouds:
+
+1. ONLY A TRUST THE CLOUD SIDE STATES DRAWS AN EDGE (decision #6). A trust is read from the
+   accepting side: a role's trust policy, a federated identity credential, a workload
+   identity pool provider. What the minting side says about itself (a pod annotation, a
+   workflow file) is never the evidence.
+2. EXACT IS PROVEN. A trust that names an issuer and an exact subject, matched to a scanned
+   identity with that issuer and that subject, is an unconditioned edge.
+3. WHAT IS NOT EVALUATED IS A CONDITION, NEVER A NO AND NEVER A YES. An attribute condition
+   written in CEL, a trust condition on a claim this module does not model, a Deny statement
+   beside the Allow: the edge is drawn CONDITIONED and says why.
+4. AN ISSUER NOBODY CONNECTED IS AN OPEN TRUST BOUNDARY. A trust naming a tenant, an account
+   or a cluster this workspace has not scanned is recorded as "not established". No path is
+   invented through it, and it is never read as clean.
+5. A PUBLIC ISSUER IS A SHARED NODE. GitHub Actions, GitLab CI and the like mint tokens for
+   every tenant they have. Each (issuer, subject pattern) a trust names is ONE node, shared
+   by every cloud that trusts it, so "this repository's workflow reaches admin in AWS and
+   in Google Cloud" is one node with two ways out, and the cut that severs both is that
+   node. A trust that admits ANY subject of a public issuer is internet-exposed: anyone can
+   mint such a token. A trust pinned to a subject is not: that node starts no path, and is
+   reported with what it reaches. A trust pinned by a test this module does not evaluate
+   (a provider's attribute condition, a subject scoped to one repository whose pattern was
+   not recorded) draws NO edge from "any tenant": it is an open boundary, because calling
+   the recommended configuration an internet path would be a false alarm.
+6. NEVER ACROSS WORKSPACES (decision #15). The caller passes one workspace's graphs; this
+   module holds no way to ask for more.
+
+AN AUDIENCE IS NOT A NARROWING, except where the minting side cannot choose it. A GitHub
+workflow, an Azure workload and a Google service account each ask for the audience they
+want, so a trust's audience test admits whoever the subject test admits. Two exceptions,
+both drawn conditioned: a Kubernetes pod presents only the audiences its projected tokens
+were given (decided per pod for Azure by ``engine/cnapp_join``; not evaluated for the other
+clouds yet), and Google's ``azp`` names the client, not a requested audience.
+
+The Kubernetes ServiceAccount -> Azure managed identity edge stays in ``engine/cnapp_join``
+(it carries the per-pod audience decision); this module calls it and stitches the rest.
+
+Pure: stdlib + the graph engines, no I/O, no SDK.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from typing import Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
+
+from engine import (aws_crossaccount, aws_deepplane, cnapp_correlate as C, cnapp_endpoints,
+                    cnapp_estate, cnapp_join, cnapp_kinds)
+from engine.aws_graph import SecurityGraph
+
+INTERNET = "internet"
+#: One node per (issuer, subject pattern) a trust names: a token holder outside the scanned
+#: estate (a CI workflow), or "any identity of this issuer".
+K_SUBJECT = "FederatedSubject"
+ANY = "*"
+
+#: Shared multi-tenant token issuers: anyone can become a tenant and mint a token, so a
+#: trust that admits ANY subject of one admits the internet. Keyed by the exact issuer
+#: (host and path): an enterprise's own issuer under one of these hosts is that
+#: enterprise's, not shared. The same hosts the AWS scanner (IAMPE-23) and the GCP graph
+#: (GCP-PATH-05) call shared; tests/test_cnapp_stitch.py holds the three lists together.
+PUBLIC_ISSUERS: Dict[str, str] = {
+    "token.actions.githubusercontent.com": "GitHub Actions",
+    "gitlab.com": "GitLab CI",
+    "app.terraform.io": "Terraform Cloud",
+    "vstoken.dev.azure.com": "Azure DevOps",
+    "api.bitbucket.org": "Bitbucket",
+    "bitbucket.org": "Bitbucket",
+    "accounts.google.com": "Google accounts",
+}
+GOOGLE = "accounts.google.com"
+
+BASIS_AZURE = "azure-federated-credential"
+BASIS_GCP = "gcp-workload-identity-provider"
+BASIS_AWS = "aws-role-trust"
+#: the basis ``cnapp_join`` writes on the Kubernetes -> Azure edge
+BASIS_K8S_AZURE = "azure-workload-identity"
+
+_GUID = re.compile(r"^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$")
+#: The host of an Entra v1 token's issuer (the host, then the tenant id as the path). The
+#: China cloud's v1 host is not verified from a source here, so it is not matched: a trust
+#: naming it stays an open boundary, which is the safe side.
+_ENTRA_V1_HOSTS = ("sts.windows.net",)
+
+
+def _entra_login_hosts() -> Set[str]:
+    """The Entra authority hosts of every registered Azure environment: a v2 token's issuer
+    is that host, then ``/<tenant>/v2.0``. Read from the endpoint registry, never re-listed."""
+    hosts: Set[str] = set()
+    for name in cnapp_endpoints.names("azure"):
+        for h in cnapp_endpoints.get("azure", name).token:
+            hosts.add(str(h).lower())
+    return hosts
+
+
+def issuer_key(issuer) -> str:
+    """The form two sides of a trust are compared in: lower-case, no scheme, no trailing
+    slash. An Entra tenant's v1 and v2 issuers both become ``entra:<tenant>``, because one
+    workload identity mints either. An identifier this module compares, never a host it
+    calls."""
+    s = str(issuer or "").strip().lower()
+    if not s:
+        return ""
+    if "://" in s:
+        s = s.split("://", 1)[1]
+    s = s.rstrip("/")
+    host, _, path = s.partition("/")
+    parts = [p for p in path.split("/") if p]
+    if parts and _GUID.match(parts[0]):
+        if host in _ENTRA_V1_HOSTS and len(parts) == 1:
+            return f"entra:{parts[0]}"
+        if parts[1:] == ["v2.0"] and host in _entra_login_hosts():
+            return f"entra:{parts[0]}"
+    return s
+
+
+def _issuer_label(issuer: str) -> str:
+    if issuer in PUBLIC_ISSUERS:
+        return PUBLIC_ISSUERS[issuer]
+    if issuer.startswith("entra:"):
+        return f"Entra tenant {issuer[6:]}"
+    if issuer.startswith("aws:"):
+        return f"AWS account {issuer[4:]}"
+    return issuer
+
+
+# ── what an AWS role's trust policy says (the opt-in facts the AWS scan records) ──────
+_WEB_IDENTITY = "sts:assumerolewithwebidentity"
+
+
+def like(value: str, pattern: str) -> bool:
+    """AWS ``StringLike``: ``*`` is any run of characters, ``?`` is any one, and every
+    other character is itself. Case-sensitive. Not ``fnmatch``, whose ``[...]`` is a
+    character class AWS does not have (review 2026-11-17, #11)."""
+    rx = "".join(".*" if c == "*" else "." if c == "?" else re.escape(c) for c in pattern)
+    return re.fullmatch(rx, value, re.S) is not None
+
+
+def _op_base(op: str) -> Tuple[str, bool]:
+    """(the operator without its set qualifier and IfExists suffix, is it negated)."""
+    o = str(op or "").lower()
+    if ":" in o:
+        o = o.split(":", 1)[1]
+    if o.endswith("ifexists"):
+        o = o[:-len("ifexists")]
+    return o, ("notequals" in o or "notlike" in o or o.startswith("not"))
+
+
+def aws_trust_facts(statements: Sequence[Mapping]) -> List[dict]:
+    """The OIDC federation trusts in a role's parsed trust policy
+    (``aws_live_scanner.parse_trust_policy``), as plain records the stitcher reads off the
+    role's node: ``{issuer, subjects, patterns, other_conditions}``.
+
+    ONE RECORD PER (Allow statement, federated principal), read the way AWS evaluates it:
+
+    * ``subjects`` are the values a ``StringEquals`` on ``<issuer>:sub`` admits, and
+      ``patterns`` those of a ``StringLike``. Neither present means the statement tests no
+      subject: it admits ANY subject of the issuer.
+    * TESTS IN ONE STATEMENT ARE ANDed (values within one test are ORed). A ``StringEquals``
+      beside a ``StringLike`` admits only the exact subjects the pattern also matches; if
+      none does, the statement admits nobody and yields no record (review #5).
+    * ``other_conditions`` names what else the statement tests and this module does not
+      evaluate, so the edge is drawn conditioned: another claim, a global key, a
+      ``NotAction``. A subject test in a form not read here (negated, case-insensitive, a
+      second ``StringLike``) is named there too and sets ``subject_unevaluated``: the
+      statement is pinned to someone, by a test nobody evaluated.
+    * An audience test (``:aud``) is not a narrowing, for every issuer but Google's (the
+      module docstring says why).
+    * A statement whose actions cannot cover ``sts:AssumeRoleWithWebIdentity`` is not a
+      web-identity trust. An action is a ``StringLike`` pattern (``sts:AssumeRole*``).
+    * ANY Deny statement in the policy makes every record conditioned. Deny wins, a Deny
+      on ``Principal: "*"`` or through ``NotPrincipal`` covers a federated caller as much
+      as one naming the provider, and its test is not evaluated here (review #1).
+    * A SAML or Cognito principal is not an OIDC workload trust and yields no record."""
+    out: List[dict] = []
+    stmts = [st for st in statements or () if isinstance(st, Mapping)]
+    deny = any(st.get("effect") == "Deny" for st in stmts)
+    for st in stmts:
+        if st.get("effect") != "Allow" or not st.get("federated"):
+            continue
+        actions = {str(a).lower() for a in (st.get("actions") or ())}
+        not_action = bool(st.get("not_action"))
+        if not not_action and actions and not any(like(_WEB_IDENTITY, a) for a in actions):
+            continue
+        cond = st.get("condition") if isinstance(st.get("condition"), Mapping) else {}
+        for fed in st.get("federated") or ():
+            fed = str(fed)
+            if ":saml-provider/" in fed or fed == "cognito-identity.amazonaws.com":
+                continue
+            raw = fed.split("oidc-provider/", 1)[1] if "oidc-provider/" in fed else fed
+            issuer = issuer_key(raw)
+            if not issuer:
+                continue
+            prefix = raw.lower().rstrip("/")
+            equals: List[Set[str]] = []
+            likes: List[List[str]] = []
+            other: Set[str] = set()
+            unevaluated_subject = False
+            for op, block in cond.items():
+                if not isinstance(block, Mapping):
+                    continue
+                base, negated = _op_base(op)
+                for key, val in block.items():
+                    k = str(key).lower()
+                    vals = [str(v) for v in (val if isinstance(val, list) else [val])]
+                    claim = k[len(prefix) + 1:] if k.startswith(prefix + ":") else (
+                        k.rsplit(":", 1)[1] if k.rstrip("/").startswith(prefix) else None)
+                    if claim == "sub" and not negated and base == "stringequals":
+                        equals.append(set(vals))
+                    elif claim == "sub" and not negated and base == "stringlike":
+                        likes.append(vals)
+                    elif claim == "sub":
+                        other.add(str(key))
+                        unevaluated_subject = True
+                    elif claim == "aud" and not negated and issuer != GOOGLE \
+                            and base in ("stringequals", "stringlike"):
+                        continue
+                    else:
+                        other.add(str(key))
+            subjects: Set[str] = set()
+            patterns: List[str] = []
+            if equals:
+                subjects = set.intersection(*equals)
+                for pats in likes:
+                    subjects = {x for x in subjects if any(like(x, p) for p in pats)}
+                if not subjects:
+                    continue                      # the tests contradict: nobody is admitted
+            elif likes:
+                patterns = sorted(set(likes[0]))
+                if len(likes) > 1:
+                    other.add("more than one StringLike test on the subject")
+                    unevaluated_subject = True
+            if not_action:
+                other.add("NotAction")
+            if deny:
+                other.add("a Deny statement in the trust policy")
+            row = {"issuer": issuer, "subjects": sorted(subjects), "patterns": patterns,
+                   "other_conditions": sorted(other)}
+            if unevaluated_subject:
+                row["subject_unevaluated"] = True
+            out.append(row)
+    return out
+
+
+# ── the two sides ─────────────────────────────────────────────────────────────────────
+@dataclass(frozen=True)
+class TokenSource:
+    """A scanned identity that can present a token: this issuer, this subject."""
+    holder: str
+    issuer: str
+    subject: str
+    provider: str
+
+
+@dataclass(frozen=True)
+class Trust:
+    """One statement, read from the accepting side, of whose tokens ``target`` accepts."""
+    target: str
+    issuer: str
+    provider: str
+    basis: str
+    name: str = ""
+    subjects: Tuple[str, ...] = ()
+    patterns: Tuple[str, ...] = ()
+    #: the trust admits every subject of the issuer (it tests none)
+    any_subject: bool = False
+    #: a narrowing the stitcher does not evaluate; non-empty makes every edge conditioned
+    unevaluated: str = ""
+    #: the unevaluated narrowing tests WHO the token is for (an attribute condition, a
+    #: subject scoped to one repository). On a public issuer such a trust is pinned to
+    #: someone, not open to every tenant, so it draws no edge from "any tenant".
+    pinned: bool = False
+    #: why this trust cannot be stitched at all (recorded as an open boundary)
+    unsupported: str = ""
+
+
+@dataclass(frozen=True)
+class FederationEdge:
+    """One stitched cross-cloud trust, for the evidence and the report."""
+    source: str
+    target: str
+    issuer: str
+    subject: str
+    basis: str
+    name: str = ""
+    conditioned: bool = False
+    condition: str = ""
+
+    def to_dict(self) -> dict:
+        d = {"source": self.source, "target": self.target, "issuer": self.issuer,
+             "subject": self.subject, "basis": self.basis, "conditioned": self.conditioned}
+        if self.name:
+            d["name"] = self.name
+        if self.condition:
+            d["condition"] = self.condition
+        return d
+
+
+@dataclass(frozen=True)
+class OpenBoundary:
+    """A trust nothing scanned can be matched to: NOT ESTABLISHED, never clean."""
+    target: str
+    issuer: str
+    subject: str
+    basis: str
+    reason: str
+    name: str = ""
+
+    def to_dict(self) -> dict:
+        d = {"target": self.target, "issuer": self.issuer, "subject": self.subject,
+             "basis": self.basis, "reason": self.reason}
+        if self.name:
+            d["name"] = self.name
+        return d
+
+
+def _props(n: Mapping) -> Mapping:
+    return n.get("props") or {}
+
+
+def _low(v) -> str:
+    return str(v or "").strip().lower()
+
+
+def token_sources(g: SecurityGraph) -> List[TokenSource]:
+    """Every scanned identity whose issuer and subject the graph states. An identity the
+    scan could not place (a cluster whose issuer was not read, an Azure identity whose
+    tenant is not on the node) is not a source: it draws no generic edge."""
+    out: List[TokenSource] = []
+    for n in g.nodes("KubeServiceAccount"):
+        p = _props(n)
+        if p.get("cluster_issuer") and p.get("wi_subject"):
+            out.append(TokenSource(n["id"], issuer_key(p["cluster_issuer"]),
+                                   str(p["wi_subject"]), "kubernetes"))
+    for kind in ("AzureManagedIdentity", "EntraServicePrincipal"):
+        for n in g.nodes(kind):
+            p = _props(n)
+            tenant, pid = _low(p.get("tenant_id")), _low(p.get("principal_id"))
+            if _GUID.match(tenant) and pid:
+                out.append(TokenSource(n["id"], f"entra:{tenant}", pid, "azure"))
+    for n in g.nodes("GcpServiceAccount"):
+        uid = str(_props(n).get("unique_id") or "").strip()
+        if uid:
+            out.append(TokenSource(n["id"], GOOGLE, uid, "gcp"))
+    return sorted(out, key=lambda s: (s.issuer, s.subject, s.holder))
+
+
+def _is_any_pattern(pattern: str) -> bool:
+    return bool(pattern) and set(pattern) <= {"*", "?"} and "*" in pattern
+
+
+def _tenant_wild(pattern: str) -> bool:
+    """Does a subject pattern on a shared issuer leave the TENANT open? Subjects there are
+    ``<claim>:<tenant>/<project>...`` (GitHub ``repo:org/repo:ref...``, GitLab
+    ``project_path:group/project:...``), so a wildcard in the claim key or in the first
+    component after it admits any tenant: ``repo:*`` is every repository on GitHub. A
+    wildcard later (``repo:acme/*``) is one tenant's, and is not (review #3). The same
+    reading as the AWS scanner's ``_oidc_sub_scope``, on the pattern itself."""
+    head, sep, body = pattern.partition(":")
+    if any(c in head for c in "*?"):
+        return True
+    first = re.split(r"[:/]", body if sep else head, 1)[0]
+    return any(c in first for c in "*?")
+
+
+def _mappings(value) -> List[Mapping]:
+    """The mapping entries of a stored list prop; anything else is not a record. A stored
+    graph is data from a database: one malformed node must not take the estate down."""
+    return [x for x in value if isinstance(x, Mapping)] if isinstance(value, (list, tuple)) \
+        else []
+
+
+def trusts(g: SecurityGraph) -> List[Trust]:
+    """Every federation trust the union states, read from the accepting side."""
+    out: List[Trust] = []
+    # Azure: a federated identity credential on a managed identity or an app registration.
+    for n in g.nodes():
+        for t in _mappings(_props(n).get("federated_subjects")):
+            issuer, subject = issuer_key(t.get("issuer")), str(t.get("subject") or "")
+            if issuer and subject:
+                out.append(Trust(target=n["id"], issuer=issuer, provider="azure",
+                                 basis=BASIS_AZURE, name=str(t.get("fic_name") or ""),
+                                 subjects=(subject,)))
+    # Google Cloud: a workload identity pool provider. It admits every subject of its
+    # issuer that passes its attribute condition; who may then act as what is on the
+    # provider's own edges (the pool's bindings), drawn by the GCP graph.
+    for n in g.nodes("GcpWorkloadIdentityProvider"):
+        p = _props(n)
+        ptype = str(p.get("provider_type") or "")
+        if not ptype or p.get("active") is False:
+            continue
+        name = str(p.get("name") or "")
+        cond = str(p.get("attribute_condition") or "").strip()
+        uneval = (f"the provider's attribute condition ({cond[:80]}) is not evaluated"
+                  if cond else "")
+        if ptype == "aws" and p.get("aws_account"):
+            out.append(Trust(target=n["id"], issuer=f"aws:{p['aws_account']}",
+                             provider="gcp", basis=BASIS_GCP, name=name, any_subject=True,
+                             unevaluated=uneval, pinned=bool(cond)))
+        elif ptype == "oidc" and issuer_key(p.get("issuer")):
+            out.append(Trust(target=n["id"], issuer=issuer_key(p.get("issuer")),
+                             provider="gcp", basis=BASIS_GCP, name=name, any_subject=True,
+                             unevaluated=uneval, pinned=bool(cond)))
+        else:
+            out.append(Trust(target=n["id"], issuer=issuer_key(p.get("issuer")) or ptype,
+                             provider="gcp", basis=BASIS_GCP, name=name,
+                             unsupported=f"a {ptype} provider is not stitched"))
+    # AWS: a role's trust policy. The exact subjects are on the role's node when the scan
+    # recorded them (--federation-facts); otherwise only the trusts IAMPE-23 flagged are in
+    # the graph, classed by how wide their subject test is.
+    with_facts: Set[str] = set()
+    for n in g.nodes("IAMRole"):
+        facts = _props(n).get("federated_trusts")
+        if facts is None:
+            continue
+        with_facts.add(n["id"])
+        if not isinstance(facts, (list, tuple)) or len(_mappings(facts)) != len(facts):
+            out.append(Trust(target=n["id"], issuer="", provider="aws", basis=BASIS_AWS,
+                             name="trust policy",
+                             unsupported="the role's recorded federation facts are not "
+                                         "readable"))
+            continue
+        for f in facts:
+            other = [str(x) for x in f.get("other_conditions") or ()]
+            pats = tuple(str(x) for x in f.get("patterns") or ())
+            subs = tuple(str(x) for x in f.get("subjects") or ())
+            out.append(Trust(
+                target=n["id"], issuer=str(f.get("issuer") or ""), provider="aws",
+                basis=BASIS_AWS, name="trust policy", subjects=subs,
+                patterns=tuple(x for x in pats if not _is_any_pattern(x)),
+                any_subject=(not subs and not pats) or any(_is_any_pattern(x) for x in pats),
+                unevaluated=("the trust policy also tests " + ", ".join(other)
+                             + ", which is not evaluated") if other else "",
+                pinned=bool(f.get("subject_unevaluated"))))
+    for e in g.edges("FEDERATED_CAN_ASSUME"):
+        if e["dst"] in with_facts:
+            continue
+        issuer = issuer_key(_props(g.node(e["src"]) or {}).get("provider"))
+        scope = str(e["props"].get("sub_scope") or "")
+        if not issuer or scope not in ("open", "org-wildcard", "branch-wildcard"):
+            continue
+        # Without the facts only a class is known. "open" says the statement has no
+        # positive subject test; it does not say the statement has no OTHER test (a source
+        # address, a negated subject, a Deny beside it). The edge states only that some
+        # condition exists, so an "open" trust carrying one is conditioned (review #2):
+        # it may be the audience test every such trust has, and it may not.
+        if scope == "open":
+            uneval = ("the trust carries a condition, and whether it narrows who is "
+                      "admitted is recorded only by a scan run with --federation-facts"
+                      if e["props"].get("has_condition") else "")
+        else:
+            uneval = ("the trust's subject test wildcards "
+                      + ("the organisation or repository" if scope == "org-wildcard"
+                         else "the branch or environment of one repository")
+                      + "; the exact pattern is recorded only by a scan run with "
+                        "--federation-facts")
+        out.append(Trust(target=e["dst"], issuer=issuer, provider="aws", basis=BASIS_AWS,
+                         name="trust policy", any_subject=True, unevaluated=uneval,
+                         pinned=scope == "branch-wildcard"))
+    return sorted(out, key=lambda t: (t.target, t.issuer, t.subjects, t.patterns, t.name))
+
+
+#: What a shared subject node stands for. The kind is part of the node's id: a trust that
+#: names the LITERAL subject "*" (``StringEquals`` does not expand it) must never land on
+#: the node that means "any subject", and an exact subject containing a wildcard character
+#: is not the pattern of the same text (review #8).
+SUBJECT_ANY, SUBJECT_EXACT, SUBJECT_PATTERN = "any", "exact", "pattern"
+
+
+def subject_node(issuer: str, subject: str, kind: str = "") -> str:
+    """The shared node for one (issuer, subject). ``kind`` defaults to "any" for ``ANY`` and
+    to "exact" otherwise; pass ``SUBJECT_PATTERN`` for a pattern, and ``SUBJECT_EXACT`` for
+    an exact subject that happens to be ``*``."""
+    kind = kind or (SUBJECT_ANY if subject == ANY else SUBJECT_EXACT)
+    return f"ow:federation:subject:{issuer}:{kind}:{subject}"
+
+
+@dataclass
+class Stitch:
+    edges: List[FederationEdge]
+    boundaries: List[OpenBoundary]
+    #: the FederatedSubject nodes this stitch created
+    subjects: List[str]
+
+
+_K8S_AUDIENCE = ("whether a pod running as this service account projects a token with an "
+                 "audience the trust accepts is not evaluated")
+
+
+def stitch(g: SecurityGraph, *, aws_accounts: Iterable[str] = (),
+           already: Iterable[Tuple[str, str]] = ()) -> Stitch:
+    """Draw the federation edges on the union ``g`` and return them as evidence, with the
+    trusts nothing scanned could be matched to. ``aws_accounts`` are the AWS accounts whose
+    graphs are in the union; ``already`` are the ``(target, trust name)`` pairs another
+    stitcher has drawn (``cnapp_join``'s Kubernetes -> Azure edges), which are not drawn or
+    reported twice. Only the union is edited: a scope's stored graph is never touched."""
+    aws_accounts = set(aws_accounts)
+    done = set(already)
+    sources = token_sources(g)
+    by_issuer: Dict[str, List[TokenSource]] = {}
+    for s in sources:
+        by_issuer.setdefault(s.issuer, []).append(s)
+    # which connected clusters claim each Kubernetes issuer (a claim, not a proof: R-53)
+    claims: Dict[str, List[str]] = {}
+    for n in g.nodes("KubeAdminCapability"):
+        p = _props(n)
+        if p.get("issuer"):
+            claims.setdefault(issuer_key(p["issuer"]), []).append(
+                str(p.get("cluster_uid") or n["id"]))
+
+    links: Dict[Tuple[str, str], Tuple[Trust, str, List[str]]] = {}
+    boundaries: List[OpenBoundary] = []
+    created: Set[str] = set()
+    exposed: Set[str] = set()
+
+    def link(src: str, t: Trust, subject: str, conds: Sequence[str]) -> None:
+        conds = [c for c in conds if c]
+        key = (src, t.target)
+        if key in links and not links[key][2]:
+            return                                    # an unconditioned trust wins
+        if key not in links or not conds:
+            links[key] = (t, subject, list(conds))
+
+    def boundary(t: Trust, subject: str, reason: str) -> None:
+        boundaries.append(OpenBoundary(target=t.target, issuer=t.issuer, subject=subject,
+                                       basis=t.basis, reason=reason, name=t.name))
+
+    def node_for(issuer: str, subject: str, kind: str, *, public: bool) -> str:
+        nid = subject_node(issuer, subject, kind)
+        label = _issuer_label(issuer)
+        what = (subject if kind != SUBJECT_ANY else
+                "any tenant's token" if public else "any identity")
+        g.add_node(nid, K_SUBJECT, issuer=issuer, subject=subject, subject_kind=kind,
+                   public=public, name=f"{label}: {what}")
+        created.add(nid)
+        return nid
+
+    def any_tenant(issuer: str) -> str:
+        nid = node_for(issuer, ANY, SUBJECT_ANY, public=True)
+        exposed.add(nid)
+        return nid
+
+    def source_conditions(s: TokenSource) -> List[str]:
+        if s.provider != "kubernetes":
+            return []
+        out = [_K8S_AUDIENCE]
+        holders = sorted(set(claims.get(s.issuer, ())))
+        if len(holders) > 1:
+            out.append(f"{len(holders)} connected clusters ({', '.join(holders)}) claim "
+                       f"this OpenID issuer, and the cloud accepts the signing keys of "
+                       f"only one")
+        return out
+
+    def same(issuer: str, a: str, b: str) -> bool:
+        return a.lower() == b.lower() if issuer.startswith("entra:") else a == b
+
+    def unconnected(t: Trust) -> str:
+        return (f"no connected scope holds {_issuer_label(t.issuer)}, so who can present "
+                f"its tokens is not established")
+
+    pattern_trusts: List[Tuple[Trust, str]] = []
+    for t in trusts(g):
+        if (t.target, t.name) in done and t.basis == BASIS_AZURE:
+            continue
+        if t.unsupported:
+            boundary(t, ANY, t.unsupported)
+            continue
+        base = [t.unevaluated]
+        public = t.issuer in PUBLIC_ISSUERS
+        # A Kubernetes ServiceAccount into an Azure MANAGED IDENTITY is cnapp_join's edge
+        # (it decides the audience per pod), so it is not drawn here as well. A credential
+        # on an app registration's service principal is nobody else's: it is drawn here
+        # (review #4).
+        owned = (t.basis == BASIS_AZURE
+                 and (g.node(t.target) or {}).get("kind") == "AzureManagedIdentity")
+        every = by_issuer.get(t.issuer, ())
+        srcs = [s for s in every if not (owned and s.provider == "kubernetes")]
+        left = [s for s in every if owned and s.provider == "kubernetes"]
+        if t.issuer.startswith("aws:"):
+            account = t.issuer[4:]
+            if account in aws_accounts:
+                link(_aws_anchor(g, account), t, ANY, base)
+            else:
+                boundary(t, ANY, f"AWS account {account} is not connected in this "
+                                 f"workspace, so which of its principals can present a "
+                                 f"token is not established")
+            continue
+        for subject in t.subjects:
+            hits = [s for s in srcs if same(t.issuer, s.subject, subject)]
+            for s in hits:
+                link(s.holder, t, subject, base + source_conditions(s))
+            if hits:
+                continue
+            if any(s.subject == subject for s in left):
+                # cnapp_join compares the credential's issuer with the cluster's as
+                # written; this module compares them normalised. They disagree here.
+                boundary(t, subject, "a connected ServiceAccount has this subject, but the "
+                                     "credential's issuer is not written exactly as the "
+                                     "cluster states its own (a trailing slash or a "
+                                     "letter's case differs), so whether the cloud accepts "
+                                     "its tokens is not established")
+            elif public:
+                link(node_for(t.issuer, subject, SUBJECT_EXACT, public=True), t, subject,
+                     base)
+            elif by_issuer.get(t.issuer):
+                boundary(t, subject, f"no scanned identity of {_issuer_label(t.issuer)} "
+                                     f"has this subject")
+            else:
+                boundary(t, subject, unconnected(t))
+        for pattern in t.patterns:
+            hits = [s for s in srcs if like(s.subject, pattern)]
+            for s in hits:
+                link(s.holder, t, s.subject, base + source_conditions(s))
+            if public and _tenant_wild(pattern):
+                # the tenant itself is wildcarded: any tenant of the issuer can hold a
+                # subject this pattern admits
+                link(any_tenant(t.issuer), t, pattern, base)
+            elif public:
+                link(node_for(t.issuer, pattern, SUBJECT_PATTERN, public=True), t, pattern,
+                     base)
+                pattern_trusts.append((t, pattern))
+            elif not hits:
+                boundary(t, pattern, unconnected(t) if not by_issuer.get(t.issuer) else
+                         f"no scanned identity of {_issuer_label(t.issuer)} matches this "
+                         f"subject pattern")
+        if t.any_subject:
+            if public and t.pinned:
+                # Pinned to someone by a test this module does not evaluate: not "any
+                # tenant", so no edge from that node and no internet path. Who it does
+                # admit is not established, and it is said so.
+                boundary(t, ANY, f"{t.unevaluated}, so which of "
+                                 f"{_issuer_label(t.issuer)}'s tenants it admits is not "
+                                 f"established")
+            elif public:
+                link(any_tenant(t.issuer), t, ANY, base)
+            elif srcs:
+                nid = node_for(t.issuer, ANY, SUBJECT_ANY, public=False)
+                for s in srcs:
+                    conds = source_conditions(s)
+                    g.add_edge(s.holder, nid, "CAN_ASSUME", conditioned=bool(conds),
+                               basis="token-issuer",
+                               **({"condition": "; ".join(conds)} if conds else {}))
+                link(nid, t, ANY, base)
+            else:
+                boundary(t, ANY, unconnected(t))
+
+    # An exact subject one cloud trusts is also admitted by a pattern another cloud trusts
+    # on the same issuer: that is provable from the two strings, so it is one more way out
+    # of the exact subject's node.
+    for t, pattern in pattern_trusts:
+        for nid in sorted(created):
+            p = _props(g.node(nid) or {})
+            if p.get("issuer") == t.issuer and p.get("subject_kind") == SUBJECT_EXACT \
+                    and like(str(p.get("subject")), pattern):
+                link(nid, t, str(p.get("subject")), [t.unevaluated])
+
+    edges: List[FederationEdge] = []
+    for (src, target), (t, subject, conds) in sorted(links.items()):
+        condition = "; ".join(conds)
+        g.add_edge(src, target, "CAN_ASSUME", conditioned=bool(condition), basis=t.basis,
+                   issuer=t.issuer, trust_name=t.name or None,
+                   **({"condition": condition} if condition else {}))
+        edges.append(FederationEdge(source=src, target=target, issuer=t.issuer,
+                                    subject=subject, basis=t.basis, name=t.name,
+                                    conditioned=bool(condition), condition=condition))
+    for nid in sorted(exposed):
+        g.add_edge(INTERNET, nid, "EXPOSED_TO", conditioned=False,
+                   via="any tenant of a shared public issuer can mint this token")
+    _open_provider_gates(g, {target for (_s, target) in links}, exposed)
+    return Stitch(edges=edges, boundaries=sorted(boundaries, key=lambda b: (
+        b.target, b.issuer, b.subject, b.reason)), subjects=sorted(created))
+
+
+def _aws_anchor(g: SecurityGraph, account: str) -> str:
+    """The node every IAM principal of ``account`` reaches: "any principal of this
+    account". The same anchor ``aws_crossaccount`` synthesises for a ``:root`` trust, so the
+    two stitchers share one node per account."""
+    anchor = f"{account}:root-estate"
+    if g.node(anchor) is None:
+        g.add_node(anchor, "AWSAccount", account=account, estate_anchor=True)
+        for n in g.nodes():
+            if n["kind"] in aws_crossaccount._GRANTOR_KINDS \
+                    and aws_crossaccount._account_of(n["id"]) == account:
+                g.add_edge(n["id"], anchor, "CAN_ASSUME", has_condition=False,
+                           cross_account_anchor=True)
+    return anchor
+
+
+def _open_provider_gates(g: SecurityGraph, targets: Set[str], exposed: Set[str]) -> None:
+    """A Google provider nobody the GCP scan could name comes through draws its edges
+    conditioned for that reason alone, and marks them ``gate="provider"``. Once a stitched
+    edge states who does come through, that reason is on the stitched edge, so the
+    provider's own edge is as certain as its binding. And a provider the GCP scan drew as
+    an internet entry is entered through the shared node now, so the two clouds that trust
+    one issuer share one node and one cut."""
+    for target in sorted(targets):
+        if (g.node(target) or {}).get("kind") != "GcpWorkloadIdentityProvider":
+            continue
+        for e in g.out_edges(target, {"CAN_ASSUME"}):
+            if e["props"].get("gate") == "provider":
+                g.add_edge(target, e["dst"], "CAN_ASSUME", conditioned=False)
+        entered = [s for s in exposed
+                   if any(e["dst"] == target and not e["props"].get("conditioned")
+                          for e in g.out_edges(s, {"CAN_ASSUME"}))]
+        if entered:
+            g.remove_edge(INTERNET, target, "EXPOSED_TO")
+
+
+# ── the analysis the hub serves ───────────────────────────────────────────────────────
+def _providers_in(g: SecurityGraph) -> Tuple[str, ...]:
+    provs = set()
+    for n in g.nodes():
+        p = cnapp_kinds.kind_info(n.get("kind")).provider
+        if p and p != "shared":
+            provs.add(p)
+    return tuple(sorted(provs)) or ("aws",)
+
+
+def _spans_providers(g: SecurityGraph, nodes) -> bool:
+    provs = {cnapp_kinds.kind_info((g.node(n) or {}).get("kind")).provider for n in nodes}
+    return len(provs - {"shared"}) > 1
+
+
+def _admin_terminals(g: SecurityGraph) -> List[str]:
+    return sorted([n["id"] for n in g.nodes("AdminCapability")]
+                  + [n["id"] for n in g.nodes("KubeAdminCapability")])
+
+
+def _uncond(e: Mapping) -> bool:
+    return not e["props"].get("conditioned") and not e["props"].get("has_condition")
+
+
+@dataclass
+class CrossCloudAnalysis:
+    graph: SecurityGraph
+    wi_edges: List                     # cnapp_join.WorkloadIdentityEdge
+    edges: List[FederationEdge]
+    boundaries: List[OpenBoundary]
+    #: one row per FederatedSubject node: what it is and what it reaches
+    subjects: List[dict]
+    paths: List                        # the paths that span more than one provider
+    chokes: List
+    accounts: List[str]
+    scopes: List[str]
+    coverage: dict
+    #: AWS accounts whose scan recorded no federation facts (--federation-facts off). Only
+    #: the trusts IAMPE-23 flags are stitched for them; a role that trusts a tenant, a
+    #: project or a cluster is NOT ASSESSED there, and that is not a clean result.
+    aws_without_facts: List[str] = None
+
+
+def _subject_rows(g: SecurityGraph, nodes: Sequence[str], admins: Sequence[str],
+                  path_edges) -> List[dict]:
+    """What each shared subject reaches: the trusts that accept it and the admin terminals
+    behind them, split by whether every hop is proven. A subject that starts no internet
+    path is still a party that holds this much of the estate."""
+    rows = []
+    admin_set = set(admins)
+    for nid in nodes:
+        p = _props(g.node(nid) or {})
+        targets = sorted(e["dst"] for e in g.out_edges(nid, {"CAN_ASSUME"}))
+        if not targets:
+            continue
+        reach_any = set(g.reachable(nid, path_edges, max_hops=64)) & admin_set
+        reach_sure = set(g.reachable(nid, path_edges, max_hops=64,
+                                     edge_filter=_uncond)) & admin_set
+        provs = sorted({cnapp_kinds.kind_info((g.node(t) or {}).get("kind")).provider
+                        for t in targets} - {"shared"})
+        rows.append({
+            "node": nid, "issuer": p.get("issuer"), "subject": p.get("subject"),
+            "name": p.get("name"), "public_issuer": bool(p.get("public")),
+            "internet_exposed": any(e["dst"] == nid
+                                    for e in g.out_edges(INTERNET, {"EXPOSED_TO"})),
+            "trusted_by": targets, "providers": provs,
+            "reaches_admin": sorted(reach_sure),
+            "reaches_admin_conditioned": sorted(reach_any - reach_sure)})
+    return rows
+
+
+def analyze(aws_graphs: Mapping[str, dict], scope_graphs: Mapping[str, dict]
+            ) -> CrossCloudAnalysis:
+    """Union one workspace's AWS account graphs and non-AWS scope graphs, stitch every
+    cross-cloud trust, and enumerate the paths that cross from one cloud (or one shared
+    issuer) into another. The AWS accounts are unioned the way the AWS estate view unions
+    them, so a path can also cross accounts on its way. Sources are the internet and every
+    pod (a possible foothold); terminals are every account's, subscription's, project's
+    and cluster's admin, and every crown-jewel store. Only paths that span more than one
+    provider are returned: a single-cloud path is on that scope's own screen. The search
+    runs one connected component at a time (``engine/cnapp_estate``)."""
+    if aws_graphs:
+        g, _hops = aws_crossaccount.build_estate_graph(dict(aws_graphs))
+    else:
+        g = SecurityGraph()
+    g.merge(cnapp_join.union_scope_graphs(scope_graphs))
+    wi_edges = cnapp_join.stitch_workload_identity(g)
+    st = stitch(g, aws_accounts=aws_graphs.keys(),
+                already={(e.managed_identity, e.fic_name) for e in wi_edges})
+    vocab = C.vocabulary(_providers_in(g))
+    admins = _admin_terminals(g)
+    crowns = frozenset(C.crown_nodes(g)) - set(admins)
+    threatened = {e["dst"] for e in g.edges("THREAT_ON")}
+    sources = {INTERNET} | {n["id"] for n in g.nodes("KubePod")}
+    res = cnapp_estate.enumerate_estate(
+        g, sources, admins, crowns, _uncond, aws_deepplane.is_exploitable,
+        lambda nid: nid in threatened, vocab=vocab,
+        keep=lambda nodes: _spans_providers(g, nodes), with_chokes=True)
+    return CrossCloudAnalysis(
+        graph=g, wi_edges=wi_edges, edges=st.edges, boundaries=st.boundaries,
+        subjects=_subject_rows(g, st.subjects, admins, vocab.path_edges),
+        paths=res.paths, chokes=res.chokes, accounts=sorted(aws_graphs),
+        scopes=sorted(scope_graphs), coverage=res.coverage(),
+        aws_without_facts=sorted(a for a, gd in aws_graphs.items()
+                                 if not _has_facts(gd)))
+
+
+def _has_facts(graph: Mapping) -> bool:
+    """Did this AWS account's scan record its roles' federation facts? True when any role
+    node carries the prop (an empty list is a fact). An account with no role at all has
+    nothing to assess."""
+    roles = [n for n in (graph or {}).get("nodes") or ()
+             if isinstance(n, Mapping) and n.get("kind") == "IAMRole"]
+    return not roles or any("federated_trusts" in n for n in roles)

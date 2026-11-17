@@ -6,6 +6,40 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased — AccuKnox parity
 
+### Added — the cross-cloud stitcher (multi-cloud Phase 2)
+
+Attack paths that cross from one cloud into another, proven from configuration
+(`engine/cnapp_stitch.py`, `docs/MULTICLOUD_ROADMAP.md` §7).
+
+- **What it draws.** An edge from what can mint a token to what accepts it: an Azure
+  identity an AWS role names, a Google service account an Azure credential names, an AWS
+  account a Google provider trusts, a Kubernetes ServiceAccount, a CI workflow. The trust
+  is always read from the accepting cloud.
+- **What it refuses.** An exact issuer and subject is proven. A narrowing it does not
+  evaluate makes the edge conditioned. A trust naming an issuer nothing connected holds is
+  listed as an open trust boundary: not established, never a path, never clean.
+- **Shared issuers.** GitHub Actions and the like are one node per (issuer, subject), so a
+  workflow that reaches admin in two clouds is one node and one cut. Only a trust that
+  admits any subject is internet-exposed; a correctly pinned provider is not drawn as an
+  internet path.
+- **The hub.** `GET /org/cross-cloud/attack-paths` joins the workspace's AWS accounts with
+  its other scopes and returns `federation_edges`, `shared_subjects`, `open_boundaries`
+  and `choke_points`. It never joins across workspaces.
+- **Opt-in for AWS.** `--federation-facts` (CLI) or `CNAPP_AWS_FEDERATION_FACTS=1` (hub)
+  records each role's OIDC trusts on its graph node, for exact matches. Off by default:
+  AWS output is unchanged, and the golden parity harness still passes byte for byte.
+- **Graph facts added** to the Azure graph (each principal's tenant; an app registration's
+  federated credentials) and the GCP graph (each provider's kind, account and condition;
+  each service account's unique id). No new API read on any cloud.
+- **Coverage is stated.** An AWS account scanned without the opt-in is named in the
+  view's `coverage` (`aws_accounts_without_federation_facts`), and the view is then not
+  complete: its roles that trust a tenant, a project or a cluster were not assessed.
+- **Reviewed.** A read-only adversarial review found 13 confirmed defects and 2 suspected
+  ones, with no leak across workspaces. All are fixed and pinned by `test_r<N>_...` tests;
+  `docs/MULTICLOUD_ROADMAP.md` lists them.
+- **Tests.** 82 rule tests, 12 checks against the real graph builders, 15 hub tests and a
+  16-seed gate with twelve planted shapes and sixteen one-link-broken decoys.
+
 ### Added — AccuKnox parity P0.1 / P0.2: ticketing, chat, email and SIEM connectors
 
 Eleven more destinations on the existing render → request → interpret seams

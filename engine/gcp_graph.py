@@ -1364,6 +1364,15 @@ def wif_admits_anyone(rec: AssetRecord) -> Tuple[Optional[str], Optional[str]]:
     return None, f"a private issuer ({host})"
 
 
+def _wif_type(rec: AssetRecord) -> str:
+    """Which kind of issuer a workload identity pool provider trusts: one of the four
+    blocks the IAM API declares on it."""
+    for kind in ("aws", "oidc", "saml", "x509"):
+        if G.prop(rec, kind) is not None:
+            return kind
+    return ""
+
+
 def _wif_pool(provider_name: str) -> str:
     """``projects/N/locations/global/workloadIdentityPools/POOL`` of a provider name."""
     name = str(provider_name or "")
@@ -1415,6 +1424,9 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
         uid = str(G.prop(r, "uniqueId") or "")
         if uid:
             sa_by_uid[uid] = email
+    #: email -> the listing's uniqueId: the subject of the account's own ID tokens, which
+    #: is what another cloud's trust names (engine/cnapp_stitch)
+    uid_of_sa = {email: uid for uid, email in sa_by_uid.items()}
     unknown: Dict[str, str] = {}
     unknown_scope: Dict[str, Set[str]] = {}
 
@@ -1672,7 +1684,8 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
         """The account's node, with its edges into EVERY project its hierarchy holdings
         cover (an owner at the organization reaches every project beneath), drawn once."""
         ident = node(sa_node(email), K_SA, email=email, project=project,
-                     default=G.is_default_service_account(email))
+                     default=G.is_default_service_account(email),
+                     unique_id=uid_of_sa.get(email))
         member = f"serviceAccount:{email}"
         first = (ident, "*") not in drawn
         drawn.add((ident, "*"))
@@ -1800,8 +1813,17 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
     providers_by_pool: Dict[str, List[str]] = {}
     for prov in inv.get("wif_providers", []):
         why, not_why = wif_admits_anyone(prov)
+        # What the provider trusts, stated on its node for the cross-cloud stitcher
+        # (engine/cnapp_stitch): which kind of issuer, which AWS account, whether an
+        # attribute condition narrows it, whether it is in use at all.
+        active = (str(G.prop(prov, "state") or "ACTIVE").upper() == "ACTIVE"
+                  and not G.prop(prov, "disabled"))
         nid = node(prov.id, K_WIF, name=prov.name, project=prov.project,
-                   issuer=str(G.prop(prov, "oidc", "issuerUri") or ""))
+                   issuer=str(G.prop(prov, "oidc", "issuerUri") or ""),
+                   provider_type=_wif_type(prov), active=active,
+                   aws_account=str(G.prop(prov, "aws", "accountId") or "") or None,
+                   attribute_condition=str(G.prop(prov, "attributeCondition") or "").strip()
+                   or None)
         pool = _wif_pool(G.prop(prov, "name"))
         if pool:
             providers_by_pool.setdefault(norm_pool(pool), []).append(nid)
@@ -1810,8 +1832,7 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
             g.add_edge(INTERNET, nid, "EXPOSED_TO", conditioned=False, via=why)
         else:
             wif_scoped[nid] = not_why or ""
-            continue
-        if not pool:
+        if not pool or not (why or active):
             continue
         pool_member = f"principalSet://iam.googleapis.com/{pool}/*"
         for rec in inv.get("service_account_iam", []):
@@ -1831,7 +1852,13 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
                     email, resolved = account_of(rec.id)
                     ident = service_account(email, rec.project) if resolved \
                         else unresolved_account(email, rec.project)
-                    add_cap_edge(nid, ident, "CAN_ASSUME", cond, capability="workload identity federation")
+                    # A provider that admits nobody this scan can name is not an entry, so
+                    # its edge is drawn for the record and conditioned. Where that is the
+                    # ONLY reason (the whole pool, an unconditioned binding), the edge says
+                    # so: the stitcher lifts it once it has drawn who does come through.
+                    add_cap_edge(nid, ident, "CAN_ASSUME", cond or not why,
+                                 capability="workload identity federation",
+                                 **({} if why or cond else {"gate": "provider"}))
 
     # ── workload identity pool members bound DIRECTLY (direct resource access) ──
     # A pool member holding a role on the hierarchy, a bucket or a secret needs no service
@@ -1867,7 +1894,9 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
             # conditioned edge is drawn for the record and starts no path.
             add_cap_edge(prov_nid, ident, "CAN_ASSUME", prov_nid not in wif_entries or not whole,
                          capability="workload identity federation", binding="direct",
-                         **({} if whole else {"narrowed_by": narrowing}))
+                         **({} if whole else {"narrowed_by": narrowing}),
+                         **({"gate": "provider"} if whole and prov_nid not in wif_entries
+                            else {}))
             wif_direct.setdefault(prov_nid, []).append(ident)
 
     # ── the public as a principal ──
