@@ -567,6 +567,33 @@ Azure China and Alibaba China come only on customer demand.
     `python scripts/gen_call_surface.py --update`. Hold a client in a variable before
     calling it: the deriver does not see `self._client("x").op`.
   - The second review's findings are pinned as `test_r2_<N>_...`.
+- **Phase 2 remainder:** done in part, on branch `feat/phase2-remainder`. Five slices; the
+  roadmap's progress block says what each still leaves out.
+  - **Cross-cloud console screen:** `routes/CrossCloud.tsx` + `lib/crosscloud.ts`. A node's
+    cloud is the hub's (`nodes` in the view, `cnapp_stitch.node_rows`), never guessed from
+    an id. `/cross-cloud` is in `SCOPE_AWARE_ROUTES` because it is the same under every
+    scope. Bump `ESTATE_VIEW` when the view reads more (it is 4).
+  - **GCP onboarding:** `POST /connections/gcp`, `deploy/gcp/terraform`,
+    `hub/cnapp_federation.GcpAssertions` (one AWS-signed token supplier per pool provider).
+    The provider's allowed audience is stated in the module and equals
+    `gcp_token_audience`. **A new read in `gcp_reads.READS` needs a role in the module's
+    `read_roles`** (`tests/test_gcp_onboarding.py`). The console form mirrors the hub's
+    patterns and a vitest pins the two together.
+  - **GKE Workload Identity:** `gcp_graph.parse_gke_member` / `gke_issuer`, `gke_trusts` on
+    the service account's node, `BASIS_GKE` in the stitcher. The join is an EQUALITY of
+    issuers. Never add the pod-audience condition to a GKE edge, and never expand a
+    `principalSet` of the pool: it is a boundary.
+  - **Kubernetes adapters:** `engine/k8s_adapters.py`. A distribution-only read goes in
+    `k8s_source.ADAPTER_RESOURCES` with its API group, NEVER in `RESOURCES` (the EKS path
+    reads those, and the goldens pin it). A distribution-only check goes in
+    `k8s_checks.DISTRO_ONLY`: on another distribution it is one "not applicable" INFO and
+    no coverage gap. The reader role must grant `RESOURCES` plus `ADAPTER_RESOURCES`
+    exactly, and still never `nodes` or `secrets`. Three new checks, `K8S-OCP-01..03`.
+  - **Compliance and dispositions:** `NIST-800-53B-HIGH` is in the crosswalk (55
+    frameworks; every edge cites NIST's OSCAL profile). **FedRAMP High is not claimed**: do
+    not add it without its baseline read from a primary source.
+    `engine/cnapp_dispositions.TABLE` must hold one statement per capability and provider,
+    and may cite only checks that exist (`tests/test_cnapp_dispositions.py`).
   - **Platform slice 2, console v1:** done, on branch `feat/phase1-console-v1`. The console shows every
     cloud's scopes.
     - `GET /scopes/{uid}/summary|catalog|paths|graph` and `GET /org/clouds` (`PlatformService.scope_summary`,

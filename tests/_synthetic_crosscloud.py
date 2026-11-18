@@ -62,18 +62,20 @@ TOKEN_EXCHANGE = "api://AzureADTokenExchange"
 PLANTED_SHAPES = ("ci_any_aws", "ci_unrecorded", "ci_tenant_wild", "ci_any_gcp",
                   "azure_to_aws", "gcp_to_aws", "gcp_to_azure",
                   "aws_to_gcp", "tenant_to_aws", "k8s_to_azure", "k8s_to_aws",
-                  "aws_to_gcp_narrowed")
+                  "aws_to_gcp_narrowed", "k8s_to_gke")
 DECOY_SHAPES = ("wrong_subject", "other_tenant", "pinned_subject", "pinned_provider",
                 "repo_scoped", "unconnected_account", "inactive_provider", "no_admin",
                 "unexposed", "unread_issuer", "unconnected_cluster", "annotation_only",
                 "org_pattern", "literal_star", "negated_subject", "contradiction",
                 "group_three_clouds", "group_wrong_id", "group_other_set",
-                "group_unconnected_account", "group_lookalike_role")
+                "group_unconnected_account", "group_lookalike_role",
+                "gke_other_cluster", "gke_wrong_account")
 #: decoys whose trust the stitcher must report as an open boundary on this node kind
 BOUNDARY_DECOYS = ("wrong_subject", "other_tenant", "pinned_provider", "repo_scoped",
                    "unconnected_account", "unread_issuer", "unconnected_cluster",
                    "negated_subject", "group_wrong_id", "group_other_set",
-                   "group_unconnected_account", "group_lookalike_role")
+                   "group_unconnected_account", "group_lookalike_role",
+                   "gke_other_cluster", "gke_wrong_account")
 
 
 @dataclass
@@ -384,6 +386,37 @@ def build(seed: int = 0) -> Estate:
         role, _ = b.role(acct, facts=_facts(X.issuer_key(k_issuer), subjects=[subject]))
         b.plant("k8s_to_aws", [pod, sa, role, f"capability:admin:{acct}"], True)
 
+    def _gke_trust(issuer, subject):
+        """What the GCP scan states on a service account a GKE Workload Identity binding
+        names (engine/gcp_graph): the cluster's issuer and the ServiceAccount's subject."""
+        return {"pool": "prj.svc.id.goog", "role": "roles/iam.workloadIdentityUser",
+                "issuer": X.issuer_key(issuer), "subject": subject, "cluster": "c"}
+
+    def k8s_to_gke():
+        """A pod's ServiceAccount is bound to a Google service account that owns the
+        project. GKE exchanges the token itself: no audience condition."""
+        pod, ksa, subject = b.pod(k_scope, k_uid, k_issuer)
+        sa, _uid, _ = b.service_account(gcp_scope, owner=True)
+        b.g(gcp_scope).add_node(sa, "GcpServiceAccount",
+                                gke_trusts=[_gke_trust(k_issuer, subject)])
+        b.plant("k8s_to_gke", [pod, ksa, sa, gcp_admin])
+
+    def gke_other_cluster():
+        """The binding names a cluster nobody connected."""
+        sa, _uid, _ = b.service_account(gcp_scope, owner=True)
+        b.g(gcp_scope).add_node(sa, "GcpServiceAccount", gke_trusts=[_gke_trust(
+            "https://container.nobody.invalid/v1/projects/p/locations/l/clusters/c",
+            f"system:serviceaccount:app:{b.uid('sa')}")])
+        b.decoy("gke_other_cluster", sa)
+
+    def gke_wrong_account():
+        """The right cluster, a ServiceAccount it does not hold."""
+        b.pod(k_scope, k_uid, k_issuer)
+        sa, _uid, _ = b.service_account(gcp_scope, owner=True)
+        b.g(gcp_scope).add_node(sa, "GcpServiceAccount", gke_trusts=[_gke_trust(
+            k_issuer, f"system:serviceaccount:app:{b.uid('absent')}")])
+        b.decoy("gke_wrong_account", sa)
+
     # ── decoys: one thing wrong each ──
     def wrong_subject():
         b.identity(az_scope, T1, exposed=True)
@@ -530,7 +563,8 @@ def build(seed: int = 0) -> Estate:
                 aws_to_gcp, lambda: aws_to_gcp(narrowed=True), tenant_to_aws, k8s_to_azure,
                 k8s_to_aws, wrong_subject, other_tenant, pinned_subject, pinned_provider,
                 repo_scoped, unconnected_account, inactive_provider, no_admin, unexposed,
-                unread_issuer, unconnected_cluster, annotation_only]
+                unread_issuer, unconnected_cluster, annotation_only,
+                k8s_to_gke, gke_other_cluster, gke_wrong_account]
     extra = [ci_any_gcp, azure_to_aws, gcp_to_aws, k8s_to_aws, wrong_subject, no_admin]
     builders += [b.rng.choice(extra) for _ in range(b.rng.randrange(0, 4))]
     b.rng.shuffle(builders)

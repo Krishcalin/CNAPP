@@ -227,7 +227,8 @@ def test_the_reader_role_grants_exactly_the_reads_a_scan_makes():
     (role,) = [d for d in _manifest() if d["kind"] == "ClusterRole"]
     granted = {(g, r) for rule in role["rules"] for g in rule["apiGroups"]
                for r in rule["resources"]}
-    needed = {(_group_of(res.path), name) for name, res in S.RESOURCES.items()}
+    needed = {(_group_of(res.path), name)
+              for name, res in {**S.RESOURCES, **S.ADAPTER_RESOURCES}.items()}
     assert granted == needed
 
 

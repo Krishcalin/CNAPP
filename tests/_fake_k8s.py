@@ -10,7 +10,7 @@ answer), and every call is recorded so a test can say what was read.
 """
 from typing import Dict, Iterable, List, Optional
 
-from engine.k8s_source import RESOURCES, Response
+from engine.k8s_source import ADAPTER_GROUPS, ADAPTER_RESOURCES, RESOURCES, Response
 
 UID = "6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b"
 OTHER_UID = "0a9b8c7d-6e5f-4a3b-8c2d-1e0f9a8b7c6d"
@@ -18,7 +18,7 @@ CA = ("-----BEGIN CERTIFICATE-----\nMIIBszCCAVmgAwIBAgIUOverWatchTestCAOnlyNotAR
       "\n-----END CERTIFICATE-----\n")
 TOKEN = "eyJhbGciOiJSUzI1NiJ9.test-token-not-real.sig"
 API = "https://k8s.example.invalid:6443"
-_BY_PATH = {r.path: n for n, r in RESOURCES.items()}
+_BY_PATH = {r.path: n for n, r in {**RESOURCES, **ADAPTER_RESOURCES}.items()}
 _DEFAULTS = {"kubernetes.io/bootstrapping": "rbac-defaults"}
 
 
@@ -59,6 +59,8 @@ class FakeApiServer:
         name = _BY_PATH.get(path)
         if name is None:
             return Response(404)
+        if name in ADAPTER_GROUPS and ADAPTER_GROUPS[name] not in self.groups:
+            return Response(404)            # an API group this cluster does not serve
         if self.deny_all or name in self.deny:
             return Response(403)
         if name in self.unavailable:

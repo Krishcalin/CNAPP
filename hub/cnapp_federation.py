@@ -17,6 +17,7 @@ must name (roadmap §13, the "Azure FIC trusting AWS outbound federation" spike)
 """
 from __future__ import annotations
 
+import re
 import time
 from typing import Callable, Optional
 
@@ -64,3 +65,53 @@ def default_sts_factory(region: Optional[str] = None) -> Callable[[], object]:
         import boto3
         return boto3.client("sts", **({"region_name": region} if region else {}))
     return factory
+
+
+# ── Google Cloud: the same AWS-signed JWT, presented to a workload identity pool ──────
+#: What the hub's assertion IS, for Google's token exchange. From google-auth's own
+#: documentation of an external-account credential (``google.auth.external_account``).
+GCP_SUBJECT_TOKEN_TYPE = "urn:ietf:params:oauth:token-type:jwt"
+
+#: The audience a connection stores: the pool provider's full resource name, in the form
+#: google-auth documents for the token exchange
+#: (//iam.<universe>/projects/NUMBER/locations/global/workloadIdentityPools/POOL/providers/ID).
+_GCP_AUDIENCE = re.compile(
+    r"^//iam\.[a-z0-9.-]+/projects/\d+/locations/global/workloadIdentityPools/"
+    r"[a-z0-9-]{4,32}/providers/[a-z0-9-]{4,32}$")
+
+
+def gcp_audience_problem(audience: str) -> str:
+    """Why this is not a pool provider's resource name, or '' when it is."""
+    if not _GCP_AUDIENCE.match(audience or ""):
+        return ("the provider audience must be the pool provider's full resource name: "
+                "//iam.googleapis.com/projects/<project number>/locations/global/"
+                "workloadIdentityPools/<pool>/providers/<provider>")
+    return ""
+
+
+def gcp_token_audience(audience: str) -> str:
+    """The ``aud`` the hub asks AWS to put in the JWT for this provider: the provider's
+    resource name as an https URL. The customer's provider lists exactly this value in
+    its allowed audiences (deploy/gcp), so nothing here relies on a provider's default."""
+    problem = gcp_audience_problem(audience)
+    if problem:
+        raise ValueError(problem)
+    return "https:" + audience
+
+
+class GcpAssertions:
+    """``audience -> assertion``: one AWS-signed JWT supplier per pool provider, because
+    a JWT is minted for one audience. Each caches its own token (AwsWebIdentityAssertion).
+    Sovereignty is per connection (D16): nothing here is shared between two providers."""
+
+    def __init__(self, sts_client_factory: Callable[[], object], *,
+                 clock: Callable[[], float] = time.time):
+        self._factory, self._clock = sts_client_factory, clock
+        self._by_audience: dict = {}
+
+    def __call__(self, audience: str) -> AwsWebIdentityAssertion:
+        aud = gcp_token_audience(audience)
+        if aud not in self._by_audience:
+            self._by_audience[aud] = AwsWebIdentityAssertion(
+                self._factory, audience=aud, clock=self._clock)
+        return self._by_audience[aud]

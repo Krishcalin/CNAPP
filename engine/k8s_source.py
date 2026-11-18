@@ -83,6 +83,31 @@ RESOURCES: Dict[str, Resource] = {r.name: r for r in (
 )}
 
 
+#: Reads only ONE distribution serves, made only on a cluster that serves the API group
+#: (``adapter_reads``). Kept apart from ``RESOURCES``, which every cluster is read for,
+#: so the EKS path and the generic connector's baseline do not change.
+ADAPTER_RESOURCES: Dict[str, Resource] = {r.name: r for r in (
+    Resource("securitycontextconstraints",
+             "/apis/security.openshift.io/v1/securitycontextconstraints",
+             "securitycontextconstraints.security.openshift.io",
+             "the OpenShift security context constraint checks (K8S-OCP-01/02/03)"),
+)}
+#: adapter read -> the API group a cluster must serve for it to be made
+ADAPTER_GROUPS: Dict[str, str] = {"securitycontextconstraints": "security.openshift.io"}
+
+
+def resource(name: str) -> Resource:
+    """A read by name, whether every cluster is read for it or only one distribution."""
+    return RESOURCES.get(name) or ADAPTER_RESOURCES[name]
+
+
+def adapter_reads(api_groups) -> Tuple[str, ...]:
+    """The distribution-specific reads this cluster serves. None for a cluster whose
+    API groups were not read: the read is then not made, and its checks do not run."""
+    served = set(api_groups or ())
+    return tuple(n for n in ADAPTER_RESOURCES if ADAPTER_GROUPS[n] in served)
+
+
 def _answer(resp: Response, path: str) -> dict:
     """The body of a 200, or the outcome every other answer means."""
     if resp.status == 200:
@@ -140,7 +165,7 @@ class Collection:
 
     def explain(self, name: str) -> str:
         """What a read that is not complete leaves unevaluated, as one sentence."""
-        return (f"LIST of {name} {self.not_evaluated[name]}: {RESOURCES[name].feeds} "
+        return (f"LIST of {name} {self.not_evaluated[name]}: {resource(name).feeds} "
                 f"NOT evaluated")
 
     @property
@@ -153,7 +178,7 @@ def collect(transport: Transport, names: Tuple[str, ...] = tuple(RESOURCES), *,
     """Read each of ``names`` and record each outcome in the ledger."""
     out = Collection()
     for name in names:
-        res = RESOURCES[name]
+        res = resource(name)
         try:
             page = list_all(transport, res.path, limit=limit, max_pages=max_pages)
         except ReadDenied as e:
@@ -345,27 +370,19 @@ class ClusterInfo:
     uid: str                    # the kube-system namespace's UID
     version: str                # /version gitVersion
     distro: str                 # claimed on positive evidence only, else "generic"
-
-
-#: (marker in gitVersion, distro). Each is a build suffix the distribution itself puts there.
-_VERSION_MARKERS = (("+k3s", "k3s"), ("+rke2", "rke2"), ("-eks-", "eks"), ("-gke.", "gke"))
-#: API groups only that distribution serves.
-_GROUP_MARKERS = (("config.openshift.io", "openshift"),)
+    #: what claimed the distribution ('' for generic): a claim can always be traced
+    evidence: str = ""
+    #: the API groups the server listed (empty when /apis was not read)
+    groups: Tuple[str, ...] = ()
 
 
 def detect_distro(git_version: str, api_groups) -> str:
     """The distribution, claimed only on positive evidence (a build suffix the distribution
     writes into ``gitVersion``, or an API group only it serves); otherwise ``generic``, and
-    distribution-specific checks do not run (roadmap §6.5)."""
-    v = str(git_version or "")
-    for marker, distro in _VERSION_MARKERS:
-        if marker in v:
-            return distro
-    groups = set(api_groups or ())
-    for group, distro in _GROUP_MARKERS:
-        if group in groups:
-            return distro
-    return "generic"
+    distribution-specific checks do not run (roadmap §6.5). The markers and the evidence
+    behind a claim are in ``engine/k8s_adapters``."""
+    from engine import k8s_adapters
+    return k8s_adapters.distro_evidence(git_version, api_groups)[0]
 
 
 ISSUER_PATH = "/.well-known/openid-configuration"
@@ -462,4 +479,7 @@ def discover(transport: Transport) -> ClusterInfo:
                   (_answer(transport("/apis", {}), "/apis").get("groups") or [])]
     except (ReadDenied, ReadThrottled, ReadUnavailable):
         groups = []
-    return ClusterInfo(uid=uid, version=version, distro=detect_distro(version, groups))
+    from engine import k8s_adapters
+    distro, evidence = k8s_adapters.distro_evidence(version, groups)
+    return ClusterInfo(uid=uid, version=version, distro=distro, evidence=evidence,
+                       groups=tuple(sorted(str(g) for g in groups if g)))

@@ -32,7 +32,8 @@ class GcpSession:
 def open_session(connection: Mapping[str, Any], secret_reader: Callable[[str], str], *,
                  assertion: Optional[Callable[[], str]] = None, bucket=None,
                  credential=None, scope_uid: Optional[str] = None,
-                 assets=None, reads=None, workspace=None) -> GcpSession:
+                 assets=None, reads=None, workspace=None,
+                 subject_token_type: Optional[str] = None) -> GcpSession:
     """A session for a stored GCP connection (a ``cloud_connections`` row with its
     ``credential_ref`` and ``trust_binding``). The secret is resolved here, used to build
     the credential, and never kept on the session.
@@ -40,7 +41,9 @@ def open_session(connection: Mapping[str, Any], secret_reader: Callable[[str], s
     IDENTITY IS ASSERTED BEFORE ANYTHING IS READ. The connection names the service account
     it expects to run as (``trust_binding.service_account_email``); the credential's own
     account must be that one, or ``IdentityMismatch`` stops the scan. ``credential`` and
-    ``assets`` replace the ones built from the connection (tests use them)."""
+    ``assets`` replace the ones built from the connection (tests use them).
+    ``subject_token_type`` says what ``assertion`` returns (the hub's is a JWT; see
+    ``hub/cnapp_federation``); left out, the client's own default applies."""
     from providers import gcp_client
     trust = connection.get("trust_binding") or {}
     expected = str(trust.get("service_account_email") or "")
@@ -49,7 +52,8 @@ def open_session(connection: Mapping[str, Any], secret_reader: Callable[[str], s
     method = connection.get("auth_method") or ""
     cred = credential or gcp_client.credential(
         env, method, secret=secret_reader(ref) if ref else None, assertion=assertion,
-        audience=str(trust.get("audience") or ""), service_account_email=expected)
+        audience=str(trust.get("audience") or ""), service_account_email=expected,
+        **({"subject_token_type": subject_token_type} if subject_token_type else {}))
     actual = gcp_client.identity(cred)
     if not expected or actual.lower() != expected.lower():
         raise IdentityMismatch(

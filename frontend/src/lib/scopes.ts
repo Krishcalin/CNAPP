@@ -155,10 +155,11 @@ export function scopeCaption(scope: string): string {
  * routes, and under a non-AWS scope shows a notice instead of a request that would
  * 404 and read as "no data" (components/AppShell.tsx, ScopeGate). The list grows as
  * screens are made scope-aware. The admin screens are here because they do not read
- * the scope at all.
+ * the scope at all, and so is /cross-cloud: it is the join ACROSS the workspace's
+ * scopes, the same under every one of them.
  */
 export const SCOPE_AWARE_ROUTES: ReadonlySet<string> = new Set([
-  '/', '/findings', '/attack-paths', '/inventory', '/code-fixes', '/apis',
+  '/', '/findings', '/attack-paths', '/inventory', '/code-fixes', '/apis', '/cross-cloud',
   '/accounts', '/connections', '/onboarding/azure', '/settings', '/roles', '/security',
 ])
 

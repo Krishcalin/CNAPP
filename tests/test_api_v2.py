@@ -125,6 +125,23 @@ def _cluster_belongs_to_the_workspace_that_connected_it(a, b):
     assert cid not in b.get("/connections").text and K8.TOKEN not in r.text
 
 
+def _gcp_scope_belongs_to_the_workspace_that_connected_it(a, b):
+    """POST /connections/gcp names its own root. Connected in ws-a, the same organization
+    is a 409 for ws-b that does not say who has it, and ws-b's list does not show it."""
+    import json as _json
+    email = "overwatch-scanner@acme-sec.iam.gserviceaccount.com"
+    body = {"root_scope_kind": "org", "root_scope_native_id": "424242424242",
+            "service_account_email": email, "auth_method": "service_account_key",
+            "key_json": _json.dumps({"type": "service_account", "client_email": email,
+                                     "private_key": "NOT-A-KEY"})}
+    r = a.post("/connections/gcp", json=body)
+    assert r.status_code == 201, r.text
+    cid = r.json()["connection_id"]
+    other = b.post("/connections/gcp", json=body)
+    assert other.status_code == 409 and "ws-a" not in other.text and "Acme" not in other.text
+    assert cid not in b.get("/connections").text and "NOT-A-KEY" not in r.text
+
+
 def _fill(path, values):
     names = re.findall(r"{(\w+)}", path)
     unknown = [n for n in names if n not in values]
@@ -193,7 +210,9 @@ def test_every_v2_route_is_isolated_between_tenants(estate):
               ("POST", "/connections/azure/consent/complete"):
                   _consent_is_bound_to_the_workspace_that_asked,
               ("POST", "/connections/kubernetes"):
-                  _cluster_belongs_to_the_workspace_that_connected_it}
+                  _cluster_belongs_to_the_workspace_that_connected_it,
+              ("POST", "/connections/gcp"):
+                  _gcp_scope_belongs_to_the_workspace_that_connected_it}
     workflow_proof = _workflow_objects_are_bound_to_their_workspace(client.workflow_ids)
     for route in (("POST", "/workflow/rules"), ("PUT", "/workflow/rules/{rule_id}"),
                   ("DELETE", "/workflow/rules/{rule_id}"), ("POST", "/workflow/statuses"),

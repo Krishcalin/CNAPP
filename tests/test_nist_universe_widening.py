@@ -210,3 +210,33 @@ def test_the_console_bundles_the_same_crosswalk_byte_for_byte():
     with open(cx._DEFAULT_PATH, "rb") as a, open(sample, "rb") as b:
         assert a.read() == b.read(), \
             "frontend/public/sample/crosswalk.json is the compliance file, copied; copy it again"
+
+
+# ── compliance, second half: the NIST High baseline (Phase 2) ────────────────
+HIGH = "NIST-800-53B-HIGH"
+
+
+def test_every_control_of_the_universe_is_in_the_nist_high_baseline_and_says_where_it_was_read():
+    """All 42 were looked up in NIST's own OSCAL profile of the High baseline. Each edge is
+    the control itself, at high confidence, and cites the file it was read from."""
+    doc = _file()
+    (fw,) = [f for f in doc["frameworks"] if f["id"] == HIGH]
+    assert fw["authority"] == "NIST" and fw["near_identity"] is True and fw["native"] is False
+    assert any("HIGH-baseline_profile.json" in s for s in fw["sources"])
+    for ctrl in doc["nist_universe"]:
+        edge = doc["crosswalk"][ctrl][HIGH]
+        assert edge["targets"] == [ctrl] and edge["confidence"] == "high", ctrl
+        assert any("HIGH-baseline_profile.json" in s for s in edge["sources"]), ctrl
+
+
+def test_fedramp_high_is_not_claimed():
+    """FedRAMP High is tailored from the NIST High baseline and is not the same list. Its
+    baseline could not be read from a primary source, so no framework and no edge names
+    it: the absence is the record."""
+    doc = _file()
+    ids = {f["id"] for f in doc["frameworks"]}
+    assert not [i for i in ids if "FEDRAMP" in i and "HIGH" in i]
+    assert not [fw for edges in doc["crosswalk"].values() for fw in edges
+                if "FEDRAMP" in fw and "HIGH" in fw]
+    (fw,) = [f for f in doc["frameworks"] if f["id"] == HIGH]
+    assert "not FedRAMP High" in fw["description"]

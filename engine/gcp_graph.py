@@ -70,6 +70,7 @@ Pure: no SDK, no I/O.
 from __future__ import annotations
 
 import ipaddress
+import json
 import re
 from dataclasses import dataclass, field
 from typing import Callable, Dict, FrozenSet, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
@@ -172,6 +173,48 @@ def parse_pool_member(member: str) -> Optional[Tuple[str, str]]:
     if kind == "principalSet" and rest != "*" and not rest.startswith(("attribute.", "group/")):
         return None
     return pool, rest
+
+
+#: The pool every GKE cluster of a project shares (``PROJECT_ID.svc.id.goog``). Google
+#: manages it: it has no provider record, and a member of it is a Kubernetes
+#: ServiceAccount of a cluster in that project.
+_GKE_POOL = r"[a-z0-9.:-]+\.svc\.id\.goog"
+_GKE_LEGACY = re.compile(rf"^serviceAccount:({_GKE_POOL})\[([^/\]]+)/([^\]]+)\]$")
+_GKE_PRINCIPAL = re.compile(
+    rf"^principal://iam\.googleapis\.com/projects/[^/]+/locations/global/"
+    rf"workloadIdentityPools/({_GKE_POOL})/subject/ns/([^/]+)/sa/([^/]+)$")
+_GKE_SET = re.compile(
+    rf"^principalSet://iam\.googleapis\.com/projects/[^/]+/locations/global/"
+    rf"workloadIdentityPools/({_GKE_POOL})/(.+)$")
+
+
+def parse_gke_member(member: str) -> Optional[Tuple[str, str, str]]:
+    """``(pool, namespace, service account)`` of a GKE Workload Identity member, or None.
+    Two forms name ONE Kubernetes ServiceAccount: the older
+    ``serviceAccount:PROJECT_ID.svc.id.goog[NAMESPACE/NAME]`` and the principal identifier
+    ``principal://iam.googleapis.com/projects/NUMBER/locations/global/workloadIdentityPools/
+    PROJECT_ID.svc.id.goog/subject/ns/NAMESPACE/sa/NAME``. A ``principalSet`` of the pool
+    (a namespace, a cluster, the whole pool) names several and is ``(pool, "", "")``: it is
+    reported, never expanded and never dropped."""
+    m = str(member or "").strip()
+    hit = _GKE_LEGACY.match(m) or _GKE_PRINCIPAL.match(m)
+    if hit:
+        return hit.group(1), hit.group(2), hit.group(3)
+    hit = _GKE_SET.match(m)
+    return (hit.group(1), "", "") if hit else None
+
+
+def gke_issuer(rec: AssetRecord) -> str:
+    """The OpenID issuer a GKE cluster's ServiceAccount tokens carry, in the form the
+    cross-cloud stitcher compares (no scheme): the cluster's own name under the Kubernetes
+    Engine API. It is COMPARED with the issuer a connected cluster states for itself and
+    never called. If the form were wrong the cost is an unmatched trust (an open
+    boundary), never a false edge: the join is an equality (roadmap section 13)."""
+    pid, loc, name = _project_id_of(rec), str(G.prop(rec, "location") or ""), str(G.prop(rec, "name") or "")
+    if not (pid and loc and name):
+        return ""
+    return f"container.googleapis.com/v1/projects/{pid}/locations/{loc}/clusters/{name}".lower()
+
 
 # ── check declarations ───────────────────────────────────────────────────────────────
 _PATHS = {"PCI-DSS": "1.3.1", "HIPAA": "164.312(a)(1)", "SOC2": "CC6.6", "NIST": "SC-7"}
@@ -1784,7 +1827,10 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
         ident = service_account(_function_sa(fn, snap).lower(), fn.project)
         g.add_edge(nid, ident, "HAS_ROLE", conditioned=False, via="runtime service account")
     for cl in inv.get("gke_clusters", []):
-        nid = node(cl.id, K_GKE, name=cl.name, project=cl.project)
+        nid = node(cl.id, K_GKE, name=cl.name, project=cl.project,
+                   workload_pool=str(G.prop(cl, "workloadIdentityConfig", "workloadPool") or "")
+                   or None, oidc_issuer=gke_issuer(cl) or None,
+                   autopilot=(True if G.prop(cl, "autopilot", "enabled") is True else None))
         how = _gke_public(cl)
         if how:
             exposed[nid] = how
@@ -1943,6 +1989,68 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
         # kept on the node, for the cross-cloud view's "what this group reaches".
         if unknown.get(ident):
             g.add_node(ident, K_WORKFORCE, undetermined=unknown[ident])
+
+    # ── GKE Workload Identity: a Kubernetes ServiceAccount that may act as an account ──
+    # Read from Google's side (decision #6): the binding on the service account names the
+    # ServiceAccount, by namespace and name, in the project's workload pool. A pod
+    # annotation is never read. EVERY cluster of the pool's project shares the pool, so one
+    # binding admits that namespace and name in each of them ("identity sameness"): the
+    # trust is stated once per cluster the inventory holds, with that cluster's issuer, for
+    # the cross-cloud stitcher to match against a connected cluster (engine/cnapp_stitch).
+    # In this cloud the cluster itself reaches the account, CONDITIONED: a pod running as
+    # that ServiceAccount must be compromised or created first.
+    clusters_by_pool: Dict[str, List[Tuple[str, AssetRecord]]] = {}
+    for cl in inv.get("gke_clusters", []):
+        pool = str(G.prop(cl, "workloadIdentityConfig", "workloadPool") or "").lower()
+        if pool:
+            clusters_by_pool.setdefault(pool, []).append((cl.id, cl))
+    gke_trusts: Dict[str, List[dict]] = {}
+    for rec in inv.get("service_account_iam", []):
+        for b in rec.iam.get("bindings") or ():
+            role = str(b.get("role") or "")
+            caps = role_caps(role, customs)
+            if caps is not None and IMPERSONATE not in caps:
+                continue
+            for m in b.get("members") or ():
+                parsed = parse_gke_member(str(m))
+                if not parsed:
+                    continue
+                pool, ns, name = parsed[0].lower(), parsed[1], parsed[2]
+                email, resolved = account_of(rec.id)
+                ident = service_account(email, rec.project) if resolved \
+                    else unresolved_account(email, rec.project)
+                why = []
+                if caps is None:
+                    why.append(f"what {role} confers is not decided")
+                if b.get("condition"):
+                    why.append("the binding carries an IAM condition, which is not evaluated")
+                base = {"pool": pool, "role": role,
+                        **({"unevaluated": "; ".join(why)} if why else {})}
+                rows = gke_trusts.setdefault(ident, [])
+                if not (ns and name):
+                    rows.append({**base, "issuer": "", "subject": "",
+                                 "unsupported": f"the binding admits a set of the pool's "
+                                                f"identities ({m}), which is not expanded"})
+                    continue
+                subject = f"system:serviceaccount:{ns}:{name}"
+                held = clusters_by_pool.get(pool, [])
+                if not held:
+                    rows.append({**base, "issuer": "", "subject": subject,
+                                 "unsupported": f"no cluster of workload pool {pool} is in "
+                                                f"the scanned inventory, so which cluster's "
+                                                f"ServiceAccounts hold this account is not "
+                                                f"established"})
+                for cl_id, cl in held:
+                    rows.append({**base, "issuer": gke_issuer(cl), "subject": subject,
+                                 "cluster": cl.name})
+                    g.add_edge(cl_id, ident, "HAS_ROLE", conditioned=True,
+                               via=f"workload identity ({ns}/{name})",
+                               reason=f"a pod running as {ns}/{name} must be compromised "
+                                      f"or created first")
+    for ident, rows in gke_trusts.items():
+        uniq = sorted({json.dumps(r, sort_keys=True) for r in rows})
+        g.add_node(ident, (g.node(ident) or {}).get("kind") or K_SA,
+                   gke_trusts=[json.loads(r) for r in uniq])
 
     # ── the public as a principal ──
     public_bindings: Dict[str, List[Tuple[str, str, str]]] = {}

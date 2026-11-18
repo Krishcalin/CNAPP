@@ -505,6 +505,13 @@ def build_service():
                          else cnapp_federation.AwsWebIdentityAssertion(
                              cnapp_federation.default_sts_factory(
                                  os.environ.get("AWS_REGION") or None))),
+        # The same AWS-signed token, minted per pool provider, is the hub's keyless way
+        # into Google Cloud. CNAPP_GCP_KEYLESS=0 turns it off for a hub that is not in AWS.
+        gcp_assertion=(None if os.environ.get("CNAPP_GCP_KEYLESS", "1").strip().lower()
+                       in ("0", "false", "no", "off")
+                       else cnapp_federation.GcpAssertions(
+                           cnapp_federation.default_sts_factory(
+                               os.environ.get("AWS_REGION") or None))),
         policies=_load_policies(),
         registry_connectors=_load_registry_connectors(),
         # P1.8: the keys build attestations are verified against. Configuration only.

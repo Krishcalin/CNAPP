@@ -984,6 +984,73 @@ in each. `engine/cnapp_stitch.stitch_groups` does the join.
     matched: they name no group another cloud could share.
   - Okta and other identity providers (decision #14).
 
+**Progress: the Phase 2 remainder (five slices, branch `feat/phase2-remainder`).**
+
+- **A console screen for the cross-cloud view.** `routes/CrossCloud.tsx` (`/cross-cloud`)
+  draws the hub's join: paths with one lane per cloud and a marker on the hop that crosses
+  a trust boundary, where to cut, shared subjects, shared groups, the matched trusts and
+  the open trust boundaries (dashed). The view's coverage is at the top, in the hub's own
+  terms, before any count. The hub now states the kind and cloud of every node the view
+  names (`nodes`), so the screen never sorts a node by the spelling of its id. Logic in
+  `lib/crosscloud.ts` (vitest); the sample fixture is the hub's own answer
+  (`scripts/gen_scope_samples.py`).
+- **GCP onboarding.** `POST /connections/gcp` (`PlatformService.connect_gcp`), the console
+  form (`components/GcpOnboarding.tsx`, `lib/gcpOnboarding.ts`) and the customer module
+  `deploy/gcp/terraform`.
+  - Keyless: the hub presents its own AWS-signed token to the customer's workload identity
+    pool provider (`hub/cnapp_federation.GcpAssertions`, one token supplier per provider).
+    The provider lists the hub's audience explicitly, so nothing relies on a default. A
+    hub with no identity of its own refuses to create a keyless connection it could never
+    use. `CNAPP_GCP_KEYLESS=0` turns the keyless path off.
+  - With a key: the key is checked to belong to the named account before it is stored,
+    kept behind a secret reference and never returned. The Workspace directory opt-in is
+    accepted on a key connection only.
+  - The module grants `roles/cloudasset.viewer` and one read-only role per read declared in
+    `engine/gcp_reads.READS`; `tests/test_gcp_onboarding.py` fails when a declared read has
+    no role. It creates no key.
+- **The rest of the GCP access graph: GKE Workload Identity** (§6.2 path #4, the cloud
+  half). A binding on a service account that names a Kubernetes ServiceAccount of the
+  project's workload pool is read from Google's side (`gcp_graph.parse_gke_member`, both
+  member forms). The cluster reaches the account only CONDITIONED in Google Cloud. Across
+  clouds the trust is stated once per cluster of the pool, with that cluster's issuer, and
+  the stitcher joins a connected cluster to it by the equality of the two issuers
+  (`BASIS_GKE`). GKE exchanges the token itself, so the pod's audience is not a condition
+  on that edge. A set of the pool's identities, and a pool none of whose clusters is in
+  the inventory, are open trust boundaries that say why. The cross-cloud gate plants the
+  shape and two decoys.
+  - **Still not drawn**, stated and not approximated: L7 fronts, Cloud Armor, IAP, PSC,
+    IAM deny policies, group expansion, human principals, domain-wide delegation and the
+    leaked-key path.
+- **The Kubernetes adapters** (`engine/k8s_adapters.py`).
+  - **OpenShift:** security context constraints are read where the API server serves
+    `security.openshift.io` (an adapter read, kept out of `RESOURCES` so the EKS path does
+    not change). `K8S-OCP-01/02/03` report a constraint that allows privileged containers,
+    host access or any user id and that everyone, or every service account, can use,
+    through the constraint's own lists or an RBAC `use` rule. A namespace-scoped grant is a
+    WARN. On any other distribution each check is one "not applicable" row and no gap.
+  - **GKE and Autopilot:** a connected cluster is named as the GKE cluster it is
+    (`cnapp_stitch.cluster_links`, `managed_clusters` in the view), by issuer equality.
+    Autopilot is the cloud's statement, never inferred from the cluster.
+  - **Rancher:** said on positive evidence (a pod of the `cattle-cluster-agent` Deployment
+    in `cattle-system`) as a scan caveat: Rancher is who else administers the cluster, not
+    a distribution, and it is never scored.
+  - **A claim carries its evidence** (`ClusterInfo.evidence`).
+  - **Not claimed: OKE and ACK.** The evidence that identifies them is on Node objects,
+    and the reader role does not list nodes. They stay `generic`.
+- **Compliance, second half (in part), and module disposition, first half.**
+  - `NIST-800-53B-HIGH` joins the crosswalk: all 42 controls of the universe were looked
+    up in NIST's own OSCAL profile of the High baseline, and each edge cites that file.
+    The AWS goldens moved for it (one more derived framework, 40 to 41, and the digest).
+  - **FedRAMP High is not claimed.** Its baseline could not be read from a primary source,
+    and it is not the NIST list. A test asserts the absence.
+  - **Not done:** MCSB, the Well-Architected pillars and DORA concentration risk.
+  - `engine/cnapp_dispositions.py` states, per capability (machine identity, unused
+    access, ownership, end of life) and per provider, what the provider's own checks
+    establish and what they do not. `GET /scopes/{uid}/summary` carries it as
+    `capabilities` for a non-AWS scope. A capability whose checks reached no verdict in a
+    scan is not established, never clean. No new check was written for it: it names the
+    ones that already decide part of each question.
+
 **Kubernetes P3 remainder and P4 (8 ew → ~143 checks):**
 - Adapters for GKE/Autopilot, OKE, ACK, OpenShift SCC and Rancher.
 - Running-digest inventory joined to the registry side-scan, with GAR through the cloud transport.
@@ -1569,6 +1636,23 @@ D11–D13 are already **taken**, and this plan does not reopen them. The one exc
 
 Pin each one with a Phase-0 contract test or a sandbox spike.
 
+- **Phase 2 remainder (not verified against a live system):**
+  - **That Google accepts the hub's AWS-signed token**, and the exact issuer and subject it
+    carries. The module takes both as inputs. The subject token type and the form of the
+    token-exchange audience were read from google-auth's own source.
+  - **That `roles/orgpolicy.policyViewer` and `roles/accessapproval.viewer` carry the two
+    declared read permissions.** If one did not, the read is refused and reported as a gap
+    with its permission; it is never a pass.
+  - **The form of a GKE cluster's OpenID issuer** (`gcp_graph.gke_issuer`). The join is an
+    equality with what a connected cluster states for itself, so a wrong form costs an
+    open boundary, never a false edge. The older IAM member form was read from Google's
+    own Terraform module; the `principal://` form was not read from a quoted page.
+  - **That OpenShift grants a security context constraint through the RBAC `use` verb.**
+    The constraint's field names and API group were read from openshift/api's type
+    definitions. The shipped constraints' own groups were not read.
+  - **The `-eks-` build suffix in an EKS version string** (already used before this
+    slice). AWS's pages show it only in image tags.
+  - **FedRAMP Rev 5 High baseline membership.** Not read; not claimed.
 - **OCI:**
   - Does the negated `request.permission` filter exclude data reads?
   - Does endorse/admit work for dynamic groups?

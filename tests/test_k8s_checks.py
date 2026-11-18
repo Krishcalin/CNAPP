@@ -256,7 +256,9 @@ def test_a_failed_read_is_not_evaluated_and_says_why():
 def test_with_every_read_refused_nothing_passes():
     sc, _ = _scan(deny_all=True)
     assert not [r for r in sc.results if r.status == "PASS"]
-    assert all(r.message.startswith("NOT EVALUATED") for r in sc.results)
+    # a check for another distribution is refused and says so; every other is a gap
+    assert all(r.message.startswith(("NOT EVALUATED", "NOT APPLICABLE")) for r in sc.results)
+    assert {r.check_id for r in sc.results if r.message.startswith("NOT APPLICABLE")}         == set(K.DISTRO_ONLY)
 
 
 def test_an_empty_rbac_read_is_not_a_cluster_with_no_grants():
@@ -287,7 +289,7 @@ def test_every_check_is_registered_for_kubernetes_with_a_runnable_fix():
 def test_every_check_asks_only_for_the_reads_it_makes():
     for cid, d in K.DEFS.items():
         assert {p.action for p in d.permissions} == \
-            {f"list {S.RESOURCES[n].resource}" for n in K.READS[cid]}, cid
+            {f"list {S.resource(n).resource}" for n in K.READS[cid]}, cid
         assert not any("secret" in p.action for p in d.permissions), cid
 
 
