@@ -36,6 +36,11 @@ rules:
   - apiGroups: ["admissionregistration.k8s.io"]
     resources: ["validatingwebhookconfigurations"]
     verbs: ["get", "list"]
+  # OpenShift only: read where the API server serves this group, and nowhere else. On
+  # any other cluster the rule names a resource that does not exist and grants nothing.
+  - apiGroups: ["security.openshift.io"]
+    resources: ["securitycontextconstraints"]
+    verbs: ["get", "list"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

@@ -16,6 +16,7 @@ Writes, under frontend/public/sample/:
 
   scopes.json                  GET /scopes               every scope, AWS accounts projected
   org_clouds.json              GET /org/clouds           posture by cloud
+  org_cross-cloud.json         GET /org/cross-cloud/attack-paths  the join across scopes
   scope_<uid>_summary.json     GET /scopes/{uid}/summary  } for each scope that holds a scan
   scope_<uid>_catalog.json     GET /scopes/{uid}/catalog  } (the Azure tenant and the
   scope_<uid>_paths.json       GET /scopes/{uid}/paths    } cluster); an unscanned scope
@@ -159,7 +160,9 @@ def build() -> Dict[str, object]:
         raise SystemExit(f"a sample scan did not complete: {failed or ran}")
 
     out: Dict[str, object] = {"scopes.json": svc.list_scopes(),
-                              "org_clouds.json": svc.clouds()}
+                              "org_clouds.json": svc.clouds(),
+                              # the join across every scanned scope (the Cross-Cloud screen)
+                              "org_cross-cloud.json": svc.cross_cloud_attack_paths()}
     for uid in bodies:
         out[f"scope_{uid}_summary.json"] = svc.scope_summary(uid)
         out[f"scope_{uid}_catalog.json"] = svc.scope_catalog(uid)

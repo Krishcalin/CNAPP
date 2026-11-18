@@ -6,6 +6,42 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased — AccuKnox parity
 
+### Added — the Phase 2 remainder (multi-cloud)
+
+- **Cross-Cloud screen in the console.** `/cross-cloud` shows what one cloud lets another
+  do: the paths that cross a cloud boundary (one lane per cloud, the crossing hop marked),
+  where to cut, shared subjects and groups, the matched trusts and the open trust
+  boundaries. It says first how complete the view is. `GET /org/cross-cloud/attack-paths`
+  now also returns `nodes` (the kind and cloud of every node it names) and
+  `managed_clusters`.
+- **Connect Google Cloud.** `POST /connections/gcp` and a console form. Keyless through a
+  workload identity pool provider that trusts the hub's own identity, or with a service
+  account key that is checked, stored behind a secret reference and never returned. The
+  customer module is `deploy/gcp/terraform`; it creates no key. `CNAPP_GCP_KEYLESS=0`
+  turns the keyless path off on a hub with no identity of its own.
+- **GKE Workload Identity.** A Kubernetes ServiceAccount that may act as a Google service
+  account is read from Google's side and joined to a connected cluster by issuer
+  equality. An unmatched trust is an open trust boundary.
+- **OpenShift checks.** `K8S-OCP-01`, `-02` and `-03` report a security context
+  constraint that allows privileged containers, host access or any user id and that
+  everyone can use. They run on OpenShift only. The `overwatch-reader` ClusterRole gains
+  one read, `securitycontextconstraints` in `security.openshift.io`; re-apply
+  `deploy/kubernetes/overwatch-reader.yaml` on an OpenShift cluster.
+- **Rancher and GKE are named.** A cluster that runs Rancher's agent says so in the
+  scan's caveats. A connected cluster that is a GKE cluster is named as that cluster,
+  with whether it is Autopilot.
+- **NIST SP 800-53B High baseline** in the compliance crosswalk (55 frameworks). Every
+  edge cites NIST's own OSCAL profile. FedRAMP High is not claimed.
+- **What is not established on other clouds.** A non-AWS scope's summary now carries
+  `capabilities`: for machine identity, unused access, ownership and end of life, the
+  checks that decide part of the question, what they found, and what is not established.
+
+### Changed
+
+- **AWS reports gain one derived compliance framework** (`NIST-800-53B-HIGH`), so the
+  count of derived frameworks goes from 40 to 41 and `crosswalk_version` changes. Nothing
+  else in an AWS report moves; the golden files were regenerated for this.
+
 ### Added — the shared identity provider across clouds (multi-cloud Phase 2)
 
 One Entra group, followed into every cloud that grants it access

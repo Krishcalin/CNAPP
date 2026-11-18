@@ -100,7 +100,7 @@ def test_the_stitched_edges_name_their_evidence(run):
     assert res.edges
     for e in res.edges:
         assert e.basis in (X.BASIS_AWS, X.BASIS_AZURE, X.BASIS_GCP, X.BASIS_SCIM,
-                           X.BASIS_ASSIGNMENT, X.BASIS_WORKFORCE)
+                           X.BASIS_ASSIGNMENT, X.BASIS_WORKFORCE, X.BASIS_GKE)
         assert e.issuer and e.subject
         assert bool(e.condition) == e.conditioned
 

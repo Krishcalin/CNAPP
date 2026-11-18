@@ -356,6 +356,20 @@
             ]
         },
         {
+            "id": "NIST-800-53B-HIGH",
+            "name": "NIST SP 800-53B High Impact Baseline",
+            "version": "Rev 5 (OSCAL profile 5.2.0, SP 800-53 Rev 5.1.1)",
+            "authority": "NIST",
+            "family": "federal",
+            "native": false,
+            "near_identity": true,
+            "description": "The control baseline NIST SP 800-53B selects for high-impact systems. It is the baseline FedRAMP High is tailored from; it is not FedRAMP High, which adds its own parameters and controls.",
+            "sources": [
+                "https://csrc.nist.gov/pubs/sp/800/53/b/upd1/final",
+                "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
+            ]
+        },
+        {
             "id": "GDPR",
             "name": "General Data Protection Regulation",
             "version": "Regulation (EU) 2016/679",
@@ -896,6 +910,16 @@
                     "https://digital-strategy.ec.europa.eu/en/policies/cra-summary",
                     "https://digital-strategy.ec.europa.eu/en/policies/cra-reporting"
                 ]
+            },
+            "NIST-800-53B-HIGH": {
+                "targets": [
+                    "AC-14"
+                ],
+                "confidence": "high",
+                "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+                "sources": [
+                    "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
+                ]
             }
         },
         "AC-2(3)": {
@@ -1159,6 +1183,16 @@
                 "sources": [
                     "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
                 ]
+            },
+            "NIST-800-53B-HIGH": {
+                "targets": [
+                    "AC-2(3)"
+                ],
+                "confidence": "high",
+                "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+                "sources": [
+                    "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
+                ]
             }
         },
         "AC-20": {
@@ -1412,6 +1446,16 @@
                 ],
                 "confidence": "medium",
                 "note": "6.1.1 information security among contractors and cooperation partners. Judged from the control text; the framework's own mapping to 800-53 was not read."
+            },
+            "NIST-800-53B-HIGH": {
+                "targets": [
+                    "AC-20"
+                ],
+                "confidence": "high",
+                "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+                "sources": [
+                    "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
+                ]
             }
         },
         "AC-3": {
@@ -1724,6 +1768,16 @@
                 "sources": [
                     "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
                 ]
+            },
+            "NIST-800-53B-HIGH": {
+                "targets": [
+                    "AC-3"
+                ],
+                "confidence": "high",
+                "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+                "sources": [
+                    "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
+                ]
             }
         },
         "AC-6": {
@@ -2032,6 +2086,16 @@
                 "sources": [
                     "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
                 ]
+            },
+            "NIST-800-53B-HIGH": {
+                "targets": [
+                    "AC-6"
+                ],
+                "confidence": "high",
+                "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+                "sources": [
+                    "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
+                ]
             }
         },
         "AC-6(1)": {
@@ -2301,6 +2365,16 @@
                 "sources": [
                     "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
                 ]
+            },
+            "NIST-800-53B-HIGH": {
+                "targets": [
+                    "AC-6(1)"
+                ],
+                "confidence": "high",
+                "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+                "sources": [
+                    "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
+                ]
             }
         },
         "AC-6(5)": {
@@ -2569,6 +2643,16 @@
                 "note": "108: no administrative rights on end-user workstations, access need-to-know and time-bound; 111: privileged access to critical systems managed through controlled systems.",
                 "sources": [
                     "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+                ]
+            },
+            "NIST-800-53B-HIGH": {
+                "targets": [
+                    "AC-6(5)"
+                ],
+                "confidence": "high",
+                "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+                "sources": [
+                    "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
                 ]
             }
         },
@@ -2852,6 +2936,16 @@
                 "sources": [
                     "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
                 ]
+            },
+            "NIST-800-53B-HIGH": {
+                "targets": [
+                    "AC-6(9)"
+                ],
+                "confidence": "high",
+                "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+                "sources": [
+                    "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
+                ]
             }
         },
         "AU-12": {
@@ -3118,6 +3212,16 @@
                 "note": "94: implement and periodically validate log-capture settings for each device, system software and application, with the fields needed to identify each event.",
                 "sources": [
                     "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+                ]
+            },
+            "NIST-800-53B-HIGH": {
+                "targets": [
+                    "AU-12"
+                ],
+                "confidence": "high",
+                "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+                "sources": [
+                    "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
                 ]
             }
         },
@@ -3395,6 +3499,16 @@
                 "sources": [
                     "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
                 ]
+            },
+            "NIST-800-53B-HIGH": {
+                "targets": [
+                    "AU-2"
+                ],
+                "confidence": "high",
+                "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+                "sources": [
+                    "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
+                ]
             }
         },
         "AU-5": {
@@ -3582,6 +3696,16 @@
                     "https://eur-lex.europa.eu/eli/reg/2024/2847/oj",
                     "https://digital-strategy.ec.europa.eu/en/policies/cra-summary",
                     "https://digital-strategy.ec.europa.eu/en/policies/cra-reporting"
+                ]
+            },
+            "NIST-800-53B-HIGH": {
+                "targets": [
+                    "AU-5"
+                ],
+                "confidence": "high",
+                "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+                "sources": [
+                    "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
                 ]
             }
         },
@@ -3856,6 +3980,16 @@
                 "sources": [
                     "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
                 ]
+            },
+            "NIST-800-53B-HIGH": {
+                "targets": [
+                    "AU-6"
+                ],
+                "confidence": "high",
+                "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+                "sources": [
+                    "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
+                ]
             }
         },
         "AU-6(1)": {
@@ -4084,6 +4218,16 @@
                 "note": "215: collection, storage and correlation of logs through SIEM tools, with continuous monitoring of SIEM dashboards and alert generation.",
                 "sources": [
                     "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+                ]
+            },
+            "NIST-800-53B-HIGH": {
+                "targets": [
+                    "AU-6(1)"
+                ],
+                "confidence": "high",
+                "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+                "sources": [
+                    "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
                 ]
             }
         },
@@ -4360,6 +4504,16 @@
                 "sources": [
                     "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
                 ]
+            },
+            "NIST-800-53B-HIGH": {
+                "targets": [
+                    "AU-9"
+                ],
+                "confidence": "high",
+                "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+                "sources": [
+                    "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
+                ]
             }
         },
         "CA-3": {
@@ -4580,6 +4734,16 @@
                 ],
                 "confidence": "low",
                 "note": "A4.a Supply chain: data exchanged with suppliers' and partners' systems is understood and managed. Judged from the control text; the framework's own mapping to 800-53 was not read."
+            },
+            "NIST-800-53B-HIGH": {
+                "targets": [
+                    "CA-3"
+                ],
+                "confidence": "high",
+                "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+                "sources": [
+                    "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
+                ]
             }
         },
         "CA-8": {
@@ -4803,6 +4967,16 @@
                 "note": "149: VA and PT of all critical and internet-facing systems; 151: PT at least once in 12 months for critical systems and DMZ systems with a customer interface.",
                 "sources": [
                     "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+                ]
+            },
+            "NIST-800-53B-HIGH": {
+                "targets": [
+                    "CA-8"
+                ],
+                "confidence": "high",
+                "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+                "sources": [
+                    "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
                 ]
             }
         },
@@ -5040,6 +5214,16 @@
                 "note": "98(3): changes to an application system or data justified, approved, documented and subject to robust change management; CM-5 restricts who may make them.",
                 "sources": [
                     "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+                ]
+            },
+            "NIST-800-53B-HIGH": {
+                "targets": [
+                    "CM-5"
+                ],
+                "confidence": "high",
+                "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+                "sources": [
+                    "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
                 ]
             }
         },
@@ -5314,6 +5498,16 @@
                 "sources": [
                     "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
                 ]
+            },
+            "NIST-800-53B-HIGH": {
+                "targets": [
+                    "CM-6"
+                ],
+                "confidence": "high",
+                "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+                "sources": [
+                    "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
+                ]
             }
         },
         "CM-7": {
@@ -5586,6 +5780,16 @@
                 "sources": [
                     "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
                 ]
+            },
+            "NIST-800-53B-HIGH": {
+                "targets": [
+                    "CM-7"
+                ],
+                "confidence": "high",
+                "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+                "sources": [
+                    "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
+                ]
             }
         },
         "CM-8": {
@@ -5848,6 +6052,16 @@
                 "sources": [
                     "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
                 ]
+            },
+            "NIST-800-53B-HIGH": {
+                "targets": [
+                    "CM-8"
+                ],
+                "confidence": "high",
+                "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+                "sources": [
+                    "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
+                ]
             }
         },
         "CP-9": {
@@ -6090,6 +6304,16 @@
                 "note": "169: back up data, restore it periodically to check usability, preserve its integrity and secure it from unauthorised access.",
                 "sources": [
                     "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+                ]
+            },
+            "NIST-800-53B-HIGH": {
+                "targets": [
+                    "CP-9"
+                ],
+                "confidence": "high",
+                "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+                "sources": [
+                    "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
                 ]
             }
         },
@@ -6374,6 +6598,16 @@
                 "sources": [
                     "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
                 ]
+            },
+            "NIST-800-53B-HIGH": {
+                "targets": [
+                    "IA-2"
+                ],
+                "confidence": "high",
+                "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+                "sources": [
+                    "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
+                ]
             }
         },
         "IA-2(1)": {
@@ -6647,6 +6881,16 @@
                 "note": "110: mandatory multi-factor authentication for privileged users of critical information systems and critical activities.",
                 "sources": [
                     "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+                ]
+            },
+            "NIST-800-53B-HIGH": {
+                "targets": [
+                    "IA-2(1)"
+                ],
+                "confidence": "high",
+                "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+                "sources": [
+                    "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
                 ]
             }
         },
@@ -6937,6 +7181,16 @@
                 "sources": [
                     "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
                 ]
+            },
+            "NIST-800-53B-HIGH": {
+                "targets": [
+                    "IA-5"
+                ],
+                "confidence": "high",
+                "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+                "sources": [
+                    "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
+                ]
             }
         },
         "IA-5(1)": {
@@ -7195,6 +7449,16 @@
                 "note": "109: enforcement of a strong password policy through the centralised authentication system; the paragraph does not set the policy's content.",
                 "sources": [
                     "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+                ]
+            },
+            "NIST-800-53B-HIGH": {
+                "targets": [
+                    "IA-5(1)"
+                ],
+                "confidence": "high",
+                "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+                "sources": [
+                    "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
                 ]
             }
         },
@@ -7463,6 +7727,16 @@
                     "https://eur-lex.europa.eu/eli/reg/2024/2847/oj",
                     "https://digital-strategy.ec.europa.eu/en/policies/cra-summary",
                     "https://digital-strategy.ec.europa.eu/en/policies/cra-reporting"
+                ]
+            },
+            "NIST-800-53B-HIGH": {
+                "targets": [
+                    "IA-8"
+                ],
+                "confidence": "high",
+                "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+                "sources": [
+                    "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
                 ]
             }
         },
@@ -7736,6 +8010,16 @@
                 "sources": [
                     "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
                 ]
+            },
+            "NIST-800-53B-HIGH": {
+                "targets": [
+                    "RA-5"
+                ],
+                "confidence": "high",
+                "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+                "sources": [
+                    "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
+                ]
             }
         },
         "RA-5(2)": {
@@ -7965,6 +8249,16 @@
                 "note": "58: continuously monitor vendor patch releases and CERT-In advisories, which keeps vulnerability knowledge current for patching rather than, in terms, for the scanned set.",
                 "sources": [
                     "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+                ]
+            },
+            "NIST-800-53B-HIGH": {
+                "targets": [
+                    "RA-5(2)"
+                ],
+                "confidence": "high",
+                "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+                "sources": [
+                    "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
                 ]
             }
         },
@@ -8231,6 +8525,16 @@
                 "sources": [
                     "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
                 ]
+            },
+            "NIST-800-53B-HIGH": {
+                "targets": [
+                    "SC-12"
+                ],
+                "confidence": "high",
+                "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+                "sources": [
+                    "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
+                ]
             }
         },
         "SC-12(1)": {
@@ -8420,6 +8724,16 @@
                     "https://eur-lex.europa.eu/eli/reg/2024/2847/oj",
                     "https://digital-strategy.ec.europa.eu/en/policies/cra-summary",
                     "https://digital-strategy.ec.europa.eu/en/policies/cra-reporting"
+                ]
+            },
+            "NIST-800-53B-HIGH": {
+                "targets": [
+                    "SC-12(1)"
+                ],
+                "confidence": "high",
+                "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+                "sources": [
+                    "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
                 ]
             }
         },
@@ -8696,6 +9010,16 @@
                 "sources": [
                     "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
                 ]
+            },
+            "NIST-800-53B-HIGH": {
+                "targets": [
+                    "SC-13"
+                ],
+                "confidence": "high",
+                "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+                "sources": [
+                    "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
+                ]
             }
         },
         "SC-20": {
@@ -8812,6 +9136,16 @@
                     "https://eur-lex.europa.eu/eli/reg/2024/2847/oj",
                     "https://digital-strategy.ec.europa.eu/en/policies/cra-summary",
                     "https://digital-strategy.ec.europa.eu/en/policies/cra-reporting"
+                ]
+            },
+            "NIST-800-53B-HIGH": {
+                "targets": [
+                    "SC-20"
+                ],
+                "confidence": "high",
+                "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+                "sources": [
+                    "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
                 ]
             }
         },
@@ -9084,6 +9418,16 @@
                 "sources": [
                     "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
                 ]
+            },
+            "NIST-800-53B-HIGH": {
+                "targets": [
+                    "SC-28"
+                ],
+                "confidence": "high",
+                "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+                "sources": [
+                    "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
+                ]
             }
         },
         "SC-5": {
@@ -9299,6 +9643,16 @@
                 "note": "179: documented strategies to respond to advanced attacks including DDoS; 211: DDoS mitigation services on standby.",
                 "sources": [
                     "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+                ]
+            },
+            "NIST-800-53B-HIGH": {
+                "targets": [
+                    "SC-5"
+                ],
+                "confidence": "high",
+                "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+                "sources": [
+                    "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
                 ]
             }
         },
@@ -9580,6 +9934,16 @@
                 "sources": [
                     "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
                 ]
+            },
+            "NIST-800-53B-HIGH": {
+                "targets": [
+                    "SC-7"
+                ],
+                "confidence": "high",
+                "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+                "sources": [
+                    "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
+                ]
             }
         },
         "SC-7(8)": {
@@ -9793,6 +10157,16 @@
                 "note": "77 lists proxies among the boundary defences; it does not require routing outbound traffic through authenticated proxies.",
                 "sources": [
                     "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+                ]
+            },
+            "NIST-800-53B-HIGH": {
+                "targets": [
+                    "SC-7(8)"
+                ],
+                "confidence": "high",
+                "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+                "sources": [
+                    "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
                 ]
             }
         },
@@ -10067,6 +10441,16 @@
                 "sources": [
                     "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
                 ]
+            },
+            "NIST-800-53B-HIGH": {
+                "targets": [
+                    "SC-8"
+                ],
+                "confidence": "high",
+                "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+                "sources": [
+                    "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
+                ]
             }
         },
         "SC-8(1)": {
@@ -10323,6 +10707,16 @@
                 "note": "106 names VPN or other secure protocols for data in transit and 140 requires strong cryptography in transmission channels; cryptographic protection is the evident means rather than the stated requirement.",
                 "sources": [
                     "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+                ]
+            },
+            "NIST-800-53B-HIGH": {
+                "targets": [
+                    "SC-8(1)"
+                ],
+                "confidence": "high",
+                "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+                "sources": [
+                    "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
                 ]
             }
         },
@@ -10595,6 +10989,16 @@
                 "note": "58: apply security patches expeditiously, with an emergency process for actively exploited critical vulnerabilities; 99: a risk-based strategy to apply applicable patches in a timely manner; 153: fix identified vulnerabilities in a time-bound manner.",
                 "sources": [
                     "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+                ]
+            },
+            "NIST-800-53B-HIGH": {
+                "targets": [
+                    "SI-2"
+                ],
+                "confidence": "high",
+                "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+                "sources": [
+                    "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
                 ]
             }
         },
@@ -10892,6 +11296,16 @@
                 "sources": [
                     "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
                 ]
+            },
+            "NIST-800-53B-HIGH": {
+                "targets": [
+                    "SI-4"
+                ],
+                "confidence": "high",
+                "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+                "sources": [
+                    "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
+                ]
             }
         },
         "SI-7": {
@@ -11164,6 +11578,16 @@
                 "sources": [
                     "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
                 ]
+            },
+            "NIST-800-53B-HIGH": {
+                "targets": [
+                    "SI-7"
+                ],
+                "confidence": "high",
+                "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+                "sources": [
+                    "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
+                ]
             }
         },
         "AC-4": {
@@ -11175,6 +11599,16 @@
                 "note": "77: real-time filtering of inbound and outbound network traffic at the boundary; AC-4 governs information flow within and between systems more broadly.",
                 "sources": [
                     "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+                ]
+            },
+            "NIST-800-53B-HIGH": {
+                "targets": [
+                    "AC-4"
+                ],
+                "confidence": "high",
+                "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+                "sources": [
+                    "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
                 ]
             }
         }

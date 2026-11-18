@@ -1150,5 +1150,59 @@
     "unassessed_unknown_severity": 19,
     "worst_case_score": 0.0,
     "caveat": "19 of 141 checks were not evaluated (87% coverage). 19 of them carry no declared severity, so that figure is a lower bound on the damage, not the whole of it. Grade withheld: too much of the estate was not evaluated for a letter to mean anything. The score is still shown because it is a true statement about what was read \u2014 but it is a ceiling, not a verdict. Largest gaps: AZ-DEF-01 (NOT EVALUATED \u2014 the subscription's Defender plans do not list CloudPosture), AZ-DEF-02 (NOT EVALUATED \u2014 the subscription's Defender plans do not list Api), AZ-DEF-03 (NOT EVALUATED \u2014 the subscription's Defender plans do not list VirtualMachines)."
-  }
+  },
+  "capabilities": [
+    {
+      "module": "machine_identity",
+      "label": "Machine identity posture",
+      "state": "partial",
+      "checks": [
+        "AZ-ENT-07",
+        "AZ-ENT-08",
+        "AZ-PATH-06"
+      ],
+      "evaluated": [
+        "AZ-ENT-07",
+        "AZ-ENT-08",
+        "AZ-PATH-06"
+      ],
+      "failing": [
+        "AZ-ENT-07",
+        "AZ-ENT-08",
+        "AZ-PATH-06"
+      ],
+      "establishes": "App registrations with a client secret valid for more than a year, a service principal that can make itself Global Administrator, and a federated credential that accepts tokens for unreviewed code.",
+      "missing": "Whether an application or a managed identity has an owner is not judged as posture. Certificate credentials and their age are not judged. Read only where the directory is read (the connection's root scope)."
+    },
+    {
+      "module": "unused_access",
+      "label": "Unused access",
+      "state": "not_established",
+      "checks": [],
+      "evaluated": [],
+      "failing": [],
+      "establishes": "",
+      "missing": "Sign-in activity is not read, so no identity is called unused and no attack path is ranked lower for it. Reading it needs a Microsoft Graph permission the connection does not ask for."
+    },
+    {
+      "module": "ownership",
+      "label": "Ownership attribution",
+      "state": "not_established",
+      "checks": [],
+      "evaluated": [],
+      "failing": [],
+      "establishes": "",
+      "missing": "Findings are attributed to applications by account, tag or pinned resource for AWS accounts only. An Azure scope's findings carry no owner yet."
+    },
+    {
+      "module": "end_of_life",
+      "label": "End-of-life software",
+      "state": "not_established",
+      "checks": [],
+      "evaluated": [],
+      "failing": [],
+      "establishes": "",
+      "missing": "No Azure check judges a managed database, runtime or cluster version against an end-of-life date: no dated end-of-life data for Azure is bundled."
+    }
+  ]
 }

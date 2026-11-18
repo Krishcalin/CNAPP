@@ -194,4 +194,4 @@ def test_the_shipped_file_still_validates():
     # 53-54: +RBI-MD-ITF-2023 (superseded on July 31, 2026, kept for earlier audit periods)
     # and +RBI-CTRRA-CB-2026 (its commercial-bank successor). Both derived from the NIST
     # spine, each edge citing the paragraph it rests on.
-    assert len(frameworks) == 54
+    assert len(frameworks) == 55

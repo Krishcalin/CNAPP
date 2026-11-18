@@ -23,6 +23,7 @@ import type {
 } from './types'
 import { providerOf } from '../lib/scopes'
 import { deriveCrosswalk, edgeSources } from '../lib/crosswalk'
+import type { CrossCloudView } from '../lib/crosscloud'
 import { partitionOfRegion } from '../lib/awsPartition'
 import { computeBlastRadius, cmpId } from '../lib/blast'
 import { computeExternalSurface, surfaceCounts } from '../lib/easm'
@@ -1149,6 +1150,8 @@ export const api = {
   // per-scope Overview / Findings / Attack Paths / Inventory of a non-AWS scope.
   listScopes: () => get<ScopeRow[]>(endpoint('/scopes', 'scopes.json')),
   clouds: () => get<Clouds>(endpoint('/org/clouds', 'org_clouds.json')),
+  // the join across the workspace's scopes on the trusts each accepting cloud states
+  crossCloud: () => get<CrossCloudView>(endpoint('/org/cross-cloud/attack-paths', 'org_cross-cloud.json')),
   scopeSummary: (uid: string) => scopeView<ScopeSummary>(uid, 'summary', {}),
   scopeCatalog: (uid: string) => scopeView<ScopeCatalog>(uid, 'catalog', { findings: [] }),
   scopePaths: (uid: string) => scopeView<ScopePaths>(uid, 'paths', { attack_paths: [], choke_points: [] }),

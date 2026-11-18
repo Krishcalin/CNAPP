@@ -7,7 +7,7 @@ import {
   Swords, ShieldHalf, ShieldPlus, Target, BadgeCheck, Crosshair, Cpu, Webhook, ListChecks,
   GitMerge, DatabaseZap, Biohazard, GitPullRequest, UserRoundCog, GitPullRequestArrow, Network,
   Workflow, GitBranch, Plug,
-  Layers,
+  Layers, Cable,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -69,6 +69,9 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { to: '/attack-paths', label: 'Attack Paths', icon: Waypoints, hero: true },
       { to: '/toxic-risks', label: 'Toxic Risks', icon: Biohazard },
+      // What one cloud lets another do: the paths, trusts and shared identities that
+      // cross a cloud boundary. The whole workspace, whatever scope is selected.
+      { to: '/cross-cloud', label: 'Cross-Cloud', icon: Cable },
       // The outside-in companion to Attack Paths: every internet-facing asset and
       // which of them anchor a config-validated exploit path (EASM).
       { to: '/attack-surface', label: 'Attack Surface', icon: Target },

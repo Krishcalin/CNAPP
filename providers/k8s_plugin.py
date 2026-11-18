@@ -104,7 +104,10 @@ class KubernetesProvider:
         """Can the token make each read a scan makes? One item from each list, so a
         missing grant shows now rather than as gaps in the next scan."""
         missing, failed = [], []
-        for name, res in k8s_source.RESOURCES.items():
+        reads = {**k8s_source.RESOURCES,
+                 **{n: k8s_source.ADAPTER_RESOURCES[n]
+                    for n in k8s_source.adapter_reads(session.cluster.groups)}}
+        for name, res in reads.items():
             try:
                 k8s_source.list_all(session.transport, res.path, limit=1, max_pages=1)
             except ReadDenied:
@@ -124,7 +127,10 @@ class KubernetesProvider:
                 "detail": f"{who}: every read a scan makes is allowed"}
 
     def scan(self, session: KubernetesSession, request: ScanRequest) -> k8s_checks.K8sScan:
-        col = k8s_source.collect(session.transport)
+        # Every cluster's reads, plus the ones only its distribution serves (OpenShift's
+        # security context constraints, where the API server lists that group).
+        col = k8s_source.collect(session.transport, tuple(k8s_source.RESOURCES)
+                                 + k8s_source.adapter_reads(session.cluster.groups))
         issuer = k8s_source.read_issuer(session.transport)
         # The API does not serve its audit log and this connection holds only a cluster
         # token, so the audit activity comes from a forwarder the customer runs, pushed to

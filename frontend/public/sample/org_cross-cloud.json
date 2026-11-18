@@ -1,0 +1,394 @@
+{
+  "scopes": [
+    "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+    "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b"
+  ],
+  "accounts": [
+    "123456789012",
+    "234567890123",
+    "345678901234"
+  ],
+  "workload_identity_edges": [
+    {
+      "service_account": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:ServiceAccount:wi-7x44",
+      "managed_identity": "ow:azure:principal:pid-7x44",
+      "issuer": "https://oidc.example.invalid/synthetic-cluster",
+      "subject": "system:serviceaccount:app:wi-7x44",
+      "fic_name": "k8s-7x44",
+      "conditioned": false
+    },
+    {
+      "service_account": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:ServiceAccount:wi-7x78",
+      "managed_identity": "ow:azure:principal:pid-7x78",
+      "issuer": "https://oidc.example.invalid/synthetic-cluster",
+      "subject": "system:serviceaccount:app:wi-7x78",
+      "fic_name": "k8s-7x78",
+      "conditioned": false
+    }
+  ],
+  "federation_edges": [
+    {
+      "source": "ow:federation:subject:token.actions.githubusercontent.com:exact:repo:contoso/deploy-7x1:ref:refs/heads/main",
+      "target": "ow:azure:principal:pid-7x1",
+      "issuer": "token.actions.githubusercontent.com",
+      "subject": "repo:contoso/deploy-7x1:ref:refs/heads/main",
+      "basis": "azure-federated-credential",
+      "conditioned": false,
+      "name": "gh-7x1"
+    },
+    {
+      "source": "ow:federation:subject:token.actions.githubusercontent.com:exact:repo:contoso/deploy-7x29:pull_request",
+      "target": "ow:azure:principal:pid-7x29",
+      "issuer": "token.actions.githubusercontent.com",
+      "subject": "repo:contoso/deploy-7x29:pull_request",
+      "basis": "azure-federated-credential",
+      "conditioned": false,
+      "name": "gh-7x29"
+    },
+    {
+      "source": "ow:federation:subject:token.actions.githubusercontent.com:exact:repo:contoso/deploy-7x49:pull_request",
+      "target": "ow:azure:principal:pid-7x49",
+      "issuer": "token.actions.githubusercontent.com",
+      "subject": "repo:contoso/deploy-7x49:pull_request",
+      "basis": "azure-federated-credential",
+      "conditioned": false,
+      "name": "gh-7x49"
+    },
+    {
+      "source": "ow:federation:subject:token.actions.githubusercontent.com:exact:repo:contoso/deploy-7x58:pull_request",
+      "target": "ow:azure:principal:pid-7x58",
+      "issuer": "token.actions.githubusercontent.com",
+      "subject": "repo:contoso/deploy-7x58:pull_request",
+      "basis": "azure-federated-credential",
+      "conditioned": false,
+      "name": "gh-7x58"
+    },
+    {
+      "source": "ow:federation:subject:token.actions.githubusercontent.com:exact:repo:contoso/deploy-7x68:ref:refs/heads/main",
+      "target": "ow:azure:principal:pid-7x68",
+      "issuer": "token.actions.githubusercontent.com",
+      "subject": "repo:contoso/deploy-7x68:ref:refs/heads/main",
+      "basis": "azure-federated-credential",
+      "conditioned": false,
+      "name": "gh-7x68"
+    }
+  ],
+  "federation_edges_total": 5,
+  "federation_edges_truncated": false,
+  "shared_subjects": [
+    {
+      "node": "ow:federation:subject:token.actions.githubusercontent.com:exact:repo:contoso/deploy-7x1:ref:refs/heads/main",
+      "issuer": "token.actions.githubusercontent.com",
+      "subject": "repo:contoso/deploy-7x1:ref:refs/heads/main",
+      "name": "GitHub Actions: repo:contoso/deploy-7x1:ref:refs/heads/main",
+      "public_issuer": true,
+      "internet_exposed": false,
+      "trusted_by": [
+        "ow:azure:principal:pid-7x1"
+      ],
+      "providers": [
+        "azure"
+      ],
+      "reaches_admin": [
+        "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000001"
+      ],
+      "reaches_admin_conditioned": []
+    },
+    {
+      "node": "ow:federation:subject:token.actions.githubusercontent.com:exact:repo:contoso/deploy-7x29:pull_request",
+      "issuer": "token.actions.githubusercontent.com",
+      "subject": "repo:contoso/deploy-7x29:pull_request",
+      "name": "GitHub Actions: repo:contoso/deploy-7x29:pull_request",
+      "public_issuer": true,
+      "internet_exposed": false,
+      "trusted_by": [
+        "ow:azure:principal:pid-7x29"
+      ],
+      "providers": [
+        "azure"
+      ],
+      "reaches_admin": [],
+      "reaches_admin_conditioned": []
+    },
+    {
+      "node": "ow:federation:subject:token.actions.githubusercontent.com:exact:repo:contoso/deploy-7x49:pull_request",
+      "issuer": "token.actions.githubusercontent.com",
+      "subject": "repo:contoso/deploy-7x49:pull_request",
+      "name": "GitHub Actions: repo:contoso/deploy-7x49:pull_request",
+      "public_issuer": true,
+      "internet_exposed": false,
+      "trusted_by": [
+        "ow:azure:principal:pid-7x49"
+      ],
+      "providers": [
+        "azure"
+      ],
+      "reaches_admin": [
+        "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000019"
+      ],
+      "reaches_admin_conditioned": []
+    },
+    {
+      "node": "ow:federation:subject:token.actions.githubusercontent.com:exact:repo:contoso/deploy-7x58:pull_request",
+      "issuer": "token.actions.githubusercontent.com",
+      "subject": "repo:contoso/deploy-7x58:pull_request",
+      "name": "GitHub Actions: repo:contoso/deploy-7x58:pull_request",
+      "public_issuer": true,
+      "internet_exposed": false,
+      "trusted_by": [
+        "ow:azure:principal:pid-7x58"
+      ],
+      "providers": [
+        "azure"
+      ],
+      "reaches_admin": [],
+      "reaches_admin_conditioned": []
+    },
+    {
+      "node": "ow:federation:subject:token.actions.githubusercontent.com:exact:repo:contoso/deploy-7x68:ref:refs/heads/main",
+      "issuer": "token.actions.githubusercontent.com",
+      "subject": "repo:contoso/deploy-7x68:ref:refs/heads/main",
+      "name": "GitHub Actions: repo:contoso/deploy-7x68:ref:refs/heads/main",
+      "public_issuer": true,
+      "internet_exposed": false,
+      "trusted_by": [
+        "ow:azure:principal:pid-7x68"
+      ],
+      "providers": [
+        "azure"
+      ],
+      "reaches_admin": [
+        "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000023"
+      ],
+      "reaches_admin_conditioned": []
+    }
+  ],
+  "shared_subjects_total": 5,
+  "shared_subjects_truncated": false,
+  "shared_groups": [],
+  "shared_groups_total": 0,
+  "shared_groups_truncated": false,
+  "open_boundaries": [
+    {
+      "target": "ow:azure:principal:pid-7x16",
+      "issuer": "oidc.example.invalid/synthetic-cluster",
+      "subject": "system:serviceaccount:kube-system:nobody-7x16",
+      "basis": "azure-federated-credential",
+      "reason": "no scanned identity of oidc.example.invalid/synthetic-cluster has this subject",
+      "name": "k8s-7x16"
+    },
+    {
+      "target": "ow:azure:principal:pid-7x64",
+      "issuer": "oidc.example.invalid/another-cluster",
+      "subject": "system:serviceaccount:app:wi-7x64",
+      "basis": "azure-federated-credential",
+      "reason": "no connected scope holds oidc.example.invalid/another-cluster, so who can present its tokens is not established",
+      "name": "k8s-7x64"
+    }
+  ],
+  "open_boundaries_total": 2,
+  "open_boundaries_truncated": false,
+  "paths": [
+    {
+      "entry": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x78",
+      "terminal": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000027",
+      "terminal_kind": "admin",
+      "nodes": [
+        "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x78",
+        "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:ServiceAccount:wi-7x78",
+        "ow:azure:principal:pid-7x78",
+        "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000027"
+      ],
+      "edges": [
+        [
+          "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x78",
+          "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:ServiceAccount:wi-7x78",
+          "HAS_ROLE"
+        ],
+        [
+          "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:ServiceAccount:wi-7x78",
+          "ow:azure:principal:pid-7x78",
+          "CAN_ASSUME"
+        ],
+        [
+          "ow:azure:principal:pid-7x78",
+          "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000027",
+          "CAN_PRIVESC_TO"
+        ]
+      ],
+      "score": 80,
+      "severity": "CRITICAL",
+      "conditioned": false,
+      "vuln_pivot": false,
+      "kev": false,
+      "active_threat": false,
+      "direct_public_crown": false,
+      "hard_floor_applied": false,
+      "factors": {
+        "exposure": 0.9,
+        "exploitability": 1.0,
+        "privilege": 1.0,
+        "impact": 0.85,
+        "reach": 0.63,
+        "boost": 1.0
+      },
+      "driving_findings": [
+        "ATTACK-01"
+      ],
+      "rationale": "score 80 = exposure 0.90 x exploit 1.00 x impact 1.00 x reach 0.63 x boost 1.00"
+    }
+  ],
+  "paths_total": 1,
+  "paths_truncated": false,
+  "choke_points": [
+    {
+      "node_id": "ow:azure:principal:pid-7x78",
+      "node_kind": "AzureManagedIdentity",
+      "label": "ow:azure:principal:pid-7x78",
+      "paths_severed": 1,
+      "total_paths": 1,
+      "weighted_score": 80.0,
+      "targets_fully_blocked": [],
+      "is_true_choke": false,
+      "remediation_hint": "Remove this managed identity's privileged role assignment, or scope it to what the workload manages (az role assignment delete ...)."
+    },
+    {
+      "node_id": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:ServiceAccount:wi-7x78",
+      "node_kind": "KubeServiceAccount",
+      "label": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:ServiceAccount:wi-7x78",
+      "paths_severed": 1,
+      "total_paths": 1,
+      "weighted_score": 80.0,
+      "targets_fully_blocked": [],
+      "is_true_choke": false,
+      "remediation_hint": "Remediate this node to sever the attack paths that traverse it."
+    }
+  ],
+  "choke_points_total": 2,
+  "choke_points_truncated": false,
+  "managed_clusters": [],
+  "managed_clusters_total": 0,
+  "managed_clusters_truncated": false,
+  "nodes": {
+    "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x78": {
+      "kind": "KubePod",
+      "provider": "kubernetes",
+      "name": "pod-7x78"
+    },
+    "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:ServiceAccount:wi-7x44": {
+      "kind": "KubeServiceAccount",
+      "provider": "kubernetes",
+      "name": "wi-7x44"
+    },
+    "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:ServiceAccount:wi-7x78": {
+      "kind": "KubeServiceAccount",
+      "provider": "kubernetes",
+      "name": "wi-7x78"
+    },
+    "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000001": {
+      "kind": "AdminCapability",
+      "provider": "azure"
+    },
+    "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000019": {
+      "kind": "AdminCapability",
+      "provider": "azure"
+    },
+    "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000023": {
+      "kind": "AdminCapability",
+      "provider": "azure"
+    },
+    "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000027": {
+      "kind": "AdminCapability",
+      "provider": "azure"
+    },
+    "ow:azure:principal:pid-7x1": {
+      "kind": "AzureManagedIdentity",
+      "provider": "azure",
+      "name": "mi-7x1"
+    },
+    "ow:azure:principal:pid-7x16": {
+      "kind": "AzureManagedIdentity",
+      "provider": "azure",
+      "name": "mi-7x16"
+    },
+    "ow:azure:principal:pid-7x29": {
+      "kind": "AzureManagedIdentity",
+      "provider": "azure",
+      "name": "mi-7x29"
+    },
+    "ow:azure:principal:pid-7x44": {
+      "kind": "AzureManagedIdentity",
+      "provider": "azure",
+      "name": "mi-7x44"
+    },
+    "ow:azure:principal:pid-7x49": {
+      "kind": "AzureManagedIdentity",
+      "provider": "azure",
+      "name": "mi-7x49"
+    },
+    "ow:azure:principal:pid-7x58": {
+      "kind": "AzureManagedIdentity",
+      "provider": "azure",
+      "name": "mi-7x58"
+    },
+    "ow:azure:principal:pid-7x64": {
+      "kind": "AzureManagedIdentity",
+      "provider": "azure",
+      "name": "mi-7x64"
+    },
+    "ow:azure:principal:pid-7x68": {
+      "kind": "AzureManagedIdentity",
+      "provider": "azure",
+      "name": "mi-7x68"
+    },
+    "ow:azure:principal:pid-7x78": {
+      "kind": "AzureManagedIdentity",
+      "provider": "azure",
+      "name": "mi-7x78"
+    },
+    "ow:federation:subject:token.actions.githubusercontent.com:exact:repo:contoso/deploy-7x1:ref:refs/heads/main": {
+      "kind": "FederatedSubject",
+      "provider": "federation",
+      "name": "GitHub Actions: repo:contoso/deploy-7x1:ref:refs/heads/main"
+    },
+    "ow:federation:subject:token.actions.githubusercontent.com:exact:repo:contoso/deploy-7x29:pull_request": {
+      "kind": "FederatedSubject",
+      "provider": "federation",
+      "name": "GitHub Actions: repo:contoso/deploy-7x29:pull_request"
+    },
+    "ow:federation:subject:token.actions.githubusercontent.com:exact:repo:contoso/deploy-7x49:pull_request": {
+      "kind": "FederatedSubject",
+      "provider": "federation",
+      "name": "GitHub Actions: repo:contoso/deploy-7x49:pull_request"
+    },
+    "ow:federation:subject:token.actions.githubusercontent.com:exact:repo:contoso/deploy-7x58:pull_request": {
+      "kind": "FederatedSubject",
+      "provider": "federation",
+      "name": "GitHub Actions: repo:contoso/deploy-7x58:pull_request"
+    },
+    "ow:federation:subject:token.actions.githubusercontent.com:exact:repo:contoso/deploy-7x68:ref:refs/heads/main": {
+      "kind": "FederatedSubject",
+      "provider": "federation",
+      "name": "GitHub Actions: repo:contoso/deploy-7x68:ref:refs/heads/main"
+    }
+  },
+  "coverage": {
+    "complete": false,
+    "incomplete_scopes": [],
+    "aws_accounts_without_federation_facts": [
+      "123456789012",
+      "234567890123"
+    ],
+    "identity_center": {
+      "read": false,
+      "instances": 0,
+      "gaps": [],
+      "note": "no connected AWS account's scan read IAM Identity Center, so no identity-provider group is followed into AWS (set CNAPP_AWS_IDENTITY_CENTER=1 and rescan the management or delegated-administrator account)"
+    },
+    "truncated": [],
+    "truncated_total": 0,
+    "truncated_truncated": false
+  },
+  "note": "",
+  "computed_at": 1700000000
+}

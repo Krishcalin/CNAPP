@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { Network, Plus, RefreshCw, Loader2, TriangleAlert, ChevronDown, ChevronRight, Cloud } from 'lucide-react'
 import { Card, Chip, Loader, ErrorNote, Empty } from '../components/ui'
 import { AzureConnectWizard, GrantReader, Problem, WorkspacePicker } from '../components/AzureOnboarding'
+import { GcpConnectWizard } from '../components/GcpOnboarding'
 import { LIVE, errorText, listConnections, validateConnection, type Connection } from '../api/connections'
 import { useFetch } from '../lib/useFetch'
 import { useWorkspaceChoice } from '../lib/useWorkspace'
@@ -12,7 +13,8 @@ import { PROVIDER_LABEL, type Provider } from '../lib/scopes'
 
 /**
  * Cloud connections: every cloud other than AWS, which keeps its own onboarding
- * under Cloud Accounts. Azure tenants are connected here by admin consent.
+ * under Cloud Accounts. Azure tenants are connected here by admin consent, and Google
+ * Cloud through a read-only service account (keyless where the hub can be).
  *
  * Validation is the hub's: it opens a session, checks the token was issued for the
  * connection's own tenant, and lists what it can see. This screen shows what the
@@ -101,11 +103,16 @@ function SampleMode() {
 export function CloudConnections() {
   const { options, workspace, setWorkspace, ready } = useWorkspaceChoice(LIVE)
   const [wizard, setWizard] = useState(false)
+  const [gcp, setGcp] = useState(false)
+  const [added, setAdded] = useState<Connection[]>([])
   const [changed, setChanged] = useState<Record<string, Connection>>({})
   const { data, loading, error } = useFetch<Connection[]>(
     () => (LIVE && ready ? listConnections(workspace) : Promise.resolve([])), [workspace, ready])
 
-  const rows = (data ?? []).map((c) => changed[c.connection_id] ?? c)
+  // a connection made in this session is listed at once; the next load has it from the hub
+  const known = new Set((data ?? []).map((c) => c.connection_id))
+  const rows = [...(data ?? []), ...added.filter((c) => c.workspace_id === workspace && !known.has(c.connection_id))]
+    .map((c) => changed[c.connection_id] ?? c)
 
   return (
     <div className="p-6 md:p-8 max-w-[1440px] mx-auto">
@@ -123,12 +130,16 @@ export function CloudConnections() {
               className="inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-white ow-grad shadow-sm hover:opacity-90 disabled:opacity-50">
               <Plus size={16} /> Connect Azure tenant
             </button>
+            <button onClick={() => setGcp(true)} disabled={!ready}
+              className="inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-ink border border-line bg-panel hover:bg-panel2 disabled:opacity-50">
+              <Plus size={16} /> Connect Google Cloud
+            </button>
           </div>
         )}
       </div>
 
       {!LIVE ? <SampleMode /> : loading || !ready ? <Loader /> : error ? <ErrorNote msg={error} /> : rows.length === 0 ? (
-        <Card><Empty icon={<Cloud size={28} />}>No cloud connections in <span className="font-mono">{workspace}</span> yet. Click <b>Connect Azure tenant</b> to add one.</Empty></Card>
+        <Card><Empty icon={<Cloud size={28} />}>No cloud connections in <span className="font-mono">{workspace}</span> yet. Connect an Azure tenant or Google Cloud to add one.</Empty></Card>
       ) : (
         <div className="flex flex-col gap-2">
           {rows.map((c) => (
@@ -141,6 +152,14 @@ export function CloudConnections() {
       {wizard && (
         <AzureConnectWizard workspace={workspace} options={options} onWorkspace={setWorkspace}
           onClose={() => setWizard(false)} />
+      )}
+      {gcp && (
+        <GcpConnectWizard workspace={workspace} options={options} onWorkspace={setWorkspace}
+          onClose={() => setGcp(false)}
+          onConnected={(c) => {
+            setAdded((a) => [...a.filter((x) => x.connection_id !== c.connection_id), c])
+            setChanged((m) => ({ ...m, [c.connection_id]: c }))
+          }} />
       )}
     </div>
   )

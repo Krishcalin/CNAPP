@@ -84,6 +84,7 @@ BASIS_GCP = "gcp-workload-identity-provider"
 BASIS_AWS = "aws-role-trust"
 #: the basis ``cnapp_join`` writes on the Kubernetes -> Azure edge
 BASIS_K8S_AZURE = "azure-workload-identity"
+BASIS_GKE = "gke-workload-identity"
 
 _GUID = re.compile(r"^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$")
 #: The host of an Entra v1 token's issuer (the host, then the tenant id as the path). The
@@ -414,6 +415,24 @@ def trusts(g: SecurityGraph) -> List[Trust]:
             out.append(Trust(target=n["id"], issuer=issuer_key(p.get("issuer")) or ptype,
                              provider="gcp", basis=BASIS_GCP, name=name,
                              unsupported=f"a {ptype} provider is not stitched"))
+    # Google Cloud: GKE Workload Identity. A binding on a service account names one
+    # Kubernetes ServiceAccount of the project's workload pool; the GCP graph states it
+    # once per cluster of that pool it holds, with that cluster's issuer (gcp_graph).
+    for n in g.nodes():
+        for t in _mappings(_props(n).get("gke_trusts")):
+            pool = str(t.get("pool") or "")
+            name = f"{pool} {t.get('cluster') or ''}".strip()
+            if t.get("unsupported"):
+                out.append(Trust(target=n["id"], issuer=f"gke-pool:{pool}", provider="gcp",
+                                 basis=BASIS_GKE, name=name,
+                                 subjects=((str(t["subject"]),) if t.get("subject") else ()),
+                                 unsupported=str(t["unsupported"])))
+                continue
+            issuer, subject = issuer_key(t.get("issuer")), str(t.get("subject") or "")
+            if issuer and subject:
+                out.append(Trust(target=n["id"], issuer=issuer, provider="gcp",
+                                 basis=BASIS_GKE, name=name, subjects=(subject,),
+                                 unevaluated=str(t.get("unevaluated") or "")))
     # AWS: a role's trust policy. The exact subjects are on the role's node when the scan
     # recorded them (--federation-facts); otherwise only the trusts IAMPE-23 flagged are in
     # the graph, classed by how wide their subject test is.
@@ -549,10 +568,12 @@ def stitch(g: SecurityGraph, *, aws_accounts: Iterable[str] = (),
         exposed.add(nid)
         return nid
 
-    def source_conditions(s: TokenSource) -> List[str]:
+    def source_conditions(s: TokenSource, t: Optional[Trust] = None) -> List[str]:
         if s.provider != "kubernetes":
             return []
-        out = [_K8S_AUDIENCE]
+        # GKE exchanges the pod's token itself, for the pool's own audience: there is no
+        # audience for a workload to choose, so that condition does not apply to it.
+        out = [] if t is not None and t.basis == BASIS_GKE else [_K8S_AUDIENCE]
         holders = sorted(set(claims.get(s.issuer, ())))
         if len(holders) > 1:
             out.append(f"{len(holders)} connected clusters ({', '.join(holders)}) claim "
@@ -572,7 +593,7 @@ def stitch(g: SecurityGraph, *, aws_accounts: Iterable[str] = (),
         if (t.target, t.name) in done and t.basis == BASIS_AZURE:
             continue
         if t.unsupported:
-            boundary(t, ANY, t.unsupported)
+            boundary(t, t.subjects[0] if t.subjects else ANY, t.unsupported)
             continue
         base = [t.unevaluated]
         public = t.issuer in PUBLIC_ISSUERS
@@ -597,7 +618,7 @@ def stitch(g: SecurityGraph, *, aws_accounts: Iterable[str] = (),
         for subject in t.subjects:
             hits = [s for s in srcs if same(t.issuer, s.subject, subject)]
             for s in hits:
-                link(s.holder, t, subject, base + source_conditions(s))
+                link(s.holder, t, subject, base + source_conditions(s, t))
             if hits:
                 continue
             if any(s.subject == subject for s in left):
@@ -880,6 +901,38 @@ def identity_center_coverage(g: SecurityGraph) -> dict:
             "gaps": gaps}
 
 
+# ── a connected cluster and the managed cluster it is ────────────────────────────────
+def cluster_links(g: SecurityGraph) -> List[dict]:
+    """Which connected Kubernetes cluster is which cloud-managed cluster. The join is an
+    EQUALITY: the OpenID issuer the cluster states for itself equals the one the cloud's
+    own record of a managed cluster gives. Only Google Cloud's record states one today
+    (``gcp_graph.gke_issuer``), so only GKE clusters are named; a cluster with no row here
+    is not thereby self-managed. ``autopilot`` is the cloud's statement, never inferred
+    from the cluster."""
+    managed: Dict[str, Mapping] = {}
+    for n in g.nodes("GkeCluster"):
+        key = issuer_key(_props(n).get("oidc_issuer"))
+        if key:
+            managed[key] = n
+    rows = []
+    for n in g.nodes("KubeAdminCapability"):
+        p = _props(n)
+        hit = managed.get(issuer_key(p.get("issuer"))) if p.get("issuer") else None
+        if hit is None:
+            continue
+        hp = _props(hit)
+        rows.append({"cluster_uid": str(p.get("cluster_uid") or ""),
+                     "cluster_scope": str(p.get("scope") or ""),
+                     "claimed_distro": str(p.get("distro") or ""),
+                     "cloud_node": hit["id"], "provider": "gcp", "kind": "GkeCluster",
+                     "name": str(hp.get("name") or ""),
+                     "autopilot": hp.get("autopilot") is True,
+                     "workload_pool": str(hp.get("workload_pool") or ""),
+                     "basis": "the cluster's OpenID issuer equals the one its Google Cloud "
+                              "record gives"})
+    return sorted(rows, key=lambda r: (r["cluster_scope"], r["cloud_node"]))
+
+
 # ── the analysis the hub serves ───────────────────────────────────────────────────────
 def _providers_in(g: SecurityGraph) -> Tuple[str, ...]:
     provs = set()
@@ -925,6 +978,8 @@ class CrossCloudAnalysis:
     aws_without_facts: List[str] = None
     #: what the union knows about IAM Identity Center (``identity_center_coverage``)
     identity_center: dict = None
+    #: connected clusters named as the cloud-managed cluster they are (``cluster_links``)
+    clusters: List[dict] = None
 
 
 def _subject_rows(g: SecurityGraph, nodes: Sequence[str], admins: Sequence[str],
@@ -998,6 +1053,26 @@ def _group_rows(g: SecurityGraph, nodes: Sequence[str], admins: Sequence[str],
     return rows
 
 
+def node_rows(g: SecurityGraph, ids) -> Dict[str, dict]:
+    """What a screen needs to draw a node it was only given the id of: its kind, the cloud
+    it belongs to and a name. The cloud is the KIND's provider; an admin terminal's kind is
+    shared, so its own id says (``_admin_provider``). A node the union does not hold is
+    left out: the caller shows the bare id, never a guessed cloud."""
+    out: Dict[str, dict] = {}
+    for nid in sorted({str(i) for i in ids if i}):
+        n = g.node(nid)
+        if not n:
+            continue
+        p = _props(n)
+        prov = cnapp_kinds.kind_info(n.get("kind")).provider or "shared"
+        if prov == "shared":
+            prov = _admin_provider(g, nid) or "shared"
+        name = p.get("name") or p.get("display_name") or p.get("label")
+        out[nid] = {"kind": n.get("kind"), "provider": prov,
+                    **({"name": str(name)} if name else {})}
+    return out
+
+
 def _admin_provider(g: SecurityGraph, admin: str) -> str:
     """Which cloud an admin terminal belongs to. The kind is shared across clouds, so the
     terminal's own id says: every provider's graph prefixes its admin nodes."""
@@ -1049,7 +1124,8 @@ def analyze(aws_graphs: Mapping[str, dict], scope_graphs: Mapping[str, dict]
         scopes=sorted(scope_graphs), coverage=res.coverage(),
         aws_without_facts=sorted(a for a, gd in aws_graphs.items()
                                  if not _has_facts(gd)),
-        identity_center=identity_center_coverage(g) if aws_graphs else None)
+        identity_center=identity_center_coverage(g) if aws_graphs else None,
+        clusters=cluster_links(g))
 
 
 def _has_facts(graph: Mapping) -> bool:

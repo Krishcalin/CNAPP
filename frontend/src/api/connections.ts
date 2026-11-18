@@ -16,6 +16,7 @@
 import { DATA_MODE } from './client'
 import { safePath } from '../lib/urlpath'
 import type { AzureCloud } from '../lib/azureOnboarding'
+import type { GcpConnectBody } from '../lib/gcpOnboarding'
 
 const API_BASE = (import.meta.env.VITE_API_BASE as string) ?? '/api'
 export const LIVE = DATA_MODE === 'live'
@@ -89,6 +90,7 @@ export interface Validation {
   status: string
   detail: string | null
   subscriptions?: string[]
+  projects?: string[]
 }
 
 export const listConnections = (workspace: string) =>
@@ -104,6 +106,11 @@ export const completeAzureConsent = (workspace: string, body: {
 }) => call<Connection>(workspace, '/connections/azure/consent/complete', {
   method: 'POST', body: JSON.stringify(body),
 })
+
+/** Connect a Google Cloud organization, folder or project. A key in the body is stored
+ *  by the hub behind a secret reference; no response carries it. */
+export const connectGcp = (workspace: string, body: GcpConnectBody) =>
+  call<Connection>(workspace, '/connections/gcp', { method: 'POST', body: JSON.stringify(body) })
 
 export const validateConnection = (workspace: string, connectionId: string) =>
   call<Validation>(workspace, safePath`/connections/${connectionId}/validate`, {

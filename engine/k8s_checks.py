@@ -31,8 +31,9 @@ from typing import Callable, Dict, List, Mapping, Optional, Set, Tuple
 from engine import aws_checkdef as D
 from engine import aws_perm_ledger, cnapp_stig_map, k8s_cis, k8s_kiem, k8s_unused
 from engine import k8s_core as C
-from engine import k8s_runner_checks
+from engine import k8s_adapters, k8s_runner_checks
 from engine.k8s_source import RESOURCES, ClusterInfo, Collection
+from engine.k8s_source import resource as k8s_source_resource
 
 # The four frameworks, as the EKS checks that decide the same things carry them.
 _ANON = {"PCI-DSS": "7.1.1", "HIPAA": "164.312(a)(1)", "SOC2": "CC6.3", "NIST": "AC-3"}
@@ -64,9 +65,42 @@ _WHY = {
 }
 
 
+_WHY["securitycontextconstraints"] = ("Lists OpenShift security context constraints, to "
+                                      "see which let a pod run privileged, on the host or "
+                                      "as root, and who may use them.")
+
+
 def _perms(reads) -> Tuple[D.Perm, ...]:
-    return tuple(D.Perm(f"list {RESOURCES[n].resource}", _WHY[n], provider="kubernetes")
-                 for n in reads)
+    return tuple(D.Perm(f"list {k8s_source_resource(n).resource}", _WHY[n],
+                        provider="kubernetes") for n in reads)
+
+
+#: check id -> the one distribution it runs on. On any other cluster it is not run: one
+#: INFO row says so, and the coverage ledger is untouched (refused, never a gap; §6.5).
+DISTRO_ONLY: Dict[str, str] = {"K8S-OCP-01": "openshift", "K8S-OCP-02": "openshift",
+                               "K8S-OCP-03": "openshift"}
+_SCC = ("securitycontextconstraints",) + _RBAC
+_SCC_STEPS = (
+    "See who can use the constraint: oc adm policy who-can use scc <NAME>.",
+    "Remove the broad group: oc adm policy remove-scc-from-group <NAME> <GROUP>, or delete "
+    "the binding that grants 'use' on it.",
+    "Grant the constraint to the one service account that needs it: oc adm policy "
+    "add-scc-to-user <NAME> -z <SERVICE-ACCOUNT> -n <NAMESPACE>.",
+    "Re-scan and confirm the constraint is no longer broadly held.",
+)
+
+
+def _scc_def(cid, severity, compliance, what, impact):
+    return _def(
+        cid, "K8S-OPENSHIFT", severity, None, compliance, _SCC,
+        "kubectl patch securitycontextconstraints <SCC> --type=json "
+        "-p '[{\"op\":\"remove\",\"path\":\"/groups/<INDEX>\"}]'",
+        f"An OpenShift security context constraint that allows {what} can be used by "
+        f"everyone, or by every service account. OpenShift admits a pod under the most "
+        f"permissive constraint its creator or its service account may use, so a broad "
+        f"grant means any workload can ask for it. A constraint is held through its own "
+        f"groups and users lists, or through an RBAC rule that grants 'use' on it.",
+        impact, _SCC_STEPS)
 
 
 #: check id -> the reads it needs. A gap in any of them makes it NOT EVALUATED.
@@ -113,6 +147,17 @@ def _grant(cid, cis, what, resource_desc, severity, remediation, extra=""):
 
 
 DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
+    _scc_def("K8S-OCP-01", "HIGH", _HARDEN, "privileged containers",
+             "Any workload can run a privileged container, which has the node's devices "
+             "and kernel: a compromised pod becomes a compromised node."),
+    _scc_def("K8S-OCP-02", "HIGH", _HARDEN,
+             "the host's network or process namespaces, host directories, every volume "
+             "type or every Linux capability",
+             "Any workload can see the node's processes and traffic or mount its "
+             "filesystem, and from there reach other pods' data and credentials."),
+    _scc_def("K8S-OCP-03", "MEDIUM", _HARDEN, "running as any user id, root included",
+             "Any workload can run as root inside its container, which removes the "
+             "protection OpenShift's assigned user ids give against a container escape."),
     _def("K8S-RBAC-01", "K8S-RBAC", "HIGH", None, _ANON, _RBAC,
          "kubectl delete clusterrolebinding <BINDING>",
          "A role is bound to system:anonymous, system:unauthenticated or "
@@ -847,7 +892,18 @@ _ANY = {"get", "list", "watch", "create", "update", "patch", "delete", "deleteco
 _WRITE = {"create", "update", "patch", "delete", "deletecollection"}
 
 #: check id -> its evaluation over the complete reads.
+def _scc(cid: str):
+    def check(ctx: _Ctx) -> List[Row]:
+        crs, crbs, roles, rbs = ctx.rbac()
+        return k8s_adapters.scc_rows(
+            cid, ctx.get("securitycontextconstraints"), crs, crbs, roles, rbs,
+            obj_id=ctx.obj_id, cluster_id=ctx.cluster_id)
+    return check
+
+
 CHECKS: Dict[str, Callable[[_Ctx], List[Row]]] = {
+    "K8S-OCP-01": _scc("K8S-OCP-01"), "K8S-OCP-02": _scc("K8S-OCP-02"),
+    "K8S-OCP-03": _scc("K8S-OCP-03"),
     "K8S-RBAC-01": _rbac_anonymous,
     "K8S-RBAC-02": _rbac_admin,
     "K8S-RBAC-03": _granted({"get", "list", "watch"}, (("", "secrets"),), "read Secrets"),
@@ -954,6 +1010,15 @@ def evaluate(col: Collection, cluster: ClusterInfo, *, issuer=None,
                 cov.not_evaluated[cid] = why
     results: List[K8sResult] = []
     for cid, check in CHECKS.items():
+        if cid in DISTRO_ONLY and cluster.distro != DISTRO_ONLY[cid]:
+            # Another distribution's check: refused, and said. It is not a gap in this
+            # scan's coverage, because there is nothing here for it to read.
+            results.append(_result(
+                "INFO", cid, ctx.cluster_id,
+                f"NOT APPLICABLE: this check runs on {DISTRO_ONLY[cid]} clusters, and "
+                f"nothing the API server said identifies this one as {DISTRO_ONLY[cid]} "
+                f"(distribution: {cluster.distro})"))
+            continue
         gaps = [n for n in READS[cid] if col.get(n) is None]
         if gaps:
             why = "; ".join(col.explain(n) if n in col.not_evaluated else f"{n} was not read"
@@ -974,6 +1039,14 @@ def evaluate(col: Collection, cluster: ClusterInfo, *, issuer=None,
         results += [_result(status, cid, resource, message)
                     for status, resource, message in check(ctx)]
     caveats = list(ctx.kiem.caveats)
+    # Rancher is not a distribution: it is who else administers the cluster. Said on
+    # positive evidence only (its agent's pod), and never scored.
+    agent = k8s_adapters.rancher_agent(col.get("pods"))
+    if agent:
+        caveats.append(
+            f"This cluster runs Rancher's cluster agent ({k8s_adapters.RANCHER_NAMESPACE}/"
+            f"{agent}): the Rancher server that manages it administers it too, and who "
+            f"holds access there is outside this scan.")
     if runner is not None:
         rows, gaps, notes = k8s_runner_checks.evaluate(col, cluster, runner,
                                                        vuln_bundle=vuln_bundle)

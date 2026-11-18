@@ -324,3 +324,33 @@ def test_r2_4_the_view_says_when_identity_center_was_never_read():
 def test_the_empty_view_carries_the_groups_key():
     svc, client = _estate(scan=False, aws=[(ACCT_A, "ws-a", _ANY_GITHUB)])
     assert H._paths(client)["shared_groups"] == []
+
+
+# ── the console's Cross-Cloud screen (view 3) ────────────────────────────────
+def test_the_view_states_the_kind_and_cloud_of_every_node_it_names():
+    """The console draws one lane per cloud. The cloud of a hop is the hub's answer, read
+    from the union the path was found in, so a screen never sorts a node by the spelling
+    of its id."""
+    svc, client = _estate(aws=[(ACCT_A, "ws-a", _trusts_entra())])
+    out = H._paths(client)
+    assert out["paths"], out
+    nodes = out["nodes"]
+    for p in out["paths"]:
+        assert set(p["nodes"]) <= set(nodes), set(p["nodes"]) - set(nodes)
+        provs = {nodes[n]["provider"] for n in p["nodes"]}
+        assert len(provs - {"shared"}) > 1, provs
+    for e in out["federation_edges"]:
+        assert e["source"] in nodes and e["target"] in nodes
+    for c in out["choke_points"]:
+        assert nodes[c["node_id"]]["kind"] == c["node_kind"]
+    # an admin terminal's kind is shared across clouds: its cloud is still stated
+    admins = [n for n, row in nodes.items() if row["kind"] == "AdminCapability"]
+    assert admins and all(nodes[a]["provider"] != "shared" for a in admins)
+    from hub import cnapp_service as _svc
+    assert _svc.ESTATE_VIEW >= 3
+
+
+def test_the_empty_view_carries_the_nodes_key():
+    svc, client = _estate(aws=[(ACCT_A, "ws-a", None)], scan=False)
+    out = H._paths(client)
+    assert out["nodes"] == {}

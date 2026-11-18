@@ -133,7 +133,7 @@ class ScanSpec:
 DEFAULT_SPEC = ScanSpec()
 #: The version of what ``PlatformService.estate`` computes. Bumped when a view reads more
 #: than it did, so a materialised estate from the older view is recomputed, not served.
-ESTATE_VIEW = 2
+ESTATE_VIEW = 4
 DEFAULT_WORKSPACE = "ws-default"      # the tenant every pre-multitenancy account is bound to
 
 
@@ -438,6 +438,7 @@ class PlatformService(AspmService):
                  azure_consent_redirect: str = "",
                  azure_auth: Optional[Dict[str, Optional[str]]] = None,
                  azure_assertion: Optional[Callable[[], str]] = None,
+                 gcp_assertion: Optional[Callable[[str], Callable[[], str]]] = None,
                  k8s_transport_factory: Optional[Callable] = None,
                  aws_federation_facts: bool = False,
                  aws_identity_center: bool = False,
@@ -619,6 +620,10 @@ class PlatformService(AspmService):
         self.azure_consent_redirect = azure_consent_redirect
         self.azure_auth = dict(azure_auth or {"method": "federated_credential"})
         self.azure_assertion = azure_assertion
+        # gcp_assertion: pool-provider audience -> the supplier of the hub's subject token
+        # for it (hub/cnapp_federation.GcpAssertions). None: this hub cannot use a keyless
+        # Google connection, and connecting one is refused rather than stored unusable.
+        self.gcp_assertion = gcp_assertion
         # Kubernetes (Phase 1, Kubernetes slice 2): (api_server, ca_pem, token) -> transport.
         # The real one is aws_kube's CA-pinned, GET-only transport; tests inject a fake.
         self.k8s_transport_factory = k8s_transport_factory
@@ -1116,7 +1121,17 @@ class PlatformService(AspmService):
         under a head that says whether there was one."""
         p = self.results.get_latest(scope_uid)
         head = self._scope_head(scope_uid, p)
-        return {**head, **self._summary_of(p)} if p else head
+        if not p:
+            return head
+        out = {**head, **self._summary_of(p)}
+        if head["provider"] != "aws":
+            # What the AWS-first capabilities (machine identity, unused access, ownership,
+            # end of life) establish on this cloud, and what they do not. An AWS account's
+            # summary is unchanged: there the modules themselves report.
+            from engine import cnapp_dispositions
+            out["capabilities"] = cnapp_dispositions.for_scope(head["provider"],
+                                                               p.get("results"))
+        return out
 
     def scope_catalog(self, scope_uid: str) -> dict:
         """The scope's finding catalog, each entry naming its provider and scope.
@@ -1281,7 +1296,101 @@ class PlatformService(AspmService):
         extra = {}
         if plugin.name == "azure" and connection.get("auth_method") == "federated_credential":
             extra["assertion"] = self.azure_assertion
+        if (plugin.name == "gcp" and self.gcp_assertion is not None
+                and connection.get("auth_method") == "workload_identity_federation"):
+            from hub import cnapp_federation
+            audience = str((connection.get("trust_binding") or {}).get("audience") or "")
+            extra["assertion"] = self.gcp_assertion(audience)
+            extra["subject_token_type"] = cnapp_federation.GCP_SUBJECT_TOKEN_TYPE
         return plugin.open_session(connection, self.secret_reader, scope_uid=scope_uid, **extra)
+
+    # ── Google Cloud onboarding: a service account, keyless where the hub can be ──
+    def connect_gcp(self, body: dict, *, workspace_id: str, created_by: str = "") -> dict:
+        """Connect a Google Cloud organization, folder or project through a read-only
+        service account. Two ways in:
+
+        * ``workload_identity_federation`` (keyless): the customer's workload identity
+          pool provider trusts this hub's own AWS-signed token; nothing is stored.
+        * ``service_account_key`` (DEGRADED, a long-lived secret): the key is checked to
+          be a key for the named account, stored behind a secret reference and never
+          returned.
+
+        Nothing is read from Google here: the connection is created pending, and
+        ``validate_connection`` proves it (the session asserts the account, the probe
+        lists the projects). ValueError for anything the caller can fix."""
+        from hub import cnapp_federation, cnapp_scopes
+        if self.scopes is None:
+            raise ValueError("multi-cloud connections are not enabled on this deployment")
+        kind = str(body.get("root_scope_kind") or "").strip()
+        native = str(body.get("root_scope_native_id") or "").strip()
+        problem = gcp_scope_problem(kind, native)
+        if problem:
+            raise ValueError(problem)
+        email = str(body.get("service_account_email") or "").strip().lower()
+        if not _GCP_SERVICE_ACCOUNT.match(email):
+            raise ValueError("service_account_email must be the scanner service account's "
+                             "address (name@project.iam.gserviceaccount.com)")
+        method = str(body.get("auth_method") or "workload_identity_federation")
+        trust = {"service_account_email": email}
+        ref = None
+        if method == "workload_identity_federation":
+            if self.gcp_assertion is None:
+                raise ValueError("this hub has no identity of its own to present to Google "
+                                 "Cloud, so it cannot use a keyless connection; run it in "
+                                 "AWS with outbound identity federation, or connect with a "
+                                 "service account key")
+            audience = str(body.get("audience") or "").strip()
+            problem = cnapp_federation.gcp_audience_problem(audience)
+            if problem:
+                raise ValueError(problem)
+            trust["audience"] = audience
+        elif method == "service_account_key":
+            raw = str(body.get("key_json") or "")
+            try:
+                info = json.loads(raw)
+            except (TypeError, ValueError):
+                raise ValueError("the service account key is not JSON") from None
+            if not isinstance(info, dict) or info.get("type") != "service_account":
+                raise ValueError("that is not a service account key")
+            if str(info.get("client_email") or "").lower() != email:
+                # Refused before it is stored: the session would refuse it at scan time
+                # anyway (IdentityMismatch), and by then the key is already kept.
+                raise ValueError("the key belongs to another service account than the one "
+                                 "named")
+            customer = str(body.get("workspace_customer_id") or "").strip()
+            subject = str(body.get("workspace_admin_subject") or "").strip()
+            if bool(customer) != bool(subject):
+                raise ValueError("the Workspace directory read needs both the customer id "
+                                 "and the administrator to act as, or neither")
+            if customer:
+                if not _GCP_WORKSPACE_CUSTOMER.match(customer) or "@" not in subject:
+                    raise ValueError("workspace_customer_id is my_customer or a C... id, "
+                                     "and workspace_admin_subject an administrator's address")
+                trust["workspace_customer_id"] = customer
+                trust["workspace_admin_subject"] = subject
+        else:
+            raise ValueError("auth_method must be workload_identity_federation or "
+                             "service_account_key")
+        if (method == "workload_identity_federation"
+                and (body.get("workspace_customer_id") or body.get("workspace_admin_subject"))):
+            raise ValueError("the Workspace directory read needs domain-wide delegation, "
+                             "which a federated credential cannot use; connect with a "
+                             "service account key to opt in")
+        root = cnapp_ref.scope_uid("gcp", kind, native)
+        if self.scopes.get_scope(root) is not None:
+            raise cnapp_scopes.ScopeConflict(f"scope {root} is already connected")
+        if method == "service_account_key":
+            try:
+                ref = self.secret_writer(f"gcp-{kind}-{native}", raw)
+            except Exception as e:                            # noqa: BLE001
+                # The writers never put the value in their messages (hub/cnapp_secrets).
+                raise ValueError(f"the key could not be stored: {e}") from None
+        return self.scopes.create_connection(workspace_id, {
+            "provider": "gcp", "environment": "public",
+            "root_scope_kind": kind, "root_scope_native_id": native,
+            "auth_method": method, "credential_ref": ref, "trust_binding": trust,
+            "display_name": (str(body.get("display_name") or "").strip()
+                             or f"Google Cloud {kind} {native}")}, created_by=created_by)
 
     # ── Kubernetes onboarding: a registered token, checked before it is stored ─
     def connect_kubernetes(self, body: dict, *, workspace_id: str,
@@ -2374,7 +2483,7 @@ class PlatformService(AspmService):
         holds, which are not established, never clean."""
         empty = {"workload_identity_edges": [], "federation_edges": [],
                  "shared_subjects": [], "shared_groups": [], "open_boundaries": [],
-                 "paths": [], "choke_points": []}
+                 "paths": [], "choke_points": [], "managed_clusters": [], "nodes": {}}
         if self.scopes is None:
             return {"scopes": [], "accounts": [], **empty,
                     "note": "this hub has no scope store"}
@@ -2392,8 +2501,10 @@ class PlatformService(AspmService):
                             "one workspace"}
         from engine import cnapp_stitch
         wi, fed, subjects, boundaries, paths, chokes, groups = [], [], [], [], [], [], []
+        clusters: List[dict] = []
         truncated, complete, blind, unassessed = [], True, [], []
         ic = {"read": False, "instances": 0, "gaps": []}
+        nodes: Dict[str, dict] = {}
         for aws_part, part in joinable:
             res = cnapp_stitch.analyze(aws_part, part)
             unassessed += res.aws_without_facts
@@ -2410,9 +2521,13 @@ class PlatformService(AspmService):
             fed += [e.to_dict() for e in res.edges]
             subjects += res.subjects
             groups += res.groups
+            clusters += res.clusters or []
             boundaries += [b.to_dict() for b in res.boundaries]
             paths += res.paths
             chokes += res.chokes
+            # What the console needs to draw a hop: its kind and its cloud, read from the
+            # union the paths were found in, never inferred from the shape of an id.
+            nodes.update(cnapp_stitch.node_rows(res.graph, _cross_cloud_ids(res)))
             complete = complete and res.coverage["complete"]
             truncated += res.coverage["truncated"]
             # The join is only as complete as the scans it joins: an Azure scope whose
@@ -2435,6 +2550,9 @@ class PlatformService(AspmService):
             **capped([p.to_dict() for p in cnapp_estate.total_order(paths)],
                      cnapp_correlate.TOP_N, "paths"),
             **capped([c.to_dict() for c in chokes], 20, "choke_points"),
+            # connected clusters named as the cloud-managed cluster they are (GKE today)
+            **capped(clusters, 200, "managed_clusters"),
+            "nodes": nodes,
             # An AWS account scanned without its federation facts is only partly
             # assessed here: the trusts IAMPE-23 flags are stitched, but a role that
             # trusts a tenant, a project or a cluster is not read at all. That is "not
@@ -7136,3 +7254,45 @@ def _mask_account(a: dict) -> dict:
     ref = d.pop("external_id_ref", None)
     d["external_id_configured"] = bool(ref)
     return d
+
+
+def _cross_cloud_ids(res) -> set:
+    """Every node id the cross-cloud view names, so each can be given its kind and cloud."""
+    ids = set()
+    for p in res.paths or ():
+        ids.update(p.nodes)
+    for e in res.edges or ():
+        ids.update((e.source, e.target))
+    for e in res.wi_edges or ():
+        ids.update((e.service_account, e.managed_identity))
+    for b in res.boundaries or ():
+        ids.add(b.target)
+    for c in res.chokes or ():
+        ids.add(c.node_id)
+    for row in res.clusters or ():
+        ids.add(row.get("cloud_node"))
+    for row in list(res.subjects or ()) + list(res.groups or ()):
+        ids.add(row.get("node"))
+        for k in ("trusted_by", "granted_in", "reaches_admin", "reaches_admin_conditioned"):
+            ids.update(row.get(k) or ())
+    return ids
+
+
+#: A service account's address. The project part is a project id, or one of Google's own
+#: domains for its agents; either way it ends in gserviceaccount.com.
+_GCP_SERVICE_ACCOUNT = re.compile(r"^[a-z0-9][a-z0-9.-]{2,62}@[a-z0-9.-]+\.gserviceaccount\.com$")
+_GCP_WORKSPACE_CUSTOMER = re.compile(r"^(my_customer|C[0-9a-z]{4,16})$")
+
+
+def gcp_scope_problem(kind: str, native: str) -> str:
+    """Why this is not a Google Cloud scope the hub can root a connection at, or ''.
+    An organization and a folder are numbers; a project is its id or its number, the two
+    forms Cloud Asset Inventory takes as a parent."""
+    if kind not in ("org", "folder", "project"):
+        return "root_scope_kind must be org, folder or project"
+    if kind == "project":
+        if not re.fullmatch(r"\d{6,20}|[a-z][a-z0-9-]{4,28}[a-z0-9]", native or ""):
+            return "the project is named by its project id or its project number"
+    elif not re.fullmatch(r"\d{6,20}", native or ""):
+        return f"the {kind} is named by its number (digits only)"
+    return ""

@@ -8729,6 +8729,333 @@
    "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
+  "NIST-800-53B-HIGH": {
+   "confidence_mix": {
+    "high": 42,
+    "low": 0,
+    "medium": 0
+   },
+   "control_provenance": {
+    "AC-3": {
+     "confidence": "high",
+     "control": "AC-3",
+     "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+     "sources": [
+      "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
+     ],
+     "via_nist": [
+      "AC-3"
+     ]
+    },
+    "AC-6": {
+     "confidence": "high",
+     "control": "AC-6",
+     "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+     "sources": [
+      "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
+     ],
+     "via_nist": [
+      "AC-6"
+     ]
+    },
+    "AC-6(1)": {
+     "confidence": "high",
+     "control": "AC-6(1)",
+     "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+     "sources": [
+      "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
+     ],
+     "via_nist": [
+      "AC-6(1)"
+     ]
+    },
+    "AC-6(5)": {
+     "confidence": "high",
+     "control": "AC-6(5)",
+     "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+     "sources": [
+      "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
+     ],
+     "via_nist": [
+      "AC-6(5)"
+     ]
+    },
+    "AU-12": {
+     "confidence": "high",
+     "control": "AU-12",
+     "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+     "sources": [
+      "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
+     ],
+     "via_nist": [
+      "AU-12"
+     ]
+    },
+    "AU-2": {
+     "confidence": "high",
+     "control": "AU-2",
+     "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+     "sources": [
+      "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
+     ],
+     "via_nist": [
+      "AU-2"
+     ]
+    },
+    "AU-6(1)": {
+     "confidence": "high",
+     "control": "AU-6(1)",
+     "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+     "sources": [
+      "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
+     ],
+     "via_nist": [
+      "AU-6(1)"
+     ]
+    },
+    "CA-8": {
+     "confidence": "high",
+     "control": "CA-8",
+     "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+     "sources": [
+      "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
+     ],
+     "via_nist": [
+      "CA-8"
+     ]
+    },
+    "CM-6": {
+     "confidence": "high",
+     "control": "CM-6",
+     "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+     "sources": [
+      "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
+     ],
+     "via_nist": [
+      "CM-6"
+     ]
+    },
+    "CM-8": {
+     "confidence": "high",
+     "control": "CM-8",
+     "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+     "sources": [
+      "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
+     ],
+     "via_nist": [
+      "CM-8"
+     ]
+    },
+    "CP-9": {
+     "confidence": "high",
+     "control": "CP-9",
+     "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+     "sources": [
+      "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
+     ],
+     "via_nist": [
+      "CP-9"
+     ]
+    },
+    "IA-2": {
+     "confidence": "high",
+     "control": "IA-2",
+     "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+     "sources": [
+      "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
+     ],
+     "via_nist": [
+      "IA-2"
+     ]
+    },
+    "IA-2(1)": {
+     "confidence": "high",
+     "control": "IA-2(1)",
+     "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+     "sources": [
+      "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
+     ],
+     "via_nist": [
+      "IA-2(1)"
+     ]
+    },
+    "IA-5(1)": {
+     "confidence": "high",
+     "control": "IA-5(1)",
+     "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+     "sources": [
+      "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
+     ],
+     "via_nist": [
+      "IA-5(1)"
+     ]
+    },
+    "RA-5": {
+     "confidence": "high",
+     "control": "RA-5",
+     "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+     "sources": [
+      "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
+     ],
+     "via_nist": [
+      "RA-5"
+     ]
+    },
+    "SC-12": {
+     "confidence": "high",
+     "control": "SC-12",
+     "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+     "sources": [
+      "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
+     ],
+     "via_nist": [
+      "SC-12"
+     ]
+    },
+    "SC-20": {
+     "confidence": "high",
+     "control": "SC-20",
+     "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+     "sources": [
+      "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
+     ],
+     "via_nist": [
+      "SC-20"
+     ]
+    },
+    "SC-28": {
+     "confidence": "high",
+     "control": "SC-28",
+     "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+     "sources": [
+      "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
+     ],
+     "via_nist": [
+      "SC-28"
+     ]
+    },
+    "SC-7": {
+     "confidence": "high",
+     "control": "SC-7",
+     "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+     "sources": [
+      "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
+     ],
+     "via_nist": [
+      "SC-7"
+     ]
+    },
+    "SC-7(8)": {
+     "confidence": "high",
+     "control": "SC-7(8)",
+     "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+     "sources": [
+      "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
+     ],
+     "via_nist": [
+      "SC-7(8)"
+     ]
+    },
+    "SC-8": {
+     "confidence": "high",
+     "control": "SC-8",
+     "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+     "sources": [
+      "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
+     ],
+     "via_nist": [
+      "SC-8"
+     ]
+    },
+    "SI-2": {
+     "confidence": "high",
+     "control": "SI-2",
+     "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+     "sources": [
+      "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
+     ],
+     "via_nist": [
+      "SI-2"
+     ]
+    },
+    "SI-4": {
+     "confidence": "high",
+     "control": "SI-4",
+     "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+     "sources": [
+      "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
+     ],
+     "via_nist": [
+      "SI-4"
+     ]
+    },
+    "SI-7": {
+     "confidence": "high",
+     "control": "SI-7",
+     "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+     "sources": [
+      "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
+     ],
+     "via_nist": [
+      "SI-7"
+     ]
+    }
+   },
+   "controls_failed": 24,
+   "controls_not_evaluated": 18,
+   "controls_passed": 0,
+   "controls_total": 42,
+   "derived": true,
+   "failed_controls": [
+    "AC-3",
+    "AC-6",
+    "AC-6(1)",
+    "AC-6(5)",
+    "AU-12",
+    "AU-2",
+    "AU-6(1)",
+    "CA-8",
+    "CM-6",
+    "CM-8",
+    "CP-9",
+    "IA-2",
+    "IA-2(1)",
+    "IA-5(1)",
+    "RA-5",
+    "SC-12",
+    "SC-20",
+    "SC-28",
+    "SC-7",
+    "SC-7(8)",
+    "SC-8",
+    "SI-2",
+    "SI-4",
+    "SI-7"
+   ],
+   "min_confidence": "high",
+   "not_evaluated_controls": [
+    "AC-14",
+    "AC-2(3)",
+    "AC-20",
+    "AC-4",
+    "AC-6(9)",
+    "AU-5",
+    "AU-6",
+    "AU-9",
+    "CA-3",
+    "CM-5",
+    "CM-7",
+    "IA-5",
+    "IA-8",
+    "RA-5(2)",
+    "SC-12(1)",
+    "SC-13",
+    "SC-5",
+    "SC-8(1)"
+   ],
+   "pass_rate": 0.0,
+   "via": "NIST-800-53"
+  },
   "NIST-AI-RMF-1.0": {
    "confidence_mix": {
     "high": 0,
@@ -11120,8 +11447,8 @@
   }
  },
  "compliance_crosswalk_meta": {
-  "crosswalk_version": "cw-fc5781fb09f68c4c",
-  "frameworks": 40,
+  "crosswalk_version": "cw-713ec301cda3c3fa",
+  "frameworks": 41,
   "generated_from": "NIST-800-53-Rev5"
  },
  "compliance_scorecard": {
