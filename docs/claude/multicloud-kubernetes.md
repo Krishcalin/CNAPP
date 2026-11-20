@@ -1,0 +1,37 @@
+# Multi-cloud: Kubernetes
+
+Moved out of `CLAUDE.md` word for word. `CLAUDE.md` holds the rules every task needs. The EKS path inside the AWS scanner is in `aws-live-scanner.md`.
+
+- **Kubernetes slice 1:** done, on branch `feat/phase1-k8s-1` (built on Azure slice 3).
+  `engine/k8s_core.py` holds the provider-neutral posture logic (`aws_kube` re-exports it: never
+  redefine a moved name there), and `engine/k8s_source.py` the paged, tri-state reads and the
+  coverage ledger. EKS Layer B reads through `aws_kube.default_k8s_request`; tests drive it with
+  `s._k8s_request = fake` (status-aware) or the older `s._k8s_get = fake`.
+
+- **Kubernetes slice 2:** done, on branch `feat/phase1-k8s-2`. `providers/k8s_plugin.py` (the generic
+  connector), `engine/k8s_checks.py` (31 `K8S-` checks) and `engine/k8s_cis.py` (CIS Kubernetes, cited
+  as edition 2.0: never cite a CIS number the catalogue does not hold). `POST /connections/kubernetes`
+  takes a token, checks the address (`k8s_source.api_server_problem`) and stores the token and CA behind
+  a secret ref. The `overwatch-reader` ClusterRole in `deploy/kubernetes` must grant exactly the reads in
+  `k8s_source.RESOURCES` (`tests/test_k8s_plugin.py`). Tests use `tests/_fake_k8s.FakeApiServer`.
+- **Kubernetes slice 3:** done in part, on branch `feat/phase1-k8s-3`. `engine/k8s_kiem.py` is the
+  in-cluster identity graph (fifteen escalation primitives -> `KubeAdminCapability`; cluster-wide is
+  unconditional, one namespace is CONDITIONED) plus `K8S-KIEM-01/02` and `K8S-WI-01`. The cloud edge
+  is read from the CLOUD, never from a pod annotation (decision #6): `engine/azure_federation.py`
+  turns federated credentials (any audience) into trusts, read per managed identity through ARM
+  (`azure_client.FederatedCredentialSource`, azure-mgmt-msi, api-version 2024-11-30, because they are
+  not in Resource Graph), and `engine/cnapp_join.py` matches one to a ServiceAccount on the cluster's
+  own OpenID issuer (`k8s_source.read_issuer`) and the exact `system:serviceaccount:<ns>:<name>`
+  subject; an issuer the scan could not read joins the exact subject CONDITIONED and is a coverage
+  gap. `GET /org/cross-cloud/attack-paths` serves the resulting cross-cloud paths; it crosses
+  scopes, NEVER workspaces. Adding a node kind means `cnapp_kinds`, `frontend/src/lib/nodes.ts`,
+  `explorer.ts` and `tests/test_console_node_parity.KNOWN_KINDS` together.
+
+## From the Phase 2 remainder
+
+- **Kubernetes adapters:** `engine/k8s_adapters.py`. A distribution-only read goes in
+  `k8s_source.ADAPTER_RESOURCES` with its API group, NEVER in `RESOURCES` (the EKS path
+  reads those, and the goldens pin it). A distribution-only check goes in
+  `k8s_checks.DISTRO_ONLY`: on another distribution it is one "not applicable" INFO and
+  no coverage gap. The reader role must grant `RESOURCES` plus `ADAPTER_RESOURCES`
+  exactly, and still never `nodes` or `secrets`. Three new checks, `K8S-OCP-01..03`.

@@ -1,0 +1,250 @@
+# Multi-cloud: Google Cloud
+
+Moved out of `CLAUDE.md` word for word. `CLAUDE.md` holds the rules every task needs.
+
+- **Phase 2, GCP slice 1 (CSPM):** done and merged.
+  The Google Cloud provider, built the way the Azure one was and on the same contract.
+  - **Transport (D15):** `providers/gcp_client.py` is the only place a Google SDK object is
+    built: `google-cloud-asset` and `google-auth`, pinned. Credentials are explicit (a
+    service-account key behind a secret ref, DEGRADED, or Workload Identity Federation
+    through an injected assertion); `google.auth.default` stays banned. The Asset API,
+    STS and IAM Credentials hosts come from `engine/cnapp_endpoints`, and the credential
+    asks for the read-only scope. `open_session` asserts the credential's service account
+    equals the connection's before anything is read.
+  - **Inventory:** `engine/gcp_inventory.py` reads Cloud Asset Inventory `ListAssets` for 71
+    families (RESOURCE, IAM_POLICY and ORG_POLICY content) under an organization, folder
+    or project. The project listing comes first; a scope that shows no project is blind
+    (every family a gap), because CAI answers an unreadable parent with nothing rather
+    than an error. Every page is followed; a denied family is NOT EVALUATED with the
+    `cloudasset.assets.list*` permission on the ledger; `collected_at` is stamped so age
+    checks replay the same way.
+  - **Checks:** 356 `GCP-` checks across ten family modules (`engine/gcp_checks_*.py`),
+    joined by `engine/gcp_checks.py`: IAM 36, organization policy 52, storage 14, compute
+    38, network 43, data (Cloud SQL, BigQuery, KMS, Secret Manager, Pub/Sub, Artifact
+    Registry, Memorystore, Dataproc, Spanner, Bigtable, Filestore, Composer) 80, GKE 33,
+    logging and monitoring 23, serverless 22, AI 15. Built from a catalogue of what
+    Prowler, CloudSploit, ScoutSuite, Steampipe, Prisma Cloud, Defender for Cloud and
+    Lacework check on GCP, Google's Security Health Analytics detectors and the
+    secure-by-default constraints. A record check returns PASS, FAIL or WARN, where
+    **WARN means the record does not state the fact** and is never an invented PASS; a
+    project check judges a project from several families (a metric AND its alert, an
+    audit config, an inherited org policy). Every check reads one CAI permission, so the
+    onboarding grant is `roles/cloudasset.viewer` and nothing else.
+  - **Organization policies are judged on the policies SET, not the effective policy:**
+    enforced at the project or nearest ancestor is PASS, explicitly not enforced is FAIL,
+    set nowhere visible is WARN "not established" (Google's default depends on the
+    organization's age). `getEffectivePolicy` is a later read.
+  - **To add a GCP check:** `G.define(...)` in its family module (`engine/gcp_common.py`
+    holds the compliance tuples; the id continues the family's numbering; the remediation
+    is a `gcloud` command; the risk text says how the defect is exploited), the check
+    function in the module's `CHECKS` or `PROJECT_CHECKS`, and a configured plus a
+    misconfigured fixture row in `tests/_fake_gcp.py` or a `tests/_fake_gcp_ext_*.py`
+    module (auto-discovered). `tests/test_gcp_plugin.py` requires every declared check to
+    both PASS and FAIL somewhere in the exposed estate. Never write a URL literal in
+    engine code: the zero-telemetry guard reads it as an egress host.
+  - **CIS Google Cloud Platform Foundation Benchmark 5.0.0** is mapped as data in
+    `engine/gcp_cis_map.py` (all 93 recommendations decided: 80 by a check, 12 blocked on a
+    named capability, 1 a process), `CIS-GCP` is a native framework, and
+    `docs/CIS_GCP_BENCHMARK.md` is GENERATED (`python scripts/cis_gcp_benchmark.py`). The
+    edition is 5.0.0 because two public mirrors (Prowler's `cis_5.0_gcp.json` and Tenable's
+    v5.0.0 audit files) agree on every number; `RENUMBERED` holds the v4.0.0 -> v5.0.0
+    moves. A check's `CIS-GCP` key comes from `gcp_cis_map.homes()` through
+    `gcp_common.define`, never a literal.
+  - **Adversarial review:** A read-only adversarial review of the catalogue then found one HIGH and nine MEDIUM defects (an audit configuration inherited from the organization read as absent, internet ranges split into two halves, a project `restoreDefault` read as undecided, Cloud SQL flags omitted by the API read as unstated and engine defaults failed, instance SSH and serial settings blind to project metadata, the CIS 2.4 reference filter rejected, a sink into the project's own bucket accepted, a sibling folder's records inherited, a hierarchical policy opening only HTTPS rated HIGH); all are fixed, each pinned in `tests/test_gcp_review_regressions.py`.
+  - **The AWS goldens moved by one field:** `crosswalk_version`, the digest of
+    `compliance/crosswalk.json`, because the framework catalogue gained `CIS-GCP`.
+  - **Not yet:** the GCP access graph and toxic paths (the research is in; `gcp_effperm`
+    on `cnapp_access` and exposure on `cnapp_exposure` are the next slice), the
+    `getEffectivePolicy` read, the ACCESS_POLICY (VPC Service Controls) content type
+    (OS_INVENTORY landed in slice 3), Access Transparency / Access Approval (not in CAI), the Workspace
+    Admin SDK (MFA, super-admin), the REST WIF broker and the GCP onboarding console page,
+    and the live run itself (the validator is built; it needs a sandbox project).
+- **Phase 2, GCP slice 2 (field shapes and the live validator):** done.
+  - **Every field a GCP check reads must be a field Google's API declares.**
+    `tests/test_gcp_field_shapes.py` records every path the checks read over the fixture
+    estates (`tests/_gcp_fieldshape.py`) and resolves it against the condensed discovery
+    documents vendored in `tests/gcp_discovery/` (`tests/_gcp_discovery.py`). It is the GCP
+    twin of `tests/test_aws_api_contract.py`, and it exists because the fixtures and the
+    checks were written by the same hand: on its first run it found the Cloud Functions
+    checks probing the other generation's fields and the Cloud Run checks reading the v2
+    Admin API shape on a Knative v1 record.
+  - **To read a new field:** nothing, if the schema declares it. An UNKNOWN or MISMATCH
+    fails; `KNOWN_DIVERGENCES` takes a path CAI is known to serve differently, with a
+    reason, and a stale entry fails.
+  - **To add an asset type:** name its `(api, version, schema)` in
+    `tests/_gcp_discovery.ASSET_SCHEMAS` and run `python tests/_gcp_discovery_refresh.py`
+    on a connected machine (the only fetch; NETWORK.md's Dev-host row). Where CAI's version
+    is uncertain, list the candidates; the live validator confirms from `resource.version`.
+  - **Shapes are per asset type.** A 1st-gen function is `CloudFunction` in the v1 shape,
+    a 2nd-gen one is `Function` under `serviceConfig`; a Cloud Run service is the Knative
+    v1 Service (`spec.template.spec`, `env[].valueFrom`, settings as annotations). Never
+    probe one shape on the other's record.
+  - **`scripts/validate_live.py --provider gcp`** runs with `--gcp-scope` and an explicit
+    `--gcp-key-file`, or offline with `--gcp-replay <snapshot>`. It reports the record
+    shapes seen (an undeclared `resource.version` FAILS), the field paths present on no
+    record of their type, the WARN-only checks and the coverage ledger. The live run awaits
+    a sandbox project; `tests/test_validate_live_gcp.py` pins everything else.
+- **Phase 2, GCP slice 3 (OS vulnerabilities from VM Manager):** done. Agentless CVEs on
+  Compute Engine instances from two Cloud Asset Inventory sources, under the same
+  `roles/cloudasset.viewer` grant (`cloudasset.assets.listOSInventories` is in it).
+  - **`engine/gcp_osvuln.py`** (pure): Google's **vulnerability reports**
+    (`osconfig.googleapis.com/VulnerabilityReport`, the Inspector analogue: exact package
+    and fix state) and the **OS inventory** (the `OS_INVENTORY` content type on the
+    instance) matched by OverWatch's own OSV pipeline (`aws_sidescan`: dpkg/rpm
+    comparators, EPSS, KEV, exploit sets). One row per CVE per instance; Google's row
+    wins, both sources are kept. **Stated limitation:** VM Manager reports binary package
+    names and OSV keys Linux advisories by source package, so the own match misses a CVE
+    on a binary named differently from its source (`libssl3` from `openssl`); the report
+    has no such gap. The note travels as a scan caveat.
+  - **`engine/gcp_checks_vuln.py`**: `GCP-VULN-01` (CRITICAL, a KEV CVE installed; WARN
+    "not established" with no bundle), `-02` (HIGH, CRITICAL/HIGH with a fix available),
+    `-03` (MEDIUM, updates pending; owns CIS GCP 4.12, unblocked), `-04` (LOW, no VM Manager
+    data at all: NOT covered, never clean). Project checks over `instances`,
+    `instance_os_inventory` and `vulnerability_reports`, joined by the instance's numeric
+    id or name. 360 GCP checks; CIS 5.0.0 is 81 by a check, 11 blocked.
+  - **The scan now has a graph.** A `GceInstance` node per instance (new kind in
+    `cnapp_kinds`, `nodes.ts`, `explorer.ts`, console parity) and a `HAS_VULN` edge per CVE
+    shaped exactly as the AWS side-scan's (`aws_sidescan.to_has_vuln_edges`,
+    `scan_source` = `vm-manager`, `os-inventory-osv` or both), so the shared path engine
+    scores them unchanged when the access graph joins (next slice).
+  - **The bundle reaches the plugin through the request.** `ScanRequest.vuln_bundle` and
+    `ScanSpec.vuln_bundle`; `cnapp_worker.run_scan_job` attaches the hub's bundle for a
+    non-AWS scope only, so every AWS spec is byte-identical. `tests/_fake_gcp_ext_vuln.py`
+    holds the fixtures and the harness bundle (one OSV record, one KEV CVE).
+  - **The AWS goldens moved by one field again** (`crosswalk_version`): the CIS-GCP
+    description now says 81 by a check and 11 blocked.
+- **Phase 2, GCP slice 4 (the access graph and the toxic paths):** done. `engine/gcp_graph.py`
+  on the three shared engines, extending the vulnerability graph; `GCP-PATH-01..08`
+  evaluated by the graph, not per record (`gcp_checks` merges `gcp_graph.DEFS` after the
+  per-record validation). 368 GCP checks.
+  - **Exposure** (`cnapp_exposure`): an external address AND the firewall admitting a port
+    from an internet-covering range, judged per interface and per address family (R-46).
+    Hierarchical policies first (organization, then each folder down the chain), then the
+    network's policies and VPC rules in the network's `networkFirewallPolicyEnforcementOrder`
+    (VPC rules first unless it says `BEFORE_CLASSIC_FIREWALL`; an order not in hand is
+    undetermined where the two disagree, R-45); lowest priority number wins, deny wins a tie,
+    `goto_next` passes down, nothing matching is the implied deny (`decide`). A rule is
+    matched by its tags or service accounts and by its network's project AND name, never
+    the name alone; a `targetSecureTags` rule is undetermined (tag bindings are not in CAI).
+    A policy whose rules are not stated makes the exposure undetermined: a WARN on every
+    path through the instance, never a PASS. Public serverless is a public invoker AND open
+    ingress; a public control plane is one with no authorized networks or 0.0.0.0/0.
+  - **Identity** (`cnapp_access`): capabilities per role from `includedPermissions` for
+    custom roles (`PERMISSION_CAPS`) and from `PREDEFINED_CAPS` for predefined ones. **A
+    predefined role absent from the table is UNDETERMINED**: the path through it is a WARN
+    naming the role, never a PASS and never an invented FAIL. Add the role to the table
+    with its capabilities (or `_NONE`) rather than widening a guess. A binding covers a
+    project when its node is the project or an ancestor; a condition downgrades the edge;
+    IAM deny policies are not read yet and every decision carries that layer as UNREADABLE
+    (the messages say so). `iam.disableServiceAccountKeyCreation` enforced on the project or
+    its nearest ancestor removes the key-creation edge (a ceiling that provably removes it).
+    Act-as escalates only with a deploy permission; editor assumes every account in the
+    project. **A grant to `allUsers` / `allAuthenticatedUsers` is the public's alone**, drawn
+    from the `GcpAnyUser` entry, never folded into every identity (or no workload's own roles
+    could be judged).
+  - **Data**: classification by the shared label vocabulary (`aws_deepplane.is_crown_jewel_by_tags`
+    over labels). A public bucket (binding or ACL, unless public access prevention is
+    enforced on the bucket, or, for `inherited`, by the organization policy GCP-ORG-06 reads;
+    not established is a WARN, R-48), a public dataset and a Cloud SQL address authorizing
+    the internet are direct terminals; `CAN_READ_DATA` edges go to classified stores only.
+  - **Rows**: #1, #3, #6 decided by reachability per exposed workload (FAIL per admin reached,
+    PASS when its account reaches none, WARN when undetermined); #2 per classified store
+    reached plus a PASS per exposed workload whose account reads none; #4, #7 per public store;
+    #5 per provider; #8 per hierarchy node that carries IAM (an inherited binding is reported
+    on the node that holds it). Every FAIL/WARN/PASS is a row, so the conformance suite's
+    PASS-and-FAIL rule holds for path checks too.
+  - **The gate** (`tests/test_gcp_gate.py` over `tests/_synthetic_gcp.py`): all eight paths
+    planted as INPUTS, each in a project of its own, beside 29 decoys with one link broken;
+    the FAIL rows must equal the planted set exactly over 12 seeds, no path check may be
+    undetermined, every ranked path ends in a planted project, and un-breaking a decoy plants
+    its path. The gate reclassified one shape while being built: an account that is owner of
+    ANOTHER project is a cross-project path, not a decoy.
+  - **Not drawn yet**, stated rather than approximated: L7 fronts (a backend service's
+    members are not in CAI, so a load balancer never exposes an instance here), Cloud Armor
+    and IAP, IAM deny policies, group membership (a group holding a role is not expanded),
+    human principals (no internet entry), Cloud Scheduler / Dataflow / Composer deploy-as,
+    domain-wide delegation, and §6.2's leaked-key and GKE RBAC paths.
+  - New kinds: `GcpServiceAccount`, `GcpWorkloadIdentityProvider`, `GcpAnyUser`, `CloudRunService`,
+    `CloudFunction`, `GkeCluster`, `GcsBucket`, `BigQueryDataset`, `CloudSqlInstance`,
+    `GcpSecret` in `cnapp_kinds`, `nodes.ts`, `explorer.ts` and the console parity list. New
+    family `wif_providers` (`iam.googleapis.com/WorkloadIdentityPoolProvider`).
+- **Phase 2, GCP slice 5 (Security Command Center detections, the first bought signal):** done.
+  `engine/gcp_cdr.py` and the `/scopes/{uid}/detections|incidents` routes.
+  - **PUSH-only, no SDK.** The operator exports Security Command Center findings to Pub/Sub
+    (the standard continuous export) and posts them as bare `Finding` objects or
+    `NotificationMessage` envelopes with `source="scc"`. Nothing here calls Google;
+    `cnapp_signals.SOURCES["scc"] = "gcp"`.
+  - **The join is the id.** A finding's `resourceName` is a Cloud Asset Inventory full name,
+    which is how the GCP graph keys its nodes; a service account resource maps to its
+    identity node. A resource the scope's graph does not hold is `unmapped`, never folded
+    onto another scope's node and never dropped. ACTIVE and unmuted findings only.
+  - **Escalation with the GCP vocabulary.** `compute_verdicts` folds `THREAT_ON` (the AWS
+    plane's edge, never a hop) and re-runs `cnapp_correlate` over every project admin and
+    classified store; the verdict rows are shaped as `aws_cdr`'s, so the detection store,
+    the incident routes and the console read them unchanged. `PlatformService._detection_verdicts`
+    picks the engine by the scope's provider (`cnapp_ref.provider_of_scope`).
+  - **A source belongs to a cloud.** `ingest_detection` refuses GuardDuty on a GCP scope and
+    SCC on an AWS account with a 400 rather than storing unmapped noise.
+  - **The normaliser's reads are checked against the vendored `securitycenter.v1` document**
+    (`_gcp_discovery.EXTRA_DOCUMENTS`), the same oracle the inventory checks answer to.
+  - Not done: Artifact Analysis (no CAI type; an SDK read later) and a pull of SCC findings
+    (needs `google-cloud-securitycenter`, a D15 amendment that is the owner's call).
+- **Phase 2, GCP slice 6 (the reads beyond Cloud Asset Inventory):** done. `engine/gcp_reads.py`,
+  `engine/gcp_checks_governance.py`, `providers/gcp_client.ApiReadSource`. 373 GCP checks;
+  CIS 5.0.0 is 84 by a check (78 covered, 6 narrowed), 8 blocked, 1 process.
+  - **The declaration is the allowlist.** `gcp_reads.READS` names three GETs: the effective
+    organization policy (`orgpolicy.googleapis.com`, `orgpolicy.policy.get`), a project's
+    Access Approval settings (`accessapproval.googleapis.com`, `accessapproval.settings.get`)
+    and the Workspace directory's users (`admin.googleapis.com`, the read-only directory
+    scope). `ApiReadSource` (google-auth's `AuthorizedSession`) sends a read only when its
+    name is declared and every parameter matches its pattern (a project is digits; a
+    constraint is one the organization-policy checks judge; a customer is `my_customer` or
+    a `C…` id), to the host the environment registers for the read's role, never a literal.
+    401/403 → `ReadDenied` naming the permission, 429/5xx → retried then `ReadThrottled`,
+    400/404 → `ReadUnavailable`. **To add a read:** declare it in `READS`, script it in
+    `tests/_fake_gcp_ext_reads.FakeReads`, vendor its schema (`_gcp_discovery.EXTRA_DOCUMENTS`).
+  - **Recorded on the snapshot** (`Snapshot.reads`, `Snapshot.partial`): one row per target,
+    item or gap; a read that answered for nothing is a gap the coverage ledger carries
+    with its permission; a partial read says how many targets it missed. A read that did
+    not run (no source on the session, the live validator today) leaves its checks
+    WARN saying what would make it run.
+  - **The effective organization policy settles "not established".**
+    `gcp_checks_org.verdict_from_set_policies` is the set-policy walk (not named `set_*`:
+    the D11 mutation guard reads that prefix as a write); where it decides nothing the
+    check consults the recorded
+    `getEffectivePolicy` row and judges it through `effective_verdict` (each unconditioned
+    v2 rule becomes a v1 policy; a spec with no rule is the constraint's default; a rule
+    under a condition decides nothing). Only the "not established" targets are read.
+  - **The Workspace directory is opt-in per connection**: `trust_binding.workspace_customer_id`
+    and `workspace_admin_subject` on a service-account key connection (domain-wide
+    delegation; federation cannot delegate and the opt-in is ignored). `GCP-GOV-02` judges
+    2-step verification per organizational unit (CIS 1.3), `GCP-GOV-03` a super administrator
+    who also holds a Cloud administrative role (CIS 1.1.2); `GCP-GOV-01` Access Approval
+    enrollment (CIS 2.16). 1.1.1, 1.4 and 2.2 stay blocked (the directory API does not state
+    them); 2.15 Access Transparency has no API.
+  - **VPC Service Controls** as inventory (`access_policies`, `access_levels`,
+    `service_perimeters`): `GCP-VPCSC-01` a classified store in no enforced perimeter
+    restricting its service, `GCP-VPCSC-02` a dry-run-only perimeter. The graph credits a
+    perimeter as a CONDITION: an outside identity's read of a store inside one is
+    conditioned, a public bucket or dataset inside one is `GCP-PATH-04` WARN (its ingress
+    rules are not read), and a Cloud SQL public address is untouched (a perimeter restricts
+    the API, not a TCP connection to the database).
+  - The CAI-only invariant became: every check reads at least one CAI listing, and any
+    other permission is one `gcp_reads.READS` declares (`tests/test_gcp_checks.py`).
+    `tests/test_gcp_reads.py`, `tests/test_gcp_governance.py`; NETWORK.md regenerated.
+
+## From the Phase 2 remainder
+
+- **Phase 2 remainder:** done in part, on branch `feat/phase2-remainder`. Five slices; the
+  roadmap's progress block says what each still leaves out.
+
+  - **GCP onboarding:** `POST /connections/gcp`, `deploy/gcp/terraform`,
+    `hub/cnapp_federation.GcpAssertions` (one AWS-signed token supplier per pool provider).
+    The provider's allowed audience is stated in the module and equals
+    `gcp_token_audience`. **A new read in `gcp_reads.READS` needs a role in the module's
+    `read_roles`** (`tests/test_gcp_onboarding.py`). The console form mirrors the hub's
+    patterns and a vitest pins the two together.
+  - **GKE Workload Identity:** `gcp_graph.parse_gke_member` / `gke_issuer`, `gke_trusts` on
+    the service account's node, `BASIS_GKE` in the stitcher. The join is an EQUALITY of
+    issuers. Never add the pod-audience condition to a GKE edge, and never expand a
+    `principalSet` of the pool: it is a boundary.
