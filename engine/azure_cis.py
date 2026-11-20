@@ -824,7 +824,7 @@ def nsg_check(r: ResourceRecord, proto: str, ports: Optional[Sequence[int]], lab
                 _low(p.get("protocol") or "*") not in ("*", proto):
             continue
         sources = [p.get("sourceAddressPrefix")] + list(p.get("sourceAddressPrefixes") or [])
-        if any(azure_graph.internet_source(s) for s in sources):
+        if azure_graph.internet_sources(sources):
             names.append(str(rule.get("name", "?")))
     shown = ", ".join(open_ports[:8])
     return "FAIL", (f"{label} open to the internet ({proto}/{shown})"

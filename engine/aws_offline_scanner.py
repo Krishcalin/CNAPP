@@ -978,7 +978,11 @@ class AWSIaCScanner:
         occurrence, which for a single-line pattern is exactly what the old loop
         produced, so the 40 rules that already worked report identically.
         """
-        lines = text.splitlines()
+        # Split on the SAME character the line number is counted in. `splitlines()` also
+        # breaks on form feed, vertical tab, U+2028 and others, so one comment line holding
+        # those shifted every later lookup onto a "#" segment, and every finding below it
+        # was dropped as "inside a comment" (quality review 2026-11-20).
+        lines = text.split("\n")
         for rule in rules:
             rx = re.compile(rule["pattern"], re.MULTILINE | re.DOTALL)
             for m in rx.finditer(text):
@@ -1067,13 +1071,29 @@ class AWSIaCScanner:
             props = resource_def.get("Properties", {}) or {}
             method_name = self.CF_DISPATCH.get(rtype)
             if method_name:
-                try:
-                    getattr(self, method_name)(resource_id, props, filepath)
-                except AttributeError:
+                method = getattr(self, method_name, None)
+                if method is None:
                     self._warn(
                         f"CF_DISPATCH references unknown method "
                         f"'{method_name}' for resource type '{rtype}'"
                     )
+                    self._gap(filepath, "cloudformation",
+                              f"resource {resource_id} ({rtype}) was NOT evaluated: its "
+                              f"check is missing from this build")
+                    continue
+                try:
+                    method(resource_id, props, filepath)
+                except Exception as e:
+                    # A check that fails on the template's SHAPE has evaluated nothing.
+                    # This caught AttributeError and called it a missing method, so a
+                    # valid idiom (an !If in a list, a single-object policy statement)
+                    # dropped the whole resource and the gate passed with "No issues
+                    # found" (quality review 2026-11-20). It is a coverage gap, which the
+                    # gate does not pass.
+                    self._gap(filepath, "cloudformation",
+                              f"resource {resource_id} ({rtype}) was NOT evaluated: its "
+                              f"check could not read the template's shape "
+                              f"({type(e).__name__}: {e})")
         return True
 
     # ----------------------------------------------------------

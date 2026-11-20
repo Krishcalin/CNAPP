@@ -170,7 +170,7 @@ def exposure_factor(paths: Optional[Sequence]) -> aws_riskscore.FactorValue:
         return aws_riskscore.FactorValue(
             aws_riskscore.EXPOSURE, 0.0,
             "graph built; no unconditioned attack path in scope")
-    worst = max(float(_attr(p, "exposure", 0.0) or 0.0) for p in live)
+    worst = max(_path_exposure(p) for p in live)
     return aws_riskscore.FactorValue(
         aws_riskscore.EXPOSURE, _clamp(worst),
         "worst unconditioned path exposure across %d path(s)" % len(live))
@@ -204,6 +204,30 @@ def hygiene_factor(trend: Optional[Sequence]) -> aws_riskscore.FactorValue:
     return aws_riskscore.FactorValue(
         aws_riskscore.HYGIENE, _clamp(drop / HYGIENE_SATURATION),
         "posture moved %+.1f across %d observations" % (last - first, len(trend)))
+
+
+def _path_exposure(p) -> float:
+    """A path's exposure factor, from either form a path takes. The engine's ``AttackPath``
+    object carries it as an attribute. The dict the hub stores (``AttackPath.to_dict``)
+    carries it under ``factors``. Reading only the first made every stored path's
+    exposure 0.0, so the hub's scorecards scored an exposed application as unexposed
+    (quality review 2026-11-20)."""
+    v = _attr(p, "exposure", None)
+    if v is None:
+        v = _attr(_attr(p, "factors", None) or {}, "exposure", None)
+    try:
+        return float(v or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def is_open(f) -> bool:
+    """Is this finding open now? A lifecycle row says so in ``status``; a plain scan row
+    (no lifecycle) is open by being reported."""
+    status = _attr(f, "status", None)
+    if status in ("resolved", "RESOLVED"):
+        return False
+    return _attr(f, "resolved_epoch", None) in (None, 0, "") or status in ("open", "reopened")
 
 
 def _attr(obj, name, default=None):

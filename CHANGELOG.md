@@ -6,6 +6,62 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased — AccuKnox parity
 
+### Fixed — the critical and high findings of the 2026-11-20 quality review
+
+The record is `docs/reviews/2026-11-20-quality-review.md`. Each fix has a test in
+`tests/test_quality_review_2026_11_20.py`. Most of them change what a report says, so
+read this before comparing a new scan with an old one.
+
+- **A failed AWS read is no longer a pass.** Every AWS client now goes through
+  `engine/aws_callguard.py`. A refused, throttled or failed call is recorded. A PASS
+  written straight after it becomes `INFO … NOT EVALUATED`, and a failure no row
+  reported gets a `COVERAGE-00` row and an entry in the coverage ledger. A listing read
+  with one direct call is followed to its last page. Expect lower coverage figures, and
+  more withheld grades, on a scan whose role lacks a read.
+- **The IAM credential report is read.** It was decoded twice and never parsed on a real
+  account, so IAM-04, IAM-07, IAM-08, IAM-14 and the other credential checks never ran.
+  When the report cannot be read, those checks say NOT EVALUATED and no longer resolve
+  an open finding.
+- **A failed identity read is not an empty account.** When
+  `iam:GetAccountAuthorizationDetails` fails, PATHS-01 and IAMPE-01 say NOT EVALUATED.
+  PATHS-01 also says so when the path search runs out of budget while the admin
+  capability is still reachable from the internet.
+- **Compliance counts passed controls.** Every framework showed 0 passed on every scan.
+  A NOT EVALUATED row no longer fails a control. The same fix is in the Azure, Google
+  Cloud and Kubernetes scorecards.
+- **Two half ranges are the whole internet.** `0.0.0.0/1` with `128.0.0.0/1` is now
+  read as open in AWS security groups and in Azure NSGs.
+- **A withheld grade stays withheld.** The console summary, the HTML report, the trend
+  row and the drift digest printed a letter the JSON report withheld.
+- **Scorecards.** The exposure factor read a key the stored path does not have and was
+  always 0. Resolved findings were counted as open.
+- **Exports.** With `--org` or `--accounts`, each ASFF finding carries its own account,
+  and the report keeps the ranked attack paths and choke points. With `--all-regions`,
+  each finding carries the region it was found in.
+- **EC2-04, EC2-05 and EC2-08 are keyed by instance id**, with the name in the text. Two
+  instances with one Name tag were one finding. **A waiver or lifecycle record keyed by
+  the instance name no longer matches**; these findings open again under the id.
+- **Detections.** A GuardDuty detection on an exposed, admin-capable instance becomes an
+  incident even when its route is past the 25-route ranking cap.
+- **IaC gate.** A CloudFormation resource a check cannot read is a coverage gap (exit 2),
+  not a clean scan. A Terraform comment holding form feeds or U+2028 no longer hides the
+  findings below it.
+- **Kubernetes.** `system:authenticated:oauth` and the other narrower forms of "everyone"
+  are treated as everyone in the RBAC and SCC checks. When `GET /apis` cannot be read,
+  the OpenShift checks say NOT EVALUATED, not NOT APPLICABLE.
+- **Azure, Google Cloud and Kubernetes catalogues** list a check by its worst row, not
+  its first.
+- **Google Cloud.** A public grant through a custom role is judged by the permissions
+  the role holds. A scan below the organization says that the IAM policy above its scope
+  was not read, and no longer passes GCP-PATH-01 on it.
+
+Not changed: the 25-route cap inside `engine/aws_correlate.py` (finding #57). That file
+is byte-frozen and the cap is already on record.
+
+The AWS goldens were regenerated for this. What changed in them: compliance pass counts,
+the credential-report rows and the coverage figures that follow from them, and the three
+EC2 rows now keyed by instance id.
+
 ### Added — the Phase 2 remainder (multi-cloud)
 
 - **Cross-Cloud screen in the console.** `/cross-cloud` shows what one cloud lets another

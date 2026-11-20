@@ -65,6 +65,7 @@ except ImportError:
 
 from engine.aws_graph import SecurityGraph
 from engine import aws_exposure
+from engine import aws_callguard
 from engine import aws_apisec
 from engine import aws_easm
 from engine import cnapp_api_inventory
@@ -2746,12 +2747,22 @@ def compliance_scorecard(results: List[Result],
     assessed = {f: set() for f in COMPLIANCE_FRAMEWORKS}   # a PASS/FAIL/WARN was seen
     for r in results:
         if r.status in ("FAIL", "WARN"):
+            # "We could not look" is not a failed control. A denied or failed read is
+            # written as a WARN that says NOT EVALUATED; counting it failed every control
+            # of a scan that was refused everything (quality review 2026-11-20).
+            if aws_state.is_not_evaluated(r):
+                continue
             for f, ctrl in (r.compliance or {}).items():
                 if f in failed and ctrl:
                     failed[f].add(ctrl)
                     assessed[f].add(ctrl)
         elif r.status == "PASS":
-            for f, ctrl in (r.compliance or {}).items():
+            # `_add` tags only FAIL and WARN rows, so a PASS row carries no compliance of
+            # its own: its controls are the check's, looked up here. Reading the row alone
+            # meant no control could ever be counted as passed, in any framework, on any
+            # scan (quality review 2026-11-20).
+            comp = r.compliance or cmap.get(getattr(r, "check_id", ""), {})
+            for f, ctrl in (comp or {}).items():
                 if f in assessed and ctrl:
                     assessed[f].add(ctrl)
 
@@ -3242,6 +3253,15 @@ class AWSLiveScanner:
         # P0.9c: each "not offered in this partition" statement, said once per scan even
         # where --all-regions runs its section in every region
         self._not_offered_said: set = set()
+        # The call guard (engine/aws_callguard): reads that failed since the last row, the
+        # check that first reported after them, the ones nobody reported, and every failed
+        # operation of the scan as "service:Operation".
+        self._call_window: List[dict] = []
+        self._window_cid: Optional[str] = None
+        self._silent_failures: List[dict] = []
+        self._failed_ops: set = set()
+        self._section_now: Optional[str] = None
+        self._iam_principals_error: str = ""
         self._identity_fusion_done = False          # IDENTITY-01 is global (IAM); run once
         self._l7_read_error = False                 # any L7 describe denied -> suppress phantom PASS
         self._l7_lb_dns: Dict[str, str] = {}        # DNS->LB node id, ACCUMULATED across regions
@@ -3369,11 +3389,105 @@ class AWSLiveScanner:
         key = f"{service}:{region or self.region}"
         if key not in self._clients:
             factory = self._session or boto3  # assumed-role session or ambient creds
-            self._clients[key] = factory.client(  # type: ignore[name-defined]
+            raw = factory.client(  # type: ignore[name-defined]
                 service, region_name=region or self.region,
                 config=self._boto_config(),
             )
+            # Every read goes through the guard: a failed one is recorded, and a paged
+            # listing read with one direct call is followed to its last page.
+            self._clients[key] = aws_callguard.GuardedClient(
+                raw, service, self._note_call_failure)
         return self._clients[key]
+
+    # ── the call guard: a failed read is never "nothing there" ───────────────
+    def _note_call_failure(self, service: str, op: str, kind: str, code: str) -> None:
+        """A read was refused, throttled, unanswered or cut short. Remembered so that the
+        rows which follow cannot present it as a clean answer (``_guard_row``), and so that
+        a failure no row reports still reaches the report (``_report_silent_failures``)."""
+        self._failed_ops.add(f"{service}:{op}")
+        if self._section_now is None:
+            return
+        if self._window_cid is not None:
+            # rows were written since the last failure: this one opens a new window
+            self._close_call_window()
+        self._call_window.append({"service": service, "op": op, "kind": kind, "code": code,
+                                  "section": self._section_now, "region": self.region,
+                                  "accounted": False})
+
+    def _close_call_window(self) -> None:
+        self._silent_failures += [f for f in self._call_window if not f["accounted"]]
+        self._call_window, self._window_cid = [], None
+
+    @staticmethod
+    def _failure_text(f: dict) -> str:
+        how = {"denied": "was refused", "throttled": "was throttled",
+               "unavailable": "got no answer", "truncated": "was cut short"}.get(
+                   f["kind"], "failed")
+        return f"{f['service']}:{f['op']} {how} ({f['code']})"
+
+    def _guard_row(self, status: str, check_id: str, message: str):
+        """The status and message a row may carry, given the reads that failed before it.
+
+        A PASS written straight after a failed read is the defect this exists for: the
+        check read nothing, found nothing and said so. It becomes NOT EVALUATED, with the
+        failed call named. The first check to report after a failure owns it; a row of
+        that check that already says NOT EVALUATED has accounted for it. A PASS for a
+        check the coverage ledger already lists as not evaluated (unscoped) is the same
+        contradiction and is treated the same way."""
+        # getattr: a scanner built without __init__ (tests do) has made no call to guard
+        fails = getattr(self, "_call_window", None)
+        marked = aws_state.NOT_EVALUATED_MARK.lower() in str(message).lower()
+        if fails:
+            if self._window_cid is None:
+                self._window_cid = check_id
+            if check_id == self._window_cid:
+                if status == "PASS":
+                    for f in fails:
+                        f["accounted"] = True
+                    first = fails[0]
+                    if first["kind"] == aws_callguard.DENIED:
+                        self._coverage.note_denied(check_id, f"{first['service']}:{first['op']}")
+                    else:
+                        self._coverage.not_evaluated[check_id] = self._failure_text(first)
+                    return "INFO", (
+                        f"NOT EVALUATED — {self._failure_text(first)}, so this was not "
+                        f"established. Had the read answered with nothing, the result "
+                        f"would have been: {message}")
+                if marked:
+                    for f in fails:
+                        f["accounted"] = True
+        if status == "PASS" and not marked:
+            why = self._coverage.not_evaluated.get(check_id, "")
+            if why.startswith("AccessDenied — missing"):
+                return "INFO", (f"NOT EVALUATED — {why}, so this was not established. Had "
+                                f"the read answered with nothing, the result would have "
+                                f"been: {message}")
+        return status, message
+
+    def _report_silent_failures(self, section: str) -> None:
+        """One coverage row for each failed read of this section that no row reported.
+        The ledger lists the operation too, so the scan is not called complete."""
+        for client in list(self._clients.values()):
+            if isinstance(client, aws_callguard.GuardedClient):
+                client.drain_open()         # listings left with pages unread
+        self._close_call_window()
+        mine = [f for f in self._silent_failures if f["section"] == section]
+        self._silent_failures = [f for f in self._silent_failures if f["section"] != section]
+        seen: Dict[tuple, int] = {}
+        for f in mine:
+            key = (f["service"], f["op"], f["kind"], f["code"], f["region"])
+            seen[key] = seen.get(key, 0) + 1
+        for (service, op, kind, code, region), n in sorted(seen.items()):
+            f = {"service": service, "op": op, "kind": kind, "code": code}
+            call = f"{service}:{op}"
+            self._coverage.not_enumerable[call] = f"{self._failure_text(f)} in {section}"
+            if kind == aws_callguard.DENIED and call not in self._coverage.missing_actions:
+                self._coverage.missing_actions.append(call)
+            self._add("INFO", "COVERAGE-00", section, call,
+                      f"NOT EVALUATED — {n} call(s): {self._failure_text(f)} in section "
+                      f"{section} ({region}). What depends on that read was not "
+                      f"established: no finding and no pass from it is in this report | "
+                      f"{call}")
 
     def _home(self, service: str) -> Optional[str]:
         """The region to build a GLOBAL service's client in: where its control plane
@@ -3445,6 +3559,7 @@ class AWSLiveScanner:
     # ── Result helpers ────────────────────────────────────────────────────────
     def _add(self, status: str, check_id: str, section: str,
              resource: str, message: str):
+        status, message = self._guard_row(status, check_id, message)
         severity = ""
         compliance = {}
         remediation = ""
@@ -3455,10 +3570,16 @@ class AWSLiveScanner:
         elif status == "WARN":
             severity = "LOW"
             compliance = COMPLIANCE_MAP.get(check_id, {})
-        self.results.append(Result(
+        row = Result(
             status, check_id, section, resource, message,
             severity, compliance, remediation,
-        ))
+        )
+        # WHERE the row was found, kept beside it and out of its fields (the row's own
+        # shape is pinned). `run()` puts self.region back to the base region before any
+        # writer runs, so without this every export of an --all-regions scan placed
+        # every finding in the starting region (quality review 2026-11-20).
+        row.scan_region = getattr(self, "region", None)
+        self.results.append(row)
         # THE LIVE CONSOLE LINE. This block had come to rest after the `return` in
         # `_remediation_for`, where it was unreachable and referred to `status`,
         # `resource`, `severity`, `check_id` and `message` -- none of which that
@@ -3472,6 +3593,21 @@ class AWSLiveScanner:
             res = f" | {resource}" if resource else ""
             sev_tag = f" [{severity}]" if severity else ""
             print(f"  {col}{STATUS_ICON[status]}{RESET} {check_id}{sev_tag}: {message}{res}")
+
+    def _row_region(self, r) -> str:
+        """The region a row was found in (``_add`` records it), else the scan's own."""
+        return getattr(r, "scan_region", None) or self.region
+
+    def _row_account(self, r) -> str:
+        """The account a row belongs to: its own on an aggregated report, else the scan's."""
+        return getattr(r, "scan_account", None) or self.account
+
+    def _row_resource_key(self, r) -> str:
+        """The resource as a fingerprint needs it: with its region when the row is from
+        another region than the scan's base, so the same name in two regions is two
+        findings and not one."""
+        region = self._row_region(r)
+        return r.resource if region == self.region else f"{region}/{r.resource}"
 
     def _remediation_for(self, r) -> str:
         """The remediation a finding carries, resolved ONE way for every export.
@@ -3507,6 +3643,37 @@ class AWSLiveScanner:
         print(f"\n{BOLD}{BLUE}══ {label} ══{RESET}")
 
     # ── IAM credential report (cached) ───────────────────────────────────────
+    #: every check that reads the credential report; none of them is evaluated without it
+    CRED_REPORT_CHECKS = ("IAM-04", "IAM-06", "IAM-07", "IAM-08", "IAM-14", "IDENTITY-01",
+                          "NHI-01", "NHI-02")
+
+    @staticmethod
+    def _credential_report_text(content) -> str:
+        """The credential report's CSV text, from what ``GetCredentialReport`` returned.
+
+        boto3 hands back the CSV itself: ``Content`` is a blob in botocore's IAM model,
+        and botocore base64-decodes a blob before the caller sees it. This used to decode
+        it a second time, which fails on every real account, so the report was always
+        "unavailable" and the eight checks that read it never ran (quality review
+        2026-11-20). A caller that passes the wire form (base64 text, as the AWS CLI
+        prints it) is still accepted. Anything that is neither raises."""
+        raw = content if isinstance(content, (bytes, bytearray)) else str(content).encode("utf-8")
+        for candidate in (lambda: bytes(raw), lambda: base64.b64decode(raw, validate=True)):
+            try:
+                text = candidate().decode("utf-8").lstrip("﻿")
+            except Exception:
+                continue
+            if text.startswith("user,"):
+                return text
+        raise ValueError("the credential report is not CSV (no 'user,' header)")
+
+    def _cred_report_not_evaluated(self) -> None:
+        """Record every check that needs the report as NOT EVALUATED, once. A scan that
+        could not read the report must not resolve the findings a readable one raised."""
+        for cid in self.CRED_REPORT_CHECKS:
+            self._coverage.not_evaluated.setdefault(
+                cid, "the IAM credential report could not be read")
+
     def _get_credential_report(self) -> List[Dict]:
         if self._cred_report is not None:
             # a pre-populated non-empty report counts as successfully obtained
@@ -3535,7 +3702,7 @@ class AWSLiveScanner:
                 if attempt < CRED_REPORT_ATTEMPTS - 1:
                     time.sleep(CRED_REPORT_POLL_SECONDS)
             resp    = iam.get_credential_report()
-            content = base64.b64decode(resp["Content"]).decode("utf-8")
+            content = self._credential_report_text(resp["Content"])
             self._cred_report = list(csv.DictReader(io.StringIO(content)))
             self._cred_report_ok = True
         except Exception as e:
@@ -3543,7 +3710,7 @@ class AWSLiveScanner:
             try:
                 time.sleep(CRED_REPORT_RETRY_SECONDS)
                 resp    = iam.get_credential_report()
-                content = base64.b64decode(resp["Content"]).decode("utf-8")
+                content = self._credential_report_text(resp["Content"])
                 self._cred_report = list(csv.DictReader(io.StringIO(content)))
                 self._cred_report_ok = True
             except Exception:
@@ -4046,9 +4213,10 @@ class AWSLiveScanner:
             self._add("PASS", "IAM-04", "IAM", "all-users",
                       "All console users have MFA enabled")
         elif not self._cred_report_ok:
+            self._cred_report_not_evaluated()
             self._add("WARN", "IAM-04", "IAM", "all-users",
-                      "Credential report unavailable — console-user MFA could not be "
-                      "evaluated (retry the scan)")
+                      "IAM-04 NOT EVALUATED — credential report unavailable: console-user "
+                      "MFA could not be evaluated (retry the scan)")
 
         # IAM-05 — Password policy
         self._log("IAM-05: Password policy")
@@ -4126,8 +4294,9 @@ class AWSLiveScanner:
         elif not self._cred_report_ok:
             # never silently skip — tell the operator the root audit could not run
             self._add("WARN", "IAM-07", "IAM", "root",
-                      "Credential report unavailable — IAM-07/08 root & unused-credential "
-                      "audit could not be evaluated (retry the scan)")
+                      "IAM-07 NOT EVALUATED — credential report unavailable: the IAM-07/08 "
+                      "root and unused-credential audit could not be evaluated (retry the "
+                      "scan)")
 
         # IAM-08 — Credentials unused for 45+ days (CIS 2.11); zero new API
         self._log("IAM-08: Credentials unused for 45+ days")
@@ -4316,8 +4485,8 @@ class AWSLiveScanner:
         if not self._cred_report_ok:
             # An unreadable report lists no console users, which used to PASS.
             self._add("WARN", "IAM-14", "IAM", "console-users",
-                      "Credential report unavailable — whether human sign-in is federated "
-                      "could not be evaluated (retry the scan)")
+                      "IAM-14 NOT EVALUATED — credential report unavailable: whether human "
+                      "sign-in is federated could not be evaluated (retry the scan)")
         elif r.get("failed"):
             self._add("FAIL", "IAM-14", "IAM", "console-users", r["statement"])
         elif r.get("unknown"):
@@ -4739,11 +4908,13 @@ class AWSLiveScanner:
                 for perm in sg.get("IpPermissions", []):
                     fp = perm.get("FromPort", 0)
                     tp = perm.get("ToPort", 65535)
+                    # ranges that cover the internet alone OR together (0.0.0.0/1 +
+                    # 128.0.0.0/1 is everyone, and is not the string "0.0.0.0/0")
                     open_cidrs = (
-                        [r["CidrIp"]   for r in perm.get("IpRanges",   [])
-                         if r["CidrIp"]   == "0.0.0.0/0"]
-                        + [r["CidrIpv6"] for r in perm.get("Ipv6Ranges", [])
-                           if r["CidrIpv6"] == "::/0"]
+                        aws_exposure.world_ranges(
+                            [r.get("CidrIp") for r in perm.get("IpRanges", [])], "ipv4")
+                        + aws_exposure.world_ranges(
+                            [r.get("CidrIpv6") for r in perm.get("Ipv6Ranges", [])], "ipv6")
                     )
                     if open_cidrs:
                         for port, svc in RISKY_PORTS.items():
@@ -5743,10 +5914,16 @@ class AWSLiveScanner:
                         tokens = i.get("MetadataOptions", {}).get(
                             "HttpTokens", "optional"
                         )
+                        # The finding is keyed by the INSTANCE ID. It was keyed by the
+                        # Name tag, so a second instance with the same name (every member
+                        # of an Auto Scaling group) shared the first one's finding key:
+                        # it was never reported as new and it inherited the first one's
+                        # waiver (quality review 2026-11-20). The name stays in the text.
+                        shown = iid if name == iid else f"{iid} ({name})"
                         if tokens != "required":
-                            self._add("FAIL", "EC2-04", "EC2", name,
+                            self._add("FAIL", "EC2-04", "EC2", iid,
                                       f"IMDSv2 not enforced "
-                                      f"(HttpTokens={tokens}) | {name}")
+                                      f"(HttpTokens={tokens}) | {shown}")
                             all_pass = False
                         # EC2-08 — SSRF->credential choke: public IP + reachable IMDSv1
                         # + an attached role to steal (all facts in hand; no extra API).
@@ -5754,11 +5931,11 @@ class AWSLiveScanner:
                         has_role = bool(i.get("IamInstanceProfile"))
                         if (tokens != "required" and endpoint == "enabled"
                                 and i.get("PublicIpAddress") and has_role):
-                            self._add("FAIL", "EC2-08", "EC2", name,
+                            self._add("FAIL", "EC2-08", "EC2", iid,
                                       f"SSRF-to-credential exposure: public IP "
                                       f"{i['PublicIpAddress']} + IMDSv1 "
                                       f"(HttpTokens={tokens}) + attached IAM role — an SSRF "
-                                      f"on this host can read its role credentials | {name}")
+                                      f"on this host can read its role credentials | {shown}")
                         # EC2-07 — plaintext secret embedded in instance user-data
                         self._scan_ec2_user_data(ec2, iid, name)
             if all_pass:
@@ -5800,9 +5977,11 @@ class AWSLiveScanner:
                                  if t["Key"] == "Name"),
                                 i["InstanceId"],
                             )
-                            self._add("WARN", "EC2-05", "EC2", name,
+                            iid5 = i["InstanceId"]
+                            shown5 = iid5 if name == iid5 else f"{iid5} ({name})"
+                            self._add("WARN", "EC2-05", "EC2", iid5,
                                       f"Public IP {i['PublicIpAddress']} on "
-                                      f"{name} — verify if intentional")
+                                      f"{shown5} — verify if intentional")
         except Exception as e:
             self._read_failed("EC2-05", "EC2", "ec2", "ec2:DescribeInstances", e)
 
@@ -9677,7 +9856,7 @@ class AWSLiveScanner:
             # Built-in controllers are expected; every other system: name is a population an
             # operator chose to grant (review R-21): system:serviceaccounts is every pod,
             # system:nodes every kubelet. The anonymous/authenticated groups are KSPM-01's.
-            if sname in k8s_core.ANON_GROUPS or \
+            if k8s_core.is_everyone(sname) or \
                     (sname.startswith("system:") and k8s_core.is_system_subject(subj)):
                 continue
             self._add("FAIL", "KSPM-03", "EKS", f"{cname}/{ca['binding']}",
@@ -16551,7 +16730,8 @@ class AWSLiveScanner:
         cog = self._client("cognito-idp")
 
         try:
-            pools = cog.list_user_pools(MaxResults=60).get("UserPools", [])
+            # every page: a direct call returns at most 60 pools and says nothing more
+            pools = self._paginate_strict(cog, "list_user_pools", "UserPools", MaxResults=60)
         except Exception as e:
             self._add("WARN", "COG-01", "COGNITO", "cognito", f"NOT EVALUATED — {e}")
             return
@@ -17344,7 +17524,12 @@ class AWSLiveScanner:
                             break
                     if doc is not None:
                         policy_stmts[arn] = self._policy_to_statements(doc)
-        except Exception:
+        except Exception as e:
+            # Not "an account with no principals": the read failed. Said by every
+            # consumer that would otherwise report an empty identity plane.
+            self._iam_principals_error = (
+                f"iam:GetAccountAuthorizationDetails failed ({self._error_code(e) or e})")
+            self._failed_ops.add("iam:GetAccountAuthorizationDetails")
             self._iam_principals = []
             return []
 
@@ -17872,6 +18057,13 @@ class AWSLiveScanner:
                       f"NOT EVALUATED — Could not enumerate IAM principals: {e}")
             return
         if not principals:
+            if self._iam_principals_error:
+                self._coverage.not_evaluated["IAMPE-01"] = self._iam_principals_error
+                self._add("INFO", "IAMPE-01", "IAMPRIVESC", "iam",
+                          f"NOT EVALUATED — {self._iam_principals_error}: the account's "
+                          f"users and roles were not read, so no escalation path was "
+                          f"evaluated")
+                return
             self._add("INFO", "IAMPE-01", "IAMPRIVESC", "iam",
                       "No IAM users or roles found")
             return
@@ -22203,14 +22395,35 @@ class AWSLiveScanner:
         if not paths:
             # Found by the plugin conformance suite: with every read refused, the graph
             # held only the internet node and this PASSed.
-            blind = sorted(_GRAPH_INPUT_ACTIONS & set(self._coverage.missing_actions))
+            # A graph input that was refused, throttled or unanswered leaves the same
+            # hole (quality review 2026-11-20: a failed GetAccountAuthorizationDetails
+            # was swallowed, the identity graph was empty, and this PASSed).
+            blind = sorted(_GRAPH_INPUT_ACTIONS & (set(self._coverage.missing_actions)
+                                                   | self._failed_ops))
             if blind:
                 self._coverage.not_evaluated["PATHS-01"] = (
-                    f"AccessDenied — missing {', '.join(blind)}")
+                    f"graph inputs not read: {', '.join(blind)}")
                 self._add("INFO", "PATHS-01", "CORRELATE", "all",
                           f"NOT EVALUATED — no end-to-end attack path was found, but the "
                           f"graph is missing {', '.join(blind)}, so their absence is not "
                           f"established")
+                return
+            # The search is bounded (aws_correlate's step budget), and when the budget
+            # runs out it returns no paths and says nothing. If the admin terminal is
+            # reachable from the internet over path edges, "no path found" is the search
+            # stopping, not the estate being clean: ATTACK-01 fired beside this PASS
+            # (quality review 2026-11-20).
+            admin = self._admin_cap_id()
+            if admin in g.reachable("internet", aws_correlate.E_PATH, max_hops=64,
+                                    edge_filter=self._edge_unconditioned):
+                self._coverage.not_evaluated["PATHS-01"] = (
+                    "the attack-path search stopped at its budget before it finished")
+                self._add("INFO", "PATHS-01", "CORRELATE", "all",
+                          "NOT EVALUATED — the administrator capability IS reachable from "
+                          "the internet in the graph, but the bounded path search ended "
+                          "without listing a path (a large mesh of roles uses up its "
+                          "budget). The ranked paths and choke points are missing, not "
+                          "absent: see the ATTACK-01 findings")
                 return
             self._add("PASS", "PATHS-01", "CORRELATE", "all",
                       "No end-to-end attack paths (internet -> crown-jewel/admin) found")
@@ -22815,12 +23028,18 @@ class AWSLiveScanner:
                 continue
             for reg in self._regions_for_section(section):
                 self.region = reg
+                self._section_now = section
                 try:
                     fn()
                 except Exception as e:
+                    self._close_call_window()
                     self._add("FAIL", section, section, section,
                               f"Unhandled error in section {section}"
                               f"{f' ({reg})' if reg != base_region else ''}: {e}")
+                finally:
+                    # a failed read that no row of the section reported is said here
+                    self._report_silent_failures(section)
+                    self._section_now = None
             self.region = base_region
 
         # Epilogue: flush any managed-engine-EOL HAS_VULN edges still stashed — e.g. a
@@ -22858,10 +23077,17 @@ class AWSLiveScanner:
             "INFO": sum(1 for r in self.results if r.status == "INFO"),
         }
         score = compute_risk_score(self.results)
-        grade = score_to_grade(score)
+        # The QUALIFIED grade, the one report.json and the hub carry. This printed a
+        # letter of its own from the bare score, so a scan refused nearly every read
+        # showed "100.0/100 (Grade A)" beside a JSON report that withheld the grade
+        # (quality review 2026-11-20).
+        qual = self.qualified_posture()
+        shown = f"Grade {qual.grade}" if qual.grade else "grade withheld"
 
         print("\n" + "=" * 70)
-        print(f" {BOLD}POSTURE SCORE: {score}/100  (Grade {grade}){RESET}")
+        print(f" {BOLD}POSTURE SCORE: {score}/100  ({shown}){RESET}")
+        if not qual.grade and qual.reason:
+            print(f" {YELLOW}{qual.reason}{RESET}")
         print(
             f" {GREEN}PASS{RESET}: {counts['PASS']}  |  "
             f"{RED}FAIL{RESET}: {counts['FAIL']}  |  "
@@ -23044,6 +23270,8 @@ class AWSLiveScanner:
                     "severity":        r.severity,
                     "compliance":      r.compliance,
                     "remediation_cmd": self._remediation_for(r),
+                    # only on a scan that swept regions: which one this row is about
+                    **({"region": self._row_region(r)} if self.all_regions_scan else {}),
                 }
                 for r in self.results
             ],
@@ -23239,13 +23467,14 @@ class AWSLiveScanner:
                     },
                     "logicalLocations": [{
                         "name": r.resource or r.section,
-                        "fullyQualifiedName": f"{self.account}/{self.region}/"
+                        "fullyQualifiedName": f"{self._row_account(r)}/"
+                                              f"{self._row_region(r)}/"
                                               f"{r.section}/{r.resource}",
                         "kind": "resource",
                     }],
                 }],
                 "partialFingerprints": {
-                    "awsFinding": finding_key(r.check_id, r.resource)},
+                    "awsFinding": finding_key(r.check_id, self._row_resource_key(r))},
                 "properties": {
                     "severity": r.severity,
                     "section": r.section,
@@ -23279,8 +23508,6 @@ class AWSLiveScanner:
         Security Hub via:  aws securityhub batch-import-findings --findings file://<path>
         (BatchImportFindings accepts max 100 findings per call — chunk if needed)."""
         now = datetime.now(timezone.utc).isoformat()
-        product_arn = (f"arn:{self.partition}:securityhub:{self.region}:{self.account}:"
-                       f"product/{self.account}/default")
         findings = []
         for r in self.results:
             if r.status not in ("FAIL", "WARN"):
@@ -23293,12 +23520,18 @@ class AWSLiveScanner:
             related = [_framework_citation(fw, ctrl)
                        for fw, ctrl in (r.compliance or {}).items()]
             _rem = self._remediation_for(r)
+            # The row's OWN account and region. An org-wide aggregate's account is a
+            # label ("org:2-accounts"), which Security Hub rejects as an AwsAccountId,
+            # and an --all-regions scan's rows come from many regions.
+            acct, region = self._row_account(r), self._row_region(r)
+            product_arn = (f"arn:{self.partition}:securityhub:{region}:{acct}:"
+                           f"product/{acct}/default")
             findings.append({
                 "SchemaVersion": "2018-10-08",
-                "Id": f"{self.region}/{r.check_id}/{r.resource or 'account'}",
+                "Id": f"{region}/{r.check_id}/{r.resource or 'account'}",
                 "ProductArn": product_arn,
                 "GeneratorId": f"aws-live-scanner/{r.check_id}",
-                "AwsAccountId": self.account,
+                "AwsAccountId": acct,
                 "Types": ["Software and Configuration Checks/AWS Security Best Practices"],
                 "CreatedAt": now,
                 "UpdatedAt": now,
@@ -23314,8 +23547,8 @@ class AWSLiveScanner:
                     r.message + _asff_impact_suffix(r.check_id), 1024),
                 "Resources": [{
                     "Type": "Other",
-                    "Id": r.resource or f"{self.account}",
-                    "Region": self.region,
+                    "Id": r.resource or f"{acct}",
+                    "Region": region,
                 }],
                 "Compliance": {
                     "Status": ASFF_COMPLIANCE_STATUS.get(r.status, "NOT_AVAILABLE"),
@@ -23367,9 +23600,16 @@ class AWSLiveScanner:
         counts = {k: sum(1 for r in self.results if r.status == k)
                   for k in ("PASS", "FAIL", "WARN", "INFO")}
         score = compute_risk_score(self.results)
-        grade = score_to_grade(score)
+        # the qualified grade: withheld when too little was evaluated (see print_report)
+        qual = self.qualified_posture()
+        grade = qual.grade or "?"
+        withheld_note = ("" if qual.grade else
+                         f'<div class="glbl" style="max-width:340px">'
+                         f'{esc(qual.reason or "Grade withheld: too little of the estate was evaluated.")}</div>')
         gclass = ("crit" if score < 40 else "high" if score < 60
                   else "med" if score < 80 else "low")
+        if not qual.grade:
+            gclass = "med"
         svc = {"CRITICAL": "crit", "HIGH": "high", "MEDIUM": "med", "LOW": "low"}
 
         # Detailed finding cards: per distinct FAIL/WARN check -> risk + business impact +
@@ -23459,7 +23699,7 @@ class AWSLiveScanner:
 <div class="exec">
   <div class="gauge"><div class="grade {gclass}" style="--gd:{round(score * 3.6)}deg"><span>{grade}</span></div>
     <div class="gt"><div class="score"><b class="{gclass}">{score}</b><span class="s100">/100</span></div>
-      <div class="glbl">Security posture</div></div></div>
+      <div class="glbl">Security posture</div>{withheld_note}</div></div>
   <div class="cards">
     <div class="cd fail"><div class="num">{counts['FAIL']}</div><div class="cl">Fail</div></div>
     <div class="cd warn"><div class="num">{counts['WARN']}</div><div class="cl">Warn</div></div>
@@ -23688,11 +23928,26 @@ def aggregate_results(scanners: List["AWSLiveScanner"]) -> "AWSLiveScanner":
     for sc in scanners:
         for r in sc.results:
             resource = f"{sc.account}/{r.resource}" if r.resource else sc.account
-            agg.results.append(Result(r.status, r.check_id, r.section, resource,
-                                      r.message, r.severity, r.compliance,
-                                      r.remediation_cmd))
+            row = Result(r.status, r.check_id, r.section, resource,
+                         r.message, r.severity, r.compliance,
+                         r.remediation_cmd)
+            # each row keeps the account and region it came from: the aggregate's own
+            # account is a label, not an account id (quality review 2026-11-20)
+            row.scan_account = sc.account
+            row.scan_region = getattr(r, "scan_region", None) or sc.region
+            agg.results.append(row)
         if sc.graph:
             merged.merge(sc.graph)
+        # The ranked paths and choke points too. They were left behind, so an org report
+        # listed ATTACK-01 failures beside an empty "attack_paths" block.
+        agg.attack_paths += list(sc.attack_paths or [])
+        agg.choke_points += list(getattr(sc, "choke_points", None) or [])
+        for cid, why in getattr(sc._coverage, "not_evaluated", {}).items():
+            agg._coverage.not_evaluated.setdefault(cid, f"{sc.account}: {why}")
+    agg.attack_paths.sort(key=lambda p: (-getattr(p, "score", 0),
+                                         tuple(getattr(p, "nodes", ()))))
+    agg.choke_points.sort(key=lambda c: (-getattr(c, "weighted_score", 0),
+                                         getattr(c, "node_id", "")))
     agg.graph = merged if len(merged) else None
     agg.account = f"org:{len(scanners)}-accounts"
     return agg
@@ -23778,8 +24033,13 @@ def _process_state(store, scanner, args, scan_epoch: int) -> List:
     scanner._emit_mcp_drift(store, ts, scan_id)
     counts = aws_state.severity_counts(scanner.results)
     region = lifecycle_region(scanner)
+    # the QUALIFIED letter (None when withheld); an object with no posture of its own
+    # keeps the letter the score implies
+    qualified = getattr(scanner, "qualified_posture", None)
     store.record_scan(acct, scan_id, ts, compute_risk_score(scanner.results),
-                      counts, region=region, scanner_version=VERSION)
+                      counts, region=region, scanner_version=VERSION,
+                      grade=(qualified().grade if callable(qualified)
+                             else aws_state.GRADE_FROM_SCORE))
     drift = store.classify_and_diff(acct, scan_id, ts, scanner.results,
                                     region=region,
                                     global_sections=AWSLiveScanner.GLOBAL_SECTIONS,

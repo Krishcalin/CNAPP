@@ -22,6 +22,21 @@ from typing import List, Optional, Set, Tuple
 
 # K8s built-in groups that must never carry real privilege via a binding.
 ANON_GROUPS = frozenset({"system:anonymous", "system:unauthenticated", "system:authenticated"})
+#: Sub-populations of "everyone" a distribution adds. OpenShift puts every user who signed
+#: in with an OAuth token in ``system:authenticated:oauth``: a binding to it reaches every
+#: logged-in user, exactly as one to ``system:authenticated`` does.
+_EVERYONE_PREFIXES = ("system:authenticated:", "system:unauthenticated:")
+
+
+def is_everyone(name) -> bool:
+    """Is this subject name everyone, or everyone who authenticated some way? The three
+    anonymous/authenticated names, and any narrower population of them. Treating every
+    other ``system:`` name as a Kubernetes component let cluster-admin bound to
+    ``system:authenticated:oauth`` pass every RBAC check (quality review 2026-11-20)."""
+    n = str(name or "")
+    return n in ANON_GROUPS or n.startswith(_EVERYONE_PREFIXES)
+
+
 # RBAC verbs that grant privilege ESCALATION even without wildcard admin.
 PRIVESC_VERBS = frozenset({"escalate", "bind", "impersonate"})
 
@@ -126,7 +141,7 @@ def evaluate_rbac(clusterroles: List[dict], clusterrolebindings: List[dict],
                 # authenticated are Groups. Match the name regardless of kind so the canonical
                 # `--user=system:anonymous` cluster-admin anti-pattern is caught (it would
                 # otherwise slip past both KSPM-01 and the KSPM-03 system:* controller skip).
-                if s.get("name") in ANON_GROUPS:
+                if is_everyone(s.get("name")):
                     anonymous.append({"binding": meta.get("name"), "scope": scope,
                                       "role": refname, "subject": s, "admin": is_admin})
                 if is_admin:
@@ -413,7 +428,7 @@ def is_system_subject(s: dict) -> bool:
     name = str(s.get("name") or "")
     if s.get("kind") == "ServiceAccount":
         return is_system_namespace(s.get("namespace"))
-    if name in ANON_GROUPS or name in POPULATION_GROUPS or \
+    if is_everyone(name) or name in POPULATION_GROUPS or \
             name.startswith("system:bootstrappers:"):
         return False
     if name.startswith(SA_GROUP_PREFIX):

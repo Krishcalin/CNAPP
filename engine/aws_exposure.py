@@ -127,6 +127,34 @@ def has_igw_default_route(route_table: Optional[dict], family: str) -> bool:
     return False
 
 
+def world_ranges(cidrs, family: str) -> List[str]:
+    """The ranges that admit the whole internet for ``family``: each one that is the
+    default route on its own, or all of them when together they collapse to it.
+
+    A rule written as ``0.0.0.0/1`` plus ``128.0.0.0/1`` is open to everyone and is not
+    ``0.0.0.0/0``. Comparing strings read it as closed, so the security-group check, the
+    exposure gate and every attack path through the instance passed (quality review
+    2026-11-20). Empty when the ranges do not cover the family."""
+    import ipaddress
+    version = 4 if family == "ipv4" else 6
+    nets = []
+    for c in cidrs or ():
+        try:
+            n = ipaddress.ip_network(str(c).strip(), strict=False)
+        except ValueError:
+            continue
+        if n.version == version:
+            nets.append(n)
+    whole = [str(n) for n in nets if n.prefixlen == 0]
+    if whole:
+        return whole
+    if len(nets) >= 2:
+        merged = list(ipaddress.collapse_addresses(nets))
+        if len(merged) == 1 and merged[0].prefixlen == 0:
+            return [str(n) for n in nets]
+    return []
+
+
 # ─── Gate 3: security-group public ports ─────────────────────────────────────
 def sg_public_ports(ip_permissions: Optional[List[dict]], family: str) -> Set[Port]:
     """Publicly-open ``(proto, from, to)`` from the union of ingress rules, for the
@@ -138,9 +166,11 @@ def sg_public_ports(ip_permissions: Optional[List[dict]], family: str) -> Set[Po
     for perm in ip_permissions or []:
         proto = str(perm.get("IpProtocol"))
         if family == "ipv4":
-            public = any(r.get("CidrIp") == "0.0.0.0/0" for r in perm.get("IpRanges", []))
+            public = bool(world_ranges([r.get("CidrIp") for r in perm.get("IpRanges", [])],
+                                       "ipv4"))
         else:
-            public = any(r.get("CidrIpv6") == "::/0" for r in perm.get("Ipv6Ranges", []))
+            public = bool(world_ranges([r.get("CidrIpv6")
+                                        for r in perm.get("Ipv6Ranges", [])], "ipv6"))
         if not public:
             continue
         pl = proto.lower()

@@ -3723,8 +3723,10 @@ def build_drift_digest(*, account: str, scan_id: str, scan_epoch: int, drift: di
 # ── per-type digest renderers (pure) ────────────────────────────────────────────
 def _digest_posture_str(digest: dict) -> str:
     d = digest.get("posture_delta")
-    return (f"{digest.get('posture_score', '?')} ({digest.get('posture_grade', '?')})"
-            + (f" Δ{d}" if d else ""))
+    grade = digest.get("posture_grade")
+    shown = ("grade withheld: too little of the estate was evaluated"
+             if grade in (None, "", "withheld") else str(grade))
+    return (f"{digest.get('posture_score', '?')} ({shown})" + (f" Δ{d}" if d else ""))
 
 
 def render_slack_digest(connector: Connector, digest: dict, *, hub_base: str = "") -> dict:

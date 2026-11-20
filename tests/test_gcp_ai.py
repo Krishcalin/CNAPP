@@ -138,10 +138,11 @@ def test_vector_search_indexes_and_feature_stores_need_a_customer_key():
 
 
 # ── the AI blast radius on the graph ─────────────────────────────────────────
-def _analysis(rows: dict, **assets_kw):
+def _analysis(rows: dict, scope=None, **assets_kw):
     estate = {"projects": [F.project()]}
     estate.update(rows)
-    snap = I.collect(F.FakeAssets(estate, **assets_kw), F.SCOPE, clock=lambda: F.COLLECTED_AT)
+    snap = I.collect(F.FakeAssets(estate, **assets_kw), scope or F.SCOPE,
+                     clock=lambda: F.COLLECTED_AT)
     return GG.analyze(snap, I.normalize(snap))
 
 
@@ -190,7 +191,9 @@ def test_a_workbench_instance_with_no_account_runs_as_the_default_one():
     rows["resource_manager_iam"] = [F.project_iam(
         ("roles/owner", f"serviceAccount:{F.DEFAULT_SA}"))]
     rows["notebook_instances"] = [XA.workbench_v2("wb", sa=None), XA.workbench_v2("wb-ok")]
-    got = _ai(_analysis(rows))
+    # At the organization: below it, the policy above the scope is unread and "reaches no
+    # admin" is a WARN, not a PASS (quality review 2026-11-20, #72).
+    got = _ai(_analysis(rows, scope=F.ORG_SCOPE))
     assert ("GCP-AI-21", "wb", "FAIL") in got and ("GCP-AI-21", "wb-ok", "PASS") in got
 
 

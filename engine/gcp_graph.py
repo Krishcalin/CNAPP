@@ -1102,6 +1102,34 @@ def _hier_node(rec: AssetRecord) -> str:
     return "/".join(parts[-2:]) if len(parts) >= 2 else rec.id
 
 
+def unread_ancestors(snap: Snapshot, iam_records: Sequence[AssetRecord]) -> Dict[str, str]:
+    """project -> why its inherited roles are not established, for each project that has
+    an ancestor ABOVE the scanned scope with no IAM policy in the snapshot.
+
+    A scan rooted at a project or a folder lists only what is under that root. The
+    organization (and any folder above the root) is where an owner grant often sits, and
+    its policy is not in the listing. Such a scan passed "reaches no project admin" with
+    the grant unread and coverage reported complete (quality review 2026-11-20). An
+    ancestor AT or BELOW the root with no record is a node with no policy set, and is not
+    reported: only what the scan could not have listed is."""
+    try:
+        from engine import gcp_inventory
+        root = gcp_inventory.parent_of(snap.scope_uid)
+    except Exception:                                   # noqa: BLE001
+        return {}
+    have = {_hier_node(r) for r in iam_records}
+    out: Dict[str, str] = {}
+    for p in snap.projects:
+        chain = project_chain(snap, p)
+        if root not in chain:
+            continue
+        above = [n for n in chain[chain.index(root) + 1:] if n not in have]
+        if above:
+            out[p] = (f"the IAM policy of {', '.join(above)} is above the scanned scope and "
+                      f"was not read, so a role granted there is not seen")
+    return out
+
+
 def project_chain(snap: Snapshot, project: str) -> List[str]:
     return [f"projects/{project}"] + list(snap.ancestors.get(project, []))
 
@@ -1266,6 +1294,8 @@ class Build:
     #: public bucket -> why public access prevention is not established for it (R-48): the
     #: public binding may be void, so the store is a WARN, never a FAIL and never a PASS
     pap_unknown: Dict[str, str] = field(default_factory=dict)
+    #: store -> a public grant through a custom role nobody could decide
+    role_unknown: Dict[str, str] = field(default_factory=dict)
     #: AI resource node -> why the identity it runs as is not established (a deployed model
     #: that names no service account runs as a Google-managed agent nobody decided)
     ai_unstated: Dict[str, str] = field(default_factory=dict)
@@ -1279,12 +1309,45 @@ def _crown(labels: Optional[Mapping]) -> Optional[dict]:
     return aws_deepplane.is_crown_jewel_by_tags(_label_tags(labels))
 
 
-def _public_read_binding(iam: Mapping, read_roles: Iterable[str]) -> Optional[str]:
-    roles = set(read_roles)
+class Undecided(str):
+    """A public grant whose role could not be decided (a custom role whose definition is
+    not in the snapshot). Not "public" and not "not public": the caller reports it as not
+    established."""
+
+
+def _is_custom_role(role: str) -> bool:
+    return role.startswith(("projects/", "organizations/"))
+
+
+def _public_read_binding(iam: Mapping, read_roles: Iterable[str],
+                         customs: Optional[Mapping[str, AssetRecord]] = None,
+                         perms: Iterable[str] = ()) -> Optional[str]:
+    """How the public holds one of ``read_roles`` on this resource, or None.
+
+    A CUSTOM role is judged by what it contains: one that includes any of ``perms`` is
+    the same grant under another name. Matching only the predefined role names passed a
+    classified bucket that ``allUsers`` could read through a custom get-only role, while
+    the per-record check failed the same bucket (quality review 2026-11-20). A custom
+    role whose definition is not in the snapshot is ``Undecided``."""
+    roles, perms = set(read_roles), set(perms)
+    undecided: Optional[str] = None
     for role, member in G.public_roles(iam):
         if role in roles:
             return f"{member} as {role}"
-    return None
+        if not perms or not _is_custom_role(role):
+            continue
+        rec = (customs or {}).get(role)
+        included = G.prop(rec, "includedPermissions") if rec is not None else None
+        if rec is None or included is None:
+            undecided = undecided or (f"{member} as {role}, a custom role whose "
+                                      f"permissions are not in the snapshot")
+            continue
+        if G.prop(rec, "deleted"):
+            continue
+        hit = sorted(perms & {str(x) for x in included})
+        if hit:
+            return f"{member} as {role} (a custom role that includes {hit[0]})"
+    return Undecided(undecided) if undecided else None
 
 
 _BUCKET_READ = {"roles/storage.objectViewer", "roles/storage.objectAdmin", "roles/storage.admin",
@@ -1293,22 +1356,29 @@ _BUCKET_READ = {"roles/storage.objectViewer", "roles/storage.objectAdmin", "role
                 "roles/storage.objectUser", "roles/viewer", "roles/editor", "roles/owner"}
 _INVOKER = {"roles/run.invoker", "roles/cloudfunctions.invoker", "roles/run.admin",
             "roles/cloudfunctions.admin", "roles/owner", "roles/editor"}
+#: the permission that IS the grant, for a custom role that carries it
+_BUCKET_READ_PERMS = ("storage.objects.get",)
+_INVOKE_PERMS = ("run.routes.invoke", "cloudfunctions.functions.invoke")
 
 
-def bucket_public(rec: AssetRecord, iam: Optional[AssetRecord]) -> Optional[str]:
+def bucket_public(rec: AssetRecord, iam: Optional[AssetRecord],
+                  customs: Optional[Mapping[str, AssetRecord]] = None) -> Optional[str]:
     """How anyone on the internet reads this bucket, or None. Public access prevention
-    closes it regardless of any binding or ACL."""
+    closes it regardless of any binding or ACL. ``Undecided`` when the only public grant
+    is through a custom role the snapshot does not define."""
     pap = str(G.prop(rec, "iamConfiguration", "publicAccessPrevention") or "").lower()
     if pap == "enforced":
         return None
+    undecided = None
     if iam is not None and iam.iam:
-        how = _public_read_binding(iam.iam, _BUCKET_READ)
-        if how:
+        how = _public_read_binding(iam.iam, _BUCKET_READ, customs, _BUCKET_READ_PERMS)
+        if how and not isinstance(how, Undecided):
             return how
+        undecided = how
     for entry in G.prop(rec, "acl") or []:
         if str(entry.get("entity") or "") in PUBLIC_MEMBERS:
             return f"ACL {entry.get('entity')} as {entry.get('role')}"
-    return None
+    return undecided
 
 
 def dataset_public(rec: AssetRecord) -> Optional[str]:
@@ -1328,7 +1398,8 @@ def sql_public(rec: AssetRecord) -> Optional[str]:
     return ", ".join(wide) if wide else None
 
 
-def _run_public(rec: AssetRecord, iam: Optional[AssetRecord]) -> Optional[str]:
+def _run_public(rec: AssetRecord, iam: Optional[AssetRecord],
+                customs: Optional[Mapping[str, AssetRecord]] = None) -> Optional[str]:
     ann = G.prop(rec, "metadata", "annotations") or {}
     ingress = str(ann.get("run.googleapis.com/ingress") or "all").lower()
     if ingress != "all":
@@ -1339,21 +1410,22 @@ def _run_public(rec: AssetRecord, iam: Optional[AssetRecord]) -> Optional[str]:
         return "the invoker IAM check is disabled (run.googleapis.com/invoker-iam-disabled)"
     if iam is None or not iam.iam:
         return None
-    return _public_read_binding(iam.iam, _INVOKER)
+    return _public_read_binding(iam.iam, _INVOKER, customs, _INVOKE_PERMS)
 
 
 def _function_gen2(rec: AssetRecord) -> bool:
     return rec.asset_type == "cloudfunctions.googleapis.com/Function"
 
 
-def _function_public(rec: AssetRecord, iam: Optional[AssetRecord]) -> Optional[str]:
+def _function_public(rec: AssetRecord, iam: Optional[AssetRecord],
+                     customs: Optional[Mapping[str, AssetRecord]] = None) -> Optional[str]:
     ingress = G.prop(rec, "serviceConfig", "ingressSettings") if _function_gen2(rec) \
         else G.prop(rec, "ingressSettings")
     if str(ingress or "ALLOW_ALL").upper() != "ALLOW_ALL":
         return None
     if iam is None or not iam.iam:
         return None
-    return _public_read_binding(iam.iam, _INVOKER)
+    return _public_read_binding(iam.iam, _INVOKER, customs, _INVOKE_PERMS)
 
 
 def _default_compute_sa(project: str) -> str:
@@ -1495,6 +1567,8 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
     uid_of_sa = {email: uid for uid, email in sa_by_uid.items()}
     unknown: Dict[str, str] = {}
     unknown_scope: Dict[str, Set[str]] = {}
+    unread_above = unread_ancestors(snap, inv.get("resource_manager_iam", []))
+    above_unknown: Dict[str, List[str]] = {}
 
     def record_unknown(ident: str, where: str, why: str, *, replace: bool = False) -> None:
         """Record that ``ident`` holds a role nobody could decide, applying at ``where`` (a
@@ -1564,6 +1638,7 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
         return pap_of[project]
 
     pap_unknown: Dict[str, str] = {}
+    role_unknown: Dict[str, str] = {}
     bucket_iam = {r.name: r for r in inv.get("bucket_iam", [])}
     for b in inv.get("buckets", []):
         nid = node(b.id, K_BUCKET, name=b.name, project=b.project)
@@ -1573,7 +1648,10 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
             crowns.add(nid)
         stores_by_project.setdefault((b.project, K_BUCKET), []).append(nid)
         store_perimeter[nid] = perimeter_for(b.project, b.asset_type)
-        how = bucket_public(b, bucket_iam.get(b.name))
+        how = bucket_public(b, bucket_iam.get(b.name), customs)
+        if isinstance(how, Undecided):
+            role_unknown[nid] = str(how)        # not public, not private: not established
+            how = None
         if how:
             # The bucket says ``inherited``: the constraint on its project or nearest
             # ancestor decides. Enforced, the public binding grants nothing.
@@ -1759,6 +1837,11 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
             if p and (ident, p) not in drawn:
                 drawn.add((ident, p))
                 identity_edges(ident, member, p, f"service account {email}")
+                if p in unread_above:
+                    # A role granted above the scanned scope is not in this snapshot,
+                    # so "reaches no admin" is not established for this project. Kept
+                    # apart and merged last: a more specific reason wins.
+                    above_unknown.setdefault(ident, []).append(p)
         if first:
             resource_edges(ident, member)
         return ident
@@ -1811,7 +1894,11 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
     run_iam = {r.id: r for r in inv.get("run_service_iam", [])}
     for svc in inv.get("run_services", []):
         nid = node(svc.id, K_RUN, name=svc.name, project=svc.project)
-        how = _run_public(svc, run_iam.get(svc.id))
+        how = _run_public(svc, run_iam.get(svc.id), customs)
+        if isinstance(how, Undecided):
+            maybe[nid] = f"whether the public may invoke it is not established ({how})"
+            kinds.setdefault(nid, K_RUN)
+            how = None
         if how:
             exposed[nid] = f"unauthenticated invoke ({how})"
             g.add_edge(INTERNET, nid, "EXPOSED_TO", conditioned=False, via=how)
@@ -1820,7 +1907,11 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
     fn_iam = {r.id: r for r in inv.get("function_iam", [])}
     for fn in inv.get("functions", []):
         nid = node(fn.id, K_FUNCTION, name=fn.name, project=fn.project)
-        how = _function_public(fn, fn_iam.get(fn.id))
+        how = _function_public(fn, fn_iam.get(fn.id), customs)
+        if isinstance(how, Undecided):
+            maybe[nid] = f"whether the public may invoke it is not established ({how})"
+            kinds.setdefault(nid, K_FUNCTION)
+            how = None
         if how:
             exposed[nid] = f"unauthenticated invoke ({how})"
             g.add_edge(INTERNET, nid, "EXPOSED_TO", conditioned=False, via=how)
@@ -2071,12 +2162,16 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
         for p in public_bindings:
             identity_edges(ANYONE, PUBLIC, p, "the public")
 
+    for ident, projects in above_unknown.items():
+        for p in projects:
+            record_unknown(ident, p, unread_above[p])
     return Build(graph=g, admins=admins, crowns=crowns, exposed=exposed, maybe=maybe,
                  unknown=unknown, public_stores=public_stores, public_sql=public_sql,
                  wif_entries=wif_entries, wif_scoped=wif_scoped, public_bindings=public_bindings,
                  public_nodes=public_nodes, perimetered=perimetered, kinds=kinds,
                  wif_direct=wif_direct, pool_bindings=pool_bindings, unknown_scope=unknown_scope,
-                 pap_unknown=pap_unknown, ai_unstated=ai_unstated)
+                 pap_unknown=pap_unknown, ai_unstated=ai_unstated,
+                 role_unknown=role_unknown)
 
 
 def member_email(member: str) -> str:
@@ -2377,6 +2472,11 @@ def analyze(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
     # #4 public classified store (direct)
     if not gapped("GCP-PATH-04"):
         sub = []
+        for store, how in sorted(b.role_unknown.items()):
+            if store in b.crowns and store not in b.public_stores:
+                sub.append(("WARN", "GCP-PATH-04", store,
+                            f"NOT EVALUATED — classified {_named(g, store)} has a public grant "
+                            f"({how}), so whether anyone can read it is not established"))
         for store, how in sorted(b.public_stores.items()):
             if store in b.perimetered:
                 # Inside an enforced perimeter that restricts the service, a public binding

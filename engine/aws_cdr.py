@@ -340,20 +340,26 @@ def compute_detection_verdicts(graph_dict: Optional[dict],
         resolved.append((det, node_id, node_kind, status))
 
     crown_ids = aws_correlate.crown_nodes(g)
-    paths: List = []
+    node_paths: Dict[str, list] = defaultdict(list)
+    unsettled_by_node: Dict[str, str] = {}
     reach_internet: set = set()
     if g.node("internet") is not None:
         admin_id, cids, is_uncond, node_has_threat = aws_ingest._ingest_predicates(g)
-        paths = aws_correlate.enumerate_paths(
-            g, {"internet"}, admin_id, cids, is_uncond,
-            aws_deepplane.is_exploitable, node_has_threat)
+        # Only the paths THROUGH a node a detection fired on, one component at a time
+        # (cnapp_estate.paths_through), as the Azure and Google Cloud engines ask. One
+        # whole-graph call kept 25 routes per (internet, admin): a detection on the
+        # twenty-sixth exposed, admin-capable host read as "not on a path" and was never
+        # an incident (quality review 2026-11-20).
+        from engine import cnapp_correlate, cnapp_estate
+        through = cnapp_estate.paths_through(
+            g, {"internet"}, {admin_id} if admin_id else set(), cids,
+            {node_id for _d, node_id, _k, _s in resolved}, is_uncond,
+            aws_deepplane.is_exploitable, node_has_threat, vocab=cnapp_correlate.AWS)
+        for nid, ps in through.paths.items():
+            node_paths[nid] = list(ps)
+        unsettled_by_node = dict(through.unsettled)
         reach_internet = set(g.reachable("internet", aws_correlate.E_PATH,
                                          max_hops=64).keys())
-
-    node_paths: Dict[str, list] = defaultdict(list)
-    for p in paths:
-        for nid in p.nodes:
-            node_paths[nid].append(p)
 
     verdicts: Dict[str, dict] = {}
     incidents: List[dict] = []
@@ -365,6 +371,9 @@ def compute_detection_verdicts(graph_dict: Optional[dict],
         hits_crown = node_id in crown_ids
         reaches_crown = any(p.terminal_kind == "data" for p in ps)
         from_inet = node_id in reach_internet
+        # unsettled matters only where a path could exist: none passes a node the
+        # internet does not reach
+        unsettled = unsettled_by_node.get(node_id) if from_inet else None
         if ps:
             best = max(ps, key=lambda p: p.score)
             score = int(best.score)
@@ -375,7 +384,9 @@ def compute_detection_verdicts(graph_dict: Optional[dict],
         else:
             score = _band_score(det.band)                   # off-path: band only
             driving = None
-        incident = on_path or hits_crown
+        # a reachable node the bounded search could not settle is escalated: an
+        # incomplete search never de-escalates a detection
+        incident = on_path or hits_crown or (unsettled is not None and not ps)
         v = {
             "id": det.id, "source": det.source, "type": det.type, "title": det.title,
             "node_id": node_id, "node_kind": node_kind, "node_key": det.node_key,
@@ -385,6 +396,7 @@ def compute_detection_verdicts(graph_dict: Optional[dict],
             "hits_crown_node": hits_crown, "reachable_from_internet": from_inet,
             "priority_score": score, "priority_band": aws_correlate._severity(score),
             "driving_path": driving, "incident": incident,
+            "reachability_complete": unsettled is None, "reachability_note": unsettled,
             "first_seen": det.first_seen,
         }
         verdicts[det.id] = v

@@ -327,7 +327,7 @@ def _open_rule(p) -> Optional[str]:
     if access != "allow" or direction != "inbound":
         return ""
     sources = [_ci(p, "sourceAddressPrefix")] + list(_ci(p, "sourceAddressPrefixes") or [])
-    if not any(azure_graph.internet_source(s) for s in sources if s):
+    if not azure_graph.internet_sources(sources):
         return ""
     ports = [_ci(p, "destinationPortRange")] + list(_ci(p, "destinationPortRanges") or [])
     ports = [str(x) for x in ports if x not in (None, "")]

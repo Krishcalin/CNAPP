@@ -1394,7 +1394,7 @@
           "ruleIndex": 6,
           "level": "note",
           "message": {
-            "text": "Credential report unavailable \u2014 console-user MFA could not be evaluated (retry the scan) [resource: all-users]"
+            "text": "IAM-04 NOT EVALUATED \u2014 credential report unavailable: console-user MFA could not be evaluated (retry the scan) [resource: all-users]"
           },
           "locations": [
             {
@@ -1480,7 +1480,7 @@
           "ruleIndex": 8,
           "level": "note",
           "message": {
-            "text": "Credential report unavailable \u2014 IAM-07/08 root & unused-credential audit could not be evaluated (retry the scan) [resource: root]"
+            "text": "IAM-07 NOT EVALUATED \u2014 credential report unavailable: the IAM-07/08 root and unused-credential audit could not be evaluated (retry the scan) [resource: root]"
           },
           "locations": [
             {
@@ -1564,7 +1564,7 @@
           "ruleIndex": 10,
           "level": "note",
           "message": {
-            "text": "Credential report unavailable \u2014 whether human sign-in is federated could not be evaluated (retry the scan) [resource: console-users]"
+            "text": "IAM-14 NOT EVALUATED \u2014 credential report unavailable: whether human sign-in is federated could not be evaluated (retry the scan) [resource: console-users]"
           },
           "locations": [
             {

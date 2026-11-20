@@ -281,7 +281,7 @@
       "Label": "LOW"
     },
     "Title": "IAM-04: This check flags IAM users that have console (password) access enabled but no active MFA device (credential report password_enabled=true, mfa_active=false).",
-    "Description": "Credential report unavailable \u2014 console-user MFA could not be evaluated (retry the scan) | Impact: Identity takeover from one phished or leaked password, enabling lateral movement and privilege escalation to the user's full permission set.",
+    "Description": "IAM-04 NOT EVALUATED \u2014 credential report unavailable: console-user MFA could not be evaluated (retry the scan) | Impact: Identity takeover from one phished or leaked password, enabling lateral movement and privilege escalation to the user's full permission set.",
     "Resources": [
       {
         "Type": "Other",
@@ -371,7 +371,7 @@
       "Label": "LOW"
     },
     "Title": "IAM-07: This check flags that the root user was used within the last 30 days via console sign-in or an access key (credential report password_last_used or access_key_last_used within 30 days).",
-    "Description": "Credential report unavailable \u2014 IAM-07/08 root & unused-credential audit could not be evaluated (retry the scan) | Impact: Increased risk of root credential compromise with no individual accountability, and a possible indicator of active root misuse.",
+    "Description": "IAM-07 NOT EVALUATED \u2014 credential report unavailable: the IAM-07/08 root and unused-credential audit could not be evaluated (retry the scan) | Impact: Increased risk of root credential compromise with no individual accountability, and a possible indicator of active root misuse.",
     "Resources": [
       {
         "Type": "Other",
@@ -459,7 +459,7 @@
       "Label": "LOW"
     },
     "Title": "IAM-14: An IAM user with a console password is a local credential with its own password, its own MFA state and its own lifecycle, none of which the corporate directory governs.",
-    "Description": "Credential report unavailable \u2014 whether human sign-in is federated could not be evaluated (retry the scan) | Impact: Human access to AWS survives removal from the corporate directory, because it does not depend on it.",
+    "Description": "IAM-14 NOT EVALUATED \u2014 credential report unavailable: whether human sign-in is federated could not be evaluated (retry the scan) | Impact: Human access to AWS survives removal from the corporate directory, because it does not depend on it.",
     "Resources": [
       {
         "Type": "Other",

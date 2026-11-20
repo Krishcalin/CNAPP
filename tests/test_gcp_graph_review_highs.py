@@ -31,7 +31,9 @@ UID = "105123456789012345678"
 def _analyze(rows: dict):
     estate = {"projects": [F.project()], "service_accounts": []}
     estate.update(rows)
-    snap = I.collect(F.FakeAssets(estate), F.SCOPE, clock=lambda: F.COLLECTED_AT)
+    # Scanned at the ORGANIZATION: a project-scoped scan cannot read the IAM policy above
+    # it, and every "reaches no admin" is then not established (quality review 2026-11-20).
+    snap = I.collect(F.FakeAssets(estate), F.ORG_SCOPE, clock=lambda: F.COLLECTED_AT)
     return GG.analyze(snap, I.normalize(snap))
 
 

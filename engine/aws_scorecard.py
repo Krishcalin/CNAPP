@@ -68,6 +68,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
+from engine import aws_factors
 from engine import aws_kra
 from engine import aws_ownership
 from engine import aws_riskscore
@@ -378,8 +379,12 @@ def _one(bucket_id, app, owned, *, now_epoch, sla_policy, exception_windows,
                     "application, and a grade invented from finding counts alone "
                     "is not the published model (OW2-SC-003).")
 
-    top = sorted(live, key=lambda f: (_sev(f) != "CRITICAL", _sev(f) != "HIGH",
-                                      _key(f)))
+    # OPEN means open. The rows include findings resolved in the period, because the
+    # closure rate needs them; counting those as open reported a team that had fixed
+    # everything as still holding every finding (quality review 2026-11-20).
+    open_now = [f for f in live if aws_factors.is_open(f)]
+    top = sorted(open_now, key=lambda f: (_sev(f) != "CRITICAL", _sev(f) != "HIGH",
+                                          _key(f)))
     return Scorecard(
         app_id=bucket_id,
         name=(app.name if app else "Unattributed"),
@@ -387,8 +392,8 @@ def _one(bucket_id, app, owned, *, now_epoch, sla_policy, exception_windows,
         portfolio=(app.portfolio if app else ""),
         criticality=(app.criticality if app else "unclassified"),
         posture=posture, grade=grade, grade_withheld=withheld,
-        open_critical=sum(1 for f in live if _sev(f) == "CRITICAL"),
-        open_high=sum(1 for f in live if _sev(f) == "HIGH"),
+        open_critical=sum(1 for f in open_now if _sev(f) == "CRITICAL"),
+        open_high=sum(1 for f in open_now if _sev(f) == "HIGH"),
         excepted=n_excepted,
         closure=closure,
         exposure=_exposure_metric(exposure),
@@ -398,7 +403,7 @@ def _one(bucket_id, app, owned, *, now_epoch, sla_policy, exception_windows,
                if previous is not None and posture is not None else None),
         rank_withheld=("" if assets else NO_RANK),
         top_findings=tuple(_key(f) for f in top[:TOP_FINDINGS]),
-        top_findings_total=len(live),
+        top_findings_total=len(open_now),
         findings_total=len(owned),
     )
 

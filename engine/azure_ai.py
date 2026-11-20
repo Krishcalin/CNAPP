@@ -476,7 +476,7 @@ def _search_network(ctx, r):
     rules = [str((x or {}).get("value") or "")
              for x in ((_prop(r, "networkRuleSet") or {}).get("ipRules") or [])]
     rules = [x for x in rules if x]
-    if any(azure_graph.internet_source(x) for x in rules):
+    if azure_graph.internet_sources(rules):
         return "FAIL", (f"An IP rule admits the whole internet ({CONTENTS_NOT_READ})")
     if rules:
         return "PASS", (f"Restricted to {len(rules)} IP rule(s) ({CONTENTS_NOT_READ})")

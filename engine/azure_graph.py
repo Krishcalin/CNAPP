@@ -409,6 +409,26 @@ def internet_source(spec, family: Optional[int] = None) -> bool:
     return bool(n and n.prefixlen == 0 and family in (None, n.version))
 
 
+def internet_sources(specs, family: Optional[int] = None) -> bool:
+    """Whether a rule's source prefixes admit the whole internet for ``family``: one of
+    them does on its own (``internet_source``), or their CIDRs together collapse to the
+    default route. ``0.0.0.0/1`` with ``128.0.0.0/1`` is everyone and neither half is a
+    ``/0``; judging each prefix alone read such a rule as closed, so the NSG checks and
+    every VM path passed (quality review 2026-11-20)."""
+    items = [x for x in (specs or ()) if x is not None]
+    if any(internet_source(x, family) for x in items):
+        return True
+    import ipaddress
+    for version in ((family,) if family in (4, 6) else (4, 6)):
+        nets = [n for n in (_network(_low(x).strip()) for x in items)
+                if n is not None and n.version == version]
+        if len(nets) >= 2:
+            merged = list(ipaddress.collapse_addresses(nets))
+            if len(merged) == 1 and merged[0].prefixlen == 0:
+                return True
+    return False
+
+
 @dataclass(frozen=True)
 class Target:
     """The interface an NSG rule is judged for: the private address its public IP
@@ -486,9 +506,12 @@ def nsg_evaluate(nsg: ResourceRecord, target: Optional[Target] = None,
     for p in ordered:
         if _low(p.get("direction")) != "inbound":
             continue
-        verdicts = [match(x) for x in [p.get("sourceAddressPrefix")]
+        prefixes = [x for x in [p.get("sourceAddressPrefix")]
                     + list(p.get("sourceAddressPrefixes") or []) if x is not None]
+        verdicts = [match(x) for x in prefixes]
         src = True if True in verdicts else None if None in verdicts else False
+        if src is False and source is None and internet_sources(prefixes, family):
+            src = True          # no prefix is the internet alone; together they are
         if src is False:
             continue
         allow = _low(p.get("access")) == "allow"

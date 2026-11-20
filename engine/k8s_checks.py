@@ -605,6 +605,13 @@ class K8sScan:
                     "remediation_cmd": d.remediation, **d.as_detail(),
                     "affected": [], "count": 0, "distinct": 0}
             e["count"] += 1
+            # A FAIL outranks a WARN, and the entry carries the check's WORST row. Taking
+            # the first row's listed a CRITICAL failure as a LOW warning whenever a WARN
+            # row came first (quality review 2026-11-20).
+            if (r.status == "FAIL" and e["status"] != "FAIL") or (
+                    r.status == e["status"]
+                    and _SEV_ORDER.get(r.severity, 4) < _SEV_ORDER.get(e["severity"], 4)):
+                e["status"], e["severity"] = r.status, r.severity
             if r.resource not in e["affected"]:
                 e["distinct"] += 1
                 if len(e["affected"]) < 25:
@@ -626,7 +633,11 @@ def _result(status: str, cid: str, resource: str, message: str) -> K8sResult:
                          dict(d.compliance), d.remediation)
     if status == "WARN":
         return K8sResult(status, cid, d.section, resource, message, "LOW", dict(d.compliance))
-    return K8sResult(status, cid, d.section, resource, message)
+    # A PASS row carries the check's controls too: a control is counted as passed
+    # only from a row that names it, so without them no control of this provider
+    # could ever pass (quality review 2026-11-20).
+    return K8sResult(status, cid, d.section, resource, message, "",
+                     dict(d.compliance) if status == "PASS" else {})
 
 
 Row = Tuple[str, str, str]            # (status, resource, message)
@@ -1010,6 +1021,16 @@ def evaluate(col: Collection, cluster: ClusterInfo, *, issuer=None,
                 cov.not_evaluated[cid] = why
     results: List[K8sResult] = []
     for cid, check in CHECKS.items():
+        if cid in DISTRO_ONLY and cluster.distro != DISTRO_ONLY[cid] \
+                and not getattr(cluster, "groups_read", True):
+            # The API group list was never read, so "this is not an OpenShift cluster"
+            # was never heard. That is a gap, not "not applicable" (quality review
+            # 2026-11-20).
+            why = (f"the API group list (GET /apis) could not be read, so whether this "
+                   f"is a {DISTRO_ONLY[cid]} cluster is not established")
+            cov.not_evaluated[cid] = why
+            results.append(_result("INFO", cid, ctx.cluster_id, f"NOT EVALUATED — {why}"))
+            continue
         if cid in DISTRO_ONLY and cluster.distro != DISTRO_ONLY[cid]:
             # Another distribution's check: refused, and said. It is not a gap in this
             # scan's coverage, because there is nothing here for it to read.

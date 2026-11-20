@@ -281,7 +281,7 @@
       "Label": "LOW"
     },
     "Title": "IAM-04: This check flags IAM users that have console (password) access enabled but no active MFA device (credential report password_enabled=true, mfa_active=false).",
-    "Description": "Credential report unavailable \u2014 console-user MFA could not be evaluated (retry the scan) | Impact: Identity takeover from one phished or leaked password, enabling lateral movement and privilege escalation to the user's full permission set.",
+    "Description": "IAM-04 NOT EVALUATED \u2014 credential report unavailable: console-user MFA could not be evaluated (retry the scan) | Impact: Identity takeover from one phished or leaked password, enabling lateral movement and privilege escalation to the user's full permission set.",
     "Resources": [
       {
         "Type": "Other",
@@ -371,7 +371,7 @@
       "Label": "LOW"
     },
     "Title": "IAM-07: This check flags that the root user was used within the last 30 days via console sign-in or an access key (credential report password_last_used or access_key_last_used within 30 days).",
-    "Description": "Credential report unavailable \u2014 IAM-07/08 root & unused-credential audit could not be evaluated (retry the scan) | Impact: Increased risk of root credential compromise with no individual accountability, and a possible indicator of active root misuse.",
+    "Description": "IAM-07 NOT EVALUATED \u2014 credential report unavailable: the IAM-07/08 root and unused-credential audit could not be evaluated (retry the scan) | Impact: Increased risk of root credential compromise with no individual accountability, and a possible indicator of active root misuse.",
     "Resources": [
       {
         "Type": "Other",
@@ -504,7 +504,7 @@
       "Label": "LOW"
     },
     "Title": "IAM-14: An IAM user with a console password is a local credential with its own password, its own MFA state and its own lifecycle, none of which the corporate directory governs.",
-    "Description": "Credential report unavailable \u2014 whether human sign-in is federated could not be evaluated (retry the scan) | Impact: Human access to AWS survives removal from the corporate directory, because it does not depend on it.",
+    "Description": "IAM-14 NOT EVALUATED \u2014 credential report unavailable: whether human sign-in is federated could not be evaluated (retry the scan) | Impact: Human access to AWS survives removal from the corporate directory, because it does not depend on it.",
     "Resources": [
       {
         "Type": "Other",
@@ -1387,7 +1387,7 @@
   },
   {
     "SchemaVersion": "2018-10-08",
-    "Id": "us-east-1/EC2-04/web",
+    "Id": "us-east-1/EC2-04/i-1",
     "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
     "GeneratorId": "aws-live-scanner/EC2-04",
     "AwsAccountId": "123456789012",
@@ -1400,11 +1400,11 @@
       "Label": "HIGH"
     },
     "Title": "EC2-04: The instance permits IMDSv1 (HttpTokens is optional rather than required), so the instance metadata service at 169.254.169.254 answers simple unauthenticated GET requests without the session-token handshake IMDSv2 enforces.",
-    "Description": "IMDSv2 not enforced (HttpTokens=optional) | web | Impact: SSRF or app-level request forgery against an IMDSv1 host yields the instance role's temporary credentials, letting an attacker assume the role's permissions to move laterally or escalate within the account.",
+    "Description": "IMDSv2 not enforced (HttpTokens=optional) | i-1 (web) | Impact: SSRF or app-level request forgery against an IMDSv1 host yields the instance role's temporary credentials, letting an attacker assume the role's permissions to move laterally or escalate within the account.",
     "Resources": [
       {
         "Type": "Other",
-        "Id": "web",
+        "Id": "i-1",
         "Region": "us-east-1"
       }
     ],
@@ -1432,7 +1432,7 @@
   },
   {
     "SchemaVersion": "2018-10-08",
-    "Id": "us-east-1/EC2-08/web",
+    "Id": "us-east-1/EC2-08/i-1",
     "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
     "GeneratorId": "aws-live-scanner/EC2-08",
     "AwsAccountId": "123456789012",
@@ -1445,11 +1445,11 @@
       "Label": "HIGH"
     },
     "Title": "EC2-08: This instance simultaneously has a public IP, a reachable IMDSv1 (HttpTokens not required, endpoint enabled), and an attached IAM role -- the exact combination that turns a server-side request forgery bug into instance-credential theft.",
-    "Description": "SSRF-to-credential exposure: public IP 52.0.0.1 + IMDSv1 (HttpTokens=optional) + attached IAM role \u2014 an SSRF on this host can read its role credentials | web | Impact: A single SSRF on the public instance yields live IAM role credentials, granting the attacker the role's permissions in your account -- a direct path to data access, privilege escalation, and lateral movement.",
+    "Description": "SSRF-to-credential exposure: public IP 52.0.0.1 + IMDSv1 (HttpTokens=optional) + attached IAM role \u2014 an SSRF on this host can read its role credentials | i-1 (web) | Impact: A single SSRF on the public instance yields live IAM role credentials, granting the attacker the role's permissions in your account -- a direct path to data access, privilege escalation, and lateral movement.",
     "Resources": [
       {
         "Type": "Other",
-        "Id": "web",
+        "Id": "i-1",
         "Region": "us-east-1"
       }
     ],
@@ -1477,7 +1477,7 @@
   },
   {
     "SchemaVersion": "2018-10-08",
-    "Id": "us-east-1/EC2-05/web",
+    "Id": "us-east-1/EC2-05/i-1",
     "ProductArn": "arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default",
     "GeneratorId": "aws-live-scanner/EC2-05",
     "AwsAccountId": "123456789012",
@@ -1490,11 +1490,11 @@
       "Label": "LOW"
     },
     "Title": "EC2-05: This running EC2 instance has a public IP address, so it is directly addressable from the internet.",
-    "Description": "Public IP 52.0.0.1 on web \u2014 verify if intentional | Impact: Every other weakness on this host -- an open port, an unpatched service, an SSRF reaching IMDS -- becomes remotely reachable rather than internally contained.",
+    "Description": "Public IP 52.0.0.1 on i-1 (web) \u2014 verify if intentional | Impact: Every other weakness on this host -- an open port, an unpatched service, an SSRF reaching IMDS -- becomes remotely reachable rather than internally contained.",
     "Resources": [
       {
         "Type": "Other",
-        "Id": "web",
+        "Id": "i-1",
         "Region": "us-east-1"
       }
     ],

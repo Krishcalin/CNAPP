@@ -2251,7 +2251,7 @@
           "ruleIndex": 6,
           "level": "note",
           "message": {
-            "text": "Credential report unavailable \u2014 console-user MFA could not be evaluated (retry the scan) [resource: all-users]"
+            "text": "IAM-04 NOT EVALUATED \u2014 credential report unavailable: console-user MFA could not be evaluated (retry the scan) [resource: all-users]"
           },
           "locations": [
             {
@@ -2337,7 +2337,7 @@
           "ruleIndex": 8,
           "level": "note",
           "message": {
-            "text": "Credential report unavailable \u2014 IAM-07/08 root & unused-credential audit could not be evaluated (retry the scan) [resource: root]"
+            "text": "IAM-07 NOT EVALUATED \u2014 credential report unavailable: the IAM-07/08 root and unused-credential audit could not be evaluated (retry the scan) [resource: root]"
           },
           "locations": [
             {
@@ -2464,7 +2464,7 @@
           "ruleIndex": 11,
           "level": "note",
           "message": {
-            "text": "Credential report unavailable \u2014 whether human sign-in is federated could not be evaluated (retry the scan) [resource: console-users]"
+            "text": "IAM-14 NOT EVALUATED \u2014 credential report unavailable: whether human sign-in is federated could not be evaluated (retry the scan) [resource: console-users]"
           },
           "locations": [
             {
@@ -3320,7 +3320,7 @@
           "ruleIndex": 29,
           "level": "error",
           "message": {
-            "text": "IMDSv2 not enforced (HttpTokens=optional) | web [resource: web]"
+            "text": "IMDSv2 not enforced (HttpTokens=optional) | i-1 (web) [resource: i-1]"
           },
           "locations": [
             {
@@ -3335,15 +3335,15 @@
               },
               "logicalLocations": [
                 {
-                  "name": "web",
-                  "fullyQualifiedName": "123456789012/us-east-1/EC2/web",
+                  "name": "i-1",
+                  "fullyQualifiedName": "123456789012/us-east-1/EC2/i-1",
                   "kind": "resource"
                 }
               ]
             }
           ],
           "partialFingerprints": {
-            "awsFinding": "EC2-04|web"
+            "awsFinding": "EC2-04|i-1"
           },
           "properties": {
             "severity": "HIGH",
@@ -3363,7 +3363,7 @@
           "ruleIndex": 30,
           "level": "error",
           "message": {
-            "text": "SSRF-to-credential exposure: public IP 52.0.0.1 + IMDSv1 (HttpTokens=optional) + attached IAM role \u2014 an SSRF on this host can read its role credentials | web [resource: web]"
+            "text": "SSRF-to-credential exposure: public IP 52.0.0.1 + IMDSv1 (HttpTokens=optional) + attached IAM role \u2014 an SSRF on this host can read its role credentials | i-1 (web) [resource: i-1]"
           },
           "locations": [
             {
@@ -3378,15 +3378,15 @@
               },
               "logicalLocations": [
                 {
-                  "name": "web",
-                  "fullyQualifiedName": "123456789012/us-east-1/EC2/web",
+                  "name": "i-1",
+                  "fullyQualifiedName": "123456789012/us-east-1/EC2/i-1",
                   "kind": "resource"
                 }
               ]
             }
           ],
           "partialFingerprints": {
-            "awsFinding": "EC2-08|web"
+            "awsFinding": "EC2-08|i-1"
           },
           "properties": {
             "severity": "HIGH",
@@ -3406,7 +3406,7 @@
           "ruleIndex": 31,
           "level": "note",
           "message": {
-            "text": "Public IP 52.0.0.1 on web \u2014 verify if intentional [resource: web]"
+            "text": "Public IP 52.0.0.1 on i-1 (web) \u2014 verify if intentional [resource: i-1]"
           },
           "locations": [
             {
@@ -3421,15 +3421,15 @@
               },
               "logicalLocations": [
                 {
-                  "name": "web",
-                  "fullyQualifiedName": "123456789012/us-east-1/EC2/web",
+                  "name": "i-1",
+                  "fullyQualifiedName": "123456789012/us-east-1/EC2/i-1",
                   "kind": "resource"
                 }
               ]
             }
           ],
           "partialFingerprints": {
-            "awsFinding": "EC2-05|web"
+            "awsFinding": "EC2-05|i-1"
           },
           "properties": {
             "severity": "LOW",

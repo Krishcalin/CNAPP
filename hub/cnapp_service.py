@@ -1729,8 +1729,11 @@ class PlatformService(AspmService):
         if als.REGION_LIST_UNREAD in (coverage.get("not_enumerable") or {}):
             region = str(payload.get("region") or "unswept")
         counts = aws_state.severity_counts(rows)
+        # the payload's QUALIFIED grade: None (withheld) must stay withheld in the trend
         self.state.record_scan(account_id, scan_id, ts, payload.get("posture_score", 0.0),
-                               counts, region=region, scanner_version=als.VERSION)
+                               counts, region=region, scanner_version=als.VERSION,
+                               **({"grade": payload["posture_grade"]}
+                                  if "posture_grade" in payload else {}))
         drift = self.state.classify_and_diff(
             account_id, scan_id, ts, rows, region=region,
             global_sections=als.AWSLiveScanner.GLOBAL_SECTIONS,
@@ -2642,7 +2645,8 @@ class PlatformService(AspmService):
         buckets, _cov = aws_ownership.attribute_findings(rows, apps)
         factors_by_app, gates_by_app = {}, {}
         for a in apps:
-            owned = [f for f, _ in buckets.get(a.app_id, [])]
+            # the findings factor is the OPEN load: resolved rows are for the closure rate
+            owned = [f for f, _ in buckets.get(a.app_id, []) if aws_factors.is_open(f)]
             fv, gate = aws_factors.build(
                 owned, criticality=a.criticality, paths=paths, vulns=vulns,
                 trend=sorted(trend, key=lambda r: r.get("ts_epoch") or 0))
