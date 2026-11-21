@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route } from 'react-router'
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router'
 import Login from './routes/Login'
 import AuthGate from './components/AuthGate'
 import Roles from './routes/Roles'
@@ -26,7 +26,6 @@ import { Signatures } from './routes/Signatures'
 import { SupplyChain } from './routes/SupplyChain'
 import { Aspm } from './routes/Aspm'
 import { CloudAccounts } from './routes/CloudAccounts'
-import { CloudConnections } from './routes/CloudConnections'
 import { AzureConsentReturn } from './routes/AzureConsentReturn'
 import { Inventory } from './routes/Inventory'
 import { Apis } from './routes/Apis'
@@ -63,6 +62,14 @@ import { TourProvider } from './lib/tour/TourProvider'
 import { TourOverlay } from './components/tour/TourOverlay'
 import { TourLauncher } from './components/tour/TourLauncher'
 import { CopilotPanel } from './components/CopilotPanel'
+
+/** `/connections` was a screen of its own. It is the second tab of Cloud Accounts now, and
+ *  a bookmark or an old link keeps its other parameters (scope, workspace). */
+function ConnectionsRedirect() {
+  const p = new URLSearchParams(useLocation().search)
+  p.set('tab', 'connections')
+  return <Navigate to={`/accounts?${p.toString()}`} replace />
+}
 
 export default function App() {
   // BrowserRouter is outermost so ScopeProvider (scope lives in `?scope=`) and the
@@ -109,7 +116,8 @@ export default function App() {
               <Route path="/code-fixes" element={<CodeFixes />} />
               <Route path="/reports" element={<Reports />} />
               <Route path="/accounts" element={<CloudAccounts />} />
-              <Route path="/connections" element={<CloudConnections />} />
+              {/* Cloud Connections is now a tab of Cloud Accounts; old links still land */}
+              <Route path="/connections" element={<ConnectionsRedirect />} />
               {/* Microsoft returns the administrator here after admin consent
                   (CNAPP_AZURE_CONSENT_REDIRECT_URI). */}
               <Route path="/onboarding/azure" element={<AzureConsentReturn />} />

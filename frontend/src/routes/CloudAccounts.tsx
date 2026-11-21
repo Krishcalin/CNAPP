@@ -1,6 +1,5 @@
 import { useState } from 'react'
-import { Link } from 'react-router'
-import { Plus, Cloud, RefreshCw, Play, Trash2, Building2, TriangleAlert, Loader2 } from 'lucide-react'
+import { Plus, Cloud, Network, RefreshCw, Play, Trash2, Building2, TriangleAlert, Loader2 } from 'lucide-react'
 import { useFetch } from '../lib/useFetch'
 import { api } from '../api/client'
 import { Card, Loader, ErrorNote, Empty } from '../components/ui'
@@ -8,6 +7,7 @@ import { OnboardWizard } from '../components/OnboardWizard'
 import { healthTone, relTime, acctLabel, scoreColor } from '../lib/format'
 import { useDeepLinkPanel } from '../lib/deeplink'
 import type { Account } from '../api/types'
+import { CloudConnections } from './CloudConnections'
 
 // The schema's org method is 'org'; 'stackset' is what the wizard used to send (the hub
 // stores it as 'org' now) and may still sit in older records.
@@ -74,7 +74,8 @@ function Row({ a, busy, onRevalidate, onRescan, onOffboard, onSchedule }: {
   )
 }
 
-export function CloudAccounts() {
+/** The AWS tab: accounts onboarded by a read-only role, and the wizard that adds one. */
+function AwsAccounts() {
   const { data, loading, error } = useFetch<Account[]>(() => api.listAccounts(), [])
   const [added, setAdded] = useState<Account[]>([])
   const [overrides, setOverrides] = useState<Record<string, Partial<Account>>>({})
@@ -115,15 +116,11 @@ export function CloudAccounts() {
   const count = (fn: (a: Account) => boolean) => merged.filter(fn).length
 
   return (
-    <div className="p-6 md:p-8 max-w-[1440px] mx-auto">
-      <div className="flex items-start justify-between gap-4 mb-5">
-        <div>
-          <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2"><Cloud size={22} className="text-accent" /> Cloud Accounts</h1>
-          <p className="text-ink2 text-sm mt-1">
-            {merged.length} AWS account{merged.length === 1 ? '' : 's'} · keyless, role-based onboarding · Azure and other
-            clouds are under <Link to="/connections" className="text-accent font-semibold">Cloud Connections</Link>
-          </p>
-        </div>
+    <div>
+      <div className="flex items-center justify-between gap-4 mb-5 flex-wrap">
+        <p className="text-ink2 text-sm">
+          {merged.length} AWS account{merged.length === 1 ? '' : 's'} · keyless, role-based onboarding
+        </p>
         <button onClick={() => setWizard('1')} data-tour="add-account" className="inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-white ow-grad shadow-sm hover:opacity-90">
           <Plus size={16} /> Add account
         </button>
@@ -154,6 +151,44 @@ export function CloudAccounts() {
           onComplete={(a) => { setAdded((cur) => [a, ...cur.filter((x) => x.account_id !== a.account_id)]); setRemoved((s) => { const n = new Set(s); n.delete(a.account_id); return n }) }}
         />
       )}
+    </div>
+  )
+}
+
+/**
+ * Cloud Accounts: every cloud the hub scans, on one screen.
+ *
+ * AWS accounts and the other clouds' connections were two screens that each linked to the
+ * other. They are onboarded differently (a role per AWS account; consent or a service
+ * account per Azure tenant or Google Cloud organisation, held per workspace), so each
+ * keeps its own tab, list and actions here rather than being forced into one table.
+ * The tab is in the URL (`?tab=connections`); `/connections` redirects to it.
+ */
+const TABS = [
+  { key: 'aws', label: 'AWS accounts', icon: Cloud },
+  { key: 'connections', label: 'Azure & Google Cloud', icon: Network },
+] as const
+
+export function CloudAccounts() {
+  const [tabParam, setTab] = useDeepLinkPanel('tab')
+  const tab = tabParam === 'connections' ? 'connections' : 'aws'
+  return (
+    <div className="p-6 md:p-8 max-w-[1440px] mx-auto">
+      <div className="mb-4">
+        <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2"><Cloud size={22} className="text-accent" /> Cloud Accounts</h1>
+        <p className="text-ink2 text-sm mt-1">Every cloud OverWatch scans · keyless, read-only onboarding</p>
+      </div>
+      <div role="tablist" className="flex items-center gap-1 border-b border-line mb-5 overflow-x-auto">
+        {TABS.map((t) => (
+          <button key={t.key} role="tab" aria-selected={tab === t.key} onClick={() => setTab(t.key === 'aws' ? null : t.key)}
+            className="relative px-3.5 py-2 text-sm font-semibold transition-colors whitespace-nowrap inline-flex items-center gap-1.5"
+            style={{ color: tab === t.key ? 'var(--accent)' : 'var(--ink2)' }}>
+            <t.icon size={15} /> {t.label}
+            {tab === t.key && <span className="absolute left-2 right-2 -bottom-px h-[2px] rounded ow-grad" />}
+          </button>
+        ))}
+      </div>
+      {tab === 'aws' ? <AwsAccounts /> : <CloudConnections />}
     </div>
   )
 }

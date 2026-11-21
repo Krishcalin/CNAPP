@@ -377,7 +377,7 @@ function CloudRow({ c }: { c: CloudRollup }) {
 function CloudsPanel({ clouds }: { clouds: Clouds }) {
   return (
     <Card>
-      <PanelHead title="Posture by cloud" to="/connections" cta="Connections" />
+      <PanelHead title="Posture by cloud" to="/accounts?tab=connections" cta="Connections" />
       <div className="px-5 pb-5 grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-3">
         {clouds.providers.map((c) => <CloudRow key={c.provider} c={c} />)}
       </div>

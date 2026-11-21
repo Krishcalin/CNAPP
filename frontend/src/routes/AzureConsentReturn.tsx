@@ -94,7 +94,7 @@ export function AzureConsentReturn() {
     return shell(
       <Card className="p-6 text-sm text-ink2 flex flex-col gap-3">
         <div>Nothing to complete here. Microsoft sends you to this page after you consent, with the request it belongs to.</div>
-        <Link to="/connections" className="text-accent font-semibold inline-flex items-center gap-1">Go to Cloud Connections <ArrowRight size={14} /></Link>
+        <Link to="/accounts?tab=connections" className="text-accent font-semibold inline-flex items-center gap-1">Go to Cloud Accounts <ArrowRight size={14} /></Link>
       </Card>,
     )
   }
@@ -142,7 +142,7 @@ export function AzureConsentReturn() {
           <button onClick={() => { sent.current = false; setOutcome(null) }}
             className="w-fit text-sm font-semibold text-accent">Try another workspace</button>
         )}
-        <Link to="/connections" className="text-accent font-semibold inline-flex items-center gap-1 text-sm">Go to Cloud Connections <ArrowRight size={14} /></Link>
+        <Link to="/accounts?tab=connections" className="text-accent font-semibold inline-flex items-center gap-1 text-sm">Go to Cloud Accounts <ArrowRight size={14} /></Link>
       </Card>,
     )
   }
@@ -173,7 +173,7 @@ export function AzureConsentReturn() {
           <ValidatePanel workspace={workspace} connectionId={c.connection_id} />
         </Step>
       </Card>
-      <Link to="/connections" className="text-accent font-semibold inline-flex items-center gap-1 text-sm">Go to Cloud Connections <ArrowRight size={14} /></Link>
+      <Link to="/accounts?tab=connections" className="text-accent font-semibold inline-flex items-center gap-1 text-sm">Go to Cloud Accounts <ArrowRight size={14} /></Link>
     </>,
   )
 }

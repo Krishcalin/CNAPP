@@ -23,10 +23,10 @@ export function NotScanned({ uid, row, what }: { uid: string; row?: ScopeRow | n
           </p>
           <p className="text-xs text-ink3">
             The hub's worker runs the scans queued for a scope (<code className="font-mono">POST /api/scopes/&lt;uid&gt;/scans</code>);
-            this console cannot queue one yet. Its connection is under Cloud Connections.
+            this console cannot queue one yet. Its connection is under Cloud Accounts, on the Azure & Google Cloud tab.
           </p>
-          <Link to="/connections" className="inline-flex items-center gap-1 text-xs font-semibold text-accent">
-            Cloud Connections <ArrowRight size={12} />
+          <Link to="/accounts?tab=connections" className="inline-flex items-center gap-1 text-xs font-semibold text-accent">
+            Cloud Accounts <ArrowRight size={12} />
           </Link>
         </div>
       </div>
