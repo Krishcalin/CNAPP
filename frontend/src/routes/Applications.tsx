@@ -162,7 +162,7 @@ export function Applications() {
     <div className="p-6 md:p-8 max-w-[1440px] mx-auto">
       <div className="mb-4">
         <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2"><AppWindow size={22} className="text-accent" /> Applications</h1>
-        <p className="text-ink2 text-sm mt-1 max-w-3xl">
+        <p className="text-ink2 text-sm mt-1">
           Who owns what. Findings are attributed to these and scorecards are issued per
           application{rows.length ? ` · ${rows.length} application${rows.length === 1 ? '' : 's'} · ${owners} owner${owners === 1 ? '' : 's'} · ${crown} crown-jewel` : ' — an empty registry has no owner to send anything to.'}
         </p>

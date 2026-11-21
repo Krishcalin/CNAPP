@@ -137,7 +137,7 @@ export function ImageAssurance() {
         <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2">
           <BadgeCheck size={22} className="text-accent" /> Image Assurance
         </h1>
-        <p className="text-ink2 text-sm mt-1 max-w-3xl">
+        <p className="text-ink2 text-sm mt-1">
           The shift-left gate for your {org ? 'entire estate' : `account ${scope}`}: every registry
           image and whether it clears the assurance policy — known-exploited and reachable CVEs,
           a severity floor, fix-availability and VEX. In CI the same policy fails the build on a

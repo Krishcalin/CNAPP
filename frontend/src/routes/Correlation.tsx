@@ -214,7 +214,7 @@ export function Correlation() {
           <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2">
             <GitMerge size={22} className="text-accent" /> Correlation
           </h1>
-          <p className="text-ink2 text-sm mt-1 max-w-3xl">
+          <p className="text-ink2 text-sm mt-1">
             SIEM-style correlation over your {org ? 'estate' : `account ${scope}`} detections: author
             rules that stitch several detections on the same entity within a time window into one
             <b> case</b> — the cross-source offenses the per-detection <Link to="/runtime" className="text-accent font-semibold">Runtime</Link> view

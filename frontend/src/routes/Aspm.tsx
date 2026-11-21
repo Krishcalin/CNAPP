@@ -223,7 +223,7 @@ export function Aspm() {
         <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2">
           <GitBranch size={22} className="text-accent" /> ASPM: code to runtime
         </h1>
-        <p className="text-ink2 text-sm mt-1 max-w-3xl">
+        <p className="text-ink2 text-sm mt-1">
           {scopeCaption(scope)}. Code findings from your pipelines, ranked by whether the image built
           from their commit is running, and running on an attack path. {TIER_MEANING}
         </p>

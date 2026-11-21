@@ -305,7 +305,7 @@ export function Data() {
         <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2">
           <Database size={22} className="text-accent" /> Data Security
         </h1>
-        <p className="text-ink2 text-sm mt-1 max-w-3xl">Your sensitive-data inventory (DSPM) — which stores hold regulated data (PII / PCI / PHI), which are exposed or unencrypted, and who can read them — classified agentlessly from Amazon Macie + data-classification tags, with stores the opt-in deep-content sampler has confirmed from object bytes marked <span className="font-semibold text-ok">verified</span>. <Link to="/query" className="text-accent font-semibold inline-flex items-center gap-0.5">Query it <ArrowRight size={12} /></Link></p>
+        <p className="text-ink2 text-sm mt-1">Your sensitive-data inventory (DSPM) — which stores hold regulated data (PII / PCI / PHI), which are exposed or unencrypted, and who can read them — classified agentlessly from Amazon Macie + data-classification tags, with stores the opt-in deep-content sampler has confirmed from object bytes marked <span className="font-semibold text-ok">verified</span>. <Link to="/query" className="text-accent font-semibold inline-flex items-center gap-0.5">Query it <ArrowRight size={12} /></Link></p>
       </div>
       {data.org ? <OrgData data={data.org} /> : data.inv && <AccountData inv={data.inv} />}
       <div className="mt-4"><SharingCard org={org} scope={scope} /></div>

@@ -121,7 +121,7 @@ export function ThreatIntel() {
         <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2">
           <Crosshair size={22} className="text-accent" /> Threat Intel
         </h1>
-        <p className="text-ink2 text-sm mt-1 max-w-3xl">
+        <p className="text-ink2 text-sm mt-1">
           Adversary context for your {org ? 'entire estate' : `account ${scope}`} from a bundled,
           offline threat-intel feed: which threat actors, campaigns and ransomware families exploit
           the CVEs you carry, which are under active exploitation, and which estate identifiers match

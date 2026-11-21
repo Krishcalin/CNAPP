@@ -141,12 +141,12 @@ export function ToxicRisks() {
   )
 
   return (
-    <div className="p-6 md:p-8 max-w-[1400px] mx-auto">
+    <div className="p-6 md:p-8 max-w-[1440px] mx-auto">
       <div className="mb-5">
         <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2">
           <Biohazard size={22} className="text-crit" /> Toxic Risks
         </h1>
-        <p className="text-ink2 text-sm mt-1 max-w-3xl">
+        <p className="text-ink2 text-sm mt-1">
           The resources where risk properties stack — publicly exposed, exploitable, reaching sensitive
           data, reaching admin, on a confirmed-reachable path. One ranked worklist, not 20,000 findings.
         </p>

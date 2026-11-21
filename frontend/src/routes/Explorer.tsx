@@ -301,7 +301,7 @@ function ExplorerInner() {
           <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2">
             <Share2 size={22} className="text-accent" /> Graph Explorer
           </h1>
-          <p className="text-ink2 text-sm mt-1 max-w-3xl">
+          <p className="text-ink2 text-sm mt-1">
             Browse the whole estate security graph. Filter by resource kind or a saved question, click any node to
             inspect it, and focus a node to pivot onto just its neighbourhood. Read-only against one account.
           </p>

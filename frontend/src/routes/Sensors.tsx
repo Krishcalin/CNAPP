@@ -96,7 +96,7 @@ export function Sensors() {
         <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2">
           <Cpu size={22} className="text-accent" /> Sensors
         </h1>
-        <p className="text-ink2 text-sm mt-1 max-w-3xl">
+        <p className="text-ink2 text-sm mt-1">
           The owned eBPF runtime sensor fleet for your {org ? 'entire estate' : `account ${scope}`} —
           an <b>opt-in SKU</b> for kernel-level runtime depth. Enrolled sensors push process, syscall
           and network telemetry to your own hub (inbound only — zero-telemetry holds), and their

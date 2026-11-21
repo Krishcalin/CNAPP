@@ -161,7 +161,7 @@ export function Query() {
         <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2">
           <Terminal size={22} className="text-accent" /> Query
         </h1>
-        <p className="text-ink2 text-sm mt-1 max-w-3xl">Ask the security graph a typed question (WQL) — which resources are crown-jewel and internet-reachable, which roles can reach admin. Runs read-only against one account's graph; the same engine backs offline and live.</p>
+        <p className="text-ink2 text-sm mt-1">Ask the security graph a typed question (WQL) — which resources are crown-jewel and internet-reachable, which roles can reach admin. Runs read-only against one account's graph; the same engine backs offline and live.</p>
       </div>
 
       {accts.length === 0 ? (

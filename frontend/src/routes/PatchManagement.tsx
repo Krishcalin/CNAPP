@@ -234,7 +234,7 @@ export function PatchManagement() {
         <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2">
           <ShieldPlus size={22} className="text-accent" /> Patch Management
         </h1>
-        <p className="text-ink2 text-sm mt-1 max-w-3xl">
+        <p className="text-ink2 text-sm mt-1">
           Security patches missing on the SSM-managed instances across your {org ? 'entire estate' : `account ${scope}`},
           from AWS Systems Manager Patch Manager — by severity, how long they have been outstanding, and which workloads carry the backlog.
         </p>

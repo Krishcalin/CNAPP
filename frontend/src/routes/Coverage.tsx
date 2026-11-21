@@ -94,7 +94,7 @@ export function Coverage() {
                 ? 'This scan withheld nothing'
                 : 'This scan did not see everything'}
             </div>
-            <p className="text-sm text-ink2 mt-1 max-w-[70ch]">
+            <p className="text-sm text-ink2 mt-1">
               {cov.complete
                 ? `Every check ran, and every enabled region was examined. The posture grade
                    for ${data.account} is measured over the whole account.`
@@ -111,7 +111,7 @@ export function Coverage() {
       {notEvaluated.length > 0 && (
         <Card className="p-5">
           <SectionLabel n={String(notEvaluated.length)}>Checks that were not evaluated</SectionLabel>
-          <p className="text-sm text-ink2 mt-1 mb-3 max-w-[70ch]">
+          <p className="text-sm text-ink2 mt-1 mb-3">
             These did not pass. They did not run. Nothing in the findings list represents
             them, in either direction.
           </p>
@@ -148,7 +148,7 @@ export function Coverage() {
           )}
         </div>
         {unscanned.length > 0 && (
-          <p className="text-xs text-ink3 mt-3 max-w-[70ch]">
+          <p className="text-xs text-ink3 mt-3">
             A clean result across one region is not a clean result across the account.
             Re-run with <span className="font-mono">--all-regions</span> for full coverage.
           </p>
@@ -162,7 +162,7 @@ export function Coverage() {
             <KeyRound size={13} className="inline -mt-0.5 mr-1" />
             Permissions that would close the gap
           </SectionLabel>
-          <p className="text-sm text-ink2 mt-1 mb-3 max-w-[70ch]">
+          <p className="text-sm text-ink2 mt-1 mb-3">
             Every action below is read-only and individually justified. Decline any one of
             them and the checks it enables stay un-evaluated — which is a decision you can
             now make deliberately rather than by omission.
@@ -176,7 +176,7 @@ export function Coverage() {
                     <Chip key={c} mono fg="var(--accent)" bg="var(--infobg)">{c}</Chip>
                   ))}
                 </div>
-                <p className="text-sm text-ink2 mt-1 max-w-[74ch]">{row.why}</p>
+                <p className="text-sm text-ink2 mt-1">{row.why}</p>
                 {row.forfeited_if_declined.length > 0 && (
                   <p className="text-xs text-ink3 mt-1">
                     Decline this and you forfeit{' '}
@@ -189,7 +189,7 @@ export function Coverage() {
 
           <div className="mt-4">
             <SectionLabel>The minimal policy, and nothing more</SectionLabel>
-            <p className="text-sm text-ink2 mt-1 mb-2 max-w-[70ch]">
+            <p className="text-sm text-ink2 mt-1 mb-2">
               Only what is actually missing, so a reviewer can diff it against what they
               already grant.
             </p>
@@ -210,7 +210,7 @@ export function Coverage() {
       {ledger && (ledger.free ?? []).length > 0 && (
         <Card className="p-5">
           <SectionLabel>Checks that need no permission at all</SectionLabel>
-          <p className="text-sm text-ink2 mt-1 mb-2 max-w-[70ch]">
+          <p className="text-sm text-ink2 mt-1 mb-2">
             These reason over data the scan already holds — cached IAM principals and graph
             edges other checks produced. They are free.
           </p>
@@ -227,7 +227,7 @@ function Header() {
   return (
     <div>
       <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2"><ScanSearch size={22} className="text-accent" /> Coverage</h1>
-      <p className="text-ink2 text-sm mt-1 max-w-[74ch]">
+      <p className="text-ink2 text-sm mt-1">
         What this scan did not establish. Every other screen shows what was found; this one
         shows the boundary of the search, so a grade is read with its denominator.
       </p>

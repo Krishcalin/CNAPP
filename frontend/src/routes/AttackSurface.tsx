@@ -148,7 +148,7 @@ export function AttackSurface() {
         <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2">
           <Target size={22} className="text-accent" /> Attack Surface
         </h1>
-        <p className="text-ink2 text-sm mt-1 max-w-3xl">
+        <p className="text-ink2 text-sm mt-1">
           The outside-in view of your {org ? 'entire estate' : `account ${scope}`}: every internet-facing
           asset OverWatch proved reachable, and which of them anchor a <b>validated exploit path</b> to a
           crown-jewel datastore or an admin capability. Validated means proven end to end by effective

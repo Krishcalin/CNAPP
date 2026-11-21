@@ -82,7 +82,7 @@ export function Admission() {
           <span className="ml-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide"
                 style={{ color: 'var(--med)', background: 'var(--medbg)' }}>opt-in</span>
         </h1>
-        <p className="text-ink2 text-sm mt-1 max-w-3xl">
+        <p className="text-ink2 text-sm mt-1">
           KSPM enforced at admission time. For teams that accept an in-cluster component, the
           validating webhook stops a privileged, host-namespaced, over-capable, or
           untrusted-registry workload <b>before it runs</b> — not just flags it after. Off by

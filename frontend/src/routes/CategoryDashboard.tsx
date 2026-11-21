@@ -44,7 +44,7 @@ export function CategoryDashboard({ spec }: { spec: DashboardSpec }) {
         <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2">
           <Icon size={22} className="text-accent" /> {spec.title}
         </h1>
-        <p className="text-ink2 text-sm mt-1 max-w-3xl">{spec.blurb}</p>
+        <p className="text-ink2 text-sm mt-1">{spec.blurb}</p>
         <p className="text-ink3 text-xs mt-1">{isOrg ? 'Organization' : `Account ${scope}`} · {rows.length} finding{rows.length === 1 ? '' : 's'}</p>
         {/* without the paths no row carries an on-path marker, which reads as "none is on a path" */}
         {paths.error && (

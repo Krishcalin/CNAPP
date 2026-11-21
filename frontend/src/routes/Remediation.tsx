@@ -124,7 +124,7 @@ function WriteModeLedger({ scope }: { scope: string }) {
         <span className="ml-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide"
               style={{ color: 'var(--med)', background: 'var(--medbg)' }}>opt-in</span>
       </h2>
-      <p className="text-ink2 text-xs mb-3 max-w-3xl">
+      <p className="text-ink2 text-xs mb-3">
         Apply a scoped set of <b>reversible</b> fixes directly. Off by default and crosses the read-only
         charter, so every action is dry-run first, needs an attributed, justified, time-boxed approval,
         and runs through a separate scoped role — never the read-only scanner role.

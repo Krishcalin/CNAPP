@@ -81,7 +81,7 @@ export default function Security() {
       {codes && (
         <Card className="p-5 mb-4" >
           <div className="text-sm font-bold text-ink flex items-center gap-1.5 mb-2" style={{ color: 'var(--high)' }}><KeyRound size={15} /> Recovery codes</div>
-          <p className="text-sm text-ink2 mb-3 max-w-[70ch]">
+          <p className="text-sm text-ink2 mb-3">
             <strong>Save these now.</strong> Only fingerprints are stored, so this is the one
             time they can be shown — they can never be redisplayed, only regenerated. Each works
             once, and they are the way back in if the phone is lost or wiped.
@@ -114,7 +114,7 @@ export default function Security() {
       ) : enrol ? (
         <Card className="p-5">
           <div className="text-sm font-bold text-ink flex items-center gap-1.5 mb-2"><QrCode size={15} className="text-accent" /> Add it to your authenticator</div>
-          <p className="text-sm text-ink2 mb-3 max-w-[70ch]">Scan this with Microsoft Authenticator, Google Authenticator, Authy, 1Password — anything that speaks the standard.</p>
+          <p className="text-sm text-ink2 mb-3">Scan this with Microsoft Authenticator, Google Authenticator, Authy, 1Password — anything that speaks the standard.</p>
           {enrol.qr_svg && (
             <div className="inline-block rounded-xl border border-line bg-white p-3 mb-3"
               /* Safe: the encoder emits only <rect> at numeric coordinates, so nothing from the URI reaches the markup. */
@@ -132,7 +132,7 @@ export default function Security() {
       ) : (
         <Card className="p-5">
           <div className="text-sm font-bold text-ink flex items-center gap-1.5 mb-2"><ShieldOff size={15} style={{ color: 'var(--high)' }} /> Two-factor is off</div>
-          <p className="text-sm text-ink2 mb-3 max-w-[70ch]">A second factor means a stolen password is not enough on its own. You will need an authenticator app on your phone.</p>
+          <p className="text-sm text-ink2 mb-3">A second factor means a stolen password is not enough on its own. You will need an authenticator app on your phone.</p>
           <button className={BTN} style={{ background: 'var(--accent)' }} onClick={begin} disabled={busy}><ShieldCheck size={15} /> {busy ? 'Preparing…' : 'Set up two-factor'}</button>
         </Card>
       )}

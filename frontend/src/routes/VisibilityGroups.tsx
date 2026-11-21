@@ -130,7 +130,7 @@ export function VisibilityGroups() {
         <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2">
           <Layers size={22} className="text-accent" /> Visibility Groups
         </h1>
-        <p className="text-ink2 text-sm mt-1 max-w-3xl">
+        <p className="text-ink2 text-sm mt-1">
           Groups control what a member sees; their role still controls what they may do.
           Restrict a member to groups and every screen, list and roll-up they open covers
           only those accounts and scopes. Anything else answers as if it did not exist.

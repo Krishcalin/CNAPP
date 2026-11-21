@@ -188,7 +188,7 @@ export default function Roles() {
     <div className="p-6 md:p-8 max-w-[1440px] mx-auto flex flex-col gap-4">
       <div>
         <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2"><ShieldCheck size={22} className="text-accent" /> Roles &amp; Access</h1>
-        <p className="text-ink2 text-sm mt-1 max-w-3xl">
+        <p className="text-ink2 text-sm mt-1">
           Who belongs to a workspace, and what each of them may do. Only an
           administrator can grant a role — including another administrator.
         </p>

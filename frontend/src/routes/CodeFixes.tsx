@@ -162,7 +162,7 @@ export function CodeFixes() {
         <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2">
           <GitPullRequestArrow size={22} className="text-accent" /> Code Fixes
         </h1>
-        <p className="text-ink2 text-sm mt-1 max-w-3xl">
+        <p className="text-ink2 text-sm mt-1">
           Closed-loop code-to-cloud remediation. OverWatch traces a flagged resource back to the
           Terraform that provisioned it, writes the minimal source change, and opens a pull request
           against your repo — so the fix lands in the code and does not drift back on the next apply.

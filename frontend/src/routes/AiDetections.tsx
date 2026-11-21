@@ -186,7 +186,7 @@ export function AiDetections() {
         <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2">
           <BrainCircuit size={22} className="text-accent" /> AI Detections
         </h1>
-        <p className="text-ink2 text-sm mt-1 max-w-3xl">
+        <p className="text-ink2 text-sm mt-1">
           AI-runtime-detection verdicts for your {org ? 'entire estate' : `account ${scope}`} — an{' '}
           <b>opt-in lane</b> that CONSUMES a runtime detector's content-blind decisions
           (prompt-injection, jailbreak, data-exfiltration). OverWatch does not inspect prompts:

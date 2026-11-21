@@ -173,7 +173,7 @@ export function MitreView({ lens }: { lens: Lens }) {
             {lens === 'attack' ? <ShieldAlert size={22} className="text-accent" /> : <ShieldCheck size={22} className="text-accent" />}
             {title}
           </h1>
-          <p className="text-ink2 text-sm mt-1 max-w-3xl">{subtitle}</p>
+          <p className="text-ink2 text-sm mt-1">{subtitle}</p>
         </div>
         <div className="flex items-center gap-1 rounded-lg border border-line p-0.5">
           {(['matrix', 'graph'] as const).map((v) => (

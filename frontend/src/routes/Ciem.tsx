@@ -280,7 +280,7 @@ export function Ciem() {
         <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2">
           <UserRoundCog size={22} className="text-accent" /> Effective Access
         </h1>
-        <p className="text-ink2 text-sm mt-1 max-w-3xl">
+        <p className="text-ink2 text-sm mt-1">
           CIEM — each principal's <span className="font-semibold text-ink">effective permissions</span> after identity policies,
           permission boundaries and SCPs resolve together, with the over-broad and unused access flagged and a
           least-privilege policy recommended. Identity is the number-one cloud attack vector, so this ranks every role and user

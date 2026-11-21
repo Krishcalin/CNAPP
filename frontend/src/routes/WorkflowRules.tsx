@@ -58,12 +58,12 @@ export function WorkflowRules() {
   }
 
   return (
-    <div className="p-6 md:p-8 max-w-[1240px] mx-auto flex flex-col gap-5">
+    <div className="p-6 md:p-8 max-w-[1440px] mx-auto flex flex-col gap-5">
       <div>
         <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2">
           <Workflow size={22} className="text-accent" /> Workflow Rules
         </h1>
-        <p className="text-ink2 text-sm mt-1 max-w-[900px]">{ANNOTATION_NOTE}</p>
+        <p className="text-ink2 text-sm mt-1">{ANNOTATION_NOTE}</p>
         {!WORKFLOW_LIVE && <p className="text-xs text-ink3 mt-1">Sample mode: rules, statuses and the preview run in this browser; nothing is sent to a connector.</p>}
       </div>
       {err && <ErrorNote msg={err} />}

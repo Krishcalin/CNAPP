@@ -57,12 +57,12 @@ export function IaCScan() {
   const load = (s: string) => { setText(s); setRan(false) }
 
   return (
-    <div className="p-6 md:p-8 max-w-[1280px] mx-auto">
+    <div className="p-6 md:p-8 max-w-[1440px] mx-auto">
       <div className="mb-5">
         <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2">
           <GitPullRequest size={22} className="text-accent" /> IaC Scan &amp; PR Gate
         </h1>
-        <p className="text-ink2 text-sm mt-1 max-w-3xl">
+        <p className="text-ink2 text-sm mt-1">
           Scan Terraform or CloudFormation before it ships — the same risk checks the cloud scanner
           runs, on the declared resource, in the pull request. The gate blocks a merge on findings at
           or above the chosen severity.

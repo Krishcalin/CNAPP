@@ -194,7 +194,7 @@ function ConnectorCard({ c }: { c: RegistryConnectorRow }) {
 export function Registries() {
   const { data, loading, error } = useFetch(() => api.registryConnectors(), [])
   return (
-    <div className="p-6 md:p-8 max-w-[1200px] mx-auto">
+    <div className="p-6 md:p-8 max-w-[1440px] mx-auto">
       <div className="mb-5">
         <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2">
           <Server size={22} className="text-accent" /> Registries

@@ -609,7 +609,7 @@ export function Runtime() {
         <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2">
           <Radar size={22} className="text-accent" /> Runtime
         </h1>
-        <p className="text-ink2 text-sm mt-1 max-w-3xl">Your existing runtime sensor (CrowdStrike / Falco / GuardDuty-Runtime / OCSF), correlated onto the attack-path graph — which workloads it watches, which it's blind to, and any live detection on a reachable host. OverWatch ingests your sensor; it never runs one. <Link to="/query" className="text-accent font-semibold inline-flex items-center gap-0.5">Query the gaps <ArrowRight size={12} /></Link></p>
+        <p className="text-ink2 text-sm mt-1">Your existing runtime sensor (CrowdStrike / Falco / GuardDuty-Runtime / OCSF), correlated onto the attack-path graph — which workloads it watches, which it's blind to, and any live detection on a reachable host. OverWatch ingests your sensor; it never runs one. <Link to="/query" className="text-accent font-semibold inline-flex items-center gap-0.5">Query the gaps <ArrowRight size={12} /></Link></p>
       </div>
       {data.org
         ? <OrgRuntime data={data.org} />

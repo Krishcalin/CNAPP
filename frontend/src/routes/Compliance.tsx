@@ -149,14 +149,14 @@ export function FrameworkDetail() {
   const back = <Link to="/compliance" className="inline-flex items-center gap-1 text-sm text-accent hover:underline mb-3"><ArrowLeft size={15} /> Compliance</Link>
 
   if (!card) {
-    return <div className="p-6 md:p-8 max-w-[1100px] mx-auto">{back}<Card><Empty icon={<ShieldCheck size={26} />}>No scorecard for <b>{id}</b> in this scope.</Empty></Card></div>
+    return <div className="p-6 md:p-8 max-w-[1440px] mx-auto">{back}<Card><Empty icon={<ShieldCheck size={26} />}>No scorecard for <b>{id}</b> in this scope.</Empty></Card></div>
   }
 
   const failed = [...new Set(card.failed_controls)].sort()
   const prov = card.control_provenance ?? {}
 
   return (
-    <div className="p-6 md:p-8 max-w-[1100px] mx-auto">
+    <div className="p-6 md:p-8 max-w-[1440px] mx-auto">
       {back}
       <div className="flex items-start justify-between gap-4 mb-4 flex-wrap">
         <div>

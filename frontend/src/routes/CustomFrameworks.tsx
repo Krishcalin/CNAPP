@@ -226,7 +226,7 @@ export function CustomFrameworks() {
           <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2">
             <ListChecks size={22} className="text-accent" /> Frameworks
           </h1>
-          <p className="text-ink2 text-sm mt-1 max-w-3xl">
+          <p className="text-ink2 text-sm mt-1">
             Build your own compliance framework from existing checks and saved controls, and grade
             your {org ? 'estate' : `account ${scope}`} against it. A control fails when any check it
             maps to is failing. Custom frameworks are evaluated at read-time and never change the

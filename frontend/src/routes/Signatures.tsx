@@ -74,7 +74,7 @@ export function Signatures() {
           <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2">
             <DatabaseZap size={22} className="text-accent" /> Vulnerability Signatures
           </h1>
-          <p className="text-ink2 text-sm mt-1 max-w-3xl">
+          <p className="text-ink2 text-sm mt-1">
             The public feeds OverWatch matches your Windows, Linux and software inventory against.
             The database is platform-global: one refresh updates CVE matching for every workspace.
             Each feed updates on its own over HTTPS — public data in, nothing about your estate leaves.
