@@ -177,6 +177,34 @@ services:
       app:
         condition: service_started
 
+  # VULNERABLE WORKLOADS, matched against the signature database (run on demand):
+  #
+  #     docker compose -f deploy/local/docker-compose.yml run --rm seed-vulns
+  #
+  # One synthetic account with EC2 instances, Lambda functions and an EKS cluster's pods,
+  # images and worker node. The seeder writes only each workload's package inventory; the
+  # running app matches it against the signatures it holds (OSV, EPSS, KEV), so the CVEs
+  # shown are the database's. It stops if the app holds no signatures. See
+  # deploy/local/seed_vuln_demo.py.
+  seed-vulns:
+    profiles: ["demo"]
+    build:
+      context: ../..
+      dockerfile: deploy/local/Dockerfile
+    command: ["python", "/app/deploy/local/seed_vuln_demo.py"]
+    environment:
+      CNAPP_DB_URL: postgresql://overwatch:overwatch-local-only@db:5432/overwatch
+      OVERWATCH_URL: http://app:8080
+      OVERWATCH_SEED_USER: admin
+      OVERWATCH_SEED_PASSWORD: overwatch-local-admin
+    volumes:
+      - ./seed_vuln_demo.py:/app/deploy/local/seed_vuln_demo.py:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      app:
+        condition: service_started
+
 volumes:
   overwatch-pgdata:
   overwatch-vulndb:
