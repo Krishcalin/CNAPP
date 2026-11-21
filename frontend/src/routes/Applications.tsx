@@ -20,6 +20,8 @@ import { AlertTriangle, Info, Plus, Trash2, Users, AppWindow, Crown, Search } fr
 import { api } from '../api/client'
 import type { Application, ApplicationInput } from '../api/types'
 import { useFetch } from '../lib/useFetch'
+import { ALL_WORKSPACES } from '../lib/workspace'
+import { useWorkspace } from '../state/workspaceContext'
 import { Card, Chip, Empty, ErrorNote, Loader, SectionLabel, StackBar } from '../components/ui'
 
 const TIERS = ['crown-jewel', 'high', 'standard', 'unclassified'] as const
@@ -74,6 +76,11 @@ function NewForm({ onCreated }: { onCreated: () => void }) {
   const [accounts, setAccounts] = useState('')
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
+  // An application belongs to ONE workspace. A platform administrator's default view is
+  // every workspace at once, which names none, and the hub refuses the write. Saying so
+  // before the click beats a refusal after it.
+  const { active } = useWorkspace()
+  const noWorkspace = active === ALL_WORKSPACES
 
   const submit = async () => {
     setBusy(true); setErr('')
@@ -112,9 +119,16 @@ function NewForm({ onCreated }: { onCreated: () => void }) {
           placeholder="Account ids, comma separated (12 digits each)"
           value={accounts} onChange={(e) => setAccounts(e.target.value)} />
       </div>
-      {err && <ErrorNote msg={err} />}
+      {err && <ErrorNote title="Couldn’t create the application." msg={err} />}
+      {noWorkspace && (
+        <div className="flex items-start gap-1.5 text-sm leading-snug" style={{ color: 'var(--high)' }}>
+          <AlertTriangle size={14} className="mt-0.5 shrink-0" />
+          <span>You are viewing all workspaces. An application belongs to one: pick a
+            workspace in the top bar, then create it.</span>
+        </div>
+      )}
       <div className="flex items-center gap-3">
-        <button onClick={submit} disabled={busy || !body.name.trim()}
+        <button onClick={submit} disabled={busy || noWorkspace || !body.name.trim()}
           className="rounded-lg px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-40 flex items-center gap-1.5"
           style={{ background: 'var(--accent)' }}>
           <Plus size={14} />{busy ? 'Saving…' : 'Create'}

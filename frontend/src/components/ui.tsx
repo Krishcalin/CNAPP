@@ -49,11 +49,11 @@ export function Loader({ label = 'Loading…' }: { label?: string }) {
   )
 }
 
-export function ErrorNote({ msg }: { msg: string }) {
+export function ErrorNote({ msg, title = 'Couldn’t load data.' }: { msg: string; title?: string }) {
   return (
     <div className="flex items-start gap-2.5 rounded-xl border border-line px-4 py-3 text-sm" style={{ background: 'var(--critbg)', color: 'var(--crit)' }}>
       <TriangleAlert size={16} className="mt-0.5 shrink-0" />
-      <div><b>Couldn’t load data.</b> {msg}</div>
+      <div><b>{title}</b> {msg}</div>
     </div>
   )
 }
