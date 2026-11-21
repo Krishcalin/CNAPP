@@ -153,6 +153,30 @@ services:
       db:
         condition: service_healthy
 
+  # The rest of the demo data (deploy/local/seed_extra_demo.py): two Google Cloud scopes,
+  # a second workspace with two AWS accounts, and, through the running app's own API,
+  # applications, controls, DISABLED connectors and rules, workflow, schedules, SBOMs,
+  # VEX, detections and members. It logs in as the bootstrap administrator above.
+  seed-extra:
+    profiles: ["demo"]
+    build:
+      context: ../..
+      dockerfile: deploy/local/Dockerfile
+    command: ["python", "/app/deploy/local/seed_extra_demo.py"]
+    environment:
+      CNAPP_DB_URL: postgresql://overwatch:overwatch-local-only@db:5432/overwatch
+      OVERWATCH_URL: http://app:8080
+      OVERWATCH_SEED_USER: admin
+      OVERWATCH_SEED_PASSWORD: overwatch-local-admin
+    volumes:
+      - ../../tests:/app/demo:ro
+      - ./seed_extra_demo.py:/app/deploy/local/seed_extra_demo.py:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      app:
+        condition: service_started
+
 volumes:
   overwatch-pgdata:
   overwatch-vulndb:
