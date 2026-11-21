@@ -44,6 +44,7 @@ import { VisibilityGroups } from './routes/VisibilityGroups'
 import { Coverage } from './routes/Coverage'
 import { Placeholder } from './routes/Placeholder'
 import { CategoryDashboard } from './routes/CategoryDashboard'
+import { Exposure } from './routes/Exposure'
 import { Projects, ProjectView } from './routes/Projects'
 import { Query } from './routes/Query'
 import { Explorer } from './routes/Explorer'
@@ -131,7 +132,9 @@ export default function App() {
               <Route path="/top-risks" element={<TopRisks />} />
               <Route path="/applications" element={<Applications />} />
               <Route path="/scorecards" element={<Scorecards />} />
-              {DASHBOARDS.map((d) => (
+              {/* External Exposure has a screen of its own; the other dashboards share one */}
+              <Route path="/exposure" element={<Exposure />} />
+              {DASHBOARDS.filter((d) => d.slug !== 'exposure').map((d) => (
                 <Route key={d.slug} path={`/${d.slug}`} element={<CategoryDashboard spec={d} />} />
               ))}
               <Route path="*" element={<Placeholder />} />
