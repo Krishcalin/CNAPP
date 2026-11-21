@@ -59,6 +59,18 @@ describe('pathId over the real fixtures', () => {
     expect(matchPath(paths, null)).toBeNull()
     expect(matchPath(paths, 'internet__does-not-exist')).toBeNull()
   })
+
+  it('matchPath finds a path held in a further list (the cross-account band)', () => {
+    // The band's cards come from their own route and are not in the worklist. Matching the
+    // worklist alone set ?path= and opened nothing for every card in the band.
+    const [first, ...rest] = paths
+    expect(matchPath(rest, pathId(first))).toBeNull()
+    expect(matchPath(rest, pathId(first), [first])).toBe(first)
+    expect(matchPath(rest, pathId(first), [], [first])).toBe(first)
+    // the worklist's own copy wins when both hold the path
+    const twin = { ...first }
+    expect(matchPath([first], pathId(first), [twin])).toBe(first)
+  })
 })
 
 describe('vuln keys over the real fixtures', () => {

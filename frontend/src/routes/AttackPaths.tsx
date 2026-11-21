@@ -277,8 +277,10 @@ export function AttackPaths() {
   // what the hub ranked in all; the choke list may be capped (an account's, the org's)
   const chokeTotal = data.chokes.total ?? chokes.length
   // resolve the open path from the FULL list (not the filtered view) so a deep link
-  // still opens a path that the current filters would hide.
-  const open = matchPath(paths, openId)
+  // still opens a path that the current filters would hide. The cross-account band's
+  // paths are searched too: they come from their own route and are not in `paths`, so a
+  // click on one of those cards used to set the URL and open nothing.
+  const open = matchPath(paths, openId, xacct.data?.paths ?? [])
 
   const toggleSev = (s: string) => setSev((cur) => { const n = new Set(cur); n.has(s) ? n.delete(s) : n.add(s); return n })
   const filtered = paths.filter((p) => {

@@ -112,9 +112,15 @@ export function pathLinks(ps: AttackPath[]): Record<string, PathLink> {
 }
 
 /** Match an attack path against a `?path=` value (resolve from the UNFILTERED list). */
-export function matchPath(paths: AttackPath[], id: string | null): AttackPath | null {
+export function matchPath(paths: AttackPath[], id: string | null, ...more: AttackPath[][]): AttackPath | null {
   if (!id) return null
-  return paths.find((p) => pathId(p) === id) ?? null
+  // `more`: further lists a screen renders cards from (the cross-account band). A card
+  // whose path is in no list searched here sets the URL and opens nothing.
+  for (const list of [paths, ...more]) {
+    const hit = list.find((p) => pathId(p) === id)
+    if (hit) return hit
+  }
+  return null
 }
 
 /** Lossless composite identity of an ingested vuln row: `${account}|${node_id}|${cve}`. */
