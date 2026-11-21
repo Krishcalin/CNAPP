@@ -38,7 +38,7 @@ LEAK = "//storage.googleapis.com/leak"
 PAP = "storage.publicAccessPrevention"
 
 
-def _snap(rows: dict, *, deny=(), scope=F.SCOPE, projects=None) -> I.Snapshot:
+def _snap(rows: dict, *, deny=(), scope=F.ORG_SCOPE, projects=None) -> I.Snapshot:
     estate = {"projects": list(projects or [F.project()]), "service_accounts": []}
     estate.update(rows)
     return I.collect(F.FakeAssets(estate, deny=deny), scope, clock=lambda: F.COLLECTED_AT)

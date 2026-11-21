@@ -98,10 +98,16 @@ def scc_powers(scc: Mapping) -> Dict[str, List[str]]:
 
 
 def _broad(name: str) -> Optional[str]:
-    """What a group or user name admits when it is broad, else None."""
+    """What a group or user name admits when it is broad, else None. Narrower populations
+    of "everyone" count: OpenShift's ``system:authenticated:oauth`` is every user who
+    signed in with an OAuth token, and ``system:anonymous`` is every request with no
+    credential (quality review 2026-11-20: only three exact names were recognised)."""
     if name == "system:authenticated":
         return "every authenticated identity"
-    if name == "system:unauthenticated":
+    if name.startswith("system:authenticated:"):
+        return f"every identity authenticated as {name.rsplit(':', 1)[1]}"
+    if name in ("system:unauthenticated", "system:anonymous") or \
+            name.startswith("system:unauthenticated:"):
         return "every unauthenticated request"
     if name == "system:serviceaccounts":
         return "every service account in the cluster"
@@ -126,10 +132,15 @@ def scc_holders(scc: Mapping, cluster_roles: Sequence[Mapping],
     name = str((scc.get("metadata") or {}).get("name") or "")
     wide: List[str] = []
     narrow: List[str] = []
-    for g in list(scc.get("groups") or ()) + list(scc.get("users") or ()):
+    for g in scc.get("groups") or ():
         who = _broad(str(g))
         if who:
             wide.append(f"{who} ({g}, named on the constraint itself)")
+    for u in scc.get("users") or ():
+        # a user entry is one identity, except the anonymous user and "*"
+        if str(u) in ("system:anonymous", "*"):
+            who = "every identity" if str(u) == "*" else "every unauthenticated request"
+            wide.append(f"{who} ({u}, named on the constraint itself)")
     by_cluster_role = {str((r.get("metadata") or {}).get("name") or ""): r
                        for r in cluster_roles or ()}
     by_role = {(str((r.get("metadata") or {}).get("namespace") or ""),
@@ -144,9 +155,13 @@ def scc_holders(scc: Mapping, cluster_roles: Sequence[Mapping],
     def subjects(binding: Mapping) -> List[Tuple[str, str]]:
         out = []
         for s in binding.get("subjects") or ():
-            who = _broad(str(s.get("name") or "")) if s.get("kind") == "Group" else None
+            name = str(s.get("name") or "")
+            # a broad Group, or the anonymous User (any other named user is one identity)
+            ok = s.get("kind") == "Group" or (s.get("kind") == "User"
+                                              and name == "system:anonymous")
+            who = _broad(name) if ok else None
             if who:
-                out.append((who, str(s.get("name"))))
+                out.append((who, name))
         return out
 
     for b in cluster_role_bindings or ():

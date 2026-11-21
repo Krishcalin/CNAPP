@@ -287,6 +287,34 @@ def _canon_kind_for_result(r) -> str:
     return _SECTION_KIND.get(getattr(r, "section", ""), "")
 
 
+#: resources that name no single thing a per-resource command could act on
+_NOT_ONE_RESOURCE = frozenset({"", "account", "all-buckets", "all-users", "all-keys"})
+
+
+def fits(fix_key: str, resource: str) -> str:
+    """``fix_key`` if its command can act on ``resource``, else ``_generic`` (the check's
+    own remediation text). The role-boundary command is wrong for a user, and a bucket
+    command is wrong for the account as a whole."""
+    res = str(resource or "")
+    if res in _NOT_ONE_RESOURCE and fix_key != "_generic":
+        return "_generic"
+    if fix_key == "iam_boundary" and (res.startswith("user:") or ":user/" in res):
+        return "_generic"
+    return fix_key
+
+
+def inert(text, limit: int = 300) -> str:
+    """A scanned string as an inline code span nobody can close early: one line, no
+    control characters, backticks turned into quotes, capped. A Name tag is the
+    customer's text (or an attacker's) and was pasted into the runbook and the GitHub
+    issue as live Markdown: a mention, a link, a remote image (#35)."""
+    t = "".join(ch if ch.isprintable() else " " for ch in str(text if text is not None else ""))
+    t = " ".join(t.split()).replace("`", "'")
+    if len(t) > limit:
+        t = t[:limit - 1] + "…"
+    return f"`{t}`" if t else "`(none)`"
+
+
 def _res_of_result(r) -> str:
     """The resource a Result points at (its .resource, or the '| <res>' suffix)."""
     res = getattr(r, "resource", "") or ""
@@ -327,7 +355,10 @@ def _select_fix_key(kind: Optional[str], edge_kinds: set, check_ids: set) -> str
         return "iam_scope_data"
     if check_ids & {"S3-01", "DATA-02", "EXTACCESS-01"}:
         return "s3_block_public"
-    if check_ids & {"S3-03", "DATA-03", "EBS-01", "EBS-02", "EC2-06", "ENC-03"}:
+    # The only encrypt_at_rest command is an S3 bucket one. EBS-01, EBS-02, EC2-06 and
+    # ENC-03 were mapped to it and were handed a bucket command for a volume or a key
+    # (quality review 2026-11-20, #37). They take the check's own remediation instead.
+    if check_ids & {"S3-03", "DATA-03"}:
         return "encrypt_at_rest"
     if check_ids & {"RDS-02", "RS-02", "OSR-04"}:
         return "disable_public_access"
@@ -373,7 +404,8 @@ def _extract_params(node_id, node_props, out_edges, resolved_results, region, ac
             m = re.search(r"CVE-\d{4}-\d+", msg)
             if m:
                 params["cve"] = m.group(0)
-    params.setdefault("port", "0")
+    # No port is set when no edge supplied one: the template then says <PORT>. The old
+    # default wrote "--port 0" for a rule that opened port 22.
     params.setdefault("cidr", "<YOUR_CIDR>")
     params.setdefault("remediation_cmd",
                       next((getattr(r, "remediation_cmd", "") for r in resolved_results
@@ -539,7 +571,7 @@ def build_plan(results: Sequence, attack_paths: Sequence, choke_points: Sequence
             if key in used_findings:
                 continue
             cid = getattr(r, "check_id", "")
-            fk = _select_fix_key(None, set(), {cid})
+            fk = fits(_select_fix_key(None, set(), {cid}), _res_of_result(r))
             posture.setdefault((fk, _res_of_result(r)), []).append(r)
 
         def _psev(group):
@@ -590,8 +622,21 @@ def plan_to_json(plan: RemediationPlan) -> dict:
 
 def _code_block(code: CodeArtifact, prefer: str = "cli") -> str:
     lang = {"cli": "bash", "terraform": "hcl", "cloudformation": "yaml"}.get(prefer, "text")
-    body = getattr(code, prefer, "") or code.cli or code.manual
-    return f"```{lang}\n{body}\n```"
+    body = getattr(code, prefer, "")
+    if not body and code.cli:
+        lang, body = "bash", code.cli
+    if not body:
+        # No command exists. The manual text is the finding's message, which holds
+        # scanned strings: inside a bash fence, a Name tag with a newline put an
+        # attacker's command line in the runbook. It is prose, on one line.
+        text = " ".join("".join(ch if ch.isprintable() else " "
+                                for ch in str(code.manual or "")).split()).replace("`", "'")
+        return "> " + (text or "No command is available for this finding.")
+    # a fence longer than any run of backticks in the body cannot be closed from inside
+    fence = "```"
+    while fence in body:
+        fence += "`"
+    return f"{fence}{lang}\n{body}\n{fence}"
 
 
 def to_markdown(plan: RemediationPlan, *, title: str = "Remediation Runbook",
@@ -604,7 +649,7 @@ def to_markdown(plan: RemediationPlan, *, title: str = "Remediation Runbook",
     for a in acts:
         tag = "🔴 CHOKE" if a.is_choke else "posture"
         lines.append(f"## {a.rank}. {a.title}  ·  {a.severity}  ·  effort: {a.effort}  ·  {tag}")
-        lines.append(f"- **Target**: `{a.target_resource}` ({a.target_kind or 'resource'})")
+        lines.append(f"- **Target**: {inert(a.target_resource)} ({a.target_kind or 'resource'})")
         if a.is_choke:
             lines.append(f"- **Impact**: severs {a.paths_severed}/{a.total_paths} attack path(s)"
                          + (f", protects {len(a.jewels_protected)} crown jewel(s)"
@@ -613,8 +658,9 @@ def to_markdown(plan: RemediationPlan, *, title: str = "Remediation Runbook",
         if a.resolved_check_ids:
             lines.append(f"- **Resolves**: {', '.join(a.resolved_check_ids)}")
         if a.iac_target:
-            lines.append(f"- **IaC source**: `{a.iac_target.get('file')}:"
-                         f"{a.iac_target.get('line')}` ({a.iac_target.get('confidence')})")
+            lines.append(f"- **IaC source**: "
+                         f"{inert(str(a.iac_target.get('file')) + ':' + str(a.iac_target.get('line')))}"
+                         f" ({a.iac_target.get('confidence')})")
         lines.append(f"- **Blast radius**: {a.blast_radius}")
         lines.append("")
         prefer = "terraform" if (a.iac_target and a.code.iac_managed and a.code.terraform) else "cli"
@@ -628,7 +674,7 @@ def to_github_issue(plan: RemediationPlan, *, top_k: int = 10) -> str:
     for a in plan.actions[:top_k]:
         impact = (f" — severs {a.paths_severed}/{a.total_paths} path(s)"
                   if a.is_choke else "")
-        lines.append(f"- [ ] **{a.title}** on `{a.target_resource}` "
+        lines.append(f"- [ ] **{a.title}** on {inert(a.target_resource)} "
                      f"({a.severity}, effort {a.effort}){impact}")
     return "\n".join(lines)
 
@@ -640,7 +686,7 @@ def to_github_pr_body(plan: RemediationPlan, *, iac: str = "terraform") -> str:
     for a in plan.actions:
         if not (a.code.iac_managed and getattr(a.code, iac, "")):
             continue
-        anchor = (f" — `{a.iac_target.get('file')}:{a.iac_target.get('line')}`"
+        anchor = (" — " + inert(str(a.iac_target.get('file')) + ":" + str(a.iac_target.get('line')))
                   if a.iac_target else "")
         lines.append(f"### {a.rank}. {a.title}{anchor}")
         lines.append(_code_block(a.code, iac))

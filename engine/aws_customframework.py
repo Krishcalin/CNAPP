@@ -54,8 +54,8 @@ def evaluate(framework: dict, failing_check_ids: Iterable[str], *,
     assessed is NOT_EVALUATED (its checks did not fire) rather than silently passed,
     and NOT_EVALUATED is excluded from ``pass_rate``. When it is omitted the old
     behaviour is preserved (every mapped-non-failing control counts as passed), so
-    existing callers are unchanged. A control that references nothing stays an inert
-    ``unmapped`` pass. Returns the native ``ComplianceFramework`` shape plus a
+    existing callers are unchanged. A control that references nothing is ``unmapped``:
+    counted in ``unmapped_controls``, never in ``controls_passed`` or ``pass_rate``. Returns the native ``ComplianceFramework`` shape plus a
     ``custom`` marker and a richer ``failed_detail`` for the builder screen."""
     failing = set(failing_check_ids or ())
     evaluated = set(evaluated_check_ids) if evaluated_check_ids is not None else None
@@ -67,8 +67,10 @@ def evaluate(framework: dict, failing_check_ids: Iterable[str], *,
     for c in controls:
         eff = effective_check_ids(c)
         if not eff:
+            # References nothing, so nothing was tested: reported as unmapped and kept
+            # out of the pass count. Counted as passed, the empty controls were the
+            # whole pass rate (quality review 2026-11-20, #27).
             unmapped += 1
-            npass += 1                               # inert/unmapped: passed-but-flagged
             continue
         hits = [cid for cid in eff if cid in failing]
         if hits:

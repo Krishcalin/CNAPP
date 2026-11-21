@@ -453,6 +453,8 @@ FLOORS = {
     "test_projects.py": 11,
     "test_published_figures.py": 8,
     "test_qr.py": 9,
+    "test_quality_review_2026_11_20.py": 45,
+    "test_quality_review_2026_11_20_mediums.py": 50,
     "test_r80_empty_inventory.py": 17,
     "test_rbac_roles.py": 26,
     "test_rbi_crosswalk.py": 13,

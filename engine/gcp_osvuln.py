@@ -376,7 +376,16 @@ def assess(instance: AssetRecord, inventory: Optional[AssetRecord],
                 notes.append("no vulnerability bundle: own OSV match not run")
         else:
             own = match_inventory(parsed, feed)
-            own_matched = parsed.matchable
+            eco = parsed.os.ecosystem if parsed.os else ""
+            has_eco = getattr(feed.osv, "has_ecosystem", None)
+            if parsed.matchable and callable(has_eco) and not has_eco(eco):
+                # A bundle with no advisory for this OS matches nothing, and that is not
+                # "0 CVEs": the checks passed instances the bundle could not judge
+                # (quality review 2026-11-20, #79).
+                notes.append(f"installed-package CVEs not established: the vulnerability "
+                             f"bundle carries no advisories for {eco}")
+            else:
+                own_matched = parsed.matchable
     rep: List[S.EnrichedMatch] = []
     has_report = report is not None and isinstance(report.data, Mapping) and bool(report.data)
     if has_report:

@@ -374,6 +374,9 @@ class ClusterInfo:
     evidence: str = ""
     #: the API groups the server listed (empty when /apis was not read)
     groups: Tuple[str, ...] = ()
+    #: False when the /apis read failed: "no such group" was then never heard, and a
+    #: distribution claimed from groups is not established either way
+    groups_read: bool = True
 
 
 def detect_distro(git_version: str, api_groups) -> str:
@@ -479,7 +482,11 @@ def discover(transport: Transport) -> ClusterInfo:
                   (_answer(transport("/apis", {}), "/apis").get("groups") or [])]
     except (ReadDenied, ReadThrottled, ReadUnavailable):
         groups = []
+        groups_read = False
+    else:
+        groups_read = True
     from engine import k8s_adapters
     distro, evidence = k8s_adapters.distro_evidence(version, groups)
     return ClusterInfo(uid=uid, version=version, distro=distro, evidence=evidence,
-                       groups=tuple(sorted(str(g) for g in groups if g)))
+                       groups=tuple(sorted(str(g) for g in groups if g)),
+                       groups_read=groups_read)

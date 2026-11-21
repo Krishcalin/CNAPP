@@ -695,6 +695,21 @@ TF_SAST_RULES = [
 # ============================================================
 # Finding data class
 # ============================================================
+def _tty(text) -> str:
+    """A scanned value as it may be printed to a terminal: every control character
+    (C0 except tab, DEL, C1, and the Unicode line separators) shown as ``\\xNN``. An
+    escape sequence in a Terraform comment erased a finding on screen and printed "No
+    issues found" (quality review 2026-11-20, #38). The report files were not affected."""
+    out = []
+    for ch in str(text if text is not None else ""):
+        o = ord(ch)
+        if (o < 0x20 and ch != "\t") or 0x7f <= o <= 0x9f or o in (0x2028, 0x2029):
+            out.append("\\x%02x" % o if o < 0x100 else "\\u%04x" % o)
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
 class Finding:
     def __init__(self, rule_id, name, category, severity,
                  file_path, line_num, line_content,
@@ -978,7 +993,11 @@ class AWSIaCScanner:
         occurrence, which for a single-line pattern is exactly what the old loop
         produced, so the 40 rules that already worked report identically.
         """
-        lines = text.splitlines()
+        # Split on the SAME character the line number is counted in. `splitlines()` also
+        # breaks on form feed, vertical tab, U+2028 and others, so one comment line holding
+        # those shifted every later lookup onto a "#" segment, and every finding below it
+        # was dropped as "inside a comment" (quality review 2026-11-20).
+        lines = text.split("\n")
         for rule in rules:
             rx = re.compile(rule["pattern"], re.MULTILINE | re.DOTALL)
             for m in rx.finditer(text):
@@ -1067,13 +1086,29 @@ class AWSIaCScanner:
             props = resource_def.get("Properties", {}) or {}
             method_name = self.CF_DISPATCH.get(rtype)
             if method_name:
-                try:
-                    getattr(self, method_name)(resource_id, props, filepath)
-                except AttributeError:
+                method = getattr(self, method_name, None)
+                if method is None:
                     self._warn(
                         f"CF_DISPATCH references unknown method "
                         f"'{method_name}' for resource type '{rtype}'"
                     )
+                    self._gap(filepath, "cloudformation",
+                              f"resource {resource_id} ({rtype}) was NOT evaluated: its "
+                              f"check is missing from this build")
+                    continue
+                try:
+                    method(resource_id, props, filepath)
+                except Exception as e:
+                    # A check that fails on the template's SHAPE has evaluated nothing.
+                    # This caught AttributeError and called it a missing method, so a
+                    # valid idiom (an !If in a list, a single-object policy statement)
+                    # dropped the whole resource and the gate passed with "No issues
+                    # found" (quality review 2026-11-20). It is a coverage gap, which the
+                    # gate does not pass.
+                    self._gap(filepath, "cloudformation",
+                              f"resource {resource_id} ({rtype}) was NOT evaluated: its "
+                              f"check could not read the template's shape "
+                              f"({type(e).__name__}: {e})")
         return True
 
     # ----------------------------------------------------------
@@ -2417,7 +2452,7 @@ class AWSIaCScanner:
             print(f"  [note] {n}")
         if self.verbose:
             for o in self.not_established:
-                print(f"  [open] {o['id']} {o['file']}:{o['line']} {o['resource']}: {o['reason']}")
+                print(_tty(f"  [open] {o['id']} {o['file']}:{o['line']} {o['resource']}: {o['reason']}"))
         if self.coverage_gaps or self.iac_notes:
             print()
 
@@ -2433,16 +2468,16 @@ class AWSIaCScanner:
 
         for f in sorted_findings:
             color = self.SEVERITY_COLOR.get(f.severity, "")
-            loc = f.file_path + (f":{f.line_num}" if f.line_num else "")
-            print(f"{color}{B}[{f.severity}]{R}  {f.rule_id}  {f.name}")
+            loc = _tty(f.file_path) + (f":{f.line_num}" if f.line_num else "")
+            print(f"{color}{B}[{f.severity}]{R}  {f.rule_id}  {_tty(f.name)}")
             print(f"  Location : {loc}")
             if f.line_content:
-                snippet = f.line_content[:120]
+                snippet = _tty(f.line_content[:120])
                 print(f"  Context  : {snippet}")
             if f.cwe:
                 print(f"  CWE      : {f.cwe}")
-            print(f"  Issue    : {f.description}")
-            print(f"  Fix      : {f.recommendation}")
+            print(f"  Issue    : {_tty(f.description)}")
+            print(f"  Fix      : {_tty(f.recommendation)}")
             print()
 
         counts = self.summary()

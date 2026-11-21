@@ -189,7 +189,9 @@ export function FrameworkDetail() {
                   <span className="font-mono text-sm font-bold text-ink">{ctrl}</span>
                   {p && (
                     <span className="text-[11px] inline-flex items-center gap-1 text-ink3">
-                      via NIST {p.via_nist.join(', ')}
+                      {p.failed_via?.length
+                        ? `failed via NIST ${p.failed_via.join(', ')}`
+                        : `mapped from NIST ${p.via_nist.join(', ')}`}
                       <span className="font-bold" style={{ color: CONF_COLOR[p.confidence] }}>· {p.confidence} confidence</span>
                     </span>
                   )}

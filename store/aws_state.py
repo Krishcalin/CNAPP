@@ -192,6 +192,12 @@ def _is_current_fingerprint(fp: Optional[str]) -> bool:
 #: could not resolve): a coverage statement, never a finding and never evidence that
 #: the check ran.
 NOT_EVALUATED_MARK = "NOT EVALUATED"
+
+#: ``record_scan``'s default: no qualified grade was supplied, derive one from the score.
+GRADE_FROM_SCORE = object()
+#: What the grade column holds when the scan's grade was withheld. A word, not a letter
+#: and not a dash, so "grade withheld" is what every reader of the column prints.
+GRADE_WITHHELD = "withheld"
 #: ``AWSLiveScanner.run`` catches a section that raises and records it as
 #: ``FAIL <SECTION>`` (check_id == section) with this message. The rows the section
 #: emitted before it raised are a PARTIAL evaluation of its checks.
@@ -1678,14 +1684,22 @@ class StateStore:
     # ── scan + coverage rows ──────────────────────────────────────────────────
     def record_scan(self, account: str, scan_id: str, ts: ScanTs, score: float,
                     counts: Dict[str, int], region: str = "global",
-                    scanner_version: str = "") -> str:
+                    scanner_version: str = "", grade=GRADE_FROM_SCORE) -> str:
         """Insert the scan-summary row (score + severity counts). Drift-derived
-        columns are filled later by :meth:`record_posture`."""
+        columns are filled later by :meth:`record_posture`.
+
+        ``grade`` is the scan's QUALIFIED letter (``qualified_posture().grade``). None
+        means the grade was withheld, and is stored as ``GRADE_WITHHELD``: the trend row,
+        the drift card and every digest then say so. Deriving a letter from the bare
+        score here gave a scan that was refused nearly every read an "A" in all three
+        (quality review 2026-11-20). A caller that passes nothing gets the old letter."""
         c = counts or {}
+        letter = (_grade(score) if grade is GRADE_FROM_SCORE
+                  else (grade or GRADE_WITHHELD))
         self._be.upsert(
             "scans", SCAN_COLS, ["scan_id"], SCAN_UPDATE,
             (scan_id, account, region, ts.epoch, ts.iso, float(score),
-             _grade(score), c.get("crit", 0), c.get("high", 0), c.get("med", 0),
+             letter, c.get("crit", 0), c.get("high", 0), c.get("med", 0),
              c.get("low", 0), c.get("info", 0), scanner_version),
             reset_cols=SCAN_COUNTER_RESET)
         return scan_id
@@ -2762,12 +2776,25 @@ class StateStore:
              v.get("priority_band"), v.get("driving_path"), int(bool(v.get("archived"))),
              first, int(epoch)))
 
+    def archive_cdr_detection(self, account: str, detection_id: str, epoch: int) -> bool:
+        """Close a stored detection its source has resolved or muted: archived, and no
+        longer an incident. False when nothing was stored under that id."""
+        row = self._be.query_one(
+            "SELECT detection_id FROM cdr_detections WHERE account=? AND detection_id=?",
+            (account, detection_id))
+        if not row:
+            return False
+        self._be.execute(
+            "UPDATE cdr_detections SET archived=1, incident=0, last_seen_epoch=? "
+            "WHERE account=? AND detection_id=?", (int(epoch), account, detection_id))
+        return True
+
     def list_cdr_detections(self, account: str, *, incidents_only: bool = False,
                             source: Optional[str] = None, limit: int = 2000) -> List[Dict]:
         sql = ["SELECT * FROM cdr_detections WHERE account=?"]
         params: List = [account]
         if incidents_only:
-            sql.append("AND incident=1")
+            sql.append("AND incident=1 AND archived=0")
         if source:
             sql.append("AND source=?"); params.append(source)
         sql.append("ORDER BY priority_score DESC, detection_id LIMIT ?")

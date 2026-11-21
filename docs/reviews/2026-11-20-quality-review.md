@@ -2,6 +2,25 @@
 
 **Target:** `main` @ `c99f0a2`. **Nothing in the repository was changed by the review.**
 
+**Resolution (2026-11-20, branch `fix/quality-review-highs`).** The critical and high findings are
+fixed, each with a test in `tests/test_quality_review_2026_11_20.py`: #0/#16, #1, #2, #3, #8, #9, #10,
+#11, #17/#24, #18/#40, #19, #20, #32, #33, #34, #41, #42, #43, #44, #45, #46, #48, #49, #56, #58, #64,
+#65, #72 and #73. Finding #57 is not fixed: the cap is inside the byte-frozen `engine/aws_correlate.py`
+and stays on record as known. The medium and low findings are open, except where a high fix also
+covers one (#52, #55, #67, #77). The text below is the review as written and describes the code
+before the fixes.
+
+**Resolution of the medium and low findings (2026-11-21, branch `fix/quality-review-mediums`).**
+Fixed, each with a test in `tests/test_quality_review_2026_11_20_mediums.py`: #4, #5, #6, #7, #12,
+#13, #14, #15, #21, #22, #23, #26 (for Azure, Google Cloud and Kubernetes scopes), #27, #30, #31, #35,
+#36, #37, #38, #39, #47, #50, #51, #53, #54, #59 (the list now says when it may be cut; the cap
+itself is in the frozen engine), #60, #61, #66, #68, #69, #70, #71, #74 (a scan caveat and a note
+on each path PASS, the remedy the finding offers as its alternative), #75, #76, #78 and #79. #25 was
+fixed with the high findings. Not fixed: #28 (re-keying the PCI DSS numbers needs the standard's
+text), #29 (AC-2 needs crosswalk edges with a source, and the NIST universe is frozen), #62 and #63
+(scoring in the frozen `aws_correlate`; the neutral engine is pinned to match it for AWS, so a change
+is a roadmap decision), and the AWS-only native benchmarks named in #26.
+
 **Method.** Twenty read-only hunts were planned, one per area, each required to reproduce what it
 reported by running the real code against the test fakes. Ten finished. The other ten, and every
 automated verification step, were lost to a usage limit. The coordinating session then reran the

@@ -98,8 +98,9 @@ CASES = [
     ("GCP-SQL-12", F.sql_instance("s", flags={"log_connections": "on"}), F.sql_instance("s"), None),
     ("GCP-SQL-16", F.sql_instance("s", flags={"log_min_duration_statement": "-1"}),
      F.sql_instance("s", flags={"log_min_duration_statement": "500"}), None),
-    ("GCP-SQL-20", F.sql_instance("s", version="SQLSERVER_2019_STANDARD", flags={"user connections": "100"}),
-     F.sql_instance("s", version="SQLSERVER_2019_STANDARD"), None),
+    # CIS 6.3.3 asks for a NON-limiting value: unset or 0 passes, a limit fails (#75)
+    ("GCP-SQL-20", F.sql_instance("s", version="SQLSERVER_2019_STANDARD"),
+     F.sql_instance("s", version="SQLSERVER_2019_STANDARD", flags={"user connections": "100"}), None),
     ("GCP-SQL-21", F.sql_instance("s", version="SQLSERVER_2019_STANDARD"),
      F.sql_instance("s", version="SQLSERVER_2019_STANDARD", flags={"user options": "16"}), None),
     ("GCP-BQ-01", F.bq_dataset("d"), F.bq_dataset("d", access=({"role": "READER", "iamMember": "allUsers"},)),

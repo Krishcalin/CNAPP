@@ -434,6 +434,10 @@ resource "google_sql_database_instance" "mssql" {
       value = "32"
     }
     database_flags {
+      name  = "user connections"
+      value = "10"
+    }
+    database_flags {
       name  = "remote access"
       value = "on"
     }

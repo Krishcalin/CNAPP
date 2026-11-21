@@ -63,7 +63,8 @@ def test_ec2_08_flags_only_public_imdsv1():
     ])
     s._check_ec2()
     fails = [r for r in s.results if r.check_id == "EC2-08" and r.status == "FAIL"]
-    assert len(fails) == 1 and "web" in fails[0].resource
+    # keyed by instance id, with the name in the text: two instances may share a Name tag
+    assert len(fails) == 1 and fails[0].resource == "i-1"
     assert fails[0].severity == "HIGH"
 
 

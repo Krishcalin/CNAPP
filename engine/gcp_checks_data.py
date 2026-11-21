@@ -98,6 +98,7 @@ _SQL_FLAGS = {
 }
 #: Flags that accept more than one value: what the generated risk text says is wanted.
 _FLAG_ACCEPTS = {"log_error_verbosity": "'default' or 'terse' (never 'verbose')",
+                 "user connections": "0 or unset (a non-limiting value)",
                  "log_statement": "'ddl', 'mod' or 'all' (never 'none')"}
 #: Statistics flags: on, they flood the log; the defect is noise, not a missing record.
 _FLAG_NOISE = frozenset(("log_hostname", "log_parser_stats", "log_planner_stats",
@@ -943,16 +944,18 @@ for _cid, (_engine, _flag, _want) in _SQL_FLAGS.items():
                 f"one because the engine's default on it either weakens authentication, admits "
                 f"local file reads, hides information useful to defenders, or omits a log that an "
                 f"investigation needs. ")
+    # Cloud SQL names this flag with a space; the command line quotes it.
+    _set = (f'"--database-flags=user connections=0"' if _flag == "user connections"
+            else f"--database-flags={_flag.replace(' ', '_')}={_want or '<VALUE>'}")
     _D.append(G.define(
         _cid, SECTION, "LOW", G.CONFIG,
-        f"gcloud sql instances patch <INSTANCE> --database-flags={_flag.replace(' ', '_')}={_want or '<VALUE>'}",
+        f"gcloud sql instances patch <INSTANCE> {_set}",
         f"A Cloud SQL {_engine.title()} instance does not set the database flag '{_flag}' "
         f"to {_wanted}. " + _why +
         f"The flag is evaluated only on the engine it belongs to; an "
         f"instance of another engine is not judged by it.",
         f"The {_engine.title()} engine runs with the weaker default for '{_flag}'.",
-        (f"Set the flag: gcloud sql instances patch <INSTANCE> "
-         f"--database-flags={_flag.replace(' ', '_')}={_want or '<VALUE>'} (existing flags "
+        (f"Set the flag: gcloud sql instances patch <INSTANCE> {_set} (existing flags "
          f"must be repeated, or they are cleared).",
          "Restart the instance where the flag requires it.",
          "Re-run the scan."),
@@ -1084,6 +1087,13 @@ def _sql_flag(cid: str):
         # set has no databaseFlags key at all: absent means none, never "not stated".
         flags = settings.get("databaseFlags") or []
         value = _flag_value(flags, flag)
+        if flag == "user connections":
+            # CIS asks for a NON-LIMITING value: unset (the engine default) or 0 is
+            # unlimited. A set value limits connections. The generic "must be set" test
+            # failed the default and passed a limit of one (quality review 2026-11-20, #75).
+            if value is None or str(value).strip() == "0":
+                return "PASS", f"{flag} " + ("unset (unlimited)" if value is None else "=0 (unlimited)")
+            return "FAIL", f"{flag}={value} limits connections"
         if want == "unset":
             return ("FAIL", f"{flag}={value}") if value is not None else ("PASS", f"{flag} unset")
         if want is None:

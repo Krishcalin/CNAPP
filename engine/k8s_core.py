@@ -22,6 +22,21 @@ from typing import List, Optional, Set, Tuple
 
 # K8s built-in groups that must never carry real privilege via a binding.
 ANON_GROUPS = frozenset({"system:anonymous", "system:unauthenticated", "system:authenticated"})
+#: Sub-populations of "everyone" a distribution adds. OpenShift puts every user who signed
+#: in with an OAuth token in ``system:authenticated:oauth``: a binding to it reaches every
+#: logged-in user, exactly as one to ``system:authenticated`` does.
+_EVERYONE_PREFIXES = ("system:authenticated:", "system:unauthenticated:")
+
+
+def is_everyone(name) -> bool:
+    """Is this subject name everyone, or everyone who authenticated some way? The three
+    anonymous/authenticated names, and any narrower population of them. Treating every
+    other ``system:`` name as a Kubernetes component let cluster-admin bound to
+    ``system:authenticated:oauth`` pass every RBAC check (quality review 2026-11-20)."""
+    n = str(name or "")
+    return n in ANON_GROUPS or n.startswith(_EVERYONE_PREFIXES)
+
+
 # RBAC verbs that grant privilege ESCALATION even without wildcard admin.
 PRIVESC_VERBS = frozenset({"escalate", "bind", "impersonate"})
 
@@ -41,8 +56,9 @@ def _rules_wildcard(rules: List[dict]) -> bool:
     """True if any rule uses ``*`` in ANY dimension (over-broad, CIS 4.1.3)."""
     for r in rules or []:
         if ("*" in (r.get("apiGroups") or []) or "*" in (r.get("resources") or [])
-                or "*" in (r.get("verbs") or [])):
-            return True
+                or "*" in (r.get("verbs") or [])
+                or any(str(x).startswith("*/") for x in (r.get("resources") or []))):
+            return True         # "*/proxy" is every resource's proxy: a wildcard too
     return False
 
 
@@ -59,8 +75,9 @@ def _rules_read_secrets(rules: List[dict]) -> bool:
         res = set(r.get("resources") or [])
         verbs = set(r.get("verbs") or [])
         if ("" in groups or "*" in groups) and ("secrets" in res or "*" in res) \
-                and (verbs & {"get", "list", "watch", "*"}):
-            return True
+                and (verbs & {"get", "list", "watch", "*"}) \
+                and not ("secrets" in res and "*" not in res and r.get("resourceNames")):
+            return True         # a rule that names its Secrets is not "reads Secrets"
     return False
 
 
@@ -126,7 +143,7 @@ def evaluate_rbac(clusterroles: List[dict], clusterrolebindings: List[dict],
                 # authenticated are Groups. Match the name regardless of kind so the canonical
                 # `--user=system:anonymous` cluster-admin anti-pattern is caught (it would
                 # otherwise slip past both KSPM-01 and the KSPM-03 system:* controller skip).
-                if s.get("name") in ANON_GROUPS:
+                if is_everyone(s.get("name")):
                     anonymous.append({"binding": meta.get("name"), "scope": scope,
                                       "role": refname, "subject": s, "admin": is_admin})
                 if is_admin:
@@ -320,13 +337,26 @@ def _matches(values, want: str) -> bool:
 
 def rule_grants(rule: dict, verbs: Set[str], group: str, resource: str) -> bool:
     """Does one RBAC rule grant any of ``verbs`` on ``group``/``resource``? ``resource``
-    may name a subresource (``nodes/proxy``). ``resourceNames`` narrow a rule to named
-    objects, which still grants the verb, so they do not stop a match."""
+    may name a subresource (``nodes/proxy``).
+
+    ``resourceNames`` narrow a rule to named objects. For most resources the verb is
+    still granted, so they do not stop a match. Secrets are the exception: a rule that
+    names the Secrets it may read is the least-privilege form K8S-RBAC-03's own
+    remediation creates, and reading it as "can read Secrets" failed three HIGH checks
+    on the fix (quality review 2026-11-20, #50).
+
+    A subresource is also granted by ``*/<subresource>`` (``*/proxy`` grants
+    ``nodes/proxy``); that form passed every check (#53). ``<resource>/*`` is still
+    matched as before: whether Kubernetes treats it as a wildcard could not be checked
+    against its source here, and matching it can only report more, never less."""
     if not _matches(rule.get("apiGroups"), group):
         return False
     res = set(rule.get("resources") or [])
-    top = resource.split("/", 1)[0]
-    if not ("*" in res or resource in res or (top != resource and f"{top}/*" in res)):
+    top, _, sub = resource.partition("/")
+    if not ("*" in res or resource in res
+            or (sub and (f"{top}/*" in res or f"*/{sub}" in res))):
+        return False
+    if top == "secrets" and not sub and rule.get("resourceNames"):
         return False
     rv = set(rule.get("verbs") or [])
     return "*" in rv or bool(rv & verbs)
@@ -413,7 +443,7 @@ def is_system_subject(s: dict) -> bool:
     name = str(s.get("name") or "")
     if s.get("kind") == "ServiceAccount":
         return is_system_namespace(s.get("namespace"))
-    if name in ANON_GROUPS or name in POPULATION_GROUPS or \
+    if is_everyone(name) or name in POPULATION_GROUPS or \
             name.startswith("system:bootstrappers:"):
         return False
     if name.startswith(SA_GROUP_PREFIX):
@@ -422,6 +452,18 @@ def is_system_subject(s: dict) -> bool:
     if account is not None:
         return is_system_namespace(account[0])
     return name.startswith("system:")
+
+
+def is_component_admin(s: dict) -> bool:
+    """May this holder of cluster-admin be left unreported as one of Kubernetes' own?
+    Only a ``system:`` user or group. The bindings these checks read are the ones an
+    operator made (the bootstrap ones are filtered before), so a ServiceAccount named in
+    one was given cluster-admin by somebody, whatever namespace it lives in:
+    ``kube-system/admin-user`` (the dashboard and Helm 2 pattern) was passed as a
+    component (quality review 2026-11-20, #51)."""
+    if s.get("kind") == "ServiceAccount" or service_account_user(str(s.get("name") or "")):
+        return False
+    return is_system_subject(s)
 
 
 def subject_label(s: dict) -> str:
@@ -465,7 +507,16 @@ def enforcing_webhooks(configs: List[dict]) -> List[dict]:
         for w in cfg.get("webhooks") or []:
             if (w.get("failurePolicy") or "Fail") != "Fail":
                 continue
+            # An objectSelector or matchConditions means the webhook sees only some
+            # pods. Which ones cannot be decided here, and a selector that cannot be
+            # evaluated is not credit (quality review 2026-11-20, #54).
+            if (w.get("objectSelector") or {}).get("matchLabels") \
+                    or (w.get("objectSelector") or {}).get("matchExpressions") \
+                    or w.get("matchConditions"):
+                continue
             for r in w.get("rules") or []:
+                if str(r.get("scope") or "*") == "Cluster":
+                    continue        # pods are namespaced: this rule never matches one
                 if (_matches(r.get("apiGroups"), "") and _matches(r.get("resources"), "pods")
                         and _matches(r.get("operations"), "CREATE")):
                     out.append({"config": (cfg.get("metadata") or {}).get("name"),

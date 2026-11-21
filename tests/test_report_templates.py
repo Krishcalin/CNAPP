@@ -268,9 +268,10 @@ DERIVED = {"ISO-27001-2022": {
     "controls_not_evaluated": 0, "pass_rate": 60.0, "failed_controls": ["A.8.20", "A.5.15"],
     "derived": True, "via": "NIST-800-53",
     "confidence_mix": {"high": 3, "medium": 2, "low": 0},
-    "control_provenance": {"A.8.20": {"control": "A.8.20", "via_nist": ["SC-7"],
+    "control_provenance": {"A.8.20": {"control": "A.8.20", "via_nist": ["SC-7"], "failed_via": ["SC-7"],
                                       "confidence": "high"},
                            "A.5.15": {"control": "A.5.15", "via_nist": ["AC-2", "AC-3"],
+                                      "failed_via": ["AC-2", "AC-3"],
                                       "confidence": "medium"}}}}
 
 

@@ -2380,7 +2380,11 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
     def account_compliance(account_id: str, min_confidence: Optional[str] = None,
                            frameworks: Optional[str] = None):
         fw = [f for f in frameworks.split(",") if f] if frameworks else None
-        c = service.get_account_compliance(account_id, min_confidence=min_confidence, frameworks=fw)
+        try:
+            c = service.get_account_compliance(account_id, min_confidence=min_confidence,
+                                               frameworks=fw)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
         if c is None:
             raise HTTPException(status_code=404, detail="no scan results for account")
         return c
@@ -2388,9 +2392,13 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
     @app.get("/org/compliance")
     def org_compliance(min_confidence: Optional[str] = None,
                        scope: Scope = Depends(require("auditor"))):
-        return declared(scope, service.org_compliance(
-            min_confidence=min_confidence, workspace_id=scope.workspace_id,
-            visible=scope.visibility))
+        try:
+            out = service.org_compliance(
+                min_confidence=min_confidence, workspace_id=scope.workspace_id,
+                visible=scope.visibility)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        return declared(scope, out)
 
     # ── custom compliance frameworks (per-workspace builder; P2 #4c) ────────────
     # A user-authored framework = a named set of controls pointing at existing checks /

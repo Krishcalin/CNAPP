@@ -379,7 +379,7 @@
               },
               "helpUri": "https://github.com/Krishcalin/AWS-Security-Scanner",
               "defaultConfiguration": {
-                "level": "note"
+                "level": "error"
               },
               "properties": {
                 "tags": [
@@ -391,7 +391,7 @@
                   "SOC2:CC6.1",
                   "NIST:AC-3"
                 ],
-                "security-severity": "3.0"
+                "security-severity": "8.0"
               }
             },
             {
@@ -841,36 +841,6 @@
               }
             },
             {
-              "id": "ENC-03",
-              "name": "ENC-03",
-              "shortDescription": {
-                "text": "ENC-03: An enabled customer-managed CMK has automatic key rotation turned off, so the same cryptographic key material protects data indefinitely."
-              },
-              "fullDescription": {
-                "text": "An enabled customer-managed CMK has automatic key rotation turned off, so the same cryptographic key material protects data indefinitely. Rotation limits the volume of data and the time span protected by any single key version, so if a key version's material is ever exposed or cryptographically weakened, the blast radius is bounded to that period rather than the key's entire lifetime. Without rotation, a compromise of the key material exposes all data ever encrypted under it. Rotation is a low-cost, transparent control (old versions are retained to decrypt old ciphertext) and a baseline CIS/PCI expectation."
-              },
-              "help": {
-                "text": "An enabled customer-managed CMK has automatic key rotation turned off, so the same cryptographic key material protects data indefinitely. Rotation limits the volume of data and the time span protected by any single key version, so if a key version's material is ever exposed or cryptographically weakened, the blast radius is bounded to that period rather than the key's entire lifetime. Without rotation, a compromise of the key material exposes all data ever encrypted under it. Rotation is a low-cost, transparent control (old versions are retained to decrypt old ciphertext) and a baseline CIS/PCI expectation.\n\nImpact: The entire historical corpus of data protected by the key shares one key version, so any key-material compromise exposes all of it at once, and the account fails CIS 4.6 / PCI-DSS 3.6.4 rotation requirements.\n\nRemediation: 1) Confirm rotation is disabled: aws kms get-key-rotation-status --key-id <KEY_ID>  (KeyRotationEnabled=false). 2) Enable automatic rotation (transparent; prior key versions are kept for decrypting old ciphertext): aws kms enable-key-rotation --key-id <KEY_ID> 3) Optionally set a shorter custom rotation period for sensitive keys: aws kms enable-key-rotation --key-id <KEY_ID> --rotation-period-in-days 180 4) Verify: aws kms get-key-rotation-status --key-id <KEY_ID>  should now return KeyRotationEnabled=true. 5) Repeat across all customer-managed CMKs (AWS-managed keys rotate automatically; imported-material keys cannot use automatic rotation). 6) Enforce continuously with the AWS Config managed rule cmk-backing-key-rotation-enabled and auto-remediate non-compliant keys.\n\nCompliance: CIS AWS Foundations Benchmark v7.0.0/4.6; HIPAA Security Rule v2013/164.312(a)(2)(iv); NIST SP 800-53 Rev 5/SC-12; PCI DSS v4.0/3.6.4; SOC 2 (TSC 2017)/CC6.1",
-                "markdown": "An enabled customer-managed CMK has automatic key rotation turned off, so the same cryptographic key material protects data indefinitely. Rotation limits the volume of data and the time span protected by any single key version, so if a key version's material is ever exposed or cryptographically weakened, the blast radius is bounded to that period rather than the key's entire lifetime. Without rotation, a compromise of the key material exposes all data ever encrypted under it. Rotation is a low-cost, transparent control (old versions are retained to decrypt old ciphertext) and a baseline CIS/PCI expectation.\n\n**Impact:** The entire historical corpus of data protected by the key shares one key version, so any key-material compromise exposes all of it at once, and the account fails CIS 4.6 / PCI-DSS 3.6.4 rotation requirements.\n\n**Remediation**\n1. Confirm rotation is disabled: aws kms get-key-rotation-status --key-id <KEY_ID>  (KeyRotationEnabled=false).\n2. Enable automatic rotation (transparent; prior key versions are kept for decrypting old ciphertext): aws kms enable-key-rotation --key-id <KEY_ID>\n3. Optionally set a shorter custom rotation period for sensitive keys: aws kms enable-key-rotation --key-id <KEY_ID> --rotation-period-in-days 180\n4. Verify: aws kms get-key-rotation-status --key-id <KEY_ID>  should now return KeyRotationEnabled=true.\n5. Repeat across all customer-managed CMKs (AWS-managed keys rotate automatically; imported-material keys cannot use automatic rotation).\n6. Enforce continuously with the AWS Config managed rule cmk-backing-key-rotation-enabled and auto-remediate non-compliant keys.\n\n**Compliance:** CIS AWS Foundations Benchmark v7.0.0/4.6; HIPAA Security Rule v2013/164.312(a)(2)(iv); NIST SP 800-53 Rev 5/SC-12; PCI DSS v4.0/3.6.4; SOC 2 (TSC 2017)/CC6.1"
-              },
-              "helpUri": "https://github.com/Krishcalin/AWS-Security-Scanner",
-              "defaultConfiguration": {
-                "level": "note"
-              },
-              "properties": {
-                "tags": [
-                  "security",
-                  "kms",
-                  "CIS:4.6",
-                  "PCI-DSS:3.6.4",
-                  "HIPAA:164.312(a)(2)(iv)",
-                  "SOC2:CC6.1",
-                  "NIST:SC-12"
-                ],
-                "security-severity": "3.0"
-              }
-            },
-            {
               "id": "EC2-04",
               "name": "EC2-04",
               "shortDescription": {
@@ -1109,35 +1079,6 @@
               }
             },
             {
-              "id": "CNT-01",
-              "name": "CNT-01",
-              "shortDescription": {
-                "text": "CNT-01: The ECR repository does not scan images on push, so vulnerable OS packages and libraries baked into an image are never flagged before it is deployed."
-              },
-              "fullDescription": {
-                "text": "The ECR repository does not scan images on push, so vulnerable OS packages and libraries baked into an image are never flagged before it is deployed. An attacker who reaches a workload running a stale, unscanned image can exploit a known CVE (for example a vulnerable OpenSSL or glibc) for remote code execution or container escape, while defenders have no inventory of which images are affected. A critical CVE disclosed after the image was built silently remains exploitable in production."
-              },
-              "help": {
-                "text": "The ECR repository does not scan images on push, so vulnerable OS packages and libraries baked into an image are never flagged before it is deployed. An attacker who reaches a workload running a stale, unscanned image can exploit a known CVE (for example a vulnerable OpenSSL or glibc) for remote code execution or container escape, while defenders have no inventory of which images are affected. A critical CVE disclosed after the image was built silently remains exploitable in production.\n\nImpact: Vulnerable container images ship to production undetected, giving attackers a reliable exploitation foothold and leaving the organization blind to its container CVE exposure.\n\nRemediation: 1) List repositories and confirm the setting: aws ecr describe-repositories --query 'repositories[].{name:repositoryName,scan:imageScanningConfiguration.scanOnPush}' 2) Enable basic scan-on-push for the repository: aws ecr put-image-scanning-configuration --repository-name <REPO> --image-scanning-configuration scanOnPush=true 3) Trigger an immediate scan of an existing image to backfill findings: aws ecr start-image-scan --repository-name <REPO> --image-id imageTag=<TAG> 4) Turn on Amazon Inspector enhanced (continuous) ECR scanning account-wide for OS and language-package CVEs: aws inspector2 enable --resource-types ECR 5) Review and remediate results: aws ecr describe-image-scan-findings --repository-name <REPO> --image-id imageTag=<TAG> 6) Prevent recurrence with the AWS Config managed rule ecr-private-image-scanning-enabled so any repository created without scan-on-push is flagged automatically.\n\nCompliance: HIPAA Security Rule v2013/164.308(a)(1)(ii)(A); NIST SP 800-53 Rev 5/RA-5; PCI DSS v4.0/6.3.2; SOC 2 (TSC 2017)/CC7.1",
-                "markdown": "The ECR repository does not scan images on push, so vulnerable OS packages and libraries baked into an image are never flagged before it is deployed. An attacker who reaches a workload running a stale, unscanned image can exploit a known CVE (for example a vulnerable OpenSSL or glibc) for remote code execution or container escape, while defenders have no inventory of which images are affected. A critical CVE disclosed after the image was built silently remains exploitable in production.\n\n**Impact:** Vulnerable container images ship to production undetected, giving attackers a reliable exploitation foothold and leaving the organization blind to its container CVE exposure.\n\n**Remediation**\n1. List repositories and confirm the setting: aws ecr describe-repositories --query 'repositories[].{name:repositoryName,scan:imageScanningConfiguration.scanOnPush}'\n2. Enable basic scan-on-push for the repository: aws ecr put-image-scanning-configuration --repository-name <REPO> --image-scanning-configuration scanOnPush=true\n3. Trigger an immediate scan of an existing image to backfill findings: aws ecr start-image-scan --repository-name <REPO> --image-id imageTag=<TAG>\n4. Turn on Amazon Inspector enhanced (continuous) ECR scanning account-wide for OS and language-package CVEs: aws inspector2 enable --resource-types ECR\n5. Review and remediate results: aws ecr describe-image-scan-findings --repository-name <REPO> --image-id imageTag=<TAG>\n6. Prevent recurrence with the AWS Config managed rule ecr-private-image-scanning-enabled so any repository created without scan-on-push is flagged automatically.\n\n**Compliance:** HIPAA Security Rule v2013/164.308(a)(1)(ii)(A); NIST SP 800-53 Rev 5/RA-5; PCI DSS v4.0/6.3.2; SOC 2 (TSC 2017)/CC7.1"
-              },
-              "helpUri": "https://github.com/Krishcalin/AWS-Security-Scanner",
-              "defaultConfiguration": {
-                "level": "note"
-              },
-              "properties": {
-                "tags": [
-                  "security",
-                  "ecr",
-                  "PCI-DSS:6.3.2",
-                  "HIPAA:164.308(a)(1)(ii)(A)",
-                  "SOC2:CC7.1",
-                  "NIST:RA-5"
-                ],
-                "security-severity": "3.0"
-              }
-            },
-            {
               "id": "CNT-06",
               "name": "CNT-06",
               "shortDescription": {
@@ -1196,240 +1137,6 @@
               }
             },
             {
-              "id": "RDS-01",
-              "name": "RDS-01",
-              "shortDescription": {
-                "text": "RDS-01: The RDS instance has storage encryption at rest disabled (StorageEncrypted=false), so the underlying volumes, automated backups, snapshots, and read replicas persist the entire database on..."
-              },
-              "fullDescription": {
-                "text": "The RDS instance has storage encryption at rest disabled (StorageEncrypted=false), so the underlying volumes, automated backups, snapshots, and read replicas persist the entire database on disk in plaintext. An attacker who reaches the storage layer -- through a shared or leaked snapshot, a compromised backup, or backend/hypervisor exposure -- can read the full database with no DB credentials and no key. Because RDS encryption can only be turned on at creation, an unencrypted instance stays exposed until it is re-created from an encrypted snapshot copy."
-              },
-              "help": {
-                "text": "The RDS instance has storage encryption at rest disabled (StorageEncrypted=false), so the underlying volumes, automated backups, snapshots, and read replicas persist the entire database on disk in plaintext. An attacker who reaches the storage layer -- through a shared or leaked snapshot, a compromised backup, or backend/hypervisor exposure -- can read the full database with no DB credentials and no key. Because RDS encryption can only be turned on at creation, an unencrypted instance stays exposed until it is re-created from an encrypted snapshot copy.\n\nImpact: Full disclosure of database contents (PII, credentials, financial records) if any storage artifact is exposed, and a direct failure of encryption-at-rest mandates (PCI-DSS 3.4, HIPAA).\n\nRemediation: 1) Confirm which instances are unencrypted: aws rds describe-db-instances --query \"DBInstances[?StorageEncrypted==`false`].DBInstanceIdentifier\" 2) Snapshot the source instance: aws rds create-db-snapshot --db-instance-identifier <DB_ID> --db-snapshot-identifier <DB_ID>-preenc 3) Copy the snapshot into an encrypted copy with a CMK: aws rds copy-db-snapshot --source-db-snapshot-identifier <DB_ID>-preenc --target-db-snapshot-identifier <DB_ID>-enc --kms-key-id <KMS_KEY> 4) Restore a new encrypted instance and cut over: aws rds restore-db-instance-from-db-snapshot --db-instance-identifier <DB_ID>-encrypted --db-snapshot-identifier <DB_ID>-enc, then repoint applications and retire the old instance 5) Verify the replacement is encrypted: aws rds describe-db-instances --db-instance-identifier <DB_ID>-encrypted --query \"DBInstances[0].StorageEncrypted\" returns true 6) Prevent recurrence: enable the AWS Config managed rule rds-storage-encrypted org-wide with auto-remediation so new unencrypted instances are flagged\n\nCompliance: CIS AWS Foundations Benchmark v7.0.0/3.2.1; CIS AWS Database Services Benchmark v2.0.0/3.5; HIPAA Security Rule v2013/164.312(a)(2)(iv); NIST SP 800-53 Rev 5/SC-28; PCI DSS v4.0/3.4; SOC 2 (TSC 2017)/CC6.1",
-                "markdown": "The RDS instance has storage encryption at rest disabled (StorageEncrypted=false), so the underlying volumes, automated backups, snapshots, and read replicas persist the entire database on disk in plaintext. An attacker who reaches the storage layer -- through a shared or leaked snapshot, a compromised backup, or backend/hypervisor exposure -- can read the full database with no DB credentials and no key. Because RDS encryption can only be turned on at creation, an unencrypted instance stays exposed until it is re-created from an encrypted snapshot copy.\n\n**Impact:** Full disclosure of database contents (PII, credentials, financial records) if any storage artifact is exposed, and a direct failure of encryption-at-rest mandates (PCI-DSS 3.4, HIPAA).\n\n**Remediation**\n1. Confirm which instances are unencrypted: aws rds describe-db-instances --query \"DBInstances[?StorageEncrypted==`false`].DBInstanceIdentifier\"\n2. Snapshot the source instance: aws rds create-db-snapshot --db-instance-identifier <DB_ID> --db-snapshot-identifier <DB_ID>-preenc\n3. Copy the snapshot into an encrypted copy with a CMK: aws rds copy-db-snapshot --source-db-snapshot-identifier <DB_ID>-preenc --target-db-snapshot-identifier <DB_ID>-enc --kms-key-id <KMS_KEY>\n4. Restore a new encrypted instance and cut over: aws rds restore-db-instance-from-db-snapshot --db-instance-identifier <DB_ID>-encrypted --db-snapshot-identifier <DB_ID>-enc, then repoint applications and retire the old instance\n5. Verify the replacement is encrypted: aws rds describe-db-instances --db-instance-identifier <DB_ID>-encrypted --query \"DBInstances[0].StorageEncrypted\" returns true\n6. Prevent recurrence: enable the AWS Config managed rule rds-storage-encrypted org-wide with auto-remediation so new unencrypted instances are flagged\n\n**Compliance:** CIS AWS Foundations Benchmark v7.0.0/3.2.1; CIS AWS Database Services Benchmark v2.0.0/3.5; HIPAA Security Rule v2013/164.312(a)(2)(iv); NIST SP 800-53 Rev 5/SC-28; PCI DSS v4.0/3.4; SOC 2 (TSC 2017)/CC6.1"
-              },
-              "helpUri": "https://github.com/Krishcalin/AWS-Security-Scanner",
-              "defaultConfiguration": {
-                "level": "note"
-              },
-              "properties": {
-                "tags": [
-                  "security",
-                  "rds",
-                  "CIS-DB:3.5",
-                  "CIS:3.2.1",
-                  "PCI-DSS:3.4",
-                  "HIPAA:164.312(a)(2)(iv)",
-                  "SOC2:CC6.1",
-                  "NIST:SC-28"
-                ],
-                "security-severity": "3.0"
-              }
-            },
-            {
-              "id": "GLC-01",
-              "name": "GLC-01",
-              "shortDescription": {
-                "text": "GLC-01: This check FAILs when an S3 Glacier vault access policy contains a statement with Effect Allow and a wildcard principal ('*')."
-              },
-              "fullDescription": {
-                "text": "This check FAILs when an S3 Glacier vault access policy contains a statement with Effect Allow and a wildcard principal ('*'). A wildcard Allow on a vault policy grants everyone -- potentially any anonymous or cross-account caller -- the ability to interact with the vault, including initiating archive-retrieval jobs, downloading archives, or deleting them. Glacier is typically used for long-term compliance/backup retention, so a public vault policy can expose or destroy the very archival data meant to be immutable and protected, and attackers scanning for open storage will find and drain it."
-              },
-              "help": {
-                "text": "This check FAILs when an S3 Glacier vault access policy contains a statement with Effect Allow and a wildcard principal ('*'). A wildcard Allow on a vault policy grants everyone -- potentially any anonymous or cross-account caller -- the ability to interact with the vault, including initiating archive-retrieval jobs, downloading archives, or deleting them. Glacier is typically used for long-term compliance/backup retention, so a public vault policy can expose or destroy the very archival data meant to be immutable and protected, and attackers scanning for open storage will find and drain it.\n\nImpact: Archived (often compliance-retained) data can be retrieved, downloaded, or deleted by unintended external parties, causing sensitive-data disclosure or permanent loss of backup/audit archives.\n\nRemediation: 1) Confirm scope: aws glacier get-vault-access-policy --account-id - --vault-name <VAULT> and locate the statement with Effect Allow and Principal '*' (or {\"AWS\":\"*\"}). 2) Replace it with a least-privilege vault access policy naming only the specific account/role ARNs that need access: aws glacier set-vault-access-policy --account-id - --vault-name <VAULT> --policy '{\"Policy\":\"<LEAST_PRIVILEGE_POLICY>\"}' 3) If no resource-based policy is needed, delete it entirely so access falls back to IAM only: aws glacier delete-vault-access-policy --account-id - --vault-name <VAULT> 4) For compliance archives, additionally apply a Vault Lock (WORM) policy to make retention immutable so even a future policy change cannot delete archives before the retention period. 5) Verify: aws glacier get-vault-access-policy --account-id - --vault-name <VAULT> shows no wildcard-principal Allow (or returns ResourceNotFound after deletion). 6) Prevent recurrence: add an SCP denying glacier:SetVaultAccessPolicy statements with Principal '*', and monitor CloudTrail for SetVaultAccessPolicy events.\n\nCompliance: HIPAA Security Rule v2013/164.312(a)(1); NIST SP 800-53 Rev 5/AC-3; PCI DSS v4.0/7.1.1; SOC 2 (TSC 2017)/CC6.3",
-                "markdown": "This check FAILs when an S3 Glacier vault access policy contains a statement with Effect Allow and a wildcard principal ('*'). A wildcard Allow on a vault policy grants everyone -- potentially any anonymous or cross-account caller -- the ability to interact with the vault, including initiating archive-retrieval jobs, downloading archives, or deleting them. Glacier is typically used for long-term compliance/backup retention, so a public vault policy can expose or destroy the very archival data meant to be immutable and protected, and attackers scanning for open storage will find and drain it.\n\n**Impact:** Archived (often compliance-retained) data can be retrieved, downloaded, or deleted by unintended external parties, causing sensitive-data disclosure or permanent loss of backup/audit archives.\n\n**Remediation**\n1. Confirm scope: aws glacier get-vault-access-policy --account-id - --vault-name <VAULT> and locate the statement with Effect Allow and Principal '*' (or {\"AWS\":\"*\"}).\n2. Replace it with a least-privilege vault access policy naming only the specific account/role ARNs that need access: aws glacier set-vault-access-policy --account-id - --vault-name <VAULT> --policy '{\"Policy\":\"<LEAST_PRIVILEGE_POLICY>\"}'\n3. If no resource-based policy is needed, delete it entirely so access falls back to IAM only: aws glacier delete-vault-access-policy --account-id - --vault-name <VAULT>\n4. For compliance archives, additionally apply a Vault Lock (WORM) policy to make retention immutable so even a future policy change cannot delete archives before the retention period.\n5. Verify: aws glacier get-vault-access-policy --account-id - --vault-name <VAULT> shows no wildcard-principal Allow (or returns ResourceNotFound after deletion).\n6. Prevent recurrence: add an SCP denying glacier:SetVaultAccessPolicy statements with Principal '*', and monitor CloudTrail for SetVaultAccessPolicy events.\n\n**Compliance:** HIPAA Security Rule v2013/164.312(a)(1); NIST SP 800-53 Rev 5/AC-3; PCI DSS v4.0/7.1.1; SOC 2 (TSC 2017)/CC6.3"
-              },
-              "helpUri": "https://github.com/Krishcalin/AWS-Security-Scanner",
-              "defaultConfiguration": {
-                "level": "note"
-              },
-              "properties": {
-                "tags": [
-                  "security",
-                  "glacier",
-                  "PCI-DSS:7.1.1",
-                  "HIPAA:164.312(a)(1)",
-                  "SOC2:CC6.3",
-                  "NIST:AC-3"
-                ],
-                "security-severity": "3.0"
-              }
-            },
-            {
-              "id": "SNS-01",
-              "name": "SNS-01",
-              "shortDescription": {
-                "text": "SNS-01: Server-side encryption is off on this SNS topic, so messages are unencrypted at rest while SNS holds them."
-              },
-              "fullDescription": {
-                "text": "Server-side encryption is off on this SNS topic, so messages are unencrypted at rest while SNS holds them. The window is short -- SNS is a delivery service, not a store -- but the content is often the point. Topics carry exactly the kind of payload that is sensitive in aggregate: operational alerts describing infrastructure and its failures, notifications containing customer identifiers and order details, security events, and in many designs the full body of a message that fans out to queues and Lambda functions. The stronger argument for enabling SSE is not the storage window itself but the key policy it introduces: with a CMK, subscribing and receiving become gated by kms:Decrypt in addition to the SNS permission, which is a second, independent check on who can read what the topic carries -- and it is the mechanism that constrains cross-account subscriptions (SNS-04). Encryption in transit is separate and already covered by HTTPS endpoints. One operational trap worth planning around: if AWS services publish to this topic, they need explicit key-policy grants or publishing fails quietly once encryption is on."
-              },
-              "help": {
-                "text": "Server-side encryption is off on this SNS topic, so messages are unencrypted at rest while SNS holds them. The window is short -- SNS is a delivery service, not a store -- but the content is often the point. Topics carry exactly the kind of payload that is sensitive in aggregate: operational alerts describing infrastructure and its failures, notifications containing customer identifiers and order details, security events, and in many designs the full body of a message that fans out to queues and Lambda functions. The stronger argument for enabling SSE is not the storage window itself but the key policy it introduces: with a CMK, subscribing and receiving become gated by kms:Decrypt in addition to the SNS permission, which is a second, independent check on who can read what the topic carries -- and it is the mechanism that constrains cross-account subscriptions (SNS-04). Encryption in transit is separate and already covered by HTTPS endpoints. One operational trap worth planning around: if AWS services publish to this topic, they need explicit key-policy grants or publishing fails quietly once encryption is on.\n\nImpact: Message content sits unencrypted at rest and is gated only by SNS permissions, with no independent key-policy check on who can subscribe and read it.\n\nRemediation: 1) Choose a CMK rather than the AWS-managed alias so the key policy is yours to write: aws kms create-key --description 'sns topic CMK' 2) Add service-principal grants FIRST if AWS services publish here -- s3.amazonaws.com, events.amazonaws.com, cloudwatch.amazonaws.com need kms:GenerateDataKey* and kms:Decrypt, or publishing breaks silently. 3) Enable encryption: aws sns set-topic-attributes --topic-arn <TOPIC_ARN> --attribute-name KmsMasterKeyId --attribute-value <CMK_ARN> 4) Grant kms:Decrypt to the subscriber principals that must read messages, and to no one else -- this is the second gate the change buys you. 5) Verify publishing and delivery still work end to end, then check: aws sns get-topic-attributes --topic-arn <TOPIC_ARN> --query 'Attributes.KmsMasterKeyId' 6) Review the topic's access policy at the same time (SNS-02) -- encryption does not compensate for a wildcard Principal that lets anyone subscribe.\n\nCompliance: HIPAA Security Rule v2013/164.312(a)(2)(iv); NIST SP 800-53 Rev 5/SC-28; PCI DSS v4.0/3.4; SOC 2 (TSC 2017)/CC6.1",
-                "markdown": "Server-side encryption is off on this SNS topic, so messages are unencrypted at rest while SNS holds them. The window is short -- SNS is a delivery service, not a store -- but the content is often the point. Topics carry exactly the kind of payload that is sensitive in aggregate: operational alerts describing infrastructure and its failures, notifications containing customer identifiers and order details, security events, and in many designs the full body of a message that fans out to queues and Lambda functions. The stronger argument for enabling SSE is not the storage window itself but the key policy it introduces: with a CMK, subscribing and receiving become gated by kms:Decrypt in addition to the SNS permission, which is a second, independent check on who can read what the topic carries -- and it is the mechanism that constrains cross-account subscriptions (SNS-04). Encryption in transit is separate and already covered by HTTPS endpoints. One operational trap worth planning around: if AWS services publish to this topic, they need explicit key-policy grants or publishing fails quietly once encryption is on.\n\n**Impact:** Message content sits unencrypted at rest and is gated only by SNS permissions, with no independent key-policy check on who can subscribe and read it.\n\n**Remediation**\n1. Choose a CMK rather than the AWS-managed alias so the key policy is yours to write: aws kms create-key --description 'sns topic CMK'\n2. Add service-principal grants FIRST if AWS services publish here -- s3.amazonaws.com, events.amazonaws.com, cloudwatch.amazonaws.com need kms:GenerateDataKey* and kms:Decrypt, or publishing breaks silently.\n3. Enable encryption: aws sns set-topic-attributes --topic-arn <TOPIC_ARN> --attribute-name KmsMasterKeyId --attribute-value <CMK_ARN>\n4. Grant kms:Decrypt to the subscriber principals that must read messages, and to no one else -- this is the second gate the change buys you.\n5. Verify publishing and delivery still work end to end, then check: aws sns get-topic-attributes --topic-arn <TOPIC_ARN> --query 'Attributes.KmsMasterKeyId'\n6. Review the topic's access policy at the same time (SNS-02) -- encryption does not compensate for a wildcard Principal that lets anyone subscribe.\n\n**Compliance:** HIPAA Security Rule v2013/164.312(a)(2)(iv); NIST SP 800-53 Rev 5/SC-28; PCI DSS v4.0/3.4; SOC 2 (TSC 2017)/CC6.1"
-              },
-              "helpUri": "https://github.com/Krishcalin/AWS-Security-Scanner",
-              "defaultConfiguration": {
-                "level": "note"
-              },
-              "properties": {
-                "tags": [
-                  "security",
-                  "sns",
-                  "PCI-DSS:3.4",
-                  "HIPAA:164.312(a)(2)(iv)",
-                  "SOC2:CC6.1",
-                  "NIST:SC-28"
-                ],
-                "security-severity": "3.0"
-              }
-            },
-            {
-              "id": "SQS-01",
-              "name": "SQS-01",
-              "shortDescription": {
-                "text": "SQS-01: This SQS queue has no encryption at rest -- neither SSE-SQS nor a customer-managed key."
-              },
-              "fullDescription": {
-                "text": "This SQS queue has no encryption at rest -- neither SSE-SQS nor a customer-managed key. As with other at-rest findings the immediate exposure is bounded, since reaching the underlying storage means reaching AWS infrastructure rather than your network. What makes a queue worth attending to anyway is what accumulates in one: queues hold messages in flight between systems, and those messages are usually the full payload rather than a reference -- order contents, personal data, document bodies, and quite often credentials being handed from one component to another. A queue with a long retention period or a stalled consumer holds days of that. SSE-SQS costs nothing and requires no key management, so the usual argument against encryption at rest does not apply here."
-              },
-              "help": {
-                "text": "This SQS queue has no encryption at rest -- neither SSE-SQS nor a customer-managed key. As with other at-rest findings the immediate exposure is bounded, since reaching the underlying storage means reaching AWS infrastructure rather than your network. What makes a queue worth attending to anyway is what accumulates in one: queues hold messages in flight between systems, and those messages are usually the full payload rather than a reference -- order contents, personal data, document bodies, and quite often credentials being handed from one component to another. A queue with a long retention period or a stalled consumer holds days of that. SSE-SQS costs nothing and requires no key management, so the usual argument against encryption at rest does not apply here.\n\nImpact: Message bodies, which frequently contain full payloads and sometimes credentials, sit unencrypted at rest.\n\nRemediation: 1) Enable SSE-SQS, which needs no key management: aws sqs set-queue-attributes --queue-url <URL> --attributes SqsManagedSseEnabled=true 2) Use a customer-managed key where the messages warrant a separately administered control: --attributes KmsMasterKeyId=<KEY_ARN> 3) If using a CMK, confirm producer and consumer roles are in the key policy, or sends and receives start failing with KMS denials. 4) Check the retention period while you are here: a queue holding 14 days of messages is a datastore.\n\nCompliance: HIPAA Security Rule v2013/164.312(a)(1); NIST SP 800-53 Rev 5/AC-3; PCI DSS v4.0/7.1.1; SOC 2 (TSC 2017)/CC6.3",
-                "markdown": "This SQS queue has no encryption at rest -- neither SSE-SQS nor a customer-managed key. As with other at-rest findings the immediate exposure is bounded, since reaching the underlying storage means reaching AWS infrastructure rather than your network. What makes a queue worth attending to anyway is what accumulates in one: queues hold messages in flight between systems, and those messages are usually the full payload rather than a reference -- order contents, personal data, document bodies, and quite often credentials being handed from one component to another. A queue with a long retention period or a stalled consumer holds days of that. SSE-SQS costs nothing and requires no key management, so the usual argument against encryption at rest does not apply here.\n\n**Impact:** Message bodies, which frequently contain full payloads and sometimes credentials, sit unencrypted at rest.\n\n**Remediation**\n1. Enable SSE-SQS, which needs no key management: aws sqs set-queue-attributes --queue-url <URL> --attributes SqsManagedSseEnabled=true\n2. Use a customer-managed key where the messages warrant a separately administered control: --attributes KmsMasterKeyId=<KEY_ARN>\n3. If using a CMK, confirm producer and consumer roles are in the key policy, or sends and receives start failing with KMS denials.\n4. Check the retention period while you are here: a queue holding 14 days of messages is a datastore.\n\n**Compliance:** HIPAA Security Rule v2013/164.312(a)(1); NIST SP 800-53 Rev 5/AC-3; PCI DSS v4.0/7.1.1; SOC 2 (TSC 2017)/CC6.3"
-              },
-              "helpUri": "https://github.com/Krishcalin/AWS-Security-Scanner",
-              "defaultConfiguration": {
-                "level": "note"
-              },
-              "properties": {
-                "tags": [
-                  "security",
-                  "sqs",
-                  "PCI-DSS:7.1.1",
-                  "HIPAA:164.312(a)(1)",
-                  "SOC2:CC6.3",
-                  "NIST:AC-3"
-                ],
-                "security-severity": "3.0"
-              }
-            },
-            {
-              "id": "CFN-01",
-              "name": "CFN-01",
-              "shortDescription": {
-                "text": "CFN-01: The CloudFront distribution's default cache behavior (or a specific path pattern) uses ViewerProtocolPolicy 'allow-all', so clients can reach the site over plaintext HTTP."
-              },
-              "fullDescription": {
-                "text": "The CloudFront distribution's default cache behavior (or a specific path pattern) uses ViewerProtocolPolicy 'allow-all', so clients can reach the site over plaintext HTTP. Traffic between browsers and the edge -- cookies, auth tokens, form data -- can be intercepted or modified by an on-path attacker, and users can be SSL-stripped onto the HTTP endpoint. Even a redirect-to-https is weaker than https-only because the first request still leaves the client in cleartext."
-              },
-              "help": {
-                "text": "The CloudFront distribution's default cache behavior (or a specific path pattern) uses ViewerProtocolPolicy 'allow-all', so clients can reach the site over plaintext HTTP. Traffic between browsers and the edge -- cookies, auth tokens, form data -- can be intercepted or modified by an on-path attacker, and users can be SSL-stripped onto the HTTP endpoint. Even a redirect-to-https is weaker than https-only because the first request still leaves the client in cleartext.\n\nImpact: Cleartext interception of user sessions and credentials at the CDN edge, and encryption-in-transit compliance failure (PCI-DSS 4.1, NIST SC-8).\n\nRemediation: 1) Export the current config and record the ETag: aws cloudfront get-distribution-config --id <DIST_ID> 2) Edit the saved config JSON, setting DefaultCacheBehavior.ViewerProtocolPolicy and every CacheBehaviors.Items[].ViewerProtocolPolicy to https-only (or at minimum redirect-to-https) 3) Apply it: aws cloudfront update-distribution --id <DIST_ID> --distribution-config file://config.json --if-match <ETAG> 4) Wait for Status: Deployed, then verify curl -sI http://<DIST_DOMAIN>/ is refused/redirected while HTTPS works 5) Prevent recurrence with the AWS Config managed rule cloudfront-viewer-policy-https set to auto-remediate\n\nCompliance: HIPAA Security Rule v2013/164.312(e)(1); NIST SP 800-53 Rev 5/SC-8; PCI DSS v4.0/4.1; SOC 2 (TSC 2017)/CC6.7",
-                "markdown": "The CloudFront distribution's default cache behavior (or a specific path pattern) uses ViewerProtocolPolicy 'allow-all', so clients can reach the site over plaintext HTTP. Traffic between browsers and the edge -- cookies, auth tokens, form data -- can be intercepted or modified by an on-path attacker, and users can be SSL-stripped onto the HTTP endpoint. Even a redirect-to-https is weaker than https-only because the first request still leaves the client in cleartext.\n\n**Impact:** Cleartext interception of user sessions and credentials at the CDN edge, and encryption-in-transit compliance failure (PCI-DSS 4.1, NIST SC-8).\n\n**Remediation**\n1. Export the current config and record the ETag: aws cloudfront get-distribution-config --id <DIST_ID>\n2. Edit the saved config JSON, setting DefaultCacheBehavior.ViewerProtocolPolicy and every CacheBehaviors.Items[].ViewerProtocolPolicy to https-only (or at minimum redirect-to-https)\n3. Apply it: aws cloudfront update-distribution --id <DIST_ID> --distribution-config file://config.json --if-match <ETAG>\n4. Wait for Status: Deployed, then verify curl -sI http://<DIST_DOMAIN>/ is refused/redirected while HTTPS works\n5. Prevent recurrence with the AWS Config managed rule cloudfront-viewer-policy-https set to auto-remediate\n\n**Compliance:** HIPAA Security Rule v2013/164.312(e)(1); NIST SP 800-53 Rev 5/SC-8; PCI DSS v4.0/4.1; SOC 2 (TSC 2017)/CC6.7"
-              },
-              "helpUri": "https://github.com/Krishcalin/AWS-Security-Scanner",
-              "defaultConfiguration": {
-                "level": "note"
-              },
-              "properties": {
-                "tags": [
-                  "security",
-                  "cloudfront",
-                  "PCI-DSS:4.1",
-                  "HIPAA:164.312(e)(1)",
-                  "SOC2:CC6.7",
-                  "NIST:SC-8"
-                ],
-                "security-severity": "3.0"
-              }
-            },
-            {
-              "id": "R53-01",
-              "name": "R53-01",
-              "shortDescription": {
-                "text": "R53-01: Query logging is not enabled on this hosted zone, so DNS resolutions against it are not recorded."
-              },
-              "fullDescription": {
-                "text": "Query logging is not enabled on this hosted zone, so DNS resolutions against it are not recorded. The check grades public and private zones differently and it is worth knowing why: for a public zone this is a FAIL, because the queries are arriving from the internet and the log is the only record of who is looking up what -- subdomain enumeration, reconnaissance ahead of an attack, and the resolution pattern of a compromised client all appear there and nowhere else. For a private zone it is a WARN, since traffic is internal and Resolver query logging is the more appropriate mechanism, but the value is arguably higher: DNS is where command-and-control beaconing and DNS-tunnelling exfiltration become visible, because the malware has to resolve something even when its traffic is otherwise encrypted and proxied. Without the log, an incident investigation cannot answer which hosts contacted a domain later found to be malicious, which is one of the first questions asked when an indicator arrives. Note the mechanism split: public-zone logging goes to CloudWatch Logs in us-east-1 specifically, while private zones need Resolver query logging (R53-05)."
-              },
-              "help": {
-                "text": "Query logging is not enabled on this hosted zone, so DNS resolutions against it are not recorded. The check grades public and private zones differently and it is worth knowing why: for a public zone this is a FAIL, because the queries are arriving from the internet and the log is the only record of who is looking up what -- subdomain enumeration, reconnaissance ahead of an attack, and the resolution pattern of a compromised client all appear there and nowhere else. For a private zone it is a WARN, since traffic is internal and Resolver query logging is the more appropriate mechanism, but the value is arguably higher: DNS is where command-and-control beaconing and DNS-tunnelling exfiltration become visible, because the malware has to resolve something even when its traffic is otherwise encrypted and proxied. Without the log, an incident investigation cannot answer which hosts contacted a domain later found to be malicious, which is one of the first questions asked when an indicator arrives. Note the mechanism split: public-zone logging goes to CloudWatch Logs in us-east-1 specifically, while private zones need Resolver query logging (R53-05).\n\nImpact: No record of DNS resolution, so enumeration of the zone, C2 beaconing and DNS-based exfiltration are invisible and retrospective indicator searches cannot be answered.\n\nRemediation: 1) For a public zone, create the log group in us-east-1 -- the region is mandatory: aws logs create-log-group --log-group-name /aws/route53/<ZONE_NAME> --region us-east-1 2) Give Route 53 permission to write to it with a CloudWatch Logs resource policy allowing route53.amazonaws.com logs:CreateLogStream and logs:PutLogEvents. 3) Enable it: aws route53 create-query-logging-config --hosted-zone-id <ZONE_ID> --cloud-watch-logs-log-group-arn <LOG_GROUP_ARN> 4) For a private zone, use Resolver query logging instead and associate it with the VPC: aws route53resolver create-resolver-query-log-config --name <NAME> --destination-arn <ARN> then aws route53resolver associate-resolver-query-log-config 5) Set retention deliberately so the logs outlive a typical dwell time: aws logs put-retention-policy --log-group-name /aws/route53/<ZONE_NAME> --retention-in-days 90 6) Make the logs usable: forward them to your SIEM and match against threat-intelligence domain feeds, so they generate detections rather than only answering questions later.\n\nCompliance: HIPAA Security Rule v2013/164.312(b); NIST SP 800-53 Rev 5/AU-2; PCI DSS v4.0/10.2; SOC 2 (TSC 2017)/CC7.2",
-                "markdown": "Query logging is not enabled on this hosted zone, so DNS resolutions against it are not recorded. The check grades public and private zones differently and it is worth knowing why: for a public zone this is a FAIL, because the queries are arriving from the internet and the log is the only record of who is looking up what -- subdomain enumeration, reconnaissance ahead of an attack, and the resolution pattern of a compromised client all appear there and nowhere else. For a private zone it is a WARN, since traffic is internal and Resolver query logging is the more appropriate mechanism, but the value is arguably higher: DNS is where command-and-control beaconing and DNS-tunnelling exfiltration become visible, because the malware has to resolve something even when its traffic is otherwise encrypted and proxied. Without the log, an incident investigation cannot answer which hosts contacted a domain later found to be malicious, which is one of the first questions asked when an indicator arrives. Note the mechanism split: public-zone logging goes to CloudWatch Logs in us-east-1 specifically, while private zones need Resolver query logging (R53-05).\n\n**Impact:** No record of DNS resolution, so enumeration of the zone, C2 beaconing and DNS-based exfiltration are invisible and retrospective indicator searches cannot be answered.\n\n**Remediation**\n1. For a public zone, create the log group in us-east-1 -- the region is mandatory: aws logs create-log-group --log-group-name /aws/route53/<ZONE_NAME> --region us-east-1\n2. Give Route 53 permission to write to it with a CloudWatch Logs resource policy allowing route53.amazonaws.com logs:CreateLogStream and logs:PutLogEvents.\n3. Enable it: aws route53 create-query-logging-config --hosted-zone-id <ZONE_ID> --cloud-watch-logs-log-group-arn <LOG_GROUP_ARN>\n4. For a private zone, use Resolver query logging instead and associate it with the VPC: aws route53resolver create-resolver-query-log-config --name <NAME> --destination-arn <ARN> then aws route53resolver associate-resolver-query-log-config\n5. Set retention deliberately so the logs outlive a typical dwell time: aws logs put-retention-policy --log-group-name /aws/route53/<ZONE_NAME> --retention-in-days 90\n6. Make the logs usable: forward them to your SIEM and match against threat-intelligence domain feeds, so they generate detections rather than only answering questions later.\n\n**Compliance:** HIPAA Security Rule v2013/164.312(b); NIST SP 800-53 Rev 5/AU-2; PCI DSS v4.0/10.2; SOC 2 (TSC 2017)/CC7.2"
-              },
-              "helpUri": "https://github.com/Krishcalin/AWS-Security-Scanner",
-              "defaultConfiguration": {
-                "level": "note"
-              },
-              "properties": {
-                "tags": [
-                  "security",
-                  "route53",
-                  "PCI-DSS:10.2",
-                  "HIPAA:164.312(b)",
-                  "SOC2:CC7.2",
-                  "NIST:AU-2"
-                ],
-                "security-severity": "3.0"
-              }
-            },
-            {
-              "id": "R53-02",
-              "name": "R53-02",
-              "shortDescription": {
-                "text": "R53-02: This public hosted zone is not DNSSEC-signed, so responses from it carry no cryptographic proof of origin."
-              },
-              "fullDescription": {
-                "text": "This public hosted zone is not DNSSEC-signed, so responses from it carry no cryptographic proof of origin. A validating resolver has no way to distinguish a genuine answer from a forged one, which leaves the zone open to cache-poisoning and on-path response spoofing: an attacker who can inject a response ahead of the legitimate one -- at a recursive resolver, on a shared network, or through an off-path poisoning technique -- can point the domain's names wherever they choose. The consequences run past the obvious traffic redirection. Because certificate authorities validate domain control over DNS, a successful poisoning can be used to issue a valid TLS certificate for the domain, at which point the interception is invisible to clients. Email routing follows MX records, so it can be diverted the same way. DNSSEC closes this by signing the records so a validating resolver rejects anything unsigned or altered. It is not free of risk in operation, and that is worth planning for: signing is only effective once the DS record is published at the parent, and a mishandled key -- particularly deleting or disabling the KMS key behind the KSK -- takes the entire zone off the internet."
-              },
-              "help": {
-                "text": "This public hosted zone is not DNSSEC-signed, so responses from it carry no cryptographic proof of origin. A validating resolver has no way to distinguish a genuine answer from a forged one, which leaves the zone open to cache-poisoning and on-path response spoofing: an attacker who can inject a response ahead of the legitimate one -- at a recursive resolver, on a shared network, or through an off-path poisoning technique -- can point the domain's names wherever they choose. The consequences run past the obvious traffic redirection. Because certificate authorities validate domain control over DNS, a successful poisoning can be used to issue a valid TLS certificate for the domain, at which point the interception is invisible to clients. Email routing follows MX records, so it can be diverted the same way. DNSSEC closes this by signing the records so a validating resolver rejects anything unsigned or altered. It is not free of risk in operation, and that is worth planning for: signing is only effective once the DS record is published at the parent, and a mishandled key -- particularly deleting or disabling the KMS key behind the KSK -- takes the entire zone off the internet.\n\nImpact: Responses can be forged through cache poisoning, redirecting traffic and email and enabling a valid TLS certificate to be issued for the domain.\n\nRemediation: 1) Confirm the registrar supports DS records for the TLD before starting -- without that, signing cannot be completed. 2) Create an asymmetric KMS key in us-east-1 for the KSK (ECC_NIST_P256, SIGN_VERIFY) and grant Route 53 use of it. 3) Create the key-signing key: aws route53 create-key-signing-key --hosted-zone-id <ZONE_ID> --key-management-service-arn <KMS_ARN> --name <KSK_NAME> --status ACTIVE 4) Enable signing: aws route53 enable-hosted-zone-dnssec --hosted-zone-id <ZONE_ID> 5) Complete the chain -- this is the step that makes it real: take the DS record from aws route53 get-dnssec --hosted-zone-id <ZONE_ID> and publish it with the registrar or parent zone. 6) Verify externally with a DNSSEC validator, and put the KMS key under deletion protection with an alarm on ScheduleKeyDeletion -- losing it breaks the zone.\n\nCompliance: HIPAA Security Rule v2013/164.312(e)(1); NIST SP 800-53 Rev 5/SC-20; PCI DSS v4.0/1.3.1; SOC 2 (TSC 2017)/CC6.6",
-                "markdown": "This public hosted zone is not DNSSEC-signed, so responses from it carry no cryptographic proof of origin. A validating resolver has no way to distinguish a genuine answer from a forged one, which leaves the zone open to cache-poisoning and on-path response spoofing: an attacker who can inject a response ahead of the legitimate one -- at a recursive resolver, on a shared network, or through an off-path poisoning technique -- can point the domain's names wherever they choose. The consequences run past the obvious traffic redirection. Because certificate authorities validate domain control over DNS, a successful poisoning can be used to issue a valid TLS certificate for the domain, at which point the interception is invisible to clients. Email routing follows MX records, so it can be diverted the same way. DNSSEC closes this by signing the records so a validating resolver rejects anything unsigned or altered. It is not free of risk in operation, and that is worth planning for: signing is only effective once the DS record is published at the parent, and a mishandled key -- particularly deleting or disabling the KMS key behind the KSK -- takes the entire zone off the internet.\n\n**Impact:** Responses can be forged through cache poisoning, redirecting traffic and email and enabling a valid TLS certificate to be issued for the domain.\n\n**Remediation**\n1. Confirm the registrar supports DS records for the TLD before starting -- without that, signing cannot be completed.\n2. Create an asymmetric KMS key in us-east-1 for the KSK (ECC_NIST_P256, SIGN_VERIFY) and grant Route 53 use of it.\n3. Create the key-signing key: aws route53 create-key-signing-key --hosted-zone-id <ZONE_ID> --key-management-service-arn <KMS_ARN> --name <KSK_NAME> --status ACTIVE\n4. Enable signing: aws route53 enable-hosted-zone-dnssec --hosted-zone-id <ZONE_ID>\n5. Complete the chain -- this is the step that makes it real: take the DS record from aws route53 get-dnssec --hosted-zone-id <ZONE_ID> and publish it with the registrar or parent zone.\n6. Verify externally with a DNSSEC validator, and put the KMS key under deletion protection with an alarm on ScheduleKeyDeletion -- losing it breaks the zone.\n\n**Compliance:** HIPAA Security Rule v2013/164.312(e)(1); NIST SP 800-53 Rev 5/SC-20; PCI DSS v4.0/1.3.1; SOC 2 (TSC 2017)/CC6.6"
-              },
-              "helpUri": "https://github.com/Krishcalin/AWS-Security-Scanner",
-              "defaultConfiguration": {
-                "level": "note"
-              },
-              "properties": {
-                "tags": [
-                  "security",
-                  "route53",
-                  "PCI-DSS:1.3.1",
-                  "HIPAA:164.312(e)(1)",
-                  "SOC2:CC6.6",
-                  "NIST:SC-20"
-                ],
-                "security-severity": "3.0"
-              }
-            },
-            {
-              "id": "R53-03",
-              "name": "R53-03",
-              "shortDescription": {
-                "text": "R53-03: The Route 53-registered domain has its registrar transfer lock (clientTransferProhibited) turned off, and often auto-renew disabled as well."
-              },
-              "fullDescription": {
-                "text": "The Route 53-registered domain has its registrar transfer lock (clientTransferProhibited) turned off, and often auto-renew disabled as well. With the transfer lock off, an attacker who gains registrar/account access -- or exploits a leaked authorization code or social-engineering path -- can initiate an unauthorized transfer of the domain to a registrar they control, seizing all DNS, email (MX), and TLS domain-validation for the name. With auto-renew off, the registration can silently lapse and be re-registered by anyone, achieving the same total takeover."
-              },
-              "help": {
-                "text": "The Route 53-registered domain has its registrar transfer lock (clientTransferProhibited) turned off, and often auto-renew disabled as well. With the transfer lock off, an attacker who gains registrar/account access -- or exploits a leaked authorization code or social-engineering path -- can initiate an unauthorized transfer of the domain to a registrar they control, seizing all DNS, email (MX), and TLS domain-validation for the name. With auto-renew off, the registration can silently lapse and be re-registered by anyone, achieving the same total takeover.\n\nImpact: Full domain hijack -- the attacker controls every subdomain, email flow, and certificate issuance for the brand, enabling phishing, traffic interception, and complete loss of the namespace.\n\nRemediation: 1) Review lock and renewal state: aws route53domains get-domain-detail --domain-name <DOMAIN> --query \"[StatusList,AutoRenew,ExpirationDate]\" 2) Enable the transfer lock: aws route53domains enable-domain-transfer-lock --domain-name <DOMAIN> 3) Enable auto-renewal so the registration cannot silently expire: aws route53domains enable-domain-auto-renew --domain-name <DOMAIN> 4) Verify StatusList now contains clientTransferProhibited and AutoRenew is true via get-domain-detail, and confirm the registrant contact email is a monitored mailbox 5) Prevent recurrence by enforcing MFA on the payer account, denying route53domains:DisableDomainTransferLock and DisableDomainAutoRenew via an SCP, and alerting on those API calls in CloudTrail\n\nCompliance: HIPAA Security Rule v2013/164.312(e)(1); NIST SP 800-53 Rev 5/SC-20; PCI DSS v4.0/1.3.1; SOC 2 (TSC 2017)/CC6.6",
-                "markdown": "The Route 53-registered domain has its registrar transfer lock (clientTransferProhibited) turned off, and often auto-renew disabled as well. With the transfer lock off, an attacker who gains registrar/account access -- or exploits a leaked authorization code or social-engineering path -- can initiate an unauthorized transfer of the domain to a registrar they control, seizing all DNS, email (MX), and TLS domain-validation for the name. With auto-renew off, the registration can silently lapse and be re-registered by anyone, achieving the same total takeover.\n\n**Impact:** Full domain hijack -- the attacker controls every subdomain, email flow, and certificate issuance for the brand, enabling phishing, traffic interception, and complete loss of the namespace.\n\n**Remediation**\n1. Review lock and renewal state: aws route53domains get-domain-detail --domain-name <DOMAIN> --query \"[StatusList,AutoRenew,ExpirationDate]\"\n2. Enable the transfer lock: aws route53domains enable-domain-transfer-lock --domain-name <DOMAIN>\n3. Enable auto-renewal so the registration cannot silently expire: aws route53domains enable-domain-auto-renew --domain-name <DOMAIN>\n4. Verify StatusList now contains clientTransferProhibited and AutoRenew is true via get-domain-detail, and confirm the registrant contact email is a monitored mailbox\n5. Prevent recurrence by enforcing MFA on the payer account, denying route53domains:DisableDomainTransferLock and DisableDomainAutoRenew via an SCP, and alerting on those API calls in CloudTrail\n\n**Compliance:** HIPAA Security Rule v2013/164.312(e)(1); NIST SP 800-53 Rev 5/SC-20; PCI DSS v4.0/1.3.1; SOC 2 (TSC 2017)/CC6.6"
-              },
-              "helpUri": "https://github.com/Krishcalin/AWS-Security-Scanner",
-              "defaultConfiguration": {
-                "level": "note"
-              },
-              "properties": {
-                "tags": [
-                  "security",
-                  "route53",
-                  "PCI-DSS:1.3.1",
-                  "HIPAA:164.312(e)(1)",
-                  "SOC2:CC6.6",
-                  "NIST:SC-20"
-                ],
-                "security-severity": "3.0"
-              }
-            },
-            {
               "id": "R53-04",
               "name": "R53-04",
               "shortDescription": {
@@ -1473,7 +1180,7 @@
               },
               "helpUri": "https://github.com/Krishcalin/AWS-Security-Scanner",
               "defaultConfiguration": {
-                "level": "note"
+                "level": "warning"
               },
               "properties": {
                 "tags": [
@@ -1484,7 +1191,7 @@
                   "SOC2:CC7.2",
                   "NIST:AU-2"
                 ],
-                "security-severity": "3.0"
+                "security-severity": "5.5"
               }
             },
             {
@@ -2251,7 +1958,7 @@
           "ruleIndex": 6,
           "level": "note",
           "message": {
-            "text": "Credential report unavailable \u2014 console-user MFA could not be evaluated (retry the scan) [resource: all-users]"
+            "text": "IAM-04 NOT EVALUATED \u2014 credential report unavailable: console-user MFA could not be evaluated (retry the scan) [resource: all-users]"
           },
           "locations": [
             {
@@ -2337,7 +2044,7 @@
           "ruleIndex": 8,
           "level": "note",
           "message": {
-            "text": "Credential report unavailable \u2014 IAM-07/08 root & unused-credential audit could not be evaluated (retry the scan) [resource: root]"
+            "text": "IAM-07 NOT EVALUATED \u2014 credential report unavailable: the IAM-07/08 root and unused-credential audit could not be evaluated (retry the scan) [resource: root]"
           },
           "locations": [
             {
@@ -2464,7 +2171,7 @@
           "ruleIndex": 11,
           "level": "note",
           "message": {
-            "text": "Credential report unavailable \u2014 whether human sign-in is federated could not be evaluated (retry the scan) [resource: console-users]"
+            "text": "IAM-14 NOT EVALUATED \u2014 credential report unavailable: whether human sign-in is federated could not be evaluated (retry the scan) [resource: console-users]"
           },
           "locations": [
             {
@@ -2505,9 +2212,9 @@
         {
           "ruleId": "S3-01",
           "ruleIndex": 12,
-          "level": "note",
+          "level": "error",
           "message": {
-            "text": "S3-01 NOT EVALUATED \u2014 s3:GetAccountPublicAccessBlock failed (An error occurred (NoSuchPublicAccessBlockConfiguration) when calling the GetPublicAccessBlock operation: scripted by the golden estate). Not assessed, not clean [resource: account]"
+            "text": "No account-level Block Public Access configuration | account [resource: account]"
           },
           "locations": [
             {
@@ -2533,7 +2240,7 @@
             "awsFinding": "S3-01|account"
           },
           "properties": {
-            "severity": "LOW",
+            "severity": "HIGH",
             "section": "S3",
             "compliance": {
               "CIS": "3.1.4",
@@ -2957,7 +2664,7 @@
             }
           ],
           "partialFingerprints": {
-            "awsFinding": "VPC-05|acl-1"
+            "awsFinding": "VPC-05|acl-1#a36de667c4"
           },
           "properties": {
             "severity": "LOW",
@@ -3000,7 +2707,7 @@
             }
           ],
           "partialFingerprints": {
-            "awsFinding": "VPC-05|acl-1"
+            "awsFinding": "VPC-05|acl-1#1e4605e720"
           },
           "properties": {
             "severity": "LOW",
@@ -3273,54 +2980,11 @@
           }
         },
         {
-          "ruleId": "ENC-03",
-          "ruleIndex": 28,
-          "level": "note",
-          "message": {
-            "text": "No customer-managed KMS keys found [resource: all-keys]"
-          },
-          "locations": [
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "KMS/ENC-03"
-                },
-                "region": {
-                  "startLine": 1,
-                  "startColumn": 1
-                }
-              },
-              "logicalLocations": [
-                {
-                  "name": "all-keys",
-                  "fullyQualifiedName": "123456789012/us-east-1/KMS/all-keys",
-                  "kind": "resource"
-                }
-              ]
-            }
-          ],
-          "partialFingerprints": {
-            "awsFinding": "ENC-03|all-keys"
-          },
-          "properties": {
-            "severity": "LOW",
-            "section": "KMS",
-            "compliance": {
-              "CIS": "4.6",
-              "PCI-DSS": "3.6.4",
-              "HIPAA": "164.312(a)(2)(iv)",
-              "SOC2": "CC6.1",
-              "NIST": "SC-12"
-            },
-            "remediation": "Enable key rotation: aws kms enable-key-rotation --key-id <KEY_ID>"
-          }
-        },
-        {
           "ruleId": "EC2-04",
-          "ruleIndex": 29,
+          "ruleIndex": 28,
           "level": "error",
           "message": {
-            "text": "IMDSv2 not enforced (HttpTokens=optional) | web [resource: web]"
+            "text": "IMDSv2 not enforced (HttpTokens=optional) | i-1 (web) [resource: i-1]"
           },
           "locations": [
             {
@@ -3335,15 +2999,15 @@
               },
               "logicalLocations": [
                 {
-                  "name": "web",
-                  "fullyQualifiedName": "123456789012/us-east-1/EC2/web",
+                  "name": "i-1",
+                  "fullyQualifiedName": "123456789012/us-east-1/EC2/i-1",
                   "kind": "resource"
                 }
               ]
             }
           ],
           "partialFingerprints": {
-            "awsFinding": "EC2-04|web"
+            "awsFinding": "EC2-04|i-1"
           },
           "properties": {
             "severity": "HIGH",
@@ -3360,10 +3024,10 @@
         },
         {
           "ruleId": "EC2-08",
-          "ruleIndex": 30,
+          "ruleIndex": 29,
           "level": "error",
           "message": {
-            "text": "SSRF-to-credential exposure: public IP 52.0.0.1 + IMDSv1 (HttpTokens=optional) + attached IAM role \u2014 an SSRF on this host can read its role credentials | web [resource: web]"
+            "text": "SSRF-to-credential exposure: public IP 52.0.0.1 + IMDSv1 (HttpTokens=optional) + attached IAM role \u2014 an SSRF on this host can read its role credentials | i-1 (web) [resource: i-1]"
           },
           "locations": [
             {
@@ -3378,15 +3042,15 @@
               },
               "logicalLocations": [
                 {
-                  "name": "web",
-                  "fullyQualifiedName": "123456789012/us-east-1/EC2/web",
+                  "name": "i-1",
+                  "fullyQualifiedName": "123456789012/us-east-1/EC2/i-1",
                   "kind": "resource"
                 }
               ]
             }
           ],
           "partialFingerprints": {
-            "awsFinding": "EC2-08|web"
+            "awsFinding": "EC2-08|i-1"
           },
           "properties": {
             "severity": "HIGH",
@@ -3403,10 +3067,10 @@
         },
         {
           "ruleId": "EC2-05",
-          "ruleIndex": 31,
+          "ruleIndex": 30,
           "level": "note",
           "message": {
-            "text": "Public IP 52.0.0.1 on web \u2014 verify if intentional [resource: web]"
+            "text": "Public IP 52.0.0.1 on i-1 (web) \u2014 verify if intentional [resource: i-1]"
           },
           "locations": [
             {
@@ -3421,15 +3085,15 @@
               },
               "logicalLocations": [
                 {
-                  "name": "web",
-                  "fullyQualifiedName": "123456789012/us-east-1/EC2/web",
+                  "name": "i-1",
+                  "fullyQualifiedName": "123456789012/us-east-1/EC2/i-1",
                   "kind": "resource"
                 }
               ]
             }
           ],
           "partialFingerprints": {
-            "awsFinding": "EC2-05|web"
+            "awsFinding": "EC2-05|i-1"
           },
           "properties": {
             "severity": "LOW",
@@ -3445,7 +3109,7 @@
         },
         {
           "ruleId": "SSM-01",
-          "ruleIndex": 32,
+          "ruleIndex": 31,
           "level": "error",
           "message": {
             "text": "Running EC2 not SSM-managed \u2014 cannot be patch-audited or centrally patched | i-1 [resource: i-1]"
@@ -3487,7 +3151,7 @@
         },
         {
           "ruleId": "EC2-12",
-          "ruleIndex": 33,
+          "ruleIndex": 32,
           "level": "note",
           "message": {
             "text": "Instance i-1 (web) has been running for 228 days, past the 180-day mark. A host that is never replaced accumulates every change ever made to it by hand, and is rebuilt from a current image only if somebody remembers to | i-1 [resource: i-1]"
@@ -3530,7 +3194,7 @@
         },
         {
           "ruleId": "EC2-13",
-          "ruleIndex": 34,
+          "ruleIndex": 33,
           "level": "note",
           "message": {
             "text": "Instance i-1 (web) has detailed monitoring disabled \u2014 metrics are published every 5 minutes rather than every minute. Alarms built on 5-minute averages cannot see a short burst at all | i-1 [resource: i-1]"
@@ -3573,7 +3237,7 @@
         },
         {
           "ruleId": "EC2-14",
-          "ruleIndex": 35,
+          "ruleIndex": 34,
           "level": "warning",
           "message": {
             "text": "Instance i-1 (web) is attached to default security group sg-open. The default group is whatever every unconfigured resource lands in, so a rule opened for one workload is inherited by all of them and its intent is recorded nowhere | i-1 [resource: i-1]"
@@ -3616,7 +3280,7 @@
         },
         {
           "ruleId": "EC2-10",
-          "ruleIndex": 36,
+          "ruleIndex": 35,
           "level": "note",
           "message": {
             "text": "The organisation has no tag policy. Tag policies are the only mechanism that makes tagging enforceable rather than aspirational, and every downstream control that selects resources by tag \u2014 cost allocation, backup selection, environment-scoped SCPs \u2014 silently under-selects when tags drift [resource: organizations]"
@@ -3658,50 +3322,8 @@
           }
         },
         {
-          "ruleId": "CNT-01",
-          "ruleIndex": 37,
-          "level": "note",
-          "message": {
-            "text": "No ECR repositories found [resource: ecr]"
-          },
-          "locations": [
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "ECR/CNT-01"
-                },
-                "region": {
-                  "startLine": 1,
-                  "startColumn": 1
-                }
-              },
-              "logicalLocations": [
-                {
-                  "name": "ecr",
-                  "fullyQualifiedName": "123456789012/us-east-1/ECR/ecr",
-                  "kind": "resource"
-                }
-              ]
-            }
-          ],
-          "partialFingerprints": {
-            "awsFinding": "CNT-01|ecr"
-          },
-          "properties": {
-            "severity": "LOW",
-            "section": "ECR",
-            "compliance": {
-              "PCI-DSS": "6.3.2",
-              "HIPAA": "164.308(a)(1)(ii)(A)",
-              "SOC2": "CC7.1",
-              "NIST": "RA-5"
-            },
-            "remediation": "Enable scan-on-push and pull existing findings: aws ecr put-image-scanning-configuration --repository-name <REPO> --image-scanning-configuration scanOnPush=true"
-          }
-        },
-        {
           "ruleId": "CNT-06",
-          "ruleIndex": 38,
+          "ruleIndex": 36,
           "level": "warning",
           "message": {
             "text": "ECR registry has no image-signing configuration \u2014 images are unsigned (no cryptographic provenance / supply-chain integrity) [resource: registry]"
@@ -3742,7 +3364,7 @@
         },
         {
           "ruleId": "BCK-01",
-          "ruleIndex": 39,
+          "ruleIndex": 37,
           "level": "warning",
           "message": {
             "text": "No AWS Backup vaults configured [resource: vaults]"
@@ -3785,7 +3407,7 @@
         },
         {
           "ruleId": "BCK-01",
-          "ruleIndex": 39,
+          "ruleIndex": 37,
           "level": "warning",
           "message": {
             "text": "No AWS Backup plans configured [resource: plans]"
@@ -3827,346 +3449,8 @@
           }
         },
         {
-          "ruleId": "RDS-01",
-          "ruleIndex": 40,
-          "level": "note",
-          "message": {
-            "text": "No RDS instances found in this region [resource: rds]"
-          },
-          "locations": [
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "RDS/RDS-01"
-                },
-                "region": {
-                  "startLine": 1,
-                  "startColumn": 1
-                }
-              },
-              "logicalLocations": [
-                {
-                  "name": "rds",
-                  "fullyQualifiedName": "123456789012/us-east-1/RDS/rds",
-                  "kind": "resource"
-                }
-              ]
-            }
-          ],
-          "partialFingerprints": {
-            "awsFinding": "RDS-01|rds"
-          },
-          "properties": {
-            "severity": "LOW",
-            "section": "RDS",
-            "compliance": {
-              "CIS-DB": "3.5",
-              "CIS": "3.2.1",
-              "PCI-DSS": "3.4",
-              "HIPAA": "164.312(a)(2)(iv)",
-              "SOC2": "CC6.1",
-              "NIST": "SC-28"
-            },
-            "remediation": "Create encrypted copy: aws rds create-db-snapshot --db-instance-identifier <DB_ID> --db-snapshot-identifier pre-encrypt-snap && aws rds copy-db-snapshot --source-db-snapshot-identifier pre-encrypt-snap --target-db-snapshot-identifier encrypted-snap --kms-key-id <KMS_KEY>"
-          }
-        },
-        {
-          "ruleId": "GLC-01",
-          "ruleIndex": 41,
-          "level": "note",
-          "message": {
-            "text": "No Glacier vaults found in this region [resource: glacier]"
-          },
-          "locations": [
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "GLACIER/GLC-01"
-                },
-                "region": {
-                  "startLine": 1,
-                  "startColumn": 1
-                }
-              },
-              "logicalLocations": [
-                {
-                  "name": "glacier",
-                  "fullyQualifiedName": "123456789012/us-east-1/GLACIER/glacier",
-                  "kind": "resource"
-                }
-              ]
-            }
-          ],
-          "partialFingerprints": {
-            "awsFinding": "GLC-01|glacier"
-          },
-          "properties": {
-            "severity": "LOW",
-            "section": "GLACIER",
-            "compliance": {
-              "PCI-DSS": "7.1.1",
-              "HIPAA": "164.312(a)(1)",
-              "SOC2": "CC6.3",
-              "NIST": "AC-3"
-            },
-            "remediation": "Remove public Glacier vault access policy: aws glacier set-vault-access-policy --vault-name <VAULT> --policy '{\"Policy\":\"<LEAST_PRIVILEGE_POLICY>\"}'"
-          }
-        },
-        {
-          "ruleId": "SNS-01",
-          "ruleIndex": 42,
-          "level": "note",
-          "message": {
-            "text": "No SNS topics found in this region [resource: sns]"
-          },
-          "locations": [
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "SNS/SNS-01"
-                },
-                "region": {
-                  "startLine": 1,
-                  "startColumn": 1
-                }
-              },
-              "logicalLocations": [
-                {
-                  "name": "sns",
-                  "fullyQualifiedName": "123456789012/us-east-1/SNS/sns",
-                  "kind": "resource"
-                }
-              ]
-            }
-          ],
-          "partialFingerprints": {
-            "awsFinding": "SNS-01|sns"
-          },
-          "properties": {
-            "severity": "LOW",
-            "section": "SNS",
-            "compliance": {
-              "PCI-DSS": "3.4",
-              "HIPAA": "164.312(a)(2)(iv)",
-              "SOC2": "CC6.1",
-              "NIST": "SC-28"
-            },
-            "remediation": "Enable server-side encryption on the topic with a customer-managed key: aws sns set-topic-attributes --topic-arn <TOPIC_ARN> --attribute-name KmsMasterKeyId --attribute-value <CMK_ARN>. If publishers are AWS services (S3, CloudWatch, EventBridge) the key policy must allow them kms:GenerateDataKey* and kms:Decrypt with a service-principal statement, or publishing silently starts failing -- add that before enabling encryption, not after"
-          }
-        },
-        {
-          "ruleId": "SQS-01",
-          "ruleIndex": 43,
-          "level": "note",
-          "message": {
-            "text": "No SQS queues found in this region [resource: sqs]"
-          },
-          "locations": [
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "SQS/SQS-01"
-                },
-                "region": {
-                  "startLine": 1,
-                  "startColumn": 1
-                }
-              },
-              "logicalLocations": [
-                {
-                  "name": "sqs",
-                  "fullyQualifiedName": "123456789012/us-east-1/SQS/sqs",
-                  "kind": "resource"
-                }
-              ]
-            }
-          ],
-          "partialFingerprints": {
-            "awsFinding": "SQS-01|sqs"
-          },
-          "properties": {
-            "severity": "LOW",
-            "section": "SQS",
-            "compliance": {
-              "PCI-DSS": "7.1.1",
-              "HIPAA": "164.312(a)(1)",
-              "SOC2": "CC6.3",
-              "NIST": "AC-3"
-            },
-            "remediation": "Enable encryption at rest on the queue. SSE-SQS needs no key management: aws sqs set-queue-attributes --queue-url <URL> --attributes SqsManagedSseEnabled=true. Use a customer-managed key where the messages warrant a separately administered control: aws sqs set-queue-attributes --queue-url <URL> --attributes KmsMasterKeyId=<KEY_ARN>"
-          }
-        },
-        {
-          "ruleId": "CFN-01",
-          "ruleIndex": 44,
-          "level": "note",
-          "message": {
-            "text": "No CloudFront distributions found [resource: cloudfront]"
-          },
-          "locations": [
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "CLOUDFRONT/CFN-01"
-                },
-                "region": {
-                  "startLine": 1,
-                  "startColumn": 1
-                }
-              },
-              "logicalLocations": [
-                {
-                  "name": "cloudfront",
-                  "fullyQualifiedName": "123456789012/us-east-1/CLOUDFRONT/cloudfront",
-                  "kind": "resource"
-                }
-              ]
-            }
-          ],
-          "partialFingerprints": {
-            "awsFinding": "CFN-01|cloudfront"
-          },
-          "properties": {
-            "severity": "LOW",
-            "section": "CLOUDFRONT",
-            "compliance": {
-              "PCI-DSS": "4.1",
-              "HIPAA": "164.312(e)(1)",
-              "SOC2": "CC6.7",
-              "NIST": "SC-8"
-            },
-            "remediation": "Force HTTPS on the distribution's default behaviour and every path behaviour, since a single allow-all cache behaviour re-opens the whole distribution: aws cloudfront get-distribution-config --id <DIST_ID> > dist.json, set ViewerProtocolPolicy to https-only (or redirect-to-https if legacy clients still need the redirect) in DefaultCacheBehavior AND in every entry of CacheBehaviors, then aws cloudfront update-distribution --id <DIST_ID> --distribution-config file://config.json --if-match <ETAG>. Prefer https-only over redirect-to-https: the redirect still carries the first request in cleartext"
-          }
-        },
-        {
-          "ruleId": "R53-01",
-          "ruleIndex": 45,
-          "level": "note",
-          "message": {
-            "text": "No Route 53 hosted zones found [resource: route53]"
-          },
-          "locations": [
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "ROUTE53/R53-01"
-                },
-                "region": {
-                  "startLine": 1,
-                  "startColumn": 1
-                }
-              },
-              "logicalLocations": [
-                {
-                  "name": "route53",
-                  "fullyQualifiedName": "123456789012/us-east-1/ROUTE53/route53",
-                  "kind": "resource"
-                }
-              ]
-            }
-          ],
-          "partialFingerprints": {
-            "awsFinding": "R53-01|route53"
-          },
-          "properties": {
-            "severity": "LOW",
-            "section": "ROUTE53",
-            "compliance": {
-              "PCI-DSS": "10.2",
-              "HIPAA": "164.312(b)",
-              "SOC2": "CC7.2",
-              "NIST": "AU-2"
-            },
-            "remediation": "Enable query logging on the hosted zone. Public zones log to CloudWatch Logs in us-east-1: create the log group there (aws logs create-log-group --log-group-name /aws/route53/<ZONE_NAME> --region us-east-1), give route53.amazonaws.com a resource policy allowing logs:CreateLogStream and logs:PutLogEvents on it, then aws route53 create-query-logging-config --hosted-zone-id <ZONE_ID> --cloud-watch-logs-log-group-arn <ARN>. Private zones use Route 53 Resolver query logging instead: aws route53resolver create-resolver-query-log-config then associate it with the VPC"
-          }
-        },
-        {
-          "ruleId": "R53-02",
-          "ruleIndex": 46,
-          "level": "note",
-          "message": {
-            "text": "No public hosted zones found [resource: route53]"
-          },
-          "locations": [
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "ROUTE53/R53-02"
-                },
-                "region": {
-                  "startLine": 1,
-                  "startColumn": 1
-                }
-              },
-              "logicalLocations": [
-                {
-                  "name": "route53",
-                  "fullyQualifiedName": "123456789012/us-east-1/ROUTE53/route53",
-                  "kind": "resource"
-                }
-              ]
-            }
-          ],
-          "partialFingerprints": {
-            "awsFinding": "R53-02|route53"
-          },
-          "properties": {
-            "severity": "LOW",
-            "section": "ROUTE53",
-            "compliance": {
-              "PCI-DSS": "1.3.1",
-              "HIPAA": "164.312(e)(1)",
-              "SOC2": "CC6.6",
-              "NIST": "SC-20"
-            },
-            "remediation": "Enable DNSSEC signing on the public hosted zone, then complete the chain of trust at the registrar or the parent zone -- signing without the DS record achieves nothing. Create a key-signing key backed by an asymmetric KMS key in us-east-1 (aws route53 create-key-signing-key --hosted-zone-id <ZONE_ID> --key-management-service-arn <KMS_ARN> --name <KSK_NAME> --status ACTIVE), then aws route53 enable-hosted-zone-dnssec --hosted-zone-id <ZONE_ID>, then take the DS record from aws route53 get-dnssec --hosted-zone-id <ZONE_ID> and publish it with the registrar. Do not delete or disable the KMS key afterwards -- that breaks resolution for the whole zone"
-          }
-        },
-        {
-          "ruleId": "R53-03",
-          "ruleIndex": 47,
-          "level": "note",
-          "message": {
-            "text": "No Route 53 registered domains (may be registered elsewhere) [resource: domains]"
-          },
-          "locations": [
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "ROUTE53/R53-03"
-                },
-                "region": {
-                  "startLine": 1,
-                  "startColumn": 1
-                }
-              },
-              "logicalLocations": [
-                {
-                  "name": "domains",
-                  "fullyQualifiedName": "123456789012/us-east-1/ROUTE53/domains",
-                  "kind": "resource"
-                }
-              ]
-            }
-          ],
-          "partialFingerprints": {
-            "awsFinding": "R53-03|domains"
-          },
-          "properties": {
-            "severity": "LOW",
-            "section": "ROUTE53",
-            "compliance": {
-              "PCI-DSS": "1.3.1",
-              "HIPAA": "164.312(e)(1)",
-              "SOC2": "CC6.6",
-              "NIST": "SC-20"
-            },
-            "remediation": "Enable DNSSEC signing: aws route53 enable-hosted-zone-dnssec --hosted-zone-id <ZONE_ID>"
-          }
-        },
-        {
           "ruleId": "R53-04",
-          "ruleIndex": 48,
+          "ruleIndex": 38,
           "level": "note",
           "message": {
             "text": "No Route 53 health checks \u2014 failover routing may not function [resource: health-checks]"
@@ -4208,7 +3492,7 @@
         },
         {
           "ruleId": "R53-05",
-          "ruleIndex": 49,
+          "ruleIndex": 39,
           "level": "note",
           "message": {
             "text": "No Route 53 Resolver DNS Firewall associations \u2014 DNS exfiltration protection absent [resource: dns-firewall]"
@@ -4250,7 +3534,7 @@
         },
         {
           "ruleId": "R53-05",
-          "ruleIndex": 49,
+          "ruleIndex": 39,
           "level": "warning",
           "message": {
             "text": "Route 53 Resolver query logging NOT configured \u2014 DNS activity blind spot [resource: resolver-logging]"
@@ -4292,7 +3576,7 @@
         },
         {
           "ruleId": "BDR-01",
-          "ruleIndex": 50,
+          "ruleIndex": 40,
           "level": "error",
           "message": {
             "text": "Model invocation logging NOT configured \u2014 no audit trail for LLM calls [resource: bedrock]"
@@ -4334,7 +3618,7 @@
         },
         {
           "ruleId": "BDR-02",
-          "ruleIndex": 51,
+          "ruleIndex": 41,
           "level": "error",
           "message": {
             "text": "No Bedrock Guardrails \u2014 prompt injection, PII, and content risks unmitigated [resource: bedrock]"
@@ -4376,7 +3660,7 @@
         },
         {
           "ruleId": "BDR-04",
-          "ruleIndex": 52,
+          "ruleIndex": 42,
           "level": "note",
           "message": {
             "text": "No Bedrock VPC endpoints \u2014 traffic uses public internet; consider PrivateLink for data isolation [resource: bedrock]"
@@ -4418,7 +3702,7 @@
         },
         {
           "ruleId": "WAF-01",
-          "ruleIndex": 53,
+          "ruleIndex": 43,
           "level": "note",
           "message": {
             "text": "No WAFv2 Web ACLs (REGIONAL) [resource: REGIONAL]"
@@ -4460,7 +3744,7 @@
         },
         {
           "ruleId": "WAF-01",
-          "ruleIndex": 53,
+          "ruleIndex": 43,
           "level": "note",
           "message": {
             "text": "No WAFv2 Web ACLs (CLOUDFRONT) [resource: CLOUDFRONT]"
@@ -4502,7 +3786,7 @@
         },
         {
           "ruleId": "DDB-06",
-          "ruleIndex": 54,
+          "ruleIndex": 44,
           "level": "warning",
           "message": {
             "text": "user alice is granted DynamoDB item-level actions (*) on EVERY table in the account with no dynamodb:LeadingKeys or dynamodb:Attributes condition narrowing it. Anything that assumes this identity can read and write every row of every table, including tables created after the grant was written [resource: alice]"
@@ -4545,7 +3829,7 @@
         },
         {
           "ruleId": "EBS-01",
-          "ruleIndex": 55,
+          "ruleIndex": 45,
           "level": "error",
           "message": {
             "text": "EBS encryption by default=OFF [resource: account]"
@@ -4588,7 +3872,7 @@
         },
         {
           "ruleId": "IAMPE-19",
-          "ruleIndex": 56,
+          "ruleIndex": 46,
           "level": "error",
           "message": {
             "text": "Full administrative access \u2014 Principal is allowed Action '*' on all resources (effective administrator) [scope: account-wide] | user alice [resource: user:alice]"
@@ -4631,7 +3915,7 @@
         },
         {
           "ruleId": "IAMPE-03",
-          "ruleIndex": 57,
+          "ruleIndex": 47,
           "level": "error",
           "message": {
             "text": "Attach an administrator policy \u2014 Can attach AdministratorAccess to a user/group/role it controls [scope: account-wide] | role app-role [resource: role:app-role]"
@@ -4673,7 +3957,7 @@
         },
         {
           "ruleId": "EXPOSURE-01",
-          "ruleIndex": 58,
+          "ruleIndex": 48,
           "level": "error",
           "message": {
             "text": "Internet-reachable sensitive port(s) SSH(tcp/22) over ipv4 [tcp/22] (public IP: auto) | i-1 [resource: i-1]"
@@ -4715,7 +3999,7 @@
         },
         {
           "ruleId": "SEG-06",
-          "ruleIndex": 59,
+          "ruleIndex": 49,
           "level": "note",
           "message": {
             "text": "Security group sg-open (open-ssh) is internet-exposed on a sensitive port AND allows unrestricted egress (all protocols to 0.0.0.0/0) \u2014 a compromised host can exfiltrate freely; restrict egress to the required destinations | sg/sg-open [resource: sg-open (open-ssh)]"
@@ -4757,7 +4041,7 @@
         },
         {
           "ruleId": "ATTACK-01",
-          "ruleIndex": 60,
+          "ruleIndex": 50,
           "level": "error",
           "message": {
             "text": "ATTACK PATH: Internet -> exposed EC2 i-1 -> instance-profile role app-role -> privilege escalation to admin. An attacker reaching this host inherits a role that can become account administrator. | i-1 [resource: i-1]"
@@ -4799,7 +4083,7 @@
         },
         {
           "ruleId": "SHAI-03",
-          "ruleIndex": 61,
+          "ruleIndex": 51,
           "level": "note",
           "message": {
             "text": "1 VPC(s) have no Bedrock interface endpoint (vpc-1) \u2014 any Bedrock traffic from them leaves via NAT or an internet gateway, where no VPC endpoint policy can bound which models are reachable. Not applicable if the VPC does not use Bedrock | vpc [resource: vpc]"
@@ -4841,7 +4125,7 @@
         },
         {
           "ruleId": "TS-03",
-          "ruleIndex": 62,
+          "ruleIndex": 52,
           "level": "warning",
           "message": {
             "text": "user alice is granted Timestream data actions (*) across every database and table with no condition narrowing them. Timestream holds operational and monitoring time series, which is exactly the data an intruder reads to learn what is watched and how often [resource: alice]"
@@ -4884,7 +4168,7 @@
         },
         {
           "ruleId": "FMS-02",
-          "ruleIndex": 63,
+          "ruleIndex": 53,
           "level": "warning",
           "message": {
             "text": "Firewall Manager has no notification channel configured, so nothing is sent when a policy finds a non-compliant account or when Firewall Manager itself cannot act. Its whole value is noticing across accounts you are not looking at, which requires somebody being told | notifications [resource: notifications]"
@@ -4926,7 +4210,7 @@
         },
         {
           "ruleId": "NHI-03",
-          "ruleIndex": 64,
+          "ruleIndex": 54,
           "level": "note",
           "message": {
             "text": "No owner, team, contact or maintainer tag. An unowned machine identity is the one nobody revokes when the system it served is decommissioned. [classified machine, confidence configured] | arn:aws:iam::123456789012:role/app-role [resource: app-role]"
@@ -4968,7 +4252,7 @@
         },
         {
           "ruleId": "EASM-01",
-          "ruleIndex": 65,
+          "ruleIndex": 55,
           "level": "error",
           "message": {
             "text": "VALIDATED EXTERNAL EXPLOIT PATH: internet-facing NetworkInterface eni-1 (4-gate-reachable) anchors 1 config-validated path(s) reaching admin takeover (top score 80). Every hop is proven by effective configuration, not assumed. | eni-1 [resource: eni-1]"
@@ -5010,7 +4294,7 @@
         },
         {
           "ruleId": "CHOKEPOINT-01",
-          "ruleIndex": 66,
+          "ruleIndex": 56,
           "level": "error",
           "message": {
             "text": "CHOKE POINT: fixing NetworkInterface eni-1 severs 1/1 attack path(s) (1 CRITICAL/HIGH); removes EVERY known path to 1 target(s). Revoke the public ingress feeding this interface (aws ec2 revoke-security-group-ingress ...). | eni-1 [resource: eni-1]"
@@ -5052,7 +4336,7 @@
         },
         {
           "ruleId": "CHOKEPOINT-01",
-          "ruleIndex": 66,
+          "ruleIndex": 56,
           "level": "error",
           "message": {
             "text": "CHOKE POINT: fixing IAMRole app-role severs 1/1 attack path(s) (1 CRITICAL/HIGH); removes EVERY known path to 1 target(s). Scope this role to least privilege / apply a permissions boundary (aws iam put-role-permissions-boundary ...). | app-role [resource: app-role]"
@@ -5094,7 +4378,7 @@
         },
         {
           "ruleId": "CHOKEPOINT-01",
-          "ruleIndex": 66,
+          "ruleIndex": 56,
           "level": "error",
           "message": {
             "text": "CHOKE POINT: fixing InstanceProfile app severs 1/1 attack path(s) (1 CRITICAL/HIGH); removes EVERY known path to 1 target(s). Detach or re-scope this instance profile so the workload no longer inherits the privileged role. | app [resource: app]"

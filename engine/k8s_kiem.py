@@ -150,8 +150,9 @@ def reach_admin(crs, crbs, roles, rbs) -> Dict[tuple, _Reach]:
     crbs, rbs = K.operator_bindings(crbs), K.operator_bindings(rbs)
     out: Dict[tuple, _Reach] = {}
 
-    def _note(subject, primitive, scope, condition=None):
-        if K.is_system_subject(subject):
+    def _note(subject, primitive, scope, condition=None, force=False):
+        # force: an operator-made cluster-admin grant to a kube-system service account
+        if K.is_system_subject(subject) and not force:
             return
         key = K._subject_key(subject)
         r = out.get(key)
@@ -167,8 +168,8 @@ def reach_admin(crs, crbs, roles, rbs) -> Dict[tuple, _Reach]:
 
     ev = K.evaluate_rbac(crs, crbs, roles, rbs)
     for a in ev["cluster_admin"]:
-        if not K.is_system_subject(a["subject"]):
-            _note(a["subject"], "cluster-admin", "cluster")
+        if not K.is_component_admin(a["subject"]):
+            _note(a["subject"], "cluster-admin", "cluster", force=True)
             out[K._subject_key(a["subject"])].admin = True
     for label, verbs, targets, *condition in PRIMITIVES:
         for group, resource in targets:
@@ -424,10 +425,20 @@ def analyze(col: Collection, cluster: ClusterInfo, issuer=None) -> KiemAnalysis:
                 how = "holds cluster-admin" if r.admin else f"can escalate ({_vias_text(r)})"
                 if r.through:
                     how += f" through {', '.join(sorted(r.through))}"
+                # Say only what the reach establishes: a conditioned or namespace-scoped
+                # reach is not an unconditional takeover (quality review 2026-11-20, #50).
+                if r.admin or r.direct:
+                    then = "code execution in the pod takes over the cluster"
+                elif r.cluster:
+                    then = ("code execution in the pod takes over the cluster if a "
+                            "condition holds (" + "; ".join(sorted(
+                                {str(c) for c in r.conditions.values()})) + ")")
+                else:
+                    then = "code execution in the pod gains that power within its namespace"
                 out.rows["pod"].append((
                     "FAIL", pod_id,
                     f"Pod {ns}/{meta.get('name')} runs as service account {sa_name}, which "
-                    f"{how}; code execution in the pod takes over the cluster"))
+                    f"{how}; {then}"))
         if not any(not K.is_system_namespace((p.get('metadata') or {}).get('namespace'))
                    for p in col.get("pods") or []):
             out.rows["pod"] = [("INFO", cluster_id, "No pods outside the system namespaces")]
@@ -454,7 +465,12 @@ def analyze(col: Collection, cluster: ClusterInfo, issuer=None) -> KiemAnalysis:
     out.caveats = [caveat] if caveat else []
     out.graph = g
     out.paths = paths
+    # dominates: reachability on the graph with the node removed. Without it the claim
+    # "every route passes this node" was made from the listed paths, which are cut at
+    # TOP_N: 40 pods still reached cluster-admin past a "true" choke point (#61).
     out.chokes = C.choke_points(paths, lambda n: (g.node(n) or {}).get("kind"),
                                 label_of=lambda n: (g.node(n) or {}).get("props", {}).get(
-                                    "name", n), vocab=_VOCAB)
+                                    "name", n), vocab=_VOCAB,
+                                dominates=cnapp_estate._dominator_check(
+                                    g, set(sources), _VOCAB.path_edges))
     return out

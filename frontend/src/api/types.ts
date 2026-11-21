@@ -293,6 +293,7 @@ export interface CopilotAnswer {
 export interface ControlProvenance {
   control: string
   via_nist: string[]
+  failed_via?: string[] // the part of via_nist that failed in this scan
   confidence: string // high | medium | low
   note: string
   sources: string[]
@@ -566,6 +567,9 @@ export interface AccountSummary {
   attack_paths: AttackPath[]
   attack_paths_total?: number
   attack_paths_truncated?: boolean
+  /** the scan's own list was cut by the engine: attack_paths_total is a lower bound */
+  attack_paths_partial?: boolean
+  caveats?: string[]
   choke_points: ChokePoint[]
   choke_points_total?: number
   choke_points_truncated?: boolean
@@ -1239,6 +1243,8 @@ export interface CloudRollup {
   severity_counts: Record<Severity, number>
   attack_paths: number
   critical_attack_paths: number
+  /** scopes whose stored path list the engine cut: the counts are lower bounds */
+  attack_paths_partial_scopes?: number
   coverage_incomplete: number
   posture_score: number | null
   crown_jewels_at_risk: number
@@ -1709,6 +1715,9 @@ export interface Scorecard {
   posture: number | null
   grade: string | null
   grade_withheld: string | null
+  score_caveat?: string | null // what the grade was scored on, when not the whole model
+  excluded_factors?: { factor: string; reason: string }[]
+  weight_coverage_pct?: number | null
   open_critical: number
   open_high: number
   excepted: number

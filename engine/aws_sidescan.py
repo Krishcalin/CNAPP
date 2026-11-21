@@ -1188,6 +1188,16 @@ class OSVFeed:
                     feed._by_purl.setdefault(purl, []).append(rec)
         return feed
 
+    def has_ecosystem(self, ecosystem: str) -> bool:
+        """Does the feed hold any advisory for ``ecosystem``? A match against a feed with
+        none for the OS finds nothing, and that nothing is not "no CVEs"."""
+        key = _eco_key(ecosystem)
+        if not key:
+            return False
+        if not hasattr(self, "_ecos"):
+            self._ecos = {e for e, _n in self._by_name}
+        return key in self._ecos
+
     def query(self, ecosystem: str, name: str, purl: Optional[str] = None) -> List[dict]:
         out: List[dict] = []
         seen = set()
