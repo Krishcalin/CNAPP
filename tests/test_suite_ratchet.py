@@ -563,7 +563,7 @@ FLOORS = {
     "test_visibility_groups.py": 41,
     "test_visibility_parity_routes.py": 15,
     "test_visibility_route_walk.py": 8,
-    "test_vulndb_api.py": 8,
+    "test_vulndb_api.py": 9,
     "test_vulndb_bundle.py": 7,
     "test_vulndb_refresh.py": 24,
     "test_vulndb_verify.py": 7,

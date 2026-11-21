@@ -1855,9 +1855,14 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
     @app.post("/org/vulndb/refresh", dependencies=[Depends(require_superadmin())])
     def vulndb_refresh(feed: Optional[str] = None,
                        principal: Principal = Depends(_effective_principal)):
-        # `feed` (query) updates just one feed (kev/epss/osv) and merges it onto the current
-        # bundle; omitted, all three are refreshed. An unknown value is a 400, not a 500.
-        if feed is not None and feed not in ("kev", "epss", "osv"):
+        # `feed` (query) updates just one feed and merges it onto the current bundle;
+        # omitted, every feed is refreshed. An unknown value is a 400, not a 500.
+        #
+        # The feeds accepted are the catalogue's, which is what GET /org/vulndb/status lists
+        # and the console draws an Update button for. This was a list of three written here,
+        # so the NVD and CWE rows had a button the route refused.
+        from hub import cnapp_vulndb_refresh
+        if feed is not None and feed not in {f["key"] for f in cnapp_vulndb_refresh.FEED_CATALOG}:
             raise HTTPException(status_code=400, detail=f"unknown feed: {feed!r}")
         try:
             return service.vulndb_refresh(triggered_by=principal.subject or "", feed=feed)

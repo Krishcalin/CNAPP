@@ -550,7 +550,7 @@ const vulnApi = {
       feed_sha256: null, any_source_failed: false, sources: [], triggered_by: '', feeds: [],
     }
   },
-  // `feed` (one of kev/epss/osv) updates just that feed; omitted, all three are refreshed.
+  // `feed` (a key from the status's feeds) updates just that feed; omitted, all are refreshed.
   refreshVulnDb: async (feed?: string): Promise<VulnDbStatus> => {
     if (SAMPLE) return Promise.reject(new Error(
       'Signature update runs on the hub (opt-in live fetch); sample mode is read-only.'))

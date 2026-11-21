@@ -118,5 +118,15 @@ def test_refresh_single_feed_via_query():
     assert feeds["osv"]["provenance"] == "unavailable"
 
 
+def test_every_feed_the_status_lists_can_be_refreshed_on_its_own():
+    """The console draws an Update button per feed in the status. The route kept its own
+    list of three, so the NVD and CWE buttons were answered 400 "unknown feed"."""
+    c = _client(_svc(True))
+    listed = [f["key"] for f in c.get("/org/vulndb/status").json()["feeds"]]
+    assert set(listed) == set(VF.LOGICAL_FEEDS)
+    for key in listed:
+        assert c.post(f"/org/vulndb/refresh?feed={key}").status_code == 200, key
+
+
 def test_refresh_unknown_feed_is_400():
     assert _client(_svc(True)).post("/org/vulndb/refresh?feed=bogus").status_code == 400

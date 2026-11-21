@@ -41,7 +41,10 @@ export function Signatures() {
   const [status, setStatus] = useState<VulnDbStatus | null>(null)
   const [loadErr, setLoadErr] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)        // 'all' | feed key | null
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  // The outcome of the last update, and which feed it was for ('all' for the header
+  // button). A feed's outcome is shown on its own row: the rows are a screen below the
+  // header, and a message up there read as a button that did nothing.
+  const [msg, setMsg] = useState<{ ok: boolean; text: string; feed: string } | null>(null)
 
   const load = useCallback(async () => {
     try { setStatus(await api.vulnDbStatus()); setLoadErr(null) }
@@ -56,11 +59,12 @@ export function Signatures() {
       setStatus(st)
       const label = feed ? st.feeds.find((f) => f.key === feed)?.name ?? feed : 'All feeds'
       setMsg(st.any_source_failed && !feed
-        ? { ok: false, text: 'Updated, but one or more feeds were unreachable.' }
-        : { ok: true, text: `${label} updated.` })
+        ? { ok: false, feed: 'all', text: 'Updated, but one or more feeds were unreachable.' }
+        : { ok: true, feed: feed ?? 'all', text: `${label} updated.` })
     } catch (e) {
       const text = (e as Error).message
-      setMsg({ ok: false, text: /403/.test(text) ? 'Updating signatures requires a platform-superadmin role.' : `Update failed: ${text}` })
+      // the hub's own reason is what is thrown now ("requires platform superadmin"), not "403 ..."
+      setMsg({ ok: false, feed: feed ?? 'all', text: /403|superadmin/i.test(text) ? 'Updating signatures requires a platform-superadmin role.' : `Update failed: ${text}` })
     } finally { setBusy(null) }
   }
 
@@ -96,7 +100,7 @@ export function Signatures() {
         <Loader label="Loading signature status…" />
       ) : (
         <div className="space-y-6">
-          {msg && (
+          {msg && msg.feed === 'all' && (
             <div className="text-xs px-3 py-2 rounded-lg"
               style={{ color: msg.ok ? 'var(--low)' : 'var(--crit)', background: msg.ok ? 'var(--lowbg)' : 'var(--critbg)' }}>
               {msg.text}
@@ -148,9 +152,15 @@ export function Signatures() {
                             title={enabled ? `Fetch the latest ${f.name}` : 'Live updating is disabled on this hub'}
                             className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-white ow-grad shadow-sm hover:opacity-90 disabled:opacity-50"
                           >
-                            {rowBusy ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />} Update
+                            {rowBusy ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />} {rowBusy ? 'Updating…' : 'Update'}
                           </button>
                         </div>
+                        {msg && msg.feed === f.key && (
+                          <div role="status" className="col-span-full mt-2 text-xs px-3 py-2 rounded-lg"
+                            style={{ color: msg.ok ? 'var(--low)' : 'var(--crit)', background: msg.ok ? 'var(--lowbg)' : 'var(--critbg)' }}>
+                            {msg.text}
+                          </div>
+                        )}
                       </div>
                     )
                   })}
