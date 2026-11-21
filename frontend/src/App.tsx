@@ -12,6 +12,7 @@ import { ToxicRisks } from './routes/ToxicRisks'
 import { CrossCloud } from './routes/CrossCloud'
 import { IaCScan } from './routes/IaCScan'
 import { AttackSurface } from './routes/AttackSurface'
+import { AttackSurfaceAsset } from './routes/AttackSurfaceAsset'
 import { ImageAssurance } from './routes/ImageAssurance'
 import { ThreatIntel } from './routes/ThreatIntel'
 import { Sensors } from './routes/Sensors'
@@ -79,6 +80,7 @@ export default function App() {
               <Route path="/cross-cloud" element={<CrossCloud />} />
             <Route path="/iac-scan" element={<IaCScan />} />
               <Route path="/attack-surface" element={<AttackSurface />} />
+              <Route path="/attack-surface/asset" element={<AttackSurfaceAsset />} />
               <Route path="/image-assurance" element={<ImageAssurance />} />
               <Route path="/threat-intel" element={<ThreatIntel />} />
               <Route path="/sensors" element={<Sensors />} />

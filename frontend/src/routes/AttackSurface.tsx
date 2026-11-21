@@ -1,13 +1,15 @@
 import { useMemo, useState } from 'react'
+import { Link } from 'react-router'
 import {
   Target, Search, RotateCcw, ShieldAlert, Database, KeyRound, Zap,
-  Lock, Unlock, CircleAlert, Radio,
+  Lock, Unlock, CircleAlert, Radio, ArrowRight,
 } from 'lucide-react'
 import { useScope, isOrgScope } from '../state/scope'
 import { useFetch } from '../lib/useFetch'
 import { api } from '../api/client'
 import { Card, Loader, ErrorNote, Empty, Chip } from '../components/ui'
 import { nodeMeta } from '../lib/nodes'
+import { assetHref } from '../lib/surfaceDetail'
 import type { SurfaceAsset } from '../api/types'
 
 const SEV: Record<string, { fg: string; bg: string }> = {
@@ -39,14 +41,17 @@ function Kpi({ label, value, tone, active, dim, onClick }: {
 }
 
 // ── one internet-facing asset ─────────────────────────────────────────────────
-function AssetRow({ a, org }: { a: SurfaceAsset; org: boolean }) {
+function AssetRow({ a, org, scope }: { a: SurfaceAsset; org: boolean; scope: string }) {
   const meta = nodeMeta(a.kind)
   const Icon = meta.icon
   const s = sev(a.severity)
   const ex = a.exposure
   const p = a.paths
-  return (
-    <Card className="p-4 flex flex-col gap-3">
+  // The whole card opens the asset's own page: its attacks, vulnerabilities,
+  // misconfigurations and fixes. An org asset with no account cannot be opened, and says so.
+  const openable = Boolean(a.account) || !org
+  const body = (
+    <Card className={`p-4 flex flex-col gap-3 h-full `}>
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0 flex items-start gap-2.5">
           <span className="grid place-items-center h-8 w-8 rounded-lg shrink-0" style={{ background: 'var(--panel2)', color: meta.tone }}>
@@ -108,8 +113,16 @@ function AssetRow({ a, org }: { a: SurfaceAsset; org: boolean }) {
           </span>
         )}
       </div>
+      <div className="text-xs font-semibold text-accent inline-flex items-center gap-1">
+        {openable
+          ? <>Attacks, vulnerabilities, misconfigurations and fixes <ArrowRight size={12} /></>
+          : <span className="text-ink3 font-normal">This asset carries no account, so its detail page cannot be opened.</span>}
+      </div>
     </Card>
   )
+  return openable
+    ? <Link to={assetHref(a, scope)} className="group block rounded-2xl focus:outline-none focus-visible:ring-2 focus-visible:ring-accent" aria-label={`Open `}>{body}</Link>
+    : body
 }
 
 interface Filters { q: string; sev: string | null; validatedOnly: boolean }
@@ -219,7 +232,7 @@ export function AttackSurface() {
           ? <Card className="p-4"><Empty icon={<Target size={22} />}>No assets match these filters.</Empty></Card>
           : (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-              {visible.map((a) => <AssetRow key={`${a.account ?? ''}:${a.id}`} a={a} org={org} />)}
+              {visible.map((a) => <AssetRow key={`${a.account ?? ''}:${a.id}`} a={a} org={org} scope={scope} />)}
             </div>
           )}
     </div>
