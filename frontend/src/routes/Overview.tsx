@@ -33,8 +33,8 @@ function VulnRollup({ id }: { id: string }) {
           <div className="text-xs text-ink3 mt-0.5">{rows.length} CVE{rows.length === 1 ? '' : 's'} owned from SARIF/CycloneDX/SPDX uploads</div>
         </div>
         <div className="flex items-center gap-5">
-          <div className="text-center"><div className="text-2xl font-extrabold tabular-nums" style={{ color: 'var(--high)' }}>{reachable}</div><div className="text-[10px] text-ink3 flex items-center gap-1"><Waypoints size={10} /> reachable</div></div>
-          <div className="text-center"><div className="text-2xl font-extrabold tabular-nums" style={{ color: 'var(--crit)' }}>{kevReach}</div><div className="text-[10px] text-ink3 flex items-center gap-1"><Flame size={10} /> reachable KEV</div></div>
+          <div className="text-center"><div className="text-2xl font-extrabold tabular-nums" style={{ color: 'var(--high)' }}>{reachable}</div><div className="text-[11px] text-ink3 flex items-center gap-1"><Waypoints size={10} /> reachable</div></div>
+          <div className="text-center"><div className="text-2xl font-extrabold tabular-nums" style={{ color: 'var(--crit)' }}>{kevReach}</div><div className="text-[11px] text-ink3 flex items-center gap-1"><Flame size={10} /> reachable KEV</div></div>
           <ArrowRight size={16} className="text-ink3 opacity-0 group-hover:opacity-100 transition-opacity" />
         </div>
       </Card>
@@ -103,7 +103,7 @@ function PathRow({ p, dataTour }: { p: AttackPath; dataTour?: string }) {
         <SeverityChip sev={p.severity} />
         <span className="font-mono text-sm font-bold tabular-nums" style={{ color: sevColor(p.severity) }}>{Math.round(p.score)}</span>
         <div className="ml-1"><PathBadges p={p} /></div>
-        {p.account && <span className="ml-auto font-mono text-[11px] text-ink3">{p.account}</span>}
+        {p.account && <span className="ml-auto font-mono text-[12px] text-ink3">{p.account}</span>}
       </div>
       <PathChain nodes={p.nodes} terminalKind={p.terminal_kind} />
       <div className="text-xs text-ink3 mt-1.5 line-clamp-1">{p.rationale}</div>
@@ -114,7 +114,7 @@ function PathRow({ p, dataTour }: { p: AttackPath; dataTour?: string }) {
 function PanelHead({ title, to, cta }: { title: string; to?: string; cta?: string }) {
   return (
     <div className="flex items-center justify-between px-5 pt-4 pb-3">
-      <h2 className="text-[15px] font-bold text-ink">{title}</h2>
+      <h2 className="text-[16px] font-bold text-ink">{title}</h2>
       {to && <Link to={to} className="text-xs font-semibold text-accent hover:underline flex items-center gap-1">{cta ?? 'View all'} <ArrowRight size={12} /></Link>}
     </div>
   )
@@ -139,7 +139,7 @@ function AccountCard({ a, onOpen }: { a: AcctRow; onOpen: () => void }) {
         <GradeBadge text={v.badge} color={v.state === 'scored' ? gradeColor(v.badge) : v.tone} />
         <div className="min-w-0 flex-1">
           <div className="font-mono text-sm font-bold text-ink truncate">{a.account}</div>
-          <div className="text-[11px] text-ink3">{a.region}</div>
+          <div className="text-[12px] text-ink3">{a.region}</div>
         </div>
         {v.state === 'scored'
           ? <div className="text-2xl font-extrabold tabular-nums leading-none shrink-0" style={{ color: v.tone }}>{v.label}</div>
@@ -147,8 +147,8 @@ function AccountCard({ a, onOpen }: { a: AcctRow; onOpen: () => void }) {
       </div>
       {v.state === 'scored'
         ? <StackBar parts={v.bar} />
-        : <div className="text-[11px] text-ink2 leading-snug">{v.reason}</div>}
-      <div className="flex items-center gap-2 text-[11px]">
+        : <div className="text-[12px] text-ink2 leading-snug">{v.reason}</div>}
+      <div className="flex items-center gap-2 text-[12px]">
         <span className="inline-flex items-center gap-1 font-semibold" style={{ color: a.critical_paths ? 'var(--crit)' : 'var(--ink3)' }}>
           <Waypoints size={11} />{a.critical_paths} crit path{a.critical_paths === 1 ? '' : 's'}
         </span>
@@ -181,7 +181,7 @@ function AccountsByPosture({ accounts }: { accounts: AcctRow[] }) {
   return (
     <Card>
       <div className="flex items-center justify-between px-5 pt-4 pb-3 flex-wrap gap-2">
-        <h2 className="text-[15px] font-bold text-ink">Accounts by posture</h2>
+        <h2 className="text-[16px] font-bold text-ink">Accounts by posture</h2>
         <Link to="/accounts" className="text-xs font-semibold text-accent hover:underline flex items-center gap-1">Manage <ArrowRight size={12} /></Link>
       </div>
 
@@ -189,7 +189,7 @@ function AccountsByPosture({ accounts }: { accounts: AcctRow[] }) {
       <div className="px-5 pb-3">
         <div className="flex items-center gap-4">
           <div className="flex-1"><StackBar height={9} parts={dist.map((b) => ({ value: b.count, color: b.color }))} /></div>
-          <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-ink3">
+          <div className="flex flex-wrap gap-x-3 gap-y-1 text-[12px] text-ink3">
             {dist.map((b) => (
               <span key={b.key} className="inline-flex items-center gap-1"><i className="h-2 w-2 rounded-sm inline-block" style={{ background: b.color }} /><b className="text-ink2">{b.count}</b> {b.label}</span>
             ))}
@@ -289,7 +289,7 @@ function OrgView() {
               : o.top_attack_paths.slice(0, 5).map((p, i) => <PathRow key={i} p={p} dataTour={i === 0 ? 'top-path-0' : undefined} />)}
             {/* Two cuts stack: the server capped the list (top_attack_paths_total)
                 and this panel shows five of what survived. Report the wider one. */}
-            {serverCapNote(Math.min(5, o.top_attack_paths.length), o.top_attack_paths_total ?? o.top_attack_paths.length) && <div className="text-[11px] text-ink3 pt-1">{serverCapNote(Math.min(5, o.top_attack_paths.length), o.top_attack_paths_total ?? o.top_attack_paths.length)}</div>}
+            {serverCapNote(Math.min(5, o.top_attack_paths.length), o.top_attack_paths_total ?? o.top_attack_paths.length) && <div className="text-[12px] text-ink3 pt-1">{serverCapNote(Math.min(5, o.top_attack_paths.length), o.top_attack_paths_total ?? o.top_attack_paths.length)}</div>}
           </div>
         </Card>
         <Card>
@@ -303,7 +303,7 @@ function OrgView() {
             )}
             {o.top_choke_points.length === 0 ? <Empty icon={<Scissors size={24} />}>{none ? 'No account scanned yet.' : 'No choke points.'}</Empty>
               : o.top_choke_points.slice(0, 4).map((c, i) => <ChokeRow key={i} c={c} />)}
-            {serverCapNote(Math.min(4, o.top_choke_points.length), o.top_choke_points_total ?? o.top_choke_points.length) && <div className="text-[11px] text-ink3 pt-1">{serverCapNote(Math.min(4, o.top_choke_points.length), o.top_choke_points_total ?? o.top_choke_points.length)}</div>}
+            {serverCapNote(Math.min(4, o.top_choke_points.length), o.top_choke_points_total ?? o.top_choke_points.length) && <div className="text-[12px] text-ink3 pt-1">{serverCapNote(Math.min(4, o.top_choke_points.length), o.top_choke_points_total ?? o.top_choke_points.length)}</div>}
           </div>
         </Card>
       </div>
@@ -333,7 +333,7 @@ function CloudRow({ c }: { c: CloudRollup }) {
       <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
           <div className="text-sm font-bold text-ink">{label}</div>
-          <div className="text-[11px] text-ink3">
+          <div className="text-[12px] text-ink3">
             {c.covered} of {c.scopes} scope{c.scopes === 1 ? '' : 's'} covered by a scan
             {c.coverage_incomplete ? ` · ${c.coverage_incomplete} with incomplete coverage` : ''}
           </div>
@@ -367,7 +367,7 @@ function CloudRow({ c }: { c: CloudRollup }) {
           </button>
         ))}
         {serverCapNote(c.scopes_by_posture.length, c.scopes_by_posture_total) && (
-          <span className="text-[11px] text-ink3">{serverCapNote(c.scopes_by_posture.length, c.scopes_by_posture_total)}</span>
+          <span className="text-[12px] text-ink3">{serverCapNote(c.scopes_by_posture.length, c.scopes_by_posture_total)}</span>
         )}
       </div>
     </div>
@@ -465,7 +465,7 @@ function SummaryBody({ s, sub, before, between }: { s: AccountSummary; sub: Reac
           <div className="grid grid-cols-4 gap-2 mt-4">
             {SEVERITIES.map((sv) => (
               <Link to="/findings" key={sv} className="rounded-lg px-2.5 py-2 hover:bg-panel2 transition-colors" style={{ background: 'var(--panel2)' }}>
-                <div className="flex items-center gap-1.5"><SevDot sev={sv} /><span className="text-[11px] font-semibold text-ink2 capitalize">{sv.toLowerCase()}</span></div>
+                <div className="flex items-center gap-1.5"><SevDot sev={sv} /><span className="text-[12px] font-semibold text-ink2 capitalize">{sv.toLowerCase()}</span></div>
                 <div className="text-xl font-extrabold tabular-nums mt-0.5" style={{ color: sevColor(sv) }}>{s.severity_counts[sv] || 0}</div>
               </Link>
             ))}
@@ -506,7 +506,7 @@ function SummaryBody({ s, sub, before, between }: { s: AccountSummary; sub: Reac
           <div className="px-5 pb-5 flex flex-col gap-2.5">
             {s.attack_paths.length === 0 ? <Empty icon={<Waypoints size={26} />}>No attack paths for this account.</Empty>
               : s.attack_paths.slice(0, 5).map((p, i) => <PathRow key={i} p={p} />)}
-            {serverCapNote(Math.min(5, s.attack_paths.length), s.attack_paths_total ?? s.attack_paths.length) && <div className="text-[11px] text-ink3 pt-1">{serverCapNote(Math.min(5, s.attack_paths.length), s.attack_paths_total ?? s.attack_paths.length)}</div>}
+            {serverCapNote(Math.min(5, s.attack_paths.length), s.attack_paths_total ?? s.attack_paths.length) && <div className="text-[12px] text-ink3 pt-1">{serverCapNote(Math.min(5, s.attack_paths.length), s.attack_paths_total ?? s.attack_paths.length)}</div>}
           </div>
         </Card>
 
@@ -526,7 +526,7 @@ function SummaryBody({ s, sub, before, between }: { s: AccountSummary; sub: Reac
                       : <span className="text-xs font-semibold text-ink3">{r.text}</span>}
                   </div>
                   {r.assessed && <StackBar parts={[{ value: c.controls_passed, color: scoreColor(r.pct) }, { value: c.controls_failed, color: 'var(--line)' }]} />}
-                  <div className="text-[11px] text-ink3 mt-1">{r.detail}</div>
+                  <div className="text-[12px] text-ink3 mt-1">{r.detail}</div>
                 </Link>
               )
             })}

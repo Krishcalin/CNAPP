@@ -108,7 +108,7 @@ export function Signatures() {
               <div className="text-sm font-bold text-ink mb-2">{sec.group}</div>
               <Card className="p-0 overflow-hidden">
                 {/* column header */}
-                <div className="hidden md:grid items-center px-5 py-2.5 border-b border-line text-[11px] font-semibold uppercase tracking-wide text-ink3"
+                <div className="hidden md:grid items-center px-5 py-2.5 border-b border-line text-[12px] font-semibold uppercase tracking-wide text-ink3"
                   style={{ gridTemplateColumns: '1fr 7rem 10rem 7rem 7rem' }}>
                   <div>Feed</div>
                   <div className="text-right">Records</div>
@@ -131,10 +131,10 @@ export function Signatures() {
                           </div>
                           <div className="text-xs text-ink2">{f.provider}</div>
                           <div className="text-xs text-ink3 mt-0.5">{f.description}</div>
-                          <div className="text-[11px] text-ink3 mt-1">Licence: {f.licence}</div>
+                          <div className="text-[12px] text-ink3 mt-1">Licence: {f.licence}</div>
                         </div>
                         <div className="text-sm tabular-nums text-ink md:text-right md:pr-4">
-                          <span className="md:hidden text-ink3 text-[11px] mr-2">Records</span>
+                          <span className="md:hidden text-ink3 text-[12px] mr-2">Records</span>
                           {f.record_count.toLocaleString()}
                         </div>
                         <div className="text-xs text-ink2 inline-flex items-center gap-1.5">
@@ -173,12 +173,12 @@ export function Signatures() {
                 )}
                 {status.feed_sha256 && (
                   <div>
-                    <div className="text-[11px] text-ink3 mb-1 inline-flex items-center gap-1"><Fingerprint size={12} /> Feed digest (SHA-256)</div>
+                    <div className="text-[12px] text-ink3 mb-1 inline-flex items-center gap-1"><Fingerprint size={12} /> Feed digest (SHA-256)</div>
                     <CopyField text={status.feed_sha256} />
                   </div>
                 )}
                 {status.persist_path && (
-                  <div className="text-[11px] text-ink3">
+                  <div className="text-[12px] text-ink3">
                     Persisted to <code className="font-mono text-ink2">{status.persist_path}</code> — survives a hub restart{status.signed ? ' and is Ed25519-signed' : ''}.
                   </div>
                 )}
@@ -202,7 +202,7 @@ export function Signatures() {
           )}
 
           {status.last_error && (
-            <div className="text-[11px] text-ink3">Last error: {status.last_error}</div>
+            <div className="text-[12px] text-ink3">Last error: {status.last_error}</div>
           )}
         </div>
       )}

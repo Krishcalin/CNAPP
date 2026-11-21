@@ -143,7 +143,7 @@ export function Reports() {
               return (
                 <label key={s.k} className={`flex items-center gap-2.5 text-sm ${disabled ? 'text-ink3 cursor-not-allowed' : 'text-ink2 cursor-pointer'}`}>
                   <input type="checkbox" disabled={!!disabled} checked={!disabled && sections.has(s.k)} onChange={() => toggle(s.k)} className="accent-[var(--accent)]" />
-                  {s.label}{disabled && <span className="text-[10px] text-ink3">(account scope only)</span>}
+                  {s.label}{disabled && <span className="text-[11px] text-ink3">(account scope only)</span>}
                 </label>
               )
             })}
@@ -155,7 +155,7 @@ export function Reports() {
             <option value="weekly">Weekly (Mon)</option>
             <option value="monthly">Monthly (1st)</option>
           </select>
-          {schedule !== 'none' && <div className="text-[11px] text-ink3 mt-2">Recurring delivery is configured on the hub; the console previews the export here.</div>}
+          {schedule !== 'none' && <div className="text-[12px] text-ink3 mt-2">Recurring delivery is configured on the hub; the console previews the export here.</div>}
         </Card>
 
         <Card className="p-5">
@@ -169,7 +169,7 @@ export function Reports() {
               <FileSpreadsheet size={16} className="text-accent" /> Findings CSV <Download size={14} className="ml-auto text-ink3" />
             </button>
             <button onClick={openExecHtml} className="flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold text-white ow-grad hover:opacity-90">
-              <FileCode2 size={16} /> Executive HTML <span className="ml-auto text-[11px] opacity-80">open / print → PDF</span>
+              <FileCode2 size={16} /> Executive HTML <span className="ml-auto text-[12px] opacity-80">open / print → PDF</span>
             </button>
             {!isOrg && (
               <button

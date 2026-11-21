@@ -38,7 +38,7 @@ function Warnings({ items }: { items: string[] }) {
   return (
     <div className="flex flex-col gap-1 mt-2 pt-2 border-t" style={{ borderColor: 'var(--line2)' }}>
       {items.map((w, i) => (
-        <div key={i} className="flex items-start gap-1.5 text-[11px] leading-snug"
+        <div key={i} className="flex items-start gap-1.5 text-[12px] leading-snug"
           style={{ color: 'var(--high)' }}>
           <AlertTriangle size={12} className="mt-px shrink-0" />
           <span>{w}</span>
@@ -59,7 +59,7 @@ function Row({ a, onDelete }: { a: Application; onDelete: () => void }) {
         <span className="text-xs text-ink3 flex items-center gap-1"><Users size={11} />{a.owner || <em>no owner</em>}</span>
         <Chip fg={tone} bg="var(--panel2)">{a.criticality}</Chip>
         {a.portfolio && <Chip>{a.portfolio}</Chip>}
-        <span className="text-[11px] text-ink3 ml-auto tabular-nums">
+        <span className="text-[12px] text-ink3 ml-auto tabular-nums">
           {a.accounts.length} account(s) · {a.tag_selectors.length} tag · {a.resource_arns.length} pinned
         </span>
         <button onClick={onDelete} title="Delete application" className="text-ink3 hover:text-crit p-1 rounded"><Trash2 size={14} /></button>
@@ -119,7 +119,7 @@ function NewForm({ onCreated }: { onCreated: () => void }) {
           style={{ background: 'var(--accent)' }}>
           <Plus size={14} />{busy ? 'Saving…' : 'Create'}
         </button>
-        <span className="text-[11px] text-ink3">
+        <span className="text-[12px] text-ink3">
           An application with no owner or no selectors will save, and say why it
           cannot work.
         </span>
@@ -181,7 +181,7 @@ export function Applications() {
                     className="rounded-xl border bg-panel px-3.5 py-2.5 min-w-[96px] text-left transition-colors hover:bg-panel2"
                     style={tierFilter === t ? { borderColor: tierTone(t) } : { borderColor: 'var(--line)' }}>
                     <div className="text-2xl font-extrabold tabular-nums leading-none" style={{ color: tierTone(t) }}>{n}</div>
-                    <div className="text-[11px] font-semibold uppercase tracking-wide mt-1.5 text-ink3">{t}</div>
+                    <div className="text-[12px] font-semibold uppercase tracking-wide mt-1.5 text-ink3">{t}</div>
                   </button>
                 ))}
               </div>

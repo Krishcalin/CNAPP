@@ -44,7 +44,7 @@ function Tile({ n, label, tone }: { n: number | string; label: string; tone?: st
   return (
     <div className="rounded-xl border border-line bg-panel px-3.5 py-2.5 min-w-[92px]">
       <div className="text-2xl font-extrabold tabular-nums leading-none" style={{ color: tone ?? 'var(--ink)' }}>{n}</div>
-      <div className="text-[11px] font-semibold uppercase tracking-wide mt-1.5 text-ink3">{label}</div>
+      <div className="text-[12px] font-semibold uppercase tracking-wide mt-1.5 text-ink3">{label}</div>
     </div>
   )
 }
@@ -55,7 +55,7 @@ function Legend() {
     ['Medium', sevColor('MEDIUM')], ['Low', sevColor('LOW')], ['Clean', CLEAN_COLOR],
   ]
   return (
-    <div className="flex flex-wrap gap-x-3.5 gap-y-1 text-[11px] text-ink3">
+    <div className="flex flex-wrap gap-x-3.5 gap-y-1 text-[12px] text-ink3">
       {items.map(([l, c]) => (
         <span key={l} className="inline-flex items-center gap-1">
           <i className="inline-block h-2 w-2 rounded-sm" style={{ background: c }} />{l}
@@ -80,13 +80,13 @@ function ResCard({ r, onOpen }: { r: Res; onOpen: () => void }) {
           <div className="text-sm font-bold text-ink truncate flex items-center gap-1.5">
             {r.name}{r.crown && <Gem size={12} style={{ color: 'var(--gold)' }} aria-label="crown jewel" />}
           </div>
-          <div className="font-mono text-[11px] text-ink3 truncate">{r.id}</div>
+          <div className="font-mono text-[12px] text-ink3 truncate">{r.id}</div>
         </div>
         {r.count > 0
           ? <span className="shrink-0 inline-flex items-center gap-1 text-xs font-bold px-2 py-0.5 rounded-full" style={{ color: sevColor(r.worst), background: sevBg(r.worst) }}><SevDot sev={r.worst} />{r.count}</span>
-          : <span className="shrink-0 inline-flex items-center gap-1 text-[11px] text-ink3"><ShieldCheck size={12} style={{ color: 'var(--low)' }} />clean</span>}
+          : <span className="shrink-0 inline-flex items-center gap-1 text-[12px] text-ink3"><ShieldCheck size={12} style={{ color: 'var(--low)' }} />clean</span>}
       </div>
-      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+      <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
         <Chip mono><Globe size={10} className="mr-1" />{r.region}</Chip>
         {r.account && <Chip mono>{r.account}</Chip>}
         {r.count > 0 && <div className="flex-1 min-w-[60px]"><StackBar parts={sevParts(sevCounts(r.findings))} height={6} /></div>}
@@ -114,13 +114,13 @@ function Drawer({ r, onClose }: { r: Res; onClose: () => void }) {
           <span className="h-9 w-9 rounded-lg grid place-items-center shrink-0" style={{ background: 'var(--panel2)', color: M.tone }}><Icon size={17} /></span>
           <div className="min-w-0 flex-1">
             <div className="text-sm font-bold text-ink truncate flex items-center gap-1.5">{r.name}{r.crown && <Gem size={13} style={{ color: 'var(--gold)' }} />}</div>
-            <div className="text-[11px] text-ink3">{M.label}</div>
+            <div className="text-[12px] text-ink3">{M.label}</div>
           </div>
           <button onClick={onClose} className="h-7 w-7 grid place-items-center rounded-lg border border-line text-ink2 hover:bg-panel2 shrink-0"><X size={15} /></button>
         </div>
         <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-4">
           <div className="flex flex-col gap-1.5 text-sm">
-            <div className="flex justify-between gap-3"><span className="text-ink3">ARN</span><span className="font-mono text-[11px] text-ink2 truncate max-w-[260px]" title={r.id}>{r.id}</span></div>
+            <div className="flex justify-between gap-3"><span className="text-ink3">ARN</span><span className="font-mono text-[12px] text-ink2 truncate max-w-[260px]" title={r.id}>{r.id}</span></div>
             <div className="flex justify-between gap-3"><span className="text-ink3">Region</span><span className="text-ink2">{r.region}</span></div>
             {r.account && <div className="flex justify-between gap-3"><span className="text-ink3">Account</span><span className="font-mono text-ink2">{r.account}</span></div>}
             <div className="flex justify-between gap-3"><span className="text-ink3">Crown jewel</span><span className="text-ink2">{r.crown ? 'Yes' : 'No'}</span></div>
@@ -129,7 +129,7 @@ function Drawer({ r, onClose }: { r: Res; onClose: () => void }) {
 
           {r.count > 0 && (
             <div className="flex flex-col gap-2">
-              <div className="text-[11px] font-bold uppercase tracking-wide text-ink3">Severity</div>
+              <div className="text-[12px] font-bold uppercase tracking-wide text-ink3">Severity</div>
               <StackBar parts={sevParts(counts)} height={9} />
               <div className="flex flex-wrap gap-2 mt-0.5">
                 {SEV_ORDER.filter((s) => counts[s]).map((s) => (
@@ -143,7 +143,7 @@ function Drawer({ r, onClose }: { r: Res; onClose: () => void }) {
 
           {r.findings.length > 0 ? (
             <div className="flex flex-col gap-2">
-              <div className="text-[11px] font-bold uppercase tracking-wide text-ink3">Findings</div>
+              <div className="text-[12px] font-bold uppercase tracking-wide text-ink3">Findings</div>
               <div className="flex flex-col divide-y divide-line/60">
                 {[...r.findings].sort((a, b) => (RANK[a.severity] ?? 9) - (RANK[b.severity] ?? 9)).map((f) => (
                   <div key={f.check_id} className="py-2">
@@ -330,7 +330,7 @@ export function Inventory() {
                     {flaggedK > 0
                       ? <><div className="w-[88px]"><StackBar parts={sevParts(counts)} height={6} /></div>
                           <span className="text-xs font-bold tabular-nums w-7 text-right" style={{ color: sevColor(worst) }}>{flaggedK}</span></>
-                      : <span className="text-[11px] inline-flex items-center gap-1" style={{ color: 'var(--low)' }}><ShieldCheck size={11} />clean</span>}
+                      : <span className="text-[12px] inline-flex items-center gap-1" style={{ color: 'var(--low)' }}><ShieldCheck size={11} />clean</span>}
                   </div>
                 </button>
               )
@@ -341,7 +341,7 @@ export function Inventory() {
 
       {/* ── filters ── */}
       <div className="flex flex-wrap items-center gap-2 mb-4">
-        <span className="text-[11px] font-bold uppercase tracking-wide text-ink3 mr-0.5">Filter</span>
+        <span className="text-[12px] font-bold uppercase tracking-wide text-ink3 mr-0.5">Filter</span>
         {SEV_ORDER.map(sevChip)}
         {toggleChip(crownOnly, setCrownOnly, <Gem size={11} />, 'Crown jewels')}
         {toggleChip(withFindings, setWithFindings, <ShieldAlert size={11} />, 'With findings')}
@@ -394,7 +394,7 @@ export function Inventory() {
                         <button key={r.id} onClick={() => setDrawer(r)} className="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-panel2 transition-colors w-full text-left">
                           <span className="min-w-0 flex-1">
                             <span className="text-sm font-semibold text-ink truncate flex items-center gap-1.5">{r.name}{r.crown && <Gem size={11} style={{ color: 'var(--gold)' }} />}</span>
-                            <span className="font-mono text-[11px] text-ink3 truncate block">{r.id}</span>
+                            <span className="font-mono text-[12px] text-ink3 truncate block">{r.id}</span>
                           </span>
                           {r.count > 0
                             ? <span className="text-xs font-semibold px-2 py-0.5 rounded-full inline-flex items-center gap-1.5" style={{ color: sevColor(r.worst), background: sevBg(r.worst) }}><SevDot sev={r.worst} />{r.count}</span>

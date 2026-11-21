@@ -43,12 +43,12 @@ function SensorRow({ s, org }: { s: OwnedSensor; org: boolean }) {
           </span>
           <div className="min-w-0">
             <div className="text-sm font-bold text-ink truncate">{s.hostname || s.sensor_id}</div>
-            <div className="font-mono text-[11px] text-ink3 truncate">
+            <div className="font-mono text-[12px] text-ink3 truncate">
               {s.sensor_id}{s.node_key ? ` · ${s.node_key}` : ''}{org && s.account ? ` · ${s.account}` : ''}
             </div>
           </div>
         </div>
-        <span className="shrink-0 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide"
+        <span className="shrink-0 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[12px] font-bold uppercase tracking-wide"
               style={{ color: h.fg, background: h.bg }}>
           <h.icon size={11} /> {h.label}
         </span>
@@ -57,7 +57,7 @@ function SensorRow({ s, org }: { s: OwnedSensor; org: boolean }) {
         {s.platform && <Chip mono>{s.platform}</Chip>}
         {s.version && <Chip mono>v{s.version}</Chip>}
         {s.status && <Chip>{s.status}</Chip>}
-        <span className="ml-auto text-[11px] text-ink3 font-mono">
+        <span className="ml-auto text-[12px] text-ink3 font-mono">
           last beat {relTime(nowEpoch - s.last_seen_ago_seconds)}
         </span>
       </div>

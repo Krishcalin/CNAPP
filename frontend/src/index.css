@@ -59,6 +59,11 @@
   --color-lowbg: var(--lowbg); --color-infobg: var(--infobg);
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, Roboto, sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  /* The two body sizes sit one pixel above Tailwind's defaults (12 → 13, 14 → 15):
+     most of the console is set in them, and the defaults read small on a dense screen.
+     The line heights grow by the same pixel so rows keep their proportions. */
+  --text-xs: 0.8125rem; --text-xs--line-height: calc(1.0625 / 0.8125);
+  --text-sm: 0.9375rem; --text-sm--line-height: calc(1.3125 / 0.9375);
 }
 
 html, body, #root { height: 100%; }
@@ -89,27 +94,27 @@ body {
   padding:2rem 1.5rem; }
 .login-form-wrap { width:100%; max-width:22rem; }
 .login-title { margin:0 0 .35rem; font-size:1.5rem; font-weight:650; color:var(--ink); }
-.login-sub { margin:0 0 1.6rem; font-size:.86rem; line-height:1.5; color:var(--ink2); }
+.login-sub { margin:0 0 1.6rem; font-size:.92rem; line-height:1.5; color:var(--ink2); }
 
 .login-card { display:flex; flex-direction:column; gap:.3rem;
   border:1px solid var(--line); border-radius:10px; padding:1.1rem;
   background:var(--panel2); }
-.login-label { font-size:.78rem; font-weight:550; color:var(--ink2); margin-top:.5rem; }
+.login-label { font-size:.84rem; font-weight:550; color:var(--ink2); margin-top:.5rem; }
 .login-label:first-of-type { margin-top:0; }
 .login-input { width:100%; box-sizing:border-box; padding:.55rem .6rem;
   border:1px solid var(--line); border-radius:7px; background:var(--panel);
-  color:var(--ink); font-size:.92rem; }
+  color:var(--ink); font-size:.98rem; }
 .login-input:focus { outline:none; border-color:var(--accent);
   box-shadow:0 0 0 3px var(--accentdim); }
 .login-btn { margin-top:1rem; padding:.6rem 1rem; border:0; border-radius:7px;
-  background:var(--accent); color:#fff; font-size:.92rem; font-weight:600;
+  background:var(--accent); color:#fff; font-size:.98rem; font-weight:600;
   cursor:pointer; }
 .login-btn:hover:not(:disabled) { background:var(--accent2); }
 .login-btn:disabled { opacity:.6; cursor:default; }
-.login-error { margin:.7rem 0 0; font-size:.82rem; color:var(--crit);
+.login-error { margin:.7rem 0 0; font-size:.88rem; color:var(--crit);
   background:var(--critbg); border:1px solid var(--crit); border-radius:6px;
   padding:.45rem .6rem; }
-.login-help { margin:1.1rem 0 0; font-size:.76rem; line-height:1.5; color:var(--ink3); }
+.login-help { margin:1.1rem 0 0; font-size:.82rem; line-height:1.5; color:var(--ink3); }
 
 .login-brand-side { display:flex; align-items:center; justify-content:center;
   padding:2rem; background:var(--canvas); border-left:1px solid var(--line); }
@@ -130,9 +135,9 @@ body {
 /* Sign-in: secondary actions and the notice line (distinct from the error line —
    "we need one more thing" is not a failure and must not be styled like one). */
 .login-link { margin-top:.55rem; padding:.4rem; border:0; background:none;
-  color:var(--accent); font-size:.82rem; cursor:pointer; text-align:center; }
+  color:var(--accent); font-size:.88rem; cursor:pointer; text-align:center; }
 .login-link:hover { text-decoration:underline; }
-.login-notice { margin:.7rem 0 0; font-size:.82rem; color:var(--ink2);
+.login-notice { margin:.7rem 0 0; font-size:.88rem; color:var(--ink2);
   background:var(--accentdim); border:1px solid var(--accent); border-radius:6px;
   padding:.45rem .6rem; }
 .login-hint { color:var(--ink3); font-weight:400; }
@@ -144,20 +149,20 @@ body {
 .sec-page { max-width:42rem; padding:1.5rem; }
 .sec-h1 { margin:0 0 .3rem; font-size:1.4rem; font-weight:650; color:var(--ink); }
 .sec-h2 { margin:0 0 .5rem; font-size:1rem; font-weight:600; color:var(--ink); }
-.sec-sub { margin:0 0 1.3rem; font-size:.86rem; color:var(--ink2); }
+.sec-sub { margin:0 0 1.3rem; font-size:.92rem; color:var(--ink2); }
 .sec-card { border:1px solid var(--line); border-radius:10px; padding:1.1rem;
   background:var(--panel); margin-bottom:1.1rem; }
 .sec-card-warn { border-color:var(--gold); background:var(--goldbg); }
-.sec-p { margin:0 0 .75rem; font-size:.86rem; line-height:1.55; color:var(--ink2); }
+.sec-p { margin:0 0 .75rem; font-size:.92rem; line-height:1.55; color:var(--ink2); }
 .sec-form { display:flex; flex-direction:column; gap:.5rem; margin-top:.4rem; }
-.sec-link { color:var(--accent); font-size:.9rem; word-break:break-all; }
+.sec-link { color:var(--accent); font-size:.96rem; word-break:break-all; }
 .sec-secret { margin:0 0 .9rem; font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
   font-size:1rem; letter-spacing:.04em; color:var(--ink);
   background:var(--panel2); border:1px solid var(--line); border-radius:7px;
   padding:.55rem .7rem; word-break:break-all; }
 .sec-codes { display:grid; grid-template-columns:repeat(auto-fill,minmax(9rem,1fr));
   gap:.4rem; list-style:none; padding:0; margin:0 0 1rem;
-  font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:.92rem; }
+  font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:.98rem; }
 .sec-btn-danger { background:var(--crit); }
 .sec-btn-danger:hover:not(:disabled) { background:var(--crit); filter:brightness(.92); }
 .sec-qr { margin:0 0 1rem; display:flex; justify-content:center;

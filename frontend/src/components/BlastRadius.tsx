@@ -22,8 +22,8 @@ function BNode({ data }: NodeProps) {
       <Handle type="target" position={Position.Left} style={{ opacity: 0 }} />
       <span className="h-6 w-6 rounded-lg grid place-items-center shrink-0" style={{ background: 'var(--panel2)', color: M.tone }}><Icon size={13} /></span>
       <div className="min-w-0">
-        <div className="text-[11px] font-bold text-ink whitespace-nowrap max-w-[130px] truncate">{d.label}</div>
-        <div className="text-[9px] text-ink3">{M.label}</div>
+        <div className="text-[12px] font-bold text-ink whitespace-nowrap max-w-[130px] truncate">{d.label}</div>
+        <div className="text-[10px] text-ink3">{M.label}</div>
       </div>
       <Handle type="source" position={Position.Right} style={{ opacity: 0 }} />
     </div>
@@ -39,7 +39,7 @@ function RowItem({ r, dir }: { r: BlastRow; dir: 'to' | 'from' }) {
       <span className="h-6 w-6 rounded-lg grid place-items-center shrink-0" style={{ background: 'var(--panel2)', color: M.tone }}><Icon size={13} /></span>
       <div className="min-w-0 flex-1">
         <div className="text-xs font-semibold text-ink truncate">{r.label}</div>
-        <div className="text-[10px] text-ink3">{M.label} · {r.path.length - 1} hop{r.path.length - 1 === 1 ? '' : 's'} {dir === 'to' ? 'away' : 'to here'}</div>
+        <div className="text-[11px] text-ink3">{M.label} · {r.path.length - 1} hop{r.path.length - 1 === 1 ? '' : 's'} {dir === 'to' ? 'away' : 'to here'}</div>
       </div>
       {r.terminal === 'data' && <Chip fg="var(--gold)" bg="var(--panel2)">crown data</Chip>}
       {r.terminal === 'admin' && <Chip fg="var(--crit)" bg="var(--panel2)">admin</Chip>}

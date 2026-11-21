@@ -49,22 +49,22 @@ function SharingCard({ org, scope }: { org: boolean; scope: string }) {
               <span className="font-mono text-ink truncate max-w-[38%]" title={s.node_id}>{s.label}</span>
               <div className="flex gap-1">{s.data_types.map((dt) => <TypeChip key={dt} t={dt} />)}</div>
               {s.shared_public && (
-                <span className="rounded px-1.5 py-0.5 text-[11px] font-bold inline-flex items-center gap-1" style={{ color: 'var(--crit)', background: 'var(--panel2)' }}><Globe size={11} /> public</span>
+                <span className="rounded px-1.5 py-0.5 text-[12px] font-bold inline-flex items-center gap-1" style={{ color: 'var(--crit)', background: 'var(--panel2)' }}><Globe size={11} /> public</span>
               )}
               {s.shared_cross_account && (
-                <span className="rounded px-1.5 py-0.5 text-[11px] font-bold inline-flex items-center gap-1" style={{ color: 'var(--high)', background: 'var(--panel2)' }}><Users size={11} /> {s.foreign_accounts.length} foreign acct(s)</span>
+                <span className="rounded px-1.5 py-0.5 text-[12px] font-bold inline-flex items-center gap-1" style={{ color: 'var(--high)', background: 'var(--panel2)' }}><Users size={11} /> {s.foreign_accounts.length} foreign acct(s)</span>
               )}
-              {s.account && <span className="ml-auto text-[11px] text-ink3 font-mono">{s.account}</span>}
+              {s.account && <span className="ml-auto text-[12px] text-ink3 font-mono">{s.account}</span>}
             </div>
           ))}
         </div>
       )}
       {data.flows.length > 0 && (
         <div className="mt-3">
-          <div className="text-[11px] uppercase tracking-wide text-ink3 mb-1">Cross-account data-access flows</div>
+          <div className="text-[12px] uppercase tracking-wide text-ink3 mb-1">Cross-account data-access flows</div>
           <div className="flex flex-col gap-0.5">
             {data.flows.slice(0, 12).map((f, i) => (
-              <div key={i} className="text-[12px] text-ink2 font-mono flex items-center gap-1.5">
+              <div key={i} className="text-[13px] text-ink2 font-mono flex items-center gap-1.5">
                 <span style={{ color: 'var(--high)' }}>{f.from_account}</span>
                 <ArrowRight size={11} className="text-ink3" /> {f.label}
                 <span className="text-ink3">({f.data_types.join(', ') || 'sensitive'})</span>
@@ -72,7 +72,7 @@ function SharingCard({ org, scope }: { org: boolean; scope: string }) {
             ))}
           </div>
           {capNote(12, data.flows.length) && (
-            <div className="text-[11px] text-ink3 mt-1">{capNote(12, data.flows.length)}</div>
+            <div className="text-[12px] text-ink3 mt-1">{capNote(12, data.flows.length)}</div>
           )}
         </div>
       )}
@@ -100,22 +100,22 @@ function MovementCard({ org, scope }: { org: boolean; scope: string }) {
       </div>
       <div className="flex flex-col divide-y divide-line/60">
         {shown.map((f, i) => (
-          <div key={i} className="flex items-center gap-2 py-2 text-[13px] flex-wrap">
+          <div key={i} className="flex items-center gap-2 py-2 text-[14px] flex-wrap">
             <span className="font-mono text-ink truncate max-w-[30%]" title={f.src}>{f.src_label}</span>
             <ArrowRight size={12} className="text-ink3 shrink-0" />
             <span className="font-mono text-ink2 truncate max-w-[30%]" title={f.dst}>{f.dst_label}</span>
-            <span className="rounded px-1.5 py-0.5 text-[11px] font-semibold bg-panel2 text-ink2">{VIA_LABEL[f.via] ?? f.via}</span>
-            {f.sensitive && <span className="rounded px-1.5 py-0.5 text-[11px] font-bold" style={{ color: 'var(--high)', background: 'var(--panel2)' }}>sensitive</span>}
+            <span className="rounded px-1.5 py-0.5 text-[12px] font-semibold bg-panel2 text-ink2">{VIA_LABEL[f.via] ?? f.via}</span>
+            {f.sensitive && <span className="rounded px-1.5 py-0.5 text-[12px] font-bold" style={{ color: 'var(--high)', background: 'var(--panel2)' }}>sensitive</span>}
             {f.cross_account && (
-              <span className="rounded px-1.5 py-0.5 text-[11px] font-bold inline-flex items-center gap-1" style={{ color: 'var(--crit)', background: 'var(--panel2)' }}>
+              <span className="rounded px-1.5 py-0.5 text-[12px] font-bold inline-flex items-center gap-1" style={{ color: 'var(--crit)', background: 'var(--panel2)' }}>
                 <Globe size={11} /> cross-account{f.dst_account ? ` → ${f.dst_account}` : ''}
               </span>
             )}
-            {f.account && <span className="ml-auto text-[11px] text-ink3 font-mono">{f.account}</span>}
+            {f.account && <span className="ml-auto text-[12px] text-ink3 font-mono">{f.account}</span>}
           </div>
         ))}
       </div>
-      {capNote(20, data.flows.length) && <div className="text-[11px] text-ink3 mt-1">{capNote(20, data.flows.length)}</div>}
+      {capNote(20, data.flows.length) && <div className="text-[12px] text-ink3 mt-1">{capNote(20, data.flows.length)}</div>}
     </Card>
   )
 }

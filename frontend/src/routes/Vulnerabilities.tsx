@@ -43,25 +43,25 @@ function Row({ v, open, onToggle, dataTour }: { v: IngestedVuln; open: boolean; 
         </span>
         <span className="h-6 w-1.5 rounded-full shrink-0" style={{ background: sevColor(v.priority_band) }} />
         <div className="min-w-0 w-44">
-          <div className="font-mono text-[13px] font-semibold text-ink truncate flex items-center gap-1.5">
+          <div className="font-mono text-[14px] font-semibold text-ink truncate flex items-center gap-1.5">
             {v.cve}
             {v.kev && <Flame size={12} style={{ color: 'var(--crit)' }} aria-label="KEV â€” known exploited" />}
           </div>
-          <div className="text-[11px] text-ink3 truncate">{v.package}@{v.installed_version}</div>
+          <div className="text-[12px] text-ink3 truncate">{v.package}@{v.installed_version}</div>
         </div>
         {/* reachability chip â€” the anchor */}
-        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full flex items-center gap-1 whitespace-nowrap"
+        <span className="text-[12px] font-semibold px-2 py-0.5 rounded-full flex items-center gap-1 whitespace-nowrap"
           style={{ color: rc.fg, background: rc.bg }}><rc.Icon size={11} /> {rc.label}</span>
-        <span className="font-mono text-[11px] text-ink3 truncate hidden lg:block flex-1">{String(v.node_id).split('/').pop()}</span>
-        <span className="text-[11px] text-ink3 w-16 text-right hidden md:block tabular-nums">
+        <span className="font-mono text-[12px] text-ink3 truncate hidden lg:block flex-1">{String(v.node_id).split('/').pop()}</span>
+        <span className="text-[12px] text-ink3 w-16 text-right hidden md:block tabular-nums">
           {v.epss != null ? `EPSS ${(v.epss * 100).toFixed(0)}%` : 'â€”'}
         </span>
         <div className="hidden xl:flex items-center gap-1 w-32 justify-end">
           {v.sources.slice(0, 2).map((s) => (
-            <span key={s} className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-panel2 text-ink2">{srcLabel(s)}</span>
+            <span key={s} className="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-panel2 text-ink2">{srcLabel(s)}</span>
           ))}
           {capNote(2, v.sources.length) && (
-            <span className="text-[10px] text-ink3" title={v.sources.join(', ')}>{capNote(2, v.sources.length)}</span>
+            <span className="text-[11px] text-ink3" title={v.sources.join(', ')}>{capNote(2, v.sources.length)}</span>
           )}
         </div>
       </button>
@@ -69,8 +69,8 @@ function Row({ v, open, onToggle, dataTour }: { v: IngestedVuln; open: boolean; 
         <div className="px-11 pb-3 pt-1 text-xs text-ink2 flex flex-col gap-2">
           {v.driving_path ? (
             <div>
-              <div className="text-[10px] uppercase tracking-wide text-ink3 mb-1">Driving path</div>
-              <div className="flex flex-wrap items-center gap-1 font-mono text-[11px]">
+              <div className="text-[11px] uppercase tracking-wide text-ink3 mb-1">Driving path</div>
+              <div className="flex flex-wrap items-center gap-1 font-mono text-[12px]">
                 {v.driving_path.split(' -> ').map((n, i, arr) => (
                   <span key={i} className="flex items-center gap-1">
                     <span className="px-1.5 py-0.5 rounded bg-panel2 text-ink">{n}</span>
@@ -102,8 +102,8 @@ function Row({ v, open, onToggle, dataTour }: { v: IngestedVuln; open: boolean; 
 function Field({ k, v }: { k: string; v: string }) {
   return (
     <div className="min-w-0">
-      <div className="text-[10px] uppercase tracking-wide text-ink3">{k}</div>
-      <div className="text-[12px] text-ink truncate">{v}</div>
+      <div className="text-[11px] uppercase tracking-wide text-ink3">{k}</div>
+      <div className="text-[13px] text-ink truncate">{v}</div>
     </div>
   )
 }

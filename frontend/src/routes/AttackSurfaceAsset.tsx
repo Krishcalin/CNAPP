@@ -51,7 +51,7 @@ function Exposure({ a }: { a: SurfaceAsset }) {
           </div>
         ))}
       </dl>
-      <div className="mt-3 font-mono text-[11px] text-ink3 break-all">{a.id}</div>
+      <div className="mt-3 font-mono text-[12px] text-ink3 break-all">{a.id}</div>
     </Card>
   )
 }

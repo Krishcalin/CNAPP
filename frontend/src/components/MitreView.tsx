@@ -31,7 +31,7 @@ function Matrix({ cov, lens, onSelect, selected }: {
       <div className="flex gap-2 min-w-max">
         {cols.map((col) => (
           <div key={col.tactic.id} className="flex flex-col gap-1.5 w-[172px] shrink-0">
-            <div className="text-[11px] font-bold uppercase tracking-wide text-ink2 px-1 pb-1 border-b border-line">
+            <div className="text-[12px] font-bold uppercase tracking-wide text-ink2 px-1 pb-1 border-b border-line">
               {col.tactic.name}
               <span className="text-ink3 font-normal ml-1">{col.techniques.length}</span>
             </div>
@@ -39,9 +39,9 @@ function Matrix({ cov, lens, onSelect, selected }: {
               <button key={t.id} onClick={() => onSelect(t)}
                 className="text-left rounded-lg border px-2 py-1.5 transition-all"
                 style={{ ...cellStyle(t.severity), outline: selected === t.id ? '2px solid var(--accent)' : 'none' }}>
-                <div className="text-[11px] font-mono font-bold">{t.id}</div>
-                <div className="text-[11px] leading-tight truncate" title={t.name}>{t.name}</div>
-                <div className="text-[10px] mt-0.5 opacity-80">{t.count} finding{t.count === 1 ? '' : 's'}</div>
+                <div className="text-[12px] font-mono font-bold">{t.id}</div>
+                <div className="text-[12px] leading-tight truncate" title={t.name}>{t.name}</div>
+                <div className="text-[11px] mt-0.5 opacity-80">{t.count} finding{t.count === 1 ? '' : 's'}</div>
               </button>
             ))}
           </div>
@@ -62,8 +62,8 @@ function GNodeCard({ data }: NodeProps) {
       <Handle type="target" position={Position.Left} style={{ opacity: 0 }} />
       <span className="h-5 w-5 rounded grid place-items-center shrink-0" style={{ background: 'var(--panel2)', color: tone }}><Icon size={12} /></span>
       <div className="min-w-0">
-        <div className="text-[11px] font-bold text-ink whitespace-nowrap max-w-[150px] truncate">{d.label}</div>
-        {d.sub && <div className="text-[9px] text-ink3">{d.sub}</div>}
+        <div className="text-[12px] font-bold text-ink whitespace-nowrap max-w-[150px] truncate">{d.label}</div>
+        {d.sub && <div className="text-[10px] text-ink3">{d.sub}</div>}
       </div>
       <Handle type="source" position={Position.Right} style={{ opacity: 0 }} />
     </div>
@@ -129,15 +129,15 @@ function TechPanel({ t, lens, onClose }: { t: MitreTechnique; lens: Lens; onClos
           : 'These findings are gaps in this D3FEND countermeasure — the defence it describes is not fully in place.'}
       </p>
       <div>
-        <div className="text-[11px] font-bold uppercase tracking-wide text-ink3 mb-1.5">
+        <div className="text-[12px] font-bold uppercase tracking-wide text-ink3 mb-1.5">
           Aligned findings <span className="font-normal">({t.findings.length})</span>
         </div>
         <div className="flex flex-col gap-1">
           {t.findings.map((f) => (
             <div key={f.check_id} className="flex items-center gap-2 rounded-lg border border-line px-2 py-1.5">
               <span className="h-2 w-2 rounded-full shrink-0" style={{ background: sevColor(f.severity) }} />
-              <span className="font-mono text-[11px] font-bold text-ink">{f.check_id}</span>
-              <span className="text-[10px] text-ink3 ml-auto">{f.section} · {f.control}</span>
+              <span className="font-mono text-[12px] font-bold text-ink">{f.check_id}</span>
+              <span className="text-[11px] text-ink3 ml-auto">{f.section} · {f.control}</span>
             </div>
           ))}
         </div>

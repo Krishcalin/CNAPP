@@ -58,8 +58,8 @@ export function Coachmark({
       {/* eyebrow: scenario + step counter */}
       <div className="flex items-center gap-2.5 mb-2">
         <span className="h-[3px] w-6 rounded ow-grad" />
-        <span className="text-[11px] font-mono font-semibold text-ink3 truncate flex-1">{scenario.title}</span>
-        <span className="text-[11px] font-mono text-ink3 tabular-nums shrink-0">{index + 1} / {n}</span>
+        <span className="text-[12px] font-mono font-semibold text-ink3 truncate flex-1">{scenario.title}</span>
+        <span className="text-[12px] font-mono text-ink3 tabular-nums shrink-0">{index + 1} / {n}</span>
         <button
           onClick={api.exit}
           aria-label="End tour"
@@ -69,7 +69,7 @@ export function Coachmark({
         </button>
       </div>
 
-      <h3 id="ow-tour-title" className="text-[15px] font-bold text-ink text-balance">{step.title}</h3>
+      <h3 id="ow-tour-title" className="text-[16px] font-bold text-ink text-balance">{step.title}</h3>
       <div id="ow-tour-body" className="text-sm text-ink2 leading-relaxed mt-1.5">{step.body}</div>
 
       {interactive && (

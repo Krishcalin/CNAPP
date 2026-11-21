@@ -78,7 +78,7 @@ function VBars({ title, rows, empty }: { title: string; rows: BarRow[]; empty: s
               <div key={r.label} className="flex-1 flex flex-col items-center justify-end gap-1.5 min-w-0" title={`${r.label}: ${r.display ?? r.value}`}>
                 <div className="text-xs font-bold tabular-nums text-ink2">{r.display ?? r.value}</div>
                 <div className="w-full max-w-[72px] rounded-t-md" style={{ height: Math.max(3, Math.round((r.value / max) * H)), background: r.tone ?? 'var(--accent)' }} />
-                <div className="text-[11px] text-ink3 text-center truncate w-full" title={r.label}>{r.label}</div>
+                <div className="text-[12px] text-ink3 text-center truncate w-full" title={r.label}>{r.label}</div>
               </div>
             ))}
           </div>
@@ -99,7 +99,7 @@ function HBars({ title, rows, empty }: { title: string; rows: BarRow[]; empty: s
           <div className="flex flex-col gap-2">
             {rows.map((r) => (
               <div key={r.label} className="flex items-center gap-3" title={`${r.label}: ${r.display ?? r.value}`}>
-                <div className="w-28 shrink-0 font-mono text-[11px] text-ink2 truncate">{r.label}</div>
+                <div className="w-28 shrink-0 font-mono text-[12px] text-ink2 truncate">{r.label}</div>
                 <div className="flex-1 h-5 rounded overflow-hidden" style={{ background: 'var(--panel2)' }}>
                   <div className="h-full rounded" style={{ width: `${(r.value / max) * 100}%`, background: r.tone ?? 'var(--crit)' }} />
                 </div>
@@ -155,10 +155,10 @@ function GapHeatmap({ gaps }: { gaps: CoverageGap[] }) {
               })}
               <div />
               {EXP_COLS.map((c, i) => (
-                <div key={i} className="text-center text-[11px] font-mono pt-1 truncate" style={{ color: sevColor(c.sev) }} title={c.label}>{c.label}</div>
+                <div key={i} className="text-center text-[12px] font-mono pt-1 truncate" style={{ color: sevColor(c.sev) }} title={c.label}>{c.label}</div>
               ))}
             </div>
-            <div className="flex items-center gap-4 mt-4 text-[11px] text-ink3">
+            <div className="flex items-center gap-4 mt-4 text-[12px] text-ink3">
               {([['none', '0'], ['warn', '1'], ['hot', '≥2']] as [Heat, string][]).map(([lvl, lbl]) => (
                 <span key={lvl} className="inline-flex items-center gap-1.5">
                   <span className="h-3 w-3 rounded" style={{ background: HEAT[lvl].bg, boxShadow: `inset 0 0 0 1px ${HEAT[lvl].ring}` }} />
@@ -185,7 +185,7 @@ function CoverageRing({ monitored, total, p }: { monitored: number; total: numbe
       <div className="absolute inset-0 grid place-items-center">
         <div className="text-center leading-none">
           <div className="text-xl font-extrabold tabular-nums" style={{ color: covTone(p) }}>{p === null ? '—' : `${Math.round(p)}%`}</div>
-          <div className="text-[10px] text-ink3 mt-0.5 tabular-nums">{monitored}/{total}</div>
+          <div className="text-[11px] text-ink3 mt-0.5 tabular-nums">{monitored}/{total}</div>
         </div>
       </div>
     </div>
@@ -210,10 +210,10 @@ function AccountCard({ a }: { a: OrgAccount }) {
       <Card className="p-4 flex flex-col gap-3 hover:bg-panel2 transition-colors">
         <div className="flex items-center justify-between gap-2">
           <div className="font-mono text-sm font-bold text-ink truncate">{a.account}</div>
-          <span className="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ color: st.fg, background: st.bg }}>{st.label}</span>
+          <span className="shrink-0 rounded-full px-2 py-0.5 text-[12px] font-semibold" style={{ color: st.fg, background: st.bg }}>{st.label}</span>
         </div>
         <StackBar parts={[{ value: a.monitored, color: 'var(--low)' }, { value: blind, color: 'var(--crit)' }]} />
-        <div className="flex items-center justify-between text-[11px] font-mono">
+        <div className="flex items-center justify-between text-[12px] font-mono">
           <span className="text-ink3">{a.monitored}/{a.total} monitored</span>
           <span className="font-bold" style={{ color: covTone(a.pct) }}>{pctLabel(a)}</span>
           <span style={{ color: a.gap_count ? 'var(--crit)' : 'var(--ink3)' }}>{a.gap_count} gap{a.gap_count === 1 ? '' : 's'}</span>
@@ -233,11 +233,11 @@ function GapCard({ g }: { g: CoverageGap }) {
         <span className="h-8 w-8 rounded-lg grid place-items-center shrink-0" style={{ background: 'var(--panel2)', color: M.tone }}><Icon size={15} /></span>
         <div className="min-w-0 flex-1">
           <div className="text-sm font-bold text-ink truncate">{g.label}</div>
-          <div className="font-mono text-[11px] text-ink3 truncate">{g.node_id}</div>
+          <div className="font-mono text-[12px] text-ink3 truncate">{g.node_id}</div>
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
-        <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ color: sevColor(ex.sev), background: 'var(--panel2)' }}>
+        <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[12px] font-semibold" style={{ color: sevColor(ex.sev), background: 'var(--panel2)' }}>
           <ex.icon size={11} /> {ex.label}
         </span>
         {g.reachable_from_internet && <Chip fg="var(--gold)" bg="var(--goldbg)">internet</Chip>}
@@ -252,13 +252,13 @@ function AttackChips({ attack, max = 3 }: { attack?: IncidentAttack[]; max?: num
   return (
     <div className="flex flex-wrap items-center gap-1">
       {attack.slice(0, max).map((a) => (
-        <span key={a.technique_id} className="font-mono text-[10px] font-semibold rounded px-1.5 py-0.5"
+        <span key={a.technique_id} className="font-mono text-[11px] font-semibold rounded px-1.5 py-0.5"
           style={{ background: 'var(--accentdim)', color: 'var(--accent)' }}
           title={`${a.technique_name}${a.tactic_name ? ` · ${a.tactic_name}` : ''}`}>
           {a.technique_id}
         </span>
       ))}
-      {attack.length > max && <span className="text-[10px] text-ink3">+{attack.length - max}</span>}
+      {attack.length > max && <span className="text-[11px] text-ink3">+{attack.length - max}</span>}
     </div>
   )
 }
@@ -271,9 +271,9 @@ function IncidentCard({ i, onOpen }: { i: RuntimeIncident; onOpen: (id: string) 
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <div className="text-sm font-bold text-ink truncate">{i.title || i.type}</div>
-            <div className="font-mono text-[11px] text-ink3 truncate">{i.source}{i.node_id ? ` · ${String(i.node_id).split('/').pop()}` : ''}</div>
+            <div className="font-mono text-[12px] text-ink3 truncate">{i.source}{i.node_id ? ` · ${String(i.node_id).split('/').pop()}` : ''}</div>
           </div>
-          <span className="shrink-0 inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ color: sevColor(band), background: 'var(--panel2)' }}>
+          <span className="shrink-0 inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[12px] font-semibold" style={{ color: sevColor(band), background: 'var(--panel2)' }}>
             <SevDot sev={band} /> {band}
           </span>
         </div>
@@ -282,7 +282,7 @@ function IncidentCard({ i, onOpen }: { i: RuntimeIncident; onOpen: (id: string) 
           <div className="flex items-center gap-2 min-w-0">
             {i.reachable_from_internet && <Globe size={13} style={{ color: 'var(--gold)' }} aria-label="internet-reachable" />}
             {i.reaches_crown && <Gem size={13} style={{ color: 'var(--crit)' }} aria-label="reaches crown" />}
-            {i.category_label && <span className="text-[11px] text-ink3 truncate">{i.category_label}</span>}
+            {i.category_label && <span className="text-[12px] text-ink3 truncate">{i.category_label}</span>}
           </div>
           <span className="text-xs font-mono tabular-nums font-bold shrink-0" style={{ color: sevColor(band) }}>score {i.priority_score}</span>
         </div>
@@ -299,12 +299,12 @@ function IncidentBody({ d }: { d: IncidentDetail }) {
     <div className="flex flex-col gap-5">
       <div>
         <div className="flex items-center gap-2 flex-wrap">
-          <span className="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ color: sevColor(band), background: 'var(--panel2)' }}><SevDot sev={band} /> {band}</span>
-          <span className="text-[11px] text-ink3">{d.category_label}</span>
-          <span className="font-mono text-[11px] text-ink3">score {d.priority_score}</span>
+          <span className="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[12px] font-semibold" style={{ color: sevColor(band), background: 'var(--panel2)' }}><SevDot sev={band} /> {band}</span>
+          <span className="text-[12px] text-ink3">{d.category_label}</span>
+          <span className="font-mono text-[12px] text-ink3">score {d.priority_score}</span>
         </div>
         <h3 className="text-lg font-bold text-ink mt-2">{d.title || d.type}</h3>
-        <div className="font-mono text-[11px] text-ink3 mt-1 break-all">{d.source} · {d.node_id}</div>
+        <div className="font-mono text-[12px] text-ink3 mt-1 break-all">{d.source} · {d.node_id}</div>
       </div>
 
       <div>
@@ -316,7 +316,7 @@ function IncidentBody({ d }: { d: IncidentDetail }) {
               <span key={a.technique_id} className="inline-flex items-center gap-1.5 rounded-lg border border-line px-2 py-1 text-xs">
                 <span className="font-mono font-semibold" style={{ color: 'var(--accent)' }}>{a.technique_id}</span>
                 <span className="text-ink2">{a.technique_name}</span>
-                {a.tactic_name && <span className="text-[10px] text-ink3">· {a.tactic_name}</span>}
+                {a.tactic_name && <span className="text-[11px] text-ink3">· {a.tactic_name}</span>}
               </span>
             ))}
         </div>
@@ -326,11 +326,11 @@ function IncidentBody({ d }: { d: IncidentDetail }) {
         <div className="text-xs font-bold uppercase tracking-wide text-ink3 mb-2 flex items-center gap-1.5"><Radar size={13} /> Incident timeline</div>
         {tl.path.length > 0 && (
           <div className="mb-3">
-            <div className="text-[11px] text-ink3 mb-1">Route in{tl.from_internet ? ' · internet-reachable' : ''}{tl.reaches_crown ? ' · reaches crown data' : ''}</div>
+            <div className="text-[12px] text-ink3 mb-1">Route in{tl.from_internet ? ' · internet-reachable' : ''}{tl.reaches_crown ? ' · reaches crown data' : ''}</div>
             <div className="flex flex-wrap items-center gap-1">
               {tl.path.map((h, idx) => (
                 <span key={idx} className="inline-flex items-center gap-1">
-                  <span className="font-mono text-[11px] rounded px-1.5 py-0.5" style={{ background: 'var(--panel2)', color: 'var(--ink2)' }}>{h.label}</span>
+                  <span className="font-mono text-[12px] rounded px-1.5 py-0.5" style={{ background: 'var(--panel2)', color: 'var(--ink2)' }}>{h.label}</span>
                   {idx < tl.path.length - 1 && <ArrowRight size={11} className="text-ink3" />}
                 </span>
               ))}
@@ -339,14 +339,14 @@ function IncidentBody({ d }: { d: IncidentDetail }) {
         )}
         <div className="rounded-lg border border-line p-3 mb-2" style={{ background: 'var(--panel2)' }}>
           <div className="flex items-center gap-2"><SevDot sev={band} /><span className="text-sm font-semibold text-ink">{tl.detection.title}</span></div>
-          <div className="font-mono text-[11px] text-ink3 mt-1">{tl.detection.source} · {fmtTime(tl.detection.time)}</div>
+          <div className="font-mono text-[12px] text-ink3 mt-1">{tl.detection.source} · {fmtTime(tl.detection.time)}</div>
         </div>
         {tl.activity.length > 0
           ? (
             <div className="flex flex-col">
-              <div className="text-[11px] text-ink3 mb-0.5">Control-plane activity on this resource</div>
+              <div className="text-[12px] text-ink3 mb-0.5">Control-plane activity on this resource</div>
               {tl.activity.map((a, idx) => (
-                <div key={idx} className="flex items-center gap-2 text-[11px] font-mono py-1 border-t border-line/60">
+                <div key={idx} className="flex items-center gap-2 text-[12px] font-mono py-1 border-t border-line/60">
                   <span className="text-ink3 w-36 shrink-0 truncate">{fmtTime(a.time)}</span>
                   <span className="text-ink2 flex-1 truncate">{a.event_name}</span>
                   {a.anomaly_signals && a.anomaly_signals.length > 0 && <AlertTriangle size={11} style={{ color: 'var(--high)' }} />}
@@ -354,10 +354,10 @@ function IncidentBody({ d }: { d: IncidentDetail }) {
               ))}
             </div>
           )
-          : <div className="text-[11px] text-ink3">No correlated CloudTrail activity — grant cloudtrail:LookupEvents to populate this lane.</div>}
+          : <div className="text-[12px] text-ink3">No correlated CloudTrail activity — grant cloudtrail:LookupEvents to populate this lane.</div>}
         {tl.findings.length > 0 && (
           <div className="mt-3">
-            <div className="text-[11px] text-ink3 mb-1">Related posture findings</div>
+            <div className="text-[12px] text-ink3 mb-1">Related posture findings</div>
             <div className="flex flex-wrap gap-1">{tl.findings.map((f) => <Chip key={f} mono>{f}</Chip>)}</div>
           </div>
         )}
@@ -368,20 +368,20 @@ function IncidentBody({ d }: { d: IncidentDetail }) {
         <div className="flex flex-col gap-3">
           {d.containment.phases.map((ph) => (
             <div key={ph.phase} className="rounded-lg border border-line p-3">
-              <div className="flex items-baseline gap-2 flex-wrap"><span className="text-sm font-bold text-ink">{ph.phase}</span><span className="text-[11px] text-ink3">{ph.goal}</span></div>
+              <div className="flex items-baseline gap-2 flex-wrap"><span className="text-sm font-bold text-ink">{ph.phase}</span><span className="text-[12px] text-ink3">{ph.goal}</span></div>
               <ol className="mt-2 flex flex-col gap-2">
                 {ph.steps.map((s, idx) => (
                   <li key={idx}>
-                    <div className="text-[13px] font-semibold text-ink2">{s.action}</div>
-                    <div className="text-[12px] text-ink3">{s.detail}</div>
-                    {s.cli && <code className="block mt-1 font-mono text-[11px] rounded px-2 py-1 overflow-x-auto whitespace-pre" style={{ background: 'var(--panel2)', color: 'var(--ink2)' }}>{s.cli}</code>}
+                    <div className="text-[14px] font-semibold text-ink2">{s.action}</div>
+                    <div className="text-[13px] text-ink3">{s.detail}</div>
+                    {s.cli && <code className="block mt-1 font-mono text-[12px] rounded px-2 py-1 overflow-x-auto whitespace-pre" style={{ background: 'var(--panel2)', color: 'var(--ink2)' }}>{s.cli}</code>}
                   </li>
                 ))}
               </ol>
             </div>
           ))}
         </div>
-        <div className="text-[11px] text-ink3 mt-2 italic">{d.containment.note}</div>
+        <div className="text-[12px] text-ink3 mt-2 italic">{d.containment.note}</div>
       </div>
     </div>
   )
@@ -544,7 +544,7 @@ function AccountRuntime({ scope, cov, incidents, malware }: { scope: string; cov
             <button key={t.key} onClick={() => { setLane(t.key); setExp('ALL') }}
               className={`inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-semibold transition-colors ${on ? 'bg-accentdim text-accent' : 'text-ink2 hover:bg-panel2'}`}>
               {t.label}
-              <span className="text-[11px] font-mono tabular-nums rounded-full px-1.5 py-0.5" style={{ background: on ? 'var(--panel)' : 'var(--panel2)', color: 'var(--ink3)' }}>{t.count}</span>
+              <span className="text-[12px] font-mono tabular-nums rounded-full px-1.5 py-0.5" style={{ background: on ? 'var(--panel)' : 'var(--panel2)', color: 'var(--ink3)' }}>{t.count}</span>
             </button>
           )
         })}

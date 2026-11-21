@@ -90,15 +90,15 @@ export function FindingRow({ e, onPath, onOpen, dataTour, waiver = null, annotat
         )}
         <div className="hidden md:flex gap-1 items-center">
           {Object.keys(e.compliance).slice(0, 3).map((fw) => (
-            <span key={fw} className="text-[10px] font-semibold text-ink3 rounded px-1.5 py-0.5" style={{ background: 'var(--panel2)' }}>{fw}</span>
+            <span key={fw} className="text-[11px] font-semibold text-ink3 rounded px-1.5 py-0.5" style={{ background: 'var(--panel2)' }}>{fw}</span>
           ))}
           {capNote(3, Object.keys(e.compliance).length) && (
-            <span className="text-[10px] text-ink3" title={Object.keys(e.compliance).join(', ')}>
+            <span className="text-[11px] text-ink3" title={Object.keys(e.compliance).join(', ')}>
               {capNote(3, Object.keys(e.compliance).length)}
             </span>
           )}
         </div>
-        {e.account && <span className="font-mono text-[11px] text-ink3 w-28 hidden lg:block truncate">{e.account}</span>}
+        {e.account && <span className="font-mono text-[12px] text-ink3 w-28 hidden lg:block truncate">{e.account}</span>}
         <span className="text-xs text-ink3 w-16 text-right shrink-0 tabular-nums">{e.distinct} res</span>
         <button onClick={(ev) => { ev.stopPropagation(); setExp((v) => !v) }} className="h-6 w-6 grid place-items-center text-ink3 hover:text-ink shrink-0">
           {exp ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
@@ -247,11 +247,11 @@ export function Findings() {
           <Pill key={s} active={sev.has(s)} onClick={() => toggleSev(s)} tone={sevColor(s)}>{s}</Pill>
         ))}
         <Pill active={onPathOnly} onClick={() => setOnPathOnly((v) => !v)} tone="var(--crit)"><Waypoints size={11} className="inline -mt-0.5" /> on attack path</Pill>
-        {markerNote && <span className="text-[11px] text-ink3">{markerNote}</span>}
+        {markerNote && <span className="text-[12px] text-ink3">{markerNote}</span>}
         {sz.snoozedTotal > 0 && (
           <Pill active={showSnoozed} onClick={() => setShowSnoozed((v) => !v)}>show snoozed · {sz.snoozedTotal}</Pill>
         )}
-        {anns.error && <span className="text-[11px] text-ink3" title={anns.error}>Workflow annotations did not load, so nothing is hidden as snoozed.</span>}
+        {anns.error && <span className="text-[12px] text-ink3" title={anns.error}>Workflow annotations did not load, so nothing is hidden as snoozed.</span>}
         <span className="w-px h-5 mx-1" style={{ background: 'var(--line)' }} />
         <span className="text-xs text-ink3">Group</span>
         {(['none', 'section', 'severity'] as const).map((g) => (

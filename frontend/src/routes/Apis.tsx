@@ -31,7 +31,7 @@ const providerName = (p: string) => PROVIDER_LABEL[p as Provider] ?? p
 function CellText({ c, compact }: { c: Cell; compact?: boolean }) {
   if (c.tone === 'unknown') {
     return (
-      <span className={`italic text-ink3 ${compact ? 'line-clamp-2 text-[11px]' : 'text-xs'}`} title={c.reason}>
+      <span className={`italic text-ink3 ${compact ? 'line-clamp-2 text-[12px]' : 'text-xs'}`} title={c.reason}>
         <CircleHelp size={11} className="inline mr-1 -mt-0.5" />{c.text}
       </span>
     )
@@ -48,7 +48,7 @@ function Tile({ n, label, tone, active, onClick }: {
       className={`text-left rounded-xl border bg-panel px-3.5 py-2.5 min-w-[104px] ${active ? 'border-transparent' : 'border-line'} ${onClick ? 'hover:bg-panel2' : ''}`}
       style={active ? { boxShadow: `0 0 0 2px ${tone ?? 'var(--accent)'}` } : undefined}>
       <div className="text-2xl font-extrabold tabular-nums leading-none" style={{ color: tone ?? 'var(--ink)' }}>{n}</div>
-      <div className="text-[11px] font-semibold uppercase tracking-wide mt-1.5 text-ink3">{label}</div>
+      <div className="text-[12px] font-semibold uppercase tracking-wide mt-1.5 text-ink3">{label}</div>
     </Tag>
   )
 }
@@ -59,8 +59,8 @@ function RouteList({ list, empty }: { list: CappedList; empty: string }) {
   const note = serverCapNote(list.items.length, list.total)
   return (
     <div className="flex flex-col gap-1">
-      {list.items.map((r) => <code key={r} className="font-mono text-[11px] text-ink2">{r}</code>)}
-      {note && <div className="text-[11px] text-ink3">{note} (the hub carries {list.items.length} of {list.total})</div>}
+      {list.items.map((r) => <code key={r} className="font-mono text-[12px] text-ink2">{r}</code>)}
+      {note && <div className="text-[12px] text-ink3">{note} (the hub carries {list.items.length} of {list.total})</div>}
     </div>
   )
 }
@@ -82,7 +82,7 @@ function FindingRow({ f }: { f: SpecFinding }) {
       <div className="text-xs text-ink2">{f.detail}</div>
       <div className="flex flex-wrap gap-1">
         {shown.shown.map((i) => <Chip key={i} mono>{i}</Chip>)}
-        {more && <span className="text-[11px] text-ink3 self-center">{more}</span>}
+        {more && <span className="text-[12px] text-ink3 self-center">{more}</span>}
       </div>
     </div>
   )
@@ -98,7 +98,7 @@ function SpecCard({ s, entries }: { s: ApiSpec; entries: ApiEntry[] }) {
         <span className="h-8 w-8 rounded-lg grid place-items-center shrink-0" style={{ background: 'var(--panel2)', color: 'var(--accent)' }}><FileCode2 size={15} /></span>
         <div className="min-w-0 flex-1">
           <div className="text-sm font-bold text-ink">{s.title || 'Untitled spec'} <span className="font-normal text-ink3">{s.version}</span></div>
-          <div className="text-[11px] text-ink3">{s.source_format} · {s.operations} operation(s){s.operations_truncated ? ' (more than the judged limit)' : ''}</div>
+          <div className="text-[12px] text-ink3">{s.source_format} · {s.operations} operation(s){s.operations_truncated ? ' (more than the judged limit)' : ''}</div>
         </div>
         <span className="inline-flex items-center gap-1 text-xs font-semibold px-2 py-1 rounded-lg border"
           style={{ color: BIND_TONE[b.tone], borderColor: BIND_TONE[b.tone] }} title={b.detail}>
@@ -112,7 +112,7 @@ function SpecCard({ s, entries }: { s: ApiSpec; entries: ApiEntry[] }) {
         </div>
       )}
       {s.binding.notes.length > 0 && (
-        <ul className="text-[11px] text-ink3 list-disc pl-4">{s.binding.notes.map((n) => <li key={n}>{n}</li>)}</ul>
+        <ul className="text-[12px] text-ink3 list-disc pl-4">{s.binding.notes.map((n) => <li key={n}>{n}</li>)}</ul>
       )}
       {s.servers.length > 0 && (
         <div className="flex flex-wrap gap-1">{s.servers.map((u) => <Chip key={u} mono>{u}</Chip>)}</div>
@@ -121,7 +121,7 @@ function SpecCard({ s, entries }: { s: ApiSpec; entries: ApiEntry[] }) {
         ? <div className="flex flex-col gap-2">{findings.map((f) => <FindingRow key={f.rule} f={f} />)}</div>
         : <div className="text-xs" style={{ color: 'var(--low)' }}>No spec posture findings.</div>}
       {s.gaps.length > 0 && (
-        <div className="text-[11px] text-ink3 flex flex-col gap-0.5">
+        <div className="text-[12px] text-ink3 flex flex-col gap-0.5">
           <div className="font-semibold uppercase tracking-wide">Not established in the spec</div>
           {s.gaps.map((g) => <div key={g} className="italic">{g}</div>)}
         </div>
@@ -133,7 +133,7 @@ function SpecCard({ s, entries }: { s: ApiSpec; entries: ApiEntry[] }) {
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-1.5">
-      <div className="text-[11px] font-bold uppercase tracking-wide text-ink3">{title}</div>
+      <div className="text-[12px] font-bold uppercase tracking-wide text-ink3">{title}</div>
       {children}
     </div>
   )
@@ -154,8 +154,8 @@ function Panel({ e, specs, onClose }: { e: ApiEntry; specs: ApiSpec[]; onClose: 
           <span className="h-9 w-9 rounded-lg grid place-items-center shrink-0" style={{ background: 'var(--panel2)', color: 'var(--accent)' }}><Plug size={17} /></span>
           <div className="min-w-0 flex-1">
             <div className="text-sm font-bold text-ink truncate">{e.name}</div>
-            <div className="text-[11px] text-ink3">{providerName(e.provider)} · {kindLabel(e.kind)}{e.region ? ` · ${e.region}` : ''}</div>
-            <div className="font-mono text-[10px] text-ink3 truncate" title={e.entry_id}>{e.entry_id}</div>
+            <div className="text-[12px] text-ink3">{providerName(e.provider)} · {kindLabel(e.kind)}{e.region ? ` · ${e.region}` : ''}</div>
+            <div className="font-mono text-[11px] text-ink3 truncate" title={e.entry_id}>{e.entry_id}</div>
           </div>
           <button onClick={onClose} aria-label="Close" className="h-7 w-7 grid place-items-center rounded-lg border border-line text-ink2 hover:bg-panel2 shrink-0"><X size={15} /></button>
         </div>
@@ -310,7 +310,7 @@ export function Apis() {
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="text-left text-[11px] uppercase tracking-wide text-ink3 border-b border-line">
+                  <tr className="text-left text-[12px] uppercase tracking-wide text-ink3 border-b border-line">
                     <th className="py-2 pr-3">API</th>
                     {isOrg && <th className="py-2 pr-3">Scope</th>}
                     <th className="py-2 pr-3">Hosts</th>
@@ -333,13 +333,13 @@ export function Apis() {
                         className="border-b border-line/60 hover:bg-panel2 cursor-pointer align-top">
                         <td className="py-2 pr-3 min-w-[160px]">
                           <div className="font-semibold text-ink">{e.name}</div>
-                          <div className="text-[11px] text-ink3">{providerName(e.provider)} · {kindLabel(e.kind)}</div>
+                          <div className="text-[12px] text-ink3">{providerName(e.provider)} · {kindLabel(e.kind)}</div>
                         </td>
-                        {isOrg && <td className="py-2 pr-3 font-mono text-[11px] text-ink3">{e.scope_uid}</td>}
+                        {isOrg && <td className="py-2 pr-3 font-mono text-[12px] text-ink3">{e.scope_uid}</td>}
                         <td className="py-2 pr-3 max-w-[220px]">
-                          {hosts.shown.map((h) => <div key={hostText(h)} className="font-mono text-[11px] text-ink2 truncate" title={hostText(h)}>{hostText(h)}</div>)}
-                          {hosts.note && <div className="text-[11px] text-ink3">{hosts.note}</div>}
-                          {e.hosts.length === 0 && <div className="text-[11px] italic text-ink3">{e.not_established.hosts ?? 'no host in the read'}</div>}
+                          {hosts.shown.map((h) => <div key={hostText(h)} className="font-mono text-[12px] text-ink2 truncate" title={hostText(h)}>{hostText(h)}</div>)}
+                          {hosts.note && <div className="text-[12px] text-ink3">{hosts.note}</div>}
+                          {e.hosts.length === 0 && <div className="text-[12px] italic text-ink3">{e.not_established.hosts ?? 'no host in the read'}</div>}
                         </td>
                         <td className="py-2 pr-3 max-w-[160px]"><CellText c={cellOf(e, 'exposure')} compact /></td>
                         <td className="py-2 pr-3 max-w-[160px]"><CellText c={cellOf(e, 'auth')} compact /></td>
@@ -351,7 +351,7 @@ export function Apis() {
                         <td className="py-2 pr-3">
                           <div className="flex flex-wrap gap-1">
                             {e.issues.length ? e.issues.map((i) => <Chip key={i} fg="var(--crit)" bg="var(--critbg)">{issueLabel(i)}</Chip>)
-                              : <span className="text-[11px] text-ink3">none established</span>}
+                              : <span className="text-[12px] text-ink3">none established</span>}
                           </div>
                         </td>
                         {!isOrg && <td className="py-2 text-xs text-ink2">{(e.specs ?? []).length || ''}</td>}
@@ -360,10 +360,10 @@ export function Apis() {
                   })}
                 </tbody>
               </table>
-              {orgNote && <div className="text-[11px] text-ink3 mt-2">{orgNote}: the organization view carries {data.entries.length} of {data.entries_total} entries; open a scope for all of its APIs.</div>}
+              {orgNote && <div className="text-[12px] text-ink3 mt-2">{orgNote}: the organization view carries {data.entries.length} of {data.entries_total} entries; open a scope for all of its APIs.</div>}
             </div>
           )}
-        <div className="text-[11px] text-ink3">
+        <div className="text-[12px] text-ink3">
           A property in <i>italics</i> was not established by the scan: the text is the reason. It is not "off" and it is not "none".
           {' '}Auth modes: {Object.values(AUTH_LABEL).join(', ')}.
         </div>
@@ -392,7 +392,7 @@ export function Apis() {
           {data.not_read.map((n) => (
             <div key={n.surface} className="text-xs"><b className="text-ink2">{n.surface}</b> <span className="text-ink3">— {n.why}</span></div>
           ))}
-          <div className="text-[11px] text-ink3">APIs behind these surfaces are not in the list above, and their absence is not evidence that none exist.</div>
+          <div className="text-[12px] text-ink3">APIs behind these surfaces are not in the list above, and their absence is not evidence that none exist.</div>
         </Card>
       )}
 

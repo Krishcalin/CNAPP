@@ -254,7 +254,7 @@ const TYPE_ORDER: ConnectorType[] = GROUPS.flatMap((g) =>
 function TypeBadge({ t }: { t: ConnectorType }) {
   const m = TYPES[t]
   return (
-    <span className="inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-bold"
+    <span className="inline-flex items-center rounded-md px-2 py-0.5 text-[12px] font-bold"
       style={{ color: m.color, background: `color-mix(in srgb, ${m.color} 13%, transparent)` }}>
       {m.label}
     </span>
@@ -266,7 +266,7 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
     <label className="flex flex-col gap-1">
       <span className="text-xs font-semibold text-ink2">{label}</span>
       {children}
-      {hint && <span className="text-[11px] text-ink3">{hint}</span>}
+      {hint && <span className="text-[12px] text-ink3">{hint}</span>}
     </label>
   )
 }
@@ -326,11 +326,11 @@ function ConnectorModal({ existing, onClose, onSaved }:
             <div className="flex flex-col gap-2">
               {GROUPS.map((g) => (
                 <div key={g}>
-                  <div className="text-[10px] font-bold uppercase tracking-wide text-ink3 mb-1">{g}</div>
+                  <div className="text-[11px] font-bold uppercase tracking-wide text-ink3 mb-1">{g}</div>
                   <div className="grid grid-cols-3 gap-1.5">
                     {TYPE_ORDER.filter((t) => TYPES[t].group === g).map((t) => (
                       <button key={t} onClick={() => setType(t)}
-                        className="rounded-lg border px-1 py-2 text-[11px] font-bold transition-colors"
+                        className="rounded-lg border px-1 py-2 text-[12px] font-bold transition-colors"
                         style={{ borderColor: type === t ? TYPES[t].color : 'var(--line)',
                           color: type === t ? TYPES[t].color : 'var(--ink3)',
                           background: type === t ? `color-mix(in srgb, ${TYPES[t].color} 10%, transparent)` : 'var(--panel)' }}>
@@ -352,7 +352,7 @@ function ConnectorModal({ existing, onClose, onSaved }:
                 onChange={(e) => setCfg(f.key, e.target.checked ? 'true' : 'false')} />
               <span className="flex flex-col gap-0.5">
                 <span className="font-semibold">{f.label}</span>
-                {f.hint && <span className="text-[11px] text-ink3">{f.hint}</span>}
+                {f.hint && <span className="text-[12px] text-ink3">{f.hint}</span>}
               </span>
             </label>
           ) : (
@@ -406,7 +406,7 @@ function ConnectorModal({ existing, onClose, onSaved }:
             </button>
             <button onClick={onClose} className="rounded-lg border border-line px-4 py-2 text-sm font-semibold text-ink2">Cancel</button>
           </div>
-          <p className="text-[11px] text-ink3">New connectors start <b>disabled</b> and send nothing until you enable them.</p>
+          <p className="text-[12px] text-ink3">New connectors start <b>disabled</b> and send nothing until you enable them.</p>
         </div>
       </aside>
     </div>
@@ -492,7 +492,7 @@ function RulesPanel({ connector, previewAccount, accountScoped }:
                 <span className="font-semibold text-ink">{r.name || `rule ${r.id}`}</span>
                 <span className="text-ink3">≥ {r.min_severity}</span>
                 {r.check_globs.length > 0 && <span className="font-mono text-ink3">{r.check_globs.join(',')}</span>}
-                {r.on_attack_path === true && <span className="text-[10px] font-bold px-1.5 py-0.5 rounded" style={{ background: 'var(--critbg)', color: 'var(--crit)' }}>on-path</span>}
+                {r.on_attack_path === true && <span className="text-[11px] font-bold px-1.5 py-0.5 rounded" style={{ background: 'var(--critbg)', color: 'var(--crit)' }}>on-path</span>}
                 <span className="ml-auto text-ink3">{r.dedup_mode === 'renotify' ? 'renotify' : 'notify once'}</span>
                 <button onClick={() => del(r.id)} className="h-6 w-6 grid place-items-center text-ink3 hover:text-crit"><Trash2 size={13} /></button>
               </div>
@@ -546,10 +546,10 @@ function ConnectorRow({ c, previewAccount, accountScoped, onChanged, onEdit, dat
         <TypeBadge t={c.type} />
         <span className="font-semibold text-ink">{c.name}</span>
         {c.secret_configured
-          ? <span className="inline-flex items-center gap-1 text-[11px] font-semibold" style={{ color: 'var(--low)' }}><KeyRound size={12} /> secret set</span>
-          : <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-ink3"><KeyRound size={12} /> unauthenticated</span>}
+          ? <span className="inline-flex items-center gap-1 text-[12px] font-semibold" style={{ color: 'var(--low)' }}><KeyRound size={12} /> secret set</span>
+          : <span className="inline-flex items-center gap-1 text-[12px] font-semibold text-ink3"><KeyRound size={12} /> unauthenticated</span>}
         {c.last_test_status && (
-          <span className="inline-flex items-center gap-1 text-[11px]" style={{ color: c.last_test_status === 'ok' ? 'var(--low)' : 'var(--crit)' }}>
+          <span className="inline-flex items-center gap-1 text-[12px]" style={{ color: c.last_test_status === 'ok' ? 'var(--low)' : 'var(--crit)' }}>
             {c.last_test_status === 'ok' ? <ShieldCheck size={12} /> : <ShieldAlert size={12} />}{c.last_test_status === 'ok' ? 'test ok' : 'test failed'}
           </span>
         )}

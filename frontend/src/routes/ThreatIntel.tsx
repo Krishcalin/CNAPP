@@ -43,17 +43,17 @@ function CveRow({ v }: { v: IngestedVuln }) {
             <Bug size={14} className="shrink-0 text-ink3" />
             {v.cve}{ti.name ? <span className="text-ink3 font-normal"> · {ti.name}</span> : null}
           </div>
-          <div className="font-mono text-[11px] text-ink3 truncate">
+          <div className="font-mono text-[12px] text-ink3 truncate">
             {v.package}{v.account ? ` · ${v.account}` : ''}
           </div>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
           {v.ti_actively_exploited && (
-            <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold"
+            <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[12px] font-bold"
                   style={{ color: 'var(--crit)', background: 'var(--critbg)' }}>
               <Flame size={11} /> ACTIVELY EXPLOITED
             </span>)}
-          <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-bold uppercase"
+          <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[12px] font-bold uppercase"
                 style={{ color: b.fg, background: b.bg }}>{v.priority_band || v.severity}</span>
         </div>
       </div>
@@ -80,7 +80,7 @@ function IocCard({ hits }: { hits: IocHit[] }) {
             {h.kind === 'domain' ? <Globe size={12} style={{ color: 'var(--crit)' }} /> : <FileWarning size={12} style={{ color: 'var(--crit)' }} />}
             <span className="font-mono text-ink2">{h.indicator}</span>
             <span className="text-ink3">{h.kind}</span>
-            <span className="font-mono text-[11px] text-ink3 truncate">{h.node_kind} {h.node}{h.account ? ` · ${h.account}` : ''}</span>
+            <span className="font-mono text-[12px] text-ink3 truncate">{h.node_kind} {h.node}{h.account ? ` · ${h.account}` : ''}</span>
           </div>
         ))}
       </div>

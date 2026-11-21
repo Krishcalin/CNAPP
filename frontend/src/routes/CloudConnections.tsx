@@ -52,7 +52,7 @@ function Row({ c, workspace, onChanged }: { c: Connection; workspace: string; on
         <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ background: style.fg }} />
         <div className="min-w-0 flex-1">
           <div className="text-sm font-semibold text-ink truncate">{c.display_name || c.root_scope_uid}</div>
-          <div className="font-mono text-[11px] text-ink3 truncate">{c.root_scope_uid}</div>
+          <div className="font-mono text-[12px] text-ink3 truncate">{c.root_scope_uid}</div>
         </div>
         <span className="text-xs text-ink3 hidden md:block w-32">{PROVIDER_LABEL[c.provider as Provider] ?? c.provider} · {c.environment}</span>
         {cred && <span className="hidden sm:block"><Chip fg={cred.fg} bg={cred.bg}>{cred.label}</Chip></span>}

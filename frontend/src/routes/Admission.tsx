@@ -32,13 +32,13 @@ function Row({ d }: { d: AdmissionDecision }) {
   return (
     <Card className="p-4 flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide" style={{ color: dk.fg, background: dk.bg }}>
+        <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[12px] font-bold uppercase tracking-wide" style={{ color: dk.fg, background: dk.bg }}>
           <dk.icon size={11} /> {dk.label}
         </span>
         <span className="font-mono text-sm font-bold text-ink">{d.kind} {d.name}</span>
         <Chip mono>{d.cluster}</Chip>
         {d.namespace && <Chip mono>{d.namespace}</Chip>}
-        <span className="ml-auto text-[11px] text-ink3 font-mono">{relTime(nowEpoch - Math.max(0, nowEpoch - d.decided_epoch))}</span>
+        <span className="ml-auto text-[12px] text-ink3 font-mono">{relTime(nowEpoch - Math.max(0, nowEpoch - d.decided_epoch))}</span>
       </div>
       <div className="flex flex-col gap-1">
         {d.reasons.map((reason, i) => (
@@ -79,7 +79,7 @@ export function Admission() {
       <div className="mb-5">
         <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2">
           <ShieldHalf size={22} className="text-accent" /> Admission Control
-          <span className="ml-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide"
+          <span className="ml-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide"
                 style={{ color: 'var(--med)', background: 'var(--medbg)' }}>opt-in</span>
         </h1>
         <p className="text-ink2 text-sm mt-1">

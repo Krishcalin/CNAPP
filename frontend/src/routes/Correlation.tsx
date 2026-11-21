@@ -40,11 +40,11 @@ function CaseCard({ c, org }: { c: CorrelatedCase; org: boolean }) {
             <Layers size={14} style={{ color: sevTone(c.severity) }} className="shrink-0" />
             {c.rule_name}
           </div>
-          <div className="font-mono text-[11px] text-ink3 truncate">
+          <div className="font-mono text-[12px] text-ink3 truncate">
             {c.node_kind ? `${c.node_kind} · ` : ''}{c.entity}{org && c.account ? ` · ${c.account}` : ''}
           </div>
         </div>
-        <span className="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide"
+        <span className="shrink-0 rounded-full px-2 py-0.5 text-[12px] font-bold uppercase tracking-wide"
               style={{ color: sevTone(c.severity), background: 'var(--panel2)' }}>{c.severity}</span>
       </div>
       <div className="flex flex-wrap items-center gap-1.5 text-xs">
@@ -62,7 +62,7 @@ function CaseCard({ c, org }: { c: CorrelatedCase; org: boolean }) {
             <div key={d.id} className="py-1 flex items-center gap-2">
               <Chip mono>{d.source}</Chip>
               <span className="text-ink2 truncate flex-1">{d.title || d.type}</span>
-              <span className="text-[11px] text-ink3 font-mono">{relTime(d.last_seen_epoch)}</span>
+              <span className="text-[12px] text-ink3 font-mono">{relTime(d.last_seen_epoch)}</span>
             </div>
           ))}
         </div>
@@ -118,19 +118,19 @@ function Builder({ initial, onCancel, onSave, busy, error }: {
       <input className={`${field} w-full`} placeholder="Description (optional)" value={description} onChange={(e) => setDescription(e.target.value)} />
 
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-        <label className="text-[11px] text-ink3 flex flex-col gap-1">Severity
+        <label className="text-[12px] text-ink3 flex flex-col gap-1">Severity
           <select className={field} value={severity} onChange={(e) => setSeverity(e.target.value)}>{SEVERITIES.map((s) => <option key={s}>{s}</option>)}</select></label>
-        <label className="text-[11px] text-ink3 flex flex-col gap-1">Window (min)
+        <label className="text-[12px] text-ink3 flex flex-col gap-1">Window (min)
           <input className={field} type="number" min={1} value={windowMin} onChange={(e) => setWindowMin(e.target.value)} /></label>
-        <label className="text-[11px] text-ink3 flex flex-col gap-1">Group by
+        <label className="text-[12px] text-ink3 flex flex-col gap-1">Group by
           <select className={field} value={groupBy} onChange={(e) => setGroupBy(e.target.value)}>{GROUP_KEYS.map((g) => <option key={g}>{g}</option>)}</select></label>
-        <label className="text-[11px] text-ink3 flex flex-col gap-1">Min detections
+        <label className="text-[12px] text-ink3 flex flex-col gap-1">Min detections
           <input className={field} type="number" min={1} value={minCount} onChange={(e) => setMinCount(e.target.value)} /></label>
-        <label className="text-[11px] text-ink3 flex flex-col gap-1">Min sources
+        <label className="text-[12px] text-ink3 flex flex-col gap-1">Min sources
           <input className={field} type="number" min={1} value={minSources} onChange={(e) => setMinSources(e.target.value)} /></label>
       </div>
 
-      <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wide text-ink3">
+      <div className="flex items-center gap-2 text-[12px] font-bold uppercase tracking-wide text-ink3">
         Match <select className={field} value={op} onChange={(e) => setOp(e.target.value as 'and' | 'or')}><option value="and">all of</option><option value="or">any of</option></select>
       </div>
       <div className="flex flex-col gap-2">
@@ -241,7 +241,7 @@ export function Correlation() {
         ] as [number, string, string][]).map(([n, l, tone]) => (
           <div key={l} className="rounded-xl border border-line bg-panel px-3.5 py-2.5 min-w-[96px]">
             <div className="text-2xl font-extrabold tabular-nums leading-none" style={{ color: tone }}>{n}</div>
-            <div className="text-[11px] font-semibold uppercase tracking-wide mt-1.5 text-ink3">{l}</div>
+            <div className="text-[12px] font-semibold uppercase tracking-wide mt-1.5 text-ink3">{l}</div>
           </div>
         ))}
       </div>
@@ -260,13 +260,13 @@ export function Correlation() {
           <div className="flex flex-col gap-2">
             {rules.map((r) => (
               <Card key={r.id} className="p-3 flex items-center gap-3">
-                <span className="rounded-full px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide shrink-0"
+                <span className="rounded-full px-2 py-0.5 text-[12px] font-bold uppercase tracking-wide shrink-0"
                       style={{ color: sevTone(r.severity), background: 'var(--panel2)' }}>{r.severity}</span>
                 <div className="min-w-0 flex-1">
                   <div className="text-sm font-semibold text-ink truncate flex items-center gap-1.5">
-                    {r.name}{!r.enabled && <span className="text-[10px] text-ink3 uppercase">disabled</span>}
+                    {r.name}{!r.enabled && <span className="text-[11px] text-ink3 uppercase">disabled</span>}
                   </div>
-                  <div className="text-[11px] text-ink3">
+                  <div className="text-[12px] text-ink3">
                     ≥{r.min_count} detections · ≥{r.min_distinct_sources} source{r.min_distinct_sources === 1 ? '' : 's'} · per {r.group_by} · within {Math.round(r.window_seconds / 60)}m · {r.match.op === 'and' ? 'all' : 'any'} of {r.match.clauses.length} condition{r.match.clauses.length === 1 ? '' : 's'}
                   </div>
                 </div>

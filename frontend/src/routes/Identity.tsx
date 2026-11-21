@@ -25,7 +25,7 @@ const risk = (p: Principal) => Number(p.privesc) + Number(p.crown) + Number(p.ex
 const riskTone = (p: Principal) => p.exposed ? 'var(--crit)' : p.privesc ? 'var(--high)' : p.crown ? 'var(--gold)' : 'var(--line)'
 
 function Heading({ children }: { children: string }) {
-  return <div className="text-[11px] font-bold uppercase tracking-wide text-ink3 mt-2">{children}</div>
+  return <div className="text-[12px] font-bold uppercase tracking-wide text-ink3 mt-2">{children}</div>
 }
 
 function PrincipalCard({ p, open, onToggle, dataTour, findingsError }: {
@@ -42,7 +42,7 @@ function PrincipalCard({ p, open, onToggle, dataTour, findingsError }: {
         <span className="h-8 w-8 rounded-lg grid place-items-center shrink-0" style={{ background: 'var(--panel2)', color: M.tone }}><Icon size={15} /></span>
         <div className="min-w-0 flex-1">
           <div className="text-sm font-semibold text-ink truncate">{p.name}</div>
-          <div className="font-mono text-[11px] text-ink3 truncate">{p.kind}{p.account ? ` · ${p.account}` : ''}</div>
+          <div className="font-mono text-[12px] text-ink3 truncate">{p.kind}{p.account ? ` · ${p.account}` : ''}</div>
           <div className="text-xs text-ink2 mt-1 leading-relaxed">{s.headline}</div>
         </div>
         <div className="flex gap-1 flex-wrap justify-end">
@@ -169,7 +169,7 @@ export function Identity() {
           <Card className="p-4 mb-4">
             <div className="text-xs font-bold uppercase tracking-wide text-ink3 mb-3">Access risk</div>
             <StackBar height={10} parts={parts.length ? parts : [{ value: 1, color: 'var(--line)' }]} />
-            <div className="flex flex-wrap gap-x-3.5 gap-y-1 text-[11px] text-ink3 mt-2">
+            <div className="flex flex-wrap gap-x-3.5 gap-y-1 text-[12px] text-ink3 mt-2">
               <span className="inline-flex items-center gap-1"><i className="h-2 w-2 rounded-sm inline-block" style={{ background: 'var(--crit)' }} /><b className="text-ink2">{exposed}</b> internet-exposed</span>
               <span className="inline-flex items-center gap-1"><i className="h-2 w-2 rounded-sm inline-block" style={{ background: 'var(--high)' }} /><b className="text-ink2">{privesc}</b> can escalate</span>
               <span className="inline-flex items-center gap-1"><i className="h-2 w-2 rounded-sm inline-block" style={{ background: 'var(--gold)' }} /><b className="text-ink2">{crown}</b> reads crown</span>

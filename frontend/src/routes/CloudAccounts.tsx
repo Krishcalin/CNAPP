@@ -38,20 +38,20 @@ function Row({ a, busy, onRevalidate, onRescan, onOffboard, onSchedule }: {
             {acctLabel(a.alias, a.account_id)}
             {isOrgOnboarded(a) && <Building2 size={12} className="text-ink3" aria-label="StackSet" />}
           </div>
-          <div className="font-mono text-[11px] text-ink3">{a.account_id}</div>
+          <div className="font-mono text-[12px] text-ink3">{a.account_id}</div>
         </div>
         <span className="text-xs text-ink3 w-24 hidden md:block">{a.enabled_regions.join(', ')}</span>
         <div className="w-20 text-right hidden sm:block">
           {a.posture_score != null
             ? <span className="font-mono text-sm font-bold tabular-nums" style={{ color: scoreColor(a.posture_score) }}>{a.posture_score.toFixed(0)}</span>
             : <span className="text-ink3 text-sm">—</span>}
-          <div className="text-[10px] text-ink3">posture</div>
+          <div className="text-[11px] text-ink3">posture</div>
         </div>
         <span className="text-xs text-ink3 w-24 text-right hidden lg:block">{relTime(a.last_scan_at)}</span>
         <span className="ml-auto text-xs font-semibold px-2 py-0.5 rounded-full whitespace-nowrap" style={{ color: tone.fg, background: tone.bg }}>{tone.label}</span>
         <select value={sched} disabled={busy || !active} title="Scan cadence"
           onChange={(e) => onSchedule(e.target.value)}
-          className="h-7 rounded-md border border-line bg-panel px-1.5 text-[11px] font-semibold text-ink2 hidden md:block disabled:opacity-40">
+          className="h-7 rounded-md border border-line bg-panel px-1.5 text-[12px] font-semibold text-ink2 hidden md:block disabled:opacity-40">
           <option value="off">manual</option>
           <option value="hourly">hourly</option>
           <option value="daily">daily</option>

@@ -63,10 +63,10 @@ function ImageRow({ img, org }: { img: ImageAssuranceRow; org: boolean }) {
           </span>
           <div className="min-w-0">
             <div className="text-sm font-bold text-ink truncate">{img.repository || img.image}</div>
-            <div className="font-mono text-[11px] text-ink3 truncate" title={img.digest || ''}>{img.digest || img.image}</div>
+            <div className="font-mono text-[12px] text-ink3 truncate" title={img.digest || ''}>{img.digest || img.image}</div>
           </div>
         </div>
-        <span className="shrink-0 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide"
+        <span className="shrink-0 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[12px] font-bold uppercase tracking-wide"
               style={{ color: fg, background: bg }}>
           <Icon size={11} /> {ok ? 'Pass' : 'Blocked'}
         </span>
@@ -88,7 +88,7 @@ function ImageRow({ img, org }: { img: ImageAssuranceRow; org: boolean }) {
           const v = cap(img.violations, 6)
           return (
             <div className="rounded-lg bg-panel2 px-3 py-2 flex flex-col gap-1">
-              <div className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--crit)' }}>
+              <div className="text-[12px] font-semibold uppercase tracking-wide" style={{ color: 'var(--crit)' }}>
                 {img.violation_count} violation{img.violation_count === 1 ? '' : 's'}
               </div>
               {v.shown.map((reason, i) => (
@@ -96,7 +96,7 @@ function ImageRow({ img, org }: { img: ImageAssuranceRow; org: boolean }) {
                   <ShieldAlert size={12} className="mt-0.5 shrink-0" style={{ color: 'var(--crit)' }} /> {reason}
                 </div>
               ))}
-              {v.note && <div className="text-[11px] text-ink3">{v.note}</div>}
+              {v.note && <div className="text-[12px] text-ink3">{v.note}</div>}
             </div>
           )
         })()
