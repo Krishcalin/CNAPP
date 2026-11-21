@@ -51,6 +51,7 @@ import { D3fend } from './routes/D3fend'
 import { Runtime } from './routes/Runtime'
 import { Data } from './routes/Data'
 import { PatchManagement } from './routes/PatchManagement'
+import { PatchInstance } from './routes/PatchInstance'
 import { Registries } from './routes/Registries'
 import { Applications } from './routes/Applications'
 import { Scorecards } from './routes/Scorecards'
@@ -124,6 +125,7 @@ export default function App() {
               <Route path="/runtime" element={<Runtime />} />
               <Route path="/data" element={<Data />} />
               <Route path="/patch-management" element={<PatchManagement />} />
+              <Route path="/patch-management/instance" element={<PatchInstance />} />
               <Route path="/top-risks" element={<TopRisks />} />
               <Route path="/applications" element={<Applications />} />
               <Route path="/scorecards" element={<Scorecards />} />

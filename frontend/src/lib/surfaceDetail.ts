@@ -104,3 +104,57 @@ export function vulnFix(v: Pick<IngestedVuln, 'package' | 'installed_version' | 
   if (!v.fixed_version) return null
   return `Upgrade ${v.package} from ${v.installed_version} to ${v.fixed_version}.`
 }
+
+/**
+ * The same selection for ONE virtual machine (the Patch Management instance page): only
+ * what names the machine itself, never the other resources on its paths.
+ *
+ * ``names`` are the ways a finding may write the machine: its instance id and its Name
+ * tag. A path is the machine's when the machine is a node of it.
+ */
+export function instanceDetail(
+  instanceId: string, names: string[], paths: AttackPath[], chokes: ChokePoint[],
+  catalog: FindingCatalogEntry[], vulns: IngestedVuln[],
+): AssetDetail {
+  const idSeg = seg(instanceId)
+  const known = new Set([idSeg, ...names.filter(Boolean).map((n) => n.trim().toLowerCase())])
+  const isMachine = (node: string) => seg(node) === idSeg
+  const attacks = paths.filter((p) => p.nodes.some(isMachine)).sort((a, b) => b.score - a.score)
+  const nodes = [...new Set(attacks.flatMap((p) => p.nodes.filter(isMachine)))]
+  const routes = new Set(attacks.map((p) => p.nodes.join(' -> ')))
+  const drivers = new Set(attacks.flatMap((p) => p.driving_findings ?? []))
+
+  const vulnerabilities = vulns
+    .filter((v) => isMachine(v.node_id) || (v.driving_path != null && routes.has(v.driving_path)))
+    .sort((a, b) => Number(a.suppressed) - Number(b.suppressed)
+      || Number(b.kev) - Number(a.kev)
+      || (b.priority_score ?? 0) - (a.priority_score ?? 0)
+      || a.cve.localeCompare(b.cve))
+
+  const misconfigurations: Misconfiguration[] = []
+  for (const entry of catalog) {
+    if (entry.status !== 'FAIL' && entry.status !== 'WARN') continue
+    const rows: FoundOn[] = (entry.evidence ?? []).map((x) => ({
+      resource: x.resource, status: x.status, message: x.message }))
+    const said = new Set(rows.map((r) => r.resource))
+    for (const r of entry.affected ?? []) {
+      if (!said.has(r)) rows.push({ resource: r, status: '', message: '' })
+    }
+    const found = rows.filter((r) => r.resource
+      && (known.has(seg(r.resource)) || known.has(r.resource.trim().toLowerCase())))
+    if (found.length > 0) misconfigurations.push({ entry, drives: drivers.has(entry.check_id), found })
+  }
+  misconfigurations.sort((a, b) => Number(b.drives) - Number(a.drives)
+    || rank(a.entry.severity) - rank(b.entry.severity)
+    || a.entry.check_id.localeCompare(b.entry.check_id))
+
+  return {
+    attacks, nodes, vulnerabilities, misconfigurations,
+    chokes: chokes.filter((c) => isMachine(c.node_id)),
+  }
+}
+
+/** The detail page of a virtual machine in the patch dataset. */
+export function instanceHref(i: { id: string; account: string }): string {
+  return `/patch-management/instance?account=${encodeURIComponent(i.account)}&id=${encodeURIComponent(i.id)}`
+}

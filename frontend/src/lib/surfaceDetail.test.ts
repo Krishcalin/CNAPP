@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { assetDetail, assetHref, seg, vulnFix } from './surfaceDetail'
+import { assetDetail, assetHref, instanceDetail, instanceHref, seg, vulnFix } from './surfaceDetail'
 import type { AttackPath, ChokePoint, FindingCatalogEntry, IngestedVuln } from '../api/types'
 
 const ENI = 'arn:aws:ec2:us-east-1:111111111111:network-interface/eni-1'
@@ -129,5 +129,35 @@ describe('helpers', () => {
   it('vulnFix states the upgrade, or nothing when no fixed version is known', () => {
     expect(vulnFix(vuln())).toBe('Upgrade openssl from 1.0 to 1.1.')
     expect(vulnFix(vuln({ fixed_version: null }))).toBeNull()
+  })
+})
+
+describe('instanceDetail', () => {
+  it('keeps only what names the machine itself', () => {
+    const onMachine = entry('EC2-01', {
+      affected: ['i-1', 'i-9'],
+      evidence: [{ resource: 'i-1', status: 'FAIL', message: 'IMDSv1 is allowed' },
+                 { resource: 'i-9', status: 'FAIL', message: 'another machine' }] })
+    const byName = entry('EC2-07', { affected: ['prod-web-01'] })
+    const onRole = entry('IAMPE-03', { affected: ['app-role'] })       // on the path, not the machine
+    const other = path({ nodes: ['internet', 'eni-2', 'x'], edges: [['internet', 'eni-2', 'EXPOSED_TO']] })
+    const d = instanceDetail('i-1', ['prod-web-01'], [path(), other], [], [onMachine, byName, onRole], [
+      vuln({ cve: 'CVE-ON' }), vuln({ cve: 'CVE-OFF', node_id: 'arn:aws:ec2:us-east-1:1:instance/i-9' })])
+    expect(d.attacks).toHaveLength(1)
+    expect(d.nodes).toEqual([INST])
+    expect(d.misconfigurations.map((m) => m.entry.check_id)).toEqual(['EC2-01', 'EC2-07'])
+    expect(d.misconfigurations[0].found).toEqual([
+      { resource: 'i-1', status: 'FAIL', message: 'IMDSv1 is allowed' }])
+    expect(d.vulnerabilities.map((v) => v.cve)).toEqual(['CVE-ON'])
+  })
+
+  it('reports nothing for a machine the scan holds nothing on, without failing', () => {
+    const d = instanceDetail('i-absent', ['ghost'], [path()], [], [entry('EC2-01', { affected: ['i-1'] })], [vuln()])
+    expect(d).toEqual({ attacks: [], nodes: [], vulnerabilities: [], misconfigurations: [], chokes: [] })
+  })
+
+  it('instanceHref carries the account and the instance id', () => {
+    expect(instanceHref({ id: 'i-1', account: '111111111111' })).toBe(
+      '/patch-management/instance?account=111111111111&id=i-1')
   })
 })

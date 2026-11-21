@@ -196,8 +196,9 @@ const DISPLAY_ONLY: Record<string, string> = {
 
 /** `file: fragment` -> where the cut is stated to the reader, next to the list. */
 const DECLARED: Record<string, string> = {
-  'routes/AttackSurfaceAsset.tsx: rows.slice(0, VULN_ROWS)': 'capNote(shown, total) renders under the vulnerability table, with where the full list is.',
+  'components/assetSections.tsx: rows.slice(0, VULN_ROWS)': 'capNote(shown, total) renders under the vulnerability table, with where the full list is.',
   'routes/AttackSurfaceAsset.tsx: fixable.slice(0, VULN_ROWS)': 'capNote(shown, total) renders under the patch list.',
+  'routes/PatchInstance.tsx: fixable.slice(0, VULN_ROWS)': 'capNote(shown, total) renders under the patch list.',
   'lib/cap.ts: all.slice(0, limit)': 'the cap() helper itself: it returns the pre-cut total and the "+N more" note with the cut, for the caller to render.',
   'lib/copilotAgent.ts: (a ?? []).slice(0, n)': 'top() feeds the composers, each of which leads with the whole count (assets, blocked images, enriched CVEs, ranked paths, "Top N of M open findings").',
   'lib/iacscan.ts: result.findings.slice(0, 20)': 'the PR comment appends "…and N more finding(s)" below the twenty it lists.',

@@ -1,13 +1,15 @@
 import { useMemo, useState } from 'react'
+import { Link } from 'react-router'
 import {
   ShieldPlus, Search, RotateCcw, Server, RefreshCw, CircleCheck, CircleAlert,
-  TriangleAlert, HelpCircle,
+  TriangleAlert, HelpCircle, ArrowRight,
 } from 'lucide-react'
 import { useScope, isOrgScope } from '../state/scope'
 import { useFetch } from '../lib/useFetch'
 import { api } from '../api/client'
 import { Card, Loader, ErrorNote, Empty, Chip } from '../components/ui'
 import { sevColor, relTime } from '../lib/format'
+import { instanceHref } from '../lib/surfaceDetail'
 import {
   summarize, AGE_BUCKETS, PATCH_SEVERITIES, heatLevel,
   type PatchSeverity, type PatchSummary, type PatchState, type InstanceCard, type HeatLevel,
@@ -146,8 +148,11 @@ function InstanceCardView({ c }: { c: InstanceCard }) {
   const st = STATE[i.state]
   const assessable = i.state === 'NON_COMPLIANT' || i.state === 'COMPLIANT'
   const other = c.counts.MEDIUM + c.counts.LOW
+  // The whole card opens the machine's own page: asset, patches, vulnerabilities,
+  // misconfigurations, attack paths and fixes.
   return (
-    <Card className="p-4 flex flex-col gap-3">
+    <Link to={instanceHref(i)} className="group block rounded-2xl focus:outline-none focus-visible:ring-2 focus-visible:ring-accent" aria-label={`Open ${i.name}`}>
+    <Card className="p-4 flex flex-col gap-3 h-full transition-colors group-hover:border-accent/50">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="text-sm font-bold text-ink truncate flex items-center gap-1.5">
@@ -183,7 +188,9 @@ function InstanceCardView({ c }: { c: InstanceCard }) {
         <span>{c.total ? `${c.total} missing · avg ${c.avgAgeDays}d` : assessable ? 'fully patched' : 'not assessed'}</span>
         <span>scanned {relTime(i.last_scan_epoch)}</span>
       </div>
+      <div className="text-xs font-semibold text-accent inline-flex items-center gap-1">Asset, patches, vulnerabilities and misconfigurations <ArrowRight size={12} /></div>
     </Card>
+    </Link>
   )
 }
 
