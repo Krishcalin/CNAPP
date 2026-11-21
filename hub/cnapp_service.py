@@ -2714,6 +2714,116 @@ class PlatformService(AspmService):
                                    period=period)
         return pack.to_dict()
 
+    #: How many of an application's findings one response lists. The counts beside the
+    #: list are over all of them, and the list says when it is cut (``capped``).
+    APP_FINDINGS_CAP = 2000
+
+    def application_findings(self, app_id: str, *, workspace_id: Optional[str] = None,
+                             visible=None, since_epoch: Optional[int] = None) -> dict:
+        """The findings one application's scorecard is made of, one row per finding.
+
+        The scorecard gives an application its counts; this is what they count. It runs
+        the SAME attribution over the SAME rows as :meth:`scorecards` (the workspace's
+        active accounts, open findings plus those resolved in the period, the same
+        waivers), so a card that says seven critical opens a page that lists seven.
+        ``app_id`` may be the unattributed bucket: the findings no application claims.
+
+        Each row carries why it landed here (the attribution rule and its basis). The
+        write-up of a check (risk, impact, steps, command, compliance) is the same for
+        every row of that check, so it is sent once, under ``checks``. Raises KeyError
+        for an application this workspace does not have.
+        """
+        from engine import aws_factors
+        from engine import aws_finding_detail
+        from engine import aws_live_scanner
+        from engine import aws_ownership
+        if self.applications is None or self.state is None:
+            raise ValueError("scorecards need the application registry and a state store")
+
+        apps = self.applications.applications(self._scoped_ws(workspace_id))
+        app = next((a for a in apps if a.app_id == app_id), None)
+        if app is None and app_id != aws_ownership.UNATTRIBUTED:
+            raise KeyError(app_id)
+
+        rows: List[dict] = []
+        waived: set = set()
+        now = self.clock()
+        for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
+            acct = a["account_id"]
+            rows.extend(self.state.findings_for_period(acct, since_epoch))
+            for w in self.state.list_waivers(acct, scan_epoch=now):
+                if w.get("state") == "active" and w.get("finding_key"):
+                    waived.add(w["finding_key"])     # the scorecard's own rule, unchanged
+        buckets, _cov = aws_ownership.attribute_findings(rows, apps)
+
+        sev_rank = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
+        items: List[dict] = []
+        by_rule: Dict[str, int] = {}
+        open_by_sev: Dict[str, int] = {}
+        n_open = n_excepted = 0
+        for f, att in buckets.get(app_id, []):
+            is_open = aws_factors.is_open(f)
+            excepted = f.get("finding_key") in waived
+            sev = str(f.get("severity") or "").upper()
+            by_rule[att.rule] = by_rule.get(att.rule, 0) + 1
+            if is_open and excepted:
+                n_excepted += 1            # set aside by decision: never counted as open
+            elif is_open:
+                n_open += 1
+                open_by_sev[sev] = open_by_sev.get(sev, 0) + 1
+            items.append({
+                "key": "%s|%s" % (f.get("account"), f.get("finding_key")),
+                "account": f.get("account"), "region": f.get("region"),
+                "check_id": f.get("check_id"), "section": f.get("section"),
+                "resource": f.get("resource"), "message": f.get("message"),
+                "severity": sev, "result_status": f.get("result_status"),
+                "open": is_open, "excepted": excepted,
+                "first_seen_epoch": f.get("first_seen_epoch"),
+                "last_seen_epoch": f.get("last_seen_epoch"),
+                "resolved_epoch": f.get("resolved_epoch"),
+                "times_seen": f.get("times_seen"), "reopen_count": f.get("reopen_count"),
+                "rule": att.rule, "basis": att.basis,
+                "candidates": list(att.candidates)})
+        items.sort(key=lambda i: (not i["open"], i["excepted"], sev_rank.get(i["severity"], 9),
+                                  str(i["check_id"]), str(i["account"]), str(i["resource"])))
+
+        # The check's write-up: the account's own catalog entry where the scan produced
+        # one, else the scanner's maps. Never a paraphrase written here.
+        checks: Dict[str, dict] = {}
+        catalogs: Dict[str, Dict[str, dict]] = {}
+        for i in items:
+            cid = str(i["check_id"] or "")
+            if not cid or cid in checks:
+                continue
+            acct = str(i["account"])
+            if acct not in catalogs:
+                catalogs[acct] = self._workflow_entries(acct)
+            e = catalogs[acct].get(cid)
+            if e is None:
+                d = aws_finding_detail.get_detail(cid) or {}
+                e = {"risk": d.get("risk", ""), "impact": d.get("impact", ""),
+                     "steps": list(d.get("steps", [])),
+                     "compliance": aws_live_scanner.COMPLIANCE_MAP.get(cid, {}),
+                     "remediation_cmd": aws_live_scanner.REMEDIATION_MAP.get(cid, "")}
+            checks[cid] = {"risk": e.get("risk") or "", "impact": e.get("impact") or "",
+                           "steps": list(e.get("steps") or []),
+                           "compliance": dict(e.get("compliance") or {}),
+                           "remediation_cmd": e.get("remediation_cmd") or ""}
+
+        return {
+            "app": ({"app_id": app.app_id, "name": app.name, "owner": app.owner,
+                     "portfolio": app.portfolio, "criticality": app.criticality,
+                     "accounts": list(app.accounts)} if app is not None else
+                    {"app_id": aws_ownership.UNATTRIBUTED, "name": None, "owner": None,
+                     "portfolio": None, "criticality": None, "accounts": []}),
+            "counts": {"total": len(items), "open": n_open, "excepted": n_excepted,
+                       "resolved": sum(1 for i in items if not i["open"]),
+                       "open_by_severity": open_by_sev},
+            "by_rule": by_rule,
+            "checks": checks,
+            **capped(items, self.APP_FINDINGS_CAP, "findings"),
+        }
+
     # ── Projects (LBI/MBI/HBI business-impact grouping; read-only, display-only) ─
     @staticmethod
     def _finding_in_project(entry: dict, proj: dict) -> bool:

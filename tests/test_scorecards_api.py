@@ -323,3 +323,73 @@ def test_the_pack_is_reproducible():
     a = c.get("/scorecards", headers=_hdr()).json()
     b = c.get("/scorecards", headers=_hdr()).json()
     assert a == b
+
+
+# ── the findings behind a card ───────────────────────────────────────────────
+
+def test_an_applications_findings_are_the_ones_its_card_counts():
+    """A card that says two open findings opens a list of exactly those two."""
+    svc = _svc()
+    c = _seed(svc, [{"k": "a", "sev": "CRITICAL"}, {"k": "b", "sev": "HIGH"},
+                    {"k": "c", "sev": "LOW", "status": "resolved", "resolved": T0 + DAY}])
+    app_id = _app(c)
+    card = [s for s in c.get("/scorecards", headers=_hdr()).json()["scorecards"]
+            if s["app_id"] == app_id][0]
+    d = c.get(f"/scorecards/{app_id}/findings", headers=_hdr()).json()
+    assert d["app"]["name"] == "Payments" and d["app"]["owner"] == "team-pay"
+    assert (card["open_critical"], card["open_high"]) == (1, 1)
+    assert d["counts"] == {"total": 3, "open": 2, "excepted": 0, "resolved": 1,
+                           "open_by_severity": {"CRITICAL": 1, "HIGH": 1}}
+    # open first, worst first; the resolved one is still listed, last
+    assert [(f["key"], f["open"]) for f in d["findings"]] == [
+        (f"{ACCT}|a", True), (f"{ACCT}|b", True), (f"{ACCT}|c", False)]
+    assert d["findings_total"] == 3 and d["findings_truncated"] is False
+
+
+def test_each_finding_says_why_it_belongs_to_the_application():
+    svc = _svc()
+    c = _seed(svc, [{"k": "a", "sev": "HIGH"}])
+    d = c.get(f"/scorecards/{_app(c)}/findings", headers=_hdr()).json()
+    f = d["findings"][0]
+    assert f["rule"] == "account" and f["basis"]
+    assert (f["account"], f["check_id"], f["resource"], f["message"]) == (ACCT, "IAM-01", "arn:a", "m")
+    assert d["by_rule"] == {"account": 1}
+
+
+def test_a_checks_write_up_is_sent_once_and_is_the_products_own():
+    from engine import aws_finding_detail
+    svc = _svc()
+    c = _seed(svc, [{"k": "a", "sev": "HIGH"}, {"k": "b", "sev": "HIGH"}])
+    d = c.get(f"/scorecards/{_app(c)}/findings", headers=_hdr()).json()
+    assert list(d["checks"]) == ["IAM-01"]
+    assert d["checks"]["IAM-01"]["risk"] == aws_finding_detail.get_detail("IAM-01")["risk"]
+    assert d["checks"]["IAM-01"]["steps"] and d["checks"]["IAM-01"]["compliance"]
+
+
+def test_the_unattributed_bucket_lists_what_no_application_claims():
+    svc = _svc()
+    c = _seed(svc, [{"k": "a", "sev": "CRITICAL"}])
+    d = c.get("/scorecards/__unattributed__/findings", headers=_hdr()).json()
+    assert d["app"]["name"] is None and d["counts"]["total"] == 1
+    assert d["findings"][0]["rule"] == "none"
+
+
+def test_an_unknown_application_is_404_not_an_empty_list():
+    svc = _svc()
+    c = _seed(svc, [{"k": "a", "sev": "HIGH"}])
+    assert c.get("/scorecards/app-nope/findings", headers=_hdr()).status_code == 404
+
+
+def test_another_workspaces_application_is_not_found_here():
+    """An application id is only an application in its own workspace."""
+    svc = _svc()
+    c = _seed(svc, [{"k": "a", "sev": "HIGH"}])
+    app_id = _app(c)
+    c.post("/workspaces", json={"workspace_id": "ws-b", "name": "ws-b"})
+    assert c.get(f"/scorecards/{app_id}/findings",
+                 headers={"X-Workspace-Id": "ws-b"}).status_code == 404
+
+
+def test_findings_without_a_registry_are_501_like_the_pack():
+    svc = _svc(with_registry=False)
+    assert _client(svc).get("/scorecards/app-x/findings", headers=_hdr()).status_code == 501

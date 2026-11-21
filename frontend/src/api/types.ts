@@ -1751,6 +1751,60 @@ export interface Scorecard {
   caveats: string[]
 }
 
+/** One finding attributed to an application (GET /scorecards/{app_id}/findings). */
+export interface AppFinding {
+  /** `<account>|<finding key>`: unique in the list, and what the finding page opens on */
+  key: string
+  account: string
+  region: string | null
+  check_id: string
+  section: string | null
+  resource: string
+  /** what the scan saw on this resource */
+  message: string | null
+  severity: string
+  result_status: string | null
+  open: boolean
+  /** set aside by an active waiver: listed, never counted as open */
+  excepted: boolean
+  first_seen_epoch: number | null
+  last_seen_epoch: number | null
+  resolved_epoch: number | null
+  times_seen: number | null
+  reopen_count: number | null
+  /** why it landed here: explicit-resource | tag | account | ambiguous | none */
+  rule: string
+  basis: string
+  candidates: string[]
+}
+
+/** A check's write-up, the same for every finding of that check. */
+export interface CheckWriteUp {
+  risk: string
+  impact: string
+  steps: string[]
+  compliance: Record<string, string>
+  remediation_cmd: string
+}
+
+export interface AppFindings {
+  app: {
+    app_id: string
+    /** null for the unattributed bucket, which is not an application */
+    name: string | null
+    owner: string | null
+    portfolio: string | null
+    criticality: string | null
+    accounts: string[]
+  }
+  counts: { total: number; open: number; excepted: number; resolved: number; open_by_severity: Record<string, number> }
+  by_rule: Record<string, number>
+  checks: Record<string, CheckWriteUp>
+  findings: AppFinding[]
+  findings_total: number
+  findings_truncated: boolean
+}
+
 export interface ScorecardPack {
   period: string
   headline: string

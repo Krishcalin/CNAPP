@@ -1465,6 +1465,29 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
         except ValueError as e:
             raise HTTPException(status_code=501, detail=str(e))
 
+    @app.get("/scorecards/{app_id}/findings")
+    def scorecard_findings(app_id: str, since_epoch: Optional[int] = None,
+                           scope: Scope = Depends(require("auditor"))):
+        """The findings behind one application's scorecard (or behind the unattributed
+        bucket). The same reader as the pack, the same workspace and the same visibility:
+        a card's counts and the list they open are one computation, seen twice."""
+        try:
+            out = service.application_findings(
+                app_id, workspace_id=scope.workspace_id, visible=scope.visibility,
+                since_epoch=since_epoch)
+        except KeyError:
+            raise HTTPException(status_code=404, detail="application not found")
+        except ValueError as e:
+            raise HTTPException(status_code=501, detail=str(e))
+        # The findings are already narrowed to the caller's groups. The application
+        # record is workspace configuration and NAMES accounts: one outside those
+        # groups is dropped here, as _app_as_seen does for the registry.
+        vis = scope.visibility
+        if vis is not None:
+            out["app"] = {**out["app"], "accounts": [a for a in out["app"]["accounts"]
+                                                     if vis.sees(str(a))]}
+        return declared(scope, out)
+
     @app.post("/controls/preview")
     def preview_control(body: WqlReq, scope: Scope = Depends(require("auditor"))):
         """Run a candidate query WITHOUT saving it, so an author sees what their control
@@ -1855,9 +1878,14 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
     @app.post("/org/vulndb/refresh", dependencies=[Depends(require_superadmin())])
     def vulndb_refresh(feed: Optional[str] = None,
                        principal: Principal = Depends(_effective_principal)):
-        # `feed` (query) updates just one feed (kev/epss/osv) and merges it onto the current
-        # bundle; omitted, all three are refreshed. An unknown value is a 400, not a 500.
-        if feed is not None and feed not in ("kev", "epss", "osv"):
+        # `feed` (query) updates just one feed and merges it onto the current bundle;
+        # omitted, every feed is refreshed. An unknown value is a 400, not a 500.
+        #
+        # The feeds accepted are the catalogue's, which is what GET /org/vulndb/status lists
+        # and the console draws an Update button for. This was a list of three written here,
+        # so the NVD and CWE rows had a button the route refused.
+        from hub import cnapp_vulndb_refresh
+        if feed is not None and feed not in {f["key"] for f in cnapp_vulndb_refresh.FEED_CATALOG}:
             raise HTTPException(status_code=400, detail=f"unknown feed: {feed!r}")
         try:
             return service.vulndb_refresh(triggered_by=principal.subject or "", feed=feed)

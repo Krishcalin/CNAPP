@@ -1,33 +1,28 @@
-import { useState } from 'react'
-import { Link, useParams } from 'react-router'
-import { ShieldCheck, ChevronRight, Waypoints, Info, ExternalLink, ArrowLeft, ArrowRight } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { Link } from 'react-router'
+import { ShieldCheck, ChevronRight, Waypoints, Info, ExternalLink } from 'lucide-react'
 import { useScope } from '../state/scope'
 import { useFetch } from '../lib/useFetch'
 import { api } from '../api/client'
 import { activeAccountIds } from '../lib/orgdata'
-import { Card, Loader, ErrorNote, Empty, StackBar, SevDot } from '../components/ui'
+import { Card, Loader, ErrorNote, StackBar } from '../components/ui'
 import { scoreColor } from '../lib/format'
-import { assessedControls, mergeScorecard } from '../lib/crosswalk'
-import type { AccountCompliance, ComplianceScorecard, ComplianceFramework, ComplianceFrameworkMeta, FindingCatalogEntry } from '../api/types'
+import { assessedControls } from '../lib/crosswalk'
+import { controlsLine, mergeAll } from '../lib/complianceDetail'
+import { buildHeatmap } from '../lib/complianceHeatmap'
+import { ComplianceHeatmap } from '../components/ComplianceHeatmap'
+import type { AccountCompliance, ComplianceFramework, ComplianceFrameworkMeta } from '../api/types'
 
 type Conf = 'any' | 'high' | 'medium' | 'low'
 const CONF_COLOR: Record<string, string> = { high: 'var(--low)', medium: 'var(--med)', low: 'var(--crit)' }
 
-// "12/30 assessed · 4 failing · 18 not evaluated": the denominator is what was assessed,
-// and the controls nobody could evaluate are named rather than folded into either side.
-function controlsLine(card: ComplianceFramework): string {
-  const ne = card.controls_not_evaluated ?? 0
-  return `${card.controls_passed}/${assessedControls(card)} assessed controls · ${card.controls_failed} failing`
-    + (ne ? ` · ${ne} not evaluated` : '')
+interface Bundle {
+  comp: AccountCompliance
+  /** each account's own scorecard: the heatmap's rows (one, outside the organization view) */
+  accounts: { id: string; comp: AccountCompliance }[]
+  meta: Map<string, ComplianceFrameworkMeta>
+  version: string
 }
-
-function mergeAll(list: AccountCompliance[]): AccountCompliance {
-  const native: ComplianceScorecard = {}, derived: ComplianceScorecard = {}
-  for (const c of list) { mergeScorecard(native, c.native); mergeScorecard(derived, c.derived) }
-  return { native, derived, crosswalk_version: list[0]?.crosswalk_version ?? '', min_confidence: list[0]?.min_confidence ?? null }
-}
-
-interface Bundle { comp: AccountCompliance; meta: Map<string, ComplianceFrameworkMeta>; version: string }
 
 function ConfPill({ mix }: { mix?: { high: number; medium: number; low: number } }) {
   if (!mix) return null
@@ -96,125 +91,7 @@ function FrameworkCard({ id, card, meta, minConf }:
   )
 }
 
-// ── framework detail: the failing controls for one framework, each with the findings
-//    that drive it (opened from a card's "N failing controls" link). ─────────────────
-const RANK: Record<string, number> = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3 }
-
-function drivingFindings(findings: FindingCatalogEntry[], id: string, card: ComplianceFramework, ctrl: string): FindingCatalogEntry[] {
-  const failing = findings.filter((f) => f.status === 'FAIL' || f.status === 'WARN')
-  if (card.derived) {
-    const via = new Set(card.control_provenance?.[ctrl]?.via_nist ?? [])
-    return failing.filter((f) => via.has(f.compliance?.['NIST']))
-  }
-  return failing.filter((f) => f.compliance?.[id] === ctrl)
-}
-
-function FindingRow({ f }: { f: FindingCatalogEntry }) {
-  return (
-    <Link to="/findings" className="flex items-start gap-2 py-2 hover:bg-panel2 rounded-lg px-2 -mx-2 transition-colors">
-      <SevDot sev={f.severity} size={9} />
-      <div className="min-w-0 flex-1">
-        <div className="text-sm font-semibold text-ink flex items-center gap-2">{f.check_id}<span className="text-[12px] font-normal text-ink3">{f.section}</span></div>
-        {f.risk && <div className="text-xs text-ink3 mt-0.5 line-clamp-2">{f.risk}</div>}
-      </div>
-      {f.count > 1 && <span className="text-[12px] text-ink3 font-mono shrink-0 mt-0.5">×{f.count}</span>}
-    </Link>
-  )
-}
-
-export function FrameworkDetail() {
-  // react-router already URL-decodes path params, so the raw value IS the framework id.
-  // A second decodeURIComponent here double-decoded ids containing '%' and threw a URIError
-  // on a crafted link like /compliance/framework/%, blanking the whole console (no boundary).
-  const { id = '' } = useParams()
-  const { scope } = useScope()
-  const isOrg = scope === 'org'
-  const { data, loading, error } = useFetch(
-    () => Promise.all([
-      isOrg
-        ? activeAccountIds().then((ids) => Promise.all(ids.map((i) => api.accountCompliance(i)))).then(mergeAll)
-        : api.accountCompliance(scope),
-      api.complianceFrameworks(),
-      isOrg ? api.orgFindings() : api.findings(scope),
-    ]).then(([comp, fw, findings]) => ({
-      comp, meta: new Map(fw.frameworks.map((m) => [m.id, m])), findings: findings as FindingCatalogEntry[],
-    })), [scope, id])
-
-  if (loading) return <Loader />
-  if (error) return <ErrorNote msg={error} />
-  if (!data) return null
-
-  const card = data.comp.native[id] ?? data.comp.derived[id]
-  const meta = data.meta.get(id)
-  const back = <Link to="/compliance" className="inline-flex items-center gap-1 text-sm text-accent hover:underline mb-3"><ArrowLeft size={15} /> Compliance</Link>
-
-  if (!card) {
-    return <div className="p-6 md:p-8 max-w-[1440px] mx-auto">{back}<Card><Empty icon={<ShieldCheck size={26} />}>No scorecard for <b>{id}</b> in this scope.</Empty></Card></div>
-  }
-
-  const failed = [...new Set(card.failed_controls)].sort()
-  const prov = card.control_provenance ?? {}
-
-  return (
-    <div className="p-6 md:p-8 max-w-[1440px] mx-auto">
-      {back}
-      <div className="flex items-start justify-between gap-4 mb-4 flex-wrap">
-        <div>
-          <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2"><ShieldCheck size={22} className="text-accent" /> {meta?.name ?? id}</h1>
-          <p className="text-ink2 text-sm mt-1 flex items-center gap-1.5 flex-wrap">
-            {meta?.version && <span>v{meta.version}</span>}{meta?.authority && <span>· {meta.authority}</span>}
-            <span>· {isOrg ? 'Organization' : `Account ${scope}`}</span>
-            {card.derived && <span className="inline-flex items-center gap-1" style={{ color: 'var(--accent)' }}>· <Waypoints size={11} /> derived via NIST 800-53</span>}
-          </p>
-        </div>
-        <div className="text-right">
-          {assessedControls(card) === 0
-            ? <div className="text-sm font-semibold text-ink3 leading-none">Not evaluated in this scope</div>
-            : <div className="text-3xl font-extrabold tabular-nums leading-none" style={{ color: scoreColor(card.pass_rate) }}>{card.pass_rate.toFixed(0)}%</div>}
-          <div className="text-xs text-ink3 mt-1">{controlsLine(card)}</div>
-        </div>
-      </div>
-      <div className="mb-6"><StackBar height={10} parts={[{ value: card.controls_passed, color: scoreColor(card.pass_rate) }, { value: card.controls_failed, color: 'var(--line)' }]} /></div>
-
-      {failed.length === 0 ? (
-        <Card><Empty icon={<ShieldCheck size={26} />}>No failing controls — this framework passes in the current scope.</Empty></Card>
-      ) : (
-        <div className="flex flex-col gap-3">
-          {failed.map((ctrl) => {
-            const p = prov[ctrl]
-            const drivers = drivingFindings(data.findings, id, card, ctrl)
-            return (
-              <Card key={ctrl} dataTour={`ctrl-${ctrl}`} className="p-4">
-                <div className="flex items-center gap-2 flex-wrap mb-2">
-                  <span className="font-mono text-sm font-bold text-ink">{ctrl}</span>
-                  {p && (
-                    <span className="text-[12px] inline-flex items-center gap-1 text-ink3">
-                      {p.failed_via?.length
-                        ? `failed via NIST ${p.failed_via.join(', ')}`
-                        : `mapped from NIST ${p.via_nist.join(', ')}`}
-                      <span className="font-bold" style={{ color: CONF_COLOR[p.confidence] }}>· {p.confidence} confidence</span>
-                    </span>
-                  )}
-                  <span className="ml-auto text-xs font-semibold" style={{ color: 'var(--crit)' }}>{drivers.length} finding{drivers.length === 1 ? '' : 's'}</span>
-                </div>
-                {drivers.length > 0 ? (
-                  <div className="flex flex-col divide-y divide-line/60">{drivers.sort((a, b) => (RANK[a.severity] ?? 9) - (RANK[b.severity] ?? 9)).map((f) => <FindingRow key={f.check_id} f={f} />)}</div>
-                ) : (
-                  <div className="text-xs text-ink3">{card.derived
-                    ? 'Failed transitively through its NIST 800-53 mapping; open the directly-tested frameworks for the underlying findings.'
-                    : 'No finding detail is mapped to this control in the current scope.'}</div>
-                )}
-              </Card>
-            )
-          })}
-          <Link to="/findings" className="inline-flex items-center gap-1.5 text-sm font-semibold text-accent hover:underline self-start mt-1">
-            View all findings <ArrowRight size={13} />
-          </Link>
-        </div>
-      )}
-    </div>
-  )
-}
+// One framework's failing controls and their findings: routes/ComplianceFramework.tsx.
 
 export function Compliance() {
   const { scope } = useScope()
@@ -225,12 +102,15 @@ export function Compliance() {
 
   const { data, loading, error } = useFetch<Bundle>(
     () => Promise.all([
-      isOrg
-        ? activeAccountIds().then((ids) => Promise.all(ids.map((id) => api.accountCompliance(id, { minConfidence: conf === 'any' ? undefined : conf })))).then(mergeAll)
-        : api.accountCompliance(scope, { minConfidence: conf === 'any' ? undefined : conf }),
+      (isOrg ? activeAccountIds() : Promise.resolve([scope])).then((ids) => Promise.all(ids.map((id) =>
+        api.accountCompliance(id, { minConfidence: conf === 'any' ? undefined : conf }).then((comp) => ({ id, comp }))))),
       api.complianceFrameworks(),
-    ]).then(([comp, fw]) => ({ comp, meta: new Map(fw.frameworks.map((m) => [m.id, m])), version: fw.crosswalk_version })),
+    ]).then(([accounts, fw]) => ({
+      accounts, comp: isOrg ? mergeAll(accounts.map((a) => a.comp)) : accounts[0].comp,
+      meta: new Map(fw.frameworks.map((m) => [m.id, m])), version: fw.crosswalk_version,
+    })),
     [scope, conf])
+  const heat = useMemo(() => (data ? buildHeatmap(data.accounts, data.comp, data.meta) : null), [data])
 
   if (loading) return <Loader />
   if (error) return <ErrorNote msg={error} />
@@ -258,6 +138,9 @@ export function Compliance() {
             className="w-16 rounded-lg border border-line bg-panel px-2 py-1 text-sm text-ink text-right tabular-nums" /> %
         </label>
       </div>
+
+      {/* the heatmap first: every framework for every account at a glance, then the cards */}
+      {heat && <ComplianceHeatmap map={heat} singleScope={isOrg ? null : scope} />}
 
       {/* directly tested (native) */}
       <div className="flex items-center gap-2 mb-3">

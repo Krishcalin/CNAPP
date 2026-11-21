@@ -193,9 +193,9 @@ class VulnDbRefresher:
     # -- refresh (all feeds, or a single one) --------------------------------------
     def refresh(self, *, triggered_by: str = "", only: Optional[set] = None) -> dict:
         """Fetch the requested public feed(s), swap/merge the new bundle, persist+sign if
-        configured, and return the new status. ``only`` (a subset of {"kev","epss","osv"})
-        refreshes just those feeds and merges them onto the current bundle; the default
-        refreshes all three. Raises nothing for a partial fetch (recorded per source); raises
+        configured, and return the new status. ``only`` (a subset of the logical feeds:
+        kev, epss, osv, nvd, cwe) refreshes just those feeds and merges them onto the current
+        bundle; the default refreshes all of them. Raises nothing for a partial fetch (recorded per source); raises
         only if the fetch itself blows up entirely."""
         want = {f.lower() for f in only} if only else None
         if want is not None:
