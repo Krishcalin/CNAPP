@@ -10829,6 +10829,13 @@
    },
    "count": 1,
    "distinct": 1,
+   "evidence": [
+    {
+     "message": "Root MFA is NOT enabled \u2014 CRITICAL",
+     "resource": "root",
+     "status": "FAIL"
+    }
+   ],
    "impact": "A single compromised root password yields irrevocable, full account takeover: the attacker can delete every resource, exfiltrate all data, and lock out legitimate administrators.",
    "remediation_cmd": "Enable virtual MFA for root: aws iam create-virtual-mfa-device --virtual-mfa-device-name root-mfa && aws iam enable-mfa-device --user-name root --serial-number <MFA_ARN> --authentication-code1 <CODE1> --authentication-code2 <CODE2>",
    "risk": "The AWS account root user has unrestricted, unconditional control over every resource, service, and billing setting, and this check flags that root has no multi-factor authentication (get-account-summary returns AccountMFAEnabled=0). Root cannot be constrained by IAM policies, permission boundaries, or SCPs, so its single password is the account's ultimate point of failure. An attacker who phishes, guesses, or finds the leaked root email and password can sign in with the password alone and seize full control. CIS 2.5 requires MFA on the root account.",
@@ -10857,6 +10864,13 @@
    },
    "count": 1,
    "distinct": 1,
+   "evidence": [
+    {
+     "message": "No CloudTrail trails configured \u2014 CRITICAL",
+     "resource": "cloudtrail",
+     "status": "FAIL"
+    }
+   ],
    "impact": "No trustworthy audit trail means intrusions go undetected and are non-investigable, and the account fails CIS 4.1 / PCI-DSS 10.1 / HIPAA / SOC2 logging requirements.",
    "remediation_cmd": "Create multi-region trail: aws cloudtrail create-trail --name org-trail --s3-bucket-name <BUCKET> --is-multi-region-trail --enable-log-file-validation && aws cloudtrail start-logging --name org-trail",
    "risk": "CloudTrail is the authoritative record of every API call made in the account, and this check fails when no trail exists or a trail is single-region, has log-file validation disabled, or has stopped logging. Without a validated, multi-region, actively-logging trail, an attacker's actions (minting access keys, disabling security tooling, exfiltrating data) leave no reliable forensic record, and validation-off logs can be silently altered or deleted. Adversaries who land in an account routinely run StopLogging or DeleteTrail to blind defenders, and activity in any un-covered region goes completely unrecorded.",
@@ -10885,6 +10899,13 @@
    },
    "count": 1,
    "distinct": 1,
+   "evidence": [
+    {
+     "message": "GuardDuty NOT enabled \u2014 CRITICAL",
+     "resource": "guardduty",
+     "status": "FAIL"
+    }
+   ],
    "impact": "Active account compromise, cryptojacking and data theft proceed with zero detection, dramatically extending attacker dwell time and breach cost.",
    "remediation_cmd": "Enable GuardDuty: aws guardduty create-detector --enable",
    "risk": "GuardDuty is AWS's managed threat-detection service that continuously analyzes CloudTrail, VPC Flow Logs and DNS logs to flag credential compromise, crypto-mining, reconnaissance and data exfiltration; this check fails when no detector exists in the region or the detector is not ENABLED. With detection absent, malicious activity such as API calls from an anomalous geography, use of leaked access keys, or traffic to known-bad IPs raises no alert whatsoever. Attackers frequently operate in regions the victim does not actively use precisely because monitoring is commonly missing there.",
@@ -10913,6 +10934,13 @@
    },
    "count": 1,
    "distinct": 1,
+   "evidence": [
+    {
+     "message": "Model invocation logging NOT configured \u2014 no audit trail for LLM calls",
+     "resource": "bedrock",
+     "status": "FAIL"
+    }
+   ],
    "impact": "Model abuse, prompt injection and credential-driven inference cannot be detected, investigated or evidenced to an auditor, and cloud-native AI threat detection is blinded.",
    "remediation_cmd": "Turn on model invocation logging so LLM calls leave an audit trail: aws bedrock put-model-invocation-logging-configuration --logging-config '{\"cloudWatchConfig\":{\"logGroupName\":\"/aws/bedrock/modelinvocations\",\"roleArn\":\"<LOGGING_ROLE_ARN>\"},\"textDataDeliveryEnabled\":true}'",
    "risk": "Amazon Bedrock model invocation logging is disabled, so there is no record of which identity invoked which model, with what input, or what came back. Every other control in the AI pillar is preventive; this is the only one that produces evidence after the fact. Without it a suspected prompt-injection, a data-exfiltration attempt through a model, or a stolen-credential LLMjacking spree leaves nothing to investigate \u2014 and GuardDuty AI Protection, which derives its detections from these CloudTrail data events, has nothing to analyse either.",
@@ -10941,6 +10969,13 @@
    },
    "count": 1,
    "distinct": 1,
+   "evidence": [
+    {
+     "message": "No Bedrock Guardrails \u2014 prompt injection, PII, and content risks unmitigated",
+     "resource": "bedrock",
+     "status": "FAIL"
+    }
+   ],
    "impact": "Prompt injection, jailbreaks and sensitive-data disclosure through model output are neither blocked nor recorded, and the CloudTrail evidence GuardDuty uses for PromptInjection.Direct is never produced.",
    "remediation_cmd": "Create a guardrail and attach it to every model invocation path: aws bedrock create-guardrail --name prod-guardrail --blocked-input-messaging 'Blocked' --blocked-outputs-messaging 'Blocked' --content-policy-config '{\"filtersConfig\":[{\"type\":\"PROMPT_ATTACK\",\"inputStrength\":\"HIGH\",\"outputStrength\":\"NONE\"}]}'",
    "risk": "No Bedrock guardrail is configured. A guardrail is the only provider-native control that inspects prompts and completions in line \u2014 content filters, denied topics, word and PII filters, and the PROMPT_ATTACK filter that targets injection specifically. Without one, a model reachable by an untrusted input path has no enforcement between the input and the model, and nothing records that an attack pattern was seen.",
@@ -10970,6 +11005,13 @@
    },
    "count": 1,
    "distinct": 1,
+   "evidence": [
+    {
+     "message": "No multi-region CloudTrail delivering to CloudWatch Logs \u2014 CIS \u00a75 metric-filter alarms cannot exist",
+     "resource": "cloudwatch",
+     "status": "FAIL"
+    }
+   ],
    "impact": "Without CloudTrail-to-CloudWatch Logs integration no CIS section-4 real-time security alarm can function, leaving privileged and destructive actions undetected until an after-the-fact log review.",
    "remediation_cmd": "Wire a multi-region trail to CloudWatch Logs so CIS section-4 metric filters can exist: aws cloudtrail update-trail --name <TRAIL> --is-multi-region-trail --cloud-watch-logs-log-group-arn <LOG_GROUP_ARN> --cloud-watch-logs-role-arn <ROLE_ARN> ; aws cloudtrail start-logging --name <TRAIL>",
    "risk": "The entire CIS section-4 alarm suite depends on a multi-region CloudTrail streaming into a CloudWatch Logs group, since metric filters can only evaluate events that reach CloudWatch Logs; this check fails when no qualifying trail is wired to a log group. With no CloudTrail-to-CloudWatch integration, none of the real-time detections for root usage, IAM changes, unauthorized calls and the rest can exist, so the account has audit storage in S3 but no near-real-time alerting substrate. An attacker's high-signal actions therefore trigger no alarm no matter how many downstream filters are intended.",
@@ -10999,6 +11041,13 @@
    },
    "count": 1,
    "distinct": 1,
+   "evidence": [
+    {
+     "message": "EBS encryption by default=OFF",
+     "resource": "account",
+     "status": "FAIL"
+    }
+   ],
    "impact": "New volumes and snapshots are created unencrypted by default, so a leaked snapshot or storage-layer compromise yields fully readable disk contents and fails encryption-at-rest compliance.",
    "remediation_cmd": "Enable default encryption: aws ec2 enable-ebs-encryption-by-default",
    "risk": "This check FAILs when account-level EBS encryption-by-default is OFF in the region, so newly created volumes and snapshots are unencrypted unless each caller opts in. Relying on per-request opt-in inevitably leaves gaps: a forgotten flag, a copied AMI, or an automation script produces cleartext block storage. Any actor who obtains a snapshot, an EBS direct-API read, or the underlying storage then recovers the full filesystem -- including secrets, databases, and credentials -- without needing to decrypt anything.",
@@ -11028,6 +11077,13 @@
    },
    "count": 1,
    "distinct": 1,
+   "evidence": [
+    {
+     "message": "No AWS Config recorders found",
+     "resource": "config",
+     "status": "FAIL"
+    }
+   ],
    "impact": "Loss of resource change history blocks forensic reconstruction and continuous-compliance evaluation, violating CIS 4.3 and NIST CM-8 configuration-management requirements.",
    "remediation_cmd": "Start Config recorder: aws configservice start-configuration-recorder --configuration-recorder-name default",
    "risk": "AWS Config continuously records the configuration state of every supported resource, providing the change history and point-in-time snapshots that both compliance auditing and incident forensics depend on; this check fails when no recorder exists or the recorder is not recording. With Config off, there is no record of when a security group was opened, an IAM policy was widened, or a resource was created then deleted, so an attacker's changes cannot be reconstructed and Config-rule/drift alarms cannot fire. Privileged attackers also call StopConfigurationRecorder specifically to erase this configuration timeline before acting.",
@@ -11057,6 +11113,13 @@
    },
    "count": 1,
    "distinct": 1,
+   "evidence": [
+    {
+     "message": "No SECURITY alternate contact is registered on this account. It is the address AWS uses to report abuse originating from the account, exposed credentials it has detected, and security bulletins that need action. Without it those notices go to the root email \u2014 typically an individual's mailbox, and often one nobody is monitoring",
+     "resource": "security-contact",
+     "status": "FAIL"
+    }
+   ],
    "impact": "AWS security notices about this account, including exposed credentials it has detected, go to an address nobody is monitoring.",
    "remediation_cmd": "Register a monitored security contact, ideally a team distribution list rather than a person: aws account put-alternate-contact --alternate-contact-type SECURITY --email-address <TEAM_EMAIL> --name <TEAM_NAME> --title 'Security Team' --phone-number <PHONE> . Verify with aws account get-alternate-contact --alternate-contact-type SECURITY",
    "risk": "The SECURITY alternate contact is the address AWS uses to report abuse originating from the account, credentials it has found exposed in public repositories, and security bulletins that require action. With no alternate contact set, those notices go to the root user's email address \u2014 typically an individual's mailbox, often created when the account was opened, and frequently no longer monitored by anyone. AWS detecting a leaked key and telling nobody who is listening is the worst possible outcome of a control that costs one API call to set.",
@@ -11084,6 +11147,18 @@
    },
    "count": 2,
    "distinct": 2,
+   "evidence": [
+    {
+     "message": "No AWS Backup vaults configured",
+     "resource": "vaults",
+     "status": "FAIL"
+    },
+    {
+     "message": "No AWS Backup plans configured",
+     "resource": "plans",
+     "status": "FAIL"
+    }
+   ],
    "impact": "No central backup governance or evidence for the account, so recovery coverage cannot be demonstrated and is unlikely to survive a destructive event that targets it.",
    "remediation_cmd": "Create a backup vault and a plan that actually selects resources, since a plan with no selection backs up nothing: aws backup create-backup-vault --backup-vault-name <VAULT>, then aws backup create-backup-plan --backup-plan file://plan.json, then aws backup create-backup-selection --backup-plan-id <PLAN_ID> --backup-selection file://selection.json with an IamRoleArn that can read the resources and a tag- or ARN-based selection. Confirm with aws backup list-recovery-points-by-backup-vault --backup-vault-name <VAULT> after the first window that recovery points are actually landing",
    "risk": "This account has no AWS Backup vault, or no backup plan, in the scanned region. AWS Backup is the centralised, policy-driven backup service; its absence means there is no single place where recovery points across RDS, EBS, DynamoDB, EFS, FSx and the rest are governed, retained and monitored. That matters most in the scenario backups exist for: ransomware and destructive-insider events, where the attacker's first move against recovery is to delete the copies. Per-service backups scattered across each service's own settings are harder to inventory, easier to miss, and usually live in the same account and blast radius as the data they protect. Read this finding carefully though: it says AWS Backup is not in use here, NOT that nothing is backed up. Service-native mechanisms -- RDS automated backups (RDS-03), EBS snapshots, DynamoDB PITR (DDB-02) -- may well be running, and this check cannot see a third-party backup product at all. The gap it reliably identifies is the absence of central governance and evidence, which is what CP-9 and the audit frameworks actually ask for.",
@@ -11111,6 +11186,13 @@
    },
    "count": 1,
    "distinct": 1,
+   "evidence": [
+    {
+     "message": "ECR registry has no image-signing configuration \u2014 images are unsigned (no cryptographic provenance / supply-chain integrity)",
+     "resource": "registry",
+     "status": "FAIL"
+    }
+   ],
    "impact": "Unsigned images provide no tamper-evidence, allowing a poisoned or substituted image to be deployed as trusted and undermining supply-chain integrity across the registry.",
    "remediation_cmd": "Configure registry image signing with an AWS Signer profile: aws ecr put-signing-configuration --signing-configuration 'rules=[{signingProfileArn=<SIGNER_PROFILE_ARN>,repositoryFilters=[{filter=*,filterType=WILDCARD}]}]'",
    "risk": "The ECR registry has no image-signing configuration, so images carry no cryptographic provenance and consumers cannot verify that an image was built by a trusted pipeline and not tampered with. Without signing plus enforced signature verification at deploy time, an attacker who can push to a repository, or who intercepts the supply chain, can introduce a malicious image that is pulled and run as trusted. Signing with AWS Signer and enforced verification closes this supply-chain integrity gap.",
@@ -11138,6 +11220,13 @@
    },
    "count": 1,
    "distinct": 1,
+   "evidence": [
+    {
+     "message": "Firewall Manager has no notification channel configured, so nothing is sent when a policy finds a non-compliant account or when Firewall Manager itself cannot act. Its whole value is noticing across accounts you are not looking at, which requires somebody being told | notifications",
+     "resource": "notifications",
+     "status": "FAIL"
+    }
+   ],
    "impact": "Non-compliance findings and Firewall Manager's own failures are recorded only in a console nobody is watching.",
    "remediation_cmd": "Configure a notification channel so Firewall Manager findings reach someone: aws fms put-notification-channel --sns-topic-arn <TOPIC_ARN> --sns-role-name <ROLE_NAME>. Subscribe a real destination to the topic rather than leaving it unsubscribed",
    "risk": "Firewall Manager has no notification channel configured, so nothing is sent when a policy finds a non-compliant account or when Firewall Manager itself fails to apply a protection. The entire value of the service is noticing things in accounts nobody is watching -- a new account created by a team that skipped the baseline, a security group opened in a subsidiary's environment, a WAF association removed. Noticing only helps if somebody is told, and here the finding lands in a console that, by construction, is not where anyone is looking. This compounds with remediation being disabled: a policy that neither fixes nor reports outward is a control that exists entirely on paper while appearing in every architecture review as evidence of organization-wide enforcement.",
@@ -11165,6 +11254,13 @@
    },
    "count": 1,
    "distinct": 1,
+   "evidence": [
+    {
+     "message": "No account password policy set",
+     "resource": "password-policy",
+     "status": "FAIL"
+    }
+   ],
    "impact": "Elevated likelihood of console credential compromise across all IAM users, plus a direct compliance failure against CIS, PCI-DSS, and NIST password controls.",
    "remediation_cmd": "Update password policy: aws iam update-account-password-policy --minimum-password-length 14 --require-symbols --require-numbers --require-uppercase-characters --max-password-age 90 --password-reuse-prevention 24",
    "risk": "This check flags an account password policy that is weaker than CIS 2.8 or absent entirely: minimum length under 14, missing symbol/number/uppercase requirements, maximum age over 90 days, or password-reuse prevention under 24. Weak policies let users choose short, simple, or recycled passwords that fall quickly to dictionary, brute-force, and credential-stuffing attacks, and a long max-age keeps a compromised password valid for months.",
@@ -11193,6 +11289,13 @@
    },
    "count": 1,
    "distinct": 1,
+   "evidence": [
+    {
+     "message": "Security Hub enabled but no standards subscribed",
+     "resource": "securityhub",
+     "status": "FAIL"
+    }
+   ],
    "impact": "Fragmented, un-prioritized findings and no automated CIS/FSBP scoring mean genuine misconfigurations are missed, and the account fails CIS 5.16 continuous-monitoring expectations.",
    "remediation_cmd": "Enable Security Hub: aws securityhub enable-security-hub --enable-default-standards",
    "risk": "AWS Security Hub aggregates and continuously scores findings from GuardDuty, Config and Inspector and runs its own compliance standards (CIS, AWS FSBP, PCI) into a single prioritized posture view; this check fails when Security Hub is not enabled in the region or is enabled with no standards subscribed. Without it there is no centralized dashboard and no automated benchmark control evaluation, so misconfigurations a standard would flag persist unnoticed. This is a monitoring-coverage gap rather than a directly exploitable flaw, but it lets other real risks go undetected.",
@@ -11221,6 +11324,13 @@
    },
    "count": 1,
    "distinct": 1,
+   "evidence": [
+    {
+     "message": "The 'can only trusted identities reach my resources and use my networks?' perimeter has no RCP/VPCEndpointPolicy policy carrying aws:principalorgid \u2014 No RCP/VPCEndpointPolicy policy read carries any of the condition keys AWS names for 'can only trusted identities reach my resources and use my networks?' (aws:principalorgid). RCPs apply to resources in the organization and are evaluated in addition to resource-based policies, not instead of them; a VPC endpoint policy only evaluates on same-Region calls; a cross-Region request does not traverse the endpoint, so an endpoint policy alone is not a Region-wide claim | only-trusted-identities",
+     "resource": "only-trusted-identities",
+     "status": "FAIL"
+    }
+   ],
    "impact": "No organization-wide floor constrains WHO can reach your resources, so each individual resource policy is the only thing standing between an external principal and the data behind it.",
    "remediation_cmd": "Attach a Resource Control Policy (RCP) at the organization root requiring aws:PrincipalOrgID, which is how AWS describes implementing the trusted-identities perimeter -- an SCP cannot do this job, because an SCP bounds what YOUR principals may do rather than who may reach your resources. Exempt AWS service principals with aws:PrincipalIsAWSService (you cannot write NotPrincipal against a service principal) and constrain service-on-your-behalf access with aws:SourceOrgID. Start from the AWS data-perimeter policy examples repo rather than from scratch",
    "risk": "The trusted-identities perimeter answers one question: can only identities from your own organization reach your resources and use your networks? AWS implements it with a Resource Control Policy requiring aws:PrincipalOrgID, plus VPC endpoint policies for the from-my-networks half. Without it, every resource policy in the estate is load-bearing on its own -- a single over-broad bucket policy, KMS key policy or role trust policy is the whole control, with nothing above it to catch the mistake. This is the guardrail that makes those individual findings recoverable rather than fatal, which is why OverWatch checks for it rather than only recommending it in twenty other remediations. The policy TYPE matters and is not interchangeable. AWS's matrix is asymmetric: trusted identities is implemented with RCPs and VPC endpoint policies, trusted resources with SCPs and VPC endpoint policies, expected networks with SCPs and RCPs. The asymmetry follows from what each type governs -- an SCP bounds what YOUR principals may do, so it cannot say who may reach your resources, and an RCP bounds who reaches you, so it cannot say which foreign resource you may call. A control written in the wrong type is not a weaker perimeter; it is not that perimeter at all, and OverWatch reports it as absent rather than partial. Read the verdict precisely: this reports the PRESENCE and SHAPE of the policies, not their effect. Establishing that a perimeter actually holds means evaluating an authorization decision for every principal, resource and path, which is not something a configuration read can do -- so the honest claim is that a policy requiring the condition is attached, never that access is enforced or prevented.",
@@ -11248,6 +11358,13 @@
    },
    "count": 1,
    "distinct": 1,
+   "evidence": [
+    {
+     "message": "The 'can my principals and networks reach only trusted resources?' perimeter has no SCP/VPCEndpointPolicy policy carrying aws:resourceorgid \u2014 No SCP/VPCEndpointPolicy policy read carries any of the condition keys AWS names for 'can my principals and networks reach only trusted resources?' (aws:resourceorgid). SCPs do not apply to the management account, to service-linked roles, or to AWS service principals \u2014 a perimeter resting on SCPs has those holes by design; a VPC endpoint policy only evaluates on same-Region calls; a cross-Region request does not traverse the endpoint, so an endpoint policy alone is not a Region-wide claim | only-trusted-resources",
+     "resource": "only-trusted-resources",
+     "status": "FAIL"
+    }
+   ],
    "impact": "Nothing constrains WHICH resources your principals may reach, so an ordinary-looking permission can move data to an account outside your organization.",
    "remediation_cmd": "Attach a Service Control Policy requiring aws:ResourceOrgID so your principals can reach only resources your organization owns, and pair it with VPC endpoint policies for the paths SCPs do not cover (SCPs do not apply to service-linked roles or AWS service principals). Where a genuine external resource is needed -- Amazon Linux repos, public SSM parameters -- exempt the specific ACTIONS with NotAction in the SCP and allow the specific RESOURCES in the endpoint policy, rather than opening a broad aws:ViaAWSService exception",
    "risk": "The trusted-resources perimeter answers the mirror question: can your principals and networks reach only resources your organization owns? AWS implements it with an SCP requiring aws:ResourceOrgID, paired with VPC endpoint policies for the paths SCPs do not reach. Without it, a principal holding entirely ordinary permissions can write to a bucket in an account you have never heard of -- the permission looks correct in isolation, and the destination is the whole problem. This is the control that makes exfiltration to an attacker-owned account a policy violation rather than a routine API call. The policy TYPE matters and is not interchangeable. AWS's matrix is asymmetric: trusted identities is implemented with RCPs and VPC endpoint policies, trusted resources with SCPs and VPC endpoint policies, expected networks with SCPs and RCPs. The asymmetry follows from what each type governs -- an SCP bounds what YOUR principals may do, so it cannot say who may reach your resources, and an RCP bounds who reaches you, so it cannot say which foreign resource you may call. A control written in the wrong type is not a weaker perimeter; it is not that perimeter at all, and OverWatch reports it as absent rather than partial. Read the verdict precisely: this reports the PRESENCE and SHAPE of the policies, not their effect. Establishing that a perimeter actually holds means evaluating an authorization decision for every principal, resource and path, which is not something a configuration read can do -- so the honest claim is that a policy requiring the condition is attached, never that access is enforced or prevented.",
@@ -11275,6 +11392,13 @@
    },
    "count": 1,
    "distinct": 1,
+   "evidence": [
+    {
+     "message": "The 'can requests reach my resources only from expected networks?' perimeter has no SCP/RCP policy carrying aws:sourceip or aws:sourcevpc \u2014 No SCP/RCP policy read carries any of the condition keys AWS names for 'can requests reach my resources only from expected networks?' (aws:sourceip, aws:sourcevpc). SCPs do not apply to the management account, to service-linked roles, or to AWS service principals \u2014 a perimeter resting on SCPs has those holes by design; RCPs apply to resources in the organization and are evaluated in addition to resource-based policies, not instead of them | only-expected-networks",
+     "resource": "only-expected-networks",
+     "status": "FAIL"
+    }
+   ],
    "impact": "Nothing constrains where requests may originate, so exfiltrated credentials work from any network with no additional obstacle.",
    "remediation_cmd": "Constrain where requests may originate: aws:SourceIp / aws:SourceVpc in an SCP for your own principals, and the same in an RCP for access to your resources (only an RCP reaches AWS service principals, since SCPs do not apply to them). Exempt AWS acting on your behalf with aws:ViaAWSService, which covers forward access sessions. Note that Lambda and SageMaker can run in AWS-owned networks -- enforce VPC configuration for those separately rather than assuming the network condition covers them",
    "risk": "The expected-networks perimeter answers where a request may come from: your VPCs and your corporate IP ranges, and not a stolen credential replayed from anywhere else. AWS implements it with aws:SourceIp / aws:SourceVpc in an SCP for your own principals, and the same conditions in an RCP for access to your resources -- both, because SCPs do not apply to AWS service principals and an RCP is the only one of the two that reaches them. Without it, credential theft is fully portable: a leaked key works identically from a laptop, a bastion, or an attacker VPS. The policy TYPE matters and is not interchangeable. AWS's matrix is asymmetric: trusted identities is implemented with RCPs and VPC endpoint policies, trusted resources with SCPs and VPC endpoint policies, expected networks with SCPs and RCPs. The asymmetry follows from what each type governs -- an SCP bounds what YOUR principals may do, so it cannot say who may reach your resources, and an RCP bounds who reaches you, so it cannot say which foreign resource you may call. A control written in the wrong type is not a weaker perimeter; it is not that perimeter at all, and OverWatch reports it as absent rather than partial. Read the verdict precisely: this reports the PRESENCE and SHAPE of the policies, not their effect. Establishing that a perimeter actually holds means evaluating an authorization decision for every principal, resource and path, which is not something a configuration read can do -- so the honest claim is that a policy requiring the condition is attached, never that access is enforced or prevented.",
@@ -11303,6 +11427,18 @@
    },
    "count": 2,
    "distinct": 2,
+   "evidence": [
+    {
+     "message": "No Route 53 Resolver DNS Firewall associations \u2014 DNS exfiltration protection absent",
+     "resource": "dns-firewall",
+     "status": "WARN"
+    },
+    {
+     "message": "Route 53 Resolver query logging NOT configured \u2014 DNS activity blind spot",
+     "resource": "resolver-logging",
+     "status": "FAIL"
+    }
+   ],
    "impact": "Command-and-control resolution and DNS-based exfiltration are neither blocked nor recorded, and retrospective indicator matching against VPC DNS is impossible.",
    "remediation_cmd": "Two controls under one id. For DNS Firewall, create a rule group with a domain list of known-bad and unwanted domains and associate it with the VPC: aws route53resolver create-firewall-rule-group --name <NAME>, add rules against a firewall domain list, then aws route53resolver associate-firewall-rule-group --firewall-rule-group-id <ID> --vpc-id <VPC> --priority 100 --name <NAME>. For Resolver query logging: aws route53resolver create-resolver-query-log-config --name <NAME> --destination-arn <S3_OR_LOGS_ARN> then aws route53resolver associate-resolver-query-log-config --resolver-query-log-config-id <ID> --resource-id <VPC>",
    "risk": "This finding covers the two Route 53 Resolver controls: DNS Firewall associations and Resolver query logging, neither of which is configured. Together they are the detection and prevention layer for the DNS that VPC workloads actually use, and their absence leaves a specific, well-exercised gap. Almost every implant resolves a name before it does anything: to reach its command-and-control server, to fetch a second stage, or -- in the DNS-tunnelling case -- to exfiltrate data as a sequence of lookups against a domain the attacker controls. That last technique is deliberately chosen because it works where egress is otherwise well controlled, since DNS resolution is permitted almost everywhere and terminates at the VPC resolver rather than crossing a proxy. Without query logging, none of it is recorded, so an indicator arriving later cannot be matched against what the environment actually resolved. Without a DNS Firewall rule group, nothing blocks resolution of a known-bad domain even when the indicator is already known. The two are complementary: the firewall stops what you know about, the log is how you find what you did not.",
@@ -11332,6 +11468,13 @@
    },
    "count": 1,
    "distinct": 1,
+   "evidence": [
+    {
+     "message": "The account's primary contact record is missing FullName, AddressLine1, City, PostalCode, CountryCode, PhoneNumber. AWS uses it to reach an owner about suspected compromise, service disruption and account recovery, and an incomplete record fails exactly when it is needed. Note that only completeness is checked here \u2014 whether the details are still CURRENT is not readable from any API",
+     "resource": "primary-contact",
+     "status": "FAIL"
+    }
+   ],
    "impact": "AWS cannot reach an owner about compromise or recovery, and account ownership is not recorded anywhere authoritative.",
    "remediation_cmd": "Populate the account's primary contact record: aws account put-contact-information --contact-information '{\"FullName\":\"<NAME>\",\"AddressLine1\":\"<ADDRESS>\",\"City\":\"<CITY>\",\"PostalCode\":\"<POSTCODE>\",\"CountryCode\":\"<CC>\",\"PhoneNumber\":\"<PHONE>\"}' . Read it back with aws account get-contact-information",
    "risk": "The primary contact record is how AWS reaches an account owner about suspected compromise, service disruption, billing enforcement and account recovery. An incomplete record fails at exactly the moment it is needed, and the failure is silent: nothing in the console warns that a missing phone number means a recovery request cannot be verified. This check decides completeness only. Whether the details are still current \u2014 whether the named person still works here, whether the number still rings \u2014 is not exposed by any API and is not claimed.",
@@ -11357,6 +11500,13 @@
    },
    "count": 1,
    "distinct": 1,
+   "evidence": [
+    {
+     "message": "No Bedrock VPC endpoints \u2014 traffic uses public internet; consider PrivateLink for data isolation",
+     "resource": "bedrock",
+     "status": "WARN"
+    }
+   ],
    "impact": "Prompt content traverses the public internet, and the strongest available boundary control over which principals may call which models is unavailable.",
    "remediation_cmd": "Keep Bedrock traffic off the public internet with an interface endpoint: aws ec2 create-vpc-endpoint --vpc-id <VPC_ID> --vpc-endpoint-type Interface --service-name com.amazonaws.<REGION>.bedrock-runtime --subnet-ids <SUBNET_IDS> --security-group-ids <SG_ID> --private-dns-enabled",
    "risk": "Bedrock is reached over the public internet rather than through an interface VPC endpoint. Inference traffic carries prompts \u2014 which routinely contain the very data the estate is built to protect \u2014 and without PrivateLink that traffic leaves the VPC, cannot be constrained by an endpoint policy, and cannot be governed by a data-perimeter control that says model calls must originate inside the network.",
@@ -11385,6 +11535,13 @@
    },
    "count": 1,
    "distinct": 1,
+   "evidence": [
+    {
+     "message": "The organisation has no tag policy. Tag policies are the only mechanism that makes tagging enforceable rather than aspirational, and every downstream control that selects resources by tag \u2014 cost allocation, backup selection, environment-scoped SCPs \u2014 silently under-selects when tags drift",
+     "resource": "organizations",
+     "status": "FAIL"
+    }
+   ],
    "impact": "Tag-scoped backup, cost and access controls silently skip mistyped resources.",
    "remediation_cmd": "Enable the TAG_POLICY type and create one: aws organizations enable-policy-type --root-id <ROOT_ID> --policy-type TAG_POLICY, then aws organizations create-policy --type TAG_POLICY --name org-tags --content file://tag-policy.json and attach it with aws organizations attach-policy --policy-id <ID> --target-id <ROOT_OR_OU>",
    "risk": "The organisation has no tag policy, so every tag in every account is whatever the person who created the resource happened to type. Tag policies are the only AWS mechanism that makes a tag key mandatory and its values a fixed set; without one, 'Environment=prod', 'env=Prod' and 'ENV=production' coexist, and every control that selects resources by tag under-selects silently. That includes backup plans, cost allocation, and any SCP or IAM policy conditioned on a tag: each of them quietly skips the resources whose tags do not match, and nothing reports the misses.",
@@ -11411,6 +11568,13 @@
    },
    "count": 1,
    "distinct": 1,
+   "evidence": [
+    {
+     "message": "IAM-04 NOT EVALUATED \u2014 credential report unavailable: console-user MFA could not be evaluated (retry the scan)",
+     "resource": "all-users",
+     "status": "WARN"
+    }
+   ],
    "impact": "Identity takeover from one phished or leaked password, enabling lateral movement and privilege escalation to the user's full permission set.",
    "remediation_cmd": "Enable MFA for user: aws iam enable-mfa-device --user-name <USER> --serial-number <MFA_ARN> --authentication-code1 <CODE1> --authentication-code2 <CODE2>",
    "risk": "This check flags IAM users that have console (password) access enabled but no active MFA device (credential report password_enabled=true, mfa_active=false). Single-factor console logins fall to phishing, password reuse, credential stuffing, and brute force; without MFA one stolen password gives the attacker everything that user is authorized to do. Because console users are frequently developers or admins with broad permissions, this is a common initial-access foothold.",
@@ -11437,6 +11601,13 @@
    },
    "count": 1,
    "distinct": 1,
+   "evidence": [
+    {
+     "message": "IAM-07 NOT EVALUATED \u2014 credential report unavailable: the IAM-07/08 root and unused-credential audit could not be evaluated (retry the scan)",
+     "resource": "root",
+     "status": "WARN"
+    }
+   ],
    "impact": "Increased risk of root credential compromise with no individual accountability, and a possible indicator of active root misuse.",
    "remediation_cmd": "Stop using the root user for daily tasks (use IAM roles) and alarm on root usage: aws cloudwatch put-metric-alarm --alarm-name root-account-usage --metric-name RootAccountUsage --namespace CISBenchmark --statistic Sum --period 300 --threshold 1 --comparison-operator GreaterThanOrEqualToThreshold",
    "risk": "This check flags that the root user was used within the last 30 days via console sign-in or an access key (credential report password_last_used or access_key_last_used within 30 days). Root should be reserved for the rare tasks that truly require it; routine root use means the ultimate credential is being handled regularly, increasing its exposure, and root actions are not attributable to an individual admin. Frequent root activity is also a hallmark of either poor practice or an attacker who has already taken over root.",
@@ -11465,6 +11636,13 @@
    },
    "count": 1,
    "distinct": 1,
+   "evidence": [
+    {
+     "message": "No role, user or group has the AWSSupportAccess policy, so raising a support case requires an administrator. During an incident that is precisely the wrong constraint: the people triaging are the people who most need a case open, and granting them administrator to get one is how an incident becomes two",
+     "resource": "AWSSupportAccess",
+     "status": "FAIL"
+    }
+   ],
    "impact": "Raising a support case during an incident requires granting somebody administrator access to do it.",
    "remediation_cmd": "Create a role that can raise support cases and nothing else: aws iam create-role --role-name AWSSupportRole --assume-role-policy-document file://trust.json ; aws iam attach-role-policy --role-name AWSSupportRole --policy-arn arn:aws:iam::aws:policy/AWSSupportAccess . Verify with aws iam list-entities-for-policy --policy-arn arn:aws:iam::aws:policy/AWSSupportAccess",
    "risk": "With nobody holding AWSSupportAccess, opening a support case requires an administrator. That constraint bites hardest during an incident, when the people triaging are the people who most need a case open with AWS and the only way to give them one is to grant administrator access under time pressure. The policy itself is narrow \u2014 it permits support case operations and nothing else \u2014 so the role is a genuinely least-privileged way to make escalation to AWS possible without widening anyone's access.",
@@ -11492,6 +11670,13 @@
    },
    "count": 1,
    "distinct": 1,
+   "evidence": [
+    {
+     "message": "IAM-14 NOT EVALUATED \u2014 credential report unavailable: whether human sign-in is federated could not be evaluated (retry the scan)",
+     "resource": "console-users",
+     "status": "WARN"
+    }
+   ],
    "impact": "Human access to AWS survives removal from the corporate directory, because it does not depend on it.",
    "remediation_cmd": "Move human sign-in to IAM Identity Center or an existing federation, then remove the console passwords: aws sso-admin list-instances to find or confirm an Identity Center instance, and aws iam delete-login-profile --user-name <USER> once the person can sign in through the directory. Leave password-less service users alone \u2014 they are not the subject of this control",
    "risk": "An IAM user with a console password is a local credential with its own password, its own MFA state and its own lifecycle, none of which the corporate directory governs. When someone leaves, they are disabled in the directory and this account keeps working until somebody remembers it exists. Federation makes the directory the single point of both grant and revocation, so joiner, mover and leaver processes reach AWS automatically. This check is deliberately scoped to users that have a console password: an IAM user without one is a service account, not a person bypassing federation, and failing it would push operators toward a migration that improves nothing.",
@@ -11518,6 +11703,13 @@
    },
    "count": 1,
    "distinct": 1,
+   "evidence": [
+    {
+     "message": "No Route 53 health checks \u2014 failover routing may not function",
+     "resource": "health-checks",
+     "status": "WARN"
+    }
+   ],
    "impact": "Failover records cannot trigger without health checks, and an HTTP probe can be read or forged to keep a dead endpoint live or steer traffic to a chosen alternative.",
    "remediation_cmd": "Two different conditions surface under this id. If no health checks exist at all, create them for the endpoints behind failover or latency records, or failover will not trigger: aws route53 create-health-check --caller-reference <REF> --health-check-config Type=HTTPS,FullyQualifiedDomainName=<FQDN>,Port=443,ResourcePath=/health. If a health check uses plain HTTP, switch it to HTTPS so the probe is not a cleartext, spoofable signal: aws route53 update-health-check --health-check-id <HC_ID> --port 443, having recreated it with Type=HTTPS where the type itself must change",
    "risk": "This finding covers two related conditions. The first is that the account has no Route 53 health checks at all, which matters because DNS failover records depend on them: without a health check, a failover routing policy has nothing to evaluate and will keep returning the primary endpoint after it has failed. An availability control that is configured but non-functional is worse than an absent one, because it is believed. The second is a health check configured over plain HTTP on port 80. That probe is unauthenticated and unencrypted, so an on-path attacker can read it -- learning the health-check path and the origin address, which is often the origin an organisation is trying to keep hidden behind a CDN -- and can forge responses to it, either keeping a failed endpoint marked healthy or forcing a healthy one out of rotation and steering traffic to the failover target of their choosing. Neither condition is an exposure of data; both are integrity and availability issues in the mechanism that decides where traffic goes.",
@@ -11547,6 +11739,13 @@
    },
    "count": 1,
    "distinct": 1,
+   "evidence": [
+    {
+     "message": "S3-01 NOT EVALUATED \u2014 s3:GetAccountPublicAccessBlock failed ('PublicAccessBlockConfiguration'). Not assessed, not clean",
+     "resource": "account",
+     "status": "WARN"
+    }
+   ],
    "impact": "A misconfigured ACL or policy can expose the entire bucket contents to anonymous callers, leading to mass data exfiltration, regulatory breach (PCI/HIPAA), and public disclosure of customer records.",
    "remediation_cmd": "Enable account BPA: aws s3control put-public-access-block --account-id <ACCT> --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true",
    "risk": "Amazon S3 Block Public Access (BPA) is the account- and bucket-level backstop that overrides any ACL or bucket policy attempting to grant anonymous or public access. This check FAILs when the account-level BPA is not fully enabled (one or more of BlockPublicAcls, IgnorePublicAcls, BlockPublicPolicy, RestrictPublicBuckets is off), or when an individual bucket lacks a fully-enabled BPA config. With BPA relaxed, a single careless PutBucketAcl or a public bucket policy silently exposes objects to the entire internet, and attackers routinely enumerate S3 namespaces looking for exactly these openings to bulk-download data.",
@@ -11576,6 +11775,18 @@
    },
    "count": 2,
    "distinct": 2,
+   "evidence": [
+    {
+     "message": "No WAFv2 Web ACLs (REGIONAL)",
+     "resource": "REGIONAL",
+     "status": "WARN"
+    },
+    {
+     "message": "No WAFv2 Web ACLs (CLOUDFRONT)",
+     "resource": "CLOUDFRONT",
+     "status": "WARN"
+    }
+   ],
    "impact": "All web-facing workloads are exposed to OWASP Top-10 attacks, bot abuse, and L7 DDoS with no filtering layer, materially increasing breach and outage risk (PCI-DSS 6.6, NIST SC-7(8)).",
    "remediation_cmd": "Associate WAF with ALB: aws wafv2 associate-web-acl --web-acl-arn <ACL_ARN> --resource-arn <ALB_ARN>",
    "risk": "The account has no WAFv2 Web ACLs at all in this scope (REGIONAL or CLOUDFRONT), meaning internet-facing ALBs, API Gateways, and CloudFront distributions have no Layer-7 firewall in front of them. Every web request reaches the application unfiltered, so attackers can send injection/exploit payloads, run credential-stuffing and scraping bots, and mount application-layer DDoS with no managed-rule blocking. A Web ACL is the foundational edge control that CFN-03, APIGW-02, and WAF-05 all build on.",

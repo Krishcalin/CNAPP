@@ -1170,6 +1170,16 @@ export interface DigestDelivery {
   sent_at: number | null
 }
 
+/** One affected resource of a finding and what the scan saw on it. */
+export interface FindingEvidence {
+  /** '' for an account-level result, which names no resource */
+  resource: string
+  status: string
+  message: string
+  /** further results on this resource whose message is not carried */
+  more?: number
+}
+
 // A deduped, enriched entry from _build_finding_catalog (one per distinct FAIL/WARN check).
 export interface FindingCatalogEntry {
   check_id: string
@@ -1182,6 +1192,10 @@ export interface FindingCatalogEntry {
   impact: string
   steps: string[]
   affected: string[]
+  // What the scan found on each affected resource (cnapp_finding.evidence_by_check):
+  // one row per resource, for the same 25 `affected` lists. Optional: an entry stored
+  // before the catalog carried it, and the synthetic overlay entries, have none.
+  evidence?: FindingEvidence[]
   count: number
   distinct: number
   account?: string

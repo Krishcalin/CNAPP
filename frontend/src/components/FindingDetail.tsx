@@ -6,6 +6,7 @@ import { SeverityChip } from './paths'
 import { sevColor } from '../lib/format'
 import { DATA_MODE } from '../api/client'
 import { ticketAction, waiverAction, demoTicketKey, type DemoWaiver } from '../lib/findingActions'
+import { found } from '../lib/evidence'
 import type { FindingCatalogEntry } from '../api/types'
 
 const SLA: Record<string, string> = { CRITICAL: '7 days', HIGH: '30 days', MEDIUM: '90 days', LOW: '180 days' }
@@ -53,6 +54,38 @@ function DemoNote({ children }: { children: ReactNode }) {
   return <div className="text-[11px] font-semibold rounded-md px-2 py-1 mb-2.5 inline-block" style={{ background: 'var(--medbg)', color: 'var(--med)' }}>{children}</div>
 }
 
+/**
+ * What the scan found on each affected resource. First in the panel: the risk and the
+ * steps below are the same for every estate, and this is the part about the reader's own.
+ */
+function WhatWasFound({ e }: { e: FindingCatalogEntry }) {
+  const f = found(e)
+  return (
+    <div data-tour="finding-evidence">
+      <Label>What was found · {e.distinct} resource{e.distinct === 1 ? '' : 's'}</Label>
+      {f.reason && <p className="text-xs text-ink3 leading-relaxed mt-1.5">{f.reason}</p>}
+      <ul className="flex flex-col gap-1.5 mt-2">
+        {f.rows.map((r, i) => (
+          <li key={i} className="rounded-lg border border-line px-3 py-2" style={{ background: 'var(--panel2)' }}>
+            <div className="flex items-center gap-2">
+              <span className="font-mono text-xs font-semibold text-ink break-all">{r.resource || 'Account-level'}</span>
+              {r.status && (
+                <span className="ml-auto shrink-0 text-[10px] font-bold rounded px-1.5 py-0.5"
+                  style={r.status === 'FAIL' ? { background: 'var(--critbg)', color: 'var(--crit)' } : { background: 'var(--medbg)', color: 'var(--med)' }}>
+                  {r.status}
+                </span>
+              )}
+            </div>
+            {r.message && <p className="text-sm text-ink2 leading-relaxed mt-1 break-words">{r.message}</p>}
+            {r.more > 0 && <p className="text-xs text-ink3 mt-1">and {r.more} further result{r.more === 1 ? '' : 's'} on this resource.</p>}
+          </li>
+        ))}
+      </ul>
+      {f.unlisted > 0 && <p className="text-xs text-ink3 mt-2">+{f.unlisted} more resource{f.unlisted === 1 ? '' : 's'} not listed here.</p>}
+    </div>
+  )
+}
+
 export function FindingDetail({ e, onPath, onClose, waiver = null, onWaive, triage }: {
   e: FindingCatalogEntry; onPath: boolean; onClose: () => void
   /** a sample-mode demo waiver already on this finding (Findings holds them) */
@@ -98,6 +131,8 @@ export function FindingDetail({ e, onPath, onClose, waiver = null, onWaive, tria
             </Link>
           )}
 
+          <WhatWasFound e={e} />
+
           {e.risk && <Prose label="Risk">{e.risk}</Prose>}
           {e.impact && <Prose label="Business impact">{e.impact}</Prose>}
 
@@ -133,16 +168,6 @@ export function FindingDetail({ e, onPath, onClose, waiver = null, onWaive, tria
               </div>
             </div>
           )}
-
-          <div>
-            <Label>Affected resources · {e.distinct}</Label>
-            <div className="flex gap-1.5 flex-wrap mt-2">
-              {e.affected.map((r, i) => (
-                <span key={i} className="font-mono text-xs rounded-md px-2 py-1" style={{ background: 'var(--panel2)', color: 'var(--ink2)' }}>{r}</span>
-              ))}
-              {e.distinct > e.affected.length && <span className="text-xs text-ink3 self-center">+{e.distinct - e.affected.length} more</span>}
-            </div>
-          </div>
 
           <div className="border-t border-line pt-4">
             <div className="flex gap-2 flex-wrap">

@@ -280,6 +280,10 @@ and **step-by-step remediation** with real AWS CLI — not just a one-line comma
   distinct FAIL/WARN checks, each enriched with risk / impact / steps / compliance /
   one-line CLI / `affected` (≤25 resource names) / `count` (total findings) /
   `distinct` (uncapped distinct-resource count).
+- **`evidence`** — each entry also carries what the scan found on each affected
+  resource (`cnapp_finding.evidence_by_check`, shared with the Azure, Google Cloud and
+  Kubernetes builders): the result's own message, which is the only part of an entry
+  that is about this estate. A new renderer of an entry should show it.
 - **`save_json`** adds a `finding_catalog` block; **`save_html`** renders a
   **light theme** (blue/white; module const `_REPORT_CSS`) in three sections —
   ranked attack-path cards → per-finding detail cards (Risk → Business impact →

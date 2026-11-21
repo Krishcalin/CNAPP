@@ -620,3 +620,24 @@ def test_the_templates_read_no_clock():
     # datetime.timezone contains "time.time", so these are patterns, not substrings
     for banned in (r"\btime\.time\(", r"\.now\(", r"utcnow", r"date\.today", r"^import time"):
         assert not re.search(banned, src, re.M), banned
+
+
+# ── a findings row says what was found, not only how to fix it ───────────────
+def test_a_findings_row_says_what_was_found_on_the_first_resource():
+    e = {"check_id": "S3-01", "severity": "HIGH", "status": "FAIL", "distinct": 3,
+         "evidence": [{"resource": "arn:aws:s3:::logs", "status": "FAIL",
+                       "message": "public read through the bucket policy"},
+                      {"resource": "arn:aws:s3:::b2", "status": "FAIL", "message": "m2"}]}
+    assert R._found(e) == "logs: public read through the bucket policy (and 2 more resources)"
+    # an account-level result names no resource
+    assert R._found({"distinct": 0, "evidence": [
+        {"resource": "", "status": "FAIL", "message": "root has no MFA"}]}) == "root has no MFA"
+
+
+def test_a_findings_row_with_no_evidence_says_so_rather_than_showing_a_blank():
+    assert R._found({"check_id": "POLICY-01", "distinct": 2}).startswith("not established")
+    blocks = R._findings_section([{"check_id": "S3-01", "severity": "HIGH", "status": "FAIL",
+                                   "section": "S3", "distinct": 1, "remediation_cmd": "aws ..."}],
+                                 False)
+    table = next(b for b in blocks if isinstance(b, D.Table))
+    assert "What was found" in [str(c) for c in table.columns]

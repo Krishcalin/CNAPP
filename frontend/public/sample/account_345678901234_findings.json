@@ -25,6 +25,13 @@
   "affected": [
    "svc-old"
   ],
+  "evidence": [
+   {
+    "resource": "svc-old",
+    "status": "FAIL",
+    "message": "IAM user svc-old has an unused access key (67 days) | svc-old"
+   }
+  ],
   "count": 1,
   "distinct": 1
  },
@@ -52,6 +59,13 @@
   ],
   "affected": [
    "cert-expiring"
+  ],
+  "evidence": [
+   {
+    "resource": "cert-expiring",
+    "status": "WARN",
+    "message": "ACM certificate cert-expiring renews in 21 days | cert-expiring"
+   }
   ],
   "count": 1,
   "distinct": 1
@@ -81,6 +95,13 @@
   ],
   "affected": [
    "logs-archive"
+  ],
+  "evidence": [
+   {
+    "resource": "logs-archive",
+    "status": "WARN",
+    "message": "Bucket logs-archive has versioning disabled | logs-archive"
+   }
   ],
   "count": 1,
   "distinct": 1

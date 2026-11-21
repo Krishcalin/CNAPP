@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Mapping, Optional, Tuple
 
 from engine import aws_checkdef as D
-from engine import aws_perm_ledger, gcp_apis
+from engine import aws_perm_ledger, cnapp_finding, gcp_apis
 from engine import (gcp_checks_ai, gcp_checks_compute, gcp_checks_data, gcp_checks_gke,
                     gcp_checks_governance, gcp_checks_iam, gcp_checks_logging, gcp_checks_network,
                     gcp_checks_org, gcp_checks_serverless, gcp_checks_storage, gcp_checks_vuln,
@@ -153,6 +153,9 @@ class GcpScan:
                 e["distinct"] += 1
                 if len(e["affected"]) < 25:
                     e["affected"].append(r.resource)
+        evidence = cnapp_finding.evidence_by_check(self.results)
+        for cid, e in seen.items():
+            e["evidence"] = evidence.get(cid, [])
         return sorted(seen.values(),
                       key=lambda x: (_SEV_ORDER.get(x["severity"], 4), x["check_id"]))
 

@@ -73,6 +73,8 @@ _PAYLOAD = {
     "finding_catalog": [{"check_id": "S3-01", "section": "S3", "severity": "HIGH",
                          "status": "FAIL", "compliance": {"CIS": "1.1"}, "distinct": 1,
                          "affected": ["b"], "count": 1, "risk": "public bucket risk text",
+                         "evidence": [{"resource": "b", "status": "FAIL",
+                                       "message": "public | b"}],
                          "impact": "data exposure impact text", "steps": ["a", "b", "c"],
                          "remediation_cmd": "aws s3api put-public-access-block ..."}],
     "results": [{"status": "FAIL", "check_id": "S3-01", "section": "S3", "resource": "b",

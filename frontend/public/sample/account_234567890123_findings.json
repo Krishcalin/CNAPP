@@ -25,6 +25,13 @@
   "affected": [
    "i-0webfront01"
   ],
+  "evidence": [
+   {
+    "resource": "i-0webfront01",
+    "status": "FAIL",
+    "message": "EC2 i-0webfront01 internet-reachable on tcp/443 | i-0webfront01"
+   }
+  ],
   "count": 1,
   "distinct": 1
  },
@@ -53,6 +60,13 @@
   "affected": [
    "i-0webfront01"
   ],
+  "evidence": [
+   {
+    "resource": "i-0webfront01",
+    "status": "FAIL",
+    "message": "HIGH CVE-2023-4911 (EPSS 0.42, PoC) on ec2_instance i-0webfront01 | i-0webfront01"
+   }
+  ],
   "count": 1,
   "distinct": 1
  },
@@ -80,6 +94,13 @@
   ],
   "affected": [
    "web-server-role"
+  ],
+  "evidence": [
+   {
+    "resource": "web-server-role",
+    "status": "FAIL",
+    "message": "Role web-server-role can escalate to admin (conditioned) | web-server-role"
+   }
   ],
   "count": 1,
   "distinct": 1
@@ -110,6 +131,13 @@
   "affected": [
    "sg-default"
   ],
+  "evidence": [
+   {
+    "resource": "sg-default",
+    "status": "FAIL",
+    "message": "Default security group sg-default is not locked down | sg-default"
+   }
+  ],
   "count": 1,
   "distinct": 1
  },
@@ -136,6 +164,13 @@
   ],
   "affected": [
    "sessions-db"
+  ],
+  "evidence": [
+   {
+    "resource": "sessions-db",
+    "status": "WARN",
+    "message": "RDS sessions-db has IAM DB auth disabled | sessions-db"
+   }
   ],
   "count": 1,
   "distinct": 1
@@ -165,6 +200,13 @@
   ],
   "affected": [
    "web-uploads"
+  ],
+  "evidence": [
+   {
+    "resource": "web-uploads",
+    "status": "WARN",
+    "message": "Bucket web-uploads has no TLS-only policy | web-uploads"
+   }
   ],
   "count": 1,
   "distinct": 1

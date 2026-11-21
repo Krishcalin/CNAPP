@@ -25,6 +25,13 @@
     "affected": [
       "i-0app01server"
     ],
+    "evidence": [
+      {
+        "resource": "i-0app01server",
+        "status": "FAIL",
+        "message": "ATTACK PATH: Internet -> exposed EC2 i-0app01server -> role prod-app-server-role -> privesc to admin | i-0app01server"
+      }
+    ],
     "count": 1,
     "distinct": 1,
     "account": "123456789012"
@@ -55,6 +62,13 @@
     "affected": [
       "i-0app01server"
     ],
+    "evidence": [
+      {
+        "resource": "i-0app01server",
+        "status": "FAIL",
+        "message": "FLAGSHIP ATTACK PATH: Internet -> exposed EC2 -> KEV CVE-2021-44228 -> role -> crown-jewel data customers-db. [ACTIVE THREAT - TOP priority] | i-0app01server"
+      }
+    ],
     "count": 1,
     "distinct": 1,
     "account": "123456789012"
@@ -84,6 +98,13 @@
     "affected": [
       "root"
     ],
+    "evidence": [
+      {
+        "resource": "root",
+        "status": "FAIL",
+        "message": "Root account has an active access key | root"
+      }
+    ],
     "count": 1,
     "distinct": 1,
     "account": "123456789012"
@@ -112,6 +133,13 @@
     ],
     "affected": [
       "i-0app01server"
+    ],
+    "evidence": [
+      {
+        "resource": "i-0app01server",
+        "status": "FAIL",
+        "message": "KEV/in-the-wild CRITICAL CVE-2021-44228 (EPSS 0.975, exploit=YES) on ec2_instance i-0app01server | i-0app01server"
+      }
     ],
     "count": 1,
     "distinct": 1,
@@ -144,6 +172,18 @@
       "prod-api-alb",
       "prod-app-server-role"
     ],
+    "evidence": [
+      {
+        "resource": "prod-api-alb",
+        "status": "FAIL",
+        "message": "CHOKE POINT: fixing LoadBalancer prod-api-alb severs 2/3 path(s) | prod-api-alb"
+      },
+      {
+        "resource": "prod-app-server-role",
+        "status": "FAIL",
+        "message": "CHOKE POINT: fixing IAMRole prod-app-server-role severs 2/3 path(s) | prod-app-server-role"
+      }
+    ],
     "count": 2,
     "distinct": 2,
     "account": "123456789012"
@@ -172,6 +212,13 @@
     ],
     "affected": [
       "customers-db"
+    ],
+    "evidence": [
+      {
+        "resource": "customers-db",
+        "status": "FAIL",
+        "message": "Crown-jewel RDSInstance customers-db is publicly reachable | customers-db"
+      }
     ],
     "count": 1,
     "distinct": 1,
@@ -203,6 +250,13 @@
     "affected": [
       "i-0webfront01"
     ],
+    "evidence": [
+      {
+        "resource": "i-0webfront01",
+        "status": "FAIL",
+        "message": "EC2 i-0webfront01 internet-reachable on tcp/443 | i-0webfront01"
+      }
+    ],
     "count": 1,
     "distinct": 1,
     "account": "234567890123"
@@ -232,6 +286,13 @@
     ],
     "affected": [
       "ci-deploy"
+    ],
+    "evidence": [
+      {
+        "resource": "ci-deploy",
+        "status": "FAIL",
+        "message": "Admin-capable IAM user ci-deploy holds an ACTIVE long-lived access key unrotated 412d - pre-auth account-takeover | ci-deploy"
+      }
     ],
     "count": 1,
     "distinct": 1,
@@ -263,6 +324,13 @@
     "affected": [
       "i-0app01server"
     ],
+    "evidence": [
+      {
+        "resource": "i-0app01server",
+        "status": "FAIL",
+        "message": "GuardDuty: CryptoCurrency:EC2/BitcoinTool.B (severity 8.0) on i-0app01server | i-0app01server"
+      }
+    ],
     "count": 1,
     "distinct": 1,
     "account": "123456789012"
@@ -293,6 +361,13 @@
     "affected": [
       "sg-0admin"
     ],
+    "evidence": [
+      {
+        "resource": "sg-0admin",
+        "status": "FAIL",
+        "message": "Security group sg-0admin allows 0.0.0.0/0 to tcp/22 (SSH) | sg-0admin"
+      }
+    ],
     "count": 1,
     "distinct": 1,
     "account": "123456789012"
@@ -322,6 +397,13 @@
     "affected": [
       "i-0webfront01"
     ],
+    "evidence": [
+      {
+        "resource": "i-0webfront01",
+        "status": "FAIL",
+        "message": "HIGH CVE-2023-4911 (EPSS 0.42, PoC) on ec2_instance i-0webfront01 | i-0webfront01"
+      }
+    ],
     "count": 1,
     "distinct": 1,
     "account": "234567890123"
@@ -350,6 +432,13 @@
     ],
     "affected": [
       "payments-api@sha256:9f2c"
+    ],
+    "evidence": [
+      {
+        "resource": "payments-api@sha256:9f2c",
+        "status": "FAIL",
+        "message": "container-image CRITICAL CVE-2024-3094 (EPSS 0.94, exploit=YES) on ecr image payments-api | payments-api"
+      }
     ],
     "count": 1,
     "distinct": 1,
@@ -381,6 +470,18 @@
       "customers-db",
       "payments-ledger"
     ],
+    "evidence": [
+      {
+        "resource": "customers-db",
+        "status": "FAIL",
+        "message": "Crown-jewel RDSInstance (tag DataClassification=PII) holds sensitive data - UNENCRYPTED | customers-db"
+      },
+      {
+        "resource": "payments-ledger",
+        "status": "FAIL",
+        "message": "Crown-jewel DynamoDBTable (tag Compliance=PCI) holds sensitive data | payments-ledger"
+      }
+    ],
     "count": 2,
     "distinct": 2,
     "account": "123456789012"
@@ -411,6 +512,13 @@
     "affected": [
       "prod-api-alb"
     ],
+    "evidence": [
+      {
+        "resource": "prod-api-alb",
+        "status": "FAIL",
+        "message": "Internet-facing ALB prod-api-alb fronts 1 reachable workload: i-0app01server | prod-api-alb"
+      }
+    ],
     "count": 1,
     "distinct": 1,
     "account": "123456789012"
@@ -439,6 +547,13 @@
     ],
     "affected": [
       "web-server-role"
+    ],
+    "evidence": [
+      {
+        "resource": "web-server-role",
+        "status": "FAIL",
+        "message": "Role web-server-role can escalate to admin (conditioned) | web-server-role"
+      }
     ],
     "count": 1,
     "distinct": 1,
@@ -470,6 +585,13 @@
     "affected": [
       "svc-old"
     ],
+    "evidence": [
+      {
+        "resource": "svc-old",
+        "status": "FAIL",
+        "message": "IAM user svc-old has an unused access key (67 days) | svc-old"
+      }
+    ],
     "count": 1,
     "distinct": 1,
     "account": "345678901234"
@@ -499,6 +621,13 @@
     ],
     "affected": [
       "public-assets"
+    ],
+    "evidence": [
+      {
+        "resource": "public-assets",
+        "status": "FAIL",
+        "message": "Bucket public-assets is publicly readable | public-assets"
+      }
     ],
     "count": 1,
     "distinct": 1,
@@ -530,6 +659,13 @@
     "affected": [
       "sg-default"
     ],
+    "evidence": [
+      {
+        "resource": "sg-default",
+        "status": "FAIL",
+        "message": "Default security group sg-default is not locked down | sg-default"
+      }
+    ],
     "count": 1,
     "distinct": 1,
     "account": "234567890123"
@@ -558,6 +694,13 @@
     ],
     "affected": [
       "cert-expiring"
+    ],
+    "evidence": [
+      {
+        "resource": "cert-expiring",
+        "status": "WARN",
+        "message": "ACM certificate cert-expiring renews in 21 days | cert-expiring"
+      }
     ],
     "count": 1,
     "distinct": 1,
@@ -589,6 +732,13 @@
     "affected": [
       "all-enis"
     ],
+    "evidence": [
+      {
+        "resource": "all-enis",
+        "status": "WARN",
+        "message": "L7 enumeration DENIED/incomplete in eu-west-1 (UNDETERMINED)"
+      }
+    ],
     "count": 1,
     "distinct": 1,
     "account": "123456789012"
@@ -617,6 +767,13 @@
     "affected": [
       "cmk-legacy"
     ],
+    "evidence": [
+      {
+        "resource": "cmk-legacy",
+        "status": "WARN",
+        "message": "CMK cmk-legacy pending deletion in 7 days | cmk-legacy"
+      }
+    ],
     "count": 1,
     "distinct": 1,
     "account": "123456789012"
@@ -644,6 +801,13 @@
     ],
     "affected": [
       "sessions-db"
+    ],
+    "evidence": [
+      {
+        "resource": "sessions-db",
+        "status": "WARN",
+        "message": "RDS sessions-db has IAM DB auth disabled | sessions-db"
+      }
     ],
     "count": 1,
     "distinct": 1,
@@ -675,6 +839,13 @@
     "affected": [
       "web-uploads"
     ],
+    "evidence": [
+      {
+        "resource": "web-uploads",
+        "status": "WARN",
+        "message": "Bucket web-uploads has no TLS-only policy | web-uploads"
+      }
+    ],
     "count": 1,
     "distinct": 1,
     "account": "234567890123"
@@ -704,6 +875,13 @@
     ],
     "affected": [
       "logs-archive"
+    ],
+    "evidence": [
+      {
+        "resource": "logs-archive",
+        "status": "WARN",
+        "message": "Bucket logs-archive has versioning disabled | logs-archive"
+      }
     ],
     "count": 1,
     "distinct": 1,

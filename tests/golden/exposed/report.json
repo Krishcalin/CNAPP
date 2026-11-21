@@ -12735,7 +12735,14 @@
         "i-1"
       ],
       "count": 1,
-      "distinct": 1
+      "distinct": 1,
+      "evidence": [
+        {
+          "resource": "i-1",
+          "status": "FAIL",
+          "message": "ATTACK PATH: Internet -> exposed EC2 i-1 -> instance-profile role app-role -> privilege escalation to admin. An attacker reaching this host inherits a role that can become account administrator. | i-1"
+        }
+      ]
     },
     {
       "check_id": "EASM-01",
@@ -12763,7 +12770,14 @@
         "eni-1"
       ],
       "count": 1,
-      "distinct": 1
+      "distinct": 1,
+      "evidence": [
+        {
+          "resource": "eni-1",
+          "status": "FAIL",
+          "message": "VALIDATED EXTERNAL EXPLOIT PATH: internet-facing NetworkInterface eni-1 (4-gate-reachable) anchors 1 config-validated path(s) reaching admin takeover (top score 80). Every hop is proven by effective configuration, not assumed. | eni-1"
+        }
+      ]
     },
     {
       "check_id": "IAM-01",
@@ -12791,7 +12805,14 @@
         "root"
       ],
       "count": 1,
-      "distinct": 1
+      "distinct": 1,
+      "evidence": [
+        {
+          "resource": "root",
+          "status": "FAIL",
+          "message": "Root MFA is NOT enabled \u2014 CRITICAL"
+        }
+      ]
     },
     {
       "check_id": "IAMPE-03",
@@ -12818,7 +12839,14 @@
         "role:app-role"
       ],
       "count": 1,
-      "distinct": 1
+      "distinct": 1,
+      "evidence": [
+        {
+          "resource": "role:app-role",
+          "status": "FAIL",
+          "message": "Attach an administrator policy \u2014 Can attach AdministratorAccess to a user/group/role it controls [scope: account-wide] | role app-role"
+        }
+      ]
     },
     {
       "check_id": "IAMPE-19",
@@ -12847,7 +12875,14 @@
         "user:alice"
       ],
       "count": 1,
-      "distinct": 1
+      "distinct": 1,
+      "evidence": [
+        {
+          "resource": "user:alice",
+          "status": "FAIL",
+          "message": "Full administrative access \u2014 Principal is allowed Action '*' on all resources (effective administrator) [scope: account-wide] | user alice"
+        }
+      ]
     },
     {
       "check_id": "LOG-01",
@@ -12876,7 +12911,14 @@
         "cloudtrail"
       ],
       "count": 1,
-      "distinct": 1
+      "distinct": 1,
+      "evidence": [
+        {
+          "resource": "cloudtrail",
+          "status": "FAIL",
+          "message": "No CloudTrail trails configured \u2014 CRITICAL"
+        }
+      ]
     },
     {
       "check_id": "LOG-04",
@@ -12904,7 +12946,14 @@
         "guardduty"
       ],
       "count": 1,
-      "distinct": 1
+      "distinct": 1,
+      "evidence": [
+        {
+          "resource": "guardduty",
+          "status": "FAIL",
+          "message": "GuardDuty NOT enabled \u2014 CRITICAL"
+        }
+      ]
     },
     {
       "check_id": "BDR-01",
@@ -12932,7 +12981,14 @@
         "bedrock"
       ],
       "count": 1,
-      "distinct": 1
+      "distinct": 1,
+      "evidence": [
+        {
+          "resource": "bedrock",
+          "status": "FAIL",
+          "message": "Model invocation logging NOT configured \u2014 no audit trail for LLM calls"
+        }
+      ]
     },
     {
       "check_id": "BDR-02",
@@ -12960,7 +13016,14 @@
         "bedrock"
       ],
       "count": 1,
-      "distinct": 1
+      "distinct": 1,
+      "evidence": [
+        {
+          "resource": "bedrock",
+          "status": "FAIL",
+          "message": "No Bedrock Guardrails \u2014 prompt injection, PII, and content risks unmitigated"
+        }
+      ]
     },
     {
       "check_id": "CHOKEPOINT-01",
@@ -12990,7 +13053,24 @@
         "app"
       ],
       "count": 3,
-      "distinct": 3
+      "distinct": 3,
+      "evidence": [
+        {
+          "resource": "eni-1",
+          "status": "FAIL",
+          "message": "CHOKE POINT: fixing NetworkInterface eni-1 severs 1/1 attack path(s) (1 CRITICAL/HIGH); removes EVERY known path to 1 target(s). Revoke the public ingress feeding this interface (aws ec2 revoke-security-group-ingress ...). | eni-1"
+        },
+        {
+          "resource": "app-role",
+          "status": "FAIL",
+          "message": "CHOKE POINT: fixing IAMRole app-role severs 1/1 attack path(s) (1 CRITICAL/HIGH); removes EVERY known path to 1 target(s). Scope this role to least privilege / apply a permissions boundary (aws iam put-role-permissions-boundary ...). | app-role"
+        },
+        {
+          "resource": "app",
+          "status": "FAIL",
+          "message": "CHOKE POINT: fixing InstanceProfile app severs 1/1 attack path(s) (1 CRITICAL/HIGH); removes EVERY known path to 1 target(s). Detach or re-scope this instance profile so the workload no longer inherits the privileged role. | app"
+        }
+      ]
     },
     {
       "check_id": "CW-01",
@@ -13019,7 +13099,14 @@
         "cloudwatch"
       ],
       "count": 1,
-      "distinct": 1
+      "distinct": 1,
+      "evidence": [
+        {
+          "resource": "cloudwatch",
+          "status": "FAIL",
+          "message": "No multi-region CloudTrail delivering to CloudWatch Logs \u2014 CIS \u00a75 metric-filter alarms cannot exist"
+        }
+      ]
     },
     {
       "check_id": "EBS-01",
@@ -13048,7 +13135,14 @@
         "account"
       ],
       "count": 1,
-      "distinct": 1
+      "distinct": 1,
+      "evidence": [
+        {
+          "resource": "account",
+          "status": "FAIL",
+          "message": "EBS encryption by default=OFF"
+        }
+      ]
     },
     {
       "check_id": "EC2-04",
@@ -13077,7 +13171,14 @@
         "i-1"
       ],
       "count": 1,
-      "distinct": 1
+      "distinct": 1,
+      "evidence": [
+        {
+          "resource": "i-1",
+          "status": "FAIL",
+          "message": "IMDSv2 not enforced (HttpTokens=optional) | i-1 (web)"
+        }
+      ]
     },
     {
       "check_id": "EC2-08",
@@ -13106,7 +13207,14 @@
         "i-1"
       ],
       "count": 1,
-      "distinct": 1
+      "distinct": 1,
+      "evidence": [
+        {
+          "resource": "i-1",
+          "status": "FAIL",
+          "message": "SSRF-to-credential exposure: public IP 52.0.0.1 + IMDSv1 (HttpTokens=optional) + attached IAM role \u2014 an SSRF on this host can read its role credentials | i-1 (web)"
+        }
+      ]
     },
     {
       "check_id": "EXPOSURE-01",
@@ -13134,7 +13242,14 @@
         "i-1"
       ],
       "count": 1,
-      "distinct": 1
+      "distinct": 1,
+      "evidence": [
+        {
+          "resource": "i-1",
+          "status": "FAIL",
+          "message": "Internet-reachable sensitive port(s) SSH(tcp/22) over ipv4 [tcp/22] (public IP: auto) | i-1"
+        }
+      ]
     },
     {
       "check_id": "LOG-03",
@@ -13163,7 +13278,14 @@
         "config"
       ],
       "count": 1,
-      "distinct": 1
+      "distinct": 1,
+      "evidence": [
+        {
+          "resource": "config",
+          "status": "FAIL",
+          "message": "No AWS Config recorders found"
+        }
+      ]
     },
     {
       "check_id": "S3-01",
@@ -13193,7 +13315,19 @@
         "golden-public-data"
       ],
       "count": 2,
-      "distinct": 2
+      "distinct": 2,
+      "evidence": [
+        {
+          "resource": "account",
+          "status": "FAIL",
+          "message": "No account-level Block Public Access configuration | account"
+        },
+        {
+          "resource": "golden-public-data",
+          "status": "FAIL",
+          "message": "No BPA config | golden-public-data"
+        }
+      ]
     },
     {
       "check_id": "S3-03",
@@ -13221,7 +13355,14 @@
         "golden-public-data"
       ],
       "count": 1,
-      "distinct": 1
+      "distinct": 1,
+      "evidence": [
+        {
+          "resource": "golden-public-data",
+          "status": "FAIL",
+          "message": "No default encryption | golden-public-data"
+        }
+      ]
     },
     {
       "check_id": "S3-09",
@@ -13250,7 +13391,14 @@
         "golden-public-data"
       ],
       "count": 1,
-      "distinct": 1
+      "distinct": 1,
+      "evidence": [
+        {
+          "resource": "golden-public-data",
+          "status": "FAIL",
+          "message": "Bucket policy grants PUBLIC access (Principal:*, unconditioned) | golden-public-data"
+        }
+      ]
     },
     {
       "check_id": "SSM-01",
@@ -13278,7 +13426,14 @@
         "i-1"
       ],
       "count": 1,
-      "distinct": 1
+      "distinct": 1,
+      "evidence": [
+        {
+          "resource": "i-1",
+          "status": "FAIL",
+          "message": "Running EC2 not SSM-managed \u2014 cannot be patch-audited or centrally patched | i-1"
+        }
+      ]
     },
     {
       "check_id": "VPC-01",
@@ -13307,7 +13462,14 @@
         "sg-open (open-ssh)"
       ],
       "count": 1,
-      "distinct": 1
+      "distinct": 1,
+      "evidence": [
+        {
+          "resource": "sg-open (open-ssh)",
+          "status": "FAIL",
+          "message": "Exposes port 22/SSH to 0.0.0.0/0"
+        }
+      ]
     },
     {
       "check_id": "ACCT-02",
@@ -13333,7 +13495,14 @@
         "security-contact"
       ],
       "count": 1,
-      "distinct": 1
+      "distinct": 1,
+      "evidence": [
+        {
+          "resource": "security-contact",
+          "status": "FAIL",
+          "message": "No SECURITY alternate contact is registered on this account. It is the address AWS uses to report abuse originating from the account, exposed credentials it has detected, and security bulletins that need action. Without it those notices go to the root email \u2014 typically an individual's mailbox, and often one nobody is monitoring"
+        }
+      ]
     },
     {
       "check_id": "BCK-01",
@@ -13363,7 +13532,19 @@
         "plans"
       ],
       "count": 2,
-      "distinct": 2
+      "distinct": 2,
+      "evidence": [
+        {
+          "resource": "vaults",
+          "status": "FAIL",
+          "message": "No AWS Backup vaults configured"
+        },
+        {
+          "resource": "plans",
+          "status": "FAIL",
+          "message": "No AWS Backup plans configured"
+        }
+      ]
     },
     {
       "check_id": "CNT-06",
@@ -13389,7 +13570,14 @@
         "registry"
       ],
       "count": 1,
-      "distinct": 1
+      "distinct": 1,
+      "evidence": [
+        {
+          "resource": "registry",
+          "status": "FAIL",
+          "message": "ECR registry has no image-signing configuration \u2014 images are unsigned (no cryptographic provenance / supply-chain integrity)"
+        }
+      ]
     },
     {
       "check_id": "DDB-06",
@@ -13416,7 +13604,14 @@
         "alice"
       ],
       "count": 1,
-      "distinct": 1
+      "distinct": 1,
+      "evidence": [
+        {
+          "resource": "alice",
+          "status": "FAIL",
+          "message": "user alice is granted DynamoDB item-level actions (*) on EVERY table in the account with no dynamodb:LeadingKeys or dynamodb:Attributes condition narrowing it. Anything that assumes this identity can read and write every row of every table, including tables created after the grant was written"
+        }
+      ]
     },
     {
       "check_id": "EC2-14",
@@ -13442,7 +13637,14 @@
         "i-1"
       ],
       "count": 1,
-      "distinct": 1
+      "distinct": 1,
+      "evidence": [
+        {
+          "resource": "i-1",
+          "status": "FAIL",
+          "message": "Instance i-1 (web) is attached to default security group sg-open. The default group is whatever every unconfigured resource lands in, so a rule opened for one workload is inherited by all of them and its intent is recorded nowhere | i-1"
+        }
+      ]
     },
     {
       "check_id": "FMS-02",
@@ -13468,7 +13670,14 @@
         "notifications"
       ],
       "count": 1,
-      "distinct": 1
+      "distinct": 1,
+      "evidence": [
+        {
+          "resource": "notifications",
+          "status": "FAIL",
+          "message": "Firewall Manager has no notification channel configured, so nothing is sent when a policy finds a non-compliant account or when Firewall Manager itself cannot act. Its whole value is noticing across accounts you are not looking at, which requires somebody being told | notifications"
+        }
+      ]
     },
     {
       "check_id": "IAM-05",
@@ -13496,7 +13705,14 @@
         "password-policy"
       ],
       "count": 1,
-      "distinct": 1
+      "distinct": 1,
+      "evidence": [
+        {
+          "resource": "password-policy",
+          "status": "FAIL",
+          "message": "No account password policy set"
+        }
+      ]
     },
     {
       "check_id": "IAM-10",
@@ -13525,7 +13741,14 @@
         "us-east-1"
       ],
       "count": 1,
-      "distinct": 1
+      "distinct": 1,
+      "evidence": [
+        {
+          "resource": "us-east-1",
+          "status": "FAIL",
+          "message": "No Access Analyzer in us-east-1"
+        }
+      ]
     },
     {
       "check_id": "LOG-05",
@@ -13554,7 +13777,14 @@
         "securityhub"
       ],
       "count": 1,
-      "distinct": 1
+      "distinct": 1,
+      "evidence": [
+        {
+          "resource": "securityhub",
+          "status": "FAIL",
+          "message": "Security Hub enabled but no standards subscribed"
+        }
+      ]
     },
     {
       "check_id": "PERIM-01",
@@ -13581,7 +13811,14 @@
         "only-trusted-identities"
       ],
       "count": 1,
-      "distinct": 1
+      "distinct": 1,
+      "evidence": [
+        {
+          "resource": "only-trusted-identities",
+          "status": "FAIL",
+          "message": "The 'can only trusted identities reach my resources and use my networks?' perimeter has no RCP/VPCEndpointPolicy policy carrying aws:principalorgid \u2014 No RCP/VPCEndpointPolicy policy read carries any of the condition keys AWS names for 'can only trusted identities reach my resources and use my networks?' (aws:principalorgid). RCPs apply to resources in the organization and are evaluated in addition to resource-based policies, not instead of them; a VPC endpoint policy only evaluates on same-Region calls; a cross-Region request does not traverse the endpoint, so an endpoint policy alone is not a Region-wide claim | only-trusted-identities"
+        }
+      ]
     },
     {
       "check_id": "PERIM-02",
@@ -13608,7 +13845,14 @@
         "only-trusted-resources"
       ],
       "count": 1,
-      "distinct": 1
+      "distinct": 1,
+      "evidence": [
+        {
+          "resource": "only-trusted-resources",
+          "status": "FAIL",
+          "message": "The 'can my principals and networks reach only trusted resources?' perimeter has no SCP/VPCEndpointPolicy policy carrying aws:resourceorgid \u2014 No SCP/VPCEndpointPolicy policy read carries any of the condition keys AWS names for 'can my principals and networks reach only trusted resources?' (aws:resourceorgid). SCPs do not apply to the management account, to service-linked roles, or to AWS service principals \u2014 a perimeter resting on SCPs has those holes by design; a VPC endpoint policy only evaluates on same-Region calls; a cross-Region request does not traverse the endpoint, so an endpoint policy alone is not a Region-wide claim | only-trusted-resources"
+        }
+      ]
     },
     {
       "check_id": "PERIM-03",
@@ -13635,7 +13879,14 @@
         "only-expected-networks"
       ],
       "count": 1,
-      "distinct": 1
+      "distinct": 1,
+      "evidence": [
+        {
+          "resource": "only-expected-networks",
+          "status": "FAIL",
+          "message": "The 'can requests reach my resources only from expected networks?' perimeter has no SCP/RCP policy carrying aws:sourceip or aws:sourcevpc \u2014 No SCP/RCP policy read carries any of the condition keys AWS names for 'can requests reach my resources only from expected networks?' (aws:sourceip, aws:sourcevpc). SCPs do not apply to the management account, to service-linked roles, or to AWS service principals \u2014 a perimeter resting on SCPs has those holes by design; RCPs apply to resources in the organization and are evaluated in addition to resource-based policies, not instead of them | only-expected-networks"
+        }
+      ]
     },
     {
       "check_id": "R53-05",
@@ -13664,7 +13915,19 @@
         "resolver-logging"
       ],
       "count": 2,
-      "distinct": 2
+      "distinct": 2,
+      "evidence": [
+        {
+          "resource": "dns-firewall",
+          "status": "WARN",
+          "message": "No Route 53 Resolver DNS Firewall associations \u2014 DNS exfiltration protection absent"
+        },
+        {
+          "resource": "resolver-logging",
+          "status": "FAIL",
+          "message": "Route 53 Resolver query logging NOT configured \u2014 DNS activity blind spot"
+        }
+      ]
     },
     {
       "check_id": "S3-05",
@@ -13692,7 +13955,14 @@
         "golden-public-data"
       ],
       "count": 1,
-      "distinct": 1
+      "distinct": 1,
+      "evidence": [
+        {
+          "resource": "golden-public-data",
+          "status": "FAIL",
+          "message": "Access logging disabled | golden-public-data"
+        }
+      ]
     },
     {
       "check_id": "S3-07",
@@ -13721,7 +13991,14 @@
         "golden-public-data"
       ],
       "count": 1,
-      "distinct": 1
+      "distinct": 1,
+      "evidence": [
+        {
+          "resource": "golden-public-data",
+          "status": "FAIL",
+          "message": "Bucket policy does NOT enforce TLS (no aws:SecureTransport deny) | golden-public-data"
+        }
+      ]
     },
     {
       "check_id": "S3-08",
@@ -13749,7 +14026,14 @@
         "golden-public-data"
       ],
       "count": 1,
-      "distinct": 1
+      "distinct": 1,
+      "evidence": [
+        {
+          "resource": "golden-public-data",
+          "status": "FAIL",
+          "message": "Versioning not enabled \u2014 no rollback from object overwrite/ransomware | golden-public-data"
+        }
+      ]
     },
     {
       "check_id": "TS-03",
@@ -13776,7 +14060,14 @@
         "alice"
       ],
       "count": 1,
-      "distinct": 1
+      "distinct": 1,
+      "evidence": [
+        {
+          "resource": "alice",
+          "status": "FAIL",
+          "message": "user alice is granted Timestream data actions (*) across every database and table with no condition narrowing them. Timestream holds operational and monitoring time series, which is exactly the data an intruder reads to learn what is watched and how often"
+        }
+      ]
     },
     {
       "check_id": "VPC-03",
@@ -13804,7 +14095,14 @@
         "vpc-1"
       ],
       "count": 1,
-      "distinct": 1
+      "distinct": 1,
+      "evidence": [
+        {
+          "resource": "vpc-1",
+          "status": "FAIL",
+          "message": "No Flow Logs | vpc-1"
+        }
+      ]
     },
     {
       "check_id": "ACCT-01",
@@ -13830,7 +14128,14 @@
         "primary-contact"
       ],
       "count": 1,
-      "distinct": 1
+      "distinct": 1,
+      "evidence": [
+        {
+          "resource": "primary-contact",
+          "status": "FAIL",
+          "message": "The account's primary contact record is missing FullName, AddressLine1, City, PostalCode, CountryCode, PhoneNumber. AWS uses it to reach an owner about suspected compromise, service disruption and account recovery, and an incomplete record fails exactly when it is needed. Note that only completeness is checked here \u2014 whether the details are still CURRENT is not readable from any API"
+        }
+      ]
     },
     {
       "check_id": "BDR-04",
@@ -13857,7 +14162,14 @@
         "bedrock"
       ],
       "count": 1,
-      "distinct": 1
+      "distinct": 1,
+      "evidence": [
+        {
+          "resource": "bedrock",
+          "status": "WARN",
+          "message": "No Bedrock VPC endpoints \u2014 traffic uses public internet; consider PrivateLink for data isolation"
+        }
+      ]
     },
     {
       "check_id": "EC2-05",
@@ -13885,7 +14197,14 @@
         "i-1"
       ],
       "count": 1,
-      "distinct": 1
+      "distinct": 1,
+      "evidence": [
+        {
+          "resource": "i-1",
+          "status": "WARN",
+          "message": "Public IP 52.0.0.1 on i-1 (web) \u2014 verify if intentional"
+        }
+      ]
     },
     {
       "check_id": "EC2-10",
@@ -13911,7 +14230,14 @@
         "organizations"
       ],
       "count": 1,
-      "distinct": 1
+      "distinct": 1,
+      "evidence": [
+        {
+          "resource": "organizations",
+          "status": "FAIL",
+          "message": "The organisation has no tag policy. Tag policies are the only mechanism that makes tagging enforceable rather than aspirational, and every downstream control that selects resources by tag \u2014 cost allocation, backup selection, environment-scoped SCPs \u2014 silently under-selects when tags drift"
+        }
+      ]
     },
     {
       "check_id": "EC2-12",
@@ -13937,7 +14263,14 @@
         "i-1"
       ],
       "count": 1,
-      "distinct": 1
+      "distinct": 1,
+      "evidence": [
+        {
+          "resource": "i-1",
+          "status": "FAIL",
+          "message": "Instance i-1 (web) has been running for 228 days, past the 180-day mark. A host that is never replaced accumulates every change ever made to it by hand, and is rebuilt from a current image only if somebody remembers to | i-1"
+        }
+      ]
     },
     {
       "check_id": "EC2-13",
@@ -13963,7 +14296,14 @@
         "i-1"
       ],
       "count": 1,
-      "distinct": 1
+      "distinct": 1,
+      "evidence": [
+        {
+          "resource": "i-1",
+          "status": "FAIL",
+          "message": "Instance i-1 (web) has detailed monitoring disabled \u2014 metrics are published every 5 minutes rather than every minute. Alarms built on 5-minute averages cannot see a short burst at all | i-1"
+        }
+      ]
     },
     {
       "check_id": "IAM-04",
@@ -13991,7 +14331,14 @@
         "all-users"
       ],
       "count": 1,
-      "distinct": 1
+      "distinct": 1,
+      "evidence": [
+        {
+          "resource": "all-users",
+          "status": "WARN",
+          "message": "IAM-04 NOT EVALUATED \u2014 credential report unavailable: console-user MFA could not be evaluated (retry the scan)"
+        }
+      ]
     },
     {
       "check_id": "IAM-07",
@@ -14017,7 +14364,14 @@
         "root"
       ],
       "count": 1,
-      "distinct": 1
+      "distinct": 1,
+      "evidence": [
+        {
+          "resource": "root",
+          "status": "WARN",
+          "message": "IAM-07 NOT EVALUATED \u2014 credential report unavailable: the IAM-07/08 root and unused-credential audit could not be evaluated (retry the scan)"
+        }
+      ]
     },
     {
       "check_id": "IAM-13",
@@ -14044,7 +14398,14 @@
         "AWSSupportAccess"
       ],
       "count": 1,
-      "distinct": 1
+      "distinct": 1,
+      "evidence": [
+        {
+          "resource": "AWSSupportAccess",
+          "status": "FAIL",
+          "message": "No role, user or group has the AWSSupportAccess policy, so raising a support case requires an administrator. During an incident that is precisely the wrong constraint: the people triaging are the people who most need a case open, and granting them administrator to get one is how an incident becomes two"
+        }
+      ]
     },
     {
       "check_id": "IAM-14",
@@ -14071,7 +14432,14 @@
         "console-users"
       ],
       "count": 1,
-      "distinct": 1
+      "distinct": 1,
+      "evidence": [
+        {
+          "resource": "console-users",
+          "status": "WARN",
+          "message": "IAM-14 NOT EVALUATED \u2014 credential report unavailable: whether human sign-in is federated could not be evaluated (retry the scan)"
+        }
+      ]
     },
     {
       "check_id": "NHI-03",
@@ -14097,7 +14465,14 @@
         "app-role"
       ],
       "count": 1,
-      "distinct": 1
+      "distinct": 1,
+      "evidence": [
+        {
+          "resource": "app-role",
+          "status": "FAIL",
+          "message": "No owner, team, contact or maintainer tag. An unowned machine identity is the one nobody revokes when the system it served is decommissioned. [classified machine, confidence configured] | arn:aws:iam::123456789012:role/app-role"
+        }
+      ]
     },
     {
       "check_id": "R53-04",
@@ -14125,7 +14500,14 @@
         "health-checks"
       ],
       "count": 1,
-      "distinct": 1
+      "distinct": 1,
+      "evidence": [
+        {
+          "resource": "health-checks",
+          "status": "WARN",
+          "message": "No Route 53 health checks \u2014 failover routing may not function"
+        }
+      ]
     },
     {
       "check_id": "S3-11",
@@ -14152,7 +14534,14 @@
         "golden-public-data"
       ],
       "count": 1,
-      "distinct": 1
+      "distinct": 1,
+      "evidence": [
+        {
+          "resource": "golden-public-data",
+          "status": "FAIL",
+          "message": "Bucket golden-public-data has no MFA Delete, and cannot have it: versioning is not enabled, and MFA Delete is a versioning property. Without versioning a delete is final, so the control this recommendation asks for has no foundation to sit on \u2014 enable versioning first"
+        }
+      ]
     },
     {
       "check_id": "SEG-06",
@@ -14180,7 +14569,14 @@
         "sg-open (open-ssh)"
       ],
       "count": 1,
-      "distinct": 1
+      "distinct": 1,
+      "evidence": [
+        {
+          "resource": "sg-open (open-ssh)",
+          "status": "WARN",
+          "message": "Security group sg-open (open-ssh) is internet-exposed on a sensitive port AND allows unrestricted egress (all protocols to 0.0.0.0/0) \u2014 a compromised host can exfiltrate freely; restrict egress to the required destinations | sg/sg-open"
+        }
+      ]
     },
     {
       "check_id": "SHAI-03",
@@ -14206,7 +14602,14 @@
         "vpc"
       ],
       "count": 1,
-      "distinct": 1
+      "distinct": 1,
+      "evidence": [
+        {
+          "resource": "vpc",
+          "status": "WARN",
+          "message": "1 VPC(s) have no Bedrock interface endpoint (vpc-1) \u2014 any Bedrock traffic from them leaves via NAT or an internet gateway, where no VPC endpoint policy can bound which models are reachable. Not applicable if the VPC does not use Bedrock | vpc"
+        }
+      ]
     },
     {
       "check_id": "VPC-05",
@@ -14235,7 +14638,15 @@
         "acl-1"
       ],
       "count": 2,
-      "distinct": 1
+      "distinct": 1,
+      "evidence": [
+        {
+          "resource": "acl-1",
+          "status": "WARN",
+          "message": "NACL allows SSH(22) from the internet (IPv4, default NACL) | acl-1",
+          "more": 1
+        }
+      ]
     },
     {
       "check_id": "VPC-08",
@@ -14262,7 +14673,14 @@
         "vpc-1"
       ],
       "count": 1,
-      "distinct": 1
+      "distinct": 1,
+      "evidence": [
+        {
+          "resource": "vpc-1",
+          "status": "FAIL",
+          "message": "VPC vpc-1 has a path to the internet and no VPC endpoints, so every call its workloads make to S3, DynamoDB, KMS, Secrets Manager or any other AWS service leaves through the gateway and traverses the public network to reach an AWS endpoint. An interface or gateway endpoint keeps that traffic on the AWS network and \u2014 the part that is a security control rather than a routing one \u2014 lets an endpoint policy restrict which resources can be reached at all"
+        }
+      ]
     },
     {
       "check_id": "WAF-01",
@@ -14290,7 +14708,19 @@
         "CLOUDFRONT"
       ],
       "count": 2,
-      "distinct": 2
+      "distinct": 2,
+      "evidence": [
+        {
+          "resource": "REGIONAL",
+          "status": "WARN",
+          "message": "No WAFv2 Web ACLs (REGIONAL)"
+        },
+        {
+          "resource": "CLOUDFRONT",
+          "status": "WARN",
+          "message": "No WAFv2 Web ACLs (CLOUDFRONT)"
+        }
+      ]
     }
   ],
   "graph": {

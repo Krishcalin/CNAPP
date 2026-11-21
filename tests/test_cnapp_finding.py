@@ -76,3 +76,43 @@ def test_a_non_aws_finding_carries_its_location():
                   status="FAIL", message="0.0.0.0/0:22", severity="HIGH",
                   location="us-central1")
     assert f.v2()["location"] == "us-central1" and f.v2()["provider"] == "gcp"
+
+
+# ── what the scan found on each resource (the catalog's ``evidence``) ────────
+def _r(status, cid, resource, message):
+    return types.SimpleNamespace(status=status, check_id=cid, resource=resource,
+                                 message=message)
+
+
+def test_evidence_keeps_each_resources_own_message():
+    """The catalog carried the resource names and dropped what was found on them, so a
+    remediation team got the same generic risk text for every resource."""
+    ev = F.evidence_by_check([
+        _r("FAIL", "VPC-01", "sg-1", "port 22 open to 0.0.0.0/0"),
+        _r("FAIL", "VPC-01", "sg-2", "port 3389 open to 0.0.0.0/0"),
+        _r("FAIL", "S3-01", "b", "public"),
+        _r("PASS", "VPC-01", "sg-3", "closed"),
+        _r("INFO", "VPC-02", "x", "note")])
+    assert ev == {
+        "VPC-01": [{"resource": "sg-1", "status": "FAIL", "message": "port 22 open to 0.0.0.0/0"},
+                   {"resource": "sg-2", "status": "FAIL", "message": "port 3389 open to 0.0.0.0/0"}],
+        "S3-01": [{"resource": "b", "status": "FAIL", "message": "public"}]}
+
+
+def test_evidence_counts_a_second_result_on_a_resource_and_prefers_the_fail():
+    ev = F.evidence_by_check([
+        _r("WARN", "X-01", "a", "undetermined"),
+        _r("FAIL", "X-01", "a", "failed"),
+        _r("FAIL", "X-01", "a", "failed again")])
+    assert ev["X-01"] == [{"resource": "a", "status": "FAIL", "message": "failed", "more": 2}]
+    # a later WARN never replaces a FAIL
+    ev = F.evidence_by_check([_r("FAIL", "X-01", "a", "failed"), _r("WARN", "X-01", "a", "w")])
+    assert ev["X-01"] == [{"resource": "a", "status": "FAIL", "message": "failed", "more": 1}]
+
+
+def test_evidence_stops_at_the_cap_and_keeps_an_account_level_message():
+    rows = [_r("FAIL", "X-01", f"r{i}", f"m{i}") for i in range(F.EVIDENCE_CAP + 5)]
+    ev = F.evidence_by_check(rows)["X-01"]
+    assert [x["resource"] for x in ev] == [f"r{i}" for i in range(F.EVIDENCE_CAP)]
+    assert F.evidence_by_check([_r("FAIL", "IAM-01", "", "root has no MFA")])["IAM-01"] == [
+        {"resource": "", "status": "FAIL", "message": "root has no MFA"}]

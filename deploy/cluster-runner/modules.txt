@@ -11,6 +11,7 @@ aws_sidescan_malware
 cnapp_cluster_runner
 cnapp_collect
 cnapp_ref
+k8s_adapters
 k8s_core
 k8s_node_cis
 k8s_probe

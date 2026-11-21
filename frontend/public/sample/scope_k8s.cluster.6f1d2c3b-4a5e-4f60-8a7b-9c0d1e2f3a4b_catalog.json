@@ -28,6 +28,13 @@
       ],
       "count": 1,
       "distinct": 1,
+      "evidence": [
+        {
+          "resource": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:_:Namespace:default",
+          "status": "FAIL",
+          "message": "No a NetworkPolicy"
+        }
+      ],
       "provider": "kubernetes",
       "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b"
     },
@@ -59,6 +66,28 @@
       ],
       "count": 4,
       "distinct": 4,
+      "evidence": [
+        {
+          "resource": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x44",
+          "status": "FAIL",
+          "message": "containers that may run as root: c"
+        },
+        {
+          "resource": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x60",
+          "status": "FAIL",
+          "message": "containers that may run as root: c"
+        },
+        {
+          "resource": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x64",
+          "status": "FAIL",
+          "message": "containers that may run as root: c"
+        },
+        {
+          "resource": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x78",
+          "status": "FAIL",
+          "message": "containers that may run as root: c"
+        }
+      ],
       "provider": "kubernetes",
       "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b"
     },
@@ -87,6 +116,13 @@
       ],
       "count": 1,
       "distinct": 1,
+      "evidence": [
+        {
+          "resource": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:_:Cluster:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+          "status": "WARN",
+          "message": "No pod admission control is visible: no namespace enforces Pod Security and no fail-closed webhook validates pods. A cluster-wide Pod Security default would not be visible through the API"
+        }
+      ],
       "provider": "kubernetes",
       "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b"
     },
@@ -114,6 +150,13 @@
       ],
       "count": 1,
       "distinct": 1,
+      "evidence": [
+        {
+          "resource": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:_:Namespace:default",
+          "status": "FAIL",
+          "message": "No a default-deny NetworkPolicy"
+        }
+      ],
       "provider": "kubernetes",
       "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b"
     },
@@ -145,6 +188,28 @@
       ],
       "count": 4,
       "distinct": 4,
+      "evidence": [
+        {
+          "resource": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x44",
+          "status": "FAIL",
+          "message": "containers that keep NET_RAW: c"
+        },
+        {
+          "resource": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x60",
+          "status": "FAIL",
+          "message": "containers that keep NET_RAW: c"
+        },
+        {
+          "resource": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x64",
+          "status": "FAIL",
+          "message": "containers that keep NET_RAW: c"
+        },
+        {
+          "resource": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x78",
+          "status": "FAIL",
+          "message": "containers that keep NET_RAW: c"
+        }
+      ],
       "provider": "kubernetes",
       "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b"
     },
@@ -176,6 +241,28 @@
       ],
       "count": 4,
       "distinct": 4,
+      "evidence": [
+        {
+          "resource": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x44",
+          "status": "FAIL",
+          "message": "containers with no seccomp profile: c"
+        },
+        {
+          "resource": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x60",
+          "status": "FAIL",
+          "message": "containers with no seccomp profile: c"
+        },
+        {
+          "resource": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x64",
+          "status": "FAIL",
+          "message": "containers with no seccomp profile: c"
+        },
+        {
+          "resource": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x78",
+          "status": "FAIL",
+          "message": "containers with no seccomp profile: c"
+        }
+      ],
       "provider": "kubernetes",
       "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b"
     },
@@ -203,6 +290,13 @@
       ],
       "count": 1,
       "distinct": 1,
+      "evidence": [
+        {
+          "resource": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:_:Namespace:default",
+          "status": "WARN",
+          "message": "no Pod Security enforce label, and no fail-closed webhook selects it"
+        }
+      ],
       "provider": "kubernetes",
       "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b"
     }

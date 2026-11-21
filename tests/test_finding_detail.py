@@ -185,3 +185,27 @@ def test_more_counts_distinct_resources_not_findings():
     e2 = data2["finding_catalog"][0]
     assert e2["count"] == 10 and e2["distinct"] == 10
     assert "+4 more" in html2                             # 10 distinct - 6 shown
+
+
+def test_catalog_says_what_was_found_on_each_resource():
+    """Risk, impact and steps are the same text for every estate. The entry now also
+    carries each resource's own message, which is what tells a remediation team what
+    is wrong with THIS resource. The JSON report, the HTML card and the hub's catalog
+    all read this entry."""
+    s = _scanner_with([("FAIL", "DSPM-02", "DATA", "db1", "publicly accessible on 5432"),
+                       ("FAIL", "DSPM-02", "DATA", "db2", "publicly accessible on 3306"),
+                       ("PASS", "DSPM-02", "DATA", "db3", "private")])
+    e = s._build_finding_catalog()[0]
+    assert [(x["resource"], x["status"], x["message"].split(" | ")[0]) for x in e["evidence"]] == [
+        ("db1", "FAIL", "publicly accessible on 5432"),
+        ("db2", "FAIL", "publicly accessible on 3306")]
+    assert [x["resource"] for x in e["evidence"]] == e["affected"]
+
+
+def test_html_card_shows_what_was_found(tmp_path):
+    s = _scanner_with([("FAIL", "DSPM-02", "DATA", "db1", "publicly accessible on 5432 <b>")])
+    out = tmp_path / "r.html"
+    s.save_html(str(out))
+    html = out.read_text(encoding="utf-8")
+    assert "What was found" in html
+    assert "publicly accessible on 5432 &lt;b&gt;" in html      # escaped, never raw

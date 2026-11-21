@@ -6,6 +6,42 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased — AccuKnox parity
 
+### Added — a finding says what was found on each resource
+
+A finding's risk, impact and steps are the same text for every estate. The catalog
+listed the affected resource names beside them and dropped each result's message, so a
+remediation team could not tell from a finding, a report card or a ticket what was
+wrong with a given resource.
+
+- **Catalog.** Every `finding_catalog` entry (AWS, Azure, Google Cloud, Kubernetes)
+  carries `evidence`: one `{resource, status, message}` row per affected resource, for
+  the same 25 resources `affected` lists (`cnapp_finding.evidence_by_check`). A resource
+  reported more than once keeps its FAIL and counts the rest in `more`. An
+  account-level result is kept under an empty resource.
+- **HTML report.** Each finding card opens with "What was found".
+- **Console.** The finding panel opens with "What was found": each resource, its
+  status and its message. An entry with no evidence (an older scan, or a control,
+  policy or coverage entry) lists its resources and says why there is nothing beside
+  them. The Findings search matches on the messages.
+- **DOCX and PDF reports.** The "Highest-severity findings" table has a "What was
+  found" column: the first resource and its message, and how many more resources
+  there are. An entry with no evidence says so.
+- **The AWS goldens moved**: `report.json`, `report.html` and `hub.serialized.json`
+  gained the `evidence` rows and the card section. No other AWS output changed.
+- Not changed, by decision: connectors. A ticket or event still lists resource names
+  and links to the finding, so the messages do not leave the hub
+  (`test_enriched_finding_is_a_closed_set_of_fields` holds that line). Also unchanged:
+  `overwatchctl export`, whose issue export already has one row per resource with its
+  message.
+
+### Fixed — configuration found while testing the above
+
+- `deploy/cluster-runner/modules.txt` lists `k8s_adapters`. `k8s_source` imports it, so
+  an image built from the old list would have failed on that read.
+- `.gitattributes` pins `deploy/cluster-runner/**` and the console's bundled
+  `crosswalk.json` to LF. On a Windows checkout the first broke `build.sh`'s line-by-line
+  read of the module list, and the second failed the byte-for-byte crosswalk test.
+
 ### Fixed — the medium and low findings of the 2026-11-20 quality review
 
 Each fix has a test in `tests/test_quality_review_2026_11_20_mediums.py`.

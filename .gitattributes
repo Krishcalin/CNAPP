@@ -55,3 +55,11 @@ tests/fixtures/scan_runner/**   text eol=lf
 # with deploy/ci/common/overwatch-docker-run.sh byte for byte.
 deploy/ci/**                    text eol=lf
 .github/actions/**/*.sh         text eol=lf
+
+# The console's bundled crosswalk is compliance/crosswalk.json copied, and
+# tests/test_nist_universe_widening.py compares the two byte for byte.
+frontend/public/sample/crosswalk.json text eol=lf
+
+# The in-cluster runner image (deploy/cluster-runner): build.sh reads modules.txt line by
+# line on Linux, where a CR becomes part of the module name.
+deploy/cluster-runner/**        text eol=lf

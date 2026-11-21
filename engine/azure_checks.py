@@ -31,6 +31,7 @@ from typing import Callable, Dict, List, Mapping, Optional, Tuple
 
 from engine import aws_checkdef as D
 from engine import aws_perm_ledger, azure_cis, azure_cis_map, azure_entra, azure_graph
+from engine import cnapp_finding
 from engine import azure_ai, azure_apis, azure_public_data
 from engine.azure_directory import DirectorySnapshot
 from engine.azure_inventory import QUERIES, ResourceRecord, Snapshot, normalize
@@ -560,6 +561,9 @@ class AzureScan:
                 e["distinct"] += 1
                 if len(e["affected"]) < 25:
                     e["affected"].append(r.resource)
+        evidence = cnapp_finding.evidence_by_check(self.results)
+        for cid, e in seen.items():
+            e["evidence"] = evidence.get(cid, [])
         return sorted(seen.values(),
                       key=lambda x: (_SEV_ORDER.get(x["severity"], 4), x["check_id"]))
 

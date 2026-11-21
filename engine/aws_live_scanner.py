@@ -128,6 +128,7 @@ from engine import aws_sidescan
 from engine import aws_engine_eol
 from engine import aws_winvuln
 from engine import aws_finding_detail
+from engine import cnapp_finding
 from engine import aws_graph_neptune
 from engine import aws_partition
 
@@ -204,6 +205,8 @@ h2.sec::after{content:"";flex:1;height:1px;background:var(--line);} h2.sec .n{co
 .fbody{padding:6px 18px 16px;}
 .flbl{font-size:10px;letter-spacing:1.1px;text-transform:uppercase;font-weight:800;margin:14px 0 5px;color:var(--ink3);}
 .flbl.risk{color:var(--crit);} .flbl.impact{color:var(--high);} .flbl.fix{color:var(--low);} .flbl.refs{color:var(--ink3);}
+.flbl.found{color:var(--ink2);} ul.ev{margin:0;padding-left:18px;} ul.ev li{margin:3px 0;}
+.evr{font-family:var(--mono);font-size:12px;font-weight:700;margin-right:6px;} .evm{color:var(--ink3);font-size:12px;}
 .fbody p{margin:0;font-size:13px;color:var(--ink2);line-height:1.6;}
 .fbody p.cli{font-family:var(--mono);font-size:12px;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:8px 10px;color:var(--accent2);white-space:pre-wrap;word-break:break-word;}
 .fbody ol{margin:2px 0 0;padding-left:22px;font-size:13px;color:var(--ink2);line-height:1.5;}
@@ -23303,6 +23306,11 @@ class AWSLiveScanner:
                     e["distinct"] += 1
                     if len(e["affected"]) < 25:
                         e["affected"].append(r.resource)
+        # What the scan saw on each resource (each result's message). Risk and steps are
+        # the same text for every estate; this is the part that is about this one.
+        evidence = cnapp_finding.evidence_by_check(self.results)
+        for cid in order:
+            seen[cid]["evidence"] = evidence.get(cid, [])
         return sorted((seen[cid] for cid in order),
                       key=lambda x: (self._SEV_ORDER.get(x["severity"], 4), x["check_id"]))
 
@@ -23808,6 +23816,19 @@ class AWSLiveScanner:
                            for k, v in e["compliance"].items())
             refs_html = (f'<div class="flbl refs">Frameworks</div><div class="fcomp">{refs}</div>'
                          if refs else "")
+            ev = e.get("evidence") or []
+            found = ""
+            if ev:
+                lis = "".join(
+                    f'<li><span class="evr">{esc(x["resource"] or "(account)")}</span> '
+                    f'{esc(x["message"])}'
+                    + (f' <span class="evm">and {x["more"]} further result(s) on this resource</span>'
+                       if x.get("more") else "") + "</li>" for x in ev)
+                rest = e["distinct"] - sum(1 for x in ev if x["resource"])
+                if rest > 0:
+                    lis += (f'<li class="evm">+{rest} more resource(s): see the full '
+                            f'findings table below</li>')
+                found = f'<div class="flbl found">What was found</div><ul class="ev">{lis}</ul>'
             sevlbl = esc(e["severity"] or "")
             cards.append(
                 f'<div class="fcard {sc}"><div class="fh">'
@@ -23815,7 +23836,7 @@ class AWSLiveScanner:
                 f'<span class="sv {sevlbl}">{sevlbl}</span>'
                 f'<span class="cid">{esc(e["check_id"])}</span>'
                 f'<span class="fmeta">{meta}</span></div>'
-                f'<div class="fbody">{risk}{impact}{steps}{refs_html}</div></div>')
+                f'<div class="fbody">{found}{risk}{impact}{steps}{refs_html}</div></div>')
         cards_html = ("\n".join(cards) if cards
                       else '<p class="clean">No FAIL or WARN findings in this scan. &#10003;</p>')
 

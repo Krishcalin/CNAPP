@@ -25,6 +25,13 @@
   "affected": [
    "i-0app01server"
   ],
+  "evidence": [
+   {
+    "resource": "i-0app01server",
+    "status": "FAIL",
+    "message": "ATTACK PATH: Internet -> exposed EC2 i-0app01server -> role prod-app-server-role -> privesc to admin | i-0app01server"
+   }
+  ],
   "count": 1,
   "distinct": 1
  },
@@ -54,6 +61,13 @@
   "affected": [
    "i-0app01server"
   ],
+  "evidence": [
+   {
+    "resource": "i-0app01server",
+    "status": "FAIL",
+    "message": "FLAGSHIP ATTACK PATH: Internet -> exposed EC2 -> KEV CVE-2021-44228 -> role -> crown-jewel data customers-db. [ACTIVE THREAT - TOP priority] | i-0app01server"
+   }
+  ],
   "count": 1,
   "distinct": 1
  },
@@ -82,6 +96,13 @@
   "affected": [
    "root"
   ],
+  "evidence": [
+   {
+    "resource": "root",
+    "status": "FAIL",
+    "message": "Root account has an active access key | root"
+   }
+  ],
   "count": 1,
   "distinct": 1
  },
@@ -109,6 +130,13 @@
   ],
   "affected": [
    "i-0app01server"
+  ],
+  "evidence": [
+   {
+    "resource": "i-0app01server",
+    "status": "FAIL",
+    "message": "KEV/in-the-wild CRITICAL CVE-2021-44228 (EPSS 0.975, exploit=YES) on ec2_instance i-0app01server | i-0app01server"
+   }
   ],
   "count": 1,
   "distinct": 1
@@ -140,6 +168,18 @@
    "prod-api-alb",
    "prod-app-server-role"
   ],
+  "evidence": [
+   {
+    "resource": "prod-api-alb",
+    "status": "FAIL",
+    "message": "CHOKE POINT: fixing LoadBalancer prod-api-alb severs 2/3 path(s) | prod-api-alb"
+   },
+   {
+    "resource": "prod-app-server-role",
+    "status": "FAIL",
+    "message": "CHOKE POINT: fixing IAMRole prod-app-server-role severs 2/3 path(s) | prod-app-server-role"
+   }
+  ],
   "count": 2,
   "distinct": 2
  },
@@ -167,6 +207,13 @@
   ],
   "affected": [
    "customers-db"
+  ],
+  "evidence": [
+   {
+    "resource": "customers-db",
+    "status": "FAIL",
+    "message": "Crown-jewel RDSInstance customers-db is publicly reachable | customers-db"
+   }
   ],
   "count": 1,
   "distinct": 1
@@ -197,6 +244,13 @@
   "affected": [
    "ci-deploy"
   ],
+  "evidence": [
+   {
+    "resource": "ci-deploy",
+    "status": "FAIL",
+    "message": "Admin-capable IAM user ci-deploy holds an ACTIVE long-lived access key unrotated 412d - pre-auth account-takeover | ci-deploy"
+   }
+  ],
   "count": 1,
   "distinct": 1
  },
@@ -225,6 +279,13 @@
   ],
   "affected": [
    "i-0app01server"
+  ],
+  "evidence": [
+   {
+    "resource": "i-0app01server",
+    "status": "FAIL",
+    "message": "GuardDuty: CryptoCurrency:EC2/BitcoinTool.B (severity 8.0) on i-0app01server | i-0app01server"
+   }
   ],
   "count": 1,
   "distinct": 1
@@ -255,6 +316,13 @@
   "affected": [
    "sg-0admin"
   ],
+  "evidence": [
+   {
+    "resource": "sg-0admin",
+    "status": "FAIL",
+    "message": "Security group sg-0admin allows 0.0.0.0/0 to tcp/22 (SSH) | sg-0admin"
+   }
+  ],
   "count": 1,
   "distinct": 1
  },
@@ -282,6 +350,13 @@
   ],
   "affected": [
    "payments-api@sha256:9f2c"
+  ],
+  "evidence": [
+   {
+    "resource": "payments-api@sha256:9f2c",
+    "status": "FAIL",
+    "message": "container-image CRITICAL CVE-2024-3094 (EPSS 0.94, exploit=YES) on ecr image payments-api | payments-api"
+   }
   ],
   "count": 1,
   "distinct": 1
@@ -312,6 +387,18 @@
    "customers-db",
    "payments-ledger"
   ],
+  "evidence": [
+   {
+    "resource": "customers-db",
+    "status": "FAIL",
+    "message": "Crown-jewel RDSInstance (tag DataClassification=PII) holds sensitive data - UNENCRYPTED | customers-db"
+   },
+   {
+    "resource": "payments-ledger",
+    "status": "FAIL",
+    "message": "Crown-jewel DynamoDBTable (tag Compliance=PCI) holds sensitive data | payments-ledger"
+   }
+  ],
   "count": 2,
   "distinct": 2
  },
@@ -340,6 +427,13 @@
   ],
   "affected": [
    "prod-api-alb"
+  ],
+  "evidence": [
+   {
+    "resource": "prod-api-alb",
+    "status": "FAIL",
+    "message": "Internet-facing ALB prod-api-alb fronts 1 reachable workload: i-0app01server | prod-api-alb"
+   }
   ],
   "count": 1,
   "distinct": 1
@@ -370,6 +464,13 @@
   "affected": [
    "public-assets"
   ],
+  "evidence": [
+   {
+    "resource": "public-assets",
+    "status": "FAIL",
+    "message": "Bucket public-assets is publicly readable | public-assets"
+   }
+  ],
   "count": 1,
   "distinct": 1
  },
@@ -399,6 +500,13 @@
   "affected": [
    "all-enis"
   ],
+  "evidence": [
+   {
+    "resource": "all-enis",
+    "status": "WARN",
+    "message": "L7 enumeration DENIED/incomplete in eu-west-1 (UNDETERMINED)"
+   }
+  ],
   "count": 1,
   "distinct": 1
  },
@@ -425,6 +533,13 @@
   ],
   "affected": [
    "cmk-legacy"
+  ],
+  "evidence": [
+   {
+    "resource": "cmk-legacy",
+    "status": "WARN",
+    "message": "CMK cmk-legacy pending deletion in 7 days | cmk-legacy"
+   }
   ],
   "count": 1,
   "distinct": 1

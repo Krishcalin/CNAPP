@@ -8,6 +8,7 @@ import { FindingDetail } from '../components/FindingDetail'
 import { sevColor } from '../lib/format'
 import { useDeepLinkPanel } from '../lib/deeplink'
 import { capNote } from '../lib/cap'
+import { evidenceText } from '../lib/evidence'
 import { Link } from 'react-router'
 import { pathLinks } from '../lib/deeplink'
 import type { PathLink } from '../lib/deeplink'
@@ -189,7 +190,7 @@ export function Findings() {
     if (tab !== 'all' && sourceOf(e) !== tab) return false
     if (sev.size && !sev.has(e.severity)) return false
     if (onPathOnly && !isOnPath(e)) return false
-    if (ql && !(`${e.check_id} ${e.section} ${e.risk} ${e.affected.join(' ')}`.toLowerCase().includes(ql))) return false
+    if (ql && !(`${e.check_id} ${e.section} ${e.risk} ${e.affected.join(' ')} ${evidenceText(e)}`.toLowerCase().includes(ql))) return false
     return true
   })
 

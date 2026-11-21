@@ -464,6 +464,23 @@ def _chokes_section(chokes: Sequence[Mapping], total: Optional[int], org: bool) 
     return out
 
 
+def _found(e: Mapping) -> str:
+    """What the scan found, for a findings row: the first affected resource and its own
+    message, and how many more resources there are. The remediation is the same text
+    for every estate; this is what tells a reader what is wrong in theirs. An entry
+    with no evidence (a scan stored before the catalog carried it, or a control, policy
+    or coverage entry) says so in place of the text."""
+    rows = [x for x in (e.get("evidence") or []) if isinstance(x, Mapping) and x.get("message")]
+    if not rows:
+        return not_established("not recorded for this entry")
+    first = rows[0]
+    text = _joined((_label(first.get("resource")) + ":") if first.get("resource") else None,
+                   first.get("message"))
+    n = e.get("distinct")
+    more = (int(n) - 1) if isinstance(n, int) and not isinstance(n, bool) else len(rows) - 1
+    return text + ((" (and %s)" % _plural(more, "more resource")) if more > 0 else "")
+
+
 def _findings_section(catalog: Sequence[Mapping], org: bool) -> List:
     out: List = [Heading("Highest-severity findings", 1)]
     hits = sorted((e for e in catalog
@@ -476,15 +493,15 @@ def _findings_section(catalog: Sequence[Mapping], org: bool) -> List:
     rows, note = _capped(hits, ROWS_FINDINGS, "CRITICAL and HIGH findings",
                          "ordered by severity, then check id")
     cols = (("Account",) if org else ()) + ("Check", "Severity", "Section", "Resources",
-                                            "Remediation")
+                                            "What was found", "Remediation")
     body = []
     for e in rows:
         n = e.get("distinct", e.get("count"))
         body.append(((str(e.get("account") or ""),) if org else ()) + (
             str(e.get("check_id") or ""), str(e.get("severity") or ""),
             str(e.get("section") or ""), str(n) if n is not None else not_established("not counted"),
-            str(e.get("remediation_cmd") or "")))
-    out.append(_table(cols, body, ((1.4,) if org else ()) + (1.1, 1, 1.1, 1, 4)))
+            _found(e), str(e.get("remediation_cmd") or "")))
+    out.append(_table(cols, body, ((1.4,) if org else ()) + (1.1, 1, 1.1, 0.8, 2.4, 2.4)))
     out.extend(note)
     return out
 

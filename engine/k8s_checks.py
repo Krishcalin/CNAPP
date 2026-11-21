@@ -30,6 +30,7 @@ from typing import Callable, Dict, List, Mapping, Optional, Set, Tuple
 
 from engine import aws_checkdef as D
 from engine import aws_perm_ledger, cnapp_stig_map, k8s_cis, k8s_kiem, k8s_unused
+from engine import cnapp_finding
 from engine import k8s_core as C
 from engine import k8s_adapters, k8s_runner_checks
 from engine.k8s_source import RESOURCES, ClusterInfo, Collection
@@ -616,6 +617,9 @@ class K8sScan:
                 e["distinct"] += 1
                 if len(e["affected"]) < 25:
                     e["affected"].append(r.resource)
+        evidence = cnapp_finding.evidence_by_check(self.results)
+        for cid, e in seen.items():
+            e["evidence"] = evidence.get(cid, [])
         return sorted(seen.values(),
                       key=lambda x: (_SEV_ORDER.get(x["severity"], 4), x["check_id"]))
 

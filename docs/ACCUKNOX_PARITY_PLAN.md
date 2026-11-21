@@ -699,8 +699,9 @@ the marketing would cost honesty.
 ## 11. Progress
 
 *Living section. "Merged" means merged into `feat/accuknox-parity`, the integration branch
-for this plan; nothing below is on `main` yet. Each merged slice has its own entry, with
-what it refuses to do, under "Unreleased — AccuKnox parity" in `CHANGELOG.md`.*
+for this plan. That branch is itself merged into `main` (pull requests #20 and #21), so
+everything listed as merged is on `main`. Each merged slice has its own entry, with what
+it refuses to do, under "Unreleased — AccuKnox parity" in `CHANGELOG.md`.*
 
 **Track 1 (inside the current charter).**
 
