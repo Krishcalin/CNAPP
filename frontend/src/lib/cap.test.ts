@@ -176,6 +176,8 @@ function judge(sites: SliceSite[], keys: string[]) {
 
 /** `file: fragment` -> why this cut hides nothing from the reader. */
 const DISPLAY_ONLY: Record<string, string> = {
+  'lib/identityNarration.ts: u.slice(0, -1)': 'joins every name of a list into a sentence ("a, b and c"): all but the last, then the last. Nothing is dropped.',
+  'lib/identityNarration.ts: parts.slice(0, -1)': 'drops the trailing " | resource" suffix of a scanner console line, which repeats the resource shown beside it. The message itself is kept whole.',
   'components/AttackPathCanvas.tsx: item.severity.slice(0, 1)': 'renders the first letter of a severity band in an evidence chip. A character, not a list.',
   'components/OnboardWizard.tsx: .slice(0, 12)': 'bounds an account-id INPUT to 12 characters as the user types. Nothing is hidden.',
   'components/TopBar.tsx: label.slice(0, 1)': 'takes the first character of a name for an avatar initial. A character, not a list.',
