@@ -221,7 +221,7 @@ const DECLARED: Record<string, string> = {
   'routes/Data.tsx: data.flows.slice(0, 12)': 'capNote(12, …) renders under the flow list.',
   'routes/Data.tsx: data.flows.slice(0, 20)': 'capNote(20, …) renders under the movement table.',
   'routes/Explorer.tsx: nbrs.slice(0, 40)': 'capNote(40, …) renders under the neighbour list.',
-  'routes/Findings.tsx: Object.keys(e.compliance).slice(0, 3)': 'capNote(3, …) renders beside the framework chips, with every framework in title=.',
+  'routes/Findings.tsx: all.slice(0, 3)': 'capNote(3, …) renders beside the framework chips, with every framework in title=.',
   'routes/Overview.tsx: o.top_attack_paths.slice(0, 5)': 'serverCapNote against top_attack_paths_total renders under the panel (the wider of the two cuts).',
   'routes/Overview.tsx: o.top_choke_points.slice(0, 4)': 'serverCapNote against top_choke_points_total renders under the panel.',
   'routes/Overview.tsx: s.attack_paths.slice(0, 5)': 'serverCapNote against attack_paths_total renders under the panel.',
