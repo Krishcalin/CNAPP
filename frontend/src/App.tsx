@@ -43,7 +43,7 @@ import { VisibilityGroups } from './routes/VisibilityGroups'
 import { Coverage } from './routes/Coverage'
 import { Placeholder } from './routes/Placeholder'
 import { CategoryDashboard } from './routes/CategoryDashboard'
-import { Exposure } from './routes/Exposure'
+import { ResourceDashboard } from './routes/ResourceDashboard'
 import { Projects, ProjectView } from './routes/Projects'
 import { Query } from './routes/Query'
 import { Explorer } from './routes/Explorer'
@@ -65,6 +65,9 @@ import { CopilotPanel } from './components/CopilotPanel'
 
 /** `/connections` was a screen of its own. It is the second tab of Cloud Accounts now, and
  *  a bookmark or an old link keeps its other parameters (scope, workspace). */
+/** The risk dashboards drawn as resource cards (routes/ResourceDashboard.tsx). */
+const RESOURCE_DASHBOARDS: ReadonlySet<string> = new Set(['exposure', 'ai-security'])
+
 function ConnectionsRedirect() {
   const p = new URLSearchParams(useLocation().search)
   p.set('tab', 'connections')
@@ -140,10 +143,11 @@ export default function App() {
               <Route path="/top-risks" element={<TopRisks />} />
               <Route path="/applications" element={<Applications />} />
               <Route path="/scorecards" element={<Scorecards />} />
-              {/* External Exposure has a screen of its own; the other dashboards share one */}
-              <Route path="/exposure" element={<Exposure />} />
-              {DASHBOARDS.filter((d) => d.slug !== 'exposure').map((d) => (
-                <Route key={d.slug} path={`/${d.slug}`} element={<CategoryDashboard spec={d} />} />
+              {/* The resource-card layout where it is built; the shared list elsewhere. The key
+                  gives each dashboard its own filters instead of the last one's. */}
+              {DASHBOARDS.map((d) => (
+                <Route key={d.slug} path={`/${d.slug}`} element={RESOURCE_DASHBOARDS.has(d.slug)
+                  ? <ResourceDashboard key={d.slug} spec={d} /> : <CategoryDashboard key={d.slug} spec={d} />} />
               ))}
               <Route path="*" element={<Placeholder />} />
             </Route>

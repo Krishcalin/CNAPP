@@ -1,5 +1,6 @@
 /**
- * exposure — External Exposure as a list of exposed resources, laid out like Cloud Assets.
+ * exposure — a risk dashboard as a list of the resources its findings name, laid out like
+ * Cloud Assets. Written for External Exposure; AI Security uses it too.
  *
  * The finding catalog has one entry per check (per account in the organization view), each
  * naming the resources it fired on. This turns those entries round: one row per resource,

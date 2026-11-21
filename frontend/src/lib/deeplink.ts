@@ -21,7 +21,7 @@ export const PANEL_PARAMS = [
   'connector', 'tab',  // Settings                → ConnectorModal / active tab
   'framework', 'controls', // Compliance          → framework drill + failing-controls reveal
   'principal',         // Identity                → PrincipalCard expander
-  'view',              // Inventory, Exposure     → list | tree
+  'view',              // Inventory, dashboards   → list | tree
   'api',               // APIs                    → entry detail panel (entry_id)
   'copilot',           // (global)                → Ask OverWatch slide-over chat
 ] as const

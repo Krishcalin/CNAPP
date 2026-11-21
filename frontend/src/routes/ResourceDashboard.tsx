@@ -1,7 +1,9 @@
 /**
- * External Exposure — the exposure findings turned round into the resources they name,
+ * A risk dashboard laid out like Cloud Assets — a dashboard's findings turned round into
+ * the resources they name: posture tiles, a by-check panel that filters, and one card
  * laid out like Cloud Assets: posture tiles, a by-check panel that filters, and one card
- * per exposed resource.
+ * per resource. External Exposure and AI Security use it; the other dashboards still use
+ * the shared list (routes/CategoryDashboard.tsx).
  *
  * It reads the same finding catalog the other risk dashboards read (lib/dashboards) and
  * adds no request of its own. A resource here is only what a finding names: the catalog
@@ -11,7 +13,7 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import {
-  Globe, List, Network, Search, X, Waypoints, ChevronRight, ChevronDown, Server,
+  List, Network, Search, X, Waypoints, ChevronRight, ChevronDown, Server, type LucideIcon,
 } from 'lucide-react'
 import { useScope } from '../state/scope'
 import { useFetch } from '../lib/useFetch'
@@ -23,7 +25,7 @@ import { sevColor, sevBg } from '../lib/format'
 import { scopeCaption } from '../lib/scopes'
 import { useDeepLinkPanel, pathLinks } from '../lib/deeplink'
 import type { PathLink } from '../lib/deeplink'
-import { dashboardBySlug, findingInDashboard } from '../lib/dashboards'
+import { findingInDashboard, type DashboardSpec } from '../lib/dashboards'
 import {
   byCheck, evidenceOn, exposedResources, filterResources, filtersActive, findingKey,
   onAttackPath, worstCounts, NO_FILTERS, SEV_ORDER,
@@ -31,7 +33,13 @@ import {
 } from '../lib/exposure'
 import type { FindingCatalogEntry, OrgOverview, AccountSummary } from '../api/types'
 
-const SPEC = dashboardBySlug('exposure')!
+/** The words a dashboard uses for its resources. A resource on External Exposure is
+ *  exposed; on any other dashboard it is only what a finding names, so it is "affected". */
+const WORDS: Record<string, { one: string; tile: string; posture: string; icon?: LucideIcon }> = {
+  exposure: { one: 'exposed resource', tile: 'Exposed resources', posture: 'Exposure posture', icon: Server },
+}
+const wordsFor = (spec: DashboardSpec) => WORDS[spec.slug]
+  ?? { one: 'affected resource', tile: 'Affected resources', posture: `${spec.title} posture` }
 const SEV_SHORT: Record<string, string> = { CRITICAL: 'Crit', HIGH: 'High', MEDIUM: 'Med', LOW: 'Low' }
 const SEV_LABEL: Record<string, string> = { CRITICAL: 'Critical', HIGH: 'High', MEDIUM: 'Medium', LOW: 'Low' }
 
@@ -70,14 +78,14 @@ function CountBadge({ r }: { r: ExposedResource }) {
 }
 
 // ── a resource card (severity-coded left border) ────────────────────────────────
-function ResCard({ r, onPath, onOpen }: { r: ExposedResource; onPath: boolean; onOpen: () => void }) {
+function ResCard({ r, onPath, onOpen, Icon }: { r: ExposedResource; onPath: boolean; onOpen: () => void; Icon: LucideIcon }) {
   const said = evidenceOn(r.findings[0], r.name)
   return (
     <button onClick={onOpen}
       className="text-left rounded-xl border border-line bg-panel hover:bg-panel2 transition-colors p-3 flex flex-col gap-2"
       style={{ borderLeftWidth: 3, borderLeftColor: sevColor(r.worst) }}>
       <div className="flex items-start gap-2.5">
-        <span className="h-8 w-8 rounded-lg grid place-items-center shrink-0" style={{ background: 'var(--panel2)', color: sevColor(r.worst) }}><Server size={15} /></span>
+        <span className="h-8 w-8 rounded-lg grid place-items-center shrink-0" style={{ background: 'var(--panel2)', color: sevColor(r.worst) }}><Icon size={15} /></span>
         <div className="min-w-0 flex-1">
           <div className="text-sm font-bold text-ink truncate flex items-center gap-1.5">
             <span className="truncate">{r.name}</span>
@@ -98,8 +106,8 @@ function ResCard({ r, onPath, onOpen }: { r: ExposedResource; onPath: boolean; o
 }
 
 // ── detail drawer: the findings on one resource ─────────────────────────────────
-function Drawer({ r, paths, onFinding, onClose }: {
-  r: ExposedResource; paths: Record<string, PathLink>
+function Drawer({ r, paths, onFinding, onClose, Icon, what }: {
+  r: ExposedResource; paths: Record<string, PathLink>; Icon: LucideIcon; what: string
   onFinding: (e: FindingCatalogEntry) => void; onClose: () => void
 }) {
   const counts: Record<string, number> = {}
@@ -110,10 +118,10 @@ function Drawer({ r, paths, onFinding, onClose }: {
       <div className="fixed inset-0 z-40 bg-black/40" onClick={onClose} />
       <aside className="fixed right-0 top-0 z-50 h-full w-full max-w-md bg-panel border-l border-line shadow-2xl flex flex-col" role="dialog" aria-label={r.name}>
         <div className="flex items-start gap-3 p-4 border-b border-line">
-          <span className="h-9 w-9 rounded-lg grid place-items-center shrink-0" style={{ background: 'var(--panel2)', color: sevColor(r.worst) }}><Server size={17} /></span>
+          <span className="h-9 w-9 rounded-lg grid place-items-center shrink-0" style={{ background: 'var(--panel2)', color: sevColor(r.worst) }}><Icon size={17} /></span>
           <div className="min-w-0 flex-1">
             <div className="text-sm font-bold text-ink break-all">{r.name}</div>
-            <div className="text-[12px] text-ink3">Exposed resource</div>
+            <div className="text-[12px] text-ink3 first-letter:uppercase">{what}</div>
           </div>
           <button onClick={onClose} aria-label="Close" className="h-7 w-7 grid place-items-center rounded-lg border border-line text-ink2 hover:bg-panel2 shrink-0"><X size={15} /></button>
         </div>
@@ -168,7 +176,7 @@ function Drawer({ r, paths, onFinding, onClose }: {
   )
 }
 
-export function Exposure() {
+export function ResourceDashboard({ spec }: { spec: DashboardSpec }) {
   const { scope } = useScope()
   const isOrg = scope === 'org'
   const { data, loading, error } = useFetch<FindingCatalogEntry[]>(
@@ -185,7 +193,7 @@ export function Exposure() {
   const [openKeys, setOpenKeys] = useState<Set<string>>(new Set())
   const [drawerKey, setDrawerKey] = useState<string | null>(null)
 
-  const rows = useMemo(() => (data ?? []).filter((e) => findingInDashboard(e, SPEC)), [data])
+  const rows = useMemo(() => (data ?? []).filter((e) => findingInDashboard(e, spec)), [data, spec])
   const ex = useMemo(() => exposedResources(rows), [rows])
   const pathBy = useMemo(() => paths.data ?? {}, [paths.data])
   const pathChecks = useMemo(() => new Set(Object.keys(pathBy)), [pathBy])
@@ -203,6 +211,9 @@ export function Exposure() {
   const open = openId ? (data.find((e) => findingKey(e) === openId) ?? null) : null
   const drawer = drawerKey ? (all.find((r) => r.key === drawerKey) ?? null) : null
   const dirty = filtersActive(f)
+  const words = wordsFor(spec)
+  const TitleIcon = spec.icon
+  const CardIcon = words.icon ?? spec.icon
 
   // list: grouped by worst severity. hierarchy: account → check → resource.
   const bySev = SEV_ORDER.map((s) => [s, shown.filter((r) => r.worst === s)] as const).filter(([, l]) => l.length)
@@ -244,7 +255,7 @@ export function Exposure() {
         <span className="text-xs text-ink3 tabular-nums">{list.length}</span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
-        {list.map((r) => <ResCard key={r.key} r={r} onPath={onAttackPath(r, pathChecks)} onOpen={() => setDrawerKey(r.key)} />)}
+        {list.map((r) => <ResCard key={r.key} r={r} Icon={CardIcon} onPath={onAttackPath(r, pathChecks)} onOpen={() => setDrawerKey(r.key)} />)}
       </div>
     </div>
   )
@@ -252,7 +263,7 @@ export function Exposure() {
   return (
     <div className="p-6 md:p-8 max-w-[1440px] mx-auto">
       <div className="flex items-start justify-between gap-4 mb-1 flex-wrap">
-        <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2"><Globe size={22} className="text-accent" /> External Exposure</h1>
+        <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2"><TitleIcon size={22} className="text-accent" /> {spec.title}</h1>
         <div className="flex items-center gap-2">
           <div className="relative">
             <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-ink3" />
@@ -264,9 +275,9 @@ export function Exposure() {
           </div>
         </div>
       </div>
-      <p className="text-ink2 text-sm">{SPEC.blurb}</p>
+      <p className="text-ink2 text-sm">{spec.blurb}</p>
       <p className="text-ink3 text-xs mt-1 mb-4">
-        {scopeCaption(scope)} · {all.length} exposed resource{all.length === 1 ? '' : 's'} · {rows.length} finding{rows.length === 1 ? '' : 's'} · {checks.length} check{checks.length === 1 ? '' : 's'}
+        {scopeCaption(scope)} · {all.length} {words.one}{all.length === 1 ? '' : 's'} · {rows.length} finding{rows.length === 1 ? '' : 's'} · {checks.length} check{checks.length === 1 ? '' : 's'}
         {ex.unlisted > 0 && ` · ${ex.unlisted} more affected resource${ex.unlisted === 1 ? ' is' : 's are'} counted by the scan but not listed`}
       </p>
       {/* without the paths no card carries an on-path marker, which reads as "none is on a path" */}
@@ -275,15 +286,15 @@ export function Exposure() {
       )}
 
       {rows.length === 0 ? (
-        <Card><Empty icon={<Globe size={26} />}>{data.length === 0 ? 'No findings — clean across this scope.' : 'No external exposure findings in this scope.'}</Empty></Card>
+        <Card><Empty icon={<TitleIcon size={26} />}>{data.length === 0 ? 'No findings — clean across this scope.' : `No ${spec.title.toLowerCase()} findings in this scope.`}</Empty></Card>
       ) : (
         <>
           {/* ── summary ── */}
           <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3 mb-4">
             <Card className="p-4">
-              <div className="text-xs font-bold uppercase tracking-wide text-ink3 mb-3">Exposure posture</div>
+              <div className="text-xs font-bold uppercase tracking-wide text-ink3 mb-3">{words.posture}</div>
               <div className="flex flex-wrap gap-2 mb-3">
-                <Tile n={all.length} label="Exposed resources" />
+                <Tile n={all.length} label={words.tile} />
                 <Tile n={paths.error ? '?' : onPathCount} label="On an attack path" tone={paths.error ? 'var(--ink3)' : onPathCount ? 'var(--crit)' : 'var(--low)'} />
                 <Tile n={rows.length} label="Findings" tone="var(--high)" />
                 {isOrg && <Tile n={accounts} label="Accounts" />}
@@ -337,7 +348,7 @@ export function Exposure() {
 
           {/* ── body ── */}
           {shown.length === 0 ? (
-            <Card><Empty icon={<Globe size={26} />}>{all.length === 0 ? 'No exposure finding in this scope names a resource. The findings are listed below.' : 'No resources match these filters.'}</Empty></Card>
+            <Card><Empty icon={<TitleIcon size={26} />}>{all.length === 0 ? 'No finding here names a resource. The findings are listed below.' : 'No resources match these filters.'}</Empty></Card>
           ) : view === 'list' ? (
             <div className="flex flex-col gap-5">
               {bySev.map(([s, list]) => group(SEV_LABEL[s], list, sevColor(s)))}
@@ -388,7 +399,7 @@ export function Exposure() {
       )}
 
       {drawer && !open && (
-        <Drawer r={drawer} paths={pathBy} onClose={() => setDrawerKey(null)}
+        <Drawer r={drawer} paths={pathBy} Icon={CardIcon} what={words.one} onClose={() => setDrawerKey(null)}
           onFinding={(e) => setOpenId(findingKey(e))} />
       )}
       {open && <FindingDetail e={open} onPath={Boolean(pathBy[open.check_id])} onClose={() => setOpenId(null)} />}
