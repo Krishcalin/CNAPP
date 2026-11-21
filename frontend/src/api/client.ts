@@ -73,9 +73,22 @@ function withWorkspace(u: string, h: Record<string, string>): Record<string, str
   return SAMPLE || u.startsWith(SAMPLE_DIR) ? h : { ...h, ...workspaceHeaders(ACTIVE_WORKSPACE) }
 }
 
+/** The error for a refused hub call. The hub answers a refusal with `{detail}` saying
+ *  why ("select a workspace before defining an application"); the status line alone
+ *  ("400 Bad Request") leaves the user to guess, so the reason is what is thrown. */
+async function failure(r: Response): Promise<Error> {
+  const status = `${r.status} ${r.statusText}`.trim()
+  try {
+    const d = (await r.json())?.detail
+    if (typeof d === 'string' && d) return new Error(d)
+    if (d) return new Error(`${status}: ${JSON.stringify(d)}`)
+  } catch { /* not JSON: the status line is all there is */ }
+  return new Error(status)
+}
+
 async function get<T>(u: string): Promise<T> {
   const r = await fetch(u, { headers: withWorkspace(u, { Accept: 'application/json' }) })
-  if (!r.ok) throw new Error(`${r.status} ${r.statusText}`)
+  if (!r.ok) throw await failure(r)
   return (await r.json()) as T
 }
 
@@ -85,7 +98,7 @@ async function send<T>(method: string, livePath: string, body?: unknown): Promis
     method, headers: withWorkspace(u, { 'Content-Type': 'application/json' }),
     body: body === undefined ? undefined : JSON.stringify(body),
   })
-  if (!r.ok) throw new Error(`${r.status} ${r.statusText}`)
+  if (!r.ok) throw await failure(r)
   const txt = await r.text()
   return (txt ? JSON.parse(txt) : {}) as T
 }

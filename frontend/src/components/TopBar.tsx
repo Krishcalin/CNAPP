@@ -18,7 +18,7 @@ import { groupScopes, isAwsScope, scopeLabel, statusTone, PROVIDER_LABEL, KIND_L
 
 function GroupHead({ label, count }: { label: string; count: number }) {
   return (
-    <div className="px-2.5 pt-1.5 pb-1 text-[10px] font-bold uppercase tracking-wide text-ink3 flex items-center justify-between">
+    <div className="px-2.5 pt-1.5 pb-1 text-[11px] font-bold uppercase tracking-wide text-ink3 flex items-center justify-between">
       <span>{label}</span><span className="font-normal normal-case tabular-nums">{count}</span>
     </div>
   )
@@ -86,7 +86,7 @@ function ScopeSwitcher() {
                   <span className="h-2 w-2 rounded-full shrink-0" style={{ background: tone.fg }} />
                   <span className="flex-1 min-w-0">
                     <span className="font-semibold text-ink block truncate">{acctLabel(a.alias, a.account_id)}</span>
-                    <span className="font-mono text-[11px] text-ink3">{a.account_id}</span>
+                    <span className="font-mono text-[12px] text-ink3">{a.account_id}</span>
                   </span>
                   {scope === a.account_id && <Check size={15} className="text-accent" />}
                 </button>
@@ -109,7 +109,7 @@ function ScopeSwitcher() {
                       <span className="h-2 w-2 rounded-full shrink-0" style={{ background: tone.fg }} />
                       <span className="flex-1 min-w-0">
                         <span className="font-semibold text-ink block truncate">{scopeLabel(r, r.scope_uid)}</span>
-                        <span className="text-[11px] text-ink3 block truncate">{KIND_LABEL[r.kind] ?? r.kind} · <span className="font-mono">{r.native_id}</span></span>
+                        <span className="text-[12px] text-ink3 block truncate">{KIND_LABEL[r.kind] ?? r.kind} · <span className="font-mono">{r.native_id}</span></span>
                       </span>
                       {scope === r.scope_uid && <Check size={15} className="text-accent" />}
                     </button>
@@ -161,7 +161,7 @@ function WorkspaceSwitcher() {
               >
                 <span className="flex-1 min-w-0">
                   <span className="font-semibold text-ink block truncate">{o.label}</span>
-                  {o.role && <span className="text-[11px] text-ink3">{o.role}</span>}
+                  {o.role && <span className="text-[12px] text-ink3">{o.role}</span>}
                 </span>
                 {o.id === active && <Check size={15} className="text-accent" />}
               </button>
@@ -267,7 +267,7 @@ function UserMenu() {
         title={`Signed in as ${user.username}`}
         className="flex items-center gap-2 rounded-lg border border-line bg-panel2 px-2.5 py-1.5 text-sm font-semibold text-ink hover:border-accent/40 transition-colors"
       >
-        <span className="grid h-6 w-6 place-items-center rounded-full ow-grad text-[11px] font-bold text-white">
+        <span className="grid h-6 w-6 place-items-center rounded-full ow-grad text-[12px] font-bold text-white">
           {label.slice(0, 1).toUpperCase()}
         </span>
         <span className="hidden lg:inline max-w-[10rem] truncate">{label}</span>
@@ -282,7 +282,7 @@ function UserMenu() {
               <p className="text-sm font-semibold text-ink truncate">{label}</p>
               <p className="text-xs text-ink3 truncate">{user.username}</p>
               {user.is_superadmin && (
-                <p className="mt-1 text-[11px] font-semibold text-accent">Platform administrator</p>
+                <p className="mt-1 text-[12px] font-semibold text-accent">Platform administrator</p>
               )}
             </div>
             <div className="my-1 border-t border-line2" />

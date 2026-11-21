@@ -27,14 +27,14 @@ function RegistriesSummary({ rows }: { rows: RegistryConnectorRow[] }) {
         {tiles.map(([n, l, tone]) => (
           <div key={l} className="rounded-xl border border-line bg-panel px-3.5 py-2.5 min-w-[96px]">
             <div className="text-2xl font-extrabold tabular-nums leading-none" style={{ color: tone }}>{n}</div>
-            <div className="text-[11px] font-semibold uppercase tracking-wide mt-1.5 text-ink3">{l}</div>
+            <div className="text-[12px] font-semibold uppercase tracking-wide mt-1.5 text-ink3">{l}</div>
           </div>
         ))}
       </div>
       <StackBar height={10} parts={images > 0
         ? [{ value: notOk, color: 'var(--high)' }, { value: okImgs, color: 'var(--ok)' }]
         : [{ value: 1, color: 'var(--line)' }]} />
-      <div className="flex flex-wrap gap-x-3.5 gap-y-1 text-[11px] text-ink3 mt-2">
+      <div className="flex flex-wrap gap-x-3.5 gap-y-1 text-[12px] text-ink3 mt-2">
         <span className="inline-flex items-center gap-1"><i className="h-2 w-2 rounded-sm inline-block" style={{ background: 'var(--ok)' }} /><b className="text-ink2">{okImgs}</b> scanned clean</span>
         <span className="inline-flex items-center gap-1"><i className="h-2 w-2 rounded-sm inline-block" style={{ background: 'var(--high)' }} /><b className="text-ink2">{notOk}</b> with findings / unscanned</span>
       </div>
@@ -79,7 +79,7 @@ function ImageRow({ im }: { im: OciImageRow }) {
     <div className="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-panel2 transition-colors text-sm flex-wrap">
       <PackageCheck size={14} className="text-ink3 shrink-0" />
       <span className="font-semibold text-ink truncate max-w-[220px]">{im.repository}</span>
-      <span className="font-mono text-[11px] text-ink3">{(im.tags[0] || im.digest.slice(0, 19))}</span>
+      <span className="font-mono text-[12px] text-ink3">{(im.tags[0] || im.digest.slice(0, 19))}</span>
       {!im.ok && <Chip fg="var(--med)" bg="var(--medbg)">not scanned</Chip>}
       {im.ok && <span className="text-xs text-ink3">{im.components} pkgs</span>}
       <span className="ml-auto flex items-center gap-2">
@@ -129,7 +129,7 @@ function ConnectorCard({ c }: { c: RegistryConnectorRow }) {
             <Chip fg={tone.fg} bg={tone.bg}>{tone.label}</Chip>
             {!c.enabled && <Chip fg="var(--ink3)" bg="var(--panel2)">disabled</Chip>}
           </div>
-          <p className="font-mono text-[11px] text-ink3 mt-0.5 truncate">{c.host}</p>
+          <p className="font-mono text-[12px] text-ink3 mt-0.5 truncate">{c.host}</p>
         </div>
         <button
           onClick={scan}

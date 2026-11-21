@@ -68,7 +68,7 @@ interface SpineData {
 
 function PropBadge({ tone, bg, icon, children }: { tone: string; bg: string; icon: React.ReactNode; children: React.ReactNode }) {
   return (
-    <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-bold leading-none"
+    <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-bold leading-none"
       style={{ color: tone, background: bg }}>
       {icon}{children}
     </span>
@@ -95,8 +95,8 @@ function SpineNode({ data }: NodeProps) {
           <Icon size={18} />
         </span>
         <div className="min-w-0">
-          <div className="text-[13px] font-bold text-ink truncate" title={d.nid}>{d.label}</div>
-          <div className="text-[10px] text-ink3 truncate">{M.label}</div>
+          <div className="text-[14px] font-bold text-ink truncate" title={d.nid}>{d.label}</div>
+          <div className="text-[11px] text-ink3 truncate">{M.label}</div>
         </div>
       </div>
       {(d.props.crown_jewel || d.props.public || d.props.admin || d.props.encrypted === false || !d.resolved) && (
@@ -131,13 +131,13 @@ function EvidenceNode({ data }: NodeProps) {
     <div className="rounded-xl border bg-panel shadow-sm w-[190px] flex items-center gap-2 px-2.5 py-2"
       style={{ borderColor: 'var(--line)' }}>
       <Handle type="target" position={Position.Top} style={{ opacity: 0 }} />
-      <span className="h-7 w-7 rounded-lg grid place-items-center shrink-0 font-mono text-[10px] font-extrabold"
+      <span className="h-7 w-7 rounded-lg grid place-items-center shrink-0 font-mono text-[11px] font-extrabold"
         style={{ background: sevBg(item.severity), color: c }}>
         {item.kind === 'cve' ? <Bug size={13} /> : item.severity.slice(0, 1)}
       </span>
       <div className="min-w-0">
-        <div className="font-mono text-[11px] font-bold truncate" style={{ color: c }}>{item.label}</div>
-        <div className="text-[10px] text-ink3 truncate">{item.sub}</div>
+        <div className="font-mono text-[12px] font-bold truncate" style={{ color: c }}>{item.label}</div>
+        <div className="text-[11px] text-ink3 truncate">{item.sub}</div>
       </div>
     </div>
   )
@@ -149,7 +149,7 @@ function MoreNode({ data }: NodeProps) {
     <div className="rounded-xl border border-dashed bg-panel2/50 w-[190px] px-2.5 py-2 text-center"
       style={{ borderColor: 'var(--line)' }}>
       <Handle type="target" position={Position.Top} style={{ opacity: 0 }} />
-      <span className="text-[11px] font-semibold text-ink3">+{d.count} more finding{d.count === 1 ? '' : 's'}</span>
+      <span className="text-[12px] font-semibold text-ink3">+{d.count} more finding{d.count === 1 ? '' : 's'}</span>
     </div>
   )
 }
@@ -175,15 +175,15 @@ function HopEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targe
             background: 'var(--panel)', borderColor: 'var(--line)', maxWidth: 190,
           }}
         >
-          <div className="text-[10px] font-extrabold uppercase tracking-wide" style={{ color: 'var(--accent)' }}>
+          <div className="text-[11px] font-extrabold uppercase tracking-wide" style={{ color: 'var(--accent)' }}>
             {prettyRel(d.rel)}
           </div>
           {d.basis
-            ? <div className="font-mono text-[10px] text-ink2 leading-tight mt-0.5 break-words">{d.basis}</div>
-            : <div className="text-[10px] text-ink3 italic mt-0.5">basis not recorded</div>}
-          {d.ports && <div className="font-mono text-[10px] text-ink3 mt-0.5">ports {d.ports}</div>}
+            ? <div className="font-mono text-[11px] text-ink2 leading-tight mt-0.5 break-words">{d.basis}</div>
+            : <div className="text-[11px] text-ink3 italic mt-0.5">basis not recorded</div>}
+          {d.ports && <div className="font-mono text-[11px] text-ink3 mt-0.5">ports {d.ports}</div>}
           {tactic && (
-            <div className="text-[9px] font-semibold mt-1 rounded px-1 py-0.5 inline-block"
+            <div className="text-[10px] font-semibold mt-1 rounded px-1 py-0.5 inline-block"
               style={{ background: 'var(--accentdim)', color: 'var(--accent)' }}>
               {tactic}
             </div>
@@ -339,13 +339,13 @@ function Narrative({ hops, step, onStep }: { hops: PathModel['hops']; step: numb
       <p className="text-sm text-ink leading-relaxed flex-1 min-w-0">
         {sentenceFor(h, step === 0)}
         {!h.known && (
-          <span className="ml-2 text-[11px] text-ink3 italic">
+          <span className="ml-2 text-[12px] text-ink3 italic">
             (this hop is not an edge the stored graph declares)
           </span>
         )}
       </p>
       {tactic && (
-        <span className="shrink-0 text-[11px] font-semibold rounded-lg px-2 py-1"
+        <span className="shrink-0 text-[12px] font-semibold rounded-lg px-2 py-1"
           style={{ background: 'var(--accentdim)', color: 'var(--accent)' }}>
           ATT&amp;CK · {tactic}
         </span>
@@ -375,7 +375,7 @@ function StateChip({ state }: { state: FactorRow['state'] }) {
   }
   const [text, fg, bg] = map[state]
   return (
-    <span className="text-[9px] font-bold uppercase tracking-wide rounded px-1.5 py-0.5"
+    <span className="text-[10px] font-bold uppercase tracking-wide rounded px-1.5 py-0.5"
       style={{ color: fg, background: bg }}>{text}</span>
   )
 }
@@ -397,29 +397,29 @@ function FactorRowView({ row }: { row: FactorRow }) {
           style={{ width: `${pct}%`,
                    background: inactive ? 'var(--ink3)' : 'var(--accent)' }} />
       </div>
-      <div className="text-[10px] text-ink3 mt-1 leading-snug">{row.meaning}</div>
+      <div className="text-[11px] text-ink3 mt-1 leading-snug">{row.meaning}</div>
       <div className="flex items-center gap-1.5 mt-1 flex-wrap">
-        <span className="text-[9px] rounded px-1.5 py-0.5 font-semibold"
+        <span className="text-[10px] rounded px-1.5 py-0.5 font-semibold"
           style={{ background: 'var(--panel2)', color: 'var(--ink3)' }}>
           drives {AXIS_LABEL[row.axis]}
         </span>
-        <span className="text-[9px] rounded px-1.5 py-0.5 font-semibold"
+        <span className="text-[10px] rounded px-1.5 py-0.5 font-semibold"
           style={{ background: 'var(--panel2)', color: 'var(--ink3)' }}>
           from {ORIGIN_LABEL[row.origin]}
         </span>
         {row.state === 'active' && row.withheld! > 0 && (
-          <span className="text-[9px] rounded px-1.5 py-0.5 font-semibold font-mono tabular-nums"
+          <span className="text-[10px] rounded px-1.5 py-0.5 font-semibold font-mono tabular-nums"
             style={{ background: 'var(--accentdim)', color: 'var(--accent)' }}
             title={`If this factor alone were 1.00, the score would be ${row.ifNeutral}.`}>
             if neutral {row.ifNeutral} (+{row.withheld})
           </span>
         )}
         {row.state === 'active' && row.withheld === 0 && (
-          <span className="text-[9px] text-ink3">already at maximum</span>
+          <span className="text-[10px] text-ink3">already at maximum</span>
         )}
       </div>
       {row.note && (
-        <div className="text-[10px] text-ink3 mt-1 leading-snug italic">{row.note}</div>
+        <div className="text-[11px] text-ink3 mt-1 leading-snug italic">{row.note}</div>
       )}
     </div>
   )
@@ -436,9 +436,9 @@ function UnresolvedNote({ model, catalogLoaded }: { model: PathModel; catalogLoa
     <div className="rounded-xl border px-3 py-2.5" style={{ borderColor: 'var(--line)', background: 'var(--medbg)' }}>
       <div className="flex items-center gap-1.5 mb-1">
         <Info size={12} style={{ color: 'var(--med)' }} />
-        <span className="text-[11px] font-bold" style={{ color: 'var(--med)' }}>Not everything resolved</span>
+        <span className="text-[12px] font-bold" style={{ color: 'var(--med)' }}>Not everything resolved</span>
       </div>
-      {lines.map((l, i) => <p key={i} className="text-[11px] text-ink2 leading-snug">{l}</p>)}
+      {lines.map((l, i) => <p key={i} className="text-[12px] text-ink2 leading-snug">{l}</p>)}
     </div>
   )
 }
@@ -511,14 +511,14 @@ export function AttackPathCanvas({
               <h3 className="text-sm font-bold text-ink">Why this score</h3>
               <SeverityChip sev={path.severity} />
             </div>
-            <div className="text-[10px] font-mono text-ink3 rounded-lg px-2.5 py-2 mb-3" style={{ background: 'var(--panel2)' }}>
+            <div className="text-[11px] font-mono text-ink3 rounded-lg px-2.5 py-2 mb-3" style={{ background: 'var(--panel2)' }}>
               exposure × exploitability × max(privilege, impact) × reach × boost
             </div>
 
             {/* What actually set the number. Shown FIRST and always, because when a floor
                 or cap bound, the factor rows below describe a derivation that did not
                 happen -- and a reader who skims must not miss that. */}
-            <div className="rounded-lg px-3 py-2.5 mb-3 text-[11px] leading-relaxed"
+            <div className="rounded-lg px-3 py-2.5 mb-3 text-[12px] leading-relaxed"
               style={{
                 background: table.determinedBy === 'arithmetic' ? 'var(--panel2)' : 'var(--medbg)',
                 color: table.determinedBy === 'arithmetic' ? 'var(--ink2)' : 'var(--med)',
@@ -529,7 +529,7 @@ export function AttackPathCanvas({
             <div className="flex flex-col gap-3.5">
               {table.rows.map((r) => <FactorRowView key={r.key} row={r} />)}
             </div>
-            <p className="font-mono text-[11px] text-ink3 mt-3 leading-relaxed">{path.rationale}</p>
+            <p className="font-mono text-[12px] text-ink3 mt-3 leading-relaxed">{path.rationale}</p>
           </div>
 
           <div className="border-t border-line pt-3">
@@ -551,7 +551,7 @@ export function AttackPathCanvas({
           {onFocusNode && (
             <div className="border-t border-line pt-3 flex items-start gap-2">
               <Radar size={13} className="text-ink3 shrink-0 mt-0.5" />
-              <p className="text-[11px] text-ink3 leading-snug">Click any node on the spine for its blast radius.</p>
+              <p className="text-[12px] text-ink3 leading-snug">Click any node on the spine for its blast radius.</p>
             </div>
           )}
 

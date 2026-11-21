@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { Link } from 'react-router'
 import { Network, Plus, RefreshCw, Loader2, TriangleAlert, ChevronDown, ChevronRight, Cloud } from 'lucide-react'
 import { Card, Chip, Loader, ErrorNote, Empty } from '../components/ui'
 import { AzureConnectWizard, GrantReader, Problem, WorkspacePicker } from '../components/AzureOnboarding'
@@ -12,8 +11,9 @@ import { relTime } from '../lib/format'
 import { PROVIDER_LABEL, type Provider } from '../lib/scopes'
 
 /**
- * Cloud connections: every cloud other than AWS, which keeps its own onboarding
- * under Cloud Accounts. Azure tenants are connected here by admin consent, and Google
+ * Cloud connections: the second tab of Cloud Accounts (routes/CloudAccounts.tsx), for every
+ * cloud other than AWS, which keeps its own onboarding on the first tab.
+ * Azure tenants are connected here by admin consent, and Google
  * Cloud through a read-only service account (keyless where the hub can be).
  *
  * Validation is the hub's: it opens a session, checks the token was issued for the
@@ -52,7 +52,7 @@ function Row({ c, workspace, onChanged }: { c: Connection; workspace: string; on
         <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ background: style.fg }} />
         <div className="min-w-0 flex-1">
           <div className="text-sm font-semibold text-ink truncate">{c.display_name || c.root_scope_uid}</div>
-          <div className="font-mono text-[11px] text-ink3 truncate">{c.root_scope_uid}</div>
+          <div className="font-mono text-[12px] text-ink3 truncate">{c.root_scope_uid}</div>
         </div>
         <span className="text-xs text-ink3 hidden md:block w-32">{PROVIDER_LABEL[c.provider as Provider] ?? c.provider} · {c.environment}</span>
         {cred && <span className="hidden sm:block"><Chip fg={cred.fg} bg={cred.bg}>{cred.label}</Chip></span>}
@@ -115,14 +115,11 @@ export function CloudConnections() {
     .map((c) => changed[c.connection_id] ?? c)
 
   return (
-    <div className="p-6 md:p-8 max-w-[1440px] mx-auto">
-      <div className="flex items-start justify-between gap-4 mb-5 flex-wrap">
-        <div>
-          <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2"><Network size={22} className="text-accent" /> Cloud Connections</h1>
-          <p className="text-ink2 text-sm mt-1">
-            Azure and other clouds · keyless, read-only. AWS accounts are under <Link to="/accounts" className="text-accent font-semibold">Cloud Accounts</Link>.
-          </p>
-        </div>
+    <div>
+      <div className="flex items-center justify-between gap-4 mb-5 flex-wrap">
+        <p className="text-ink2 text-sm">
+          {LIVE && !loading && !error && ready ? `${rows.length} connection${rows.length === 1 ? '' : 's'} in ${workspace} · ` : ''}Azure tenants and Google Cloud · keyless, read-only
+        </p>
         {LIVE && (
           <div className="flex items-center gap-3">
             <WorkspacePicker options={options} value={workspace} onChange={setWorkspace} />

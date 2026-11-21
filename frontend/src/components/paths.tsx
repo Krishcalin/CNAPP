@@ -26,7 +26,7 @@ export function PathBadges({ p }: { p: AttackPath }) {
 /** The internet→…→crown/admin chain, rendered with cyan→indigo arrows. */
 export function PathChain({ nodes, terminalKind }: { nodes: string[]; terminalKind: string }) {
   return (
-    <div className="flex items-center gap-1.5 flex-wrap text-[13px]">
+    <div className="flex items-center gap-1.5 flex-wrap text-[14px]">
       {nodes.map((n, i) => {
         const last = i === nodes.length - 1
         const crown = last && terminalKind === 'data'
@@ -59,7 +59,7 @@ export function ChokeRow({ c, onClick }: { c: ChokePoint; onClick?: () => void }
       </div>
       <div className="text-right shrink-0">
         <div className="font-mono text-sm font-bold text-ink tabular-nums">{c.paths_severed}/{c.total_paths}</div>
-        <div className="text-[11px] text-ink3">severed</div>
+        <div className="text-[12px] text-ink3">severed</div>
       </div>
     </Comp>
   )

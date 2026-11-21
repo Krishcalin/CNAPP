@@ -10,7 +10,7 @@ function SectionHeader({ children, color }: { children: ReactNode; color?: strin
   // Manage). The colour is a --csf-* theme token, so it follows light/dark mode.
   return (
     <div
-      className={`mt-4 mb-1 px-3 text-[10px] uppercase tracking-wider ${
+      className={`mt-4 mb-1 px-3 text-[11px] uppercase tracking-wider ${
         color ? 'font-bold' : 'font-semibold text-ink3'
       }`}
       style={color ? { color } : undefined}
@@ -39,7 +39,7 @@ function Row({ item, onNavigate }: { item: NavItem; onNavigate?: () => void }) {
           <Icon size={17} strokeWidth={2} />
           <span>{item.label}</span>
           {item.hero && (
-            <span className="ml-auto text-[9px] font-mono font-bold tracking-wide text-accent/70">HERO</span>
+            <span className="ml-auto text-[10px] font-mono font-bold tracking-wide text-accent/70">HERO</span>
           )}
         </>
       )}
@@ -69,7 +69,7 @@ export function Sidebar({ open = false, onClose }: { open?: boolean; onClose?: (
           <img src="/overwatch-mark.png" alt="OverWatch" className="h-8 w-8 rounded-lg object-cover shadow" />
           <div className="leading-tight">
             <div className="font-extrabold tracking-tight text-ink">OverWatch</div>
-            <div className="text-[10px] text-ink3 font-mono -mt-0.5">AWS CNAPP</div>
+            <div className="text-[11px] text-ink3 font-mono -mt-0.5">AWS CNAPP</div>
           </div>
           <button onClick={onClose} aria-label="Close navigation" className="ml-auto lg:hidden h-7 w-7 grid place-items-center rounded-lg text-ink3 hover:bg-panel2">
             <X size={16} />
@@ -99,7 +99,7 @@ export function Sidebar({ open = false, onClose }: { open?: boolean; onClose?: (
                     .map((i) => <Row key={i.to} item={i} onNavigate={onClose} />)}
         </nav>
 
-        <div className="p-3 border-t border-line flex items-center justify-between text-[11px] text-ink3 font-mono">
+        <div className="p-3 border-t border-line flex items-center justify-between text-[12px] text-ink3 font-mono">
           <span>v2.35.0</span>
           <span className="rounded px-1.5 py-0.5" style={{ background: 'var(--panel2)' }}>
             {DATA_MODE === 'live' ? 'live' : 'sample'}

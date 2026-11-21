@@ -32,7 +32,7 @@ interface Bundle { comp: AccountCompliance; meta: Map<string, ComplianceFramewor
 function ConfPill({ mix }: { mix?: { high: number; medium: number; low: number } }) {
   if (!mix) return null
   return (
-    <div className="flex items-center gap-1 text-[10px] font-bold">
+    <div className="flex items-center gap-1 text-[11px] font-bold">
       {(['high', 'medium', 'low'] as const).map((k) => mix[k] > 0 && (
         <span key={k} className="rounded px-1.5 py-0.5" style={{ color: CONF_COLOR[k], background: `color-mix(in srgb, ${CONF_COLOR[k]} 13%, transparent)` }}>
           {k[0].toUpperCase()}{mix[k]}
@@ -54,7 +54,7 @@ function FrameworkCard({ id, card, meta, minConf }:
         <div className="flex items-start justify-between gap-2 mb-1">
           <div className="min-w-0">
             <div className="font-bold text-ink truncate">{meta?.name ?? id}</div>
-            <div className="text-[11px] text-ink3 flex items-center gap-1.5 mt-0.5 flex-wrap">
+            <div className="text-[12px] text-ink3 flex items-center gap-1.5 mt-0.5 flex-wrap">
               {meta?.version && <span>v{meta.version}</span>}
               {meta?.authority && <span>· {meta.authority}</span>}
               {card.derived && <span className="inline-flex items-center gap-1" style={{ color: 'var(--accent)' }}><Waypoints size={10} /> via NIST 800-53</span>}
@@ -86,9 +86,9 @@ function FrameworkCard({ id, card, meta, minConf }:
       </div>
       {srcOpen && meta && (
         <div className="px-5 pb-4 border-t border-line2 pt-3 flex flex-col gap-1">
-          {meta.description && <p className="text-[11px] text-ink3 leading-relaxed mb-1">{meta.description}</p>}
+          {meta.description && <p className="text-[12px] text-ink3 leading-relaxed mb-1">{meta.description}</p>}
           {meta.sources.map((s, i) => (
-            <a key={i} href={s} target="_blank" rel="noreferrer" className="text-[11px] text-accent flex items-center gap-1 truncate"><ExternalLink size={10} className="shrink-0" /> {s}</a>
+            <a key={i} href={s} target="_blank" rel="noreferrer" className="text-[12px] text-accent flex items-center gap-1 truncate"><ExternalLink size={10} className="shrink-0" /> {s}</a>
           ))}
         </div>
       )}
@@ -114,10 +114,10 @@ function FindingRow({ f }: { f: FindingCatalogEntry }) {
     <Link to="/findings" className="flex items-start gap-2 py-2 hover:bg-panel2 rounded-lg px-2 -mx-2 transition-colors">
       <SevDot sev={f.severity} size={9} />
       <div className="min-w-0 flex-1">
-        <div className="text-sm font-semibold text-ink flex items-center gap-2">{f.check_id}<span className="text-[11px] font-normal text-ink3">{f.section}</span></div>
+        <div className="text-sm font-semibold text-ink flex items-center gap-2">{f.check_id}<span className="text-[12px] font-normal text-ink3">{f.section}</span></div>
         {f.risk && <div className="text-xs text-ink3 mt-0.5 line-clamp-2">{f.risk}</div>}
       </div>
-      {f.count > 1 && <span className="text-[11px] text-ink3 font-mono shrink-0 mt-0.5">×{f.count}</span>}
+      {f.count > 1 && <span className="text-[12px] text-ink3 font-mono shrink-0 mt-0.5">×{f.count}</span>}
     </Link>
   )
 }
@@ -188,7 +188,7 @@ export function FrameworkDetail() {
                 <div className="flex items-center gap-2 flex-wrap mb-2">
                   <span className="font-mono text-sm font-bold text-ink">{ctrl}</span>
                   {p && (
-                    <span className="text-[11px] inline-flex items-center gap-1 text-ink3">
+                    <span className="text-[12px] inline-flex items-center gap-1 text-ink3">
                       {p.failed_via?.length
                         ? `failed via NIST ${p.failed_via.join(', ')}`
                         : `mapped from NIST ${p.via_nist.join(', ')}`}

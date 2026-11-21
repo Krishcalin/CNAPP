@@ -44,7 +44,7 @@ function TierTile({ t, active, onClick }: { t: AspmView['tiers'][number]; active
       style={active ? { boxShadow: `0 0 0 2px ${tone.fg}` } : undefined}>
       <div className="text-2xl font-extrabold tabular-nums leading-none" style={{ color: tone.fg }}>{t.open}</div>
       <div className="text-xs font-semibold uppercase tracking-wide mt-2 text-ink3">{TIER_LABEL[t.tier]}</div>
-      <div className="text-[11px] text-ink3 mt-1">
+      <div className="text-[12px] text-ink3 mt-1">
         {t.verified} verified · {t.unverified} unverified · {t.no_attestation} no attestation
       </div>
     </button>
@@ -59,7 +59,7 @@ function KraTable({ v }: { v: AspmView }) {
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
-            <tr className="text-left text-[11px] uppercase tracking-wide text-ink3">
+            <tr className="text-left text-[12px] uppercase tracking-wide text-ink3">
               <th className="py-1.5 pr-3">Metric</th><th className="pr-3">Value</th>
               <th className="pr-3">Met</th><th className="pr-3">Not met</th>
               <th className="pr-3">Not established</th><th>Population</th>
@@ -71,7 +71,7 @@ function KraTable({ v }: { v: AspmView }) {
               return (
                 <tr key={m.id} className="border-t border-line align-top">
                   <td className="py-2 pr-3"><div className="font-semibold text-ink">{m.label}</div>
-                    <div className="text-[11px] text-ink3 font-mono">{m.id}</div></td>
+                    <div className="text-[12px] text-ink3 font-mono">{m.id}</div></td>
                   <td className="py-2 pr-3 text-ink2">{kraValue(m)}</td>
                   <td className="py-2 pr-3">{c.met ? <Chip fg="var(--low)" bg="var(--lowbg)">met</Chip> : <span className="text-ink3">no</span>}</td>
                   <td className="py-2 pr-3">{c.notMet ? <Chip fg="var(--crit)" bg="var(--critbg)">not met</Chip> : <span className="text-ink3">no</span>}</td>
@@ -113,8 +113,8 @@ function SlaCard({ v }: { v: AspmView }) {
           ))}
         </tbody>
       </table>
-      <div className="text-[11px] text-ink3">{s.mttr.definition}</div>
-      <div className="text-[11px] text-ink2 mt-1">{s.mttr.caveat}</div>
+      <div className="text-[12px] text-ink3">{s.mttr.definition}</div>
+      <div className="text-[12px] text-ink2 mt-1">{s.mttr.caveat}</div>
       <div className="text-xs text-ink mt-2 font-semibold">{s.closure.headline}</div>
     </Card>
   )
@@ -135,7 +135,7 @@ function ReposCard({ v, repo, setRepo }: { v: AspmView; repo: string | null; set
                   <span className="font-mono text-xs text-ink truncate">{r.repo}</span>
                   <span className="text-xs text-ink2 shrink-0">{r.open} open</span>
                 </div>
-                <div className="text-[11px] mt-1" style={{ color: r.fresh ? 'var(--ink3)' : 'var(--med)' }}>
+                <div className="text-[12px] mt-1" style={{ color: r.fresh ? 'var(--ink3)' : 'var(--med)' }}>
                   {r.fresh ? `last complete scan ${when(r.last_complete_scan_epoch, 'never')}` : r.stale_reason}
                 </div>
               </button>
@@ -155,7 +155,7 @@ function FindingRow({ f, org }: { f: AspmFinding; org: boolean }) {
   return (
     <div className="border-t border-line py-2.5">
       <button className="w-full text-left flex flex-wrap items-center gap-2" onClick={() => setOpen((x) => !x)}>
-        <span className="font-mono text-[11px] text-ink3 w-7">#{f.rank}</span>
+        <span className="font-mono text-[12px] text-ink3 w-7">#{f.rank}</span>
         <SevDot sev={f.severity ?? ''} />
         <span className="text-sm font-semibold text-ink">{f.rule_name || f.rule_id || 'rule not stated'}</span>
         <Chip fg={tone.fg} bg={tone.bg}>{TIER_LABEL[f.tier]}</Chip>
@@ -180,11 +180,11 @@ function FindingRow({ f, org }: { f: AspmFinding; org: boolean }) {
           </div>
           {f.location && <div className="font-mono text-ink3">{f.location}{f.start_line ? `:${f.start_line}` : ''} · {f.tools.join(', ')}</div>}
           {wl.shown.map((w) => (
-            <div key={`${w.account}:${w.node_id}`} className="font-mono text-[11px] text-ink3">
+            <div key={`${w.account}:${w.node_id}`} className="font-mono text-[12px] text-ink3">
               {w.label} {w.node_id} ({w.account}){w.on_path ? ' · on an attack path' : ''}{w.fresh ? '' : ' · scan not current'}
             </div>
           ))}
-          {wlNote && <div className="text-[11px] text-ink3">{wlNote} workloads</div>}
+          {wlNote && <div className="text-[12px] text-ink3">{wlNote} workloads</div>}
           {!f.remediation_verified && <div style={{ color: 'var(--med)' }}>Remediation cannot be verified: {f.coverage}</div>}
           {f.resolved_by.map((r) => (
             <div key={`${r.tool}:${r.doc_id}`} className="text-ink3">
@@ -299,7 +299,7 @@ export function Aspm() {
           {data.attestations.unverified_reasons.map((r) => (
             <div key={r.reason} className="text-xs text-ink3">{r.count} × {r.reason}</div>
           ))}
-          <div className="text-[11px] text-ink3 mt-2">
+          <div className="text-[12px] text-ink3 mt-2">
             Trusted keys: {data.trust.configured ? data.trust.keys.map((k) => k.name).join(', ') : 'none configured'}. Keyless Sigstore bundles: {data.trust.keyless}.
           </div>
         </Card>

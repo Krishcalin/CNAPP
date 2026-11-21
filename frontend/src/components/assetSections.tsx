@@ -149,7 +149,7 @@ export function Resolution({ m }: { m: Misconfiguration }) {
         <ol className="flex flex-col gap-2">
           {e.steps.map((s, i) => (
             <li key={i} className="flex gap-3 text-sm text-ink2">
-              <span className="shrink-0 h-5 w-5 rounded-full grid place-items-center text-[11px] font-mono font-bold mt-0.5" style={{ background: 'var(--accentdim)', color: 'var(--accent)' }}>{i + 1}</span>
+              <span className="shrink-0 h-5 w-5 rounded-full grid place-items-center text-[12px] font-mono font-bold mt-0.5" style={{ background: 'var(--accentdim)', color: 'var(--accent)' }}>{i + 1}</span>
               <span className="leading-relaxed break-words">{s}</span>
             </li>
           ))}

@@ -102,7 +102,7 @@ export function GlobalSearch() {
         aria-label="Search accounts, pages and findings"
         className="w-full rounded-lg border border-line bg-panel2 pl-9 pr-12 py-1.5 text-sm text-ink placeholder:text-ink3 outline-none focus:border-accent/50"
       />
-      <kbd className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-mono text-ink3 border border-line rounded px-1 py-0.5 pointer-events-none hidden lg:block">⌘K</kbd>
+      <kbd className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] font-mono text-ink3 border border-line rounded px-1 py-0.5 pointer-events-none hidden lg:block">⌘K</kbd>
 
       {open && (results.length > 0 || accountsError) && (
         <div className="absolute left-0 top-full mt-1.5 z-30 w-full rounded-xl border border-line bg-panel shadow-lg p-1.5 max-h-[70vh] overflow-y-auto">
@@ -112,7 +112,7 @@ export function GlobalSearch() {
             const active = i === sel
             return (
               <div key={`${r.kind}:${r.key}`}>
-                {header && <div className="px-2.5 pt-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-ink3">{header}</div>}
+                {header && <div className="px-2.5 pt-2 pb-1 text-[11px] font-bold uppercase tracking-wider text-ink3">{header}</div>}
                 <button
                   onMouseEnter={() => setSel(i)}
                   onClick={() => choose(r)}
@@ -121,19 +121,19 @@ export function GlobalSearch() {
                 >
                   <Icon size={15} className={active ? 'text-accent' : 'text-ink3'} />
                   <span className={`flex-1 min-w-0 truncate ${active ? 'text-accent font-semibold' : 'text-ink'}`}>{r.label}</span>
-                  {r.sub && <span className="font-mono text-[11px] text-ink3 shrink-0">{r.sub}</span>}
+                  {r.sub && <span className="font-mono text-[12px] text-ink3 shrink-0">{r.sub}</span>}
                   {active && <CornerDownLeft size={13} className="text-accent shrink-0" />}
                 </button>
               </div>
             )
           })}
           {total > shown && (
-            <div className="px-2.5 pt-2 text-[11px] text-ink3">Showing {ofTotal(shown, total)} matches — keep typing to narrow.</div>
+            <div className="px-2.5 pt-2 text-[12px] text-ink3">Showing {ofTotal(shown, total)} matches — keep typing to narrow.</div>
           )}
           {accountsError && (
-            <div className="px-2.5 pt-2 text-[11px]" style={{ color: 'var(--crit)' }}>Accounts did not load, so none are listed: {accountsError}</div>
+            <div className="px-2.5 pt-2 text-[12px]" style={{ color: 'var(--crit)' }}>Accounts did not load, so none are listed: {accountsError}</div>
           )}
-          <div className="flex items-center gap-3 px-2.5 pt-2 mt-1 border-t border-line2 text-[10px] text-ink3">
+          <div className="flex items-center gap-3 px-2.5 pt-2 mt-1 border-t border-line2 text-[11px] text-ink3">
             <span className="inline-flex items-center gap-1"><ArrowUp size={10} /><ArrowDown size={10} /> navigate</span>
             <span className="inline-flex items-center gap-1"><CornerDownLeft size={10} /> select</span>
             <span>esc to close</span>

@@ -17,24 +17,24 @@ export function WorkflowChips({ a, now }: { a: Annotation | null | undefined; no
   return (
     <span className="hidden md:flex items-center gap-1 shrink-0">
       {a.custom_status && (
-        <span title={`Custom status (annotation). ${note}`} className="inline-flex items-center gap-1 rounded-md border border-dashed px-1.5 py-0.5 text-[10px] font-semibold"
+        <span title={`Custom status (annotation). ${note}`} className="inline-flex items-center gap-1 rounded-md border border-dashed px-1.5 py-0.5 text-[11px] font-semibold"
           style={{ borderColor: 'var(--accent)', color: 'var(--accent)' }}>
           <ClipboardList size={10} /> {a.custom_status.name}
         </span>
       )}
       {a.assignee && (
-        <span title={`Assignee (annotation). ${note}`} className="inline-flex items-center gap-1 rounded-md border border-dashed border-line px-1.5 py-0.5 text-[10px] text-ink2">
+        <span title={`Assignee (annotation). ${note}`} className="inline-flex items-center gap-1 rounded-md border border-dashed border-line px-1.5 py-0.5 text-[11px] text-ink2">
           {a.assignee_kind === 'team' ? <Users size={10} /> : <UserRound size={10} />} {a.assignee}
         </span>
       )}
       {a.labels.map((l) => (
-        <span key={l} title={`Label (annotation). ${note}`} className="inline-flex items-center gap-0.5 rounded-md border border-dashed border-line px-1.5 py-0.5 text-[10px] text-ink3">
+        <span key={l} title={`Label (annotation). ${note}`} className="inline-flex items-center gap-0.5 rounded-md border border-dashed border-line px-1.5 py-0.5 text-[11px] text-ink3">
           <Tag size={9} /> {l}
         </span>
       ))}
       {live && (
         <span title={`Snoozed until ${isoDate(a.snoozed_until!)}: hidden from the default view only, still counted and scored.`}
-          className="inline-flex items-center gap-1 rounded-md border border-dashed border-line px-1.5 py-0.5 text-[10px] text-ink3">
+          className="inline-flex items-center gap-1 rounded-md border border-dashed border-line px-1.5 py-0.5 text-[11px] text-ink3">
           <Moon size={10} /> until {isoDate(a.snoozed_until!)}
         </span>
       )}
@@ -120,7 +120,7 @@ export function WorkflowPanel({ ws, account, checkId, scanStatus, onChanged }: {
         {a.custom_status && <span className="text-xs text-ink3">status <b className="text-ink2">{a.custom_status.name}</b> (annotation)</span>}
         {a.snoozed && a.snoozed_until && <span className="text-xs text-ink3">snoozed until {isoDate(a.snoozed_until)}</span>}
       </div>
-      <p className="text-[11px] text-ink3 leading-relaxed">{data.note}</p>
+      <p className="text-[12px] text-ink3 leading-relaxed">{data.note}</p>
       <div className="grid sm:grid-cols-2 gap-3">
         <Field label="Assignee"><input className={INPUT} value={assignee} onChange={(e) => setAssignee(e.target.value)} placeholder="alice@acme.example or team:secops" /></Field>
         <Field label="Labels"><input className={INPUT} value={labels} onChange={(e) => setLabels(e.target.value)} placeholder="pci, sprint-42" /></Field>
@@ -150,7 +150,7 @@ export function WorkflowPanel({ ws, account, checkId, scanStatus, onChanged }: {
         <div className="flex flex-col gap-1">
           <div className="flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-ink3"><History size={11} /> History</div>
           {data.events.map((ev) => (
-            <div key={ev.id} className="text-[11px] text-ink3">
+            <div key={ev.id} className="text-[12px] text-ink3">
               <span className="text-ink2">{ev.source === 'rule' ? `rule ${ev.rule_id}` : ev.actor}</span> set {ev.field} to{' '}
               <span className="font-mono text-ink2">{fmt(ev.field, ev.new, statuses)}</span>
               {ev.reason && <> · {ev.reason}</>} · {relTime(ev.created_at)}

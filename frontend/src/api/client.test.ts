@@ -91,3 +91,36 @@ describe('R-61 a crafted scope cannot re-target a hub call', () => {
     expect(calls).toEqual([])
   })
 })
+
+describe('a refused hub call says why', () => {
+  // The Applications form showed "400 Bad Request" for a hub answer that read
+  // "select a workspace before defining an application": the reason was dropped.
+  const refuse = async (status: number, body: string, f: () => Promise<unknown>) => {
+    const real = globalThis.fetch
+    vi.stubGlobal('fetch', async () => new Response(body, { status, statusText: 'Bad Request' }))
+    try { await f() } catch (e) { return (e as Error).message } finally { vi.stubGlobal('fetch', real) }
+    return null
+  }
+  const app = { name: 'x', owner: '', portfolio: '', criticality: 'high', accounts: [], tag_selectors: [], resource_arns: [] }
+
+  it('a write throws the hub\'s detail, not the status line', async () => {
+    const msg = await refuse(400, '{"detail":"select a workspace before defining an application"}',
+      () => client.api.createApplication(app))
+    expect(msg).toBe('select a workspace before defining an application')
+  })
+
+  it('a read does too', async () => {
+    expect(await refuse(400, '{"detail":"no such thing"}', () => client.api.listApplications())).toBe('no such thing')
+  })
+
+  it('a structured detail keeps the status beside it', async () => {
+    const msg = await refuse(400, '{"detail":[{"loc":["body","name"],"msg":"required"}]}',
+      () => client.api.createApplication(app))
+    expect(msg).toContain('400 Bad Request')
+    expect(msg).toContain('"msg":"required"')
+  })
+
+  it('a body that is not JSON falls back to the status line', async () => {
+    expect(await refuse(400, '<html>', () => client.api.createApplication(app))).toBe('400 Bad Request')
+  })
+})

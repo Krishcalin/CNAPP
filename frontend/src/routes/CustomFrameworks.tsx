@@ -55,7 +55,7 @@ function FrameworkCard({ def, card, onEdit, onDelete }: {
               <div className="h-2 rounded-full overflow-hidden" style={{ background: 'var(--panel2)' }}>
                 <div className="h-full rounded-full" style={{ width: `${rate ?? 0}%`, background: rateTone(rate) }} />
               </div>
-              <div className="text-[11px] text-ink3 mt-1 tabular-nums">
+              <div className="text-[12px] text-ink3 mt-1 tabular-nums">
                 {card.controls_passed}/{card.controls_total} controls passing
                 {card.controls_not_evaluated ? ` · ${card.controls_not_evaluated} not evaluated` : ''}
                 {card.unmapped_controls ? ` · ${card.unmapped_controls} unmapped` : ''}
@@ -64,10 +64,10 @@ function FrameworkCard({ def, card, onEdit, onDelete }: {
           </div>
           {failed.length > 0 && (
             <div className="flex flex-col gap-1">
-              <div className="text-[11px] font-bold uppercase tracking-wide text-ink3 flex items-center gap-1"><CircleAlert size={12} style={{ color: 'var(--crit)' }} /> Failing controls</div>
+              <div className="text-[12px] font-bold uppercase tracking-wide text-ink3 flex items-center gap-1"><CircleAlert size={12} style={{ color: 'var(--crit)' }} /> Failing controls</div>
               {failed.map((f) => (
                 <div key={f.id} className="text-xs text-ink2 flex items-center gap-1.5">
-                  <span className="font-mono text-[11px] text-ink3">{f.id}</span> {f.title}
+                  <span className="font-mono text-[12px] text-ink3">{f.id}</span> {f.title}
                   <span className="ml-auto flex flex-wrap gap-1">{f.failing.map((cid) => <Chip key={cid} mono>{cid}</Chip>)}</span>
                 </div>
               ))}
@@ -80,7 +80,7 @@ function FrameworkCard({ def, card, onEdit, onDelete }: {
       ) : <div className="text-xs text-ink3">No scorecard in this scope.</div>}
 
       {(def.warnings?.length ?? 0) > 0 && (
-        <div className="text-[11px] rounded-lg px-2 py-1.5 flex flex-col gap-0.5" style={{ background: 'var(--medbg)', color: 'var(--med)' }}>
+        <div className="text-[12px] rounded-lg px-2 py-1.5 flex flex-col gap-0.5" style={{ background: 'var(--medbg)', color: 'var(--med)' }}>
           {def.warnings!.map((w, i) => <div key={i} className="flex items-start gap-1"><AlertTriangle size={11} className="mt-0.5 shrink-0" />{w}</div>)}
         </div>
       )}
@@ -94,7 +94,7 @@ function FrameworkCard({ def, card, onEdit, onDelete }: {
         <div className="mt-2 flex flex-col divide-y divide-line/60">
           {def.controls.map((c) => (
             <div key={c.id} className="py-1.5">
-              <div className="text-ink2"><span className="font-mono text-[11px] text-ink3">{c.id}</span> {c.title}</div>
+              <div className="text-ink2"><span className="font-mono text-[12px] text-ink3">{c.id}</span> {c.title}</div>
               <div className="flex flex-wrap gap-1 mt-0.5">
                 {c.check_ids.map((x) => <Chip key={`chk:${x}`} mono>{x}</Chip>)}
                 {c.control_ids.map((x) => <Chip key={`ctl:${x}`} mono>CONTROL-{x}</Chip>)}
@@ -149,7 +149,7 @@ function Builder({ initial, onCancel, onSave, busy, error }: {
       </div>
       <input className={field} placeholder="Description (optional)" value={description} onChange={(e) => setDescription(e.target.value)} />
 
-      <div className="text-[11px] font-bold uppercase tracking-wide text-ink3 mt-1">Controls</div>
+      <div className="text-[12px] font-bold uppercase tracking-wide text-ink3 mt-1">Controls</div>
       <div className="flex flex-col gap-2">
         {controls.map((c, i) => (
           <div key={c._k} className="rounded-lg border border-line p-2.5 flex flex-col gap-2" style={{ background: 'var(--panel2)' }}>
@@ -268,7 +268,7 @@ export function CustomFrameworks() {
             {tiles.map(([n, l, tone]) => (
               <div key={l} className="rounded-xl border border-line bg-panel px-3.5 py-2.5 min-w-[96px]">
                 <div className="text-2xl font-extrabold tabular-nums leading-none" style={{ color: tone }}>{n}</div>
-                <div className="text-[11px] font-semibold uppercase tracking-wide mt-1.5 text-ink3">{l}</div>
+                <div className="text-[12px] font-semibold uppercase tracking-wide mt-1.5 text-ink3">{l}</div>
               </div>
             ))}
           </div>

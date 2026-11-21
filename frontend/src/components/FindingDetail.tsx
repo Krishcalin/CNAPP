@@ -51,7 +51,7 @@ function Unavailable({ reason, children }: { reason: string; children?: ReactNod
 
 /** The demo label a sample-mode mock carries, so it is never read as a real result. */
 function DemoNote({ children }: { children: ReactNode }) {
-  return <div className="text-[11px] font-semibold rounded-md px-2 py-1 mb-2.5 inline-block" style={{ background: 'var(--medbg)', color: 'var(--med)' }}>{children}</div>
+  return <div className="text-[12px] font-semibold rounded-md px-2 py-1 mb-2.5 inline-block" style={{ background: 'var(--medbg)', color: 'var(--med)' }}>{children}</div>
 }
 
 /**
@@ -70,7 +70,7 @@ function WhatWasFound({ e }: { e: FindingCatalogEntry }) {
             <div className="flex items-center gap-2">
               <span className="font-mono text-xs font-semibold text-ink break-all">{r.resource || 'Account-level'}</span>
               {r.status && (
-                <span className="ml-auto shrink-0 text-[10px] font-bold rounded px-1.5 py-0.5"
+                <span className="ml-auto shrink-0 text-[11px] font-bold rounded px-1.5 py-0.5"
                   style={r.status === 'FAIL' ? { background: 'var(--critbg)', color: 'var(--crit)' } : { background: 'var(--medbg)', color: 'var(--med)' }}>
                   {r.status}
                 </span>
@@ -144,7 +144,7 @@ export function FindingDetail({ e, onPath, onClose, waiver = null, onWaive, tria
               <ol className="flex flex-col gap-2 mt-2">
                 {e.steps.map((s, i) => (
                   <li key={i} className="flex gap-3 text-sm text-ink2">
-                    <span className="shrink-0 h-5 w-5 rounded-full grid place-items-center text-[11px] font-mono font-bold mt-0.5" style={{ background: 'var(--accentdim)', color: 'var(--accent)' }}>{i + 1}</span>
+                    <span className="shrink-0 h-5 w-5 rounded-full grid place-items-center text-[12px] font-mono font-bold mt-0.5" style={{ background: 'var(--accentdim)', color: 'var(--accent)' }}>{i + 1}</span>
                     <span className="leading-relaxed">{s}</span>
                   </li>
                 ))}

@@ -92,7 +92,7 @@ export function GrantReader({ env, tenantId, clientId }: { env: AzureCloud; tena
       ) : (
         <>
           <CodeBlock text={terraformSnippet(clientId)} />
-          <div className="text-[11px] text-ink3">
+          <div className="text-[12px] text-ink3">
             The module also grants the same Graph permissions as code, for tenants that manage consent that
             way. A Bicep template that grants Reader only is in <code className="font-mono">deploy/azure/bicep</code>.
           </div>
@@ -184,7 +184,7 @@ export function AzureConnectWizard({ workspace, options, onWorkspace, onClose }:
           <div className="font-bold text-ink text-sm mb-4">Connect Azure</div>
           {STEPS.map((s, i) => (
             <div key={s} className="flex items-center gap-2.5 py-1.5">
-              <span className="h-6 w-6 rounded-full grid place-items-center text-[11px] font-mono font-bold shrink-0"
+              <span className="h-6 w-6 rounded-full grid place-items-center text-[12px] font-mono font-bold shrink-0"
                 style={{ background: i < step ? 'var(--low)' : i === step ? 'var(--accent)' : 'var(--panel2)', color: i <= step ? '#fff' : 'var(--ink3)' }}>
                 {i < step ? <Check size={13} /> : i + 1}
               </span>

@@ -112,7 +112,7 @@ export function WorkflowRules() {
           <button disabled={!acct} onClick={() => guard(async () => { const r = await workflowApi.run(ws, acct); setRan(JSON.stringify(r.counts)); setPreview(null) })}
             className="flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-white" style={{ background: 'var(--accent)' }}><Play size={12} /> Run now</button>
         </div>
-        <p className="text-[11px] text-ink3">The preview writes nothing and sends nothing; it is the same evaluation a run performs. Each rule acts on a finding at most once per action, so re-running a scan changes nothing.</p>
+        <p className="text-[12px] text-ink3">The preview writes nothing and sends nothing; it is the same evaluation a run performs. Each rule acts on a finding at most once per action, so re-running a scan changes nothing.</p>
         {ran && <div className="text-xs text-ink2">Run complete: <span className="font-mono">{ran}</span></div>}
         {preview && <PreviewTable p={preview} />}
       </Card>
@@ -129,7 +129,7 @@ function StatusVocabulary({ statuses, onCreate, onDelete }: {
   return (
     <Card className="p-4 flex flex-col gap-3">
       <div className="text-sm font-bold text-ink flex items-center gap-1.5"><ClipboardList size={14} /> Custom statuses · {statuses.length}</div>
-      <p className="text-[11px] text-ink3">A custom status is a triage annotation shown beside the scan-verified state. A name that claims closure (resolved, fixed, closed) or a granted exception (risk accepted, false positive, won't fix) is refused: a rescan resolves a finding and an approver-bound waiver excepts it. Say what is true instead: "awaiting rescan", "risk accepted pending approval".</p>
+      <p className="text-[12px] text-ink3">A custom status is a triage annotation shown beside the scan-verified state. A name that claims closure (resolved, fixed, closed) or a granted exception (risk accepted, false positive, won't fix) is refused: a rescan resolves a finding and an approver-bound waiver excepts it. Say what is true instead: "awaiting rescan", "risk accepted pending approval".</p>
       <div className="flex gap-1.5 flex-wrap">
         {statuses.map((s) => (
           <span key={s.id} title={s.description} className="inline-flex items-center gap-1 rounded-lg border border-dashed px-2 py-1 text-xs" style={{ borderColor: 'var(--accent)', color: 'var(--accent)' }}>
@@ -192,7 +192,7 @@ function RuleEditor({ statuses, connectors, onPreview, onSave }: {
   const draft = { name: name.trim(), priority: Number(priority) || 100, enabled: true, stop_on_match: stop, match, actions }
   const problems = draftProblems(draft)
   const F = ({ label, children }: { label: string; children: ReactNode }) => (
-    <label className="flex flex-col gap-1 text-[11px] text-ink3"><span className="font-semibold uppercase tracking-wide">{label}</span>{children}</label>)
+    <label className="flex flex-col gap-1 text-[12px] text-ink3"><span className="font-semibold uppercase tracking-wide">{label}</span>{children}</label>)
   const toggleSev = (s: string) => setSevs((c) => (c.includes(s) ? c.filter((x) => x !== s) : [...c, s]))
 
   return (
@@ -216,7 +216,7 @@ function RuleEditor({ statuses, connectors, onPreview, onSave }: {
           </select>) })}
         <div className="flex gap-1 items-end flex-wrap">
           {SEVS.map((s) => (
-            <button key={s} onClick={() => toggleSev(s)} className="rounded-lg border px-2 py-1 text-[11px] font-semibold"
+            <button key={s} onClick={() => toggleSev(s)} className="rounded-lg border px-2 py-1 text-[12px] font-semibold"
               style={{ borderColor: sevs.includes(s) ? 'var(--accent)' : 'var(--line)', color: sevs.includes(s) ? 'var(--accent)' : 'var(--ink2)' }}>{s}</button>
           ))}
         </div>

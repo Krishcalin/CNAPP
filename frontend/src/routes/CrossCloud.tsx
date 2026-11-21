@@ -28,7 +28,7 @@ const ROWS = 25
 
 function LaneBadge({ lane }: { lane: Lane }) {
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap"
+    <span className="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[12px] font-semibold whitespace-nowrap"
       style={{ color: LANE_TONE[lane], background: 'var(--panel2)' }}>
       <span className="h-1.5 w-1.5 rounded-full" style={{ background: LANE_TONE[lane] }} />
       {LANE_LABEL[lane]}
@@ -43,7 +43,7 @@ function NodeRef({ id, nodes }: { id: string; nodes: Record<string, XcNode> | un
     <span className="inline-flex items-center gap-1.5 min-w-0" title={id}>
       <span className="h-1.5 w-1.5 rounded-full shrink-0" style={{ background: LANE_TONE[lane] }} />
       <span className="font-mono text-xs text-ink truncate">{nodeName(id, nodes)}</span>
-      {kind && <span className="text-[11px] text-ink3 whitespace-nowrap">{nodeMeta(kind).label}</span>}
+      {kind && <span className="text-[12px] text-ink3 whitespace-nowrap">{nodeMeta(kind).label}</span>}
     </span>
   )
 }
@@ -135,7 +135,7 @@ function Paths({ v }: { v: CrossCloudView }) {
                     {hs.map((h, j) => (
                       <div key={h.id + j} className="flex flex-col gap-1.5">
                         {j > 0 && (
-                          <div className="flex items-center gap-2 pl-4 text-[11px]" style={{ color: h.crosses ? 'var(--gold)' : 'var(--ink3)' }}>
+                          <div className="flex items-center gap-2 pl-4 text-[12px]" style={{ color: h.crosses ? 'var(--gold)' : 'var(--ink3)' }}>
                             <span className={`w-6 border-t ${h.crosses ? 'border-dashed' : ''}`} style={{ borderColor: 'currentColor' }} />
                             {prettyRel(h.rel) || 'leads to'}
                             {h.crosses && <span className="font-semibold">· crosses a trust boundary</span>}
@@ -144,11 +144,11 @@ function Paths({ v }: { v: CrossCloudView }) {
                         <div className="flex items-center gap-2 min-w-0">
                           <LaneBadge lane={h.lane} />
                           <span className="font-mono text-xs text-ink truncate" title={h.id}>{h.name}</span>
-                          {h.kind && <span className="text-[11px] text-ink3 whitespace-nowrap">{nodeMeta(h.kind).label}</span>}
+                          {h.kind && <span className="text-[12px] text-ink3 whitespace-nowrap">{nodeMeta(h.kind).label}</span>}
                         </div>
                       </div>
                     ))}
-                    {p.rationale && <div className="text-[11px] text-ink3 pt-1 font-mono">{p.rationale}</div>}
+                    {p.rationale && <div className="text-[12px] text-ink3 pt-1 font-mono">{p.rationale}</div>}
                   </div>
                 )}
               </div>
@@ -271,7 +271,7 @@ function Edges({ v }: { v: CrossCloudView }) {
                 <NodeRef id={e.dst} nodes={v.nodes} />
                 {e.conditioned && <Chip fg="var(--med)" bg="var(--medbg)">conditioned</Chip>}
               </div>
-              <div className="text-[11px] text-ink3 break-all">{basisLabel(e.basis)} · subject {e.subject}{e.condition ? ` · ${e.condition}` : ''}</div>
+              <div className="text-[12px] text-ink3 break-all">{basisLabel(e.basis)} · subject {e.subject}{e.condition ? ` · ${e.condition}` : ''}</div>
             </div>
           ))}
         </div>
@@ -294,7 +294,7 @@ function Boundaries({ v }: { v: CrossCloudView }) {
                 <span className="w-6 border-t border-dashed shrink-0" style={{ borderColor: 'var(--med)' }} />
                 <NodeRef id={b.target} nodes={v.nodes} />
               </div>
-              <div className="text-[11px] text-ink3 break-all">{basisLabel(b.basis)} · issuer {b.issuer} · subject {b.subject}</div>
+              <div className="text-[12px] text-ink3 break-all">{basisLabel(b.basis)} · issuer {b.issuer} · subject {b.subject}</div>
               <div className="text-xs text-ink2 break-words">{b.reason}</div>
             </div>
           ))}

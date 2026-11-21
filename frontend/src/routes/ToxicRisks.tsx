@@ -37,8 +37,8 @@ function ToxicBadge({ count }: { count: number }) {
   return (
     <div className="w-[54px] shrink-0 rounded-lg px-1.5 py-1 text-center leading-none" style={{ background: sevBg(tier.sev) }}
       title={`${count} of 5 toxic properties stack on this resource`}>
-      <div className="font-mono text-[15px] font-extrabold tabular-nums" style={{ color: c }}>{count}<span className="text-[10px] opacity-70">/5</span></div>
-      <div className="text-[8px] font-bold uppercase tracking-wide mt-0.5" style={{ color: c, opacity: 0.85 }}>factors</div>
+      <div className="font-mono text-[16px] font-extrabold tabular-nums" style={{ color: c }}>{count}<span className="text-[11px] opacity-70">/5</span></div>
+      <div className="text-[9px] font-bold uppercase tracking-wide mt-0.5" style={{ color: c, opacity: 0.85 }}>factors</div>
     </div>
   )
 }
@@ -49,7 +49,7 @@ function FactorChip({ k, on }: { k: ToxicFactorKey; on: boolean }) {
   const Icon = FACTOR_ICON[k]
   const tone = FACTOR_TONE[k]
   return (
-    <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold border"
+    <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-semibold border"
       title={`${def.label} — ${def.hint}`}
       style={on
         ? { color: tone, background: `color-mix(in srgb, ${tone} 13%, transparent)`, borderColor: `color-mix(in srgb, ${tone} 35%, transparent)` }
@@ -67,33 +67,33 @@ function Row({ r }: { r: ToxicRisk }) {
       <ToxicBadge count={r.factorCount} />
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-[13px] font-bold text-ink truncate" title={r.resource}>{shortLabel(r.resource)}</span>
-          <span className="text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded"
+          <span className="text-[14px] font-bold text-ink truncate" title={r.resource}>{shortLabel(r.resource)}</span>
+          <span className="text-[11px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded"
             style={{ color: sevColor(tier.sev), background: sevBg(tier.sev) }}>{tier.label}</span>
-          {r.kev && <span className="text-[10px] font-bold rounded px-1.5 py-0.5" style={{ color: 'var(--crit)', background: 'var(--critbg)' }}>KEV</span>}
-          {r.activeThreat && <span className="inline-flex items-center gap-0.5 text-[10px] font-bold rounded px-1.5 py-0.5" style={{ color: 'var(--high)', background: 'var(--highbg)' }}><Zap size={10} /> active</span>}
-          {r.account && <span className="font-mono text-[10px] text-ink3 ml-auto">{r.account}</span>}
+          {r.kev && <span className="text-[11px] font-bold rounded px-1.5 py-0.5" style={{ color: 'var(--crit)', background: 'var(--critbg)' }}>KEV</span>}
+          {r.activeThreat && <span className="inline-flex items-center gap-0.5 text-[11px] font-bold rounded px-1.5 py-0.5" style={{ color: 'var(--high)', background: 'var(--highbg)' }}><Zap size={10} /> active</span>}
+          {r.account && <span className="font-mono text-[11px] text-ink3 ml-auto">{r.account}</span>}
         </div>
         <div className="flex items-center gap-1.5 flex-wrap mt-1.5">
           {TOXIC_FACTORS.map((f) => <FactorChip key={f.key} k={f.key} on={r.factors[f.key]} />)}
         </div>
-        <p className="text-[11px] text-ink3 mt-1.5 line-clamp-2">{r.rationale}</p>
+        <p className="text-[12px] text-ink3 mt-1.5 line-clamp-2">{r.rationale}</p>
         <div className="flex items-center gap-2 mt-1.5 flex-wrap">
-          <span className="text-[10px] text-ink3">
+          <span className="text-[11px] text-ink3">
             {r.pathCount} path{r.pathCount === 1 ? '' : 's'}
             {r.dataPaths > 0 && ` · ${r.dataPaths} to data`}
             {r.adminPaths > 0 && ` · ${r.adminPaths} to admin`}
           </span>
           {r.drivingFindings.slice(0, 3).map((f, i) => (
-            <span key={i} className="font-mono text-[9px] rounded px-1 py-0.5" style={{ background: 'var(--panel2)', color: 'var(--ink2)' }}>{f}</span>
+            <span key={i} className="font-mono text-[10px] rounded px-1 py-0.5" style={{ background: 'var(--panel2)', color: 'var(--ink2)' }}>{f}</span>
           ))}
-          {capNote(3, r.drivingFindings.length) && <span className="text-[9px] text-ink3">{capNote(3, r.drivingFindings.length)}</span>}
+          {capNote(3, r.drivingFindings.length) && <span className="text-[10px] text-ink3">{capNote(3, r.drivingFindings.length)}</span>}
         </div>
       </div>
       <div className="shrink-0 flex flex-col items-end gap-1">
         <span className="font-mono text-lg font-extrabold tabular-nums leading-none" style={{ color: sevColor(r.severity) }}>{Math.round(r.score)}</span>
         <Link to={`/attack-paths?path=${encodeURIComponent(r.topPathId)}`}
-          className="inline-flex items-center gap-1 text-[11px] font-semibold text-accent hover:underline">
+          className="inline-flex items-center gap-1 text-[12px] font-semibold text-accent hover:underline">
           Open path <ArrowRight size={11} />
         </Link>
       </div>
@@ -136,7 +136,7 @@ export function ToxicRisks() {
   const tile = (n: number, label: string, tone?: string) => (
     <div className="rounded-xl border border-line bg-panel px-4 py-3">
       <div className="font-mono text-2xl font-extrabold tabular-nums" style={{ color: tone ?? 'var(--ink)' }}>{n}</div>
-      <div className="text-[11px] text-ink3 mt-0.5 leading-tight">{label}</div>
+      <div className="text-[12px] text-ink3 mt-0.5 leading-tight">{label}</div>
     </div>
   )
 
@@ -202,7 +202,7 @@ export function ToxicRisks() {
         </Card>
       )}
 
-      <div className="flex items-start gap-2 mt-4 text-[11px] text-ink3 leading-relaxed">
+      <div className="flex items-start gap-2 mt-4 text-[12px] text-ink3 leading-relaxed">
         <Info size={13} className="shrink-0 mt-0.5" />
         <p>
           Ranked by how many of the five properties stack on one resource, then by its worst attack-path

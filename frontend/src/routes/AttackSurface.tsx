@@ -59,12 +59,12 @@ function AssetRow({ a, org, scope }: { a: SurfaceAsset; org: boolean; scope: str
           </span>
           <div className="min-w-0">
             <div className="text-sm font-bold text-ink truncate">{a.label}</div>
-            <div className="font-mono text-[11px] text-ink3 truncate">
+            <div className="font-mono text-[12px] text-ink3 truncate">
               {meta.label}{a.region ? ` · ${a.region}` : ''}{org && a.account ? ` · ${a.account}` : ''}
             </div>
           </div>
         </div>
-        <span className="shrink-0 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide"
+        <span className="shrink-0 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[12px] font-bold uppercase tracking-wide"
               style={{ color: s.fg, background: s.bg }}>
           {a.severity}
         </span>

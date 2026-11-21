@@ -47,7 +47,7 @@ function DeltaTile({ label, value, tone }: { label: string; value: number; tone?
   return (
     <div className="rounded-xl border border-line px-3 py-2.5 text-center" style={{ background: 'var(--panel2)' }}>
       <div className="text-xl font-extrabold tabular-nums leading-none" style={{ color: tone ?? 'var(--ink)' }}>{value}</div>
-      <div className="text-[11px] text-ink3 mt-1">{label}</div>
+      <div className="text-[12px] text-ink3 mt-1">{label}</div>
     </div>
   )
 }
@@ -58,7 +58,7 @@ function DeltaTileText({ label, value, tone, icon }: { label: string; value: str
       <div className="flex items-center gap-1.5 text-xl font-extrabold tabular-nums leading-none" style={{ color: tone ?? 'var(--ink)' }}>
         {icon}{value}
       </div>
-      <div className="text-[11px] text-ink3 mt-1">{label}</div>
+      <div className="text-[12px] text-ink3 mt-1">{label}</div>
     </div>
   )
 }
@@ -98,24 +98,24 @@ export function DriftCard({ account }: { account: string }) {
       </div>
       <div className="flex items-end justify-between">
         <div>
-          <div className="text-[11px] text-ink3 mb-1">Posture trend · last {trend.length} scans</div>
+          <div className="text-[12px] text-ink3 mb-1">Posture trend · last {trend.length} scans</div>
           <Sparkline rows={trend} />
         </div>
         <div className="text-right">
           <div className="text-3xl font-extrabold tabular-nums leading-none" style={{ color: scoreColor(cur.posture_score) }}>{cur.posture_score}</div>
-          <div className="text-[11px] text-ink3 mt-1">grade {cur.grade} · {cur.total_open} open</div>
+          <div className="text-[12px] text-ink3 mt-1">grade {cur.grade} · {cur.total_open} open</div>
         </div>
       </div>
 
       {/* Issue burn-down — open-finding backlog over time (down = improving) */}
       <div className="flex items-end justify-between mt-4 pt-4 border-t border-line2">
         <div>
-          <div className="text-[11px] text-ink3 mb-1">Issue burn-down · open findings</div>
+          <div className="text-[12px] text-ink3 mb-1">Issue burn-down · open findings</div>
           <Burndown rows={trend} />
         </div>
         <div className="text-right">
           <div className="text-3xl font-extrabold tabular-nums leading-none text-ink">{cur.total_open}</div>
-          <div className="text-[11px] text-ink3 mt-1">open now</div>
+          <div className="text-[12px] text-ink3 mt-1">open now</div>
         </div>
       </div>
 
@@ -133,7 +133,7 @@ export function DriftCard({ account }: { account: string }) {
         </div>
       )}
 
-      <div className="flex items-center gap-3 mt-3 text-[11px] text-ink3">
+      <div className="flex items-center gap-3 mt-3 text-[12px] text-ink3">
         <span className="flex items-center gap-1"><Waypoints size={11} /> tracked across scans</span>
         <span className="flex items-center gap-1"><Clock size={11} /> continuous cadence</span>
       </div>

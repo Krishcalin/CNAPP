@@ -46,14 +46,14 @@ function DecisionRow({ d, org }: { d: AidrDecision; org: boolean }) {
           <div className="min-w-0">
             <div className="text-sm font-bold text-ink truncate flex items-center gap-1.5">
               {d.category || 'uncategorized'}
-              {d.reached_model ? <span className="text-[10px] font-bold uppercase tracking-wide" style={{ color: 'var(--crit)' }}>reached model</span> : null}
+              {d.reached_model ? <span className="text-[11px] font-bold uppercase tracking-wide" style={{ color: 'var(--crit)' }}>reached model</span> : null}
             </div>
-            <div className="font-mono text-[11px] text-ink3 truncate">
+            <div className="font-mono text-[12px] text-ink3 truncate">
               {d.detector || 'detector'}{d.rule ? ` · ${d.rule}` : ''}{org && d.account ? ` · ${d.account}` : ''}
             </div>
           </div>
         </div>
-        <span className="shrink-0 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide"
+        <span className="shrink-0 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[12px] font-bold uppercase tracking-wide"
               style={{ color: v.fg, background: v.bg }}>
           <v.icon size={11} /> {v.label}
         </span>
@@ -62,7 +62,7 @@ function DecisionRow({ d, org }: { d: AidrDecision; org: boolean }) {
         {d.severity && <Chip>{d.severity}</Chip>}
         {d.count > 1 && <Chip mono>×{d.count}</Chip>}
         {d.target && <span className="inline-flex items-center gap-1 text-ink3 font-mono truncate max-w-[280px]"><Target size={11} />{d.target}</span>}
-        <span className="ml-auto text-[11px] text-ink3 font-mono">{relTime(d.last_seen_epoch)}</span>
+        <span className="ml-auto text-[12px] text-ink3 font-mono">{relTime(d.last_seen_epoch)}</span>
       </div>
     </Card>
   )
@@ -80,7 +80,7 @@ function OrgAidrView({ data }: { data: OrgAidr }) {
         <Kpi label="Block rate" value={o.block_rate == null ? '—' : `${o.block_rate}%`} tone="var(--info)" />
       </div>
       <Card className="p-2">
-        <div className="grid grid-cols-[1fr_auto_auto_auto] gap-x-4 px-3 py-2 text-[11px] font-bold uppercase tracking-wide text-ink3">
+        <div className="grid grid-cols-[1fr_auto_auto_auto] gap-x-4 px-3 py-2 text-[12px] font-bold uppercase tracking-wide text-ink3">
           <span>Account</span><span className="text-right">Verdicts</span><span className="text-right">Reached</span><span className="text-right">Block rate</span>
         </div>
         {data.accounts.length === 0

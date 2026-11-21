@@ -72,7 +72,7 @@ function DeltaRow({ d }: { d: SbomDiffData['added'][number] }) {
           <Chip fg={licTone(d.to_license).fg} bg={licTone(d.to_license).bg} mono>{d.to_license || '—'}</Chip>
         </span>
       )}
-      <span className="font-mono text-[11px] text-ink3 truncate ml-auto">{short(d.purl_identity)}</span>
+      <span className="font-mono text-[12px] text-ink3 truncate ml-auto">{short(d.purl_identity)}</span>
     </div>
   )
 }
@@ -244,7 +244,7 @@ function VexTab({ id }: { id: string }) {
                 <tr key={i} className="border-b border-line2 last:border-0 hover:bg-panel2">
                   <td className="px-4 py-2.5 font-mono text-xs font-bold text-ink">{v.cve}</td>
                   <td className="px-4 py-2.5"><Chip fg={t.fg} bg={t.bg}>{v.status.replace(/_/g, ' ')}</Chip></td>
-                  <td className="px-4 py-2.5 font-mono text-[11px] text-ink3">{v.purl_identity === '*' ? 'product-wide' : short(v.purl_identity)}</td>
+                  <td className="px-4 py-2.5 font-mono text-[12px] text-ink3">{v.purl_identity === '*' ? 'product-wide' : short(v.purl_identity)}</td>
                   <td className="px-4 py-2.5 text-xs text-ink2 hidden lg:table-cell">{v.justification || '—'}</td>
                   <td className="px-4 py-2.5 hidden md:table-cell"><Chip>{v.vex_format}</Chip></td>
                 </tr>
@@ -316,7 +316,7 @@ function RegistryTab({ id }: { id: string }) {
                         {im.critical > 0 && <Chip fg="var(--crit)" bg="var(--critbg)" mono>{im.critical}C</Chip>}
                         {im.high > 0 && <Chip fg="var(--high)" bg="var(--highbg)" mono>{im.high}H</Chip>}
                         {!im.deployed && (im.critical + im.high) > 0 && (
-                          <span className="text-[11px] text-ink3">not reachable</span>
+                          <span className="text-[12px] text-ink3">not reachable</span>
                         )}
                       </div>
                     </div>

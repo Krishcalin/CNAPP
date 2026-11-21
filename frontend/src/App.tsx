@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route } from 'react-router'
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router'
 import Login from './routes/Login'
 import AuthGate from './components/AuthGate'
 import Roles from './routes/Roles'
@@ -26,7 +26,6 @@ import { Signatures } from './routes/Signatures'
 import { SupplyChain } from './routes/SupplyChain'
 import { Aspm } from './routes/Aspm'
 import { CloudAccounts } from './routes/CloudAccounts'
-import { CloudConnections } from './routes/CloudConnections'
 import { AzureConsentReturn } from './routes/AzureConsentReturn'
 import { Inventory } from './routes/Inventory'
 import { Apis } from './routes/Apis'
@@ -44,6 +43,7 @@ import { VisibilityGroups } from './routes/VisibilityGroups'
 import { Coverage } from './routes/Coverage'
 import { Placeholder } from './routes/Placeholder'
 import { CategoryDashboard } from './routes/CategoryDashboard'
+import { ResourceDashboard } from './routes/ResourceDashboard'
 import { Projects, ProjectView } from './routes/Projects'
 import { Query } from './routes/Query'
 import { Explorer } from './routes/Explorer'
@@ -62,6 +62,17 @@ import { TourProvider } from './lib/tour/TourProvider'
 import { TourOverlay } from './components/tour/TourOverlay'
 import { TourLauncher } from './components/tour/TourLauncher'
 import { CopilotPanel } from './components/CopilotPanel'
+
+/** `/connections` was a screen of its own. It is the second tab of Cloud Accounts now, and
+ *  a bookmark or an old link keeps its other parameters (scope, workspace). */
+/** The risk dashboards drawn as resource cards (routes/ResourceDashboard.tsx). */
+const RESOURCE_DASHBOARDS: ReadonlySet<string> = new Set(['exposure', 'ai-security'])
+
+function ConnectionsRedirect() {
+  const p = new URLSearchParams(useLocation().search)
+  p.set('tab', 'connections')
+  return <Navigate to={`/accounts?${p.toString()}`} replace />
+}
 
 export default function App() {
   // BrowserRouter is outermost so ScopeProvider (scope lives in `?scope=`) and the
@@ -108,7 +119,8 @@ export default function App() {
               <Route path="/code-fixes" element={<CodeFixes />} />
               <Route path="/reports" element={<Reports />} />
               <Route path="/accounts" element={<CloudAccounts />} />
-              <Route path="/connections" element={<CloudConnections />} />
+              {/* Cloud Connections is now a tab of Cloud Accounts; old links still land */}
+              <Route path="/connections" element={<ConnectionsRedirect />} />
               {/* Microsoft returns the administrator here after admin consent
                   (CNAPP_AZURE_CONSENT_REDIRECT_URI). */}
               <Route path="/onboarding/azure" element={<AzureConsentReturn />} />
@@ -131,8 +143,11 @@ export default function App() {
               <Route path="/top-risks" element={<TopRisks />} />
               <Route path="/applications" element={<Applications />} />
               <Route path="/scorecards" element={<Scorecards />} />
+              {/* The resource-card layout where it is built; the shared list elsewhere. The key
+                  gives each dashboard its own filters instead of the last one's. */}
               {DASHBOARDS.map((d) => (
-                <Route key={d.slug} path={`/${d.slug}`} element={<CategoryDashboard spec={d} />} />
+                <Route key={d.slug} path={`/${d.slug}`} element={RESOURCE_DASHBOARDS.has(d.slug)
+                  ? <ResourceDashboard key={d.slug} spec={d} /> : <CategoryDashboard key={d.slug} spec={d} />} />
               ))}
               <Route path="*" element={<Placeholder />} />
             </Route>

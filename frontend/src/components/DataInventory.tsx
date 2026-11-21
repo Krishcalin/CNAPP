@@ -20,7 +20,7 @@ const TYPE_TONE: Record<string, string> = {
 const typeTone = (t: string) => TYPE_TONE[t] ?? 'var(--ink2)'
 
 export function TypeChip({ t }: { t: string }) {
-  return <span className="rounded px-1.5 py-0.5 text-[11px] font-bold" style={{ color: typeTone(t), background: 'var(--panel2)' }}>{t}</span>
+  return <span className="rounded px-1.5 py-0.5 text-[12px] font-bold" style={{ color: typeTone(t), background: 'var(--panel2)' }}>{t}</span>
 }
 
 const stateParts = (c: Record<StoreState, number>) =>
@@ -30,7 +30,7 @@ function Tile({ n, label, tone }: { n: number | string; label: string; tone?: st
   return (
     <div className="rounded-xl border border-line bg-panel px-3.5 py-2.5 min-w-[92px]">
       <div className="text-2xl font-extrabold tabular-nums leading-none" style={{ color: tone ?? 'var(--ink)' }}>{n}</div>
-      <div className="text-[11px] font-semibold uppercase tracking-wide mt-1.5 text-ink3">{label}</div>
+      <div className="text-[12px] font-semibold uppercase tracking-wide mt-1.5 text-ink3">{label}</div>
     </div>
   )
 }
@@ -39,7 +39,7 @@ function Verified({ s }: { s: Store }) {
   if (!s.content_confirmed) return null
   const c = s.content
   return (
-    <span className="rounded px-1.5 py-0.5 text-[11px] font-bold inline-flex items-center gap-1" style={{ color: 'var(--ok)', background: 'var(--panel2)' }}
+    <span className="rounded px-1.5 py-0.5 text-[12px] font-bold inline-flex items-center gap-1" style={{ color: 'var(--ok)', background: 'var(--panel2)' }}
           title={c ? `content-verified: ${c.sampled} object(s) sampled, ${c.confidence} confidence` : 'content-verified'}>
       <FileSearch size={11} /> verified
     </span>
@@ -59,13 +59,13 @@ function StoreCard({ s, org, onOpen }: { s: Store; org: boolean; onOpen: () => v
         <span className="h-8 w-8 rounded-lg grid place-items-center shrink-0" style={{ background: 'var(--panel2)', color: M.tone }}><Icon size={15} /></span>
         <div className="min-w-0 flex-1">
           <div className="text-sm font-bold text-ink truncate">{s.label}</div>
-          <div className="font-mono text-[11px] text-ink3 truncate">{s.node_id}</div>
+          <div className="font-mono text-[12px] text-ink3 truncate">{s.node_id}</div>
         </div>
         {st === 'protected'
-          ? <span className="shrink-0 inline-flex items-center gap-1 text-[11px] text-ink3"><ShieldCheck size={12} style={{ color: 'var(--low)' }} />no issue</span>
-          : <span className="shrink-0 text-[11px] font-bold px-2 py-0.5 rounded-full" style={{ color: STATE_TONE[st], background: 'var(--panel2)' }}>{STATE_LABEL[st]}</span>}
+          ? <span className="shrink-0 inline-flex items-center gap-1 text-[12px] text-ink3"><ShieldCheck size={12} style={{ color: 'var(--low)' }} />no issue</span>
+          : <span className="shrink-0 text-[12px] font-bold px-2 py-0.5 rounded-full" style={{ color: STATE_TONE[st], background: 'var(--panel2)' }}>{STATE_LABEL[st]}</span>}
       </div>
-      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+      <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
         {s.data_types.map((t) => <TypeChip key={t} t={t} />)}
         {isGap(s) && <span className="text-ink3 italic">data type unknown</span>}
         <Verified s={s} />
@@ -101,7 +101,7 @@ function Drawer({ s, onClose }: { s: Store; onClose: () => void }) {
           <span className="h-9 w-9 rounded-lg grid place-items-center shrink-0" style={{ background: 'var(--panel2)', color: M.tone }}><Icon size={17} /></span>
           <div className="min-w-0 flex-1">
             <div className="text-sm font-bold text-ink truncate">{s.label}</div>
-            <div className="text-[11px] text-ink3">{M.label}</div>
+            <div className="text-[12px] text-ink3">{M.label}</div>
           </div>
           <button onClick={onClose} className="h-7 w-7 grid place-items-center rounded-lg border border-line text-ink2 hover:bg-panel2 shrink-0"><X size={15} /></button>
         </div>
@@ -112,14 +112,14 @@ function Drawer({ s, onClose }: { s: Store; onClose: () => void }) {
           </div>
 
           <div className="flex flex-col gap-1.5 text-sm">
-            <Row k="Identifier"><span className="font-mono text-[11px]">{s.node_id}</span></Row>
+            <Row k="Identifier"><span className="font-mono text-[12px]">{s.node_id}</span></Row>
             <Row k="Account"><span className="font-mono">{s.account}</span></Row>
             <Row k="Sensitivity">{s.sensitivity_tier || 'not stated'}</Row>
             <Row k="Classified by">{s.classifier || 'not stated'}</Row>
           </div>
 
           <div className="flex flex-col gap-2">
-            <div className="text-[11px] font-bold uppercase tracking-wide text-ink3">Regulated data</div>
+            <div className="text-[12px] font-bold uppercase tracking-wide text-ink3">Regulated data</div>
             {s.data_types.length
               ? <div className="flex flex-wrap gap-1.5">{s.data_types.map((t) => <TypeChip key={t} t={t} />)}<Verified s={s} /></div>
               : <p className="text-sm text-ink2">The store is classified as sensitive, and the kind of data in it is not known. Enable Amazon Macie discovery, tag the store, or run the opt-in content sampler.</p>}
@@ -134,7 +134,7 @@ function Drawer({ s, onClose }: { s: Store; onClose: () => void }) {
                   <div key={h.data_class} className="py-1.5 flex items-center gap-2 text-sm">
                     <span className="font-mono text-xs text-ink">{h.data_class}</span>
                     {h.data_type && <TypeChip t={h.data_type} />}
-                    {h.example && <span className="font-mono text-[11px] text-ink3 truncate">e.g. {h.example}</span>}
+                    {h.example && <span className="font-mono text-[12px] text-ink3 truncate">e.g. {h.example}</span>}
                     <span className="ml-auto tabular-nums text-ink2">{h.count}</span>
                   </div>
                 ))}
@@ -143,7 +143,7 @@ function Drawer({ s, onClose }: { s: Store; onClose: () => void }) {
           </div>
 
           <div className="flex flex-col gap-1.5 text-sm">
-            <div className="text-[11px] font-bold uppercase tracking-wide text-ink3">Protection</div>
+            <div className="text-[12px] font-bold uppercase tracking-wide text-ink3">Protection</div>
             <Row k="Public">{s.public ? <b style={{ color: 'var(--crit)' }}>Yes</b> : 'No'}</Row>
             <Row k="Reachable from the internet">{s.reachable_from_internet ? <b style={{ color: 'var(--crit)' }}>Yes</b> : 'No'}</Row>
             <Row k="Encrypted at rest">{s.encrypted === false ? <b style={{ color: 'var(--high)' }}>No</b> : 'Yes'}</Row>
@@ -243,14 +243,14 @@ export function DataInventoryView({ stores, org, caption, unencrypted, unread }:
             {verified > 0 && <Tile n={verified} label="Content-verified" tone="var(--low)" />}
           </div>
           <StackBar parts={stores.length ? stateParts(counts) : [{ value: 1, color: 'var(--line)' }]} height={10} />
-          <div className="flex flex-wrap gap-x-3.5 gap-y-1 text-[11px] text-ink3 mt-2">
+          <div className="flex flex-wrap gap-x-3.5 gap-y-1 text-[12px] text-ink3 mt-2">
             {STATE_ORDER.map((s) => (
               <span key={s} className="inline-flex items-center gap-1" title={STATE_MEANING[s]}>
                 <i className="inline-block h-2 w-2 rounded-sm" style={{ background: STATE_TONE[s] }} /><b className="text-ink2 tabular-nums">{counts[s]}</b> {STATE_LABEL[s].toLowerCase()}
               </span>
             ))}
           </div>
-          <p className="text-[11px] text-ink3 mt-2">Each store is counted once in the bar, by its worst state. A store that is both exposed and unencrypted is counted as exposed there and in both tiles.</p>
+          <p className="text-[12px] text-ink3 mt-2">Each store is counted once in the bar, by its worst state. A store that is both exposed and unencrypted is counted as exposed there and in both tiles.</p>
         </Card>
 
         <Card className="p-2">
@@ -274,7 +274,7 @@ export function DataInventoryView({ stores, org, caption, unencrypted, unread }:
                     {flagged > 0
                       ? <><div className="w-[88px]"><StackBar parts={stateParts(t.counts)} height={6} /></div>
                           <span className="text-xs font-bold tabular-nums w-7 text-right" style={{ color: t.counts.exposed ? 'var(--crit)' : t.counts.unencrypted ? 'var(--high)' : 'var(--gold)' }}>{flagged}</span></>
-                      : <span className="text-[11px] inline-flex items-center gap-1" style={{ color: 'var(--low)' }}><ShieldCheck size={11} />no issue</span>}
+                      : <span className="text-[12px] inline-flex items-center gap-1" style={{ color: 'var(--low)' }}><ShieldCheck size={11} />no issue</span>}
                   </div>
                 </button>
               )
@@ -285,7 +285,7 @@ export function DataInventoryView({ stores, org, caption, unencrypted, unread }:
 
       {/* ── filters ── */}
       <div className="flex flex-wrap items-center gap-2 mb-4">
-        <span className="text-[11px] font-bold uppercase tracking-wide text-ink3 mr-0.5">Filter</span>
+        <span className="text-[12px] font-bold uppercase tracking-wide text-ink3 mr-0.5">Filter</span>
         {chip(f.exposed, () => setF((p) => ({ ...p, exposed: !p.exposed })), <Globe size={11} />, 'Exposed', 'var(--crit)')}
         {chip(f.unencrypted, () => setF((p) => ({ ...p, unencrypted: !p.unencrypted })), <LockOpen size={11} />, 'Unencrypted', 'var(--high)')}
         {chip(f.gaps, () => setF((p) => ({ ...p, gaps: !p.gaps })), <ShieldAlert size={11} />, 'Type unknown', 'var(--gold)')}
@@ -335,9 +335,9 @@ export function DataInventoryView({ stores, org, caption, unencrypted, unread }:
                       <button key={s.node_id} onClick={() => setDrawer(s)} className="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-panel2 transition-colors w-full text-left">
                         <span className="min-w-0 flex-1">
                           <span className="text-sm font-semibold text-ink truncate flex items-center gap-1.5">{s.label}{s.data_types.map((t) => <TypeChip key={t} t={t} />)}</span>
-                          <span className="font-mono text-[11px] text-ink3 truncate block">{s.node_id}</span>
+                          <span className="font-mono text-[12px] text-ink3 truncate block">{s.node_id}</span>
                         </span>
-                        <span className="text-[11px] font-semibold" style={{ color: st === 'protected' ? 'var(--ink3)' : STATE_TONE[st] }}>{STATE_LABEL[st]}</span>
+                        <span className="text-[12px] font-semibold" style={{ color: st === 'protected' ? 'var(--ink3)' : STATE_TONE[st] }}>{STATE_LABEL[st]}</span>
                       </button>
                     )
                   })}

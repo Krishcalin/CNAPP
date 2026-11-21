@@ -31,10 +31,10 @@ function ScoreBadge({ row }: { row: TopRiskRow }) {
     return (
       <div className="w-[52px] shrink-0 rounded-lg px-1.5 py-1 text-center leading-none"
         style={{ background: bg }}>
-        <div className="font-mono text-[10px] font-extrabold tracking-tight" style={{ color: c }}>
+        <div className="font-mono text-[11px] font-extrabold tracking-tight" style={{ color: c }}>
           {row.severity.slice(0, 4)}
         </div>
-        <div className="text-[8px] font-semibold mt-0.5" style={{ color: 'var(--ink3)' }}>band</div>
+        <div className="text-[9px] font-semibold mt-0.5" style={{ color: 'var(--ink3)' }}>band</div>
       </div>
     )
   }
@@ -45,8 +45,8 @@ function ScoreBadge({ row }: { row: TopRiskRow }) {
       title={row.basis === 'path'
         ? 'Attack-path score (0–100) — exposure × exploitability × privilege/impact × reach'
         : 'Published CVSS base score for the worst CVE on an affected resource'}>
-      <div className="font-mono text-[15px] font-extrabold tabular-nums" style={{ color: c }}>{shown}</div>
-      <div className="text-[8px] font-bold uppercase tracking-wide mt-0.5" style={{ color: c, opacity: 0.8 }}>
+      <div className="font-mono text-[16px] font-extrabold tabular-nums" style={{ color: c }}>{shown}</div>
+      <div className="text-[9px] font-bold uppercase tracking-wide mt-0.5" style={{ color: c, opacity: 0.8 }}>
         {row.basis === 'path' ? 'path' : 'cvss'}
       </div>
     </div>
@@ -64,22 +64,22 @@ function Row({ row, onOpen }: { row: TopRiskRow; onOpen: () => void }) {
     >
       <ScoreBadge row={row} />
       <div className="min-w-0 flex-1">
-        <div className="font-mono text-[11px] font-bold text-ink truncate">{row.check_id}</div>
-        <div className="text-[10px] text-ink3 truncate">{row.section || '—'}</div>
+        <div className="font-mono text-[12px] font-bold text-ink truncate">{row.check_id}</div>
+        <div className="text-[11px] text-ink3 truncate">{row.section || '—'}</div>
       </div>
       <div className="min-w-0 w-[38%] hidden sm:block">
-        <div className="text-[11px] text-ink2 truncate" title={row.asset}>
+        <div className="text-[12px] text-ink2 truncate" title={row.asset}>
           {row.asset ? shortLabel(row.asset) : <span className="text-ink3 italic">account-scoped</span>}
         </div>
-        <div className="text-[10px] text-ink3 truncate">
+        <div className="text-[11px] text-ink3 truncate">
           {row.assetCount > 1 ? `${row.assetCount} resources` : row.asset ? '1 resource' : '—'}
         </div>
       </div>
       <div className="shrink-0 text-right">
-        <div className="text-[11px] font-semibold" style={{ color: open ? sevColor(row.severity) : 'var(--low)' }}>
+        <div className="text-[12px] font-semibold" style={{ color: open ? sevColor(row.severity) : 'var(--low)' }}>
           {open ? 'Open' : 'Pass'}
         </div>
-        {row.account && <div className="font-mono text-[9px] text-ink3">{row.account}</div>}
+        {row.account && <div className="font-mono text-[10px] text-ink3">{row.account}</div>}
       </div>
     </button>
   )
@@ -92,13 +92,13 @@ function CategoryCard({ r, onOpenRow }: { r: CategoryResult; onOpenRow: (key: st
     <Card className="flex flex-col overflow-hidden">
       <header className="flex items-center gap-2 px-4 py-3 border-b border-line2">
         <Icon size={15} className="text-accent shrink-0" />
-        <h2 className="text-[13px] font-bold text-ink truncate">Top 10 {r.cat.title}</h2>
-        <span className="font-mono text-[10px] text-ink3 tabular-nums">
+        <h2 className="text-[14px] font-bold text-ink truncate">Top 10 {r.cat.title}</h2>
+        <span className="font-mono text-[11px] text-ink3 tabular-nums">
           {r.total > r.rows.length ? `${r.rows.length}/${r.total}` : r.total}
         </span>
         {r.cat.seeAll && (
           <Link to={r.cat.seeAll}
-            className="ml-auto flex items-center gap-1 text-[11px] font-semibold text-accent hover:underline shrink-0">
+            className="ml-auto flex items-center gap-1 text-[12px] font-semibold text-accent hover:underline shrink-0">
             See all <ArrowRight size={11} />
           </Link>
         )}
@@ -109,7 +109,7 @@ function CategoryCard({ r, onOpenRow }: { r: CategoryResult; onOpenRow: (key: st
           <p className="text-xs text-ink3 leading-relaxed">
             No findings in this category for this scope.
             <br />
-            <span className="text-[11px]">That is an absence of findings, not a proof of safety —
+            <span className="text-[12px]">That is an absence of findings, not a proof of safety —
             checks that were denied or skipped appear under Coverage.</span>
           </p>
         </div>

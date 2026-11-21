@@ -21,7 +21,7 @@ export function Gallery({ onPick, onClose }: { onPick: (id: string, atIndex?: nu
           <span className="h-7 w-7 rounded-lg ow-grad grid place-items-center text-white shrink-0"><Compass size={15} /></span>
           <div className="leading-tight flex-1">
             <div className="text-sm font-bold text-ink">Take a tour</div>
-            <div className="text-[11px] text-ink3">Guided replays over the live console · sample data</div>
+            <div className="text-[12px] text-ink3">Guided replays over the live console · sample data</div>
           </div>
           <button onClick={onClose} aria-label="Close" className="h-7 w-7 grid place-items-center rounded-md text-ink3 hover:text-ink hover:bg-panel2"><X size={15} /></button>
         </div>
@@ -48,10 +48,10 @@ export function Gallery({ onPick, onClose }: { onPick: (id: string, atIndex?: nu
               <div className="flex items-center gap-2 mb-1">
                 <span className="h-6 w-6 rounded-lg grid place-items-center shrink-0 ow-grad text-white group-hover:scale-105 transition-transform"><Play size={12} /></span>
                 <span className="text-sm font-bold text-ink flex-1">{s.title}</span>
-                <span className="text-[11px] text-ink3 flex items-center gap-1 shrink-0"><Clock size={11} /> {s.estMinutes} min</span>
+                <span className="text-[12px] text-ink3 flex items-center gap-1 shrink-0"><Clock size={11} /> {s.estMinutes} min</span>
               </div>
               <div className="text-xs text-ink2 leading-relaxed">{s.summary}</div>
-              <div className="text-[11px] text-ink3 mt-1.5">{s.persona} · {s.steps.length} steps</div>
+              <div className="text-[12px] text-ink3 mt-1.5">{s.persona} · {s.steps.length} steps</div>
             </button>
           ))}
         </div>

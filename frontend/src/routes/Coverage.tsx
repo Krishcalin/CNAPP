@@ -251,14 +251,14 @@ function CoverageSummary({ notEvaluated, scanned, unscanned, free }: {
         {tiles.map(([n, l, tone]) => (
           <div key={l} className="rounded-xl border border-line bg-panel px-3.5 py-2.5 min-w-[96px]">
             <div className="text-2xl font-extrabold tabular-nums leading-none" style={{ color: tone }}>{n}</div>
-            <div className="text-[11px] font-semibold uppercase tracking-wide mt-1.5 text-ink3">{l}</div>
+            <div className="text-[12px] font-semibold uppercase tracking-wide mt-1.5 text-ink3">{l}</div>
           </div>
         ))}
       </div>
       <StackBar height={10} parts={(scanned + unscanned) > 0
         ? [{ value: scanned, color: 'var(--info)' }, { value: unscanned, color: 'var(--high)' }]
         : [{ value: 1, color: 'var(--line)' }]} />
-      <div className="flex flex-wrap gap-x-3.5 gap-y-1 text-[11px] text-ink3 mt-2">
+      <div className="flex flex-wrap gap-x-3.5 gap-y-1 text-[12px] text-ink3 mt-2">
         <span className="inline-flex items-center gap-1"><i className="h-2 w-2 rounded-sm inline-block" style={{ background: 'var(--info)' }} /><b className="text-ink2">{scanned}</b> examined</span>
         <span className="inline-flex items-center gap-1"><i className="h-2 w-2 rounded-sm inline-block" style={{ background: 'var(--high)' }} /><b className="text-ink2">{unscanned}</b> not examined</span>
       </div>

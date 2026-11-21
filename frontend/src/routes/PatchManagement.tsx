@@ -82,11 +82,11 @@ function Heatmap({ summary, sev }: { summary: PatchSummary; sev: PatchSeverity |
         {/* x-axis labels */}
         <div />
         {AGE_BUCKETS.map((b) => (
-          <div key={b.key} className="text-center text-[11px] text-ink3 font-mono pt-1">{b.label}</div>
+          <div key={b.key} className="text-center text-[12px] text-ink3 font-mono pt-1">{b.label}</div>
         ))}
       </div>
       {/* legend */}
-      <div className="flex items-center gap-4 mt-4 text-[11px] text-ink3">
+      <div className="flex items-center gap-4 mt-4 text-[12px] text-ink3">
         {([['none', '0'], ['warn', '1–10'], ['hot', '>10']] as [HeatLevel, string][]).map(([lvl, lbl]) => (
           <span key={lvl} className="inline-flex items-center gap-1.5">
             <span className="h-3 w-3 rounded" style={{ background: HEAT[lvl].bg, boxShadow: `inset 0 0 0 1px ${HEAT[lvl].ring}` }} />
@@ -117,7 +117,7 @@ function EnvBars({ summary }: { summary: PatchSummary }) {
                   className="w-full max-w-[72px] rounded-t-md"
                   style={{ height: Math.max(3, Math.round((r.count / max) * H)), background: 'var(--accent)' }}
                 />
-                <div className="text-[11px] text-ink3 text-center truncate w-full" title={r.environment}>{r.environment}</div>
+                <div className="text-[12px] text-ink3 text-center truncate w-full" title={r.environment}>{r.environment}</div>
               </div>
             ))}
           </div>
@@ -159,9 +159,9 @@ function InstanceCardView({ c }: { c: InstanceCard }) {
             {i.name}
             {i.reboot_pending && <RefreshCw size={12} style={{ color: 'var(--high)' }} aria-label="reboot pending" />}
           </div>
-          <div className="font-mono text-[11px] text-ink3 truncate">{i.id} · {i.account}</div>
+          <div className="font-mono text-[12px] text-ink3 truncate">{i.id} · {i.account}</div>
         </div>
-        <span className="shrink-0 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ color: st.fg, background: st.bg }}>
+        <span className="shrink-0 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[12px] font-semibold" style={{ color: st.fg, background: st.bg }}>
           <st.icon size={11} /> {st.label}
         </span>
       </div>
@@ -184,7 +184,7 @@ function InstanceCardView({ c }: { c: InstanceCard }) {
         </div>
       )}
 
-      <div className="text-[11px] text-ink3 font-mono flex items-center justify-between">
+      <div className="text-[12px] text-ink3 font-mono flex items-center justify-between">
         <span>{c.total ? `${c.total} missing · avg ${c.avgAgeDays}d` : assessable ? 'fully patched' : 'not assessed'}</span>
         <span>scanned {relTime(i.last_scan_epoch)}</span>
       </div>
@@ -311,7 +311,7 @@ export function PatchManagement() {
               }`}
             >
               {o.os_family === 'ALL' ? 'All' : o.os_family}
-              <span className="text-[11px] font-mono tabular-nums rounded-full px-1.5 py-0.5" style={{ background: on ? 'var(--panel)' : 'var(--panel2)', color: 'var(--ink3)' }}>{o.missing}</span>
+              <span className="text-[12px] font-mono tabular-nums rounded-full px-1.5 py-0.5" style={{ background: on ? 'var(--panel)' : 'var(--panel2)', color: 'var(--ink3)' }}>{o.missing}</span>
             </button>
           )
         })}

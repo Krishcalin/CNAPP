@@ -25,7 +25,7 @@ function KindNode({ data }: NodeProps) {
       </span>
       <div className="min-w-0">
         <div className="text-xs font-bold text-ink whitespace-nowrap max-w-[150px] truncate">{d.label}</div>
-        <div className="text-[10px] text-ink3">{M.label}</div>
+        <div className="text-[11px] text-ink3">{M.label}</div>
       </div>
       <Handle type="source" position={Position.Right} style={{ opacity: 0 }} />
     </div>
@@ -54,7 +54,7 @@ export function PathGraph({ path, height = 300, onNodeFocus }: { path: AttackPat
     label: prettyRel(rel ?? ''),
     animated: true,
     style: { stroke: 'var(--accent)', strokeWidth: 1.6, strokeDasharray: path.conditioned ? '6 4' : undefined },
-    labelStyle: { fill: 'var(--ink2)', fontSize: 10, fontWeight: 600 },
+    labelStyle: { fill: 'var(--ink2)', fontSize: 11, fontWeight: 600 },
     labelBgStyle: { fill: 'var(--panel)' },
     labelBgPadding: [4, 2],
     labelBgBorderRadius: 4,

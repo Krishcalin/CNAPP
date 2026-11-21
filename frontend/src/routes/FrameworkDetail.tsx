@@ -35,15 +35,15 @@ function rateTone(r: number | null): string {
 }
 
 function StatusChip({ s }: { s: ControlStatus }) {
-  return <span className="inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap" style={{ color: TONE[s].fg, background: TONE[s].bg }}>{STATUS_LABEL[s]}</span>
+  return <span className="inline-flex rounded-full px-2 py-0.5 text-[12px] font-semibold whitespace-nowrap" style={{ color: TONE[s].fg, background: TONE[s].bg }}>{STATUS_LABEL[s]}</span>
 }
 
 function Tile({ value, label, tone, note }: { value: ReactNode; label: string; tone: string; note?: string }) {
   return (
     <div className="rounded-xl border border-line bg-panel px-4 py-3">
       <div className="text-2xl font-extrabold tabular-nums leading-none" style={{ color: tone }}>{value}</div>
-      <div className="text-[11px] font-semibold uppercase tracking-wide mt-1.5 text-ink3">{label}</div>
-      {note && <div className="text-[11px] text-ink3 mt-1 leading-snug">{note}</div>}
+      <div className="text-[12px] font-semibold uppercase tracking-wide mt-1.5 text-ink3">{label}</div>
+      {note && <div className="text-[12px] text-ink3 mt-1 leading-snug">{note}</div>}
     </div>
   )
 }
@@ -102,7 +102,7 @@ function Control({ r, open, onToggle, org }: { r: ControlRow; open: boolean; onT
                 const shown = rows.slice(0, EVIDENCE_ROWS)
                 return (
                   <div key={n} className="flex flex-col gap-1.5">
-                    {org && e.account && <div className="text-[11px] font-mono text-ink3">account {e.account}</div>}
+                    {org && e.account && <div className="text-[12px] font-mono text-ink3">account {e.account}</div>}
                     {e.risk && n === 0 && <p className="text-sm text-ink2 leading-relaxed"><b className="text-ink">Risk. </b>{e.risk}</p>}
                     <ul className="flex flex-col gap-1">
                       {shown.map((x, m) => (
@@ -268,7 +268,7 @@ export function FrameworkDetail() {
               {resources.slice(0, TOP_RESOURCES).map((r) => (
                 <div key={`${r.account}|${r.resource}`} className="flex items-center gap-2 text-sm">
                   <span className="font-mono text-xs text-ink truncate">{r.resource}</span>
-                  {org && r.account && <span className="font-mono text-[11px] text-ink3">{r.account}</span>}
+                  {org && r.account && <span className="font-mono text-[12px] text-ink3">{r.account}</span>}
                   <span className="ml-auto flex gap-1 flex-wrap justify-end">{r.checks.map((c) => <Chip key={c} mono>{c}</Chip>)}</span>
                 </div>
               ))}

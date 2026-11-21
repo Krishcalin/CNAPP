@@ -28,7 +28,7 @@ function SlaChip({ sla }: { sla: Sla }) {
         ? `due in ${Math.max(0, Math.round(sla.remainingHours! / 24))}d`
         : `${Math.round(sla.remainingHours! / 24)}d left`
   return (
-    <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-bold" style={{ color: t.fg, background: t.bg }}
+    <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-bold" style={{ color: t.fg, background: t.bg }}
       title={`Remediation SLA for this severity: ${sla.windowLabel}`}>
       <Clock size={10} /> {label}
     </span>
@@ -37,7 +37,7 @@ function SlaChip({ sla }: { sla: Sla }) {
 function OwnerChip({ e }: { e: Pick<FindingCatalogEntry, 'account' | 'section'> }) {
   const o = ownerFor(e)
   return (
-    <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold border border-line" style={{ color: 'var(--ink2)' }}
+    <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-semibold border border-line" style={{ color: 'var(--ink2)' }}
       title={`Owner derived from the ${o.basis}: ${o.owner}`}>
       <UserRound size={10} /> {o.team}
     </span>
@@ -48,7 +48,7 @@ function CopyBtn({ text, label }: { text: string; label: string }) {
   return (
     <button
       onClick={async () => { try { await navigator.clipboard.writeText(text); setOk(true); setTimeout(() => setOk(false), 1500) } catch { /* clipboard blocked */ } }}
-      className="inline-flex items-center gap-1 rounded-lg border border-line px-2 py-1 text-[11px] font-semibold text-ink2 hover:bg-panel2">
+      className="inline-flex items-center gap-1 rounded-lg border border-line px-2 py-1 text-[12px] font-semibold text-ink2 hover:bg-panel2">
       {ok ? <Check size={11} style={{ color: 'var(--low)' }} /> : <Copy size={11} />} {ok ? 'Copied' : label}
     </button>
   )
@@ -61,7 +61,7 @@ function FixPlan({ e }: { e: FindingCatalogEntry }) {
   return (
     <div className="mt-2">
       <button onClick={() => setOpen((v) => !v)}
-        className="inline-flex items-center gap-1 text-[11px] font-semibold text-accent">
+        className="inline-flex items-center gap-1 text-[12px] font-semibold text-accent">
         <ChevronDown size={12} className={open ? 'rotate-180 transition-transform' : 'transition-transform'} />
         {open ? 'Hide' : 'Terraform fix & ticket'}
       </button>
@@ -69,15 +69,15 @@ function FixPlan({ e }: { e: FindingCatalogEntry }) {
         <div className="mt-2 flex flex-col gap-2">
           <div className="flex items-center gap-2">
             <FileCode2 size={12} className="text-ink3" />
-            <span className="text-[11px] font-semibold text-ink2">{iac.title}</span>
+            <span className="text-[12px] font-semibold text-ink2">{iac.title}</span>
             {!iac.derived && <Chip mono>manual</Chip>}
             <span className="ml-auto"><CopyBtn text={iac.code} label="Copy HCL" /></span>
           </div>
-          <pre className="rounded-lg border border-line bg-panel2 p-3 text-[11px] leading-relaxed overflow-x-auto"
+          <pre className="rounded-lg border border-line bg-panel2 p-3 text-[12px] leading-relaxed overflow-x-auto"
             style={{ color: 'var(--ink2)' }}><code>{iac.code}</code></pre>
           <div className="flex items-center gap-2">
             <Ticket size={12} className="text-ink3" />
-            <span className="text-[11px] text-ink3">File as a {ticket.system === 'jira' ? 'Jira' : 'ServiceNow'} work item — owner {ownerFor(e).team}, SLA {slaFor(e.severity).windowLabel}</span>
+            <span className="text-[12px] text-ink3">File as a {ticket.system === 'jira' ? 'Jira' : 'ServiceNow'} work item — owner {ownerFor(e).team}, SLA {slaFor(e.severity).windowLabel}</span>
             <span className="ml-auto"><CopyBtn text={`${ticket.title}\n\n${ticket.body}`} label="Copy ticket" /></span>
           </div>
         </div>
@@ -121,7 +121,7 @@ function WriteModeLedger({ scope }: { scope: string }) {
     <div className="mt-8">
       <h2 className="text-sm font-bold text-ink mb-1 flex items-center gap-1.5">
         <ShieldCheck size={15} /> Write-mode remediation ledger
-        <span className="ml-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide"
+        <span className="ml-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide"
               style={{ color: 'var(--med)', background: 'var(--medbg)' }}>opt-in</span>
       </h2>
       <p className="text-ink2 text-xs mb-3">
@@ -149,7 +149,7 @@ function WriteModeLedger({ scope }: { scope: string }) {
             return (
               <Card key={r.remediation_id} className="p-4 flex flex-col gap-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide" style={{ color: s.fg, background: s.bg }}>{r.status}</span>
+                  <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[12px] font-bold uppercase tracking-wide" style={{ color: s.fg, background: s.bg }}>{r.status}</span>
                   {r.severity && <SeverityChip sev={r.severity} />}
                   <span className="font-mono text-sm font-bold text-ink">{r.check_id}</span>
                   <Chip mono>{r.fix_key}</Chip>
@@ -157,10 +157,10 @@ function WriteModeLedger({ scope }: { scope: string }) {
                   {r.status !== 'applied' && r.status !== 'reverted' && (
                     <SlaChip sla={slaFor(r.severity ?? 'MEDIUM', r.proposed_epoch)} />
                   )}
-                  <span className="font-mono text-[11px] text-ink3 truncate flex-1 min-w-0">{r.resource}</span>
+                  <span className="font-mono text-[12px] text-ink3 truncate flex-1 min-w-0">{r.resource}</span>
                 </div>
                 {r.approver && (
-                  <div className="text-[11px] text-ink3">approved by <b className="text-ink2">{r.approver}</b>{r.justification ? ` — ${r.justification}` : ''}</div>
+                  <div className="text-[12px] text-ink3">approved by <b className="text-ink2">{r.approver}</b>{r.justification ? ` — ${r.justification}` : ''}</div>
                 )}
                 <div className="flex items-center gap-2">
                   {r.status === 'proposed' && (
@@ -187,7 +187,7 @@ function WriteModeLedger({ scope }: { scope: string }) {
                 </div>
                 {form && form.rid === r.remediation_id && (
                   <div className="rounded-lg bg-panel2 p-3 flex flex-col gap-2">
-                    <div className="text-[11px] text-ink3">An approval is attributed, justified (≥20 chars) and time-boxed — it is audited in the ledger.</div>
+                    <div className="text-[12px] text-ink3">An approval is attributed, justified (≥20 chars) and time-boxed — it is audited in the ledger.</div>
                     <input value={form.actor} onChange={(e) => setForm({ ...form, actor: e.target.value })} placeholder="your identity (e.g. alice@corp)"
                       className="rounded-lg border border-line bg-panel px-2.5 py-1 text-xs text-ink focus:outline-none focus:border-accent" />
                     <input value={form.justification} onChange={(e) => setForm({ ...form, justification: e.target.value })} placeholder="justification (≥20 chars)"
@@ -224,12 +224,12 @@ function ChokeCard({ c, dataTour }: { c: ChokePoint; dataTour?: string }) {
         </div>
         <div className="text-right shrink-0">
           <div className="font-mono text-sm font-bold text-ink tabular-nums">{c.paths_severed}/{c.total_paths}</div>
-          <div className="text-[10px] text-ink3">paths cut</div>
+          <div className="text-[11px] text-ink3">paths cut</div>
         </div>
       </div>
       {c.remediation_hint && <p className="text-xs text-ink2 mt-2.5 leading-relaxed">{c.remediation_hint}</p>}
       {c.targets_fully_blocked?.length > 0 && (
-        <div className="text-[11px] mt-1.5" style={{ color: 'var(--gold)' }}>Fully protects {c.targets_fully_blocked.length} crown-jewel target{c.targets_fully_blocked.length === 1 ? '' : 's'}</div>
+        <div className="text-[12px] mt-1.5" style={{ color: 'var(--gold)' }}>Fully protects {c.targets_fully_blocked.length} crown-jewel target{c.targets_fully_blocked.length === 1 ? '' : 's'}</div>
       )}
     </Card>
   )
@@ -293,7 +293,7 @@ export function Remediation() {
                 <span className="hidden sm:inline"><Chip>{e.section}</Chip></span>
                 <OwnerChip e={e} />
                 <SlaChip sla={slaFor(e.severity)} />
-                {e.account && <span className="font-mono text-[11px] text-ink3 hidden lg:block">{e.account}</span>}
+                {e.account && <span className="font-mono text-[12px] text-ink3 hidden lg:block">{e.account}</span>}
                 <button onClick={() => setOpenId(e.check_id)} className="text-xs font-semibold text-accent shrink-0 ml-auto">Full remediation →</button>
               </div>
               <span className="text-xs text-ink3 block mb-2 truncate">{firstSentence(e.risk)}</span>

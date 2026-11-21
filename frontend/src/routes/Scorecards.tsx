@@ -38,7 +38,7 @@ const riskTone = (c: Scorecard) => c.open_critical > 0 ? 'var(--crit)' : c.open_
 /** A figure the backend declined to produce, with the decline shown in its place. */
 function Withheld({ what, why }: { what: string; why: string }) {
   return (
-    <div className="flex items-start gap-1.5 text-[11px] leading-snug text-ink3">
+    <div className="flex items-start gap-1.5 text-[12px] leading-snug text-ink3">
       <ShieldQuestion size={12} className="mt-px shrink-0" />
       <span><span className="font-semibold">{what} withheld.</span> {why}</span>
     </div>
@@ -50,14 +50,14 @@ function GradeBlock({ c }: { c: Scorecard }) {
     return (
       <div className="shrink-0 text-center">
         <div className="text-2xl font-black leading-none text-ink3">··</div>
-        <div className="text-[10px] text-ink3 mt-1">no grade</div>
+        <div className="text-[11px] text-ink3 mt-1">no grade</div>
       </div>
     )
   }
   return (
     <div className="shrink-0 text-center">
       <div className="text-3xl font-black leading-none" style={{ color: GRADE_TONE[c.grade] ?? 'var(--ink2)' }}>{c.grade}</div>
-      <div className="text-[11px] text-ink3 mt-0.5 tabular-nums">posture {c.posture}</div>
+      <div className="text-[12px] text-ink3 mt-0.5 tabular-nums">posture {c.posture}</div>
     </div>
   )
 }
@@ -93,27 +93,27 @@ function AppCard({ c }: { c: Scorecard }) {
           <div className="flex items-center gap-2 flex-wrap">
             <span className="font-bold text-ink">{c.name}</span>
             {unowned ? (
-              <span className="text-[10px] font-semibold rounded px-1.5 py-0.5" style={{ background: 'var(--highbg)', color: 'var(--high)' }}>no owner — not an application</span>
+              <span className="text-[11px] font-semibold rounded px-1.5 py-0.5" style={{ background: 'var(--highbg)', color: 'var(--high)' }}>no owner — not an application</span>
             ) : (
               <>
                 <span className="text-xs text-ink3 flex items-center gap-1"><Users size={11} />{c.owner || 'unassigned'}</span>
                 {c.criticality === 'crown-jewel' && (
-                  <span className="text-[10px] font-semibold rounded px-1.5 py-0.5 flex items-center gap-1" style={{ background: 'var(--goldbg)', color: 'var(--gold)' }}><Crown size={9} />crown jewel</span>
+                  <span className="text-[11px] font-semibold rounded px-1.5 py-0.5 flex items-center gap-1" style={{ background: 'var(--goldbg)', color: 'var(--gold)' }}><Crown size={9} />crown jewel</span>
                 )}
-                {c.portfolio && <span className="text-[10px] text-ink3 rounded px-1.5 py-0.5" style={{ background: 'var(--panel2)' }}>{c.portfolio}</span>}
+                {c.portfolio && <span className="text-[11px] text-ink3 rounded px-1.5 py-0.5" style={{ background: 'var(--panel2)' }}>{c.portfolio}</span>}
               </>
             )}
           </div>
           <Counts c={c} />
-          <div className="text-[11px] text-ink2 leading-snug">{c.sla_line}</div>
+          <div className="text-[12px] text-ink2 leading-snug">{c.sla_line}</div>
         </div>
         {(c.rank !== null || c.trend) && (
           <div className="shrink-0 flex flex-col gap-1 items-end text-right">
             {c.rank !== null && (
               <div className="text-xs text-ink2 tabular-nums">rank <b className="text-ink">{c.rank}</b> of {c.peers}
-                <div className="text-[10px] text-ink3">{c.per_100_assets} per 100 assets</div></div>
+                <div className="text-[11px] text-ink3">{c.per_100_assets} per 100 assets</div></div>
             )}
-            {c.trend && <div className="text-[11px]" style={{ color: c.trend.direction === 'worsened' ? 'var(--crit)' : 'var(--ok)' }}>{c.trend.render}</div>}
+            {c.trend && <div className="text-[12px]" style={{ color: c.trend.direction === 'worsened' ? 'var(--crit)' : 'var(--ok)' }}>{c.trend.render}</div>}
           </div>
         )}
       </div>
@@ -124,7 +124,7 @@ function AppCard({ c }: { c: Scorecard }) {
           {c.grade_withheld && <Withheld what="Grade" why={c.grade_withheld} />}
           {/* A grade scored on part of the model says so beside the letter. */}
           {!c.grade_withheld && c.score_caveat && (
-            <div className="text-[11px] leading-snug text-ink3"><span className="font-semibold">What this grade rests on.</span> {c.score_caveat}</div>
+            <div className="text-[12px] leading-snug text-ink3"><span className="font-semibold">What this grade rests on.</span> {c.score_caveat}</div>
           )}
           {c.rank_withheld && <Withheld what="Peer rank" why={c.rank_withheld} />}
           {!c.trend && !unowned && <Withheld what="Trend" why="No prior period to compare against — a first scorecard, not a month with no change." />}
@@ -138,7 +138,7 @@ function Tile({ n, label, tone }: { n: number | string; label: string; tone?: st
   return (
     <div className="rounded-xl border border-line bg-panel px-3.5 py-2.5 min-w-[96px]">
       <div className="text-2xl font-extrabold tabular-nums leading-none" style={{ color: tone ?? 'var(--ink)' }}>{n}</div>
-      <div className="text-[11px] font-semibold uppercase tracking-wide mt-1.5 text-ink3">{label}</div>
+      <div className="text-[12px] font-semibold uppercase tracking-wide mt-1.5 text-ink3">{label}</div>
     </div>
   )
 }
@@ -165,7 +165,7 @@ function Summary({ pack, apps }: { pack: ScorecardPack; apps: Scorecard[] }) {
         <Tile n={totalHigh} label="Open high" tone={totalHigh ? 'var(--high)' : 'var(--ink)'} />
       </div>
       <StackBar height={10} parts={parts.length ? parts : [{ value: 1, color: 'var(--line)' }]} />
-      <div className="flex flex-wrap gap-x-3.5 gap-y-1 text-[11px] text-ink3 mt-2">
+      <div className="flex flex-wrap gap-x-3.5 gap-y-1 text-[12px] text-ink3 mt-2">
         <span className="inline-flex items-center gap-1"><i className="h-2 w-2 rounded-sm inline-block" style={{ background: 'var(--ok)' }} /><b className="text-ink2">{cov.attributed}</b> attributed</span>
         <span className="inline-flex items-center gap-1"><i className="h-2 w-2 rounded-sm inline-block" style={{ background: 'var(--high)' }} /><b className="text-ink2">{cov.unattributed}</b> unowned</span>
         {cov.ambiguous > 0 && <span className="inline-flex items-center gap-1"><i className="h-2 w-2 rounded-sm inline-block" style={{ background: 'var(--med)' }} /><b className="text-ink2">{cov.ambiguous}</b> ambiguous</span>}

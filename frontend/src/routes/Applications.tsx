@@ -20,6 +20,8 @@ import { AlertTriangle, Info, Plus, Trash2, Users, AppWindow, Crown, Search } fr
 import { api } from '../api/client'
 import type { Application, ApplicationInput } from '../api/types'
 import { useFetch } from '../lib/useFetch'
+import { ALL_WORKSPACES } from '../lib/workspace'
+import { useWorkspace } from '../state/workspaceContext'
 import { Card, Chip, Empty, ErrorNote, Loader, SectionLabel, StackBar } from '../components/ui'
 
 const TIERS = ['crown-jewel', 'high', 'standard', 'unclassified'] as const
@@ -38,7 +40,7 @@ function Warnings({ items }: { items: string[] }) {
   return (
     <div className="flex flex-col gap-1 mt-2 pt-2 border-t" style={{ borderColor: 'var(--line2)' }}>
       {items.map((w, i) => (
-        <div key={i} className="flex items-start gap-1.5 text-[11px] leading-snug"
+        <div key={i} className="flex items-start gap-1.5 text-[12px] leading-snug"
           style={{ color: 'var(--high)' }}>
           <AlertTriangle size={12} className="mt-px shrink-0" />
           <span>{w}</span>
@@ -59,7 +61,7 @@ function Row({ a, onDelete }: { a: Application; onDelete: () => void }) {
         <span className="text-xs text-ink3 flex items-center gap-1"><Users size={11} />{a.owner || <em>no owner</em>}</span>
         <Chip fg={tone} bg="var(--panel2)">{a.criticality}</Chip>
         {a.portfolio && <Chip>{a.portfolio}</Chip>}
-        <span className="text-[11px] text-ink3 ml-auto tabular-nums">
+        <span className="text-[12px] text-ink3 ml-auto tabular-nums">
           {a.accounts.length} account(s) · {a.tag_selectors.length} tag · {a.resource_arns.length} pinned
         </span>
         <button onClick={onDelete} title="Delete application" className="text-ink3 hover:text-crit p-1 rounded"><Trash2 size={14} /></button>
@@ -74,6 +76,11 @@ function NewForm({ onCreated }: { onCreated: () => void }) {
   const [accounts, setAccounts] = useState('')
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
+  // An application belongs to ONE workspace. A platform administrator's default view is
+  // every workspace at once, which names none, and the hub refuses the write. Saying so
+  // before the click beats a refusal after it.
+  const { active } = useWorkspace()
+  const noWorkspace = active === ALL_WORKSPACES
 
   const submit = async () => {
     setBusy(true); setErr('')
@@ -112,14 +119,21 @@ function NewForm({ onCreated }: { onCreated: () => void }) {
           placeholder="Account ids, comma separated (12 digits each)"
           value={accounts} onChange={(e) => setAccounts(e.target.value)} />
       </div>
-      {err && <ErrorNote msg={err} />}
+      {err && <ErrorNote title="Couldn’t create the application." msg={err} />}
+      {noWorkspace && (
+        <div className="flex items-start gap-1.5 text-sm leading-snug" style={{ color: 'var(--high)' }}>
+          <AlertTriangle size={14} className="mt-0.5 shrink-0" />
+          <span>You are viewing all workspaces. An application belongs to one: pick a
+            workspace in the top bar, then create it.</span>
+        </div>
+      )}
       <div className="flex items-center gap-3">
-        <button onClick={submit} disabled={busy || !body.name.trim()}
+        <button onClick={submit} disabled={busy || noWorkspace || !body.name.trim()}
           className="rounded-lg px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-40 flex items-center gap-1.5"
           style={{ background: 'var(--accent)' }}>
           <Plus size={14} />{busy ? 'Saving…' : 'Create'}
         </button>
-        <span className="text-[11px] text-ink3">
+        <span className="text-[12px] text-ink3">
           An application with no owner or no selectors will save, and say why it
           cannot work.
         </span>
@@ -181,7 +195,7 @@ export function Applications() {
                     className="rounded-xl border bg-panel px-3.5 py-2.5 min-w-[96px] text-left transition-colors hover:bg-panel2"
                     style={tierFilter === t ? { borderColor: tierTone(t) } : { borderColor: 'var(--line)' }}>
                     <div className="text-2xl font-extrabold tabular-nums leading-none" style={{ color: tierTone(t) }}>{n}</div>
-                    <div className="text-[11px] font-semibold uppercase tracking-wide mt-1.5 text-ink3">{t}</div>
+                    <div className="text-[12px] font-semibold uppercase tracking-wide mt-1.5 text-ink3">{t}</div>
                   </button>
                 ))}
               </div>

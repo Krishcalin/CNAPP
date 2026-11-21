@@ -43,7 +43,7 @@ function PathCard({ p, onOpen, dataTour }: { p: AttackPath; onOpen: () => void; 
         <SeverityChip sev={p.severity} />
         <span className="font-mono text-lg font-extrabold tabular-nums leading-none" style={{ color: sevColor(p.severity) }}>{Math.round(p.score)}</span>
         <div className="ml-1"><PathBadges p={p} /></div>
-        {p.account && <span className="ml-auto font-mono text-[11px] text-ink3">{p.account}</span>}
+        {p.account && <span className="ml-auto font-mono text-[12px] text-ink3">{p.account}</span>}
       </div>
       <PathChain nodes={p.nodes} terminalKind={p.terminal_kind} />
       <div className="text-xs text-ink3 mt-2 line-clamp-2">{p.rationale}</div>
@@ -51,10 +51,10 @@ function PathCard({ p, onOpen, dataTour }: { p: AttackPath; onOpen: () => void; 
         {p.driving_findings?.length > 0 ? (
           <div className="flex items-center gap-1.5 flex-wrap">
             {p.driving_findings.slice(0, 4).map((f, i) => (
-              <span key={i} className="font-mono text-[10px] rounded px-1.5 py-0.5" style={{ background: 'var(--panel2)', color: 'var(--ink2)' }}>{f}</span>
+              <span key={i} className="font-mono text-[11px] rounded px-1.5 py-0.5" style={{ background: 'var(--panel2)', color: 'var(--ink2)' }}>{f}</span>
             ))}
             {capNote(4, p.driving_findings.length) && (
-              <span className="text-[10px] text-ink3" title={p.driving_findings.join(', ')}>{capNote(4, p.driving_findings.length)}</span>
+              <span className="text-[11px] text-ink3" title={p.driving_findings.join(', ')}>{capNote(4, p.driving_findings.length)}</span>
             )}
           </div>
         ) : <span />}
@@ -126,7 +126,7 @@ function PathDetail({ p, chokes, onClose, onFocusNode, onExpand }: { p: AttackPa
           <div data-tour="path-graph">
             <div className="flex items-center justify-between mb-2">
               <div className="text-xs font-semibold uppercase tracking-wide text-ink3">Blast path</div>
-              {onFocusNode && <div className="flex items-center gap-1 text-[11px] text-ink3"><Radar size={12} /> Click a node for its blast radius</div>}
+              {onFocusNode && <div className="flex items-center gap-1 text-[12px] text-ink3"><Radar size={12} /> Click a node for its blast radius</div>}
             </div>
             <PathGraph path={p} height={280} onNodeFocus={onFocusNode} />
             <div className="mt-2"><PathChain nodes={p.nodes} terminalKind={p.terminal_kind} /></div>
@@ -137,16 +137,16 @@ function PathDetail({ p, chokes, onClose, onFocusNode, onExpand }: { p: AttackPa
               <div className="text-sm font-bold text-ink">Why this score</div>
               <span className="font-mono text-sm font-extrabold tabular-nums" style={{ color: sevColor(p.severity) }}>{Math.round(p.score)}/100</span>
             </div>
-            <div className="text-[11px] font-mono text-ink3 mb-4 rounded-lg px-3 py-2" style={{ background: 'var(--panel2)' }}>
+            <div className="text-[12px] font-mono text-ink3 mb-4 rounded-lg px-3 py-2" style={{ background: 'var(--panel2)' }}>
               score = exposure × exploitability × max(privilege, impact) × reach × boost, clamped 0–100
             </div>
             <div className="flex flex-col gap-3">
               {FACTOR_ROWS.map((f) => <FactorBar key={f.key} label={f.label} hint={f.hint} value={Number(p.factors?.[f.key] ?? 0)} />)}
             </div>
             <div className="flex gap-2 flex-wrap mt-4">
-              {p.hard_floor_applied && <span className="text-[11px] rounded px-2 py-1 font-semibold" style={{ background: 'var(--critbg)', color: 'var(--crit)' }}>KEV + data hard floor applied</span>}
-              {p.conditioned && <span className="text-[11px] rounded px-2 py-1 font-semibold" style={{ background: 'var(--medbg)', color: 'var(--med)' }}>conditioned — score capped</span>}
-              {p.vuln_pivot && <span className="text-[11px] rounded px-2 py-1 font-semibold" style={{ background: 'var(--accentdim)', color: 'var(--accent)' }}>vulnerability pivot gate</span>}
+              {p.hard_floor_applied && <span className="text-[12px] rounded px-2 py-1 font-semibold" style={{ background: 'var(--critbg)', color: 'var(--crit)' }}>KEV + data hard floor applied</span>}
+              {p.conditioned && <span className="text-[12px] rounded px-2 py-1 font-semibold" style={{ background: 'var(--medbg)', color: 'var(--med)' }}>conditioned — score capped</span>}
+              {p.vuln_pivot && <span className="text-[12px] rounded px-2 py-1 font-semibold" style={{ background: 'var(--accentdim)', color: 'var(--accent)' }}>vulnerability pivot gate</span>}
             </div>
             <p className="text-sm text-ink2 mt-4 leading-relaxed">{p.rationale}</p>
           </Card>
@@ -364,7 +364,7 @@ export function AttackPaths() {
         <div className="flex flex-col gap-3">
           <Card className="p-0">
             <div className="px-5 pt-4 pb-3 flex items-center justify-between">
-              <h2 className="text-[15px] font-bold text-ink flex items-center gap-1.5"><Scissors size={15} /> Choke points</h2>
+              <h2 className="text-[16px] font-bold text-ink flex items-center gap-1.5"><Scissors size={15} /> Choke points</h2>
               <Link to="/remediation" className="text-xs font-semibold text-accent hover:underline">Remediate</Link>
             </div>
             <div className="px-5 pb-5 flex flex-col gap-2.5">
@@ -377,7 +377,7 @@ export function AttackPaths() {
               {chokes.length === 0 ? <Empty icon={<Scissors size={24} />}>No choke points.</Empty>
                 : chokes.slice(0, 6).map((c, i) => <ChokeRow key={i} c={c} />)}
               {/* against what the hub ranked, not what it sent: a choke list may be capped */}
-              {capNote(Math.min(6, chokes.length), chokeTotal) && <div className="text-[11px] text-ink3 pt-1">{capNote(Math.min(6, chokes.length), chokeTotal)}</div>}
+              {capNote(Math.min(6, chokes.length), chokeTotal) && <div className="text-[12px] text-ink3 pt-1">{capNote(Math.min(6, chokes.length), chokeTotal)}</div>}
             </div>
           </Card>
 

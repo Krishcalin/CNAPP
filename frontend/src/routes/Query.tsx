@@ -30,12 +30,12 @@ function PropChips({ props }: { props: Record<string, unknown> }) {
         const v = props[k]
         const label = typeof v === 'boolean' ? (v ? k : `${k}=false`) : `${k}=${String(v)}`
         return (
-          <span key={k} className="rounded px-1.5 py-0.5 text-[11px] font-mono"
+          <span key={k} className="rounded px-1.5 py-0.5 text-[12px] font-mono"
             style={{ color: 'var(--ink2)', background: 'var(--panel2)' }}>{label}</span>
         )
       })}
       {capNote(5, all.length) && (
-        <span className="text-[11px] text-ink3 self-center" title={all.join(', ')}>{capNote(5, all.length)}</span>
+        <span className="text-[12px] text-ink3 self-center" title={all.join(', ')}>{capNote(5, all.length)}</span>
       )}
     </div>
   )
@@ -49,7 +49,7 @@ function ResultRow({ r }: { r: WqlRow }) {
       <span className="h-7 w-7 rounded-lg grid place-items-center shrink-0 mt-0.5" style={{ background: 'var(--panel2)', color: M.tone }}><Icon size={14} /></span>
       <div className="min-w-0 flex-1">
         <div className="text-sm font-semibold text-ink truncate">{r.label}</div>
-        <div className="font-mono text-[11px] text-ink3 truncate">{r.id}</div>
+        <div className="font-mono text-[12px] text-ink3 truncate">{r.id}</div>
       </div>
       <div className="hidden md:block w-28 text-xs text-ink3 shrink-0">{M.label}</div>
       <div className="w-[46%] max-w-[420px] shrink-0"><PropChips props={r.props} /></div>
@@ -63,16 +63,16 @@ function ControlCard({ c, onLoad }: { c: ControlRow; onLoad: () => void }) {
     <div className="rounded-xl border border-line bg-panel p-3">
       <div className="flex items-center gap-2">
         <span className="font-semibold text-ink text-sm flex-1 truncate" title={c.description}>{c.name}</span>
-        <span className="text-[11px] font-bold rounded px-1.5 py-0.5" style={{ color: sevColor(c.severity), background: 'var(--panel2)' }}>{c.severity}</span>
+        <span className="text-[12px] font-bold rounded px-1.5 py-0.5" style={{ color: sevColor(c.severity), background: 'var(--panel2)' }}>{c.severity}</span>
       </div>
       <div className="flex items-center gap-2 mt-2">
-        <span className="inline-flex items-center gap-1 text-[11px] font-semibold"
+        <span className="inline-flex items-center gap-1 text-[12px] font-semibold"
           style={{ color: warn ? 'var(--high)' : 'var(--ok)' }}>
           {warn ? <AlertTriangle size={12} /> : <CheckCircle2 size={12} />}
           {warn ? `${c.match_count} match${c.match_count === 1 ? '' : 'es'}` : 'Pass'}
         </span>
         <span className="flex-1" />
-        <button onClick={onLoad} className="text-[11px] font-semibold text-accent hover:underline">Load query</button>
+        <button onClick={onLoad} className="text-[12px] font-semibold text-accent hover:underline">Load query</button>
       </div>
     </div>
   )
@@ -86,11 +86,11 @@ function PolicyCard({ p }: { p: PolicyRow }) {
     <div className="rounded-xl border border-line bg-panel p-3">
       <div className="flex items-center gap-2">
         <span className="font-semibold text-ink text-sm flex-1 truncate" title={p.description}>{p.name}</span>
-        {p.pack && <span className="text-[10px] font-semibold rounded px-1.5 py-0.5 text-ink3" style={{ background: 'var(--panel2)' }}>{p.pack}</span>}
-        <span className="text-[11px] font-bold rounded px-1.5 py-0.5" style={{ color: sevColor(p.severity), background: 'var(--panel2)' }}>{p.severity}</span>
+        {p.pack && <span className="text-[11px] font-semibold rounded px-1.5 py-0.5 text-ink3" style={{ background: 'var(--panel2)' }}>{p.pack}</span>}
+        <span className="text-[12px] font-bold rounded px-1.5 py-0.5" style={{ color: sevColor(p.severity), background: 'var(--panel2)' }}>{p.severity}</span>
       </div>
       <div className="flex items-center gap-2 mt-2">
-        <span className="inline-flex items-center gap-1 text-[11px] font-semibold" style={{ color: warn ? 'var(--high)' : 'var(--ok)' }}>
+        <span className="inline-flex items-center gap-1 text-[12px] font-semibold" style={{ color: warn ? 'var(--high)' : 'var(--ok)' }}>
           {warn ? <AlertTriangle size={12} /> : <CheckCircle2 size={12} />}
           {warn ? `${p.match_count} violation${p.match_count === 1 ? '' : 's'}` : 'Pass'}
         </span>
@@ -172,18 +172,18 @@ export function Query() {
           <div className="flex flex-col gap-4 order-2 lg:order-1">
             <Card className="p-4">
               <div className="text-xs font-bold uppercase tracking-wide text-ink3 mb-3">Guided builder</div>
-              <label className="block text-[11px] font-semibold text-ink3 mb-1">Kind</label>
+              <label className="block text-[12px] font-semibold text-ink3 mb-1">Kind</label>
               <select value={kind} onChange={(e) => setKind(e.target.value)}
                 className="w-full rounded-lg border border-line bg-panel2 px-2 py-1.5 text-sm text-ink mb-3">
                 {QUERY_KINDS.map((k) => <option key={k} value={k}>{k || 'Any kind'}</option>)}
               </select>
-              <div className="text-[11px] font-semibold text-ink3 mb-1.5">Predicates</div>
+              <div className="text-[12px] font-semibold text-ink3 mb-1.5">Predicates</div>
               <div className="flex flex-wrap gap-1.5 mb-3">
                 {QUICK_PREDS.map((p) => {
                   const on = preds.has(p.key)
                   return (
                     <button key={p.key} onClick={() => togglePred(p.key)}
-                      className="rounded-full px-2 py-1 text-[11px] font-semibold border transition-colors"
+                      className="rounded-full px-2 py-1 text-[12px] font-semibold border transition-colors"
                       style={on
                         ? { color: 'var(--accent)', borderColor: 'var(--accent)', background: 'color-mix(in srgb, var(--accent) 12%, transparent)' }
                         : { color: 'var(--ink2)', borderColor: 'var(--line)', background: 'transparent' }}>
@@ -197,7 +197,7 @@ export function Query() {
                   <span className="text-ink3">Combine</span>
                   {(['and', 'or'] as const).map((c) => (
                     <button key={c} onClick={() => setCombine(c)}
-                      className="rounded px-2 py-0.5 font-mono font-bold uppercase text-[11px]"
+                      className="rounded px-2 py-0.5 font-mono font-bold uppercase text-[12px]"
                       style={combine === c ? { color: 'var(--accent)', background: 'var(--panel2)' } : { color: 'var(--ink3)' }}>{c}</button>
                   ))}
                 </div>
@@ -243,7 +243,7 @@ export function Query() {
           <div className="flex flex-col gap-4 order-1 lg:order-2">
             <Card className="p-4">
               <div className="flex items-center gap-2 mb-3 flex-wrap">
-                <label className="text-[11px] font-semibold text-ink3">Account</label>
+                <label className="text-[12px] font-semibold text-ink3">Account</label>
                 <select value={account} onChange={(e) => setAccount(e.target.value)}
                   className="rounded-lg border border-line bg-panel2 px-2 py-1.5 text-sm text-ink font-mono">
                   {accts.map((a) => <option key={a} value={a}>{a}</option>)}
@@ -256,7 +256,7 @@ export function Query() {
               </div>
               <textarea value={text} onChange={(e) => setText(e.target.value)} spellCheck={false}
                 rows={10} aria-label="WQL query JSON"
-                className="w-full rounded-lg border border-line bg-panel2 px-3 py-2 font-mono text-[13px] text-ink resize-y focus:outline-none focus:border-accent/60" />
+                className="w-full rounded-lg border border-line bg-panel2 px-3 py-2 font-mono text-[14px] text-ink resize-y focus:outline-none focus:border-accent/60" />
               {err && (
                 <div className="mt-2 flex items-start gap-2 text-sm rounded-lg px-3 py-2"
                   style={{ color: 'var(--crit)', background: 'color-mix(in srgb, var(--crit) 10%, transparent)' }}>
@@ -270,7 +270,7 @@ export function Query() {
                 <div className="flex items-center gap-2 mb-3">
                   <span className="text-sm font-bold text-ink">{result.count} result{result.count === 1 ? '' : 's'}</span>
                   {limitReached(result.count, ranLimit) && (
-                    <span className="text-[11px] text-ink3">(limit of {ranLimit} reached — more nodes may match; raise "limit" to see them)</span>
+                    <span className="text-[12px] text-ink3">(limit of {ranLimit} reached — more nodes may match; raise "limit" to see them)</span>
                   )}
                   <span className="flex-1" />
                   <SevDot sev={result.count ? 'HIGH' : 'LOW'} />

@@ -33,7 +33,7 @@ function Stat({ label, value, tone }: { label: string; value: string | number; t
 
 function Chip({ children, tone }: { children: React.ReactNode; tone?: string }) {
   return (
-    <span className="rounded px-1.5 py-0.5 text-[11px] font-bold" style={{ color: tone ?? 'var(--ink2)', background: 'var(--panel2)' }}>{children}</span>
+    <span className="rounded px-1.5 py-0.5 text-[12px] font-bold" style={{ color: tone ?? 'var(--ink2)', background: 'var(--panel2)' }}>{children}</span>
   )
 }
 
@@ -42,7 +42,7 @@ function CopyBtn({ text }: { text: string }) {
   return (
     <button
       onClick={async () => { try { await navigator.clipboard.writeText(text); setOk(true); setTimeout(() => setOk(false), 1500) } catch { /* clipboard blocked */ } }}
-      className="shrink-0 inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold hover:bg-panel text-ink3 hover:text-ink border border-line">
+      className="shrink-0 inline-flex items-center gap-1 rounded-md px-2 py-1 text-[12px] font-semibold hover:bg-panel text-ink3 hover:text-ink border border-line">
       {ok ? <><Check size={12} style={{ color: 'var(--ok)' }} /> copied</> : <><Copy size={12} /> copy policy</>}
     </button>
   )
@@ -64,9 +64,9 @@ function PrincipalRow({ p }: { p: CiemPrincipal }) {
         <div className="min-w-0 flex-1">
           <div className="text-sm font-semibold text-ink truncate flex items-center gap-1.5">
             {p.name}
-            <span className="text-[10px] font-bold uppercase text-ink3">{p.kind === 'IAMUser' ? 'user' : 'role'}</span>
+            <span className="text-[11px] font-bold uppercase text-ink3">{p.kind === 'IAMUser' ? 'user' : 'role'}</span>
           </div>
-          <div className="font-mono text-[11px] text-ink3 truncate">{p.arn}</div>
+          <div className="font-mono text-[12px] text-ink3 truncate">{p.arn}</div>
         </div>
         <div className="hidden sm:flex items-center gap-1.5 shrink-0">
           {p.admin && <Chip tone="var(--crit)">ADMIN</Chip>}
@@ -81,7 +81,7 @@ function PrincipalRow({ p }: { p: CiemPrincipal }) {
       </button>
 
       {open && (
-        <div className="px-4 pb-4 pt-1 flex flex-col gap-3 text-[13px]">
+        <div className="px-4 pb-4 pt-1 flex flex-col gap-3 text-[14px]">
           {/* findings */}
           {p.over_privilege.length > 0 && (
             <div className="flex flex-col gap-1.5">
@@ -98,13 +98,13 @@ function PrincipalRow({ p }: { p: CiemPrincipal }) {
             <>
               {/* effective services */}
               <div>
-                <div className="text-[11px] font-bold uppercase tracking-wide text-ink3 mb-1">Effective services ({p.effective_services.length})</div>
+                <div className="text-[12px] font-bold uppercase tracking-wide text-ink3 mb-1">Effective services ({p.effective_services.length})</div>
                 <div className="flex flex-wrap gap-1.5">
                   {eff.shown.map((s) => {
                     const wild = p.wildcard_services.includes(s)
                     const isUnused = unused.includes(s)
                     return (
-                      <span key={s} className="rounded px-1.5 py-0.5 text-[11px] font-semibold font-mono"
+                      <span key={s} className="rounded px-1.5 py-0.5 text-[12px] font-semibold font-mono"
                         style={{
                           color: wild ? 'var(--gold)' : isUnused ? 'var(--ink3)' : 'var(--ink2)',
                           background: 'var(--panel2)',
@@ -115,16 +115,16 @@ function PrincipalRow({ p }: { p: CiemPrincipal }) {
                       </span>
                     )
                   })}
-                  {eff.note && <span className="text-[11px] text-ink3">{eff.note}</span>}
+                  {eff.note && <span className="text-[12px] text-ink3">{eff.note}</span>}
                 </div>
               </div>
 
               {/* reach */}
               {p.reach.length > 0 && (
                 <div>
-                  <div className="text-[11px] font-bold uppercase tracking-wide text-ink3 mb-1">Reaches sensitive actions</div>
+                  <div className="text-[12px] font-bold uppercase tracking-wide text-ink3 mb-1">Reaches sensitive actions</div>
                   <div className="flex flex-wrap gap-1.5">
-                    {p.reach.map((a) => <span key={a} className="font-mono text-[11px] text-ink2 rounded px-1.5 py-0.5" style={{ background: 'var(--panel2)' }}>{a}</span>)}
+                    {p.reach.map((a) => <span key={a} className="font-mono text-[12px] text-ink2 rounded px-1.5 py-0.5" style={{ background: 'var(--panel2)' }}>{a}</span>)}
                   </div>
                 </div>
               )}
@@ -133,36 +133,36 @@ function PrincipalRow({ p }: { p: CiemPrincipal }) {
               <div className="rounded-lg border border-line p-3" style={{ background: 'var(--panel2)' }}>
                 <div className="flex items-center gap-2 mb-2 flex-wrap">
                   <Wand2 size={13} className="text-accent" />
-                  <span className="text-[11px] font-bold uppercase tracking-wide text-ink2">Right-sized least-privilege policy</span>
+                  <span className="text-[12px] font-bold uppercase tracking-wide text-ink2">Right-sized least-privilege policy</span>
                   {p.rightsize.reduction_pct > 0 && (
-                    <span className="rounded px-1.5 py-0.5 text-[11px] font-bold" style={{ color: 'var(--ok)', background: 'var(--panel)' }}>
+                    <span className="rounded px-1.5 py-0.5 text-[12px] font-bold" style={{ color: 'var(--ok)', background: 'var(--panel)' }}>
                       −{p.rightsize.reduction_pct}% services
                     </span>
                   )}
-                  <span className="text-[11px] text-ink3">basis: {p.rightsize.basis}</span>
+                  <span className="text-[12px] text-ink3">basis: {p.rightsize.basis}</span>
                   {policyText && <span className="ml-auto"><CopyBtn text={policyText} /></span>}
                 </div>
                 {p.rightsize.removable_services.length > 0 && (
-                  <div className="text-[12px] text-ink3 mb-2">
+                  <div className="text-[13px] text-ink3 mb-2">
                     Remove: {p.rightsize.removable_services.map((s) => <span key={s} className="font-mono text-ink2">{s} </span>)}
                   </div>
                 )}
                 {policyText
-                  ? <pre className="text-[11px] font-mono text-ink2 overflow-x-auto rounded-md p-2.5 leading-relaxed" style={{ background: 'var(--panel)' }}>{policyText}</pre>
-                  : <div className="text-[12px] text-ink3 italic">{p.rightsize.advice}</div>}
+                  ? <pre className="text-[12px] font-mono text-ink2 overflow-x-auto rounded-md p-2.5 leading-relaxed" style={{ background: 'var(--panel)' }}>{policyText}</pre>
+                  : <div className="text-[13px] text-ink3 italic">{p.rightsize.advice}</div>}
               </div>
             </>
           ) : (
             // graph basis — signals + advice
             <div className="flex flex-col gap-2">
               {p.signals && (
-                <div className="flex flex-wrap gap-3 text-[12px] text-ink3">
+                <div className="flex flex-wrap gap-3 text-[13px] text-ink3">
                   <span className="inline-flex items-center gap-1"><Crown size={12} /> {p.signals.crown_reads} crown datastore(s)</span>
                   <span className="inline-flex items-center gap-1"><Waypoints size={12} /> {p.signals.assumable} role(s) assumable</span>
                   {p.signals.privesc_rules.length > 0 && <span className="font-mono">{p.signals.privesc_rules.join(', ')}</span>}
                 </div>
               )}
-              <div className="rounded-lg border border-line p-3 text-[12px] text-ink2" style={{ background: 'var(--panel2)' }}>
+              <div className="rounded-lg border border-line p-3 text-[13px] text-ink2" style={{ background: 'var(--panel2)' }}>
                 <span className="font-semibold text-ink2 inline-flex items-center gap-1"><Wand2 size={12} className="text-accent" /> Recommended: </span>
                 {p.rightsize.advice}
               </div>
@@ -195,7 +195,7 @@ function AccountCiem({ view }: { view: CiemView }) {
       </div>
 
       {view.basis === 'graph' && (
-        <Card className="p-3 text-[12px] text-ink3">
+        <Card className="p-3 text-[13px] text-ink3">
           This account's CIEM is derived from the stored attack-path graph (escalation, crown-data-read and assume signals).
           The action-level view — effective action set, wildcard detection and a generated least-privilege policy —
           needs the deep IAM-policy analysis shown in sample mode.
@@ -205,12 +205,12 @@ function AccountCiem({ view }: { view: CiemView }) {
       <Card className="p-4">
         <div className="flex items-center gap-2 mb-3 flex-wrap">
           <div className="text-xs font-bold uppercase tracking-wide text-ink3">Principals ranked by over-privilege</div>
-          <label className="ml-auto flex items-center gap-1.5 text-[11px] text-ink3 cursor-pointer">
+          <label className="ml-auto flex items-center gap-1.5 text-[12px] text-ink3 cursor-pointer">
             <input type="checkbox" checked={onlyRisky} onChange={(e) => setOnlyRisky(e.target.checked)} /> over-privileged only
           </label>
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search principals…"
             className="rounded-lg border border-line bg-panel2 px-3 py-1 text-xs text-ink placeholder:text-ink3 outline-none focus:border-accent/50 w-44" />
-          {(ql || onlyRisky) && <span className="text-[11px] text-ink3 tabular-nums">{shown.length} of {view.principals.length}</span>}
+          {(ql || onlyRisky) && <span className="text-[12px] text-ink3 tabular-nums">{shown.length} of {view.principals.length}</span>}
         </div>
         {view.principals.length === 0
           ? <Empty icon={<KeyRound size={22} />}>No IAM principals in this account's scan.</Empty>
@@ -234,7 +234,7 @@ function OrgCiem({ view }: { view: OrgCiemView }) {
       </div>
 
       <Card className="p-2">
-        <div className="grid grid-cols-[1fr_auto_auto_auto] gap-x-4 px-3 py-2 text-[11px] font-bold uppercase tracking-wide text-ink3">
+        <div className="grid grid-cols-[1fr_auto_auto_auto] gap-x-4 px-3 py-2 text-[12px] font-bold uppercase tracking-wide text-ink3">
           <span>Account</span><span className="text-right">Principals</span><span className="text-right">Admin</span><span className="text-right">Privesc</span>
         </div>
         {view.accounts.map((a) => (
@@ -253,7 +253,7 @@ function OrgCiem({ view }: { view: OrgCiemView }) {
           <ShieldAlert size={13} /> Most over-privileged principals across the estate
         </div>
         <div className="flex flex-col gap-2">{top.shown.map((p) => <PrincipalRow key={`${p.account}:${p.arn}`} p={p} />)}</div>
-        {top.note && <div className="text-[11px] text-ink3 mt-2">{top.note}</div>}
+        {top.note && <div className="text-[12px] text-ink3 mt-2">{top.note}</div>}
       </Card>
     </div>
   )

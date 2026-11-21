@@ -18,7 +18,7 @@ function TierBadge({ tier }: { tier: string }) {
   const m = TIER_META[tier]
   if (!m) return null
   return (
-    <span className="rounded-md px-2 py-0.5 text-[11px] font-bold" title={m.label}
+    <span className="rounded-md px-2 py-0.5 text-[12px] font-bold" title={m.label}
       style={{ color: m.color, background: `color-mix(in srgb, ${m.color} 14%, transparent)` }}>{tier}</span>
   )
 }
@@ -27,7 +27,7 @@ function SevRollup({ counts }: { counts: Record<string, number> }) {
   return (
     <div className="flex gap-1.5">
       {SEVS.map((s) => (
-        <span key={s} className="rounded px-1.5 py-0.5 text-[11px] font-mono font-bold tabular-nums"
+        <span key={s} className="rounded px-1.5 py-0.5 text-[12px] font-mono font-bold tabular-nums"
           style={{ color: counts[s] ? sevColor(s) : 'var(--ink3)', background: 'var(--panel2)' }}>
           {counts[s] ?? 0}
         </span>

@@ -44,8 +44,8 @@ function EstateNode({ data }: NodeProps) {
         <Icon size={16} />
       </span>
       <div className="min-w-0">
-        <div className="text-[13px] font-bold text-ink whitespace-nowrap max-w-[190px] truncate" title={d.label}>{d.label}</div>
-        <div className="text-[11px] text-ink3">{M.label}</div>
+        <div className="text-[14px] font-bold text-ink whitespace-nowrap max-w-[190px] truncate" title={d.label}>{d.label}</div>
+        <div className="text-[12px] text-ink3">{M.label}</div>
       </div>
       <Handle type="source" position={Position.Right} style={{ opacity: 0 }} />
     </div>
@@ -91,11 +91,11 @@ function NodePanel({
         <span className="h-8 w-8 rounded-lg grid place-items-center shrink-0" style={{ background: 'var(--panel2)', color: M.tone }}><Icon size={16} /></span>
         <div className="min-w-0 flex-1">
           <div className="text-sm font-bold text-ink truncate">{(node?.name as string) || shortLabel(nodeId)}</div>
-          <div className="text-[11px] text-ink3">{M.label}</div>
+          <div className="text-[12px] text-ink3">{M.label}</div>
         </div>
         <button onClick={onClose} className="text-ink3 hover:text-ink" aria-label="Close"><X size={16} /></button>
       </div>
-      <div className="font-mono text-[10px] text-ink3 break-all rounded-lg bg-panel2 px-2 py-1.5">{nodeId}</div>
+      <div className="font-mono text-[11px] text-ink3 break-all rounded-lg bg-panel2 px-2 py-1.5">{nodeId}</div>
 
       <div className="flex gap-2">
         <button onClick={onPivot}
@@ -111,18 +111,18 @@ function NodePanel({
 
       {props.length > 0 && (
         <div>
-          <div className="text-[11px] font-bold uppercase tracking-wide text-ink3 mb-1.5">Properties</div>
+          <div className="text-[12px] font-bold uppercase tracking-wide text-ink3 mb-1.5">Properties</div>
           <div className="flex flex-wrap gap-1">
             {props.map(([k, v]) => {
               const label = typeof v === 'boolean' ? (v ? k : `${k}=false`) : `${k}=${String(v)}`
-              return <span key={k} className="rounded px-1.5 py-0.5 text-[11px] font-mono" style={{ color: 'var(--ink2)', background: 'var(--panel2)' }}>{label}</span>
+              return <span key={k} className="rounded px-1.5 py-0.5 text-[12px] font-mono" style={{ color: 'var(--ink2)', background: 'var(--panel2)' }}>{label}</span>
             })}
           </div>
         </div>
       )}
 
       <div>
-        <div className="text-[11px] font-bold uppercase tracking-wide text-ink3 mb-1.5">
+        <div className="text-[12px] font-bold uppercase tracking-wide text-ink3 mb-1.5">
           Connections <span className="text-ink3 font-normal">({nbrs.length})</span>
         </div>
         {nbrs.length === 0 ? (
@@ -140,14 +140,14 @@ function NodePanel({
                     : <ArrowRight size={12} className="text-ink3 shrink-0" />}
                   <span className="h-5 w-5 rounded grid place-items-center shrink-0" style={{ background: 'var(--panel2)', color: NM.tone }}><NI size={11} /></span>
                   <span className="min-w-0 flex-1">
-                    <span className="block text-[11px] font-semibold text-ink truncate">{shortLabel(r.id)}</span>
-                    <span className="block text-[10px] text-ink3">{prettyRel(r.rel)}</span>
+                    <span className="block text-[12px] font-semibold text-ink truncate">{shortLabel(r.id)}</span>
+                    <span className="block text-[11px] text-ink3">{prettyRel(r.rel)}</span>
                   </span>
                 </button>
               )
             })}
             {capNote(40, nbrs.length) && (
-              <div className="text-[10px] text-ink3 pl-1">{capNote(40, nbrs.length)}</div>
+              <div className="text-[11px] text-ink3 pl-1">{capNote(40, nbrs.length)}</div>
             )}
           </div>
         )}
@@ -266,7 +266,7 @@ function ExplorerInner() {
       strokeWidth: e.incident ? 1.8 : 1,
       opacity: focus && !e.incident ? 0.35 : 1,
     },
-    labelStyle: { fill: 'var(--ink2)', fontSize: 9, fontWeight: 600 },
+    labelStyle: { fill: 'var(--ink2)', fontSize: 10, fontWeight: 600 },
     labelBgStyle: { fill: 'var(--panel)' },
     markerEnd: { type: MarkerType.ArrowClosed, color: e.incident ? 'var(--accent)' : 'var(--line)', width: 12, height: 12 },
   })), [lay, focus])
@@ -345,7 +345,7 @@ function ExplorerInner() {
                   const on = wqlLabel === q.label
                   return (
                     <button key={q.key} onClick={() => runQuick(q.label, q.key)}
-                      className="rounded-full px-2 py-1 text-[11px] font-semibold border transition-colors"
+                      className="rounded-full px-2 py-1 text-[12px] font-semibold border transition-colors"
                       style={on
                         ? { color: 'var(--accent)', borderColor: 'var(--accent)', background: 'color-mix(in srgb, var(--accent) 12%, transparent)' }
                         : { color: 'var(--ink2)', borderColor: 'var(--line)', background: 'transparent' }}>
@@ -369,7 +369,7 @@ function ExplorerInner() {
                       style={on ? { background: 'color-mix(in srgb, var(--accent) 12%, transparent)' } : {}}>
                       <span className="h-5 w-5 rounded grid place-items-center shrink-0" style={{ background: 'var(--panel2)', color: M.tone }}><Icon size={11} /></span>
                       <span className="text-xs font-medium text-ink flex-1 truncate">{M.label}</span>
-                      <span className="text-[10px] text-ink3 tabular-nums">{count}</span>
+                      <span className="text-[11px] text-ink3 tabular-nums">{count}</span>
                     </button>
                   )
                 })}
@@ -410,7 +410,7 @@ function ExplorerInner() {
                 />
               </ReactFlowProvider>
             </div>
-            <div className="text-[11px] text-ink3">Tip: click a node to inspect it. A dashed gold border marks a neighbour of the focused node; a solid accent border is the focus itself.</div>
+            <div className="text-[12px] text-ink3">Tip: click a node to inspect it. A dashed gold border marks a neighbour of the focused node; a solid accent border is the focus itself.</div>
           </div>
 
           {/* ── right rail: node detail / hint ── */}

@@ -36,7 +36,7 @@ function Field({ label, children, hint }: { label: string; children: ReactNode; 
     <label className="block">
       <div className="text-xs font-semibold text-ink mb-1.5">{label}</div>
       {children}
-      {hint && <div className="text-[11px] text-ink3 mt-1">{hint}</div>}
+      {hint && <div className="text-[12px] text-ink3 mt-1">{hint}</div>}
     </label>
   )
 }
@@ -109,7 +109,7 @@ export function OnboardWizard({ onClose, onComplete }: { onClose: () => void; on
           </div>
           {STEPS.map((s, i) => (
             <div key={s} className="flex items-center gap-2.5 py-1.5">
-              <span className="h-6 w-6 rounded-full grid place-items-center text-[11px] font-mono font-bold shrink-0"
+              <span className="h-6 w-6 rounded-full grid place-items-center text-[12px] font-mono font-bold shrink-0"
                 style={{
                   background: i < step ? 'var(--low)' : i === step ? 'var(--accent)' : 'var(--panel2)',
                   color: i <= step ? '#fff' : 'var(--ink3)',
@@ -163,7 +163,7 @@ export function OnboardWizard({ onClose, onComplete }: { onClose: () => void; on
                 <Field label={orgMode ? 'Management account ID' : 'AWS account ID'} hint="12 digits — validated client- and server-side.">
                   <input value={accountId} onChange={(e) => setAccountId(e.target.value.replace(/\D/g, '').slice(0, 12))}
                     placeholder="123456789012" className={`${inputCls} font-mono`} inputMode="numeric" />
-                  {accountId && !idValid && <div className="text-[11px] mt-1" style={{ color: 'var(--crit)' }}>Must be exactly 12 digits.</div>}
+                  {accountId && !idValid && <div className="text-[12px] mt-1" style={{ color: 'var(--crit)' }}>Must be exactly 12 digits.</div>}
                 </Field>
                 <Field label="AWS partition" hint="GovCloud and China accounts are onboarded from their own console, trusting the hub's role in that partition.">
                   <select value={partition} onChange={(e) => setPartition(e.target.value)} className={inputCls}>
@@ -195,7 +195,7 @@ export function OnboardWizard({ onClose, onComplete }: { onClose: () => void; on
                     <button onClick={() => setRevealEid((v) => !v)} className="text-xs font-semibold text-accent">{revealEid ? 'Hide' : 'Reveal'}</button>
                     <CopyBtn text={externalId} />
                   </div>
-                  <div className="text-[11px] text-ink3 mt-2">Minted server-side (never caller-supplied) and stored only as a secret reference. It is baked into the stack below.</div>
+                  <div className="text-[12px] text-ink3 mt-2">Minted server-side (never caller-supplied) and stored only as a secret reference. It is baked into the stack below.</div>
                 </div>
 
                 {orgMode ? (
@@ -214,7 +214,7 @@ export function OnboardWizard({ onClose, onComplete }: { onClose: () => void; on
                     </a>
                     <div className="text-xs text-ink3 mb-1.5">…or via the AWS CLI:</div>
                     <CodeBox text={onboarding.cli} />
-                    <div className="text-[11px] text-ink3 mt-2">Grants <b>SecurityAudit + ViewOnlyAccess</b> only. No write permissions.</div>
+                    <div className="text-[12px] text-ink3 mt-2">Grants <b>SecurityAudit + ViewOnlyAccess</b> only. No write permissions.</div>
                   </div>
                 )}
               </div>

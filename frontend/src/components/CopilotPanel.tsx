@@ -40,7 +40,7 @@ function AnswerBody({ lines }: { lines: AnswerLine[] }) {
         if (l.kind === 'step')
           return (
             <div key={i} className="flex gap-2.5 pl-1">
-              <span className="shrink-0 h-5 w-5 rounded-full grid place-items-center text-[11px] font-mono font-bold mt-0.5" style={{ background: 'var(--accentdim)', color: 'var(--accent)' }}>{l.num}</span>
+              <span className="shrink-0 h-5 w-5 rounded-full grid place-items-center text-[12px] font-mono font-bold mt-0.5" style={{ background: 'var(--accentdim)', color: 'var(--accent)' }}>{l.num}</span>
               <span><Spans spans={l.spans} /></span>
             </div>
           )
@@ -67,7 +67,7 @@ function AssistantMsg({ answer }: { answer: CopilotAnswer }) {
 
       {answer.tool_calls && answer.tool_calls.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-line2">
-          <span className="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-ink3 mr-0.5">
+          <span className="inline-flex items-center gap-1 text-[12px] font-semibold uppercase tracking-wide text-ink3 mr-0.5">
             <Wrench size={11} /> Ran {answer.tool_calls.length} tool{answer.tool_calls.length === 1 ? '' : 's'}
           </span>
           {answer.tool_calls.map((t, i) => (
@@ -78,7 +78,7 @@ function AssistantMsg({ answer }: { answer: CopilotAnswer }) {
 
       {answer.citations.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-line2">
-          <span className="text-[11px] font-semibold uppercase tracking-wide text-ink3 mr-0.5">Sources</span>
+          <span className="text-[12px] font-semibold uppercase tracking-wide text-ink3 mr-0.5">Sources</span>
           {answer.citations.map((c) => (
             <Chip key={c} mono>{citationLabel(c)}</Chip>
           ))}
@@ -86,7 +86,7 @@ function AssistantMsg({ answer }: { answer: CopilotAnswer }) {
       )}
 
       {!answer.abstained && (answer.mode === 'extractive' || answer.mode === 'agentic') && (
-        <div className="flex items-center gap-1.5 text-[11px] text-ink3">
+        <div className="flex items-center gap-1.5 text-[12px] text-ink3">
           <ShieldCheck size={12} style={{ color: 'var(--low)' }} />
           <span>{answer.mode === 'agentic'
             ? 'Agentic · read-only tools · answered from live scan data, nothing left your boundary'
@@ -137,7 +137,7 @@ export function CopilotPanel() {
           <span className="h-7 w-7 grid place-items-center rounded-lg text-white ow-grad"><Sparkles size={15} /></span>
           <div className="flex flex-col leading-tight">
             <span className="text-sm font-extrabold text-ink">Ask OverWatch</span>
-            <span className="text-[11px] text-ink3">Grounded in {scopeLabel}'s own scan</span>
+            <span className="text-[12px] text-ink3">Grounded in {scopeLabel}'s own scan</span>
           </div>
           <button onClick={() => setOpen(null)} className="ml-auto h-8 w-8 grid place-items-center rounded-lg border border-line text-ink3 hover:text-ink"><X size={16} /></button>
         </div>
@@ -198,7 +198,7 @@ export function CopilotPanel() {
               <ArrowUp size={16} />
             </button>
           </div>
-          <p className="text-[11px] text-ink3 mt-1.5 text-center">Enter to send · Shift+Enter for a new line</p>
+          <p className="text-[12px] text-ink3 mt-1.5 text-center">Enter to send · Shift+Enter for a new line</p>
         </div>
       </aside>
     </div>

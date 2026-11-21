@@ -31,7 +31,7 @@ function CopyBtn({ text, label }: { text: string; label: string }) {
   return (
     <button
       onClick={async () => { try { await navigator.clipboard.writeText(text); setOk(true); setTimeout(() => setOk(false), 1500) } catch { /* blocked */ } }}
-      className="shrink-0 inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold hover:bg-panel text-ink3 hover:text-ink border border-line">
+      className="shrink-0 inline-flex items-center gap-1 rounded-md px-2 py-1 text-[12px] font-semibold hover:bg-panel text-ink3 hover:text-ink border border-line">
       {ok ? <><Check size={12} style={{ color: 'var(--ok)' }} /> copied</> : <><Copy size={12} /> {label}</>}
     </button>
   )
@@ -40,7 +40,7 @@ function CopyBtn({ text, label }: { text: string; label: string }) {
 // a unified diff, +/- lines tinted
 function Diff({ diff }: { diff: string }) {
   return (
-    <pre className="text-[11px] font-mono overflow-x-auto rounded-md p-2.5 leading-relaxed" style={{ background: 'var(--panel)' }}>
+    <pre className="text-[12px] font-mono overflow-x-auto rounded-md p-2.5 leading-relaxed" style={{ background: 'var(--panel)' }}>
       {diff.split('\n').map((ln, i) => {
         let color = 'var(--ink2)'
         if (ln.startsWith('+') && !ln.startsWith('+++')) color = 'var(--ok)'
@@ -62,39 +62,39 @@ function ProposalCard({ p, openerWired, account }: { p: CodeRemediationProposal;
     <div className="rounded-lg border border-line" style={{ background: 'var(--panel)' }}>
       <button onClick={() => setOpen((v) => !v)} className="w-full flex items-center gap-3 px-3 py-2.5 text-left hover:bg-panel2 transition-colors rounded-lg">
         <ChevronRight size={14} className="text-ink3 shrink-0 transition-transform" style={{ transform: open ? 'rotate(90deg)' : 'none' }} />
-        <span className="rounded px-1.5 py-0.5 text-[10px] font-bold shrink-0" style={{ color: SEV_TONE[sev] ?? 'var(--ink3)', background: 'var(--panel2)' }}>{sev}</span>
+        <span className="rounded px-1.5 py-0.5 text-[11px] font-bold shrink-0" style={{ color: SEV_TONE[sev] ?? 'var(--ink3)', background: 'var(--panel2)' }}>{sev}</span>
         <div className="min-w-0 flex-1">
           <div className="text-sm font-semibold text-ink truncate">{p.title}</div>
-          <div className="font-mono text-[11px] text-ink3 truncate">{p.check_id} · {p.resource}</div>
+          <div className="font-mono text-[12px] text-ink3 truncate">{p.check_id} · {p.resource}</div>
         </div>
         {p.deliverable
-          ? <span className="shrink-0 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-bold" style={{ color: 'var(--ok)', background: 'var(--panel2)' }}><GitPullRequestArrow size={11} /> PR ready</span>
-          : <span className="shrink-0 rounded px-1.5 py-0.5 text-[11px] font-semibold" style={{ color: 'var(--ink3)', background: 'var(--panel2)' }}>advisory</span>}
+          ? <span className="shrink-0 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[12px] font-bold" style={{ color: 'var(--ok)', background: 'var(--panel2)' }}><GitPullRequestArrow size={11} /> PR ready</span>
+          : <span className="shrink-0 rounded px-1.5 py-0.5 text-[12px] font-semibold" style={{ color: 'var(--ink3)', background: 'var(--panel2)' }}>advisory</span>}
       </button>
 
       {open && (
-        <div className="px-4 pb-4 pt-1 flex flex-col gap-3 text-[13px]">
+        <div className="px-4 pb-4 pt-1 flex flex-col gap-3 text-[14px]">
           {p.provenance ? (
-            <div className="flex items-center gap-2 flex-wrap text-[12px] text-ink3">
+            <div className="flex items-center gap-2 flex-wrap text-[13px] text-ink3">
               <FolderGit2 size={13} /> <span className="font-mono text-ink2">{p.provenance.repo || 'repo'}</span>
               <FileCode2 size={13} />
               <span className="font-mono text-ink2">{p.provenance.file}:{p.provenance.line}</span>
-              <span className="rounded px-1.5 py-0.5 text-[10px] font-bold" style={{ color: CONF_TONE[p.provenance.confidence] ?? 'var(--ink3)', background: 'var(--panel2)' }}>
+              <span className="rounded px-1.5 py-0.5 text-[11px] font-bold" style={{ color: CONF_TONE[p.provenance.confidence] ?? 'var(--ink3)', background: 'var(--panel2)' }}>
                 {p.provenance.confidence} confidence
               </span>
               <span className="text-ink3">· {p.provenance.evidence}</span>
             </div>
           ) : (
-            <div className="text-[12px] text-ink3">{p.reason}</div>
+            <div className="text-[13px] text-ink3">{p.reason}</div>
           )}
           {p.provenance && !p.deliverable && p.reason && (
-            <div className="text-[12px] text-ink3">{p.reason}</div>
+            <div className="text-[13px] text-ink3">{p.reason}</div>
           )}
 
           {p.deliverable && p.patch && (
             <div>
               <div className="flex items-center gap-2 mb-1">
-                <span className="text-[11px] font-bold uppercase tracking-wide text-ink3">Source change · {p.patch.path}</span>
+                <span className="text-[12px] font-bold uppercase tracking-wide text-ink3">Source change · {p.patch.path}</span>
                 <span className="ml-auto"><CopyBtn text={p.patch.diff} label="copy diff" /></span>
               </div>
               <Diff diff={p.patch.diff} />
@@ -105,11 +105,11 @@ function ProposalCard({ p, openerWired, account }: { p: CodeRemediationProposal;
             <div className="rounded-lg border border-line p-3" style={{ background: 'var(--panel2)' }}>
               <div className="flex items-center gap-2 flex-wrap mb-2">
                 <GitBranch size={13} className="text-accent" />
-                <span className="font-mono text-[12px] text-ink2">{p.pr.branch}</span>
+                <span className="font-mono text-[13px] text-ink2">{p.pr.branch}</span>
                 <ArrowRight size={11} className="text-ink3" />
-                <span className="font-mono text-[12px] text-ink3">{p.pr.base}</span>
+                <span className="font-mono text-[13px] text-ink3">{p.pr.base}</span>
                 <span className="ml-auto flex gap-1.5">
-                  <button onClick={() => setShowBody((v) => !v)} className="rounded-md px-2 py-1 text-[11px] font-semibold hover:bg-panel text-ink3 hover:text-ink border border-line">
+                  <button onClick={() => setShowBody((v) => !v)} className="rounded-md px-2 py-1 text-[12px] font-semibold hover:bg-panel text-ink3 hover:text-ink border border-line">
                     {showBody ? 'hide' : 'preview'} PR
                   </button>
                   <CopyBtn text={p.pr.body} label="copy PR" />
@@ -117,10 +117,10 @@ function ProposalCard({ p, openerWired, account }: { p: CodeRemediationProposal;
               </div>
               <div className="text-sm font-semibold text-ink">{p.pr.title}</div>
               <div className="flex flex-wrap gap-1 mt-1.5">
-                {p.pr.labels.map((l) => <span key={l} className="rounded px-1.5 py-0.5 text-[10px] font-semibold text-ink3" style={{ background: 'var(--panel)' }}>{l}</span>)}
+                {p.pr.labels.map((l) => <span key={l} className="rounded px-1.5 py-0.5 text-[11px] font-semibold text-ink3" style={{ background: 'var(--panel)' }}>{l}</span>)}
               </div>
               {showBody && (
-                <pre className="mt-2 text-[11px] font-mono text-ink2 whitespace-pre-wrap rounded-md p-2.5 leading-relaxed" style={{ background: 'var(--panel)' }}>{p.pr.body}</pre>
+                <pre className="mt-2 text-[12px] font-mono text-ink2 whitespace-pre-wrap rounded-md p-2.5 leading-relaxed" style={{ background: 'var(--panel)' }}>{p.pr.body}</pre>
               )}
               <div className="mt-3 flex items-center gap-2">
                 <button
@@ -129,11 +129,11 @@ function ProposalCard({ p, openerWired, account }: { p: CodeRemediationProposal;
                   style={{ color: 'var(--accent)', borderColor: 'var(--accent)', background: 'transparent' }}>
                   <GitPullRequestArrow size={13} /> Open pull request
                 </button>
-                <span className="text-[11px] text-ink3">
+                <span className="text-[12px] text-ink3">
                   {openerWired ? 'opens against the connected repo' : 'opt-in, off by default — live mode returns the exact PR it would open'}
                 </span>
               </div>
-              {prResult && <div className="mt-2 text-[11px] text-ink2">{prResult}</div>}
+              {prResult && <div className="mt-2 text-[12px] text-ink2">{prResult}</div>}
             </div>
           )}
         </div>
@@ -186,7 +186,7 @@ export function CodeFixes() {
       ) : (
         <div className="flex flex-col gap-4">
           {!aws && (
-            <Card className="p-3 text-[12px] text-ink2 flex items-start gap-2">
+            <Card className="p-3 text-[13px] text-ink2 flex items-start gap-2">
               <FileCode2 size={14} className="shrink-0 mt-0.5 text-accent" />
               <div>
                 Findings in this scope are traced to the <span className="font-mono">azurerm_*</span> /{' '}
@@ -208,17 +208,17 @@ export function CodeFixes() {
           </div>
 
           {!data.iac_connected ? (
-            <Card className="p-4 text-[13px] text-ink2 flex items-start gap-2">
+            <Card className="p-4 text-[14px] text-ink2 flex items-start gap-2">
               <ShieldAlert size={16} className="text-gold shrink-0 mt-0.5" style={{ color: 'var(--gold)' }} />
               <div>
                 No provisioning repository is connected, so the findings below show what OverWatch
                 <span className="font-semibold"> could </span> auto-fix. Connect the account's IaC repo
-                (POST its Terraform to <span className="font-mono text-[12px]">/accounts/{scope}/iac-source</span>)
+                (POST its Terraform to <span className="font-mono text-[13px]">/accounts/{scope}/iac-source</span>)
                 and each finding gains a matched file, a source diff and a ready-to-open pull request.
               </div>
             </Card>
           ) : (
-            <Card className="p-3 text-[12px] text-ink3 flex items-center gap-2">
+            <Card className="p-3 text-[13px] text-ink3 flex items-center gap-2">
               <FolderGit2 size={14} /> Connected repo: <span className="font-mono text-ink2">{data.repo}</span>
               <span className="text-ink3">· base</span> <span className="font-mono text-ink2">{data.ref}</span>
             </Card>

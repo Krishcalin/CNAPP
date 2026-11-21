@@ -1,11 +1,11 @@
 import { useState, type ReactNode } from 'react'
-import { ChevronRight, ChevronDown, Search, Waypoints, CircleAlert } from 'lucide-react'
+import { ChevronRight, ChevronDown, Search, Waypoints, CircleAlert, X, BellOff } from 'lucide-react'
 import { useScope } from '../state/scope'
 import { useFetch } from '../lib/useFetch'
 import { api } from '../api/client'
-import { Card, Loader, ErrorNote, Empty, SevDot, Chip } from '../components/ui'
+import { Card, Loader, ErrorNote, Empty, SevDot, Chip, StackBar } from '../components/ui'
 import { FindingDetail } from '../components/FindingDetail'
-import { sevColor } from '../lib/format'
+import { sevColor, sevBg } from '../lib/format'
 import { useDeepLinkPanel } from '../lib/deeplink'
 import { capNote } from '../lib/cap'
 import { evidenceText } from '../lib/evidence'
@@ -22,17 +22,9 @@ import { useWorkspace } from '../state/workspaceContext'
 import { workflowApi } from '../api/workflow'
 import { annotationKey, entryAccount, indexAnnotations, snoozeFilter, type Annotation } from '../lib/workflow'
 import { WorkflowChips, WorkflowPanel } from '../components/WorkflowPanel'
-
-type Source = 'all' | 'misconfig' | 'vuln' | 'data' | 'code'
-
-function sourceOf(e: FindingCatalogEntry): Exclude<Source, 'all'> {
-  const s = (e.section || '').toUpperCase()
-  const c = (e.check_id || '').toUpperCase()
-  if (s === 'CODE' || /^SAST/.test(c)) return 'code'
-  if (['VULN', 'WINVULN', 'CWPP', 'THREAT'].includes(s) || /^(VULN|CWPP|WINVULN|CNT-02)/.test(c)) return 'vuln'
-  if (s === 'DATA' || /^(DSPM|EXTACCESS)/.test(c)) return 'data'
-  return 'misconfig'
-}
+import {
+  byCategory, categoryOf, findOpen, findingKey, sevCounts, sourceOf, SEV_ORDER, type Source,
+} from '../lib/findingsView'
 
 const TABS: { key: Source; label: string }[] = [
   { key: 'all', label: 'All' },
@@ -41,19 +33,46 @@ const TABS: { key: Source; label: string }[] = [
   { key: 'data', label: 'Data' },
   { key: 'code', label: 'Code' },
 ]
+const SEV_SHORT: Record<string, string> = { CRITICAL: 'Crit', HIGH: 'High', MEDIUM: 'Med', LOW: 'Low' }
+const SEV_LABEL: Record<string, string> = { CRITICAL: 'Critical', HIGH: 'High', MEDIUM: 'Medium', LOW: 'Low' }
 
 const firstSentence = (s: string) => { const m = (s || '').match(/^.*?[.](?:\s|$)/); return m ? m[0].trim() : s }
 
-function Pill({ active, onClick, children, tone }: { active: boolean; onClick: () => void; children: ReactNode; tone?: string }) {
+const sevParts = (c: Record<string, number>) =>
+  SEV_ORDER.filter((s) => c[s]).map((s) => ({ value: c[s], color: sevColor(s) }))
+
+/** The link from a finding to the highest-ranked attack path it drives. It sits inside a
+ *  clickable row or card, so it stops the click from also opening the finding. */
+function PathMarker({ onPath }: { onPath: PathLink }) {
   return (
-    <button onClick={onClick} className="rounded-lg px-2.5 py-1 text-xs font-semibold border transition-colors"
-      style={{
-        borderColor: active ? (tone ?? 'var(--accent)') : 'var(--line)',
-        background: active ? (tone ? `color-mix(in srgb, ${tone} 12%, transparent)` : 'var(--accentdim)') : 'var(--panel)',
-        color: active ? (tone ?? 'var(--accent)') : 'var(--ink2)',
-      }}>
-      {children}
-    </button>
+    <Link
+      to={`/attack-paths?path=${encodeURIComponent(onPath.id)}`}
+      onClick={(ev: React.MouseEvent) => ev.stopPropagation()}
+      title={onPath.count > 1
+        ? `On ${onPath.count} attack paths — open the highest-ranked`
+        : 'On an attack path — open it'}
+      aria-label={onPath.count > 1
+        ? `On ${onPath.count} attack paths, open the highest-ranked`
+        : 'On an attack path, open it'}
+      className="shrink-0 rounded p-0.5 hover:bg-panel2 focus:outline-none focus:ring-1 focus:ring-accent"
+    >
+      <Waypoints size={14} style={{ color: 'var(--crit)' }} />
+    </Link>
+  )
+}
+
+/** The frameworks a finding maps to: three, and how many more. */
+function Frameworks({ e }: { e: FindingCatalogEntry }) {
+  const all = Object.keys(e.compliance)
+  return (
+    <>
+      {all.slice(0, 3).map((fw) => (
+        <span key={fw} className="text-[11px] font-semibold text-ink3 rounded px-1.5 py-0.5" style={{ background: 'var(--panel2)' }}>{fw}</span>
+      ))}
+      {capNote(3, all.length) && (
+        <span className="text-[11px] text-ink3" title={all.join(', ')}>{capNote(3, all.length)}</span>
+      )}
+    </>
   )
 }
 
@@ -70,35 +89,12 @@ export function FindingRow({ e, onPath, onOpen, dataTour, waiver = null, annotat
         {/* workflow annotations sit BESIDE the scan-verified facts, never in their place (P0.5) */}
         <WorkflowChips a={annotation} now={now} />
         <span className="text-sm text-ink2 flex-1 min-w-0 truncate">{firstSentence(e.risk)}</span>
-        {onPath && (
-          // The marker used to be inert: it sat inside the row's onClick, so
-          // clicking it opened the finding detail and never the graph. Reaching
-          // the path cost a context switch at exactly the moment of triage.
-          <Link
-            to={`/attack-paths?path=${encodeURIComponent(onPath.id)}`}
-            onClick={(ev: React.MouseEvent) => ev.stopPropagation()}
-            title={onPath.count > 1
-              ? `On ${onPath.count} attack paths — open the highest-ranked`
-              : 'On an attack path — open it'}
-            aria-label={onPath.count > 1
-              ? `On ${onPath.count} attack paths, open the highest-ranked`
-              : 'On an attack path, open it'}
-            className="shrink-0 rounded p-0.5 hover:bg-panel2 focus:outline-none focus:ring-1 focus:ring-accent"
-          >
-            <Waypoints size={14} style={{ color: 'var(--crit)' }} />
-          </Link>
-        )}
-        <div className="hidden md:flex gap-1 items-center">
-          {Object.keys(e.compliance).slice(0, 3).map((fw) => (
-            <span key={fw} className="text-[10px] font-semibold text-ink3 rounded px-1.5 py-0.5" style={{ background: 'var(--panel2)' }}>{fw}</span>
-          ))}
-          {capNote(3, Object.keys(e.compliance).length) && (
-            <span className="text-[10px] text-ink3" title={Object.keys(e.compliance).join(', ')}>
-              {capNote(3, Object.keys(e.compliance).length)}
-            </span>
-          )}
-        </div>
-        {e.account && <span className="font-mono text-[11px] text-ink3 w-28 hidden lg:block truncate">{e.account}</span>}
+        {/* The marker used to be inert: it sat inside the row's onClick, so clicking it
+            opened the finding detail and never the graph. Reaching the path cost a
+            context switch at exactly the moment of triage. */}
+        {onPath && <PathMarker onPath={onPath} />}
+        <div className="hidden md:flex gap-1 items-center"><Frameworks e={e} /></div>
+        {e.account && <span className="font-mono text-[12px] text-ink3 w-28 hidden lg:block truncate">{e.account}</span>}
         <span className="text-xs text-ink3 w-16 text-right shrink-0 tabular-nums">{e.distinct} res</span>
         <button onClick={(ev) => { ev.stopPropagation(); setExp((v) => !v) }} className="h-6 w-6 grid place-items-center text-ink3 hover:text-ink shrink-0">
           {exp ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
@@ -113,6 +109,65 @@ export function FindingRow({ e, onPath, onOpen, dataTour, waiver = null, annotat
           {e.distinct > e.affected.length && <span className="text-xs text-ink3 self-center">+{e.distinct - e.affected.length} more</span>}
         </div>
       )}
+    </div>
+  )
+}
+
+// ── summary pieces (the Cloud Assets pattern) ───────────────────────────────────
+function Tile({ n, label, tone }: { n: number | string; label: string; tone?: string }) {
+  return (
+    <div className="rounded-xl border border-line bg-panel px-3.5 py-2.5 min-w-[92px]">
+      <div className="text-2xl font-extrabold tabular-nums leading-none" style={{ color: tone ?? 'var(--ink)' }}>{n}</div>
+      <div className="text-[12px] font-semibold uppercase tracking-wide mt-1.5 text-ink3">{label}</div>
+    </div>
+  )
+}
+
+function Legend() {
+  return (
+    <div className="flex flex-wrap gap-x-3.5 gap-y-1 text-[12px] text-ink3">
+      {SEV_ORDER.map((s) => (
+        <span key={s} className="inline-flex items-center gap-1">
+          <i className="inline-block h-2 w-2 rounded-sm" style={{ background: sevColor(s) }} />{SEV_LABEL[s]}
+        </span>
+      ))}
+    </div>
+  )
+}
+
+// ── a finding card (severity-coded left border) ─────────────────────────────────
+function FindingCard({ e, onPath, onOpen, dataTour, waiver, annotation, now }: {
+  e: FindingCatalogEntry; onPath: PathLink | null; onOpen: () => void; dataTour?: string
+  waiver?: DemoWaiver | null; annotation: Annotation | null; now: number
+}) {
+  return (
+    // a div, not a button: the attack-path marker inside it is a link of its own
+    <div data-tour={dataTour} role="button" tabIndex={0} onClick={onOpen}
+      onKeyDown={(ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); onOpen() } }}
+      className="cursor-pointer text-left rounded-xl border border-line bg-panel hover:bg-panel2 transition-colors p-3 flex flex-col gap-2 outline-none focus-visible:border-accent"
+      style={{ borderLeftWidth: 3, borderLeftColor: sevColor(e.severity) }}>
+      <div className="flex items-start gap-2.5">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5">
+            <span className="font-mono text-sm font-bold text-ink truncate">{e.check_id}</span>
+            {onPath && <PathMarker onPath={onPath} />}
+          </div>
+          <div className="text-xs text-ink2 mt-1 line-clamp-2">{firstSentence(e.risk)}</div>
+        </div>
+        <span className="shrink-0 inline-flex items-center gap-1 text-xs font-bold px-2 py-0.5 rounded-full"
+          style={{ color: sevColor(e.severity), background: sevBg(e.severity) }}
+          title={`${SEV_LABEL[e.severity] ?? e.severity} · ${e.distinct} affected resource${e.distinct === 1 ? '' : 's'}`}>
+          <SevDot sev={e.severity} />{e.distinct} res
+        </span>
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
+        {e.account && <Chip mono>{e.account}</Chip>}
+        {/* a waived finding stays in the queue, marked; it is never hidden (R-39) */}
+        {waiver && <span title={`Demo waiver (sample mode): ${waiver.reason}`}><Chip fg="var(--med)" bg="var(--medbg)">waived · demo</Chip></span>}
+        {/* workflow annotations sit BESIDE the scan-verified facts, never in their place (P0.5) */}
+        <WorkflowChips a={annotation} now={now} />
+        <span className="flex gap-1 items-center ml-auto"><Frameworks e={e} /></span>
+      </div>
     </div>
   )
 }
@@ -150,7 +205,8 @@ export function Findings() {
   })
   const [sev, setSev] = useState<Set<string>>(new Set())
   const [onPathOnly, setOnPathOnly] = useState(false)
-  const [group, setGroup] = useState<'none' | 'section' | 'severity'>('none')
+  const [category, setCategory] = useState<string | null>(null)
+  const [closed, setClosed] = useState<Set<string>>(new Set())
   // open finding lives in the URL (?detail=<check_id>) — shareable + tour-drivable.
   const [openId, setOpenId] = useDeepLinkPanel('detail')
   // Sample-mode demo waivers only (live mode cannot waive from the console, R-39). A
@@ -173,7 +229,7 @@ export function Findings() {
 
   // resolve from the FULL catalog, not the filtered rows, so a deep link opens a
   // finding even when the active tab/severity/on-path filters would hide it.
-  const open = openId ? (data.find((e) => e.check_id === openId) ?? null) : null
+  const open = findOpen(data, openId)
 
   const pathBy = paths.data?.links ?? {}
   // the markers' own completeness: null when every ranked path is held
@@ -185,11 +241,19 @@ export function Findings() {
   const counts: Record<Source, number> = { all: data.length, misconfig: 0, vuln: 0, data: 0, code: 0 }
   data.forEach((e) => { counts[sourceOf(e)]++ })
 
+  // The summary describes the active source tab, before the other filters: it is the
+  // estate the filters then narrow, as on Cloud Assets.
+  const inTab = data.filter((e) => tab === 'all' || sourceOf(e) === tab)
+  const tabSev = sevCounts(inTab)
+  const tabOnPath = inTab.filter(isOnPath).length
+  const tabCategories = byCategory(inTab)
+
   const ql = q.trim().toLowerCase()
   const filtered = data.filter((e) => {
     if (tab !== 'all' && sourceOf(e) !== tab) return false
     if (sev.size && !sev.has(e.severity)) return false
     if (onPathOnly && !isOnPath(e)) return false
+    if (category && categoryOf(e) !== category) return false
     if (ql && !(`${e.check_id} ${e.section} ${e.risk} ${e.affected.join(' ')} ${evidenceText(e)}`.toLowerCase().includes(ql))) return false
     return true
   })
@@ -198,37 +262,52 @@ export function Findings() {
   const annMap = indexAnnotations(anns.data?.annotations ?? [])
   const annOf = (e: FindingCatalogEntry) => annMap.get(annotationKey(entryAccount(e, scope), e.check_id)) ?? null
   const sz = snoozeFilter(filtered, annMap, scope, now, showSnoozed)
+  const sections = byCategory(sz.visible)
 
-  const toggleSev = (s: string) => setSev((c) => { const n = new Set(c); n.has(s) ? n.delete(s) : n.add(s); return n })
+  const toggleSev = (s: string) => setSev((c) => { const n = new Set(c); if (n.has(s)) n.delete(s); else n.add(s); return n })
+  const toggleClosed = (k: string) => setClosed((c) => { const n = new Set(c); if (n.has(k)) n.delete(k); else n.add(k); return n })
+  const pickTab = (t: Source) => { setTab(t); setCategory(null) }
+  const dirty = !!ql || sev.size > 0 || onPathOnly || !!category
+  const reset = () => { setQ(''); setSev(new Set()); setOnPathOnly(false); setCategory(null) }
 
-  // grouping
-  const groups: { key: string; items: typeof filtered }[] = (() => {
-    if (group === 'none') return [{ key: '', items: sz.visible }]
-    const m = new Map<string, typeof filtered>()
-    for (const e of sz.visible) {
-      const k = group === 'section' ? e.section : e.severity
-      if (!m.has(k)) m.set(k, [])
-      m.get(k)!.push(e)
-    }
-    const order = group === 'severity' ? ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'] : [...m.keys()].sort()
-    return order.filter((k) => m.has(k)).map((k) => ({ key: k, items: m.get(k)! }))
-  })()
+  const sevChip = (s: string) => (
+    <button key={s} onClick={() => toggleSev(s)} aria-pressed={sev.has(s)}
+      className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold border transition-colors"
+      style={sev.has(s)
+        ? { color: sevColor(s), background: sevBg(s), borderColor: sevColor(s) }
+        : { color: 'var(--ink2)', background: 'var(--panel)', borderColor: 'var(--line)' }}>
+      <SevDot sev={s} />{SEV_SHORT[s]}
+    </button>
+  )
+  const toggleChip = (on: boolean, set: (v: boolean) => void, icon: ReactNode, label: string) => (
+    <button onClick={() => set(!on)} aria-pressed={on}
+      className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold border transition-colors"
+      style={on ? { color: 'var(--accent)', background: 'var(--panel2)', borderColor: 'var(--accent)' }
+        : { color: 'var(--ink2)', background: 'var(--panel)', borderColor: 'var(--line)' }}>
+      {icon}{label}
+    </button>
+  )
 
   return (
     <div className="p-6 md:p-8 max-w-[1440px] mx-auto">
-      <div className="mb-4">
+      <div className="flex items-start justify-between gap-4 mb-1 flex-wrap">
         <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2">
           <CircleAlert size={22} className="text-accent" /> Findings
         </h1>
-        <p className="text-ink2 text-sm mt-1">{scopeCaption(scope)} · {sz.visible.length} of {data.length} findings
-          {sz.snoozedTotal > 0 && <> · {sz.snoozedTotal} snoozed{showSnoozed ? ' (shown)' : ' (hidden here, still counted)'}</>}</p>
+        <div data-tour="findings-search" className="relative">
+          <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-ink3" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search check, section, resource…"
+            className="rounded-lg border border-line bg-panel pl-8 pr-3 py-1.5 text-sm text-ink placeholder:text-ink3 outline-none focus:border-accent/50 w-64" />
+        </div>
       </div>
+      <p className="text-ink2 text-sm mb-4">{scopeCaption(scope)} · {sz.visible.length} of {data.length} findings · {byCategory(data).length} categories
+        {sz.snoozedTotal > 0 && <> · {sz.snoozedTotal} snoozed{showSnoozed ? ' (shown)' : ' (hidden here, still counted)'}</>}</p>
 
       {/* source sub-tabs */}
-      <div data-tour="findings-tabs" className="flex items-center gap-1 border-b border-line mb-4">
+      <div data-tour="findings-tabs" className="flex items-center gap-1 border-b border-line mb-4 overflow-x-auto">
         {TABS.map((t) => (
-          <button key={t.key} onClick={() => setTab(t.key)}
-            className="relative px-3.5 py-2 text-sm font-semibold transition-colors"
+          <button key={t.key} onClick={() => pickTab(t.key)}
+            className="relative px-3.5 py-2 text-sm font-semibold transition-colors whitespace-nowrap"
             style={{ color: tab === t.key ? 'var(--accent)' : 'var(--ink2)' }}>
             {t.label} <span className="text-xs text-ink3 font-normal">{counts[t.key]}</span>
             {tab === t.key && <span className="absolute left-2 right-2 -bottom-px h-[2px] rounded ow-grad" />}
@@ -236,52 +315,111 @@ export function Findings() {
         ))}
       </div>
 
-      {/* toolbar */}
-      <div className="flex items-center gap-2 flex-wrap mb-4">
-        <div data-tour="findings-search" className="relative">
-          <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-ink3" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search check, section, resource…"
-            className="rounded-lg border border-line bg-panel pl-8 pr-3 py-1.5 text-sm text-ink placeholder:text-ink3 outline-none focus:border-accent/50 w-64" />
-        </div>
-        {(['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'] as const).map((s) => (
-          <Pill key={s} active={sev.has(s)} onClick={() => toggleSev(s)} tone={sevColor(s)}>{s}</Pill>
-        ))}
-        <Pill active={onPathOnly} onClick={() => setOnPathOnly((v) => !v)} tone="var(--crit)"><Waypoints size={11} className="inline -mt-0.5" /> on attack path</Pill>
-        {markerNote && <span className="text-[11px] text-ink3">{markerNote}</span>}
-        {sz.snoozedTotal > 0 && (
-          <Pill active={showSnoozed} onClick={() => setShowSnoozed((v) => !v)}>show snoozed · {sz.snoozedTotal}</Pill>
-        )}
-        {anns.error && <span className="text-[11px] text-ink3" title={anns.error}>Workflow annotations did not load, so nothing is hidden as snoozed.</span>}
-        <span className="w-px h-5 mx-1" style={{ background: 'var(--line)' }} />
-        <span className="text-xs text-ink3">Group</span>
-        {(['none', 'section', 'severity'] as const).map((g) => (
-          <Pill key={g} active={group === g} onClick={() => setGroup(g)}>{g === 'none' ? 'flat' : g}</Pill>
-        ))}
-      </div>
-
-      {/* list */}
-      {sz.visible.length === 0 ? (
-        <Card><Empty icon={<CircleAlert size={26} />}>{data.length === 0 ? 'No findings — clean across this scope.'
-          : filtered.length > 0 ? `Every matching finding is snoozed (${sz.snoozedHidden}); they are still counted. Use "show snoozed" to list them.`
-          : 'No findings match the current filters.'}</Empty></Card>
+      {data.length === 0 ? (
+        <Card><Empty icon={<CircleAlert size={26} />}>No findings — clean across this scope.</Empty></Card>
       ) : (
-        <div className="flex flex-col gap-4">
-          {groups.map((grp, gi) => (
-            <div key={grp.key} className="flex flex-col gap-2">
-              {grp.key && (
-                <div className="flex items-center gap-2 px-1">
-                  {group === 'severity' && <SevDot sev={grp.key} />}
-                  <span className="text-sm font-bold text-ink">{grp.key}</span>
-                  <span className="text-xs text-ink3">{grp.items.length}</span>
-                </div>
-              )}
-              {grp.items.map((e, i) => (
-                <FindingRow key={`${e.account ?? ''}${e.check_id}${i}`} e={e} onPath={linkFor(e)} waiver={e.waiver} annotation={annOf(e)} now={now}
-                  dataTour={gi === 0 && i === 0 ? 'finding-row-0' : undefined} onOpen={() => setOpenId(e.check_id)} />
-              ))}
+        <>
+          {/* ── summary ── */}
+          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3 mb-4">
+            <Card className="p-4">
+              <div className="text-xs font-bold uppercase tracking-wide text-ink3 mb-3">Findings posture{tab !== 'all' && ` · ${TABS.find((t) => t.key === tab)!.label}`}</div>
+              <div className="flex flex-wrap gap-2 mb-3">
+                <Tile n={inTab.length} label="Findings" />
+                <Tile n={tabSev.CRITICAL ?? 0} label="Critical" tone={tabSev.CRITICAL ? sevColor('CRITICAL') : 'var(--ink3)'} />
+                <Tile n={tabSev.HIGH ?? 0} label="High" tone={tabSev.HIGH ? sevColor('HIGH') : 'var(--ink3)'} />
+                {/* with no paths loaded the count is not zero, it is unknown */}
+                <Tile n={paths.error || paths.loading ? '?' : tabOnPath} label="On an attack path"
+                  tone={paths.error || paths.loading ? 'var(--ink3)' : tabOnPath ? 'var(--crit)' : 'var(--low)'} />
+              </div>
+              <StackBar parts={sevParts(tabSev).length ? sevParts(tabSev) : [{ value: 1, color: 'var(--line)' }]} height={10} />
+              <div className="mt-2"><Legend /></div>
+            </Card>
+
+            <Card className="p-2">
+              <div className="text-xs font-bold uppercase tracking-wide text-ink3 px-2 pt-2 pb-1">Findings by category</div>
+              <div className="max-h-[200px] overflow-y-auto">
+                {tabCategories.map((c) => {
+                  const active = category === c.key
+                  return (
+                    <button key={c.key} onClick={() => setCategory(active ? null : c.key)} aria-pressed={active}
+                      className="w-full grid grid-cols-[1fr_auto] items-center gap-x-3 px-2 py-1.5 rounded-lg hover:bg-panel2 transition-colors"
+                      style={active ? { background: 'var(--panel2)', boxShadow: 'inset 2px 0 0 var(--accent)' } : undefined}>
+                      <div className="min-w-0 flex items-center gap-2">
+                        <span className="text-sm font-semibold text-ink truncate">{c.key}</span>
+                      </div>
+                      <div className="flex items-center gap-2 w-[150px] justify-end">
+                        <div className="w-[88px]"><StackBar parts={sevParts(c.counts)} height={6} /></div>
+                        <span className="text-xs font-bold tabular-nums w-7 text-right" style={{ color: sevColor(c.worst) }}>{c.items.length}</span>
+                      </div>
+                    </button>
+                  )
+                })}
+                {tabCategories.length === 0 && <div className="px-2 py-3 text-sm text-ink3">No findings under this tab.</div>}
+              </div>
+            </Card>
+          </div>
+
+          {/* ── filters ── */}
+          <div className="flex flex-wrap items-center gap-2 mb-4">
+            <span className="text-[12px] font-bold uppercase tracking-wide text-ink3 mr-0.5">Filter</span>
+            {SEV_ORDER.map(sevChip)}
+            {toggleChip(onPathOnly, setOnPathOnly, <Waypoints size={11} />, 'On an attack path')}
+            {sz.snoozedTotal > 0 && toggleChip(showSnoozed, setShowSnoozed, <BellOff size={11} />, `Show snoozed · ${sz.snoozedTotal}`)}
+            {category && (
+              <button onClick={() => setCategory(null)} className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold border" style={{ color: 'var(--accent)', background: 'var(--panel2)', borderColor: 'var(--accent)' }}>
+                {category}<X size={11} />
+              </button>
+            )}
+            {dirty && <button onClick={reset} className="text-xs text-ink3 hover:text-ink2 ml-1">Reset</button>}
+            <span className="text-xs text-ink3 ml-auto tabular-nums">{sz.visible.length} of {inTab.length}</span>
+          </div>
+          {(markerNote || anns.error) && (
+            <div className="flex flex-col gap-0.5 -mt-2 mb-4 text-[12px] text-ink3">
+              {markerNote && <span>{markerNote}</span>}
+              {anns.error && <span title={anns.error}>Workflow annotations did not load, so nothing is hidden as snoozed.</span>}
             </div>
-          ))}
-        </div>
+          )}
+
+          {/* ── body: one section per category ── */}
+          {sz.visible.length === 0 ? (
+            <Card><Empty icon={<CircleAlert size={26} />}>{filtered.length > 0
+              ? `Every matching finding is snoozed (${sz.snoozedHidden}); they are still counted. Use "Show snoozed" to list them.`
+              : 'No findings match the current filters.'}</Empty></Card>
+          ) : (
+            <div className="flex flex-col gap-5">
+              {sections.map((sec, si) => {
+                const isClosed = closed.has(sec.key)
+                return (
+                  <section key={sec.key} aria-label={sec.key}>
+                    <button onClick={() => toggleClosed(sec.key)} aria-expanded={!isClosed}
+                      className="w-full flex items-center gap-2 mb-2 text-left rounded-lg px-1 py-1 hover:bg-panel2 transition-colors">
+                      {isClosed ? <ChevronRight size={15} className="text-ink3" /> : <ChevronDown size={15} className="text-ink3" />}
+                      <span className="text-sm font-bold text-ink">{sec.key}</span>
+                      <span className="text-xs text-ink3 tabular-nums">{sec.items.length}</span>
+                      <span className="flex items-center gap-2 ml-2">
+                        {SEV_ORDER.filter((s) => sec.counts[s]).map((s) => (
+                          <span key={s} className="text-[12px] font-semibold inline-flex items-center gap-1" style={{ color: sevColor(s) }}>
+                            <SevDot sev={s} size={6} />{SEV_SHORT[s]} {sec.counts[s]}
+                          </span>
+                        ))}
+                      </span>
+                      <span className="ml-auto w-[120px] hidden sm:block"><StackBar parts={sevParts(sec.counts)} height={6} /></span>
+                    </button>
+                    {!isClosed && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+                        {sec.items.map((e, i) => (
+                          <FindingCard key={`${e.account ?? ''}${e.check_id}${i}`} e={e} onPath={linkFor(e)} waiver={e.waiver}
+                            annotation={annOf(e)} now={now} dataTour={si === 0 && i === 0 ? 'finding-row-0' : undefined}
+                            onOpen={() => setOpenId(findingKey(e, isOrg))} />
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                )
+              })}
+            </div>
+          )}
+        </>
       )}
 
       {open && <FindingDetail e={open} onPath={isOnPath(open)} onClose={() => setOpenId(null)} waiver={open.waiver}
