@@ -187,8 +187,10 @@ def test_no_denials_means_full_coverage():
 
 
 def test_empty_scan_does_not_divide_by_zero():
+    # A scan that evaluated nothing has no coverage and no grade: it read as 100% and A
+    # (quality review 2026-11-20, #12).
     q = R.qualify(100.0, [], {})
-    assert q.coverage == 1.0 and q.complete
+    assert q.coverage == 0.0 and not q.complete and q.withheld and q.grade is None
 
 
 def test_largest_gaps_are_ranked_by_penalty():

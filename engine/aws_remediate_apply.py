@@ -25,8 +25,10 @@ APPLYABLE_FIX_KEYS = frozenset({"sg_scope_ingress", "s3_block_public", "encrypt_
 _CHECK_FIX = {
     "EXPOSURE-01": "sg_scope_ingress", "EXPOSURE-02": "sg_scope_ingress", "VPC-01": "sg_scope_ingress",
     "S3-01": "s3_block_public", "DATA-02": "s3_block_public", "EXTACCESS-01": "s3_block_public",
-    "S3-03": "encrypt_at_rest", "DATA-03": "encrypt_at_rest", "EBS-01": "encrypt_at_rest",
-    "EBS-02": "encrypt_at_rest", "EC2-06": "encrypt_at_rest", "ENC-03": "encrypt_at_rest",
+    # encrypt_at_rest is an S3 bucket command. EBS-01, EBS-02, EC2-06 and ENC-03 were
+    # listed here and offered a bucket command for a volume or a key; no template fits
+    # them, so they are not applyable (quality review 2026-11-20, #37).
+    "S3-03": "encrypt_at_rest", "DATA-03": "encrypt_at_rest",
     "RDS-02": "disable_public_access", "RS-02": "disable_public_access", "OSR-04": "disable_public_access",
     "ATTACK-01": "iam_boundary", "EXTACCESS-03": "iam_boundary",
 }
@@ -65,14 +67,39 @@ def candidate(check_id: str, resource: str, *, severity: str = "",
     fk = fix_for(check_id)
     if not fk or fk not in APPLYABLE_FIX_KEYS:
         return None
+    if aws_remediate.fits(fk, resource) != fk:
+        return None             # the template cannot act on this resource: not applyable
     t = aws_remediate.TEMPLATES.get(fk)
+    # The command as it would run, with what the finding names filled in and everything
+    # else as <NAME>. The raw template was stored, so the operator was shown
+    # "--bucket $bucket", which a shell expands to nothing.
+    code = aws_remediate.render(fk, _params(fk, resource))
     return {
         "check_id": check_id, "resource": resource, "fix_key": fk, "action_type": fk,
         "title": t.title if t else fk, "category": t.category if t else "other",
         "effort": t.effort if t else "med", "blast_radius": t.blast_radius if t else "",
-        "cli": (t.cli if t else "") or remediation_cmd,
-        "terraform": (t.terraform if t else ""), "severity": severity, "reversible": True,
+        "cli": code.cli or remediation_cmd,
+        "terraform": code.terraform, "severity": severity, "reversible": True,
     }
+
+
+def _params(fix_key: str, resource: str) -> Dict:
+    """Template values the resource itself states. Only a value of the right shape is
+    used; anything else stays a <PLACEHOLDER>."""
+    res = str(resource or "")
+    safe = bool(res) and all(ch.isalnum() or ch in "-_./:@+=," for ch in res)
+    p: Dict = {"resource": res if safe else None}
+    if not safe:
+        return p
+    name = res.rsplit("/", 1)[-1].split(":", 1)[-1] if (":" in res or "/" in res) else res
+    if fix_key in ("s3_block_public", "encrypt_at_rest"):
+        p["bucket"] = res.split(":::", 1)[-1] if res.startswith("arn:") else res
+    if fix_key == "sg_scope_ingress" and name.startswith("sg-"):
+        p["sg_id"] = name
+    if fix_key in ("iam_boundary", "iam_scope_data") and \
+            (res.startswith("role:") or ":role/" in res):
+        p["role_name"] = name
+    return p
 
 
 def propose(finding_catalog: List[dict], *, max_per_check: int = 10) -> List[dict]:

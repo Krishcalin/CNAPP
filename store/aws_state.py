@@ -2776,12 +2776,25 @@ class StateStore:
              v.get("priority_band"), v.get("driving_path"), int(bool(v.get("archived"))),
              first, int(epoch)))
 
+    def archive_cdr_detection(self, account: str, detection_id: str, epoch: int) -> bool:
+        """Close a stored detection its source has resolved or muted: archived, and no
+        longer an incident. False when nothing was stored under that id."""
+        row = self._be.query_one(
+            "SELECT detection_id FROM cdr_detections WHERE account=? AND detection_id=?",
+            (account, detection_id))
+        if not row:
+            return False
+        self._be.execute(
+            "UPDATE cdr_detections SET archived=1, incident=0, last_seen_epoch=? "
+            "WHERE account=? AND detection_id=?", (int(epoch), account, detection_id))
+        return True
+
     def list_cdr_detections(self, account: str, *, incidents_only: bool = False,
                             source: Optional[str] = None, limit: int = 2000) -> List[Dict]:
         sql = ["SELECT * FROM cdr_detections WHERE account=?"]
         params: List = [account]
         if incidents_only:
-            sql.append("AND incident=1")
+            sql.append("AND incident=1 AND archived=0")
         if source:
             sql.append("AND source=?"); params.append(source)
         sql.append("ORDER BY priority_score DESC, detection_id LIMIT ?")

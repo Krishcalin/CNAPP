@@ -78,7 +78,8 @@ export function deriveCrosswalk(native: ComplianceScorecard, cw: CrosswalkData,
       derived: true, via: 'NIST-800-53',
       confidence_mix: mix, min_confidence: minPresent(mix),
       control_provenance: Object.fromEntries(failedIn.map((t) => [t,
-        { ...prov[t], via_nist: [...new Set(prov[t].via_nist)].sort() }])),
+        { ...prov[t], via_nist: [...new Set(prov[t].via_nist)].sort(),
+          failed_via: [...new Set(prov[t].via_nist)].filter((n) => failedNist.has(n)).sort() }])),
     }
     out[meta.id] = card
   }

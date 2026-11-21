@@ -839,7 +839,11 @@ class TestEFSChecks(unittest.TestCase):
         efs.describe_file_systems.return_value = {"FileSystems": [{
             "FileSystemId": "fs-123", "Name": "shared", "Encrypted": False,
         }]}
-        efs.describe_file_system_policy.side_effect = Exception("no policy")
+        # The service's own "no policy" answer. Any other failure is a read that did
+        # not answer, and is NOT EVALUATED (quality review 2026-11-20, #47).
+        _nopolicy = Exception("no policy")
+        _nopolicy.response = {"Error": {"Code": "PolicyNotFound"}}
+        efs.describe_file_system_policy.side_effect = _nopolicy
         efs.describe_backup_policy.return_value = {
             "BackupPolicy": {"Status": "DISABLED"}}
         scanner._clients = {"efs:us-east-1": efs}

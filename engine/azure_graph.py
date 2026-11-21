@@ -1762,6 +1762,10 @@ def _takeover_rows(g, directory, reach_u, reach_a, kind_of, tenant, maybe_reach)
                     routes.append(f"its application holds client secret "
                                   f"'{cred.get('displayName') or cred.get('keyId')}', valid "
                                   f"for {days} days")
+                for cred in E.undated_secrets(app):
+                    unsure.append(f"its application holds client secret "
+                                  f"'{cred.get('displayName') or cred.get('keyId')}' whose "
+                                  f"start or end date Graph did not report")
             for kind, oid in objects:
                 row = owners.get((kind, oid))
                 if row is None or "gap" in row:

@@ -6,6 +6,64 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased — AccuKnox parity
 
+### Fixed — the medium and low findings of the 2026-11-20 quality review
+
+Each fix has a test in `tests/test_quality_review_2026_11_20_mediums.py`.
+
+- **AWS exports.** Two findings of one check on one resource get two ASFF Ids and two
+  SARIF fingerprints. An ASFF Id stays within 512 characters, and a file of more than
+  100 findings says it must be imported in batches. A SARIF rule is rated by its check's
+  worst result. `report.json`'s timestamp is a valid date-time (`...Z`, not `+00:00Z`).
+- **AWS checks.** An unknown `--sections` name exits 2; a scan that evaluated no check
+  has no grade and 0% coverage, not A and 100%. IAM-05 can pass (it read a field AWS
+  does not have). An account with no account-level Block Public Access is a HIGH FAIL.
+  An empty listing ("No SNS topics found") is INFO, not a WARN that failed controls. A
+  refused or throttled WAF logging or EFS policy read is NOT EVALUATED, not a FAIL. A
+  path list at the engine's limit says it may be partial.
+- **Scorecards.** Each application is scored from its own accounts' paths,
+  vulnerabilities and history. The exploitability factor counts exploitable
+  vulnerabilities (any KEV-listed one is the full factor) instead of their share, so
+  ingesting more never raises a grade. A card says what its grade rests on when part of
+  the model was excluded. In a custom framework a control whose checks passed is passed,
+  and one that references nothing is not.
+- **Compliance.** An Azure, Google Cloud or Kubernetes scope is scored against its own
+  benchmark (CIS-AZURE, CIS-GCP, CIS-K8S) and controls. A derived control says which
+  NIST controls it **failed via**, not every one it maps from. An unknown
+  `min_confidence` or framework id is a 400.
+- **Remediation.** A Name tag is rendered as inert text in the runbook and the GitHub
+  issue. A finding with no command gets no `bash` block. EBS-01, EBS-02, EC2-06 and ENC-03
+  are no longer offered an S3 bucket command; a user is not offered a role command; no
+  proposal carries `--port 0` or a raw `$variable`.
+- **Terminal output.** Both scanners show control characters in scanned values as
+  `\xNN` instead of obeying them.
+- **Ingest.** A JSON document of the wrong shape is a 400, not a 500.
+- **Kubernetes.** A rule naming the Secrets it reads is not "reads Secrets". `*/proxy`
+  grants `nodes/proxy`. An operator's cluster-admin binding to a `kube-system` service
+  account is reported. A webhook limited by `objectSelector`, `matchConditions` or
+  cluster scope earns no admission credit. Choke points are decided on the graph.
+- **Azure.** An all-users MFA policy that excludes a role, a group, guests, or applies to
+  some devices or flows is not "MFA for all users". Unevaluated Azure checks carry their
+  declared severity in the posture caveat. AZ-RBAC-05 counts inherited Owners. An NSG
+  finding names only the rules that open the port. A client secret with no start or end
+  date is NOT EVALUATED.
+- **Google Cloud.** A scan says when a group whose members are not read holds an
+  administrator role, and qualifies its path passes. GCP-SQL-20 passes a non-limiting
+  `user connections` and fails a limit. GCP-PATH-05 passes only an attribute condition it
+  recognises as pinning the tenant. A Security Command Center finding reported INACTIVE
+  or MUTED closes its stored incident. A vulnerability bundle with no advisory for an
+  instance's OS no longer gives a PASS over zero CVEs.
+- **Summaries.** A scope whose stored path list was cut says its count is a lower bound,
+  in the scope summary and in the cloud roll-up.
+
+Not changed: #28 (the PCI DSS numbering needs the standard's text to re-key), #29 (AC-2
+needs crosswalk edges with a source), #62 and #63 (path scoring in the frozen
+`aws_correlate`, which the neutral engine must match for AWS), and the AWS-only native
+benchmarks CIS-DB, CIS-COMPUTE and CIS-STORAGE that #26 also names.
+
+The AWS goldens were regenerated for this: ten empty-inventory rows are INFO, the
+account-level S3-01 row is a FAIL, the timestamp is fixed, and derived controls carry
+`failed_via`.
+
 ### Fixed — the critical and high findings of the 2026-11-20 quality review
 
 The record is `docs/reviews/2026-11-20-quality-review.md`. Each fix has a test in

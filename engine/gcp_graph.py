@@ -1102,6 +1102,38 @@ def _hier_node(rec: AssetRecord) -> str:
     return "/".join(parts[-2:]) if len(parts) >= 2 else rec.id
 
 
+_GROUP_NOTE = (" (a group holds an administrator role in scope and its membership is not "
+               "read; see the scan caveat)")
+
+
+class _GroupAdmins:
+    """project -> why its admin is not settled by the snapshot: a ``group:`` or
+    ``domain:`` member holds an administrator role over it, and who belongs to that group
+    or domain is not read. Computed once per project."""
+
+    def __init__(self, snap: Snapshot, hier: Mapping[str, List["Holding"]], customs):
+        self._snap, self._hier, self._customs = snap, hier, customs
+        self._memo: Dict[str, str] = {}
+
+    def get_for(self, project: str) -> str:
+        if project not in self._memo:
+            chain = set(project_chain(self._snap, project))
+            held = []
+            for member, holdings in sorted(self._hier.items()):
+                if not str(member).startswith(("group:", "domain:")):
+                    continue
+                for h in holdings:
+                    caps = role_caps(h.role, self._customs) if h.node in chain else None
+                    if caps and (ADMIN in caps or ROLE_EDIT in caps):
+                        held.append(f"{member} holds {h.role}")
+                        break
+            self._memo[project] = (
+                f"{'; '.join(held[:3])}{' and more' if len(held) > 3 else ''} over the "
+                f"project, and the membership of a group or domain is not read, so whether "
+                f"this identity is a member is not established") if held else ""
+        return self._memo[project]
+
+
 def unread_ancestors(snap: Snapshot, iam_records: Sequence[AssetRecord]) -> Dict[str, str]:
     """project -> why its inherited roles are not established, for each project that has
     an ancestor ABOVE the scanned scope with no IAM policy in the snapshot.
@@ -1296,6 +1328,9 @@ class Build:
     pap_unknown: Dict[str, str] = field(default_factory=dict)
     #: store -> a public grant through a custom role nobody could decide
     role_unknown: Dict[str, str] = field(default_factory=dict)
+    #: project -> the groups or domains holding an admin role over it, whose members are
+    #: not read (#74)
+    group_admins: Dict[str, str] = field(default_factory=dict)
     #: AI resource node -> why the identity it runs as is not established (a deployed model
     #: that names no service account runs as a Google-managed agent nobody decided)
     ai_unstated: Dict[str, str] = field(default_factory=dict)
@@ -1490,7 +1525,16 @@ def wif_admits_anyone(rec: AssetRecord) -> Tuple[Optional[str], Optional[str]]:
         return None, "the provider is not active"
     cond = str(G.prop(rec, "attributeCondition") or "").strip()
     if cond:
-        return None, f"an attribute condition pins the issuer's tenant ({cond[:60]})"
+        claim = tenant_pin(cond)
+        if claim:
+            return None, f"an attribute condition compares {claim} to a fixed value ({cond[:60]})"
+        # "true", "assertion.ref=='refs/heads/main'" and "x != ''" all were said to pin the
+        # tenant. The condition is a CEL expression this does not evaluate, so whether it
+        # does is not established (quality review 2026-11-20, #76).
+        return None, Undecided(
+            f"its attribute condition ({cond[:80]}) is not one recognised as pinning the "
+            f"issuer's tenant, so whether it admits only your own workloads is not "
+            f"established")
     issuer = str(G.prop(rec, "oidc", "issuerUri") or "")
     if G.prop(rec, "aws") is not None:
         return None, "an AWS account provider admits one account"
@@ -1500,6 +1544,35 @@ def wif_admits_anyone(rec: AssetRecord) -> Tuple[Optional[str], Optional[str]]:
     if not issuer:
         return None, "no OIDC issuer stated"
     return None, f"a private issuer ({host})"
+
+
+#: claims that identify the tenant (the GitHub owner or repository, the GitLab
+#: namespace or project, an Azure tenant id, the subject) as the IAM docs' examples use them
+_TENANT_CLAIMS = ("repository_owner_id", "repository_owner", "repository_id", "repository",
+                  "namespace_id", "namespace_path", "project_id", "project_path", "tid",
+                  "sub")
+_PIN = re.compile(
+    r"^\s*assertion\.(%s)\s*(==\s*(['\"])[^'\"]+\3|\.startsWith\(\s*(['\"])[^'\"]+\4\s*\))\s*$"
+    % "|".join(_TENANT_CLAIMS))
+
+
+def tenant_pin(cond: str) -> Optional[str]:
+    """The tenant claim an attribute condition pins, or None. Recognised: one or more
+    ``assertion.<claim> == 'literal'`` (or ``.startsWith('literal')``) terms joined by
+    ``&&``, at least one of them on a tenant claim. Anything else, an ``||`` included, is
+    not recognised: an OR can add a branch that admits anyone."""
+    text = str(cond or "").strip()
+    if not text or "||" in text:
+        return None
+    pinned = []
+    for term in text.split("&&"):
+        term = term.strip()
+        while term.startswith("(") and term.endswith(")"):
+            term = term[1:-1].strip()
+        m = _PIN.match(term)
+        if m:
+            pinned.append(m.group(1))
+    return f"assertion.{pinned[0]}" if pinned else None
 
 
 def _wif_type(rec: AssetRecord) -> str:
@@ -1568,6 +1641,7 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
     unknown: Dict[str, str] = {}
     unknown_scope: Dict[str, Set[str]] = {}
     unread_above = unread_ancestors(snap, inv.get("resource_manager_iam", []))
+    group_admins = _GroupAdmins(snap, hier, customs)
     above_unknown: Dict[str, List[str]] = {}
 
     def record_unknown(ident: str, where: str, why: str, *, replace: bool = False) -> None:
@@ -1991,7 +2065,7 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
             wif_entries[nid] = why
             g.add_edge(INTERNET, nid, "EXPOSED_TO", conditioned=False, via=why)
         else:
-            wif_scoped[nid] = not_why or ""
+            wif_scoped[nid] = not_why if isinstance(not_why, Undecided) else (not_why or "")
         if not pool or not (why or active):
             continue
         pool_member = f"principalSet://iam.googleapis.com/{pool}/*"
@@ -2171,7 +2245,9 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
                  public_nodes=public_nodes, perimetered=perimetered, kinds=kinds,
                  wif_direct=wif_direct, pool_bindings=pool_bindings, unknown_scope=unknown_scope,
                  pap_unknown=pap_unknown, ai_unstated=ai_unstated,
-                 role_unknown=role_unknown)
+                 role_unknown=role_unknown,
+                 group_admins={p: group_admins.get_for(p) for p in snap.projects
+                               if group_admins.get_for(p)})
 
 
 def member_email(member: str) -> str:
@@ -2543,7 +2619,11 @@ def analyze(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
                             f"{_named(g, prov)} {why}, but no service account bound to its pool, and no "
                             f"binding of the pool itself, reaches a project admin"))
         for prov, why in sorted(b.wif_scoped.items()):
-            sub.append(("PASS", "GCP-PATH-05", prov, f"{_named(g, prov)}: {why}"))
+            if isinstance(why, Undecided):
+                sub.append(("WARN", "GCP-PATH-05", prov,
+                            f"NOT EVALUATED — {_named(g, prov)}: {why}"))
+            else:
+                sub.append(("PASS", "GCP-PATH-05", prov, f"{_named(g, prov)}: {why}"))
         rows += fix(sub or [("INFO", "GCP-PATH-05", "", "No workload identity pool providers in scope")])
 
     # #7 public classified Cloud SQL (direct, authentication still stands)
@@ -2605,5 +2685,22 @@ def analyze(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
         return terminal not in reach
     chokes = C.choke_points(paths, kind_of, label_of=lambda n: _named(g, n), vocab=VOCAB,
                             dominates=dominates)
+    # Cloud Asset Inventory does not list who belongs to a group, and a service account
+    # can be a member. A group holding an administrator role is therefore a route the
+    # graph cannot draw. The path checks are decided on what was read, and say what was
+    # not: on the scan, and on each PASS in such a project (quality review 2026-11-20,
+    # #74; a WARN on every row would keep every group-owned project, the practice CIS
+    # recommends, from ever passing).
+    groups = sorted({why.split(" over the project")[0] for why in b.group_admins.values()})
+    caveats = [caveat] if caveat else []
+    if groups:
+        caveats.append(
+            f"Group membership is not read, so a route through a group is not drawn: "
+            f"{'; '.join(groups[:5])}{' and more' if len(groups) > 5 else ''} over "
+            f"{len(b.group_admins)} project(s). A GCP-PATH PASS in those projects means no "
+            f"route was found through the identities that were read.")
+        rows = [(st, cid, res, msg + _GROUP_NOTE)
+                if st == "PASS" and cid.startswith("GCP-PATH-") and _GROUP_NOTE not in msg
+                else (st, cid, res, msg) for st, cid, res, msg in rows]
     return Analysis(graph=g, paths=paths, chokes=chokes, rows=rows, not_evaluated=not_eval,
-                    denied=denied, caveats=[caveat] if caveat else [])
+                    denied=denied, caveats=caveats)

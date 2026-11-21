@@ -349,7 +349,7 @@ function CloudRow({ c }: { c: CloudRollup }) {
           <span><b className="text-ink">{c.summary.FAIL}</b> <span className="text-ink3">fail</span></span>
           <span><b className="text-ink">{c.summary.WARN}</b> <span className="text-ink3">warn</span></span>
           <span className="inline-flex items-center gap-1 font-semibold" style={{ color: c.critical_attack_paths ? 'var(--crit)' : 'var(--ink3)' }}>
-            <Waypoints size={11} />{c.critical_attack_paths} crit path{c.critical_attack_paths === 1 ? '' : 's'}
+            <Waypoints size={11} />{c.attack_paths_partial_scopes ? 'at least ' : ''}{c.critical_attack_paths} crit path{c.critical_attack_paths === 1 ? '' : 's'}
           </span>
           <span className="inline-flex items-center gap-1 text-ink3"><Gem size={11} />{c.crown_jewels_at_risk} crown at risk</span>
         </div>
@@ -480,7 +480,7 @@ function SummaryBody({ s, sub, before, between }: { s: AccountSummary; sub: Reac
           <div className="grid grid-cols-2 gap-3">
             <Link to="/attack-paths" className="rounded-lg px-3 py-3 hover:bg-panel2 transition-colors" style={{ background: 'var(--critbg)' }}>
               <div className="text-2xl font-extrabold tabular-nums" style={{ color: 'var(--crit)' }}>{pathCount.value}</div>
-              <div className="text-xs font-semibold text-ink2">attack paths{countSub(pathCount)}</div>
+              <div className="text-xs font-semibold text-ink2">attack paths{s.attack_paths_partial ? ' (at least; the engine listed only its top ranked)' : countSub(pathCount)}</div>
             </Link>
             <Link to="/remediation" className="rounded-lg px-3 py-3 hover:bg-panel2 transition-colors" style={{ background: 'var(--accentdim)' }}>
               <div className="text-2xl font-extrabold tabular-nums text-accent">{chokeCount.value}</div>

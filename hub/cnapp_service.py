@@ -303,6 +303,37 @@ def capped(items, limit: int, prefix: str) -> dict:
             prefix + "_truncated": len(items) > limit}
 
 
+def scan_provider(sc) -> str:
+    """The cloud a run scan belongs to, from the module that made it."""
+    mod = type(sc).__module__
+    return {"engine.azure_checks": "azure", "engine.gcp_checks": "gcp",
+            "engine.k8s_checks": "kubernetes"}.get(mod, "aws")
+
+
+def paths_partial(payload: Optional[dict]) -> bool:
+    """Does a stored scan say its ranked attack-path list is cut? Every engine words that
+    caveat as "The ranked attack paths ... partial"."""
+    return any("ranked attack paths" in str(c) and "partial" in str(c)
+               for c in (payload or {}).get("caveats") or [])
+
+
+def all_check_severities() -> Dict[str, str]:
+    """check id -> declared severity, for every provider. The AWS map alone holds no
+    Azure, Google Cloud or Kubernetes id, so an unevaluated CRITICAL check of those
+    clouds was said to "carry no declared severity" and added nothing to the worst-case
+    score (quality review 2026-11-20, #68). The ids do not collide across providers."""
+    from engine import aws_checkdef, aws_live_scanner as als
+    out = dict(als.CHECK_SEVERITY)
+    try:
+        from engine import azure_checks, gcp_checks, k8s_checks  # noqa: F401 (they register)
+        for provider in ("azure", "gcp", "kubernetes"):
+            for cid, sev in aws_checkdef.severities(provider).items():
+                out.setdefault(cid, sev)
+    except Exception:                                   # noqa: BLE001
+        pass                    # the AWS map still stands; the caveat says "lower bound"
+    return out
+
+
 # ── serialization: mirror save_json's field expressions, return a dict ────────
 def serialize_scanner(sc) -> dict:
     """Project a run AWSLiveScanner into a JSON-able dict, mirroring
@@ -313,7 +344,8 @@ def serialize_scanner(sc) -> dict:
     # The score counts only what was OBSERVED, so a refused read raises it. Attach
     # what the scan could not see; the score itself is untouched.
     qual = als.qualified_posture(
-        sc.results, dict(getattr(getattr(sc, "_coverage", None), "not_evaluated", {})))
+        sc.results, dict(getattr(getattr(sc, "_coverage", None), "not_evaluated", {})),
+        check_severity=all_check_severities())
     # P6.1: every cloud's scan may carry its API inventory (engine/cnapp_api_inventory).
     # Present only when the scan consulted an API source, like the caveats below.
     apis = getattr(sc, "api_inventory", None)
@@ -329,7 +361,7 @@ def serialize_scanner(sc) -> dict:
             "WARN": sum(1 for r in sc.results if r.status == "WARN"),
             "INFO": sum(1 for r in sc.results if r.status == "INFO"),
         },
-        **als.compliance_payload(sc.results),
+        **als.compliance_payload(sc.results, provider=scan_provider(sc)),
         "graph": sc.graph.stats() if sc.graph else None,
         "graph_full": sc.graph.to_dict() if sc.graph else None,
         # Negative assurance travels WITH the scan, not alongside it. A consumer that
@@ -1223,6 +1255,9 @@ class PlatformService(AspmService):
                 crit = sum(1 for ap in paths if ap.get("severity") == "CRITICAL")
                 c["attack_paths"] += len(paths)
                 c["critical_attack_paths"] += crit
+                # a cut list's length is a lower bound, and the roll-up says so (#60)
+                c["attack_paths_partial_scopes"] = (c.get("attack_paths_partial_scopes", 0)
+                                                    + int(paths_partial(p)))
                 c["_crowns"].update(ap.get("terminal") for ap in paths
                                     if ap.get("terminal_kind") == "data")
                 if p.get("posture_score") is not None:
@@ -2184,6 +2219,10 @@ class PlatformService(AspmService):
             "graph": p.get("graph"),
             **capped(p.get("attack_paths"), 10, "attack_paths"),
             **capped(p.get("choke_points"), 10, "choke_points"),
+            # The stored list is itself cut at the engine's limit when the scan says so:
+            # its length is then a lower bound, not the number of paths (#60).
+            **({"attack_paths_partial": True, "caveats": list(p["caveats"])}
+               if paths_partial(p) else {}),
             # What this scan did NOT establish, travelling with the number it did.
             # A grade rendered without it is a grade whose denominator is unknown.
             "coverage": p.get("coverage"),
@@ -2630,26 +2669,41 @@ class PlatformService(AspmService):
         # exposure a measured 0.0 -- a false zero, and exactly the conflation this
         # layer exists to prevent. So the list stays None until a scan result with
         # a graph is actually seen.
-        paths: Optional[List[dict]] = None
-        vulns: Optional[List[dict]] = None
-        trend: List[dict] = []
+        # Kept PER ACCOUNT. One list over the whole workspace gave every application the
+        # same paths, vulnerabilities and history, so an account an application does not
+        # own moved its grade (quality review 2026-11-20, #13).
+        paths_of: Dict[str, List[dict]] = {}
+        vulns_of: Dict[str, List[dict]] = {}
+        trend_of: Dict[str, List[dict]] = {}
         for acct in acct_ids:
             p = self.results.get_latest(acct)
             if p is not None and p.get("graph") is not None:
-                paths = (paths or []) + list(p.get("attack_paths") or [])
-            trend.extend(self.state.trend(acct))
+                paths_of[acct] = list(p.get("attack_paths") or [])
+            trend_of[acct] = list(self.state.trend(acct))
             got = self.state.list_ingested_vulns(acct)
             if got:
-                vulns = (vulns or []) + got
+                vulns_of[acct] = got
 
         buckets, _cov = aws_ownership.attribute_findings(rows, apps)
         factors_by_app, gates_by_app = {}, {}
         for a in apps:
             # the findings factor is the OPEN load: resolved rows are for the closure rate
             owned = [f for f, _ in buckets.get(a.app_id, []) if aws_factors.is_open(f)]
+            # The accounts this application is attributed to: the ones it declares and
+            # the ones its findings came from. Nothing else may reach its score.
+            mine = [x for x in acct_ids
+                    if x in set(a.accounts)
+                    or x in {f.get("account") for f, _ in buckets.get(a.app_id, [])}]
+            paths: Optional[List[dict]] = None
+            vulns: Optional[List[dict]] = None
+            for x in mine:
+                if x in paths_of:
+                    paths = (paths or []) + paths_of[x]
+                if x in vulns_of:
+                    vulns = (vulns or []) + vulns_of[x]
             fv, gate = aws_factors.build(
                 owned, criticality=a.criticality, paths=paths, vulns=vulns,
-                trend=sorted(trend, key=lambda r: r.get("ts_epoch") or 0))
+                trend=aws_factors.worst_trend([trend_of.get(x, []) for x in mine]))
             factors_by_app[a.app_id] = fv
             gates_by_app[a.app_id] = gate
 
@@ -2903,9 +2957,20 @@ class PlatformService(AspmService):
         PASS, FAIL or WARN). A custom-framework control whose check ids are all absent
         from this set was NOT evaluated and must not be scored as passed."""
         cat = self.get_finding_catalog(account_id)
-        return {str(e.get("check_id")) for e in cat
-                if e.get("check_id")
-                and str(e.get("status") or "").upper() in ("PASS", "FAIL", "WARN")}
+        out = {str(e.get("check_id")) for e in cat
+               if e.get("check_id")
+               and str(e.get("status") or "").upper() in ("PASS", "FAIL", "WARN")}
+        # The catalogue holds FAIL and WARN only, so read alone it made "evaluated"
+        # equal "failing" and no control could pass. The scan's own rows say what
+        # passed (quality review 2026-11-20, #27). A NOT EVALUATED row evaluates nothing.
+        payload = self.results.get_latest(account_id) or {}
+        for r in payload.get("results") or []:
+            if not isinstance(r, dict) or not r.get("check_id"):
+                continue
+            if str(r.get("status") or "").upper() in ("PASS", "FAIL", "WARN") \
+                    and not aws_state.is_not_evaluated(r):
+                out.add(str(r["check_id"]))
+        return out
 
     def _known_check_ids(self) -> set:
         try:
@@ -3155,8 +3220,15 @@ class PlatformService(AspmService):
         # P1.4: snippets, fix text and embedded file contents leave every SARIF document,
         # and a secret scanner's results are rebuilt from an allowlist, BEFORE the content
         # hash: the doc id must not be a hash over a credential either.
-        doc = aws_ingest.redact_sarif_for_ingest(doc)
-        parsed = aws_ingest.parse_document(doc)                 # ValueError → 400
+        try:
+            doc = aws_ingest.redact_sarif_for_ingest(doc)
+            parsed = aws_ingest.parse_document(doc)             # ValueError → 400
+        except (AttributeError, TypeError, KeyError, IndexError) as e:
+            # JSON that parses but is not shaped as its format says (rules as an object,
+            # a null where a list belongs). The parsers' contract is ValueError, and the
+            # route answers 400 for it; these were a 500 (quality review 2026-11-20, #39).
+            raise ValueError("malformed document: a field does not have the shape its "
+                             f"format requires ({type(e).__name__}: {e})") from e
         parsed = aws_ingest.apply_vcs_override(parsed, source_repo, source_commit,
                                                source_ref)      # ValueError → 400
         doc_id = aws_ingest.doc_content_id(doc)
@@ -4026,9 +4098,17 @@ class PlatformService(AspmService):
                     notes.append(f"runtime rule pack failed: {e}")
         # cross-account ARN -> ValueError -> 400 (one account can't fold onto another's node)
         verdicts, incidents, _ = self._detection_verdicts(account_id, detections)
+        closed = []
+        if source == "scc":
+            closed = sorted({c for c in (gcp_cdr.closed_scc_id(ev) for ev in raw
+                                         if isinstance(ev, dict)) if c})
         with state._be.transaction():
             for v in verdicts.values():
                 state.upsert_cdr_detection(account_id, v, now)
+            n_closed = sum(1 for c in closed if state.archive_cdr_detection(account_id, c, now))
+        if closed:
+            notes.append(f"{len(closed)} finding(s) reported INACTIVE or MUTED; "
+                         f"{n_closed} stored detection(s) closed")
         return {"accepted": len(raw), "normalized": len(detections),
                 "mapped": sum(1 for v in verdicts.values()
                               if v["mapping_status"] == "resolved"),
@@ -4637,7 +4717,10 @@ class PlatformService(AspmService):
         if self.state is None:
             return {"reevaluated": 0}
         state = self.state
-        rows = state.list_cdr_detections(account_id, limit=100000)
+        # A detection its source closed (archived) stays closed: re-ranking it would make
+        # a resolved threat an incident again.
+        rows = [r for r in state.list_cdr_detections(account_id, limit=100000)
+                if not r.get("archived")]
         if not rows:
             return {"reevaluated": 0}
         dets = [aws_cdr.NormalizedDetection(
@@ -7084,6 +7167,14 @@ class PlatformService(AspmService):
             return None
         native = p.get("compliance_scorecard", {})
         crosswalk, fw, digest = self._get_crosswalk()
+        # ValueError on an unknown tier or framework id: the API answers 400. Either one
+        # used to return 200 with the wrong content.
+        min_confidence = als.normalize_min_confidence(min_confidence)
+        if frameworks:
+            known = set(fw) if isinstance(fw, dict) else {m.get("id") for m in (fw or [])}
+            unknown = sorted(set(frameworks) - known)
+            if unknown:
+                raise ValueError("unknown framework id(s): " + ", ".join(unknown))
         derived = als.crosswalk_scorecard(native, crosswalk, fw, min_confidence=min_confidence)
         if frameworks:
             keep = set(frameworks)
@@ -7097,6 +7188,8 @@ class PlatformService(AspmService):
         """Portfolio roll-up of native + derived scorecards across active accounts
         (a SUM of controls, mirroring the console's existing org merge — read org
         numbers as portfolio totals, not a dedup)."""
+        from engine import aws_live_scanner as als
+        min_confidence = als.normalize_min_confidence(min_confidence)
         merged_native: Dict[str, dict] = {}
         merged_derived: Dict[str, dict] = {}
         for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):

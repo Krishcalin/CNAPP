@@ -116,13 +116,15 @@ def test_an_empty_finding_list_is_a_measurement_not_an_absence():
 
 
 def test_exploitability_counts_kev_regardless_of_epss():
+    # One KEV-listed vulnerability is the full factor, whatever its EPSS and however many
+    # others sit beside it: a share let harmless CVEs dilute it (review 2026-11-20, #14).
     fv = F.exploitability_factor([vuln(kev=1, epss=0.01), vuln(epss=0.01)])
-    assert fv.value == 0.5, "KEV counts even at a trivial EPSS"
+    assert fv.value == 1.0, "KEV counts even at a trivial EPSS"
 
 
 def test_exploitability_counts_high_epss_without_kev():
     fv = F.exploitability_factor([vuln(epss=0.9), vuln(epss=0.1)])
-    assert fv.value == 0.5
+    assert fv.value == 1 / F.EXPLOITABLE_SATURATION
 
 
 def test_a_vuln_with_no_epss_and_no_kev_is_not_counted_hot():

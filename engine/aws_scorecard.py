@@ -132,6 +132,12 @@ class Scorecard:
     posture: Optional[int] = None
     grade: Optional[str] = None
     grade_withheld: str = ""
+    #: what the composite says about its own grade: which factors were excluded and why,
+    #: and how much of the model the grade rests on. A grade on 79% of the model was
+    #: served with none of this (quality review 2026-11-20, #15).
+    score_caveat: str = ""
+    excluded_factors: Tuple[Tuple[str, str], ...] = ()
+    weight_coverage_pct: Optional[float] = None
 
     open_critical: int = 0
     open_high: int = 0
@@ -183,6 +189,8 @@ class Scorecard:
         out: List[str] = []
         if self.grade_withheld:
             out.append(self.grade_withheld)
+        if self.score_caveat and self.score_caveat != self.grade_withheld:
+            out.append(self.score_caveat)
         if self.rank_withheld:
             out.append(self.rank_withheld)
         if self.trend is None:
@@ -204,6 +212,10 @@ class Scorecard:
             "portfolio": self.portfolio, "criticality": self.criticality,
             "posture": self.posture, "grade": self.grade,
             "grade_withheld": self.grade_withheld or None,
+            "score_caveat": self.score_caveat or None,
+            "excluded_factors": [{"factor": k, "reason": r}
+                                 for k, r in self.excluded_factors],
+            "weight_coverage_pct": self.weight_coverage_pct,
             "open_critical": self.open_critical, "open_high": self.open_high,
             "excepted": self.excepted,
             "findings_total": self.findings_total,
@@ -367,9 +379,13 @@ def _one(bucket_id, app, owned, *, now_epoch, sla_policy, exception_windows,
 
     posture = grade = None
     withheld = ""
+    score_caveat, excluded_factors, weight_coverage_pct = "", (), None
     if factors:
         scored = aws_riskscore.score(factors, model, scope="application",
                                      scope_id=bucket_id, exposure_gate=gate)
+        score_caveat = scored.caveat()
+        excluded_factors = tuple(scored.excluded)
+        weight_coverage_pct = round(100.0 * scored.weight_coverage, 2)
         if scored.refused:
             withheld = scored.refusal_reason
         else:
@@ -392,6 +408,8 @@ def _one(bucket_id, app, owned, *, now_epoch, sla_policy, exception_windows,
         portfolio=(app.portfolio if app else ""),
         criticality=(app.criticality if app else "unclassified"),
         posture=posture, grade=grade, grade_withheld=withheld,
+        score_caveat=score_caveat, excluded_factors=excluded_factors,
+        weight_coverage_pct=weight_coverage_pct,
         open_critical=sum(1 for f in open_now if _sev(f) == "CRITICAL"),
         open_high=sum(1 for f in open_now if _sev(f) == "HIGH"),
         excepted=n_excepted,

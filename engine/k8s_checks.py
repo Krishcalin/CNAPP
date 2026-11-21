@@ -719,13 +719,13 @@ def _rbac_admin(ctx: _Ctx) -> List[Row]:
     ev = C.evaluate_rbac(crs, _operator_bindings(crbs), roles, _operator_bindings(rbs))
     rows = []
     for a in ev["cluster_admin"]:
-        if C.is_system_subject(a["subject"]):
+        if C.is_component_admin(a["subject"]):
             continue
         rows.append(("FAIL", ctx.obj_id("ClusterRoleBinding", {"name": a["binding"]}),
                      f"{a['binding']} gives {C.subject_label(a['subject'])} cluster-wide "
                      f"administration ({a['role']})"))
-    return rows or [("PASS", ctx.cluster_id, "Only Kubernetes' own components hold "
-                     "cluster-wide administration")]
+    return rows or [("PASS", ctx.cluster_id, "No operator-made binding gives a user, a "
+                     "group or a service account cluster-wide administration")]
 
 
 def _rbac_wildcard(ctx: _Ctx) -> List[Row]:

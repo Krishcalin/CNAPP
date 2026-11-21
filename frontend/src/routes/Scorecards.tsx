@@ -119,9 +119,13 @@ function AppCard({ c }: { c: Scorecard }) {
       </div>
 
       {/* Every withheld figure states itself here rather than rendering as a dash. */}
-      {(c.grade_withheld || c.rank_withheld || (!c.trend && !unowned)) && (
+      {(c.grade_withheld || c.score_caveat || c.rank_withheld || (!c.trend && !unowned)) && (
         <div className="flex flex-col gap-1 pt-2 border-t" style={{ borderColor: 'var(--line2)' }}>
           {c.grade_withheld && <Withheld what="Grade" why={c.grade_withheld} />}
+          {/* A grade scored on part of the model says so beside the letter. */}
+          {!c.grade_withheld && c.score_caveat && (
+            <div className="text-[11px] leading-snug text-ink3"><span className="font-semibold">What this grade rests on.</span> {c.score_caveat}</div>
+          )}
           {c.rank_withheld && <Withheld what="Peer rank" why={c.rank_withheld} />}
           {!c.trend && !unowned && <Withheld what="Trend" why="No prior period to compare against — a first scorecard, not a month with no change." />}
         </div>

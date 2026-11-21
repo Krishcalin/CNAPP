@@ -773,10 +773,18 @@ def _compliance(inputs: Mapping) -> List:
             for ctrl in derived[k].get("failed_controls") or []:
                 p = prov.get(ctrl) or {}
                 via = list(p.get("via_nist") or [])
-                failed.append((names.get(k, k), str(ctrl),
-                               ("failed via NIST 800-53 %s (crosswalk)" % ", ".join(via))
-                               if via else not_available("the mapping's provenance was not "
-                                                         "carried with this result"),
+                failed_via = p.get("failed_via")
+                if failed_via:
+                    how = "failed via NIST 800-53 %s (crosswalk)" % ", ".join(failed_via)
+                elif via:
+                    # a result stored before failed_via existed: the mapping is known,
+                    # which of its controls failed is not
+                    how = ("mapped from NIST 800-53 %s (crosswalk); which of them failed "
+                           "was not recorded with this result" % ", ".join(via))
+                else:
+                    how = not_available("the mapping's provenance was not "
+                                        "carried with this result")
+                failed.append((names.get(k, k), str(ctrl), how,
                                str(p.get("confidence") or "not stated")))
         blocks.append(Heading("Failed derived controls and their provenance", 2))
         if failed:

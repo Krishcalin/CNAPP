@@ -44,6 +44,7 @@ import csv
 import io
 import re
 import gzip
+import hashlib
 import base64
 import time
 import fnmatch
@@ -2650,7 +2651,8 @@ def compute_risk_score(results: List[Result]) -> float:
 
 
 def qualified_posture(results: List[Result],
-                     not_evaluated: Optional[Dict[str, str]] = None):
+                     not_evaluated: Optional[Dict[str, str]] = None,
+                     check_severity: Optional[Dict[str, str]] = None):
     """Posture score plus what the scan could not evaluate.
 
     ``compute_risk_score`` is 100 - the penalty for every FAIL it SAW. A check that
@@ -2670,7 +2672,7 @@ def qualified_posture(results: List[Result],
         compute_risk_score(results),
         evaluated,
         missing,
-        check_severity=CHECK_SEVERITY,
+        check_severity=check_severity or CHECK_SEVERITY,
         severity_weights=SEVERITY_WEIGHTS,
         grade_fn=score_to_grade)
 
@@ -2722,7 +2724,8 @@ COMPLIANCE_FRAMEWORKS = ["CIS", "PCI-DSS", "HIPAA", "SOC2", "NIST"]
 
 
 def compliance_scorecard(results: List[Result],
-                         compliance_map: Optional[Dict] = None) -> Dict[str, Dict]:
+                         compliance_map: Optional[Dict] = None,
+                         frameworks: Optional[List[str]] = None) -> Dict[str, Dict]:
     """Aggregate per-finding compliance tags into a per-framework control rollup.
 
     The control *universe* is every control declared in ``COMPLIANCE_MAP`` (so
@@ -2737,14 +2740,15 @@ def compliance_scorecard(results: List[Result],
     pass_rate, failed_controls, not_evaluated_controls}}``.
     """
     cmap = compliance_map if compliance_map is not None else COMPLIANCE_MAP
-    universe = {f: set() for f in COMPLIANCE_FRAMEWORKS}
+    fws = list(frameworks or COMPLIANCE_FRAMEWORKS)
+    universe = {f: set() for f in fws}
     for comp in cmap.values():
         for f, ctrl in (comp or {}).items():
             if f in universe and ctrl:
                 universe[f].add(ctrl)
 
-    failed = {f: set() for f in COMPLIANCE_FRAMEWORKS}
-    assessed = {f: set() for f in COMPLIANCE_FRAMEWORKS}   # a PASS/FAIL/WARN was seen
+    failed = {f: set() for f in fws}
+    assessed = {f: set() for f in fws}                     # a PASS/FAIL/WARN was seen
     for r in results:
         if r.status in ("FAIL", "WARN"):
             # "We could not look" is not a failed control. A denied or failed read is
@@ -2767,7 +2771,7 @@ def compliance_scorecard(results: List[Result],
                     assessed[f].add(ctrl)
 
     out: Dict[str, Dict] = {}
-    for f in COMPLIANCE_FRAMEWORKS:
+    for f in fws:
         controls = universe[f] | assessed[f]      # a stray tag still counts
         fail = failed[f] & controls
         passed = assessed[f] - fail               # assessed AND not failed
@@ -2807,6 +2811,18 @@ def _min_conf_present(mix: Dict[str, int]) -> str:
     return "high"
 
 
+def normalize_min_confidence(value: Optional[str]) -> Optional[str]:
+    """``low``, ``medium`` or ``high`` (any case), or None for "no floor". Anything else
+    raises: an unknown value used to mean "no floor" and was echoed back as if it had
+    been applied, so ``HIGH`` returned every mapping labelled as the high tier."""
+    if value is None or str(value).strip() == "":
+        return None
+    v = str(value).strip().lower()
+    if v not in _CONF_RANK:
+        raise ValueError(f"min_confidence must be one of low, medium, high (got {value!r})")
+    return v
+
+
 def crosswalk_scorecard(native_card: Dict, crosswalk: Optional[Dict] = None,
                         frameworks: Optional[Dict] = None,
                         nist_universe: Optional[frozenset] = None,
@@ -2825,7 +2841,7 @@ def crosswalk_scorecard(native_card: Dict, crosswalk: Optional[Dict] = None,
     def _maxc(a, b):
         return a if _CONF_RANK.get(a, 0) >= _CONF_RANK.get(b, 0) else b
 
-    floor = _CONF_RANK.get(min_confidence, 0)
+    floor = _CONF_RANK[normalize_min_confidence(min_confidence) or "low"]
     nist_all = frozenset(nist_universe or _nist_universe_from_map(COMPLIANCE_MAP))
     failed_nist = set(native_card.get("NIST", {}).get("failed_controls", []))
     not_eval_nist = set(native_card.get("NIST", {}).get("not_evaluated_controls", []))
@@ -2879,26 +2895,58 @@ def crosswalk_scorecard(native_card: Dict, crosswalk: Optional[Dict] = None,
             "derived": True, "via": "NIST-800-53",
             "confidence_mix": mix, "min_confidence": _min_conf_present(mix),
             # provenance only for FAILED controls (payload discipline):
-            "control_provenance": {t: {**prov[t], "via_nist": sorted(prov[t]["via_nist"])}
+            # via_nist is every NIST control that maps to the target. failed_via is the
+            # part of it that FAILED in this scan: the only part a reader may be told
+            # the control "failed via".
+            "control_provenance": {t: {**prov[t], "via_nist": sorted(prov[t]["via_nist"]),
+                                       "failed_via": sorted(n for n in set(prov[t]["via_nist"])
+                                                            if n in failed_nist)}
                                    for t in sorted(failed_in)},
         }
     return out
 
 
+def provider_compliance(provider: str) -> Tuple[Dict[str, Dict[str, str]], List[str]]:
+    """(check id -> controls, the native frameworks in order) of a non-AWS provider, from
+    its own check definitions. Its CIS benchmark comes first, then the frameworks every
+    provider carries. A framework none of its checks carries is not listed."""
+    from engine import aws_checkdef
+    if provider == "azure":
+        from engine import azure_checks  # noqa: F401  (registers the definitions)
+    elif provider == "gcp":
+        from engine import gcp_checks  # noqa: F401
+    elif provider == "kubernetes":
+        from engine import k8s_checks  # noqa: F401
+    cmap = aws_checkdef.compliance(provider)
+    carried = {f for comp in cmap.values() for f in comp}
+    first = sorted(f for f in carried if f not in COMPLIANCE_FRAMEWORKS)
+    return cmap, first + [f for f in COMPLIANCE_FRAMEWORKS if f in carried and f != "CIS"]
+
+
 def compliance_payload(results: List[Result], *, crosswalk: Optional[Dict] = None,
                        frameworks: Optional[Dict] = None,
-                       version: Optional[str] = None) -> Dict:
+                       version: Optional[str] = None,
+                       provider: str = "aws") -> Dict:
     """The 3 compliance keys emitted into every serialized scan — the SINGLE source
     of truth so ``save_json`` and ``cnapp_service.serialize_scanner`` stay byte-
     identical (the lockstep invariant). ``compliance_scorecard`` (the native 5) is
     unchanged; ``compliance_crosswalk`` derives 30+ frameworks from the NIST spine;
     ``compliance_crosswalk_meta`` self-describes the export for reproducibility.
     Fail-open: an absent/corrupt crosswalk yields an empty derived block."""
-    card = compliance_scorecard(results)
+    # A non-AWS scope is scored against ITS checks' controls. It was scored against the
+    # AWS map: an Azure tenant showed the AWS Foundations benchmark, all not evaluated,
+    # while its own CIS Azure recommendations failed and were scored nowhere (quality
+    # review 2026-11-20, #26).
+    if provider and provider != "aws":
+        cmap, native = provider_compliance(provider)
+        card = compliance_scorecard(results, compliance_map=cmap, frameworks=native)
+        nist = frozenset(c.get("NIST") for c in cmap.values() if c.get("NIST"))
+    else:
+        card, nist = compliance_scorecard(results), None
     if crosswalk is None:
         from engine import compliance_crosswalk as _cc
         crosswalk, frameworks, version = _cc.get_crosswalk()
-    derived = crosswalk_scorecard(card, crosswalk, frameworks)
+    derived = crosswalk_scorecard(card, crosswalk, frameworks, nist_universe=nist)
     return {
         "compliance_scorecard": card,
         "compliance_crosswalk": derived,
@@ -2925,6 +2973,22 @@ ASFF_SEVERITY = {"CRITICAL": "CRITICAL", "HIGH": "HIGH", "MEDIUM": "MEDIUM",
 # Map status → ASFF Compliance.Status.
 ASFF_COMPLIANCE_STATUS = {"FAIL": "FAILED", "WARN": "WARNING",
                           "PASS": "PASSED", "INFO": "NOT_AVAILABLE"}
+
+
+def _tty(text) -> str:
+    """A scanned value as it may be printed to a terminal: every control character
+    (C0 except tab, DEL, C1, and the Unicode line separators) shown as ``\\xNN``. A
+    Name tag holding a carriage return redrew a FAIL line as a PASS, and an escape
+    sequence in a Terraform comment erased a finding and printed "No issues found"
+    (quality review 2026-11-20, #38). The report files were never affected."""
+    out = []
+    for ch in str(text if text is not None else ""):
+        o = ord(ch)
+        if (o < 0x20 and ch != "\t") or 0x7f <= o <= 0x9f or o in (0x2028, 0x2029):
+            out.append("\\x%02x" % o if o < 0x100 else "\\u%04x" % o)
+        else:
+            out.append(ch)
+    return "".join(out)
 
 
 def finding_key(check_id: str, resource: str) -> str:
@@ -3590,9 +3654,9 @@ class AWSLiveScanner:
         # every finding passes through and where those names are actually bound.
         if self.verbose or status in ("FAIL", "WARN"):
             col = STATUS_COLOR.get(status, RESET)
-            res = f" | {resource}" if resource else ""
+            res = f" | {_tty(resource)}" if resource else ""
             sev_tag = f" [{severity}]" if severity else ""
-            print(f"  {col}{STATUS_ICON[status]}{RESET} {check_id}{sev_tag}: {message}{res}")
+            print(f"  {col}{STATUS_ICON[status]}{RESET} {check_id}{sev_tag}: {_tty(message)}{res}")
 
     def _row_region(self, r) -> str:
         """The region a row was found in (``_add`` records it), else the scan's own."""
@@ -4235,8 +4299,10 @@ class AWSLiveScanner:
                 issues.append("RequireUppercase=false")
             if p.get("MaxPasswordAge", 999) > 90:
                 issues.append(f"MaxAge={p.get('MaxPasswordAge')} (need ≤90)")
-            if not p.get("PreventPasswordReuse") or \
-                    p.get("PasswordReusePrevention", 0) < 24:
+            # PasswordReusePrevention is the only reuse member botocore's PasswordPolicy
+            # has. A second, invented key was tested first and was always absent, so
+            # this check could not pass (quality review 2026-11-20, #21).
+            if (p.get("PasswordReusePrevention") or 0) < 24:
                 issues.append("PasswordReuse<24")
             if issues:
                 self._add("FAIL", "IAM-05", "IAM", "password-policy",
@@ -4633,8 +4699,14 @@ class AWSLiveScanner:
             # Was a HIGH FAIL carrying S3-01's remediation for a setting nobody read.
             # Account-level BPA is reached through s3control, whose IAM action is
             # s3:GetAccountPublicAccessBlock -- not the bucket-level name.
-            self._read_failed("S3-01", "S3", "account",
-                              "s3:GetAccountPublicAccessBlock", e)
+            if self._error_code(e) == "NoSuchPublicAccessBlockConfiguration":
+                # A definite answer: the account has never set the configuration. The
+                # bucket-level read below treats the same code as the finding it is.
+                self._add("FAIL", "S3-01", "S3", "account",
+                          "No account-level Block Public Access configuration | account")
+            else:
+                self._read_failed("S3-01", "S3", "account",
+                                  "s3:GetAccountPublicAccessBlock", e)
 
         # Per-bucket checks
         self._log("S3-01/S3-03/S3-05: Per-bucket security scan")
@@ -5784,7 +5856,7 @@ class AWSLiveScanner:
                     except Exception:
                         pass
             if not found:
-                self._add("WARN", "ENC-03", "KMS", "all-keys",
+                self._add("INFO", "ENC-03", "KMS", "all-keys",
                           "No customer-managed KMS keys found")
         except Exception as e:
             self._read_failed("ENC-03", "KMS", "kms", "kms:ListKeys", e)
@@ -6715,7 +6787,7 @@ class AWSLiveScanner:
             repos = ecr.describe_repositories()["repositories"]
             self._ecr_budget = self.ecr_scan_max_total  # Tier-A aggregate image budget (this region)
             if not repos:
-                self._add("WARN", "CNT-01", "ECR", "ecr",
+                self._add("INFO", "CNT-01", "ECR", "ecr",
                           "No ECR repositories found")
             # do NOT return on empty repos — the registry-level CNT-06 (below) is
             # repo-independent and must still run. The loop is simply skipped when empty.
@@ -7294,7 +7366,7 @@ class AWSLiveScanner:
             self._read_failed("RDS-01", "RDS", "rds", "rds:DescribeDBInstances",
                               listing_failed[0])
         elif not found:
-            self._add("WARN", "RDS-01", "RDS", "rds",
+            self._add("INFO", "RDS-01", "RDS", "rds",
                       "No RDS instances found in this region")
 
         # RDS-02 — Publicly accessible
@@ -7685,7 +7757,7 @@ class AWSLiveScanner:
             return
 
         if not vaults:
-            self._add("WARN", "GLC-01", "GLACIER", "glacier",
+            self._add("INFO", "GLC-01", "GLACIER", "glacier",
                       "No Glacier vaults found in this region")
             return
 
@@ -7784,7 +7856,7 @@ class AWSLiveScanner:
 
         topics = list(_topics())
         if not topics:
-            self._add("WARN", "SNS-01", "SNS", "sns",
+            self._add("INFO", "SNS-01", "SNS", "sns",
                       "No SNS topics found in this region")
             return
 
@@ -7910,7 +7982,7 @@ class AWSLiveScanner:
             return
 
         if not queues:
-            self._add("WARN", "SQS-01", "SQS", "sqs",
+            self._add("INFO", "SQS-01", "SQS", "sqs",
                       "No SQS queues found in this region")
             return
 
@@ -8056,7 +8128,7 @@ class AWSLiveScanner:
             return
 
         if not dists:
-            self._add("WARN", "CFN-01", "CLOUDFRONT", "cloudfront",
+            self._add("INFO", "CFN-01", "CLOUDFRONT", "cloudfront",
                       "No CloudFront distributions found")
             return
 
@@ -8196,7 +8268,7 @@ class AWSLiveScanner:
         try:
             zones = r53.list_hosted_zones()["HostedZones"]
             if not zones:
-                self._add("WARN", "R53-01", "ROUTE53", "route53",
+                self._add("INFO", "R53-01", "ROUTE53", "route53",
                           "No Route 53 hosted zones found")
             try:
                 log_configs  = r53.list_query_logging_configs()[
@@ -8232,7 +8304,7 @@ class AWSLiveScanner:
                 if not z.get("Config", {}).get("PrivateZone", False)
             ]
             if not public_zones:
-                self._add("WARN", "R53-02", "ROUTE53", "route53",
+                self._add("INFO", "R53-02", "ROUTE53", "route53",
                           "No public hosted zones found")
             for z in public_zones:
                 zid   = z["Id"].split("/")[-1]
@@ -8263,7 +8335,7 @@ class AWSLiveScanner:
             r53d    = self._client("route53domains", region=self._home("route53domains"))
             domains = r53d.list_domains().get("Domains", [])
             if not domains:
-                self._add("WARN", "R53-03", "ROUTE53", "domains",
+                self._add("INFO", "R53-03", "ROUTE53", "domains",
                           "No Route 53 registered domains "
                           "(may be registered elsewhere)")
             for dom in domains:
@@ -10732,9 +10804,15 @@ class AWSLiveScanner:
                     else:
                         self._add("FAIL", "WAF-02", "WAF", aname,
                                   f"WAF logging NOT enabled | {aname}")
-                except ClientError:
-                    self._add("FAIL", "WAF-02", "WAF", aname,
-                              f"WAF logging NOT configured | {aname}")
+                except Exception as e:
+                    # Only "no such item" says logging is not configured. A refused or
+                    # throttled read used to be a FAIL with a put-logging command.
+                    if self._error_code(e) == "WAFNonexistentItemException":
+                        self._add("FAIL", "WAF-02", "WAF", aname,
+                                  f"WAF logging NOT configured | {aname}")
+                    else:
+                        self._read_failed("WAF-02", "WAF", aname,
+                                          "wafv2:GetLoggingConfiguration", e)
 
                 # WAF-03 — Rules count
                 try:
@@ -12497,9 +12575,16 @@ class AWSLiveScanner:
                 else:
                     self._add("FAIL", "EFS-02", "EFS", name,
                               f"Policy does NOT enforce TLS (aws:SecureTransport) | {name}")
-            except Exception:
-                self._add("FAIL", "EFS-02", "EFS", name,
-                          f"No file system policy enforcing TLS | {name}")
+            except Exception as e:
+                # PolicyNotFound is the answer "no policy". Anything else is a read that
+                # failed: the old FAIL carried a put-file-system-policy command that
+                # would overwrite a policy nobody had read.
+                if self._error_code(e) == "PolicyNotFound":
+                    self._add("FAIL", "EFS-02", "EFS", name,
+                              f"No file system policy enforcing TLS | {name}")
+                else:
+                    self._read_failed("EFS-02", "EFS", name,
+                                      "elasticfilesystem:DescribeFileSystemPolicy", e)
 
             # EFS-03 — Automatic backups
             try:
@@ -12511,9 +12596,13 @@ class AWSLiveScanner:
                 else:
                     self._add("WARN", "EFS-03", "EFS", name,
                               f"Automatic backups=OFF | {name}")
-            except Exception:
-                self._add("WARN", "EFS-03", "EFS", name,
-                          f"Automatic backups=OFF | {name}")
+            except Exception as e:
+                if self._error_code(e) == "PolicyNotFound":
+                    self._add("WARN", "EFS-03", "EFS", name,
+                              f"Automatic backups=OFF | {name}")
+                else:
+                    self._read_failed("EFS-03", "EFS", name,
+                                      "elasticfilesystem:DescribeBackupPolicy", e)
 
     # ══════════════════════════════════════════════════════════════════════════
     # SECTION 31: AWS CERTIFICATE MANAGER
@@ -22367,6 +22456,27 @@ class AWSLiveScanner:
             paths, node_kind=node_kind,
             label_of=lambda nid: aws_correlate._label(g, nid), dominates=_dominates)
         self.attack_paths, self.choke_points = paths, chokes
+        # The frozen engine keeps PER_PAIR_CAP routes for each (entry, terminal) pair and
+        # TOP_N in all, and says nothing when it does. A list at either limit is very
+        # likely cut: 40 exposed hosts reaching one admin were "25 attack path(s)"
+        # (quality review 2026-11-20, #59). The engine is not changed; the list says so.
+        per_pair: Dict[tuple, int] = {}
+        for p in paths:
+            k = (p.entry, p.terminal)
+            per_pair[k] = per_pair.get(k, 0) + 1
+        full = sum(1 for n in per_pair.values() if n >= aws_correlate.PER_PAIR_CAP)
+        cut_bits = []
+        if full:
+            cut_bits.append(f"{full} entry/terminal pair(s) hold the engine's limit of "
+                            f"{aws_correlate.PER_PAIR_CAP} routes, so more routes may exist "
+                            f"than are listed")
+        if len(paths) >= aws_correlate.TOP_N:
+            cut_bits.append(f"the list holds the engine's limit of {aws_correlate.TOP_N} paths")
+        if cut_bits:
+            self.paths_cut_note = ("The ranked attack paths may be partial: "
+                                   + "; ".join(cut_bits) + ". The path counts, the choke "
+                                   "points' counts and EASM-01 cover only the listed paths.")
+            self.caveats = list(getattr(self, "caveats", None) or []) + [self.paths_cut_note]
 
         # ── EASM: outside-in external attack surface + validated exploit paths ──
         # Join every internet-facing asset to the config-validated chains that begin
@@ -22430,10 +22540,12 @@ class AWSLiveScanner:
             return
 
         summ = aws_correlate.summarize(paths)
+        cut_note = getattr(self, "paths_cut_note", "")
         self._add("INFO", "PATHS-01", "CORRELATE", "summary",
                   f"{summ['total']} attack path(s) ranked "
                   f"({summ['n_critical']} CRITICAL, {summ['n_conditioned']} conditioned); "
-                  f"top score {summ['top_score']}: {summ['top_chain']}")
+                  f"top score {summ['top_score']}: {summ['top_chain']}"
+                  + (f". {cut_note}" if cut_note else ""))
 
         # Emit the top choke points that sever at least one CRITICAL/HIGH path.
         for c in chokes[:3]:
@@ -23025,6 +23137,12 @@ class AWSLiveScanner:
         for section in self.sections:
             fn = CHECK_MAP.get(section)
             if not fn:
+                # Skipped in silence, a misspelt name gave a scan with no rows and a
+                # perfect score. Say it was not run.
+                self._coverage.not_enumerable[f"section:{section}"] = "unknown section name"
+                self._add("INFO", "COVERAGE-00", section, f"section:{section}",
+                          f"NOT EVALUATED — '{section}' is not a section this scanner "
+                          f"has, so nothing was run for it | section:{section}")
                 continue
             for reg in self._regions_for_section(section):
                 self.region = reg
@@ -23101,11 +23219,11 @@ class AWSLiveScanner:
         if fails:
             print(f"\n{BOLD}{RED}CRITICAL FINDINGS:{RESET}")
             for r in fails:
-                res = f" | {r.resource}" if r.resource else ""
+                res = f" | {_tty(r.resource)}" if r.resource else ""
                 sev = f" [{r.severity}]" if r.severity else ""
-                print(f"  {RED}[FAIL]{RESET}{sev} {r.check_id}: {r.message}{res}")
+                print(f"  {RED}[FAIL]{RESET}{sev} {r.check_id}: {_tty(r.message)}{res}")
                 if r.remediation_cmd:
-                    print(f"         {BLUE}Remediation:{RESET} {r.remediation_cmd[:120]}")
+                    print(f"         {BLUE}Remediation:{RESET} {_tty(r.remediation_cmd[:120])}")
 
         return counts
 
@@ -23233,7 +23351,7 @@ class AWSLiveScanner:
             "scanner":   f"AWS Live Security Scanner v{VERSION}",
             "account":   self.account,
             "region":    self.region,
-            "timestamp": datetime.now(timezone.utc).isoformat() + "Z",
+            "timestamp": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
             "posture_score": score,
             "posture_grade": qual.grade,   # None when withheld -- see qualify(); do NOT fall back here
             "posture_coverage": qual.to_dict(),
@@ -23250,6 +23368,8 @@ class AWSLiveScanner:
             "graph": self.graph.stats() if self.graph else None,
             "attack_paths": [p.to_dict() for p in self.attack_paths],
             "choke_points": [c.to_dict() for c in self.choke_points],
+            # Only when the list may be cut, so an uncut report is unchanged.
+            **({"caveats": list(self.caveats)} if getattr(self, "caveats", None) else {}),
             # Phase 5: effective-permissions ceiling audit — always present so the
             # 'effective' verdicts never over-claim when the ceiling was unreadable.
             "effective_permissions": {
@@ -23404,6 +23524,16 @@ class AWSLiveScanner:
         scanning and other SARIF consumers."""
         findings = [r for r in self.results if r.status in ("FAIL", "WARN")]
 
+        # A rule is rated by the WORST result of its check, not the first. `_add` forces
+        # every WARN to LOW, so a check that warned before it failed was filed as Low
+        # in GitHub code scanning (quality review 2026-11-20, #6).
+        worst: Dict[str, str] = {}
+        for r in findings:
+            if SEVERITY_ORDER.get(r.severity, 0) > SEVERITY_ORDER.get(worst.get(r.check_id, ""), 0) \
+                    or r.check_id not in worst:
+                worst[r.check_id] = r.severity
+        marks = self._export_marks(findings)
+
         # Build a unique rule per check_id that appears in findings.
         rules, rule_index = [], {}
         for r in findings:
@@ -23442,12 +23572,12 @@ class AWSLiveScanner:
                    if help_text else {}),
                 "helpUri": "https://github.com/Krishcalin/AWS-Security-Scanner",
                 "defaultConfiguration": {
-                    "level": SARIF_LEVEL.get(r.severity, "warning")},
+                    "level": SARIF_LEVEL.get(worst[r.check_id], "warning")},
                 "properties": {
                     "tags": tags,
                     "security-severity": {
                         "CRITICAL": "9.5", "HIGH": "8.0", "MEDIUM": "5.5",
-                        "LOW": "3.0", "INFO": "0.0"}.get(r.severity, "5.5"),
+                        "LOW": "3.0", "INFO": "0.0"}.get(worst[r.check_id], "5.5"),
                 },
             })
 
@@ -23474,7 +23604,8 @@ class AWSLiveScanner:
                     }],
                 }],
                 "partialFingerprints": {
-                    "awsFinding": finding_key(r.check_id, self._row_resource_key(r))},
+                    "awsFinding": finding_key(r.check_id, self._row_resource_key(r))
+                    + marks.get(id(r), "")},
                 "properties": {
                     "severity": r.severity,
                     "section": r.section,
@@ -23503,12 +23634,45 @@ class AWSLiveScanner:
         print(f"{BLUE}[*]{RESET} SARIF report saved: {path} "
               f"({len(results_json)} findings)")
 
+    def _export_marks(self, findings) -> Dict[int, str]:
+        """id(row) -> a short suffix for the rows that share (account, region, check,
+        resource) with another row, else nothing. A check that reports several things
+        about one resource (two open ports on one NACL, each secret a role can read)
+        gave them one ASFF Id and one SARIF fingerprint, so Security Hub and GitHub kept
+        one and dropped the rest. The suffix is a digest of the message: stable across
+        scans, and absent where the identity was already unique."""
+        groups: Dict[tuple, list] = {}
+        for r in findings:
+            groups.setdefault((self._row_account(r), self._row_region(r), r.check_id,
+                               r.resource), []).append(r)
+        out: Dict[int, str] = {}
+        for rows in groups.values():
+            if len(rows) > 1:
+                for r in rows:
+                    out[id(r)] = "#" + hashlib.sha256(
+                        str(r.message).encode("utf-8")).hexdigest()[:10]
+        return out
+
+    #: BatchImportFindings: at most this many findings a call, and an Id this long
+    ASFF_BATCH, ASFF_ID_MAX = 100, 512
+
+    @classmethod
+    def _asff_id(cls, text: str) -> str:
+        """An Id within Security Hub's 512 characters. An over-long one keeps its head
+        and ends in a digest of the whole, so two long names stay two findings."""
+        if len(text) <= cls.ASFF_ID_MAX:
+            return text
+        tail = "~" + hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+        return text[:cls.ASFF_ID_MAX - len(tail)] + tail
+
     def save_asff(self, path: str):
         """Write AWS Security Finding Format (ASFF) findings for import into
         Security Hub via:  aws securityhub batch-import-findings --findings file://<path>
         (BatchImportFindings accepts max 100 findings per call — chunk if needed)."""
         now = datetime.now(timezone.utc).isoformat()
         findings = []
+        marks = self._export_marks([r for r in self.results
+                                    if r.status in ("FAIL", "WARN")])
         for r in self.results:
             if r.status not in ("FAIL", "WARN"):
                 continue
@@ -23528,7 +23692,8 @@ class AWSLiveScanner:
                            f"product/{acct}/default")
             findings.append({
                 "SchemaVersion": "2018-10-08",
-                "Id": f"{region}/{r.check_id}/{r.resource or 'account'}",
+                "Id": self._asff_id(f"{region}/{r.check_id}/{r.resource or 'account'}"
+                                    f"{marks.get(id(r), '')}"),
                 "ProductArn": product_arn,
                 "GeneratorId": f"aws-live-scanner/{r.check_id}",
                 "AwsAccountId": acct,
@@ -23565,6 +23730,11 @@ class AWSLiveScanner:
             json.dump(findings, f, indent=2, default=str)
         print(f"{BLUE}[*]{RESET} ASFF findings saved: {path} "
               f"({len(findings)} findings)")
+        if len(findings) > self.ASFF_BATCH:
+            # #5: the file is one list, and Security Hub takes 100 a call.
+            print(f"{YELLOW}[!]{RESET} Security Hub accepts at most {self.ASFF_BATCH} "
+                  f"findings in one BatchImportFindings call. This file holds "
+                  f"{len(findings)}: import it in batches of {self.ASFF_BATCH}.")
 
     def print_diff(self, baseline_path: str):
         """Compare this scan against a previously-saved JSON report and print
@@ -23585,14 +23755,14 @@ class AWSLiveScanner:
         if new:
             print(f"\n{BOLD}{RED}NEW findings:{RESET}")
             for r in new:
-                res = f" | {r.resource}" if r.resource else ""
+                res = f" | {_tty(r.resource)}" if r.resource else ""
                 sev = f" [{r.severity}]" if r.severity else ""
-                print(f"  {RED}+{RESET}{sev} {r.check_id}: {r.message}{res}")
+                print(f"  {RED}+{RESET}{sev} {r.check_id}: {_tty(r.message)}{res}")
         if resolved:
             print(f"\n{BOLD}{GREEN}RESOLVED findings:{RESET}")
             for d_ in resolved:
-                res = f" | {d_.get('resource')}" if d_.get("resource") else ""
-                print(f"  {GREEN}-{RESET} {d_.get('check_id')}: {d_.get('message')}{res}")
+                res = f" | {_tty(d_.get('resource'))}" if d_.get("resource") else ""
+                print(f"  {GREEN}-{RESET} {_tty(d_.get('check_id'))}: {_tty(d_.get('message'))}{res}")
 
     def save_html(self, path: str):
         import html as html_mod
@@ -24881,9 +25051,14 @@ examples:
 
     args     = parser.parse_args()
     sections = (
-        [s.strip().upper() for s in args.sections.split(",")]
+        [s.strip().upper() for s in args.sections.split(",") if s.strip()]
         if args.sections else None
     )
+    unknown_sections = [s for s in (sections or []) if s not in SECTIONS]
+    if unknown_sections:
+        print(f"{RED}[ERROR]{RESET} --sections: unknown section(s) "
+              f"{', '.join(unknown_sections)}. Valid sections: {', '.join(SECTIONS)}")
+        sys.exit(2)
 
     # ── Phase 5 flag validation ──────────────────────────────────────────────
     if args.suppress and not (args.approver and args.state):

@@ -63,6 +63,15 @@ FINDINGS_SATURATION = 100.0
 estate at 400 points and one at 4,000 are both simply bad; the score stops
 distinguishing them and the finding list does that job instead."""
 
+EXPLOITABLE_SATURATION = 5.0
+"""High-EPSS vulnerabilities at which the exploitability factor reaches 1.0. One
+KEV-listed vulnerability is already 1.0: it is being exploited somewhere now.
+
+The factor was a SHARE (exploitable / all), so ingesting nine harmless CVEs beside a
+KEV-listed one moved it from 1.00 to 0.10 and raised the grade: knowing about more
+vulnerabilities made the application look safer (quality review 2026-11-20, #14). A
+count cannot do that. Adding a vulnerability never lowers it."""
+
 EPSS_EXPLOITABLE = 0.5
 """EPSS at or above which a vulnerability counts as exploitable for this factor.
 KEV membership counts regardless of EPSS -- a CVE known to be exploited in the
@@ -94,6 +103,8 @@ def saturation_points() -> dict:
         "severity_points": dict(SEVERITY_POINTS),
         "findings_saturation": FINDINGS_SATURATION,
         "epss_exploitable_at": EPSS_EXPLOITABLE,
+        "exploitable_saturation": EXPLOITABLE_SATURATION,
+        "kev_listed_saturates_at": 1,
         "hygiene_saturation_points": HYGIENE_SATURATION,
         "criticality_values": dict(CRITICALITY_VALUE),
         "note": ("These are judgements, not derived truths. They decide what "
@@ -127,7 +138,9 @@ def findings_factor(findings: Sequence) -> aws_riskscore.FactorValue:
 
 
 def exploitability_factor(vulns: Optional[Sequence]) -> aws_riskscore.FactorValue:
-    """Share of known vulnerabilities that are KEV-listed or high-EPSS."""
+    """How many known vulnerabilities are KEV-listed or high-EPSS, saturating. Any
+    KEV-listed one is 1.0; otherwise the high-EPSS count over EXPLOITABLE_SATURATION.
+    Monotone: a vulnerability added to the list never lowers the value."""
     if vulns is None:
         return aws_riskscore.FactorValue(
             aws_riskscore.EXPLOITABILITY, None, reason=(
@@ -138,16 +151,20 @@ def exploitability_factor(vulns: Optional[Sequence]) -> aws_riskscore.FactorValu
         return aws_riskscore.FactorValue(
             aws_riskscore.EXPLOITABILITY, 0.0,
             "vulnerability data present and no open vulnerabilities in scope")
-    hot = 0
+    hot = kevs = 0
     for v in vulns:
         kev = bool(v.get("kev") if isinstance(v, Mapping) else getattr(v, "kev", 0))
         epss = (v.get("epss") if isinstance(v, Mapping) else getattr(v, "epss", None))
+        if kev:
+            kevs += 1
         if kev or (epss is not None and float(epss) >= EPSS_EXPLOITABLE):
             hot += 1
+    value = 1.0 if kevs else _clamp(hot / EXPLOITABLE_SATURATION)
     return aws_riskscore.FactorValue(
-        aws_riskscore.EXPLOITABILITY, _clamp(hot / len(vulns)),
-        "%d of %d vulnerabilities are KEV-listed or EPSS >= %.2f"
-        % (hot, len(vulns), EPSS_EXPLOITABLE))
+        aws_riskscore.EXPLOITABILITY, value,
+        "%d of %d vulnerabilities are KEV-listed or EPSS >= %.2f (%d KEV-listed; one "
+        "KEV-listed, or %d exploitable, is the full factor)"
+        % (hot, len(vulns), EPSS_EXPLOITABLE, kevs, int(EXPLOITABLE_SATURATION)))
 
 
 def exposure_factor(paths: Optional[Sequence]) -> aws_riskscore.FactorValue:
@@ -204,6 +221,27 @@ def hygiene_factor(trend: Optional[Sequence]) -> aws_riskscore.FactorValue:
     return aws_riskscore.FactorValue(
         aws_riskscore.HYGIENE, _clamp(drop / HYGIENE_SATURATION),
         "posture moved %+.1f across %d observations" % (last - first, len(trend)))
+
+
+def worst_trend(trends: Sequence[Sequence]) -> Optional[Sequence]:
+    """Of several accounts' posture histories, the one that fell furthest: the series to
+    give ``hygiene_factor`` for a scope that spans accounts. None when no series is long
+    enough to show a direction.
+
+    The histories must never be merged into one series. Sorted by time, the first row
+    of a merged series is one account and the last is another, so the "direction" was
+    the difference between two accounts and an application's grade moved with an
+    account it does not own (quality review 2026-11-20, #13)."""
+    best, best_drop = None, None
+    for t in trends or ():
+        rows = sorted(t or (), key=lambda r: _attr(r, "ts_epoch", 0) or 0)
+        if len(rows) < MIN_TREND_SCANS:
+            continue
+        drop = (float(_attr(rows[0], "posture_score", 0.0) or 0.0)
+                - float(_attr(rows[-1], "posture_score", 0.0) or 0.0))
+        if best_drop is None or drop > best_drop:
+            best, best_drop = rows, drop
+    return best
 
 
 def _path_exposure(p) -> float:

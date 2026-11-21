@@ -824,8 +824,17 @@ def nsg_check(r: ResourceRecord, proto: str, ports: Optional[Sequence[int]], lab
                 _low(p.get("protocol") or "*") not in ("*", proto):
             continue
         sources = [p.get("sourceAddressPrefix")] + list(p.get("sourceAddressPrefixes") or [])
-        if azure_graph.internet_sources(sources):
-            names.append(str(rule.get("name", "?")))
+        if not azure_graph.internet_sources(sources):
+            continue
+        if ports is not None:
+            # Only a rule whose own ports include one being reported is a cause. Every
+            # any-source Allow rule was named, so SSH was "opened by" the HTTPS rule.
+            spans = [azure_graph._ports(x) for x in
+                     [p.get("destinationPortRange")] + list(p.get("destinationPortRanges") or [])]
+            mine = [int(x) for x in open_ports]
+            if not any(sp and sp[0] <= q <= sp[1] for sp in spans for q in mine):
+                continue
+        names.append(str(rule.get("name", "?")))
     shown = ", ".join(open_ports[:8])
     return "FAIL", (f"{label} open to the internet ({proto}/{shown})"
                     + (f" by {', '.join(names[:8])}" if names else ""))
@@ -1233,13 +1242,24 @@ def _owners(ctx):
         return _no_assignments(ctx)
     out = []
     for sub in ctx.subscriptions():
-        here = {_low(_prop(ra, "principalId")) for ra in ctx.inv.get("role_assignments", [])
-                if _role_guid(ra) == _OWNER and _ra_scope(ra) == f"/subscriptions/{sub}"}
-        n = len(here)
+        anc = ctx.snap.ancestors.get(sub, [])
+        owners = [(_low(_prop(ra, "principalId")), _low(_ra_scope(ra)).rstrip("/"))
+                  for ra in ctx.inv.get("role_assignments", [])
+                  if _role_guid(ra) == _OWNER and azure_graph._covers(_ra_scope(ra), sub, anc)]
+        # Every assignment that covers the subscription counts: at it, at a management
+        # group above it, or at the tenant root. Counting only the first passed a
+        # subscription with ten owners and told one with nine inherited owners to add
+        # more (quality review 2026-11-20, #69).
+        direct = {pid for pid, scope in owners if scope == f"/subscriptions/{_low(sub)}"}
+        inherited = {pid for pid, _scope in owners} - direct
+        n = len(direct) + len(inherited)
         verdict = "PASS" if 2 <= n <= 3 else "FAIL"
         out.append((verdict, f"/subscriptions/{sub}",
                     f"{n} principal(s) hold Owner at the subscription (the benchmark asks for "
-                    f"two or three; a group counts once)"))
+                    f"two or three; a group counts once)"
+                    + (f": {len(direct)} assigned at the subscription and {len(inherited)} "
+                       f"inherited from a management group or the tenant root"
+                       if inherited else "")))
     return out or [("INFO", ctx.scope, "No subscription is visible in scope")]
 
 

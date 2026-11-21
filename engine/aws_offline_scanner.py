@@ -695,6 +695,21 @@ TF_SAST_RULES = [
 # ============================================================
 # Finding data class
 # ============================================================
+def _tty(text) -> str:
+    """A scanned value as it may be printed to a terminal: every control character
+    (C0 except tab, DEL, C1, and the Unicode line separators) shown as ``\\xNN``. An
+    escape sequence in a Terraform comment erased a finding on screen and printed "No
+    issues found" (quality review 2026-11-20, #38). The report files were not affected."""
+    out = []
+    for ch in str(text if text is not None else ""):
+        o = ord(ch)
+        if (o < 0x20 and ch != "\t") or 0x7f <= o <= 0x9f or o in (0x2028, 0x2029):
+            out.append("\\x%02x" % o if o < 0x100 else "\\u%04x" % o)
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
 class Finding:
     def __init__(self, rule_id, name, category, severity,
                  file_path, line_num, line_content,
@@ -2437,7 +2452,7 @@ class AWSIaCScanner:
             print(f"  [note] {n}")
         if self.verbose:
             for o in self.not_established:
-                print(f"  [open] {o['id']} {o['file']}:{o['line']} {o['resource']}: {o['reason']}")
+                print(_tty(f"  [open] {o['id']} {o['file']}:{o['line']} {o['resource']}: {o['reason']}"))
         if self.coverage_gaps or self.iac_notes:
             print()
 
@@ -2453,16 +2468,16 @@ class AWSIaCScanner:
 
         for f in sorted_findings:
             color = self.SEVERITY_COLOR.get(f.severity, "")
-            loc = f.file_path + (f":{f.line_num}" if f.line_num else "")
-            print(f"{color}{B}[{f.severity}]{R}  {f.rule_id}  {f.name}")
+            loc = _tty(f.file_path) + (f":{f.line_num}" if f.line_num else "")
+            print(f"{color}{B}[{f.severity}]{R}  {f.rule_id}  {_tty(f.name)}")
             print(f"  Location : {loc}")
             if f.line_content:
-                snippet = f.line_content[:120]
+                snippet = _tty(f.line_content[:120])
                 print(f"  Context  : {snippet}")
             if f.cwe:
                 print(f"  CWE      : {f.cwe}")
-            print(f"  Issue    : {f.description}")
-            print(f"  Fix      : {f.recommendation}")
+            print(f"  Issue    : {_tty(f.description)}")
+            print(f"  Fix      : {_tty(f.recommendation)}")
             print()
 
         counts = self.summary()

@@ -617,6 +617,12 @@ WITHHELD = (
     "anything. The score is still shown because it is a true statement about what "
     "was read — but it is a ceiling, not a verdict.")
 
+#: A scan that evaluated no check at all (a misspelt section, an empty selection). It
+#: used to read as 100% coverage and grade A (quality review 2026-11-20, #12).
+NOTHING_EVALUATED = (
+    "Grade withheld: no check was evaluated, so the score says nothing about the "
+    "estate.")
+
 
 @dataclass(frozen=True)
 class QualifiedPosture:
@@ -640,7 +646,7 @@ class QualifiedPosture:
     @property
     def coverage(self) -> float:
         total = self.evaluated + self.not_evaluated
-        return 1.0 if not total else self.evaluated / total
+        return 0.0 if not total else self.evaluated / total
 
     @property
     def worst_case_score(self) -> float:
@@ -653,9 +659,11 @@ class QualifiedPosture:
 
     @property
     def complete(self) -> bool:
-        return self.not_evaluated == 0
+        return self.not_evaluated == 0 and self.evaluated > 0
 
     def caveat(self) -> str:
+        if not self.evaluated and not self.not_evaluated:
+            return NOTHING_EVALUATED
         if self.complete:
             return ""
         bits = ["%d of %d checks were not evaluated (%.0f%% coverage)."
@@ -745,9 +753,9 @@ def qualify(
     grade = grade_fn(score) if callable(grade_fn) else None
     n_missing = len(missing)
     total = len(evaluated) + n_missing
-    cov = 1.0 if not total else len(evaluated) / total
+    cov = 0.0 if not total else len(evaluated) / total
 
-    withheld = bool(n_missing) and cov < coverage_floor
+    withheld = (bool(n_missing) and cov < coverage_floor) or not total
     provisional = bool(n_missing) and not withheld
     if withheld:
         grade = None
@@ -757,7 +765,7 @@ def qualify(
         unassessed_penalty=penalty, provisional=provisional, withheld=withheld,
         top_unassessed=tuple((cid, why) for _, cid, why in ranked[:3]),
         unknown_severity=unknown_severity,
-        reason=WITHHELD if withheld else "")
+        reason=(NOTHING_EVALUATED if not total else WITHHELD) if withheld else "")
 
 
 def drivers(result: RiskScore, top: int = 3) -> Tuple[Contribution, ...]:

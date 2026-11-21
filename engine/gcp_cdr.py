@@ -78,6 +78,25 @@ def _unwrap_push(event: Mapping) -> Mapping:
     return inner
 
 
+def closed_scc_id(event: Mapping) -> Optional[str]:
+    """The detection id of a finding Security Command Center now reports INACTIVE or
+    MUTED, else None. ``normalize_scc`` drops such a finding, and nothing closed the one
+    already stored, so a resolved threat stayed a ranked incident (quality review
+    2026-11-20, #78)."""
+    try:
+        event = _unwrap_push(event)
+    except Exception:                                   # noqa: BLE001
+        return None
+    f = event.get("finding") if isinstance(event.get("finding"), Mapping) else event
+    name = str(f.get("name") or "")
+    if not name:
+        return None
+    if str(f.get("state") or "ACTIVE").upper() != "ACTIVE" or \
+            str(f.get("mute") or "").upper() == "MUTED":
+        return f"scc:{name}"
+    return None
+
+
 def normalize_scc(event: Mapping) -> Optional[Detection]:
     """A Security Command Center finding (or its Pub/Sub envelope, or a Pub/Sub push
     delivery of that envelope) -> a Detection; None for an inactive or muted finding, or

@@ -223,8 +223,14 @@ def _mfa(snap, tenant) -> List[_Row]:
             continue
         why = _narrowing(cond)
         if not why:
+            skipped = [x for x in (cond.get("users") or {}).get("excludeUsers") or []
+                       if str(x).lower() != "guestsorexternalusers"]
+            note = (f", except {len(skipped)} individually excluded user(s) (accepted as "
+                    f"emergency-access accounts; confirm that is what they are)"
+                    if skipped else "")
             return [("PASS", tenant, f"Conditional Access policy "
-                                     f"'{p.get('displayName', '?')}' requires MFA for all users")]
+                                     f"'{p.get('displayName', '?')}' requires MFA for all "
+                                     f"users{note}")]
         narrowed.append(f"'{p.get('displayName', '?')}' ({', '.join(why)})")
     if narrowed:
         return [("FAIL", tenant, f"Security defaults are off, and the enforced policies that "
@@ -248,10 +254,28 @@ def _requires_mfa(grant: dict) -> bool:
 
 def _narrowing(cond: dict) -> List[str]:
     """The conditions that make an all-users policy apply to only some sign-ins: a risk
-    level, a location, a platform, a client-app type or an excluded application. Excluded
-    users and groups are not counted: excluding emergency-access accounts is the practice
-    Microsoft recommends."""
+    level, a location, a platform, a client-app type, an excluded application, an
+    excluded directory role, an excluded group, excluded guests, a device filter or an
+    authentication-flow condition.
+
+    Individually excluded users are not counted: excluding emergency-access accounts is
+    the practice Microsoft recommends, and the PASS text states how many there are. A
+    role, a group or all guests is a different thing: the scan cannot know how many
+    identities it removes, and a policy that excluded the Global Administrator role read
+    "requires MFA for all users" (quality review 2026-11-20, #66)."""
     out = []
+    users = cond.get("users") or {}
+    if users.get("excludeRoles"):
+        out.append(f"not for {len(users['excludeRoles'])} excluded directory role(s)")
+    if users.get("excludeGroups"):
+        out.append(f"not for {len(users['excludeGroups'])} excluded group(s)")
+    if users.get("excludeGuestsOrExternalUsers") or \
+            "guestsorexternalusers" in [str(x).lower() for x in users.get("excludeUsers") or []]:
+        out.append("not for guests or external users")
+    if (cond.get("devices") or {}).get("deviceFilter"):
+        out.append("only for the devices a filter selects")
+    if cond.get("authenticationFlows"):
+        out.append("only for some authentication flows")
     if cond.get("signInRiskLevels"):
         out.append("only for risky sign-ins")
     if cond.get("userRiskLevels"):
@@ -381,12 +405,25 @@ def long_lived_secrets(app) -> List[Tuple[dict, int]]:
     return out
 
 
+def undated_secrets(app) -> List[dict]:
+    """The client secrets whose validity cannot be computed: Graph reported no start or
+    no end date. They were skipped, so an app whose only secret had no end date passed
+    AZ-ENT-07 (quality review 2026-11-20, #71)."""
+    return [cred for cred in app.get("passwordCredentials") or []
+            if not (_parse(cred.get("startDateTime")) and _parse(cred.get("endDateTime")))]
+
+
 def _secrets(snap, tenant) -> List[_Row]:
     apps = snap.rows.get("applications", [])
     out = [("FAIL", app.get("appId") or app.get("id", "?"),
             f"Client secret '{cred.get('displayName') or cred.get('keyId')}' "
             f"on {app.get('displayName', '?')} is valid for {days} days")
            for app in apps for cred, days in long_lived_secrets(app)]
+    out += [("WARN", app.get("appId") or app.get("id", "?"),
+             f"NOT EVALUATED — Graph did not report the start or end date of client secret "
+             f"'{cred.get('displayName') or cred.get('keyId')}' on "
+             f"{app.get('displayName', '?')}, so how long it is valid is not established")
+            for app in apps for cred in undated_secrets(app)]
     if out:
         return out
     if not apps:
