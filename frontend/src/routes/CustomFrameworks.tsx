@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
+import { Link } from 'react-router'
 import {
-  ListChecks, Plus, Pencil, Trash2, X, CircleCheck, CircleAlert, AlertTriangle, Save,
+  ListChecks, Plus, Pencil, Trash2, X, CircleCheck, CircleAlert, AlertTriangle, Save, ArrowRight,
 } from 'lucide-react'
 import { useScope, isOrgScope } from '../state/scope'
 import { useFetch } from '../lib/useFetch'
@@ -48,7 +49,7 @@ function FrameworkCard({ def, card, onEdit, onDelete }: {
         <>
           <div className="flex items-center gap-3">
             <div className="text-2xl font-extrabold tabular-nums leading-none" style={{ color: rateTone(rate) }}>
-              {rate == null ? '—' : `${rate}%`}
+              {rate == null ? 'n/a' : `${rate}%`}
             </div>
             <div className="flex-1">
               <div className="h-2 rounded-full overflow-hidden" style={{ background: 'var(--panel2)' }}>
@@ -56,6 +57,7 @@ function FrameworkCard({ def, card, onEdit, onDelete }: {
               </div>
               <div className="text-[11px] text-ink3 mt-1 tabular-nums">
                 {card.controls_passed}/{card.controls_total} controls passing
+                {card.controls_not_evaluated ? ` · ${card.controls_not_evaluated} not evaluated` : ''}
                 {card.unmapped_controls ? ` · ${card.unmapped_controls} unmapped` : ''}
               </div>
             </div>
@@ -82,6 +84,10 @@ function FrameworkCard({ def, card, onEdit, onDelete }: {
           {def.warnings!.map((w, i) => <div key={i} className="flex items-start gap-1"><AlertTriangle size={11} className="mt-0.5 shrink-0" />{w}</div>)}
         </div>
       )}
+
+      <Link to={`/frameworks/detail?id=${encodeURIComponent(def.id)}`} className="text-xs font-semibold text-accent hover:underline inline-flex items-center gap-1 self-start">
+        Controls, failing resources, fixes and export <ArrowRight size={12} />
+      </Link>
 
       <details className="text-xs">
         <summary className="cursor-pointer text-ink3 hover:text-ink2">{def.controls.length} control{def.controls.length === 1 ? '' : 's'}</summary>

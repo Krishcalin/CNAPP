@@ -35,6 +35,7 @@ import { Ciem } from './routes/Ciem'
 import { CodeFixes } from './routes/CodeFixes'
 import { Compliance, FrameworkDetail } from './routes/Compliance'
 import { CustomFrameworks } from './routes/CustomFrameworks'
+import { FrameworkDetail as CustomFrameworkDetail } from './routes/FrameworkDetail'
 import { Remediation } from './routes/Remediation'
 import { Reports } from './routes/Reports'
 import { Settings } from './routes/Settings'
@@ -102,6 +103,7 @@ export default function App() {
               <Route path="/compliance" element={<Compliance />} />
               <Route path="/compliance/framework/:id" element={<FrameworkDetail />} />
               <Route path="/frameworks" element={<CustomFrameworks />} />
+              <Route path="/frameworks/detail" element={<CustomFrameworkDetail />} />
               <Route path="/remediation" element={<Remediation />} />
               <Route path="/code-fixes" element={<CodeFixes />} />
               <Route path="/reports" element={<Reports />} />

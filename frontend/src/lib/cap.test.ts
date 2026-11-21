@@ -196,6 +196,9 @@ const DISPLAY_ONLY: Record<string, string> = {
 
 /** `file: fragment` -> where the cut is stated to the reader, next to the list. */
 const DECLARED: Record<string, string> = {
+  'routes/FrameworkDetail.tsx: wins.slice(0, TOP_WINS)': 'capNote(shown, total) renders under the list; every failing check is also listed under its control.',
+  'routes/FrameworkDetail.tsx: resources.slice(0, TOP_RESOURCES)': 'capNote(shown, total) renders under the list, with the 25-resource limit of a finding stated.',
+  'routes/FrameworkDetail.tsx: rows.slice(0, EVIDENCE_ROWS)': 'capNote(shown, max(rows, distinct)) renders under the resources of each check.',
   'components/assetSections.tsx: rows.slice(0, VULN_ROWS)': 'capNote(shown, total) renders under the vulnerability table, with where the full list is.',
   'routes/AttackSurfaceAsset.tsx: fixable.slice(0, VULN_ROWS)': 'capNote(shown, total) renders under the patch list.',
   'routes/PatchInstance.tsx: fixable.slice(0, VULN_ROWS)': 'capNote(shown, total) renders under the patch list.',
