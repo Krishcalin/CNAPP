@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { ShieldCheck, ChevronRight, Waypoints, Info, ExternalLink } from 'lucide-react'
 import { useScope } from '../state/scope'
@@ -9,12 +9,20 @@ import { Card, Loader, ErrorNote, StackBar } from '../components/ui'
 import { scoreColor } from '../lib/format'
 import { assessedControls } from '../lib/crosswalk'
 import { controlsLine, mergeAll } from '../lib/complianceDetail'
+import { buildHeatmap } from '../lib/complianceHeatmap'
+import { ComplianceHeatmap } from '../components/ComplianceHeatmap'
 import type { AccountCompliance, ComplianceFramework, ComplianceFrameworkMeta } from '../api/types'
 
 type Conf = 'any' | 'high' | 'medium' | 'low'
 const CONF_COLOR: Record<string, string> = { high: 'var(--low)', medium: 'var(--med)', low: 'var(--crit)' }
 
-interface Bundle { comp: AccountCompliance; meta: Map<string, ComplianceFrameworkMeta>; version: string }
+interface Bundle {
+  comp: AccountCompliance
+  /** each account's own scorecard: the heatmap's rows (one, outside the organization view) */
+  accounts: { id: string; comp: AccountCompliance }[]
+  meta: Map<string, ComplianceFrameworkMeta>
+  version: string
+}
 
 function ConfPill({ mix }: { mix?: { high: number; medium: number; low: number } }) {
   if (!mix) return null
@@ -94,12 +102,15 @@ export function Compliance() {
 
   const { data, loading, error } = useFetch<Bundle>(
     () => Promise.all([
-      isOrg
-        ? activeAccountIds().then((ids) => Promise.all(ids.map((id) => api.accountCompliance(id, { minConfidence: conf === 'any' ? undefined : conf })))).then(mergeAll)
-        : api.accountCompliance(scope, { minConfidence: conf === 'any' ? undefined : conf }),
+      (isOrg ? activeAccountIds() : Promise.resolve([scope])).then((ids) => Promise.all(ids.map((id) =>
+        api.accountCompliance(id, { minConfidence: conf === 'any' ? undefined : conf }).then((comp) => ({ id, comp }))))),
       api.complianceFrameworks(),
-    ]).then(([comp, fw]) => ({ comp, meta: new Map(fw.frameworks.map((m) => [m.id, m])), version: fw.crosswalk_version })),
+    ]).then(([accounts, fw]) => ({
+      accounts, comp: isOrg ? mergeAll(accounts.map((a) => a.comp)) : accounts[0].comp,
+      meta: new Map(fw.frameworks.map((m) => [m.id, m])), version: fw.crosswalk_version,
+    })),
     [scope, conf])
+  const heat = useMemo(() => (data ? buildHeatmap(data.accounts, data.comp, data.meta) : null), [data])
 
   if (loading) return <Loader />
   if (error) return <ErrorNote msg={error} />
@@ -127,6 +138,9 @@ export function Compliance() {
             className="w-16 rounded-lg border border-line bg-panel px-2 py-1 text-sm text-ink text-right tabular-nums" /> %
         </label>
       </div>
+
+      {/* the heatmap first: every framework for every account at a glance, then the cards */}
+      {heat && <ComplianceHeatmap map={heat} singleScope={isOrg ? null : scope} />}
 
       {/* directly tested (native) */}
       <div className="flex items-center gap-2 mb-3">
