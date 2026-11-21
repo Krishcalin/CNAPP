@@ -22,12 +22,14 @@
  */
 import { useState, type ReactNode } from 'react'
 import {
-  ClipboardCheck, AlertTriangle, Crown, Info, ShieldQuestion, Users, Search, ShieldAlert,
+  ClipboardCheck, AlertTriangle, Crown, Info, ShieldQuestion, Users, Search, ShieldAlert, ChevronRight,
 } from 'lucide-react'
 import { api } from '../api/client'
 import type { Scorecard, ScorecardPack } from '../api/types'
 import { useFetch } from '../lib/useFetch'
 import { Card, Empty, ErrorNote, Loader, StackBar } from '../components/ui'
+import { Link } from 'react-router'
+import { appHref } from '../lib/appFindings'
 
 const UNOWNED = '__unattributed__'
 const GRADE_TONE: Record<string, string> = {
@@ -91,7 +93,8 @@ function AppCard({ c }: { c: Scorecard }) {
         <GradeBlock c={c} />
         <div className="flex-1 min-w-0 flex flex-col gap-1.5">
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="font-bold text-ink">{c.name}</span>
+            {/* the name opens the findings these counts are made of */}
+            <Link to={appHref(c.app_id)} className="font-bold text-ink hover:text-accent hover:underline inline-flex items-center gap-1">{c.name}<ChevronRight size={14} className="text-ink3" /></Link>
             {unowned ? (
               <span className="text-[11px] font-semibold rounded px-1.5 py-0.5" style={{ background: 'var(--highbg)', color: 'var(--high)' }}>no owner — not an application</span>
             ) : (

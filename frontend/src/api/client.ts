@@ -14,7 +14,7 @@ import type {
   CopilotAnswer, BlastRadius, Project, ProjectDetail, ControlRow, OrgAttackPaths, MitreCoverage,
   EdrCoverage, OrgEdrCoverage, RuntimeIncident, IncidentDetail, DataInventory, OrgDataInventory, DataSharing, DataMovement, PolicyRow,
   CiemView, OrgCiemView, CodeRemediationView,
-  Application, ApplicationInput, ScorecardPack, ExternalSurface, ImageAssurance, ThreatIntelView,
+  Application, ApplicationInput, ScorecardPack, AppFindings, ExternalSurface, ImageAssurance, ThreatIntelView,
   SensorFleet, RemediationLedger, Remediation, BreakGlass, AdmissionLedger,
   AidrView, OrgAidr, CustomFramework, CustomFrameworkCompliance,
   CorrelationRule, CorrelatedCases,
@@ -1057,6 +1057,11 @@ const fr2Api = {
         scorecards: [],
       })
       : get<ScorecardPack>(`${API_BASE}/scorecards`),
+
+  /** The findings behind one application's scorecard (or the unattributed bucket). */
+  applicationFindings: (appId: string): Promise<AppFindings> =>
+    SAMPLE ? Promise.reject(new Error(SAMPLE_FR2_NOTE))
+      : get<AppFindings>(API_BASE + safePath`/scorecards/${appId}/findings`),
 }
 
 // MITRE coverage: live hits the hub; sample runs mitre.ts over the findings fixture(s) + the

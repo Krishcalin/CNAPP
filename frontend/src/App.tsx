@@ -57,6 +57,7 @@ import { PatchInstance } from './routes/PatchInstance'
 import { Registries } from './routes/Registries'
 import { Applications } from './routes/Applications'
 import { Scorecards } from './routes/Scorecards'
+import { ApplicationFindings, ApplicationFinding } from './routes/ApplicationFindings'
 import { TopRisks } from './routes/TopRisks'
 import { DASHBOARDS } from './lib/dashboards'
 import { TourProvider } from './lib/tour/TourProvider'
@@ -144,6 +145,8 @@ export default function App() {
               <Route path="/top-risks" element={<TopRisks />} />
               <Route path="/applications" element={<Applications />} />
               <Route path="/scorecards" element={<Scorecards />} />
+              <Route path="/scorecards/app/:appId" element={<ApplicationFindings />} />
+              <Route path="/scorecards/app/:appId/finding" element={<ApplicationFinding />} />
               {/* The resource-card layout where it is built; the shared list elsewhere. The key
                   gives each dashboard its own filters instead of the last one's. */}
               {DASHBOARDS.map((d) => (

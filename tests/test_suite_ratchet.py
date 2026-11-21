@@ -502,7 +502,7 @@ FLOORS = {
     "test_scm_engine.py": 40,
     "test_scm_hub.py": 54,
     "test_scorecard.py": 35,
-    "test_scorecards_api.py": 14,
+    "test_scorecards_api.py": 21,
     "test_sdk_pin.py": 7,
     "test_secrets.py": 9,
     "test_secrets_collector.py": 7,
