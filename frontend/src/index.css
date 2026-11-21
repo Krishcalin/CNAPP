@@ -163,3 +163,12 @@ body {
 .sec-qr { margin:0 0 1rem; display:flex; justify-content:center;
   background:#fff; border:1px solid var(--line); border-radius:8px; padding:.75rem; }
 .sec-qr svg { max-width:14rem; height:auto; }
+
+/* React Flow's own controls and overview map are white boxes. On a canvas marked .ow-flow
+   they take the console's surfaces, in both themes. */
+.ow-flow .react-flow__controls { box-shadow: none; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.ow-flow .react-flow__controls-button { background: var(--panel); border-bottom: 1px solid var(--line); color: var(--ink2); fill: var(--ink2); }
+.ow-flow .react-flow__controls-button:hover { background: var(--panel2); color: var(--ink); fill: var(--ink); }
+.ow-flow .react-flow__controls-button:last-child { border-bottom: 0; }
+.ow-flow .react-flow__minimap { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--panel); }
+.ow-flow .react-flow__node { cursor: pointer; }

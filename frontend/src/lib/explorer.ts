@@ -69,8 +69,16 @@ const bandRank = (kind: string): [number, string] => {
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
 const kindOf = (n: GNode): string => n.kind || nodeKindOf(n.id)
 
-const COL_W = 260     // horizontal gap between kind bands
-const ROW_H = 92      // vertical gap between nodes in a band
+export const COL_W = 300     // horizontal pitch of a column of nodes
+export const ROW_H = 96      // vertical pitch of nodes in a column
+// The canvas is roughly as wide as it is tall, and a node is only readable near full zoom.
+// One column per kind in a single row made a ten-kind graph a strip ten columns wide, which
+// the canvas shrank to a quarter size to fit: every label illegible. So the bands WRAP: at
+// most MAX_COLS columns across, then a new lane below, and a band taller than MAX_ROWS
+// continues in the next column. Reading order is unchanged: left to right, then down.
+export const MAX_COLS = 4
+export const MAX_ROWS = 7
+const LANE_GAP = 64    // extra space between two lanes of bands
 
 /** Undirected 1-hop neighbourhood of `focus` over the given edges. */
 export function neighborhood(edges: GEdge[], focus: string): Set<string> {
@@ -137,26 +145,41 @@ export function layout(graph: GraphFull, opts: LayoutOpts = {}): Layout {
     const [rb, kb] = bandRank(b)
     return ra - rb || cmp(ka, kb)
   })
-  const tallest = Math.max(1, ...orderedKinds.map((k) => byKind.get(k)!.length))
-
+  // 5) pack the bands into lanes of at most MAX_COLS columns. A band of more than MAX_ROWS
+  //    nodes takes several columns; one wider than a lane has a lane to itself.
   const outNodes: LayoutNode[] = []
   const bands: { kind: string; count: number }[] = []
-  orderedKinds.forEach((k, col) => {
+  type Placed = { kind: string; members: GNode[]; cols: number; rows: number; col: number }
+  const lanes: Placed[][] = [[]]
+  let used = 0
+  for (const k of orderedKinds) {
     const members = byKind.get(k)!.slice().sort((a, b) => cmp(a.id, b.id))
     bands.push({ kind: k, count: members.length })
-    const yOffset = ((tallest - members.length) * ROW_H) / 2
-    members.forEach((n, row) => {
-      outNodes.push({
-        id: n.id,
-        kind: k,
-        x: col * COL_W,
-        y: yOffset + row * ROW_H,
-        focused: n.id === focus,
-        neighbor: !!near && n.id !== focus && near.has(n.id),
-        dimmed: !!near && !near.has(n.id),
+    const cols = Math.ceil(members.length / MAX_ROWS)
+    if (used > 0 && used + cols > MAX_COLS) { lanes.push([]); used = 0 }
+    lanes[lanes.length - 1].push({ kind: k, members, cols, rows: Math.min(members.length, MAX_ROWS), col: used })
+    used += cols
+  }
+  let laneY = 0
+  for (const lane of lanes) {
+    const tallest = Math.max(1, ...lane.map((b) => b.rows))
+    for (const b of lane) {
+      // centre a short band against the tallest of its lane
+      const yOffset = ((tallest - b.rows) * ROW_H) / 2
+      b.members.forEach((n, i) => {
+        outNodes.push({
+          id: n.id,
+          kind: b.kind,
+          x: (b.col + Math.floor(i / MAX_ROWS)) * COL_W,
+          y: laneY + yOffset + (i % MAX_ROWS) * ROW_H,
+          focused: n.id === focus,
+          neighbor: !!near && n.id !== focus && near.has(n.id),
+          dimmed: !!near && !near.has(n.id),
+        })
       })
-    })
-  })
+    }
+    laneY += tallest * ROW_H + LANE_GAP
+  }
 
   const outEdges: LayoutEdge[] = edges.map((e, i) => ({
     id: `x${i}:${e.source}->${e.target}:${e.kind}`,

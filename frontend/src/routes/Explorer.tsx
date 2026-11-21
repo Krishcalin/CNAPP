@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
-  ReactFlow, Background, Controls, MarkerType, Handle, Position, useReactFlow, ReactFlowProvider,
+  ReactFlow, Background, Controls, MiniMap, MarkerType, Handle, Position, useReactFlow, ReactFlowProvider,
 } from '@xyflow/react'
 import type { Node, Edge, NodeProps } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
@@ -36,16 +36,16 @@ function EstateNode({ data }: NodeProps) {
   const border = d.focused ? 'var(--accent)' : d.neighbor ? 'var(--gold)' : 'var(--line)'
   return (
     <div
-      className="rounded-lg border-2 bg-panel px-2.5 py-1.5 shadow-sm flex items-center gap-2 transition-opacity"
+      className="rounded-xl border-2 bg-panel px-3 py-2 shadow-sm flex items-center gap-2.5 transition-opacity"
       style={{ borderColor: border, opacity: d.dimmed ? 0.28 : 1, borderWidth: d.focused ? 2.5 : 2 }}
     >
       <Handle type="target" position={Position.Left} style={{ opacity: 0 }} />
-      <span className="h-6 w-6 rounded-md grid place-items-center shrink-0" style={{ background: 'var(--panel2)', color: M.tone }}>
-        <Icon size={13} />
+      <span className="h-8 w-8 rounded-lg grid place-items-center shrink-0" style={{ background: 'var(--panel2)', color: M.tone }}>
+        <Icon size={16} />
       </span>
       <div className="min-w-0">
-        <div className="text-[11px] font-bold text-ink whitespace-nowrap max-w-[150px] truncate">{d.label}</div>
-        <div className="text-[9px] text-ink3">{M.label}</div>
+        <div className="text-[13px] font-bold text-ink whitespace-nowrap max-w-[190px] truncate" title={d.label}>{d.label}</div>
+        <div className="text-[11px] text-ink3">{M.label}</div>
       </div>
       <Handle type="source" position={Position.Right} style={{ opacity: 0 }} />
     </div>
@@ -157,13 +157,20 @@ function NodePanel({
 }
 
 // ── canvas (needs the ReactFlow context for fitView on relayout) ─────────────
+// Fit the graph, but never smaller than a node can be read at: a graph too large for the
+// canvas at that size is panned (the overview map shows where you are), not shrunk to dots.
+const FIT = { padding: 0.12, minZoom: 0.6, maxZoom: 1.1, duration: 300 }
+// React Flow's own controls and overview are white boxes; .ow-flow (index.css) gives them
+// the console's surfaces.
+const CANVAS_CLASS = 'ow-flow'
+
 function Canvas({
   rfNodes, rfEdges, focusKey, onNodeClick,
 }: { rfNodes: Node[]; rfEdges: Edge[]; focusKey: string; onNodeClick: (id: string) => void }) {
   const rf = useReactFlow()
   useEffect(() => {
     // refit whenever the visible subgraph changes (filter / focus / account)
-    const t = setTimeout(() => rf.fitView({ padding: 0.2, duration: 300 }), 50)
+    const t = setTimeout(() => rf.fitView(FIT), 50)
     return () => clearTimeout(t)
   }, [focusKey, rf])
   return (
@@ -172,7 +179,7 @@ function Canvas({
       edges={rfEdges}
       nodeTypes={nodeTypes}
       fitView
-      fitViewOptions={{ padding: 0.2 }}
+      fitViewOptions={FIT}
       nodesConnectable={false}
       edgesFocusable={false}
       nodesDraggable
@@ -180,10 +187,12 @@ function Canvas({
       minZoom={0.08}
       maxZoom={1.6}
       proOptions={{ hideAttribution: true }}
-      className="[&_.react-flow__node]:cursor-pointer"
+      className={CANVAS_CLASS}
     >
       <Background gap={18} size={1} color="var(--line)" />
       <Controls showInteractive={false} />
+      <MiniMap pannable zoomable ariaLabel="Graph overview"
+               bgColor="var(--panel)" maskColor="rgba(0,0,0,0.35)" nodeColor="var(--ink3)" nodeStrokeWidth={0} />
     </ReactFlow>
   )
 }

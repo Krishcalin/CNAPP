@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, it, expect } from 'vitest'
-import { layout, kindsPresent, neighborhood } from './explorer'
+import { layout, kindsPresent, neighborhood, COL_W, MAX_COLS, MAX_ROWS } from './explorer'
 import type { GraphFull } from '../api/types'
 
 // explorer.ts is the Graph Explorer's whole layout brain. It must be deterministic
@@ -63,6 +63,36 @@ describe('layout — basics', () => {
       xByKind.get(n.kind)!.add(n.x)
     }
     for (const xs of xByKind.values()) expect(xs.size).toBe(1)
+  })
+
+  // One column per kind in ONE row made a ten-kind graph a strip the canvas shrank to a
+  // quarter size to fit, and no label could be read. The bands wrap instead.
+  it('never lays out wider than MAX_COLS columns, however many kinds there are', () => {
+    const kinds = ['InternetSource', 'ApiGateway', 'EC2Instance', 'ECRImage', 'InstanceProfile',
+                   'IAMRole', 'Vulnerability', 'S3Bucket', 'NetworkInterface', 'Route53Record']
+    const l = layout({ directed: true, multigraph: false, edges: [],
+                       nodes: kinds.map((kind, i) => ({ id: `n${i}`, kind })) })
+    expect(l.bands).toHaveLength(10)
+    expect(Math.max(...l.nodes.map((n) => n.x))).toBe((MAX_COLS - 1) * COL_W)
+    expect(new Set(l.nodes.map((n) => n.y)).size).toBe(3)            // 4 + 4 + 2 bands
+    // reading order is kept: the first band is top-left, the last is in the last lane
+    const at = (id: string) => l.nodes.find((n) => n.id === id)!
+    expect([at('n0').x, at('n0').y]).toEqual([0, 0])
+    expect(at('n9').y).toBe(Math.max(...l.nodes.map((n) => n.y)))
+  })
+
+  it('continues a band taller than MAX_ROWS in the next column', () => {
+    const n = MAX_ROWS * 2 + 1
+    const l = layout({ directed: true, multigraph: false, edges: [],
+                       nodes: Array.from({ length: n }, (_, i) => ({ id: `i${String(i).padStart(2, '0')}`, kind: 'EC2Instance' })) })
+    expect(new Set(l.nodes.map((x) => x.x))).toEqual(new Set([0, COL_W, 2 * COL_W]))
+    expect(Math.max(...l.nodes.map((x) => x.y)) / (l.nodes[1].y - l.nodes[0].y)).toBe(MAX_ROWS - 1)
+  })
+
+  it('never puts two nodes in the same place', () => {
+    const g = read('account_123456789012_graph.json')
+    const seen = new Set(layout(g).nodes.map((n) => `${n.x},${n.y}`))
+    expect(seen.size).toBe(g.nodes.length)
   })
 })
 
