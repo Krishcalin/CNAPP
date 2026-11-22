@@ -868,6 +868,14 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
         return declared(scope, service.clouds(
             workspace_id=scope.workspace_id, visible=scope.visibility))
 
+    @app.get("/org/cloudrisk")
+    def org_cloud_risk(scope: Scope = Depends(require("auditor"))):
+        """The CloudRisk Score: the composite risk model (docs/RISK_MODEL.md) over the
+        caller's workspace, and per account. The accounts a visibility group hides are
+        neither scored nor listed."""
+        return declared(scope, service.cloud_risk(
+            workspace_id=scope.workspace_id, visible=scope.visibility))
+
     @app.get("/org/findings")
     def org_findings(scope: Scope = Depends(require("auditor"))):
         return declared(scope, service.org_findings(

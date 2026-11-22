@@ -14,7 +14,7 @@ import type {
   CopilotAnswer, BlastRadius, Project, ProjectDetail, ControlRow, OrgAttackPaths, MitreCoverage,
   EdrCoverage, OrgEdrCoverage, RuntimeIncident, IncidentDetail, DataInventory, OrgDataInventory, DataSharing, DataMovement, PolicyRow,
   CiemView, OrgCiemView, CodeRemediationView,
-  Application, ApplicationInput, ScorecardPack, AppFindings, ThreatIntelStatus, ExternalSurface, ImageAssurance, ThreatIntelView,
+  Application, ApplicationInput, ScorecardPack, AppFindings, CloudRisk, ThreatIntelStatus, ExternalSurface, ImageAssurance, ThreatIntelView,
   SensorFleet, RemediationLedger, Remediation, BreakGlass, AdmissionLedger,
   AidrView, OrgAidr, CustomFramework, CustomFrameworkCompliance,
   CorrelationRule, CorrelatedCases,
@@ -1172,6 +1172,13 @@ export const api = {
   // per-scope Overview / Findings / Attack Paths / Inventory of a non-AWS scope.
   listScopes: () => get<ScopeRow[]>(endpoint('/scopes', 'scopes.json')),
   clouds: () => get<Clouds>(endpoint('/org/clouds', 'org_clouds.json')),
+  // The CloudRisk Score is the hub's composite model over stored scans, vulnerabilities
+  // and scan history. Sample mode has none of the three, so it shows no score rather
+  // than one worked out from fixtures by a second implementation.
+  cloudRisk: (): Promise<CloudRisk> =>
+    SAMPLE ? Promise.reject(new Error('It is computed by a live hub from stored scans, ingested '
+      + 'vulnerabilities and scan history. Sample mode has no hub, so no score is shown rather than an invented one.'))
+      : get<CloudRisk>(`${API_BASE}/org/cloudrisk`),
   // the join across the workspace's scopes on the trusts each accepting cloud states
   crossCloud: () => get<CrossCloudView>(endpoint('/org/cross-cloud/attack-paths', 'org_cross-cloud.json')),
   scopeSummary: (uid: string) => scopeView<ScopeSummary>(uid, 'summary', {}),

@@ -220,3 +220,29 @@ no-op recalculation is the safe direction to be wrong in.
    effective ceiling that follows, and the gate condition. (§2.3)
 4. **The 50% weight-coverage floor** below which a score is refused. (§3)
 5. **`E` vs `F`** for the lowest band. (§2.4)
+
+---
+
+## 6. The estate scope: the CloudRisk Score
+
+`GET /org/cloudrisk` (`PlatformService.cloud_risk`) gives this model the inputs of a
+workspace's whole AWS estate, and of each account in it, and serves the result with the
+methodology above. The console's Overview draws it as the **CloudRisk Score**. It adds no
+arithmetic: the factors come from `aws_factors`, the composite from `aws_riskscore.score`.
+
+| Factor | Estate input |
+|---|---|
+| Severity-weighted open findings | the open findings of every scanned account, from the lifecycle store |
+| Exploitability | the ingested vulnerabilities of every account that has any |
+| Exposure | the stored attack paths of every account whose scan built a graph |
+| Asset criticality | **excluded**: it is declared per application, and an estate or an account has none |
+| Hygiene trend | the posture history of the account that fell furthest (`aws_factors.worst_trend`) |
+
+What it does not cover is served beside it, never folded into the number: accounts with no
+completed scan, scanned accounts whose findings are not in the lifecycle store, and the
+workspace's Azure, Google Cloud and Kubernetes scopes, whose findings this score does not
+weigh. No history of the score is kept, so there is no trend of it.
+
+The finding-load factor is not normalised per asset, so ten open critical findings reach its
+saturation point (section 2.2 lists that normalisation as an input; `aws_factors` does not
+perform it). The per-account scores are what tell accounts apart.

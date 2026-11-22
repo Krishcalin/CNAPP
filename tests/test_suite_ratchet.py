@@ -183,6 +183,7 @@ FLOORS = {
     "test_cis_storage_mapping.py": 37,
     "test_cloud_audit_hub.py": 24,
     "test_cloud_audit_rules.py": 77,
+    "test_cloud_risk.py": 16,
     "test_cluster_runner.py": 44,
     "test_cnapp_access.py": 11,
     "test_cnapp_api.py": 7,
