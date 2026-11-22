@@ -280,3 +280,25 @@ def test_pt2_every_technique_id_and_its_tactic_are_in_the_repos_attack_data():
         else:
             # a sub-technique the repo holds only as an ATTACK-CLOUD crosswalk target
             assert f'"{tid}"' in crosswalk_text, f"{tid} is in none of the repo's ATT&CK data"
+
+
+# ── PT-3: the planner names only tools the repository holds a source for ────
+def test_pt3_every_tool_the_planner_names_is_named_elsewhere_in_the_repo():
+    import re
+    root = os.path.dirname(HERE)
+    with open(os.path.join(root, "frontend", "src", "lib", "pentest.ts"), encoding="utf-8") as f:
+        names = set(re.findall(r"\{ name: '([^']+)', purpose:", f.read()))
+    assert names, "no tool entries found: the file changed shape"
+    corpus = []
+    for top in ("docs", "engine", "hub", "compliance", ".github"):
+        for dirpath, _dirs, files in os.walk(os.path.join(root, top)):
+            for fn in files:
+                if fn.endswith((".md", ".py", ".json", ".yml", ".yaml", ".sh")):
+                    with open(os.path.join(dirpath, fn), encoding="utf-8", errors="replace") as f:
+                        corpus.append(f.read().lower())
+    for fn in ("README.md", "CHANGELOG.md"):
+        with open(os.path.join(root, fn), encoding="utf-8", errors="replace") as f:
+            corpus.append(f.read().lower())
+    text = "\n".join(corpus)
+    missing = sorted(n for n in names if n.lower() not in text)
+    assert not missing, f"tools the repository holds no source for: {missing}"

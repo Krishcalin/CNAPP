@@ -485,7 +485,7 @@ FLOORS = {
     "test_report_schedules.py": 14,
     "test_report_templates.py": 45,
     "test_review_2026_11_22.py": 45,
-    "test_review_2026_11_22_followup.py": 18,
+    "test_review_2026_11_22_followup.py": 19,
     "test_review_2026_11_22_gcp.py": 10,
     "test_review_followups.py": 26,
     "test_review_lows_hub.py": 15,

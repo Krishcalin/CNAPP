@@ -14,7 +14,7 @@ read, before anything was changed. Regression tests are in
 Status: **fixed**, **partly fixed** or **open** (not changed; the reason is given).
 
 48 findings: 1 critical, 7 high, 20 medium, 20 low (where a reviewer gave a range, the
-lower severity). 40 fixed, 2 partly fixed, 6 open.
+lower severity). 41 fixed, 2 partly fixed, 5 open.
 
 ## Critical and high
 
@@ -66,7 +66,7 @@ lower severity). 40 fixed, 2 partly fixed, 6 open.
 | CSF-5 | The CSF crosswalk's sourcing was overstated. | fixed (the comment). |
 | CSF-6 | Two pieces of CSF text have no source. | partly: the "governance and recovery" sentence is reworded; the six function blurbs are **open** (the CSF text needs a source in the repo). |
 | CSF-7 | Unscanned scopes were dropped without being named. | fixed |
-| PT-3 | The planner names 19 tools; 11 appear nowhere else in the repo. | **open**: the owner's call (source them or remove them). |
+| PT-3 | The planner names 19 tools; 11 appear nowhere else in the repo. | fixed (owner's decision: remove them). The planner lists only tools the repo names elsewhere; four plays now name none and say why. A test checks it. |
 | PT-4 | The planner's tiles double-counted a finding under two plays. | fixed |
 | PT-5 | No play matches a non-AWS scope. | **open**: disclosed as unmapped; new plays are product work. |
 | SB-3 | The export cut a description without a marker. | fixed. The lower-casing of hashes is pinned as deliberate and is unchanged. |
