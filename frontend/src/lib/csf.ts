@@ -20,14 +20,17 @@ import { isFinding } from './findingsView'
 
 export type CsfStatus = 'FAIL' | 'PASS' | 'NOT_ESTABLISHED'
 
-/** The six CSF 2.0 Functions, in canonical order, with NIST's own one-line purpose. */
+/** The six CSF 2.0 Functions, in canonical order. Each blurb is NIST's own definition,
+ *  verbatim: NIST CSWP 29, "The NIST Cybersecurity Framework (CSF) 2.0" (26 February 2024),
+ *  section 2, pp. 8-9, https://doi.org/10.6028/NIST.CSWP.29. Four were paraphrased before
+ *  (review 2026-11-22 follow-up, CSF-6). */
 export const CSF_FUNCTIONS = [
-  { id: 'GV', name: 'Govern', blurb: 'The organization’s cybersecurity risk management strategy, expectations and policy.' },
-  { id: 'ID', name: 'Identify', blurb: 'The organization’s current cybersecurity risks, assets and suppliers are understood.' },
-  { id: 'PR', name: 'Protect', blurb: 'Safeguards to manage the organization’s cybersecurity risks are in place.' },
+  { id: 'GV', name: 'Govern', blurb: 'The organization’s cybersecurity risk management strategy, expectations, and policy are established, communicated, and monitored.' },
+  { id: 'ID', name: 'Identify', blurb: 'The organization’s current cybersecurity risks are understood.' },
+  { id: 'PR', name: 'Protect', blurb: 'Safeguards to manage the organization’s cybersecurity risks are used.' },
   { id: 'DE', name: 'Detect', blurb: 'Possible cybersecurity attacks and compromises are found and analyzed.' },
   { id: 'RS', name: 'Respond', blurb: 'Actions regarding a detected cybersecurity incident are taken.' },
-  { id: 'RC', name: 'Recover', blurb: 'Assets and operations affected by an incident are restored.' },
+  { id: 'RC', name: 'Recover', blurb: 'Assets and operations affected by a cybersecurity incident are restored.' },
 ] as const
 export type CsfFuncId = (typeof CSF_FUNCTIONS)[number]['id']
 const FUNC_ORDER: Record<string, number> = Object.fromEntries(CSF_FUNCTIONS.map((f, i) => [f.id, i]))

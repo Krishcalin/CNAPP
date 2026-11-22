@@ -243,6 +243,12 @@ completed scan, scanned accounts whose findings are not in the lifecycle store, 
 workspace's Azure, Google Cloud and Kubernetes scopes, whose findings this score does not
 weigh. No history of the score is kept, so there is no trend of it.
 
+The estate's band follows the posture grade's rule (`POSTURE_COVERAGE_FLOOR`, 90%): when
+fewer than that share of the active accounts are scored, the band is withheld and the
+number is served with the reason (`band_withheld`). The band is the figure that travels
+alone, and one clean account among ten unscanned read "Band A". An account whose posture
+grade was withheld is not scored, and is not in the estate's inputs.
+
 The finding-load factor is not normalised per asset, so ten open critical findings reach its
 saturation point (section 2.2 lists that normalisation as an input; `aws_factors` does not
 perform it). The per-account scores are what tell accounts apart.

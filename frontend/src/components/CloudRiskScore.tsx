@@ -33,7 +33,7 @@ const W = 260, H = 150, CX = 130, CY = 132, R = 100, STROKE = 16
  *  letters and the number are text; colour only repeats what they say. */
 function RiskGauge({ c }: { c: CloudRisk }) {
   const risk = c.score.risk
-  const band = bandOf(risk, c.bands)
+  const band = c.band_withheld ? null : bandOf(risk, c.bands)
   const tone = band ? gradeColor(band.grade) : 'var(--ink3)'
   const spans = bandSpans(c.bands)
   const label = risk == null ? 'CloudRisk Score: not scored'
@@ -142,7 +142,8 @@ function Methodology({ c }: { c: CloudRisk }) {
 
 function Body({ c }: { c: CloudRisk }) {
   const { setScope } = useScope()
-  const band = bandOf(c.score.risk, c.bands)
+  // the hub withholds the band when too few accounts are scored (review 2026-11-22, CR-2)
+  const band = c.band_withheld ? null : bandOf(c.score.risk, c.bands)
   const tone = band ? gradeColor(band.grade) : 'var(--ink3)'
   const worst = worstBandLine(c)
   const paths = c.signals.attack_paths
@@ -176,6 +177,7 @@ function Body({ c }: { c: CloudRisk }) {
             </div>
           )}
           {c.score.refused && <p className="text-xs text-ink2 mt-2 max-w-xs text-center leading-relaxed">{c.score.caveat}</p>}
+          {!c.score.refused && c.band_withheld && <p className="text-xs text-ink2 mt-2 max-w-xs text-center leading-relaxed">{c.band_withheld}</p>}
         </div>
 
         {/* right: what carries it */}

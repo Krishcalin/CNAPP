@@ -41,7 +41,9 @@ export function metaRows(d: SbomDocument): MetaRow[] {
     row('Document version', m?.bom_version, 'The revision of this BOM (version). It starts at 1 and goes up each time the same BOM is re-issued.'),
     row('Created', m?.timestamp, 'When the tool wrote the document (metadata.timestamp), in the document’s own words.'),
     row('Made by', tools || d.snapshot.source_tool, 'The tool that produced the inventory (metadata.tools).'),
-    row('Lifecycle phase', (m?.lifecycles ?? []).join(', '), 'The stage the inventory was taken at (metadata.lifecycles): for example build, or operations for a running system.'),
+    row('Lifecycle phase', [(m?.lifecycles ?? []).join(', '),
+      m?.lifecycles_dropped ? `${m.lifecycles_dropped} more stated in a form the CycloneDX schema does not allow, left out` : '']
+      .filter(Boolean).join('; '), 'The stage the inventory was taken at (metadata.lifecycles): a pre-defined phase such as build, or a phase the document names itself.'),
     row('Received by OverWatch', date(d.snapshot.ingested_epoch), 'When the hub stored this snapshot.'),
   ]
 }

@@ -39,6 +39,13 @@ console's own test files.
   "not known" over a cut list. The risk trend leaves out withheld scans. Toxic Risks names
   unscanned accounts and a cut cross-account list. Cloud Assets joins every finding of a
   resource's own account. Headlines are no longer cut at "e.g.".
+- **The remaining follow-up items.** Identity-policy reads of every data store have a proof
+  rule. A dual-stack interface keeps both families' exposure in the graph. The CSF function
+  definitions are NIST's own (CSWP 29). The Pen Test Planner maps Azure, Google Cloud and
+  Kubernetes findings onto its cloud-neutral plays, with only the tools sourced for those
+  clouds. A CycloneDX custom lifecycle phase is read. The risk trend does not add up
+  one-region scans of different regions. The estate CloudRisk band is withheld under 90% of
+  accounts scored.
 - **Pen Test Planner tools.** The 11 tools the repository named nowhere but the planner are
   removed (CloudFox, Pacu, enumerate-iam, S3Scanner, Cloudsplaining, awspx, kube-hunter,
   Peirates, Stratus Red Team, Leonidas, Atomic Red Team). Four plays now name no tool, and

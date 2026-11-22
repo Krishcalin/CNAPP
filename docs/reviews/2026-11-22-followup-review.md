@@ -14,7 +14,8 @@ read, before anything was changed. Regression tests are in
 Status: **fixed**, **partly fixed** or **open** (not changed; the reason is given).
 
 48 findings: 1 critical, 7 high, 20 medium, 20 low (where a reviewer gave a range, the
-lower severity). 41 fixed, 2 partly fixed, 5 open.
+lower severity). All 48 fixed: the last seven (PP-4, PP-7, CSF-6, PT-5, SB-4, RT-2, CR-2)
+in a second pass, with sources where a fact was needed.
 
 ## Critical and high
 
@@ -59,21 +60,21 @@ lower severity). 41 fixed, 2 partly fixed, 5 open.
 |---|---|---|
 | TF-6 | A MISP feed and the OpenCTI platform with one name shared a slot. | fixed |
 | TF-7 | Any auditor saw the hub's file path for the threat-intel pull. | fixed: superadmin only. |
-| PP-4 | Data-store reads other than S3 have no proof rule, and a test says only the AI execution role lacks one. | partly fixed: such hops are now "unverified" (PP-1). The rule and the test's claim are **open**. |
+| PP-4 | Data-store reads other than S3 have no proof rule, and a test says only the AI execution role lacks one. | fixed: a rule for identity-policy reads of every other store kind (a secret's own resource policy is read too), with a test per kind. |
 | PP-5 | Re-check commands named no region. | fixed: from the ARN when it states one; otherwise the hop says where to run it. |
 | PP-6 | An EKS access entry was said to give cluster-admin when its policy may be namespace-scoped. | fixed |
-| PP-7 | A dual-stack ENI's IPv6 exposure overwrites its IPv4 one in the graph. | **open**: the cause is in the scanner and the graph's edge merge, not the proof. |
+| PP-7 | A dual-stack ENI's IPv6 exposure overwrites its IPv4 one in the graph. | fixed in the scanner: one edge per interface; with two families `ports` is their union and `ports_by_family` keeps each. A one-family edge is unchanged (the goldens did not move). |
 | CSF-5 | The CSF crosswalk's sourcing was overstated. | fixed (the comment). |
-| CSF-6 | Two pieces of CSF text have no source. | partly: the "governance and recovery" sentence is reworded; the six function blurbs are **open** (the CSF text needs a source in the repo). |
+| CSF-6 | Two pieces of CSF text have no source. | fixed: the sentence is reworded, and the six function definitions are NIST's own, verbatim, from CSWP 29 section 2 (pp. 8-9, https://doi.org/10.6028/NIST.CSWP.29), cited beside them. Four had been paraphrased. |
 | CSF-7 | Unscanned scopes were dropped without being named. | fixed |
 | PT-3 | The planner names 19 tools; 11 appear nowhere else in the repo. | fixed (owner's decision: remove them). The planner lists only tools the repo names elsewhere; four plays now name none and say why. A test checks it. |
 | PT-4 | The planner's tiles double-counted a finding under two plays. | fixed |
-| PT-5 | No play matches a non-AWS scope. | **open**: disclosed as unmapped; new plays are product work. |
+| PT-5 | No play matches a non-AWS scope. | fixed: the sections of the other clouds are mapped onto the plays worded for any cloud (object store, data store, workload vulnerability, Kubernetes, network, function, AI, detection); the identity plays, worded for AWS, are not. A play shows only the tools the repository sources for its findings' clouds (Prowler for Azure and Google Cloud, by the CIS benchmark docs). |
 | SB-3 | The export cut a description without a marker. | fixed. The lower-casing of hashes is pinned as deliberate and is unchanged. |
-| SB-4 | A CycloneDX 1.6 lifecycle given by name is dropped. | **open**: the repo does not hold the schema to establish the form. |
+| SB-4 | A CycloneDX 1.6 lifecycle given by name is dropped. | fixed, read from the 1.6 schema (cited in the code): a lifecycle is a pre-defined `phase` or a custom `{name, description}`; both are read, and an item the schema does not allow is counted. |
 | FD-4 | Three headlines were cut at "e.g." / "i.e.". | fixed |
-| RT-2 | The trend's latest scan per account ignores region. | **open**: trend rows carry no region; the hub must send it. |
-| CR-2 | The estate score is published from the scanned subset. | **open**: deliberate (`docs/RISK_MODEL.md` §6); the unscanned accounts are listed. |
+| RT-2 | The trend's latest scan per account ignores region. | fixed: the hub sends each trend row's region. An account whose latest scans each covered a different single region has no established total (a one-region scan also counts the global checks), so it is left out of the day and the graph says so. |
+| CR-2 | The estate score is published from the scanned subset. | fixed: the band follows the posture grade's rule; under 90% of active accounts scored it is withheld and the number is served with the reason. `docs/RISK_MODEL.md` §6 says so. |
 | RF-5 | K8S-TLS-06 exempted every `kube-*` namespace. | fixed |
 | SC-4 | Toxic Risks links dropped `?scope=`. | fixed |
 | SC-5 | A detector that sent no request count was stored as 1. | fixed: 0, shown as "not recorded". |

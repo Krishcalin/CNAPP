@@ -36,6 +36,9 @@ export interface RiskPoint {
   scans: number
   /** accounts whose latest scan by this day had its grade withheld: left out of the counts */
   withheld: number
+  /** accounts whose latest scans by this day each covered a different single region: their
+   *  total is not established, so they are left out of the counts */
+  regionMixed: number
 }
 
 export interface RiskTrend {
@@ -47,7 +50,14 @@ export interface RiskTrend {
   unread: { account: string; error: string }[]
   /** the most accounts left out of any day because their latest scan's grade was withheld */
   withheld?: number
+  /** the most accounts left out of any day because their scans covered different regions */
+  regionMixed?: number
 }
+
+/** A scan filed for the whole account: a sweep of every region, or a row from a hub that
+ *  does not say. */
+const wholeAccount = (r: TrendRow): boolean => !r.region || r.region === 'all' || r.region === 'global'
+
 
 export type RiskHistory = { account: string; rows?: TrendRow[]; error?: string }
 
@@ -71,11 +81,27 @@ export function riskTrend(histories: RiskHistory[], nowEpoch: number, days: numb
     const counts: Record<RiskSev, number> = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0 }
     let accounts = 0
     let withheld = 0
+    let regionMixed = 0
     for (const rows of read) {
       // the account's latest scan by the end of the day; a scan before the window still counts
       let last: TrendRow | null = null
       for (const r of rows) { if (r.ts_epoch < day + DAY) last = r; else break }
       if (!last) continue
+      // A one-region scan counts that region and the account's global checks. When the
+      // latest scans cover different single regions, taking the newest drops the others'
+      // findings and adding them counts the global ones twice: the total is not
+      // established (review 2026-11-22 follow-up, RT-2).
+      if (!wholeAccount(last)) {
+        const sinceWhole: TrendRow[] = []
+        for (const r of rows) {
+          if (r.ts_epoch >= day + DAY) break
+          if (wholeAccount(r)) sinceWhole.length = 0
+          else sinceWhole.push(r)
+        }
+        const regions = new Set(sinceWhole.map((r) => r.region))
+        const hadWhole = rows.some((r) => r.ts_epoch < last!.ts_epoch && wholeAccount(r))
+        if (regions.size > 1 || hadWhole) { regionMixed += 1; continue }
+      }
       // A scan that read too little for a grade counts too little to add: summed, an
       // account that lost its read permissions drew a fall from 6 criticals to 0
       // (review 2026-11-22 follow-up, RT-1).
@@ -83,12 +109,13 @@ export function riskTrend(histories: RiskHistory[], nowEpoch: number, days: numb
       accounts += 1
       for (const s of RISK_SEVS) counts[s] += last[FIELD[s]] || 0
     }
-    return { day, counts, accounts, scans: scansOn.get(day) ?? 0, withheld }
+    return { day, counts, accounts, scans: scansOn.get(day) ?? 0, withheld, regionMixed }
   })
   // a day on which every counted account's latest scan was withheld measured nothing
-  const points = all.filter((p) => p.accounts > 0 || p.withheld === 0)
+  const points = all.filter((p) => p.accounts > 0 || (p.withheld === 0 && p.regionMixed === 0))
   const withheld = Math.max(0, ...all.map((p) => p.withheld))
-  return { days, points, accounts: read.length, unread, withheld }
+  const regionMixed = Math.max(0, ...all.map((p) => p.regionMixed))
+  return { days, points, accounts: read.length, unread, withheld, regionMixed }
 }
 
 /** Why there is no graph, in words; null when there is one. */
@@ -96,6 +123,7 @@ export function riskTrendWithheld(t: RiskTrend): string | null {
   if (t.points.length > 0) return null
   if (t.accounts === 0 && t.unread.length > 0) return 'The scan history could not be read.'
   if (t.withheld) return 'Every scan in this window read too little for a posture grade, so nothing is drawn.'
+  if (t.regionMixed) return 'Every account in this window was last scanned one region at a time, in different regions, so no total is established and nothing is drawn.'
   return t.days === null ? 'No scan has completed yet.' : `No scan completed in the last ${t.days} days.`
 }
 
@@ -104,6 +132,10 @@ export function riskTrendWithheld(t: RiskTrend): string | null {
  * coverage, not risk.
  */
 export function coverageNote(t: RiskTrend): string | null {
+  const mixed = t.regionMixed ?? 0
+  if (mixed > 0) {
+    return `On some days up to ${mixed} account${mixed === 1 ? ' was' : 's were'} last scanned one region at a time, in different regions, so ${mixed === 1 ? 'its' : 'their'} total is not established and is left out of those days' counts.`
+  }
   const held = t.withheld ?? 0
   if (held > 0) {
     return `On some days up to ${held} account${held === 1 ? "'s latest scan" : "s' latest scans"} read too little for a posture grade, so ${held === 1 ? 'it is' : 'they are'} left out of those days' counts rather than read as having no failed checks.`

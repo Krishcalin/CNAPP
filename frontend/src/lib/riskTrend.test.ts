@@ -104,3 +104,22 @@ describe('a withheld scan is not a fall to zero', () => {
     expect(coverageNote(t)).toMatch(/read too little/)
   })
 })
+
+// review 2026-11-22 follow-up, RT-2
+describe('one-region scans of different regions are not one total', () => {
+  const row = (ts: number, region: string, crit: number) => ({ scan_id: String(ts), ts_epoch: ts, ts_iso: '',
+    posture_score: 0, grade: 'C', crit, high: 0, med: 0, low: 0, total_open: 0, new_count: 0, resolved_count: 0,
+    reopened_count: 0, suppressed_count: 0, delta: null, region })
+  it('leaves the account out, and says why', () => {
+    const t = riskTrend([{ account: 'a', rows: [row(86400 * 10, 'us-east-1', 4), row(86400 * 11, 'eu-west-1', 1)] }], 86400 * 12, null)
+    expect(t.points.map((p) => p.counts.CRITICAL)).toEqual([4])
+    expect(t.regionMixed).toBe(1)
+    expect(coverageNote(t)).toMatch(/not established/)
+  })
+  it('counts an account always scanned in the same region, or as a whole', () => {
+    const one = riskTrend([{ account: 'a', rows: [row(86400 * 10, 'us-east-1', 4), row(86400 * 11, 'us-east-1', 2)] }], 86400 * 12, null)
+    expect(one.points.map((p) => p.counts.CRITICAL)).toEqual([4, 2])
+    const whole = riskTrend([{ account: 'a', rows: [row(86400 * 10, 'us-east-1', 4), row(86400 * 11, 'all', 7)] }], 86400 * 12, null)
+    expect(whole.points.map((p) => p.counts.CRITICAL)).toEqual([4, 7])
+  })
+})
