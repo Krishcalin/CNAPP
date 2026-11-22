@@ -585,6 +585,14 @@ POSTGRES_DDL: List[str] = [
        snapshot_id TEXT NOT NULL REFERENCES sbom_snapshots(snapshot_id) ON DELETE CASCADE,
        cve TEXT NOT NULL, purl_identity TEXT NOT NULL DEFAULT '*', fixed_version TEXT,
        PRIMARY KEY(snapshot_id, cve, purl_identity))""",
+    # v46: twins of aws_state._DDL (no epoch column, so nothing to widen)
+    """CREATE TABLE IF NOT EXISTS sbom_snapshot_meta(
+       snapshot_id TEXT PRIMARY KEY REFERENCES sbom_snapshots(snapshot_id) ON DELETE CASCADE,
+       meta_json TEXT NOT NULL)""",
+    """CREATE TABLE IF NOT EXISTS sbom_component_detail(
+       snapshot_id TEXT NOT NULL REFERENCES sbom_snapshots(snapshot_id) ON DELETE CASCADE,
+       purl_identity TEXT NOT NULL, detail_json TEXT NOT NULL,
+       PRIMARY KEY(snapshot_id, purl_identity))""",
     """CREATE TABLE IF NOT EXISTS vex_statements(
        account TEXT NOT NULL, node_id TEXT NOT NULL, cve TEXT NOT NULL,
        purl_identity TEXT NOT NULL DEFAULT '*',

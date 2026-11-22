@@ -160,6 +160,9 @@ class VulnInventory:
     doc_id: str
 
 
+from engine import cnapp_cyclonedx  # noqa: E402
+
+
 @dataclass(frozen=True)
 class Component:
     """One SBOM component for the durable snapshot (superset of ``packages`` — keeps
@@ -172,6 +175,10 @@ class Component:
     ecosystem: str
     origin: str
     license_raw: Optional[str]
+    #: What a CycloneDX component states beyond the fields above (its type, supplier,
+    #: hashes, CPE, scope, licenses as written): ``cnapp_cyclonedx.component_detail``.
+    #: None for a component from a source that states none of it.
+    detail: Optional[dict] = field(default=None, compare=False, hash=False)
 
 
 @dataclass
@@ -181,6 +188,9 @@ class ParsedDoc:
     findings: List[IngestedFinding] = field(default_factory=list)
     packages: List[Package] = field(default_factory=list)
     components: List[Component] = field(default_factory=list)   # full SBOM set (inventory lane)
+    #: inventory lane, CycloneDX only: what the document states about itself
+    #: (``cnapp_cyclonedx.document_meta``). None when the format states none of it.
+    sbom_meta: Optional[dict] = None
     vex_statements: List[VexStatement] = field(default_factory=list)   # vex lane
     sast: List[SastFinding] = field(default_factory=list)       # SAST lane (CodeQL/Semgrep)
     subject_locator: Optional[str] = None   # image ref / bom subject / repo uri
@@ -1178,13 +1188,14 @@ def _cdx_license(comp: dict) -> Optional[str]:
     return " AND ".join(f"({i})" if (" OR " in i or " AND " in i) else i for i in ids)
 
 
-def _component_of(name: str, version: str, purl: Optional[str], license_raw: Optional[str]) -> Component:
+def _component_of(name: str, version: str, purl: Optional[str], license_raw: Optional[str],
+                  detail: Optional[dict] = None) -> Component:
     pkg = parse_purl(purl) if purl else None
     eco = pkg.ecosystem if pkg else ""
     origin = pkg.origin if pkg else ""
     return Component(name=name, version=version, purl=purl,
                      purl_identity=purl_identity(purl, name, eco),
-                     ecosystem=eco, origin=origin, license_raw=license_raw)
+                     ecosystem=eco, origin=origin, license_raw=license_raw, detail=detail)
 
 
 def _cdx_components(components_iter) -> List[Component]:
@@ -1196,7 +1207,8 @@ def _cdx_components(components_iter) -> List[Component]:
         name, version, purl = _cdx_component_fields(c)
         if not name and not purl:
             continue
-        out.append(_component_of(name, version, purl, _cdx_license(c)))
+        out.append(_component_of(name, version, purl, _cdx_license(c),
+                                 cnapp_cyclonedx.component_detail(c) or None))
     return out
 
 
@@ -1269,6 +1281,7 @@ def parse_cyclonedx(doc: dict, doc_id: str = "") -> ParsedDoc:
     packages = _components_to_packages(idx.values(), notes)          # match lane — UNCHANGED
     components = _cdx_components(_cdx_walk(components))               # full set incl. ref-less rows
     return ParsedDoc(lane="inventory", packages=packages, components=components,
+                     sbom_meta=cnapp_cyclonedx.document_meta(doc) or None,
                      subject_locator=subject, source_tool=tool, source_format="cyclonedx", notes=notes)
 
 

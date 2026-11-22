@@ -495,6 +495,7 @@ FLOORS = {
     "test_sast_action_contract.py": 11,
     "test_sast_ingest.py": 13,
     "test_sbom_diff.py": 8,
+    "test_sbom_document.py": 18,
     "test_sbom_estate.py": 13,
     "test_scan_runner.py": 63,
     "test_scan_runner_image.py": 14,

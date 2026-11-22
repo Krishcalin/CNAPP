@@ -323,3 +323,26 @@ though the scanner engine is untouched.
   regression-tested** (HIGH: redirect-follow SSRF bypass, truncated-read partial bytes, partial-rootfs
   false-clean, CNT-02-in-posture; …); 2 LOW dropped (CFN block-scoped parity — impractical with the
   opt-in comment prose). Full suite **1811**.
+
+### SBOM documents (schema v46)
+
+The supply-chain ingest kept name, version, purl and license per component and dropped the
+rest of a CycloneDX document. `engine/cnapp_cyclonedx.py` (pure) now keeps what the document
+states: per component its type, group, supplier, publisher, scope, CPE, hashes, copyright,
+description and licenses as written; per document its spec version, serial number, version,
+timestamp, tools, subject, lifecycle phases and dependency graph. Every enum and pattern in
+that module is copied from the CycloneDX 1.6 JSON schema. A malformed value is dropped and
+counted, never repaired, and a field the document did not state is absent, not empty.
+
+- Stored in two side tables, `sbom_snapshot_meta` and `sbom_component_detail` (v46), so a
+  snapshot stored earlier, or from SPDX or a side-scan, simply has no row and reads as
+  "not stated".
+- `GET /accounts/{id}/sbom/document?snapshot=` serves one snapshot as a document (metadata,
+  field coverage, components with their detail, CVEs). `GET /accounts/{id}/sbom/cyclonedx?snapshot=`
+  writes it out as CycloneDX 1.6. A component whose type was never stated is exported as
+  `library` (the schema's recommendation for an unknown type) with the property
+  `overwatch:type-not-stated`.
+- Console: the **SBOM documents** tab of Supply Chain (`components/SbomDocuments.tsx`,
+  `lib/sbomDocument.ts`), which also holds the explanations of each field and the glossary.
+  The Detected SBOMs tab explains its own figures (`estateNotes`): coverage counts only SBOMs
+  OverWatch built by side-scan, and an uploaded SBOM does not raise it.
