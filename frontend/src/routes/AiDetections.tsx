@@ -13,7 +13,8 @@
 import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import {
-  BrainCircuit, Search, ShieldCheck, ShieldX, ShieldAlert, Eye, Target, X, type LucideIcon,
+  BrainCircuit, Search, ShieldCheck, ShieldX, ShieldAlert, Eye, Target, X, User, Ban, ArrowRight,
+  type LucideIcon,
 } from 'lucide-react'
 import { useScope, isOrgScope } from '../state/scope'
 import { useFetch } from '../lib/useFetch'
@@ -86,49 +87,142 @@ function VerdictCard({ d, org, onOpen }: { d: Verdict; org: boolean; onOpen: () 
   )
 }
 
-// ── detail drawer: the whole of one verdict ─────────────────────────────────────
-function Row({ k, children }: { k: string; children: ReactNode }) {
-  return <div className="flex justify-between gap-3"><span className="text-ink3 shrink-0">{k}</span><span className="text-ink2 text-right min-w-0 break-words">{children}</span></div>
+// ── the whole of one verdict, as a page ─────────────────────────────────────────
+const NOT_RECORDED = 'Not recorded'
+
+/** A labelled fact: the label above, the value below, left-aligned so a column reads down. */
+function Fact({ label, children, mono }: { label: string; children: ReactNode; mono?: boolean }) {
+  const empty = children === null || children === undefined || children === ''
+  return (
+    <div className="min-w-0">
+      <div className="text-[11px] font-bold uppercase tracking-wide text-ink3">{label}</div>
+      <div className={`mt-1 break-all ${mono ? 'font-mono text-[13px]' : 'text-sm'} ${empty ? 'text-ink3' : 'text-ink'}`}>{empty ? NOT_RECORDED : children}</div>
+    </div>
+  )
+}
+
+function Figure({ label, value, sub }: { label: string; value: ReactNode; sub?: ReactNode }) {
+  return (
+    <div className="rounded-xl border border-line bg-panel px-4 py-3">
+      <div className="text-[11px] font-bold uppercase tracking-wide text-ink3">{label}</div>
+      <div className="text-xl font-extrabold text-ink mt-1 leading-tight break-words">{value}</div>
+      {sub && <div className="text-[12px] text-ink3 mt-0.5">{sub}</div>}
+    </div>
+  )
+}
+
+/** One station on the request's path: who asked, the detector, the model. */
+function Station({ icon: Icon, step, title, tone, bg, children }: {
+  icon: LucideIcon; step: string; title: ReactNode; tone?: string; bg?: string; children?: ReactNode
+}) {
+  return (
+    <div className="flex-1 min-w-0 rounded-xl border px-4 py-3.5" style={{ borderColor: tone ?? 'var(--line)', background: bg ?? 'var(--panel)' }}>
+      <div className="flex items-center gap-2">
+        <span className="h-8 w-8 rounded-lg grid place-items-center shrink-0" style={{ background: 'var(--panel2)', color: tone ?? 'var(--ink2)' }}><Icon size={16} /></span>
+        <span className="text-[11px] font-bold uppercase tracking-wide text-ink3">{step}</span>
+      </div>
+      <div className="text-sm font-bold text-ink mt-2 break-all">{title}</div>
+      {children && <div className="text-[12px] text-ink2 mt-1 leading-snug">{children}</div>}
+    </div>
+  )
+}
+
+/** The link between two stations: an arrow when the request went on, a stop when it did not. */
+function Hop({ through, label }: { through: boolean; label: string }) {
+  const tone = through ? 'var(--ink3)' : 'var(--low)'
+  return (
+    <div className="flex lg:flex-col items-center justify-center gap-1 shrink-0 lg:w-28 py-1" style={{ color: tone }}>
+      {through ? <ArrowRight size={20} className="rotate-90 lg:rotate-0" /> : <Ban size={20} />}
+      <span className="text-[11px] font-bold uppercase tracking-wide text-center leading-tight">{label}</span>
+    </div>
+  )
 }
 
 function Drawer({ d, onClose }: { d: Verdict; onClose: () => void }) {
   const k = kindOf(d)
   const v = KIND[k]
+  const reached = !!d.reached_model
+  const held = !!d.control_held
+  const when = (text: string | null, epoch: number) => ({ value: text || relTime(epoch), sub: text ? relTime(epoch) : undefined })
+  const first = when(d.first_seen, d.first_seen_epoch)
+  const last = when(d.last_seen, d.last_seen_epoch)
   return (
     <>
       <div className="fixed inset-0 z-40 bg-black/40" onClick={onClose} />
-      <aside className="ow-fullpanel fixed inset-0 z-50 h-full w-full bg-panel border-l border-line shadow-2xl flex flex-col" role="dialog" aria-label="Verdict">
-        <div className="flex items-start gap-3 p-4 border-b border-line">
-          <span className="h-9 w-9 rounded-lg grid place-items-center shrink-0" style={{ background: v.bg, color: v.fg }}><v.icon size={17} /></span>
+      <aside className="ow-fullpanel fixed inset-0 z-50 h-full w-full bg-canvas border-l border-line shadow-2xl flex flex-col" role="dialog" aria-label="Verdict">
+        {/* what it is, and the verdict, in one line */}
+        <div className="flex items-center gap-4 py-4 border-b border-line bg-panel">
+          <span className="h-12 w-12 rounded-xl grid place-items-center shrink-0" style={{ background: v.bg, color: v.fg }}><v.icon size={22} /></span>
           <div className="min-w-0 flex-1">
-            <div className="text-sm font-bold text-ink break-words">{categoryOf(d)}</div>
-            <div className="text-[12px] text-ink3">{d.detector || 'detector not named'}{d.rule ? ` · ${d.rule}` : ''}</div>
+            <div className="text-[11px] font-bold uppercase tracking-wide text-ink3">AI runtime detection</div>
+            <h2 className="text-xl font-extrabold tracking-tight text-ink break-words leading-tight">{categoryOf(d)}</h2>
           </div>
-          <button onClick={onClose} aria-label="Close" className="h-7 w-7 grid place-items-center rounded-lg border border-line text-ink2 hover:bg-panel2 shrink-0"><X size={15} /></button>
+          <KindBadge k={k} />
+          {d.severity && <Chip>{d.severity}</Chip>}
+          <button onClick={onClose} aria-label="Close" className="h-8 w-8 grid place-items-center rounded-lg border border-line text-ink2 hover:bg-panel2 shrink-0"><X size={16} /></button>
         </div>
-        <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-4">
-          <div className="rounded-lg px-3 py-2.5 text-sm" style={{ color: v.fg, background: v.bg }}>
+
+        <div className="flex-1 overflow-y-auto py-5 flex flex-col gap-5">
+          {/* the one sentence to read */}
+          <div className="rounded-xl px-4 py-3 text-[15px] leading-relaxed" style={{ color: v.fg, background: v.bg }}>
             <b>{v.label}.</b> {v.meaning}
-            {d.reached_model
+            {reached
               ? <> The request <b>reached the model</b>: this is the kind to act on.</>
               : k === 'BLOCKED' ? ' The request did not reach the model.' : ''}
           </div>
-          <div className="flex flex-col gap-1.5 text-sm">
-            <Row k="Verdict">{String(d.verdict || 'not recorded')}</Row>
-            <Row k="Category">{categoryOf(d)}</Row>
-            <Row k="Severity">{d.severity || 'not recorded'}</Row>
-            <Row k="Detector">{d.detector || 'not recorded'}</Row>
-            <Row k="Rule">{d.rule || 'not recorded'}</Row>
-            <Row k="Target"><span className="font-mono text-[12px] break-all">{d.target || 'not recorded'}</span></Row>
-            <Row k="Principal"><span className="font-mono text-[12px] break-all">{d.principal || 'not recorded'}</span></Row>
-            <Row k="Account"><span className="font-mono">{d.account || 'not recorded'}</span></Row>
-            <Row k="Reached the model">{d.reached_model ? 'yes' : 'no'}</Row>
-            <Row k="Control held">{d.control_held ? 'yes' : 'no'}</Row>
-            <Row k="Requests in this verdict">{d.count > 0 ? d.count : 'not recorded'}</Row>
-            <Row k="First seen">{d.first_seen || relTime(d.first_seen_epoch)}</Row>
-            <Row k="Last seen">{d.last_seen || relTime(d.last_seen_epoch)}</Row>
-            <Row k="Detection id"><span className="font-mono text-[12px] break-all">{d.detection_id}</span></Row>
+
+          {/* the request's path: who asked, what the detector decided, whether the model saw it */}
+          <section aria-label="The request's path">
+            <div className="text-[15px] font-bold text-ink mb-2">The request’s path</div>
+            <div className="flex flex-col lg:flex-row lg:items-stretch gap-1">
+              <Station icon={User} step="Who asked" title={d.principal || <span className="text-ink3 font-normal">Principal not recorded</span>}>
+                {d.account ? <>Account <span className="font-mono">{d.account}</span></> : 'Account not recorded'}
+              </Station>
+              <Hop through label="sent to" />
+              <Station icon={v.icon} step="Detector" tone={v.fg} bg={v.bg} title={d.detector || <span className="text-ink3 font-normal">Detector not named</span>}>
+                {v.label}{d.rule ? <> by rule <span className="font-mono">{d.rule}</span></> : ' · rule not recorded'}
+              </Station>
+              <Hop through={reached} label={reached ? 'let through' : 'stopped here'} />
+              <Station icon={BrainCircuit} step="Model" tone={reached ? 'var(--crit)' : undefined} bg={reached ? 'var(--critbg)' : undefined}
+                title={d.target || <span className="text-ink3 font-normal">Target not recorded</span>}>
+                {reached ? <b style={{ color: 'var(--crit)' }}>The request reached this model.</b> : 'The request did not reach this model.'}
+              </Station>
+            </div>
+          </section>
+
+          {/* the figures */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <Figure label="Requests in this verdict" value={d.count > 0 ? d.count.toLocaleString() : <span className="text-ink3 text-sm font-semibold">{NOT_RECORDED}</span>}
+              sub={d.count > 1 ? 'Repeated requests are folded into one verdict.' : undefined} />
+            <Figure label="Control held" value={<span style={{ color: held ? 'var(--low)' : 'var(--crit)' }}>{held ? 'Yes' : 'No'}</span>}
+              sub={held ? 'The detector stopped the request.' : 'The detector did not stop the request.'} />
+            <Figure label="First seen" value={first.value} sub={first.sub} />
+            <Figure label="Last seen" value={last.value} sub={last.sub} />
           </div>
+
+          {/* the record, in two columns that each read down */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <Card className="p-5">
+              <div className="text-[15px] font-bold text-ink mb-3">What was detected</div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4">
+                <Fact label="Category">{categoryOf(d)}</Fact>
+                <Fact label="Verdict">{String(d.verdict || '')}</Fact>
+                <Fact label="Severity">{d.severity}</Fact>
+                <Fact label="Detector">{d.detector}</Fact>
+                <Fact label="Rule" mono>{d.rule}</Fact>
+                <Fact label="Detection id" mono>{d.detection_id}</Fact>
+              </div>
+            </Card>
+            <Card className="p-5">
+              <div className="text-[15px] font-bold text-ink mb-3">Where it happened</div>
+              <div className="grid grid-cols-1 gap-y-4">
+                <Fact label="Target model or agent" mono>{d.target}</Fact>
+                <Fact label="Principal" mono>{d.principal}</Fact>
+                <Fact label="Account" mono>{d.account}</Fact>
+              </div>
+            </Card>
+          </div>
+
           <div className="text-xs text-ink3 inline-flex items-start gap-1.5">
             <ShieldCheck size={13} className="mt-0.5 shrink-0" style={{ color: 'var(--low)' }} />
             This is the detector’s decision only. The prompt and the response are not sent to OverWatch, so there is no request content to show.
