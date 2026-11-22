@@ -26,6 +26,15 @@ Environment:
                          fails to verify is not loaded at start).
   CNAPP_THREAT_INTEL     Threat-intel feed path (CVE->actor/campaign/ransomware + IOC;
                          mounted read-only; optional; Ed25519 via CNAPP_THREAT_INTEL_PUBKEY).
+  CNAPP_THREATINTEL_LIVE_FETCH  "1" opts INTO pulling threat intelligence from the sources
+                         named below, over HTTPS (INGRESS from the operator's own choice of
+                         hosts; off by default; refresh is superadmin-gated; D33). Sources:
+                         CNAPP_THREATINTEL_MISP_FEEDS (MISP feed directory URLs, optionally
+                         name=url, comma or space separated; _MISP_MAX_EVENTS newest events
+                         each, default 50) and CNAPP_THREATINTEL_OPENCTI_URL with
+                         CNAPP_THREATINTEL_OPENCTI_TOKEN. Keep the pulls across a restart
+                         with CNAPP_THREATINTEL_OUT; refresh on a timer with
+                         CNAPP_THREATINTEL_REFRESH_MINUTES (at least 15).
                          Unset uses the curated default pack in engine/.
   CNAPP_PROJECTS         Projects (LBI/MBI/HBI business-impact groupings) as a JSON list, or a
                          path to a JSON file — read-only, config-driven, optional. Shape:
@@ -199,6 +208,16 @@ def _load_attestation_trust(env=None):
 def _read_text(path: str) -> str:
     with open(path, encoding="utf-8") as f:
         return f.read()
+
+
+def _threatintel_refresher():
+    """The live threat-intelligence refresher, with its timer started when the environment
+    asks for one; None when the hub did not opt in (cnapp_threatintel_refresh.from_env)."""
+    from hub import cnapp_threatintel_refresh
+    ref = cnapp_threatintel_refresh.from_env()
+    if ref is not None:
+        ref.start_auto()
+    return ref
 
 
 def _marketplace_settings():
@@ -455,6 +474,10 @@ def build_service():
         # deployment sets CNAPP_VULNDB_LIVE_FETCH=1 — air-gapped/offline hubs leave it unset
         # and keep the signed-bundle-only path (CNAPP_VULN_DB). See engine/aws_vulnfeed_fetch.
         vulndb_refresher=cnapp_vulndb_refresh.from_env(),
+        # Opt-in LIVE threat intelligence from operator-configured MISP feeds and an OpenCTI
+        # platform (D33). None unless CNAPP_THREATINTEL_LIVE_FETCH=1 names a source; the
+        # curated pack above is then all there is, with no egress.
+        threatintel_refresher=_threatintel_refresher(),
         # AWS scans record each role's OIDC federation trusts on the graph, so the
         # cross-cloud view matches a role to an Azure, Google Cloud or Kubernetes identity
         # exactly. ON by default on the hub (owner's delegation, 2026-11-17): without it

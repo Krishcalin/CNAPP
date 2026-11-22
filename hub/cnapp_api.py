@@ -1914,6 +1914,22 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
         except Exception as e:                      # a total fetch failure (network/TLS)
             raise HTTPException(status_code=502, detail=f"signature refresh failed: {e}")
 
+    # Threat intelligence is platform-global like the signature database: one feed
+    # enriches every workspace, and a refresh reaches the operator's MISP feeds and
+    # OpenCTI platform. So any authenticated reader may see where it comes from and how
+    # fresh it is, and only a platform administrator may refresh it. The status names
+    # sources by name and host and carries no tenant's data.
+    @app.get("/org/threatintel/status")
+    def threatintel_status(scope: Scope = Depends(require("auditor"))):
+        return service.threat_intel_status()
+
+    @app.post("/org/threatintel/refresh", dependencies=[Depends(require_superadmin())])
+    def threatintel_refresh(principal: Principal = Depends(_effective_principal)):
+        try:
+            return service.threat_intel_refresh(triggered_by=principal.subject or "")
+        except RuntimeError as e:                   # no live source configured on this hub
+            raise HTTPException(status_code=409, detail=str(e))
+
     # ── CDR-lite: streaming detection ingest + reachability-ranked incidents ────
     @app.post("/accounts/{account_id}/detections",
               dependencies=[Depends(account_gate("analyst", ingest=True))])

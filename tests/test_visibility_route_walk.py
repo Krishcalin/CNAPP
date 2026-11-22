@@ -215,6 +215,7 @@ NOT_ESTATE_DATA = {
     "/compliance/frameworks": "the framework catalogue",
     "/compliance/crosswalk": "the crosswalk edges",
     "/org/vulndb/status": "the signature database's age, hub-wide",
+    "/org/threatintel/status": "the threat-intelligence sources and their freshness, hub-wide",
     "/connectors/baseline-rules": "the AR-002 rule templates for a connector type",
     "/compliance/custom-frameworks": "framework definitions (check ids, not accounts)",
     "/compliance/custom-frameworks/{framework_id}": "one framework definition",

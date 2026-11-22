@@ -14,7 +14,7 @@ import type {
   CopilotAnswer, BlastRadius, Project, ProjectDetail, ControlRow, OrgAttackPaths, MitreCoverage,
   EdrCoverage, OrgEdrCoverage, RuntimeIncident, IncidentDetail, DataInventory, OrgDataInventory, DataSharing, DataMovement, PolicyRow,
   CiemView, OrgCiemView, CodeRemediationView,
-  Application, ApplicationInput, ScorecardPack, AppFindings, ExternalSurface, ImageAssurance, ThreatIntelView,
+  Application, ApplicationInput, ScorecardPack, AppFindings, ThreatIntelStatus, ExternalSurface, ImageAssurance, ThreatIntelView,
   SensorFleet, RemediationLedger, Remediation, BreakGlass, AdmissionLedger,
   AidrView, OrgAidr, CustomFramework, CustomFrameworkCompliance,
   CorrelationRule, CorrelatedCases,
@@ -1330,6 +1330,24 @@ export const api = {
   // Threat-intel enrichment (P1 #6). Live hits the read-only hub route; sample
   // re-derives the view from the curated pack + vulns + graph fixtures via the
   // parity-mirrored threatintel.ts (same shape as cnapp_service.threat_intel).
+  // Where the threat intelligence comes from and how fresh it is. Sample mode has no hub,
+  // so it has no live source: the fixture pack is all there is, and it says so.
+  threatIntelStatus: async (): Promise<ThreatIntelStatus> => {
+    if (!SAMPLE) return get<ThreatIntelStatus>(`${API_BASE}/org/threatintel/status`)
+    return {
+      enabled: false, refreshing: false, last_error: null, fetched_at_epoch: null,
+      triggered_by: '', auto_refresh_minutes: null, feed_sha256: null,
+      counts: { cves: 0, actors: 0, domains: 0, cidrs: 0, hashes: 0 },
+      sources: [], reports: [], reports_total: 0, reports_truncated: false, any_source_failed: false,
+      pack: { name: 'Sample pack', curated_through: null, cves: 0, indicators: 0 },
+      total: { cves: 0, indicators: 0 },
+    }
+  },
+  refreshThreatIntel: async (): Promise<ThreatIntelStatus> => {
+    if (SAMPLE) return Promise.reject(new Error(
+      'Threat intelligence is refreshed by the hub; sample mode is read-only.'))
+    return post<ThreatIntelStatus>('/org/threatintel/refresh', {})
+  },
   threatIntel: async (id: string): Promise<ThreatIntelView> => {
     if (!SAMPLE) return get<ThreatIntelView>(API_BASE + safePath`/accounts/${id}/threat-intel`)
     const [feed, allVulns, graph] = await Promise.all([

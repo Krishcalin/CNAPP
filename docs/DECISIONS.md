@@ -42,6 +42,7 @@ without a guard drifts; that is the whole lesson of this codebase's Phase 0.
 | **D30** | Keyless (Sigstore / Fulcio) build attestations: verify them in the hub, or configured keys only? | **Open** — keys only; keyless recorded UNVERIFIED and said so | `tests/test_attest.py` (`test_a_keyless_bundle_is_unverified_and_says_why`) |
 | **D31** | May the hub PULL findings from a commercial code scanner's API? | **Taken** for SonarQube and Snyk, through the existing connector seam, off by default; Checkmarx, Veracode and Fortify by their SARIF only | `tests/test_scanner_pull.py`, `tests/test_scanner_ingest.py`, `tests/test_zero_telemetry.py` |
 | **D32** | May the in-cluster runner connect to the customer's services and read a node's files? | **Taken** — yes, from inside their cluster, bounded; the node scan opt-in | Section H, `tests/test_zero_telemetry.py`; `tests/test_cluster_runner.py` |
+| **D33** | May the hub pull threat intelligence from MISP feeds and an OpenCTI platform? | **Taken** — yes, opt-in, the operator's own sources, through the existing fetch seam | `tests/test_threatfeed.py`; `tests/test_zero_telemetry.py` (unchanged) |
 
 None of these decisions left the product in a broken or dishonest state while they were
 open. D2 and D4 were questions about whether to *add* something, and the answer to each
@@ -1182,3 +1183,70 @@ function; the TLS probe writes no application data; the AI probe sends only GETs
 paths; no probe reaches an address the cluster did not assign), `tests/test_cluster_runner.py`
 (the chart's RBAC equals the declared reads; the node scan's security context and typed,
 read-only mounts) and `tests/test_k8s_probe.py`.
+
+---
+
+## D33 · May the hub pull threat intelligence from MISP feeds and an OpenCTI platform? — **TAKEN: YES, OPT-IN, THE OPERATOR'S OWN SOURCES, THROUGH THE EXISTING SEAM**
+
+**The ask (the owner's, 2026-11-22).** The Threat Intel screen read one curated pack
+shipped with the release, so what it said about who exploits a CVE was as old as the build.
+It should follow the open threat-sharing platforms: MISP and OpenCTI.
+
+**Why it is a decision, not a refactor.** It is a new class of egress. The live signature
+fetch (D14) goes to five named public hosts. This goes to hosts the OPERATOR names: a MISP
+feed's URL, and their OpenCTI platform, with an API token. `aws_threatintel`'s own docstring
+said "No live threat-intel API is ever called", and that is now true only of a hub that has
+not opted in.
+
+**What was decided.**
+  * **Off by default, and off without a source.** `CNAPP_THREATINTEL_LIVE_FETCH=1` AND at
+    least one of `CNAPP_THREATINTEL_MISP_FEEDS` / `CNAPP_THREATINTEL_OPENCTI_URL`. An
+    air-gapped hub sets neither and keeps the offline pack, exactly as before.
+  * **No host is written in the product.** Engine code still carries no URL literal
+    (`tests/test_zero_telemetry.py` is unchanged): every host is configuration. The local
+    development compose file names one public MISP feed; that is a deployment file.
+  * **The egress allowlist of FILES does not grow.** The GETs use
+    `aws_vulnfeed_fetch.http_get`. OpenCTI's API is POST-only, so one function was added
+    to that same file, `http_post_json`, under the same guards (https only, a per-call host
+    allowlist re-checked on every redirect, byte cap, timeout, TLS verified).
+    `engine/cnapp_threatfeed_fetch.py` and `engine/cnapp_threatfeed.py` import no network
+    primitive.
+  * **A question goes out; nothing about the estate does.** A MISP feed is read with plain
+    GETs. OpenCTI is asked two fixed GraphQL queries (relationships whose target is a
+    Vulnerability; indicators) that name no account, resource or finding. Matching against
+    the estate happens in the hub.
+  * **Refresh is a platform administrator's act** (`POST /org/threatintel/refresh`), or a
+    timer the operator sets (`CNAPP_THREATINTEL_REFRESH_MINUTES`, never under 15). Any
+    authenticated reader may see the sources and their freshness.
+  * **The OpenCTI token** is read from the environment, travels only in the request's
+    `Authorization` header, and is in no status, log line or error.
+
+**Never a false statement from a feed.**
+  * A source that fails keeps its last good pull, marked `stale`, with the reason. It is
+    never shown as fresh and never replaced with nothing.
+  * Every bound is reported: "the 50 newest of 3,912 events", "the first 2000 of 9,400
+    vulnerability relationships".
+  * A MISP indicator is used only when the feed marks it actionable (`to_ids`). URLs are
+    not turned into blocked hosts. "Actively exploited" is taken only from OpenCTI's
+    `x_opencti_cisa_kev`; no MISP field says it.
+  * Every CVE context and every indicator match says which source reported it.
+
+**Where the wire formats were read** (none is from memory):
+  * MISP core format: <https://www.misp-standard.org/rfc/misp-standard-core.html>
+  * MISP attribute types: <https://www.misp-project.org/datamodels/>
+  * MISP galaxy types: <https://github.com/MISP/misp-galaxy/tree/main/galaxies>
+  * MISP default feeds: <https://www.misp-project.org/feeds/>
+  * OpenCTI API and schema: <https://docs.opencti.io/latest/reference/api/> and
+    `opencti-graphql/config/schema/opencti.graphql`, `src/modules/vulnerability`,
+    `src/modules/indicator` in <https://github.com/opencti-platform/opencti>
+  * STIX 2.1 patterns: <https://docs.oasis-open.org/cti/stix/v2.1/os/stix-v2.1-os.html>
+
+**Not built, and why.** A MISP *instance's* REST API (`/attributes/restSearch`): its request
+schema could not be read in full from the published OpenAPI document, and a MISP instance can
+publish the same data as a feed. OpenCTI TAXII collections and live streams: their URL paths
+are not in the documentation read. The persisted pulls are a cache this hub writes and
+reads; unlike the vulnerability bundle they are not signed.
+
+**What enforces it.** `tests/test_threatfeed.py` (parsers, the pulls over fakes, the
+refresher's stale and persisted states, the token never appearing, the API's roles) and the
+unchanged `tests/test_zero_telemetry.py`.
