@@ -1008,6 +1008,8 @@ export interface TrendRow {
   reopened_count: number
   suppressed_count: number
   delta: number | null
+  /** the region partition the scan was filed under: "all" for a sweep of every region */
+  region?: string
 }
 // Projects — LBI/MBI/HBI business-impact groupings (GET /projects, /projects/{id})
 export interface Project {
@@ -1737,6 +1739,8 @@ export interface SbomDocumentMeta {
   tools?: { name: string; version?: string; vendor?: string }[]
   subject?: { type?: string; name?: string; version?: string; purl?: string; bom_ref?: string }
   lifecycles?: string[]
+  /** lifecycle items in a form the CycloneDX schema does not allow: left out, and counted */
+  lifecycles_dropped?: number
 }
 
 export interface SbomDocument {
@@ -1942,6 +1946,8 @@ export interface CloudRisk {
   name: string
   scope: string
   direction: string
+  /** why the estate's band is not given (too few accounts scored); the number still is */
+  band_withheld?: string
   score: {
     scope: string
     scope_id: string

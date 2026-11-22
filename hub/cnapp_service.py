@@ -2948,6 +2948,19 @@ class PlatformService(AspmService):
         # the riskiest account first; the accounts with no score after them, by id
         rows.sort(key=lambda r: (r["risk"] is None, -(r["risk"] or 0), r["account"]))
         scored = [r for r in rows if r["risk"] is not None]
+        # The estate's BAND is the figure that travels alone (a board pack, a summary), so
+        # it follows the posture grade's rule: below the coverage floor of scored accounts
+        # it is withheld and the number stays, with the reason. One clean account among ten
+        # unscanned read "Band A, the lowest-risk band" (review 2026-11-22 follow-up, CR-2).
+        est_dict = est.to_dict()
+        band_withheld = ""
+        if active and not est.refused and \
+                len(scored) / len(active) < aws_riskscore.POSTURE_COVERAGE_FLOOR:
+            band_withheld = (
+                f"Band withheld: {len(scored)} of {len(active)} active accounts are scored, "
+                f"under the {round(100 * aws_riskscore.POSTURE_COVERAGE_FLOOR)}% needed for a "
+                f"band to describe the estate. The number covers the scored accounts only.")
+            est_dict["grade"] = None
         worst = model.bands[-1][0]
         # The model bands the POSTURE (100 - risk). The same bands, read off the risk.
         bands, floor = [], 0
@@ -2959,7 +2972,8 @@ class PlatformService(AspmService):
             "name": "CloudRisk Score",
             "scope": "estate",
             "direction": "0 to 100, higher is worse",
-            "score": est.to_dict(),
+            "score": est_dict,
+            **({"band_withheld": band_withheld} if band_withheld else {}),
             "factors": factors,
             "exposure_gate": {"tripped": gate.tripped, "reason": gate.reason},
             "signals": {"open_findings": sev, "vulnerabilities": vul, "attack_paths": pth},

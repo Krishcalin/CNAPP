@@ -302,3 +302,50 @@ def test_pt3_every_tool_the_planner_names_is_named_elsewhere_in_the_repo():
     text = "\n".join(corpus)
     missing = sorted(n for n in names if n.lower() not in text)
     assert not missing, f"tools the repository holds no source for: {missing}"
+
+
+# ── CR-2: the estate's band is withheld when few accounts are scored ─────────
+def test_cr2_one_scored_account_of_ten_gives_a_number_and_no_band():
+    import test_cloud_risk as T
+    from store import aws_state
+    svc = T._svc()
+    accts = [f"{i:012d}" for i in range(1, 11)]
+    for a in accts:
+        T._account(svc, a)
+    svc.results.put(accts[0], {"account": accts[0], "region": "us-east-1", "posture_score": 100.0,
+                               "posture_grade": "A", "graph": {"nodes": 1, "edges": 0},
+                               "attack_paths": [], "finding_catalog": []})
+    svc.state.record_scan(accts[0], "s0", aws_state.make_scan_ts(T.T0), 100.0, {})
+    d = T._get(svc)
+    assert d["score"]["grade"] is None and "Band withheld" in d["band_withheld"]
+    assert d["score"]["risk"] is not None, "the number is still served"
+
+
+# ── PP-7: a dual-stack interface keeps both families' exposure ───────────────
+def test_pp7_a_dual_stack_interface_is_one_edge_that_keeps_both_families():
+    import copy
+    from test_quality_review_2026_11_20 import exposed, scan
+    est = copy.deepcopy(exposed())
+    eni = est[("ec2", "DescribeNetworkInterfaces")]["NetworkInterfaces"][0]
+    eni["Ipv6Addresses"] = [{"Ipv6Address": "2600:1f18::10"}]
+    est[("ec2", "DescribeRouteTables")]["RouteTables"][0]["Routes"].append(
+        {"DestinationIpv6CidrBlock": "::/0", "GatewayId": "igw-1", "State": "active"})
+    acl = est[("ec2", "DescribeNetworkAcls")]["NetworkAcls"][0]
+    acl["Entries"] += [{"RuleNumber": 101, "Protocol": "-1", "RuleAction": "allow",
+                        "Egress": e, "Ipv6CidrBlock": "::/0"} for e in (False, True)]
+    sg = est[("ec2", "DescribeSecurityGroups")]["SecurityGroups"][0]
+    sg["IpPermissions"].append({"IpProtocol": "tcp", "FromPort": 443, "ToPort": 443,
+                                "IpRanges": [], "Ipv6Ranges": [{"CidrIpv6": "::/0"}],
+                                "UserIdGroupPairs": [], "PrefixListIds": []})
+    sc = scan(est, ["IAM", "IAMPRIVESC", "EXPOSURE", "CORRELATE"])
+    edges = [e for e in sc.graph.edges("EXPOSED_TO") if e["dst"] == "eni-1"]
+    assert len(edges) == 1
+    p = edges[0]["props"]
+    assert p["family"] == "ipv4,ipv6"
+    assert p["ports_by_family"] == {"ipv4": "tcp/22", "ipv6": "tcp/443"}
+    assert "tcp/22" in p["ports"] and "tcp/443" in p["ports"]
+    from engine import cnapp_pathproof as P
+    node = {"id": "eni-1", **(sc.graph.node("eni-1") or {}).get("props", {}),
+            "kind": (sc.graph.node("eni-1") or {}).get("kind")}
+    h = P.prove_hop("internet", "eni-1", "EXPOSED_TO", {**p, "kind": "EXPOSED_TO"}, {"eni-1": node})
+    assert "tcp/22 over ipv4" in h["claim"] and "tcp/443 over ipv6" in h["claim"]

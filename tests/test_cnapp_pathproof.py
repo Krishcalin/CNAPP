@@ -343,6 +343,23 @@ def test_only_the_ai_execution_role_is_left_without_a_rule():
     assert list(pp.NO_RULE) == [("HAS_ROLE", "ai-execution-role")]
 
 
+@pytest.mark.parametrize("store,kind", [
+    (f"arn:aws:dynamodb:us-east-1:{ACCT}:table/orders", "DynamoDBTable"),
+    (f"arn:aws:rds:us-east-1:{ACCT}:db:customers", "RDSInstance"),
+    (f"arn:aws:secretsmanager:us-east-1:{ACCT}:secret:db-pass-AbCdEf", "Secret"),
+])
+def test_a_read_of_a_store_that_is_not_a_bucket_has_a_rule(store, kind):
+    """review 2026-11-22 follow-up, PP-4: the rule's predicate let every non-S3 store fall
+    through, while the (kind, basis) test above said only one hop had no rule."""
+    edges = [(ROLE, store, "CAN_READ_DATA", {"basis": "identity-policy",
+                                             "confidence": "paths-to-verify"})]
+    path = {"terminal": store, "nodes": [ROLE, store], "edges": [[ROLE, store, "CAN_READ_DATA"]]}
+    h = _prove(edges, path, **{store: {"kind": kind, "name": store.rsplit(":", 1)[-1]}})["hops"][0]
+    assert h["rule_written"] and h["claim"] != pp.NO_RULE_TEXT
+    assert h["strength"] == "unverified"          # the scanner's own label still decides it
+    assert ("secretsmanager.GetResourcePolicy" in h["reads"]) is (kind == "Secret")
+
+
 # ── the table against the provider's service model and the scanner source ───
 
 def _operations():

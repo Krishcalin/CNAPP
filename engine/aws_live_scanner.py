@@ -18700,11 +18700,28 @@ class AWSLiveScanner:
                                   f"(assignPublicIp=ENABLED) — the container ENI is directly "
                                   f"internet-reachable, no load-balancer/WAF in front. | {task_node}")
 
+            # One edge per interface, whatever its families: drawn once per family under one
+            # key, the IPv6 properties overwrote the IPv4 ones and a dual-stack interface
+            # read as exposed over IPv6 alone (review 2026-11-22 follow-up, PP-7). With one
+            # family the edge is exactly as before; with two, `ports` is their union and
+            # each family's own is kept beside it.
+            fams = {f: aws_exposure.iter_exposed_ports(p)[0] for f, p in exposure.items()}
+            kinds = {f: (ipkind["ipv4"] if f == "ipv4" else "ipv6") for f in exposure}
+            if len(fams) == 1:
+                (only,) = fams
+                g.add_edge(internet, eni_id, "EXPOSED_TO", family=only, ports=fams[only],
+                           ip_kind=kinds[only], stable=(kinds[only] == "eip"))
+            elif fams:
+                union = set().union(*exposure.values())
+                g.add_edge(internet, eni_id, "EXPOSED_TO", family=",".join(sorted(fams)),
+                           ports=aws_exposure.iter_exposed_ports(union)[0],
+                           ip_kind=kinds.get("ipv4") or kinds.get("ipv6"),
+                           stable=kinds.get("ipv4") == "eip",
+                           ports_by_family=dict(sorted(fams.items())),
+                           ip_kind_by_family=dict(sorted(kinds.items())))
             for family, ports in exposure.items():
                 summary, hits = aws_exposure.iter_exposed_ports(ports)
                 ipk = ipkind["ipv4"] if family == "ipv4" else "ipv6"
-                g.add_edge(internet, eni_id, "EXPOSED_TO", family=family,
-                           ports=summary, ip_kind=ipk, stable=(ipk == "eip"))
                 res = instance_id or eni_id
                 any_finding = True
                 if hits:

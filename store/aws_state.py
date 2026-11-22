@@ -2072,7 +2072,8 @@ class StateStore:
         the score delta from the previous scan."""
         rows = self._be.query_all(
             "SELECT scan_id,ts_epoch,ts_iso,posture_score,grade,crit,high,med,low,"
-            "info,total_open,new_count,resolved_count,reopened_count,suppressed_count "
+            "info,total_open,new_count,resolved_count,reopened_count,suppressed_count,"
+            "region "
             "FROM scans WHERE account=? ORDER BY ts_epoch, scan_id", (account,))
         out, prev = [], None
         for row in rows:

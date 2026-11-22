@@ -148,9 +148,14 @@ def _cmd(op: str, **members: Any) -> Optional[dict]:
 def _exposed_eni(c: _Ctx):
     # _check_exposure: classify_public_ip + route table + NACL + security groups, all four
     n = c.dst_node or {}
-    ports = c.prop("ports") or "the recorded ports"
+    by_family = c.prop("ports_by_family")
+    if isinstance(by_family, dict) and by_family:
+        # a dual-stack interface: each family's own ports (review 2026-11-22, PP-7)
+        what = "; ".join(f"{ports} over {fam}" for fam, ports in sorted(by_family.items()))
+    else:
+        what = f"{c.prop('ports') or 'the recorded ports'} over {c.prop('family') or 'IP'}"
     claim = (f"{c.dst} has a public address and its route table, network ACL and security "
-             f"groups all admit inbound {ports} over {c.prop('family') or 'IP'} from the internet.")
+             f"groups all admit inbound {what} from the internet.")
     vpc = n.get("vpc_id")
     flt = f"Name=vpc-id,Values={vpc}" if vpc else None
     verify = [
@@ -238,6 +243,26 @@ def _read_bucket(c: _Ctx):
             [*_principal_policy_cmds(c.src, c.src_node), _cmd("s3.GetBucketPolicy", Bucket=b)],
             ["An identity-policy grant is necessary for the read, not sufficient, which is "
              "why the scanner always marks this hop for verification."])
+
+
+def _read_store(c: _Ctx):
+    # _dspm_emit (RDS, DynamoDB, Redshift, OpenSearch, EFS, Kinesis ...) and the secrets
+    # pass (Secrets Manager, SSM Parameter Store): aws_deepplane.role_can_read_store over the
+    # role's statements, for the read actions of the store's kind. A secret's own resource
+    # policy is read too; the other kinds have none the scanner reads (review 2026-11-22
+    # follow-up, PP-4: these hops had no rule).
+    n = c.dst_node or {}
+    what = f"{n.get('kind') or 'data store'} {n.get('name') or _last(c.dst)}"
+    secret = ":secretsmanager:" in c.dst
+    reads = ["iam.GetAccountAuthorizationDetails"] + (
+        ["secretsmanager.GetResourcePolicy"] if secret else [])
+    verify = [*_principal_policy_cmds(c.src, c.src_node)] + (
+        [_cmd("secretsmanager.GetResourcePolicy", SecretId=c.dst)] if secret else [])
+    limits = ["The grant is matched on the read actions of the store's kind. The store's "
+              "own access controls (database users, a key policy, network rules) are not "
+              "part of this hop, which is why the scanner marks it for verification."]
+    return (f"The identity policies of {_last(c.src)} allow reading {what}.",
+            reads, verify, limits)
 
 
 def _exposed_elbv2(c: _Ctx):
@@ -465,6 +490,7 @@ RULES: List[Tuple[Tuple[str, Optional[str]], Any, Any]] = [
     (("CAN_PRIVESC_TO", None), lambda c: bool(c.prop("rules")), _privesc),
     (("CAN_ASSUME", None), lambda c: _is(c.dst_node, "IAMRole"), _assume),
     (("CAN_READ_DATA", "identity-policy"), lambda c: _bucket(c.dst) is not None, _read_bucket),
+    (("CAN_READ_DATA", "identity-policy"), lambda c: _bucket(c.dst) is None, _read_store),
     (("EXPOSED_TO", "l7-elbv2"), lambda c: True, _exposed_elbv2),
     (("TARGETS", "l7-elbv2"), lambda c: True, _targets_elbv2),
     (("EXPOSED_TO", "l7-classic-elb"), lambda c: True, _reads_only(

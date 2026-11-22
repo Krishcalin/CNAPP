@@ -199,6 +199,30 @@ def _tools(meta: Mapping) -> List[dict]:
     return out
 
 
+#: CycloneDX 1.6 ``metadata.lifecycles`` items, from the schema
+#: (the CycloneDX/specification repository, tag 1.6, schema/bom-1.6.schema.json; engine code
+#: holds no URL, rule 8 of CLAUDE.md,
+#: definitions.metadata.properties.lifecycles): ``oneOf`` a "Pre-Defined Phase" ``{phase}``,
+#: whose value is one of these, or a "Custom Phase" ``{name, description?}``. Each branch
+#: sets ``additionalProperties: false``, so an item with both ``phase`` and ``name`` is
+#: neither (review 2026-11-22 follow-up, SB-4: the custom form was dropped unseen).
+LIFECYCLE_PHASES = ("design", "pre-build", "build", "post-build", "operations",
+                    "discovery", "decommission")
+
+
+def _lifecycle(item) -> Optional[str]:
+    """One lifecycle item as the text shown for it, or None when it is neither form."""
+    if not isinstance(item, Mapping):
+        return None
+    has_phase, has_name = "phase" in item, "name" in item
+    if has_phase and not has_name:
+        phase = _text(item.get("phase"), 64)
+        return phase if phase in LIFECYCLE_PHASES else None
+    if has_name and not has_phase:
+        return _text(item.get("name"), 64)
+    return None
+
+
 def document_meta(doc: Mapping) -> dict:
     """What a CycloneDX document states about itself: its spec version, serial number and
     version, when and by what it was made, what it describes, and the dependency graph.
@@ -234,10 +258,12 @@ def document_meta(doc: Mapping) -> dict:
             out["subject"] = s
     lifecycles = meta.get("lifecycles")
     if isinstance(lifecycles, list):
-        phases = [p for p in (_text(l.get("phase"), 64) for l in lifecycles
-                              if isinstance(l, Mapping)) if p]
+        phases = [p for p in (_lifecycle(item) for item in lifecycles) if p]
         if phases:
             out["lifecycles"] = phases
+        if len(phases) < len(lifecycles):
+            # what the schema does not allow is left out, and counted, never guessed at
+            out["lifecycles_dropped"] = len(lifecycles) - len(phases)
     deps: List[dict] = []
     raw = doc.get("dependencies")
     if isinstance(raw, list):
