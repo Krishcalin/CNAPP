@@ -76,7 +76,7 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 # v45 (AccuKnox parity P2.4): k8s_runner_reports, the latest REDUCED report the in-cluster
 # runner pushed per cluster scope and subject (the cluster, a node, an image digest).
 # Created on every open when absent (K8S_RUNNER_DDL), like the audit tables.
-SCHEMA_VERSION = 45
+SCHEMA_VERSION = 46
 KEY_VERSION = 1
 
 #: Every connector type the hub can route findings to, and the ONE place the list lives.
@@ -979,6 +979,17 @@ CREATE TABLE IF NOT EXISTS sbom_snapshot_cves(   -- immutable per-snapshot CVE s
   snapshot_id TEXT NOT NULL REFERENCES sbom_snapshots(snapshot_id) ON DELETE CASCADE,
   cve TEXT NOT NULL, purl_identity TEXT NOT NULL DEFAULT '*', fixed_version TEXT,
   PRIMARY KEY(snapshot_id, cve, purl_identity));
+
+-- v46: what a CycloneDX document states beyond name/version/purl/license. Side tables,
+-- so a snapshot stored before v46 simply has no row here (not stated, never empty).
+CREATE TABLE IF NOT EXISTS sbom_snapshot_meta(
+  snapshot_id TEXT PRIMARY KEY REFERENCES sbom_snapshots(snapshot_id) ON DELETE CASCADE,
+  meta_json TEXT NOT NULL);
+
+CREATE TABLE IF NOT EXISTS sbom_component_detail(
+  snapshot_id TEXT NOT NULL REFERENCES sbom_snapshots(snapshot_id) ON DELETE CASCADE,
+  purl_identity TEXT NOT NULL, detail_json TEXT NOT NULL,
+  PRIMARY KEY(snapshot_id, purl_identity));
 
 CREATE TABLE IF NOT EXISTS vex_statements(       -- durable, bidirectional, subcomponent-scoped
   account TEXT NOT NULL, node_id TEXT NOT NULL, cve TEXT NOT NULL,
@@ -2207,7 +2218,8 @@ class StateStore:
         removed: Dict[str, int] = {}
         snaps = "SELECT snapshot_id FROM sbom_snapshots WHERE account=?"
         with self._be.transaction():
-            for child in ("sbom_snapshot_cves", "sbom_components"):
+            for child in ("sbom_snapshot_cves", "sbom_components",
+                          "sbom_snapshot_meta", "sbom_component_detail"):
                 removed[child] = int(self._be.scalar(
                     f"SELECT COUNT(*) FROM {child} WHERE snapshot_id IN ({snaps})",
                     (account,)) or 0)
@@ -2637,6 +2649,52 @@ class StateStore:
         if seq:
             self._be.upsert_many("sbom_components", self._SBOM_COMP_COLS,
                                  ["snapshot_id", "purl_identity"], self._SBOM_COMP_COLS[2:], seq)
+
+    def put_sbom_document(self, snapshot_id: str, meta: Optional[Dict],
+                          details: Dict[str, Dict]) -> None:
+        """What the source document states about itself (``meta``) and about each
+        component (``details``, by purl_identity). REPLACE-SET, like the CVE rows: a
+        re-ingest of the same snapshot leaves exactly what the latest read kept. Nothing
+        is written for a document, or a component, that states nothing."""
+        self._be.execute("DELETE FROM sbom_snapshot_meta WHERE snapshot_id=?", (snapshot_id,))
+        self._be.execute("DELETE FROM sbom_component_detail WHERE snapshot_id=?", (snapshot_id,))
+        if meta:
+            self._be.execute(
+                "INSERT INTO sbom_snapshot_meta(snapshot_id, meta_json) VALUES(?,?)",
+                (snapshot_id, json.dumps(meta, sort_keys=True)))
+        seq = [(snapshot_id, pid, json.dumps(d, sort_keys=True))
+               for pid, d in sorted(details.items()) if d]
+        if seq:
+            self._be.upsert_many("sbom_component_detail",
+                                 ["snapshot_id", "purl_identity", "detail_json"],
+                                 ["snapshot_id", "purl_identity"], ["detail_json"], seq)
+
+    def get_sbom_meta(self, snapshot_id: str) -> Optional[Dict]:
+        """The stored document metadata, or None when the snapshot's source stated none
+        (or was stored before it was kept)."""
+        r = self._be.query_one(
+            "SELECT meta_json FROM sbom_snapshot_meta WHERE snapshot_id=?", (snapshot_id,))
+        if not r:
+            return None
+        try:
+            got = json.loads(r[0])
+        except (TypeError, ValueError):
+            return None
+        return got if isinstance(got, dict) else None
+
+    def get_component_details(self, snapshot_id: str) -> Dict[str, Dict]:
+        """{purl_identity: detail} for the components of a snapshot that have one."""
+        out: Dict[str, Dict] = {}
+        for r in self._be.query_all(
+                "SELECT purl_identity, detail_json FROM sbom_component_detail "
+                "WHERE snapshot_id=?", (snapshot_id,)):
+            try:
+                d = json.loads(r[1])
+            except (TypeError, ValueError):
+                continue
+            if isinstance(d, dict):
+                out[r[0]] = d
+        return out
 
     def insert_snapshot_cves(self, snapshot_id: str, cves: Iterable[Dict]) -> None:
         # REPLACE-SET (not upsert-accumulate): a re-sweep of the SAME image (same snapshot_id

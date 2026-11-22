@@ -161,3 +161,65 @@ export function toxicTier(factorCount: number): { label: string; sev: string } {
   if (factorCount === 3) return { label: 'Toxic combination', sev: 'HIGH' }
   return { label: 'Elevated', sev: 'MEDIUM' }
 }
+
+// ── the Toxic Risks screen's arrangement: tiers, per-property counts, filters ───
+/** The four tiers, the most severe first: how many of the five properties stack. */
+export const TIER_ORDER = [5, 4, 3, 2] as const
+export type TierCount = (typeof TIER_ORDER)[number]
+
+/** The tier a factor count falls in (two is the least a combination can be). */
+export const tierOf = (factorCount: number): TierCount =>
+  (factorCount >= 5 ? 5 : factorCount === 4 ? 4 : factorCount === 3 ? 3 : 2)
+
+export const riskKey = (r: Pick<ToxicRisk, 'account' | 'resource'>): string => `${r.account ?? ''}::${r.resource}`
+
+/** Resources per tier. Every risk is in exactly one tier, so these sum to the list. */
+export function tierCounts(risks: ToxicRisk[]): Record<TierCount, number> {
+  const out: Record<TierCount, number> = { 5: 0, 4: 0, 3: 0, 2: 0 }
+  for (const r of risks) out[tierOf(r.factorCount)] += 1
+  return out
+}
+
+/** How many resources carry each property. A resource carries several, so these overlap. */
+export function factorCounts(risks: ToxicRisk[]): Record<ToxicFactorKey, number> {
+  const out: Record<ToxicFactorKey, number> = { exposed: 0, exploitable: 0, sensitiveData: 0, privilege: 0, reachable: 0 }
+  for (const r of risks) for (const f of TOXIC_FACTORS) if (r.factors[f.key]) out[f.key] += 1
+  return out
+}
+
+export interface ToxicFilters {
+  q: string
+  /** the tiers to show; empty means all */
+  tiers: Set<TierCount>
+  /** properties a resource must ALL carry */
+  factors: Set<ToxicFactorKey>
+  kev: boolean
+  active: boolean
+  account: string | null
+}
+export const NO_TOXIC_FILTERS: ToxicFilters = {
+  q: '', tiers: new Set(), factors: new Set(), kev: false, active: false, account: null,
+}
+export const toxicFiltersActive = (f: ToxicFilters): boolean =>
+  !!f.q.trim() || f.tiers.size > 0 || f.factors.size > 0 || f.kev || f.active || !!f.account
+
+export function filterRisks(risks: ToxicRisk[], f: ToxicFilters): ToxicRisk[] {
+  const q = f.q.trim().toLowerCase()
+  return risks.filter((r) => {
+    if (f.tiers.size && !f.tiers.has(tierOf(r.factorCount))) return false
+    for (const k of f.factors) if (!r.factors[k]) return false
+    if (f.kev && !r.kev) return false
+    if (f.active && !r.activeThreat) return false
+    if (f.account && r.account !== f.account) return false
+    if (q && !`${r.resource} ${r.account ?? ''} ${r.rationale} ${r.drivingFindings.join(' ')} ${r.terminals.join(' ')}`
+      .toLowerCase().includes(q)) return false
+    return true
+  })
+}
+
+/** The risks in tier sections, the most severe tier first; a tier with none is left out.
+ *  The order inside a tier is the ranking `toxicRisks` already gave. */
+export function byTier(risks: ToxicRisk[]): { tier: TierCount; items: ToxicRisk[] }[] {
+  return TIER_ORDER.map((tier) => ({ tier, items: risks.filter((r) => tierOf(r.factorCount) === tier) }))
+    .filter((s) => s.items.length > 0)
+}

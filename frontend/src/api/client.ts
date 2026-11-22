@@ -14,7 +14,7 @@ import type {
   CopilotAnswer, BlastRadius, Project, ProjectDetail, ControlRow, OrgAttackPaths, MitreCoverage,
   EdrCoverage, OrgEdrCoverage, RuntimeIncident, IncidentDetail, DataInventory, OrgDataInventory, DataSharing, DataMovement, PolicyRow,
   CiemView, OrgCiemView, CodeRemediationView,
-  Application, ApplicationInput, ScorecardPack, AppFindings, CloudRisk, ThreatIntelStatus, ExternalSurface, ImageAssurance, ThreatIntelView,
+  Application, ApplicationInput, ScorecardPack, AppFindings, CloudRisk, SbomDocument, ThreatIntelStatus, ExternalSurface, ImageAssurance, ThreatIntelView,
   SensorFleet, RemediationLedger, Remediation, BreakGlass, AdmissionLedger,
   AidrView, OrgAidr, CustomFramework, CustomFrameworkCompliance,
   CorrelationRule, CorrelatedCases,
@@ -574,6 +574,8 @@ const EMPTY_ESTATE: SbomEstate = {
   totals: { sbom_subjects: 0, components: 0, workloads_total: 0, workloads_with_sbom: 0,
             managed_resources: 0, coverage_pct: null },
 }
+const SAMPLE_SBOM_NOTE = 'An SBOM document is read from a live hub’s store. Sample mode holds only the '
+  + 'snapshot list, so no document is shown rather than an invented one.'
 const sbomApi = {
   sbomSubjects: async (id: string): Promise<SbomSubject[]> => {
     if (!SAMPLE) return get<SbomSubject[]>(API_BASE + safePath`/accounts/${id}/sbom/subjects`)
@@ -584,6 +586,15 @@ const sbomApi = {
     const all = await get<SbomSnapshot[]>('/sample/sbom_snapshots.json').catch(() => [])
     return subject ? all.filter((s) => s.subject_key === subject) : all
   },
+  // One stored SBOM as a document, and the same as a CycloneDX 1.6 file. Both are read
+  // from the hub's store; sample mode has no stored document, so it shows none rather
+  // than one assembled from fixtures.
+  sbomDocument: (id: string, snapshot: string): Promise<SbomDocument> =>
+    SAMPLE ? Promise.reject(new Error(SAMPLE_SBOM_NOTE))
+      : get<SbomDocument>(API_BASE + safePath`/accounts/${id}/sbom/document` + `?snapshot=${encodeURIComponent(snapshot)}`),
+  sbomCyclonedx: (id: string, snapshot: string): Promise<unknown> =>
+    SAMPLE ? Promise.reject(new Error(SAMPLE_SBOM_NOTE))
+      : get<unknown>(API_BASE + safePath`/accounts/${id}/sbom/cyclonedx` + `?snapshot=${encodeURIComponent(snapshot)}`),
   sbomDiff: async (id: string, opts: { from?: string; to?: string; subject?: string } = {}): Promise<SbomDiffData | null> => {
     if (!SAMPLE) {
       const q = new URLSearchParams()

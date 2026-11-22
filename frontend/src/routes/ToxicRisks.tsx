@@ -1,215 +1,390 @@
 /**
- * ToxicRisks — the crown-jewel worklist.
+ * ToxicRisks — the resources where several independent risk properties stack: publicly
+ * exposed, exploitable, reaching sensitive data, reaching admin, on a confirmed path.
  *
- * Not 20,000 findings: the short, ranked list of resources where several
- * independent risk properties STACK — publicly exposed, exploitable, reaches
- * sensitive data, reaches admin, and confirmed-reachable. Fused from the attack
- * paths OverWatch already computes (lib/toxic.ts), grouped per entry resource,
- * so a resource that reaches BOTH data and admin on separate paths shows all five.
- * Each row names exactly which properties it stacks — the explanation is the row.
+ * Laid out like Cloud Assets: a posture summary, a panel that filters (here, by property),
+ * filter chips, then the resources as cards in tier sections, each opening a panel with
+ * what stacks on it and why. Everything is fused from the attack paths OverWatch already
+ * computes (lib/toxic.ts); this screen invents no score.
+ *
+ * Two things it will not do. With no scan behind it, it does not say "nothing toxic": it
+ * says nothing was scanned. And where the hub serves only its top-ranked paths (the
+ * organization view), every count here is a lower bound, and the screen says so.
  */
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
-import { Biohazard, Globe, Bug, Database, KeyRound, Waypoints, ArrowRight, Zap, Info } from 'lucide-react'
+import { ArrowRight, Biohazard, Bug, Database, Flame, Globe, KeyRound, Search, Waypoints, X, Zap } from 'lucide-react'
 import { useScope } from '../state/scope'
 import { useFetch } from '../lib/useFetch'
 import { api } from '../api/client'
-import { Card, Loader, ErrorNote, Empty } from '../components/ui'
-import { sevColor, sevBg } from '../lib/format'
+import { Card, Chip, Empty, ErrorNote, Loader, StackBar } from '../components/ui'
+import { NotScanned } from '../components/NotScanned'
+import { sevBg, sevColor } from '../lib/format'
 import { shortLabel } from '../lib/nodes'
 import { capNote } from '../lib/cap'
-import { toxicRisks, toxicTier, TOXIC_FACTORS, type ToxicRisk, type ToxicFactorKey }
-  from '../lib/toxic'
-import type { OrgOverview, AccountSummary, AttackPath, OrgAttackPaths } from '../api/types'
+import { isAwsScope, scopeCaption } from '../lib/scopes'
+import { loadPathView, partialPathsNote, type PathView } from '../lib/pathset'
+import {
+  byTier, factorCounts, filterRisks, NO_TOXIC_FILTERS, riskKey, tierCounts, TIER_ORDER, TOXIC_FACTORS,
+  toxicFiltersActive, toxicRisks, toxicTier,
+  type TierCount, type ToxicFactorKey, type ToxicFilters, type ToxicRisk,
+} from '../lib/toxic'
+import type { AttackPath, OrgAttackPaths } from '../api/types'
 
 const FACTOR_ICON: Record<ToxicFactorKey, typeof Globe> = {
   exposed: Globe, exploitable: Bug, sensitiveData: Database, privilege: KeyRound, reachable: Waypoints,
 }
-const FACTOR_TONE: Record<ToxicFactorKey, string> = {
-  exposed: 'var(--high)', exploitable: 'var(--crit)', sensitiveData: 'var(--gold)',
-  privilege: 'var(--accent)', reachable: 'var(--med)',
-}
+const tierTone = (t: TierCount) => sevColor(toxicTier(t).sev)
+const tierBg = (t: TierCount) => sevBg(toxicTier(t).sev)
+const tierLabel = (t: TierCount) => `${toxicTier(t).label} · ${t} of 5`
+// 5 and 4 are both critical: the track separates them with the surface gap, and the legend names each
+const tierParts = (c: Record<TierCount, number>) =>
+  TIER_ORDER.filter((t) => c[t]).map((t) => ({ value: c[t], color: tierTone(t) }))
 
-// ── the N/5 badge, coloured by tier ───────────────────────────────────────────
-function ToxicBadge({ count }: { count: number }) {
-  const tier = toxicTier(count)
-  const c = sevColor(tier.sev)
+interface Loaded { view: PathView; cross: AttackPath[]; crossError: string | null }
+
+function Tile({ n, label, tone }: { n: number; label: string; tone?: string }) {
   return (
-    <div className="w-[54px] shrink-0 rounded-lg px-1.5 py-1 text-center leading-none" style={{ background: sevBg(tier.sev) }}
-      title={`${count} of 5 toxic properties stack on this resource`}>
-      <div className="font-mono text-[16px] font-extrabold tabular-nums" style={{ color: c }}>{count}<span className="text-[11px] opacity-70">/5</span></div>
-      <div className="text-[9px] font-bold uppercase tracking-wide mt-0.5" style={{ color: c, opacity: 0.85 }}>factors</div>
+    <div className="rounded-xl border border-line bg-panel px-3.5 py-2.5 min-w-[92px] max-w-[190px]">
+      <div className="text-2xl font-extrabold tabular-nums leading-none" style={{ color: tone ?? 'var(--ink)' }}>{n.toLocaleString()}</div>
+      <div className="text-[12px] font-semibold uppercase tracking-wide mt-1.5 text-ink3">{label}</div>
     </div>
   )
 }
 
-// ── one factor chip: lit when present, ghosted when absent ─────────────────────
-function FactorChip({ k, on }: { k: ToxicFactorKey; on: boolean }) {
-  const def = TOXIC_FACTORS.find((f) => f.key === k)!
-  const Icon = FACTOR_ICON[k]
-  const tone = FACTOR_TONE[k]
+/** The five properties as marks: filled when the resource carries it. The label is the title. */
+function FactorMarks({ r }: { r: ToxicRisk }) {
   return (
-    <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-semibold border"
-      title={`${def.label} — ${def.hint}`}
-      style={on
-        ? { color: tone, background: `color-mix(in srgb, ${tone} 13%, transparent)`, borderColor: `color-mix(in srgb, ${tone} 35%, transparent)` }
-        : { color: 'var(--ink3)', background: 'transparent', borderColor: 'var(--line)', opacity: 0.5 }}>
-      <Icon size={11} /> {def.label}
+    <span className="inline-flex items-center gap-1">
+      {TOXIC_FACTORS.map((f) => {
+        const Icon = FACTOR_ICON[f.key]
+        const on = r.factors[f.key]
+        return (
+          <span key={f.key} title={`${f.label}: ${on ? 'yes' : 'no'}`} aria-label={`${f.label}: ${on ? 'yes' : 'no'}`}
+            className="h-6 w-6 rounded-md grid place-items-center border"
+            style={on ? { color: 'var(--ink)', background: 'var(--panel2)', borderColor: 'var(--line)' }
+              : { color: 'var(--ink3)', background: 'transparent', borderColor: 'var(--line2)', opacity: 0.45 }}>
+            <Icon size={12} />
+          </span>
+        )
+      })}
     </span>
   )
 }
 
-function Row({ r }: { r: ToxicRisk }) {
+function RiskCard({ r, org, onOpen }: { r: ToxicRisk; org: boolean; onOpen: () => void }) {
   const tier = toxicTier(r.factorCount)
   return (
-    <div className="flex items-start gap-3 px-4 py-3 border-l-2 hover:bg-panel2/50 transition-colors"
-      style={{ borderColor: sevColor(tier.sev) }}>
-      <ToxicBadge count={r.factorCount} />
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-[14px] font-bold text-ink truncate" title={r.resource}>{shortLabel(r.resource)}</span>
-          <span className="text-[11px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded"
-            style={{ color: sevColor(tier.sev), background: sevBg(tier.sev) }}>{tier.label}</span>
-          {r.kev && <span className="text-[11px] font-bold rounded px-1.5 py-0.5" style={{ color: 'var(--crit)', background: 'var(--critbg)' }}>KEV</span>}
-          {r.activeThreat && <span className="inline-flex items-center gap-0.5 text-[11px] font-bold rounded px-1.5 py-0.5" style={{ color: 'var(--high)', background: 'var(--highbg)' }}><Zap size={10} /> active</span>}
-          {r.account && <span className="font-mono text-[11px] text-ink3 ml-auto">{r.account}</span>}
-        </div>
-        <div className="flex items-center gap-1.5 flex-wrap mt-1.5">
-          {TOXIC_FACTORS.map((f) => <FactorChip key={f.key} k={f.key} on={r.factors[f.key]} />)}
-        </div>
-        <p className="text-[12px] text-ink3 mt-1.5 line-clamp-2">{r.rationale}</p>
-        <div className="flex items-center gap-2 mt-1.5 flex-wrap">
-          <span className="text-[11px] text-ink3">
+    <button onClick={onOpen}
+      className="text-left rounded-xl border border-line bg-panel hover:bg-panel2 transition-colors p-3 flex flex-col gap-2.5"
+      style={{ borderLeftWidth: 3, borderLeftColor: sevColor(tier.sev) }}>
+      <div className="flex items-start gap-2.5">
+        <div className="min-w-0 flex-1">
+          <div className="text-sm font-bold text-ink truncate" title={r.resource}>{shortLabel(r.resource)}</div>
+          <div className="text-[12px] text-ink3 mt-0.5">
             {r.pathCount} path{r.pathCount === 1 ? '' : 's'}
             {r.dataPaths > 0 && ` · ${r.dataPaths} to data`}
             {r.adminPaths > 0 && ` · ${r.adminPaths} to admin`}
-          </span>
-          {r.drivingFindings.slice(0, 3).map((f, i) => (
-            <span key={i} className="font-mono text-[10px] rounded px-1 py-0.5" style={{ background: 'var(--panel2)', color: 'var(--ink2)' }}>{f}</span>
-          ))}
-          {capNote(3, r.drivingFindings.length) && <span className="text-[10px] text-ink3">{capNote(3, r.drivingFindings.length)}</span>}
+          </div>
         </div>
+        <span className="shrink-0 inline-flex items-center gap-1 text-xs font-bold px-2 py-0.5 rounded-full tabular-nums"
+          style={{ color: sevColor(tier.sev), background: sevBg(tier.sev) }}
+          title={`${r.factorCount} of the 5 toxic properties stack on this resource`}>
+          {r.factorCount} of 5
+        </span>
       </div>
-      <div className="shrink-0 flex flex-col items-end gap-1">
-        <span className="font-mono text-lg font-extrabold tabular-nums leading-none" style={{ color: sevColor(r.severity) }}>{Math.round(r.score)}</span>
-        <Link to={`/attack-paths?path=${encodeURIComponent(r.topPathId)}`}
-          className="inline-flex items-center gap-1 text-[12px] font-semibold text-accent hover:underline">
-          Open path <ArrowRight size={11} />
-        </Link>
+      <FactorMarks r={r} />
+      <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
+        {org && r.account && <Chip mono>{r.account}</Chip>}
+        {r.kev && <Chip fg="var(--crit)" bg="var(--critbg)">KEV</Chip>}
+        {r.activeThreat && <Chip fg="var(--high)" bg="var(--highbg)"><Zap size={10} /> active threat</Chip>}
+        {r.drivingFindings.slice(0, 3).map((f) => <span key={f} className="font-mono text-[11px] rounded px-1.5 py-0.5" style={{ background: 'var(--panel2)', color: 'var(--ink2)' }}>{f}</span>)}
+        {capNote(3, r.drivingFindings.length) && <span className="text-[11px] text-ink3">{capNote(3, r.drivingFindings.length)}</span>}
+        <span className="ml-auto text-xs text-ink3">worst path <b className="text-ink tabular-nums">{Math.round(r.score)}</b></span>
       </div>
-    </div>
+    </button>
+  )
+}
+
+function Drawer({ r, onClose }: { r: ToxicRisk; onClose: () => void }) {
+  const tier = toxicTier(r.factorCount)
+  const tone = sevColor(tier.sev)
+  return (
+    <>
+      <div className="fixed inset-0 z-40 bg-black/40" onClick={onClose} />
+      <aside className="ow-fullpanel fixed inset-0 z-50 h-full w-full bg-panel border-l border-line shadow-2xl flex flex-col" role="dialog" aria-label="Toxic risk">
+        <div className="flex items-start gap-3 p-4 border-b border-line">
+          <span className="h-9 w-9 rounded-lg grid place-items-center shrink-0" style={{ background: sevBg(tier.sev), color: tone }}><Biohazard size={17} /></span>
+          <div className="min-w-0 flex-1">
+            <div className="text-sm font-bold text-ink break-all">{shortLabel(r.resource)}</div>
+            <div className="text-[12px] text-ink3 break-all">{r.resource}{r.account ? ` · ${r.account}` : ''}</div>
+          </div>
+          <button onClick={onClose} aria-label="Close" className="h-7 w-7 grid place-items-center rounded-lg border border-line text-ink2 hover:bg-panel2 shrink-0"><X size={15} /></button>
+        </div>
+        <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-4">
+          <div className="rounded-lg px-3 py-2.5 text-sm" style={{ color: tone, background: sevBg(tier.sev) }}>
+            <b>{tier.label}.</b> {r.factorCount} of the 5 toxic properties stack on this resource.
+          </div>
+
+          <div>
+            <div className="text-xs font-bold uppercase tracking-wide text-ink3 mb-1.5">What stacks on it</div>
+            <ul className="flex flex-col gap-1.5">
+              {TOXIC_FACTORS.map((f) => {
+                const Icon = FACTOR_ICON[f.key]
+                const on = r.factors[f.key]
+                return (
+                  <li key={f.key} className="flex items-start gap-2.5 rounded-lg border border-line px-3 py-2" style={{ background: on ? 'var(--panel2)' : 'transparent', opacity: on ? 1 : 0.6 }}>
+                    <Icon size={15} className="mt-0.5 shrink-0" style={{ color: on ? 'var(--ink)' : 'var(--ink3)' }} />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-semibold text-ink">{f.label}</div>
+                      <div className="text-[12px] text-ink3">{f.hint}</div>
+                    </div>
+                    <span className="text-xs font-bold shrink-0" style={{ color: on ? tone : 'var(--ink3)' }}>{on ? 'Yes' : 'No'}</span>
+                  </li>
+                )
+              })}
+            </ul>
+          </div>
+
+          {r.rationale && (
+            <div>
+              <div className="text-xs font-bold uppercase tracking-wide text-ink3 mb-1">Why its worst path ranks where it does</div>
+              <p className="text-sm text-ink2 leading-relaxed break-words">{r.rationale}</p>
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <div className="rounded-lg border border-line px-3 py-2">
+              <div className="text-xl font-extrabold tabular-nums text-ink">{Math.round(r.score)}</div>
+              <div className="text-[12px] text-ink3">worst attack-path score</div>
+            </div>
+            <div className="rounded-lg border border-line px-3 py-2">
+              <div className="text-xl font-extrabold tabular-nums text-ink">{r.pathCount}</div>
+              <div className="text-[12px] text-ink3">path{r.pathCount === 1 ? '' : 's'} · {r.dataPaths} to data · {r.adminPaths} to admin</div>
+            </div>
+          </div>
+
+          <div>
+            <div className="text-xs font-bold uppercase tracking-wide text-ink3 mb-1">What it can reach · {r.terminals.length}</div>
+            <div className="flex flex-wrap gap-1.5">
+              {r.terminals.map((t) => <span key={t} title={t} className="font-mono text-[11px] rounded-md px-2 py-1 max-w-full truncate" style={{ background: 'var(--panel2)', color: 'var(--ink2)' }}>{shortLabel(t)}</span>)}
+            </div>
+          </div>
+
+          <div>
+            <div className="text-xs font-bold uppercase tracking-wide text-ink3 mb-1">Findings that drive its paths · {r.drivingFindings.length}</div>
+            {r.drivingFindings.length === 0 ? <p className="text-xs text-ink3">The paths name no driving finding.</p> : (
+              <div className="flex flex-wrap gap-1.5">
+                {r.drivingFindings.map((f) => (
+                  <Link key={f} to={`/findings?q=${encodeURIComponent(f.split(':')[0])}`} className="font-mono text-[11px] rounded-md px-2 py-1 hover:underline" style={{ background: 'var(--panel2)', color: 'var(--ink2)' }}>{f}</Link>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+        <div className="p-4 border-t border-line">
+          <Link to={`/attack-paths?path=${encodeURIComponent(r.topPathId)}`}
+            className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-semibold text-white ow-grad">
+            Open its worst path <ArrowRight size={14} />
+          </Link>
+        </div>
+      </aside>
+    </>
   )
 }
 
 export function ToxicRisks() {
   const { scope } = useScope()
   const isOrg = scope === 'org'
-  const [combosOnly, setCombosOnly] = useState(true)   // 3+ factors = the real toxic combinations
-  const [picked, setPicked] = useState<Set<ToxicFactorKey>>(new Set())
+  const [f, setF] = useState<ToxicFilters>(NO_TOXIC_FILTERS)
+  const [openKey, setOpenKey] = useState<string | null>(null)
 
-  const { data, loading, error } = useFetch<{ paths: AttackPath[] }>(async () => {
-    const base = isOrg ? api.orgOverview() : api.accountSummary(scope)
-    const [d, xa] = await Promise.all([
-      base,
-      isOrg ? api.orgAttackPaths().catch(() => null) : Promise.resolve(null),
+  const { data, loading, error } = useFetch<Loaded>(async () => {
+    const [view, xa] = await Promise.all([
+      loadPathView(scope, {
+        orgOverview: api.orgOverview, accountSummary: api.accountSummary,
+        accountPaths: api.paths, scopePaths: api.scopePaths,
+      }),
+      // paths that span accounts exist only in the organization view; a failure is said
+      isOrg ? api.orgAttackPaths().then((x: OrgAttackPaths) => ({ paths: x.paths ?? [], error: null as string | null }))
+        .catch((e: unknown) => ({ paths: [] as AttackPath[], error: (e as Error)?.message ?? String(e) }))
+        : Promise.resolve({ paths: [] as AttackPath[], error: null as string | null }),
     ])
-    const paths = isOrg ? (d as OrgOverview).top_attack_paths : (d as AccountSummary).attack_paths
-    const xpaths = (xa as OrgAttackPaths | null)?.paths ?? []
-    return { paths: [...(paths ?? []), ...xpaths] }
+    return { view, cross: xa.paths, crossError: xa.error }
   }, [scope])
 
-  const result = useMemo(() => toxicRisks(data?.paths ?? [], { minFactors: 2 }), [data])
-
-  const shown = useMemo(() => result.risks.filter((r) => {
-    if (r.factorCount < (combosOnly ? 3 : 2)) return false
-    for (const k of picked) if (!r.factors[k]) return false
-    return true
-  }), [result, combosOnly, picked])
-
-  const toggleFactor = (k: ToxicFactorKey) =>
-    setPicked((cur) => { const n = new Set(cur); n.has(k) ? n.delete(k) : n.add(k); return n })
+  const result = useMemo(
+    () => toxicRisks([...(data?.view.paths.items ?? []), ...(data?.cross ?? [])], { minFactors: 2 }), [data])
 
   if (loading) return <Loader />
   if (error) return <ErrorNote msg={error} />
+  if (!data) return null
 
-  const c = result.counts
-  const tile = (n: number, label: string, tone?: string) => (
-    <div className="rounded-xl border border-line bg-panel px-4 py-3">
-      <div className="font-mono text-2xl font-extrabold tabular-nums" style={{ color: tone ?? 'var(--ink)' }}>{n}</div>
-      <div className="text-[12px] text-ink3 mt-0.5 leading-tight">{label}</div>
-    </div>
+  const head = (
+    <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2">
+      <Biohazard size={22} style={{ color: 'var(--crit)' }} /> Toxic Risks
+    </h1>
+  )
+  // No scan behind the list: an empty list here would read as "nothing toxic", and is not.
+  if (!data.view.scanned) {
+    return (
+      <div className="p-6 md:p-8 max-w-[1440px] mx-auto">
+        <div className="mb-4">{head}</div>
+        {isOrg || isAwsScope(scope)
+          ? <Card><Empty icon={<Biohazard size={26} />}>No account has a completed scan, so no attack path has been ranked and there is nothing to fuse. That is not the same as no toxic risk.</Empty></Card>
+          : <NotScanned uid={scope} what="toxic risks" />}
+      </div>
+    )
+  }
+
+  const all = result.risks
+  const shown = filterRisks(all, f)
+  const tiers = tierCounts(all)
+  const factors = factorCounts(all)
+  const accounts = [...new Set(all.map((r) => r.account).filter((a): a is string => !!a))].sort()
+  const dirty = toxicFiltersActive(f)
+  const open = openKey ? (all.find((r) => riskKey(r) === openKey) ?? null) : null
+  const partial = partialPathsNote(data.view.paths, 'These figures')
+  const maxFactor = Math.max(1, ...Object.values(factors))
+
+  const toggle = <T,>(set: Set<T>, v: T): Set<T> => { const n = new Set(set); if (n.has(v)) n.delete(v); else n.add(v); return n }
+  const chip = (on: boolean, onClick: () => void, children: ReactNode, tone = 'var(--accent)', bg = 'var(--panel2)') => (
+    <button onClick={onClick} aria-pressed={on}
+      className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold border transition-colors"
+      style={on ? { color: tone, background: bg, borderColor: tone }
+        : { color: 'var(--ink2)', background: 'var(--panel)', borderColor: 'var(--line)' }}>
+      {children}
+    </button>
   )
 
   return (
     <div className="p-6 md:p-8 max-w-[1440px] mx-auto">
-      <div className="mb-5">
-        <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2">
-          <Biohazard size={22} className="text-crit" /> Toxic Risks
-        </h1>
-        <p className="text-ink2 text-sm mt-1">
-          The resources where risk properties stack — publicly exposed, exploitable, reaching sensitive
-          data, reaching admin, on a confirmed-reachable path. One ranked worklist, not 20,000 findings.
-        </p>
-        <p className="text-ink3 text-xs mt-1">
-          {isOrg ? 'Organization' : `Account ${scope}`} · {c.total} resources stack two or more
-          {c.five > 0 && ` · ${c.five} crown jewel${c.five === 1 ? '' : 's'} (all five)`}
-        </p>
+      <div className="flex items-start justify-between gap-4 mb-1 flex-wrap">
+        {head}
+        <div className="relative">
+          <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-ink3" />
+          <input value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} placeholder="Search resource, finding, target…"
+            className="rounded-lg border border-line bg-panel pl-8 pr-3 py-1.5 text-sm text-ink placeholder:text-ink3 outline-none focus:border-accent/50 w-64" />
+        </div>
       </div>
+      <p className="text-ink2 text-sm">
+        The resources where risk properties stack: publicly exposed, exploitable, reaching sensitive data, reaching admin, on a confirmed path. Any one alone is noise; several on one resource is what to fix first.
+      </p>
+      <p className="text-ink3 text-xs mt-1 mb-4">
+        {scopeCaption(scope)} · {all.length} resource{all.length === 1 ? '' : 's'} stack two or more properties
+        {isOrg && accounts.length > 0 && ` · ${accounts.length} account${accounts.length === 1 ? '' : 's'}`}
+      </p>
 
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-5">
-        {tile(c.five, 'All five — crown jewels', c.five ? 'var(--crit)' : undefined)}
-        {tile(c.fourPlus, 'Four or more factors', c.fourPlus ? 'var(--crit)' : undefined)}
-        {tile(c.threePlus, 'Three or more (toxic)', c.threePlus ? 'var(--high)' : undefined)}
-        {tile(c.exposedToData, 'Exposed → sensitive data', c.exposedToData ? 'var(--high)' : undefined)}
-        {tile(c.kev, 'With an exploited CVE', c.kev ? 'var(--crit)' : undefined)}
-      </div>
-
-      <div className="flex items-center gap-2 flex-wrap mb-4">
-        <button onClick={() => setCombosOnly((v) => !v)}
-          className="rounded-lg px-2.5 py-1 text-xs font-semibold border transition-colors"
-          style={combosOnly
-            ? { borderColor: 'var(--crit)', background: 'var(--critbg)', color: 'var(--crit)' }
-            : { borderColor: 'var(--line)', background: 'var(--panel)', color: 'var(--ink2)' }}>
-          Toxic combinations only (3+)
-        </button>
-        <span className="w-px h-5 mx-1" style={{ background: 'var(--line)' }} />
-        {TOXIC_FACTORS.map((f) => {
-          const Icon = FACTOR_ICON[f.key]; const on = picked.has(f.key)
-          return (
-            <button key={f.key} onClick={() => toggleFactor(f.key)} title={f.hint}
-              className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold border transition-colors"
-              style={on
-                ? { borderColor: FACTOR_TONE[f.key], background: `color-mix(in srgb, ${FACTOR_TONE[f.key]} 12%, transparent)`, color: FACTOR_TONE[f.key] }
-                : { borderColor: 'var(--line)', background: 'var(--panel)', color: 'var(--ink2)' }}>
-              <Icon size={12} /> {f.label}
-            </button>
-          )
-        })}
-        <span className="text-xs text-ink3 ml-auto">{shown.length} shown</span>
-      </div>
-
-      {shown.length === 0 ? (
-        <Card><Empty icon={<Biohazard size={28} />}>
-          {result.counts.total === 0
-            ? 'No resource stacks two or more risk properties in this scope — nothing toxic to triage.'
-            : 'No resource matches the current filters. Lower to 2+ factors or clear a factor filter.'}
-        </Empty></Card>
-      ) : (
-        <Card className="p-0 overflow-hidden">
-          <div className="divide-y" style={{ borderColor: 'var(--line2)' }}>
-            {shown.map((r) => <Row key={`${r.account ?? ''}:${r.resource}`} r={r} />)}
-          </div>
+      {(partial || data.crossError || data.view.caveats.length > 0) && (
+        <Card className="p-3 mb-4 text-sm flex flex-col gap-1">
+          {partial && <div><span className="font-semibold" style={{ color: 'var(--high)' }}>Lower bounds.</span> <span className="text-ink2">{partial} A resource on a path the hub did not list is missing here, and a listed one may stack more than shown.</span></div>}
+          {data.crossError && <div><span className="font-semibold" style={{ color: 'var(--high)' }}>Cross-account paths did not load.</span> <span className="text-ink2">{data.crossError}. Resources whose toxic path spans two accounts are not counted.</span></div>}
+          {data.view.caveats.map((c) => <div key={c} className="text-ink2">{c}</div>)}
         </Card>
       )}
 
-      <div className="flex items-start gap-2 mt-4 text-[12px] text-ink3 leading-relaxed">
-        <Info size={13} className="shrink-0 mt-0.5" />
-        <p>
-          Ranked by how many of the five properties stack on one resource, then by its worst attack-path
-          score. The properties come straight from the attack-path correlator — this view fuses them per
-          resource; it invents no new score. “Open path” drills into the worst path behind the resource.
-        </p>
-      </div>
+      {all.length === 0 ? (
+        <Card><Empty icon={<Biohazard size={26} />}>
+          {partial ? 'No resource on the listed attack paths stacks two or more risk properties. The hub listed only its top-ranked paths, so this is not the whole scope.'
+            : 'No resource in this scope stacks two or more risk properties on its attack paths.'}
+        </Empty></Card>
+      ) : (
+        <>
+          {/* ── summary ── */}
+          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3 mb-4">
+            <Card className="p-4">
+              <div className="text-xs font-bold uppercase tracking-wide text-ink3 mb-3">Toxic posture</div>
+              <div className="flex flex-wrap gap-2 mb-3">
+                <Tile n={all.length} label="Resources" />
+                <Tile n={result.counts.five} label="All five" tone={result.counts.five ? 'var(--crit)' : 'var(--ink3)'} />
+                <Tile n={result.counts.fourPlus} label="Four or more" tone={result.counts.fourPlus ? 'var(--crit)' : 'var(--ink3)'} />
+                <Tile n={result.counts.exposedToData} label="Exposed to data" tone={result.counts.exposedToData ? 'var(--high)' : 'var(--ink3)'} />
+                <Tile n={result.counts.kev} label="Exploited CVE" tone={result.counts.kev ? 'var(--crit)' : 'var(--ink3)'} />
+              </div>
+              <StackBar parts={tierParts(tiers)} height={10} />
+              <div className="mt-2 flex flex-wrap gap-x-3.5 gap-y-1 text-[12px] text-ink3">
+                {TIER_ORDER.map((t) => (
+                  <span key={t} className="inline-flex items-center gap-1">
+                    <i className="inline-block h-2 w-2 rounded-sm" style={{ background: tierTone(t) }} />{tierLabel(t)} <b className="text-ink2">{tiers[t]}</b>
+                  </span>
+                ))}
+              </div>
+            </Card>
+
+            <Card className="p-2">
+              <div className="text-xs font-bold uppercase tracking-wide text-ink3 px-2 pt-2 pb-1">Resources by property · click to require one</div>
+              <div>
+                {TOXIC_FACTORS.map((fd) => {
+                  const Icon = FACTOR_ICON[fd.key]
+                  const active = f.factors.has(fd.key)
+                  return (
+                    <button key={fd.key} onClick={() => setF({ ...f, factors: toggle(f.factors, fd.key) })} aria-pressed={active} title={fd.hint}
+                      className="w-full grid items-center gap-x-3 px-2 py-1.5 rounded-lg hover:bg-panel2 transition-colors text-left"
+                      style={{ gridTemplateColumns: 'minmax(9rem, 11rem) minmax(0, 1fr) 2rem', ...(active ? { background: 'var(--panel2)', boxShadow: 'inset 2px 0 0 var(--accent)' } : {}) }}>
+                      <span className="text-sm font-semibold text-ink flex items-center gap-2 truncate"><Icon size={13} className="text-ink3 shrink-0" />{fd.label}</span>
+                      <span className="block h-2 rounded-r" style={{ background: 'var(--line2)' }}>
+                        <span className="block h-full rounded-r" style={{ width: `${Math.max(2, (100 * factors[fd.key]) / maxFactor)}%`, background: 'var(--accent)' }} />
+                      </span>
+                      <span className="text-xs font-bold tabular-nums text-ink text-right">{factors[fd.key]}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            </Card>
+          </div>
+
+          {/* ── filters ── */}
+          <div className="flex flex-wrap items-center gap-2 mb-4">
+            <span className="text-[12px] font-bold uppercase tracking-wide text-ink3 mr-0.5">Filter</span>
+            {TIER_ORDER.map((t) => (
+              <span key={t}>{chip(f.tiers.has(t), () => setF({ ...f, tiers: toggle(f.tiers, t) }),
+                <><i className="inline-block h-2 w-2 rounded-full" style={{ background: tierTone(t) }} />{t} of 5 · {tiers[t]}</>, tierTone(t), tierBg(t))}</span>
+            ))}
+            {chip(f.kev, () => setF({ ...f, kev: !f.kev }), <><Flame size={11} />Exploited CVE</>, 'var(--crit)', 'var(--critbg)')}
+            {chip(f.active, () => setF({ ...f, active: !f.active }), <><Zap size={11} />Active threat</>, 'var(--high)', 'var(--highbg)')}
+            {isOrg && accounts.length > 1 && (
+              <select value={f.account ?? ''} onChange={(e) => setF({ ...f, account: e.target.value || null })} aria-label="Account"
+                className="rounded-full border border-line bg-panel px-2.5 py-1 text-xs font-semibold text-ink2">
+                <option value="">All accounts</option>
+                {accounts.map((a) => <option key={a} value={a}>{a}</option>)}
+              </select>
+            )}
+            {[...f.factors].map((k) => (
+              <button key={k} onClick={() => setF({ ...f, factors: toggle(f.factors, k) })} className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold border" style={{ color: 'var(--accent)', background: 'var(--panel2)', borderColor: 'var(--accent)' }}>
+                {TOXIC_FACTORS.find((x) => x.key === k)!.label}<X size={11} />
+              </button>
+            ))}
+            {dirty && <button onClick={() => setF(NO_TOXIC_FILTERS)} className="text-xs text-ink3 hover:text-ink2 ml-1">Reset</button>}
+            <span className="text-xs text-ink3 ml-auto tabular-nums">{shown.length} of {all.length}</span>
+          </div>
+
+          {/* ── body: one section per tier ── */}
+          {shown.length === 0 ? (
+            <Card><Empty icon={<Biohazard size={26} />}>No resource matches these filters.</Empty></Card>
+          ) : (
+            <div className="flex flex-col gap-5">
+              {byTier(shown).map((sec) => (
+                <section key={sec.tier} aria-label={tierLabel(sec.tier)}>
+                  <div className="flex items-center gap-2 mb-2">
+                    <i className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: tierTone(sec.tier) }} />
+                    <span className="text-sm font-bold text-ink">{tierLabel(sec.tier)}</span>
+                    <span className="text-xs text-ink3 tabular-nums">{sec.items.length}</span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+                    {sec.items.map((r) => <RiskCard key={riskKey(r)} r={r} org={isOrg} onOpen={() => setOpenKey(riskKey(r))} />)}
+                  </div>
+                </section>
+              ))}
+            </div>
+          )}
+
+          <p className="text-[12px] text-ink3 leading-relaxed mt-4">
+            Ranked by how many of the five properties stack on one resource, then by its worst attack-path score. The properties come from the attack-path correlator; this screen groups them per resource and adds no score of its own.
+          </p>
+        </>
+      )}
+
+      {open && <Drawer r={open} onClose={() => setOpenKey(null)} />}
     </div>
   )
 }

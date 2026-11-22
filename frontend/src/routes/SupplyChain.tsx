@@ -2,18 +2,20 @@ import { useState, type ReactNode } from 'react'
 import {
   Boxes, GitCompareArrows, Scale, ShieldQuestion, Plus, Minus, ArrowRight,
   ShieldAlert, ShieldCheck, FileClock, PackageCheck, PackageSearch,
-  CheckCircle2, AlertTriangle, CircleOff, Server,
+  CheckCircle2, AlertTriangle, CircleOff, Server, FileJson, Info,
 } from 'lucide-react'
 import { useScope, isOrgScope } from '../state/scope'
 import { useFetch } from '../lib/useFetch'
 import { api } from '../api/client'
 import { Card, Loader, ErrorNote, Empty, Chip } from '../components/ui'
+import { SbomDocuments, SbomGlossary } from '../components/SbomDocuments'
+import { estateNotes } from '../lib/sbomDocument'
 import type {
   SbomSubject, SbomDiffData, SbomComponent, LicenseFinding, VexStatementRow,
   RegistryRepo, RegistryImage, SbomEstate, SbomServiceCoverage,
 } from '../api/types'
 
-type Tab = 'estate' | 'registry' | 'diff' | 'components' | 'vex'
+type Tab = 'estate' | 'documents' | 'registry' | 'diff' | 'components' | 'vex'
 
 // license category → tone (semantic, separate from the accent): deny-worthy = red,
 // review = amber, allow = green/neutral.
@@ -409,9 +411,19 @@ function EstateTab({ id, org }: { id: string; org: boolean }) {
           </tbody>
         </table>
       </Card>
-      <p className="text-xs text-ink3">
-        Detected SBOMs flow into the same diff, license-policy and VEX machinery as uploaded ones — open an account and use the other tabs to drill in.
-      </p>
+      {/* why the figures above are what they are */}
+      <Card className="p-5">
+        <div className="text-[15px] font-bold text-ink flex items-center gap-1.5 mb-2"><Info size={15} className="text-ink3" /> How to read this</div>
+        <ul className="flex flex-col gap-1.5 list-disc pl-5 text-sm text-ink2 leading-relaxed">
+          {estateNotes(est).map((n) => <li key={n}>{n}</li>)}
+          <li>
+            {org
+              ? 'Select an account to open its SBOMs as documents, compare two builds, check licenses and review VEX statements.'
+              : 'Open the SBOM documents tab to read any stored SBOM component by component and download it as CycloneDX.'}
+          </li>
+        </ul>
+      </Card>
+      <SbomGlossary />
     </div>
   )
 }
@@ -434,6 +446,7 @@ export function SupplyChain() {
 
   const TABS: { k: Tab; label: string; icon: ReactNode }[] = [
     { k: 'estate', label: 'Detected SBOMs', icon: <PackageSearch size={15} /> },
+    { k: 'documents', label: 'SBOM documents', icon: <FileJson size={15} /> },
     { k: 'registry', label: 'Registry', icon: <PackageCheck size={15} /> },
     { k: 'diff', label: 'SBOM Diff', icon: <GitCompareArrows size={15} /> },
     { k: 'components', label: 'Components & License', icon: <Scale size={15} /> },
@@ -453,6 +466,7 @@ export function SupplyChain() {
         ))}
       </div>
       {tab === 'estate' && <EstateTab id={scope} org={false} />}
+      {tab === 'documents' && <SbomDocuments id={scope} />}
       {tab === 'registry' && <RegistryTab id={scope} />}
       {tab === 'diff' && <DiffTab id={scope} />}
       {tab === 'components' && <ComponentsTab id={scope} />}

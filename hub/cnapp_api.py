@@ -1850,6 +1850,25 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
     def sbom_snapshots(account_id: str, subject: Optional[str] = None):
         return service.list_sbom_snapshots(account_id, subject=subject)
 
+    @app.get("/accounts/{account_id}/sbom/document",
+             dependencies=[Depends(account_gate("auditor"))])
+    def sbom_document(account_id: str, snapshot: Optional[str] = None):
+        """One stored SBOM read as a document: its own metadata, field coverage, components
+        with everything kept for them, and its CVEs."""
+        d = service.sbom_document(account_id, snapshot or "")
+        if d is None:
+            raise HTTPException(status_code=404, detail="SBOM snapshot not found")
+        return d
+
+    @app.get("/accounts/{account_id}/sbom/cyclonedx",
+             dependencies=[Depends(account_gate("auditor"))])
+    def sbom_cyclonedx(account_id: str, snapshot: Optional[str] = None):
+        """The same snapshot as a CycloneDX 1.6 JSON document, for download."""
+        d = service.sbom_cyclonedx(account_id, snapshot or "")
+        if d is None:
+            raise HTTPException(status_code=404, detail="SBOM snapshot not found")
+        return d
+
     @app.get("/accounts/{account_id}/sbom/diff", dependencies=[Depends(account_gate("auditor"))])
     def sbom_diff(account_id: str, from_id: Optional[str] = Query(default=None, alias="from"),
                   to_id: Optional[str] = Query(default=None, alias="to"),

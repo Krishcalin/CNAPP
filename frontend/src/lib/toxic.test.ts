@@ -121,3 +121,54 @@ describe('toxicRisks production shape (internet-entry paths)', () => {
     expect(risks.every((r) => r.factors.exposed)).toBe(true)
   })
 })
+
+describe('the Toxic Risks screen arrangement', async () => {
+  const { byTier, factorCounts, filterRisks, NO_TOXIC_FILTERS, riskKey, tierCounts, tierOf, toxicFiltersActive } = await import('./toxic')
+  const mk = (resource: string, on: string[], over: Record<string, unknown> = {}) => {
+    const factors = { exposed: false, exploitable: false, sensitiveData: false, privilege: false, reachable: false } as Record<string, boolean>
+    for (const k of on) factors[k] = true
+    return {
+      resource, account: '111', factors, factorCount: on.length, score: 80, severity: 'HIGH', kev: false,
+      activeThreat: false, pathCount: 1, dataPaths: 0, adminPaths: 0, terminals: ['bucket-x'],
+      drivingFindings: ['ATTACK-02'], rationale: 'because', topPath: {}, topPathId: 'p', ...over,
+    } as unknown as import('./toxic').ToxicRisk
+  }
+  const risks = [
+    mk('a', ['exposed', 'exploitable', 'sensitiveData', 'privilege', 'reachable'], { kev: true }),
+    mk('b', ['exposed', 'exploitable', 'sensitiveData', 'reachable'], { account: '222', activeThreat: true }),
+    mk('c', ['exposed', 'reachable', 'sensitiveData']),
+    mk('d', ['exposed', 'reachable']),
+  ]
+
+  it('puts every resource in exactly one tier', () => {
+    expect([5, 4, 3, 2, 7, 1].map(tierOf)).toEqual([5, 4, 3, 2, 5, 2])
+    const t = tierCounts(risks)
+    expect(t).toEqual({ 5: 1, 4: 1, 3: 1, 2: 1 })
+    expect(Object.values(t).reduce((a, b) => a + b, 0)).toBe(risks.length)
+    expect(byTier(risks).map((s) => [s.tier, s.items.map((r) => r.resource)])).toEqual([[5, ['a']], [4, ['b']], [3, ['c']], [2, ['d']]])
+    expect(byTier([risks[3]]).map((s) => s.tier)).toEqual([2])
+  })
+
+  it('counts how many resources carry each property', () => {
+    expect(factorCounts(risks)).toEqual({ exposed: 4, exploitable: 2, sensitiveData: 3, privilege: 1, reachable: 4 })
+  })
+
+  it('filters by tier, by properties that must all be carried, and by the flags', () => {
+    const f = (over: object) => filterRisks(risks, { ...NO_TOXIC_FILTERS, ...over }).map((r) => r.resource)
+    expect(f({})).toEqual(['a', 'b', 'c', 'd'])
+    expect(f({ tiers: new Set([4, 2]) })).toEqual(['b', 'd'])
+    expect(f({ factors: new Set(['exploitable', 'sensitiveData']) })).toEqual(['a', 'b'])
+    expect(f({ kev: true })).toEqual(['a'])
+    expect(f({ active: true })).toEqual(['b'])
+    expect(f({ account: '222' })).toEqual(['b'])
+    expect(f({ q: 'ATTACK-02' })).toEqual(['a', 'b', 'c', 'd'])
+    expect(f({ q: 'zzz' })).toEqual([])
+  })
+
+  it('knows when a filter is on, and keys a resource by its account', () => {
+    expect(toxicFiltersActive(NO_TOXIC_FILTERS)).toBe(false)
+    expect(toxicFiltersActive({ ...NO_TOXIC_FILTERS, q: ' x ' })).toBe(true)
+    expect(toxicFiltersActive({ ...NO_TOXIC_FILTERS, kev: true })).toBe(true)
+    expect(riskKey(risks[1])).toBe('222::b')
+  })
+})

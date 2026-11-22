@@ -3841,9 +3841,12 @@ class PlatformService(AspmService):
         # dedup by purl_identity (the storage PK) so component_count matches the rows that
         # persist (two versions of one package share a version-stripped identity).
         comps: dict = {}
+        details: dict = {}
         for c in parsed.components:
             if c.purl_identity in comps:
                 continue
+            if getattr(c, "detail", None):
+                details[c.purl_identity] = c.detail
             a = aws_license.assess(c.license_raw, policy)
             comps[c.purl_identity] = {"purl_identity": c.purl_identity, "name": c.name, "version": c.version,
                                       "ecosystem": c.ecosystem, "origin": c.origin, "purl": c.purl,
@@ -3871,6 +3874,8 @@ class PlatformService(AspmService):
             "source_format": parsed.source_format, "source_tool": tool,
             "component_count": len(comp_list), "ingested_epoch": now})
         state.insert_sbom_components(snap_id, comp_list)
+        # what the document states beyond those columns: kept as stated, or not at all
+        state.put_sbom_document(snap_id, getattr(parsed, "sbom_meta", None), details)
         state.insert_snapshot_cves(snap_id, cves)
 
     def list_license_findings(self, account_id: str) -> List[dict]:
@@ -3911,6 +3916,88 @@ class PlatformService(AspmService):
                             license: Optional[str] = None) -> List[dict]:
         return ([] if self.state is None
                 else self.state.list_components(account_id, snapshot_id=snapshot, license_category=license))
+
+    # ── one SBOM document: what it states, and the same as a CycloneDX file ──────
+    #: How many components and CVE rows one document view lists. The counts beside the
+    #: lists are over all of them, and each list says when it is cut (``capped``).
+    SBOM_DOCUMENT_COMPONENTS_CAP = 5000
+    SBOM_DOCUMENT_VULNS_CAP = 2000
+
+    def _sbom_parts(self, account_id: str, snapshot_id: str) -> Optional[dict]:
+        """A snapshot of THIS account with everything stored against it, or None. The
+        account predicate is the tenancy boundary: a snapshot id from another account
+        reads as not found."""
+        if self.state is None or not snapshot_id:
+            return None
+        snap = self.state.get_sbom_snapshot(snapshot_id)
+        if not snap or str(snap.get("account")) != str(account_id):
+            return None
+        details = self.state.get_component_details(snapshot_id)
+        comps = self.state.get_snapshot_components(snapshot_id)
+        for c in comps:
+            c["detail"] = details.get(c["purl_identity"])
+        return {"snapshot": snap, "components": comps,
+                "meta": self.state.get_sbom_meta(snapshot_id),
+                "cves": self.state.get_snapshot_cves(snapshot_id),
+                "vex": self.state.list_vex_statements(account_id, node_id=snap.get("node_id"))}
+
+    def sbom_document(self, account_id: str, snapshot_id: str) -> Optional[dict]:
+        """One stored SBOM, read as a document: what its source says about itself, how
+        many components carry each field, the components with everything kept for them,
+        and the CVEs matched to it. None for a snapshot this account does not have.
+
+        ``meta`` is None when the source stated nothing about itself or the snapshot
+        predates v46: the console says "not stated", it does not draw empty fields."""
+        from engine import cnapp_cyclonedx
+        p = self._sbom_parts(account_id, snapshot_id)
+        if p is None:
+            return None
+        comps, meta = p["components"], p["meta"]
+        vex_by = {(v.get("cve"), v.get("purl_identity") or "*"): v.get("status")
+                  for v in p["vex"]}
+        vulns = [{"cve": r.get("cve"), "purl_identity": r.get("purl_identity"),
+                  "fixed_version": r.get("fixed_version"),
+                  "vex_status": (vex_by.get((r.get("cve"), r.get("purl_identity") or "*"))
+                                 or vex_by.get((r.get("cve"), "*")))}
+                 for r in sorted(p["cves"], key=lambda r: (str(r.get("cve")),
+                                                           str(r.get("purl_identity"))))]
+        categories: Dict[str, int] = {}
+        ecosystems: Dict[str, int] = {}
+        for c in comps:
+            cat = c.get("license_category") or "unknown"
+            categories[cat] = categories.get(cat, 0) + 1
+            eco = c.get("ecosystem") or c.get("origin") or ""
+            ecosystems[eco] = ecosystems.get(eco, 0) + 1
+        deps = (meta or {}).get("dependencies")
+        return {
+            "snapshot": p["snapshot"],
+            "meta": ({k: v for k, v in meta.items() if k != "dependencies"}
+                     if meta is not None else None),
+            "coverage": cnapp_cyclonedx.field_coverage(comps),
+            "license_categories": dict(sorted(categories.items())),
+            "ecosystems": dict(sorted(ecosystems.items())),
+            # None: the source declared no dependency graph. An empty graph is a statement
+            # ("nothing depends on anything"); an absent one is not.
+            "dependencies": (None if deps is None else {
+                "entries": len(deps),
+                "edges": sum(len(d.get("depends_on") or []) for d in deps)}),
+            "cve_count": len({v["cve"] for v in vulns}),
+            **capped(vulns, self.SBOM_DOCUMENT_VULNS_CAP, "vulnerabilities"),
+            **capped(comps, self.SBOM_DOCUMENT_COMPONENTS_CAP, "components"),
+        }
+
+    def sbom_cyclonedx(self, account_id: str, snapshot_id: str) -> Optional[dict]:
+        """The stored snapshot as a CycloneDX 1.6 document (``cnapp_cyclonedx.export``):
+        every component, never a capped list. None for a snapshot this account does not
+        have."""
+        from engine import aws_live_scanner
+        from engine import cnapp_cyclonedx
+        p = self._sbom_parts(account_id, snapshot_id)
+        if p is None:
+            return None
+        return cnapp_cyclonedx.export(
+            p["snapshot"], p["meta"], p["components"], p["cves"], p["vex"],
+            now_epoch=self.clock(), producer_version=aws_live_scanner.VERSION)
 
     # ── estate-wide SBOM detection coverage (Detected/Estate tab) ────────────────
     def _account_node_kinds(self, account_id: str) -> dict:

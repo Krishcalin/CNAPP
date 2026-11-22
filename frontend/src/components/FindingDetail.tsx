@@ -1,12 +1,15 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
-import { X, Copy, Check, Ticket, ShieldOff, FileCode2, Waypoints, CircleAlert } from 'lucide-react'
+import { X, Copy, Check, Ticket, ShieldOff, FileCode2, Waypoints, CircleAlert, ArrowLeft } from 'lucide-react'
 import { Chip } from './ui'
 import { SeverityChip } from './paths'
 import { sevColor } from '../lib/format'
 import { DATA_MODE } from '../api/client'
 import { ticketAction, waiverAction, demoTicketKey, type DemoWaiver } from '../lib/findingActions'
 import { found } from '../lib/evidence'
+import { attackPathLine, headline, references, referenceText, sectionIcon, type PathsState } from '../lib/findingCard'
+import { categoryOf } from '../lib/findingsView'
+import type { PathLink } from '../lib/deeplink'
 import type { FindingCatalogEntry } from '../api/types'
 
 const SLA: Record<string, string> = { CRITICAL: '7 days', HIGH: '30 days', MEDIUM: '90 days', LOW: '180 days' }
@@ -86,8 +89,22 @@ function WhatWasFound({ e }: { e: FindingCatalogEntry }) {
   )
 }
 
-export function FindingDetail({ e, onPath, onClose, waiver = null, onWaive, triage }: {
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <div className="text-xs font-bold text-ink">{label}</div>
+      <div className="text-sm text-ink2 mt-1 break-words">{children}</div>
+    </div>
+  )
+}
+
+export function FindingDetail({ e, onPath, onClose, waiver = null, onWaive, triage, page = false, pathLink = null, pathsState = 'ok' }: {
   e: FindingCatalogEntry; onPath: boolean; onClose: () => void
+  /** draw the finding as a whole page (the Findings screen) instead of a side panel */
+  page?: boolean
+  /** page only: the highest-ranked attack path the finding is on, and whether paths loaded */
+  pathLink?: PathLink | null
+  pathsState?: PathsState
   /** a sample-mode demo waiver already on this finding (Findings holds them) */
   waiver?: DemoWaiver | null
   onWaive?: (checkId: string, w: DemoWaiver) => void
@@ -108,67 +125,11 @@ export function FindingDetail({ e, onPath, onClose, waiver = null, onWaive, tria
   // Live mode never fabricates a ticket or a waiver: the hub has no route for either (R-39).
   const ticketAvail = ticketAction(DATA_MODE)
   const waiverAvail = waiverAction(DATA_MODE)
-  return (
-    <div className="fixed inset-0 z-40">
-      <div className="absolute inset-0 bg-black/30 backdrop-blur-sm" onClick={onClose} />
-      <aside className="absolute right-0 top-0 bottom-0 w-full max-w-[720px] bg-canvas border-l border-line shadow-2xl overflow-y-auto">
-        <div data-tour="finding-detail-head" className="sticky top-0 z-10 bg-canvas/90 backdrop-blur border-b border-line px-6 py-4 flex items-center gap-3">
-          <span className="h-2.5 w-2.5 rounded-full" style={{ background: sevColor(e.severity) }} />
-          <span className="font-mono text-lg font-extrabold text-ink">{e.check_id}</span>
-          <SeverityChip sev={e.severity} />
-          <Chip>{e.section}</Chip>
-          {waived && <Chip fg="var(--med)" bg="var(--medbg)">waived · demo</Chip>}
-          <span className="ml-auto flex items-center gap-3">
-            <span className="text-xs text-ink3 whitespace-nowrap">SLA {SLA[e.severity] ?? 'none set for this severity'}</span>
-            <button onClick={onClose} className="h-8 w-8 grid place-items-center rounded-lg border border-line text-ink3 hover:text-ink"><X size={16} /></button>
-          </span>
-        </div>
+  // a finding opened as a page starts at its top, whatever the list was scrolled to
+  const top = useRef<HTMLDivElement>(null)
+  useEffect(() => { if (page) top.current?.scrollIntoView({ block: 'start' }) }, [page, e.check_id, e.account])
 
-        <div className="p-6 flex flex-col gap-5">
-          {onPath && (
-            <Link to="/attack-paths" className="flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold" style={{ background: 'var(--critbg)', color: 'var(--crit)' }}>
-              <Waypoints size={15} /> On a critical attack path — view the path
-            </Link>
-          )}
-
-          <WhatWasFound e={e} />
-
-          {e.risk && <Prose label="Risk">{e.risk}</Prose>}
-          {e.impact && <Prose label="Business impact">{e.impact}</Prose>}
-
-          {triage}
-
-          {e.steps.length > 0 && (
-            <div>
-              <Label>Remediation — step by step</Label>
-              <ol className="flex flex-col gap-2 mt-2">
-                {e.steps.map((s, i) => (
-                  <li key={i} className="flex gap-3 text-sm text-ink2">
-                    <span className="shrink-0 h-5 w-5 rounded-full grid place-items-center text-[12px] font-mono font-bold mt-0.5" style={{ background: 'var(--accentdim)', color: 'var(--accent)' }}>{i + 1}</span>
-                    <span className="leading-relaxed">{s}</span>
-                  </li>
-                ))}
-              </ol>
-            </div>
-          )}
-
-          {e.remediation_cmd && (
-            <div><Label>One-line CLI</Label><div className="mt-2"><CopyLine text={e.remediation_cmd} /></div></div>
-          )}
-
-          {Object.keys(e.compliance).length > 0 && (
-            <div>
-              <Label>Frameworks — one fix clears several</Label>
-              <div className="flex gap-1.5 flex-wrap mt-2">
-                {Object.entries(e.compliance).map(([fw, ctrl]) => (
-                  <span key={fw} className="rounded-lg border border-line px-2.5 py-1 text-xs" style={{ background: 'var(--panel2)' }}>
-                    <b className="text-ink">{fw}</b> <span className="font-mono text-ink3">{ctrl}</span>
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
-
+  const actions = (
           <div className="border-t border-line pt-4">
             <div className="flex gap-2 flex-wrap">
               <ActionBtn icon={<Ticket size={14} />} active={panel === 'ticket'} dataTour="finding-raise-ticket" onClick={() => setPanel(panel === 'ticket' ? null : 'ticket')}>Raise ticket</ActionBtn>
@@ -232,6 +193,156 @@ export function FindingDetail({ e, onPath, onClose, waiver = null, onWaive, tria
               </div>
             )}
           </div>
+  )
+
+  if (page) {
+    const Icon = sectionIcon(e.section)
+    const h = headline(e)
+    const refs = references(e.compliance)
+    const path = attackPathLine(pathLink, pathsState)
+    const impact = e.impact && e.impact !== e.risk && e.impact !== h.more ? e.impact : ''
+    return (
+      <div ref={top} className="p-6 md:p-8 max-w-[1440px] mx-auto">
+        <button onClick={onClose} className="inline-flex items-center gap-1.5 text-sm font-semibold text-accent hover:underline mb-4">
+          <ArrowLeft size={15} /> All findings
+        </button>
+
+        <div className="rounded-2xl border border-line bg-panel shadow-sm p-6">
+          {/* what it is */}
+          <div data-tour="finding-detail-head" className="flex items-start gap-4">
+            <div className="shrink-0 w-[96px] rounded-xl border border-line px-2 py-3.5 flex flex-col items-center text-center" style={{ background: 'var(--panel2)' }}>
+              <Icon size={30} className="text-ink2" />
+              <div className="text-xs font-bold text-ink2 mt-1.5 break-all leading-tight">{categoryOf(e)}</div>
+            </div>
+            <div className="min-w-0 flex-1">
+              <h1 className="text-xl font-extrabold tracking-tight text-ink leading-snug">{h.title}</h1>
+              <div className="flex flex-wrap items-center gap-2 mt-2.5">
+                <SeverityChip sev={e.severity} />
+                <span className="font-mono text-sm font-bold text-ink2">{e.check_id}</span>
+                {e.account && <Chip mono>{e.account}</Chip>}
+                {waived && <Chip fg="var(--med)" bg="var(--medbg)">waived · demo</Chip>}
+                <span className="text-xs text-ink3 whitespace-nowrap">SLA {SLA[e.severity] ?? 'none set for this severity'}</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-10 gap-y-6 mt-6">
+            {/* why it matters, where the check comes from, and what the scan saw */}
+            <div className="min-w-0 flex flex-col gap-5">
+              <div>
+                <div className="text-base font-bold text-ink">OverWatch highlights</div>
+                <p className="text-[15px] text-ink2 leading-relaxed mt-1.5">{h.more || 'The check has no further written description.'}</p>
+              </div>
+              {impact && <Prose label="Business impact">{impact}</Prose>}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <Field label="Main reference">{refs.main ? referenceText(refs.main) : 'Maps to no framework control'}</Field>
+                <Field label="Additional references">
+                  {refs.others.length === 0 ? 'None' : refs.others.map(referenceText).join(' · ')}
+                </Field>
+                <Field label="Attack path">
+                  {path.on && pathLink ? (
+                    <Link to={`/attack-paths?path=${encodeURIComponent(pathLink.id)}`} className="inline-flex items-center gap-1 font-semibold hover:underline" style={{ color: 'var(--crit)' }}>
+                      <Waypoints size={13} />{path.text}
+                    </Link>
+                  ) : <span className={path.known ? '' : 'text-ink3'}>{path.text}</span>}
+                </Field>
+              </div>
+              <WhatWasFound e={e} />
+            </div>
+
+            {/* what to do */}
+            <div className="min-w-0 flex flex-col gap-5 lg:border-l lg:border-line lg:pl-10">
+              <div>
+                <div className="text-base font-bold text-ink">Recommended mitigation</div>
+                {e.steps.length > 0 ? (
+                  <ol className="flex flex-col gap-2 mt-2">
+                    {e.steps.map((st, i) => (
+                      <li key={i} className="flex gap-3 text-[15px] text-ink2">
+                        <span className="shrink-0 h-5 w-5 rounded-full grid place-items-center text-[12px] font-mono font-bold mt-0.5" style={{ background: 'var(--accentdim)', color: 'var(--accent)' }}>{i + 1}</span>
+                        <span className="leading-relaxed">{st}</span>
+                      </li>
+                    ))}
+                  </ol>
+                ) : <p className="text-[15px] text-ink2 leading-relaxed mt-1.5">No remediation steps are written for this check.</p>}
+              </div>
+              {e.remediation_cmd && (
+                <div><Label>One-line CLI</Label><div className="mt-2"><CopyLine text={e.remediation_cmd} /></div></div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* triage and actions: beside the scan's facts, never in their place */}
+        <div className="rounded-2xl border border-line bg-panel shadow-sm p-6 mt-4 flex flex-col gap-5">
+          {triage}
+          {actions}
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="fixed inset-0 z-40">
+      <div className="absolute inset-0 bg-black/30 backdrop-blur-sm" onClick={onClose} />
+      <aside className="ow-fullpanel absolute inset-0 w-full bg-canvas border-l border-line shadow-2xl overflow-y-auto">
+        <div data-tour="finding-detail-head" className="sticky top-0 z-10 bg-canvas/90 backdrop-blur border-b border-line px-6 py-4 flex items-center gap-3">
+          <span className="h-2.5 w-2.5 rounded-full" style={{ background: sevColor(e.severity) }} />
+          <span className="font-mono text-lg font-extrabold text-ink">{e.check_id}</span>
+          <SeverityChip sev={e.severity} />
+          <Chip>{e.section}</Chip>
+          {waived && <Chip fg="var(--med)" bg="var(--medbg)">waived · demo</Chip>}
+          <span className="ml-auto flex items-center gap-3">
+            <span className="text-xs text-ink3 whitespace-nowrap">SLA {SLA[e.severity] ?? 'none set for this severity'}</span>
+            <button onClick={onClose} className="h-8 w-8 grid place-items-center rounded-lg border border-line text-ink3 hover:text-ink"><X size={16} /></button>
+          </span>
+        </div>
+
+        <div className="p-6 flex flex-col gap-5">
+          {onPath && (
+            <Link to="/attack-paths" className="flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold" style={{ background: 'var(--critbg)', color: 'var(--crit)' }}>
+              <Waypoints size={15} /> On a critical attack path — view the path
+            </Link>
+          )}
+
+          <WhatWasFound e={e} />
+
+          {e.risk && <Prose label="Risk">{e.risk}</Prose>}
+          {e.impact && <Prose label="Business impact">{e.impact}</Prose>}
+
+          {triage}
+
+          {e.steps.length > 0 && (
+            <div>
+              <Label>Remediation — step by step</Label>
+              <ol className="flex flex-col gap-2 mt-2">
+                {e.steps.map((s, i) => (
+                  <li key={i} className="flex gap-3 text-sm text-ink2">
+                    <span className="shrink-0 h-5 w-5 rounded-full grid place-items-center text-[12px] font-mono font-bold mt-0.5" style={{ background: 'var(--accentdim)', color: 'var(--accent)' }}>{i + 1}</span>
+                    <span className="leading-relaxed">{s}</span>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          )}
+
+          {e.remediation_cmd && (
+            <div><Label>One-line CLI</Label><div className="mt-2"><CopyLine text={e.remediation_cmd} /></div></div>
+          )}
+
+          {Object.keys(e.compliance).length > 0 && (
+            <div>
+              <Label>Frameworks — one fix clears several</Label>
+              <div className="flex gap-1.5 flex-wrap mt-2">
+                {Object.entries(e.compliance).map(([fw, ctrl]) => (
+                  <span key={fw} className="rounded-lg border border-line px-2.5 py-1 text-xs" style={{ background: 'var(--panel2)' }}>
+                    <b className="text-ink">{fw}</b> <span className="font-mono text-ink3">{ctrl}</span>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {actions}
         </div>
       </aside>
     </div>

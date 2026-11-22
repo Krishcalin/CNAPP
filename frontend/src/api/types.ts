@@ -1590,6 +1590,61 @@ export interface SbomComponent {
   license_category: string | null
 }
 
+// ── one stored SBOM as a document (GET /accounts/{id}/sbom/document) ──────────
+// What the source document states, kept by engine/cnapp_cyclonedx.py. A key that is absent
+// was not stated; `detail: null` means nothing beyond the base columns is held.
+export interface SbomComponentDetail {
+  type?: string
+  bom_ref?: string
+  group?: string
+  supplier?: string
+  publisher?: string
+  description?: string
+  description_truncated?: boolean
+  scope?: string
+  cpe?: string
+  copyright?: string
+  hashes?: { alg: string; content: string }[]
+  licenses?: { id?: string; name?: string; expression?: string }[]
+  /** values the document carried that were malformed and not kept, by field */
+  dropped?: Record<string, number>
+}
+
+export interface SbomComponentRow extends SbomComponent { detail: SbomComponentDetail | null }
+
+export interface SbomDocumentMeta {
+  spec_version?: string
+  serial_number?: string
+  bom_version?: number
+  timestamp?: string
+  tools?: { name: string; version?: string; vendor?: string }[]
+  subject?: { type?: string; name?: string; version?: string; purl?: string; bom_ref?: string }
+  lifecycles?: string[]
+}
+
+export interface SbomDocument {
+  snapshot: SbomSnapshot
+  /** null: the source stated nothing about itself, or the snapshot predates the record */
+  meta: SbomDocumentMeta | null
+  coverage: {
+    components: number
+    fields: { field: string; with: number; without: number }[]
+    types: Record<string, number>
+    type_not_stated: number
+  }
+  license_categories: Record<string, number>
+  ecosystems: Record<string, number>
+  /** null: the source declared no dependency graph (not the same as an empty one) */
+  dependencies: { entries: number; edges: number } | null
+  cve_count: number
+  vulnerabilities: { cve: string; purl_identity: string; fixed_version: string | null; vex_status: string | null }[]
+  vulnerabilities_total: number
+  vulnerabilities_truncated: boolean
+  components: SbomComponentRow[]
+  components_total: number
+  components_truncated: boolean
+}
+
 export interface ComponentDelta {
   purl_identity: string
   name: string
