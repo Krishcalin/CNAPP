@@ -7,7 +7,7 @@ import {
   Swords, ShieldHalf, ShieldPlus, Target, BadgeCheck, Crosshair, Cpu, Webhook, ListChecks,
   GitMerge, DatabaseZap, Biohazard, GitPullRequest, UserRoundCog, GitPullRequestArrow,
   Workflow, GitBranch, Plug,
-  Layers, Cable, FlaskConical,
+  Layers, Cable, FlaskConical, Landmark,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -46,6 +46,9 @@ export const NAV_GROUPS: NavGroup[] = [
       // Scorecards sits beside Projects: both answer "whose is this".
       { to: '/scorecards', label: 'Scorecards', icon: ClipboardCheck },
       { to: '/compliance', label: 'Compliance', icon: ShieldCheck },
+      // The NIST CSF 2.0 lens over every cloud: each subcategory OverWatch's checks reach,
+      // mapped to the findings behind it per AWS / Azure / GCP / Kubernetes scope.
+      { to: '/nist-csf', label: 'NIST CSF', icon: Landmark },
       // Build your own framework from existing checks/controls (per-workspace) and grade
       // against it — alongside Compliance, which shows the shipped native/derived frameworks.
       { to: '/frameworks', label: 'Frameworks', icon: ListChecks },

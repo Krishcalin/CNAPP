@@ -24,6 +24,7 @@ export const PANEL_PARAMS = [
   'view',              // Inventory, dashboards   → list | tree
   'api',               // APIs                    → entry detail panel (entry_id)
   'play',              // Pen Test Planner        → validation-play detail panel (play id)
+  'csf',               // NIST CSF                 → subcategory detail panel (subcategory id)
   'copilot',           // (global)                → Ask OverWatch slide-over chat
 ] as const
 
