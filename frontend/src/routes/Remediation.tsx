@@ -280,7 +280,7 @@ export function Remediation() {
         </div>
       )}
 
-      <h2 className="text-sm font-bold text-ink mb-3 flex items-center gap-1.5"><Wrench size={15} /> Fixes by finding</h2>
+      <h2 className="text-sm font-bold text-ink mb-3 flex items-center gap-1.5"><Wrench size={15} /> Fixes by finding{fixable.length > 0 && <span className="font-normal text-ink3">· {fixable.length.toLocaleString()}</span>}</h2>
       {fixable.length === 0 ? (
         <Card><Empty>Nothing to remediate in this scope.</Empty></Card>
       ) : (
@@ -288,6 +288,11 @@ export function Remediation() {
           {fixable.map((e, i) => (
             <Card key={`${e.account ?? ''}${e.check_id}${i}`} className="p-4">
               <div className="flex items-center gap-2 mb-2 flex-wrap">
+                {/* the row's place in this list, so a fix can be named ("number 12") and found again */}
+                <span title={`Fix ${i + 1} of ${fixable.length}`}
+                  className="shrink-0 min-w-7 h-7 px-1.5 rounded-full bg-accentdim text-accent text-xs font-bold tabular-nums inline-flex items-center justify-center">
+                  {i + 1}
+                </span>
                 <SeverityChip sev={e.severity} />
                 <span className="font-mono text-sm font-bold text-ink">{e.check_id}</span>
                 <span className="hidden sm:inline"><Chip>{e.section}</Chip></span>
