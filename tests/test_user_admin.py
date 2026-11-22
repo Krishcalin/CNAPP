@@ -298,6 +298,7 @@ def test_ws_admin_cannot_manage_other_tenants_or_the_superadmin(hub):
     workspaces.create_workspace("ws-a", now_epoch=now)
     workspaces.create_workspace("ws-b", now_epoch=now)
     store.create_new_user("alice@a.example", pw)
+    store.set_password("alice@a.example", pw)            # her own, not an issued one
     workspaces.add_member("ws-a", "alice@a.example", role="admin",
                           added_by=ROOT_USER, now_epoch=now)
     store.create_new_user("carol@b.example", pw)          # another tenant only
@@ -344,6 +345,7 @@ def test_ws_admin_cannot_reset_a_member_who_also_belongs_to_another_workspace(hu
     workspaces.create_workspace("ws-a", now_epoch=now)
     workspaces.create_workspace("ws-b", now_epoch=now)
     store.create_new_user("alice@a.example", pw)
+    store.set_password("alice@a.example", pw)            # her own, not an issued one
     workspaces.add_member("ws-a", "alice@a.example", role="admin",
                           added_by=ROOT_USER, now_epoch=now)
     store.create_new_user("dave@shared.example", pw)
@@ -382,6 +384,7 @@ def test_r65_list_users_shows_only_members_to_a_workspace_admin(hub):
     workspaces.create_workspace("ws-a", now_epoch=now)
     workspaces.create_workspace("ws-b", now_epoch=now)
     store.create_new_user("alice@a.example", pw)
+    store.set_password("alice@a.example", pw)            # her own, not an issued one
     workspaces.add_member("ws-a", "alice@a.example", role="admin",
                           added_by=ROOT_USER, now_epoch=now)
     store.create_new_user("carol@b.example", pw)          # another tenant's user

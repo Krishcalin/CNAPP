@@ -52,7 +52,11 @@ export function ThreatIntelSources({ onFeedChanged }: { onFeedChanged: () => voi
       const next = await api.refreshThreatIntel()
       take(next)
       const failed = next.sources.filter((s) => !s.ok)
-      setMsg(failed.length
+      // A refresh already running answers at once with the rows it had: that is not a
+      // completed refresh (review 2026-11-22 follow-up, TF-5).
+      setMsg(next.refreshing
+        ? { ok: false, text: 'A refresh is already running. The rows below are from before it; they update when it ends.' }
+        : failed.length
         ? { ok: false, text: `Refreshed, but ${failed.length} of ${next.sources.length} source${next.sources.length === 1 ? '' : 's'} could not be read: ${failed.map((s) => s.name).join(', ')}. Each says why on its row.` }
         : { ok: true, text: `All ${next.sources.length} source${next.sources.length === 1 ? '' : 's'} refreshed.` })
     } catch (e) {

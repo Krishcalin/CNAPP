@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { byCategory, categoryOf, findOpen, findingKey, sevCounts, sourceOf, NO_CATEGORY } from './findingsView'
+import { byCategory, categoryOf, findOpen, findingKey, isFinding, sevCounts, sourceOf, NO_CATEGORY } from './findingsView'
 import type { FindingCatalogEntry } from '../api/types'
 
 function entry(check_id: string, section: string, severity: string, account = '1'): FindingCatalogEntry {
@@ -73,5 +73,24 @@ describe('the open finding', () => {
   it('is nothing when the id matches no finding', () => {
     expect(findOpen(rows, 'S3-01')).toBeNull()
     expect(findOpen(rows, null)).toBeNull()
+  })
+})
+
+// review 2026-11-22 follow-up, CSF-1 and PT-1
+describe('isFinding', () => {
+  const ne = (message: string) => ({ resource: 'r', status: 'WARN', message })
+  it('a FAIL is a finding and a PASS or INFO is not', () => {
+    expect(isFinding({ status: 'FAIL', count: 1 })).toBe(true)
+    expect(isFinding({ status: 'PASS', count: 1 })).toBe(false)
+    expect(isFinding({ status: 'INFO', count: 1 })).toBe(false)
+  })
+  it('a WARN whose every carried row says NOT EVALUATED is not a finding', () => {
+    expect(isFinding({ status: 'WARN', count: 1, evidence: [ne('IAM-04 NOT EVALUATED — no report')] })).toBe(false)
+  })
+  it('a WARN with one real row, cut evidence, or none is kept', () => {
+    expect(isFinding({ status: 'WARN', count: 2, evidence: [ne('NOT EVALUATED'), ne('Public IP 1.2.3.4')] })).toBe(true)
+    expect(isFinding({ status: 'WARN', count: 3, evidence: [ne('NOT EVALUATED')] })).toBe(true)
+    expect(isFinding({ status: 'WARN', count: 1, evidence: [{ ...ne('NOT EVALUATED'), more: 2 }] })).toBe(true)
+    expect(isFinding({ status: 'WARN', count: 1 })).toBe(true)
   })
 })

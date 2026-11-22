@@ -327,8 +327,17 @@ def export(snapshot: Mapping, meta: Optional[Mapping], components: Sequence[Mapp
         d = c.get("detail") or {}
         pid = str(c.get("purl_identity") or "")
         ref = d.get("bom_ref") if d.get("bom_ref") and d["bom_ref"] not in used else pid
-        if not ref or ref in used:
+        if not pid and not ref:
             continue                            # no identity to reference: cannot be stated
+        if ref in used:
+            # Its identity is already another component's bom-ref (a document may name a
+            # component's bom-ref after a different package). It was dropped from the
+            # export, which says it holds every component (review 2026-11-22 follow-up,
+            # SB-2): it gets a fresh reference instead.
+            n = 2
+            while f"{pid}#{n}" in used:
+                n += 1
+            ref = f"{pid}#{n}"
         used.add(ref)
         refs[pid] = ref
         if d.get("bom_ref"):
@@ -359,6 +368,12 @@ def export(snapshot: Mapping, meta: Optional[Mapping], components: Sequence[Mapp
             row["purl"] = str(c["purl"])
         if not d.get("type"):
             row["properties"] = [{"name": PROPERTY_TYPE_NOT_STATED, "value": "true"}]
+        if d.get("description_truncated"):
+            # rule 3 of this module: a cut is declared. The stored flag did not reach the
+            # export, so the cut description read as the whole (review 2026-11-22
+            # follow-up, SB-3).
+            row.setdefault("properties", []).append(
+                {"name": "overwatch:description-truncated", "value": "true"})
         out_components.append(row)
 
     properties = [

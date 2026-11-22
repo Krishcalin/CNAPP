@@ -17,6 +17,23 @@ export type Source = 'all' | 'misconfig' | 'vuln' | 'data' | 'code'
 export const NO_FINDINGS_TEXT = 'No findings are recorded for this scope. That is a clean result only '
   + 'if the scope has been scanned: a scope no scan has reached has none either.'
 
+const NOT_EVALUATED = /not evaluated/i
+
+/** Is this catalog entry a finding the scan made, rather than a pass or a check it could
+ *  not run? A FAIL is. A PASS or an INFO is not. A WARN is not when every one of its
+ *  evidence rows is carried and each says NOT EVALUATED: the scan could not look, which is
+ *  neither a failure nor a pass. When the evidence is cut or absent, which rows were
+ *  NOT EVALUATED is not known, so the entry is kept (review 2026-11-22 follow-up, CSF-1,
+ *  PT-1). */
+export function isFinding(e: Pick<FindingCatalogEntry, 'status' | 'count' | 'evidence'>): boolean {
+  const st = (e.status || '').toUpperCase()
+  if (st === 'FAIL') return true
+  if (st !== 'WARN') return false
+  const ev = e.evidence ?? []
+  const whole = ev.length > 0 && ev.length >= (e.count || 0) && ev.every((r) => !r.more)
+  return !(whole && ev.every((r) => NOT_EVALUATED.test(r.message || '')))
+}
+
 export function sourceOf(e: Pick<FindingCatalogEntry, 'section' | 'check_id'>): Exclude<Source, 'all'> {
   const s = (e.section || '').toUpperCase()
   const c = (e.check_id || '').toUpperCase()

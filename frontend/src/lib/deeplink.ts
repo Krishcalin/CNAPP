@@ -122,14 +122,30 @@ export function pathLinks(ps: AttackPath[]): Record<string, PathLink> {
   ps.forEach((p) => {
     const id = pathId(p)
     p.driving_findings.forEach((df) => {
-      const check = df.split(':')[0]
-      const hit = map[check]
+      const key = linkKey(p.account, df.split(':')[0])
+      const hit = map[key]
       if (hit) hit.count += 1
-      else map[check] = { id, count: 1 }
+      else map[key] = { id, count: 1 }
     })
   })
   return map
 }
+
+/** The key a path link is stored under: the check, with the path's account when it names
+ *  one. Keyed by check alone, an organization view linked one account's finding to another
+ *  account's path (review 2026-11-22 follow-up, FD-1). */
+export const linkKey = (account: string | undefined | null, check: string): string =>
+  account ? `${account}::${check}` : check
+
+/** The path link of one finding: its own account's, or, for paths that name no account
+ *  (a single account's own list), the check's. Never another account's. */
+export function linkFor(map: Record<string, PathLink>, e: { account?: string | null; check_id: string }): PathLink | null {
+  return (e.account ? map[linkKey(e.account, e.check_id)] : undefined) ?? map[e.check_id] ?? null
+}
+
+/** The check ids a link map covers, whatever account they are keyed under. */
+export const linkedChecks = (map: Record<string, PathLink>): Set<string> =>
+  new Set(Object.keys(map).map((k) => k.split('::').pop() as string))
 
 /** Match an attack path against a `?path=` value (resolve from the UNFILTERED list). */
 export function matchPath(paths: AttackPath[], id: string | null, ...more: AttackPath[][]): AttackPath | null {

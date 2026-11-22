@@ -34,6 +34,8 @@ export interface RiskPoint {
   accounts: number
   /** scans that completed on this day */
   scans: number
+  /** accounts whose latest scan by this day had its grade withheld: left out of the counts */
+  withheld: number
 }
 
 export interface RiskTrend {
@@ -43,6 +45,8 @@ export interface RiskTrend {
   accounts: number
   /** accounts whose history could not be read: the points leave them out */
   unread: { account: string; error: string }[]
+  /** the most accounts left out of any day because their latest scan's grade was withheld */
+  withheld?: number
 }
 
 export type RiskHistory = { account: string; rows?: TrendRow[]; error?: string }
@@ -63,26 +67,35 @@ export function riskTrend(histories: RiskHistory[], nowEpoch: number, days: numb
       scansOn.set(day, (scansOn.get(day) ?? 0) + 1)
     }
   }
-  const points: RiskPoint[] = [...scansOn.keys()].sort((a, b) => a - b).map((day) => {
+  const all: RiskPoint[] = [...scansOn.keys()].sort((a, b) => a - b).map((day) => {
     const counts: Record<RiskSev, number> = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0 }
     let accounts = 0
+    let withheld = 0
     for (const rows of read) {
       // the account's latest scan by the end of the day; a scan before the window still counts
       let last: TrendRow | null = null
       for (const r of rows) { if (r.ts_epoch < day + DAY) last = r; else break }
       if (!last) continue
+      // A scan that read too little for a grade counts too little to add: summed, an
+      // account that lost its read permissions drew a fall from 6 criticals to 0
+      // (review 2026-11-22 follow-up, RT-1).
+      if (last.grade === 'withheld') { withheld += 1; continue }
       accounts += 1
       for (const s of RISK_SEVS) counts[s] += last[FIELD[s]] || 0
     }
-    return { day, counts, accounts, scans: scansOn.get(day) ?? 0 }
+    return { day, counts, accounts, scans: scansOn.get(day) ?? 0, withheld }
   })
-  return { days, points, accounts: read.length, unread }
+  // a day on which every counted account's latest scan was withheld measured nothing
+  const points = all.filter((p) => p.accounts > 0 || p.withheld === 0)
+  const withheld = Math.max(0, ...all.map((p) => p.withheld))
+  return { days, points, accounts: read.length, unread, withheld }
 }
 
 /** Why there is no graph, in words; null when there is one. */
 export function riskTrendWithheld(t: RiskTrend): string | null {
   if (t.points.length > 0) return null
   if (t.accounts === 0 && t.unread.length > 0) return 'The scan history could not be read.'
+  if (t.withheld) return 'Every scan in this window read too little for a posture grade, so nothing is drawn.'
   return t.days === null ? 'No scan has completed yet.' : `No scan completed in the last ${t.days} days.`
 }
 
@@ -91,6 +104,10 @@ export function riskTrendWithheld(t: RiskTrend): string | null {
  * coverage, not risk.
  */
 export function coverageNote(t: RiskTrend): string | null {
+  const held = t.withheld ?? 0
+  if (held > 0) {
+    return `On some days up to ${held} account${held === 1 ? "'s latest scan" : "s' latest scans"} read too little for a posture grade, so ${held === 1 ? 'it is' : 'they are'} left out of those days' counts rather than read as having no failed checks.`
+  }
   if (t.points.length < 2) return null
   const first = t.points[0].accounts, last = t.points[t.points.length - 1].accounts
   if (first === last) return null

@@ -104,7 +104,11 @@ export function coverageNotes(c: CloudRisk): string[] {
     out.push(`${plural(k.accounts_without_scan, 'active account')} of ${k.accounts_active} `
       + `${k.accounts_without_scan === 1 ? 'has' : 'have'} no completed scan and ${k.accounts_without_scan === 1 ? 'is' : 'are'} not in this score.`)
   }
-  const noFindings = k.accounts_scanned - k.accounts_with_findings
+  const held = k.accounts_grade_withheld ?? 0
+  if (held > 0) {
+    out.push(`${plural(held, 'scanned account')} read too little for a posture grade, so ${held === 1 ? 'it is' : 'they are'} not scored and not in this score.`)
+  }
+  const noFindings = k.accounts_scanned - held - k.accounts_with_findings
   if (noFindings > 0) {
     out.push(`${plural(noFindings, 'scanned account')} ${noFindings === 1 ? 'has' : 'have'} no findings in the lifecycle store, so ${noFindings === 1 ? 'its' : 'their'} finding load is not counted.`)
   }

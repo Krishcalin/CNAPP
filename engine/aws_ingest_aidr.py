@@ -157,7 +157,9 @@ def parse(doc: Optional[dict]) -> dict:
             "category": _clean(row.get("category")),
             "target": _clean(row.get("target")),
             "principal": _clean(row.get("principal")),
-            "count": _num(row.get("count")) or 1,
+            # 0 when the detector sent no count: the console says "not recorded". It was
+            # stored as 1, a figure nobody sent (review 2026-11-22 follow-up, SC-5).
+            "count": _num(row.get("count")) or 0,
             "first_seen": _clean(row.get("first_seen")),
             "last_seen": _clean(row.get("last_seen")),
         })

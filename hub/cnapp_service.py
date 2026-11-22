@@ -1824,6 +1824,12 @@ class PlatformService(AspmService):
         p = self.results.get_latest(account_id)
         if not p:
             return None
+        provider = self._scope_provider(account_id)
+        if provider != "aws":
+            # The proof rules read AWS edges. Run over another cloud's graph, every hop
+            # fell through to "established" (review 2026-11-22 follow-up, PP-1).
+            raise ValueError(f"hop proofs are written for AWS paths only; {account_id} is "
+                             f"a {provider} scope")
         rules = [*als.IAM_PRIVESC_RULES, als.IAM_PRIVESC_FULL_ADMIN]
         graph = p.get("graph_full")
         return {"account": account_id, "graph_held": graph is not None,
@@ -2826,7 +2832,7 @@ class PlatformService(AspmService):
         est_vulns: Optional[List[dict]] = None
         est_trends: List[List[dict]] = []
         rows: List[dict] = []
-        scanned = with_findings = with_graph = with_vulns = 0
+        scanned = with_findings = with_graph = with_vulns = withheld = 0
         paths_cut = vulns_cut = False
         for acct in active:
             p = self.results.get_latest(acct)
@@ -2836,7 +2842,25 @@ class PlatformService(AspmService):
                              "reason": "No completed scan."})
                 continue
             scanned += 1
-            trend = list(self.state.trend(acct)) if self.state is not None else []
+            pc = p.get("posture_coverage") or {}
+            if pc.get("posture_grade_withheld"):
+                # The scan read too little for its own grade to mean anything. Scored,
+                # its few findings would make it the LEAST risky account: a scan refused
+                # nearly every read came out risk 0, band A (review 2026-11-22
+                # follow-up, CR-1). It is listed, not scored, and kept out of the estate.
+                withheld += 1
+                rows.append({
+                    "account": acct, "scanned": True, "risk": None, "grade": None,
+                    "refused": True, "weight_coverage_pct": None, "grade_withheld": True,
+                    "reason": ("The scan's posture grade was withheld, so its risk is not "
+                               "scored: " + str(pc.get("caveat") or "too much of the "
+                                                "account was not evaluated."))})
+                continue
+            # A withheld scan's score is a ceiling, not a measurement: it would read as
+            # an improvement in the hygiene trend.
+            trend = ([r for r in self.state.trend(acct)
+                      if r.get("grade") != aws_state.GRADE_WITHHELD]
+                     if self.state is not None else [])
             findings: Optional[List[dict]] = None
             why = no_lifecycle
             # A scan the lifecycle store never recorded has no rows there, and "no rows"
@@ -2873,8 +2897,10 @@ class PlatformService(AspmService):
                 "top_factor": ({"factor": top[0].key, "label": top[0].label,
                                 "points": round(top[0].points, 2)} if top else None)})
 
-        est_fv = factors_for("an estate", est_findings,
-                             no_scan if not scanned else no_lifecycle,
+        est_why = (no_scan if not scanned else
+                   "every scanned account's posture grade was withheld, so no account's "
+                   "findings are weighed" if scanned == withheld else no_lifecycle)
+        est_fv = factors_for("an estate", est_findings, est_why,
                              est_paths, est_vulns, est_trends)
         gate = aws_factors.exposure_gate(est_paths)
         est = aws_riskscore.score(est_fv, model, scope="estate",
@@ -2940,6 +2966,8 @@ class PlatformService(AspmService):
             "coverage": {
                 "accounts_active": len(active), "accounts_scanned": scanned,
                 "accounts_without_scan": len(active) - scanned,
+                # scanned, but too little was read for a score: not in the estate figure
+                "accounts_grade_withheld": withheld,
                 "accounts_scored": len(scored),
                 "accounts_in_worst_band": sum(1 for r in scored if r["grade"] == worst),
                 "accounts_with_findings": with_findings,
@@ -3860,26 +3888,36 @@ class PlatformService(AspmService):
         component set (with normalized license) + this scan's immutable CVE set. Called
         inside the ingest transaction; read-only (derived from the uploaded doc only)."""
         policy = self.license_policy
-        # dedup by purl_identity (the storage PK) so component_count matches the rows that
-        # persist (two versions of one package share a version-stripped identity).
+        # One row per component the document states. The storage key is the version-
+        # stripped purl identity, so two versions of one package used to share it: the
+        # second was dropped, and its CVEs were pinned to the first, which the export then
+        # called affected at a version past the fix (review 2026-11-22 follow-up, SB-1).
+        # A further version of a package already held is keyed with its version; the
+        # first keeps the plain identity, so a snapshot diff reads as before.
         comps: dict = {}
         details: dict = {}
+        key_of: dict = {}                        # (name, version) -> the row's storage key
         for c in parsed.components:
-            if c.purl_identity in comps:
-                continue
+            key = c.purl_identity
+            if key in comps and comps[key]["version"] != c.version:
+                key = f"{c.purl_identity}@{c.version}"
+            if key in comps:
+                key_of.setdefault((c.name, c.version), key)
+                continue                          # the same component stated twice
+            key_of[(c.name, c.version)] = key
             if getattr(c, "detail", None):
-                details[c.purl_identity] = c.detail
+                details[key] = c.detail
             a = aws_license.assess(c.license_raw, policy)
-            comps[c.purl_identity] = {"purl_identity": c.purl_identity, "name": c.name, "version": c.version,
+            comps[key] = {"purl_identity": key, "name": c.name, "version": c.version,
                                       "ecosystem": c.ecosystem, "origin": c.origin, "purl": c.purl,
                                       "license_raw": c.license_raw, "license_spdx": a["spdx_id"],
                                       "license_category": a["category"]}
         comp_list = list(comps.values())
         # attribute each matched CVE to a component identity (name+version → name → '*')
-        by_nv = {(c.name, c.version): c.purl_identity for c in parsed.components}
+        by_nv = key_of
         by_name: dict = {}
         for c in parsed.components:
-            by_name.setdefault(c.name, c.purl_identity)
+            by_name.setdefault(c.name, key_of.get((c.name, c.version), c.purl_identity))
         cves, seen = [], set()
         for m, _sup in owned:
             pid = by_nv.get((m.package, m.installed_version)) or by_name.get(m.package) or "*"
@@ -7822,7 +7860,8 @@ class PlatformService(AspmService):
             unknown = sorted(set(frameworks) - known)
             if unknown:
                 raise ValueError("unknown framework id(s): " + ", ".join(unknown))
-        derived = als.crosswalk_scorecard(native, crosswalk, fw, min_confidence=min_confidence)
+        derived = als.crosswalk_scorecard(native, crosswalk, fw, min_confidence=min_confidence,
+                                          with_passed=True)
         if frameworks:
             keep = set(frameworks)
             derived = {k: v for k, v in derived.items() if k in keep}

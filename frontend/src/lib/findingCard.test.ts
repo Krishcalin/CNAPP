@@ -65,3 +65,28 @@ describe('sectionIcon', () => {
     expect(sectionIcon(null)).toBe(Cloud)
   })
 })
+
+// review 2026-11-22 follow-up, FD-1 and FD-2
+describe("a finding links only to its own account's path, and a cut list says so", () => {
+  it('keys path links by account and check', async () => {
+    const { pathLinks, linkFor } = await import('./deeplink')
+    const p = (account: string) => ({ account, entry: 'internet', terminal: `t-${account}`, nodes: ['internet', `t-${account}`],
+      driving_findings: ['ATTACK-01'] }) as never
+    const map = pathLinks([p('999988887777')])
+    expect(linkFor(map, { account: '111122223333', check_id: 'ATTACK-01' })).toBeNull()
+    expect(linkFor(map, { account: '999988887777', check_id: 'ATTACK-01' })).not.toBeNull()
+  })
+  it('does not call a finding off every path when the list was cut', () => {
+    expect(attackPathLine(null, 'ok', false)).toMatchObject({ on: false, known: false })
+    expect(attackPathLine(null, 'ok', true).known).toBe(true)
+  })
+})
+
+// review 2026-11-22 follow-up, FD-4
+describe('a headline is not cut at an abbreviation', () => {
+  it('keeps "e.g." and "i.e." inside the first sentence', () => {
+    expect(headline({ risk: 'The listener uses a weak algorithm (e.g. RSA-1024) for TLS. More text.', impact: '' }).title)
+      .toBe('The listener uses a weak algorithm (e.g. RSA-1024) for TLS.')
+    expect(headline({ risk: 'It is not public -- i.e. private. Rest.', impact: '' }).title).toBe('It is not public -- i.e. private.')
+  })
+})

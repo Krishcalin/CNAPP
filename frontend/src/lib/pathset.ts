@@ -78,6 +78,8 @@ export interface PathView {
   critical: number
   /** What the scan's ranked lists could not cover, in the hub's words (non-AWS scopes). */
   caveats: string[]
+  /** org only: active accounts no scan has reached, which none of the lists cover */
+  unscanned?: { accounts: string[]; total: number }
 }
 
 /** Where the path lists come from. The route passes the API client; tests pass fakes. */
@@ -108,6 +110,10 @@ export async function loadPathView(scope: string, src: PathSources): Promise<Pat
       chokes: serverCapped(o.top_choke_points, o.top_choke_points_total),
       critical: o.critical_attack_paths,
       caveats: [],
+      // An organization with some accounts unscanned is not the whole organization: the
+      // screens said "nothing toxic" over it (review 2026-11-22 follow-up, SC-1).
+      unscanned: { accounts: o.accounts_without_scan ?? [],
+                   total: o.accounts_without_scan_total ?? (o.accounts_without_scan ?? []).length },
     }
   }
   if (isAwsScope(scope)) {

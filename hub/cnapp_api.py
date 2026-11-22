@@ -803,7 +803,10 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
              dependencies=[Depends(account_gate("auditor"))])
     def path_proofs(account_id: str):
         """What was read to establish each hop of each ranked path, and how to re-read it."""
-        out = service.path_proofs(account_id)
+        try:
+            out = service.path_proofs(account_id)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
         if out is None:
             raise HTTPException(status_code=404, detail="no scan results for account")
         return out
@@ -1118,6 +1121,21 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
                 detail="multi-cloud connections are not enabled on this deployment")
         return store
 
+    def _connector_secret_named(key: str) -> bool:
+        """Does any notification or SCM connector hold this secret? Those secrets are
+        minted by the hub for one workspace's connector, under whatever prefix the
+        deployment uses, and are never a cloud credential of anybody's (RF-3)."""
+        from hub import cnapp_secrets
+        store = getattr(service, "connectors", None)
+        if store is None or not key:
+            return False
+        try:
+            conns = store.list_connectors()
+        except Exception:                                # noqa: BLE001
+            return False
+        return any(cnapp_secrets.name_key(str(getattr(c, "secret_ref", "") or "")
+                                          .split("://", 1)[-1]) == key for c in conns)
+
     def _conn_ws(scope) -> str:
         if not scope.workspace_id:
             raise HTTPException(
@@ -1162,8 +1180,14 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
         ref = getattr(body, "credential_ref", None)
         if ref and not scope.principal.is_superadmin:
             from hub import cnapp_secrets
-            name = str(ref).split("://", 1)[-1]
-            if name.startswith(cnapp_secrets.DEFAULT_PREFIX) or \
+            # A plain secret name only: an ARN or a name with spaces is the same secret
+            # under another spelling, which the comparisons below would not see.
+            name = cnapp_secrets.tenant_secret_name(str(ref))
+            key = cnapp_secrets.name_key(name or "")
+            hub_owned = any(key.startswith(p) for p in cnapp_secrets.hub_prefixes(
+                writer=getattr(service, "secret_writer", None)))
+            if name is None or hub_owned or \
+                    _connector_secret_named(key) or \
                     _scope_store().credential_ref_used_elsewhere(_conn_ws(scope), str(ref)):
                 raise HTTPException(
                     status_code=400,
@@ -1967,7 +1991,12 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
     # sources by name and host and carries no tenant's data.
     @app.get("/org/threatintel/status")
     def threatintel_status(scope: Scope = Depends(require("auditor"))):
-        return service.threat_intel_status()
+        out = service.threat_intel_status()
+        # Where the hub keeps the pull on its disk is the operator's business, not every
+        # workspace's auditor's (review 2026-11-22 follow-up, TF-7).
+        if isinstance(out, dict) and not scope.principal.is_superadmin:
+            out = {k: v for k, v in out.items() if k != "persist_path"}
+        return out
 
     @app.post("/org/threatintel/refresh", dependencies=[Depends(require_superadmin())])
     def threatintel_refresh(principal: Principal = Depends(_effective_principal)):

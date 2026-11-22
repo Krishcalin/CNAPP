@@ -90,3 +90,17 @@ describe('the axis', () => {
     expect(dayLabel(1_700_000_000 - (1_700_000_000 % DAY), false)).toBe('14 Nov')
   })
 })
+
+// review 2026-11-22 follow-up, RT-1
+describe('a withheld scan is not a fall to zero', () => {
+  it('leaves the account out of the day and says so', () => {
+    const row = (ts: number, grade: string, crit: number) => ({ scan_id: String(ts), ts_epoch: ts, ts_iso: '',
+      posture_score: 0, grade, crit, high: 0, med: 0, low: 0, total_open: 0, new_count: 0, resolved_count: 0,
+      reopened_count: 0, suppressed_count: 0, delta: null })
+    const t = riskTrend([{ account: 'a', rows: [row(86400 * 10, 'C', 6), row(86400 * 11, 'withheld', 0)] }], 86400 * 12, null)
+    // the withheld day measured nothing: no point is drawn for it
+    expect(t.points.map((p) => p.counts.CRITICAL)).toEqual([6])
+    expect(t.withheld).toBe(1)
+    expect(coverageNote(t)).toMatch(/read too little/)
+  })
+})

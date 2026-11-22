@@ -29,7 +29,9 @@ export function headline(e: Pick<FindingCatalogEntry, 'risk' | 'impact'>): Headl
   const risk = (e.risk || '').trim()
   const impact = (e.impact || '').trim()
   if (!risk) return { title: NO_DESCRIPTION, more: impact }
-  const m = risk.match(/^.*?[.](?:\s|$)/)
+  // a sentence ends at a full stop, but not the one in "e.g." or "i.e." (review
+  // 2026-11-22 follow-up, FD-4: three catalogue headlines ended mid-sentence)
+  const m = risk.match(/^.*?(?<!\b(?:e\.g|i\.e|etc|vs))[.](?:\s|$)/)
   const title = m ? m[0].trim() : risk
   const rest = risk.slice(title.length).trim()
   // some checks carry the same sentence as risk and impact: it is said once
@@ -70,9 +72,12 @@ export type PathsState = 'ok' | 'loading' | 'error'
  * Whether the finding is on a ranked attack path. With no paths loaded the answer is not
  * "no", it is unknown, and the line says which.
  */
-export function attackPathLine(link: PathLink | null, state: PathsState): { text: string; on: boolean; known: boolean } {
+export function attackPathLine(link: PathLink | null, state: PathsState, complete = true): { text: string; on: boolean; known: boolean } {
   if (state === 'loading') return { text: 'Checking the attack paths…', on: false, known: false }
   if (state === 'error') return { text: 'Not known: the attack paths did not load', on: false, known: false }
+  // Over a cut list, "none" is not established: the finding may drive a path past the
+  // ones held (review 2026-11-22 follow-up, FD-2).
+  if (!link && !complete) return { text: 'Not on the top-ranked attack paths held here; whether it drives one further down is not known', on: false, known: false }
   if (!link) return { text: 'On none of the ranked attack paths', on: false, known: true }
   return { text: link.count > 1 ? `On ${link.count} attack paths` : 'On 1 attack path', on: true, known: true }
 }

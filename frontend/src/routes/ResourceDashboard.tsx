@@ -23,7 +23,7 @@ import { FindingDetail } from '../components/FindingDetail'
 import { FindingRow } from './Findings'
 import { sevColor, sevBg } from '../lib/format'
 import { scopeCaption } from '../lib/scopes'
-import { useDeepLinkPanel, pathLinks, useScopedTo } from '../lib/deeplink'
+import { linkedChecks, linkFor, useDeepLinkPanel, pathLinks, useScopedTo } from '../lib/deeplink'
 import type { PathLink } from '../lib/deeplink'
 import { findingInDashboard, type DashboardSpec } from '../lib/dashboards'
 import { NO_FINDINGS_TEXT } from '../lib/findingsView'
@@ -206,7 +206,7 @@ export function ResourceDashboard({ spec }: { spec: DashboardSpec }) {
   // unknown, not zero, while the paths load or when they failed
   const pathsUnknown = Boolean(paths.error) || paths.loading
   const partial = paths.data ? partialPathsNote(paths.data.set, 'On-path markers') : null
-  const pathChecks = useMemo(() => new Set(Object.keys(pathBy)), [pathBy])
+  const pathChecks = useMemo(() => linkedChecks(pathBy), [pathBy])
 
   if (loading) return <Loader />
   if (error) return <ErrorNote msg={error} />
@@ -329,7 +329,7 @@ export function ResourceDashboard({ spec }: { spec: DashboardSpec }) {
                       <div className="min-w-0 flex items-center gap-2">
                         <SevDot sev={c.severity} />
                         <span className="font-mono text-sm font-semibold text-ink truncate">{c.check_id}</span>
-                        {pathBy[c.check_id] && <Waypoints size={12} style={{ color: 'var(--crit)' }} aria-label="on an attack path" />}
+                        {pathChecks.has(c.check_id) && <Waypoints size={12} style={{ color: 'var(--crit)' }} aria-label="on an attack path" />}
                       </div>
                       <div className="flex items-center gap-2 w-[150px] justify-end">
                         <div className="w-[88px]"><StackBar parts={[{ value: c.resources, color: sevColor(c.severity) }, { value: Math.max(0, all.length - c.resources), color: 'var(--line)' }]} height={6} /></div>
@@ -401,7 +401,7 @@ export function ResourceDashboard({ spec }: { spec: DashboardSpec }) {
               </div>
               <div className="flex flex-col gap-2">
                 {ex.unnamed.map((e) => (
-                  <FindingRow key={findingKey(e)} e={e} onPath={pathBy[e.check_id] ?? null} onOpen={() => setOpenId(findingKey(e))} />
+                  <FindingRow key={findingKey(e)} e={e} onPath={linkFor(pathBy, e)} onOpen={() => setOpenId(findingKey(e))} />
                 ))}
               </div>
             </div>
@@ -413,7 +413,7 @@ export function ResourceDashboard({ spec }: { spec: DashboardSpec }) {
         <Drawer r={drawer} paths={pathBy} Icon={CardIcon} what={words.one} onClose={() => setDrawerKey(null)}
           onFinding={(e) => setOpenId(findingKey(e))} />
       )}
-      {open && <FindingDetail e={open} onPath={Boolean(pathBy[open.check_id])} onClose={() => setOpenId(null)} />}
+      {open && <FindingDetail e={open} onPath={Boolean(linkFor(pathBy, open))} onClose={() => setOpenId(null)} />}
     </div>
   )
 }

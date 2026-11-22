@@ -47,8 +47,9 @@ describe('AWS status is authoritative (pass / fail / not-established)', () => {
   const aws: AwsCsfInput[] = [{
     scope: '111', label: 'prod', findings: [find('IAM-01', 'AC-6')],
     card: card({
-      failed_controls: ['PR.AA-05'], not_evaluated_controls: ['DE.AE-03'],
-      control_provenance: { 'PR.AA-05': { control: 'PR.AA-05', via_nist: ['AC-6', 'AC-3'], confidence: 'high', note: '', sources: [] }, 'PR.DS-11': { control: 'PR.DS-11', via_nist: ['CP-9'], confidence: 'high', note: '', sources: [] }, 'DE.AE-03': { control: 'DE.AE-03', via_nist: ['AU-6(1)'], confidence: 'medium', note: '', sources: [] } },
+      // the engine's shape: provenance for FAILED controls only, the passed ones by name
+      failed_controls: ['PR.AA-05'], not_evaluated_controls: ['DE.AE-03'], passed_controls: ['PR.DS-11'],
+      control_provenance: { 'PR.AA-05': { control: 'PR.AA-05', via_nist: ['AC-6', 'AC-3'], confidence: 'high', note: '', sources: [] } },
     }),
   }]
   const v = buildCsf({ edges: EDGES, catalogSize: 106, aws, nonAws: [], unread: [] })
@@ -89,7 +90,7 @@ describe('a non-AWS scope has no passed baseline', () => {
 describe('across clouds, a failure anywhere fails the subcategory', () => {
   const v = buildCsf({
     edges: EDGES, catalogSize: 106,
-    aws: [{ scope: '111', label: 'prod', findings: [], card: card({ control_provenance: { 'PR.AA-05': { control: 'PR.AA-05', via_nist: ['AC-6'], confidence: 'high', note: '', sources: [] } }, failed_controls: [], not_evaluated_controls: [] }) }],
+    aws: [{ scope: '111', label: 'prod', findings: [], card: card({ passed_controls: ['PR.AA-05'], failed_controls: [], not_evaluated_controls: [] }) }],
     nonAws: [{ scope: 'az.y', provider: 'azure', label: 'az-corp', findings: [find('AZ-01', 'AC-6', 'CRITICAL')] }],
     unread: [],
   })
@@ -115,10 +116,40 @@ describe('coverage and unread', () => {
 })
 
 describe('rollupStatus', () => {
-  it('is the worst present, fail over pass over not-established', () => {
+  it('is the worst present: fail, then not-established; it passes only when every part passed', () => {
     const mk = (status: 'FAIL' | 'PASS' | 'NOT_ESTABLISHED') => ({ status } as never)
-    expect(rollupStatus([mk('PASS'), mk('NOT_ESTABLISHED')])).toBe('PASS')
+    // review 2026-11-22 follow-up, CSF-3: one pass must not hide a part nobody evaluated
+    expect(rollupStatus([mk('PASS'), mk('NOT_ESTABLISHED')])).toBe('NOT_ESTABLISHED')
+    expect(rollupStatus([mk('PASS'), mk('PASS')])).toBe('PASS')
+    expect(rollupStatus([])).toBe('NOT_ESTABLISHED')
     expect(rollupStatus([mk('PASS'), mk('FAIL')])).toBe('FAIL')
     expect(rollupStatus([mk('NOT_ESTABLISHED')])).toBe('NOT_ESTABLISHED')
+  })
+})
+
+// review 2026-11-22 follow-up, CSF-1
+describe('a check the scan could not run is not a failing finding', () => {
+  const ne = { resource: 'vm', status: 'WARN', message: 'NOT EVALUATED — the Defender plans do not list VirtualMachines' }
+  const v = buildCsf({
+    edges: EDGES, catalogSize: 106, aws: [], unread: [],
+    nonAws: [{ scope: 'az.y', provider: 'azure', label: 'az-corp',
+               findings: [find('AZ-DEF-07', 'AC-3', 'HIGH', { status: 'WARN', evidence: [ne] })] }],
+  })
+  it('leaves the subcategory not established, not failing', () => {
+    expect(v.subcats.find((x) => x.id === 'PR.AA-05')!.status).toBe('NOT_ESTABLISHED')
+  })
+})
+
+// review 2026-11-22 follow-up, CSF-2 and CSF-4
+describe('a pass needs the hub to name it', () => {
+  it('without passed_controls an account cannot show a pass', () => {
+    const v = buildCsf({ edges: EDGES, catalogSize: 106, unread: [], nonAws: [],
+      aws: [{ scope: '111', label: 'prod', findings: [], card: card({ failed_controls: [], not_evaluated_controls: [] }) }] })
+    expect(v.totals.pass).toBe(0)
+  })
+  it('counts as assessed only what has a verdict or a finding', () => {
+    const v = buildCsf({ edges: EDGES, catalogSize: 106, aws: [], nonAws: [], unread: [] })
+    expect(v.mappedSubcats).toBe(3)
+    expect(v.assessedSubcats).toBe(0)
   })
 })

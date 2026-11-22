@@ -59,7 +59,7 @@ from __future__ import annotations
 
 import os
 import re
-from typing import Callable, Optional, Tuple
+from typing import Callable, List, Optional, Tuple
 
 SCHEME = "secretsmanager://"
 
@@ -100,6 +100,48 @@ def _validate_scope(scope_id: str) -> str:
 
 def secret_name(scope_id: str, *, prefix: str = DEFAULT_PREFIX) -> str:
     return "%s%s" % (prefix, _validate_scope(scope_id))
+
+
+#: What botocore's Secrets Manager model allows in a secret name (CreateSecret.Name):
+#: "ASCII letters, numbers, and the following characters: /_+=.@-", 1 to 512 long.
+_NAME_RE = re.compile(r"^[A-Za-z0-9/_+=.@-]{1,512}$")
+
+
+def tenant_secret_name(ref: str) -> Optional[str]:
+    """The secret NAME a caller-supplied ``secretsmanager://`` reference names, or None
+    when it is not a plain name.
+
+    A reference a tenant supplies is compared against the hub's own secrets and against
+    the secrets other workspaces use. Comparing the raw text let the same secret through
+    under another spelling: its ARN (which GetSecretValue accepts as the SecretId), or the
+    name with a trailing space (review 2026-11-22 follow-up, RF-1). Only a plain name, in
+    the characters a secret name may hold, is accepted; anything else is refused rather
+    than interpreted."""
+    text = str(ref or "")
+    if not text.startswith(SCHEME):
+        return None
+    name = text[len(SCHEME):]
+    # fullmatch: with re.match, "$" also matches before a trailing newline
+    return name if _NAME_RE.fullmatch(name) else None
+
+
+def name_key(name: str) -> str:
+    """The form two names are compared in: case folded and without leading slashes. Over-
+    matching here only refuses a reference; it never admits one."""
+    return str(name or "").lstrip("/").casefold()
+
+
+def hub_prefixes(env=None, writer=None) -> List[str]:
+    """Every prefix the hub mints its own secrets under: the default, the configured
+    ``CNAPP_SECRETS_PREFIX``, and the prefix the running writer was built with. Checking
+    the default alone left every hub-minted secret open on a deployment with its own
+    prefix (RF-3)."""
+    env = os.environ if env is None else env
+    out = {DEFAULT_PREFIX, env.get("CNAPP_SECRETS_PREFIX") or DEFAULT_PREFIX}
+    p = getattr(writer, "prefix", None)
+    if p:
+        out.add(str(p))
+    return sorted(name_key(x) for x in out if x)
 
 
 def ref_for(name: str) -> str:
@@ -189,6 +231,7 @@ def make_writer(client_factory: Callable[[], object], *,
                 "could not rotate secret %r (%s)" % (name, type(exc).__name__))
         return ref_for(name)
 
+    write.prefix = prefix           # read by hub_prefixes: the namespace this writer mints
     return write
 
 

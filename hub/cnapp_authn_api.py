@@ -177,6 +177,14 @@ def add_auth_routes(api, store, workspaces, *, password_login_allowed=None):
         principal = _principal(cookie)
         if not principal.subject:
             raise HTTPException(status_code=401, detail="not signed in")
+        # An issued or reset password is somebody else's knowledge until its owner
+        # changes it. The other routes refuse such a session (current_principal); these
+        # read the session themselves and served the full admin role, so the holder of
+        # an issued password could create admins and reset colleagues' passwords
+        # (review 2026-11-22 follow-up, RF-2).
+        if (store.get_user(principal.subject) or {}).get("must_change_password"):
+            raise HTTPException(status_code=403,
+                                detail="change your password before managing users")
         if not (principal.is_superadmin
                 or principal.role_in(workspace_id) == "admin"):
             raise HTTPException(status_code=403,

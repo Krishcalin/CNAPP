@@ -207,8 +207,15 @@ export function Inventory() {
       // A finding names a resource by its name, its id, or the id's last segment. Only the
       // display name was tried, and that is shortened past 26 characters, so an image
       // named in a HIGH finding was drawn "clean" (adversarial review 2026-11-22).
-      const findings = byName.get(name) ?? byName.get(n.id) ?? byName.get(n.id.split('/').pop() ?? '')
-        ?? byName.get(n.id.split(':').pop() ?? '') ?? []
+      // Every match, not the first: a name hit hid a CRITICAL finding keyed by the ARN.
+      // And only this resource's own account's: by name alone, an organization view gave
+      // one account's role another account's finding (review 2026-11-22 follow-up, SC-3).
+      const acct = String(n.account ?? '')
+      const seen = new Set<FindingCatalogEntry>()
+      const findings = [name, n.id, n.id.split('/').pop() ?? '', n.id.split(':').pop() ?? '']
+        .filter((k, i, a) => k && a.indexOf(k) === i)
+        .flatMap((k) => byName.get(k) ?? [])
+        .filter((e) => (!acct || !e.account || e.account === acct) && !seen.has(e) && (seen.add(e), true))
       return {
         // an ARN names its region; a resource of another cloud carries its location as a property
         id: n.id, kind: n.kind, name, region: typeof n.location === 'string' && n.location ? n.location : parseRegion(n.id),

@@ -115,8 +115,20 @@ class ThreatIntelRefresher:
             with self._lock:
                 for src, got in pulls:
                     result = dict((got.get("sources") or [{}])[0])
+                    held = self._per_source.get(src.name)
+                    if result.get("ok") and result.get("partial") and held is not None \
+                            and held.get("fetched_at") is not None and not held.get("partial"):
+                        # Part of the source could not be read. Stored, it replaced the last
+                        # full pull: a failed relationships query erased every CVE the source
+                        # held, and the row read green (review 2026-11-22 follow-up, TF-2).
+                        # D33: a source that fails keeps its last good pull.
+                        held["failed"] = ("the latest pull was partial (" +
+                                          str(result.get("detail") or "")[:240] +
+                                          "); the last full pull is kept")
+                        continue
                     if result.get("ok"):
                         self._per_source[src.name] = {
+                            "partial": bool(result.get("partial")),
                             "feed": got.get("feed") or cnapp_threatfeed.empty_feed(),
                             "reports": list(got.get("reports") or []),
                             "result": result, "fetched_at": now, "failed": None}
@@ -130,7 +142,13 @@ class ThreatIntelRefresher:
                         else:
                             held["failed"] = result.get("detail") or "the source did not answer"
                 self._rebuild()
-                self._fetched_at = now
+                # "Last refreshed" is the last time a source answered. Set on every
+                # attempt, it read "just now" over a 30-day-old pull when every source
+                # had failed (review 2026-11-22 follow-up, TF-5). The attempt is kept apart.
+                self._attempted_at = now
+                if any(self._per_source.get(s.name, {}).get("fetched_at") == now
+                       for s, _g in pulls):
+                    self._fetched_at = now
                 self._triggered_by = triggered_by or ""
                 self._last_error = self._persist() if self._out_path else None
             return self.status()
@@ -162,8 +180,11 @@ class ThreatIntelRefresher:
                 **base,
                 # `stale`: this is the last good pull, and the latest attempt failed
                 "provenance": ("unavailable" if held["fetched_at"] is None
-                               else "stale" if failed else held.get("provenance", "live")),
-                "ok": not failed,
+                               else "stale" if failed
+                               else "partial" if held.get("partial")
+                               else held.get("provenance", "live")),
+                # a partial pull with nothing better held is shown, and is not "ok"
+                "ok": not failed and not held.get("partial"),
                 "detail": (f"the last attempt failed: {failed}" if failed and held["fetched_at"]
                            else failed or r.get("detail", "")),
                 "last_good_detail": r.get("detail", "") if held["fetched_at"] else "",
@@ -186,6 +207,7 @@ class ThreatIntelRefresher:
             return {
                 "enabled": True, "refreshing": self._refreshing, "last_error": self._last_error,
                 "fetched_at_epoch": self._fetched_at, "triggered_by": self._triggered_by,
+                "attempted_at_epoch": getattr(self, "_attempted_at", None),
                 "auto_refresh_minutes": self._auto_minutes, "feed_sha256": self._sha,
                 "persist_path": self._out_path,
                 "counts": {"cves": len(merged["cve"]), "actors": len(actors),
@@ -305,8 +327,14 @@ def sources_from_env(e) -> list:
         out.append(fetch.MispFeed(name=name, url=url, max_events=max_events))
     octi = (e.get("CNAPP_THREATINTEL_OPENCTI_URL") or "").strip()
     if octi.lower().startswith("https://"):
+        # Sources are held by name, so the platform's name must not be a feed's: a MISP
+        # feed named "OpenCTI" and the platform shared one slot, and one source's
+        # intelligence was lost (review 2026-11-22 follow-up, TF-6).
+        oname = (e.get("CNAPP_THREATINTEL_OPENCTI_NAME") or "OpenCTI").strip() or "OpenCTI"
+        if oname in seen:
+            oname = f"{oname} (OpenCTI)" if f"{oname} (OpenCTI)" not in seen else f"{oname} {len(seen) + 1}"
         out.append(fetch.OpenCti(
-            name=(e.get("CNAPP_THREATINTEL_OPENCTI_NAME") or "OpenCTI").strip() or "OpenCTI",
+            name=oname,
             url=octi, token=(e.get("CNAPP_THREATINTEL_OPENCTI_TOKEN") or "").strip(),
             max_relationships=_int(e.get("CNAPP_THREATINTEL_OPENCTI_MAX_RELATIONSHIPS"),
                                    fetch.DEFAULT_OPENCTI_MAX_RELATIONSHIPS, 1, 50000),

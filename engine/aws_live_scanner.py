@@ -2829,7 +2829,8 @@ def normalize_min_confidence(value: Optional[str]) -> Optional[str]:
 def crosswalk_scorecard(native_card: Dict, crosswalk: Optional[Dict] = None,
                         frameworks: Optional[Dict] = None,
                         nist_universe: Optional[frozenset] = None,
-                        min_confidence: Optional[str] = None) -> Dict[str, Dict]:
+                        min_confidence: Optional[str] = None,
+                        with_passed: bool = False) -> Dict[str, Dict]:
     """Derive per-framework rollups for the NON-native frameworks purely from the
     NIST axis of an already-computed native scorecard. Returns ``{}`` when
     ``crosswalk`` is falsy (feature off / fail-open) so every existing caller is
@@ -2894,6 +2895,12 @@ def crosswalk_scorecard(native_card: Dict, crosswalk: Optional[Dict] = None,
             "pass_rate": round(100 * passed / assessed, 1) if assessed else 0.0,
             "failed_controls": sorted(failed_in),
             "not_evaluated_controls": sorted(not_eval),
+            # The passed controls by name, on request (the account compliance API): only
+            # the failed and not-evaluated were named, so a reader could not tell a passed
+            # control from one outside the universe (review 2026-11-22 follow-up, CSF-2).
+            # Off by default, so the stored scan payload is unchanged.
+            **({"passed_controls": sorted(universe - failed_in - not_eval)}
+               if with_passed else {}),
             # additive, derived-only metadata (native dicts NEVER get these keys):
             "derived": True, "via": "NIST-800-53",
             "confidence_mix": mix, "min_confidence": _min_conf_present(mix),

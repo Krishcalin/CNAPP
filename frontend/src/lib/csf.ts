@@ -2,7 +2,8 @@
  * csf — mapping OverWatch findings to the NIST Cybersecurity Framework 2.0, across clouds.
  *
  * Every finding, on any cloud, carries the NIST SP 800-53 control it tests (`compliance.NIST`).
- * The bundled crosswalk (read from NIST's own OSCAL / CSWP.29 and csf.tools) folds those 42
+ * The bundled crosswalk (compliance/crosswalk.json; its NIST-CSF-2 edges carry no source of
+ * their own, and fall back to the framework's catalogue references) folds those 42
  * spine controls into the CSF 2.0 subcategories they inform. This builds, per CSF subcategory,
  * the status and the contributing findings for each AWS account, Azure tenant, GCP project and
  * Kubernetes cluster in the workspace.
@@ -15,6 +16,7 @@
  *     but no passed-control baseline, so "no finding" there is NOT_ESTABLISHED, never PASS.
  */
 import type { ComplianceFramework, CrosswalkEdge, FindingCatalogEntry } from '../api/types'
+import { isFinding } from './findingsView'
 
 export type CsfStatus = 'FAIL' | 'PASS' | 'NOT_ESTABLISHED'
 
@@ -60,6 +62,9 @@ export interface CsfInputs {
   nonAws: ScopeCsfInput[]
   /** accounts/scopes whose data could not be read: excluded, never counted clean */
   unread: { scope: string; label: string; provider: string; error: string }[]
+  /** accounts/scopes no scan has reached: excluded, and named (review 2026-11-22
+   *  follow-up, CSF-7) */
+  unscanned?: { scope: string; label: string; provider: string }[]
 }
 
 // ── outputs ─────────────────────────────────────────────────────────────────────
@@ -105,15 +110,23 @@ export interface CsfView {
   subcats: CsfSubcategory[]
   /** CSF subcategories OverWatch's checks can reach, and the framework's full size */
   mappedSubcats: number
+  /** of those, the ones a scan reached: a verdict or a finding stands behind it */
+  assessedSubcats: number
   catalogSize: number
   clouds: { provider: string; scopes: number }[]
   totals: { fail: number; pass: number; notEstablished: number; findings: number }
   unread: CsfInputs['unread']
+  unscanned: NonNullable<CsfInputs['unscanned']>
 }
 
 const PROVIDER_SEEN = ['aws', 'azure', 'gcp', 'kubernetes', 'oracle', 'alibaba']
+/** Fail wins; then "not established"; a roll-up passes only when every part passed. A
+ *  pass used to win over "not established", so one account's pass hid others nobody
+ *  evaluated (review 2026-11-22 follow-up, CSF-3). */
 const worse = (a: CsfStatus, b: CsfStatus): CsfStatus =>
-  a === 'FAIL' || b === 'FAIL' ? 'FAIL' : a === 'PASS' || b === 'PASS' ? 'PASS' : 'NOT_ESTABLISHED'
+  a === 'FAIL' || b === 'FAIL' ? 'FAIL' : a === 'NOT_ESTABLISHED' || b === 'NOT_ESTABLISHED' ? 'NOT_ESTABLISHED' : 'PASS'
+const rollup = (xs: CsfStatus[]): CsfStatus =>
+  xs.length === 0 ? 'NOT_ESTABLISHED' : xs.reduce<CsfStatus>((acc, x) => worse(acc, x), 'PASS')
 
 interface SubMeta { viaNist: Set<string>; confidence: string; note: string; sources: Set<string>; byNist: Map<string, { note: string; confidence: string }> }
 
@@ -142,7 +155,8 @@ function findingsFor(viaNist: Set<string>, input: { findings: FindingCatalogEntr
   for (const f of input.findings) {
     const nist = f.compliance?.NIST
     if (!nist || !viaNist.has(nist)) continue
-    if (f.status === 'PASS') continue   // a passing check is not a finding against the control
+    // a passing check, or one the scan could not run, is not a finding against the control
+    if (!isFinding(f)) continue
     out.push({ check_id: f.check_id, section: f.section, severity: f.severity, provider: input.provider, scope: input.scope, label: input.label, via: nist })
   }
   return out
@@ -158,11 +172,15 @@ export function buildCsf(inputs: CsfInputs): CsfView {
     const cells: { provider: string; scope: string; label: string; status: CsfStatus; findings: CsfFinding[] }[] = []
 
     for (const a of inputs.aws) {
-      const inUniverse = a.card?.control_provenance?.[id]
+      // The engine names its provenance only for FAILED controls, so a passed control was
+      // found only through passed_controls (review 2026-11-22 follow-up, CSF-2). A hub that
+      // does not send that list cannot show a pass: such a cell is not established.
+      const passed = a.card?.passed_controls?.includes(id)
+      const inUniverse = a.card?.control_provenance?.[id] || passed
         || a.card?.failed_controls?.includes(id) || a.card?.not_evaluated_controls?.includes(id)
       if (!a.card || !inUniverse) continue    // this account's scan did not assess the subcategory
       const status: CsfStatus = a.card.failed_controls?.includes(id) ? 'FAIL'
-        : a.card.not_evaluated_controls?.includes(id) ? 'NOT_ESTABLISHED' : 'PASS'
+        : passed ? 'PASS' : 'NOT_ESTABLISHED'
       const findings = status === 'FAIL'
         ? findingsFor(meta.viaNist, { findings: a.findings, provider: 'aws', scope: a.scope, label: a.label })
         : []
@@ -177,14 +195,14 @@ export function buildCsf(inputs: CsfInputs): CsfView {
     }
 
     const findings = cells.flatMap((c) => c.findings)
-    const status = cells.reduce<CsfStatus>((acc, c) => worse(acc, c.status), 'NOT_ESTABLISHED')
+    const status = rollup(cells.map((c) => c.status))
     const byProvider: CsfProviderRoll[] = []
     for (const provider of PROVIDER_SEEN) {
       const pc = cells.filter((c) => c.provider === provider)
       if (pc.length === 0) continue
       byProvider.push({
         provider,
-        status: pc.reduce<CsfStatus>((acc, c) => worse(acc, c.status), 'NOT_ESTABLISHED'),
+        status: rollup(pc.map((c) => c.status)),
         failingFindings: pc.reduce((n, c) => n + c.findings.length, 0),
         scopesAssessed: pc.filter((c) => c.status !== 'NOT_ESTABLISHED' || c.findings.length > 0).length,
         scopesFailing: pc.filter((c) => c.status === 'FAIL').length,
@@ -223,12 +241,16 @@ export function buildCsf(inputs: CsfInputs): CsfView {
   return {
     functions, subcats,
     mappedSubcats: subcats.length, catalogSize: inputs.catalogSize,
+    // what a scan actually reached: a subcategory with a verdict or a finding behind it
+    // (the mapped count read as "assessed" with no scan at all, CSF-4)
+    assessedSubcats: subcats.filter((s) => s.status !== 'NOT_ESTABLISHED' || s.findings.length > 0).length,
     clouds, totals: { fail: totFail, pass: totPass, notEstablished: totNE, findings: totFindings },
     unread: inputs.unread,
+    unscanned: inputs.unscanned ?? [],
   }
 }
 
 /** The worst status among a set, for a function/category rollup colour. */
 export function rollupStatus(subs: CsfSubcategory[]): CsfStatus {
-  return subs.reduce<CsfStatus>((acc, s) => worse(acc, s.status), 'NOT_ESTABLISHED')
+  return rollup(subs.map((s) => s.status))
 }

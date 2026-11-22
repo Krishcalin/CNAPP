@@ -235,13 +235,17 @@ class ScopeStore:
         return self.get_connection(workspace_id, conn_id)
 
     def credential_ref_used_elsewhere(self, workspace_id: str, ref: str) -> bool:
-        """Does a connection of ANOTHER workspace already use this secret reference? A
-        secret one tenant connected with is that tenant's; a second workspace naming it
-        would scan as the first."""
-        row = self._be.query_one(
-            "SELECT 1 AS used FROM cloud_connections WHERE credential_ref = ? "
-            "AND workspace_id <> ? LIMIT 1", (ref, workspace_id))
-        return row is not None
+        """Does a connection of ANOTHER workspace already use this secret? A secret one
+        tenant connected with is that tenant's; a second workspace naming it would scan
+        as the first. Compared by secret name, not by the reference's text, so a second
+        spelling of the same name does not get through (review 2026-11-22 follow-up)."""
+        from hub import cnapp_secrets
+        want = cnapp_secrets.name_key(str(ref).split("://", 1)[-1])
+        rows = self._be.query_all(
+            "SELECT credential_ref FROM cloud_connections WHERE workspace_id <> ? "
+            "AND credential_ref IS NOT NULL", (workspace_id,))
+        return any(cnapp_secrets.name_key(str(dict(r)["credential_ref"]).split("://", 1)[-1])
+                   == want for r in rows)
 
     def list_connections(self, workspace_id: Optional[str], *, provider: Optional[str] = None,
                          environment: Optional[str] = None) -> List[dict]:
