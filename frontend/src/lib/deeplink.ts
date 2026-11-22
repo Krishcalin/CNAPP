@@ -23,6 +23,7 @@ export const PANEL_PARAMS = [
   'principal',         // Identity                → PrincipalCard expander
   'view',              // Inventory, dashboards   → list | tree
   'api',               // APIs                    → entry detail panel (entry_id)
+  'play',              // Pen Test Planner        → validation-play detail panel (play id)
   'copilot',           // (global)                → Ask OverWatch slide-over chat
 ] as const
 

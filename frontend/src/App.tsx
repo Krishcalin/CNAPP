@@ -16,6 +16,7 @@ import { AttackSurfaceAsset } from './routes/AttackSurfaceAsset'
 import { ImageAssurance } from './routes/ImageAssurance'
 import { ThreatIntel } from './routes/ThreatIntel'
 import { CveDetail } from './routes/CveDetail'
+import { PenTest } from './routes/PenTest'
 import { Sensors } from './routes/Sensors'
 import { AiDetections } from './routes/AiDetections'
 import { Correlation } from './routes/Correlation'
@@ -100,6 +101,7 @@ export default function App() {
               <Route path="/image-assurance" element={<ImageAssurance />} />
               <Route path="/threat-intel" element={<ThreatIntel />} />
               <Route path="/threat-intel/cve/:cve" element={<CveDetail />} />
+              <Route path="/pentest" element={<PenTest />} />
               <Route path="/sensors" element={<Sensors />} />
               <Route path="/ai-detections" element={<AiDetections />} />
               <Route path="/correlation" element={<Correlation />} />

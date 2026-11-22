@@ -7,7 +7,7 @@ import {
   Swords, ShieldHalf, ShieldPlus, Target, BadgeCheck, Crosshair, Cpu, Webhook, ListChecks,
   GitMerge, DatabaseZap, Biohazard, GitPullRequest, UserRoundCog, GitPullRequestArrow,
   Workflow, GitBranch, Plug,
-  Layers, Cable,
+  Layers, Cable, FlaskConical,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -129,6 +129,9 @@ export const NAV_GROUPS: NavGroup[] = [
       // + IOC matches, from a bundled offline feed.
       { to: '/threat-intel', label: 'Threat Intel', icon: Crosshair },
       { to: '/attack', label: 'MITRE ATT&CK', icon: Swords },
+      // The offence lens turned into a plan: the detected findings grouped by the
+      // open-source validation plays an authorized tester would run against them.
+      { to: '/pentest', label: 'Pen Test Planner', icon: FlaskConical },
     ],
   },
   {
