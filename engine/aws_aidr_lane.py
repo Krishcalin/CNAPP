@@ -54,7 +54,7 @@ def project(detection: dict) -> dict:
         "principal": detection.get("principal") or "",
         "reached_model": 1 if g.get("reached_the_model") else 0,
         "control_held": 1 if g.get("control_held") else 0,
-        "count": int(detection.get("count") or 1),
+        "count": int(detection.get("count") or 0),     # 0: not recorded (SC-5)
         "first_seen": detection.get("first_seen") or "",
         "last_seen": detection.get("last_seen") or "",
     }

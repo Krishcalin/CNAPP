@@ -692,7 +692,10 @@ def _tls_rows(t: Mapping, uid: str, now: int, domain: str) -> List[Row]:
     ns = t["service"].split("/", 1)[0]
     rows: List[Row] = []
     if t["state"] == "plaintext_http":
-        status = "INFO" if ns.startswith("kube-") else "FAIL"
+        # Only Kubernetes' own namespaces are exempt: any "kube-*" name was, so an
+        # operator's kube-monitoring passed (review 2026-11-22 follow-up, RF-5; K-2).
+        from engine import k8s_core
+        status = "INFO" if k8s_core.is_system_namespace(ns) else "FAIL"
         rows.append((status, "K8S-TLS-06", res, f"{where} answers plaintext HTTP"
                      + (" (a system namespace: reported, not judged)" if status == "INFO" else "")))
         return rows

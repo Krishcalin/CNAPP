@@ -114,7 +114,12 @@ def fetch_misp_feed(src: MispFeed, builder: tf.FeedBuilder, reports: List[dict],
                                        max_bytes=MAX_MANIFEST_BYTES, timeout=timeout))
     except Exception as e:                            # noqa: BLE001 - recorded, not raised
         return {**out, "ok": False, "detail": f"the manifest could not be read: {_reason(e)}"}
-    events = tf.misp_manifest_events(manifest)
+    try:
+        events = tf.misp_manifest_events(manifest)
+    except Exception as e:                            # noqa: BLE001 - recorded, not raised
+        # A manifest of the wrong shape is the source's failure, said as such; it used
+        # to raise out of the pull (review 2026-11-22 follow-up, TF-3).
+        return {**out, "ok": False, "detail": f"the manifest could not be read: {_reason(e)}"}
     out["events_total"] = len(events)
     if not events:
         return {**out, "ok": False, "detail": "the manifest lists no events"}
@@ -131,7 +136,13 @@ def fetch_misp_feed(src: MispFeed, builder: tf.FeedBuilder, reports: List[dict],
         except Exception:                             # noqa: BLE001 - one event, counted
             out["events_failed"] += 1
             continue
-        intel = tf.misp_event_intel(doc)
+        try:
+            intel = tf.misp_event_intel(doc)
+        except Exception:                             # noqa: BLE001 - one event, counted
+            # One event of the wrong shape (a Tag that is not a list, a timestamp too
+            # large for an integer) failed the whole source and discarded every good
+            # event beside it (review 2026-11-22 follow-up, TF-3).
+            intel = None
         if intel is None:
             out["events_failed"] += 1
             continue
@@ -156,6 +167,7 @@ def fetch_misp_feed(src: MispFeed, builder: tf.FeedBuilder, reports: List[dict],
                      else f"all {read} events")
     if out["events_failed"]:
         out["detail"] += f"; {out['events_failed']} could not be read"
+        out["partial"] = True          # the refresher keeps the last full pull (TF-2)
     if read == 0:
         out["ok"] = False
         out["detail"] = f"none of the {total} events listed could be read"
@@ -186,23 +198,40 @@ def _pages(src: OpenCti, query: str, root: str, limit: int, *, http_post_json, t
     the platform's own ``globalCount`` (None when it did not give one)."""
     after = None
     seen = 0
+    cursors = set()
+    # Every page is counted against a budget: enough pages for ``limit`` nodes, and two
+    # more. A page of null nodes with hasNextPage set made this loop for ever, and the
+    # refresh that ran it never finished (review 2026-11-22 follow-up, TF-1).
+    budget = -(-max(limit, 1) // OPENCTI_PAGE) + 2
+    pages = 0
     while seen < limit:
+        pages += 1
+        if pages > budget:
+            raise ValueError(f"the platform kept answering with more pages after {budget}; "
+                             f"stopped after {seen} nodes")
         data = _graphql(src, query, {"first": min(OPENCTI_PAGE, limit - seen), "after": after},
                         http_post_json=http_post_json, timeout=timeout)
         conn = data.get(root) or {}
         info = conn.get("pageInfo") or {}
         total = info.get("globalCount") if isinstance(info.get("globalCount"), int) else None
         edges = conn.get("edges") or []
+        got = 0
         for e in edges:
-            node = (e or {}).get("node")
+            node = (e or {}).get("node") if isinstance(e, dict) else None
             if node is not None:
                 seen += 1
+                got += 1
                 yield node, total
                 if seen >= limit:
                     return
         if not info.get("hasNextPage") or not info.get("endCursor") or not edges:
             return
-        after = info["endCursor"]
+        cursor = info["endCursor"]
+        if got == 0 or cursor in cursors:
+            raise ValueError("the platform's pager returned a page with no new node, or "
+                             "repeated a cursor; stopped after %d nodes" % seen)
+        cursors.add(cursor)
+        after = cursor
 
 
 def fetch_opencti(src: OpenCti, builder: tf.FeedBuilder, *, http_post_json: Callable[..., bytes],

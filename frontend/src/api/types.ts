@@ -484,6 +484,8 @@ export interface ComplianceFramework {
   // from pass_rate (passed / assessed) rather than silently counted as passed.
   controls_not_evaluated?: number
   not_evaluated_controls?: string[]
+  /** derived cards from the account compliance API: the controls that passed, by name */
+  passed_controls?: string[]
   // additive, crosswalk-derived only (native frameworks never carry these):
   derived?: boolean
   via?: string
@@ -627,6 +629,9 @@ export interface OrgAttackPaths {
   accounts: string[]
   cross_account_hops: CrossAccountHop[]
   paths: AttackPath[]
+  /** the hub caps the list and says by how much (cnapp_service.capped) */
+  paths_total?: number
+  paths_truncated?: boolean
   note: string
 }
 
@@ -1965,6 +1970,8 @@ export interface CloudRisk {
     accounts_active: number
     accounts_scanned: number
     accounts_without_scan: number
+    /** scanned, but the posture grade was withheld: not scored, not in the estate */
+    accounts_grade_withheld?: number
     accounts_scored: number
     accounts_in_worst_band: number
     accounts_with_findings: number

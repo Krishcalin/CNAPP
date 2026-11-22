@@ -155,7 +155,15 @@ def merge_layers(layers: List[bytes], *, max_file_bytes: int = 10_000_000,
             while True:
                 try:
                     one = tar.next()
-                except Exception:
+                except Exception as e:
+                    # The layer ends early (a cut or corrupt blob). The files read so far
+                    # are kept, but the layer is incomplete, and the scan must not read a
+                    # missing package database as no packages: it is counted with the
+                    # dropped layers, which fail the scan closed (review 2026-11-22
+                    # follow-up, RF-4).
+                    if notes is not None:
+                        notes.append(f"image layer cut short: {e}")
+                    _drop("dropped_layers")
                     return
                 if one is None:
                     return

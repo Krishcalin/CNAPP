@@ -13,6 +13,7 @@
  */
 import { useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
+import { useScopedTo } from '../lib/deeplink'
 import { ArrowRight, Biohazard, Bug, Database, Flame, Globe, KeyRound, Search, Waypoints, X, Zap } from 'lucide-react'
 import { useScope } from '../state/scope'
 import { useFetch } from '../lib/useFetch'
@@ -41,7 +42,7 @@ const tierLabel = (t: TierCount) => `${toxicTier(t).label} · ${t} of 5`
 const tierParts = (c: Record<TierCount, number>) =>
   TIER_ORDER.filter((t) => c[t]).map((t) => ({ value: c[t], color: tierTone(t) }))
 
-interface Loaded { view: PathView; cross: AttackPath[]; crossError: string | null }
+interface Loaded { view: PathView; cross: AttackPath[]; crossError: string | null; crossTotal: number | null }
 
 function Tile({ n, label, tone }: { n: number; label: string; tone?: string }) {
   return (
@@ -107,6 +108,8 @@ function RiskCard({ r, org, onOpen }: { r: ToxicRisk; org: boolean; onOpen: () =
 }
 
 function Drawer({ r, onClose }: { r: ToxicRisk; onClose: () => void }) {
+  // the scope lives only in the URL (review 2026-11-22 follow-up, SC-4)
+  const scopedTo = useScopedTo()
   const tier = toxicTier(r.factorCount)
   const tone = sevColor(tier.sev)
   return (
@@ -176,14 +179,14 @@ function Drawer({ r, onClose }: { r: ToxicRisk; onClose: () => void }) {
             {r.drivingFindings.length === 0 ? <p className="text-xs text-ink3">The paths name no driving finding.</p> : (
               <div className="flex flex-wrap gap-1.5">
                 {r.drivingFindings.map((f) => (
-                  <Link key={f} to={`/findings?q=${encodeURIComponent(f.split(':')[0])}`} className="font-mono text-[11px] rounded-md px-2 py-1 hover:underline" style={{ background: 'var(--panel2)', color: 'var(--ink2)' }}>{f}</Link>
+                  <Link key={f} to={scopedTo(`/findings?q=${encodeURIComponent(f.split(':')[0])}`)} className="font-mono text-[11px] rounded-md px-2 py-1 hover:underline" style={{ background: 'var(--panel2)', color: 'var(--ink2)' }}>{f}</Link>
                 ))}
               </div>
             )}
           </div>
         </div>
         <div className="p-4 border-t border-line">
-          <Link to={`/attack-paths?path=${encodeURIComponent(r.topPathId)}`}
+          <Link to={scopedTo(`/attack-paths?path=${encodeURIComponent(r.topPathId)}`)}
             className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-semibold text-white ow-grad">
             Open its worst path <ArrowRight size={14} />
           </Link>
@@ -206,11 +209,13 @@ export function ToxicRisks() {
         accountPaths: api.paths, scopePaths: api.scopePaths,
       }),
       // paths that span accounts exist only in the organization view; a failure is said
-      isOrg ? api.orgAttackPaths().then((x: OrgAttackPaths) => ({ paths: x.paths ?? [], error: null as string | null }))
-        .catch((e: unknown) => ({ paths: [] as AttackPath[], error: (e as Error)?.message ?? String(e) }))
-        : Promise.resolve({ paths: [] as AttackPath[], error: null as string | null }),
+      isOrg ? api.orgAttackPaths().then((x: OrgAttackPaths) => ({ paths: x.paths ?? [], error: null as string | null,
+        // a cut cross-account list was read as whole (review 2026-11-22 follow-up, SC-2)
+        total: x.paths_truncated ? (x.paths_total ?? null) : (x.paths ?? []).length }))
+        .catch((e: unknown) => ({ paths: [] as AttackPath[], error: (e as Error)?.message ?? String(e), total: 0 }))
+        : Promise.resolve({ paths: [] as AttackPath[], error: null as string | null, total: 0 }),
     ])
-    return { view, cross: xa.paths, crossError: xa.error }
+    return { view, cross: xa.paths, crossError: xa.error, crossTotal: xa.total }
   }, [scope])
 
   const result = useMemo(
@@ -244,7 +249,13 @@ export function ToxicRisks() {
   const accounts = [...new Set(all.map((r) => r.account).filter((a): a is string => !!a))].sort()
   const dirty = toxicFiltersActive(f)
   const open = openKey ? (all.find((r) => riskKey(r) === openKey) ?? null) : null
-  const partial = partialPathsNote(data.view.paths, 'These figures')
+  const crossCut = data.cross.length > 0 && data.crossTotal !== data.cross.length
+    ? (data.crossTotal == null
+      ? `Cross-account paths cover the top ${data.cross.length} the hub listed; it did not say how many it found.`
+      : `Cross-account paths cover the top ${data.cross.length} of ${data.crossTotal}.`)
+    : null
+  const partial = [partialPathsNote(data.view.paths, 'These figures'), crossCut].filter(Boolean).join(' ') || null
+  const unscanned = data.view.unscanned && data.view.unscanned.total > 0 ? data.view.unscanned : null
   const maxFactor = Math.max(1, ...Object.values(factors))
 
   const toggle = <T,>(set: Set<T>, v: T): Set<T> => { const n = new Set(set); if (n.has(v)) n.delete(v); else n.add(v); return n }
@@ -275,8 +286,9 @@ export function ToxicRisks() {
         {isOrg && accounts.length > 0 && ` · ${accounts.length} account${accounts.length === 1 ? '' : 's'}`}
       </p>
 
-      {(partial || data.crossError || data.view.caveats.length > 0) && (
+      {(partial || unscanned || data.crossError || data.view.caveats.length > 0) && (
         <Card className="p-3 mb-4 text-sm flex flex-col gap-1">
+          {unscanned && <div><span className="font-semibold" style={{ color: 'var(--high)' }}>Not the whole organization.</span> <span className="text-ink2">{unscanned.total} active account{unscanned.total === 1 ? ' has' : 's have'} no completed scan and {unscanned.total === 1 ? 'is' : 'are'} not in these figures: {unscanned.accounts.join(', ')}{unscanned.accounts.length < unscanned.total ? ` and ${unscanned.total - unscanned.accounts.length} more` : ''}.</span></div>}
           {partial && <div><span className="font-semibold" style={{ color: 'var(--high)' }}>Lower bounds.</span> <span className="text-ink2">{partial} A resource on a path the hub did not list is missing here, and a listed one may stack more than shown.</span></div>}
           {data.crossError && <div><span className="font-semibold" style={{ color: 'var(--high)' }}>Cross-account paths did not load.</span> <span className="text-ink2">{data.crossError}. Resources whose toxic path spans two accounts are not counted.</span></div>}
           {data.view.caveats.map((c) => <div key={c} className="text-ink2">{c}</div>)}
@@ -286,6 +298,7 @@ export function ToxicRisks() {
       {all.length === 0 ? (
         <Card><Empty icon={<Biohazard size={26} />}>
           {partial ? 'No resource on the listed attack paths stacks two or more risk properties. The hub listed only its top-ranked paths, so this is not the whole scope.'
+            : unscanned ? 'No resource on the scanned accounts’ attack paths stacks two or more risk properties. Accounts with no scan are not covered.'
             : 'No resource in this scope stacks two or more risk properties on its attack paths.'}
         </Empty></Card>
       ) : (

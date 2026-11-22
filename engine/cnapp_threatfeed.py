@@ -41,7 +41,9 @@ OpenCTI GraphQL schema (the opencti-platform/opencti repository: ``opencti.graph
 STIX 2.1 (the OASIS standard):
   the pattern form ``[ file:hashes.'SHA-256' = '...' ]`` / ``[ file:hashes.MD5 = '...' ]``,
   the object types ``domain-name``, ``ipv4-addr``, ``ipv6-addr`` with a ``value`` property,
-  and ``malware_types: ["ransomware"]``.
+  and ``malware_types: ["ransomware"]``; the relationship types ``targets`` and
+  ``exploits``, the two that say an adversary or malware acts on a vulnerability. Any other
+  relationship to a vulnerability (``related-to``) says only that the two are linked.
 
 WHAT IS DELIBERATELY NOT TAKEN
 ------------------------------
@@ -58,6 +60,9 @@ from __future__ import annotations
 import ipaddress
 import re
 from typing import Dict, Iterable, List, Mapping, Optional, Tuple
+
+#: STIX 2.1 relationship types read as "acts on this vulnerability" (see the docstring)
+_EXPLOITS = frozenset({"targets", "exploits"})
 
 #: Galaxy types whose clusters name an adversary, and the one that names ransomware.
 GALAXY_ACTOR_TYPES = frozenset({"threat-actor", "mitre-intrusion-set"})
@@ -135,7 +140,7 @@ def misp_manifest_events(manifest) -> List[dict]:
             continue
         try:
             ts = int(meta.get("timestamp") or 0)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             ts = 0
         org = meta.get("Orgc") if isinstance(meta.get("Orgc"), Mapping) else {}
         out.append({"uuid": str(uuid), "info": str(meta.get("info") or ""),
@@ -200,6 +205,12 @@ def misp_event_intel(doc) -> Optional[dict]:
     if not isinstance(event, Mapping) or not event.get("uuid"):
         return None
     actors, ransomware = _galaxy_names(event.get("Tag"), event.get("Galaxy"))
+    # What the EVENT is tagged with applies to every CVE in it. What one ATTRIBUTE is
+    # tagged with names an adversary of that attribute only: hoisted to the event, it
+    # named APT28 as exploiting a CVE when APT28 tagged only a C2 domain (review
+    # 2026-11-22 follow-up, TF-4). The report still lists every adversary the event names.
+    event_actors, event_ransomware = list(actors), list(ransomware)
+    cve_tags: Dict[str, Dict[str, List[str]]] = {}
     cves: List[str] = []
     domains: List[str] = []
     cidrs: List[str] = []
@@ -226,6 +237,11 @@ def misp_event_intel(doc) -> Optional[dict]:
                 skip("a vulnerability reference that is not a CVE id")
             for c in found:
                 _add(cves, c)
+                tags = cve_tags.setdefault(c, {"actors": [], "ransomware": []})
+                for x in more_actors:
+                    _add(tags["actors"], x)
+                for x in more_ransom:
+                    _add(tags["ransomware"], x)
             continue
         # a composite type is its parts, joined by a literal pipe in both type and value
         parts = list(zip(atype.split("|"), value.split("|"))) if "|" in atype else [(atype, value)]
@@ -259,13 +275,15 @@ def misp_event_intel(doc) -> Optional[dict]:
     org = event.get("Orgc") if isinstance(event.get("Orgc"), Mapping) else {}
     try:
         ts = int(event.get("timestamp") or 0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         ts = 0
     return {"uuid": str(event.get("uuid")), "info": str(event.get("info") or ""),
             "date": str(event.get("date") or ""), "timestamp": ts,
             "org": str(org.get("name") or ""),
             "threat_level_id": str(event.get("threat_level_id") or ""),
-            "actors": actors, "ransomware": ransomware, "cves": cves,
+            "actors": actors,
+            "event_actors": event_actors, "event_ransomware": event_ransomware,
+            "cve_tags": cve_tags, "ransomware": ransomware, "cves": cves,
             "domains": domains, "cidrs": cidrs, "hashes": hashes,
             "attributes": n_attr, "indicators": n_ind, "skipped": skipped}
 
@@ -302,6 +320,11 @@ def opencti_relationship_intel(node) -> Optional[dict]:
         types = [str(t).lower() for t in (frm.get("malware_types") or [])]
         kind = "ransomware" if "ransomware" in types else "malware"
     else:
+        return None
+    rtype = str(node.get("relationship_type") or "")
+    if rtype and rtype not in _EXPLOITS:
+        # "related-to" says only that the two are linked. Read as exploitation, an
+        # intrusion set related to a CVE was shown exploiting it (TF-4).
         return None
     return {"cve": cve[0], "kind": kind, "name": name,
             "relationship_type": str(node.get("relationship_type") or ""),
@@ -371,9 +394,16 @@ class FeedBuilder:
         return n
 
     def misp_event(self, intel: Mapping, source: str) -> None:
+        # The event's own tags, plus the tags on the attribute that names the CVE.
+        # An intel dict from before cve_tags existed falls back to the event's list.
+        ev_a = intel.get("event_actors", intel.get("actors")) or ()
+        ev_r = intel.get("event_ransomware", intel.get("ransomware")) or ()
+        per = intel.get("cve_tags") or {}
         for c in intel.get("cves") or []:
-            self.cve(c, source, actors=intel.get("actors") or (),
-                     ransomware=intel.get("ransomware") or (), report=intel.get("info") or "")
+            own = per.get(c) or {}
+            self.cve(c, source, actors=list(dict.fromkeys([*ev_a, *(own.get("actors") or ())])),
+                     ransomware=list(dict.fromkeys([*ev_r, *(own.get("ransomware") or ())])),
+                     report=intel.get("info") or "")
         self.indicators(source, domains=intel.get("domains") or (),
                         cidrs=intel.get("cidrs") or (), hashes=intel.get("hashes") or ())
 

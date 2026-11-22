@@ -181,6 +181,7 @@ async function loadCsf(): Promise<CsfView> {
   const catalogSize = fw.frameworks.find((f) => f.id === 'NIST-CSF-2')?.catalog_size ?? 106
   const label = (r: ScopeRow) => scopeLabel(r, r.scope_uid)
   const unread: CsfView['unread'] = []
+  const unscanned: CsfView['unscanned'] = []
 
   const awsRows = scopes.filter((r) => r.provider === 'aws')
   const nonAwsRows = scopes.filter((r) => r.provider !== 'aws')
@@ -194,7 +195,10 @@ async function loadCsf(): Promise<CsfView> {
       return { scope: r.scope_uid, label: label(r), card: comp.derived['NIST-CSF-2'], findings }
     } catch (e) {
       const msg = (e as Error)?.message ?? String(e)
-      if (/no scan results/i.test(msg)) return null   // never scanned: excluded, not "unread"
+      if (/no scan results/i.test(msg)) {               // never scanned: excluded, and named
+        unscanned.push({ scope: r.scope_uid, label: label(r), provider: 'aws' })
+        return null
+      }
       unread.push({ scope: r.scope_uid, label: label(r), provider: 'aws', error: msg })
       return null
     }
@@ -203,7 +207,10 @@ async function loadCsf(): Promise<CsfView> {
   const nonAws = (await Promise.all(nonAwsRows.map(async (r): Promise<ScopeCsfInput | null> => {
     try {
       const cat = await api.scopeCatalog(r.scope_uid)
-      if (!cat.scanned) return null
+      if (!cat.scanned) {
+        unscanned.push({ scope: r.scope_uid, label: label(r), provider: r.provider })
+        return null
+      }
       return { scope: r.scope_uid, provider: r.provider, label: label(r), findings: cat.findings }
     } catch (e) {
       unread.push({ scope: r.scope_uid, label: label(r), provider: r.provider, error: (e as Error)?.message ?? String(e) })
@@ -211,7 +218,7 @@ async function loadCsf(): Promise<CsfView> {
     }
   }))).filter((x): x is ScopeCsfInput => x !== null)
 
-  return buildCsf({ edges, catalogSize, aws, nonAws, unread })
+  return buildCsf({ edges, catalogSize, aws, nonAws, unread, unscanned })
 }
 
 export function NistCsf() {
@@ -232,7 +239,7 @@ export function NistCsf() {
   if (error) return <ErrorNote msg={error} />
   if (!v) return null
 
-  if (v.subcats.length === 0) {
+  if (v.assessedSubcats === 0 && v.unread.length === 0) {
     return (
       <div className="p-6 md:p-8 max-w-[1440px] mx-auto">
         <div className="mb-4">{head}</div>
@@ -271,14 +278,14 @@ export function NistCsf() {
         </div>
       </div>
       <p className="text-ink2 text-sm mb-3">
-        {v.mappedSubcats} of {v.catalogSize} CSF&nbsp;2.0 subcategories assessed · {v.clouds.map((c) => `${c.scopes} ${PROVIDER_LABEL[c.provider as Provider] ?? c.provider}`).join(' · ')}
+        {v.assessedSubcats} of the {v.mappedSubcats} CSF&nbsp;2.0 subcategories OverWatch maps have a verdict or a finding · {v.clouds.map((c) => `${c.scopes} ${PROVIDER_LABEL[c.provider as Provider] ?? c.provider}`).join(' · ')}
       </p>
 
       {/* coverage honesty: a configuration scanner reaches only part of CSF */}
       <Card className="p-3 mb-4 text-sm text-ink2 flex items-start gap-2.5">
         <ShieldAlert size={16} className="shrink-0 mt-0.5" style={{ color: 'var(--high)' }} />
         <span>
-          OverWatch’s checks map to <b className="text-ink">{v.mappedSubcats} of the {v.catalogSize}</b> CSF&nbsp;2.0 subcategories — those reachable from the NIST&nbsp;800-53 controls its checks test. The remaining {v.catalogSize - v.mappedSubcats} are largely governance and recovery process outcomes a configuration scan cannot establish, and are neither passed nor failed here. A subcategory is <b className="text-ink">Passing</b> only where a scan assessed its controls and none failed; a non-AWS scope has no passed-control baseline, so an unflagged subcategory there reads <b className="text-ink">Not established</b>, never a pass.
+          OverWatch’s checks map to <b className="text-ink">{v.mappedSubcats} of the {v.catalogSize}</b> CSF&nbsp;2.0 subcategories — those reachable from the NIST&nbsp;800-53 controls its checks test. The remaining {v.catalogSize - v.mappedSubcats} are reached by no control those checks test, and are neither passed nor failed here. A subcategory is <b className="text-ink">Passing</b> only where a scan assessed its controls and none failed; a non-AWS scope has no passed-control baseline, so an unflagged subcategory there reads <b className="text-ink">Not established</b>, never a pass.
       </span>
       </Card>
 
@@ -378,6 +385,12 @@ export function NistCsf() {
             )
           })}
         </div>
+      )}
+
+      {v.unscanned.length > 0 && (
+        <Card className="p-3 mt-5 text-sm text-ink2">
+          <b style={{ color: 'var(--high)' }}>Not scanned:</b> {v.unscanned.length} account{v.unscanned.length === 1 ? '' : 's'}/scope{v.unscanned.length === 1 ? '' : 's'} with no completed scan ({v.unscanned.map((u) => u.label).join(', ')}). They are in none of the figures above, which is not the same as passing.
+        </Card>
       )}
 
       {v.unread.length > 0 && (

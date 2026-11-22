@@ -8,6 +8,7 @@ import { DATA_MODE } from '../api/client'
 import { ticketAction, waiverAction, demoTicketKey, type DemoWaiver } from '../lib/findingActions'
 import { found } from '../lib/evidence'
 import { attackPathLine, headline, references, referenceText, sectionIcon, type PathsState } from '../lib/findingCard'
+import { useScopedTo } from '../lib/deeplink'
 import { categoryOf } from '../lib/findingsView'
 import type { PathLink } from '../lib/deeplink'
 import type { FindingCatalogEntry } from '../api/types'
@@ -98,13 +99,15 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-export function FindingDetail({ e, onPath, onClose, waiver = null, onWaive, triage, page = false, pathLink = null, pathsState = 'ok' }: {
+export function FindingDetail({ e, onPath, onClose, waiver = null, onWaive, triage, page = false, pathLink = null, pathsState = 'ok', pathsComplete = true }: {
   e: FindingCatalogEntry; onPath: boolean; onClose: () => void
   /** draw the finding as a whole page (the Findings screen) instead of a side panel */
   page?: boolean
   /** page only: the highest-ranked attack path the finding is on, and whether paths loaded */
   pathLink?: PathLink | null
   pathsState?: PathsState
+  /** false when the path list the link was looked up in is cut */
+  pathsComplete?: boolean
   /** a sample-mode demo waiver already on this finding (Findings holds them) */
   waiver?: DemoWaiver | null
   onWaive?: (checkId: string, w: DemoWaiver) => void
@@ -113,6 +116,8 @@ export function FindingDetail({ e, onPath, onClose, waiver = null, onWaive, tria
   triage?: ReactNode
 }) {
   const [panel, setPanel] = useState<'ticket' | 'waive' | 'iac' | null>(null)
+  // keeps ?scope= on the path link: the scope lives only in the URL (FD-3)
+  const scopedTo = useScopedTo()
   // Keyed by check id: the panel is reused when the open finding changes, and a demo
   // state must never carry over to a finding it was not made for.
   const [tickets, setTickets] = useState<Record<string, string>>({})
@@ -199,7 +204,7 @@ export function FindingDetail({ e, onPath, onClose, waiver = null, onWaive, tria
     const Icon = sectionIcon(e.section)
     const h = headline(e)
     const refs = references(e.compliance)
-    const path = attackPathLine(pathLink, pathsState)
+    const path = attackPathLine(pathLink, pathsState, pathsComplete ?? true)
     const impact = e.impact && e.impact !== e.risk && e.impact !== h.more ? e.impact : ''
     return (
       <div ref={top} className="p-6 md:p-8 max-w-[1440px] mx-auto">
@@ -241,7 +246,7 @@ export function FindingDetail({ e, onPath, onClose, waiver = null, onWaive, tria
                 </Field>
                 <Field label="Attack path">
                   {path.on && pathLink ? (
-                    <Link to={`/attack-paths?path=${encodeURIComponent(pathLink.id)}`} className="inline-flex items-center gap-1 font-semibold hover:underline" style={{ color: 'var(--crit)' }}>
+                    <Link to={scopedTo(`/attack-paths?path=${encodeURIComponent(pathLink.id)}`)} className="inline-flex items-center gap-1 font-semibold hover:underline" style={{ color: 'var(--crit)' }}>
                       <Waypoints size={13} />{path.text}
                     </Link>
                   ) : <span className={path.known ? '' : 'text-ink3'}>{path.text}</span>}

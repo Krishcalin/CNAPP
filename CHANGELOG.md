@@ -6,6 +6,42 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased — AccuKnox parity
 
+### Fixed — the follow-up review of the code merged after the 2026-11-22 review
+
+The record is `docs/reviews/2026-11-22-followup-review.md`: 48 findings, 40 fixed, 2 partly
+fixed, 6 open with their reasons. Tests: `tests/test_review_2026_11_22_followup.py` and the
+console's own test files.
+
+- **Security.** A connection's `credential_ref` must be a plain secret name: the ARN form of
+  another workspace's secret, or of the hub's own, and a name with a trailing space, got
+  through the 2026-11-22 fix. Secrets minted under a custom `CNAPP_SECRETS_PREFIX`, and
+  connector secrets, are refused too. An admin still on an issued password can no longer
+  create users, reset passwords or disable accounts.
+- **CloudRisk Score.** An account whose posture grade was withheld is not scored (it read
+  risk 0, band A) and is kept out of the estate figure.
+- **Path proof.** A hop no proof rule covers, an edge with an unread layer, and an API
+  whose routes were not read are "unverified", never "established". The proof route
+  refuses an Azure, Google Cloud or Kubernetes scope. IRSA and EKS access-entry claims say
+  only what was established; regional re-check commands name the region an ARN states.
+- **NIST CSF and the Pen Test Planner.** A NOT EVALUATED or passing row is not a finding.
+  An AWS account can show "Passing" (the account compliance API now names the passed
+  controls); a roll-up passes only when every part passed; the header counts what was
+  actually assessed; unscanned scopes are named. Two ATT&CK labels the repo's own ATT&CK
+  data contradicts are removed. The planner counts each finding once.
+- **Threat intelligence.** The OpenCTI pager can no longer loop for ever. A partial pull
+  keeps the last full one. One bad MISP event fails only itself. An actor is named for a
+  CVE only when the source ties them (`targets`, `exploits`, or a tag on that attribute).
+  "Last refreshed" is the last success. Source names are unique; the file path is shown to
+  the platform operator only.
+- **SBOM.** Every stated version of a package is kept, with its own CVEs; no component is
+  dropped from the export; a cut description is declared.
+- **Console.** Findings link to their own account's attack path, keep `?scope=`, and say
+  "not known" over a cut list. The risk trend leaves out withheld scans. Toxic Risks names
+  unscanned accounts and a cut cross-account list. Cloud Assets joins every finding of a
+  resource's own account. Headlines are no longer cut at "e.g.".
+- **Scanners.** A cut image layer fails the registry scan closed. K8S-TLS-06 exempts only
+  Kubernetes' own namespaces. An AI detection with no request count reads "not recorded".
+
 ### Added — a finding says what was found on each resource
 
 A finding's risk, impact and steps are the same text for every estate. The catalog

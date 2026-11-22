@@ -98,7 +98,7 @@ def test_an_escalation_hop_names_its_rules_and_what_each_requires():
         "id": "IAMPE-10", "name": "PassRole to a new EC2 instance",
         "description": "Can launch an instance",
         "requires": [["iam:PassRole"], ["ec2:RunInstances"]]}]
-    assert [v["command"] for v in h["verify"]] == [
+    assert [_no_region(v["command"]) for v in h["verify"]] == [
         "aws iam list-attached-role-policies --role-name app-role",
         "aws iam list-role-policies --role-name app-role"]
     # the SCP layer fails open in the scanner, and the proof says the edge cannot tell
@@ -160,7 +160,7 @@ def test_no_graph_makes_every_hop_unknown_and_says_the_graph_is_not_held():
 
 def test_a_command_missing_an_id_is_withheld_and_counted():
     h = _prove(**{ENI: {"vpc_id": None, "sg_ids": []}})["hops"][0]
-    assert [v["command"] for v in h["verify"]] == [
+    assert [_no_region(v["command"]) for v in h["verify"]] == [
         "aws ec2 describe-network-interfaces --network-interface-ids eni-1"]
     assert h["verify_withheld"] == 3
     for v in h["verify"]:
@@ -176,7 +176,10 @@ def test_an_edge_with_no_rule_shows_its_facts_and_says_no_rule_is_written():
     assert h["rule_written"] is False and h["claim"] == pp.NO_RULE_TEXT
     assert h["reads"] == [] and h["verify"] == []
     assert {"name": "basis", "value": "something-new"} in h["facts"]
-    assert h["strength"] == "established"       # the strength is still the edge's own
+    # Nothing judges what an unruled hop's properties mean, so it is not counted as firm
+    # (review 2026-11-22 follow-up, PP-1); the edge's own facts are still shown above.
+    assert h["strength"] == "unverified"
+    assert "No proof rule is written" in h["strength_reason"]
 
 
 def test_a_rule_does_not_apply_to_an_edge_it_was_not_written_for():
@@ -196,7 +199,7 @@ def test_a_bucket_read_is_never_stronger_than_the_scanners_own_label():
     p = _prove(edges, path)
     h = p["hops"][0]
     assert h["strength"] == "unverified" and "paths-to-verify" in h["strength_reason"]
-    assert "aws s3api get-bucket-policy --bucket payroll" in [v["command"] for v in h["verify"]]
+    assert "aws s3api get-bucket-policy --bucket payroll" in [_no_region(v["command"]) for v in h["verify"]]
     # a crown jewel is a mark the scan set, not a classification of contents
     assert p["terminal_basis"]["basis"] == "crown_jewel"
     assert "not a classification" in p["terminal_basis"]["statement"]
@@ -282,6 +285,11 @@ BEYOND = [
      ["iam.GetCredentialReport"], ["aws iam list-access-keys --user-name al"]),
 ]
 
+def _no_region(cmd):
+    """The command without its --region flag: these tests pin WHICH command is run;
+    the region is tested by test_a_command_names_the_region_its_arn_states."""
+    return re.sub(r" --region \S+$", "", cmd)
+
 
 def _one(s, t, k, props, **over):
     g = _graph([(s, t, k, props)], **{**MORE, LB + "2": {"kind": "LoadBalancer"}, **over})
@@ -294,7 +302,7 @@ def test_a_hop_beyond_the_instance_path_states_its_reads_and_commands(s, t, k, p
     h = _one(s, t, k, props)
     assert h["rule_written"] and h["claim"] != pp.NO_RULE_TEXT
     assert h["reads"] == reads
-    assert [v["command"] for v in h["verify"]] == commands
+    assert [_no_region(v["command"]) for v in h["verify"]] == commands
     assert h["verify_withheld"] == 0
 
 
@@ -485,3 +493,13 @@ def test_the_route_serves_a_proof_per_path_and_404s_without_a_scan():
     assert d["paths"][0]["hops"][4]["escalation_rules"][0]["name"] == "PassRole to a new EC2 instance"
     reg.upsert_account("222222222222", now_epoch=1)
     assert c.get("/accounts/222222222222/paths/proof").status_code == 404
+
+
+def test_a_command_names_the_region_its_arn_states():
+    """review 2026-11-22 follow-up, PP-5"""
+    lb = "arn:aws:elasticloadbalancing:eu-west-1:111111111111:loadbalancer/app/web/abc"
+    assert pp._cmd("elbv2.DescribeTargetGroups", LoadBalancerArn=lb)["command"].endswith(
+        "--region eu-west-1")
+    eni = pp._cmd("ec2.DescribeNetworkInterfaces", NetworkInterfaceIds=["eni-1"])
+    assert "--region" not in eni["command"] and eni["region_unstated"]
+    assert "--region" not in pp._cmd("iam.GetRole", RoleName="r")["command"]

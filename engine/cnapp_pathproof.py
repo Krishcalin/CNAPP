@@ -105,8 +105,27 @@ class _Ctx:
         return self.edge.get(name, default)
 
 
+#: services whose API is global: a command to them names no region
+_GLOBAL_SERVICES = frozenset({"iam", "organizations", "cloudfront", "route53"})
+
+
+def _region_of(values) -> Optional[str]:
+    """The region an ARN among ``values`` names (arn:partition:service:REGION:...)."""
+    for v in values:
+        for s in (v if isinstance(v, (list, tuple)) else [v]):
+            parts = str(s).split(":")
+            if len(parts) > 4 and parts[0] == "arn" and parts[3]:
+                return parts[3]
+    return None
+
+
 def _cmd(op: str, **members: Any) -> Optional[dict]:
-    """A read-only command, or None when an id it needs is missing."""
+    """A read-only command, or None when an id it needs is missing.
+
+    A regional command names its region when an ARN it carries states one: without it the
+    command ran against the reviewer's default region and answered NotFound for a resource
+    in another (review 2026-11-22 follow-up, PP-5). When no ARN states it, the command is
+    left without a region (never a placeholder) and the hop says where to run it."""
     parts = [cli_command(op)]
     for member, value in members.items():
         if value is None or value == "" or value == []:
@@ -114,7 +133,12 @@ def _cmd(op: str, **members: Any) -> Optional[dict]:
         if isinstance(value, (list, tuple)):
             value = " ".join(str(v) for v in value)
         parts.append(f"{cli_flag(member)} {value}")
-    return {"operation": op, "members": sorted(members), "command": " ".join(parts)}
+    regional = op.split(".", 1)[0] not in _GLOBAL_SERVICES
+    region = _region_of(members.values()) if regional else None
+    if region:
+        parts.append(f"--region {region}")
+    return {"operation": op, "members": sorted(members), "command": " ".join(parts),
+            "region_unstated": regional and not region}
 
 
 # ── the rules ───────────────────────────────────────────────────────────────────
@@ -342,8 +366,12 @@ def _cluster_of(node: Optional[dict]) -> Optional[str]:
 def _eks_access_entry(c: _Ctx):
     # _kiem_access_finding: an access entry whose policies or groups give cluster admin
     cluster = _cluster_of(c.dst_node)
+    # Drawn conditioned when the policy is scoped to namespaces: that is not cluster-wide
+    # administration, and the claim says so (review 2026-11-22 follow-up, PP-6).
     return (f"{_last(c.src)} holds an EKS access entry on cluster {cluster or 'of this path'} "
-            f"that gives it cluster-admin.",
+            + ("whose admin policy may be scoped to some namespaces, so cluster-wide "
+               "administration is not established." if c.prop("conditioned")
+               else "that gives it cluster-admin."),
             ["eks.ListAccessEntries", "eks.DescribeAccessEntry", "eks.ListAssociatedAccessPolicies"],
             [_cmd("eks.DescribeAccessEntry", clusterName=cluster, principalArn=c.src),
              _cmd("eks.ListAssociatedAccessPolicies", clusterName=cluster, principalArn=c.src)],
@@ -373,9 +401,15 @@ def _irsa(c: _Ctx):
     # _stash_kube_workload_graph: the ServiceAccount's role annotation, admitted by the
     # role's trust policy for the cluster's OIDC provider (aws_kube.irsa_trust_verdict)
     n = c.src_node or {}
+    # The scanner draws this edge conditioned when the trust was NOT confirmed (no OIDC
+    # issuer, or a trust policy it could not read). Only the annotation is then a fact
+    # (review 2026-11-22 follow-up, PP-3).
+    trust = (" The role's trust policy was not confirmed for this cluster (no OIDC issuer, "
+             "or the policy could not be read), so only the annotation is established."
+             if c.prop("conditioned") else
+             ", and the role's trust policy was checked against the cluster's OIDC provider.")
     return (f"ServiceAccount {n.get('namespace') or '?'}/{n.get('name') or c.src} is annotated "
-            f"with role {_last(c.dst)}, and the role's trust policy was checked against the "
-            f"cluster's OIDC provider.",
+            f"with role {_last(c.dst)}" + (trust if trust.startswith(",") else "." + trust),
             ["iam.GetAccountAuthorizationDetails"],
             [_cmd("iam.GetRole", RoleName=_last(c.dst))],
             ["The annotation itself is read through the cluster's own API.",
@@ -519,6 +553,15 @@ def _strength(edge: Optional[dict]) -> Tuple[str, str]:
     if edge.get("conditioned") or edge.get("has_condition"):
         which = "conditioned" if edge.get("conditioned") else "has_condition"
         return CONDITIONED, f"The edge is recorded with {which}=true. " + STRENGTH_MEANING[CONDITIONED]
+    if edge.get("unreadable"):
+        # A layer that could remove this edge was not read; the access model keeps the
+        # edge when that happens (fail open), so it is not established
+        # (review 2026-11-22 follow-up, PP-1).
+        layers = edge["unreadable"]
+        names = ", ".join(str(x) for x in layers) if isinstance(layers, (list, tuple)) \
+            else str(layers)
+        return UNVERIFIED, (f"A layer that could narrow this edge was not read ({names}). "
+                            + STRENGTH_MEANING[UNVERIFIED])
     if edge.get("verified") is False:
         return UNVERIFIED, "The edge is recorded with verified=false. " + STRENGTH_MEANING[UNVERIFIED]
     conf = edge.get("confidence")
@@ -582,9 +625,42 @@ def prove_hop(src: str, dst: str, kind: Optional[str], edge: Optional[dict],
             break
     else:
         out["claim"] = NO_RULE_TEXT
+        if strength in (ESTABLISHED, OBSERVED):
+            # Nothing written for this hop judges what its properties mean, so it is not
+            # counted as firm: the edge is present, its strength was not judged (PP-1).
+            out["strength"], out["strength_reason"] = UNVERIFIED, (
+                "No proof rule is written for this kind of hop, so its strength was not "
+                "judged beyond the edge being present.")
+    if any(v.get("region_unstated") for v in out["verify"]):
+        out["limits"].append("Run the commands in the region the resource is in: the graph "
+                             "does not record it, and without --region the CLI uses your "
+                             "default region.")
+    unread = _auth_unread(c, nodes)
+    if unread and out["strength"] in (ESTABLISHED, OBSERVED):
+        out["strength"], out["strength_reason"] = UNVERIFIED, unread
     if c.kind == "CAN_PRIVESC_TO" and edge.get("rules"):
         out["escalation_rules"] = _rules_detail(edge["rules"], privesc_rules)
     return out
+
+
+_API_BASES = ("l7-apigateway", "l7-apigatewayv2")
+
+
+def _auth_unread(c, nodes: Dict[str, dict]) -> Optional[str]:
+    """Why an API hop is not established, or None. When an API's routes cannot be read,
+    the scanner draws its internet edge unconditioned (an unknown posture is never
+    hidden) and its backend edges with no auth: the hop exists, and whether a credential
+    guards it is not known (review 2026-11-22 follow-up, PP-2)."""
+    basis = str(c.edge.get("basis") or "")
+    if c.kind == "EXPOSED_TO" and basis in _API_BASES:
+        node = nodes.get(c.dst) or {}
+        if "auth_posture" not in node:
+            return ("The API's auth posture was not read, so whether its routes need a "
+                    "credential is not known. " + STRENGTH_MEANING[UNVERIFIED])
+    if c.kind == "TARGETS" and basis.startswith(_API_BASES) and c.edge.get("auth") is None:
+        return ("The edge carries no auth posture: it was drawn from the integrations "
+                "alone. " + STRENGTH_MEANING[UNVERIFIED])
+    return None
 
 
 def _terminal(node_id: str, node: Optional[dict], terminal_kind: str) -> dict:

@@ -10,7 +10,7 @@ import { useDeepLinkPanel } from '../lib/deeplink'
 import { capNote } from '../lib/cap'
 import { evidenceText } from '../lib/evidence'
 import { Link } from 'react-router'
-import { pathLinks } from '../lib/deeplink'
+import { linkFor as linkOf, pathLinks, useScopedTo } from '../lib/deeplink'
 import type { PathLink } from '../lib/deeplink'
 import type { FindingCatalogEntry } from '../api/types'
 import { isAwsScope, scopeCaption } from '../lib/scopes'
@@ -45,9 +45,12 @@ const sevParts = (c: Record<string, number>) =>
 /** The link from a finding to the highest-ranked attack path it drives. It sits inside a
  *  clickable row or card, so it stops the click from also opening the finding. */
 function PathMarker({ onPath }: { onPath: PathLink }) {
+  // the scope lives only in the URL: without it the link opened the organization's path
+  // list from inside an account (review 2026-11-22 follow-up, FD-3)
+  const scopedTo = useScopedTo()
   return (
     <Link
-      to={`/attack-paths?path=${encodeURIComponent(onPath.id)}`}
+      to={scopedTo(`/attack-paths?path=${encodeURIComponent(onPath.id)}`)}
       onClick={(ev: React.MouseEvent) => ev.stopPropagation()}
       title={onPath.count > 1
         ? `On ${onPath.count} attack paths — open the highest-ranked`
@@ -201,7 +204,7 @@ export function Findings() {
   // and a failed path fetch is said: with no markers, every finding reads as on no path
   const markerNote = paths.error ? `On-path markers are unavailable: the attack paths did not load (${paths.error}).`
     : paths.data ? partialPathsNote(paths.data.set, 'On-path markers') : null
-  const linkFor = (e: FindingCatalogEntry): PathLink | null => pathBy[e.check_id] ?? null
+  const linkFor = (e: FindingCatalogEntry): PathLink | null => linkOf(pathBy, e)
   const isOnPath = (e: FindingCatalogEntry) => linkFor(e) !== null
   const counts: Record<Source, number> = { all: data.length, misconfig: 0, vuln: 0, data: 0, code: 0 }
   data.forEach((e) => { counts[sourceOf(e)]++ })
@@ -256,7 +259,7 @@ export function Findings() {
 
   // An open finding takes the whole page; the list is one Back away.
   if (open) {
-    return <FindingDetail page e={open} onPath={isOnPath(open)} pathLink={linkFor(open)} pathsState={pathsState}
+    return <FindingDetail page e={open} onPath={isOnPath(open)} pathLink={linkFor(open)} pathsState={pathsState} pathsComplete={paths.data?.set.complete ?? true}
       onClose={() => setOpenId(null)} waiver={open.waiver}
       triage={<WorkflowPanel ws={ws} account={entryAccount(open, scope)} checkId={open.check_id} scanStatus={open.status}
         onChanged={() => setAnnTick((t) => t + 1)} />}

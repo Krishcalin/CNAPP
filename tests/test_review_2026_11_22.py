@@ -492,6 +492,9 @@ def signin(monkeypatch):
     for w in ("ws-a", "ws-b"):
         workspaces.create_workspace(w, name=w, now_epoch=1)
     store.create_new_user(ALICE, ALICE_PASSWORD)
+    # alice has chosen her own password: an admin on an issued one manages nobody
+    # (review 2026-11-22 follow-up, RF-2)
+    store.set_password(ALICE, ALICE_PASSWORD)
     workspaces.add_member("ws-a", ALICE, role="admin", added_by=ROOT_USER, now_epoch=1)
 
     def login(username, password):
