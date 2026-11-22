@@ -96,6 +96,29 @@ def _key(f) -> str:
     return v or ""
 
 
+def _acct(f) -> str:
+    v = f.get("account") if isinstance(f, Mapping) else getattr(f, "account", "")
+    return v or ""
+
+
+def _is_excepted(f, excepted) -> bool:
+    """Is this finding under an exception? An exception is granted in ONE account, and a
+    finding key (``check|resource``) is the same in every account that has that
+    account-level resource, so the key alone does not say whose exception it is. The hub
+    passes ``(account, finding_key)`` pairs. A bare key is still accepted, and means the
+    caller holds one account's findings (or means every account, and says so by passing
+    it bare)."""
+    k = _key(f)
+    return (_acct(f), k) in excepted or k in excepted
+
+
+def _windows_for(f, exception_windows) -> Sequence:
+    """The exception windows that pause THIS finding's clock: its own account's, then a
+    bare-key entry (see :func:`_is_excepted`)."""
+    k = _key(f)
+    return exception_windows.get((_acct(f), k)) or exception_windows.get(k, ())
+
+
 @dataclass(frozen=True)
 class Trend:
     """Month-on-month movement. Only ever constructed when both months exist."""
@@ -308,8 +331,8 @@ def build(
     now_epoch: int,
     tag_lookup=None,
     sla_policy: Optional[aws_sla.SlaPolicy] = None,
-    exception_windows: Optional[Mapping[str, Sequence]] = None,
-    excepted_keys: Optional[Iterable[str]] = None,
+    exception_windows: Optional[Mapping] = None,
+    excepted_keys: Optional[Iterable] = None,
     assets_by_app: Optional[Mapping[str, int]] = None,
     previous_posture: Optional[Mapping[str, float]] = None,
     factors_by_app: Optional[Mapping[str, Sequence[aws_riskscore.FactorValue]]] = None,
@@ -363,7 +386,7 @@ def build(
 def _one(bucket_id, app, owned, *, now_epoch, sla_policy, exception_windows,
          excepted, assets, previous, factors, exposure, mfa, model,
          gate=None) -> Scorecard:
-    live = [f for f in owned if _key(f) not in excepted]
+    live = [f for f in owned if not _is_excepted(f, excepted)]
     n_excepted = len(owned) - len(live)
 
     # The SLA clock runs over EVERY owned finding, excepted ones included (review
@@ -373,7 +396,7 @@ def _one(bucket_id, app, owned, *, now_epoch, sla_policy, exception_windows,
     # exactly what ClosureRate.deferred_breaches -- KRA-G -- exists to count. Filtering
     # them out first made both unreachable in the one artefact that reports them.
     states = [aws_sla.evaluate(f, now_epoch, sla_policy,
-                               exception_windows.get(_key(f), ()))
+                               _windows_for(f, exception_windows))
               for f in owned]
     closure = aws_sla.closure_rate(states, "CRITICAL")
 

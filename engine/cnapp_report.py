@@ -476,8 +476,13 @@ def _found(e: Mapping) -> str:
     first = rows[0]
     text = _joined((_label(first.get("resource")) + ":") if first.get("resource") else None,
                    first.get("message"))
+    # `distinct` counts NAMED resources. The row shown may be an account-level one (no
+    # resource), which is not one of them: subtracting it anyway said "and 2 more" when
+    # three resources remained (adversarial review 2026-11-22).
+    shown = 1 if first.get("resource") else 0
     n = e.get("distinct")
-    more = (int(n) - 1) if isinstance(n, int) and not isinstance(n, bool) else len(rows) - 1
+    more = ((int(n) - shown) if isinstance(n, int) and not isinstance(n, bool)
+            else sum(1 for x in rows if x.get("resource")) - shown)
     return text + ((" (and %s)" % _plural(more, "more resource")) if more > 0 else "")
 
 

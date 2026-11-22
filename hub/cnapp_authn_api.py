@@ -114,6 +114,14 @@ def session_principal_dependency(store, workspaces):
         username = store.resolve_session(token) if token else None
         if not username:
             return Principal()
+        # A generated or reset password is somebody else's knowledge until its owner
+        # changes it. The lock to the change form was the console's alone: the API
+        # served the account's full role meanwhile (adversarial review 2026-11-22).
+        # /auth/me, /auth/password and /auth/logout read the session themselves and
+        # do not come through here.
+        user = store.get_user(username) or {}
+        if user.get("must_change_password"):
+            return Principal()
         return Principal(
             subject=username,
             memberships=workspaces.principal_memberships(username),
@@ -277,6 +285,18 @@ def add_auth_routes(api, store, workspaces, *, password_login_allowed=None):
                 detail=f"unknown role {role!r}; expected one of "
                        f"{', '.join(cnapp_workspace.ASSIGNABLE_ROLES)}")
 
+        # Role grants and platform-admin rows are keyed by name and can exist before the
+        # account does. Whoever creates the account receives its password, so creating a
+        # name that already holds a role in a workspace the caller does not administer,
+        # or a platform-admin row, hands them that role (adversarial review 2026-11-22;
+        # the create-side twin of the reset check in _require_can_manage_user).
+        if not actor.is_superadmin:
+            held = workspaces.principal_memberships(username)
+            if workspaces.is_platform_admin(username) or any(
+                    actor.role_in(ws) != "admin" for ws in held):
+                raise HTTPException(
+                    status_code=409,
+                    detail="that username is not available here; ask a platform superadmin")
         password = cnapp_authn.issue_initial_password()
         try:
             store.create_new_user(username, password, display_name=display_name)

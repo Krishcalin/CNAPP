@@ -2275,6 +2275,7 @@ def default_http_post(url: str, *, headers: Dict[str, str], json_body: dict = No
         json.dumps(json_body).encode("utf-8") if json_body is not None else None)
     req = urllib.request.Request(url, data=body, headers=headers, method=method)
 
+    _DEFAULT_MAX_BODY = 1 << 20      # 1 MiB: read when the caller names no cap
     class _NoCrossHost(urllib.request.HTTPRedirectHandler):
         # never follow a 3xx to another host — that would leak the signed body+sig
         def redirect_request(self, req, fp, code, msg, hdrs, newurl):
@@ -2293,11 +2294,16 @@ def default_http_post(url: str, *, headers: Dict[str, str], json_body: dict = No
                 if len(body) > int(max_bytes):
                     raise ValueError(f"response larger than {int(max_bytes)} bytes; refused")
                 return HttpResp(r.status, body.decode("utf-8", "replace"))
-            return HttpResp(r.status, r.read().decode("utf-8", "replace"))
+            # No caller's cap is still a cap. The endpoint is a tenant's choice, and an
+            # endless or multi-gigabyte body was buffered whole (adversarial review
+            # 2026-11-22). What the hub reads from a delivery is a status and a short
+            # acknowledgement; the rest is dropped, not refused, so a chatty endpoint
+            # still counts as delivered.
+            return HttpResp(r.status, r.read(_DEFAULT_MAX_BODY).decode("utf-8", "replace"))
     except urllib.error.HTTPError as e:        # 4xx/5xx carry a useful body
         try:
-            txt = (e.read(int(max_bytes)) if max_bytes is not None
-                   else e.read()).decode("utf-8", "replace")
+            txt = e.read(int(max_bytes) if max_bytes is not None
+                         else _DEFAULT_MAX_BODY).decode("utf-8", "replace")
         except Exception:
             txt = ""
         return HttpResp(e.code, txt)

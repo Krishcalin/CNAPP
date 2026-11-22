@@ -57,6 +57,17 @@ SESSION_TTL_SECONDS = 12 * 3600
 SESSION_ABSOLUTE_MAX_SECONDS = 7 * 24 * 3600
 
 
+_DUMMY_HASH: Optional[str] = None
+
+
+def _dummy_hash() -> str:
+    """A password hash nobody's password matches, computed once per process."""
+    global _DUMMY_HASH
+    if _DUMMY_HASH is None:
+        _DUMMY_HASH = aws_authn.hash_password("x" * 16)
+    return _DUMMY_HASH
+
+
 class AuthError(Exception):
     """Authentication failed. Deliberately carries no detail about WHY."""
 
@@ -421,7 +432,11 @@ class UserStore:
             # Still burn the work factor. Returning early on an unknown user makes
             # "does this account exist" measurable on a stopwatch even when the
             # RESPONSE is identical.
-            aws_authn.verify_password(password or "", aws_authn.hash_password("x" * 16))
+            # ONE verification, against a hash made once. Hashing a dummy on every call
+            # and then verifying it ran the work factor twice, so an unknown name took
+            # twice as long as a known one: the timing this exists to hide (adversarial
+            # review 2026-11-22).
+            aws_authn.verify_password(password or "", _dummy_hash())
             raise AuthError("invalid username or password")
         if not aws_authn.verify_password(password or "", user["password_hash"]):
             raise AuthError("invalid username or password")

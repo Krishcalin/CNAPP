@@ -135,6 +135,9 @@ DEFAULT_SPEC = ScanSpec()
 #: than it did, so a materialised estate from the older view is recomputed, not served.
 ESTATE_VIEW = 4
 DEFAULT_WORKSPACE = "ws-default"      # the tenant every pre-multitenancy account is bound to
+#: The workspace of something no workspace owns. Not a valid workspace id (it holds a
+#: space), so it selects nothing; used where None would mean "every workspace".
+_NO_WORKSPACE = "no workspace"
 
 
 class ResultStore(Protocol):
@@ -961,6 +964,13 @@ class PlatformService(AspmService):
         that restriction would leave nobody but a platform superadmin able to lift it."""
         from hub import cnapp_visibility
         store = self.workspaces.visibility
+        # The restriction is looked up by the member's exact name at sign-in. Accepting one
+        # for a name that is not a member ("Dave" for "dave") answered 200 and restricted
+        # nobody: the control said restricted and failed open (adversarial review 2026-11-22).
+        if self.workspaces.member_role(workspace_id, principal) is None:
+            raise cnapp_visibility.VisibilityError(
+                "that principal is not a member of this workspace, so there is nobody to "
+                "restrict; names are matched exactly")
         if (self.workspaces.member_role(workspace_id, principal) == "admin"
                 and not self._other_unrestricted_admin(workspace_id, principal)):
             raise cnapp_visibility.VisibilityConflict(
@@ -1041,6 +1051,17 @@ class PlatformService(AspmService):
         ONLY that workspace's connectors — never another tenant's."""
         if self.workspaces is None:
             return None
+        # Another cloud's scope has no `workspace_accounts` row: its workspace is the one
+        # that connected it. Resolving it through the accounts table answered None, which
+        # became ws-default, so a tenant's Azure/GCP/Kubernetes findings were previewed
+        # against and DELIVERED through ws-default's connectors, signed with its secret
+        # (adversarial review 2026-11-22). A scope nobody connected has no workspace and
+        # so no connectors: `_NO_WORKSPACE` is an id no workspace can have, because None
+        # here means "every connector" to the store.
+        if (cnapp_ref.is_scope_uid(account_id)
+                and cnapp_ref.provider_of_scope(account_id) != "aws"):
+            ws = self.scopes.workspace_of_scope(account_id) if self.scopes is not None else None
+            return ws or _NO_WORKSPACE
         return self.workspaces.workspace_of_account(account_id) or DEFAULT_WORKSPACE
 
     def list_accounts(self, *, onboarding_status=None, health=None,
@@ -2644,7 +2665,7 @@ class PlatformService(AspmService):
         apps = self.applications.applications(self._scoped_ws(workspace_id))
         rows: List[dict] = []
         waived: set = set()
-        windows: Dict[str, list] = {}
+        windows: Dict[tuple, list] = {}
         now = self.clock()
         for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
             acct = a["account_id"]
@@ -2654,8 +2675,15 @@ class PlatformService(AspmService):
                     continue
                 # An active waiver both segregates the finding (OW2-SC-008) and
                 # pauses its SLA clock (OW2-AR-031) -- the same approval, both effects.
-                waived.add(w["finding_key"])
-                windows.setdefault(w["finding_key"], []).append(
+                # Keyed on the ACCOUNT as well. A finding key is check|resource and is
+                # the same in every account with that account-level resource, so a set of
+                # bare keys let a waiver granted in one account except, and pause the
+                # clock of, the same-keyed finding in every other account of the
+                # workspace: an open CRITICAL nobody had approved left the open count
+                # (adversarial review 2026-11-22). `list_waivers(acct)` is already the
+                # waivers that apply to THIS account, '*' ones included.
+                waived.add((acct, w["finding_key"]))
+                windows.setdefault((acct, w["finding_key"]), []).append(
                     (w.get("created_epoch") or 0, w.get("expires_epoch")))
 
         # Live risk factors, per application. Everything absent stays absent:
@@ -2753,21 +2781,27 @@ class PlatformService(AspmService):
             rows.extend(self.state.findings_for_period(acct, since_epoch))
             for w in self.state.list_waivers(acct, scan_epoch=now):
                 if w.get("state") == "active" and w.get("finding_key"):
-                    waived.add(w["finding_key"])     # the scorecard's own rule, unchanged
+                    waived.add((acct, w["finding_key"]))   # per account, as scorecards()
         buckets, _cov = aws_ownership.attribute_findings(rows, apps)
 
         sev_rank = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
         items: List[dict] = []
         by_rule: Dict[str, int] = {}
         open_by_sev: Dict[str, int] = {}
-        n_open = n_excepted = 0
+        n_open = n_excepted = n_excepted_open = 0
         for f, att in buckets.get(app_id, []):
             is_open = aws_factors.is_open(f)
-            excepted = f.get("finding_key") in waived
+            excepted = (f.get("account"), f.get("finding_key")) in waived
             sev = str(f.get("severity") or "").upper()
             by_rule[att.rule] = by_rule.get(att.rule, 0) + 1
+            # `excepted` is the CARD's figure: every owned finding under an active
+            # exception, a resolved one included (aws_scorecard._one). The page said 0
+            # where the card said 1 (adversarial review 2026-11-22). `excepted_open` is
+            # the part of it still open: set aside by decision, never counted as open.
+            if excepted:
+                n_excepted += 1
             if is_open and excepted:
-                n_excepted += 1            # set aside by decision: never counted as open
+                n_excepted_open += 1
             elif is_open:
                 n_open += 1
                 open_by_sev[sev] = open_by_sev.get(sev, 0) + 1
@@ -2817,6 +2851,7 @@ class PlatformService(AspmService):
                     {"app_id": aws_ownership.UNATTRIBUTED, "name": None, "owner": None,
                      "portfolio": None, "criticality": None, "accounts": []}),
             "counts": {"total": len(items), "open": n_open, "excepted": n_excepted,
+                       "excepted_open": n_excepted_open,
                        "resolved": sum(1 for i in items if not i["open"]),
                        "open_by_severity": open_by_sev},
             "by_rule": by_rule,
@@ -3005,12 +3040,20 @@ class PlatformService(AspmService):
 
     def _controls_for_workspace_of(self, account_id: str) -> List[dict]:
         """Controls in scope for ONE account, resolved through its workspace."""
-        ws = None
-        if getattr(self, "workspaces", None) is not None:
-            try:
-                ws = self.workspaces.workspace_of_account(account_id)
-            except Exception:
-                ws = None
+        if getattr(self, "workspaces", None) is None:
+            return self._all_controls(None)            # single-tenant: there is one tenant
+        # `_all_controls(None)` reads EVERY workspace's authored controls. A non-AWS scope
+        # (no accounts-table row) and an unbound AWS account both resolved to None here, so
+        # another tenant's control (its name, description and remediation text) was applied
+        # to and returned with their findings, and any tenant could plant a CRITICAL-labelled
+        # row in everybody else's (adversarial review 2026-11-22). The workspace is resolved
+        # as the workflow resolves it; with none, only the config controls apply.
+        try:
+            ws = self._workflow_ws(account_id)
+        except Exception:
+            ws = None
+        if ws is None:
+            return list(self.controls or [])
         return self._all_controls(ws)
 
     def list_controls(self, *, workspace_id: Optional[str] = None, visible=None) -> List[dict]:
@@ -3333,7 +3376,7 @@ class PlatformService(AspmService):
         try:
             doc = aws_ingest.redact_sarif_for_ingest(doc)
             parsed = aws_ingest.parse_document(doc)             # ValueError → 400
-        except (AttributeError, TypeError, KeyError, IndexError) as e:
+        except (AttributeError, TypeError, KeyError, IndexError, RecursionError) as e:
             # JSON that parses but is not shaped as its format says (rules as an object,
             # a null where a list belongs). The parsers' contract is ValueError, and the
             # route answers 400 for it; these were a 500 (quality review 2026-11-20, #39).
@@ -6520,6 +6563,20 @@ class PlatformService(AspmService):
         if account_id is not None and not self.account_in_scope(
                 account_id, workspace_id=workspace_id, is_superadmin=is_superadmin):
             raise ValueError("account not found")
+        # The schedule, its connector and its account are ONE workspace's. A platform
+        # administrator with no workspace selected sees every connector and every account,
+        # and could file a standing delivery of one tenant's report through another
+        # tenant's mailbox under ws-default, visible to neither (adversarial review
+        # 2026-11-22).
+        if self.workspaces is not None:
+            sched_ws = workspace_id or DEFAULT_WORKSPACE
+            conn_ws = self.workspaces.workspace_of_connector(connector_id) or DEFAULT_WORKSPACE
+            if conn_ws != sched_ws:
+                raise ValueError("select the connector's workspace before scheduling a "
+                                 "report through it")
+            if account_id is not None and self._workflow_ws(account_id) != sched_ws:
+                raise ValueError("the account and the connector belong to different "
+                                 "workspaces")
         now = self.clock()
         sched = rs.ReportSchedule(
             schedule_id="rsch-" + _secrets.token_hex(6),

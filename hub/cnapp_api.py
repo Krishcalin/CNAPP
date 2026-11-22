@@ -1123,6 +1123,26 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
     @app.post("/connections", status_code=201)
     def create_connection(body: ConnectionReq, scope: Scope = Depends(require("admin"))):
         from hub import cnapp_scopes
+        # A `credential_ref` names a secret in the HUB's secret store, and the store
+        # resolves whatever name it is given. The only check was the scheme, so a tenant
+        # admin could name a secret the hub minted for ANOTHER tenant (the names are
+        # predictable: overwatch/gcp-<kind>-<id>, overwatch/k8s-<uid>, ...) and scan with
+        # that tenant's credential into their own workspace (adversarial review
+        # 2026-11-22). A caller-supplied ref may therefore name neither a secret in the
+        # hub's own namespace (its connect flows write there, and do not come through this
+        # route) nor one another workspace's connection already uses. One refusal, worded
+        # the same for both, so it does not say which secrets exist.
+        ref = getattr(body, "credential_ref", None)
+        if ref and not scope.principal.is_superadmin:
+            from hub import cnapp_secrets
+            name = str(ref).split("://", 1)[-1]
+            if name.startswith(cnapp_secrets.DEFAULT_PREFIX) or \
+                    _scope_store().credential_ref_used_elsewhere(_conn_ws(scope), str(ref)):
+                raise HTTPException(
+                    status_code=400,
+                    detail="that credential_ref cannot be used by this workspace; store the "
+                           "credential under a name of your own, or connect through the "
+                           "provider's onboarding")
         try:
             out = _scope_store().create_connection(_conn_ws(scope), body.model_dump(),
                                                    created_by=scope.principal.subject)
