@@ -109,6 +109,14 @@ describe('controlDetails', () => {
     })
   })
 
+  it('counts the resources an entry does not list apart from the ones it names', () => {
+    // 400 affected, 25 listed: the tile said 25 with no note while the row said 400
+    const many = entry({ check_id: 'S3-01', compliance: { CIS: '2.14' }, affected: ['a', 'b'], distinct: 40 })
+    const got = summarize(controlDetails('CIS', card({ failed_controls: ['2.14'] }), [many]))
+    expect([got.resources, got.unlisted]).toEqual([2, 38])
+    expect(summarize(controls).unlisted).toBe(0)
+  })
+
   it('filters to the findings that match, and drops a control left with none', () => {
     const ids = (f: Partial<typeof NO_FILTERS>) =>
       filterControls(controls, { ...NO_FILTERS, ...f }).map((c) => `${c.control}:${c.drivers.map((d) => d.check_id).join(',')}`)

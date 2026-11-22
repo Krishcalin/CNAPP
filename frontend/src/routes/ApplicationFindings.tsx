@@ -120,8 +120,8 @@ function FindingRow({ f, appId }: { f: AppFinding; appId: string }) {
             <span className="font-mono text-ink2 break-all">{f.resource || 'the account itself'}</span>
             <span className="font-mono">{f.account}</span>
             {f.region && f.region !== 'global' && <span>{f.region}</span>}
-            <span>first seen {relTime(f.first_seen_epoch)}</span>
-            {s === 'resolved' && <span>resolved {relTime(f.resolved_epoch)}</span>}
+            <span>first seen {f.first_seen_epoch ? relTime(f.first_seen_epoch) : 'not recorded'}</span>
+            {s === 'resolved' && <span>resolved {f.resolved_epoch ? relTime(f.resolved_epoch) : '(date not recorded)'}</span>}
             <span title={RULE_MEANING[f.rule]}>{ruleLabel(f.rule)}</span>
           </div>
         </div>
@@ -148,6 +148,9 @@ export function ApplicationFindings() {
   const sev = data.counts.open_by_severity
   const dirty = filtersActive(f)
   const unowned = data.app.app_id === UNOWNED
+  // open findings set aside by an exception; the scorecard's own figure also counts
+  // resolved findings that still carry one, and the difference is said below the tiles
+  const exceptedOpen = data.counts.excepted_open ?? data.counts.excepted
 
   const chip = (on: boolean, onClick: () => void, children: ReactNode, tone = 'var(--accent)', bg = 'var(--panel2)') => (
     <button onClick={onClick} aria-pressed={on}
@@ -176,7 +179,7 @@ export function ApplicationFindings() {
       {data.findings_truncated && (
         <Card className="p-3 mb-4 text-sm" >
           <span style={{ color: 'var(--high)' }} className="font-semibold">This list is cut.</span>{' '}
-          <span className="text-ink2">It shows the first {rows.length} of {data.findings_total} findings, open and worst first. The counts above the list are over all {data.findings_total}.</span>
+          <span className="text-ink2">It shows the first {rows.length} of {data.findings_total} findings, open and worst first. The five tiles are over all {data.findings_total}; the by-check panel, the filter counts and the list cover only the {rows.length} listed.</span>
         </Card>
       )}
 
@@ -192,7 +195,7 @@ export function ApplicationFindings() {
                 <Tile n={data.counts.open} label="Open" tone={data.counts.open ? 'var(--crit)' : 'var(--low)'} />
                 <Tile n={sev.CRITICAL ?? 0} label="Critical" tone={sev.CRITICAL ? sevColor('CRITICAL') : 'var(--ink3)'} />
                 <Tile n={sev.HIGH ?? 0} label="High" tone={sev.HIGH ? sevColor('HIGH') : 'var(--ink3)'} />
-                <Tile n={data.counts.excepted} label="Excepted" tone={data.counts.excepted ? 'var(--med)' : 'var(--ink3)'} />
+                <Tile n={exceptedOpen} label="Excepted" tone={exceptedOpen ? 'var(--med)' : 'var(--ink3)'} />
                 <Tile n={data.counts.resolved} label="Resolved" tone={data.counts.resolved ? 'var(--low)' : 'var(--ink3)'} />
               </div>
               <StackBar parts={sevParts(sev).length ? sevParts(sev) : [{ value: 1, color: 'var(--line)' }]} height={10} />
@@ -204,6 +207,11 @@ export function ApplicationFindings() {
                 ))}
                 <span>Open findings only; excepted and resolved are counted apart.</span>
               </div>
+              {data.counts.excepted > exceptedOpen && (
+                <div className="mt-2 text-[12px] text-ink3">
+                  The scorecard shows {data.counts.excepted} excepted: it also counts {data.counts.excepted - exceptedOpen} resolved finding{data.counts.excepted - exceptedOpen === 1 ? '' : 's'} that still carr{data.counts.excepted - exceptedOpen === 1 ? 'ies' : 'y'} an active exception.
+                </div>
+              )}
               {Object.keys(data.by_rule).length > 0 && (
                 <div className="mt-3 pt-3 border-t border-line2 text-[12px] text-ink3 flex flex-wrap gap-x-3 gap-y-1">
                   <span className="font-semibold text-ink2">{unowned ? 'Why they are unowned' : 'Why they are here'}</span>
@@ -213,7 +221,7 @@ export function ApplicationFindings() {
             </Card>
 
             <Card className="p-2">
-              <div className="text-xs font-bold uppercase tracking-wide text-ink3 px-2 pt-2 pb-1">Findings by check</div>
+              <div className="text-xs font-bold uppercase tracking-wide text-ink3 px-2 pt-2 pb-1">Findings by check{data.findings_truncated && ` · of the ${rows.length} listed`}</div>
               <div className="max-h-[220px] overflow-y-auto">
                 {checks.map((c) => {
                   const active = f.check === c.check_id

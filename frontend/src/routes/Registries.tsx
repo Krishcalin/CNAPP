@@ -86,7 +86,8 @@ function ImageRow({ im }: { im: OciImageRow }) {
         {im.scan_sources.map((s) => (
           <Chip key={s} fg="var(--ink2)" bg="var(--panel2)" mono>{s}</Chip>
         ))}
-        {sevChips(im)}
+        {/* not scanned means no vulnerability count at all, not a count of zero */}
+        {im.ok && sevChips(im)}
       </span>
     </div>
   )

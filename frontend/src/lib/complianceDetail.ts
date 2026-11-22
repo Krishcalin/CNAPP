@@ -168,6 +168,8 @@ export interface DetailSummary {
   findings: number
   /** distinct named resources, per account */
   resources: number
+  /** affected resources the entries count but do not list: not in `resources` */
+  unlisted: number
   accounts: number
   bySeverity: Record<string, number>
   byType: Record<FindingType, number>
@@ -182,7 +184,9 @@ export function summarize(controls: ControlDetail[]): DetailSummary {
   const bySeverity: Record<string, number> = {}
   const byType: Record<FindingType, number> = { misconfig: 0, vuln: 0, data: 0, code: 0 }
   const byProvider: Record<string, number> = {}
+  let unlisted = 0
   for (const d of drivers.values()) {
+    unlisted += d.unlisted
     bySeverity[d.severity] = (bySeverity[d.severity] ?? 0) + 1
     byType[d.type] += 1
     byProvider[d.provider] = (byProvider[d.provider] ?? 0) + 1
@@ -192,7 +196,7 @@ export function summarize(controls: ControlDetail[]): DetailSummary {
   return {
     controls: controls.length,
     controlsWithoutFindings: controls.filter((c) => c.drivers.length === 0).length,
-    findings: drivers.size, resources: resources.size, accounts: accounts.size,
+    findings: drivers.size, resources: resources.size, unlisted, accounts: accounts.size,
     bySeverity, byType, byProvider,
   }
 }

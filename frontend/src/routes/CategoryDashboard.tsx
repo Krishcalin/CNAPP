@@ -8,6 +8,7 @@ import { sevColor } from '../lib/format'
 import { useDeepLinkPanel, pathLinks } from '../lib/deeplink'
 import type { PathLink } from '../lib/deeplink'
 import { findingInDashboard, type DashboardSpec } from '../lib/dashboards'
+import { NO_FINDINGS_TEXT } from '../lib/findingsView'
 import type { FindingCatalogEntry, OrgOverview, AccountSummary } from '../api/types'
 
 const SEVS = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'] as const
@@ -63,7 +64,7 @@ export function CategoryDashboard({ spec }: { spec: DashboardSpec }) {
       </div>
 
       {rows.length === 0 ? (
-        <Card><Empty icon={<Icon size={26} />}>{data.length === 0 ? 'No findings — clean across this scope.' : `No ${spec.title.toLowerCase()} findings in this scope.`}</Empty></Card>
+        <Card><Empty icon={<Icon size={26} />}>{data.length === 0 ? NO_FINDINGS_TEXT : `No ${spec.title.toLowerCase()} findings in this scope.`}</Empty></Card>
       ) : (
         <div className="flex flex-col gap-2">
           {rows.map((e, i) => (

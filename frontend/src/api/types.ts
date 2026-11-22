@@ -1797,7 +1797,9 @@ export interface AppFindings {
     criticality: string | null
     accounts: string[]
   }
-  counts: { total: number; open: number; excepted: number; resolved: number; open_by_severity: Record<string, number> }
+  /** `excepted` is the scorecard's figure: every finding under an active exception, a
+   *  resolved one included. `excepted_open` is the part of it still open. */
+  counts: { total: number; open: number; excepted: number; excepted_open?: number; resolved: number; open_by_severity: Record<string, number> }
   by_rule: Record<string, number>
   checks: Record<string, CheckWriteUp>
   findings: AppFinding[]

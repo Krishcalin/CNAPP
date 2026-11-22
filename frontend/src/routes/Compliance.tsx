@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { ShieldCheck, ChevronRight, Waypoints, Info, ExternalLink } from 'lucide-react'
 import { useScope } from '../state/scope'
 import { useFetch } from '../lib/useFetch'
+import { useScopedTo } from '../lib/deeplink'
 import { api } from '../api/client'
 import { activeAccountIds } from '../lib/orgdata'
 import { Card, Loader, ErrorNote, StackBar } from '../components/ui'
@@ -40,6 +41,7 @@ function ConfPill({ mix }: { mix?: { high: number; medium: number; low: number }
 function FrameworkCard({ id, card, meta, minConf }:
   { id: string; card: ComplianceFramework; meta?: ComplianceFrameworkMeta; minConf: number }) {
   const [srcOpen, setSrcOpen] = useState(false)
+  const scoped = useScopedTo()
   const unassessed = assessedControls(card) === 0
   const pass = !unassessed && card.pass_rate >= minConf
   const failed = [...new Set(card.failed_controls)].length
@@ -69,7 +71,7 @@ function FrameworkCard({ id, card, meta, minConf }:
         <StackBar parts={[{ value: card.controls_passed, color: scoreColor(card.pass_rate) }, { value: card.controls_failed, color: 'var(--line)' }]} />
         <div className="flex items-center gap-3 mt-3">
           {failed > 0 && (
-            <Link to={`/compliance/framework/${encodeURIComponent(id)}`}
+            <Link to={scoped(`/compliance/framework/${encodeURIComponent(id)}`)}
               className="flex items-center gap-1 text-xs font-semibold text-accent hover:underline">
               <ChevronRight size={13} /> {failed} failing control{failed === 1 ? '' : 's'}
             </Link>

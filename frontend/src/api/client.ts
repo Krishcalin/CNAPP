@@ -592,7 +592,11 @@ const sbomApi = {
       if (opts.subject) q.set('subject', opts.subject)
       const u = API_BASE + safePath`/accounts/${id}/sbom/diff` + (q.toString() ? `?${q}` : '')
       const r = await fetch(u, { headers: withWorkspace(u, { Accept: 'application/json' }) })
-      return r.ok ? ((await r.json()) as SbomDiffData) : null
+      // 404 is "nothing to diff". Any other failure used to be null too, and the screen
+      // read null as "only one snapshot" (adversarial review 2026-11-22).
+      if (r.status === 404) return null
+      if (!r.ok) throw await failure(r)
+      return (await r.json()) as SbomDiffData
     }
     return get<SbomDiffData>('/sample/sbom_diff.json').catch(() => null)
   },

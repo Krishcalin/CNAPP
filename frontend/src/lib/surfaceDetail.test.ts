@@ -65,6 +65,14 @@ describe('assetDetail', () => {
       ['ATTACK-01', true], ['VPC-01', false]])
   })
 
+  it('knows a driver written CHECK:detail as that check', () => {
+    // the hub writes a CVE-driven path's driver as "VULN-02:CVE-..."; it was compared whole
+    // with the check id, so the check that drives the path was not marked as driving it
+    const d = assetDetail(ENI, [path({ driving_findings: ['VULN-02:CVE-2021-44228'] })], [],
+      [entry('VULN-02', { affected: ['somewhere-else'] })], [])
+    expect(d.misconfigurations.map((m) => [m.entry.check_id, m.drives])).toEqual([['VULN-02', true]])
+  })
+
   it('matches an entry that carries no evidence by its resource names alone', () => {
     const d = assetDetail(ENI, [path()], [], [entry('IAM-09', { affected: ['app-role'] })], [])
     expect(d.misconfigurations[0].found).toEqual([{ resource: 'app-role', status: '', message: '' }])
