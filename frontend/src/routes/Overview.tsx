@@ -285,7 +285,10 @@ function OrgView() {
         <Card>
           <PanelHead title="Top attack paths" to="/attack-paths" />
           <div className="px-5 pb-5 flex flex-col gap-2.5">
-            {o.top_attack_paths.length === 0 ? <Empty icon={<Waypoints size={26} />}>{none ? 'No account has a completed scan yet, so there are no attack paths to rank.' : 'No attack paths — clean across the org.'}</Empty>
+            {o.top_attack_paths.length === 0 ? <Empty icon={<Waypoints size={26} />}>{none ? 'No account has a completed scan yet, so there are no attack paths to rank.' : (o.accounts_without_scan_total ?? 0) > 0
+              // some active accounts have no completed scan: no path among the rest is not a clean organization
+              ? `No attack paths in the accounts scanned. ${o.accounts_without_scan_total} active account${o.accounts_without_scan_total === 1 ? ' has' : 's have'} no completed scan, so this is not the whole organization.`
+              : 'No attack paths — clean across the org.'}</Empty>
               : o.top_attack_paths.slice(0, 5).map((p, i) => <PathRow key={i} p={p} dataTour={i === 0 ? 'top-path-0' : undefined} />)}
             {/* Two cuts stack: the server capped the list (top_attack_paths_total)
                 and this panel shows five of what survived. Report the wider one. */}

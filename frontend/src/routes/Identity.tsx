@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 import { KeyRound, ShieldAlert, Gem, Globe, ChevronDown, ChevronRight } from 'lucide-react'
 import { useScope } from '../state/scope'
 import { useFetch } from '../lib/useFetch'
-import { loadGraph } from '../lib/orgdata'
+import { loadGraph, unreadNote } from '../lib/orgdata'
 import { Card, CARD, Loader, ErrorNote, Empty, Chip, StackBar } from '../components/ui'
 import { nodeMeta, shortLabel, prettyRel } from '../lib/nodes'
 import { useDeepLinkPanel } from '../lib/deeplink'
@@ -154,6 +154,7 @@ export function Identity() {
       <div className="mb-5">
         <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2"><KeyRound size={22} className="text-accent" /> Identity &amp; Access</h1>
         <p className="text-ink2 text-sm mt-1">{isOrg ? 'Organization' : `Account ${scope}`} · {principals.length} principals · effective permissions over the graph</p>
+        {unreadNote(data.unread) && <p className="text-xs mt-1" style={{ color: 'var(--high)' }}>{unreadNote(data.unread)}</p>}
       </div>
 
       {principals.length > 0 && (() => {

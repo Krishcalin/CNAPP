@@ -859,7 +859,7 @@ def _all_ports_from_internet(rec: AssetRecord) -> Tuple[str, str]:
         proto = str(a.get("IPProtocol") or "").lower()
         if proto in ("tcp", "udp") and not a.get("ports"):
             return "FAIL", f"all {proto} ports open from {', '.join(wide)}"
-        if proto in ("tcp", "udp") and any(str(p) in ("0-65535", "1-65535") for p in a.get("ports") or []):
+        if proto in ("tcp", "udp") and _covers_every_port(a.get("ports") or []):
             return "FAIL", f"all {proto} ports open from {', '.join(wide)}"
     return "PASS", "internet ingress limited to specific ports"
 
@@ -951,13 +951,21 @@ def _ssl_policy(rec: AssetRecord) -> Tuple[str, str]:
         problems.append("COMPATIBLE profile")
     if problems:
         return "FAIL", "; ".join(problems)
-    return "PASS", f"{minv or 'TLS_1_2'} / {profile or 'default profile'}"
+    if not minv:
+        # The floor was not in the record. It used to be printed as TLS_1_2 and passed:
+        # a version nobody read (adversarial review 2026-11-22).
+        return "WARN", f"minTlsVersion not stated (profile {profile})"
+    return "PASS", f"{minv} / {profile or 'profile not stated'}"
 
 
 def _armor(rec: AssetRecord) -> Tuple[str, str]:
     scheme = str(G.prop(rec, "loadBalancingScheme") or "")
+    if not scheme:
+        # Not stated is not internal: GCP-NET-35 already answers WARN for the same record
+        # (adversarial review 2026-11-22).
+        return "WARN", "loadBalancingScheme not stated"
     if scheme not in ("EXTERNAL", "EXTERNAL_MANAGED"):
-        return "PASS", f"{scheme or 'internal'} backend (Cloud Armor not applicable)"
+        return "PASS", f"{scheme} backend (Cloud Armor not applicable)"
     if G.prop(rec, "securityPolicy"):
         return "PASS", "Cloud Armor policy attached"
     return "FAIL", "external backend without a Cloud Armor policy"
@@ -1007,10 +1015,32 @@ def _everything_label(allowed):
         proto = str(a.get("IPProtocol") or a.get("ipProtocol") or "").lower()
         if proto in ("tcp", "udp") and not a.get("ports"):
             return f"all {proto} ports"
-        if proto in ("tcp", "udp") and any(str(p) in ("0-65535", "1-65535")
-                                           for p in a.get("ports") or []):
+        if proto in ("tcp", "udp") and _covers_every_port(a.get("ports") or []):
             return f"all {proto} ports"
     return None
+
+
+def _covers_every_port(ports) -> bool:
+    """Do these port entries ("22", "1000-2000") together cover every port 1-65535?
+
+    The test was two literal strings, "0-65535" and "1-65535", so the same opening
+    written as "0-32767" and "32768-65535" passed as "limited to specific ports"
+    (adversarial review 2026-11-22). An entry that does not parse covers nothing."""
+    spans = []
+    for p in ports:
+        lo, _, hi = str(p).strip().partition("-")
+        try:
+            a, b = int(lo), int(hi or lo)
+        except ValueError:
+            continue
+        if a <= b:
+            spans.append((max(a, 1), min(b, 65535)))
+    reach = 0                      # every port up to `reach` is covered
+    for a, b in sorted(spans):
+        if a > reach + 1:
+            return False
+        reach = max(reach, b)
+    return reach >= 65535
 
 
 def _family_from_internet(label: str, ports):
@@ -1336,6 +1366,13 @@ def _egress_deny_project(project: str, inv, snap):
             continue
         dests = [str(d) for d in (G.prop(fw, "destinationRanges") or [])]
         if dests and not G.internet_covering(dests):
+            continue
+        # A deny of one port (tcp/25), or a deny aimed at tagged instances only, leaves
+        # the implied allow-all egress standing for everything else. Either counted as
+        # "egress deny to the internet present" (adversarial review 2026-11-22).
+        if not G.rule_allows_everything(G.prop(fw, "denied")):
+            continue
+        if G.prop(fw, "targetTags") or G.prop(fw, "targetServiceAccounts"):
             continue
         denies.add(str(G.prop(fw, "network") or "").rsplit("/", 1)[-1])
     rows = []

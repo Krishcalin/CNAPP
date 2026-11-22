@@ -67,6 +67,24 @@ export function useDeepLinkPanel(
 // prefix + a short deterministic hash of the whole node path to make it collision-free.
 
 /** Last meaningful segment of a node id/ARN (`…:db:customers-db` → `customers-db`). */
+/**
+ * A link target with the current `?scope=` carried onto it. The scope lives only in the
+ * URL, so a link written without it lands in the organization view: a framework card
+ * clicked in one account opened the whole organization's failing controls (adversarial
+ * review 2026-11-22). A target that already names a scope keeps its own.
+ */
+export function useScopedTo(): (to: string) => string {
+  const [params] = useSearchParams()
+  const scope = params.get('scope')
+  return useCallback((to: string) => {
+    if (!scope) return to
+    const [path, query = ''] = to.split('?')
+    const p = new URLSearchParams(query)
+    if (!p.has('scope')) p.set('scope', scope)
+    return `${path}?${p.toString()}`
+  }, [scope])
+}
+
 export function lastSeg(node: string): string {
   if (node === 'internet') return 'internet'
   const afterColon = node.split(':').pop() ?? node

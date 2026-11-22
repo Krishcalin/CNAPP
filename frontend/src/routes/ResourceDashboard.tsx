@@ -23,15 +23,17 @@ import { FindingDetail } from '../components/FindingDetail'
 import { FindingRow } from './Findings'
 import { sevColor, sevBg } from '../lib/format'
 import { scopeCaption } from '../lib/scopes'
-import { useDeepLinkPanel, pathLinks } from '../lib/deeplink'
+import { useDeepLinkPanel, pathLinks, useScopedTo } from '../lib/deeplink'
 import type { PathLink } from '../lib/deeplink'
 import { findingInDashboard, type DashboardSpec } from '../lib/dashboards'
+import { NO_FINDINGS_TEXT } from '../lib/findingsView'
 import {
   byCheck, evidenceOn, exposedResources, filterResources, filtersActive, findingKey,
   onAttackPath, worstCounts, NO_FILTERS, SEV_ORDER,
   type ExposedResource, type ExposureFilters,
 } from '../lib/exposure'
-import type { FindingCatalogEntry, OrgOverview, AccountSummary } from '../api/types'
+import type { FindingCatalogEntry, AttackPath } from '../api/types'
+import { loadPaths, partialPathsNote, type Ranked } from '../lib/pathset'
 
 /** The words a dashboard uses for its resources. A resource on External Exposure is
  *  exposed; on any other dashboard it is only what a finding names, so it is "affected". */
@@ -113,6 +115,7 @@ function Drawer({ r, paths, onFinding, onClose, Icon, what }: {
   const counts: Record<string, number> = {}
   for (const f of r.findings) counts[f.severity] = (counts[f.severity] ?? 0) + 1
   const path = r.findings.map((f) => paths[f.check_id]).find(Boolean)
+  const scoped = useScopedTo()
   return (
     <>
       <div className="fixed inset-0 z-40 bg-black/40" onClick={onClose} />
@@ -131,7 +134,7 @@ function Drawer({ r, paths, onFinding, onClose, Icon, what }: {
             <div className="flex justify-between gap-3"><span className="text-ink3">Open findings</span><span className="font-bold" style={{ color: sevColor(r.worst) }}>{r.findings.length}</span></div>
             <div className="flex justify-between gap-3"><span className="text-ink3">Attack path</span>
               {path
-                ? <Link to={`/attack-paths?path=${encodeURIComponent(path.id)}`} className="font-semibold inline-flex items-center gap-1" style={{ color: 'var(--crit)' }}><Waypoints size={13} />{path.count > 1 ? `On ${path.count} — open the highest-ranked` : 'On one — open it'}</Link>
+                ? <Link to={scoped(`/attack-paths?path=${encodeURIComponent(path.id)}`)} className="font-semibold inline-flex items-center gap-1" style={{ color: 'var(--crit)' }}><Waypoints size={13} />{path.count > 1 ? `On ${path.count} — open the highest-ranked` : 'On one — open it'}</Link>
                 : <span className="text-ink2">None of its findings is on one</span>}
             </div>
           </div>
@@ -181,10 +184,14 @@ export function ResourceDashboard({ spec }: { spec: DashboardSpec }) {
   const isOrg = scope === 'org'
   const { data, loading, error } = useFetch<FindingCatalogEntry[]>(
     () => (isOrg ? api.orgFindings() : api.findings(scope)), [scope])
-  const paths = useFetch<Record<string, PathLink>>(
-    () => (isOrg ? api.orgOverview().then((o: OrgOverview) => o.top_attack_paths)
-      : api.accountSummary(scope).then((s: AccountSummary) => s.attack_paths))
-      .then(pathLinks), [scope])
+  // The FULL path list wherever the hub serves one, as Findings reads it (R-38). This
+  // read the summary's top ten, so a resource whose finding drove only path eleven was
+  // drawn as on no path and hidden by the filter (adversarial review 2026-11-22).
+  const paths = useFetch<{ links: Record<string, PathLink>; set: Ranked<AttackPath> }>(
+    () => loadPaths(scope, {
+      orgOverview: api.orgOverview, accountSummary: api.accountSummary,
+      accountPaths: api.paths, scopePaths: api.scopePaths,
+    }).then((set) => ({ links: pathLinks(set.items), set })), [scope])
   const [openId, setOpenId] = useDeepLinkPanel('detail')
   const [viewParam, setViewRaw] = useDeepLinkPanel('view')
   const view: 'list' | 'tree' = viewParam === 'tree' ? 'tree' : 'list'
@@ -195,7 +202,10 @@ export function ResourceDashboard({ spec }: { spec: DashboardSpec }) {
 
   const rows = useMemo(() => (data ?? []).filter((e) => findingInDashboard(e, spec)), [data, spec])
   const ex = useMemo(() => exposedResources(rows), [rows])
-  const pathBy = useMemo(() => paths.data ?? {}, [paths.data])
+  const pathBy = useMemo(() => paths.data?.links ?? {}, [paths.data])
+  // unknown, not zero, while the paths load or when they failed
+  const pathsUnknown = Boolean(paths.error) || paths.loading
+  const partial = paths.data ? partialPathsNote(paths.data.set, 'On-path markers') : null
   const pathChecks = useMemo(() => new Set(Object.keys(pathBy)), [pathBy])
 
   if (loading) return <Loader />
@@ -281,12 +291,13 @@ export function ResourceDashboard({ spec }: { spec: DashboardSpec }) {
         {ex.unlisted > 0 && ` · ${ex.unlisted} more affected resource${ex.unlisted === 1 ? ' is' : 's are'} counted by the scan but not listed`}
       </p>
       {/* without the paths no card carries an on-path marker, which reads as "none is on a path" */}
+      {partial && <p className="text-ink3 text-xs -mt-3 mb-4">{partial}</p>}
       {paths.error && (
         <p className="text-ink3 text-xs -mt-3 mb-4">On-path markers are unavailable: the attack paths did not load ({paths.error}).</p>
       )}
 
       {rows.length === 0 ? (
-        <Card><Empty icon={<TitleIcon size={26} />}>{data.length === 0 ? 'No findings — clean across this scope.' : `No ${spec.title.toLowerCase()} findings in this scope.`}</Empty></Card>
+        <Card><Empty icon={<TitleIcon size={26} />}>{data.length === 0 ? NO_FINDINGS_TEXT : `No ${spec.title.toLowerCase()} findings in this scope.`}</Empty></Card>
       ) : (
         <>
           {/* ── summary ── */}
@@ -295,7 +306,7 @@ export function ResourceDashboard({ spec }: { spec: DashboardSpec }) {
               <div className="text-xs font-bold uppercase tracking-wide text-ink3 mb-3">{words.posture}</div>
               <div className="flex flex-wrap gap-2 mb-3">
                 <Tile n={all.length} label={words.tile} />
-                <Tile n={paths.error ? '?' : onPathCount} label="On an attack path" tone={paths.error ? 'var(--ink3)' : onPathCount ? 'var(--crit)' : 'var(--low)'} />
+                <Tile n={pathsUnknown ? '?' : onPathCount} label="On an attack path" tone={pathsUnknown ? 'var(--ink3)' : onPathCount ? 'var(--crit)' : 'var(--ink)'} />
                 <Tile n={rows.length} label="Findings" tone="var(--high)" />
                 {isOrg && <Tile n={accounts} label="Accounts" />}
               </div>

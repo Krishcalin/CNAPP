@@ -252,7 +252,12 @@ export function FrameworkDetail() {
       <div className="mb-5"><StackBar height={10} parts={[{ value: card.controls_passed, color: scoreColor(card.pass_rate) }, { value: card.controls_failed, color: 'var(--line)' }]} /></div>
 
       {controls.length === 0 ? (
-        <Card><Empty icon={<ShieldCheck size={26} />}>No failing controls — this framework passes in the current scope.</Empty></Card>
+        <Card><Empty icon={<ShieldCheck size={26} />}>{assessedControls(card) === 0
+          // nothing was assessed: that is not a pass (adversarial review 2026-11-22)
+          ? 'No control in this framework could be evaluated in this scope, so there is nothing that passes or fails.'
+          : (card.controls_not_evaluated ?? 0) > 0
+            ? `No failing control among the ${assessedControls(card)} that were assessed. ${card.controls_not_evaluated} more could not be evaluated, so this is not a pass of the whole framework.`
+            : 'No failing controls — this framework passes in the current scope.'}</Empty></Card>
       ) : (
         <>
           {/* ── summary ── */}
@@ -262,7 +267,7 @@ export function FrameworkDetail() {
               <div className="flex flex-wrap gap-2 mb-3">
                 <Tile n={sum.controls} label="Failing controls" tone="var(--crit)" />
                 <Tile n={sum.findings} label="Findings" tone="var(--high)" />
-                <Tile n={sum.resources} label="Affected resources" />
+                <Tile n={sum.unlisted > 0 ? `${sum.resources}+` : sum.resources} label="Affected resources" />
                 {isOrg && <Tile n={sum.accounts} label="Accounts" />}
               </div>
               <StackBar parts={sevParts(sum.bySeverity).length ? sevParts(sum.bySeverity) : [{ value: 1, color: 'var(--line)' }]} height={10} />
@@ -274,6 +279,11 @@ export function FrameworkDetail() {
                 ))}
                 <span>A finding is counted once, however many controls it fails.</span>
               </div>
+              {sum.unlisted > 0 && (
+                <div className="mt-2 text-[12px] text-ink3">
+                  {sum.resources} affected resources are listed; {sum.unlisted} more are counted by the scan but not listed (an entry lists at most 25).
+                </div>
+              )}
               {sum.controlsWithoutFindings > 0 && (
                 <div className="mt-2 text-[12px] text-ink3">
                   {plural(sum.controlsWithoutFindings, 'failing control')} {sum.controlsWithoutFindings === 1 ? 'has' : 'have'} no finding listed in this scope; each says why below.
@@ -338,6 +348,7 @@ export function FrameworkDetail() {
               {shown.map((c) => {
                 const p = c.provenance
                 const resources = new Set(c.drivers.flatMap((d) => d.resources.filter((r) => r.resource).map((r) => `${r.account}|${r.resource}`))).size
+                const more = c.drivers.reduce((n, d) => n + d.unlisted, 0)
                 return (
                   <Card key={c.control} dataTour={`ctrl-${c.control}`} className="p-4">
                     <div className="flex items-center gap-2 flex-wrap mb-3">
@@ -354,7 +365,7 @@ export function FrameworkDetail() {
                       )}
                       <span className="ml-auto text-xs text-ink3">
                         <b style={{ color: c.drivers.length ? 'var(--crit)' : 'var(--ink3)' }}>{plural(c.drivers.length, 'finding')}</b>
-                        {c.drivers.length > 0 && <> · {plural(resources, 'resource')}</>}
+                        {c.drivers.length > 0 && <> · {plural(resources, 'resource')}{more > 0 && ` listed, ${more} more not listed`}</>}
                       </span>
                     </div>
                     {c.drivers.length > 0 ? (

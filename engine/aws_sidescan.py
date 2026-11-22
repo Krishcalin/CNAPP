@@ -148,11 +148,19 @@ def merge_layers(layers: List[bytes], *, max_file_bytes: int = 10_000_000,
         layer_files: Dict[str, bytes] = {}    # for in-layer hardlink resolution
         opaque: List[str] = []
         whiteout: List[str] = []
-        try:
-            members = tf.getmembers()
-        except Exception:
-            members = []
-        for m in members:
+        def _members(tar):
+            # One header at a time. `getmembers()` built a TarInfo for every header in
+            # the layer before the entry cap below was looked at, so a 3 MB layer of
+            # 1.2 million empty headers cost 450 MiB (adversarial review 2026-11-22).
+            while True:
+                try:
+                    one = tar.next()
+                except Exception:
+                    return
+                if one is None:
+                    return
+                yield one
+        for m in _members(tf):
             entries += 1
             if entries > max_entries:
                 _drop("truncated")

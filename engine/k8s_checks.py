@@ -720,7 +720,12 @@ def _rbac_anonymous(ctx: _Ctx) -> List[Row]:
 
 def _rbac_admin(ctx: _Ctx) -> List[Row]:
     crs, crbs, roles, rbs = ctx.rbac()
-    ev = C.evaluate_rbac(crs, _operator_bindings(crbs), roles, _operator_bindings(rbs))
+    # EVERY binding, the bootstrap-labelled ones included. The label says Kubernetes
+    # made the binding, not that Kubernetes named every subject on it: a user added to
+    # the built-in cluster-admin binding is an administrator an operator made. The
+    # subject test below is what leaves Kubernetes' own (`system:` names) unreported
+    # (adversarial review 2026-11-22).
+    ev = C.evaluate_rbac(crs, crbs, roles, rbs)
     rows = []
     for a in ev["cluster_admin"]:
         if C.is_component_admin(a["subject"]):

@@ -509,7 +509,11 @@ def _sarif_pkg_generic(res: dict, rule: dict) -> Tuple[str, str, Optional[str]]:
     installed = _regex1(r"Installed Version:\s*([^\s,]+)", blob)
     fixed = _regex1(r"Fixed Version:\s*([^\s,]+)", blob)
     # Grype message shape: "A <sev> vulnerability in <type> package: <name>, version <ver> ..."
-    gm = re.search(r"package:\s*([^,]+),\s*version\s+(\S+)", msg, re.IGNORECASE)
+    # Bounded on both ends: `[^,]+` rescanned to the end of the text from every
+    # "package:" with no comma after it, so a 320 KB message took 20 s with the GIL held
+    # (adversarial review 2026-11-22). The shape being matched is one short line.
+    gm = re.search(r"package:\s*([^,\n]{1,200}),\s*version\s+(\S{1,200})", msg[:8192],
+                   re.IGNORECASE)
     if gm:
         name = name or gm.group(1).strip()
         installed = installed or gm.group(2).strip()

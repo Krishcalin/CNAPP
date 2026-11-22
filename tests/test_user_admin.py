@@ -100,6 +100,16 @@ def test_the_new_person_has_exactly_their_role(hub):
     theirs = TestClient(app)
     theirs.post("/api/auth/login", json={"username": "priya@acme.example",
                                          "password": created["password"]})
+    # The issued password is somebody else's knowledge until its owner changes it, and
+    # the server now holds the account to that (adversarial review 2026-11-22): no role
+    # is exercised before the change. The role is theirs once they have picked their own.
+    assert theirs.get("/api/roles").status_code == 403
+    own = "MyOwnLongPassword42"
+    assert theirs.post("/api/auth/password", json={
+        "username": "priya@acme.example", "current_password": created["password"],
+        "new_password": own}).status_code == 200
+    theirs = TestClient(app)
+    theirs.post("/api/auth/login", json={"username": "priya@acme.example", "password": own})
     assert theirs.get("/api/roles").status_code == 200          # can read
     # cannot create users: that is admin, and this is the boundary the whole
     # feature turns on.

@@ -10,6 +10,13 @@ import type { FindingCatalogEntry } from '../api/types'
 
 export type Source = 'all' | 'misconfig' | 'vuln' | 'data' | 'code'
 
+/** What a screen says when the catalog for a scope is empty. An AWS account or an
+ *  organization answers an empty list both when it is clean and when no scan has reached
+ *  it, and the catalog does not say which. The screens said "clean across this scope" for
+ *  both (adversarial review 2026-11-22). */
+export const NO_FINDINGS_TEXT = 'No findings are recorded for this scope. That is a clean result only '
+  + 'if the scope has been scanned: a scope no scan has reached has none either.'
+
 export function sourceOf(e: Pick<FindingCatalogEntry, 'section' | 'check_id'>): Exclude<Source, 'all'> {
   const s = (e.section || '').toUpperCase()
   const c = (e.check_id || '').toUpperCase()

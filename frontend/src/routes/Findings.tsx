@@ -23,7 +23,7 @@ import { workflowApi } from '../api/workflow'
 import { annotationKey, entryAccount, indexAnnotations, snoozeFilter, type Annotation } from '../lib/workflow'
 import { WorkflowChips, WorkflowPanel } from '../components/WorkflowPanel'
 import {
-  byCategory, categoryOf, findOpen, findingKey, sevCounts, sourceOf, SEV_ORDER, type Source,
+  byCategory, categoryOf, findOpen, findingKey, sevCounts, sourceOf, NO_FINDINGS_TEXT, SEV_ORDER, type Source,
 } from '../lib/findingsView'
 
 const TABS: { key: Source; label: string }[] = [
@@ -316,7 +316,7 @@ export function Findings() {
       </div>
 
       {data.length === 0 ? (
-        <Card><Empty icon={<CircleAlert size={26} />}>No findings — clean across this scope.</Empty></Card>
+        <Card><Empty icon={<CircleAlert size={26} />}>{NO_FINDINGS_TEXT}</Empty></Card>
       ) : (
         <>
           {/* ── summary ── */}

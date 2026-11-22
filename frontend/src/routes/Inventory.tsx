@@ -1,13 +1,13 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import {
   Boxes, List, Network, Gem, ChevronRight, ChevronDown, Search, X, ShieldAlert,
-  ShieldCheck, Globe, CircleAlert,
+  Globe, CircleAlert,
 } from 'lucide-react'
 import { Link } from 'react-router'
 import { useScope } from '../state/scope'
 import { useFetch } from '../lib/useFetch'
 import { api } from '../api/client'
-import { loadGraph } from '../lib/orgdata'
+import { loadGraph, unreadNote } from '../lib/orgdata'
 import { isAwsScope, scopeCaption } from '../lib/scopes'
 import { NotScanned } from '../components/NotScanned'
 import { Card, Loader, ErrorNote, Empty, SevDot, Chip, StackBar } from '../components/ui'
@@ -52,7 +52,7 @@ function Tile({ n, label, tone }: { n: number | string; label: string; tone?: st
 function Legend() {
   const items: [string, string][] = [
     ['Critical', sevColor('CRITICAL')], ['High', sevColor('HIGH')],
-    ['Medium', sevColor('MEDIUM')], ['Low', sevColor('LOW')], ['Clean', CLEAN_COLOR],
+    ['Medium', sevColor('MEDIUM')], ['Low', sevColor('LOW')], ['No finding', CLEAN_COLOR],
   ]
   return (
     <div className="flex flex-wrap gap-x-3.5 gap-y-1 text-[12px] text-ink3">
@@ -84,7 +84,7 @@ function ResCard({ r, onOpen }: { r: Res; onOpen: () => void }) {
         </div>
         {r.count > 0
           ? <span className="shrink-0 inline-flex items-center gap-1 text-xs font-bold px-2 py-0.5 rounded-full" style={{ color: sevColor(r.worst), background: sevBg(r.worst) }}><SevDot sev={r.worst} />{r.count}</span>
-          : <span className="shrink-0 inline-flex items-center gap-1 text-[12px] text-ink3"><ShieldCheck size={12} style={{ color: 'var(--low)' }} />clean</span>}
+          : <span className="shrink-0 inline-flex items-center gap-1 text-[12px] text-ink3" title="No finding in the catalog names this resource. Findings are joined to resources by name, so this is not a verdict on the resource.">no finding</span>}
       </div>
       <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
         <Chip mono><Globe size={10} className="mr-1" />{r.region}</Chip>
@@ -158,7 +158,7 @@ function Drawer({ r, onClose }: { r: Res; onClose: () => void }) {
               </div>
             </div>
           ) : (
-            <div className="text-sm inline-flex items-center gap-1.5" style={{ color: 'var(--low)' }}><ShieldCheck size={15} /> No open findings on this resource.</div>
+            <div className="text-sm text-ink2">No finding in the catalog names this resource. Findings are joined to resources by name, so a finding that describes it differently is not shown here; this is not a verdict that the resource is clean.</div>
           )}
 
           <Link to="/explorer" onClick={onClose}
@@ -178,11 +178,11 @@ export function Inventory() {
   const { data, loading, error } = useFetch(
     () => (aws
       ? Promise.all([loadGraph(scope), isOrg ? api.orgFindings() : api.findings(scope)])
-        .then(([g, f]) => ({ g, f: f as FindingCatalogEntry[], scanned: true }))
+        .then(([g, f]) => ({ g, f: f as FindingCatalogEntry[], scanned: true, unread: g.unread }))
       // any other scope (console v1): its own graph and catalog, and whether a scan has
       // reached it at all -- an unscanned scope is not an empty inventory
       : Promise.all([api.scopeGraph(scope), api.scopeCatalog(scope)])
-        .then(([g, c]) => ({ g: { nodes: g.graph?.nodes ?? [], edges: g.graph?.edges ?? [] }, f: c.findings, scanned: g.scanned }))), [scope])
+        .then(([g, c]) => ({ g: { nodes: g.graph?.nodes ?? [], edges: g.graph?.edges ?? [] }, f: c.findings, scanned: g.scanned, unread: [] as { account: string; error: string }[] }))), [scope])
   const [viewParam, setViewRaw] = useDeepLinkPanel('view')
   const view: 'list' | 'tree' = viewParam === 'tree' ? 'tree' : 'list'
   const setView = (v: 'list' | 'tree') => setViewRaw(v === 'list' ? null : 'tree')
@@ -204,7 +204,11 @@ export function Inventory() {
     }
     return (data.g.nodes as (GNode & { account?: unknown })[]).filter((n) => !EXCLUDE.has(n.kind)).map((n) => {
       const name = typeof n.name === 'string' ? n.name : shortLabel(n.id)
-      const findings = byName.get(name) ?? []
+      // A finding names a resource by its name, its id, or the id's last segment. Only the
+      // display name was tried, and that is shortened past 26 characters, so an image
+      // named in a HIGH finding was drawn "clean" (adversarial review 2026-11-22).
+      const findings = byName.get(name) ?? byName.get(n.id) ?? byName.get(n.id.split('/').pop() ?? '')
+        ?? byName.get(n.id.split(':').pop() ?? '') ?? []
       return {
         // an ARN names its region; a resource of another cloud carries its location as a property
         id: n.id, kind: n.kind, name, region: typeof n.location === 'string' && n.location ? n.location : parseRegion(n.id),
@@ -295,6 +299,10 @@ export function Inventory() {
       </div>
       <p className="text-ink2 text-sm mb-4">{scopeCaption(scope)} · {all.length} resources · {kinds.size} types · {crownCount} crown jewels · {flagged} with findings</p>
 
+      {unreadNote(data.unread) && (
+        <Card className="p-3 mb-4 text-sm text-ink2"><b style={{ color: 'var(--high)' }}>This is not the whole estate.</b> {unreadNote(data.unread)}</Card>
+      )}
+
       {/* ── summary ── */}
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3 mb-4">
         <Card className="p-4">
@@ -303,7 +311,7 @@ export function Inventory() {
             <Tile n={all.length} label="Resources" />
             <Tile n={crownCount} label="Crown jewels" tone="var(--gold)" />
             <Tile n={flagged} label="With findings" tone={flagged ? 'var(--high)' : 'var(--low)'} />
-            <Tile n={all.length - flagged} label="Clean" tone="var(--low)" />
+            <Tile n={all.length - flagged} label="No finding" />
           </div>
           <StackBar parts={postureParts.length ? postureParts : [{ value: 1, color: 'var(--line)' }]} height={10} />
           <div className="mt-2"><Legend /></div>
@@ -330,7 +338,7 @@ export function Inventory() {
                     {flaggedK > 0
                       ? <><div className="w-[88px]"><StackBar parts={sevParts(counts)} height={6} /></div>
                           <span className="text-xs font-bold tabular-nums w-7 text-right" style={{ color: sevColor(worst) }}>{flaggedK}</span></>
-                      : <span className="text-[12px] inline-flex items-center gap-1" style={{ color: 'var(--low)' }}><ShieldCheck size={11} />clean</span>}
+                      : <span className="text-[12px] text-ink3">no finding</span>}
                   </div>
                 </button>
               )

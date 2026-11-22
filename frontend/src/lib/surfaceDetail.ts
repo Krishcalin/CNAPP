@@ -65,7 +65,8 @@ export function assetDetail(
   // That is how a CVE on an image the instance runs belongs to this asset although the
   // image is not a node of the path.
   const routes = new Set(attacks.map((p) => p.nodes.join(' -> ')))
-  const drivers = new Set(attacks.flatMap((p) => p.driving_findings ?? []))
+  // a driver may be written `CHECK:detail` (VULN-02:CVE-2021-44228); the check is the part before the colon
+  const drivers = new Set(attacks.flatMap((p) => (p.driving_findings ?? []).map((d) => String(d).split(':')[0])))
 
   const vulnerabilities = vulns
     .filter((v) => nodeSet.has(v.node_id) || segs.has(seg(v.node_id))
@@ -122,7 +123,8 @@ export function instanceDetail(
   const attacks = paths.filter((p) => p.nodes.some(isMachine)).sort((a, b) => b.score - a.score)
   const nodes = [...new Set(attacks.flatMap((p) => p.nodes.filter(isMachine)))]
   const routes = new Set(attacks.map((p) => p.nodes.join(' -> ')))
-  const drivers = new Set(attacks.flatMap((p) => p.driving_findings ?? []))
+  // a driver may be written `CHECK:detail` (VULN-02:CVE-2021-44228); the check is the part before the colon
+  const drivers = new Set(attacks.flatMap((p) => (p.driving_findings ?? []).map((d) => String(d).split(':')[0])))
 
   const vulnerabilities = vulns
     .filter((v) => isMachine(v.node_id) || (v.driving_path != null && routes.has(v.driving_path)))

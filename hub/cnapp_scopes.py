@@ -234,6 +234,15 @@ class ScopeStore:
                 "VALUES(?,?,?)", (rec["root_scope_uid"], workspace_id, ts))
         return self.get_connection(workspace_id, conn_id)
 
+    def credential_ref_used_elsewhere(self, workspace_id: str, ref: str) -> bool:
+        """Does a connection of ANOTHER workspace already use this secret reference? A
+        secret one tenant connected with is that tenant's; a second workspace naming it
+        would scan as the first."""
+        row = self._be.query_one(
+            "SELECT 1 AS used FROM cloud_connections WHERE credential_ref = ? "
+            "AND workspace_id <> ? LIMIT 1", (ref, workspace_id))
+        return row is not None
+
     def list_connections(self, workspace_id: Optional[str], *, provider: Optional[str] = None,
                          environment: Optional[str] = None) -> List[dict]:
         sql = "SELECT %s FROM cloud_connections" % ", ".join(CONN_COLS)

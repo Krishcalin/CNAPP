@@ -119,7 +119,7 @@ export function FindingDetail({ e, onPath, onClose, waiver = null, onWaive, tria
           <Chip>{e.section}</Chip>
           {waived && <Chip fg="var(--med)" bg="var(--medbg)">waived · demo</Chip>}
           <span className="ml-auto flex items-center gap-3">
-            <span className="text-xs text-ink3 whitespace-nowrap">SLA {SLA[e.severity] ?? '—'}</span>
+            <span className="text-xs text-ink3 whitespace-nowrap">SLA {SLA[e.severity] ?? 'none set for this severity'}</span>
             <button onClick={onClose} className="h-8 w-8 grid place-items-center rounded-lg border border-line text-ink3 hover:text-ink"><X size={16} /></button>
           </span>
         </div>

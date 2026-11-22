@@ -854,7 +854,11 @@ def _flow_retention(want_nsg: bool):
             return None
         if _prop(fl, "enabled") is False:
             return "FAIL", "The flow log is disabled"
-        pol = _prop(fl, "retentionPolicy") or {}
+        pol = _prop(fl, "retentionPolicy")
+        if not isinstance(pol, dict):
+            # Not reported is not "no retention policy": the module's rule is that an
+            # unreported property is a WARN (adversarial review 2026-11-22).
+            return "WARN", _unstated("retentionPolicy")
         days = pol.get("days")
         if pol.get("enabled") is not True or days == 0:
             # Azure keeps the records with no retention policy, and 0 means forever.
@@ -1000,10 +1004,17 @@ def _agw_tls(ctx, r):
             default = _prop(r, "defaultPredefinedSslPolicy")
             pol = {"policyType": "Predefined", "policyName": default} if default else None
         policies.append(("the gateway's SSL policy", pol))
+    listed = set()
     for prof in _prop(r, "sslProfiles") or []:
         if _low(prof.get("id")) in used:
+            listed.add(_low(prof.get("id")))
             policies.append((f"SSL profile {prof.get('name', '?')}",
                              _get(prof, "properties", "sslPolicy")))
+    # A listener names a profile the record does not carry: its policy was not read. It
+    # used to be dropped, which left no policy at all and `min()` of nothing raised out of
+    # the whole scope's evaluation (adversarial review 2026-11-22).
+    for pid in sorted(used - listed):
+        policies.append((f"SSL profile {pid.rsplit('/', 1)[-1] or '?'}", None))
     weak, unknown, floors = [], [], []
     for what, pol in policies:
         floor = _tls_floor(pol) if pol else None
@@ -1018,6 +1029,8 @@ def _agw_tls(ctx, r):
     if unknown:
         return "WARN", (f"NOT EVALUATED — the minimum protocol of {', '.join(unknown)} is not "
                         f"reported")
+    if not floors:
+        return "WARN", "NOT EVALUATED — the gateway reports no SSL policy and no listener"
     return "PASS", f"Every SSL policy in use has a minimum of {min(floors)} or later"
 
 

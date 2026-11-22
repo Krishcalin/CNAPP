@@ -58,9 +58,17 @@ export function Signatures() {
       const st = await api.refreshVulnDb(feed)
       setStatus(st)
       const label = feed ? st.feeds.find((f) => f.key === feed)?.name ?? feed : 'All feeds'
-      setMsg(st.any_source_failed && !feed
-        ? { ok: false, feed: 'all', text: 'Updated, but one or more feeds were unreachable.' }
-        : { ok: true, feed: feed ?? 'all', text: `${label} updated.` })
+      // One feed's refresh answers 200 even when that feed could not be fetched: the hub
+      // keeps the old data and says so in the status. The single-feed case skipped that
+      // check and printed "updated" in green (adversarial review 2026-11-22).
+      const one = feed ? st.feeds.find((f) => f.key === feed) : null
+      if (feed && (st.any_source_failed || !one || !one.ok)) {
+        setMsg({ ok: false, feed, text: `${label} was not updated: the feed could not be fetched${one?.detail ? ` (${one.detail})` : ''}. The data shown is what was held before.` })
+      } else {
+        setMsg(st.any_source_failed
+          ? { ok: false, feed: 'all', text: 'Updated, but one or more feeds were unreachable.' }
+          : { ok: true, feed: feed ?? 'all', text: `${label} updated.` })
+      }
     } catch (e) {
       const text = (e as Error).message
       // the hub's own reason is what is thrown now ("requires platform superadmin"), not "403 ..."

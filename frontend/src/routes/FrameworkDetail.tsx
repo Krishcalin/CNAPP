@@ -6,6 +6,7 @@ import {
 } from 'lucide-react'
 import { useScope, isOrgScope } from '../state/scope'
 import { useFetch } from '../lib/useFetch'
+import { useScopedTo } from '../lib/deeplink'
 import { api } from '../api/client'
 import { activeAccountIds } from '../lib/orgdata'
 import { Card, Loader, ErrorNote, Chip, CopyField, StackBar, SectionLabel } from '../components/ui'
@@ -58,6 +59,7 @@ function Panel({ icon, title, children }: { icon: ReactNode; title: string; chil
 }
 
 function Control({ r, open, onToggle, org }: { r: ControlRow; open: boolean; onToggle: () => void; org: boolean }) {
+  const scoped = useScopedTo()
   return (
     <div className="border-b border-line2 last:border-0">
       <button onClick={onToggle} className="w-full text-left flex items-center gap-3 px-4 py-2.5 hover:bg-panel2/50">
@@ -124,7 +126,7 @@ function Control({ r, open, onToggle, org }: { r: ControlRow; open: boolean; onT
                   </div>
                 )
               })}
-              <Link to={`/findings?detail=${encodeURIComponent(k.id)}`} className="text-xs font-semibold text-accent hover:underline self-start">Open the finding</Link>
+              <Link to={scoped(`/findings?detail=${encodeURIComponent(k.id)}`)} className="text-xs font-semibold text-accent hover:underline self-start">Open the finding</Link>
             </div>
           ))}
         </div>
@@ -134,6 +136,7 @@ function Control({ r, open, onToggle, org }: { r: ControlRow; open: boolean; onT
 }
 
 export function FrameworkDetail() {
+  const scoped = useScopedTo()
   const { scope } = useScope()
   const org = isOrgScope(scope)
   const [qs] = useSearchParams()
@@ -247,7 +250,7 @@ export function FrameworkDetail() {
             <div className="flex flex-col gap-2">
               {wins.slice(0, TOP_WINS).map((w) => (
                 <div key={w.check.id} className="flex items-center gap-2 text-sm flex-wrap">
-                  <Link to={`/findings?detail=${encodeURIComponent(w.check.id)}`} className="font-mono text-xs font-bold text-accent hover:underline">{w.check.id}</Link>
+                  <Link to={scoped(`/findings?detail=${encodeURIComponent(w.check.id)}`)} className="font-mono text-xs font-bold text-accent hover:underline">{w.check.id}</Link>
                   {w.check.severity && <SeverityChip sev={w.check.severity} />}
                   <span className="text-ink2">
                     {w.clears.length > 0

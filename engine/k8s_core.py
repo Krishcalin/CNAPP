@@ -238,10 +238,14 @@ def namespace_has_default_deny(netpols: List[dict], namespace: str) -> bool:
 
 
 def is_system_namespace(ns: Optional[str]) -> bool:
-    """kube-system / kube-public / kube-node-lease and any kube-* — excluded from
-    PSA / NetworkPolicy / pod FAILs (operator can't harden the managed control plane)."""
-    return bool(ns) and (ns in ("kube-system", "kube-public", "kube-node-lease")
-                         or str(ns).startswith("kube-"))
+    """kube-system / kube-public / kube-node-lease: excluded from PSA / NetworkPolicy /
+    pod FAILs (an operator cannot harden the managed control plane).
+
+    Only those three. Any ``kube-`` prefix used to count, so a namespace an operator
+    named ``kube-monitoring`` was skipped by every pod, PSA and NetworkPolicy check: a
+    privileged hostPath pod in it left K8S-POD-01 a PASS (adversarial review
+    2026-11-22). A namespace somebody created is somebody's to harden."""
+    return ns in ("kube-system", "kube-public", "kube-node-lease")
 
 
 # ── Kubernetes slice 2: the generic checks' primitives ───────────────────────

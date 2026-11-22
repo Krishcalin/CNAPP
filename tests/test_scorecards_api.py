@@ -338,8 +338,8 @@ def test_an_applications_findings_are_the_ones_its_card_counts():
     d = c.get(f"/scorecards/{app_id}/findings", headers=_hdr()).json()
     assert d["app"]["name"] == "Payments" and d["app"]["owner"] == "team-pay"
     assert (card["open_critical"], card["open_high"]) == (1, 1)
-    assert d["counts"] == {"total": 3, "open": 2, "excepted": 0, "resolved": 1,
-                           "open_by_severity": {"CRITICAL": 1, "HIGH": 1}}
+    assert d["counts"] == {"total": 3, "open": 2, "excepted": 0, "excepted_open": 0,
+                           "resolved": 1, "open_by_severity": {"CRITICAL": 1, "HIGH": 1}}
     # open first, worst first; the resolved one is still listed, last
     assert [(f["key"], f["open"]) for f in d["findings"]] == [
         (f"{ACCT}|a", True), (f"{ACCT}|b", True), (f"{ACCT}|c", False)]
@@ -393,3 +393,69 @@ def test_another_workspaces_application_is_not_found_here():
 def test_findings_without_a_registry_are_501_like_the_pack():
     svc = _svc(with_registry=False)
     assert _client(svc).get("/scorecards/app-x/findings", headers=_hdr()).status_code == 501
+
+
+# ── a waiver is one account's (adversarial review 2026-11-22) ────────────────
+
+ACCT_B = "222222222222"
+SAME_KEY = "PERIM-01|only-trusted-identities"
+
+
+def _two_accounts_one_key(svc):
+    """Two accounts in the workspace, each with the same-keyed open CRITICAL, one
+    application per account, and a waiver approved in the FIRST account only."""
+    c = _seed(svc, [{"k": SAME_KEY, "sev": "CRITICAL", "resource": "only-trusted-identities"}])
+    svc.registry.upsert_account(ACCT_B, now_epoch=T0)
+    svc.registry.set_onboarding_status(ACCT_B, "active", T0)
+    svc.registry.bind_account(ACCT_B, WS, T0)
+    svc.state._be.execute(
+        "INSERT INTO findings(account, finding_key, region, check_id, section, "
+        "resource, message, severity, result_status, status, first_seen_epoch, "
+        "first_seen_iso, last_seen_epoch, last_seen_iso, resolved_epoch, "
+        "last_scan_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (ACCT_B, SAME_KEY, "global", "PERIM-01", "IAM", "only-trusted-identities", "m",
+         "CRITICAL", "FAIL", "open", T0, "i", T0, "i", None, "s1"))
+    a = _app(c, name="AppA", accounts=[ACCT])
+    b = _app(c, name="AppB", accounts=[ACCT_B])
+    svc.state._be.execute(
+        "INSERT INTO waivers(match_type, finding_key, account, region, approver, "
+        "reason, created_epoch, expires_epoch, revoked) "
+        "VALUES('exact', ?, ?, '*', 'ciso', 'accepted for A', ?, ?, 0)",
+        (SAME_KEY, ACCT, T0, NOW + 30 * DAY))
+    return c, a, b
+
+
+def test_a_waiver_in_one_account_does_not_except_the_same_key_in_another():
+    svc = _svc()
+    c, a, b = _two_accounts_one_key(svc)
+    cards = {s["app_id"]: s for s in c.get("/scorecards", headers=_hdr()).json()["scorecards"]}
+    assert (cards[a]["open_critical"], cards[a]["excepted"]) == (0, 1), "A's is excepted"
+    assert (cards[b]["open_critical"], cards[b]["excepted"]) == (1, 0), \
+        "B's is open: nobody approved an exception for it"
+    assert cards[b]["sla"]["deferred_breaches"] == 0, "and B's clock is not paused"
+    page = c.get(f"/scorecards/{b}/findings", headers=_hdr()).json()
+    assert page["counts"]["open"] == 1 and page["counts"]["excepted"] == 0
+    assert [(f["open"], f["excepted"]) for f in page["findings"]] == [(True, False)]
+    page_a = c.get(f"/scorecards/{a}/findings", headers=_hdr()).json()
+    assert page_a["counts"]["open"] == 0 and page_a["counts"]["excepted"] == 1
+    assert page_a["counts"]["excepted_open"] == 1
+
+
+def test_the_card_and_its_findings_page_agree_on_excepted():
+    """One resolved finding with a still-active waiver, one open finding. The card says
+    one excepted (the exception's effect on the clock is in its closure rate); the page
+    behind it said none."""
+    svc = _svc()
+    c = _seed(svc, [{"k": "done", "sev": "CRITICAL", "status": "resolved", "resolved": T0 + DAY},
+                    {"k": "open", "sev": "HIGH"}])
+    app_id = _app(c)
+    svc.state._be.execute(
+        "INSERT INTO waivers(match_type, finding_key, account, region, approver, "
+        "reason, created_epoch, expires_epoch, revoked) "
+        "VALUES('exact', 'done', ?, '*', 'ciso', 'r', ?, ?, 0)", (ACCT, T0, NOW + 30 * DAY))
+    card = [s for s in c.get("/scorecards", headers=_hdr()).json()["scorecards"]
+            if s["app_id"] == app_id][0]
+    page = c.get(f"/scorecards/{app_id}/findings", headers=_hdr()).json()
+    assert card["excepted"] == page["counts"]["excepted"] == 1
+    assert page["counts"]["excepted_open"] == 0, "none of the open ones is set aside"
+    assert card["open_high"] == page["counts"]["open_by_severity"]["HIGH"] == 1

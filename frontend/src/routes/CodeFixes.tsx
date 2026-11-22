@@ -124,7 +124,15 @@ function ProposalCard({ p, openerWired, account }: { p: CodeRemediationProposal;
               )}
               <div className="mt-3 flex items-center gap-2">
                 <button
-                  onClick={async () => { const r = await api.openCodeRemediationPr(account, p.proposal_id).catch(() => null) as { detail?: string; status?: string } | null; setPrResult(r?.detail || r?.status || 'requested') }}
+                  onClick={async () => {
+                    try {
+                      const r = await api.openCodeRemediationPr(account, p.proposal_id) as { detail?: string; status?: string } | null
+                      setPrResult(r?.detail || r?.status || 'requested')
+                    } catch (e) {
+                      // a failed request printed "requested" (adversarial review 2026-11-22)
+                      setPrResult(`The pull request was not opened: ${(e as Error)?.message ?? String(e)}`)
+                    }
+                  }}
                   className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold border transition-colors"
                   style={{ color: 'var(--accent)', borderColor: 'var(--accent)', background: 'transparent' }}>
                   <GitPullRequestArrow size={13} /> Open pull request

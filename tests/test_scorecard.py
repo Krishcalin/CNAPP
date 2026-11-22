@@ -386,3 +386,36 @@ def test_an_empty_estate_does_not_claim_completeness():
     assert pack.coverage.total == 0
     assert not pack.coverage.complete
     assert pack.applications == ()
+
+
+# ── an exception belongs to one account (adversarial review 2026-11-22) ──────
+
+def test_an_exception_in_one_account_does_not_except_the_same_key_in_another():
+    """`PERIM-01|only-trusted-identities` is the same key in every account. A waiver
+    approved in 111 (PAY's account) must not take the open CRITICAL of 222 (ANA's) out
+    of ANA's open count."""
+    both = [f("k", "CRITICAL", account="111111111111"),
+            f("k", "CRITICAL", account="222222222222")]
+    pack = SC.build(both, [PAY, ANA], now_epoch=NOW,
+                    excepted_keys={("111111111111", "k")})
+    pay, ana = pack.by_id("pay"), pack.by_id("ana")
+    assert (pay.open_critical, pay.excepted) == (0, 1), "PAY's is excepted"
+    assert (ana.open_critical, ana.excepted) == (1, 0), "ANA's is open: nobody approved it"
+    assert ana.top_findings == ("k",)
+
+
+def test_an_exception_window_in_one_account_does_not_pause_another_accounts_clock():
+    now = T0 + 200 * DAY
+    both = [f("k", "CRITICAL", account="111111111111"),
+            f("k", "CRITICAL", account="222222222222")]
+    pack = SC.build(both, [PAY, ANA], now_epoch=now,
+                    exception_windows={("111111111111", "k"): [(T0 + 1 * DAY, now + 30 * DAY)]})
+    assert pack.by_id("pay").closure.deferred_breaches == 1
+    assert pack.by_id("ana").closure.deferred_breaches == 0, \
+        "222 has no exception: its breach is a plain breach, not a deferred one"
+
+
+def test_a_bare_key_still_excepts_for_a_caller_with_one_accounts_findings():
+    card = SC.build([f("k", "CRITICAL")], [PAY], now_epoch=NOW,
+                    excepted_keys={"k"}).by_id("pay")
+    assert card.open_critical == 0 and card.excepted == 1
