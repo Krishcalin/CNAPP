@@ -1733,6 +1733,95 @@ export interface OciImageRow {
   high: number
 }
 
+// ── CloudRisk Score (GET /org/cloudrisk) ─────────────────────────────────────
+// engine/aws_riskscore's composite (docs/RISK_MODEL.md) over the workspace's AWS estate,
+// assembled by cnapp_service.cloud_risk. Risk is 0 to 100 and HIGHER IS WORSE. Every
+// nullable field is null because the hub could not measure it, never because it is zero.
+export interface CloudRiskBand { grade: string; risk_from: number; risk_to: number }
+
+export interface CloudRiskFactor {
+  key: string
+  label: string
+  inputs: string
+  /** false when the factor had no data: `reason` then says why, and `value` is null */
+  available: boolean
+  value: number | null
+  basis: string
+  reason: string
+  weight_normalised_pct: number
+  /** the factor's weight once the unmeasured factors' weight was redistributed */
+  weight_used_pct: number | null
+  points: number | null
+}
+
+export interface CloudRiskAccount {
+  account: string
+  scanned: boolean
+  risk: number | null
+  grade: string | null
+  refused: boolean
+  weight_coverage_pct: number | null
+  /** why there is no score, or what a score rests on; may be empty */
+  reason: string
+  top_factor?: { factor: string; label: string; points: number } | null
+}
+
+export interface CloudRisk {
+  name: string
+  scope: string
+  direction: string
+  score: {
+    scope: string
+    scope_id: string
+    model_version: string
+    /** null when the hub refused the score (too little of the model had data) */
+    risk: number | null
+    posture: number | null
+    grade: string | null
+    raw_risk: number
+    weight_coverage_pct: number
+    excluded: { factor: string; reason: string }[]
+    contributions: { factor: string; label: string; value: number; weight_used_pct: number; points: number }[]
+    refused: boolean
+    caveat: string
+    credit_gated: boolean
+    gate_reason: string
+  }
+  factors: CloudRiskFactor[]
+  exposure_gate: { tripped: boolean; reason: string }
+  signals: {
+    open_findings: Record<string, number> | null
+    vulnerabilities: { known: number; kev_listed: number; exploitable: number; epss_exploitable_at: number; lower_bound: boolean } | null
+    attack_paths: { stored: number; unconditioned: number; lower_bound: boolean } | null
+  }
+  coverage: {
+    accounts_active: number
+    accounts_scanned: number
+    accounts_without_scan: number
+    accounts_scored: number
+    accounts_in_worst_band: number
+    accounts_with_findings: number
+    accounts_with_graph: number
+    accounts_with_vulnerability_data: number
+    /** Azure, Google Cloud and Kubernetes scopes: counted because they are NOT scored */
+    non_aws_scopes_not_scored: number
+  }
+  bands: CloudRiskBand[]
+  worst_band: string
+  methodology: {
+    label: string
+    model_version: string
+    direction: string
+    factors: { key: string; label: string; inputs: string; weight_declared: number; weight_normalised_pct: number }[]
+    normalisation: string
+    unavailable_factors: string
+    saturation: Record<string, unknown>
+  }
+  accounts: CloudRiskAccount[]
+  accounts_total: number
+  accounts_truncated: boolean
+}
+
 // ── FR-2: the application registry and its scorecards ────────────────────────
 // `warnings` travels WITH the object rather than in a side channel: a mis-scoped
 // application renders a clean scorecard and is indistinguishable from a healthy

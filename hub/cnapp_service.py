@@ -2748,6 +2748,190 @@ class PlatformService(AspmService):
                                    period=period)
         return pack.to_dict()
 
+    # ── CloudRisk Score: the composite risk model, over the whole estate ─────
+    #: How many accounts one CloudRisk answer lists, the riskiest first. The cut is declared.
+    CLOUD_RISK_ACCOUNTS_CAP = 50
+    #: The most vulnerability rows read per account (``list_ingested_vulns``'s own limit).
+    CLOUD_RISK_VULN_ROWS = 2000
+
+    def cloud_risk(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
+        """The CloudRisk Score: ``aws_riskscore``'s composite (docs/RISK_MODEL.md) for the
+        workspace's AWS estate, and for each account in it.
+
+        It is the SAME model the application scorecards are graded with, given the same
+        kind of inputs from ``aws_factors``: nothing here weighs, bands or rounds. The
+        score is risk, 0 to 100, HIGHER IS WORSE. It is a different number from the
+        posture score of a scan (100 minus the severity penalties of that scan's failed
+        checks), and the answer says so rather than leaving two figures to be compared.
+
+        What is absent stays absent:
+
+          * an account with no completed scan is listed as not scored, and counted;
+          * an account whose findings never reached the lifecycle store has no findings
+            factor, rather than "no open findings";
+          * no ingested vulnerability data leaves exploitability excluded, not zero;
+          * asset criticality is declared per application, so an estate and an account
+            have none: the factor is excluded and its weight redistributed;
+          * the non-AWS scopes of the workspace are counted beside the score, because
+            their findings are not in it.
+        """
+        from engine import aws_factors
+        from engine import aws_riskscore
+        model = aws_riskscore.RiskModel()
+        active = [a["account_id"] for a in self._ws_accounts(
+            workspace_id, visible, onboarding_status="active")]
+
+        no_scan = "no completed scan is stored for this scope, so there are no findings to weigh"
+        no_lifecycle = ("the open findings of this scope are not in the finding lifecycle "
+                        "store, so their load is unknown rather than zero")
+        no_criticality = (
+            "asset criticality is declared per application, and %s has none of its own. "
+            "It is excluded rather than assumed, and its weight is redistributed")
+
+        def factors_for(what, findings, why, paths, vulns, trends):
+            return [
+                (aws_factors.findings_factor(findings) if findings is not None else
+                 aws_riskscore.FactorValue(aws_riskscore.FINDINGS, None, reason=why)),
+                aws_factors.exploitability_factor(vulns),
+                aws_factors.exposure_factor(paths),
+                aws_riskscore.FactorValue(aws_riskscore.CRITICALITY, None,
+                                          reason=no_criticality % what),
+                aws_factors.hygiene_factor(aws_factors.worst_trend(trends)),
+            ]
+
+        est_findings: Optional[List[dict]] = None
+        est_paths: Optional[List[dict]] = None
+        est_vulns: Optional[List[dict]] = None
+        est_trends: List[List[dict]] = []
+        rows: List[dict] = []
+        scanned = with_findings = with_graph = with_vulns = 0
+        paths_cut = vulns_cut = False
+        for acct in active:
+            p = self.results.get_latest(acct)
+            if not p:
+                rows.append({"account": acct, "scanned": False, "risk": None, "grade": None,
+                             "refused": True, "weight_coverage_pct": None,
+                             "reason": "No completed scan."})
+                continue
+            scanned += 1
+            trend = list(self.state.trend(acct)) if self.state is not None else []
+            findings: Optional[List[dict]] = None
+            why = no_lifecycle
+            # A scan the lifecycle store never recorded has no rows there, and "no rows"
+            # would read as "nothing open": the findings stay unknown instead.
+            if self.state is not None and trend:
+                findings = [f for f in self.state.open_findings(acct)
+                            if aws_factors.is_open(f)]
+                with_findings += 1
+                est_findings = (est_findings or []) + findings
+            paths: Optional[List[dict]] = None
+            if p.get("graph") is not None:
+                paths = list(p.get("attack_paths") or [])
+                with_graph += 1
+                est_paths = (est_paths or []) + paths
+                paths_cut = paths_cut or paths_partial(p)
+            vulns: Optional[List[dict]] = None
+            got = (self.state.list_ingested_vulns(acct, limit=self.CLOUD_RISK_VULN_ROWS)
+                   if self.state is not None else [])
+            if got:
+                vulns = got
+                with_vulns += 1
+                est_vulns = (est_vulns or []) + got
+                vulns_cut = vulns_cut or len(got) >= self.CLOUD_RISK_VULN_ROWS
+            est_trends.append(trend)
+            fv = factors_for("an account", findings, why, paths, vulns, [trend])
+            s = aws_riskscore.score(fv, model, scope="account", scope_id=acct,
+                                    exposure_gate=aws_factors.exposure_gate(paths))
+            top = aws_riskscore.drivers(s, 1)
+            rows.append({
+                "account": acct, "scanned": True, "risk": s.risk, "grade": s.grade,
+                "refused": s.refused,
+                "weight_coverage_pct": round(100.0 * s.weight_coverage, 2),
+                "reason": s.refusal_reason if s.refused else s.caveat(),
+                "top_factor": ({"factor": top[0].key, "label": top[0].label,
+                                "points": round(top[0].points, 2)} if top else None)})
+
+        est_fv = factors_for("an estate", est_findings,
+                             no_scan if not scanned else no_lifecycle,
+                             est_paths, est_vulns, est_trends)
+        gate = aws_factors.exposure_gate(est_paths)
+        est = aws_riskscore.score(est_fv, model, scope="estate",
+                                  scope_id=self._scoped_ws(workspace_id) or "",
+                                  exposure_gate=gate)
+
+        methodology = model.methodology()
+        declared = {f["key"]: f for f in methodology["factors"]}
+        points = {c.key: c for c in est.contributions}
+        factors = []
+        for f in est_fv:
+            c = points.get(f.key)
+            factors.append({
+                "key": f.key, "label": aws_riskscore.FACTOR_LABELS[f.key],
+                "inputs": aws_riskscore.FACTOR_INPUTS[f.key],
+                "available": f.available,
+                "value": round(f.value, 4) if f.available else None,
+                "basis": f.basis, "reason": f.reason,
+                "weight_normalised_pct": declared[f.key]["weight_normalised_pct"],
+                "weight_used_pct": round(100.0 * c.weight_used, 2) if c else None,
+                "points": round(c.points, 2) if c else None})
+
+        sev: Optional[Dict[str, int]] = None
+        if est_findings is not None:
+            sev = {"CRITICAL": 0, "HIGH": 0, "MEDIUM": 0, "LOW": 0}
+            for f in est_findings:
+                k = str(f.get("severity") or "").upper()
+                if k in sev:
+                    sev[k] += 1
+        vul = None
+        if est_vulns is not None:
+            kev = sum(1 for v in est_vulns if v.get("kev"))
+            hot = sum(1 for v in est_vulns if v.get("kev") or (
+                v.get("epss") is not None
+                and float(v["epss"]) >= aws_factors.EPSS_EXPLOITABLE))
+            vul = {"known": len(est_vulns), "kev_listed": kev, "exploitable": hot,
+                   "epss_exploitable_at": aws_factors.EPSS_EXPLOITABLE,
+                   "lower_bound": vulns_cut}
+        pth = None
+        if est_paths is not None:
+            pth = {"stored": len(est_paths),
+                   "unconditioned": sum(1 for x in est_paths if not x.get("conditioned")),
+                   "lower_bound": paths_cut}
+
+        # the riskiest account first; the accounts with no score after them, by id
+        rows.sort(key=lambda r: (r["risk"] is None, -(r["risk"] or 0), r["account"]))
+        scored = [r for r in rows if r["risk"] is not None]
+        worst = model.bands[-1][0]
+        # The model bands the POSTURE (100 - risk). The same bands, read off the risk.
+        bands, floor = [], 0
+        for grade, min_posture in model.bands:
+            top_risk = int(round(100.0 - float(min_posture)))
+            bands.append({"grade": grade, "risk_from": floor, "risk_to": top_risk})
+            floor = top_risk + 1
+        return {
+            "name": "CloudRisk Score",
+            "scope": "estate",
+            "direction": "0 to 100, higher is worse",
+            "score": est.to_dict(),
+            "factors": factors,
+            "exposure_gate": {"tripped": gate.tripped, "reason": gate.reason},
+            "signals": {"open_findings": sev, "vulnerabilities": vul, "attack_paths": pth},
+            "coverage": {
+                "accounts_active": len(active), "accounts_scanned": scanned,
+                "accounts_without_scan": len(active) - scanned,
+                "accounts_scored": len(scored),
+                "accounts_in_worst_band": sum(1 for r in scored if r["grade"] == worst),
+                "accounts_with_findings": with_findings,
+                "accounts_with_graph": with_graph,
+                "accounts_with_vulnerability_data": with_vulns,
+                # counted, because their findings are NOT in this score
+                "non_aws_scopes_not_scored": len(self._ws_scopes(workspace_id, visible)),
+            },
+            "bands": bands,
+            "worst_band": worst,
+            "methodology": {**methodology, "saturation": aws_factors.saturation_points()},
+            **capped(rows, self.CLOUD_RISK_ACCOUNTS_CAP, "accounts"),
+        }
+
     #: How many of an application's findings one response lists. The counts beside the
     #: list are over all of them, and the list says when it is cut (``capped``).
     APP_FINDINGS_CAP = 2000

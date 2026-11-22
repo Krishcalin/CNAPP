@@ -7,6 +7,8 @@ import { api } from '../api/client'
 import { Card, GradeDial, Loader, ErrorNote, Empty, SevDot, StackBar } from '../components/ui'
 import { SeverityChip, PathBadges, PathChain, ChokeRow } from '../components/paths'
 import { DriftCard } from '../components/DriftCard'
+import { OverviewInsights } from '../components/OverviewInsights'
+import { CloudRiskScore } from '../components/CloudRiskScore'
 import { SEVERITIES, sevColor, scoreColor, gradeColor } from '../lib/format'
 import { serverCapNote } from '../lib/cap'
 import type { OrgOverview as TOrg, AccountSummary, AttackPath, IngestedVuln, ScopeRow, Clouds, CloudRollup } from '../api/types'
@@ -265,6 +267,13 @@ function OrgView() {
           <Tile to="/accounts" icon={<Cloud size={17} />} tone="var(--info)" value={o.accounts_scanned} label="Accounts" sub="onboarded & scanning" />
         </div>
       </div>
+
+      {/* the composite risk of the estate, from the hub's published model */}
+      <CloudRiskScore />
+
+      {/* the estate, findings, trends, compliance, toxic combinations and a shortlist: each
+          panel reads on its own and links to the screen that holds the detail */}
+      <OverviewInsights o={o} clouds={clouds} />
 
       {/* runtime coverage strip — renders only once a sensor feed exists */}
       {rt && rt.overall.total > 0 && (() => {
