@@ -799,6 +799,15 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
     def paths(account_id: str):
         return service.get_paths(account_id)
 
+    @app.get("/accounts/{account_id}/paths/proof",
+             dependencies=[Depends(account_gate("auditor"))])
+    def path_proofs(account_id: str):
+        """What was read to establish each hop of each ranked path, and how to re-read it."""
+        out = service.path_proofs(account_id)
+        if out is None:
+            raise HTTPException(status_code=404, detail="no scan results for account")
+        return out
+
     @app.get("/accounts/{account_id}/graph", dependencies=[Depends(account_gate("auditor"))])
     def graph(account_id: str):
         return service.get_graph(account_id)

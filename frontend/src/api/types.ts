@@ -24,6 +24,49 @@ export interface AttackPath {
   account?: string
 }
 
+// ── the proof of a path (GET /accounts/{id}/paths/proof) ─────────────────────
+// Per hop: what the scan read to believe it, how firmly, and how to re-read it
+// (engine/cnapp_pathproof). `known: false` is a hop the stored graph does not hold.
+export interface HopProof {
+  from: string
+  to: string
+  kind: string
+  known: boolean
+  /** established | observed | conditioned | unverified | unknown */
+  strength: string
+  strength_reason: string
+  basis: string | null
+  facts: { name: string; value: unknown }[]
+  claim: string
+  reads: string[]
+  verify: { operation: string; members: string[]; command: string }[]
+  /** commands left out because the graph lacks an id they need */
+  verify_withheld: number
+  limits: string[]
+  rule_written: boolean
+  escalation_rules: { id: string; name: string | null; description: string | null; requires: string[][] }[]
+}
+export interface PathProof {
+  entry: string
+  terminal: string
+  nodes: string[]
+  hops: HopProof[]
+  counts: Record<string, number>
+  hops_total: number
+  hops_firm: number
+  hops_with_rule: number
+  weakest_hop: number | null
+  weakest_strength: string | null
+  terminal_basis: { node: string; kind: string | null; basis: string | null; statement: string }
+  graph_held: boolean
+}
+export interface PathProofs {
+  account: string
+  graph_held: boolean
+  strengths: { id: string; meaning: string }[]
+  paths: PathProof[]
+}
+
 export interface ChokePoint {
   node_id: string
   node_kind: string

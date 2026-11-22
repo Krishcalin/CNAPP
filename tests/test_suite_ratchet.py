@@ -200,6 +200,7 @@ FLOORS = {
     "test_cnapp_finding.py": 10,
     "test_cnapp_join.py": 22,
     "test_cnapp_onboarding.py": 8,
+    "test_cnapp_pathproof.py": 21,
     "test_cnapp_phase1.py": 33,
     "test_cnapp_provider.py": 14,
     "test_cnapp_registry.py": 26,

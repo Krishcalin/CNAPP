@@ -1809,6 +1809,28 @@ class PlatformService(AspmService):
         p = self.results.get_latest(account_id)
         return (p or {}).get("attack_paths", [])
 
+    def path_proofs(self, account_id: str) -> Optional[dict]:
+        """The evidence behind every hop of the account's ranked attack paths.
+
+        A path says an attacker can walk it. This says, hop by hop, what the scan read
+        to believe that, how firmly (from the properties the stored edge carries), which
+        read-only commands re-read the same configuration, and what the evidence does not
+        establish (``engine/cnapp_pathproof``). Computed at read time from the stored
+        paths and graph: nothing is rescanned and the stored payload is not changed.
+        None (a 404) when the account has no scan; ``graph_held`` false when the scan
+        stored paths without a graph, in which case every hop is ``unknown`` and says so.
+        The list is parallel to ``get_paths``: proof ``i`` is path ``i``."""
+        from engine import aws_live_scanner as als, cnapp_pathproof
+        p = self.results.get_latest(account_id)
+        if not p:
+            return None
+        rules = [*als.IAM_PRIVESC_RULES, als.IAM_PRIVESC_FULL_ADMIN]
+        graph = p.get("graph_full")
+        return {"account": account_id, "graph_held": graph is not None,
+                "strengths": [{"id": sid, "meaning": cnapp_pathproof.STRENGTH_MEANING[sid]}
+                              for sid in cnapp_pathproof.STRENGTH_ORDER],
+                "paths": cnapp_pathproof.prove_paths(p.get("attack_paths", []), graph, rules)}
+
     def get_graph(self, account_id: str) -> Optional[dict]:
         p = self.results.get_latest(account_id)
         return (p or {}).get("graph_full")
