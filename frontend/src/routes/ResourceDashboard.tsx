@@ -119,7 +119,7 @@ function Drawer({ r, paths, onFinding, onClose, Icon, what }: {
   return (
     <>
       <div className="fixed inset-0 z-40 bg-black/40" onClick={onClose} />
-      <aside className="fixed right-0 top-0 z-50 h-full w-full max-w-md bg-panel border-l border-line shadow-2xl flex flex-col" role="dialog" aria-label={r.name}>
+      <aside className="ow-fullpanel fixed inset-0 z-50 h-full w-full bg-panel border-l border-line shadow-2xl flex flex-col" role="dialog" aria-label={r.name}>
         <div className="flex items-start gap-3 p-4 border-b border-line">
           <span className="h-9 w-9 rounded-lg grid place-items-center shrink-0" style={{ background: 'var(--panel2)', color: sevColor(r.worst) }}><Icon size={17} /></span>
           <div className="min-w-0 flex-1">

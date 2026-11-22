@@ -284,7 +284,7 @@ export function FindingDetail({ e, onPath, onClose, waiver = null, onWaive, tria
   return (
     <div className="fixed inset-0 z-40">
       <div className="absolute inset-0 bg-black/30 backdrop-blur-sm" onClick={onClose} />
-      <aside className="absolute right-0 top-0 bottom-0 w-full max-w-[720px] bg-canvas border-l border-line shadow-2xl overflow-y-auto">
+      <aside className="ow-fullpanel absolute inset-0 w-full bg-canvas border-l border-line shadow-2xl overflow-y-auto">
         <div data-tour="finding-detail-head" className="sticky top-0 z-10 bg-canvas/90 backdrop-blur border-b border-line px-6 py-4 flex items-center gap-3">
           <span className="h-2.5 w-2.5 rounded-full" style={{ background: sevColor(e.severity) }} />
           <span className="font-mono text-lg font-extrabold text-ink">{e.check_id}</span>

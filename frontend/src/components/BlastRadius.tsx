@@ -71,7 +71,7 @@ export function BlastRadius({ account, node, onClose }: { account: string; node:
   return (
     <div className="fixed inset-0 z-50">
       <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={onClose} />
-      <aside className="absolute right-0 top-0 bottom-0 w-full max-w-[820px] bg-canvas border-l border-line shadow-2xl overflow-y-auto">
+      <aside className="ow-fullpanel absolute inset-0 w-full bg-canvas border-l border-line shadow-2xl overflow-y-auto">
         <div className="sticky top-0 z-10 bg-canvas/90 backdrop-blur border-b border-line px-6 py-4 flex items-center gap-3">
           <span className="h-8 w-8 grid place-items-center rounded-lg text-white ow-grad"><Radar size={16} /></span>
           <div className="leading-tight min-w-0">
