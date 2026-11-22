@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import {
   Plug, Search, X, FileCode2, CircleHelp, Link2, Link2Off, Split, Globe, Lock,
-  ShieldAlert, EyeOff,
+  ShieldAlert, ShieldCheck, EyeOff, Waypoints,
 } from 'lucide-react'
 import { useScope } from '../state/scope'
 import { useFetch } from '../lib/useFetch'
@@ -15,6 +15,7 @@ import { sevColor, sevBg } from '../lib/format'
 import {
   cellOf, withheldOf, filterEntries, sortEntries, kindLabel, issueLabel, hostText,
   bindingLabel, specsFor, sortFindings, findingIsWithheld, fromOrg, ISSUES, AUTH_LABEL,
+  entryHeadline, postureTiles, establishedCount,
   type ApiEntry, type ApiInventoryView, type ApiSpec, type Cell, type CappedList,
   type SpecFinding,
 } from '../lib/apis'
@@ -130,90 +131,166 @@ function SpecCard({ s, entries }: { s: ApiSpec; entries: ApiEntry[] }) {
   )
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+// ── the detail page ────────────────────────────────────────────────────────────
+// Laid out as a reader asks about an API: what is it and is it a problem (the banner),
+// what its posture is (six tiles), how a caller reaches it (hosts and routes), what it
+// reaches (backends), and what the scan could not say (each reason once, in one place).
+const HEAD_TONE = {
+  bad: { fg: 'var(--crit)', bg: 'var(--critbg)', icon: ShieldAlert },
+  warn: { fg: 'var(--high)', bg: 'var(--highbg)', icon: ShieldAlert },
+  ok: { fg: 'var(--low)', bg: 'var(--lowbg)', icon: ShieldCheck },
+  unknown: { fg: 'var(--ink2)', bg: 'var(--panel2)', icon: CircleHelp },
+} as const
+
+function Block({ title, sub, icon, children, className = '' }: {
+  title: string; sub?: string; icon?: ReactNode; children: ReactNode; className?: string
+}) {
   return (
-    <div className="flex flex-col gap-1.5">
-      <div className="text-[12px] font-bold uppercase tracking-wide text-ink3">{title}</div>
+    <section className={`rounded-xl border border-line bg-panel p-4 flex flex-col gap-3 ${className}`}>
+      <div>
+        <h3 className="text-sm font-bold text-ink flex items-center gap-1.5">{icon}{title}</h3>
+        {sub && <div className="text-[12px] text-ink3 mt-0.5">{sub}</div>}
+      </div>
       {children}
+    </section>
+  )
+}
+
+/** A labelled group of routes with its count, or the reason the routes were not read. */
+function RouteGroup({ label, list, empty, tone, why }: {
+  label: string; list: CappedList | null; empty: string; tone?: string; why: Cell
+}) {
+  return (
+    <div>
+      <div className="flex items-center gap-2 mb-1">
+        <span className="text-[12px] font-bold uppercase tracking-wide text-ink3">{label}</span>
+        {list && <span className="text-[12px] font-bold tabular-nums rounded-full px-1.5" style={{ color: list.total && tone ? tone : 'var(--ink2)', background: 'var(--panel2)' }}>{list.total}</span>}
+      </div>
+      {list ? <RouteList list={list} empty={empty} /> : <CellText c={why} />}
     </div>
   )
 }
 
 function Panel({ e, specs, onClose }: { e: ApiEntry; specs: ApiSpec[]; onClose: () => void }) {
   const bound = specsFor(e, specs)
-  const props: [string, Cell][] = [
-    ['Exposure', cellOf(e, 'exposure')], ['Authentication', cellOf(e, 'auth')],
-    ['Throttling', cellOf(e, 'throttling')], ['WAF', cellOf(e, 'waf')],
-    ['TLS', cellOf(e, 'tls')], ['Access logging', cellOf(e, 'access_logging')],
-  ]
+  const head = entryHeadline(e)
+  const H = HEAD_TONE[head.tone]
+  const tiles = postureTiles(e)
+  const est = establishedCount(e)
+  const gaps = withheldOf(e)
   return (
     <>
       <div className="fixed inset-0 z-40 bg-black/40" onClick={onClose} />
-      <aside className="ow-fullpanel fixed inset-0 z-50 h-full w-full bg-panel border-l border-line shadow-2xl flex flex-col" role="dialog" aria-label={e.name}>
-        <div className="flex items-start gap-3 p-4 border-b border-line">
-          <span className="h-9 w-9 rounded-lg grid place-items-center shrink-0" style={{ background: 'var(--panel2)', color: 'var(--accent)' }}><Plug size={17} /></span>
+      <aside className="ow-fullpanel fixed inset-0 z-50 h-full w-full bg-canvas border-l border-line shadow-2xl flex flex-col" role="dialog" aria-label={e.name}>
+        <div className="flex items-start gap-3 py-4 border-b border-line bg-panel">
+          <span className="h-10 w-10 rounded-xl grid place-items-center shrink-0" style={{ background: 'var(--panel2)', color: 'var(--accent)' }}><Plug size={19} /></span>
           <div className="min-w-0 flex-1">
-            <div className="text-sm font-bold text-ink truncate">{e.name}</div>
-            <div className="text-[12px] text-ink3">{providerName(e.provider)} · {kindLabel(e.kind)}{e.region ? ` · ${e.region}` : ''}</div>
-            <div className="font-mono text-[11px] text-ink3 truncate" title={e.entry_id}>{e.entry_id}</div>
+            <div className="text-lg font-extrabold tracking-tight text-ink truncate">{e.name}</div>
+            <div className="flex flex-wrap items-center gap-1.5 mt-1">
+              <Chip>{providerName(e.provider)}</Chip>
+              <Chip>{kindLabel(e.kind)}</Chip>
+              {e.region && <Chip mono>{e.region}</Chip>}
+            </div>
+            <div className="font-mono text-[12px] text-ink3 truncate mt-1.5" title={e.entry_id}>{e.entry_id}</div>
           </div>
-          <button onClick={onClose} aria-label="Close" className="h-7 w-7 grid place-items-center rounded-lg border border-line text-ink2 hover:bg-panel2 shrink-0"><X size={15} /></button>
+          <button onClick={onClose} aria-label="Close" className="h-8 w-8 grid place-items-center rounded-lg border border-line text-ink2 hover:bg-panel2 shrink-0"><X size={16} /></button>
         </div>
-        <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-4">
-          {e.issues.length > 0 && (
-            <div className="flex flex-wrap gap-1">{e.issues.map((i) => <Chip key={i} fg="var(--crit)" bg="var(--critbg)">{issueLabel(i)}</Chip>)}</div>
-          )}
-          <div className="flex flex-col gap-2 text-sm">
-            {props.map(([label, c]) => (
-              <div key={label} className="flex justify-between gap-3">
-                <span className="text-ink3 shrink-0">{label}</span>
-                <span className="text-right"><CellText c={c} /></span>
+
+        <div className="flex-1 overflow-y-auto py-5 flex flex-col gap-4">
+          {/* the entry in one sentence, from what was established */}
+          <div className="rounded-xl px-4 py-3.5 flex items-start gap-3" style={{ background: H.bg }}>
+            <H.icon size={20} className="shrink-0 mt-0.5" style={{ color: H.fg }} />
+            <div className="min-w-0">
+              <div className="text-[15px] font-bold leading-snug" style={{ color: H.fg }}>{head.text}</div>
+              <div className="text-[12px] text-ink2 mt-1">
+                {est.established} of {est.total} posture properties were established by this scan.
+                {est.established < est.total && ' The rest are listed with their reasons below; none of them is counted as fine.'}
               </div>
-            ))}
+              {e.issues.length > 0 && (
+                <div className="flex flex-wrap gap-1 mt-2">{e.issues.map((i) => <Chip key={i} fg="var(--crit)" bg="var(--panel)">{issueLabel(i)}</Chip>)}</div>
+              )}
+            </div>
           </div>
-          <Section title="Hosts">
-            {e.hosts.length
-              ? e.hosts.map((h) => <div key={hostText(h)} className="text-xs"><code className="font-mono text-ink2">{hostText(h)}</code> <span className="text-ink3">({h.source})</span></div>)
-              : <div className="text-xs italic text-ink3">{e.not_established.hosts ?? 'no endpoint host was in the read'}</div>}
-          </Section>
-          <Section title="Unauthenticated routes">
-            {e.unauthenticated_routes ? <RouteList list={e.unauthenticated_routes} empty="None: every route needs a credential." />
-              : <CellText c={cellOf(e, 'unauthenticated')} />}
-          </Section>
-          <Section title="API-key-only routes">
-            {e.api_key_only_routes ? <RouteList list={e.api_key_only_routes} empty="None." />
-              : <CellText c={cellOf(e, 'unauthenticated')} />}
-          </Section>
-          <Section title="Routes">
-            {e.routes ? <RouteList list={e.routes} empty="No routes." /> : <CellText c={cellOf(e, 'routes')} />}
-          </Section>
-          <Section title="Backends">
-            {e.backends
-              ? (e.backends.length
-                ? e.backends.map((b, i) => (
-                  <div key={`${b.node ?? b.target}-${i}`} className="text-xs flex flex-col">
-                    <span><Chip>{b.kind}</Chip> <code className="font-mono text-ink2 break-all">{b.node ?? b.target ?? 'unresolved'}</code></span>
-                    <span className="text-ink3">reached by a route whose weakest credential is <b>{b.auth}</b>{b.identity ? ` · runs as ${b.identity}` : ''}{b.node ? '' : ' · not on the attack-path graph'}</span>
-                  </div>))
-                : <div className="text-xs text-ink3">No backend resolved.</div>)
-              : <CellText c={cellOf(e, 'backends')} />}
-          </Section>
-          {withheldOf(e).length > 0 && (
-            <Section title="Not established by this scan">
-              {withheldOf(e).map((w) => (
-                <div key={w.prop} className="text-xs"><b className="text-ink2">{w.label}:</b> <span className="italic text-ink3">{w.reason}</span></div>
+
+          {/* posture: six tiles, a value or "Not established" */}
+          <div>
+            <div className="text-[12px] font-bold uppercase tracking-wide text-ink3 mb-2">Posture</div>
+            <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {tiles.map((t) => (
+                <div key={t.prop} className="rounded-xl border bg-panel px-3.5 py-3"
+                  style={t.established ? { borderColor: 'var(--line)', borderLeftWidth: 3, borderLeftColor: TONE[t.tone] } : { borderColor: 'var(--line2)', borderStyle: 'dashed' }}>
+                  <div className="text-[12px] font-semibold uppercase tracking-wide text-ink3">{t.label}</div>
+                  <div className={`mt-1 font-extrabold leading-tight ${t.established ? 'text-lg' : 'text-sm'}`} style={{ color: t.established ? TONE[t.tone] : 'var(--ink3)' }}>
+                    {!t.established && <CircleHelp size={13} className="inline mr-1 -mt-0.5" />}{t.value}
+                  </div>
+                  {t.meaning && <div className="text-[12px] text-ink3 mt-1 leading-snug">{t.meaning}</div>}
+                </div>
               ))}
-            </Section>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+            <Block title="How it is reached" sub="The hosts that answer for it and the routes it serves" icon={<Globe size={15} className="text-ink3" />}>
+              <div>
+                <div className="text-[12px] font-bold uppercase tracking-wide text-ink3 mb-1">Hosts</div>
+                {e.hosts.length
+                  ? <div className="flex flex-col gap-1">{e.hosts.map((h) => (
+                    <div key={hostText(h)} className="text-sm"><code className="font-mono text-ink2 break-all">{hostText(h)}</code> <span className="text-[12px] text-ink3">from {h.source}</span></div>))}
+                  </div>
+                  : <div className="text-sm text-ink3">None in the read. The reason is below.</div>}
+              </div>
+              <RouteGroup label="Routes with no credential" list={e.unauthenticated_routes} tone="var(--crit)"
+                empty="None: every route asks for a credential." why={cellOf(e, 'unauthenticated')} />
+              <RouteGroup label="Routes asking only for an API key" list={e.api_key_only_routes} tone="var(--high)"
+                empty="None." why={cellOf(e, 'unauthenticated')} />
+              <RouteGroup label="All routes" list={e.routes} empty="No routes." why={cellOf(e, 'routes')} />
+            </Block>
+
+            <Block title="What it reaches" sub="The backends its routes invoke, and the identity each runs as" icon={<Waypoints size={15} className="text-ink3" />}>
+              {e.backends
+                ? (e.backends.length
+                  ? e.backends.map((b, i) => (
+                    <div key={`${b.node ?? b.target}-${i}`} className="rounded-lg border border-line px-3 py-2.5 flex flex-col gap-1.5">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <Chip>{b.kind}</Chip>
+                        {!b.node && <Chip fg="var(--ink3)">not on the attack-path graph</Chip>}
+                      </div>
+                      <code className="font-mono text-[12px] text-ink2 break-all">{b.node ?? b.target ?? 'unresolved'}</code>
+                      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[12px]">
+                        <dt className="text-ink3">Weakest credential on a route to it</dt>
+                        <dd className="font-semibold" style={{ color: b.auth === 'none' ? 'var(--crit)' : 'var(--ink)' }}>{AUTH_LABEL[b.auth] ?? b.auth}</dd>
+                        {b.identity && <><dt className="text-ink3">Runs as</dt><dd className="font-mono text-ink2 break-all">{b.identity}</dd></>}
+                      </dl>
+                    </div>))
+                  : <div className="text-sm text-ink3">No backend was resolved for its routes.</div>)
+                : <CellText c={cellOf(e, 'backends')} />}
+            </Block>
+          </div>
+
+          {gaps.length > 0 && (
+            <Block title="What this scan could not establish" icon={<EyeOff size={15} className="text-ink3" />}
+              sub="Each of these is unknown, not fine. The reason is the hub's own.">
+              <dl className="grid grid-cols-1 sm:grid-cols-[minmax(8rem,12rem)_1fr] gap-x-4 gap-y-2">
+                {gaps.map((w) => (
+                  <div key={w.prop} className="contents">
+                    <dt className="text-sm font-semibold text-ink">{w.label}</dt>
+                    <dd className="text-sm text-ink2 sm:mb-0 mb-1">{w.reason.charAt(0).toUpperCase() + w.reason.slice(1)}{/[.!?]$/.test(w.reason) ? '' : '.'}</dd>
+                  </div>
+                ))}
+              </dl>
+            </Block>
           )}
-          <Section title="OpenAPI specs bound to this API">
+
+          <Block title="OpenAPI specs bound to this API" icon={<FileCode2 size={15} className="text-ink3" />}
+            sub="A spec is judged operation by operation against what the scan read">
             {bound.length
               ? bound.map((s) => (
                 <div key={s.doc_id} className="flex flex-col gap-1.5">
-                  <div className="text-xs font-semibold text-ink">{s.title} {s.version}</div>
+                  <div className="text-sm font-semibold text-ink">{s.title} <span className="font-normal text-ink3">{s.version}</span></div>
                   {sortFindings(s.findings).map((f) => <FindingRow key={f.rule} f={f} />)}
                 </div>))
-              : <div className="text-xs text-ink3">None. Post the API's OpenAPI document to the ingest route to judge its operations.</div>}
-          </Section>
+              : <div className="text-sm text-ink3">None bound. Post this API’s OpenAPI document to the ingest route to have its operations judged.</div>}
+          </Block>
         </div>
       </aside>
     </>
