@@ -224,6 +224,75 @@ export interface CveThreatIntel {
   /** who says any of this: the curated pack, an operator feed, a MISP feed, OpenCTI */
   sources?: string[]
 }
+// ── one CVE (GET /org/cves/{cve}) ─────────────────────────────────────────────
+// What the signature database, the threat feed and the estate hold on one CVE
+// (cnapp_service.cve_detail). A null is "not held", never a zero; `held` says which
+// signature feeds the hub has at all.
+export interface CveAffected {
+  account: string
+  node_id: string
+  node_kind: string | null
+  package: string | null
+  installed_version: string | null
+  fixed_version: string | null
+  severity: string | null
+  cvss_base: number | null
+  reachable_from_internet: boolean
+  on_attack_path: boolean
+  reaches_crown: boolean
+  priority_score: number | null
+  priority_band: string | null
+  /** set aside by a VEX statement or a suppression: listed, never counted as affected */
+  suppressed: boolean
+  sources: string[]
+  last_seen_epoch: number | null
+}
+
+export interface CveAdvisory {
+  id: string
+  summary: string | null
+  details: string | null
+  details_truncated: boolean
+  published: string | null
+  modified: string | null
+  aliases: string[]
+  severity: { type: string | null; score: string | null }[]
+}
+
+export interface CveDetail {
+  cve: string
+  name: string | null
+  description: string | null
+  cvss: { value: number; source: string } | null
+  cwe: { id: string; name: string | null }[]
+  epss: number | null
+  kev: boolean
+  exploit_available: boolean
+  held: { nvd: boolean; epss: boolean; kev: boolean; advisories: boolean }
+  threat_intel: CveThreatIntel | null
+  summary: {
+    resources: number
+    suppressed: number
+    accounts: number
+    reachable_from_internet: number
+    on_attack_path: number
+    reaches_crown: number
+    with_fix: number
+  }
+  advisories: CveAdvisory[]
+  advisories_total: number
+  advisories_truncated: boolean
+  packages: { ecosystem: string | null; name: string; introduced: string[]; fixed: string[] }[]
+  packages_total: number
+  packages_truncated: boolean
+  references: { type: string | null; url: string }[]
+  references_total: number
+  references_truncated: boolean
+  affected: CveAffected[]
+  affected_total: number
+  affected_truncated: boolean
+}
+
 export interface IocHit {
   kind: string            // 'domain' | 'hash'
   indicator: string

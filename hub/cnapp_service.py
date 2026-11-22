@@ -4432,6 +4432,143 @@ class PlatformService(AspmService):
         return out
 
     # ── threat-intel screen (P1 #6) ─────────────────────────────────────────────
+    # ── one CVE: what the signature database, the threat feed and the estate hold ──
+    #: How many rows each list of one CVE answer carries. The counts beside them are over
+    #: all of them, and each list says when it is cut (``capped``).
+    CVE_AFFECTED_CAP = 500
+    CVE_ADVISORIES_CAP = 10
+    CVE_PACKAGES_CAP = 50
+    CVE_REFERENCES_CAP = 30
+    #: An advisory's long text is cut at this many characters, and flagged.
+    CVE_DETAILS_CHARS = 4000
+    _CVE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{2,79}$")
+
+    def _osv_by_cve(self, bundle: dict) -> Dict[str, List[dict]]:
+        """{vulnerability id or alias, upper-cased: the OSV records that name it}. Built
+        once per signature database (keyed on the records list, like ``_osv_feed``)."""
+        records = bundle["records"]
+        cache = getattr(self, "_osv_by_cve_cache", None)
+        if cache is None or cache[0] is not records:
+            idx: Dict[str, List[dict]] = {}
+            for rec in records:
+                if not isinstance(rec, dict):
+                    continue
+                for key in [rec.get("id")] + list(rec.get("aliases") or []):
+                    if isinstance(key, str) and key:
+                        idx.setdefault(key.upper(), []).append(rec)
+            cache = (records, idx)
+            self._osv_by_cve_cache = cache
+        return cache[1]
+
+    def cve_detail(self, cve: str, *, workspace_id: Optional[str] = None,
+                   visible=None) -> Optional[dict]:
+        """Everything held about one CVE: what the signature database says it is (NVD
+        description, CVSS, weaknesses, OSV advisories with the packages and fixed
+        versions they name, EPSS, KEV), who the threat feed says exploits it, and every
+        resource in the caller's accounts that carries it, with its reachability verdict.
+
+        Nothing is written here that one of those three does not hold. ``held`` says
+        which signature feeds the hub has at all, so "NVD has no entry for this CVE" can
+        be told from "this hub holds no NVD data". None (a 404) when the id is malformed
+        or nothing anywhere knows it."""
+        cid = str(cve or "").strip().upper()
+        if not self._CVE_ID.match(cid):
+            return None
+        bundle = self._vuln_bundle()
+        nvd = (bundle.get("nvd") or {}).get(cid)
+        cwe_names = bundle.get("cwe") or {}
+        epss = bundle.get("epss") or {}
+        recs = self._osv_by_cve(bundle).get(cid, [])
+        intel = aws_threatintel.cve_intel(self._threat_feed(), cid)
+
+        affected: List[dict] = []
+        for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
+            for r in self.get_vuln(a["account_id"], cid):
+                affected.append({
+                    "account": a["account_id"], "node_id": r.get("node_id"),
+                    "node_kind": r.get("node_kind"), "package": r.get("package"),
+                    "installed_version": r.get("installed_version"),
+                    "fixed_version": r.get("fixed_version"),
+                    "severity": r.get("severity"), "cvss_base": r.get("cvss_base"),
+                    "reachable_from_internet": bool(r.get("reachable_from_internet")),
+                    "on_attack_path": bool(r.get("on_attack_path")),
+                    "reaches_crown": bool(r.get("reaches_crown")),
+                    "priority_score": r.get("priority_score"),
+                    "priority_band": r.get("priority_band"),
+                    "suppressed": bool(r.get("suppressed")),
+                    "sources": list(r.get("sources") or []),
+                    "last_seen_epoch": r.get("last_seen_epoch")})
+        if nvd is None and not recs and intel is None and not affected:
+            return None
+        affected.sort(key=lambda r: (r["suppressed"], -(r["priority_score"] or 0),
+                                     str(r["account"]), str(r["node_id"])))
+        live = [r for r in affected if not r["suppressed"]]
+
+        advisories: List[dict] = []
+        packages: Dict[tuple, dict] = {}
+        references: Dict[str, dict] = {}
+        for rec in sorted(recs, key=lambda r: str(r.get("id"))):
+            details = rec.get("details") if isinstance(rec.get("details"), str) else ""
+            advisories.append({
+                "id": rec.get("id"),
+                "summary": rec.get("summary") if isinstance(rec.get("summary"), str) else None,
+                "details": details[:self.CVE_DETAILS_CHARS] or None,
+                "details_truncated": len(details) > self.CVE_DETAILS_CHARS,
+                "published": rec.get("published"), "modified": rec.get("modified"),
+                "aliases": [a for a in (rec.get("aliases") or []) if isinstance(a, str)],
+                "severity": [{"type": s.get("type"), "score": s.get("score")}
+                             for s in (rec.get("severity") or []) if isinstance(s, dict)]})
+            for aff in rec.get("affected") or []:
+                pkg = (aff or {}).get("package") or {}
+                name, eco = pkg.get("name"), pkg.get("ecosystem")
+                if not name:
+                    continue
+                row = packages.setdefault((eco, name), {
+                    "ecosystem": eco, "name": name, "introduced": [], "fixed": []})
+                for rng in aff.get("ranges") or []:
+                    for ev in (rng or {}).get("events") or []:
+                        for k in ("introduced", "fixed"):
+                            v = (ev or {}).get(k)
+                            if isinstance(v, str) and v and v not in row[k]:
+                                row[k].append(v)
+            for ref in rec.get("references") or []:
+                url = (ref or {}).get("url")
+                if isinstance(url, str) and url and url not in references:
+                    references[url] = {"type": ref.get("type"), "url": url}
+
+        row_cvss = [r["cvss_base"] for r in affected if isinstance(r["cvss_base"], (int, float))]
+        if nvd is not None and nvd.get("cvss_base") is not None:
+            cvss = {"value": nvd["cvss_base"], "source": "NVD"}
+        elif row_cvss:
+            cvss = {"value": max(row_cvss), "source": "the scan or document that reported it"}
+        else:
+            cvss = None
+        return {
+            "cve": cid,
+            "name": (intel or {}).get("name") or None,
+            "description": (nvd or {}).get("description") or None,
+            "cvss": cvss,
+            "cwe": [{"id": c, "name": cwe_names.get(c)} for c in (nvd or {}).get("cwe") or []],
+            "epss": epss.get(cid),
+            "kev": cid in bundle.get("kev", set()),
+            "exploit_available": cid in bundle.get("exploits", set()),
+            "held": {"nvd": bool(bundle.get("nvd")), "epss": bool(epss),
+                     "kev": bool(bundle.get("kev")), "advisories": bool(bundle.get("records"))},
+            "threat_intel": intel,
+            "summary": {
+                "resources": len(live), "suppressed": len(affected) - len(live),
+                "accounts": len({r["account"] for r in live}),
+                "reachable_from_internet": sum(1 for r in live if r["reachable_from_internet"]),
+                "on_attack_path": sum(1 for r in live if r["on_attack_path"]),
+                "reaches_crown": sum(1 for r in live if r["reaches_crown"]),
+                "with_fix": sum(1 for r in live if r["fixed_version"])},
+            **capped(advisories, self.CVE_ADVISORIES_CAP, "advisories"),
+            **capped(sorted(packages.values(), key=lambda p: (str(p["ecosystem"]), p["name"])),
+                     self.CVE_PACKAGES_CAP, "packages"),
+            **capped(list(references.values()), self.CVE_REFERENCES_CAP, "references"),
+            **capped(affected, self.CVE_AFFECTED_CAP, "affected"),
+        }
+
     def threat_intel(self, account_id: str) -> Optional[dict]:
         """The adversary-context view for one account: the estate's CVEs that carry
         threat intel (actor/campaign/ransomware/actively-exploited), the IOC matches

@@ -14,7 +14,7 @@ import type {
   CopilotAnswer, BlastRadius, Project, ProjectDetail, ControlRow, OrgAttackPaths, MitreCoverage,
   EdrCoverage, OrgEdrCoverage, RuntimeIncident, IncidentDetail, DataInventory, OrgDataInventory, DataSharing, DataMovement, PolicyRow,
   CiemView, OrgCiemView, CodeRemediationView,
-  Application, ApplicationInput, ScorecardPack, AppFindings, CloudRisk, SbomDocument, ThreatIntelStatus, ExternalSurface, ImageAssurance, ThreatIntelView,
+  Application, ApplicationInput, ScorecardPack, AppFindings, CloudRisk, SbomDocument, CveDetail, ThreatIntelStatus, ExternalSurface, ImageAssurance, ThreatIntelView,
   SensorFleet, RemediationLedger, Remediation, BreakGlass, AdmissionLedger,
   AidrView, OrgAidr, CustomFramework, CustomFrameworkCompliance,
   CorrelationRule, CorrelatedCases,
@@ -1375,6 +1375,13 @@ export const api = {
     const vulns = allVulns.filter((v) => !v.account || v.account === id)
     return computeThreatIntel(feed, vulns, graph)
   },
+  // One CVE: what the hub's signature database and threat feed hold on it, and the
+  // resources that carry it. Sample mode has neither store, so it shows no page rather
+  // than one assembled from fixtures.
+  cveDetail: (cve: string): Promise<CveDetail> =>
+    SAMPLE ? Promise.reject(new Error('The CVE page reads a live hub’s signature database and vulnerability records. '
+      + 'Sample mode has neither, so nothing is shown rather than invented.'))
+      : get<CveDetail>(API_BASE + safePath`/org/cves/${cve}`),
   orgThreatIntel: async (): Promise<ThreatIntelView> => {
     if (!SAMPLE) return get<ThreatIntelView>(`${API_BASE}/org/threat-intel`)
     const [feed, allVulns, graphs] = await Promise.all([

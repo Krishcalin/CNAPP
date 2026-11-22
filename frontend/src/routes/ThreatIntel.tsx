@@ -1,12 +1,14 @@
 import { useCallback, useMemo, useState } from 'react'
 import {
-  Crosshair, Flame, ShieldAlert, Search, RotateCcw, Globe, Users, Bug, FileWarning,
+  Crosshair, Flame, ShieldAlert, Search, RotateCcw, Globe, Users, Bug, FileWarning, ArrowRight,
 } from 'lucide-react'
+import { Link } from 'react-router'
 import { useScope, isOrgScope } from '../state/scope'
 import { useFetch } from '../lib/useFetch'
 import { api } from '../api/client'
 import { Card, Loader, ErrorNote, Empty, Chip } from '../components/ui'
 import { ThreatIntelSources } from '../components/ThreatIntelSources'
+import { cveHref } from '../lib/cveDetail'
 import type { IngestedVuln, IocHit, ThreatIntelView } from '../api/types'
 
 const SEV: Record<string, { fg: string; bg: string }> = {
@@ -37,13 +39,15 @@ function CveRow({ v }: { v: IngestedVuln }) {
   if (!ti) return null
   const b = band(v.priority_band || v.severity)
   return (
-    <Card className="p-4 flex flex-col gap-2.5">
+    <Card className="p-4 flex flex-col gap-2.5 hover:border-accent/40 transition-colors">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <div className="text-sm font-bold text-ink truncate flex items-center gap-1.5">
+          {/* the CVE opens its own page: what it is, who exploits it, where it is */}
+          <Link to={cveHref(v.cve)} title={`Open ${v.cve}`}
+            className="text-sm font-bold text-ink truncate flex items-center gap-1.5 hover:text-accent hover:underline">
             <Bug size={14} className="shrink-0 text-ink3" />
             {v.cve}{ti.name ? <span className="text-ink3 font-normal"> · {ti.name}</span> : null}
-          </div>
+          </Link>
           <div className="font-mono text-[12px] text-ink3 truncate">
             {v.package}{v.account ? ` · ${v.account}` : ''}
           </div>
@@ -71,7 +75,10 @@ function CveRow({ v }: { v: IngestedVuln }) {
         </div>
       )}
       {/* whose statement this is: the pack, an operator feed, a MISP feed, OpenCTI */}
-      {(ti.sources ?? []).length > 0 && <div className="text-[12px] text-ink3">Reported by: {(ti.sources ?? []).join(', ')}</div>}
+      <div className="flex items-end justify-between gap-3">
+        <span className="text-[12px] text-ink3">{(ti.sources ?? []).length > 0 ? `Reported by: ${(ti.sources ?? []).join(', ')}` : ''}</span>
+        <Link to={cveHref(v.cve)} className="text-xs font-semibold text-accent hover:underline inline-flex items-center gap-1 shrink-0">Details <ArrowRight size={12} /></Link>
+      </div>
     </Card>
   )
 }
